@@ -109,7 +109,6 @@
                       <td>
                         <span class="font-weight-medium">{{ shipClassLabel(shipClass.name, shipClass.id) }}</span><v-btn icon x-small class="ml-1" :aria-label="`Show the class ${shipClassLabel(shipClass.name, shipClass.id)}`" data-pick-class :data-class-id="shipClass.id" @click.stop="pickClass(shipClass.id)"><v-icon x-small>mdi-arrow-down-circle-outline</v-icon></v-btn>
                         <span v-if="shipClass.obsolete" class="warning--text caption"> · Obsolete class</span>
-                        <span v-else-if="shipClass.obsolete === null" class="text--secondary caption"> · Obsolete flag not stored</span>
                         <design-marks v-if="crewMarksOf(item, shipClass).length" :marks="crewMarksOf(item, shipClass)" class="ml-2 caption" data-usage-marks :data-class-id="shipClass.id" />
                       </td>
                       <td class="text-right text-no-wrap">{{ count(shipClass.perShip, 2) }}</td>
@@ -123,8 +122,7 @@
                     </tr>
                   </tbody>
                 </v-simple-table>
-                <div v-else-if="item.classCount === 0" class="body-2 text--secondary">No class of the race mounts it.</div>
-                <div v-else class="body-2 text--secondary">Usage unknown: {{ item.usageGaps.join(', ') }}.<provenance-mark :result="cellOf(usageColumn, item).result" /></div>
+                <div v-else class="body-2 text--secondary">No class of the race mounts it.</div>
               </td>
             </template>
           </v-data-table>
@@ -209,7 +207,7 @@
           </div>
         </v-card>
 
-        <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" :version="formulaVersion" />
+        <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" />
       </template>
     </v-container>
   </div>
@@ -239,11 +237,10 @@ import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import classLabels from '../mixins/ship-class-label'
 import { activeAppearance } from '../utilities/appearance'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
 import { DESIGNED_TECH_TOPICS } from '../utilities/guide/designed-tech'
 import { STANDING, beginRead, isCurrentRead, loadComponentStanding, loadMissileStanding } from '../utilities/planner-links'
-import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classShip, mothershipSortKey, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, obsoleteResult, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
+import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classShip, mothershipSortKey, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
@@ -256,7 +253,6 @@ const INPUT_LABELS = {
   missiles: 'the missile designs',
   species: 'the species',
   classUsage: 'the classes that mount them',
-  formulaVersion: 'the save\'s schema',
   shipClasses: 'the classes of the race',
   crewDesignTechs: 'the race\'s crew quarters technology',
   classLines: 'the components of the class',
@@ -325,7 +321,6 @@ export default {
       pageSizes: PAGE_SIZES,
       maxCompare: MAX_COMPARE,
       sortRows,
-      usageColumn: USAGE_COLUMNS[0],
     }
   },
   computed: {
@@ -561,17 +556,7 @@ export default {
         return { key, label, rule: '', title: '', differs: new Set(texts).size > 1, ranking: null, rankingNote: '', cells: texts.map((value) => ({ text: value, note: '', none: false, unknown: false, result: null, mark: null, verdict: null, markTitle: '' })) }
       }
 
-      // The race's obsolete flag of a design: a design without one stored reads a dash and its mark.
-      const statusRow = {
-        key: 'status',
-        label: 'Status',
-        rule: '',
-        title: '',
-        differs: new Set(rows.map((row) => (row.ObsoleteKnown ? row.Obsolete : null))).size > 1,
-        ranking: null,
-        rankingNote: '',
-        cells: rows.map((row) => ({ text: row.ObsoleteKnown ? (row.Obsolete ? 'Obsolete' : 'Current') : '—', note: '', none: !row.ObsoleteKnown, unknown: !row.ObsoleteKnown, result: row.ObsoleteKnown ? null : obsoleteResult(row), mark: null, verdict: null, markTitle: '' })),
-      }
+      const statusRow = textRow('status', 'Status', (row) => row.Obsolete ? 'Obsolete' : 'Current')
 
       // A missile or a species has no marks, so only a ship component's compare shows them, its role always among them.
       const marks = this.mountable ? [textRow('marks', 'Marked as', (row) => [...tagsOf(row, { role: true }), PROTOTYPE_KINDS[row.Prototype]].filter(Boolean).join(', '))] : []
@@ -747,7 +732,7 @@ export default {
 
     // The marks of a design in the table: a prototype by kind and the race's obsolete flag, one not stored included.
     designMarksOf(item) {
-      return marksOf({ prototype: item.Prototype === undefined ? undefined : item.Prototype == null ? null : Number(item.Prototype), obsolete: item.ObsoleteKnown ? item.Obsolete : null })
+      return marksOf({ prototype: item.Prototype, obsolete: item.Obsolete })
     },
 
     // The Crew Quarters warning of a Crew Quarters design on one of the classes that mount it, as that class's design marks it; none for any other design.
@@ -756,7 +741,7 @@ export default {
         return []
       }
 
-      const state = classComponentState({ Researched: true, Prototype: item.Prototype, Obsolete: item.ObsoleteKnown ? Number(item.Obsolete) : null, ComponentTypeID: item.ComponentTypeID }, { classFactor: shipClass.crewFactor, raceFactor: this.raceCrewFactor })
+      const state = classComponentState({ Researched: true, Prototype: item.Prototype, Obsolete: item.Obsolete, ComponentTypeID: item.ComponentTypeID }, { classFactor: shipClass.crewFactor, raceFactor: this.raceCrewFactor })
 
       return marksOf(state).filter((mark) => mark.key === 'crewQuarters')
     },
@@ -947,27 +932,14 @@ export default {
       }),
       default: [],
     },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them. The missile hit chance rules are read for that version.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
-    },
-    // The ships of the picked class still in service, with what their displayed name takes (hull abbreviation, hull number, the race's and the class's hull number settings, a shipping line), their fleet and its system, whether they are docked, and their assigned mothership with what its name takes and its fleet. `AssignedStored` is 0 where the save has no assigned mothership column; `AssignedMSID` is the stored id and `AssignedDestroyed` the matched ship's flag, so an id that matches no ship of the race, or a destroyed one, reads as unknown, not none (`assignedMothership`). A ship's links resolve within its game, as the game resolves them on load.
+    // The ships of the picked class still in service, with what their displayed name takes (hull abbreviation, hull number, the race's and the class's hull number settings, a shipping line), their fleet and its system, whether they are docked, and their assigned mothership with what its name takes and its fleet. `AssignedMSID` is the stored id and `AssignedDestroyed` the matched ship's flag, so an id that matches no ship of the race, or a destroyed one, reads as unknown, not none (`assignedMothership`). A ship's links resolve within its game, as the game resolves them on load.
     classShips: {
       get: tracked('classShips', async function () {
         if (!this.database || !this.GameID || !this.RaceID || !Number.isInteger(this.selectedClassId)) {
           return []
         }
 
-        const [assignedColumn] = await this.database.query('select name from pragma_table_info(\'FCT_Ship\') where name = \'AssignedMSID\'')
-        const assigned = assignedColumn.length > 0 ? 'FCT_Ship.AssignedMSID' : 'null'
-        const [items] = await this.database.query(`select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.HullNumber, FCT_Ship.ShipClassID, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_ShipClass.ClassHullNumbers, FCT_HullDescription.HullAbbr, FCT_Race.chkUseHullNumbers as UseHullNumbers, (FCT_ShippingLines.ShippingLineID is not null) as ShippingLine, (Mothership.ShipID is not null) as Docked, ${assignedColumn.length > 0 ? 1 : 0} as AssignedStored, ${assigned} as AssignedMSID, Assigned.ShipID as AssignedID, Assigned.Destroyed as AssignedDestroyed, Assigned.ShipName as AssignedName, Assigned.HullNumber as AssignedHullNumber, AssignedClass.ClassHullNumbers as AssignedClassHullNumbers, AssignedHull.HullAbbr as AssignedHullAbbr, AssignedRace.chkUseHullNumbers as AssignedUseHullNumbers, (AssignedLine.ShippingLineID is not null) as AssignedShippingLine, AssignedFleet.FleetName as AssignedFleetName from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID left join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID and FCT_Race.GameID = FCT_Ship.GameID left join FCT_ShippingLines on FCT_ShippingLines.ShippingLineID = FCT_Ship.ShippingLineID and FCT_ShippingLines.GameID = FCT_Ship.GameID left join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID and FCT_Fleet.GameID = FCT_Ship.GameID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Ship as Mothership on Mothership.ShipID = FCT_Ship.MothershipID and Mothership.GameID = FCT_Ship.GameID left join FCT_Ship as Assigned on Assigned.ShipID = ${assigned} and Assigned.GameID = FCT_Ship.GameID and Assigned.RaceID = FCT_Ship.RaceID left join FCT_ShipClass as AssignedClass on AssignedClass.ShipClassID = Assigned.ShipClassID left join FCT_HullDescription as AssignedHull on AssignedHull.HullDescriptionID = AssignedClass.HullDescriptionID left join FCT_Race as AssignedRace on AssignedRace.RaceID = Assigned.RaceID and AssignedRace.GameID = Assigned.GameID left join FCT_ShippingLines as AssignedLine on AssignedLine.ShippingLineID = Assigned.ShippingLineID and AssignedLine.GameID = Assigned.GameID left join FCT_Fleet as AssignedFleet on AssignedFleet.FleetID = Assigned.FleetID and AssignedFleet.GameID = Assigned.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShipClassID = ${this.selectedClassId} and FCT_Ship.Destroyed = 0`)
+        const [items] = await this.database.query(`select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.HullNumber, FCT_Ship.ShipClassID, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_ShipClass.ClassHullNumbers, FCT_HullDescription.HullAbbr, FCT_Race.chkUseHullNumbers as UseHullNumbers, (FCT_ShippingLines.ShippingLineID is not null) as ShippingLine, (Mothership.ShipID is not null) as Docked, FCT_Ship.AssignedMSID, Assigned.ShipID as AssignedID, Assigned.Destroyed as AssignedDestroyed, Assigned.ShipName as AssignedName, Assigned.HullNumber as AssignedHullNumber, AssignedClass.ClassHullNumbers as AssignedClassHullNumbers, AssignedHull.HullAbbr as AssignedHullAbbr, AssignedRace.chkUseHullNumbers as AssignedUseHullNumbers, (AssignedLine.ShippingLineID is not null) as AssignedShippingLine, AssignedFleet.FleetName as AssignedFleetName from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID left join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID and FCT_Race.GameID = FCT_Ship.GameID left join FCT_ShippingLines on FCT_ShippingLines.ShippingLineID = FCT_Ship.ShippingLineID and FCT_ShippingLines.GameID = FCT_Ship.GameID left join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID and FCT_Fleet.GameID = FCT_Ship.GameID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Ship as Mothership on Mothership.ShipID = FCT_Ship.MothershipID and Mothership.GameID = FCT_Ship.GameID left join FCT_Ship as Assigned on Assigned.ShipID = FCT_Ship.AssignedMSID and Assigned.GameID = FCT_Ship.GameID and Assigned.RaceID = FCT_Ship.RaceID left join FCT_ShipClass as AssignedClass on AssignedClass.ShipClassID = Assigned.ShipClassID left join FCT_HullDescription as AssignedHull on AssignedHull.HullDescriptionID = AssignedClass.HullDescriptionID left join FCT_Race as AssignedRace on AssignedRace.RaceID = Assigned.RaceID and AssignedRace.GameID = Assigned.GameID left join FCT_ShippingLines as AssignedLine on AssignedLine.ShippingLineID = Assigned.ShippingLineID and AssignedLine.GameID = Assigned.GameID left join FCT_Fleet as AssignedFleet on AssignedFleet.FleetID = Assigned.FleetID and AssignedFleet.GameID = Assigned.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShipClassID = ${this.selectedClassId} and FCT_Ship.Destroyed = 0`)
 
         return Object.freeze(items)
       }),

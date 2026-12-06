@@ -12,7 +12,6 @@
       <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
     </div>
     <div v-else-if="!read" class="px-4 py-2" data-standing-state><v-progress-linear indeterminate height="2" /></div>
-    <div v-else-if="!read.supported" class="px-4 py-3 caption text--secondary" data-standing-unsupported>{{ read.reason }}</div>
     <template v-else>
       <div v-if="!rows.length" class="px-4 py-3 caption text--secondary" data-standing-none>No fleet of the race holds a standing order.</div>
       <v-data-table v-else v-guide-anchor="'hauling.standing.table'" :headers="headers" :items="items" item-key="FleetID" :items-per-page.sync="standingTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense>
@@ -35,7 +34,6 @@
         </template>
         <template #[`item.payment`]="{ item }">
           <span v-if="item.payment === 'none'" data-standing-payment="none">Not paid<provenance-mark rule="hauling.contractPayment" /></span>
-          <span v-else-if="item.payment === 'unknown'" data-standing-payment="unknown">Not known<provenance-mark rule="hauling.contractPayment" /></span>
           <span v-else class="text--secondary">—</span>
         </template>
       </v-data-table>
@@ -75,7 +73,7 @@ export default {
   ],
   props: {
     read: {
-      type: Object,
+      type: Array,
       default: null,
     },
     state: {
@@ -96,10 +94,10 @@ export default {
   },
   computed: {
     ready() {
-      return !this.state.loading && !this.state.failed && Boolean(this.read) && this.read.supported
+      return !this.state.loading && !this.state.failed && Boolean(this.read)
     },
     rows() {
-      return this.read && this.read.supported ? standingRows(this.read.fleets, { lineFiltered: this.read.lineFiltered }).map((row) => ({ ...row, orderText: row.orders.map((order) => `${order.priority}. ${order.name}`).join('; ') })) : []
+      return this.ready ? standingRows(this.read).map((row) => ({ ...row, orderText: row.orders.map((order) => `${order.priority}. ${order.name}`).join('; ') })) : []
     },
     items() {
       return this.contractOnly ? this.rows.filter((row) => row.contract) : this.rows

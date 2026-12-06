@@ -610,15 +610,9 @@ const setProvenance = (set, fraction, assumptions = EMPTY_LIST) => {
   return assumptions.length ? markAllHypothetical(figures, assumptions) : figures
 }
 
-// A saved class's BP: the sum of the stored costs of its engines and tanks, unavailable and naming the component when any stored cost is missing, never counted as 0.
+// The stored costs of the engines and tanks mounted on this class.
 const savedCostResult = (shipClass) => {
   const parts = [...shipClass.engines, ...shipClass.tanks]
-  const missing = parts.filter((part) => !Number.isFinite(part.cost)).map((part) => `stored cost of ${part.name || 'a component'}`)
-
-  if (missing.length) {
-    return unavailable({ rule: 'design.savedPropulsionCost', units: 'BP', missing: unique([missing]) })
-  }
-
   return ofRule({ rule: 'design.savedPropulsionCost', value: sumBy(parts, (part) => part.cost * part.count), units: 'BP', inputs: { present: ['engine costs', 'tank costs'] } })
 }
 

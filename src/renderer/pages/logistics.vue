@@ -147,7 +147,7 @@
                 </template>
               </v-data-table>
               <fuel-reserves :key="`${GameID}-${RaceID}`" v-guide-anchor="'logistics.tankers.reserves'" @reserves="fuelReserves = $event" />
-              <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Damaged systems are read from the ship, and the ship's refuel mode is not read.<template v-if="versionNote"> {{ versionNote }}</template></div>
+              <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Damaged systems are read from the ship, and the ship's refuel mode is not read.</div>
             </template>
           </v-card>
 
@@ -155,7 +155,7 @@
             <div class="panel-head">
               <span>Sorium harvesters<provenance-mark rule="logistics.harvesterOutput" label /><provenance-mark rule="logistics.harvesterObtainable" /></span>
               <span class="d-flex align-center">
-                <v-chip small class="mr-3">{{ formulaVersion ? 'Rates follow the game\'s rules' : 'Rates are estimates' }}</v-chip>
+                <v-chip small class="mr-3">Rates follow the game's rules</v-chip>
                 <span class="caption text--secondary mr-2">Fits over</span>
                 <v-btn-toggle v-model="harvesterHorizon" v-guide-anchor="'logistics.harvesters.horizon'" mandatory dense>
                   <v-btn v-for="option in horizonOptions" :key="option.years" :value="option.years" small>{{ option.label }}</v-btn>
@@ -217,7 +217,7 @@
                 <span v-else class="text--secondary">—</span>
               </template>
             </v-data-table>
-            <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Where the race has not surveyed the deposit, output is unknown (—), not zero. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.<template v-if="versionNote"> {{ versionNote }}</template></div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Where the race has not surveyed the deposit, output is unknown (—), not zero. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.</div>
           </v-card>
 
           <harvester-sizing :key="`${GameID}-${RaceID}`" class="mt-3" :harvesters="harvesterYear.rows" :totals="fuelTotals" :horizon="harvesterHorizon" />
@@ -290,7 +290,7 @@
               <template #expanded-item="{ headers: columns, item }">
                 <td :colspan="columns.length" class="pa-3">
                   <maintenance-pool :location="item" :days="poolDays" :period="poolPeriod" />
-                  <forward-repair-sites :key="`repair-${GameID}-${RaceID}-${item.key}`" class="maintenance-location-repair" :location="item" :colonies="colonies" :version="formulaVersion" />
+                  <forward-repair-sites :key="`repair-${GameID}-${RaceID}-${item.key}`" class="maintenance-location-repair" :location="item" :colonies="colonies" />
                 </td>
               </template>
             </v-data-table>
@@ -375,7 +375,7 @@ import { linkTo, place as placeKey } from '../utilities/deep-links'
 import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { NO_OVERHAULS, loadGameOption } from '../utilities/game-options'
-import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, gateHarvesterRows, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
+import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
 import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
 import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
 import { fuelReserveOf } from '../utilities/resource-reserves'
@@ -384,7 +384,6 @@ import { wholeCapacity } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { sortNullLast, totalOf } from '../utilities/production'
 import { describeResultRuns, valueOrNull } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { MSP_HORIZONS, loadMspSupply, mspSupplyRows } from '../utilities/msp-supply'
 import { SUMMARY_COLUMNS, loadSummarySources, summaryRows } from '../utilities/empire-logistics'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
@@ -398,7 +397,6 @@ const INPUT_LABELS = {
   shipFuel: 'fuel on ships',
   navalAdmins: 'naval admin commands',
   populationProductionModifiers: 'production modifiers',
-  formulaVersion: 'the save\'s schema',
   mspSupply: 'the incoming minerals',
   fuelDonors: 'the fuel service of the ships',
   harvesterFleets: 'the fleets of the harvesters',
@@ -524,7 +522,7 @@ export default {
         return null
       }
 
-      return harvesterDrains(this.harvesterFleets, { version: this.formulaVersion })
+      return harvesterDrains(this.harvesterFleets)
     },
 
     // The player's fuel reserve that holds for each ship by its ID (its own, else its class's), null for a ship with none.
@@ -540,7 +538,7 @@ export default {
         return null
       }
 
-      return tankerReport(this.fuelDonors, { version: this.formulaVersion, reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready), reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount })
+      return tankerReport(this.fuelDonors, { reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready), reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount })
     },
 
     // The tanker table lists every ship that is designated a tanker, has a refuelling rate or mounts a transfer system.
@@ -559,7 +557,7 @@ export default {
         return null
       }
 
-      return mspSupplyRows({ colonies: this.colonies, sources: this.mspSupply, modifierOf: this.modifierOf, navalAdmins: this.navalAdmins, formulaVersion: this.formulaVersion, RaceID: this.RaceID, years: this.mspHorizon }).map((row) => ({ ...row, name: row.colony.PopName, place: this.place(row.colony) }))
+      return mspSupplyRows({ colonies: this.colonies, sources: this.mspSupply, modifierOf: this.modifierOf, navalAdmins: this.navalAdmins, RaceID: this.RaceID, years: this.mspHorizon }).map((row) => ({ ...row, name: row.colony.PopName, place: this.place(row.colony) }))
     },
 
     // The colony summary, null until the read is in: the rows of the game's Empire Logistics list in the chosen order.
@@ -603,7 +601,7 @@ export default {
     },
 
     harvesterRows() {
-      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: this.harvesterHorizon, version: this.formulaVersion, drains: this.harvesterDrainMap }).rows.map((row) => ({
+      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: this.harvesterHorizon, drains: this.harvesterDrainMap }).rows.map((row) => ({
         ...row,
         body: row.SystemBodyID ? (row.SystemBodyName ? `${row.SystemName} · ${row.SystemBodyName}` : systemBodyName(row, { Name: row.SystemName })) : `${row.SystemName}, deep space`,
         tanks: row.capacity > 0 ? row.Fuel / row.capacity : 0,
@@ -615,15 +613,11 @@ export default {
 
     // What the harvesters add within a year, for the fuel balance: the stock is made per year, so each is held to the room it can fill, its own tanks or, for one drained into its fleet, the tanks it feeds; and the full rate, held to the deposits alone.
     harvesterYear() {
-      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: 1, version: this.formulaVersion, drains: this.harvesterDrainMap })
+      return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: 1, drains: this.harvesterDrainMap })
     },
 
     horizonLabel() {
       return HARVESTER_HORIZONS.find((option) => option.years === this.harvesterHorizon).label
-    },
-
-    versionNote() {
-      return this.formulaVersion ? '' : 'The save does not state which game rules it was played under, so the rules are not verified against the save and every figure is an estimate.'
     },
 
     burnRows() {
@@ -636,8 +630,8 @@ export default {
 
     fuelTotals() {
       const colonyStock = columnTotal('logistics.fuelStock', this.colonies, 'FuelStockpile', 'the colony\'s fuel stockpile', ['colony', 'colonies'])
-      const tankerStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => row.FuelTanker), 'Fuel', 'the fuel aboard', ['tanker', 'tankers'], [], 'FuelUnknown')
-      const shipStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => !row.FuelTanker), 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown')
+      const tankerStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => row.FuelTanker), 'Fuel', 'the fuel aboard', ['tanker', 'tankers'])
+      const shipStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => !row.FuelTanker), 'Fuel', 'the fuel aboard', ['ship', 'ships'])
       const stockResult = totalOf('logistics.fuelStock', [colonyStock.result, tankerStock.result, shipStock.result], ['stock', 'stocks']).result
       const colonies = colonyStock.value
       const tankers = tankerStock.value
@@ -744,21 +738,20 @@ export default {
       return this.showIdleLocations ? this.locations : this.locations.filter((location) => location.tons > 0 || location.tons === null || location.supply > 0 || location.supplyUnknown > 0)
     },
 
-    // The supply ships' fleets, a fleet with a ship the save does not describe with no figure (null).
+    // Spare supplies aboard the supply ships, grouped by fleet.
     supplyFleets() {
       const fleets = new Map()
 
       this.maintenanceShips.forEach((ship) => {
         const figures = shipFigures(ship)
-        const fleet = fleets.get(ship.FleetID) || { FleetID: ship.FleetID, FleetName: ship.FleetName, SystemName: ship.SystemName, SupplyShips: 0, SupplyMSP: 0, SupplyUnknown: 0 }
+        const fleet = fleets.get(ship.FleetID) || { FleetID: ship.FleetID, FleetName: ship.FleetName, SystemName: ship.SystemName, SupplyShips: 0, SupplyMSP: 0 }
 
         fleet.SupplyShips += figures.designated === true ? 1 : 0
         fleet.SupplyMSP += figures.SupplyAboveMinimum
-        fleet.SupplyUnknown += figures.SupplyUnknown
         fleets.set(ship.FleetID, fleet)
       })
 
-      return [...fleets.values()].filter((fleet) => fleet.SupplyMSP >= 1 || fleet.SupplyUnknown > 0).map((fleet) => ({ ...fleet, SupplyMSP: fleet.SupplyUnknown > 0 ? null : fleet.SupplyMSP, place: fleet.SystemName || 'Unknown system' })).sort((a, b) => (b.SupplyMSP ?? -1) - (a.SupplyMSP ?? -1))
+      return [...fleets.values()].filter((fleet) => fleet.SupplyMSP >= 1).map((fleet) => ({ ...fleet, place: fleet.SystemName || 'Unknown system' })).sort((a, b) => b.SupplyMSP - a.SupplyMSP)
     },
 
     supplyTotal() {
@@ -1072,26 +1065,13 @@ export default {
     // The race's harvesters: the undamaged modules and tank capacity (class components less the first damage row of each component), the gas giant or super-Jovian at the fleet's coordinates (the first body within 1 unit on both axes), and its deposit only where the race has surveyed the body. A class whose component rows are missing gives unknown modules or capacity (null).
     harvesters: {
       get: tracked('harvesters', async function () {
-        const blocked = this.blockedBonuses
-
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
-        return await this.database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_Fleet.SystemID, FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.Fuel, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.Harvesters end as Harvesters, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.ClassHarvesters end as ClassHarvesters, case when VIR_Parts.TankRows > 0 then VIR_Parts.FuelCapacity when FCT_ShipClass.FuelCapacity > 0 then null else 0 end as FuelCapacity, FCT_Race.FuelProduction, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyTypeID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, case when FCT_SystemBodySurveys.SystemBodyID is null then 0 else 1 end as Surveyed, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Amount, 0) end as SoriumAmount, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Accessibility, 0) end as SoriumAccessibility, coalesce(VIR_Commander.BonusValue, 1) as MiningBonus from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID left join (select VIR_Ship.ShipID, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then 1 else 0 end) as HarvesterRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent else 0 end) as ClassHarvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0) else 0 end) as Harvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then 1 else 0 end) as TankRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then (FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0)) * FCT_ShipDesignComponents.ComponentValue else 0 end) as FuelCapacity from FCT_Ship as VIR_Ship inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = VIR_Ship.ShipClassID and FCT_ClassComponent.GameID = VIR_Ship.GameID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID in (3, 32) left join (select FCT_DamagedComponent.ShipID, FCT_DamagedComponent.ComponentID, FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.rowid in (select min(VIR_First.rowid) from FCT_DamagedComponent as VIR_First where VIR_First.GameID = ${this.GameID} group by VIR_First.ShipID, VIR_First.ComponentID)) as VIR_Damage on VIR_Damage.ShipID = VIR_Ship.ShipID and VIR_Damage.ComponentID = FCT_ClassComponent.ComponentID where VIR_Ship.GameID = ${this.GameID} and VIR_Ship.RaceID = ${this.RaceID} and VIR_Ship.ShippingLineID = 0 and VIR_Ship.ShipClassID in (select VIR_Harvester.ClassID from FCT_ClassComponent as VIR_Harvester inner join FCT_ShipDesignComponents as VIR_Type on VIR_Type.SDComponentID = VIR_Harvester.ComponentID and VIR_Type.ComponentTypeID = 32 where VIR_Harvester.GameID = ${this.GameID}) group by VIR_Ship.ShipID) as VIR_Parts on VIR_Parts.ShipID = FCT_Ship.ShipID left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = (select VIR_Body.SystemBodyID from FCT_SystemBody as VIR_Body where VIR_Body.GameID = FCT_Ship.GameID and VIR_Body.BodyTypeID in (4, 5) and abs(VIR_Body.Xcor - FCT_Fleet.Xcor) < 1 and abs(VIR_Body.Ycor - FCT_Fleet.Ycor) < 1 order by VIR_Body.SystemBodyID limit 1) left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Ship.RaceID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = FCT_Ship.RaceID and FCT_SystemBodySurveys.GameID = FCT_Ship.GameID left join FCT_MineralDeposit on FCT_MineralDeposit.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_MineralDeposit.MaterialID = 8 and FCT_MineralDeposit.GameID = FCT_Ship.GameID left join (select FCT_Commander.CommandID, FCT_CommanderBonuses.BonusValue from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = 6 where FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 1) as VIR_Commander on VIR_Commander.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Harvesters > 0 or VIR_Parts.HarvesterRows > 0) order by FCT_Fleet.FleetName, FCT_Ship.ShipName`).then(([items]) => gateHarvesterRows(items, blocked))
+        return await this.database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_Fleet.SystemID, FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.Fuel, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.Harvesters end as Harvesters, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.ClassHarvesters end as ClassHarvesters, case when VIR_Parts.TankRows > 0 then VIR_Parts.FuelCapacity when FCT_ShipClass.FuelCapacity > 0 then null else 0 end as FuelCapacity, FCT_Race.FuelProduction, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyTypeID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, case when FCT_SystemBodySurveys.SystemBodyID is null then 0 else 1 end as Surveyed, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Amount, 0) end as SoriumAmount, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Accessibility, 0) end as SoriumAccessibility, coalesce(VIR_Commander.BonusValue, 1) as MiningBonus from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID left join (select VIR_Ship.ShipID, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then 1 else 0 end) as HarvesterRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent else 0 end) as ClassHarvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0) else 0 end) as Harvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then 1 else 0 end) as TankRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then (FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0)) * FCT_ShipDesignComponents.ComponentValue else 0 end) as FuelCapacity from FCT_Ship as VIR_Ship inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = VIR_Ship.ShipClassID and FCT_ClassComponent.GameID = VIR_Ship.GameID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID in (3, 32) left join (select FCT_DamagedComponent.ShipID, FCT_DamagedComponent.ComponentID, FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.rowid in (select min(VIR_First.rowid) from FCT_DamagedComponent as VIR_First where VIR_First.GameID = ${this.GameID} group by VIR_First.ShipID, VIR_First.ComponentID)) as VIR_Damage on VIR_Damage.ShipID = VIR_Ship.ShipID and VIR_Damage.ComponentID = FCT_ClassComponent.ComponentID where VIR_Ship.GameID = ${this.GameID} and VIR_Ship.RaceID = ${this.RaceID} and VIR_Ship.ShippingLineID = 0 and VIR_Ship.ShipClassID in (select VIR_Harvester.ClassID from FCT_ClassComponent as VIR_Harvester inner join FCT_ShipDesignComponents as VIR_Type on VIR_Type.SDComponentID = VIR_Harvester.ComponentID and VIR_Type.ComponentTypeID = 32 where VIR_Harvester.GameID = ${this.GameID}) group by VIR_Ship.ShipID) as VIR_Parts on VIR_Parts.ShipID = FCT_Ship.ShipID left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = (select VIR_Body.SystemBodyID from FCT_SystemBody as VIR_Body where VIR_Body.GameID = FCT_Ship.GameID and VIR_Body.BodyTypeID in (4, 5) and abs(VIR_Body.Xcor - FCT_Fleet.Xcor) < 1 and abs(VIR_Body.Ycor - FCT_Fleet.Ycor) < 1 order by VIR_Body.SystemBodyID limit 1) left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Ship.RaceID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = FCT_Ship.RaceID and FCT_SystemBodySurveys.GameID = FCT_Ship.GameID left join FCT_MineralDeposit on FCT_MineralDeposit.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_MineralDeposit.MaterialID = 8 and FCT_MineralDeposit.GameID = FCT_Ship.GameID left join (select FCT_Commander.CommandID, FCT_CommanderBonuses.BonusValue from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = 6 where FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 1) as VIR_Commander on VIR_Commander.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Harvesters > 0 or VIR_Parts.HarvesterRows > 0) order by FCT_Fleet.FleetName, FCT_Ship.ShipName`).then(([items]) => items)
       }),
       default: [],
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     // Per class with engines and tanks (docked craft aside): ships moving in the last increment, and the sum of each ship's lifetime duty cycle (distance / (age x top speed), age at least a quarter year).
     burn: {
@@ -1110,7 +1090,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_ShipClass.FuelTanker, count(*) as Ships, sum(FCT_Ship.Fuel) as Fuel, sum(case when FCT_Ship.Fuel is null then 1 else 0 end) as FuelUnknown from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.FuelCapacity > 0 group by FCT_ShipClass.FuelTanker`).then(([items]) => items)
+        return await this.database.query(`select FCT_ShipClass.FuelTanker, count(*) as Ships, sum(FCT_Ship.Fuel) as Fuel from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.FuelCapacity > 0 group by FCT_ShipClass.FuelTanker`).then(([items]) => items)
       }),
       default: [],
     },
@@ -1143,9 +1123,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/logistics')
-
-        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 6, share: 'Industrial', ranks, blocked })
+        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 6, share: 'Industrial' })
       }),
       default: {},
     },
@@ -1153,13 +1131,12 @@ export default {
     mspSupply: {
       get: tracked('mspSupply', async function () {
         const { database, GameID, RaceID } = this
-        const blocked = this.blockedBonuses
 
         if (!database || !GameID || !RaceID) {
           return null
         }
 
-        return await loadMspSupply(database, { GameID, RaceID, blocked })
+        return await loadMspSupply(database, { GameID, RaceID })
       }),
       default: null,
     },

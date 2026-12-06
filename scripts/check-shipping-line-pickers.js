@@ -3,9 +3,9 @@
 
   bun scripts/check-shipping-line-pickers.js [--no-mutations] [--no-saves]
 
-  The pickers are read from the real page and component, loaded from source and run against two played saves (read-only; a save that is not there is skipped). What the pickers must offer is worked out here from the save through SQL: the classes by a shipping line's row (FCT_ShippingLines) that the class names, the engines by the flag of the design (FCT_ShipDesignComponents.ShippingLineSystem), the race's own commercial classes and engines by their absence from both. A class or engine already held (a Propulsion target, an engine, a manifest plan) stays among the items and is not changed. A save without the column says nothing, so nothing is left out.
+  The pickers are read from the real page and component, loaded from source and run against two played saves (read-only; a save that is not there is skipped). What the pickers must offer is worked out here from the save through SQL: the classes by a shipping line's row (FCT_ShippingLines) that the class names, the engines by the flag of the design (FCT_ShipDesignComponents.ShippingLineSystem), the race's own commercial classes and engines by their absence from both. A class or engine already held (a Propulsion target, an engine, a manifest plan) stays among the items and is not changed.
 
-  Each planted fault in the utility must fail a check it names: a filter by the Commercial column, a filter that ignores the flag of the engines, a held choice that is dropped, an unknown that hides. Exit code 1 when a check fails.
+  Each planted fault in the utility must fail a check it names: a filter by the Commercial column, a filter that ignores the flag of the engines, a held choice that is dropped. Exit code 1 when a check fails.
 */
 const fs = require('fs')
 const path = require('path')
@@ -143,28 +143,6 @@ const checksOf = (pages, universe) => {
   })
 
   list.push({
-    id: 'unknown-column',
-    group: 'unknown-column',
-    name: 'a save without the column leaves nothing out: the read says null and the pickers offer every class and engine',
-    run: async () => {
-      const bare = databaseOf(null, { memory: true })
-
-      try {
-        await bare.run('create table FCT_ShipClass (ShipClassID integer, GameID integer, RaceID integer, ClassName text, Obsolete integer, Commercial integer); create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, GameID integer, Name text); insert into FCT_ShipClass values (1, 5, 7, \'Alpha\', 0, 1), (2, 5, 7, \'Beta\', 0, 1)')
-
-        const module = await loadModule(UTILITY, { sources: pages.sources })
-        const read = await module.loadShippingLineDesigns(bare, { GameID: 5, RaceID: 7 })
-        const items = [{ id: 1, text: 'Alpha' }, { id: 2, text: 'Beta' }]
-
-        assert.deepEqual(read, { classIds: null, engineIds: null })
-        assert.deepEqual(module.withoutShippingLines(items, read.classIds, { idOf: (item) => item.id }), items)
-      } finally {
-        bare.close()
-      }
-    },
-  })
-
-  list.push({
     id: 'engine-read',
     group: 'engine-read',
     name: 'the engine read takes the flagged engines of the game and the catalogue, whatever the flag is stored as, and no other game\'s or type',
@@ -200,7 +178,6 @@ const FAULTS = [
   { name: 'the engines\' flag is ignored', from: 'filter((row) => toBoolean(row.ShippingLineSystem))', to: 'filter((row) => row.ShippingLineSystem === 3)', fails: ['engines', 'held-engine'] },
   { name: 'the engines of every game are read', from: '(FCT_ShipDesignComponents.GameID = :GameID or FCT_ShipDesignComponents.GameID = 0) and ', to: '', fails: ['engine-read'] },
   { name: 'a held choice is dropped', from: 'held.includes(idOf(item)) ? [mark(item)] : []', to: '[]', fails: ['held-class', 'held-engine'] },
-  { name: 'a save that does not say hides every design', from: 'if (!ids) {\n    return items', to: 'if (!ids) {\n    return []', fails: ['unknown-column'] },
 ]
 
 let checks = 0

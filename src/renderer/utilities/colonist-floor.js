@@ -22,7 +22,7 @@ const SERVICE_CAP_POPULATION = 1000 * 0.7 ** 4
 const COLONIST_ROLES = Object.freeze({ 0: 'destination', 1: 'source', 2: 'stable' })
 const IMPERIAL_STATUS = 1
 
-export const NO_COLONIST_SOURCES = Object.freeze({ rows: Object.freeze([]), problems: Object.freeze([]) })
+export const NO_COLONIST_SOURCES = Object.freeze({ rows: Object.freeze([]) })
 
 registerRule({
   id: 'colonistFloor.staffing',
@@ -102,10 +102,6 @@ registerRule({
 })
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
-
-const numberOrNull = (value) => (finite(value) ? value : null)
-
-const flagOrNull = (value) => (value === 0 || value === 1 ? value : null)
 
 // A figure the player typed, in millions of people: { value, state }, `state` 'blank' (nothing typed: not known), 'ok' (a number of at least 0) or 'invalid'.
 export const parseAmount = (text) => {
@@ -270,17 +266,17 @@ export const committedResult = ({ workers, cost, committed, floor, batch }) => {
   })
 }
 
-// The colony's role and whether shipping lines may load from it. The stored marker is 0 a destination, 1 a source, 2 stable. `row` is the colony's row of `loadColonistSources` (undefined: the read has no row for it) and `read` says whether the read could run at all.
-export const sourceResult = ({ row, read = true }) => {
+// The colony's role and whether shipping lines may load from it. The stored marker is 0 a destination, 1 a source, 2 stable. `row` is the colony's row of `loadColonistSources` (undefined: the read has no row for it).
+export const sourceResult = ({ row }) => {
   const rule = 'colonistFloor.source'
 
   if (!row) {
-    return unavailable({ rule, missing: [read ? 'the colony\'s row in the colonist source read' : 'the colonist source read'] })
+    return unavailable({ rule, missing: ['the colony\'s row in the colonist source read'] })
   }
 
   const role = Object.prototype.hasOwnProperty.call(COLONIST_ROLES, row.ColonistDestination) ? COLONIST_ROLES[row.ColonistDestination] : null
-  const imperial = row.PoliticalStatus === null ? null : row.PoliticalStatus === IMPERIAL_STATUS
-  const unrestricted = row.MilitaryRestrictedColony === null ? null : row.MilitaryRestrictedColony === 0
+  const imperial = row.PoliticalStatus === IMPERIAL_STATUS
+  const unrestricted = row.MilitaryRestrictedColony === 0
   const checks = [
     { name: 'the colony\'s colonist marker', ok: role === null ? null : role === 'source', reason: 'the colony is not marked a source of colonists' },
     { name: 'the colony\'s political status', ok: imperial, reason: 'the colony is not an imperial population' },
@@ -297,26 +293,22 @@ export const sourceResult = ({ row, read = true }) => {
   return ofRule({ rule, value: { role, eligible: refused.length === 0, reasons: refused.map((check) => check.reason) }, inputs: { present, missing: unknown.map((check) => check.name) } })
 }
 
-// The colony's emigrant pool as stored, and the ceiling it could refill to at the current pressure and after the batch: { stored, pressure, ceiling, ceilingAfter } in millions, a figure the save lacks as null. Unavailable when the pool itself is null or the colony has no row.
-export const poolResult = ({ row, population, batch, read = true }) => {
+// The colony's emigrant pool as stored, and the ceiling it could refill to at the current pressure and after the batch: { stored, pressure, ceiling, ceilingAfter } in millions.
+export const poolResult = ({ row, population, batch }) => {
   const rule = 'colonistFloor.pool'
 
   if (!row) {
-    return unavailable({ rule, missing: [read ? 'the colony\'s row in the colonist source read' : 'the colonist source read'] })
-  }
-
-  if (row.AvailableColonists === null) {
-    return unavailable({ rule, missing: ['the colony\'s emigrant pool'], present: row.ColonizationPressure === null ? [] : ['the colony\'s colonization pressure'] })
+    return unavailable({ rule, missing: ['the colony\'s row in the colonist source read'] })
   }
 
   const pressure = row.ColonizationPressure
-  const known = pressure !== null && finite(population)
+  const known = finite(population)
   const usable = batch.state === 'ok' && finite(population) && batch.value <= population + EPSILON
 
   return ofRule({
     rule,
     value: { stored: row.AvailableColonists, pressure, ceiling: known ? (pressure / 100) * population : null, ceilingAfter: known && usable ? (pressure / 100) * Math.max(0, population - batch.value) : null },
-    inputs: { present: ['the colony\'s emigrant pool', ...(known ? ['the colony\'s colonization pressure'] : [])], missing: known ? [] : ['the colony\'s colonization pressure'] },
+    inputs: { present: ['the colony\'s emigrant pool', 'the colony\'s colonization pressure'], missing: known ? [] : ['the colony\'s population'] },
   })
 }
 
@@ -350,11 +342,10 @@ export const assessColony = ({ populationId, workers, cost, committed = null, so
   const parsedFloor = parseAmount(floor)
   const parsedBatch = parseAmount(batch)
   const row = sources.rows.find((candidate) => candidate.PopulationID === populationId)
-  const read = sources.read !== false
   const staffing = staffingResult({ workers, cost })
   const population = staffing.value ? staffing.value.population : null
-  const source = sourceResult({ row, read })
-  const pool = poolResult({ row, population, batch: parsedBatch, read })
+  const source = sourceResult({ row })
+  const pool = poolResult({ row, population, batch: parsedBatch })
 
   return {
     floor: parsedFloor,
@@ -370,30 +361,9 @@ export const assessColony = ({ populationId, workers, cost, committed = null, so
   }
 }
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-const hasAll = (columns, names) => names.every((name) => columns.has(name))
-
-const FIELDS = ['ColonistDestination', 'PoliticalStatus', 'MilitaryRestrictedColony', 'AvailableColonists', 'ColonizationPressure']
-
-// The race's colonist source fields, one row per colony: { rows: [{ PopulationID, ColonistDestination, PoliticalStatus, MilitaryRestrictedColony, AvailableColonists, ColonizationPressure }], problems: [text], read }. A column the save lacks reads as null (not known, never 0) and is named in `problems`; a save without the population table's keys has no rows and `read` false.
+// The race's colonist source fields, one row per colony.
 export const loadColonistSources = async (database, { GameID, RaceID }) => {
-  const columns = await columnsOf(database, 'FCT_Population')
+  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.ColonistDestination, FCT_Population.PoliticalStatus, FCT_Population.MilitaryRestrictedColony, FCT_Population.AvailableColonists, FCT_Population.ColonizationPressure from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopulationID`)
 
-  if (!hasAll(columns, ['PopulationID', 'GameID', 'RaceID'])) {
-    return { rows: [], problems: ['The save lacks the ID, game and race of the colonies, so no colonist source field could be read'], read: false }
-  }
-
-  const select = FIELDS.map((name) => (columns.has(name) ? `FCT_Population.${name} as ${name}` : `null as ${name}`)).join(', ')
-  const [rows] = await database.query(`select FCT_Population.PopulationID, ${select} from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopulationID`)
-
-  return {
-    rows: rows.map((row) => ({ PopulationID: row.PopulationID, ColonistDestination: numberOrNull(row.ColonistDestination), PoliticalStatus: numberOrNull(row.PoliticalStatus), MilitaryRestrictedColony: flagOrNull(row.MilitaryRestrictedColony), AvailableColonists: numberOrNull(row.AvailableColonists), ColonizationPressure: numberOrNull(row.ColonizationPressure) })),
-    problems: FIELDS.filter((name) => !columns.has(name)).map((name) => `the colony's ${name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()} is not in this save`),
-    read: true,
-  }
+  return { rows }
 }

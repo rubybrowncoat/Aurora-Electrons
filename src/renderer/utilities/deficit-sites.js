@@ -4,7 +4,7 @@ import { transitEstimator, normaliseSpeed } from './colony-transit'
 import { loadLagrangePoints, loadTransitClasses } from './colonization-data'
 import { loadJumpPoints } from './jump-graph'
 import { buildDaysResult, mineRequirements } from './mine-bootstrap'
-import { columnsOf, gaps, hasAll, loadBootstrapColonies, loadBootstrapProjects, loadMineTypes, selectedColumns } from './mine-bootstrap-data'
+import { loadBootstrapColonies, loadBootstrapProjects, loadMineTypes } from './mine-bootstrap-data'
 import { depositForecastResult, miningSum, surfaceRateResult } from './mineral-outlook'
 import { depositForecast, depositStateAt } from './minerals'
 import { combine, failureWords, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
@@ -133,25 +133,18 @@ export const normaliseCount = (value) => {
 
 const SOURCE_NAMES = { jumps: 'the charted jump points', lagrange: 'the Lagrange points', classes: 'the ship classes', types: 'the mine types', colonies: 'the colonies\' places', projects: 'the running projects', race: 'the race\'s mine production' }
 
-export const NO_SITE_DEPOSITS = Object.freeze({ deposits: Object.freeze([]), problems: Object.freeze([]) })
+export const NO_SITE_DEPOSITS = Object.freeze({ deposits: Object.freeze([]) })
 
-// The deposits of the bodies the race has surveyed, with the body's place, radiation and name parts, how many colonies of the race stand on the body (`OwnColonies`) and how many known alien colonies do (`AlienColonies`, null when the save does not say): { deposits, problems }. A body the race has not surveyed gives no row, so nothing hidden from the race is read or counted. A save without the survey table gives no deposit, naming what it lacks; a column the save lacks reads as null (unknown), never as 0.
+// The deposits of the bodies the race has surveyed, with the body's place, radiation and name parts, how many colonies of the race stand on the body (`OwnColonies`) and how many known alien colonies do (`AlienColonies`, null when the save does not say): { deposits }. A body the race has not surveyed gives no row, so nothing hidden from the race is read or counted.
 export const loadSiteDeposits = async (database, { GameID, RaceID }) => {
-  const [deposit, surveys, body, system, star, name, alien, population] = await Promise.all(['FCT_MineralDeposit', 'FCT_SystemBodySurveys', 'FCT_SystemBody', 'FCT_RaceSysSurvey', 'FCT_Star', 'FCT_SystemBodyName', 'FCT_AlienPopulation', 'FCT_Population'].map((table) => columnsOf(database, table)))
-  const lacking = [...gaps('FCT_MineralDeposit', deposit, ['GameID', 'SystemBodyID', 'MaterialID']), ...gaps('FCT_SystemBodySurveys', surveys, ['SystemBodyID', 'RaceID']), ...gaps('FCT_SystemBody', body, ['GameID', 'SystemBodyID', 'SystemID']), ...gaps('FCT_RaceSysSurvey', system, ['GameID', 'SystemID', 'RaceID'])]
+  const alienCount = `(select count(*) from FCT_AlienPopulation inner join FCT_Population as VIR_Alien on VIR_Alien.PopulationID = FCT_AlienPopulation.PopulationID where FCT_AlienPopulation.GameID = ${GameID} and FCT_AlienPopulation.ViewingRaceID = ${RaceID} and VIR_Alien.SystemBodyID = FCT_MineralDeposit.SystemBodyID)`
+  const ownCount = `(select count(*) from FCT_Population as VIR_Own where VIR_Own.GameID = ${GameID} and VIR_Own.RaceID = ${RaceID} and VIR_Own.SystemBodyID = FCT_MineralDeposit.SystemBodyID)`
+  const surveyed = `select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.RaceID = ${RaceID} and FCT_SystemBodySurveys.GameID = ${GameID}`
+  const starJoin = 'left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID'
+  const nameJoin = `left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}`
+  const [rows] = await database.query(`select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.RadiationLevel, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, 1 as Surveyed, ${alienCount} as AlienColonies, ${ownCount} as OwnColonies from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_MineralDeposit.GameID ${starJoin} ${nameJoin} where FCT_MineralDeposit.GameID = ${GameID} and FCT_MineralDeposit.SystemBodyID in (${surveyed})`)
 
-  if (lacking.length) {
-    return { deposits: [], problems: [`the save lacks ${lacking.join(', ')}, so no deposit can be shown as surveyed`] }
-  }
-
-  const alienCount = hasAll(alien, ['GameID', 'PopulationID', 'ViewingRaceID']) && hasAll(population, ['PopulationID', 'SystemBodyID']) ? `(select count(*) from FCT_AlienPopulation inner join FCT_Population as VIR_Alien on VIR_Alien.PopulationID = FCT_AlienPopulation.PopulationID where FCT_AlienPopulation.GameID = ${GameID} and FCT_AlienPopulation.ViewingRaceID = ${RaceID} and VIR_Alien.SystemBodyID = FCT_MineralDeposit.SystemBodyID)` : 'null'
-  const ownCount = hasAll(population, ['GameID', 'RaceID', 'SystemBodyID']) ? `(select count(*) from FCT_Population as VIR_Own where VIR_Own.GameID = ${GameID} and VIR_Own.RaceID = ${RaceID} and VIR_Own.SystemBodyID = FCT_MineralDeposit.SystemBodyID)` : 'null'
-  const surveyed = `select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.RaceID = ${RaceID}${surveys.has('GameID') ? ` and FCT_SystemBodySurveys.GameID = ${GameID}` : ''}`
-  const starJoin = hasAll(star, ['StarID', 'ComponentNumber']) && body.has('StarID') ? 'left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID' : ''
-  const nameJoin = hasAll(name, ['SystemBodyID', 'RaceID', 'Name']) ? `left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}` : ''
-  const [rows] = await database.query(`select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, ${selectedColumns('FCT_MineralDeposit', deposit, ['Amount', 'Accessibility', 'HalfOriginalAmount', 'OriginalAcc'])}, FCT_SystemBody.SystemID, ${selectedColumns('FCT_SystemBody', body, ['Xcor', 'Ycor', 'RadiationLevel', 'BodyClass', 'PlanetNumber', 'OrbitNumber'])}, ${system.has('Name') ? 'FCT_RaceSysSurvey.Name' : 'null'} as SystemName, ${starJoin ? 'FCT_Star.ComponentNumber' : 'null'} as ComponentNumber, ${nameJoin ? 'FCT_SystemBodyName.Name' : 'null'} as SystemBodyName, 1 as Surveyed, ${alienCount} as AlienColonies, ${ownCount} as OwnColonies from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_MineralDeposit.GameID ${starJoin} ${nameJoin} where FCT_MineralDeposit.GameID = ${GameID} and FCT_MineralDeposit.SystemBodyID in (${surveyed})`)
-
-  return { deposits: Object.freeze(rows.map((row) => Object.freeze(row))), problems: [] }
+  return { deposits: Object.freeze(rows.map((row) => Object.freeze(row))) }
 }
 
 // The mine types with the mining value of one installation (`Mining`, null when the save lacks it).
@@ -170,13 +163,7 @@ const loadMiningTypes = async (database, ids) => {
 
 // The ship classes the race has ships of that move, each with its cargo capacity (`CargoCapacity`, null where the save does not say), for the choice of a representative carrier.
 const loadCarrierClasses = async (database, { GameID, RaceID }) => {
-  const [classes, columns] = await Promise.all([loadTransitClasses(database, { GameID, RaceID }), columnsOf(database, 'FCT_ShipClass')])
-
-  if (!hasAll(columns, ['ShipClassID', 'CargoCapacity', 'GameID', 'RaceID'])) {
-    return classes.map((shipClass) => ({ ...shipClass, CargoCapacity: null }))
-  }
-
-  const [rows] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.CargoCapacity from FCT_ShipClass where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID}`)
+  const [classes, [rows]] = await Promise.all([loadTransitClasses(database, { GameID, RaceID }), database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.CargoCapacity from FCT_ShipClass where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID}`)])
   const capacities = new Map(rows.map((row) => [row.ShipClassID, row.CargoCapacity]))
 
   return classes.map((shipClass) => ({ ...shipClass, CargoCapacity: capacities.has(shipClass.ShipClassID) ? capacities.get(shipClass.ShipClassID) : null }))
@@ -184,12 +171,6 @@ const loadCarrierClasses = async (database, { GameID, RaceID }) => {
 
 // The race's mine production a mine equivalent a year at accessibility 1 (`MineProduction`, null where the save does not say).
 const loadMineProduction = async (database, { GameID, RaceID }) => {
-  const columns = await columnsOf(database, 'FCT_Race')
-
-  if (!hasAll(columns, ['GameID', 'RaceID', 'MineProduction'])) {
-    return { MineProduction: null }
-  }
-
   const [[row]] = await database.query(`select FCT_Race.MineProduction from FCT_Race where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
 
   return { MineProduction: row && isNumber(row.MineProduction) ? row.MineProduction : null }
@@ -223,7 +204,7 @@ export const loadDeploymentSources = async (database, { GameID, RaceID }) => {
   return { jumpPoints, lagrangePoints, classes, types, colonies, projects, race, problems }
 }
 
-// The deposits of one mineral a mine could work: those on a body the race has surveyed (`Surveyed` 1; anything else, a null included, is not shown), not exhausted (an amount of 0 or less; a deposit whose amount the save does not say stays, its depletion unknown) and not under a known alien colony. Returns { sites, excluded: { unsurveyed, exhausted, alienHeld } }.
+// The deposits of one mineral a mine could work: those on a body the race has surveyed (`Surveyed` 1; anything else, a null included, is not shown), not exhausted (an amount of 0 or less) and not under a known alien colony. Returns { sites, excluded: { unsurveyed, exhausted, alienHeld } }.
 export const candidatesOf = ({ deposits, materialId }) => {
   const excluded = { unsurveyed: 0, exhausted: 0, alienHeld: 0 }
   const sites = []
@@ -233,7 +214,7 @@ export const candidatesOf = ({ deposits, materialId }) => {
       excluded.unsurveyed += 1
     } else if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {
       excluded.alienHeld += 1
-    } else if (isNumber(deposit.Amount) && deposit.Amount <= 0) {
+    } else if (deposit.Amount <= 0) {
       excluded.exhausted += 1
     } else {
       sites.push(deposit)
@@ -322,12 +303,12 @@ const newExtraction = ({ site, type, count, race }) => {
 
   const equivalents = type.Mining * count
   const manned = type.Workers > 0
-  const row = { ManualMineCount: manned ? equivalents : 0, ManualMineTerms: manned ? JSON.stringify([[count, type.Mining]]) : null, AutomatedMineCount: manned ? 0 : equivalents, AutomatedMineTerms: manned ? null : JSON.stringify([[count, type.Mining]]), CivilianMineCount: 0, MineProduction: race.MineProduction, Accessibility: site.Accessibility, GovernorBonus: 1, SectorBonus: 1, Efficiency: 1, StabilityModifier: 1, PoliticalModifier: 1, RadiationModifier: isNumber(site.RadiationLevel) ? 1 - site.RadiationLevel / 10000 : null }
+  const row = { ManualMineCount: manned ? equivalents : 0, ManualMineTerms: manned ? JSON.stringify([[count, type.Mining]]) : null, AutomatedMineCount: manned ? 0 : equivalents, AutomatedMineTerms: manned ? null : JSON.stringify([[count, type.Mining]]), CivilianMineCount: 0, MineProduction: race.MineProduction, Accessibility: site.Accessibility, GovernorBonus: 1, SectorBonus: 1, Efficiency: 1, StabilityModifier: 1, PoliticalModifier: 1, RadiationModifier: 1 - site.RadiationLevel / 10000 }
 
   return combine({ rule: 'deficitSites.extraction', parts: { rate: surfaceRateResult(row, false) }, compute: ({ rate }) => rate, units: 't/yr' })
 }
 
-const depositResult = (value, column) => (isNumber(value) ? ofRule({ rule: 'deficitSites.deposit', value, inputs: { present: [column] } }) : unavailable({ rule: 'deficitSites.deposit', missing: [column] }))
+const depositResult = (value, column) => ofRule({ rule: 'deficitSites.deposit', value, inputs: { present: [column] } })
 
 // The years until a deposit has given `load` at `rate` (t/yr at its accessibility now): the cumulative output of the shared decline model, exact while the output is flat and found by halving the interval once the accessibility falls. Null for a deposit that gives nothing or holds less than the load.
 const yearsToDig = (site, rate, load) => {
@@ -364,7 +345,7 @@ const firstLoadOf = ({ extraction, load, site }) => {
 
   if (isAvailable(extraction) && !(extraction.value > 0)) {
     return unavailable({ rule, missing: ['an extraction above 0 (nothing is dug at the site)'], units: 'days' })
-  } else if (isAvailable(load) && isNumber(site.Amount) && site.Amount < load.value) {
+  } else if (isAvailable(load) && site.Amount < load.value) {
     return unavailable({ rule, missing: [`a deposit that holds a full load (${site.Amount} t left, ${load.value} t a trip)`], units: 'days' })
   }
 
@@ -436,7 +417,7 @@ export const rankSites = ({ candidates, mined = new Map(), destination = null, b
     const forecast = depositForecastResult(site, extraction)
     const idle = isAvailable(forecast) && forecast.value.idle
     const depletion = idle ? unavailable({ rule: 'deficitSites.depletion', missing: ['a deposit the mines work (nothing is dug at the site, so it is not emptied)'], units: 'days' }) : combine({ rule: 'deficitSites.depletion', parts: { forecast, deployment }, compute: (values) => values.deployment + values.forecast.yearsToDepletion * DAYS_PER_YEAR, units: 'days' })
-    const exhausts = state === 'delivering' ? false : isAvailable(load) && isNumber(site.Amount) ? site.Amount < load.value : null
+    const exhausts = state === 'delivering' ? false : isAvailable(load) ? site.Amount < load.value : null
     const notes = []
 
     if (state === 'new' && site.OwnColonies === 0) {

@@ -1,7 +1,7 @@
 // What stabilising a Lagrange point takes and which figures of the Lagrange page are counted or drawn: the multiplier a ship's captain and crew put on the time, the days a body needs with the quickest ship, the counts the tiles show, the time an order has left and the display scale of the map. Every figure travels as a result of a registered rule (utilities/provenance.js), so an input the save lacks gives an unavailable result that names it, never a time of 0 days.
 
 import { crewFraction } from './crew'
-import { UNVERIFIED_SAVE, combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { combine, ofRule, registerRule, unavailable } from './provenance'
 
 const LAGRANGE_VERSIONS = ['3.3.x']
 // Timing rules skip uncrewed ships and cap durations at 2,147,483,647 seconds (signed 32-bit integer maximum) before rounding.
@@ -61,8 +61,8 @@ registerRule({
 
 const inputsOf = (present) => ({ present })
 
-// What a ship's captain, crew and damage make of a stabilisation: { state, result }. `state` is 'ready' (it can stabilise: `result` is the multiplier on the time), 'damaged' (a stabilisation module is damaged), 'no-crew' (no crew aboard, whatever its class needs, so the 3.1 game skips the ship and it contributes nothing to the time), 'bonus' (the captain's Production bonus is 2 or more, which the rule gives no time for) or 'unknown' (the crew or the class crew is not in the save, whether the class needs a crew or not: a class with no crew whose current crew is missing does not say there is none). `ship`: { Damaged, CurrentCrew, ClassCrew, ProductionBonus, CaptainName }, `ProductionBonus` being null when the captain has none recorded. `version`: the formula version of the save (`loadFormulaVersion`).
-export const stabilisationMultiplier = (ship, version = null) => {
+// What a ship's captain, crew and damage make of a stabilisation: { state, result }. `state` is 'ready' (it can stabilise: `result` is the multiplier on the time), 'damaged' (a stabilisation module is damaged), 'no-crew' (no crew aboard, whatever its class needs, so the 3.1 game skips the ship and it contributes nothing to the time), 'bonus' (the captain's Production bonus is 2 or more, which the rule gives no time for). `ship`: { Damaged, CurrentCrew, ClassCrew, ProductionBonus, CaptainName }, `ProductionBonus` being null when the captain has none recorded.
+export const stabilisationMultiplier = (ship) => {
   const rule = 'lagrange.stabilisationMultiplier'
 
   if (ship.Damaged) {
@@ -70,11 +70,8 @@ export const stabilisationMultiplier = (ship, version = null) => {
   }
 
   const fraction = crewFraction(ship)
-  const aboard = Number.isFinite(ship.CurrentCrew) ? ship.CurrentCrew > 0 : null
 
-  if (fraction === null || aboard === null) {
-    return { state: 'unknown', result: unavailable({ rule, missing: ['the ship\'s crew or its class crew'] }) }
-  } else if (!aboard) {
+  if (ship.CurrentCrew <= 0) {
     return { state: 'no-crew', result: unavailable({ rule, missing: ['a crew aboard (the game skips a ship with no crew whatever its class needs, so it adds no time)'], present: ['the ship\'s crew and its class crew'] }) }
   }
 
@@ -86,10 +83,6 @@ export const stabilisationMultiplier = (ship, version = null) => {
 
   const assumptions = []
 
-  if (ruleSupports(rule, version) !== true) {
-    assumptions.push(UNVERIFIED_SAVE)
-  }
-
   if (!ship.CaptainName) {
     assumptions.push('no captain aboard, so no Production bonus')
   } else if (!Number.isFinite(ship.ProductionBonus)) {
@@ -99,27 +92,21 @@ export const stabilisationMultiplier = (ship, version = null) => {
   return { state: 'ready', result: ofRule({ rule, value: (2 - bonus) * (1 / fraction), inputs: inputsOf(['the ship\'s crew and its class crew', 'the module\'s damage', 'the captain\'s Production bonus']), assumptions }) }
 }
 
-// The quickest of the ships' multipliers, as { ship, result }: `ship` the row of the quickest usable ship or null, `result` its multiplier or an unavailable result naming why no ship can time a stabilisation: no ship at all, none usable, the crew of an unready ship unknown, or a Production bonus the rule gives no time for. A ship whose crew is not in the save may be quicker, which is a stated assumption of the result. `rows`: [{ state, result }] from `stabilisationMultiplier`.
+// The quickest of the ships' multipliers, as { ship, result }: `ship` the row of the quickest usable ship or null, `result` its multiplier or an unavailable result naming why no ship can time a stabilisation: no ship at all, none usable, or a Production bonus the rule gives no time for. `rows`: [{ state, result }] from `stabilisationMultiplier`.
 export const bestStabilisation = (rows) => {
   const rule = 'lagrange.stabilisationMultiplier'
   const ready = rows.filter((row) => row.state === 'ready').sort((a, b) => a.result.value - b.result.value)
-  const unknown = rows.filter((row) => row.state === 'unknown').length
   const bonus = rows.filter((row) => row.state === 'bonus').length
 
   if (!ready.length) {
-    const reasons = [...(unknown ? [`the crew of ${unknown === 1 ? 'a ship' : `${unknown} ships`} with a stabilisation module`] : []), ...(bonus ? [`a Production bonus under 2 for ${bonus === 1 ? 'a ship' : `${bonus} ships`} with a stabilisation module`] : [])]
-    const missing = !rows.length ? ['a ship with a jump point stabilisation module'] : reasons.length ? reasons : ['a ship with an undamaged module and a crew aboard']
+    const missing = !rows.length ? ['a ship with a jump point stabilisation module'] : bonus ? [`a Production bonus under 2 for ${bonus === 1 ? 'a ship' : `${bonus} ships`} with a stabilisation module`] : ['a ship with an undamaged module and a crew aboard']
 
     return { ship: null, result: unavailable({ rule, missing }) }
   }
 
   const [best] = ready
 
-  if (!unknown) {
-    return { ship: best, result: best.result }
-  }
-
-  return { ship: best, result: combine({ rule, parts: { ship: best.result }, compute: ({ ship }) => ship, assumptions: [`${unknown === 1 ? 'a ship' : `${unknown} ships`} whose crew is not in the save ${unknown === 1 ? 'is' : 'are'} left out and may be quicker`] }) }
+  return { ship: best, result: best.result }
 }
 
 // Days to stabilise a body of `mass` Earth masses with the quickest ship's multiplier (`bestStabilisation`'s result), capped at the game's 2,147,483,647 seconds (3.1) so that a very short crew or a tiny body gives the cap and never a figure that overflows. A mass that is missing or not above 0 gives no time, and so does a multiplier that is unavailable; the result then lists every missing input.
@@ -135,5 +122,5 @@ export const stabilisationDays = (mass, multiplier) => {
   return combine({ rule, parts: { multiplier }, compute: ({ multiplier: factor }) => Math.min((BASE_DAYS / Math.sqrt(mass)) * factor, MAX_DAYS), inputs: inputsOf(['the body\'s mass']) })
 }
 
-// The days a fleet that has arrived still needs, from the order's stored seconds; unavailable when the save has none.
-export const timeLeft = (seconds) => (Number.isFinite(seconds) ? ofRule({ rule: 'lagrange.timeLeft', value: Math.max(0, seconds) / SECONDS_PER_DAY, inputs: inputsOf(['the order\'s time required']) }) : unavailable({ rule: 'lagrange.timeLeft', missing: ['the order\'s time required'] }))
+// The days a fleet that has arrived still needs, from the order's stored seconds.
+export const timeLeft = (seconds) => ofRule({ rule: 'lagrange.timeLeft', value: Math.max(0, seconds) / SECONDS_PER_DAY, inputs: inputsOf(['the order\'s time required']) })

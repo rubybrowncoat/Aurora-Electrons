@@ -1,7 +1,7 @@
 /*
   Checks the Commanders page (src/renderer/pages/commanders.vue) as a browser draws it: the page is served by scripts/lib/page-server.js over a copy of a save, opened in Chromium, and what a player sees and can do is read back: the Post, Rank and age controls of the roster, the roster rows each of them leaves, and the command structure with its holder column, its Shipping lines switch and its two downloads.
 
-  Run: bun scripts/check-commanders-page.js [--no-mutations] [--no-lacking] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
+  Run: bun scripts/check-commanders-page.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
   The data behind the page (the model, the exports, the filters against SQL) is checked by scripts/check-hierarchy-export.js; this script proves that the page puts them on the screen. It reads the screen through the shared readers of scripts/lib/browser-observe.js (`installScreen`): hooks the template carries (data attributes) say what an element is, an element counts when it is on screen with its opacity and its ancestors', its text is the text it draws, a control takes input when the browser's own element of it is enabled, and never a heading or other wording is read as a decision. The choices of a select are the words its menu draws, read back to the post each stands for through the module's own table of posts (utilities/commanders.js `POSTS`, `labelKey`), and each line of the roster is set against the officers SQL gives by the CommanderID its hook carries (`pairedBy`), never by place or by name, and must draw that officer's name. The save is served as a copy in which two serving officers share one name (`NAMESAKES`), so that the checks meet two lines of one name on every roster they compare; a control says that they did:
   - the roster's Post control is visible and offers the posts the save's serving naval officers hold, and choosing one leaves exactly the officers of that post (compared with SQL written here); the Rank control offers choices and narrows the roster; the two age controls bound it by the age worked out in SQL here; each choice can be cleared again;
@@ -9,10 +9,9 @@
   - the Shipping lines switch adds the shipping lines' fleets and ships to the tree and to the download, marked in a column of their own, and taking it off removes them: the rows drawn again are set against the first ones by the key of each row (the hook of its name) and draw the same name and holder, their order checked on its own;
   - while the structure is read again (the answer held back) the tree shows no row of the earlier model and both downloads are off, and the rows of the new read come when it is answered;
   - the naval command review panel draws one Vacant command row for each command of the save with no serving admin commander and one Empty command row for each command with no fleet and no command under it (compared with SQL written here), its summary carries the number of commands and the depth of the tree in levels the save gives, and the name of a command in a finding opens the structure tree at that command's row and focuses it;
-  - a save without the species or the ranks the age and rank filters rest on, with a bound of each stored, still lists the roster of the save as it is, with the age controls off, the note on screen read back through the module's own words (utilities/commanders.js `AGE_NOTES`) as the note that the ages cannot be worked out, and the rank control not on screen (the same page server serves a copy of the save with FCT_Species and FCT_Ranks dropped, `useSave`, until the reset after the variant).
   Every planted fault is served in place of the page's file, or of the structure tree's (src/renderer/components/commanders/StructureTree.vue), and the page is read again: each must fail the checks it names (a hidden Post control, a Post control without choices, a Post control whose choices draw the words of another post, hidden age fields, a hidden Rank control, a roster line of one of two officers of one name that carries the other's identity, a Post control and the name and holder of each structure row drawn at opacity 0, a Holder cell that throws, a Holder column drawn without its cell, a structure panel that is not displayed, a structure shown from the model of an earlier read, a structure read without the shipping lines, the age filter applied and the age controls left on for a save that lacks its columns, a note on the ages that draws other words); one fault stands for each way the page can be wrong, each named check has one, and the rank filter applied to a save without ranks is planted in scripts/check-hierarchy-export.js (`page-rank-gate`). A fault is credited only when every check named for it fails by an assertion of its own, its verdict on what the page showed (scripts/lib/fault-credit.js); a page that could not be driven (an observation that failed in itself, a context that did not close included where a screen was kept), or a check that throws, stops the run (HarnessError, exit status 2) and credits nothing. Variants that say the same thing in another way (a control bound by an explicit value and event, the longhand of an event, a native click listener, a control registered under an alias of the page, the words of a choice drawn through a function, a control drawn at opacity 1, the note on the ages drawn through v-text) are served the same way and must pass every check, those of the save with all its tables with the screen they draw equal to the page's.
 
-  Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once). The heads (`head`, `lacking`) and every fault and rewrite (`fault:N`, `benign:N`, `lacking-fault:N`, `lacking-benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that copies the save, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. --only=<text> runs the heads and the variants whose names hold the text (a focused run while working; the run that counts has none).
+  Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once). The head and every fault and rewrite (`fault:N`, `benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that copies the save, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. --only=<text> runs the head and the variants whose names hold the text (a focused run while working; the run that counts has none).
 */
 const fs = require('fs')
 const os = require('os')
@@ -36,7 +35,6 @@ const NAMES = { game: FIXTURE.gameName, race: FIXTURE.raceName }
 const TIMEOUT = 120000
 const YEAR = 31536000
 const ROSTER_ROWS = 25
-const STORED = { commandersAgeMin: 30, commandersAgeMax: 90, commandersRank: 2 }
 // Two serving naval officers made the namesakes of the control. The fixture holds no two serving officers of one name, so the first two serving naval officers (by CommanderID, the order the roster opens in) that hold another post are planted in the post the checks choose (the post held by the most serving officers, from two to 23, so that two more stay within the roster's 25 rows), made the oldest of the race (so that the age bound leaves both), and the second takes the name of the first. Every copy of the save served is planted so.
 const plantedNamesakes = () => {
   const serving = fixtureRows('select CommanderID as id, CommandType as post from FCT_Commander where GameID = ? and RaceID = ? and CommanderType = 0 and RetireStatus = 0 and Prisoner = 0 order by CommanderID', IDS.GameID, IDS.RaceID)
@@ -216,18 +214,10 @@ const readScreen = () => {
   }
 }
 
-// The page that `observe` (scripts/lib/browser-observe.js) opens, made ready: what the app's settings hold before it starts (`seed`, the stored view of the page), the shared readers of the screen installed, the race picked on the Empires page, the Commanders page opened and settled, each step named through `step` and bounded by TIMEOUT. `holding` makes the reads of the naval structure wait in `held` until they are let go, and `onHeld`, when set, is called as one is held. The page and console errors are the helper's.
-const prepare = async (page, url, seed, step) => {
+// Pick the race on the Empires page, open the Commanders page and wait for its reads. The structure read can be held and released by the caller.
+const prepare = async (page, url, step) => {
   const state = { held: [], holding: false, onHeld: null }
 
-  await page.context().addInitScript((stored) => {
-    const key = 'aurora-electrons:config'
-
-    if (Object.keys(stored).length && !sessionStorage.getItem('aurora-check-seeded')) {
-      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) || '{}'), ...stored }))
-      sessionStorage.setItem('aurora-check-seeded', '1')
-    }
-  }, seed)
   await page.route('**/__aurora-db/query', async (route) => {
     if (state.holding && state.held.length === 0 && /FCT_NavalAdminCommand/.test(route.request().postData() || '')) {
       const entry = { route, ids: [] }
@@ -274,7 +264,6 @@ const prepare = async (page, url, seed, step) => {
   await page.waitForFunction(({ GameID, RaceID }) => window.$app.$store.getters.GameID === GameID && window.$app.$store.getters.RaceID === RaceID && Boolean(window.$app.$store.getters.racePrefix), IDS, { timeout: TIMEOUT })
   step('waiting for the reads that the picking of the race starts')
 
-  // The page the race opens is not the one under test, and on a save without species it may never report itself as loaded: only its database calls are waited for.
   await settled(page, { limit: TIMEOUT })
 
   step('opening /commanders')
@@ -419,7 +408,7 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
     }
   }
 
-  const { state } = await prepare(page, url, {}, at)
+  const { state } = await prepare(page, url, at)
   const screen = await read(page)
 
   at('the structure tree is scrolled into view and read')
@@ -684,7 +673,7 @@ const CHECKS = [
   ['no-errors', 'the page raises no error', (o) => verdict(o.unexpected.length === 0, o.unexpected.slice(0, 3))],
 ]
 
-// The results of the checks over the record of an observation: { id, name, result, kind }. A check fails by an assertion of its own, its verdict on what the page showed (`kind` is 'assertion'); only such a failure credits a fault. A record with no screen to judge (the work gave no value, or the observation failed in itself, the context not closing included, where a value was kept) has nothing the checks may trust: in the baseline it fails every check, naming where it stopped (`kind` is 'unobserved', which credits nothing), and `strict` (a fault, a variant, a save without species) stops the run with a HarnessError, so that a page that could not be driven is never credited with a fault. An error the page raised that no check named is not such a failure: it is the page's behaviour, judged by the checks. A check that throws is a defect of the harness and stops the run the same way (scripts/lib/fault-credit.js).
+// The results of the checks over the record of an observation: { id, name, result, kind }. A check fails by an assertion of its own, its verdict on what the page showed (`kind` is 'assertion'); only such a failure credits a fault. A record with no screen to judge (the work gave no value, or the observation failed in itself, the context not closing included, where a value was kept) has nothing the checks may trust: in the baseline it fails every check, naming where it stopped (`kind` is 'unobserved', which credits nothing), and `strict` (a fault or variant) stops the run with a HarnessError, so that a page that could not be driven is never credited with a fault. An error the page raised that no check named is not such a failure: it is the page's behaviour, judged by the checks. A check that throws is a defect of the harness and stops the run the same way (scripts/lib/fault-credit.js).
 const resultsOf = (seen, truth, { ids = null, strict = true, label = 'the observation', list = CHECKS } = {}) => {
   validate(seen, label)
 
@@ -755,55 +744,8 @@ const BENIGN = [
   { name: 'the Post control drawn at opacity 1', change: swap('<v-select v-model="postFilter" ', '<v-select v-model="postFilter" style="opacity: 1" ') },
 ]
 
-// The age filters must be inactive when the save lacks species; the rank gate is planted in check-hierarchy-export.js.
-const LACKING_FAULTS = [
-  { name: 'the age bounds are applied to a save without species', change: swap('ageMin: this.ageAvailable ? this.ageMin : null, ageMax: this.ageAvailable ? this.ageMax : null', 'ageMin: this.ageMin, ageMax: this.ageMax'), fails: ['lacking-roster'] },
-  { name: 'the age controls stay on for a save without species', change: swap(':disabled="!!focusCommanderId || !ageAvailable" data-roster-age-min', ':disabled="!!focusCommanderId" data-roster-age-min'), fails: ['lacking-controls'] },
-]
 /* eslint-enable no-template-curly-in-string */
 
-// ---------- the save without species and ranks ----------
-
-// The roster of the lacking save with the bounds stored, against the roster of the same save with nothing stored (`known`, the screen of an earlier read, when the caller has it): one record of `observe` for each page, joined into one whose value holds both screens. A record that did not get through is returned as it is.
-const observeLacking = async (browser, url, known) => {
-  const read1 = (seed) => observe(browser, async ({ page, step }) => {
-    await prepare(page, url, seed, step)
-
-    return read(page)
-  })
-  const [stored, plain] = await Promise.all([read1(STORED), known ? null : read1({})])
-
-  validate(stored, 'the save without species, bounds stored')
-
-  if (plain) {
-    validate(plain, 'the save without species, nothing stored')
-  }
-
-  if (unobserved(stored)) {
-    return stored
-  }
-
-  if (plain && unobserved(plain)) {
-    return plain
-  }
-
-  return { ...stored, value: { withBounds: stored.value, without: plain ? plain.value : known } }
-}
-
-const LACKING_CHECKS = [
-  ['lacking-roster', 'a save without species and ranks with an age range and a rank stored still lists its roster as it lists it with nothing stored', (o) => {
-    const stored = rosterOn(o.withBounds.roster)
-    const plain = rosterOn(o.without.roster)
-    const problems = sameRoster(stored, plain)
-
-    return (stored.length > 0 && problems.length === 0) || short({ stored: stored.length, plain: plain.length, problems })
-  }],
-  ['lacking-controls', 'a save without species has its age controls off and a save without ranks offers no Rank control', (o) => {
-    return (o.withBounds.ageMin.disabled && o.withBounds.ageMax.disabled && !o.withBounds.rank.visible) || short({ min: o.withBounds.ageMin, max: o.withBounds.ageMax, rank: o.withBounds.rank })
-  }],
-]
-
-// Start one page server and browser per worker. A variant for missing columns switches to a separate fixture copy; reset restores the first copy.
 let ENV = null
 const cleanups = []
 
@@ -813,7 +755,7 @@ const setUp = async () => {
 
   cleanups.push(async () => fs.rmSync(copy.folder, { recursive: true, force: true }))
 
-  const env = { original: pageText(), tree: fs.readFileSync(path.join(root, TREE_FILE), 'utf8'), truth: await truthOf(copy.file), lackingFile: null, baseline: null, known: null }
+  const env = { original: pageText(), tree: fs.readFileSync(path.join(root, TREE_FILE), 'utf8'), truth: await truthOf(copy.file), baseline: null }
 
   env.server = await startPageServer({ save: copy.file })
   cleanups.push(() => env.server.stop())
@@ -859,35 +801,6 @@ const view = async (change, file = PAGE_FILE) => {
     if (inComponent) {
       ENV.server.replace(file, null)
     }
-  }
-}
-
-// The save without species and ranks, served from now until the reset after the variant: the results of LACKING_CHECKS over the page with `variant` made to it (null for the page as it is). The roster with nothing stored is read once by the head of that save and kept for the variants after it (`known`); a variant in a worker the head has not run in reads it too.
-const lackingResults = async (variant) => {
-  if (variant) {
-    refusePlanting(`the Commanders page without species: ${variant.name}`)
-  }
-
-  if (!ENV.lackingFile) {
-    const lacking = await saveCopy('ae-commanders-lacking-', [...PLANTED, 'drop table FCT_Species', 'drop table FCT_Ranks'])
-
-    cleanups.push(async () => fs.rmSync(lacking.folder, { recursive: true, force: true }))
-    ENV.lackingFile = lacking.file
-  }
-
-  await ENV.server.useSave(ENV.lackingFile)
-  ENV.server.replace(PAGE_FILE, variant ? variant.change(ENV.original) : null)
-
-  try {
-    const seen = told(variant ? `the save without species with "${variant.name}"` : 'the save without species', await observeLacking(ENV.chrome, ENV.server.url, variant ? ENV.known : null))
-
-    if (!variant && !unobserved(seen)) {
-      ENV.known = seen.value.without
-    }
-
-    return resultsOf(seen, null, { ids: variant ? variant.fails : null, strict: variant !== null, label: variant ? `the save without species with "${variant.name}"` : 'the save without species', list: LACKING_CHECKS })
-  } finally {
-    ENV.server.replace(PAGE_FILE, null)
   }
 }
 
@@ -995,22 +908,15 @@ const checkBenign = async (variant) => {
   report(`variant passes: ${variant.name}`, wrong.length === 0 && same ? true : wrong.length ? `fails ${wrong.join(', ')}` : 'the screen it draws is not the page\'s')
 }
 
-const checkLackingHead = async () => {
-  (await lackingResults(null)).forEach(({ name, result }) => report(name, result))
-}
-
 // The deadlines, in seconds: five times the slowest time measured (the head 9 s, a variant 19 s), at least two minutes, and at least a minute past the longest step a variant takes (TIMEOUT, 120 s for a click or a wait of the page), so that a step that does not end fails by its own timeout, named, before the deadline runs out. The head reads the page through every control and both downloads; a variant reads it once more; the setup copies the save and starts and warms the page server, the one cold start of the run (900 s), and reads the page as it is when a rewrite of its queue is set against it (a variant's 180 s).
 const DEADLINES = { head: 180, view: 180, setup: 900 + 180 }
 // The planted fault the control runs before the head: one the head's reading of the page catches.
 const CONTROL_FAULT = 'the Post control has no choices'
-const LACKING_HEADING = '\nA save without species and ranks (a copy of the save with FCT_Species and FCT_Ranks dropped)'
 
-const variantsOf = (mutating, lacking) => [
+const variantsOf = (mutating) => [
   { key: 'head', name: 'the head: the Commanders page as it is, and the controls of the harness', head: true, heading: 'The Commanders page in a browser (scripts/lib/page-server.js over a copy of a save)', pool: 'suite', deadline: DEADLINES.head, run: checkHead },
   ...(mutating ? FAULTS.map((fault, index) => ({ key: `fault:${index}`, name: `fault caught: ${fault.name}`, heading: '\nplanted faults', pool: 'suite', deadline: DEADLINES.view, run: () => checkFault(fault) })) : []),
   ...(mutating ? BENIGN.map((variant, index) => ({ key: `benign:${index}`, name: `variant passes: ${variant.name}`, heading: '\nvariants that say the same thing', pool: 'suite', deadline: DEADLINES.view, baseline: true, run: () => checkBenign(variant) })) : []),
-  ...(lacking ? [{ key: 'lacking', name: 'the head: a save without species and ranks', head: true, heading: LACKING_HEADING, pool: 'suite', deadline: DEADLINES.view, run: checkLackingHead }] : []),
-  ...(lacking && mutating ? LACKING_FAULTS.map((fault, index) => ({ key: `lacking-fault:${index}`, name: `fault caught: ${fault.name}`, heading: LACKING_HEADING, pool: 'suite', deadline: DEADLINES.view, run: async () => reportFault(fault, await lackingResults(fault)) })) : []),
 ]
 
 const main = async () => {
@@ -1019,7 +925,7 @@ const main = async () => {
     script: __filename,
     workers: 4,
     inputs: [SAVE],
-    variants: variantsOf(mutating, !process.argv.includes('--no-lacking')),
+    variants: variantsOf(mutating),
     counts: () => ({ checks, failures }),
     prepare: async (queue) => {
       ENV = await setUp()

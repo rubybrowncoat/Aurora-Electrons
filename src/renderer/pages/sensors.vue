@@ -721,8 +721,8 @@ const CLASS_SIZE_RULE = 'design.classSize'
 const ENGINE_RULE = 'design.engineDesign'
 const THERMAL_SIGNATURE_RULE = 'design.thermalSignature'
 
-// A figure the save stores as a result: confirmed when it is a number, unavailable (never 0) when the save holds none.
-const storedFigure = (value, name, rule, units) => (Number.isFinite(value) ? ofRule({ rule, value, units, inputs: { present: [name] } }) : unavailable({ rule, units, missing: [name] }))
+// Attach the stored figure to its rule and units.
+const storedFigure = (value, name, rule, units) => ofRule({ rule, value, units, inputs: { present: [name] } })
 
 // A page for what a sensor sees and what it takes to see it. Active mode sizes the search sensor and the missile fire control that reach a target, passive mode shows what the classes of the race give off and how far passive sensors reach (utilities/signatures.js), and beam mode sizes the beam fire control for a range and a tracking speed (utilities/sensor-planner.js). The three read the same tech levels.
 export default {
@@ -881,7 +881,7 @@ export default {
           uncloaked: activeReach({ rangeKm: this.enemy.range, resolution: this.enemy.resolution, crossSection: crossSection.uncloaked }),
         }
         const size = storedFigure(cls.sizeHS, 'the class size', CLASS_SIZE_RULE, 'HS')
-        const tons = storedFigure(Number.isFinite(cls.sizeHS) ? cls.sizeHS * TONS_PER_HS : null, 'the class size', CLASS_SIZE_RULE, 't')
+        const tons = storedFigure(cls.sizeHS * TONS_PER_HS, 'the class size', CLASS_SIZE_RULE, 't')
         const row = { id: cls.id, name: cls.name, obsolete: cls.obsolete === true, sizeHS: valueOrNull(size), tons: valueOrNull(tons), size, tonsResult: tons, sig, reach, cross: valueOrNull(crossSection.effective), uncloaked: valueOrNull(crossSection.uncloaked), shields: valueOrNull(em.shields), active: valueOrNull(em.strongestActive), reachShields: valueOrNull(reach.shields), reachActiveEm: valueOrNull(reach.activeEm), reachCross: valueOrNull(reach.cross), reachUncloaked: valueOrNull(reach.uncloaked) }
 
         thermal.byFraction.forEach(({ result }, index) => {

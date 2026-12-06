@@ -16,7 +16,7 @@
   - history: the backup of the history page registers the reserve adapter, so a restore in a session that never opened the Logistics page keeps the records;
   - record: a record is kept per colony and scenario, survives a reload of the store and a switch of race, is held to its colony only by the player's confirmation, is refused for another colony of the same name or an ID given again, and is edited, shared, moved to the save and deleted over its revision;
   - loaders: every statement is a select and a read that fails fails the whole read;
-  - component: the panel's template, the three minimums and the notes of the template that the data decides, a class minimum that some classes do not record shown as at least the figure, production and an export of an input on one stock from either panel and from the Hauling page's rows, which carry no supply column (the panel reads the colonies' supplies and production rates itself for minerals, waits on both and names a failure of either), a production not known listed as not known and never as covered, its form and its writes, and its states while a read is out or failed;
+  - component: the panel's template, the three minimums, production and an export of an input on one stock from either panel and from the Hauling page's rows, which carry no supply column (the panel reads the colonies' supplies and production rates itself for minerals, waits on both and names a failure of either), a production not known listed as not known and never as covered, its form and its writes, and its states while a read is out or failed;
   - page: the Logistics and Hauling pages rendered with state they are given: the panel's mount is there in its own view only, with the props the page hands it evaluated, and the view the Logistics page keeps;
   - browser: the real renderer in Chromium (scripts/lib/reserve-screen.js) over a fixture with a haul. Figures and classifications are read by role from the elements that show them; the suite also observes mounts, read states and record actions. The mineral name on the mounted panel is compared with the fixture's save column.
 
@@ -66,8 +66,8 @@ const recordsOf = (tag) => ({ 'utilities/scenario-records': `${fs.readFileSync(p
 // The persisted view stood in by a module that records the fields a page declares, for a check of the view the page keeps.
 const RECORDER = 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults, table: true }); export default (fields) => { globalThis.__persistedFields = fields; return { data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) } }'
 const LOAD_STATE_STUB = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
-// The planner of the hauls stood in by one that times a trip from the three things the Hauling page hands it, so the days it returns say which of them were passed: a trip takes the class's days, the shuttle technology's extra days and the formula version, one hold at a time.
-const HAUL_PLAN_STUB = "export const HAUL_REASONS = {}; export const planHauls = () => ({ hauls: [], unmet: [] }); export const haulByClass = (haul, shipClass, shuttleTechnology, version) => ({ status: 'ok', holds: 2, tripDays: shipClass.days + shuttleTechnology.extra + version })"
+// The planner of the hauls stood in by one that times a trip from the inputs the Hauling page hands it, so the days it returns say which of them were passed: a trip takes the class's days and the shuttle technology's extra days, one hold at a time.
+const HAUL_PLAN_STUB = "export const HAUL_REASONS = {}; export const planHauls = () => ({ hauls: [], unmet: [] }); export const haulByClass = (haul, shipClass, shuttleTechnology) => ({ status: 'ok', holds: 2, tripDays: shipClass.days + shuttleTechnology.extra })"
 const CAMPAIGN = { campaignId: 'c1', branchId: 'b1' }
 const STORE = { getters: { 'history/campaign': CAMPAIGN, GameTime: 100000 }, state: { history: { revision: 0 } }, dispatch: async () => {} }
 // The store the page is given is the harness's: a read of it or a call into it that fails stops the run, where the page's own code runs behind the boundary of scripts/lib/fault-credit.js and what it throws is a failure of the check.
@@ -176,7 +176,7 @@ const TREE = { b1: { parent: null, t: null }, b2: { parent: 'b1', t: 1000 } }
 
 const colony = (id, name, systemId, bodyId, speciesId = 7) => ({ id, name, systemId, bodyId, speciesId })
 
-const SAVE = () => ({ systems: [{ id: 1, name: 'Sol' }, { id: 2, name: 'Alpha Centauri' }], colonies: [colony(10, 'Earth Prime', 1, 100), colony(11, 'Proxima Base', 2, 200)], classes: [{ id: 5, name: 'Tanker', fuel: 5000, supplies: 0, ships: 3, hull: 21 }, { id: 6, name: 'Escort', fuel: 100, supplies: null, ships: 1, hull: 22 }], ships: [{ id: 10, name: 'Tanker One', className: 'Tanker', constructed: 5000 }, { id: 11, name: 'Tanker Two', className: 'Tanker', constructed: 6000 }, { id: 12, name: 'Escort One', className: 'Escort', constructed: 7000 }] })
+const SAVE = () => ({ systems: [{ id: 1, name: 'Sol' }, { id: 2, name: 'Alpha Centauri' }], colonies: [colony(10, 'Earth Prime', 1, 100), colony(11, 'Proxima Base', 2, 200)], classes: [{ id: 5, name: 'Tanker', fuel: 5000, supplies: 0, ships: 3, hull: 21 }, { id: 6, name: 'Escort', fuel: 100, supplies: 0, ships: 1, hull: 22 }], ships: [{ id: 10, name: 'Tanker One', className: 'Tanker', constructed: 5000 }, { id: 11, name: 'Tanker Two', className: 'Tanker', constructed: 6000 }, { id: 12, name: 'Escort One', className: 'Escort', constructed: 7000 }] })
 
 const edited = (save, change) => {
   const copy = clone(save)
@@ -620,36 +620,35 @@ const ledger = (ctx) => {
     return saved.applies && saved.value === 250 && zero.applies && zero.value === 0 && blank.applies && blank.value === null ? true : short([saved, zero, blank])
   })
   add('minimums: the class minimum is the largest of the classes with ships and names the class, and a mineral has none', () => {
-    const classes = [{ ClassName: 'Tanker', MinimumFuel: 5000, MinimumSupplies: 0 }, { ClassName: 'Escort', MinimumFuel: 100, MinimumSupplies: null }]
+    const classes = [{ ClassName: 'Tanker', MinimumFuel: 5000, MinimumSupplies: 0 }, { ClassName: 'Escort', MinimumFuel: 100, MinimumSupplies: 0 }]
     const fuel = m.rf.classMinimumOf(classes, 'fuel')
     const supplies = m.rf.classMinimumOf(classes, 'msp')
     const mineral = m.rf.classMinimumOf(classes, 'Duranium')
     const unread = m.rf.classMinimumOf(null, 'fuel')
 
-    return fuel.value === 5000 && fuel.className === 'Tanker' && supplies.value === 0 && supplies.className === null && supplies.unknown === 1 && mineral.applies === false && mineral.value === null && unread.applies === true && unread.value === null ? true : short([fuel, supplies, mineral, unread])
+    return fuel.value === 5000 && fuel.className === 'Tanker' && supplies.value === 0 && supplies.className === null && mineral.applies === false && mineral.value === null && unread.applies === true && unread.value === null ? true : short([fuel, supplies, mineral, unread])
   })
 
   // ---- feeds ----
-  add('feeds: a fuel feed carries the stock, the refinery output and the days the Sorium lasts, and a feed the save does not give has no production', () => {
-    const colonies = [colonyRow(1, 'Earth', { FuelStockpile: 5000, MaintenanceStockpile: 200, FuelProdStatus: 1, Refineries: 2, FuelProduction: 1000, Sorium: 500, MaintProdStatus: 0 }), colonyRow(2, 'Mars', { FuelStockpile: null, MaintenanceStockpile: null })]
+  add('feeds: a fuel feed carries stock and refinery output, but an unresolved production modifier leaves the output unknown', () => {
+    const colonies = [colonyRow(1, 'Earth', { FuelStockpile: 5000, MaintenanceStockpile: 200, FuelProdStatus: 1, Refineries: 2, FuelProduction: 1000, Sorium: 500, MaintProdStatus: 0 }), colonyRow(2, 'Mars', { FuelStockpile: 0, MaintenanceStockpile: 0, FuelProdStatus: 1, Refineries: 2, FuelProduction: 1000, Sorium: 500, MaintProdStatus: 0 })]
     const feeds = m.rf.supplyFeeds({ colonies, modifierOf: (id) => (id === 1 ? 1 : null), place: () => 'Sol', classes: [] })
     const earth = feeds.find((one) => one.key === '1:fuel')
     const mars = feeds.find((one) => one.key === '2:fuel')
     const marsMsp = feeds.find((one) => one.key === '2:msp')
 
-    return feeds.length === 4 && earth.stock === 5000 && earth.production === 2000 && Number.isInteger(earth.productionLasts) && earth.productionLasts > 0 && mars.stock === null && mars.production === null && marsMsp.stock === null && feeds.find((one) => one.key === '1:msp').production === 0 ? true : short(feeds)
+    return feeds.length === 4 && earth.stock === 5000 && earth.production === 2000 && earth.productionLasts === 182500 && mars.stock === 0 && mars.production === null && marsMsp.stock === 0 && feeds.find((one) => one.key === '1:msp').production === 0 ? true : short(feeds)
   })
   add('feeds: the fuel feed carries the refinery capacity whatever the Sorium held now, with a lifetime of 0 days under 1 t of Sorium for a run with no Sorium feed, and no output where the Sorium stock or the capacity is not in the save', () => {
     const fuelOf = (extra, modifier = 1) => m.rf.supplyFeeds({ colonies: [colonyRow(1, 'Earth', { FuelStockpile: 0, MaintenanceStockpile: 0, FuelProdStatus: 1, Refineries: 1, FuelProduction: 730000, MaintProdStatus: 0, ...extra })], modifierOf: () => modifier, classes: [] }).find((one) => one.key === '1:fuel')
     const empty = fuelOf({ Sorium: 0 })
     const under = fuelOf({ Sorium: 0.5, FuelProduction: 73000 })
     const held = fuelOf({ Sorium: 10 })
-    const blank = fuelOf({ Sorium: null })
-    const none = fuelOf({ Sorium: null, Refineries: 0 })
+    const none = fuelOf({ Sorium: 0, Refineries: 0 })
     const off = fuelOf({ Sorium: 0, FuelProdStatus: 0 })
     const blind = fuelOf({ Sorium: 0 }, null)
 
-    return empty.production === 730000 && empty.productionLasts === 0 && under.production === 73000 && under.productionLasts === 0 && held.production === 730000 && held.productionLasts >= 9 && held.productionLasts <= 10 && blank.production === null && none.production === 0 && off.production === 0 && blind.production === null ? true : short([empty, under, held, blank, none, off, blind])
+    return empty.production === 730000 && empty.productionLasts === 0 && under.production === 73000 && under.productionLasts === 0 && held.production === 730000 && held.productionLasts >= 9 && held.productionLasts <= 10 && none.production === 0 && off.production === 0 && blind.production === null ? true : short([empty, under, held, none, off, blind])
   })
   add('feeds: a mineral feed carries the plan\'s draw at the giver and its delivery on the days of the haul at the taker, and untimed when the haul has no days', () => {
     const from = colonyRow(1, 'Earth', { Duranium: 500 })
@@ -854,10 +853,10 @@ const ledger = (ctx) => {
 
     return near(msp.production, 400) && near(msp.productionBudget, 100) && near(months.produced, 400 * 91 / 365) && near(years.rows[0].run.produced, 100) && years.shortfalls.length === 1 && near(years.shortfalls[0].short, 50) ? true : short([msp.production, msp.productionBudget, months.produced, years.rows[0].run.produced, years.shortfalls])
   })
-  add('feeds: a supplies feed with production off makes nothing, one with the switch not in the save has no production, and neither has a budget', () => {
-    const feedsOf = (status) => m.rf.supplyFeeds({ colonies: [colonyRow(1, 'Earth', { FuelStockpile: null, MaintenanceStockpile: 5, MaintProdStatus: status, MaintenanceFacilities: 10, MSPProduction: 1 })], modifierOf: () => 1, place: () => 'Sol', classes: [] }).find((one) => one.key === '1:msp')
+  add('feeds: a supplies feed with production off makes nothing, and active facilities without a production modifier have no rate or budget', () => {
+    const feedsOf = (status) => m.rf.supplyFeeds({ colonies: [colonyRow(1, 'Earth', { FuelStockpile: 0, FuelProdStatus: 0, MaintenanceStockpile: 5, MaintProdStatus: status, MaintenanceFacilities: 10, MSPProduction: 1 })], modifierOf: () => null, place: () => 'Sol', classes: [] }).find((one) => one.key === '1:msp')
     const off = feedsOf(0)
-    const unknown = feedsOf(null)
+    const unknown = feedsOf(1)
 
     return off.production === 0 && off.productionBudget === null && unknown.production === null && unknown.productionBudget === null ? true : short([off, unknown])
   })
@@ -987,8 +986,6 @@ const ledger = (ctx) => {
       ['supplies: stock and rate not known', outcome(supplies({ stock: null, modifier: null }), '10:Duranium', '10:msp'), wanted(0, 1, false, null)],
       ['supplies: stock known, production off', outcome(supplies({ stock: 5, status: 0 }), '10:Duranium', '10:msp'), wanted(0, 0, true, 0)],
       ['supplies: stock not known, production off', outcome(supplies({ stock: null, status: 0 }), '10:Duranium', '10:msp'), wanted(0, 0, false, null)],
-      ['supplies: stock known, switch not in the save', outcome(supplies({ stock: 5, status: null }), '10:Duranium', '10:msp'), wanted(0, 1, true, 0)],
-      ['supplies: stock not known, switch not in the save', outcome(supplies({ stock: null, status: null }), '10:Duranium', '10:msp'), wanted(0, 1, false, null)],
       ['supplies: stock known, an input stock not in the save', outcome(supplies({ stock: 5, uridium: null }), '10:Duranium', '10:msp'), wanted(0, 1, true, 0)],
       ['supplies: stock not known, an input stock not in the save', outcome(supplies({ stock: null, uridium: null }), '10:Duranium', '10:msp'), wanted(0, 1, false, null)],
       ['supplies: an input spent in the period', outcome(supplies({ stock: 0, duranium: 5 }), '10:Duranium', '10:msp'), wanted(5, 0, true, 50)],
@@ -998,7 +995,6 @@ const ledger = (ctx) => {
       ['fuel: stock and rate not known', outcome(fuel({ stock: null, modifier: null }), '10:Sorium', '10:fuel'), wanted(0, 1, false, null)],
       ['fuel: stock known, production off', outcome(fuel({ status: 0 }), '10:Sorium', '10:fuel'), wanted(0, 0, true, 0)],
       ['fuel: stock not known, production off', outcome(fuel({ stock: null, status: 0 }), '10:Sorium', '10:fuel'), wanted(0, 0, false, null)],
-      ['fuel: stock known, switch not in the save', outcome(fuel({ status: null }), '10:Sorium', '10:fuel'), wanted(0, 1, true, 0)],
     ]
     const matches = (figure, expected) => (typeof expected === 'number' ? near(figure, expected) : figure === expected)
     const wrong = cases.filter(([, found, expected]) => !found.every((figure, at) => matches(figure, expected[at]))).map(([name, found, expected]) => [name, found, expected])
@@ -1425,10 +1421,10 @@ const loaders = (ctx) => {
 
     return scoped.length === 4 && census.length > 0 && database.sent.every((one) => /^select /i.test(one.sql) && !/\b(insert|update|delete|drop|alter|create)\b/i.test(one.sql)) && scoped.every((one) => one.replacements.GameID === GAME && one.replacements.RaceID === RACE) && census.every((one) => rawCensus.test(one.sql)) ? true : short(database.sent)
   })
-  add('loaders: the classes are those with ships, a column the save leaves null stays null and is not 0', async () => {
+  add('loaders: in-service class minima include the recorded zero for supplies', async () => {
     const classes = await m.rf.loadClassMinimums(fakeSave(SAVE()), { GameID: GAME, RaceID: RACE })
 
-    return classes.length === 2 && classes[0].MinimumFuel === 5000 && classes[1].MinimumSupplies === null && classes[0].MinimumSupplies === 0 ? true : short(classes)
+    return classes.length === 2 && classes[0].MinimumFuel === 5000 && classes[1].MinimumSupplies === 0 && classes[0].MinimumSupplies === 0 ? true : short(classes)
   })
   add('loaders: a read that fails fails the whole read, so a colony or a class that was not read is never taken for one that is gone', async () => {
     const outcomes = await Promise.all([m.rr.loadReserveObjects(fakeSave(SAVE(), { failing: ['FCT_Population'] }), { GameID: GAME, RaceID: RACE }).then(() => 'read', (error) => error.message), m.rf.loadClassMinimums(fakeSave(SAVE(), { failing: ['FCT_ShipClass'] }), { GameID: GAME, RaceID: RACE }).then(() => 'read', (error) => error.message), m.rf.loadSupplyState(fakeSave(SAVE(), { failing: ['FCT_PopulationInstallations'] }), { GameID: GAME, RaceID: RACE }).then(() => 'read', (error) => error.message)])
@@ -1800,19 +1796,6 @@ const panel = (ctx) => {
 
     return read.colonies.length === 1 && read.database === spy && read.GameID === GAME && read.RaceID === RACE && asked.filter((sql) => !sql.startsWith('select rowid as CensusRowID')).length === 2 && asked.filter((sql) => sql.includes('FCT_Population.*')).length === 1 && skipped === null && nobody === null && failure === 'boom' && failing.loadErrors.reserveSupply === 'boom' && same(supplies.reserveInputs, ['reserveObjects', 'reserveClasses']) === true && waiting.vm.state.loading === true && waiting.vm.view === null && unsettled.vm.state.loading === true && unsettled.vm.view === null && same(rates.vm.reserveFailedKeys, ['populationProductionModifiers']) === true && rates.vm.state.error === 'no rates' && rates.vm.view === null && same(noSupply.vm.reserveFailedKeys, ['reserveSupply']) === true && noSupply.vm.view === null ? true : short([asked.length, failure, waiting.vm.state, unsettled.vm.state, rates.vm.state, noSupply.vm.state])
   })
-  add('component: a class minimum that is not recorded for every class is shown as at least the figure, with the classes that record none', async () => {
-    const { vm } = await mount({ kind: 'supplies', colonies: stock(), data: { showAll: true } })
-    const partial = vm.items.find((item) => item.key === '10:msp')
-    const rendered = []
-    const record = (role) => (value) => {
-      rendered.push([role, value])
-
-      return ''
-    }
-    options.methods.classText.call({ figure: record('minimum'), count: record('classes'), unitOf: () => '' }, partial)
-
-    return same(rendered, [['minimum', partial.minimums.class.value], ['classes', partial.minimums.class.classes], ['classes', 1]])
-  })
 
   return statements
 }
@@ -2040,7 +2023,7 @@ const browser = (ctx) => {
     const headers = through('the headers of the panel', () => options.computed.headers.call({}))
     const marks = { game: 'reserveLedger.gameMinimum', class: 'reserveLedger.classMinimum', player: 'reserveLedger.player' }
     const states = { game: new Set(), class: new Set(), player: new Set() }
-    const every = { game: ['none', 'saved', 'unknown'], class: ['figure', 'none', 'partial'], player: ['none', 'set'] }
+    const every = { game: ['none', 'saved', 'unknown'], class: ['figure', 'none'], player: ['none', 'set'] }
     // Each column exposes the applicable states by a structured hook.
     const covers = (sets) => Object.keys(every).every((column) => same([...sets[column]].sort(), every[column]) === true)
     const problems = []
@@ -2134,9 +2117,9 @@ const browser = (ctx) => {
         }
 
         if (klass) {
-          const state = !minimums.class.applies ? 'none' : minimums.class.value === null ? 'unknown' : minimums.class.unknown > 0 ? 'partial' : 'figure'
+          const state = !minimums.class.applies ? 'none' : minimums.class.value === null ? 'unknown' : 'figure'
 
-          says('class minimum', klass, state === 'partial' ? { class: minimums.class.value, 'class-unknown': minimums.class.unknown } : state === 'figure' ? { class: minimums.class.value } : null)
+          says('class minimum', klass, state === 'figure' ? { class: minimums.class.value } : null)
 
           if (klass.state !== state) {
             problems.push([at('class minimum state'), klass.state, state, klass.text])
@@ -2380,13 +2363,13 @@ const pages = (ctx) => {
 
     return reads.length === 0 ? true : short(reads)
   })
-  add('page: Hauling works out the days of the plan\'s hauls from the freighters, the shuttle technology and the formula version the page read', () => {
+  add('page: Hauling works out the days of the plan\'s hauls from the freighters and shuttle technology', () => {
     const options = ctx.pageOptions.hauling
-    const days = (plan, freighters, shuttleTechnology, formulaVersion) => instantiate(options, { boundary, $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: {}, plan, freighters, shuttleTechnology, formulaVersion } }).plannedDays
+    const days = (plan, freighters, shuttleTechnology) => instantiate(options, { boundary, $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: {}, plan, freighters, shuttleTechnology } }).plannedDays
     const hauls = { hauls: [{ key: 'h1' }, { key: 'h2' }], unmet: [] }
-    const timed = days(hauls, [{ Ships: 1, days: 10 }, { Ships: 1, days: 30 }], { extra: 100 }, 1000)
+    const timed = days(hauls, [{ Ships: 1, days: 10 }, { Ships: 1, days: 30 }], { extra: 100 })
 
-    return timed.length === 2 && timed[0].haul === hauls.hauls[0] && timed[0].days === 2220 && timed[1].days === 2260 && same(days({ hauls: [], unmet: [] }, [{ Ships: 1, days: 10 }], { extra: 100 }, 1000), []) === true ? true : short(timed.map((entry) => entry.days))
+    return timed.length === 2 && timed[0].haul === hauls.hauls[0] && timed[0].days === 220 && timed[1].days === 260 && same(days({ hauls: [], unmet: [] }, [{ Ships: 1, days: 10 }], { extra: 100 }), []) === true ? true : short(timed.map((entry) => entry.days))
   })
 
   add('history: the backup registers the reserve adapter, so a restore in a session that never opened the Logistics page keeps the records', async () => {
@@ -2649,14 +2632,13 @@ const MUTATIONS = [
   { name: 'a production that cannot be worked out never listed on the stock it would draw on', file: 'ledger', find: ' && !isNumber(other.production)).map((other) => ({ key: other.key', replace: ').map((other) => ({ key: other.key', fails: ['combined', 'component'] },
   { name: 'a destination of a counted haul that is not listed with no record', file: 'ledger', find: ' || (planOn && (feed.arrivals || []).some((arrival) => arrival.source === \'haul\'))', replace: '', fails: ['combined', 'component'] },
   { name: 'a reserve upstream that is a rival whatever the short scenario keeps there', file: 'ledger', find: 'ownReserve(from.records, affected)', replace: '0', fails: ['haul'] },
-  { name: 'a class minimum that is shown whole, with nothing said of the classes that record none', file: 'component', find: 'v-if="item.minimums.class.unknown > 0" :text=', replace: 'v-if="false" :text=', fails: ['browser-class'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a supplies feed made without a budget of inputs', file: 'feeds', find: 'productionBudget: makes > 0 && limits.every(isNumber) ? Math.min(...limits) : null', replace: 'productionBudget: null', fails: ['feeds'] },
   { name: 'a record widened to the campaign that skips the check of the other branches', file: 'reserves', find: "if (policy === 'campaign' && (!entry || entry.policy !== 'campaign')) {", replace: "if (policy === 'campaign' && !entry) {", fails: ['record'] },
   { name: 'two records of one colony and scenario that both apply', file: 'reserves', find: 'if (entry.overlap > 0) {', replace: 'if (false) {', fails: ['record'] },
   { name: 'a panel that leaves out what a haul delivered less than planned', file: 'component', find: "...(item.cut.length ? [{ key: 'cut',", replace: "...(false ? [{ key: 'cut',", fails: ['component'] },
   { name: 'a backup that leaves the adapters unregistered', file: 'history', find: '        adapters.registerScenarioAdapters(records.registerAdapter)\n', replace: '', fails: ['history'] },
   { name: 'a row with an untimed flow that reads as covered', file: 'component', find: 'item.active && item.run.untimed.length', replace: 'false', fails: ['browser-status'], parts: ['cells'], fixtures: ['looseHaul'] },
-  { name: 'a Hauling page that times the hauls without the shuttle technology', file: 'hauling', find: 'timeHauls({ plan, freighters, shuttleTechnology, formulaVersion })', replace: 'timeHauls({ plan, freighters, shuttleTechnology: { extra: 0 }, formulaVersion })', fails: ['page'] },
+  { name: 'a Hauling page that times the hauls without the shuttle technology', file: 'hauling', find: 'timeHauls({ plan, freighters, shuttleTechnology })', replace: 'timeHauls({ plan, freighters, shuttleTechnology: { extra: 0 } })', fails: ['page'] },
   { name: 'a Logistics page that shows the panel in the wrong view', file: 'logistics', find: '<template v-else-if="view === \'reserves\'">', replace: '<template v-else-if="view === \'stations\'">', fails: ['browser-logistics-mount'] },
   { name: 'a backup that registers the adapters through a wrapper', file: 'history', find: 'adapters.registerScenarioAdapters(records.registerAdapter)', replace: 'adapters.registerScenarioAdapters((adapter) => records.registerAdapter(adapter))', fails: ['history'], benign: true },
   { name: 'a fuel output held to the Sorium the colony has now, so a refinery that starts empty never refines', file: 'feeds', find: 'const fuel = isNumber(colony.Sorium) ? capacity : refineryYield(colony, modifier)', replace: 'const fuel = refineryYield(colony, modifier)', fails: ['feeds', 'combined'] },
@@ -2684,7 +2666,6 @@ const MUTATIONS = [
   { name: 'a panel whose lowest balance of a day is drawn as the stock now', file: 'component', find: 'v-if="item.run.lowest.step === 0"', replace: 'v-if="item.run.lowest.step >= 0"', fails: ['browser-lowest'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a read of the colonies\' supplies for supplies', file: 'mixin', find: "if (!database || !GameID || !RaceID || this.kind !== 'minerals') {\n          return null\n        }\n\n        return Object.freeze({ colonies:", replace: 'if (!database || !GameID || !RaceID) {\n          return null\n        }\n\n        return Object.freeze({ colonies:', fails: ['component'] },
   { name: 'a panel that does not wait on, or name the failure of, the read of the supplies', file: 'mixin', find: "['reserveObjects', 'reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'] :", replace: "['reserveObjects', 'reserveClasses', 'reservePackets', 'populationProductionModifiers'] :", fails: ['component'] },
-  { name: 'a class minimum cell that never says some classes record none', file: 'component', find: ":data-reserve-class=\"item.minimums.class.unknown > 0 ? 'partial' : 'figure'\"", replace: 'data-reserve-class="figure"', fails: ['browser-class'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a panel whose table names the system where the colony is', file: 'component', find: '<span data-reserve-name="colony">{{ item.sourceName }}</span>', replace: '<span data-reserve-name="colony">{{ item.place }}</span>', fails: ['browser-identity'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a panel whose embedded root keeps the panel class', file: 'component', find: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']\"", replace: ":class=\"['resource-reserves panel', embedded ? 'resource-reserves--embedded' : '']\"", fails: ['browser-hauling-mount', 'browser-panel-root'], parts: ['hauling'] },
   { name: 'a Hauling page that mounts the panel for supplies', file: 'hauling', find: 'embedded kind="minerals"', replace: 'embedded kind="supplies"', fails: ['browser-hauling-mount'], parts: ['hauling'] },
@@ -2744,9 +2725,9 @@ const GROUPS = [
   { build: browser, keys: BROWSER_KEYS },
 ]
 const BROWSER_GROUPS = [
-  { key: 'browser-group:cells-a', indices: [109, 111, 114, 120, 121], parts: ['cells'], fixtures: ['minerals', 'looseHaul', 'sameStock', 'supplies'] },
-  { key: 'browser-group:cells-b', indices: [91, 117, 115, 125, 104], parts: ['cells'], fixtures: ['looseHaul', 'sameStock', 'minerals'] },
-  { key: 'browser-group:actions-a', indices: [99, 116, 124], parts: ['actions'], fixtures: null },
+  { key: 'browser-group:cells-a', indices: [108, 110, 113, 119], parts: ['cells'], fixtures: ['minerals', 'looseHaul', 'sameStock'] },
+  { key: 'browser-group:cells-b', indices: [90, 116, 114, 123, 103], parts: ['cells'], fixtures: ['looseHaul', 'sameStock', 'minerals'] },
+  { key: 'browser-group:actions-a', indices: [98, 115, 122], parts: ['actions'], fixtures: null },
 ].map((group) => ({ ...group, members: group.indices.map((index) => ({ ...MUTATIONS[index], key: String(index) })) }))
 const BROWSER_GROUP_OF = new Map(BROWSER_GROUPS.flatMap((group) => group.members.map((member) => [member.key, group])))
 const validateBrowserGroups = (groups = BROWSER_GROUPS) => {

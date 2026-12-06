@@ -14,7 +14,6 @@
           <v-text-field v-model="batchText" label="Batch (M people)" hint="Blank: no outcome is worked out" persistent-hint dense outlined :error="batch.state === 'invalid'" :error-messages="batch.state === 'invalid' ? ['A number of at least 0'] : []" data-colonist-batch />
         </v-col>
       </v-row>
-      <div v-for="text in sources.problems" :key="text" class="caption warning--text" data-colonist-problem>Not read: {{ text }}.</div>
     </div>
     <v-data-table v-if="!unread" v-guide-anchor="'colony-outlook.floor.table'" :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="floorTable.sortBy" :sort-desc.sync="floorTable.sortDesc" :items-per-page.sync="floorTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="The race has no colony to list." class="colonist-floor-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
       <template #[`item.name`]="{ item }">

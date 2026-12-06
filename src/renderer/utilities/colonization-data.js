@@ -6,15 +6,11 @@ import { CIVILIAN_MINING, loadGameOption } from './game-options'
 import { climateBaseTemp } from './habitability'
 import { loadJumpPoints } from './jump-graph'
 import { MINERALS, PRODUCTION_TYPES, SECONDS_PER_DAY, mineralOutlook, unloggedMining } from './minerals'
-import { gateMiningRows, loadOrbitalMining, loadSurfaceMining } from './mining-data'
+import { loadOrbitalMining, loadSurfaceMining } from './mining-data'
 import { loadNavalAdmins } from './naval-admins'
-import { ofRule, registerRule, unavailable } from './provenance'
 import { WORKING_MODULES } from './warnings/common'
 
 const rows = (database, sql) => database.query(sql).then(([items]) => items)
-
-// A SQL sum that is null, not smaller, when any row of the group has no value (`sum` skips nulls). A group with no rows at all sums to a real 0.
-const completeSum = (column) => `case when count(*) = count(${column}) then coalesce(sum(${column}), 0) else null end`
 
 // The colonies the game's exclusion of a civilian mining complex reads, and which of them keep one off their body (`BlocksCmc`: colonization.js `cmcBlocks`, the one rule the Minerals page and the Planner share). The game tests every race's colony records; the race's own are read, and so are the alien colonies its intelligence knows (FCT_AlienPopulation), by their stored record: the people and installations of the colony, and the undamaged orbital mining modules of the fleets of its race (WORKING_MODULES: the modules of the class less the damaged ones; a ship whose count cannot be read counts at the full modules of its class). A colony the race has no record of is not read. A fleet carries the modules of its ships whose class has orbital mining modules, with its position, its orbit and its assignment (`AssignedExists` says whether the colony it is assigned to is still there).
 export const loadCmcBlocks = async (database, { GameID, RaceID }) => {
@@ -41,7 +37,7 @@ export const loadBodies = async (database, { GameID, RaceID }) => {
 from FCT_SystemBody
 inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_SystemBody.GameID
 inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID
-left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${RaceID}
+left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.GameID = FCT_SystemBody.GameID and FCT_SystemBodySurveys.RaceID = ${RaceID}
 left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}
 left join FCT_SystemBody as VIR_Parent on VIR_Parent.SystemBodyID = FCT_SystemBody.ParentBodyID and FCT_SystemBody.ParentBodyType = 1
 left join FCT_BannedBodies on FCT_BannedBodies.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_BannedBodies.RaceID = ${RaceID}
@@ -52,8 +48,7 @@ left join DIM_Gases on DIM_Gases.GasID = FCT_AtmosphericGas.AtmosGasID
 where FCT_AtmosphericGas.GameID = ${GameID}`),
     rows(database, `select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc
 from FCT_MineralDeposit
-inner join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${RaceID}
-where FCT_MineralDeposit.GameID = ${GameID}`),
+where FCT_MineralDeposit.GameID = ${GameID} and exists (select 1 from FCT_SystemBodySurveys where FCT_SystemBodySurveys.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBodySurveys.GameID = FCT_MineralDeposit.GameID and FCT_SystemBodySurveys.RaceID = ${RaceID})`),
     rows(database, `select FCT_Population.PopulationID, FCT_Population.SystemBodyID, FCT_Population.SpeciesID, FCT_Population.Population, FCT_Population.PopName
 from FCT_Population
 where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
@@ -106,25 +101,13 @@ where FCT_LagrangePoint.GameID = ${GameID}`),
 }
 
 // The species the race lives as (one row per species with a colony of its own), with what the game derives its colony cost from.
-export const loadSpecies = (database, { GameID, RaceID }) => rows(database, `select FCT_Population.SpeciesID, FCT_Species.SpeciesName, ${completeSum('FCT_Population.Population')} as TotalPopulation, FCT_Species.BreatheID, DIM_Gases.Name as BreatheName, FCT_Species.Oxygen as IdealBreathePressure, FCT_Species.OxyDev as BreathePressureDeviation, FCT_Species.PressMax as MaximumPressure, FCT_Species.Temperature as IdealTemperature, FCT_Species.TempDev as TemperatureDeviation, FCT_Species.Gravity as IdealGravity, FCT_Species.GravDev as GravityDeviation, FCT_Species.PopulationDensityModifier
+export const loadSpecies = (database, { GameID, RaceID }) => rows(database, `select FCT_Population.SpeciesID, FCT_Species.SpeciesName, sum(FCT_Population.Population) as TotalPopulation, FCT_Species.BreatheID, DIM_Gases.Name as BreatheName, FCT_Species.Oxygen as IdealBreathePressure, FCT_Species.OxyDev as BreathePressureDeviation, FCT_Species.PressMax as MaximumPressure, FCT_Species.Temperature as IdealTemperature, FCT_Species.TempDev as TemperatureDeviation, FCT_Species.Gravity as IdealGravity, FCT_Species.GravDev as GravityDeviation, FCT_Species.PopulationDensityModifier
 from FCT_Population
-inner join FCT_Species on FCT_Species.SpeciesID = FCT_Population.SpeciesID
+inner join FCT_Species on FCT_Species.SpeciesID = FCT_Population.SpeciesID and FCT_Species.GameID = FCT_Population.GameID
 left join DIM_Gases on DIM_Gases.GasID = FCT_Species.BreatheID
 where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}
 group by FCT_Population.SpeciesID
 order by TotalPopulation desc`)
-
-registerRule({
-  id: 'habitability.speciesPopulation',
-  versions: ['3.3.x'],
-  units: 'M people',
-  verification: 'confirmed',
-  structure: ['FCT_Population.Population, SpeciesID, RaceID'],
-  note: 'The sum of the stored population over the race\'s colonies of the species.',
-})
-
-// A species' population (millions) as a result: unavailable when any of its colonies has no recorded population (the sum would be partial), never 0. A species whose colonies hold no people is a real 0.
-export const speciesPopulationResult = (species) => (Number.isFinite(species.TotalPopulation) ? ofRule({ rule: 'habitability.speciesPopulation', value: species.TotalPopulation, inputs: { present: ['FCT_Population.Population'] } }) : unavailable({ rule: 'habitability.speciesPopulation', missing: ['the population of the species'] }))
 
 // What the race rules are while unread, and when the save has no race row: nothing is known, so no default stands in for a missing rate or skill (colonization.js `terraformCapacityResult` and `assessBodies` say what each missing one does).
 export const NO_RACE_RULES = Object.freeze({ ColonizationSkill: null, TerraformingRate: null, TerraformingSpeed: null })
@@ -197,18 +180,11 @@ from FCT_LagrangePoint
 inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_LagrangePoint.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_LagrangePoint.GameID
 where FCT_LagrangePoint.GameID = ${GameID}`)
 
-// The largest jump drive of a class as the size of ship it carries, and whether a drive of that kind has no rating stored, read for `driveOfClass` without `JUMP_DRIVE_COLUMNS`' reading of a missing figure as 0: `alias` is the largest rating stored (0 when the class has no such component, which is a drive that carries nothing), `alias`Unknown 1 when a component of that kind has no rating, so a rating that is stored can still prove the hull carried while an unrecorded one only leaves it open. `kind` is the condition on the component's special function that picks the kind: 0 for the ordinary drives, none for every kind, null for a drive whose kind the save does not store (the shared columns leave it out of the ordinary ones, so `driveOfClass` may not read it as no drive).
-const driveColumns = (alias, kind) => {
-  const from = `from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = 16${kind}`
+const CLASS_COMPONENTS = 'from FCT_ClassComponent left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.GameID in (0, FCT_ClassComponent.GameID) where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ClassComponent.GameID = FCT_ShipClass.GameID'
+const jumpRating = (kind = '') => `coalesce((select max(FCT_ShipDesignComponents.ComponentValue) ${CLASS_COMPONENTS} and FCT_ShipDesignComponents.ComponentTypeID = 16${kind}), 0)`
 
-  return `coalesce((select max(FCT_ShipDesignComponents.ComponentValue) ${from}), 0) as ${alias}, coalesce((select max(FCT_ShipDesignComponents.ComponentValue is null) ${from}), 0) as ${alias}Unknown`
-}
-
-const ORDINARY_DRIVES = ' and FCT_ShipDesignComponents.SpecialFunction = 0'
-const UNKNOWN_KIND_DRIVES = ' and FCT_ShipDesignComponents.SpecialFunction is null'
-
-// The ship classes the race has ships of that move, for the transit estimate's choice of a representative ship: the top speed, the size of the largest hull, whether the class is military and the largest jump drives it carries with whether any has no rating (`driveColumns`: the ordinary ones, every kind, and those of a kind the save does not store, `NoKindDrive`), the figures `driveOfClass` reads. A class whose speed the save lacks is not offered: there is no speed to take from it.
-export const loadTransitClasses = (database, { GameID, RaceID }) => rows(database, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.MaxSpeed, FCT_ShipClass.Size, FCT_ShipClass.MilitaryEngines, ${driveColumns('Drive', ORDINARY_DRIVES)}, ${driveColumns('AnyDrive', '')}, ${driveColumns('NoKindDrive', UNKNOWN_KIND_DRIVES)}, count(FCT_Ship.ShipID) as Ships
+// A class can prove that a known drive carries its hull even when one of its component definitions is missing.
+export const loadTransitClasses = (database, { GameID, RaceID }) => rows(database, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.MaxSpeed, FCT_ShipClass.Size, FCT_ShipClass.MilitaryEngines, ${jumpRating(' and FCT_ShipDesignComponents.SpecialFunction = 0')} as Drive, ${jumpRating()} as AnyDrive, exists (select 1 ${CLASS_COMPONENTS} and FCT_ShipDesignComponents.SDComponentID is null) as MissingComponents, count(FCT_Ship.ShipID) as Ships
 from FCT_ShipClass
 inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.GameID = FCT_ShipClass.GameID and FCT_Ship.RaceID = ${RaceID}
 where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and FCT_ShipClass.MaxSpeed > 1
@@ -216,15 +192,15 @@ group by FCT_ShipClass.ShipClassID
 order by FCT_ShipClass.MaxSpeed desc, FCT_ShipClass.ClassName`)
 
 const MINERAL_COLUMNS = MINERALS.map((mineral) => mineral.name)
-const sumOf = (table) => MINERAL_COLUMNS.map((name) => `${completeSum(`${table}.${name}`)} as ${name}`).join(', ')
-const byMineralId = (row) => Object.fromEntries(MINERALS.map((mineral) => [mineral.id, row ? row[mineral.name] ?? null : null]))
+const sumOf = (table) => MINERAL_COLUMNS.map((name) => `coalesce(sum(${table}.${name}), 0) as ${name}`).join(', ')
+const byMineralId = (row) => Object.fromEntries(MINERALS.map((mineral) => [mineral.id, row[mineral.name]]))
 
 // How short each mineral is for the race: the Mineral Outlook page's runway (stock, cargo and mass-driver packets over the year's net loss, from the game's mineral ledger), read once for the Planner. The same reads as the page's, over the last 365 days.
 const LEDGER_DAYS = 365
 
 // The game's mineral ledger over the last year, summed by mineral and entry type; [] for a save whose ledger holds no row in that time.
 const loadLedger = async (database, { GameID, RaceID }) => {
-  return rows(database, `select FCT_RaceMineralData.MineralID as MaterialID, FCT_RaceMineralData.MineralDataType, ${completeSum('FCT_RaceMineralData.Amount')} as Amount, min(FCT_RaceMineralData.Time) as FirstTime, max(FCT_RaceMineralData.Time) as LastTime, max(VIR_Ticks.ProductionTicks) as ProductionTicks, max(VIR_Ticks.FirstTick) as FirstTick, max(VIR_Ticks.LastTick) as LastTick
+  return rows(database, `select FCT_RaceMineralData.MineralID as MaterialID, FCT_RaceMineralData.MineralDataType, sum(FCT_RaceMineralData.Amount) as Amount, min(FCT_RaceMineralData.Time) as FirstTime, max(FCT_RaceMineralData.Time) as LastTime, max(VIR_Ticks.ProductionTicks) as ProductionTicks, max(VIR_Ticks.FirstTick) as FirstTick, max(VIR_Ticks.LastTick) as LastTick
 from FCT_RaceMineralData
 inner join FCT_Game on FCT_Game.GameID = FCT_RaceMineralData.GameID
 cross join (select count(distinct VIR_Production.Time) as ProductionTicks, min(VIR_Production.Time) as FirstTick, max(VIR_Production.Time) as LastTick from FCT_RaceMineralData as VIR_Production inner join FCT_Game as VIR_Now on VIR_Now.GameID = VIR_Production.GameID where VIR_Production.GameID = ${GameID} and VIR_Production.RaceID = ${RaceID} and VIR_Production.Time > VIR_Now.GameTime - ${LEDGER_DAYS * SECONDS_PER_DAY} and VIR_Production.MineralDataType in (${PRODUCTION_TYPES.join(', ')})) as VIR_Ticks
@@ -232,34 +208,25 @@ where FCT_RaceMineralData.GameID = ${GameID} and FCT_RaceMineralData.RaceID = ${
 group by FCT_RaceMineralData.MineralID, FCT_RaceMineralData.MineralDataType`)
 }
 
-// How short each mineral is for the race: the Mineral Outlook page's runway (stock, cargo and mass-driver packets over the year's net loss, from the game's mineral ledger and the mining it leaves out), read once for the Planner with the page's own reads. A sum with a row that has no value (a colony's stock, a cargo line, a packet column, a ledger amount) is null, not the smaller sum of the others: `mineralOutlook` reads null as unknown.
-// `ids.blocked` (the commander bonus IDs whose lookup row the save does not confirm) and `ids.ranks` (whether the naval admin commanders' ranks are in the save) leave the mining that rests on them unknown.
+// Stock and packets have a zero total for an empty set; cargo and the ledger only group minerals with rows.
 export const loadMineralOutlook = async (database, ids) => {
-  const { GameID, RaceID, ranks = true, blocked = new Set() } = ids
+  const { GameID, RaceID } = ids
   const [[game], [stock], cargo, [packets], ledger, surface, orbital, navalAdmins] = await Promise.all([
     rows(database, `select GameTime from FCT_Game where GameID = ${GameID}`),
     rows(database, `select ${sumOf('FCT_Population')} from FCT_Population where GameID = ${GameID} and RaceID = ${RaceID}`),
-    rows(database, `select FCT_ShipCargo.CargoID as MaterialID, ${completeSum('FCT_ShipCargo.Amount')} as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID where FCT_ShipCargo.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_ShipCargo.CargoTypeID = 3 group by FCT_ShipCargo.CargoID`),
+    rows(database, `select FCT_ShipCargo.CargoID as MaterialID, sum(FCT_ShipCargo.Amount) as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID and FCT_Ship.GameID = FCT_ShipCargo.GameID where FCT_ShipCargo.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_ShipCargo.CargoTypeID = 3 group by FCT_ShipCargo.CargoID`),
     rows(database, `select ${sumOf('FCT_MassDriverPackets')} from FCT_MassDriverPackets where GameID = ${GameID} and RaceID = ${RaceID}`),
     loadLedger(database, ids),
-    loadSurfaceMining(database, ids).then((items) => gateMiningRows(items, blocked)),
-    loadOrbitalMining(database, ids).then((items) => gateMiningRows(items, blocked)),
-    loadNavalAdmins(database, { GameID, RaceID, bonusId: 6, share: 'Industrial', ranks, blocked }),
+    loadSurfaceMining(database, ids),
+    loadOrbitalMining(database, ids),
+    loadNavalAdmins(database, { GameID, RaceID, bonusId: 6, share: 'Industrial' }),
   ])
-  const carried = (mineral) => {
-    const aboard = cargo.find((row) => row.MaterialID === mineral.id)
-    const onShips = aboard ? aboard.Amount : 0
-    const driven = packets ? packets[mineral.name] : null
-
-    return onShips === null || driven === null || driven === undefined ? null : onShips + driven
-  }
-
   return mineralOutlook({
     ledger,
     gameTime: game ? game.GameTime : 0,
     windowDays: LEDGER_DAYS,
     stock: byMineralId(stock),
-    transit: Object.fromEntries(MINERALS.map((mineral) => [mineral.id, carried(mineral)])),
+    transit: Object.fromEntries(MINERALS.map((mineral) => [mineral.id, (cargo.find((row) => row.MaterialID === mineral.id)?.Amount ?? 0) + packets[mineral.name]])),
     unlogged: unloggedMining({ surface, orbital, navalAdmins }),
   })
 }

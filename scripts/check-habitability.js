@@ -60,14 +60,13 @@ check('stored', 'the stored-temperature rule blends the present and circular tem
   close(h.surfaceTemperature(body, 1.7, 1.2), (body.BaseTemp * 0.9 + 255 * 0.1) * 1.7 / 1.2, 'stored greenhouse factors')
 })
 
-check('inputs', 'eccentric wet bodies require an orbital year, and moons require the parent year', (h) => {
-  const planet = bodyOf()
+check('inputs', 'a wet moon on an eccentric orbit requires its parent year; a circular orbit or a dry moon does not', (h) => {
   const moon = bodyOf({ BodyClass: 2, ParentOrbitalDistance: 1, ParentEccentricity: 0.6, ParentYear: 8760 })
-  const dry = bodyOf({ AtmosPress: 0, HydroExt: 0 })
+  const dry = { ...moon, AtmosPress: 0, HydroExt: 0 }
 
-  assert.equal(h.missingBodyInputs({ ...planet, Year: undefined }).length, h.missingBodyInputs(planet).length + 1)
-  assert.equal(h.missingBodyInputs({ ...moon, ParentYear: undefined }).length, h.missingBodyInputs(moon).length + 1)
-  assert.equal(h.missingBodyInputs({ ...dry, Year: undefined }).length, h.missingBodyInputs(dry).length)
+  assert.equal(h.missingBodyInputs({ ...moon, ParentYear: null }).length, h.missingBodyInputs(moon).length + 1)
+  assert.deepEqual(h.missingBodyInputs({ ...moon, ParentEccentricity: 0, ParentYear: null }), h.missingBodyInputs({ ...moon, ParentEccentricity: 0 }))
+  assert.deepEqual(h.missingBodyInputs({ ...dry, ParentYear: null }), h.missingBodyInputs(dry))
 })
 
 // The gases of DIM_Gases the checks below price, each with its four breathers' danger pairs as the 3.2 export holds them (DatabaseExport/DIM_Gases.csv): a gas is dangerous to a breather by the rating of the pair of the breathing gas, above the parts per million of the atmosphere the pair gives.
@@ -129,9 +128,9 @@ check('share', 'the breathing gas fails above 30 % of the air by its share of th
   assert.equal(h.breathingFails(airOf([{ ...OXYGEN(25), GasAtm: 0.25 }, NITROGEN(75)]), species), false, 'a share under 30 % at the same pressure')
 })
 
-check('gas inputs', 'a gas row without its share, its freezing point or the danger pair of any breather leaves the body unpriced, naming the figure', (h) => {
+check('gas inputs', 'a missing gas definition leaves the body unpriced', (h) => {
   const missing = (gas) => h.missingBodyInputs(bodyOf({ Atmosphere: [gas] }))
-  const fields = ['AtmosGasPercentage', 'FreezingPoint', 'DangerousOxygen', 'DangerousPPMOxygen', 'DangerousMethane', 'DangerousPPMMethane', 'DangerousSulphur', 'DangerousPPMSulphur', 'DangerousAmmonia', 'DangerousPPMAmmonia']
+  const fields = ['FreezingPoint', 'DangerousOxygen', 'DangerousPPMOxygen', 'DangerousMethane', 'DangerousPPMMethane', 'DangerousSulphur', 'DangerousPPMSulphur', 'DangerousAmmonia', 'DangerousPPMAmmonia']
 
   const baseline = missing(OXYGEN(20)).length
 
@@ -173,7 +172,6 @@ const faults = [
   { name: 'the danger limit is read on the pressure of the gas', from: 'gas.AtmosGasPercentage > ppm / 10000', to: 'gas.GasAtm > ppm / 10000', fails: ['limit'] },
   { name: 'the breathing share is read on the pressure of the gas', from: 'total + candidate.AtmosGasPercentage, 0)', to: 'total + candidate.GasAtm, 0)', fails: ['share'] },
   { name: 'the danger pairs are not required of a gas', from: ', ...DANGER_INPUTS]', to: ']', fails: ['gas inputs'] },
-  { name: 'the share of a gas is not required', from: '[\'AtmosGasPercentage\', \'gas share\'], ', to: '', fails: ['gas inputs'] },
   { name: 'the freezing point of a gas is not required', from: '[\'FreezingPoint\', \'freezing point\'], ', to: '', fails: ['gas inputs'] },
 ]
 

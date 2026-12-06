@@ -115,14 +115,13 @@ const MISMATCH = record({
   name: 'Mismatch',
   obsolete: true,
   sizeHS: 20,
-  stored: { crossSection: 20, sensorReduction: 1, thermal: 999, enginePower: 100, speed: 5000, shieldStrength: null },
+  stored: { crossSection: 20, sensorReduction: 1, thermal: 999, enginePower: 100, speed: 5000, shieldStrength: 0 },
   engines: [engine({ id: 12, name: 'Odd', power: 100, sizeHS: 4, count: 1 })],
 })
 
 const CLASSES = Object.freeze([CLOAKER, BARE, MISMATCH])
 
 // A class whose size the save does not store, with an engine: no size, no tons and no thermal signature are known for it.
-const SIZELESS = record({ id: 4, name: 'Sizeless', sizeHS: null, stored: { crossSection: null, sensorReduction: null, thermal: null, enginePower: null, speed: null, shieldStrength: null }, engines: [engine()] })
 
 // A class whose saved cross-section (25) is not the 50 its size (100) and cloak (0.5) give.
 const MISSTORED = record({ id: 5, name: 'Misstored', sizeHS: 100, stored: { crossSection: 25, sensorReduction: 0.5, thermal: 0, enginePower: 0, speed: 0, shieldStrength: 0 }, cloaks: [{ id: 21, name: 'Cloak', maxShipHS: 200, rating: 0.5, count: 1 }] })
@@ -266,12 +265,11 @@ const pageStatements = async (mutate, stock) => {
 
       return !known(row(vm, 'Cloaker').reach.thermal[2]) && !known(row(vm, 'Cloaker').reach.shields) && !known(row(vm, 'Cloaker').reach.cross) && vm.inputProblems.length === 3 ? true : short(vm.inputProblems)
     }],
-    ['unknown: a class with no active sensor shows 0 EM that an enemy EM sensor reaches 0 km, a class with no shield stored shows it unknown', () => {
+    ['unknown: a class with no active sensor shows 0 EM that an enemy EM sensor reaches 0 km', () => {
       const vm = page({ enemyEm: '4' })
       const bare = row(vm, 'Bare')
-      const odd = row(vm, 'Mismatch')
 
-      return known(bare.reach.activeEm) && bare.reach.activeEm.value === 0 && known(bare.reach.shields) && bare.reach.shields.value === 0 && !known(odd.reach.shields) && !known(odd.sig.em.shields) ? true : short({ bare: bare.reach, odd: odd.reach })
+      return known(bare.reach.activeEm) && bare.reach.activeEm.value === 0 && known(bare.reach.shields) && bare.reach.shields.value === 0 ? true : short(bare.reach)
     }],
 
     // ---------- signatures ----------
@@ -469,11 +467,6 @@ const pageStatements = async (mutate, stock) => {
 
       return template.includes('item.sig.crossSection.effective') && template.includes('item.sig.crossSection.uncloaked') && template.includes('item.reach.cross') && template.includes('item.reach.uncloaked') ? true : 'a column is missing'
     }],
-    ['signatures: a class with no stored size shows unknown size and tons, never 0, and its thermal signature stays unknown', () => {
-      const [sizeless] = page({ classRead: [SIZELESS] }).signatureRows
-
-      return sizeless.size.status === 'unavailable' && sizeless.size.rule.id === 'design.classSize' && sizeless.tonsResult.status === 'unavailable' && sizeless.tonsResult.rule.id === 'design.classSize' && sizeless.sizeHS === null && sizeless.tons === null && sizeless.sig.thermal.byFraction.every(({ result }) => !known(result)) ? true : short([sizeless.size, sizeless.tons, sizeless.sig.thermal.byFraction.map(({ result }) => result.status)])
-    }],
     ['signatures: a class with a stored size shows it and its tons as confirmed figures', () => {
       const cloaker = row(page(), 'Cloaker')
 
@@ -594,8 +587,7 @@ const MUTATIONS = [
   { name: 'the own sensors fall back to those fitted to the classes', find: '.filter((row) => row.ComponentTypeID === typeId)', replace: '.filter((row) => row.ComponentTypeID === typeId && this.classes.some((cls) => [...cls.thermalSensors, ...cls.emSensors].some((sensor) => sensor.id === row.SDComponentID)))', fails: ['passive: every researched sensor', 'passive: a researched sensor fitted to no class'] },
   { name: 'the cap of the chart cuts the table too', find: 'const sensitivities = [...own, ', replace: 'const sensitivities = [...own.slice(0, MAX_SENSOR_SERIES), ', fails: ['passive: every researched sensor is in the table'] },
   { name: 'the weakest sensors are charted before the strongest', find: 'strength(b) - strength(a)', replace: 'strength(a) - strength(b)', fails: ['passive: every researched sensor, fitted', 'passive: every researched sensor is in the table'] },
-  { name: 'a class with no size is given tons from 0', find: 'Number.isFinite(cls.sizeHS) ? cls.sizeHS * TONS_PER_HS : null', replace: 'cls.sizeHS * TONS_PER_HS', fails: ['signatures: a class with no stored size'] },
-  { name: 'the class size marked under the rule of a component row', find: "const CLASS_SIZE_RULE = 'design.classSize'", replace: "const CLASS_SIZE_RULE = 'component.imported'", fails: ['signatures: a class with a stored size', 'signatures: a class with no stored size'] },
+  { name: 'the class size marked under the rule of a component row', find: "const CLASS_SIZE_RULE = 'design.classSize'", replace: "const CLASS_SIZE_RULE = 'component.imported'", fails: ['signatures: a class with a stored size'] },
   { name: 'the passive chart rounds a range to 3 decimals of a million km', find: 'shownPoints(series).map((point) => ({ x: point.x, y: point.y / MILLION }))', replace: 'shownPoints(series).map((point) => ({ x: point.x, y: roundToDecimal(point.y / MILLION, 3) }))', fails: ['passive: every positive range'] },
   { name: 'a read tracked under a key its async computed does not have', find: "tracked('ownedRows'", replace: "tracked('ownedSensors'", fails: ['load: a failed read'] },
 ]

@@ -223,7 +223,9 @@ check('risk-stance', async (modules) => {
   assert.equal(missing.length, 3, 'a race with no record of the controlling race still lists the buoys')
   assert.deepEqual([...new Set(missing.map((row) => row.stance))], [null], 'with the stance unknown, never a status')
   assert.deepEqual([...new Set(missing.map((row) => row.controlName))], ['An unknown race'], 'and the controlling race named unknown')
-  assert.ok(missing.every((row) => row.result && row.result.status !== undefined), 'and no verdict: each row carries the rule as unavailable')
+  for (const rows of [held, emptied, missing]) {
+    assert.deepEqual(rows.map(({ result }) => [result.status, result.value]), [['unavailable', null], ['unavailable', null], ['unavailable', null]], 'neither the observed stance nor the other race’s hidden valuation decides whether it will fire')
+  }
 })
 
 check('risk-weight', async (modules) => {

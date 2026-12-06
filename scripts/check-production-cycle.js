@@ -1314,7 +1314,7 @@ const pageCases = async (pageOptions) => {
 
   const gapped = await jobOf([row({ PartialCompletion: null, Duranium: 10 })], 'industry-1', [arrival('Duranium', 1, 100)])
 
-  holds('fallbackShort', 'PAGE a short job in a colony without a cycle forecast still has no finish date', gapped.status.id === 'short' && gapped.days === null && gapped.finishIdle)
+  holds('fallbackShort', 'PAGE a short job in a colony without a cycle forecast still has no finish date', gapped.status.id === 'short' && gapped.shortage.name === 'Duranium' && gapped.days === null && gapped.finishIdle && gapped.finishResult.status === 'unavailable' && gapped.finishResult.value === null)
 
   const durations = (text) => [...text.matchAll(/__days_(-?\d+(?:\.\d+)?)__/g)].map(([, value]) => Number(value))
   const timed = { duration: (days) => `__days_${days}__` }

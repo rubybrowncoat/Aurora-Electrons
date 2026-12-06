@@ -70,7 +70,6 @@ export default {
     fleetId: { type: Number, required: true },
     policy: { type: Object, required: true },
     queueLength: { type: Number, required: true },
-    version: { type: String, default: null },
   },
   data: () => ({ loadErrors: {} }),
   computed: {
@@ -86,8 +85,8 @@ export default {
     },
   },
   asyncComputed: {
-    context: { get: tracked('context', async function () { return Object.freeze(await loadSurveyContext(this.database, this.scope, this.policy, this.queueLength, this.version)) }), default: null },
-    route: { get: tracked('route', async function () { return this.context?.decision?.action ? await loadSurveyReturn(this.database, this.scope, this.context, this.version) : null }), default: null },
+    context: { get: tracked('context', async function () { return Object.freeze(await loadSurveyContext(this.database, this.scope, this.policy, this.queueLength)) }), default: null },
+    route: { get: tracked('route', async function () { return this.context?.decision?.action ? await loadSurveyReturn(this.database, this.scope, this.context) : null }), default: null },
     runtime: { get: tracked('runtime', async function () { return this.context?.hulls ? await loadShipRuntime(this.database, { ...this.scope, classIds: [...new Set(this.context.hulls.map((s) => s.ShipClassID))] }) : null }), default: null },
   },
   methods: {

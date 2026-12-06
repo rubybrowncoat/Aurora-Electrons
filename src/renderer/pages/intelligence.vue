@@ -102,10 +102,7 @@
                 <tbody>
                   <tr v-for="row in attempt.ratings" :key="row.key">
                     <td>{{ row.label }}</td>
-                    <td class="text-end">
-                      <template v-if="row.rating === null">—<provenance-mark :result="row.result" /></template>
-                      <template v-else>{{ rating(row.rating) }}<span v-if="row.rating !== row.base" class="caption text--secondary"> ({{ rating(row.base) }} and the prisoners' {{ rating(row.rating - row.base) }}, held at 1)</span></template>
-                    </td>
+                    <td class="text-end">{{ rating(row.rating) }}<span v-if="row.rating !== row.base" class="caption text--secondary"> ({{ rating(row.base) }} and the prisoners' {{ rating(row.rating - row.base) }}, held at 1)</span></td>
                   </tr>
                 </tbody>
               </v-simple-table>
@@ -113,17 +110,17 @@
                 <thead>
                   <tr>
                     <th>Roll</th>
-                    <th v-for="column in attempt.columns" :key="column.key">{{ column.label }}<provenance-mark v-if="column.result" :result="column.result" /></th>
+                    <th v-for="column in attempt.columns" :key="column.key">{{ column.label }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="band in attempt.bands" :key="band.label">
                     <td>{{ band.label }}</td>
-                    <td v-for="(cell, index) in band.cells" :key="index">{{ cell }}<provenance-mark v-if="band.results[index]" :result="band.results[index]" /></td>
+                    <td v-for="(cell, index) in band.cells" :key="index">{{ cell }}</td>
                   </tr>
                 </tbody>
               </v-simple-table>
-              <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Whether the two races detect each other is not saved, so the rating is listed for each case. A rating that depends on a prisoner count that was not read, or on a captain's Communications row stored without a value, shows no figure, and neither does its roll column.</div>
+              <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Whether the two races detect each other is not saved, so the rating is listed for each case.</div>
             </v-card>
 
             <v-row>
@@ -177,10 +174,10 @@
                       </div>
                     </template>
                     <template #[`item.TCS`]="{ item }">{{ tons(item.tons) }}<provenance-mark :result="unknown(item.sizeResult)" /></template>
-                    <template #[`item.MaxSpeed`]="{ item }">{{ count(item.MaxSpeed) }}<provenance-mark :result="gap(item.MaxSpeed, 'the top speed')" /></template>
-                    <template #[`item.ArmourStrength`]="{ item }">{{ count(item.ArmourStrength) }}<provenance-mark :result="gap(item.ArmourStrength, 'the armour strength')" /></template>
-                    <template #[`item.ShieldStrength`]="{ item }">{{ count(item.ShieldStrength) }}<provenance-mark :result="gap(item.ShieldStrength, 'the shield strength')" /></template>
-                    <template #[`item.alive`]="{ item }">{{ count(item.alive) }} / {{ count(item.ShipCount) }}<provenance-mark :result="unknown(item.aliveResult)" /><provenance-mark :result="gap(item.ShipCount, 'the ships seen')" /></template>
+                    <template #[`item.MaxSpeed`]="{ item }">{{ count(item.MaxSpeed) }}</template>
+                    <template #[`item.ArmourStrength`]="{ item }">{{ count(item.ArmourStrength) }}</template>
+                    <template #[`item.ShieldStrength`]="{ item }">{{ count(item.ShieldStrength) }}</template>
+                    <template #[`item.alive`]="{ item }">{{ count(item.alive) }} / {{ count(item.ShipCount) }}<provenance-mark :result="unknown(item.aliveResult)" /></template>
                     <template #[`item.FirstDetected`]="{ item }">{{ date(item.FirstDetected) }}<provenance-mark :result="dateGap(item.FirstDetected)" /></template>
                     <template #[`item.Weapons`]="{ item }"><span class="caption">{{ item.Weapons || '—' }}</span></template>
                   </v-data-table>
@@ -192,17 +189,16 @@
                     <template #[`item.PopulationName`]="{ item }">
                       <div class="py-1">
                         <div class="font-weight-medium">{{ item.PopulationName }}</div>
-                        <div class="caption text--secondary">Thermal {{ count(item.ThermalSignature) }}<provenance-mark :result="gap(item.ThermalSignature, 'the thermal signature')" /> · EM {{ count(item.EMSignature) }}<provenance-mark :result="gap(item.EMSignature, 'the EM signature')" /></div>
+                        <div class="caption text--secondary">Thermal {{ count(item.ThermalSignature) }} · EM {{ count(item.EMSignature) }}</div>
                       </div>
                     </template>
                     <template #[`item.intelligence`]="{ item }">
-                      <div>{{ count(item.AlienPopulationIntelligencePoints) }}<provenance-mark :result="gap(item.AlienPopulationIntelligencePoints, 'the intelligence points')" /> <span class="caption text--secondary">/ peak {{ count(item.MaxIntelligence) }}</span><provenance-mark :result="gap(item.MaxIntelligence, 'the peak intelligence')" /></div>
+                      <div>{{ count(item.AlienPopulationIntelligencePoints) }} <span class="caption text--secondary">/ peak {{ count(item.MaxIntelligence) }}</span></div>
                       <div class="caption text--secondary">{{ item.levelText }}<provenance-mark :result="flagged(item.levelResult)" /></div>
                     </template>
                     <template v-for="field in POPULATION_FIELDS" #[`item.${field.value}`]="{ item }">
-                      <span v-if="!available(item.fields[field.value].result)" :key="field.value">—<provenance-mark :result="item.fields[field.value].result" /></span>
-                      <span v-else-if="item.fields[field.value].known" :key="field.value">
-                        <help-tooltip placement="bottom" :disabled="item.fields[field.value].current === true" :prose="item.fields[field.value].current === null ? 'Current intelligence is not saved; this is the last value seen.' : 'This is the last value seen; current intelligence no longer covers it.'" dedicated>
+                      <span v-if="item.fields[field.value].known" :key="field.value">
+                        <help-tooltip placement="bottom" :disabled="item.fields[field.value].current === true" prose="This is the last value seen; current intelligence no longer covers it." dedicated>
                           <template #activator="{ on, attrs }">
                             <span :class="{ 'stale-value': item.fields[field.value].current !== true }" :tabindex="item.fields[field.value].current !== true ? 0 : undefined" v-bind="attrs" v-on="on">{{ fieldText(field, item.fields[field.value].value) }}</span>
                           </template>
@@ -216,13 +212,12 @@
 
                 <template v-else-if="detailView === 'sensors'">
                   <v-data-table v-if="selectedSensors.length" :headers="sensorHeaders" :items="selectedSensors" item-key="AlienSensorID" :custom-sort="sortNullLast" :sort-by.sync="sensorsTable.sortBy" :sort-desc.sync="sensorsTable.sortDesc" :items-per-page.sync="sensorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
-                    <template #[`item.Strength`]="{ item }">{{ count(item.Strength) }}<provenance-mark :result="gap(item.Strength, 'the strength')" /></template>
+                    <template #[`item.Strength`]="{ item }">{{ count(item.Strength) }}</template>
                     <template #[`item.Range`]="{ item }">
-                      <span v-if="!available(item.reveal)">—<provenance-mark :result="item.reveal" /></span>
-                      <span v-else-if="item.reveal.value">{{ rangeText(item) }}<provenance-mark :result="flagged(item.reveal)" /><provenance-mark :result="gap(item.Range, 'the range')" /><provenance-mark :result="gap(item.Resolution, 'the resolution')" /></span>
+                      <span v-if="item.reveal.value">{{ rangeText(item) }}<provenance-mark :result="flagged(item.reveal)" /></span>
                       <span v-else><span class="text--disabled">unknown until {{ SENSOR_THRESHOLD }} points</span><provenance-mark :result="flagged(item.reveal)" /></span>
                     </template>
-                    <template #[`item.IntelligencePoints`]="{ item }">{{ count(item.IntelligencePoints) }}<provenance-mark :result="gap(item.IntelligencePoints, 'the intelligence points')" /></template>
+                    <template #[`item.IntelligencePoints`]="{ item }">{{ count(item.IntelligencePoints) }}</template>
                   </v-data-table>
                   <div v-else class="panel-body caption text--secondary">No sensors observed.</div>
                 </template>
@@ -230,8 +225,7 @@
                 <template v-else-if="detailView === 'ground'">
                   <v-data-table v-if="selectedGroundUnits.length" :headers="groundHeaders" :items="selectedGroundUnits" item-key="AlienGroundUnitClassID" :custom-sort="sortNullLast" :sort-by.sync="groundTable.sortBy" :sort-desc.sync="groundTable.sortDesc" :items-per-page.sync="groundTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
                     <template v-for="counter in GROUND_COUNTERS" #[`item.${counter.value}`]="{ item }">
-                      <span v-if="!available(item.reveals[counter.value])" :key="counter.value">—<provenance-mark :result="item.reveals[counter.value]" /></span>
-                      <span v-else :key="counter.value"><span :class="{ 'text--disabled': !item.reveals[counter.value].value }">{{ count(item[counter.value]) }}<span v-if="!item.reveals[counter.value].value"> / {{ GROUND_THRESHOLD }}</span></span><provenance-mark :result="flagged(item.reveals[counter.value])" /></span>
+                      <span :key="counter.value"><span :class="{ 'text--disabled': !item.reveals[counter.value].value }">{{ count(item[counter.value]) }}<span v-if="!item.reveals[counter.value].value"> / {{ GROUND_THRESHOLD }}</span></span><provenance-mark :result="flagged(item.reveals[counter.value])" /></span>
                     </template>
                     <template #[`item.WeaponsKnown`]="{ item }">{{ item.WeaponsKnown ? 'Known' : 'Unknown' }}</template>
                   </v-data-table>
@@ -251,7 +245,7 @@
                   </div>
                   <div class="caption text--secondary mb-1 mt-3">Hostile contact interrupts</div>
                   <div>
-                    <v-chip v-for="setting in selectedSettings" :key="setting.SystemID" small outlined class="mr-1 mb-1" :color="setting.silenced ? 'warning' : undefined">{{ setting.name }} · {{ setting.silenced === null ? 'unknown' : setting.silenced ? 'silenced' : 'not silenced' }}<provenance-mark v-if="setting.stored || setting.silenced === null" :result="setting.result" /></v-chip>
+                    <v-chip v-for="setting in selectedSettings" :key="setting.SystemID" small outlined class="mr-1 mb-1" :color="setting.silenced ? 'warning' : undefined">{{ setting.name }} · {{ setting.silenced ? 'silenced' : 'not silenced' }}<provenance-mark v-if="setting.stored" :result="setting.result" /></v-chip>
                     <span v-if="!selectedSettings.length" class="caption text--secondary">No system seen.</span>
                   </div>
                 </div>
@@ -291,7 +285,6 @@ import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IM
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal, separatedNumber } from '../utilities/math'
 import { describeResultRuns, describeResultsRuns, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { LOST_COLONIES, loadGameOption, lostColoniesStatement } from '../utilities/game-options'
 
 const INPUT_LABELS = {
@@ -307,7 +300,6 @@ const INPUT_LABELS = {
   prisoners: 'the prisoners held',
   diplomacyShips: 'the ships with a Diplomacy Module',
   lostColonies: 'the Lost Colonies game option',
-  formulaVersion: 'the save\'s schema',
 }
 
 // Colony columns, each shown once intelligence has unlocked it.
@@ -422,11 +414,6 @@ export default {
       return Object.fromEntries(this.raceOptions.colours.map((row) => [row.AlienRaceID, row.AlienRaceColour]))
     },
 
-    // The bonus IDs the save's lookup rows do not confirm (utilities/capabilities.js `blockedBonuses`), none while the store has no answer.
-    blockedBonuses() {
-      return this.$store.getters['capabilities/blockedBonuses'] || new Set()
-    },
-
     // The prisoners the race holds of each alien race, by race id: its row of `prisonersSql`.
     prisonerByRace() {
       return Object.fromEntries(this.prisoners.map((row) => [row.AlienRaceID, row]))
@@ -439,7 +426,7 @@ export default {
         const lost = lostShips(race)
         const tonnage = trackedTons(race)
         const lastContact = lastShipContact(race, this.StartYear)
-        const standingResult = standing(race.DiplomaticPoints, this.formulaVersion)
+        const standingResult = standing(race.DiplomaticPoints)
         const colourResult = raceColour(this.colours[race.AlienRaceID])
         const prisonerResult = prisonerRating(this.prisonerByRace[race.AlienRaceID])
 
@@ -450,7 +437,7 @@ export default {
           status: { ...status, color: toneColor(this.appearance, status.color) },
           communication: communicationLabel(race.CommStatus),
           standingResult,
-          standingText: valueOrNull(standingResult) || '—',
+          standingText: standingResult.value,
           colourResult,
           colourSwatch: isAvailable(colourResult) && colourResult.value.set ? colourResult.value.css : null,
           firstContact: this.dateResult(race.FirstDetected, 'the first contact time'),
@@ -519,7 +506,7 @@ export default {
       const lost = sumResults({ rule: 'intelligence.shipsTracked', results: this.rows.map((row) => row.lostResult) })
       const tonnage = sumResults({ rule: 'intelligence.tonsTracked', results: this.rows.map((row) => row.tonsResult) })
       const colonies = coloniesObserved(this.populations)
-      const sized = sizedColonies(this.populations, this.formulaVersion)
+      const sized = sizedColonies(this.populations)
       const sizedFlagged = this.flagged(sized)
       const unknownRaces = this.rows.filter((row) => !isAvailable(row.aliveResult) || !isAvailable(row.lostResult) || !isAvailable(row.tonsResult)).length
       const unknownNote = unknownRaces ? `; ${unknownRaces} of ${this.rows.length} races unknown` : ''
@@ -551,18 +538,16 @@ export default {
         const established = this.dateResult(race.CommEstablished, 'the time communication was established')
 
         communication = { value: `${race.communication} on ${this.dateText(established)}`, results: [established] }
-      } else if (race.CommStatus === COMMUNICATION_ESTABLISHED && !Number.isFinite(race.CommEstablished)) {
-        communication = { value: `${race.communication} on —`, results: [observed(race.CommEstablished, 'the time communication was established')] }
       }
 
       const facts = [
         { label: 'First contact', value: this.dateText(first), results: [first] },
         { label: 'Last ship contact', value: last ? this.dateText(last) : last === null ? 'None' : '—', results: last ? [last] : [] },
-        { label: 'Diplomatic points', value: isAvailable(points) ? `${this.count(points.value)} (${race.standingText.toLowerCase()})` : '—', results: [points, race.standingResult] },
+        { label: 'Diplomatic points', value: `${this.count(points.value)} (${race.standingText.toLowerCase()})`, results: [points, race.standingResult] },
         { label: 'Communication', ...communication },
         { label: 'Treaties granted', value: treaties(granted), results: [granted] },
         { label: 'Treaties received', value: treaties(received), results: [received] },
-        { label: 'Race intelligence', value: isAvailable(intelligence) ? `${this.count(intelligence.value, 1)} points; a discovery each time it passes ${REWARD_COST}` : '—', results: [intelligence] },
+        { label: 'Race intelligence', value: `${this.count(intelligence.value, 1)} points; a discovery each time it passes ${REWARD_COST}`, results: [intelligence] },
         { label: 'Damage received', value: this.count(valueOrNull(damage)), results: [damage] },
         { label: 'Race colour', value: colourText(race.colourResult), swatch: race.colourSwatch, results: [race.colourResult] },
         { label: 'Hostile contact interrupts', value: hostile.text, results: [hostile.result] },
@@ -597,12 +582,12 @@ export default {
       // What a panel's note says of a result that is missing inputs or not available at all.
       const gapNote = (result) => (!isAvailable(result) ? [{ text: ' ' }, ...describeResultRuns(result), { text: '.' }] : result.inputs.missing.length ? [{ text: ` Missing ${result.inputs.missing.join(', ')}.` }] : [])
       const recordedNote = timeline.length > 1 ? `Recorded since ${this.date(timeline[0].t)}.` : 'Recording starts now: points are added when it changes.'
-      const fleet = rebuildFleet(this.selectedShips, this.selected.Now, this.StartYear)
+      const fleet = rebuildFleet(this.selectedShips, this.selected.Now)
       const translating = timeline.some((snapshot) => snapshot.comm === ATTEMPTING_COMMUNICATION)
       const diplomacy = series('points', 'intelligence.diplomaticPoints', 'the diplomatic points')
       const intelligence = series('intel', 'intelligence.observed', 'the race intelligence')
       const translation = translating ? series('translation', 'intelligence.translationProgress', 'the translation progress') : null
-      const rewards = rewardAttempts(timeline, this.formulaVersion, this.StartYear)
+      const rewards = rewardAttempts(timeline)
       const intelDatasets = [line('Race intelligence', pointsOf(intelligence), 0)]
       // Diplomacy's axis reaches the nearest treaty or status line on each side, so where the race stands relative to them shows even with one point.
       const known = pointsOf(diplomacy).map((point) => point.y).filter((y) => y !== null)
@@ -667,7 +652,7 @@ export default {
       })
     },
 
-    // How communication with the selected race stands while it is not established: the prisoners processed and what they add and, while attempts run (the status Attempting communication, the only one the game processes), the sources of the contact rating and what an attempt does in each band of the roll (`prisonerRating`, `contactRatings` and `attemptRows`, utilities/intelligence.js). With another status the prisoners stay and `active` is false: no rating or roll is shown for an attempt that does not run. A rating that rests on prisoners whose processed count is not saved has no figure, in its row and in the column of the bands. Null once communication is established.
+    // How communication with the selected race stands while it is not established: the prisoners processed and what they add and, while attempts run (the status Attempting communication, the only one the game processes), the sources of the contact rating and what an attempt does in each band of the roll (`prisonerRating`, `contactRatings` and `attemptRows`, utilities/intelligence.js). With another status the prisoners stay and `active` is false: no rating or roll is shown for an attempt that does not run. Null once communication is established.
     attempt() {
       const race = this.selected
 
@@ -677,27 +662,23 @@ export default {
 
       const active = race.CommStatus === ATTEMPTING_COMMUNICATION
       const prisoners = prisonerRating(this.prisonerByRace[race.AlienRaceID])
-      const held = isAvailable(prisoners) ? prisoners.value : null
+      const held = prisoners.value
       const groups = (count) => `${count} ${count === 1 ? 'group' : 'groups'}`
       const prisonerFacts = [
-        { label: 'Prisoners held', value: !held ? '—' : held.groups ? `${this.count(held.held)} in ${groups(held.groups)}` : 'None', results: [prisoners] },
-        { label: 'Prisoners processed', value: !held ? '—' : held.groups ? `${this.count(held.processed)}${held.atLimit ? `, ${groups(held.atLimit)} at the limit of ${PRISONER_STEP}` : ''}` : 'None', results: [prisoners] },
-        { label: active ? 'Rating from the prisoners' : 'Rating the prisoners would add', value: !held ? '—' : held.added ? '+1, the most they add' : held.groups ? `Nothing yet: ${this.count(held.toNext)} more processed adds 1` : 'Nothing: no prisoner of the race is held', results: [prisoners] },
+        { label: 'Prisoners held', value: held.groups ? `${this.count(held.held)} in ${groups(held.groups)}` : 'None', results: [prisoners] },
+        { label: 'Prisoners processed', value: held.groups ? `${this.count(held.processed)}${held.atLimit ? `, ${groups(held.atLimit)} at the limit of ${PRISONER_STEP}` : ''}` : 'None', results: [prisoners] },
+        { label: active ? 'Rating from the prisoners' : 'Rating the prisoners would add', value: held.added ? '+1, the most they add' : held.groups ? `Nothing yet: ${this.count(held.toNext)} more processed adds 1` : 'Nothing: no prisoner of the race is held', results: [prisoners] },
       ]
 
       if (!active) {
         return { active, notice: this.inactiveText(race), facts: prisonerFacts, ratings: [], columns: [], bands: [] }
       }
 
-      const ratings = contactRatings(this.diplomacyShips, prisoners, this.blockedBonuses)
+      const ratings = contactRatings(this.diplomacyShips, prisoners)
       const progress = translationProgress(race.CommModifier)
-      const rated = ratings.value.rows.map((row) => row.rating).filter((rating) => rating !== null && rating > 0)
-      // The lowest and the highest rating an attempt can run at, so the bands show the spread between them, and a column with no figure for each reason a rating has none (`unresolved`): prisoners whose count is not saved, and a captain's Communications row stored without a value.
-      const columns = [
-        ...[...new Set(rated.length ? [Math.min(...rated), Math.max(...rated)] : [])].map((rating) => ({ key: `${rating}`, rating, label: `At rating ${this.rating(rating)}`, result: null, rows: attemptRows(rating) })),
-        ...ratings.value.unresolved.map((column) => ({ key: column.key, rating: null, label: column.label, result: column.result, rows: attemptRows(null) })),
-      ]
-      const bands = attemptRows(1).map((band, index) => ({ label: band.label, cells: columns.map((column) => this.outcomeText(column.rows[index].outcome)), results: columns.map((column) => column.result) }))
+      const rated = ratings.value.rows.map((row) => row.rating).filter((rating) => rating > 0)
+      const columns = [...new Set(rated.length ? [Math.min(...rated), Math.max(...rated)] : [])].map((rating) => ({ key: `${rating}`, rating, label: `At rating ${this.rating(rating)}`, rows: attemptRows(rating) }))
+      const bands = attemptRows(1).map((band, index) => ({ label: band.label, cells: columns.map((column) => this.outcomeText(column.rows[index].outcome)) }))
       const facts = [
         { label: 'Translation progress', value: this.count(valueOrNull(progress), 1), results: [progress] },
         ...prisonerFacts,
@@ -709,24 +690,24 @@ export default {
 
     selectedPopulations() {
       return this.populations.filter((population) => population.AlienRaceID === this.selectedId).map((population) => {
-        const level = populationLevel(population, this.formulaVersion)
+        const level = populationLevel(population)
 
         return {
           ...population,
           intelligence: population.AlienPopulationIntelligencePoints,
           levelResult: level,
-          levelText: !isAvailable(level) ? '—' : level.value ? `Known: ${POPULATION_LEVELS.slice(0, level.value).map((entry) => entry.label.toLowerCase()).join('; ')}` : 'Only its signatures are known',
-          fields: Object.fromEntries(POPULATION_FIELDS.map((field) => [field.value, populationField(population, field.value, this.formulaVersion)])),
+          levelText: level.value ? `Known: ${POPULATION_LEVELS.slice(0, level.value).map((entry) => entry.label.toLowerCase()).join('; ')}` : 'Only its signatures are known',
+          fields: Object.fromEntries(POPULATION_FIELDS.map((field) => [field.value, populationField(population, field.value)])),
         }
       })
     },
 
     selectedSensors() {
-      return this.sensors.filter((sensor) => sensor.AlienRaceID === this.selectedId).sort((a, b) => (a.Name || '').localeCompare(b.Name || '', undefined, { numeric: true })).map((sensor) => ({ ...sensor, reveal: sensorReveal(sensor.IntelligencePoints, this.formulaVersion) }))
+      return this.sensors.filter((sensor) => sensor.AlienRaceID === this.selectedId).sort((a, b) => (a.Name || '').localeCompare(b.Name || '', undefined, { numeric: true })).map((sensor) => ({ ...sensor, reveal: sensorReveal(sensor.IntelligencePoints) }))
     },
 
     selectedGroundUnits() {
-      return this.groundUnits.filter((unit) => unit.AlienRaceID === this.selectedId).map((unit) => ({ ...unit, reveals: Object.fromEntries(GROUND_COUNTERS.map((counter) => [counter.value, groundReveal(unit[counter.value], this.formulaVersion)])) }))
+      return this.groundUnits.filter((unit) => unit.AlienRaceID === this.selectedId).map((unit) => ({ ...unit, reveals: Object.fromEntries(GROUND_COUNTERS.map((counter) => [counter.value, groundReveal(unit[counter.value])])) }))
     },
 
     selectedSystems() {
@@ -831,22 +812,15 @@ export default {
     scaled(value, divisor) {
       return Number.isFinite(value) ? value / divisor : null
     },
-    available(result) {
-      return isAvailable(result)
-    },
     // The result when it is unavailable or has inputs missing, so a mark shows only where a figure is not whole.
     unknown(result) {
       return result && (!isAvailable(result) || result.inputs.missing.length) ? result : null
     },
-    // The result when it is not whole or differs from its rule as registered (a weaker status, or assumptions beyond the rule's own, as an unverified save adds), so the figure's own mark stands where the panel's rule mark would say more than the figure can.
+    // The result when it is not whole or differs from its rule as registered (a weaker status, or assumptions beyond the rule's own), so the figure's own mark stands where the panel's rule mark would say more than the figure can.
     flagged(result) {
       const rule = result ? getRule(result.rule.id) : null
 
       return result && (this.unknown(result) || result.status !== rule.verification || result.assumptions.length > rule.assumptions.length) ? result : null
-    },
-    // An unavailable result for a stored figure that is not a number, else null.
-    gap(value, name) {
-      return Number.isFinite(value) ? null : observed(value, name)
     },
     year(seconds) {
       return valueOrNull(gameYear(this.StartYear, seconds))
@@ -884,8 +858,6 @@ export default {
     prisonerText(race, result) {
       if (race.CommStatus === COMMUNICATION_ESTABLISHED) {
         return ''
-      } else if (!isAvailable(result)) {
-        return 'Prisoners processed: —'
       }
 
       const { groups, processed, added } = result.value
@@ -928,12 +900,8 @@ export default {
 
       return outcome.established ? 'Communication established' : outcome.impossible ? 'Communication impossible' : `${this.signed(outcome.change)}: ${outcome.wording}`
     },
-    // Why a class is not simply under the branch its saved type names: the saved type that differs, or what keeps the branch from being worked out.
+    // Why a class is not simply under the branch its saved type names: the saved type that differs.
     typeNote(result) {
-      if (!isAvailable(result)) {
-        return `Not placed: ${result.inputs.missing.join(' and ')} not saved`
-      }
-
       return result.value.differs ? `Saved as ${result.value.storedLabel}; the observed size and engine place the class under ${result.value.label}` : ''
     },
     // The classes in the order of the game's class tree: the branches as `CLASS_BRANCHES` lists them, and inside each the column sorted on, by class name until one is picked. `sortBy` and `sortDesc` begin with the grouping key.
@@ -996,17 +964,6 @@ export default {
         return await loadGameOption(this.database, { GameID: this.GameID }, LOST_COLONIES)
       }),
       default: false,
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     races: {
       get: tracked('races', async function () {

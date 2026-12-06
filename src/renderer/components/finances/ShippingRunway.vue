@@ -207,6 +207,7 @@ import RuleNotice from '../page/RuleNotice.vue'
 import PageSection from '../page/PageSection.vue'
 import persistedView, { oneOf } from '../../mixins/persisted-view'
 import { activeAppearance } from '../../utilities/appearance'
+import { STATED_FORMULA_VERSION } from '../../utilities/capabilities'
 import { CATEGORIES } from '../../utilities/civilian-tariff'
 import { statusText } from '../../utilities/finances'
 import { FINANCE_NOTICES } from '../../utilities/guide/finances'
@@ -252,8 +253,7 @@ export default {
     wealth: { type: Array, required: true },
     windowDays: { type: Number, required: true },
     windowOptions: { type: Array, required: true },
-    // The formula version of the save (null for a schema the rates are not published for) and whether the race is computer-run (null while the kind is not stored: no figure then, never a player's race).
-    formulaVersion: { type: String, default: null },
+    // The stored race kind is unknown until read, not a player's race.
     npr: { type: Boolean, default: null },
     // What loadShippingTax reads, and the state of that read: the panel shows no figure while it is in flight or failed.
     tax: { type: Object, default: null },
@@ -294,7 +294,7 @@ export default {
       return { horizon: this.horizon, futureTax: this.futureTax, pauseYears: this.pauseYears, governmentCost: this.governmentCost, planStart: this.planStart, lines: this.lines }
     },
     model() {
-      return buildShippingRunway({ windows: this.windows, windowDays: this.windowDays, version: this.formulaVersion, npr: this.npr, tax: this.tax, inputs: this.inputs })
+      return buildShippingRunway({ windows: this.windows, windowDays: this.windowDays, version: STATED_FORMULA_VERSION, npr: this.npr, tax: this.tax, inputs: this.inputs })
     },
     // The rate set now as typed text, while the field is untouched.
     futureTaxShown() {

@@ -28,11 +28,11 @@ const knownSystems = async (database, GameID, RaceID) => {
   return found ? found.Systems : null
 }
 
-// The capacity of the race's own transports, for the Transport page: ships of non-shipping-line fleets whose class can move (above 1 km/s) and has a cargo hold or colony bays, the same gate the page applies. `cargo` (tons) and `colonists` are null, not 0, when a class has no recorded capacity. One read of the race's ships, classes and fleets: no system body is touched.
+// The capacity of the race's own transports, for the Transport page: ships of non-shipping-line fleets whose class can move (above 1 km/s) and has a cargo hold or colony bays, the same gate the page applies. One read of the race's ships, classes and fleets: no system body is touched.
 export const transportTotals = async (database, { GameID, RaceID }) => {
   const found = await row(database, `select count(*) as Ships,
-    case when count(FCT_ShipClass.CargoCapacity) = count(*) then coalesce(sum(FCT_ShipClass.CargoCapacity), 0) else null end as Cargo,
-    case when count(FCT_ShipClass.ColonistCapacity) = count(*) then coalesce(sum(FCT_ShipClass.ColonistCapacity), 0) else null end as Colonists
+    coalesce(sum(FCT_ShipClass.CargoCapacity), 0) as Cargo,
+    coalesce(sum(FCT_ShipClass.ColonistCapacity), 0) as Colonists
     from FCT_Ship
     inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID
     inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID
@@ -61,7 +61,7 @@ export const peeks = {
   '/production': async ({ database, GameID, RaceID, separator }) => {
     const { Jobs, Paused } = await row(database, `select
       (select count(*) from FCT_ResearchProject where GameID = ${GameID} and RaceID = ${RaceID})
-      + (select count(*) from FCT_IndustrialProjects where GameID = ${GameID} and RaceID = ${RaceID} and coalesce(Queue, 0) = 0)
+      + (select count(*) from FCT_IndustrialProjects where GameID = ${GameID} and RaceID = ${RaceID} and Queue = 0)
       + (select count(*) from FCT_ShipyardTask where GameID = ${GameID} and RaceID = ${RaceID})
       + (select count(*) from FCT_Shipyard where GameID = ${GameID} and RaceID = ${RaceID} and TaskType <> 0)
       + (select count(*) from FCT_GroundUnitTraining where GameID = ${GameID} and RaceID = ${RaceID})
@@ -70,14 +70,14 @@ export const peeks = {
             inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID
             inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID
             inner join FCT_Population on FCT_Population.SystemBodyID = FCT_Fleet.OrbitBodyID and FCT_Population.RaceID = FCT_Ship.RaceID
-            where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_ShipClass.Terraformers > 0 and FCT_Population.TerraformingGasID <> 0 and not (FCT_Population.TerraformStatus <> 0 and coalesce(FCT_Population.MaxAtm, 0) = 0)
+            where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_ShipClass.Terraformers > 0 and FCT_Population.TerraformingGasID <> 0 and not (FCT_Population.TerraformStatus <> 0 and FCT_Population.MaxAtm = 0)
           union
           select FCT_Population.PopulationID from FCT_PopulationInstallations
             inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID
             inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID
-            where FCT_PopulationInstallations.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and DIM_PlanetaryInstallation.TerraformValue > 0 and FCT_Population.TerraformingGasID <> 0 and not (FCT_Population.TerraformStatus <> 0 and coalesce(FCT_Population.MaxAtm, 0) = 0))) as Jobs,
+            where FCT_PopulationInstallations.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and DIM_PlanetaryInstallation.TerraformValue > 0 and FCT_Population.TerraformingGasID <> 0 and not (FCT_Population.TerraformStatus <> 0 and FCT_Population.MaxAtm = 0))) as Jobs,
       (select count(*) from FCT_ResearchProject where GameID = ${GameID} and RaceID = ${RaceID} and Pause = 1)
-      + (select count(*) from FCT_IndustrialProjects where GameID = ${GameID} and RaceID = ${RaceID} and coalesce(Queue, 0) = 0 and Pause = 1)
+      + (select count(*) from FCT_IndustrialProjects where GameID = ${GameID} and RaceID = ${RaceID} and Queue = 0 and Pause = 1)
       + (select count(*) from FCT_ShipyardTask where GameID = ${GameID} and RaceID = ${RaceID} and Paused = 1)
       + (select count(*) from FCT_Shipyard where GameID = ${GameID} and RaceID = ${RaceID} and TaskType <> 0 and PauseActivity = 1) as Paused`)
 
@@ -178,7 +178,7 @@ export const peeks = {
   '/information': async ({ database, GameID, RaceID, separator }) => {
     const totals = await transportTotals(database, { GameID, RaceID })
 
-    if (!totals || !isKnownNumber(totals.ships) || !isKnownNumber(totals.cargo) || !isKnownNumber(totals.colonists)) {
+    if (!totals) {
       return null
     }
 
@@ -260,7 +260,7 @@ export const peeks = {
   '/commanders': async ({ database, GameID, RaceID, separator }) => {
     const { Vacant } = await row(database, `select count(*) as Vacant from FCT_Population
       where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and FCT_Population.Population > 0
-        and FCT_Population.PopulationID not in (select FCT_Commander.CommandID from FCT_Commander where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType = 3 and FCT_Commander.Deceased = 0 and FCT_Commander.CommandID is not null)`)
+        and FCT_Population.PopulationID not in (select FCT_Commander.CommandID from FCT_Commander where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType = 3 and FCT_Commander.Deceased = 0)`)
 
     return Vacant > 0 ? `${separatedNumber(Vacant, separator)} ${plural(Vacant, 'colony needs', 'colonies need')} a governor` : 'All colonies have governors'
   },

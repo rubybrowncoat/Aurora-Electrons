@@ -72,22 +72,12 @@ const markMixed = (result, designs) => {
 
 const designsOf = (engines) => new Set(engines.map((engine) => engine.id)).size
 
-// The engines' mounted power, before their thermal rating, which sets the class's top speed: the sum of each engine's power times its count, or null when one is unknown.
-const mountedPowerOf = (engines) => {
-  const known = engines.every((engine) => isNumber(engine.power) && isNumber(engine.count))
+// The engines' mounted power, before their thermal rating.
+const mountedPowerOf = (engines) => engines.reduce((total, engine) => total + engine.power * engine.count, 0)
 
-  return known ? engines.reduce((total, engine) => total + engine.power * engine.count, 0) : null
-}
-
-// The thermal signature at full power of a class from its engines, as a result of design.classThermal: unavailable naming the engine figure missing, confirmed for one engine design and estimated for several.
+// The thermal signature at full power of a class from its engines, as a result of design.classThermal: confirmed for one engine design and estimated for several.
 const aggregateOf = (engines) => {
   const rule = RULES.thermal
-  const missing = engines.flatMap((engine) => [['engine power', engine.power], ['thermal rating', engine.thermalRating], ['count', engine.count]].filter(([, value]) => !isNumber(value)).map(([name]) => `the ${name} of ${engine.name}`))
-
-  if (missing.length) {
-    return unavailable({ rule, missing })
-  }
-
   return markMixed(ofRule({ rule, value: classThermal({ engines }), inputs: { present: ['engine power', 'thermal rating', 'engine count'] } }), designsOf(engines))
 }
 
@@ -95,7 +85,7 @@ const aggregateOf = (engines) => {
 const thermalAt = ({ sizeHS, aggregate, mountedPower, fraction }) => {
   const rule = RULES.signature
 
-  if (!isNumber(sizeHS) || !(sizeHS > 0)) {
+  if (!(sizeHS > 0)) {
     return unavailable({ rule, missing: ['the class size'] })
   }
 
@@ -113,53 +103,35 @@ const thermalAt = ({ sizeHS, aggregate, mountedPower, fraction }) => {
   return combine({ rule, parts: { 'thermal signature at full power': aggregate }, compute: (values) => thermalSignature({ enginePower: values['thermal signature at full power'], stealthRating: 1, fraction, hasMoveOrders, hasEngine, mountedPower, sizeHS }), inputs: { present: ['class size'] }, assumptions: [`moving at ${percentOf(fraction)} of top speed`] })
 }
 
-const storedResult = (rule, value, name) => (isNumber(value) ? ofRule({ rule, value, inputs: { present: [name] } }) : unavailable({ rule, missing: [name] }))
+const storedResult = (rule, value, name) => ofRule({ rule, value, inputs: { present: [name] } })
 
 const agreement = (stored, computed) => (isAvailable(stored) && isAvailable(computed) ? agrees(stored.value, computed.value) : null)
 
 // ---------- cross-section ----------
 
-// The effective cross-section is the one the save stores (the game uses it while the cloak works), the uncloaked one is the class size (what an active sensor sees once the cloak is damaged, never under the floor). The cross-section the rules rebuild from the size and the cloaks (`rebuilt`) only stands in for a save that stores none, and is otherwise what the stored one is compared with (`agrees`).
+// Compare the saved cross-section with the one rebuilt from the size and fitted cloaks.
 const crossSectionOf = (cls) => {
   const rule = RULES.cross
   const stored = storedResult(rule, cls.stored.crossSection, 'the stored cross-section')
   const storedReduction = storedResult(rule, cls.stored.sensorReduction, 'the stored sensor reduction')
-  const sizeKnown = isNumber(cls.sizeHS) && cls.sizeHS > 0
-  const missing = []
-
-  if (!sizeKnown) {
-    missing.push('the class size')
-  }
-
-  cls.cloaks.forEach((cloak) => {
-    if (!isNumber(cloak.maxShipHS) || !isNumber(cloak.rating)) {
-      missing.push(`the largest ship and the rating of ${cloak.name}`)
-    }
-  })
-
+  const sizeKnown = cls.sizeHS > 0
   const inputs = { present: ['class size', 'cloaks'] }
-  const reduction = missing.length ? null : cloakReduction({ sizeHS: cls.sizeHS, cloaks: cls.cloaks })
-  const rebuilt = reduction === null ? unavailable({ rule, missing }) : ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: reduction }), inputs })
-  const rebuiltReduction = reduction === null ? unavailable({ rule, missing }) : ofRule({ rule, value: reduction, inputs })
-  const standIn = isAvailable(rebuilt) ? ofRule({ rule, value: rebuilt.value, inputs, assumptions: ['the save stores no cross-section, so it is rebuilt from the size and the cloaks'] }) : rebuilt
-  const effective = isAvailable(stored) ? stored : standIn
+  const reduction = sizeKnown ? cloakReduction({ sizeHS: cls.sizeHS, cloaks: cls.cloaks }) : null
+  const rebuilt = reduction === null ? unavailable({ rule, missing: ['the class size'] }) : ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: reduction }), inputs })
+  const rebuiltReduction = reduction === null ? unavailable({ rule, missing: ['the class size'] }) : ofRule({ rule, value: reduction, inputs })
   const uncloaked = sizeKnown ? ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: 1 }), inputs: { present: ['class size'] }, assumptions: ['the cloak is damaged, so an active sensor sees the size'] }) : unavailable({ rule, missing: ['the class size'] })
-  const cloaked = isAvailable(storedReduction) ? storedReduction.value < 1 : reduction !== null && reduction < 1
+  const cloaked = storedReduction.value < 1
 
-  return { effective, uncloaked, stored, rebuilt, agrees: agreement(stored, rebuilt), cloaked, reduction: { rebuilt: rebuiltReduction, stored: storedReduction, agrees: agreement(storedReduction, rebuiltReduction) } }
+  return { effective: stored, uncloaked, stored, rebuilt, agrees: agreement(stored, rebuilt), cloaked, reduction: { rebuilt: rebuiltReduction, stored: storedReduction, agrees: agreement(storedReduction, rebuiltReduction) } }
 }
 
 // ---------- EM ----------
 
 const emOf = (cls) => {
   const rule = RULES.em
-  const shields = isNumber(cls.stored.shieldStrength) ? ofRule({ rule, value: shieldEmission({ shieldStrength: cls.stored.shieldStrength }), inputs: { present: ['shield strength'] }, assumptions: ['shields up at full strength'] }) : unavailable({ rule, missing: ['the class shield strength'] })
+  const shields = ofRule({ rule, value: shieldEmission({ shieldStrength: cls.stored.shieldStrength }), inputs: { present: ['shield strength'] }, assumptions: ['shields up at full strength'] })
   const sensors = [...new Map(cls.activeSensors.map((sensor) => [sensor.id, sensor])).values()]
-  const activeSensors = sensors.map((sensor) => {
-    const missing = [['strength', sensor.strength], ['resolution', sensor.resolution]].filter(([, value]) => !isNumber(value)).map(([name]) => `the ${name} of ${sensor.name}`)
-
-    return { sensor, result: missing.length ? unavailable({ rule, missing }) : ofRule({ rule, value: activeSensorEmission({ strength: sensor.strength, resolution: sensor.resolution }), inputs: { present: ['strength', 'resolution'] }, assumptions: ['the sensor is switched on'] }) }
-  })
+  const activeSensors = sensors.map((sensor) => ({ sensor, result: ofRule({ rule, value: activeSensorEmission({ strength: sensor.strength, resolution: sensor.resolution }), inputs: { present: ['strength', 'resolution'] }, assumptions: ['the sensor is switched on'] }) }))
   const strongestActive = activeSensors.length ? combine({ rule, parts: Object.fromEntries(activeSensors.map(({ sensor, result }) => [`${sensor.name} (${sensor.id})`, result])), compute: (values) => Math.max(...Object.values(values)) }) : ofRule({ rule, value: 0, inputs: { present: ['active sensors'] }, assumptions: ['the class has no active sensor'] })
 
   return { shields, activeSensors, strongestActive }

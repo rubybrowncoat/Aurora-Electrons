@@ -3,7 +3,7 @@
 
   Run: bun scripts/check-elapsed-time-pages.js [--no-mutations] [--only=<text>|<text>...] [--probe] [--solo] [--faults=<original-index>[,<index>...]]
 
-  The save is a copy of the fixture of scripts/lib/fixtures.js (the migrated Galactic Shogunate save, game 141, race 784) with the rows this script writes: five systems chosen from the explored jump points of the save, a second way between two of them (a new pair of explored jump points, so that a way of two jumps and one of three both exist), the jump points of both ways given positions that make the two-jump way fly for hours between its jumps and the three-jump way a minute or two, two fleets (the first two single-ship fleets with a cargo hold and engines) with crews that draw different delays (one of them carrying a delay from a jump just made) and a hold, a cargo shuttle bay, a technology and a spaceport that give the handling the oracle works out, and a speed typed into the page. The three-jump way is then the shortest and its waits make it the slower: Fewest jumps and Fastest time must choose the two-jump way, which flies about 150 times as far, and Shortest the three-jump one; a lower-case ranking would choose the three-jump way for Fastest time. Two more copies run in processes of their own (`WORLDS`): fleets that hold a speed of their own in a nebula (Hauling), and fleets set to their maximum speed with dust in the start system alone, whose cap the fleet carries past the jump into the clear system after it, so that the flight of the way is a range (Routes). The Transport and Hauling pages draw no round trip or cycle until the loading strength rule holds for the version of the save (owner AE-302-08): their checks and faults are printed as needs tier b and the world of the held speeds is skipped, and all of them run once the rule holds.
+  The save is a copy of the fixture of scripts/lib/fixtures.js (the migrated Galactic Shogunate save, game 141, race 784) with the rows this script writes: five systems chosen from the explored jump points of the save, a second way between two of them (a new pair of explored jump points, so that a way of two jumps and one of three both exist), the jump points of both ways given positions that make the two-jump way fly for hours between its jumps and the three-jump way a minute or two, two fleets (the first two single-ship fleets with a cargo hold and engines) with crews that draw different delays (one of them carrying a delay from a jump just made) and a hold, a cargo shuttle bay, a technology and a spaceport that give the handling the oracle works out, and a speed typed into the page. The three-jump way is then the shortest and its waits make it the slower: Fewest jumps and Fastest time must choose the two-jump way, which flies about 150 times as far, and Shortest the three-jump one; a lower-case ranking would choose the three-jump way for Fastest time. Two more copies run in processes of their own (`WORLDS`): fleets that hold a speed of their own in a nebula (Hauling), and fleets set to their maximum speed with dust in the start system alone, whose cap the fleet carries past the jump into the clear system after it, so that the flight of the way is a range (Routes).
   What the page should show is worked out here, in a clock and a search of the explored jump points written from the rules of the game's jump shock and nebulae and not from the modules of the app (the oracle imports nothing of src/renderer/utilities; only the gate of the Transport and Hauling pages reads whether the loading strength rule holds): the ways between the two systems are enumerated from SQL rows, each flown at the speed with the delay of the crew drawn after every jump, and the wait at a jump is the delay less the time flown since the last one, with the longest case given two of the longest subpulses (12 hours) past the second the delay clears. A system with dust is flown at the cap the thinnest armour of the fleet allows there, and the longest case keeps the cap of each system left for a longest subpulse past its transit, as the game gives the speed back only at its next pass over the fleet. The page's figures are compared with that, each by the system and stop it belongs to:
   - the route each order (Fewest jumps, Shortest, Fastest time) leaves on screen is the way that order picks in the oracle, by the names of the systems in the leg table;
   - each leg row's Flight, Transit, Wait (the range) and Elapsed (the upper case with the lower case beside it) lie within what the oracle gives, read as an interval of the width the display rounds to (a span reads 45 s, 3 min 20 s, 2 h 5 min, then 12.5 d, 4.1 mo, 2.3 y), and the Travel time tile and the start offset note agree;
@@ -28,7 +28,6 @@ const { plantedGroup } = require('./lib/mutant-source')
 const { mutating: mayMutate, refusePlanting } = require('./lib/no-mutations')
 const pageLoading = require('./page-loading')
 const { FIXTURE, fixtureRows } = require('./lib/fixtures')
-const { loadUtilities } = require('./lib/utilities')
 
 const root = path.resolve(__dirname, '..')
 const ROUTES_FILE = 'src/renderer/pages/routes.vue'
@@ -1453,32 +1452,11 @@ const PLANS = {
   capped: { title: 'The Routes page for a fleet that carries the cap of a nebula past a jump (a constructed copy of the save, in a process of its own)', prefix: 'carried cap: ', label: 'the carried cap', scopes: ['routes'], ids: CAPPED_CHECKS, expect: (truth) => expectationsOf(truth, { runs: CAPPED_RUNS }), controls: cappedControls },
 }
 
-// The Transport and Hauling pages draw a round trip and a cycle only where the loading strength rule (utilities/transport.js, `transport.handlingStrength`) holds for the version of the save: while it does not, no row, stop or sentence is drawn. The checks of those pages and the planted faults only they judge are then printed as needs tier b (owner AE-302-08) and run by themselves once the rule holds. The Routes page does not rest on it.
-const FIGURE_SCOPES = ['transport', 'hauling']
-const FIGURES_NOTE = 'needs tier b: the Transport and Hauling pages draw no round trip or cycle until the loading strength rule holds for the version of the save (owner AE-302-08)'
-
-const figuresHold = async () => {
-  const { provenance } = await loadUtilities(['provenance', 'transport'])
-
-  return provenance.ruleSupports('transport.handlingStrength', '3.3.x') === true
-}
-
 const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) => {
   const { startPageServer } = require('./lib/page-server')
   const plan = PLANS[world]
-  const figures = await figuresHold()
-  // The pages this run drives: the Routes page always, the Transport and Hauling pages where the loading strength rule holds for the version of the save. What the others judge is not run and is printed as needs tier b.
-  const driving = plan.scopes.filter((scope) => figures || !FIGURE_SCOPES.includes(scope))
+  const driving = plan.scopes
   const driven = (variant) => driving.includes(variant.scope)
-  const waiting = CHECKS.map(([id]) => id).filter((id) => (!plan.ids || plan.ids.includes(id)) && FIGURE_SCOPES.some((scope) => !driving.includes(scope) && SCOPES[scope].includes(id)))
-
-  if (!driving.length) {
-    console.log(plan.title)
-    console.log(`SKIP  ${plan.prefix}${waiting.length} checks: ${FIGURES_NOTE}`)
-
-    return
-  }
-
   const { folder, file } = await constructedSave(WORLDS[world] || null)
   const cleanups = [() => fs.rmSync(folder, { recursive: true, force: true })]
 
@@ -1586,14 +1564,10 @@ const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) 
       }
     }
 
-    const base = resultsOf(baseline, x, { strict: false, label: 'the pages', ids: judgedBy(plan.ids) }).filter(({ id }) => !waiting.includes(id))
+    const base = resultsOf(baseline, x, { strict: false, label: 'the pages', ids: judgedBy(plan.ids) })
 
     if (!only && !probing) {
       base.forEach(({ name, result }) => report(`${plan.prefix}${name}`, result))
-
-      if (waiting.length) {
-        console.log(`SKIP  ${plan.prefix}${waiting.length} checks of the Transport and Hauling pages: ${FIGURES_NOTE}`)
-      }
     }
 
     if (mutating && !unobserved(baseline)) {
@@ -1614,12 +1588,6 @@ const runWorld = async ({ world, probing, mutating, only, wanted, mine, solo }) 
         }
         console.log('GROUP_TIMING ' + JSON.stringify({ group: 'route-bindings', members: batch.map((member) => member.key), mode: solo || batch.length === 1 ? 'solo' : 'grouped', seconds }))
       }
-      const skipped = [...FAULTS, ...BENIGN].filter((variant) => wanted(variant) && mine(variant) && !driven(variant)).length
-
-      if (skipped) {
-        console.log(`SKIP  ${plan.prefix}${skipped} planted faults and rewrites of the Transport and Hauling pages: ${FIGURES_NOTE}`)
-      }
-
       for (const fault of FAULTS.filter((variant, index) => !ROUTE_GROUP.some((member) => Number(member.key) === index) && !GROUPS_ONLY && wanted(variant) && mine(variant) && driven(variant))) {
         report(`fault caught: ${fault.name}`, faultVerdict(await viewFault(fault, view), x, fault), `fails ${fault.fails.join(', ')}`)
       }

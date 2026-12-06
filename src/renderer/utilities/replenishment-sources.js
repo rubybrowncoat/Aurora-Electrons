@@ -264,25 +264,25 @@ export const spreadNeed = (recipients, needed) => {
   return share === 1 ? recipients : recipients.map((recipient) => ({ ...recipient, want: recipient.want * share }))
 }
 
-const serviceOf = (service, candidate, recipients, { sites, reserves, version }) => {
+const serviceOf = (service, candidate, recipients, { sites, reserves }) => {
   if (service === 'fuel') {
     if (candidate.kind === 'colony') {
       const reserve = reserves ? reserves.colony(candidate.id) ?? 0 : null
       const saved = isNumber(reserve) ? Math.max(0, candidate.site.FuelStockpile - reserve) : null
 
-      return colonyService(candidate.site, [...recipients].sort((a, b) => a.id - b.id), { rate: sites.rates.MaxRefuellingRate, reserve, saved, now: saved, entry: saved, version })
+      return colonyService(candidate.site, [...recipients].sort((a, b) => a.id - b.id), { rate: sites.rates.MaxRefuellingRate, reserve, saved, now: saved, entry: saved })
     }
 
-    return tankerService(candidate.site, recipients, { gameTime: sites.gameTime, reserves, reserveRead: reserves !== null, version })
+    return tankerService(candidate.site, recipients, { gameTime: sites.gameTime, reserves, reserveRead: reserves !== null })
   }
 
   return candidate.kind === 'colony' ? colonyResupply(candidate.site, recipients, { reserve: reserves ? reserves.supplies(candidate.id) ?? 0 : null }) : supplyShipService(candidate.site, recipients, { gameTime: sites.gameTime })
 }
 
-// The ranking of the sources of `service` ('fuel' or 'msp') for one fleet. `fleet`: { FleetID, FleetName, SystemID, Xcor, Ycor }; `ships`: its ships as `loadFleetShips` (utilities/fleet-profile.js) gives them, each with its `ResupplyPriority` and `ClassResupplyPriority` (`loadResupplyPriorities`); `runtime`: Map of ShipID to the ship's runtime record (utilities/ship-runtime.js); `amount`: the amount the fleet asks for (null: what every ship lacks of a full tank or store); `sites`: `loadFuelSites`; `sources`: `loadReplenishmentSources`; `jumpPoints`, `avoid` (`avoidRules`, or null), `facts` (`loadPositionFacts`, null while not read), `reserves` (the reserve reader: { colony, ship, supplies }, null while the records are not read) and `version`. The fleet is the race's own, never a shipping line's, so the systems the race restricts to military ships do not bar its routes.
+// The ranking of the sources of `service` ('fuel' or 'msp') for one fleet. `fleet`: { FleetID, FleetName, SystemID, Xcor, Ycor }; `ships`: its ships as `loadFleetShips` (utilities/fleet-profile.js) gives them, each with its `ResupplyPriority` and `ClassResupplyPriority` (`loadResupplyPriorities`); `runtime`: Map of ShipID to the ship's runtime record (utilities/ship-runtime.js); `amount`: the amount the fleet asks for (null: what every ship lacks of a full tank or store); `sites`: `loadFuelSites`; `sources`: `loadReplenishmentSources`; `jumpPoints`, `avoid` (`avoidRules`, or null), `facts` (`loadPositionFacts`, null while not read), `reserves` (the reserve reader: { colony, ship, supplies }, null while the records are not read). The fleet is the race's own, never a shipping line's, so the systems the race restricts to military ships do not bar its routes.
 // Returns { status ('ok'; 'nothing-wanted' when the fleet asks for nothing; the profile's status when the fleet cannot be planned), profile, reasons, asked (what the fleet asks for now: the amount set, else what every ship lacks of a full tank or store), excess (what a set amount asks for beyond what the ships lack now, which no tank or store can hold and no source is ranked for; 0 without an amount), ranked, rejected, nearby, nearbyLeft, best, firstFirm, upkeepRuled }. A ranked row can serve: { …candidate, km, jumps, detour, travelSeconds, transferHours, bound, elapsedSeconds, result, received, perShip (Map of ShipID to what the ship takes), requested (what the fleet needs at the source: what it asks for and what the trip burns or draws, at most what every ship lacks there; each ship takes its share of it, `spreadNeed`), fulfilment ('full' or 'partial'), shortfall, stock, reserve, available, residual, conditions, position, rank }, full fulfilment before partial, then by elapsed time, distance and key. A rejected row has `permission` ('blocked' or 'unknown'), `reason` and the figures known of it. `nearby`: the rejected sources no farther than the best ranked one and up to ten of those whose distance is not known (all of them up to ten, nearest first, when none ranks); `nearbyLeft` the number of the sources of that kind left out. `best` the first ranked row and `firstFirm` the first that is not conditional.
-export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount = null, sites, sources, jumpPoints, avoid = null, facts = null, reserves = null, version = null }) => {
-  const profile = fleetProfile(ships, { FleetID: fleet.FleetID, FleetName: fleet.FleetName }, { basis: 'maximum', version })
+export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount = null, sites, sources, jumpPoints, avoid = null, facts = null, reserves = null }) => {
+  const profile = fleetProfile(ships, { FleetID: fleet.FleetID, FleetName: fleet.FleetName }, { basis: 'maximum' })
 
   const now = demandOf(service, ships, { runtime, seconds: 0 })
   const asked = isNumber(amount) ? amount : now.requested
@@ -323,7 +323,7 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
 
     const { km, jumps } = run.route
     const stops = [{ name: fleet.FleetName, PopulationID: null, SystemID: origin.SystemID, Xcor: origin.Xcor, Ycor: origin.Ycor, service: false }, { name: candidate.name, PopulationID: null, SystemID: candidate.SystemID, Xcor: candidate.Xcor, Ycor: candidate.Ycor, service: false }]
-    const ledger = fuelLedger({ profile, legs: [km], stops, sites, reserves, version })
+    const ledger = fuelLedger({ profile, legs: [km], stops, sites, reserves })
     const figures = { km, jumps, detour: run.detour }
 
     if (ledger.status === 'range') {
@@ -339,7 +339,7 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
     const demand = demandOf(service, ships, { arrival, runtime, seconds: travelSeconds })
     // What the fleet needs at the source: what it asks for now and what the trip burns or draws on the way, held to what the ships lack there.
     const requested = Math.min(demand.requested, asked + Math.max(0, demand.requested - now.requested))
-    const part = serviceOf(service, candidate, spreadNeed(demand.recipients, requested), { sites, reserves, version })
+    const part = serviceOf(service, candidate, spreadNeed(demand.recipients, requested), { sites, reserves })
     const positions = routePositions([own, candidate.endpoint], { facts })
     const record = positions.records.find((one) => one.identity.key === candidate.key)
     const conditions = [...positionConditions(record), ...(service === 'msp' ? ['unvalidated-rate'] : []), ...(demand.upkeepUnknown.length ? ['upkeep-unknown'] : [])]

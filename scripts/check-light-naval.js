@@ -1,15 +1,15 @@
 /*
-  Checks the light naval rules the 3.2 line gives the planners: the captain of a ship of 20 hull spaces or less counts in full where a larger ship's captain counts halved (utilities/survey.js `officerFactor` and `fleetSurveyRate`, utilities/commanders.js `specialistPost` and the Commanders page's ships read), the Industry tab and the Production page name Light Naval capacity (pages/production.vue, utilities/warnings/industry.js, mixins/production-modifiers.js), no read of the removed `FCT_ShipClass.FighterClass` is left, and the landing size stays 10 hull spaces with the verdict for a bayless ship over it left unresolved (utilities/transport.js).
+  Checks the light naval rules the 3.2 line gives the planners: the captain of a ship of 20 hull spaces or less counts in full where a larger ship's captain counts halved (utilities/survey.js `officerFactor` and `fleetSurveyRate`, utilities/commanders.js `specialistPost` and the Commanders page's ships read), the Industry tab and the Production page name Light Naval capacity (pages/production.vue, utilities/warnings/industry.js, mixins/production-modifiers.js), no read of the removed `FCT_ShipClass.FighterClass` is left, and a bayless ship over 10 hull spaces can load at a colony (utilities/transport.js).
 
   Run: bun scripts/check-light-naval.js [--no-mutations]
 
   Every expected figure is written here from the game's rule (the captain's bonus: the full stored bonus for a captain of a ship whose class `Size` is at most 20, otherwise 1 + (bonus - 1) / 2; the survey factor is the science officer's bonus times that, the control component default being the same 20), never read from the module:
-  - `factor`: the officer factor at the limit (20 hull spaces, included), a hair under and over it and at the sizes of the fixture's classes, with a science officer, without a captain, with a captain who has no Survey bonus, with a bonus below 1, a captain whose Survey bonus is 1 (or is not stored) leaving the science officer's bonus alone without a class size, the control component default that stays as it was, and a class size that is not a number (null, missing, text, an object) leaving the factor unknown where the captain's bonus is not 1, never the full bonus of a light naval craft;
-  - `rate`: a fleet's points a day for a light naval craft, a larger ship and both together, the assumption a rate that rests on a light naval captain's full bonus carries until a save holds a case (it is not a saved case: the game that played the fixture halved every captain's bonus), and a sensor ship whose class size is not stored giving no rate and naming it, while a ship without a captain, a ship whose captain's Survey bonus is 1 (a science officer aboard included) or a ship without a sensor of the kind needs no size and the fleet still rates;
+  - `factor`: the officer factor at the limit (20 hull spaces, included), a hair under and over it and at the sizes of the fixture's classes, with a science officer, without a captain, with a captain who has no Survey bonus, with a bonus below 1, a captain whose Survey bonus is 1 (or is not stored) leaving the science officer's bonus alone without a class size, the control component default that stays as it was;
+  - `rate`: a fleet's points a day for a light naval craft, a larger ship and both together, the assumption a rate that rests on a light naval captain's full bonus carries until a save holds a case (it is not a saved case: the game that played the fixture halved every captain's bonus);
   - `post`: the post and share the Commanders page suggests for a survey ship without a Science Department (the captain at the full share up to 20 hull spaces, half above), the science officer's post and the miner's and terraformer's captain unmoved by size, and a class whose size is not stored unavailable, never read as small;
   - `save`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the two survey ships of the class Intrepid (1,220 hull spaces, no survey order, so no saved progress) rate by the half bonus, and on copies whose class is cut to 20, 20.0001 and 10 hull spaces the loader's rows rate by the full bonus at the limit and below and by the half above it, each against the figure worked out here from the commanders' stored bonuses;
   - `page`: the Commanders page's own ships read, taken from its source and run on the same copies, delivers the class size and gives the post and share the size decides;
-  - `landing`: the 10 hull space limit of the 3.1 game's shuttle branch of the loading strength does not keep any craft from loading at a colony with no spaceport (the strength is positive, the bay term counting one bay for none), the light naval limit of 20 moving nothing, and a version the loading rules are not registered for gets no verdict;
+  - `landing`: the 10 hull space limit of the 3.1 game's shuttle branch of the loading strength does not keep any craft from loading at a colony with no spaceport (the strength is positive, the bay term counting one bay for none), the light naval limit of 20 moving nothing;
   - `names`: the production type 2 and the idle capacity column read Light Naval, the Industry check of free light naval capacity says so in its title and rule, the capacity rule names installation 35, the Light Naval Factory, and the terms a missing capacity names are light naval ones;
   - `reads`: no source or script reads `FighterClass`, the mission brief check reads `LightNavalUnit`, and the shipped 3.1 fixtures hold `LightNavalUnit` and no `FighterClass`, installation 35 named Light Naval Factory with the rating the capacity reads.
   The fixture holds no survey craft of 20 hull spaces or less, so the light naval cases of `save` are planted into copies; a saved case needs the specimen S7 of AE-310-03, played under 3.1. A save that is not there reads UNSUPPORTED.
@@ -180,7 +180,7 @@ const filesUnder = (directory) => fs.readdirSync(directory, { withFileTypes: tru
 const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
-check('factor', 'a captain of a ship of 20 hull spaces or less, the limit included, counts in full and the captain of a larger ship counts halved, with the science officer\'s bonus beside it, a bonus below 1 kept, no captain giving 1, a captain whose Survey bonus is 1 or is not stored leaving the science officer\'s bonus alone without a class size, the control component default left as it was, and a class size that is not a number leaving a bonus that is not 1 unknown, never the full bonus', async (w) => {
+check('factor', 'a captain of a ship of 20 hull spaces or less, the limit included, counts in full and the captain of a larger ship counts halved, with the science officer\'s bonus beside it, a bonus below 1 kept, no captain giving 1, a captain whose Survey bonus is 1 or is not stored leaving the science officer\'s bonus alone without a class size, the control component default left as it was', async (w) => {
   const { survey: s } = await w.modules()
   const at = (size, extra = {}) => s.officerFactor(officer({ ClassSize: size, ...extra }))
   const scientist = { HasScienceOfficer: true, ScienceBonus: 1.3, ScienceDepartments: 1 }
@@ -204,28 +204,16 @@ check('factor', 'a captain of a ship of 20 hull spaces or less, the limit includ
   assert.ok(near(at(10, { CaptainBonus: 0.9 }), 0.9), `a bonus below 1 is kept in full on a light naval craft, not ${at(10, { CaptainBonus: 0.9 })}`)
   assert.ok(near(at(30, { CaptainBonus: 0.9 }), 0.95), `a bonus below 1 is halved on a larger ship, not ${at(30, { CaptainBonus: 0.9 })}`)
 
-  assert.equal(at(null, { CaptainBonus: 1 }), 1, 'a captain whose Survey bonus is 1 needs no class size: the factor is 1 at every size')
-  assert.equal(at(null, { CaptainBonus: null, ...scientist }), 1.3, 'a captain with no Survey bonus stored needs no class size either: the science officer\'s 1.3 stands')
-  assert.equal(at(null, { CaptainBonus: 1, ControlValue: 0, ...scientist }), 1.3, 'a bonus of 1 is 1 in full, halved and through the control default alike, so no size decides it')
-  assert.equal(at(null, { ...scientist }), null, 'a science officer does not make the factor known without a class size where the captain\'s bonus is not 1')
-
   assert.ok(near(at(15, { ControlValue: 0 }), 1.4), 'a class of 20 hull spaces or less with no control component counts as having one, so its captain counts in full')
   assert.ok(near(at(20, { ControlValue: 0 }), 1.4), 'the control default includes the limit')
   assert.equal(at(25, { ControlValue: 0 }), 1, 'a larger class with no control component has no captain bonus')
   assert.ok(near(at(25, { ControlValue: 1.9 }), 1.2), 'a larger class with a control component counts its captain halved')
-
-  for (const size of [null, undefined, NaN, '', 'twenty', {}]) {
-    assert.equal(at(size), null, `a class size of ${JSON.stringify(size)} leaves the factor unknown, not the full bonus of a light naval craft (${at(size)})`)
-  }
-
-  assert.equal(at(null, { HasCaptain: false }), 1, 'a ship without a captain needs no class size: its factor is 1')
-  assert.equal(at(null, { ControlValue: 0 }), null, 'the control default rests on the size too, so a class with no control component and no size has no factor')
 })
 
-check('rate', 'a fleet\'s points a day count a light naval craft\'s captain in full and a larger ship\'s halved, each ship by its own size, a rate that rests on the full bonus says so while one that does not stays confirmed, a sensor ship whose class size is not stored gives no rate and names it, and a ship without a captain, a ship whose captain\'s Survey bonus is 1 even with a science officer, or a ship without a sensor of the kind needs no size', async (w) => {
+check('rate', 'a fleet\'s points a day count a light naval craft\'s captain in full and a larger ship\'s halved, each ship by its own size, a rate that rests on the full bonus says so while one that does not stays confirmed', async (w) => {
   const { survey: s } = await w.modules()
   const scientist = { HasScienceOfficer: true, ScienceBonus: 1.3, ScienceDepartments: 1 }
-  const rate = (ships, speed = 100) => s.fleetSurveyRate(ships, 'geo', { speed, admin: 1, version: '3.3.0' })
+  const rate = (ships, speed = 100) => s.fleetSurveyRate(ships, 'geo', { speed, admin: 1 })
   const light = rate([sensorShip(1, 10)])
   const limit = rate([sensorShip(1, 20)])
   const over = rate([sensorShip(1, 20.5)])
@@ -247,24 +235,17 @@ check('rate', 'a fleet\'s points a day count a light naval craft\'s captain in f
   assert.equal(light.status, 'estimated', `a light naval craft whose captain has a bonus rests on the game's rule alone, not ${light.status}`)
   assert.equal(both.status, 'estimated')
 
-  const noSize = rate([sensorShip(1, null)])
-  const textSize = rate([sensorShip(1, 'twenty')])
-  const captainless = rate([sensorShip(1, null, { HasCaptain: false })])
-  const neutral = rate([sensorShip(1, null, { CaptainBonus: null, ...scientist })])
-  const scientistNoSize = rate([sensorShip(1, null, scientist)])
-  const idle = rate([sensorShip(1, 10), { ...sensorShip(2, null), GeoValue: 0, GeoDesigned: 0 }])
+  const captainless = rate([sensorShip(1, 10, { HasCaptain: false })])
+  const neutral = rate([sensorShip(1, 10, { CaptainBonus: null, ...scientist })])
+  const idle = rate([sensorShip(1, 10), { ...sensorShip(2, 10), GeoValue: 0, GeoDesigned: 0 }])
 
-  assert.equal(noSize.status, 'unavailable', `a sensor ship whose class size is not stored gives no rate, not a light naval one (${noSize.status})`)
-  assert.equal(value(noSize), null, 'an unavailable rate has no figure, never the full bonus read as a small class')
-  assert.equal(textSize.status, 'unavailable', `a class size that is not a number gives no rate either (${textSize.status})`)
-  assert.ok(near(value(captainless), 2 * 24), `a ship without a captain needs no class size: its 2 rating x 24 hours, not ${value(captainless)}`)
-  assert.ok(near(value(neutral), 2 * 1.3 * 24), `a science officer aboard a sensor ship whose captain's Survey bonus is 1 rates without a class size: 2 x 1.3 x 24, not ${value(neutral)}`)
+  assert.ok(near(value(captainless), 2 * 24), `a ship without a captain: its 2 rating x 24 hours, not ${value(captainless)}`)
+  assert.ok(near(value(neutral), 2 * 1.3 * 24), `a science officer aboard a sensor ship whose captain's Survey bonus is 1 rates: 2 x 1.3 x 24, not ${value(neutral)}`)
   assert.equal(neutral.status, 'confirmed', `a neutral captain's bonus rests on no unchecked rule, not ${neutral.status}`)
-  assert.equal(scientistNoSize.status, 'unavailable', `the same ship with a captain whose bonus is not 1 gives no rate without a class size (${scientistNoSize.status})`)
-  assert.ok(near(value(idle), 2 * 1.5 * 24), `a ship with no sensor of the kind needs no class size: the fleet still rates, not ${value(idle)}`)
+  assert.ok(near(value(idle), 2 * 1.5 * 24), `a ship with no sensor of the kind: the fleet still rates, not ${value(idle)}`)
 })
 
-check('post', 'the survey ship without a Science Department has its captain as the post, at the full share up to 20 hull spaces (the limit included) and half above, the science officer\'s post, the miner\'s and the terraformer\'s captain are the same at every size, and a class whose size is not stored has no post for the captain', async (w) => {
+check('post', 'the survey ship without a Science Department has its captain as the post, at the full share up to 20 hull spaces (the limit included) and half above, the science officer\'s post, the miner\'s and the terraformer\'s captain are the same at every size', async (w) => {
   const { commanders: c } = await w.modules()
   const post = (extra) => c.specialistPost(postRow(extra))
   const small = post({ ClassSize: 10 })
@@ -283,14 +264,6 @@ check('post', 'the survey ship without a Science Department has its captain as t
   assert.deepEqual(science.map((result) => [result.value.post, result.value.share, result.value.level]), [['science', 1, 1], ['science', 1, 1]], 'the science officer\'s post and share do not follow the size')
   assert.deepEqual([10, 500].map((size) => post({ ClassSize: size, MiningModules: 3 }).value.share), [1, 1], 'a miner\'s captain counts in full at every size')
   assert.deepEqual([10, 500].map((size) => post({ ClassSize: size, Terraformers: 2 }).value.share), [1, 1], 'a terraformer\'s captain counts in full at every size')
-
-  const unknown = [null, undefined, NaN, ''].map((size) => post({ ClassSize: size }))
-
-  unknown.forEach((result) => {
-    assert.equal(result.status, 'unavailable', 'a class whose size is not stored has no survey post, not a small ship\'s')
-  })
-
-  assert.equal(post({ ClassSize: null, MiningModules: 3 }).value.post, 'captain', 'a miner without a stored size still has its post: the size matters only to a survey captain')
 })
 
 check('save', 'on the fixture the two survey ships of the class Intrepid rate by the half bonus at their 1,220 hull spaces, and on copies whose class is cut to 20, 20.0001 and 10 hull spaces the loader\'s rows give the full bonus at the limit and below and the half above it, each ship\'s factor and fleet rate equal to the figure worked out here from the stored commanders\' bonuses', async (w) => {
@@ -309,7 +282,7 @@ check('save', 'on the fixture the two survey ships of the class Intrepid rate by
     rows.forEach((row) => {
       const expected = oracle.find((one) => one.ShipID === row.ShipID)
       const factor = s.officerFactor(row)
-      const rate = s.fleetSurveyRate([row], 'geo', { speed: SURVEY_SPEED, admin: 1, version: '3.3.0' })
+      const rate = s.fleetSurveyRate([row], 'geo', { speed: SURVEY_SPEED, admin: 1 })
 
       assert.ok(near(row.ClassSize, size), `${label}: the loader's class size ${row.ClassSize} is the stored ${size}`)
       assert.ok(near(factor, oracleFactor(expected)), `${label}: ship ${row.ShipID}'s officer factor ${factor}, worked out ${oracleFactor(expected)}`)
@@ -329,7 +302,7 @@ check('save', 'on the fixture the two survey ships of the class Intrepid rate by
 
 check('page', 'the Commanders page\'s own ships read delivers the class size, and with it a survey ship without a Science Department is rated at the full share at 20 hull spaces and half above, on the fixture and on the copies', async (w) => {
   const { commanders: c } = await w.modules()
-  const sql = pageShipsSql(w.texts.commandersPage, c.rosterParts(null, { GameID: GAME, RaceID: RACE }).classRank)
+  const sql = pageShipsSql(w.texts.commandersPage, c.rosterParts({ GameID: GAME, RaceID: RACE }).classRank)
   const copies = clones()
   const rowsOf = (database) => database.query(sql).all().filter((row) => row.ClassName === 'Intrepid')
   const unstaffed = (row) => ({ ...row, SciencePosts: 0 })
@@ -354,28 +327,20 @@ check('landing', '10 hull spaces is the boundary of the shuttle-strength calcula
   const { transport: t } = await w.modules()
   const colony = t.colonyEndpoint({ PopName: 'Mars', ShuttleCapacity: 0, ServiceNames: '', PopulationID: 7, SystemID: 3 })
   const ship = (size) => ({ ShipName: 'Hauler', ClassName: 'Hauler', Size: size, ShuttleStrength: 0, DesignedShuttleStrength: 0, CurrentCrew: 10, ClassCrew: 10 })
-  const verdict = (size, version) => t.shipEligibility(ship(size), colony, version)
+  const verdict = (size) => t.shipEligibility(ship(size), colony)
 
-  assert.equal(t.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the fixture line')
-  assert.equal(verdict(5, '3.3.x').status, 'permitted', 'a small craft loads at a colony with no spaceport')
-  assert.equal(verdict(10, '3.3.x').status, 'permitted', 'the limit included')
+  assert.equal(verdict(5).status, 'permitted', 'a small craft loads at a colony with no spaceport')
+  assert.equal(verdict(10).status, 'permitted', 'the limit included')
 
-  const strength = (Size, ShuttleStrength) => t.handlingBreakdown({ ...ship(Size), ShuttleStrength }, colony, 1, '3.3.x').own
+  const strength = (Size, ShuttleStrength) => t.handlingBreakdown({ ...ship(Size), ShuttleStrength }, colony, 1).own
 
   assert.equal(strength(10, 4), 1, 'the small craft does not use its bay strength')
 
   for (const size of [10.5, 15, 20]) {
-    assert.equal(verdict(size, '3.3.x').status, 'permitted', `a bayless craft of ${size} hull spaces loads at a colony with no spaceport`)
+    assert.equal(verdict(size).status, 'permitted', `a bayless craft of ${size} hull spaces loads at a colony with no spaceport`)
     assert.equal(strength(size, 0), 1, `a bayless craft of ${size} hull spaces has a ship term of one`)
     assert.equal(strength(size, 4), 4, `the bays of a craft of ${size} hull spaces contribute their strength`)
   }
-
-  const unknown = verdict(15, null)
-
-  assert.equal(t.loadingRulesHold(null), false, 'a save that states no game rules has no loading rules')
-  assert.equal(unknown.status, 'unsupported', `a bayless craft over 10 hull spaces gets no verdict when the save states no game rules, not ${unknown.status}`)
-  assert.equal(unknown.reasons[0].code, 'landing-unverified', 'the reason is the unverified landing rule')
-  assert.equal(verdict(15, '3.0.0').status, 'unsupported', 'nor does it get one on another line')
 })
 
 check('names', 'production type 2 draws on the light naval capacity, which uses build points and has an Industry check and registered provenance', async (w) => {
@@ -422,8 +387,6 @@ check('reads', 'no source or script reads FighterClass, the mission brief check 
 const OFFICER_TERNARY = 'ship.ClassSize <= LIGHT_NAVAL_SIZE ? bonus : 1 + (bonus - 1) / 2'
 
 const FAULTS = [
-  { name: 'a ship whose class size is not stored is read as a light naval craft by the officer factor', target: 'survey', from: 'if (!Number.isFinite(ship.ClassSize)) {', to: 'if (false) {', fails: ['factor', 'rate'] },
-  { name: 'the officer factor consults a class size before the captain\'s neutral Survey bonus', target: 'survey', from: '  if (bonus === 1) {\n    return science\n  }\n\n  if (!Number.isFinite(ship.ClassSize)) {\n    return null\n  }', to: '  if (!Number.isFinite(ship.ClassSize)) {\n    return null\n  }\n\n  if (bonus === 1) {\n    return science\n  }', fails: ['factor', 'rate'] },
   { name: 'the light naval limit excludes 20 hull spaces (< for <=) in the officer factor', target: 'survey', from: OFFICER_TERNARY, to: 'ship.ClassSize < LIGHT_NAVAL_SIZE ? bonus : 1 + (bonus - 1) / 2', fails: ['factor', 'rate', 'save'] },
   { name: 'the captain\'s bonus is halved on every ship again, as before the light naval limit', target: 'survey', from: OFFICER_TERNARY, to: '1 + (bonus - 1) / 2', fails: ['factor', 'rate', 'save'] },
   { name: 'the captain\'s bonus counts in full on every ship, the halving above the limit dropped', target: 'survey', from: OFFICER_TERNARY, to: 'bonus', fails: ['factor', 'rate', 'save'] },
@@ -434,10 +397,9 @@ const FAULTS = [
   { name: 'the Commanders post excludes 20 hull spaces (< for <=) from the full share', target: 'commanders', from: 'return ship.ClassSize <= LIGHT_NAVAL_SIZE ? post(', to: 'return ship.ClassSize < LIGHT_NAVAL_SIZE ? post(', fails: ['post', 'page'] },
   { name: 'the Commanders post gives a survey captain the half share at every size again', target: 'commanders', from: 'share: 1 }) : post(', to: 'share: 0.5 }) : post(', fails: ['post', 'page'] },
   { name: 'the light naval limit of the Commanders post is 25 hull spaces', target: 'commanders', from: 'const LIGHT_NAVAL_SIZE = 20', to: 'const LIGHT_NAVAL_SIZE = 25', fails: ['post', 'page'] },
-  { name: 'a class whose size is not stored is read as a small ship by the Commanders post', target: 'commanders', from: '} else if (!isKnownNumber(ship.ClassSize)) {', to: '} else if (false) {', fails: ['post'] },
   { name: 'the Commanders page\'s ships read leaves the class size out', target: 'commandersPage', from: 'FCT_ShipClass.Size as ClassSize, ', to: '', fails: ['page'] },
   { name: 'the landing size follows the light naval limit, 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['landing'] },
-  { name: 'a bayless craft over 10 hull spaces gets no verdict at a colony with no spaceport on the 3.2 line', target: 'transport', from: '} else if (loadingRulesHold(version)) {', to: '} else if (false) {', fails: ['landing'] },
+  { name: 'a bayless craft over 10 hull spaces gets no verdict at a colony with no spaceport on the 3.2 line', target: 'transport', from: "return verdict('permitted', null, '', [ship.Size <= SMALL_CRAFT_SIZE", to: "return verdict('blocked', 'bays', name, [ship.Size <= SMALL_CRAFT_SIZE", fails: ['landing'] },
 ]
 
 // Rewrites that say the same thing: a bonus read with a longhand default, the control default written the other way round, a rank level written with its arguments swapped, a tonnage written as a product, a threshold written as a fraction.

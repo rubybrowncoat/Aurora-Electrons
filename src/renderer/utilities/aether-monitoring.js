@@ -1,6 +1,6 @@
 // Which known systems an Aether Gate monitoring station covers, what a station costs and how far the race is toward the two ruin-only techs that go with it. A figure the save cannot give is unknown, never 0.
 
-import { ofRule, registerRule, unavailable } from './provenance'
+import { ofRule, registerRule } from './provenance'
 
 const VERSIONS = ['3.3.x']
 
@@ -113,7 +113,7 @@ export const techRows = (facts) => {
 
   return facts.techs.slice().sort((a, b) => a.TechTypeID - b.TechTypeID).map((tech) => {
     const paused = facts.paused.filter((row) => row.TechSystemID === tech.TechSystemID && isNumber(row.PointsAccumulated)).map((row) => row.PointsAccumulated)
-    const projects = facts.projects.filter((row) => row.TechID === tech.TechSystemID && isNumber(row.ResearchPointsRequired) && isNumber(tech.DevelopCost) && row.ResearchPointsRequired < tech.DevelopCost).map((row) => tech.DevelopCost - row.ResearchPointsRequired)
+    const projects = facts.projects.filter((row) => row.TechID === tech.TechSystemID && isNumber(row.ResearchPointsRequired) && row.ResearchPointsRequired < tech.DevelopCost).map((row) => tech.DevelopCost - row.ResearchPointsRequired)
     const put = [...paused, ...projects].reduce((best, points) => Math.max(best, points), 0)
     const state = researched.has(tech.TechSystemID) ? TECH_STATE.RESEARCHED : put > 0 ? TECH_STATE.PARTIAL : TECH_STATE.NONE
 
@@ -124,7 +124,7 @@ export const techRows = (facts) => {
       cost: tech.DevelopCost,
       state,
       points: state === TECH_STATE.PARTIAL ? put : null,
-      result: isNumber(tech.DevelopCost) ? ofRule({ rule: 'aetherMonitoring.techs', value: state, inputs: { present: ['the race\'s saved research'] } }) : unavailable({ rule: 'aetherMonitoring.techs', missing: ['the cost of the tech'] }),
+      result: ofRule({ rule: 'aetherMonitoring.techs', value: state, inputs: { present: ['the race\'s saved research'] } }),
     }
   })
 }

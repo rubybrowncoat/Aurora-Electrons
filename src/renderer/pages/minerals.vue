@@ -102,7 +102,7 @@
                     </td>
                     <td class="text-right">
                       <div>{{ count(row.deposits) }}</div>
-                      <div class="caption text--secondary text-no-wrap">{{ row.worked ? `${count(row.worked)} mined` : 'none mined' }}</div>
+                      <div class="caption text--secondary text-no-wrap">{{ row.worked === null ? 'Mining not known' : row.worked ? `${count(row.worked)} mined` : 'none mined' }}</div>
                     </td>
                     <td>
                       <template v-if="row.best">
@@ -446,7 +446,7 @@
             <template #[`item.driverSort`]="{ item }">
               <div v-if="item.colony.MassDrivers" class="py-2 wrap-cell">
                 <div>{{ counted(item.colony.MassDrivers, 'driver', 'drivers') }}<span v-if="item.destination"> → {{ item.destination }}</span></div>
-                <div class="caption text--secondary">{{ item.destination ? driverCapacity(item.driverResult) : 'no destination: sends nothing' }}<provenance-mark v-if="item.destination" :result="item.driverResult" /></div>
+                <div class="caption text--secondary">{{ item.colony.MassDriverDest === null ? 'Destination not known' : item.colony.MassDriverDest > 0 && !item.colony.DestinationExists ? 'Destination gone: sends nothing' : item.destination ? driverCapacity(item.driverResult) : 'no destination: sends nothing' }}<provenance-mark v-if="item.destination" :result="item.driverResult" /></div>
               </div>
               <span v-else class="text--secondary">—</span>
             </template>
@@ -526,10 +526,10 @@
               </div>
             </template>
             <template #[`item.targetSort`]="{ item }">
-              <help-tooltip :text="item.target ? `From ${item.name} to ${item.destinationName || 'no destination'}` : null" :disabled="!item.target" dedicated>
+              <help-tooltip :text="item.destinationName ? `From ${item.name} to ${item.destinationName}` : null" :disabled="!item.destinationName" dedicated>
                 <template #activator="{ on, attrs }">
                   <div class="py-2 wrap-cell policy-wrap" v-bind="attrs" v-on="on">
-                    <div>{{ item.target ? `→ ${item.destinationName || 'no destination'}` : '→ —' }}</div>
+                    <div>→ {{ item.destinationName || (item.target === 'none' ? 'no destination' : '—') }}</div>
                     <div class="caption" :class="targetClass(item)">{{ targetText(item) }}<provenance-mark :result="item.targetResult" /></div>
                   </div>
                 </template>
@@ -585,7 +585,6 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -609,8 +608,8 @@ import { roundToDecimal } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { ACCESSIBILITY_FLOOR, CMC_MINERAL_IDS, MASS_DRIVER_TONS, MINERALS, bestSiteResult, betterSite, bodyPotentialResult, compact, compactYears, depositPotential, depositPotentialResult, depositReadable, massDriverRateResult, miningDistanceResult, pastHalf, perMineResult, qualifiesForCmc, withinOrbitalReach } from '../utilities/minerals'
 import { normaliseRequired, passesPair, requiredDeposits, requiredIds } from '../utilities/mineral-require'
-import { describeResultRuns, isAvailable, ruleSupports, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
+import { describeResultRuns, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
   race: "the race's mining tech",
@@ -625,7 +624,6 @@ const INPUT_LABELS = {
   cmcBlocks: 'the colonies that keep a civilian mining complex off a body',
   cmcReach: 'the stars in reach of a civilian mining complex',
   policy: 'the civilian mining policy',
-  formulaVersion: "the save's game version",
 }
 
 const SHORT_NAMES = { 1: 'Du', 2: 'Ne', 3: 'Co', 4: 'Tr', 5: 'Bo', 6: 'Me', 7: 'Ve', 8: 'So', 9: 'Ur', 10: 'Cr', 11: 'Ga' }
@@ -667,13 +665,13 @@ const ACCESSIBILITY_STEPS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
 const PAGE_SIZES = [15, 30, -1]
 
 const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 0), 0)
+const miningGap = (colony) => colony.Mines === null || colony.Automines === null || colony.Complexes === null
 const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.PopulationID, row]))
 
 export default {
   name: 'MineralsPage',
   components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RuleNotice, SectionGuide, StatTiles, SystemMap, UiProse },
   mixins: [
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -947,6 +945,8 @@ export default {
         const alien = aliens[row.SystemBodyID] || []
         const fleet = miners[row.SystemBodyID]
         const mining = sum(own, 'Mines') + sum(own, 'Automines') + sum(own, 'Complexes') * 10 + (fleet ? fleet.Modules : 0)
+        const incomplete = own.some(miningGap)
+        const worked = mining > 0 ? true : incomplete ? null : false
         const name = row.SystemBodyName || `${row.SystemName} ${systemBodyName(row)}`
         const diameter = Number.isFinite(row.Radius) ? row.Radius * 2 : null
         const depositList = MINERALS.map((mineral) => row.deposits[mineral.id]).filter(Boolean)
@@ -979,11 +979,10 @@ export default {
             ...(fleet ? [{ key: 'orbital', text: this.counted(fleet.Ships, 'orbital miner', 'orbital miners'), note: this.counted(fleet.Modules, 'module', 'modules') }] : []),
             ...alien.map((population) => ({ key: `alien-${population.PopulationID}`, text: population.PopulationName || 'Alien colony', note: population.AlienRaceName || 'Alien', alien: true })),
           ],
-          mining,
-          worked: mining > 0,
-          tapped: mining > 0 || alien.length > 0,
-          miningUnknown: mining === 0 && own.some((colony) => colony.InstallationGaps > 0),
-          untapped: !row.bare && mining === 0 && alien.length === 0 && !own.some((colony) => colony.InstallationGaps > 0),
+          mining: incomplete ? null : mining,
+          worked,
+          tapped: alien.length > 0 || worked,
+          untapped: !row.bare && worked === false && alien.length === 0,
           distance: valueOrNull(distanceResult),
           distanceResult,
         }
@@ -1029,11 +1028,12 @@ export default {
           if (body.worked) {
             const past = pastHalf(deposit)
 
-            stat.worked += 1
+            if (stat.worked !== null) stat.worked += 1
             stat.falling += past ? 1 : 0
             stat.unknownHalf += past === null ? 1 : 0
-          } else if (body.miningUnknown && !body.tapped) {
-            stat.unranked += 1
+          } else if (body.worked === null) {
+            stat.worked = null
+            if (!body.tapped) stat.unranked += 1
           } else if (body.untapped) {
             const site = { name: body.name, SystemName: body.SystemName, distance: body.distance, distanceResult: body.distanceResult, deposit, potential: depositPotential(deposit), accessibility: deposit.Accessibility, amount: deposit.Amount }
 
@@ -1054,11 +1054,7 @@ export default {
     // Per colony and mineral: stock, reserve, what moves, what the queue needs and what is on its way.
     colonyStocks() {
       const { needs, packets } = this
-      return this.colonies.map((colony) => {
-        const exporting = stockExporting(colony)
-
-        return { colony, exporting, minerals: colonyMineralResults(colony, needs, packets, exporting) }
-      })
+      return this.colonies.map((colony) => ({ colony, minerals: colonyMineralResults(colony, needs, packets, stockExporting(colony)) }))
     },
 
     scopedColonyStocks() {
@@ -1097,7 +1093,7 @@ export default {
       }
 
       const open = this.allMineralRows.filter((row) => !row.body.tapped)
-      const ranked = open.filter((row) => row.potential !== null && !row.body.miningUnknown)
+      const ranked = open.filter((row) => row.potential !== null && row.body.worked === false)
       const site = ranked.reduce((best, row) => (!best || betterSite(row, best) > 0 ? row : best), null)
       const unranked = open.length - ranked.length
 
@@ -1109,7 +1105,7 @@ export default {
       const bodyIds = new Set(rows.flatMap((row) => [...row.bodyIds]))
       const systemIds = new Set(rows.flatMap((row) => [...row.systemIds]))
       const { site, result: bestResult, unranked } = this.bestSite
-      const worked = sum(rows, 'worked')
+      const worked = rows.some((row) => row.worked === null) ? null : sum(rows, 'worked')
       const falling = sum(rows, 'falling')
       const unknownHalf = sum(rows, 'unknownHalf')
       const unreadable = sum(rows, 'unreadable')
@@ -1139,8 +1135,8 @@ export default {
         {
           label: 'Deposits mined',
           hook: 'deposits-mined',
-          value: this.count(worked),
-          note: worked ? minedNote : 'No colony or orbital miner mines here',
+          value: worked === null ? '—' : this.count(worked),
+          note: worked === null ? 'Mining is not known at every deposit' : worked ? minedNote : 'No colony or orbital miner mines here',
         },
         {
           label: 'Free to move',
@@ -1292,7 +1288,7 @@ export default {
     colonyRows() {
       const noteOf = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '))
 
-      return this.scopedColonyStocks.map(({ colony, minerals, exporting }) => {
+      return this.scopedColonyStocks.map(({ colony, minerals }) => {
         const picked = this.focus ? [minerals[this.focus.id - 1]] : minerals
         const total = (rule, key) => sumResults({ rule, results: picked.map((mineral) => mineral.results[key]) })
         const results = { stock: total('minerals.colonyStock', 'stock'), reserve: total('minerals.colonyStock', 'reserve'), free: total('minerals.colonyStock', 'free'), needs: total('minerals.queueNeeds', 'needs'), inbound: total('minerals.inFlight', 'inbound') }
@@ -1304,7 +1300,7 @@ export default {
         const { state, result: stateResult, unknown } = worstState(picked)
         const flaggedNames = !this.focus && PRESSING.includes(state) ? picked.filter((mineral) => mineral.state === state).map((mineral) => mineral.name) : []
         const unknownNames = unknown.map((mineral) => mineral.name)
-        const destination = exporting ? (this.coloniesById[colony.MassDriverDest] || { PopName: `Colony #${colony.MassDriverDest}` }).PopName : null
+        const destination = colony.MassDriverDest > 0 ? (this.coloniesById[colony.MassDriverDest] || { PopName: `Colony #${colony.MassDriverDest}` }).PopName : null
         const people = Number.isFinite(colony.Population) ? (colony.Population > 0 ? `${this.count(colony.Population, colony.Population < 10 ? 1 : 0)} M people` : 'no people') : 'population not recorded'
 
         return {
@@ -1388,7 +1384,7 @@ export default {
 
     // The civilian mining policy (utilities/cmc-policy.js) of every colony of the race whose complexes produce, in every system whatever the view.
     policyAudit() {
-      return cmcPolicyRows(this.policy, { RaceID: this.RaceID, version: this.formulaVersion, acknowledged: this.cmcAcknowledged })
+      return cmcPolicyRows(this.policy, { RaceID: this.RaceID, version: STATED_FORMULA_VERSION, acknowledged: this.cmcAcknowledged })
     },
 
     // The civilian mining candidates, ranked by the headline order or the longevity preference (utilities/cmc-candidates.js), in every system whatever the view.
@@ -1398,7 +1394,7 @@ export default {
 
     // The civilian mining summary by system (utilities/cmc-summary.js): the bodies of each system that could host a complex, split by whether a colony keeps one off, with the race's largest colony and the year's wealth.
     summary() {
-      return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: this.formulaVersion })
+      return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: STATED_FORMULA_VERSION })
     },
 
     summaryHeaders() {
@@ -1500,7 +1496,7 @@ export default {
 
     // The rates sentence of the policy panel's foot: the game's constants where they hold for the save, or why the wealth figures show a dash.
     policyRatesNote() {
-      return ruleSupports('cmcPolicy.rates', this.formulaVersion) === true ? `Buying a complex's output costs ${this.count(CMC_PURCHASE_COST)} wealth a year and taxing it brings in ${this.count(CMC_TAX_INCOME)}, the game's rates; the save stores neither.` : "No purchase or tax rate is verified for the save's game version, so the wealth figures and If switched show a dash."
+      return `Buying a complex's output costs ${this.count(CMC_PURCHASE_COST)} wealth a year and taxing it brings in ${this.count(CMC_TAX_INCOME)}, the game's rates; the save stores neither.`
     },
 
     mapLinks() {
@@ -1754,7 +1750,7 @@ export default {
         colony.Complexes > 0 && this.counted(colony.Complexes, 'CMC', 'CMCs'),
       ].filter(Boolean)
 
-      return parts.length ? parts.join(', ') : colony.InstallationGaps > 0 ? 'mines not fully recorded' : 'no mines'
+      return parts.length ? parts.join(', ') : miningGap(colony) ? 'mines not fully recorded' : 'no mines'
     },
 
     cmcText(body) {
@@ -1955,7 +1951,7 @@ export default {
           return []
         }
 
-        const [colonies] = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.SystemBodyID, FCT_Population.Population, FCT_Population.Capital, FCT_Population.MassDriverDest, case when FCT_Race.NPR = 1 then 1 else FCT_Population.PurchaseCivilianMinerals end as PurchaseCivilianMinerals, ${STOCK_COLUMNS}, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_RaceSysSurvey.Name as SystemName, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Mines end as Mines, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Automines end as Automines, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Complexes end as Complexes, VIR_Installations.ComplexesTerms, case when VIR_Installations.PopID is null then 0 else VIR_Installations.MassDrivers end as MassDrivers, VIR_Installations.MassDriverTerms, coalesce(VIR_Installations.Gaps, 0) as InstallationGaps, coalesce(VIR_Installations.ComplexGaps, 0) as ComplexGaps from FCT_Population inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_Population.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Population.RaceID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Population.RaceID and FCT_RaceSysSurvey.GameID = FCT_Population.GameID left join (select FCT_PopulationInstallations.PopID, ${capacitySum('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers > 0')} as Mines, ${capacitySum('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers = 0')} as Automines, ${capacitySum('1', 'DIM_PlanetaryInstallation.CivilianInstallation = 1 and DIM_PlanetaryInstallation.MiningProductionValue > 0')} as Complexes, ${capacityTerms('1', 'DIM_PlanetaryInstallation.CivilianInstallation = 1 and DIM_PlanetaryInstallation.MiningProductionValue > 0')} as ComplexesTerms, ${capacityTerms('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as MassDriverTerms, ${capacitySum('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as MassDrivers, sum(case when FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.CivilianInstallation is null or DIM_PlanetaryInstallation.Workers is null or DIM_PlanetaryInstallation.MiningProductionValue is null or DIM_PlanetaryInstallation.MassDriverValue is null then 1 else 0 end) as Gaps, sum(case when FCT_PopulationInstallations.Amount is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (DIM_PlanetaryInstallation.CivilianInstallation is null or (DIM_PlanetaryInstallation.CivilianInstallation = 1 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.MiningProductionValue is null))) then 1 else 0 end) as ComplexGaps from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${this.GameID} group by FCT_PopulationInstallations.PopID) as VIR_Installations on VIR_Installations.PopID = FCT_Population.PopulationID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`)
+        const [colonies] = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.SystemBodyID, FCT_Population.Population, FCT_Population.Capital, FCT_Population.MassDriverDest, case when FCT_Race.NPR = 1 then 1 else FCT_Population.PurchaseCivilianMinerals end as PurchaseCivilianMinerals, ${STOCK_COLUMNS}, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_RaceSysSurvey.Name as SystemName, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Mines end as Mines, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Automines end as Automines, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Complexes end as Complexes, VIR_Installations.ComplexesTerms, case when VIR_Installations.PopID is null then 0 else VIR_Installations.MassDrivers end as MassDrivers, VIR_Installations.MassDriverTerms, coalesce(VIR_Installations.Gaps, 0) as InstallationGaps, coalesce(VIR_Installations.ComplexGaps, 0) as ComplexGaps from FCT_Population inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_Population.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Population.RaceID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Population.RaceID and FCT_RaceSysSurvey.GameID = FCT_Population.GameID left join (select FCT_PopulationInstallations.PopID, ${capacitySum('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers > 0')} as Mines, ${capacitySum('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers = 0')} as Automines, ${capacitySum('1', 'DIM_PlanetaryInstallation.CivilianInstallation = 1 and DIM_PlanetaryInstallation.MiningProductionValue > 0')} as Complexes, ${capacityTerms('1', 'DIM_PlanetaryInstallation.CivilianInstallation = 1 and DIM_PlanetaryInstallation.MiningProductionValue > 0')} as ComplexesTerms, ${capacityTerms('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as MassDriverTerms, ${capacitySum('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as MassDrivers, sum(case when DIM_PlanetaryInstallation.CivilianInstallation is null or DIM_PlanetaryInstallation.Workers is null or DIM_PlanetaryInstallation.MiningProductionValue is null or DIM_PlanetaryInstallation.MassDriverValue is null then 1 else 0 end) as Gaps, sum(case when FCT_PopulationInstallations.Amount is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (DIM_PlanetaryInstallation.CivilianInstallation is null or (DIM_PlanetaryInstallation.CivilianInstallation = 1 and DIM_PlanetaryInstallation.MiningProductionValue is null)) then 1 else 0 end) as ComplexGaps from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${this.GameID} group by FCT_PopulationInstallations.PopID) as VIR_Installations on VIR_Installations.PopID = FCT_Population.PopulationID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`)
 
         return Object.freeze(colonies)
       }),
@@ -2045,24 +2041,11 @@ export default {
           return NO_CMC_POLICY
         }
 
-        const gates = await this.capabilityGates('/minerals')
-
-        return await loadCmcPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID, ...gates })
+        return await loadCmcPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_CMC_POLICY,
     },
 
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them. The civilian mining rates hold for that version only.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
-    },
   },
 }
 </script>

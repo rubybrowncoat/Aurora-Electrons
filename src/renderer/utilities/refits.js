@@ -3,7 +3,7 @@
 import { roundHalfEven } from './design-rules'
 import { MINERALS } from './minerals'
 import { commercialSizeFactor, finishDays, flagOf, shipRate, shipyardFinish, shipyardUpgradeRate } from './production'
-import { UNVERIFIED_SAVE, combine, envelope, getRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
+import { combine, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { SHIPYARD_TYPE } from './shipyard-types'
 
 const REFIT_VERSIONS = ['3.3.x']
@@ -98,14 +98,7 @@ export const inBand = (source, target) => (isNumber(source.sizeHS) && isNumber(t
 // Whether a yard tooled for `tooled` lists `source` as the class a refit is from: the tooled class's size lies between 80% and 120% of the source's (the candidate class's own size against the class the yard is tooled for), so a source far smaller or larger than the tooled class is left out; true or false, or null when either size is not known.
 export const sourceWithinBand = (tooled, source) => (isNumber(tooled.sizeHS) && isNumber(source.sizeHS) ? tooled.sizeHS >= source.sizeHS * SOURCE_BAND_LOW && tooled.sizeHS <= source.sizeHS * SOURCE_BAND_HIGH : null)
 
-// A figure of `rule` as a result: the rule's own verification where the save's version is shown to be covered, estimated where a confirmed rule meets a save that is not, with the standing note.
-export const figure = ({ rule, value, present = [], units, assumptions = [], version = null }) => {
-  const registered = getRule(rule)
-  const supported = ruleSupports(rule, version) === true
-  const status = supported || registered.verification !== 'confirmed' ? registered.verification : 'estimated'
-
-  return envelope({ value, status, rule, inputs: { present }, units, assumptions: supported ? assumptions : [...assumptions, UNVERIFIED_SAVE] })
-}
+export const figure = ({ rule, value, present = [], units, assumptions }) => ofRule({ value, rule, inputs: { present }, units, assumptions })
 
 const classLabel = (shipClass, role) => `the ${role} class${shipClass && shipClass.name ? ` ${shipClass.name}` : ''}`
 
@@ -114,7 +107,7 @@ const classOf = (row, counts, prototype) => Object.freeze({
   id: row.ShipClassID,
   name: row.ClassName,
   sizeHS: numberOf(row.Size),
-  cost: numberOf(row.Cost),
+  cost: row.Cost,
   commercial: row.Commercial === 1 ? true : row.Commercial === 0 ? false : null,
   obsolete: row.Obsolete === 1 ? true : row.Obsolete === 0 ? false : null,
   shippingLine: isNumber(row.ClassShippingLineID) ? row.ClassShippingLineID > 0 : null,
@@ -125,18 +118,11 @@ const classOf = (row, counts, prototype) => Object.freeze({
 
 const CLASS_SQL = 'select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName'
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-const componentSql = (columns) => `select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Cost, ${columns.has('Prototype') ? 'FCT_ShipDesignComponents.Prototype' : 'null as Prototype'}, ${MINERALS.map(({ name }) => (columns.has(name) ? `FCT_ShipDesignComponents.${name}` : `null as ${name}`)).join(', ')} from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID`
+const COMPONENT_SQL = `select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.Prototype, ${MINERALS.map(({ name }) => `FCT_ShipDesignComponents.${name}`).join(', ')} from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID`
 
 // The race's ship classes with the components each mounts, and the catalogue of those components: { classes, components }. `components` is by component id, each { id, name, typeId, cost, minerals }, a figure the save lacks null. A class's `counts` hold a number for each component it mounts, null for one whose count the save does not give, and no entry for one it does not mount; its `prototype` is true, false or null when a component's prototype flag is not in the save.
 export const loadRefitClasses = async (database, { GameID, RaceID }) => {
-  const [classRows, componentColumns] = await Promise.all([database.query(CLASS_SQL, { replacements: { GameID, RaceID } }), columnsOf(database, 'FCT_ShipDesignComponents')])
-  const [partRows] = await database.query(componentSql(componentColumns), { replacements: { GameID, RaceID } })
+  const [[classRows], [partRows]] = await Promise.all([database.query(CLASS_SQL, { replacements: { GameID, RaceID } }), database.query(COMPONENT_SQL, { replacements: { GameID, RaceID } })])
   const counts = {}
   const prototypes = {}
   const components = {}
@@ -161,7 +147,7 @@ export const loadRefitClasses = async (database, { GameID, RaceID }) => {
   })
 
   return Object.freeze({
-    classes: Object.freeze(classRows[0].map((row) => classOf(row, counts[row.ShipClassID] || {}, row.ShipClassID in prototypes ? prototypes[row.ShipClassID] : false))),
+    classes: Object.freeze(classRows.map((row) => classOf(row, counts[row.ShipClassID] || {}, row.ShipClassID in prototypes ? prototypes[row.ShipClassID] : false))),
     components: Object.freeze(components),
   })
 }
@@ -173,7 +159,7 @@ export const loadShipCounts = async (database, { GameID, RaceID }) => {
   return Object.freeze(Object.fromEntries(rows.map((row) => [row.ShipClassID, row.Ships])))
 }
 
-const taskSql = (columns) => `select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.ClassID, FCT_ShipyardTask.RefitID, FCT_ShipyardTask.UnitName, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.Paused, ${columns.has('NumShips') ? 'FCT_ShipyardTask.NumShips' : 'null as NumShips'}, TaskClass.ClassName, TaskClass.Size, TaskClass.Commercial, TargetClass.Size as TargetSize, TargetClass.Commercial as TargetCommercial from FCT_ShipyardTask left join FCT_ShipClass TaskClass on TaskClass.ShipClassID = FCT_ShipyardTask.ClassID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID order by FCT_ShipyardTask.TaskID`
+const TASK_SQL = 'select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.ClassID, FCT_ShipyardTask.RefitID, FCT_ShipyardTask.UnitName, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.Paused, FCT_ShipyardTask.NumShips, TaskClass.ClassName, TaskClass.Size, TaskClass.Commercial, TargetClass.Size as TargetSize, TargetClass.Commercial as TargetCommercial from FCT_ShipyardTask left join FCT_ShipClass TaskClass on TaskClass.ShipClassID = FCT_ShipyardTask.ClassID and TaskClass.GameID = FCT_ShipyardTask.GameID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID and TargetClass.GameID = FCT_ShipyardTask.GameID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID order by FCT_ShipyardTask.TaskID'
 
 const taskOf = (row) => Object.freeze({
   id: row.TaskID,
@@ -186,46 +172,40 @@ const taskOf = (row) => Object.freeze({
   completedBP: numberOf(row.CompletedBP),
   remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.TotalBP - row.CompletedBP : null,
   hulls: numberOf(row.NumShips),
-  paused: flagOf(row.Paused),
+  paused: Boolean(row.Paused),
   size: numberOf(row.Size),
   commercial: flagOf(row.Commercial),
   targetSize: numberOf(row.TargetSize),
   targetCommercial: flagOf(row.TargetCommercial),
 })
 
-// The race's shipyards as { id, populationId, colony, name, type, slipways, capacity, tooledId (the class it is tooled for, null for none, undefined when the save does not say), retoolId (the class a retool in progress is for, null for none), taskType (what the yard is modifying, 0 for nothing), requiredBP, completedBP, paused (true, false or null) and capacityTarget (the yard's own activity, null where the save has no figure), tasks (the tasks at the yard, a real 0 for none, null when the save has no task table), taskRows (those tasks as the Production Recap reads one: { id, taskType, classId, className, refitId, name, totalBP (the current hull's), completedBP, remaining (the current hull's balance), hulls (the ships the task still builds, the current one and the later ones; null where the save does not say), paused, size and commercial (the class the task builds), targetSize and targetCommercial (the class a refit is to; null for a task that is not a refit) }, a real [] for none and null when the save has no task table), shipBased }.
+// The race's shipyards as { id, populationId, colony, name, type, slipways, capacity, tooledId (the class it is tooled for, null for none, undefined when the save does not say), retoolId (the class a retool in progress is for, null for none), taskType (what the yard is modifying, 0 for nothing), requiredBP, completedBP, paused (true, false or null) and capacityTarget (the yard's own activity, null where the save has no figure), tasks (the tasks at the yard, a real 0 for none), taskRows (those tasks as the Production Recap reads one: { id, taskType, classId, className, refitId, name, totalBP (the current hull's), completedBP, remaining (the current hull's balance), hulls (the ships the task still builds, the current one and the later ones; null where the save does not say), paused, size and commercial (the class the task builds), targetSize and targetCommercial (the class a refit is to; null for a task that is not a refit) }, a real [] for none), shipBased }.
 export const loadYards = async (database, { GameID, RaceID }) => {
-  const [columns, taskColumns] = await Promise.all([columnsOf(database, 'FCT_Shipyard'), columnsOf(database, 'FCT_ShipyardTask')])
-  const hasTasks = taskColumns.has('ShipyardID')
-  const tasks = hasTasks ? '(select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID)' : 'null'
-  const own = (name, alias = name) => (columns.has(name) ? `FCT_Shipyard.${name} as ${alias}` : `null as ${alias}`)
-  const [rows] = await database.query(`select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Population.PopName, FCT_Shipyard.ShipyardName, FCT_Shipyard.SYType, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.BuildClassID, ${own('RetoolClassID')}, FCT_Shipyard.TaskType, ${own('RequiredBP')}, ${own('CompletedBP')}, ${own('PauseActivity')}, ${own('CapacityTarget')}, ${tasks} as Tasks, ${own('ParentShipID')} from FCT_Shipyard left join FCT_Population on FCT_Population.PopulationID = FCT_Shipyard.PopulationID where FCT_Shipyard.GameID = :GameID and FCT_Shipyard.RaceID = :RaceID order by FCT_Shipyard.ShipyardName`, { replacements: { GameID, RaceID } })
+  const [rows] = await database.query('select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Population.PopName, FCT_Shipyard.ShipyardName, FCT_Shipyard.SYType, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.BuildClassID, FCT_Shipyard.RetoolClassID, FCT_Shipyard.TaskType, FCT_Shipyard.RequiredBP, FCT_Shipyard.CompletedBP, FCT_Shipyard.PauseActivity, FCT_Shipyard.CapacityTarget, (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID) as Tasks, FCT_Shipyard.ParentShipID from FCT_Shipyard left join FCT_Population on FCT_Population.PopulationID = FCT_Shipyard.PopulationID where FCT_Shipyard.GameID = :GameID and FCT_Shipyard.RaceID = :RaceID order by FCT_Shipyard.ShipyardName', { replacements: { GameID, RaceID } })
   const taskRows = {}
 
-  if (hasTasks) {
-    const [stored] = await database.query(taskSql(taskColumns), { replacements: { GameID, RaceID } })
+  const [stored] = await database.query(TASK_SQL, { replacements: { GameID, RaceID } })
 
-    stored.forEach((row) => (taskRows[row.ShipyardID] = taskRows[row.ShipyardID] || []).push(taskOf(row)))
-  }
+  stored.forEach((row) => (taskRows[row.ShipyardID] = taskRows[row.ShipyardID] || []).push(taskOf(row)))
 
   return Object.freeze(rows.map((row) => Object.freeze({
     id: row.ShipyardID,
     populationId: row.PopulationID,
     colony: row.PopName || null,
     name: row.ShipyardName,
-    type: numberOf(row.SYType),
-    slipways: numberOf(row.Slipways),
+    type: row.SYType,
+    slipways: row.Slipways,
     capacity: numberOf(row.Capacity),
     tooledId: isNumber(row.BuildClassID) ? (row.BuildClassID > 0 ? row.BuildClassID : null) : undefined,
     retoolId: isNumber(row.RetoolClassID) && row.RetoolClassID > 0 ? row.RetoolClassID : null,
     taskType: numberOf(row.TaskType),
     requiredBP: numberOf(row.RequiredBP),
     completedBP: numberOf(row.CompletedBP),
-    paused: flagOf(row.PauseActivity),
+    paused: Boolean(row.PauseActivity),
     capacityTarget: numberOf(row.CapacityTarget),
-    tasks: numberOf(row.Tasks),
-    taskRows: hasTasks ? Object.freeze(taskRows[row.ShipyardID] || []) : null,
-    shipBased: isNumber(row.ParentShipID) ? row.ParentShipID > 0 : null,
+    tasks: row.Tasks,
+    taskRows: Object.freeze(taskRows[row.ShipyardID] || []),
+    shipBased: row.ParentShipID > 0,
   })))
 }
 
@@ -233,9 +213,7 @@ const MINERAL_COLUMNS = MINERALS.map(({ name }) => `FCT_ShipyardTask.${name}`).j
 
 // The running refits (refit and automatic refit tasks) of the race, one row each as stored: { ID, ShipyardTaskType, PopulationID, Name, ShipyardName, SourceClassID, TargetClassID, TotalBP (the current hull's), CompletedBP, RemainingProduction (the current hull's balance), Hulls (the ships the task still builds, the current one and the later ones; null where the save does not say), Paused, Size, CommercialModifier, ...the minerals }. `RemainingProduction`, `Hulls`, `Paused`, `Size` and `CommercialModifier` are what the Production Recap reads for any shipyard task, so a refit's time left is the same figure there; `Size` and `CommercialModifier` are the target class's, its size and the factor of its `Commercial` flag, as the game dates a refit task (by the class a refit is to).
 export const loadRefitTasks = async (database, { GameID, RaceID }) => {
-  const taskColumns = await columnsOf(database, 'FCT_ShipyardTask')
-  const hulls = taskColumns.has('NumShips') ? 'FCT_ShipyardTask.NumShips' : 'null'
-  const [rows] = await database.query(`select FCT_ShipyardTask.TaskID as ID, FCT_ShipyardTask.TaskTypeID as ShipyardTaskType, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.UnitName as Name, FCT_ShipyardTask.ShipyardID, FCT_Shipyard.ShipyardName, FCT_ShipyardTask.ClassID as SourceClassID, FCT_ShipyardTask.RefitID as TargetClassID, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP as RemainingProduction, ${hulls} as Hulls, FCT_ShipyardTask.Paused, TargetClass.Size, (case when TargetClass.Commercial = 0 then 1.0 when TargetClass.Commercial is null then null else 0.25 end) as CommercialModifier, ${MINERAL_COLUMNS} from FCT_ShipyardTask left join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) order by FCT_ShipyardTask.TaskID`, { replacements: { GameID, RaceID } })
+  const [rows] = await database.query(`select FCT_ShipyardTask.TaskID as ID, FCT_ShipyardTask.TaskTypeID as ShipyardTaskType, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.UnitName as Name, FCT_ShipyardTask.ShipyardID, FCT_Shipyard.ShipyardName, FCT_ShipyardTask.ClassID as SourceClassID, FCT_ShipyardTask.RefitID as TargetClassID, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP as RemainingProduction, FCT_ShipyardTask.NumShips as Hulls, FCT_ShipyardTask.Paused, TargetClass.Size, (case when TargetClass.Commercial = 0 then 1.0 when TargetClass.Commercial is null then null else 0.25 end) as CommercialModifier, ${MINERAL_COLUMNS} from FCT_ShipyardTask left join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID and TargetClass.GameID = FCT_ShipyardTask.GameID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) order by FCT_ShipyardTask.TaskID`, { replacements: { GameID, RaceID } })
 
   return Object.freeze(rows.map((row) => Object.freeze(row)))
 }
@@ -292,7 +270,7 @@ const gaps = (source, target, changes) => {
 }
 
 // The minerals of the added components as a result whose value is the amount of each mineral; each component's added count is rounded to one decimal, as the game does when it totals a refit's minerals.
-const refitMinerals = (changes, components, version) => {
+const refitMinerals = (changes, components) => {
   const rule = 'refit.minerals'
   const missing = []
   const totals = Object.fromEntries(MINERALS.map(({ name }) => [name, 0]))
@@ -313,11 +291,11 @@ const refitMinerals = (changes, components, version) => {
     })
   })
 
-  return missing.length ? unavailable({ rule, missing: [...new Set(missing)], units: 'units' }) : figure({ rule, value: totals, present: ['the added components\' counts and mineral costs'], units: 'units', version })
+  return missing.length ? unavailable({ rule, missing: [...new Set(missing)], units: 'units' }) : figure({ rule, value: totals, present: ['the added components\' counts and mineral costs'], units: 'units' })
 }
 
-// A refit from `source` to `target` without its minerals: { changes, added, overhead, surcharge, total }, `changes` the component differences (`classChanges`) and every other member a result: `added` the cost of the added components, `overhead` 20% of it, `surcharge` its share for the size change and `total` the refit's cost (the sum of the three). The classes are { sizeHS, counts, name } records and `components` the catalogue of `loadRefitClasses`. `version` is the save's formula version (`loadFormulaVersion`).
-export const refitTotal = (source, target, components, version = null) => {
+// A refit from `source` to `target` without its minerals: { changes, added, overhead, surcharge, total }, `changes` the component differences (`classChanges`) and every other member a result: `added` the cost of the added components, `overhead` 20% of it, `surcharge` its share for the size change and `total` the refit's cost (the sum of the three). The classes are { sizeHS, counts, name } records and `components` the catalogue of `loadRefitClasses`.
+export const refitTotal = (source, target, components) => {
   const rule = 'refit.cost'
   const changes = classChanges(source, target, components)
   const missing = gaps(source, target, changes)
@@ -331,22 +309,22 @@ export const refitTotal = (source, target, components, version = null) => {
   const addedBP = changes.reduce((total, change) => total + change.addedBP, 0)
   const surchargeShare = Math.abs(target.sizeHS - source.sizeHS) / source.sizeHS
   const present = ['the added components\' counts and costs', 'the two classes\' sizes']
-  const make = (value) => figure({ rule, value, present, units: 'BP', version })
+  const make = (value) => figure({ rule, value, present, units: 'BP' })
 
   return { changes, added: make(addedBP), overhead: make(addedBP * REFIT_OVERHEAD), surcharge: make(addedBP * surchargeShare), total: make(addedBP * (1 + REFIT_OVERHEAD + surchargeShare)) }
 }
 
 // A refit from `source` to `target`: `refitTotal`'s members and `minerals`, a result whose value is the amount of each mineral by name.
-export const refitCost = (source, target, components, version = null) => {
-  const refit = refitTotal(source, target, components, version)
+export const refitCost = (source, target, components) => {
+  const refit = refitTotal(source, target, components)
 
-  return { ...refit, minerals: refitMinerals(refit.changes, components, version) }
+  return { ...refit, minerals: refitMinerals(refit.changes, components) }
 }
 
 // A refit's cost as a percentage of a class's cost: `base` is { name, cost } of the class named as the denominator. Unavailable while the refit's cost or the class's cost is unknown or the cost is not above 0.
 export const costShare = (total, base) => {
   const rule = 'refit.share'
-  const missing = isNumber(base.cost) && base.cost > 0 ? [] : [`the cost of ${base.name} above 0`]
+  const missing = base.cost > 0 ? [] : [`the cost of ${base.name} above 0`]
 
   if (missing.length) {
     return unavailable({ rule, missing, present: total.inputs.present, units: '%' })
@@ -355,39 +333,36 @@ export const costShare = (total, base) => {
   return combine({ rule, parts: { 'the refit\'s cost': total }, compute: (values) => values['the refit\'s cost'] / base.cost * 100, units: '%', inputs: { present: [`the cost of ${base.name}`] } })
 }
 
-// Whether a yard tooled for `tooling` builds, or refits to, `target` without retooling: true only for a class with the tooled class's own id, false for every other class (a retool is what admits it), null when the save does not give an id for one of them. The game's yard adds the class it is tooled for to its list and then the alternatives its filter passes; that filter compares each candidate with itself, so it passes nothing, and the 80–120% window with the at-most-a-fifth cost share (`withinSize`, `affordable` and `limit`, always null here) decides nothing. The earlier line's yard reads the same. `version` is the save's formula version (`loadFormulaVersion`).
-export const noRetoolCheck = (tooling, target, version = null) => {
+// Whether a yard tooled for `tooling` builds, or refits to, `target` without retooling: true only for a class with the tooled class's own id, false for every other class (a retool is what admits it). The game's yard adds the class it is tooled for to its list and then the alternatives its filter passes; that filter compares each candidate with itself, so it passes nothing, and the 80–120% window with the at-most-a-fifth cost share (`withinSize`, `affordable` and `limit`, always null here) decides nothing. The earlier line's yard reads the same.
+export const noRetoolCheck = (tooling, target) => {
   const rule = 'refit.noRetool'
-  const known = tooling.id !== null && tooling.id !== undefined && target.id !== null && target.id !== undefined
-  const ok = known ? tooling.id === target.id : null
-  const assumptions = ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE]
+  const ok = tooling.id === target.id
 
-  return { ok, withinSize: null, affordable: null, limit: null, result: ok === null ? unavailable({ rule, missing: ['the ids of the two classes'], units: 'yes or no' }) : envelope({ value: ok, status: getRule(rule).verification, rule, inputs: { present: ['the class the yard is tooled for'] }, units: 'yes or no', assumptions }) }
+  return { ok, withinSize: null, affordable: null, limit: null, result: ofRule({ value: ok, rule, inputs: { present: ['the class the yard is tooled for'] }, units: 'yes or no' }) }
 }
 
 // The no-retool verdict of a class a Light yard lists, as `noRetoolCheck`'s members: true, with no size window and no cost test (`withinSize`, `affordable` and `limit` are null: a Light yard asks neither, and lists every class of the race within the yard's capacity). The caller has established that the class passes the yard's list (its race's, not obsolete, not a shipping line's or another race's, within the capacity); a refit to it is still priced by `refitTotal`, size-change surcharge and all.
-export const listedNoRetool = (version = null) => {
+export const listedNoRetool = () => {
   const rule = 'refit.noRetool'
-  const assumptions = ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE]
 
-  return { ok: true, withinSize: null, affordable: null, limit: null, result: envelope({ value: true, status: getRule(rule).verification, rule, inputs: { present: ['the yard lists the class'] }, units: 'yes or no', assumptions }) }
+  return { ok: true, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true, rule, inputs: { present: ['the yard lists the class'] }, units: 'yes or no' }) }
 }
 
 // What retooling a yard to `target` costs, as { kind, cost }: `kind` 'immediate' for a yard with no class (it takes the target at once) or a refit that costs nothing, 'priced' otherwise, and `cost` a result of 'refit.retool' (0 for an immediate retool). `tooling` the class the yard is tooled for, null for none; `refit` the total result of the refit from the tooling to the target; `slipways` the yard's; `operations` the race's shipyard operations.
-export const retoolCost = ({ tooling, target, refit, slipways, operations, version = null }) => {
+export const retoolCost = ({ tooling, target, refit, slipways, operations }) => {
   const rule = 'refit.retool'
 
   if (tooling === null) {
-    return { kind: 'immediate', cost: figure({ rule, value: 0, present: ['the yard has no class'], units: 'BP', version }) }
+    return { kind: 'immediate', cost: figure({ rule, value: 0, present: ['the yard has no class'], units: 'BP' }) }
   }
 
   const refitValue = valueOrNull(refit)
 
   if (refitValue === 0) {
-    return { kind: 'immediate', cost: figure({ rule, value: 0, present: ['the refit costs nothing'], units: 'BP', version }) }
+    return { kind: 'immediate', cost: figure({ rule, value: 0, present: ['the refit costs nothing'], units: 'BP' }) }
   }
 
-  const missing = [...(refitValue === null ? refit.inputs.missing : []), ...(isNumber(target.cost) ? [] : [`the cost of ${classLabel(target, 'target')}`]), ...(isNumber(slipways) ? [] : ['the yard\'s slipways']), ...(isNumber(operations) ? [] : ['the race\'s shipyard operations'])]
+  const missing = [...(refitValue === null ? refit.inputs.missing : []), ...(isNumber(operations) ? [] : ['the race\'s shipyard operations'])]
 
   if (missing.length) {
     return { kind: 'priced', cost: unavailable({ rule, missing: [...new Set(missing)], units: 'BP' }) }
@@ -395,7 +370,7 @@ export const retoolCost = ({ tooling, target, refit, slipways, operations, versi
 
   const value = Math.min(refitValue, target.cost) * (RETOOL_BASE + RETOOL_PER_SLIPWAY * slipways) * operations
 
-  return { kind: 'priced', cost: figure({ rule, value, present: ['the refit from the tooled class', 'the target\'s cost', 'the yard\'s slipways', 'the race\'s shipyard operations'], units: 'BP', version }) }
+  return { kind: 'priced', cost: figure({ rule, value, present: ['the refit from the tooled class', 'the target\'s cost', 'the yard\'s slipways', 'the race\'s shipyard operations'], units: 'BP' }) }
 }
 
 export const YARD_OPERATIONS = Object.freeze(['build', 'refit', 'repair'])
@@ -413,14 +388,14 @@ const flagged = (blockers, gaps, value, blocker, gap) => {
   }
 }
 
-const refitOf = (from, to, { components, version, cache }) => {
+const refitOf = (from, to, { components, cache }) => {
   const key = `${from.id}>${to.id}`
 
   if (cache && cache.has(key)) {
     return cache.get(key)
   }
 
-  const total = refitTotal(from, to, components, version).total
+  const total = refitTotal(from, to, components).total
 
   if (cache) {
     cache.set(key, total)
@@ -485,7 +460,7 @@ const targetToolingMode = (yard, target, restricted) => {
 }
 
 // Light yards cannot grow or retool to take an oversized class.
-const recordLightTooling = (fits, gaps, version, assessment) => {
+const recordLightTooling = (fits, gaps, assessment) => {
   const { blockers, info } = assessment
 
   if (fits === false) {
@@ -496,7 +471,7 @@ const recordLightTooling = (fits, gaps, version, assessment) => {
     return
   }
 
-  assessment.tooling = { kind: 'listed', tooled: null, refit: null, check: listedNoRetool(version), failed: [] }
+  assessment.tooling = { kind: 'listed', tooled: null, refit: null, check: listedNoRetool(), failed: [] }
   info.push('A light yard lists the class without tooling, of any size within its capacity')
 }
 
@@ -512,7 +487,7 @@ const retoolReasons = (tooled, otherRace) => {
 }
 
 // A retool from an unknown class cannot supply a refit cost.
-const recordRetool = (tooled, target, label, context, version, assessment) => {
+const recordRetool = (tooled, target, label, context, assessment) => {
   const { missing, info } = assessment
 
   if (tooled === undefined) {
@@ -522,7 +497,7 @@ const recordRetool = (tooled, target, label, context, version, assessment) => {
   }
 
   const refit = refitOf(tooled, target, context)
-  const check = noRetoolCheck(tooled, target, version)
+  const check = noRetoolCheck(tooled, target)
   const otherRace = target.otherRace
   const failed = retoolReasons(tooled, otherRace)
 
@@ -536,7 +511,7 @@ const recordRetool = (tooled, target, label, context, version, assessment) => {
 }
 
 // Size, type, obsolete and shipping-line restrictions become notes for an already-tooled target; the prototype restriction still applies.
-const recordTargetTooling = (yard, target, context, classesById, version, assessment) => {
+const recordTargetTooling = (yard, target, context, classesById, assessment) => {
   const { blockers, missing, info, notes } = assessment
   const label = classLabel(target, 'target')
   const hard = []
@@ -575,13 +550,13 @@ const recordTargetTooling = (yard, target, context, classesById, version, assess
   missing.push(...gaps)
 
   if (mode === 'light') {
-    recordLightTooling(fits, gaps, version, assessment)
+    recordLightTooling(fits, gaps, assessment)
   } else if (mode === 'unassigned') {
     assessment.state = 'retool'
     assessment.tooling = { kind: 'unassigned', tooled: null, refit: null, check: null, failed: [] }
     info.push('The yard has no tooled class: assigning one is free and immediate')
   } else if (mode === 'different') {
-    recordRetool(tooledClassOf(yard, classesById), target, label, context, version, assessment)
+    recordRetool(tooledClassOf(yard, classesById), target, label, context, assessment)
   }
 }
 
@@ -645,17 +620,17 @@ const recordRefitSource = (yard, target, source, context, classesById, assessmen
   }
 }
 
-// Whether `yard` can do `operation` ('build', 'refit' or 'repair') on `target`, with `source` the class being refitted from (only a refit has one): { operation, state (one of YARD_STATES), reasons (every blocker, every gap and the facts that decided it, as sentences), blockers, missing, notes (what does not change the state), slipways { total, tasks, free }, tooling, result }. `tooling` is { kind ('tooled', 'retool', 'unassigned', 'listed' (a Light yard's, which needs no tooling) or 'unknown'), tooled (the class record, null for none), refit (the total result of tooled to target), check (the no-retool check), failed (why a retool is needed) }, null for a repair or a class that cannot be taken. `result` is a result of 'refit.yardEligibility' whose value is the state, unavailable for 'unknown' (naming the gaps) and for 'unsupported'. A figure the save lacks never reads as a pass: it leaves the state unknown unless a known blocker decides it. A refit's source class is judged by its own selector: the yard's capacity, the class's flags and, at a yard with a tooled class, the size band of the tooled class (`sourceWithinBand`), which a Light yard does not ask. `context` is { classesById, components, version, cache (an optional Map for the refits between classes) }.
-export const yardEligibility = (yard, target, operation, context, source = null) => {
+// Whether `yard` can do `operation` ('build', 'refit' or 'repair') on `target`, with `source` the class being refitted from (only a refit has one): { operation, state (one of YARD_STATES), reasons (every blocker, every gap and the facts that decided it, as sentences), blockers, missing, notes (what does not change the state), slipways { total, tasks, free }, tooling, result }. `tooling` is { kind ('tooled', 'retool', 'unassigned', 'listed' (a Light yard's, which needs no tooling) or 'unknown'), tooled (the class record, null for none), refit (the total result of tooled to target), check (the no-retool check), failed (why a retool is needed) }, null for a repair or a class that cannot be taken. `result` is a result of 'refit.yardEligibility' whose value is the state, unavailable for 'unknown' (naming the gaps) and for 'unsupported'. A figure the save lacks never reads as a pass: it leaves the state unknown unless a known blocker decides it. A refit's source class is judged by its own selector: the yard's capacity, the class's flags and, at a yard with a tooled class, the size band of the tooled class (`sourceWithinBand`), which a Light yard does not ask. `context` is { classesById, components, cache (an optional Map for the refits between classes) }.
+export const yardEligibility = (yard, target, operation, context = {}, source = null) => {
   if (!YARD_OPERATIONS.includes(operation)) {
     throw new Error(`Unknown yard operation ${operation}`)
   }
 
   const rule = 'refit.yardEligibility'
-  const { classesById = {}, version = null } = context
+  const { classesById = {} } = context
   const total = numberOf(yard.slipways)
-  const tasks = numberOf(yard.tasks)
-  const slipways = { total, tasks, free: total !== null && tasks !== null ? total - tasks : null }
+  const tasks = yard.tasks
+  const slipways = { total, tasks, free: total !== null ? total - tasks : null }
   const assessment = { blockers: [], missing: [], info: [], notes: [], tooling: null, state: 'capable' }
   const { blockers, missing, info, notes } = assessment
 
@@ -668,14 +643,8 @@ export const yardEligibility = (yard, target, operation, context, source = null)
     notes: Object.freeze(notes),
     slipways: Object.freeze(slipways),
     tooling: assessment.tooling && Object.freeze(assessment.tooling),
-    result: final === 'unknown' ? unavailable({ rule, missing: [...new Set(missing)], units: '' }) : final === 'unsupported' ? unavailable({ rule, missing: [`the rules for yard type ${yard.type}`], units: '' }) : figure({ rule, value: final, present: ['the yard\'s type, slipways, tasks and capacity', 'the class\'s size and flags'], units: '', version }),
+    result: final === 'unknown' ? unavailable({ rule, missing: [...new Set(missing)], units: '' }) : final === 'unsupported' ? unavailable({ rule, missing: [`the rules for yard type ${yard.type}`], units: '' }) : figure({ rule, value: final, present: ['the yard\'s type, slipways, tasks and capacity', 'the class\'s size and flags'], units: '' }),
   })
-
-  if (typeof version === 'string' && ruleSupports(rule, version) === false) {
-    missing.push(`the rules for game version ${version}`)
-
-    return finish('unknown')
-  }
 
   if (yard.type !== null && !Object.values(SHIPYARD_TYPE).includes(yard.type)) {
     info.push(`Yard type ${yard.type} is not covered by the rules`)
@@ -696,7 +665,7 @@ export const yardEligibility = (yard, target, operation, context, source = null)
   if (operation === 'repair') {
     recordSizeAndType(yard, target, 'target', blockers, missing)
   } else {
-    recordTargetTooling(yard, target, context, classesById, version, assessment)
+    recordTargetTooling(yard, target, context, classesById, assessment)
 
     if (operation === 'refit' && source) {
       recordRefitSource(yard, target, source, context, classesById, assessment)
@@ -707,7 +676,7 @@ export const yardEligibility = (yard, target, operation, context, source = null)
 
   if (final === 'capable') {
     if (slipways.free === null) {
-      missing.push(...(total === null ? ['the yard\'s slipways'] : []), ...(tasks === null ? ['the tasks at the yard'] : []))
+      missing.push('the yard\'s slipways')
       final = 'unknown'
     } else if (slipways.free <= 0) {
       final = 'busy'
@@ -744,10 +713,10 @@ export const retoolTime = (modifiers, yard, cost) => {
 const SAME_BP = 1e-6
 
 // A stored refit task against the rule: { source, target, expected (the rule's total, null when unknown), stored, matches (true, false, null) } where the classes are looked up by id in `classesById`; `matches` compares the stored TotalBP with the rule within a millionth, and is null when a class is not in the save or the rule is unavailable.
-export const checkRefitTask = (task, classesById, components, version = null) => {
+export const checkRefitTask = (task, classesById, components) => {
   const source = classesById[task.SourceClassID] || null
   const target = classesById[task.TargetClassID] || null
-  const refit = source && target ? refitCost(source, target, components, version) : null
+  const refit = source && target ? refitCost(source, target, components) : null
   const expected = refit ? valueOrNull(refit.total) : null
   const stored = numberOf(task.TotalBP)
 
@@ -755,11 +724,11 @@ export const checkRefitTask = (task, classesById, components, version = null) =>
 }
 
 // A stored retool activity against the rule, with the same members: `expected` the rule's retool cost from the yard's tooled class to the retool class, `stored` its RequiredBP. A yard with no class has nothing to price.
-export const checkRetoolTask = (task, classesById, components, operations, version = null) => {
+export const checkRetoolTask = (task, classesById, components, operations) => {
   const source = classesById[task.SourceClassID] || null
   const target = classesById[task.TargetClassID] || null
-  const refit = source && target ? refitCost(source, target, components, version) : null
-  const priced = target && refit ? retoolCost({ tooling: source, target, refit: refit.total, slipways: numberOf(task.Slipways), operations, version }) : null
+  const refit = source && target ? refitCost(source, target, components) : null
+  const priced = target && refit ? retoolCost({ tooling: source, target, refit: refit.total, slipways: task.Slipways, operations }) : null
   const expected = priced ? valueOrNull(priced.cost) : null
   const stored = numberOf(task.RequiredBP)
 

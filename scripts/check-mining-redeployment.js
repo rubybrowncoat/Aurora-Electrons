@@ -4,7 +4,7 @@
 
   bun scripts/check-mining-redeployment.js [--no-mutations] [--save <save.db> <GameID> <RaceID>]...
 
-  Fixtures: mines at a body whose deposit rows are all at 0 t (exhausted), at a surveyed body with no row (empty), with a deposit left, automated only, civilian only; orbital miners at an exhausted, empty, oversized or colony-less body, those reasons together on one site, a ship with one module (assessed), a diameter limit or diameter that is not stored (unknown, never "fits" and never oversized), a body the race has not surveyed, a save without the formula columns, counts of ships and modules and of mines, the destination requirements and the inputs a relocation lacks (travel, production, stored). The mine counts and the fleet speed queries run against an in-memory SQLite, and the warning's rows, cells, links and signatures against a fake database of fixture rows.
+  Fixtures: mines at a body whose deposit rows are all at 0 t (exhausted), at a surveyed body with no row (empty), with a deposit left, automated only, civilian only; orbital miners at an exhausted, empty, oversized or colony-less body, those reasons together on one site, a ship with one module (assessed), a diameter limit or diameter that is not stored (unknown, never "fits" and never oversized), a body the race has not surveyed, an unsupported mining rule version, counts of ships and modules and of mines, the destination requirements and the inputs a relocation lacks (travel, production, stored). The mine counts and the fleet speed queries run against an in-memory SQLite, and the warning's rows, cells, links and signatures against a fake database of fixture rows.
 
   Saves: with no recommendation to be had in a real save (the fixture holds no exhausted mine and no miner out of its limits), the queue is compared with queries written another way on each save as it stands, then with the rows the app's own loaders read from the save changed in memory (deposit rows at 0 t, a body wider than the limit, a missing limit, a ship with one module, a body with no colony, modules all damaged), the saves never written to. With no --save the default fixture is read (scripts/lib/fixtures.js: game 141, race 784 of the interim 3.1 fixture). A save that is not there is reported as skipped and never counted as passed.
 
@@ -63,9 +63,9 @@ const skip = (reason) => ({ skipped: reason })
 // ---------- fixtures ----------
 
 const RACE = 784
-const colony = (over = {}) => ({ PopulationID: 1, PopName: 'Alpha', SystemID: 10, SystemName: 'Sol', SystemBodyID: 500, SystemBodyName: 'Alpha I', Population: 5, Efficiency: 1, Capital: 0, MassDriverDest: 0, MineProduction: 600, RadiationLevel: 0, Surveyed: 1, Deposits: 2, DepositGaps: 0, Depleted: 0, Manned: 3, Automated: 0, Civilian: 0, MineGaps: 0, MineNames: '3x Mine', Drivers: 0, DriverGaps: 0, Factories: 0, FactoryGaps: 0, DestinationID: null, DestinationRaceID: null, DestinationSystemID: null, DestinationDrivers: 0, DestinationGaps: 0, OtherColonies: 2, HaulOrders: 0, MannedMines: 3, AutomatedMines: 0, ...over })
+const colony = (over = {}) => ({ PopulationID: 1, PopName: 'Alpha', SystemID: 10, SystemName: 'Sol', SystemBodyID: 500, SystemBodyName: 'Alpha I', Population: 5, Efficiency: 1, Capital: 0, MassDriverDest: 0, MineProduction: 600, RadiationLevel: 0, Surveyed: 1, Deposits: 2, Depleted: 0, Manned: 3, Automated: 0, Civilian: 0, MineGaps: 0, MineNames: '3x Mine', Drivers: 0, DriverGaps: 0, Factories: 0, FactoryGaps: 0, DestinationID: null, DestinationRaceID: null, DestinationSystemID: null, DestinationDrivers: 0, DestinationGaps: 0, OtherColonies: 2, HaulOrders: 0, MannedMines: 3, AutomatedMines: 0, ...over })
 const noMines = { Manned: 0, Automated: 0, Civilian: 0, MineNames: null, MannedMines: 0, AutomatedMines: 0 }
-const fleet = (over = {}) => ({ FleetID: 100, FleetName: 'Miner', AssignedPopulationID: 0, SystemName: 'Sol', SystemBodyID: 500, SystemBodyName: 'Alpha I', Diameter: 1000, MaximumDiameter: 4000, MineProduction: 600, Surveyed: 1, Deposits: 2, DepositGaps: 0, Depleted: 0, ColonyID: 1, ColonyName: 'Alpha', AssignedID: null, AssignedName: null, ShipID: 1, CurrentCrew: 10, ClassCrew: 10, Modules: 5, ClassLines: 3, WorkingModules: 5, Speed: 1, ...over })
+const fleet = (over = {}) => ({ FleetID: 100, FleetName: 'Miner', AssignedPopulationID: 0, SystemName: 'Sol', SystemBodyID: 500, SystemBodyName: 'Alpha I', Diameter: 1000, MaximumDiameter: 4000, MineProduction: 600, Surveyed: 1, Deposits: 2, Depleted: 0, ColonyID: 1, ColonyName: 'Alpha', AssignedID: null, AssignedName: null, ShipID: 1, CurrentCrew: 10, ClassCrew: 10, Modules: 5, ClassLines: 3, WorkingModules: 5, Speed: 1, ...over })
 const gone = { Deposits: 0, Depleted: 0 }
 const exhausted = { Deposits: 0, Depleted: 2 }
 
@@ -216,14 +216,6 @@ const fixtures = (m) => {
       assert.deepEqual(item.current.map((need) => need.key), ['assignment'])
       assert.deepEqual(item.carried.map((need) => need.key), ['modules'])
     }],
-    ['unknown: an exhausted one-module miner with its crew not stored keeps the verdict and names the crew among the production inputs', () => {
-      const item = orbital({ ...exhausted, Modules: 1, WorkingModules: 1, ClassLines: 1, CurrentCrew: null })
-
-      assert.equal(item.verdict, 1)
-      assert.deepEqual(reasons(item), ['exhausted'])
-      assert.equal(item.unknown.production.length, orbital({ ...exhausted, Modules: 1, WorkingModules: 1, ClassLines: 1 }).unknown.production.length + 2)
-      assert.equal(orbital({ ...exhausted, ClassCrew: null }).unknown.production.length, orbital({ ...exhausted }).unknown.production.length + 2)
-    }],
     ['unknown: a missing diameter limit is unknown, never fits and never oversized', () => {
       const item = orbital({ MaximumDiameter: null })
 
@@ -248,10 +240,6 @@ const fixtures = (m) => {
       assert.equal(orbital({ Surveyed: 0, Deposits: 0 }).verdict, null)
       assert.equal(orbital({ Surveyed: 0, Deposits: 0, Diameter: 5000 }).verdict, 1)
     }],
-    ['unknown: a deposit amount that is not stored is unknown', () => {
-      assert.equal(ground({ DepositGaps: 1, Deposits: 0 }).verdict, null)
-      assert.equal(orbital({ DepositGaps: 1, Deposits: 0 }).verdict, null)
-    }],
     ['unknown: a mine count that cannot be read leaves a colony with no mine row undecided and names the installation', () => {
       const item = ground({ ...exhausted, MannedMines: null, AutomatedMines: null, MineGaps: 1 })
 
@@ -267,24 +255,18 @@ const fixtures = (m) => {
       assert.deepEqual(mine.unknown.production, ['[OUTPUT_INPUT]'])
       assert.deepEqual(m.redeploy.unknownInputs(item).filter((input) => input.startsWith('[')), ['[DESTINATION_INPUT]', '[OUTPUT_INPUT]'])
     }],
-    ['unknown: a mixed fleet keeps the production inputs of the ship whose crew or modules are not stored, and a fully known fleet has none', () => {
+    ['unknown: a mixed fleet keeps the production inputs of the ship whose working modules cannot be determined, and a fully known fleet has none', () => {
       const known = { ...exhausted, Modules: 1, WorkingModules: 1, ClassLines: 1 }
 
       const baseline = together(known, known).unknown.production.length
 
-      for (const ships of [[{ ...known, CurrentCrew: null }, known], [{ ...known, ClassCrew: null }, known], [known, { ...known, CurrentCrew: null }], [{ ...known, Modules: null, WorkingModules: null }, known]]) {
-        assert.ok(together(...ships).unknown.production.length > baseline)
-      }
-      assert.equal(together({ ...known, WorkingModules: 0, CurrentCrew: null }, known).unknown.production.length, together({ ...known, WorkingModules: 0 }, known).unknown.production.length)
-      assert.equal(together({ ...known, CurrentCrew: null }, known).verdict, 1)
+      assert.ok(together({ ...known, WorkingModules: null }, known).unknown.production.length > baseline)
       assert.deepEqual(together(known, known).unknown.production.length, 1)
     }],
-    ['unknown: a fleet speed or a race mine production that is not stored is added to the inputs', () => {
-      const item = orbital({ ...exhausted, Speed: null, MineProduction: null })
+    ['unknown: a missing fleet speed is added to the travel inputs', () => {
+      const item = orbital({ ...exhausted, Speed: null })
 
       assert.equal(item.unknown.travel.length, orbital({ ...exhausted }).unknown.travel.length + 1)
-      assert.equal(item.unknown.production.length, orbital({ ...exhausted }).unknown.production.length + 1)
-      assert.equal(ground({ ...exhausted, MineProduction: null }).unknown.production.length, ground({ ...exhausted }).unknown.production.length + 1)
       assert.equal(item.assets.speed, null)
     }],
     ['constraints: a destination for orbital miners is within the known limit, surveyed, with a colony and the fleet assigned to it', () => {
@@ -304,17 +286,17 @@ const fixtures = (m) => {
       assert.deepEqual(item.constraints.map((need) => [need.key, need.state]), [['colony', 'known'], ['deposit', 'known'], ['workforce', 'known'], ['radiation', 'known'], ['export', 'known']])
       assert.deepEqual(ground({ ...exhausted, MannedMines: 0, AutomatedMines: 4 }).constraints.map((need) => need.key), ['colony', 'deposit', 'radiation', 'export'])
     }],
-    ['version: on a save without the formula columns the colony reason and the game rules of a destination are unknown', () => {
-      const item = orbital({ ColonyID: null, ColonyName: null }, null)
+    ['version: under an unsupported rule version the colony reason and the game rules of a destination are unknown', () => {
+      const item = orbital({ ColonyID: null, ColonyName: null }, '2.6.4')
 
       assert.equal(item.verdict, null)
       assert.deepEqual(reasons(item), [])
       assert.deepEqual(item.constraints.filter((need) => need.state === 'unknown').map((need) => need.key), ['colony', 'assignment'])
       assert.deepEqual(only(assess(m, [colony({ ...exhausted })], [], '2.6.4').ground).constraints.filter((need) => need.state === 'unknown').map((need) => need.key), ['workforce', 'radiation', 'export'])
     }],
-    ['version: the stored facts still decide on a save without the formula columns', () => {
-      assert.deepEqual(reasons(orbital({ ...exhausted, Diameter: 5000, ColonyID: null, ColonyName: null }, null)), ['exhausted', 'oversized'])
-      assert.deepEqual(reasons(only(assess(m, [colony({ ...exhausted })], [], null).ground)), ['exhausted'])
+    ['version: the stored facts still decide under an unsupported rule version', () => {
+      assert.deepEqual(reasons(orbital({ ...exhausted, Diameter: 5000, ColonyID: null, ColonyName: null }, '2.6.4')), ['exhausted', 'oversized'])
+      assert.deepEqual(reasons(only(assess(m, [colony({ ...exhausted })], [], '2.6.4').ground)), ['exhausted'])
     }],
   ]
 }
@@ -376,22 +358,13 @@ const sqlStatements = (m) => [
 
 // ---------- the warning on a fake database of fixture rows ----------
 
-// The seven columns of the 3.2 line's signature (written here from the shipped databases, as scripts/check-capabilities.js does): a fake save that has them all is of the line, whose formula version the app states.
-const LINE_COLUMNS = [['FCT_Game', 'LostColonies'], ['FCT_Game', 'GenerateNonOxygenRaces'], ['FCT_Game', 'NoShieldTechnology'], ['FCT_Game', 'OrbitalMovementInSubPulse'], ['FCT_Ship', 'ShipSeniorCO'], ['FCT_Race', 'NoResearchProjects'], ['FCT_Population', 'AlienArtifacts']].map(([tbl, name]) => ({ tbl, name }))
-
-const fakeDatabase = ({ colonies, mines, fleets, speeds, formula = true, speedColumn = true }) => ({
+const fakeDatabase = ({ colonies, mines, fleets, speeds, speedError = null }) => ({
   query: async (sql) => {
-    if (sql.includes('pragma_table_xinfo(\'FCT_Game\')')) {
-      return [formula ? LINE_COLUMNS : []]
-    } else if (sql.includes('pragma_table_info(\'FCT_Fleet\')')) {
-      return [[{ name: 'FleetID' }, { name: 'RaceID' }, { name: 'Xcor' }, { name: 'Ycor' }, ...(speedColumn ? [{ name: 'Speed' }] : [])]]
-    } else if (sql.includes("pragma_table_info('FCT_SystemBody')")) {
-      return [[{ name: 'SystemBodyID' }, { name: 'Xcor' }, { name: 'Ycor' }]]
-    } else if (sql.includes('as MannedMines')) {
+    if (sql.includes('as MannedMines')) {
       return [mines]
     } else if (sql.includes('FCT_Fleet.Speed from FCT_Fleet where')) {
-      if (!speedColumn) {
-        throw new Error('SQLITE_ERROR: no such column: FCT_Fleet.Speed')
+      if (speedError) {
+        throw speedError
       }
 
       return [speeds]
@@ -455,33 +428,15 @@ const warningStatements = (m) => {
 
       assert.deepEqual(ids(rows.filter((row) => !row.unevaluated)).filter((id) => id.startsWith('fleet')), ['fleet:110', 'fleet:103', 'fleet:100'])
     }],
-    ['warning: a save without the fleet speed column keeps the other mining warnings, lists the ground recommendation and names the speed as unknown travel', async () => {
-      const world = { ...fixtureWorld(), speedColumn: false }
-      const context = { ...contextOf(m, fakeDatabase(world)), count: assetCount }
+    ['warning: an unreadable speed read fails only the redeployment warning', async () => {
+      const failure = new Error('SQLITE_BUSY: database is locked')
+      const context = contextOf(m, fakeDatabase({ ...fixtureWorld(), speedError: failure }))
 
       for (const key of ['wasted-mining-capacity', 'mass-driver-orphans', 'stranded-miners']) {
         await m.index.checkByKey[key].read(context)
       }
 
-      const rows = await m.index.checkByKey[KEY].read(context)
-      const ground = rows.find((row) => row.id === 'colony:1')
-      const orbital = rows.find((row) => row.id === 'fleet:100')
-
-      assert.ok(ground && !ground.unevaluated, 'the ground recommendation is gone')
-      assert.ok(orbital && !orbital.unevaluated, 'the orbital recommendation is gone')
-      assert.ok(MISSING(orbital.cells.unknown.result).includes('[SPEED_INPUT]'))
-      assert.ok(!textOf(orbital.cells.assets).includes(assetCount(187)))
-    }],
-    ['warning: a mixed fleet with a ship whose crew is not stored names the crew beside a crewed ship, for crew aboard and for class crew', async () => {
-      for (const crewed of [{ CurrentCrew: null }, { ClassCrew: null }]) {
-        const world = fixtureWorld()
-        const [first] = world.fleets
-        const rows = await read({ ...world, fleets: [{ ...first, ...crewed }, { ...first, ShipID: 2 }, ...world.fleets.slice(1)] })
-        const row = rows.find((item) => item.id === 'fleet:100')
-
-        assert.ok(row && !row.unevaluated, 'the fleet is no longer a warning')
-        assert.ok(['[CREW_INPUTS:0]', '[CREW_INPUTS:1]'].every((input) => MISSING(row.cells.unknown.result).includes(input)))
-      }
+      await assert.rejects(() => m.index.checkByKey[KEY].read(context), (error) => error === failure)
     }],
     ['warning: an orbital row shows stored speed and carries the route and output input tokens', async () => {
       const rows = await read()
@@ -491,14 +446,6 @@ const warningStatements = (m) => {
       assert.ok(!MISSING(orbital.cells.unknown.result).includes('[SPEED_INPUT]'))
       assert.ok(['[DESTINATION_INPUT]', '[OUTPUT_INPUT]'].every((input) => MISSING(orbital.cells.unknown.result).includes(input)))
       assert.equal(orbital.caption, 'Alpha I')
-    }],
-    ['warning: an exhausted miner whose crew is not stored is still a warning and the Not known cell and its result name the crew', async () => {
-      const world = fixtureWorld()
-      const rows = await read({ ...world, fleets: world.fleets.map((row) => (row.FleetID === 100 ? { ...row, CurrentCrew: null } : row)) })
-      const row = rows.find((item) => item.id === 'fleet:100')
-
-      assert.ok(!row.unevaluated)
-      assert.ok(['[CREW_INPUTS:0]', '[CREW_INPUTS:1]'].every((input) => MISSING(row.cells.unknown.result).includes(input)))
     }],
     ['warning: a queued row with an input not stored carries it as unavailable, and has no signature', async () => {
       const world = fixtureWorld()
@@ -540,12 +487,6 @@ const warningStatements = (m) => {
       const changed = await read({ ...world, fleets: world.fleets.map((row) => (row.FleetID === 100 ? { ...row, Diameter: 1000 } : row)) })
 
       assert.equal(changed.find((row) => row.id === 'fleet:100').signature, 'fleet:deposit')
-    }],
-    ['warning: a save without the formula columns lists no colony-less miner as a warning and says the game version is unknown', async () => {
-      const rows = await read({ ...fixtureWorld(), formula: false })
-      const row = rows.find((item) => item.id === 'fleet:103')
-
-      assert.equal(row.unevaluated?.status, 'unavailable')
     }],
     ['warning: the page lists it among the colonies checks as a needs-attention check with a rule behind it', () => {
       const entry = m.index.checkByKey[KEY]
@@ -874,8 +815,6 @@ const MUTATIONS = [
   { name: 'every other missing prerequisite read as a reason', file: U, find: '...otherParts(site),\n    assets: { kind: \'orbital\'', replace: 'others: [], carried: [], current: [],\n    assets: { kind: \'orbital\'', fails: ['orbital'] },
   { name: 'the unknown other prerequisites of a fleet left out of the production inputs', file: U, find: 'production: unique([OUTPUT_INPUT, ...otherInputs(site), ...site.shipInputs]), stored: unique(undecided', replace: 'production: [OUTPUT_INPUT, ...site.shipInputs], stored: unique(undecided', fails: ['unknown'] },
   { name: 'the per-ship unknown inputs of a mixed fleet left out of the production inputs', file: U, find: '...otherInputs(site), ...site.shipInputs]), stored: unique(undecided', replace: '...otherInputs(site)]), stored: unique(undecided', fails: ['unknown', 'warning'] },
-  { name: 'the per-ship unknown inputs read only from the fleet-wide crew prerequisite', file: S, find: '...(working[index] !== 0 && crewAboard[index] === null ? CREW_INPUTS : [])', replace: '...(false ? CREW_INPUTS : [])', fails: ['unknown', 'warning'] },
-  { name: 'the crew of a ship with no working module counted as an input', file: S, find: '...(working[index] !== 0 && crewAboard[index] === null ? CREW_INPUTS : [])', replace: '...(crewAboard[index] === null ? CREW_INPUTS : [])', fails: ['unknown'] },
   { name: 'every other missing prerequisite called one that travels with the asset', file: U, find: 'carried: others.filter((need) => CARRIED.includes(need.key)), current: others.filter((need) => !CARRIED.includes(need.key))', replace: 'carried: others, current: []', fails: ['ground', 'orbital'] },
   { name: 'the ground colonies not limited to those with mines', file: U, find: 'colonies.filter((site) => site.surface).map', replace: 'colonies.map', fails: ['ground'] },
   { name: 'the route left out of the travel inputs', file: U, find: 'travel: [DESTINATION_INPUT, ...(known(row.Speed) ? [] : [SPEED_INPUT])]', replace: 'travel: [...(known(row.Speed) ? [] : [SPEED_INPUT])]', fails: ['unknown', 'warning'] },
@@ -894,7 +833,7 @@ const MUTATIONS = [
   { name: 'the fleet speeds require a saved orbit body', file: C, find: 'FCT_Fleet.RaceID = ${RaceID}`', replace: 'FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.OrbitBodyID > 0`', fails: ['sql'] },
   { name: 'the fleet speed never merged', file: C, find: 'Speed: speedOf.has(site.id) ? speedOf.get(site.id) : null', replace: 'Speed: null', fails: ['warning'] },
   { name: 'the fleet speed read without asking the save for the column', file: C, find: 'columns.some((column) => column.name === \'Speed\') ? rowsOf(ctx, fleetSpeedQuery(ctx)) : []', replace: 'rowsOf(ctx, fleetSpeedQuery(ctx))', fails: ['warning'] },
-  { name: 'the fleet speed read by the shared mining loader', file: C, find: 'loadFormulaVersion(ctx.database)])\n  const minesOf', replace: 'loadFormulaVersion(ctx.database), rowsOf(ctx, fleetSpeedQuery(ctx))])\n  const minesOf', fails: ['warning'] },
+  { name: 'the fleet speed read by the shared mining loader', file: C, find: 'rowsOf(ctx, mineCountsQuery(ctx))])\n  const minesOf', replace: 'rowsOf(ctx, mineCountsQuery(ctx)), rowsOf(ctx, fleetSpeedQuery(ctx))])\n  const minesOf', fails: ['warning'] },
   { name: 'a colony with no mine row read as not counted', file: C, find: 'MannedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).MannedMines : 0', replace: 'MannedMines: minesOf.has(row.PopulationID) ? 0 : 0', fails: ['warning'], real: ['real'] },
   { name: 'every queued row a warning', file: W, find: 'verdict: (item) => item.verdict,', replace: 'verdict: (item) => (item.verdict === null ? 1 : item.verdict),', fails: ['warning'] },
   { name: 'a fleet linked to the minerals', file: W, find: ': linkTo.routes({ from: place.fleet(item.id) }),\n            signature:', replace: ': linkTo.minerals({ bodies: [item.row] }),\n            signature:', fails: ['warning'] },

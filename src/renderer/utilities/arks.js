@@ -118,7 +118,7 @@ const unique = (list) => [...new Set(list)]
 export const loadArks = async (database, { GameID, RaceID }) => {
   const [ships, cargo, colonies, assignments] = await Promise.all([
     rows(database, `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.AssignedPopulationID, FCT_Fleet.OrbitBodyID, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.CivilianFunction, (select count(*) from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = ${GameID}) as MoveOrders, (select sum((FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0)) * FCT_ShipDesignComponents.ComponentValue) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID left join FCT_DamagedComponent as VIR_Damage on VIR_Damage.rowid = (select min(VIR_First.rowid) from FCT_DamagedComponent as VIR_First where VIR_First.ShipID = FCT_Ship.ShipID and VIR_First.ComponentID = FCT_ClassComponent.ComponentID) where FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${COLONIST_MODULE} and FCT_ShipDesignComponents.SpecialFunction = ${STANDARD_BERTHS}) as Berths from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Fleet.RaceID = ${RaceID} and FCT_ShipClass.ArkShip = 1`),
-    rows(database, `select FCT_ShipCargo.ShipID, FCT_ShipCargo.CargoTypeID, FCT_ShipCargo.SpeciesID, FCT_Species.SpeciesName, sum(FCT_ShipCargo.Amount) as Amount, count(*) as Rows, count(FCT_ShipCargo.Amount) as Amounts from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_Species on FCT_Species.SpeciesID = FCT_ShipCargo.SpeciesID and FCT_Species.GameID = FCT_ShipCargo.GameID where FCT_ShipCargo.GameID = ${GameID} and (FCT_ShipCargo.CargoTypeID = ${COLONIST_CARGO} or FCT_ShipCargo.CargoTypeID is null) and FCT_Ship.RaceID = ${RaceID} and FCT_ShipClass.ArkShip = 1 group by FCT_ShipCargo.ShipID, FCT_ShipCargo.CargoTypeID, FCT_ShipCargo.SpeciesID, FCT_Species.SpeciesName`),
+    rows(database, `select FCT_ShipCargo.ShipID, FCT_ShipCargo.CargoTypeID, FCT_ShipCargo.SpeciesID, FCT_Species.SpeciesName, sum(FCT_ShipCargo.Amount) as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_Species on FCT_Species.SpeciesID = FCT_ShipCargo.SpeciesID and FCT_Species.GameID = FCT_ShipCargo.GameID where FCT_ShipCargo.GameID = ${GameID} and FCT_ShipCargo.CargoTypeID = ${COLONIST_CARGO} and FCT_Ship.RaceID = ${RaceID} and FCT_ShipClass.ArkShip = 1 group by FCT_ShipCargo.ShipID, FCT_ShipCargo.CargoTypeID, FCT_ShipCargo.SpeciesID, FCT_Species.SpeciesName`),
     rows(database, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, FCT_Population.SystemID, FCT_Population.SystemBodyID, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Population.RaceID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Population.RaceID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
     rows(database, `select FCT_Population.PopulationID, FCT_Population.SystemBodyID from FCT_Population where FCT_Population.GameID = ${GameID}`),
   ])
@@ -126,22 +126,16 @@ export const loadArks = async (database, { GameID, RaceID }) => {
   return { ships, cargo, colonies, assignments }
 }
 
-const aboardResult = (cargoRows) => {
-  if (cargoRows.some((row) => !finite(row.Amount) || row.Amounts !== row.Rows || row.CargoTypeID !== COLONIST_CARGO)) {
-    return unavailable({ rule: ABOARD, missing: ['the amount or category of colonists aboard'] })
-  }
-
-  return ofRule({ rule: ABOARD, value: cargoRows.reduce((sum, row) => sum + row.Amount, 0) / MILLION, inputs: { present: ['colonist cargo'] } })
-}
+const aboardResult = (cargoRows) => ofRule({ rule: ABOARD, value: cargoRows.reduce((sum, row) => sum + row.Amount, 0) / MILLION, inputs: { present: ['colonist cargo'] } })
 
 const berthsResult = (ship) => (finite(ship.Berths) ? ofRule({ rule: BERTHS, value: ship.Berths / MILLION, inputs: { present: ['standard berths of the class'] } }) : unavailable({ rule: BERTHS, missing: ['the class\'s standard berths'] }))
 
-// The species aboard: a colonist cargo row of 0 people holds no species, so it is not listed (the game no longer keeps such a row, and a copy that holds one reads as one that does not). A row of an amount not known stays, and makes the figure unavailable when its species is missing.
+// The species aboard: a colonist cargo row of 0 people holds no species, so it is not listed (the game no longer keeps such a row, and a copy that holds one reads as one that does not).
 const speciesResult = (cargoRows) => {
   const held = cargoRows.filter((row) => row.Amount !== 0)
 
-  if (held.some((row) => !row.SpeciesName || row.CargoTypeID !== COLONIST_CARGO)) {
-    return unavailable({ rule: SPECIES, missing: ['the species or category of colonists aboard'] })
+  if (held.some((row) => !row.SpeciesName)) {
+    return unavailable({ rule: SPECIES, missing: ['the species of colonists aboard'] })
   }
 
   return ofRule({ rule: SPECIES, value: held.map((row) => ({ SpeciesID: row.SpeciesID, name: row.SpeciesName, amount: row.Amount / MILLION })), inputs: { present: ['species of the colonists aboard'] } })
@@ -150,18 +144,18 @@ const speciesResult = (cargoRows) => {
 const notCounted = (reason, present) => ofRule({ rule: ORBIT, value: { counted: false, reason }, inputs: { present } })
 
 // Membership is local to one colony. Known exclusions short-circuit unread inputs; an unread assignment matters only if another colony on this body could hold it.
-const membershipResult = (ship, colony, colonies, colonyById, bodyWide = false, assignmentId = ship.AssignedPopulationID) => {
+const membershipResult = (ship, colony, colonies, colonyById, bodyWide = false) => {
   const present = ['the saved fleet position, orders, civilian function and colony assignment']
   const excluded = (reason) => notCounted(reason, present)
 
   if (ship.MoveOrders > 0) return excluded('orders')
-  if (finite(ship.CivilianFunction) && ship.CivilianFunction !== 0) return excluded('civilian')
-  const axis = (key) => finite(ship[key]) && finite(colony[key]) ? Math.abs(ship[key] - colony[key]) < POSITION_TOLERANCE : null
+  if (ship.CivilianFunction !== 0) return excluded('civilian')
+  const axis = (key) => Math.abs(ship[key] - colony[key]) < POSITION_TOLERANCE
   const x = axis('Xcor')
   const y = axis('Ycor')
 
   if (x === false || y === false) return excluded('space')
-  const candidates = colonies.filter((other) => other.PopulationID === colony.PopulationID || !finite(colony.SystemBodyID) || !finite(other.SystemBodyID) || other.SystemBodyID === colony.SystemBodyID)
+  const candidates = colonies.filter((other) => other.SystemBodyID === colony.SystemBodyID)
   const reassigned = bodyWide || candidates.length === 1 ? true : null
   const assignedAt = (id) => {
     if (id === 0) return reassigned
@@ -169,34 +163,29 @@ const membershipResult = (ship, colony, colonies, colonyById, bodyWide = false, 
     const assigned = colonyById.get(id)
 
     if (!assigned) return reassigned
-    if (!finite(assigned.SystemBodyID) || !finite(colony.SystemBodyID)) return null
     return assigned.SystemBodyID === colony.SystemBodyID ? false : reassigned
   }
-  const outcomes = finite(assignmentId) ? [assignedAt(assignmentId)] : [assignedAt(0), ...[...colonyById.keys()].map(assignedAt)]
-  const assignment = outcomes.every((value) => value === true) ? true : outcomes.every((value) => value === false) ? false : null
+  const assignment = assignedAt(ship.AssignedPopulationID)
 
   if (assignment === false) return excluded('away')
-  const missing = [...(x === null || y === null ? ['the fleet or colony body position'] : []), ...(finite(ship.MoveOrders) ? [] : ['the fleet move orders']), ...(finite(ship.CivilianFunction) ? [] : ['the fleet civilian function']), ...(assignment === null ? ['the fleet colony assignment or which colony receives it'] : [])]
-
-  return missing.length ? unavailable({ rule: ORBIT, missing }) : ofRule({ rule: ORBIT, value: { counted: true, PopulationID: colony.PopulationID, SystemBodyID: colony.SystemBodyID }, inputs: { present } })
+  return assignment === null ? unavailable({ rule: ORBIT, missing: ['which colony receives the fleet'] }) : ofRule({ rule: ORBIT, value: { counted: true, PopulationID: colony.PopulationID, SystemBodyID: colony.SystemBodyID }, inputs: { present } })
 }
 
 // A ship has one inventory, but can belong to several per-colony censuses. Grand inclusion keeps the same assignment alternative across all bodies.
-const orbitResult = (memberships, bodyMemberships, countedInEveryAssignment) => {
+const orbitResult = (memberships, bodyMemberships) => {
   const results = Object.values(bodyMemberships)
   const bodies = results.filter((result) => isAvailable(result) && result.value.counted).map((result) => result.value.SystemBodyID)
   const matches = Object.values(memberships).filter((result) => isAvailable(result) && result.value.counted).map((result) => result.value)
   const uncertain = Object.values(memberships).some((result) => !isAvailable(result))
 
-  if (bodies.length || countedInEveryAssignment) return ofRule({ rule: ORBIT, value: { counted: true, memberships: matches, bodies, uncertain }, inputs: { present: ['the per-body and per-colony memberships under the same fleet assignment'] }, assumptions: [ATTRIBUTION] })
+  if (bodies.length) return ofRule({ rule: ORBIT, value: { counted: true, memberships: matches, bodies, uncertain }, inputs: { present: ['the per-body and per-colony memberships under the same fleet assignment'] }, assumptions: [ATTRIBUTION] })
   const unknown = results.filter((result) => !isAvailable(result))
 
   return unknown.length ? unavailable({ rule: ORBIT, missing: unique(unknown.flatMap((result) => result.inputs.missing)) }) : notCounted(results.length ? results[0].value.reason : 'space', ['the per-body memberships'])
 }
 
 const shipRow = (ship, cargoRows, colonies, colonyById) => {
-  const relevantCargo = cargoRows.filter((row) => row.CargoTypeID === COLONIST_CARGO || (!finite(row.CargoTypeID) && !(row.Amount === 0 && row.Amounts === row.Rows)))
-  const aboard = aboardResult(relevantCargo)
+  const aboard = aboardResult(cargoRows)
   const berths = berthsResult(ship)
   const parts = { aboard, berths }
   const occupied = combine({ rule: OCCUPIED, parts, compute: (values) => Math.min(values.aboard, values.berths) })
@@ -204,19 +193,13 @@ const shipRow = (ship, cargoRows, colonies, colonyById) => {
   const memberships = Object.fromEntries(colonies.map((colony) => [colony.PopulationID, membershipResult(ship, colony, colonies, colonyById)]))
   const bodyColonies = [...new Map(colonies.map((colony) => [colony.SystemBodyID, colony])).values()]
   const bodyMemberships = Object.fromEntries(bodyColonies.map((colony) => [colony.SystemBodyID, membershipResult(ship, colony, colonies, colonyById, true)]))
-  const assignments = finite(ship.AssignedPopulationID) ? [ship.AssignedPopulationID] : [0, ...colonyById.keys()]
-  const countedInEveryAssignment = assignments.every((id) => bodyColonies.some((colony) => {
-    const result = membershipResult(ship, colony, colonies, colonyById, true, id)
-
-    return isAvailable(result) && result.value.counted
-  }))
-  const orbit = orbitResult(memberships, bodyMemberships, countedInEveryAssignment)
+  const orbit = orbitResult(memberships, bodyMemberships)
   const aboardValue = valueOrNull(aboard)
   const berthsValue = valueOrNull(berths)
 
   return {
     ...ship,
-    results: { aboard, berths, species: speciesResult(relevantCargo), orbit, occupied, empty },
+    results: { aboard, berths, species: speciesResult(cargoRows), orbit, occupied, empty },
     memberships,
     bodyMemberships,
     aboard: aboardValue,

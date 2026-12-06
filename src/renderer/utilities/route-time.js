@@ -383,14 +383,8 @@ export const elapsedResult = (total, missing) => {
   return ofRule({ rule: 'route.elapsedTime', value: total.hi / SECONDS_PER_DAY, inputs: { present: ['the explored jump points', 'the fleet\'s speed', 'the fleet\'s crew'] }, units: 'days' })
 }
 
-// The DustDensity of the systems the race holds a survey row for, as { [SystemID]: density } for those with dust (a density above 0). A save with no such column, or with no survey table, has none, and a system the race has no survey row for is never read.
+// Positive dust densities in systems surveyed by the race, keyed by SystemID.
 export const loadSystemDust = async (database, { GameID, RaceID }) => {
-  const [columns] = await database.query('select name from pragma_table_info(\'FCT_System\')')
-
-  if (!columns.some((column) => column.name === 'DustDensity')) {
-    return {}
-  }
-
   const [rows] = await database.query(`select FCT_System.SystemID, FCT_System.DustDensity from FCT_System inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_System.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} where FCT_System.GameID = ${GameID} and FCT_System.DustDensity > 0`)
 
   return Object.freeze(Object.fromEntries(rows.map((row) => [row.SystemID, row.DustDensity])))

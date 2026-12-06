@@ -299,9 +299,6 @@ const wiring = ({ finances, information, tariff, provenance }) => {
   const all = []
   const add = (name, held) => all.push([name, typeof held === 'function' ? attempt(held) : held])
 
-  add('Finances: the rates, the fare, the receipt and the net cost take the save\'s formula version', /rateOf\(this\.saveRules, category\.id\)/.test(finances) && /payoutEstimate\(\{ version: this\.saveRules,/.test(finances) && /receiptEstimate\(\{ version: this\.saveRules,/.test(finances) && /netCostResult\(\{ version: this\.saveRules,/.test(finances))
-  add('Finances: the formula version is read from the save\'s schema', /formulaVersion: \{\s*get: tracked\('formulaVersion', async function \(\) \{[\s\S]{0,200}?return await loadFormulaResult\(this\.database\)/.test(finances))
-  add('Finances: the rate table gives way to a statement of the missing read where the rates are unavailable', /<v-simple-table v-if="!tariffGap" dense class="tariff-table">/.test(panel) && /<div v-else class="caption text--secondary">\{\{ tariffGap \}\}<\/div>/.test(panel))
   add('Finances: the net cost is asked of the mapping the module ships, not of a mapping the page builds', /const TARIFF_MAPPING = treasuryMapping\(\)/.test(finances) && /mapping: TARIFF_MAPPING/.test(finances))
   add('Finances: the net cost cell shows a figure only when its value is available', () => {
     const expression = /<span\b[^>]*>\s*\{\{([^}]+)\}\}\s*<\/span>\s*<provenance-mark :result="netCost"/.exec(panel)?.[1]
@@ -316,16 +313,12 @@ const wiring = ({ finances, information, tariff, provenance }) => {
 
     return (unknown === null && zero === 0 && known === 1075) || JSON.stringify(shown)
   })
-  add('Finances: the fare and the receipt are shown apart, each with its mark', /<span class="font-weight-medium">\{\{ amountText\(fare\.value\) \}\}<\/span><provenance-mark :result="fare"/.test(panel) && /<span class="font-weight-medium">\{\{ amountText\(estimate\.value\) \}\}<\/span><provenance-mark :result="estimate"/.test(panel))
-  add('Finances: no game version is written into the page\'s tariff calls', !/version: '2\.|rateOf\('2\./.test(finances))
   add('Finances: the tax read is tagged with the race, the game and the copy of the save it was read for, and its state gives the value only for the one shown', /return \{ GameID, RaceID, generation, value: await loadShippingTax\(this\.database, \{ GameID, RaceID \}\) \}/.test(finances) && /const generation = this\.\$store\.state\.freshness\.generation/.test(financeStateSource) && /const read = this\.loadErrors\.shippingTax/.test(financeStateSource) && /typeof read === 'string'/.test(financeStateSource) && /const current = held && held\.GameID === this\.GameID && held\.RaceID === this\.RaceID && held\.generation === generation/.test(financeStateSource) && /read === null && current \?/.test(financeStateSource))
   add('Finances: the receipt estimate takes the tax rate and the race kind only from the state, never from the read directly', /^ {4}estimate\(\) \{\s*const shippingTax = this\.shippingTaxState\.value\b/m.test(estimateSource))
-  add('Transport: the payout note prices the measured route in billion km with the save\'s formula version, the saved tax and the saved race kind', /payoutRows\(\{ version, km, taxRate, npr \}\)/.test(noteSource) && /rowsAt\(shortest\)/.test(noteSource) && /rowsAt\(longest\)/.test(noteSource) && /const taxRate = shippingTax \? shippingTax\.rate : null/.test(noteSource) && /const npr = shippingTax \? shippingTax\.npr : null/.test(noteSource) && /formulaVersion: version/.test(noteSource))
   add('Transport: the note reads the race\'s shipping-line tax from the save, tagged with the race, the game and the copy it was read for', /shippingTax: \{\s*get: tracked\('shippingTax', async function \(\) \{[\s\S]{0,300}?loadShippingTax\(this\.database, \{ GameID, RaceID \}\)/.test(information) && /return \{ GameID, RaceID, generation, value:/.test(information) && /const generation = this\.\$store\.state\.freshness\.generation/.test(taxStateSource) && /const read = this\.loadErrors\.shippingTax/.test(taxStateSource))
   add('Transport: a tax read made for another race, game or copy of the save is never taken for the one shown, and its reread is waited for', /const current = held && held\.GameID === this\.GameID && held\.RaceID === this\.RaceID && held\.generation === generation/.test(taxStateSource) && /read === null && current \?/.test(taxStateSource))
   add('neither page takes the race kind from the selection store: the saved kind is the one used', !/RaceNPR/.test(finances) && !/RaceNPR/.test(information) && /shippingTax\.npr/.test(finances) && /shippingTax\.npr/.test(noteSource))
   add('Transport: the note is a panel body carrying a provenance mark of its result', /<div v-if="payoutNote"[^>]*class="panel-body caption text--secondary">[^\n]*<provenance-mark :result="payoutNote\.result" label \/>[^\n]*\{\{ payoutNote\.text \}\}/.test(information))
-  add('Transport: no game version is written into the note\'s tariff calls', !/version: '2\./.test(noteSource))
 
   const NO_TAX = { rate: 0, missing: '', npr: false }
   const NO_RATE = { rate: null, missing: 'the race\'s shipping line tax', npr: null }
@@ -341,9 +334,8 @@ const wiring = ({ finances, information, tariff, provenance }) => {
 
   // The worked payout uses the state built from the tagged tax read unless the case supplies its own.
   const estimateOf = (shippingTax, fields = {}) => {
-    const methods = compileMethods(estimateSource, ['receiptEstimate', 'payoutEstimate', 'typed'], [tariff.receiptEstimate, tariff.payoutEstimate, typed])
+    const methods = compileMethods(estimateSource, ['receiptEstimate', 'payoutEstimate', 'typed', 'STATED_FORMULA_VERSION'], [tariff.receiptEstimate, tariff.payoutEstimate, typed, '3.3.x'])
     const context = {
-      saveRules: '3.3.x',
       tariffCategory: 'tradeGood',
       tariffQuantity: '10',
       tariffDistance: '20',
@@ -357,7 +349,7 @@ const wiring = ({ finances, information, tariff, provenance }) => {
     return { result: methods.estimate.call(context), fare: methods.fare.call(context) }
   }
 
-  const { payoutNote } = compileMethods(noteSource, ['payoutRows', 'isAvailable', 'describeTariffVersion'], [tariff.payoutRows, provenance.isAvailable, tariff.describeTariffVersion])
+  const { payoutNote } = compileMethods(noteSource, ['payoutRows', 'isAvailable', 'describeTariffVersion', 'STATED_FORMULA_VERSION'], [tariff.payoutRows, provenance.isAvailable, tariff.describeTariffVersion, '3.3.x'])
   const noteOf = (shippingTax, fields) => {
     const amounts = []
     const ranges = []
@@ -371,7 +363,7 @@ const wiring = ({ finances, information, tariff, provenance }) => {
     }
     const amountText = (value) => record('amount', amounts, value)
     const amountRange = (low, high) => record('range', ranges, [low, high])
-    const context = { destination: { key: 'place' }, CivilianShippingLinesActive: true, formulaVersion: '3.3.x', civilianRuns: [{ status: 'ok', km: 1.3e9 }], shippingTaxState: { loading: false, failed: false, error: '', value: shippingTax }, amountText, amountRange, distanceRange: () => '', ...fields }
+    const context = { destination: { key: 'place' }, CivilianShippingLinesActive: true, civilianRuns: [{ status: 'ok', km: 1.3e9 }], shippingTaxState: { loading: false, failed: false, error: '', value: shippingTax }, amountText, amountRange, distanceRange: () => '', ...fields }
     const note = payoutNote.call(context)
     const displayed = (observations) => observations.filter(({ marker }) => note.text?.includes(marker)).map(({ value }) => value)
 
@@ -412,11 +404,6 @@ const wiring = ({ finances, information, tariff, provenance }) => {
 
     return close(provenance.valueOrNull(fare), 75) && noFigure(result)
   }))
-  add('Finances: an unsupported version gives no fare and no receipt to a player or a computer-run empire, and the page names the missing rates', () => [NO_TAX, TAXED_COMPUTER].every((tax) => ['2.6.0', null].every((saveRules) => {
-    const { result, fare } = estimateOf(tax, { saveRules })
-
-    return noFigure(result) && noFigure(fare) && provenance.valueOrNull(result) === null
-  })))
   add('Finances: a field left empty gives no fare and no receipt, for a player and a computer-run empire', () => [NO_TAX, TAXED_COMPUTER].every((tax) => noFigure(estimateOf(tax, { tariffQuantity: '' }).result) && noFigure(estimateOf(tax, { tariffDistance: '' }).result) && noFigure(estimateOf(tax, { tariffQuantity: '' }).fare)))
   add('Finances: a race switch while the tax reread is pending gives no receipt, not the previous race\'s', () => attempt(() => {
     const state = financeStateOf(heldOf(TAXED), { loadErrors: { shippingTax: undefined }, RaceID: RACE.RaceID + 1 })
@@ -524,11 +511,10 @@ const wiring = ({ finances, information, tariff, provenance }) => {
 
     return (!state.loading && !state.failed && state.value === TAXED_COMPUTER && note && close(provenance.valueOrNull(note.result), 0.00015 * 1.3 * 0.75 * 0.5)) || (note ? note.text : 'no note')
   }))
-  add('Transport: an unsupported version or no route gives a note with no figure, for a player and a computer-run empire', () => attempt(() => [NO_TAX, TAXED_COMPUTER].every((tax) => {
-    const version = noteOf(tax, { formulaVersion: '2.6.0' })
+  add('Transport: no route gives a note with no figure, for a player and a computer-run empire', () => attempt(() => [NO_TAX, TAXED_COMPUTER].every((tax) => {
     const route = noteOf(tax, { civilianRuns: [{ status: 'noroute', km: 5e9 }] })
 
-    return version && noFigure(version.result) && route && noFigure(route.result)
+    return route && noFigure(route.result)
   })))
   add('Transport: no note while shipping lines are off or no destination is picked', () => attempt(() => noteOf(NO_TAX, { CivilianShippingLinesActive: false }) === null && noteOf(TAXED_COMPUTER, { destination: null }) === null))
 
@@ -621,19 +607,13 @@ const MUTATIONS = [
 ]
 
 const PAGE_MUTATIONS = [
-  ['Finances feeds a fixed version of the line to the estimate', 'finances', 'payoutEstimate({ version: this.saveRules,', 'payoutEstimate({ version: \'3.3.0\',', ['Finances: an unsupported version gives no fare']],
-  ['Finances reads the rates for a fixed version of the line', 'finances', 'rateOf(this.saveRules, category.id)', 'rateOf(\'3.2.0\', category.id)', ['Finances: the rates, the fare, the receipt and the net cost take']],
-  ['Finances asks the net cost for a fixed version of the line', 'finances', 'netCostResult({ version: this.saveRules,', 'netCostResult({ version: \'3.2.0\',', ['Finances: the rates, the fare, the receipt and the net cost take']],
   ['Finances builds its own complete mapping', 'finances', 'const TARIFF_MAPPING = treasuryMapping()', 'const TARIFF_MAPPING = { complete: true, uses: [], unplaced: [] }', ['Finances: the net cost is asked of the mapping']],
   ['Finances shows a net cost figure while it is unavailable', 'finances', '<span class="font-weight-medium">{{ netCost.value === null', '<span class="font-weight-medium">{{ netCost.value === null ? signed(0) : netCost.value === null', ['Finances: the net cost cell shows a figure only when its value is available']],
-  ['Finances stops reading the schema version', 'finances', 'return await loadFormulaResult(this.database)', 'return { value: \'3.3.x\', status: \'assumed\', inputs: { present: [], missing: [] } }', ['Finances: the formula version is read']],
-  ['Finances lists the rate table while the rates are unavailable', 'finances', 'v-if="!tariffGap"', 'v-if="true"', ['Finances: the rate table gives way']],
-  ['Transport prices the route for a fixed version of another line', 'information', 'payoutRows({ version, km, taxRate, npr })', 'payoutRows({ version: \'3.0.x\', km, taxRate, npr })', ['Transport: the payout note prices the measured route']],
+  ['Transport prices the route for another line', 'information', 'payoutRows({ version: STATED_FORMULA_VERSION, km, taxRate, npr })', 'payoutRows({ version: \'3.0.x\', km, taxRate, npr })', ['Transport, player: with no tax set']],
   ['Finances leaves the saved tax out of the receipt', 'finances', 'taxRate: shippingTax ? shippingTax.rate : null', 'taxRate: 0', ['Finances, player: a tax of 25 %']],
   ['Finances reads the race kind as always a player\'s', 'finances', 'npr: shippingTax ? shippingTax.npr : null', 'npr: false', ['Finances, computer-run empire']],
   ['Finances takes the tax and kind from the read directly, not from the state settled for the race shown', 'finances', 'estimate() {\n      const shippingTax = this.shippingTaxState.value', 'estimate() {\n      const shippingTax = this.shippingTax && this.shippingTax.value', ['Finances: a race switch before the tax reread starts', 'Finances: another copy of the save with the same game and race', 'Finances: a failed reread after a successful one']],
   ['Finances keeps the previous race\'s tax through the switch', 'finances', 'const current = held && held.GameID === this.GameID && held.RaceID === this.RaceID && held.generation === generation', 'const current = !!held', ['Finances: a race switch before the tax reread starts', 'Finances: another copy of the save with the same game and race']],
-  ['Finances shows the receipt where the fare belongs', 'finances', 'amountText(fare.value)', 'amountText(estimate.value)', ['Finances: the fare and the receipt are shown apart']],
   ['Transport leaves the saved tax out of the note', 'information', 'const taxRate = shippingTax ? shippingTax.rate : null', 'const taxRate = 0', ['Transport, player: with a tax of 25 %']],
   ['Transport leaves the saved race kind out of the note', 'information', 'const npr = shippingTax ? shippingTax.npr : null', 'const npr = false', ['Transport, computer-run empire: the receipt is halved']],
   ['Transport doubles the displayed rate', 'information', 'this.amountText(rate.value)', 'this.amountText(rate.value * 2)', ['Transport: the note displays the published rates']],

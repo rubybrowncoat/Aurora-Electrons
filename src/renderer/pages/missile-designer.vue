@@ -250,7 +250,6 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
 import { loadSensorFixture, SENSOR_COMPONENT_TYPES } from '../utilities/design-data'
 import { SENSOR_RESOLUTIONS_HS, SENSOR_RULES } from '../utilities/design-rules'
@@ -270,7 +269,6 @@ const INPUT_LABELS = {
   tech: 'the race\'s tech lines, researched levels and research graph',
   designs: 'the missile designs the race has researched and owns',
   sensors: 'the missile fire controls and active sensors the race has researched',
-  formulaVersion: 'the save\'s schema',
 }
 
 // The tech lines the page lists, with the label of each.
@@ -570,7 +568,7 @@ export default {
     },
 
     designerContext() {
-      return designerContext({ fixture: this.designs.fixture, resolution: this.techResolution, version: this.formulaVersion, obsolete: this.designs.obsolete })
+      return designerContext({ fixture: this.designs.fixture, resolution: this.techResolution, obsolete: this.designs.obsolete })
     },
 
     comparison() {
@@ -679,7 +677,7 @@ export default {
     },
 
     optimiserRequest() {
-      return readRequest({ fields: this.optimiserFieldsRead, scenario: this.scenarioInput, tech: this.optimiserTech, reference: this.optimiserBaseline ? referenceOfColumn(this.optimiserBaseline) : null, baseDraft: this.optimiserBaseDraft, stage: stageOfDraft(this.designs.fixture, this.optimiserBaseDraft), version: this.formulaVersion, techNotes: techNotesOf(this.techResolution, { fields: this.optimiserFieldsRead, baseDraft: this.optimiserBaseDraft }) })
+      return readRequest({ fields: this.optimiserFieldsRead, scenario: this.scenarioInput, tech: this.optimiserTech, reference: this.optimiserBaseline ? referenceOfColumn(this.optimiserBaseline) : null, baseDraft: this.optimiserBaseDraft, stage: stageOfDraft(this.designs.fixture, this.optimiserBaseDraft), techNotes: techNotesOf(this.techResolution, { fields: this.optimiserFieldsRead, baseDraft: this.optimiserBaseDraft }) })
     },
 
     optimiserErrors() {
@@ -1380,17 +1378,6 @@ export default {
         return await loadDesigns(this.database, this.context)
       }),
       default: NO_DESIGNS,
-    },
-    // The formula version the save's schema stands for, which the hit chance rules are read for.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     // The missile fire controls and active sensors the race has researched, as components of the save with their stored range, resolution and ECCM.
     sensors: {

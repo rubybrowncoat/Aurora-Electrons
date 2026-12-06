@@ -1,5 +1,6 @@
 // The readiness of the race's mining sites: a colony with mines (and the orbital miners assigned to it) and a fleet with orbital mining modules, each joined to its actual body, the race's own colony there and the deposits the race has surveyed. A site lists every prerequisite it lacks, separately, and the asset that owns it, so the Warnings page can link the colony or fleet to fix. A site that mines but has no export set up in the save is delivery-blocked, which is not the same as one that does not mine (a freighter can still collect minerals without a stored order). A prerequisite the save cannot decide (an unsurveyed body, an amount not stored) is unknown, never missing. Evidence: docs/plans/backlog/evidence/AE-053-01.md.
 
+import { STATED_FORMULA_VERSION } from './capabilities'
 import { TARGET_STATES, targetOf } from './cmc-policy'
 import { crewFraction } from './crew'
 import { countText } from './math'
@@ -14,7 +15,7 @@ registerRule({
   units: 'verdict',
   verification: 'confirmed',
   structure: ['FCT_SystemBodySurveys', 'FCT_MineralDeposit.Amount'],
-  note: 'A body the race has surveyed has a deposit when a stored row holds more than 0 t. A surveyed body with no row, or only rows at 0 t, has none left (never had a deposit, or exhausted: the save does not tell them apart). A body the race has not surveyed is unknown, not empty, and so is a deposit whose amount is not stored.',
+  note: 'A body the race has surveyed has a deposit when a stored row holds more than 0 t. A surveyed body with no row, or only rows at 0 t, has none left (never had a deposit, or exhausted: the save does not tell them apart). A body the race has not surveyed is unknown, not empty.',
 })
 
 registerRule({
@@ -24,7 +25,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue, Workers, CivilianInstallation', 'FCT_Population.Efficiency, Population', 'FCT_SystemBody.RadiationLevel', 'FCT_Race.MineProduction'],
   note: 'Mines with workers need a workforce (the colony\'s efficiency above 0), automated mines and civilian complexes do not; no mine produces without a deposit, with radiation of 10000 or more or at a race mine production of 0. Read from the game\'s mining rules, so the workforce and the radiation cut-off are unknown on a save whose game rules are not known (the stored radiation level stays readable).',
-  assumptions: ['A colony\'s stored efficiency of 0 means its manned mines have no workers; a colony without efficiency stored and with no population has none either.'],
+  assumptions: ['A colony\'s stored efficiency of 0 means its manned mines have no workers.'],
 })
 
 registerRule({
@@ -33,7 +34,7 @@ registerRule({
   units: 'verdict',
   verification: 'estimated',
   structure: ['FCT_Fleet.Xcor, Ycor, AssignedPopulationID', 'FCT_Population.SystemBodyID', 'FCT_SystemBody.Xcor, Ycor, Radius', 'FCT_Race.MaximumOrbitalMiningDiameter, MineProduction', 'FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew, MiningModules', 'FCT_ClassComponent', 'FCT_DamagedComponent'],
-  note: 'Orbital mining uses same-race colonies less than one coordinate unit away on each axis, without a system restriction; saved orbit-body IDs do not select the site. A matching saved assignment is kept, otherwise an unassigned fleet can join a unique nearby colony. Unread fleet or colony coordinates leave every otherwise possible association unknown. The body must fit the orbital mining diameter limit and have a deposit; undamaged modules work at the crew share.',
+  note: 'Orbital mining uses same-race colonies less than one coordinate unit away on each axis, without a system restriction; saved orbit-body IDs do not select the site. A matching saved assignment is kept, otherwise an unassigned fleet can join a unique nearby colony. The body must fit the orbital mining diameter limit and have a deposit; undamaged modules work at the crew share.',
   assumptions: ['A fleet assigned to a colony that no longer exists is treated as unassigned.', 'Only fleets without move orders are judged; one with orders is moving or about to.', 'Saved positions and assignments are held fixed. Several coordinate-close colonies without a matching saved assignment leave the association unknown because the next colony-processing order is not stored.'],
 })
 
@@ -56,7 +57,7 @@ export const ORBITAL_MINING_MODULE = 38
 // Radiation at which the colony's mine output modifier reaches 0.
 export const RADIATION_LIMIT = 10000
 
-export const VERSION_INPUT = 'the game version the save was played under, which the mining rules are verified for'
+export const VERSION_INPUT = 'a game version supported by the mining rules'
 
 export const known = (value) => typeof value === 'number' && Number.isFinite(value)
 
@@ -75,7 +76,7 @@ export const positive = (sum, gaps) => (known(sum) && sum > 0 ? 1 : known(sum) &
 // Each mining category and driver total is cut to whole capacity before its productive presence is tested.
 const productive = (sum, gaps, terms) => positive(known(sum) ? wholeCapacity(sum, terms) : sum, gaps)
 
-// A prerequisite: `verdict` 1 (met), 0 (missing) or null (not known). One that rests on a rule tied to the formula version is `supported` only on a save that has one, and unknown on any other; `missing` is the text when it is lacking, `unknown` the text when not known and `inputs` the stored values that decide it.
+// A prerequisite: `verdict` 1 (met), 0 (missing) or null (not known). A versioned prerequisite is unknown when its rule does not support the requested version; `missing` is the text when it is lacking, `unknown` the text when not known and `inputs` the stored values that decide it.
 const prerequisite = (key, owner, verdict, { missing, unknown, inputs, supported = true }) => {
   if (!supported) {
     return { key, owner, state: 'unknown', text: unknown, inputs: [VERSION_INPUT] }
@@ -84,19 +85,17 @@ const prerequisite = (key, owner, verdict, { missing, unknown, inputs, supported
   return verdict === 1 ? { key, owner, state: 'met', text: null, inputs: [] } : verdict === 0 ? { key, owner, state: 'missing', text: missing, inputs: [] } : { key, owner, state: 'unknown', text: unknown, inputs }
 }
 
-const DEPOSIT_INPUT = 'the amount of a mineral deposit on the body'
+const DEPOSIT_INPUT = 'the surveyed deposits of the body'
 const SURVEY_INPUT = 'the race\'s geological survey of the body'
 
-// The deposits of a body as the race knows them: 'present', 'exhausted' (rows at 0 t), 'empty' (no row), 'unsurveyed' or 'unknown' (an amount is not stored).
+// The deposits of a body as the race knows them: 'present', 'exhausted' (rows at 0 t), 'empty' (no row), 'unsurveyed' or 'unknown' (the survey or its deposit counts are unavailable).
 export const depositState = (row) => {
   if (flag(row.Surveyed) !== 1) {
     return flag(row.Surveyed) === 0 ? 'unsurveyed' : 'unknown'
-  } else if (!known(row.Deposits) || !known(row.DepositGaps) || !known(row.Depleted)) {
+  } else if (!known(row.Deposits) || !known(row.Depleted)) {
     return 'unknown'
   } else if (row.Deposits > 0) {
     return 'present'
-  } else if (row.DepositGaps > 0) {
-    return 'unknown'
   }
 
   return row.Depleted > 0 ? 'exhausted' : 'empty'
@@ -108,12 +107,12 @@ const depositNeed = (row, owner) => {
 
   return prerequisite('deposit', owner, verdict, {
     missing: state === 'exhausted' ? 'Every deposit on the body is exhausted' : 'No mineral deposit on the body',
-    unknown: state === 'unsurveyed' ? 'Body not surveyed: its deposits are not known' : 'A deposit amount on the body is not stored',
+    unknown: state === 'unsurveyed' ? 'Body not surveyed: its deposits are not known' : 'The surveyed deposits of the body are not known',
     inputs: [state === 'unsurveyed' ? SURVEY_INPUT : DEPOSIT_INPUT],
   })
 }
 
-const mineProductionNeed = (row, owner) => prerequisite('mineProduction', owner, known(row.MineProduction) ? Number(row.MineProduction > 0) : null, { missing: 'The race has no mine production', unknown: 'The race\'s mine production is not stored', inputs: ['the race\'s mine production'] })
+const mineProductionNeed = (row, owner) => prerequisite('mineProduction', owner, Number(row.MineProduction > 0), { missing: 'The race has no mine production' })
 
 const DRIVER_INPUT = 'the amount or the type of an installation of the colony'
 
@@ -167,7 +166,7 @@ const surfaceOf = (row, { supported, count }) => {
   const deposit = depositNeed(row, 'colony')
   const radiation = prerequisite('radiation', 'colony', known(row.RadiationLevel) ? Number(row.RadiationLevel < RADIATION_LIMIT) : null, { missing: `Radiation of ${count(row.RadiationLevel)} stops all mine output`, unknown: 'The radiation of the body, or what it does to mine output, is not known', inputs: ['the radiation of the body'], supported: supported.surface })
   const production = mineProductionNeed(row, 'colony')
-  const efficiency = known(row.Efficiency) ? Number(row.Efficiency > 0) : known(row.Population) && row.Population === 0 ? 0 : null
+  const efficiency = Number(row.Efficiency > 0)
   const staffing = prerequisite('staffing', 'colony', manned === 0 ? 1 : efficiency, { missing: 'No workforce for the manned mines (the colony\'s efficiency is 0)', unknown: 'The colony\'s workforce is not known', inputs: ['the colony\'s efficiency'], supported: supported.surface })
   const common = all(...[deposit, radiation, production].map(verdictOf))
   const mannedWorks = all(manned, verdictOf(staffing))
@@ -238,7 +237,6 @@ const colonySites = (rows, fleets, options) => {
 }
 
 const SHIP_MODULES_INPUT = 'the mining modules of a ship class'
-const CREW_INPUTS = ['the crew aboard of a ship', 'the crew of a ship class']
 
 // One site per fleet at a body with ships that carry mining modules (`rows`: one per ship, each with its fleet's columns).
 const fleetSites = (rows, { supported, count }) => {
@@ -250,20 +248,16 @@ const fleetSites = (rows, { supported, count }) => {
     const [row] = ships
     const colonyId = Number.isInteger(row.ColonyID) ? row.ColonyID : null
     const stored = row.AssignedPopulationID
-    const assignment = !Number.isInteger(stored) ? 'unknown' : stored <= 0 ? 'none' : Number.isInteger(row.AssignedID) ? 'colony' : 'gone'
+    const assignment = stored <= 0 ? 'none' : Number.isInteger(row.AssignedID) ? 'colony' : 'gone'
     const assigned = assignment === 'colony' ? row.AssignedID : null
     const working = ships.map((ship) => (known(ship.Modules) && ship.ClassLines > 0 && known(ship.WorkingModules) ? Number(ship.WorkingModules > 0) : null))
-    const crewAboard = ships.map((ship) => {
-      const share = crewFraction(ship)
-
-      return share === null ? null : Number(share > 0)
-    })
+    const crewAboard = ships.map((ship) => Number(crewFraction(ship) > 0))
     const operating = working.map((modules, index) => all(modules, crewAboard[index]))
     const crewed = crewAboard.filter((_crew, index) => working[index] !== 0)
-    const shipInputs = [...new Set(ships.flatMap((_ship, index) => [...(working[index] === null ? [SHIP_MODULES_INPUT, 'the class components of a ship', 'the damaged components of a ship'] : []), ...(working[index] !== 0 && crewAboard[index] === null ? CREW_INPUTS : [])]))]
+    const shipInputs = working.includes(null) ? [SHIP_MODULES_INPUT, 'the class components of a ship', 'the damaged components of a ship'] : []
     const needs = [
-      prerequisite('colony', 'fleet', row.LocationUnknown ? null : colonyId === null ? 0 : 1, { missing: 'No colony of the race at these coordinates to take the output', unknown: 'The colony at the fleet\'s coordinates is not uniquely known', inputs: row.LocationInputs ? row.LocationInputs.split('|').filter(Boolean) : ['the fleet and colony coordinates and assignment'], supported: supported.orbital }),
-      prerequisite('assignment', 'fleet', assignment === 'unknown' ? null : assignment !== 'colony' || assigned === colonyId || (row.LocationUnknown && row.LocationColonies && row.LocationColonies.split(',').map(Number).includes(assigned)) || (colonyId === null && !row.LocationColonies) ? 1 : 0, { missing: `Assigned to ${row.AssignedName || 'another colony'}, not to the colony on this body`, unknown: 'The colony the fleet is assigned to is not stored', inputs: ['the colony the fleet is assigned to'], supported: supported.orbital }),
+      prerequisite('colony', 'fleet', row.LocationUnknown ? null : colonyId === null ? 0 : 1, { missing: 'No colony of the race at these coordinates to take the output', unknown: 'The colony at the fleet\'s coordinates is not uniquely known', inputs: ['the fleet and colony coordinates and assignment'], supported: supported.orbital }),
+      prerequisite('assignment', 'fleet', assignment !== 'colony' || assigned === colonyId || (row.LocationUnknown && row.LocationColonies && row.LocationColonies.split(',').map(Number).includes(assigned)) || (colonyId === null && !row.LocationColonies) ? 1 : 0, { missing: `Assigned to ${row.AssignedName || 'another colony'}, not to the colony on this body`, unknown: 'The colony the fleet is assigned to is not stored', inputs: ['the colony the fleet is assigned to'], supported: supported.orbital }),
       prerequisite('diameter', 'fleet', (() => {
         const within = withinOrbitalReach(row.Diameter, row.MaximumDiameter)
 
@@ -272,7 +266,7 @@ const fleetSites = (rows, { supported, count }) => {
       depositNeed(row, 'fleet'),
       mineProductionNeed(row, 'fleet'),
       prerequisite('modules', 'fleet', any(...working), { missing: 'Every mining module of the fleet is damaged', unknown: 'The mining modules of the fleet are not known', inputs: [SHIP_MODULES_INPUT, 'the class components of a ship', 'the damaged components of a ship'] }),
-      prerequisite('crew', 'fleet', crewed.length ? any(...crewed) : 1, { missing: 'No crew aboard the ships that carry the modules', unknown: 'The crew of a ship is not known', inputs: CREW_INPUTS }),
+      prerequisite('crew', 'fleet', crewed.length ? any(...crewed) : 1, { missing: 'No crew aboard the ships that carry the modules' }),
     ]
     const designed = ships.reduce((total, ship) => (total === null || !known(ship.Modules) ? null : total + ship.Modules), 0)
     const operable = ships.reduce((total, ship) => (total === null || !known(ship.WorkingModules) ? null : total + ship.WorkingModules), 0)
@@ -292,8 +286,8 @@ const fleetSites = (rows, { supported, count }) => {
   })
 }
 
-// The sites of a race's mining from the rows `readMiningSites` (warnings/common.js) loads. `RaceID` the race; `version` the save's formula version (capabilities.js `loadFormulaVersion`), without which the rules read from the game are not applied and their prerequisites are unknown; `count` formats a figure in a text. `supported` says which of the rules read from the game apply to the save (`surface`, `orbital`, `delivery`).
-export const assessMiningSites = ({ colonies, fleets }, { RaceID, version = null, count = (value) => countText(value) } = {}) => {
+// The sites of a race's mining from the rows `readMiningSites` (warnings/common.js) loads. `RaceID` the race; `version` the mining rules to model, defaulting to the stated line; `count` formats a figure in a text. `supported` says which of the rules read from the game apply to the save (`surface`, `orbital`, `delivery`).
+export const assessMiningSites = ({ colonies, fleets }, { RaceID, version = STATED_FORMULA_VERSION, count = (value) => countText(value) } = {}) => {
   const supported = { surface: ruleSupports('miningSites.surface', version) === true, orbital: ruleSupports('miningSites.orbital', version) === true, delivery: ruleSupports('miningSites.delivery', version) === true }
   const fleetList = fleetSites(fleets, { supported, count })
 

@@ -6,7 +6,7 @@
   - a crew deficit applies once, an over-crewed ship is no faster and a ship with no crew aboard cannot load;
   - Transport (the round trip and the fleets sailing together), Hauling (the cycle) and the repeated scenarios (the class plans) share one breakdown of the factors, and the pages hand the loaded officers to it;
   - an officer the save cannot settle makes the figure an estimate that lists the officers it knows, and an officer with no row is no bonus, not an unknown;
-  - the loader reads the officers from SQLite databases built here with the columns the real queries use: every prerequisite it lacks becomes a gap of its own factor and never rejects the read, and a population with no naval headquarters still covers its own system;
+  - the loader reads the officers from SQLite databases built here with the columns the real queries use: a population with no naval headquarters still covers its own system;
   - the read follows the race the page shows, and every figure of the breakdown carries a provenance result.
 
   Each planted fault (a copy of one source with one change, loaded in place of it) must fail the checks it names, alone and after every benign edit (a rewording, a reordered attribute list, extra whitespace) has been applied; each benign edit alone and all of them together must leave every check green. Prints `N of N checks passed`; a check that fails, a fault that no named check catches and an edit whose anchor does not match exactly once each set exit code 1. `--no-mutations` skips the faults and the benign edits. `--only=text|text` selects edits by name and always runs the head; `--detail` prints the named check's failure for each caught fault.
@@ -62,7 +62,6 @@ const memo = (make) => {
 }
 
 // ---- Fixtures ------------------------------------------------------------------------------------------------------
-const VERSION = '3.3.x'
 // The race's cargo shuttle technology (the load modifier): every strength below is worked from it by hand.
 const TECH = 1.5
 const IDS = { GameID: 1, RaceID: 2 }
@@ -76,7 +75,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 // A naval admin command as `loadNavalAdmins` gives it: its commander's bonus, the command type's share, the systems in its radius.
 const command = (id, system, parent, bonus, share, systems) => ({ NavalAdminCommandID: id, SystemID: system, ParentCommandID: parent, BonusValue: bonus, Share: share, Eligible: true, Unknown: null, BonusUnknown: null, Systems: new Set(systems) })
 
-const support = (extra = {}) => ({ mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {}, ...extra })
+const support = (extra = {}) => ({ mode: 'loaded', commanders: {}, governors: {}, sectors: {}, admins: { 10: command(10, 3, 0, 1, 0.25, [3]) }, ...extra })
 
 // Every officer applies: the ship's commander 1.2, the admin chain 1 + 0.2 x 0.25 = 1.05, the governor 1.1 and the sector commander's quarter, 1 + 0.4 x 0.25 = 1.1.
 const FULL = () => support({ commanders: { 1: 1.2 }, governors: { 7: 1.1 }, sectors: { 3: 1.4 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3]) } })
@@ -114,27 +113,6 @@ const SCHEMA = {
   FCT_RaceJumpPointSurvey: ['WarpPointID', 'RaceID', 'Charted', 'Explored'],
 }
 
-// What each factor of the loader needs of the database, by hand: the commander and the governor the officers' tables, the sector commander the survey's sector too, and the admin chain everything the naval admin query and the fleet's command read. The ranks only ever make the chain's eligibility known.
-const OFFICER_TABLES = { FCT_Commander: ['CommanderID', 'RaceID', 'CommandType', 'CommandID'], FCT_CommanderBonuses: ['CommanderID', 'BonusID', 'BonusValue'] }
-const NEEDS = {
-  commander: OFFICER_TABLES,
-  governor: OFFICER_TABLES,
-  sector: { ...OFFICER_TABLES, FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'SectorID'] },
-  admin: {
-    ...OFFICER_TABLES,
-    FCT_RaceSysSurvey: ['GameID', 'SystemID', 'RaceID'],
-    FCT_NavalAdminCommand: SCHEMA.FCT_NavalAdminCommand,
-    FCT_Population: SCHEMA.FCT_Population,
-    FCT_PopulationInstallations: SCHEMA.FCT_PopulationInstallations,
-    DIM_PlanetaryInstallation: SCHEMA.DIM_PlanetaryInstallation,
-    FCT_Ship: SCHEMA.FCT_Ship,
-    FCT_Fleet: SCHEMA.FCT_Fleet,
-    DIM_NavalAdminCommandType: SCHEMA.DIM_NavalAdminCommandType,
-    FCT_JumpPoint: SCHEMA.FCT_JumpPoint,
-    FCT_RaceJumpPointSurvey: SCHEMA.FCT_RaceJumpPointSurvey,
-  },
-}
-
 // Race 2 has a ship commander (ship 1: 1.2; ship 2 has a bonus row with no value), the governor of population 7 (1.1), the sector commander of system 3 (1.4) and the commander of naval admin command 10 (1.2) whose headquarters is on population 70 in system 3, one jump from system 4. Race 9's commander of ship 1 has 5, and a commander has another bonus (6) that is no business of the loader.
 const ROWS = () => ({
   FCT_Commander: [
@@ -167,22 +145,12 @@ const ROWS = () => ({
   FCT_RaceJumpPointSurvey: [{ WarpPointID: 100, RaceID: 2, Charted: 1, Explored: 1 }, { WarpPointID: 101, RaceID: 2, Charted: 1, Explored: 1 }],
 })
 
-// The names of the tables and columns an `omit` entry takes out: 'Table' the whole table, 'Table.Column' one column.
-const kept = (table, omit) => (omit.includes(table) ? null : SCHEMA[table].filter((column) => !omit.includes(`${table}.${column}`)))
-
-// An in-memory database with the schema (less `omit`) and the rows (`rows` changes the default ones), answering the way the page's database does: `query(sql)` gives [rows]. `queries` lists every statement it was asked.
-const sqliteOf = ({ omit = [], rows = (data) => data } = {}) => {
+const sqliteOf = ({ rows = (data) => data } = {}) => {
   const database = new Database(':memory:')
   const data = rows(ROWS())
   const queries = []
 
-  Object.keys(SCHEMA).forEach((table) => {
-    const columns = kept(table, omit)
-
-    if (!columns) {
-      return
-    }
-
+  Object.entries(SCHEMA).forEach(([table, columns]) => {
     database.exec(`create table ${table} (${columns.join(', ')})`)
     ;(data[table] || []).forEach((row) => database.query(`insert into ${table} (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`).run(...columns.map((column) => (row[column] === undefined ? null : row[column]))))
   })
@@ -222,11 +190,11 @@ const worldOf = (text) => {
 const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 check('ship-term', 'the officers\' bonuses multiply the base strength (the ship\'s own term and the colony\'s addition) and the ship\'s own term and the colony\'s addition stay what the bays and the race\'s technology give', async (w) => {
   const { transport } = await w.modules()
-  const at = (sup, shipExtra = {}, row = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, VERSION, sup)
+  const at = (sup, shipExtra = {}, row = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, sup)
   const bare = at(support())
 
   near(bare.own, 2)
@@ -287,7 +255,7 @@ check('ship-term', 'the officers\' bonuses multiply the base strength (the ship\
 
 check('additive', 'what a spaceport or cargo shuttle station adds is the race\'s technology once, however many stations, and it joins the base the officers multiply', async (w) => {
   const { transport } = await w.modules()
-  const at = (sup, row = {}, shipExtra = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, VERSION, sup)
+  const at = (sup, row = {}, shipExtra = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, sup)
 
   for (const sup of [support(), FULL(), null]) {
     for (const stations of [1, 2, 7]) {
@@ -313,7 +281,7 @@ check('additive', 'what a spaceport or cargo shuttle station adds is the race\'s
 check('crew', 'a crew deficit applies once, an over-crewed ship is no faster and a ship with no crew aboard cannot load', async (w) => {
   const { transport } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
-  const run = (extra) => transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(extra)], TECH, 1, { version: VERSION, support: FULL() })
+  const run = (extra) => transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(extra)], TECH, 1, { support: FULL() })
   const full = run({})
   const strength = (2 * TECH + TECH) * FULL_PRODUCT
 
@@ -344,7 +312,7 @@ check('crew', 'a crew deficit applies once, an over-crewed ship is no faster and
   assert.equal(unread.eligibility.status, 'unsupported')
 
   // The same deficit in a group of ships: the slowest sets the stop and a full crew beside it changes nothing.
-  const group = transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(), ship({ CurrentCrew: 50 })], TECH, 1, { version: VERSION, support: FULL() })
+  const group = transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(), ship({ CurrentCrew: 50 })], TECH, 1, { support: FULL() })
 
   near(group.seconds, full.seconds * 2)
 })
@@ -354,7 +322,7 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
   const origin = transport.colonyEndpoint(colony())
   const destination = transport.colonyEndpoint(colony({ PopName: 'Venus', PopulationID: 8, SystemID: 4, ShuttleCapacity: 0 }))
   const sup = support({ commanders: { 1: 1.2 }, governors: { 7: 1.1, 8: 1.3 }, sectors: { 3: 1.4, 4: 2 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3, 4]) } })
-  const direct = (kind, where) => transport.stopHandling({ MoveActionID: kind, endpoint: where }, [ship()], TECH, 1, { version: VERSION, support: sup })
+  const direct = (kind, where) => transport.stopHandling({ MoveActionID: kind, endpoint: where }, [ship()], TECH, 1, { support: sup })
   const loading = direct(62, origin)
   const unloading = direct(63, destination)
 
@@ -363,19 +331,19 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
 
   const orders = [{ MoveActionID: 62, endpoint: origin, label: 'Mars' }, { MoveActionID: 63, endpoint: destination, label: 'Venus' }]
   const fleet = { FleetName: 'Cycle', CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: TECH }
-  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { version: VERSION, support: sup })
+  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { support: sup })
 
   assert.deepEqual(cycle.stops.map((stop) => terms(stop.breakdown)), [terms(loading.breakdown), terms(unloading.breakdown)], 'the cycle')
   near(cycle.seconds, loading.seconds + unloading.seconds)
 
-  const trip = transport.roundTrip([ship()], 1e6, { origin, destination }, TECH, { colonists: true, version: VERSION, support: sup })
+  const trip = transport.roundTrip([ship()], 1e6, { origin, destination }, TECH, { colonists: true, support: sup })
   const cargo = trip.stops.filter((stop) => stop.kind === 'cargo')
 
   assert.deepEqual(cargo.map((stop) => terms(stop.breakdown)), [terms(loading.breakdown), terms(unloading.breakdown)], 'the round trip')
   assert.ok(trip.stops.some((stop) => stop.kind === 'colonists'))
   assert.deepEqual(trip.stops.filter((stop) => stop.kind === 'colonists').map((stop) => terms(stop.breakdown).factors), [terms(loading.breakdown).factors, terms(unloading.breakdown).factors].slice(0, 1).concat(trip.stops.filter((stop) => stop.kind === 'colonists').slice(1).map(() => terms(unloading.breakdown).factors)), 'the colonist stops carry the same factors as the cargo stops at the same end')
 
-  const classPlan = plan.haulByClass({ tonnes: 1000, km: 1e6, from: colony(), to: colony({ PopName: 'Venus', PopulationID: 8, SystemID: 4 }) }, { ShipClassID: 1, ClassName: 'Freighter', CargoCapacity: 1000, ColonistCapacity: 0, MaxSpeed: 1000, Size: 20, ShuttleStrength: 2, ClassCrew: 10, EnginePower: 10, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 1 }, TECH, VERSION)
+  const classPlan = plan.haulByClass({ tonnes: 1000, km: 1e6, from: colony(), to: colony({ PopName: 'Venus', PopulationID: 8, SystemID: 4 }) }, { ShipClassID: 1, ClassName: 'Freighter', CargoCapacity: 1000, ColonistCapacity: 0, MaxSpeed: 1000, Size: 20, ShuttleStrength: 2, ClassCrew: 10, EnginePower: 10, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 1 }, TECH)
 
   assert.equal(classPlan.status, 'ok')
 
@@ -385,7 +353,7 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
     assert.equal(stop.breakdown.estimate, false, 'a class plan is not an estimate for want of officers')
   }
 
-  const plain = transport.stopHandling({ MoveActionID: 62, endpoint: origin }, [ship({ ShipID: 99 })], TECH, 1, { version: VERSION, support: support() })
+  const plain = transport.stopHandling({ MoveActionID: 62, endpoint: origin }, [ship({ ShipID: 99 })], TECH, 1, { support: support() })
 
   assert.deepEqual(terms(classPlan.stops[0].breakdown).factors, terms(plain.breakdown).factors, 'a class plan counts as a save with no officer bonus')
 })
@@ -394,13 +362,14 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   const { transport, hauling } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const partial = PARTIAL()
-  const stop = (sup, ships = [ship()]) => transport.stopHandling({ MoveActionID: 62, endpoint }, ships, TECH, 1, { version: VERSION, support: sup })
+  const stop = (sup, ships = [ship()]) => transport.stopHandling({ MoveActionID: 62, endpoint }, ships, TECH, 1, { support: sup })
   const found = stop(partial)
 
   assert.equal(found.estimate, true)
   assert.equal(found.breakdown.estimate, true)
   assert.deepEqual(found.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
   assert.deepEqual(found.unknown.map((factor) => factor.key), ['governor'])
+  assert.deepEqual(found.breakdown.unknown.map((factor) => factor.key), ['governor'])
   assert.deepEqual(states(found.breakdown.factors), { commander: 'applies', admin: 'applies', governor: 'unknown', sector: 'applies' })
   near(found.breakdown.officers, 1.2 * 1.05 * 1.1, 'the unknown governor counts as 1')
   near(found.seconds, (1000 * 20) / ((2 * TECH + TECH) * 1.2 * 1.05 * 1.1), 'the time counts the officers it knows')
@@ -411,15 +380,22 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(settled.unknown, [])
   assert.ok(found.seconds > settled.seconds, 'a time with an officer missing errs long')
 
-  // Two ships at a stop: an officer unknown for one of them is unknown for the stop, even where the other has no bonus.
-  const mixed = stop(support({ commanders: { 1: 1.2, 2: null } }), [ship(), ship({ ShipID: 2 })])
+  // The known commander sets the time, but the faster ship's unsettled commander still counts for the stop.
+  const slow = ship()
+  const fast = ship({ ShipID: 2, CargoCapacity: 100 })
+  const commanders = support({ commanders: { 1: 1.2, 2: null } })
 
-  assert.equal(mixed.estimate, true)
-  assert.deepEqual(mixed.unknown.map((factor) => factor.key), ['commander'])
-  assert.deepEqual(mixed.known, [])
+  for (const ships of [[slow, fast], [fast, slow]]) {
+    const mixed = stop(commanders, ships)
+
+    assert.equal(mixed.limiting.ShipID, 1)
+    assert.equal(mixed.estimate, true)
+    assert.deepEqual(mixed.unknown.map((factor) => factor.key), ['commander'])
+    assert.deepEqual(mixed.known, [])
+  }
 
   // The round trip and the cycle use the same officer classifications.
-  const trip = transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, version: VERSION, support: partial })
+  const trip = transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, support: partial })
 
   assert.equal(trip.estimate, true)
   assert.deepEqual(trip.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
@@ -427,7 +403,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
 
   const orders = [{ MoveActionID: 62, endpoint, label: 'Mars' }, { MoveActionID: 63, endpoint, label: 'Mars' }]
   const fleet = { FleetName: 'Cycle', CargoCapacity: 1000, ColonistCapacity: 0, ShuttleTechnology: TECH }
-  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { version: VERSION, support: partial })
+  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { support: partial })
 
   assert.equal(cycle.estimate, true)
   assert.deepEqual(cycle.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
@@ -435,7 +411,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(cycle.unknown, [], 'an officer the save cannot settle is no problem with the cycle')
 })
 
-check('absent-vs-null', 'an officer with no row has no bonus, one with a row that holds no value is unknown, and nothing read, a bonus withheld or a column the save lacks leaves every officer unknown', async (w) => {
+check('absent-vs-null', 'an officer with no row has no bonus, one with a row that holds no value is unknown, and an unread source leaves its officers unknown', async (w) => {
   const { 'handling-bonuses': bonuses, 'handling-support': loader } = await w.modules()
   const endpoint = { populationId: 7, systemId: 3 }
   const factors = (sup, extra = {}) => bonuses.officerFactors({ ShipID: 1, NavalAdminCommandID: 10, ...extra }, endpoint, sup)
@@ -448,7 +424,6 @@ check('absent-vs-null', 'an officer with no row has no bonus, one with a row tha
   assert.deepEqual(states(factors(support({ commanders: { 1: 1 } }))), { commander: 'none', admin: 'none', governor: 'none', sector: 'none' }, 'a bonus of 1 is no bonus')
   assert.deepEqual(states(factors(null)), { commander: 'unknown', admin: 'unknown', governor: 'unknown', sector: 'unknown' }, 'nothing read')
   assert.deepEqual(states(factors({ mode: 'loading' })), { commander: 'unknown', admin: 'unknown', governor: 'unknown', sector: 'unknown' }, 'not loaded')
-  assert.deepEqual(states(factors(support({ gaps: { commander: 'the save lacks FCT_Commander (table)', admin: null, governor: null, sector: null } }))), { commander: 'unknown', admin: 'none', governor: 'none', sector: 'none' }, 'a gap leaves one officer unknown')
   assert.deepEqual(states(factors(bonuses.CLASS_ONLY)), { commander: 'none', admin: 'none', governor: 'none', sector: 'none' }, 'a class plan')
   assert.deepEqual(states(factors(support(), { NavalAdminCommandID: undefined })), { commander: 'none', admin: 'unknown', governor: 'none', sector: 'none' }, 'a fleet whose command is not read')
   assert.deepEqual(states(bonuses.officerFactors({ ShipID: 1, NavalAdminCommandID: 10 }, { populationId: 7, systemId: null }, FULL())), { commander: 'applies', admin: 'unknown', governor: 'applies', sector: 'unknown' }, 'a stop whose system is not known')
@@ -456,12 +431,6 @@ check('absent-vs-null', 'an officer with no row has no bonus, one with a row tha
   for (const factor of factors(null)) {
     assert.equal(factor.value, 1, 'an unknown officer counts as 1')
   }
-
-  const withheld = sqliteOf()
-  const blocked = await loader.loadHandlingSupport(withheld, { ...IDS, blocked: new Set([24]) })
-
-  assert.equal(withheld.queries.length, 0, 'a withheld bonus reads nothing')
-  assert.deepEqual(states(factors(blocked)), { commander: 'unknown', admin: 'unknown', governor: 'unknown', sector: 'unknown' })
 
   const read = await loader.loadHandlingSupport(sqliteOf(), IDS)
 
@@ -498,17 +467,15 @@ check('admin-chain', 'the naval admin chain is the fleet\'s command up its paren
 
   assert.equal(admin(rankless, 3).state, 'unknown')
   assert.equal(admin(rankless, 3).text, rankless.admins[10].Unknown)
-  assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, null, 0.25, [3]), BonusUnknown: 'no bonus value' } } }), 3).state, 'unknown')
+  assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, 1.2, null, [3]), BonusUnknown: 'no share' } } }), 3).state, 'unknown')
   assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, 1.2, 0.25, [3]), Eligible: false } } }), 3).state, 'none', 'a command with no commander of the required rank passes nothing on')
 })
 
 check('loader', 'the loader reads the race\'s officers\' Logistics bonuses from the database and nothing of another race or another bonus, and a table with no rows is no bonus', async (w) => {
-  const { 'handling-support': loader } = await w.modules()
+  const { 'handling-support': loader, 'handling-bonuses': bonuses } = await w.modules()
   const read = await loader.loadHandlingSupport(sqliteOf(), IDS)
 
   assert.equal(read.mode, 'loaded')
-  assert.equal(read.withheld, null)
-  assert.deepEqual(read.gaps, { commander: null, admin: null, governor: null, sector: null })
   assert.deepEqual(read.commanders, { 1: 1.2, 2: null }, 'a row with no value is kept as null, the other race\'s and the other bonus are not read')
   assert.deepEqual(read.governors, { 7: 1.1 })
   assert.deepEqual(read.sectors, { 3: 1.4 })
@@ -527,61 +494,14 @@ check('loader', 'the loader reads the race\'s officers\' Logistics bonuses from 
 
   const empty = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_CommanderBonuses: [] }) }), IDS)
 
-  assert.deepEqual([empty.commanders, empty.governors, empty.sectors, empty.admins], [{}, {}, {}, {}], 'no rows is no bonus')
-  assert.deepEqual(empty.gaps, { commander: null, admin: null, governor: null, sector: null })
-})
+  const factorStates = (loaded, id) => states(bonuses.officerFactors({ ShipID: 1, NavalAdminCommandID: id }, { populationId: 7, systemId: 3 }, loaded))
 
-check('loader-schema', 'a table or column the save lacks is a gap of the factors that read it and never rejects the read, the other factors are still read, and the officers\' ranks only make the chain unknown', async (w) => {
-  const { 'handling-support': loader, 'handling-bonuses': bonuses } = await w.modules()
-  const factorStates = (read) => states(bonuses.officerFactors(ship(), { populationId: 7, systemId: 3 }, read))
-  const baseline = await loader.loadHandlingSupport(sqliteOf(), IDS)
-  const dataOf = { commander: (read) => read.commanders, governor: (read) => read.governors, sector: (read) => read.sectors, admin: (read) => Object.keys(read.admins) }
-  const needs = (key, table, column) => Object.prototype.hasOwnProperty.call(NEEDS[key], table) && (column === null ? true : NEEDS[key][table].includes(column))
-  const cases = Object.entries(SCHEMA).flatMap(([table, columns]) => [[table, null], ...columns.map((column) => [table, column])])
+  assert.deepEqual(factorStates(empty, 10), { commander: 'none', admin: 'none', governor: 'none', sector: 'none' }, 'the command exists and nobody has a Logistics bonus row')
+  assert.equal(factorStates(empty, 99).admin, 'unknown', 'the fleet names a command that does not exist')
 
-  assert.equal(cases.length, Object.values(SCHEMA).reduce((total, columns) => total + columns.length + 1, 0))
+  const orphan = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, ParentAdminCommandID: 99 })) }) }), IDS)
 
-  for (const [table, column] of cases) {
-    const label = column === null ? `${table} (table)` : `${table}.${column}`
-    const database = sqliteOf({ omit: [column === null ? table : label] })
-    let found
-
-    try {
-      found = await loader.loadHandlingSupport(database, IDS)
-    } catch (error) {
-      throw new Error(`${label} missing: the read was rejected (${error.message})`)
-    } finally {
-      database.close()
-    }
-
-    const ranksOnly = !OFFICERS.some((key) => needs(key, table, column))
-    const shown = factorStates(found)
-    const healthy = factorStates(baseline)
-
-    if (process.argv.includes('--detail')) {
-      console.log(`VALUE displayed officer states without ${label}:`, JSON.stringify(shown))
-    }
-    for (const key of OFFICERS) {
-      const gap = found.gaps[key]
-      const expected = needs(key, table, column)
-
-      const expectedState = expected || (key === 'admin' && ranksOnly) ? 'unknown' : healthy[key]
-
-      assert.equal(shown[key], expectedState, `${label} missing: the displayed ${key} factor state is ${shown[key]}, expected ${expectedState}`)
-      assert.equal(gap !== null, expected, `${label} missing: whether the ${key} data was readable`)
-
-      if (expected) {
-        assert.deepEqual(dataOf[key](found), key === 'admin' ? [] : {}, `${label} missing: the ${key} has nothing read`)
-      } else {
-        assert.deepEqual(dataOf[key](found), dataOf[key](baseline), `${label} missing: the ${key} is still read`)
-      }
-    }
-
-    if (ranksOnly) {
-      assert.deepEqual(Object.keys(found.admins), ['10'], `${label} missing: the commands are still read`)
-      assert.equal(found.admins[10].Eligible, null, `${label} missing: eligibility is not known`)
-    }
-  }
+  assert.equal(factorStates(orphan, 10).admin, 'unknown', 'an in-range eligible command cannot settle the contribution of its missing parent')
 })
 
 check('zero-hq', 'a naval command on a population with no headquarters capacity covers its own system, a command with no location covers none, and the factor follows', async (w) => {
@@ -611,7 +531,15 @@ check('zero-hq', 'a naval command on a population with no headquarters capacity 
 
   assert.deepEqual([...listed.admins[10].Systems], [3], 'an installation with no headquarters value gives none')
 
-  const nowhere = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_Population: [] }) }), IDS)
+  const noPopulation = (data) => ({ ...data, FCT_Population: [] })
+  const missing = await loader.loadHandlingSupport(sqliteOf({ rows: noPopulation }), IDS)
+  const vacant = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...noPopulation(data), FCT_Commander: data.FCT_Commander.filter((row) => row.CommanderID !== 5) }) }), IDS)
+  const junior = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...noPopulation(data), FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, MinimumRankPriority: 2 })), FCT_Ranks: data.FCT_Ranks.map((row) => row.RankID === 2 ? { ...row, Priority: 3 } : row) }) }), IDS)
+  const nowhere = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, PopulationID: 0 })) }) }), IDS)
+
+  assert.equal(factorAt(missing, 3).state, 'unknown', 'the eligible command names a colony that cannot be located')
+  assert.equal(factorAt(vacant, 3).state, 'none', 'without a holder the missing colony cannot affect the multiplier')
+  assert.equal(factorAt(junior, 3).state, 'none', 'the known junior holder cannot contribute from any colony')
 
   assert.equal(nowhere.admins[10].SystemID, null)
   assert.equal(nowhere.admins[10].Systems.size, 0, 'a command with no location covers no system')
@@ -635,11 +563,10 @@ check('sector-assignment', 'a system whose sector is not recorded makes the sect
   for (const [label, rows, expected, state] of cases) {
     const database = sqliteOf({ rows })
     const read = await loader.loadHandlingSupport(database, IDS)
-    const found = transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, read)
+    const found = transport.handlingBreakdown(ship(), endpoint, TECH, read)
 
     database.close()
     assert.deepEqual(read.sectors, expected, `${label}: what is read`)
-    assert.deepEqual(read.gaps, { commander: null, admin: null, governor: null, sector: null }, `${label}: no gap`)
     assert.equal(states(found.factors).sector, state, `${label}: the factor`)
     assert.equal(found.estimate, state === 'unknown', `${label}: the estimate`)
     assert.deepEqual(found.unknown.map((factor) => factor.key), state === 'unknown' ? ['sector'] : [], `${label}: what is unknown`)
@@ -651,14 +578,14 @@ check('sector-assignment', 'a system whose sector is not recorded makes the sect
 
     database.close()
 
-    return transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, read)
+    return transport.handlingBreakdown(ship(), endpoint, TECH, read)
   }))
 
   near(lost.strength, none.strength, 'an unknown sector counts as 1, as no sector does')
   assert.ok(valid.strength > lost.strength, 'a sector bonus raises the strength')
 })
 
-check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluated (no priority, no rank or no rank row) makes the chain unknown, and a vacant command or a known insufficient rank is no bonus', async (w) => {
+check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluated (no rank or no rank row) makes the chain unknown, and a vacant command or a known insufficient rank is no bonus', async (w) => {
   const { 'handling-support': loader, transport } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const ranks = (change) => (data) => ({ ...data, FCT_Ranks: change(data.FCT_Ranks) })
@@ -673,8 +600,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
   }
   const cases = [
     ['a valid rank', (data) => data, 'applies'],
-    ['no priority', ranks((list) => list.map((row) => (row.RankID === 2 ? { ...row, Priority: null } : row))), 'unknown'],
-    ['no rank on the commander', commanders((list) => list.map((row) => (row.CommanderID === 5 ? { ...row, RankID: null } : row))), 'unknown'],
+    ['no rank on the commander', commanders((list) => list.map((row) => (row.CommanderID === 5 ? { ...row, RankID: 0 } : row))), 'unknown'],
     ['no row for the rank', ranks((list) => list.filter((row) => row.RankID !== 2)), 'unknown'],
     ['a vacant command', commanders((list) => list.filter((row) => row.CommanderID !== 5)), 'none'],
     ['a known junior rank', (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, MinimumRankPriority: 2 })), FCT_Ranks: data.FCT_Ranks.map((row) => (row.RankID === 2 ? { ...row, Priority: 3 } : row)) }), 'none'],
@@ -682,7 +608,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
 
   for (const [label, rows, state] of cases) {
     const read = await adminOf(rows)()
-    const found = transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, read)
+    const found = transport.handlingBreakdown(ship(), endpoint, TECH, read)
 
     assert.equal(states(found.factors).admin, state, `${label}: the factor`)
     assert.equal(found.estimate, state === 'unknown', `${label}: the estimate`)
@@ -701,7 +627,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 11, ParentAdminCommandID: 12 },
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 12, ParentAdminCommandID: 0 },
     ],
-    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 5 ? { ...row, RankID: null } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
+    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 5 ? { ...row, RankID: 0 } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
     FCT_CommanderBonuses: [...data.FCT_CommanderBonuses, { CommanderID: 7, BonusID: 24, BonusValue: 1.1 }],
   })
   const read = await adminOf(tree)()
@@ -721,7 +647,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
   assert.equal(below.admins[11].Eligible, true)
 })
 
-check('captain-rank', 'a ship commander of a directly attached fleet whose rank cannot be evaluated (no priority, no rank or no rank row) makes the command and each assigned command above it unknown, a fleet with no commander or with known ranks is no unknown, and one unranked captain among known ones is enough', async (w) => {
+check('captain-rank', 'a ship commander of a directly attached fleet whose rank cannot be evaluated (no rank or no rank row) makes the command and each assigned command above it unknown, a fleet with no commander or with known ranks is no unknown, and one unranked captain among known ones is enough', async (w) => {
   const { 'handling-support': loader, transport } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const read = async (change) => {
@@ -741,16 +667,15 @@ check('captain-rank', 'a ship commander of a directly attached fleet whose rank 
     ['a known captain', (data) => data, 'applies'],
     ['two known captains', (data) => second(data, 1), 'applies'],
     ['a fleet with no commander', (data) => ({ ...data, FCT_Commander: data.FCT_Commander.filter((row) => row.CommanderID !== 1) }), 'applies'],
-    ['a captain with no priority', (data) => ({ ...data, FCT_Ranks: data.FCT_Ranks.map((row) => (row.RankID === 1 ? { ...row, Priority: null } : row)) }), 'unknown'],
-    ['a captain with no rank', (data) => ({ ...data, FCT_Commander: data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: null } : row)) }), 'unknown'],
+    ['a captain with no rank', (data) => ({ ...data, FCT_Commander: data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: 0 } : row)) }), 'unknown'],
     ['a captain whose rank has no row', (data) => ({ ...data, FCT_Ranks: data.FCT_Ranks.filter((row) => row.RankID !== 1) }), 'unknown'],
-    ['a known and an unranked captain', (data) => second(data, null), 'unknown'],
+    ['a known and an unranked captain', (data) => second(data, 0), 'unknown'],
     ['a known and a captain whose rank has no row', (data) => second(data, 9), 'unknown'],
   ]
 
   for (const [label, change, state] of cases) {
     const found = await read(change)
-    const breakdown = transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, found)
+    const breakdown = transport.handlingBreakdown(ship(), endpoint, TECH, found)
 
     assert.equal(states(breakdown.factors).admin, state, `${label}: the factor`)
     assert.equal(breakdown.estimate, state === 'unknown', `${label}: the estimate`)
@@ -771,7 +696,7 @@ check('captain-rank', 'a ship commander of a directly attached fleet whose rank 
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 11, ParentAdminCommandID: 12 },
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 12, ParentAdminCommandID: 0 },
     ],
-    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: null } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
+    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: 0 } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
     FCT_CommanderBonuses: [...data.FCT_CommanderBonuses, { CommanderID: 7, BonusID: 24, BonusValue: 1.1 }],
   })
   const above = await read(tree)
@@ -812,11 +737,7 @@ check('race-switch', 'the officers\' read starts again when the race the page sh
 
   for (const [name, load] of [['Hauling', w.hauling], ['Transport', w.transport]]) {
     const options = await load()
-    const gates = options.mixins.find((mixin) => mixin && mixin.methods && mixin.methods.capabilityGates)
     const read = options.asyncComputed.handlingSupport
-
-    assert.ok(gates, `${name}: the page reads the capability check`)
-    assert.ok(read && typeof read.get === 'function', `${name}: the page has the read`)
 
     const capturedDatabase = sqliteOf()
     const captured = instantiate(options, { $store: STORE, database: capturedDatabase, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
@@ -839,13 +760,9 @@ check('race-switch', 'the officers\' read starts again when the race the page sh
     const shown = Vue.observable({ race: 2 })
     const database = sqliteOf()
     const vm = new Vue({
-      mixins: [gates],
       data: () => ({ loadErrors: {} }),
       computed: { database: () => database, GameID: () => 1, RaceID: () => shown.race },
       asyncComputed: { handlingSupport: { get: read.get, default: null } },
-      beforeCreate() {
-        this.$store = STORE
-      },
     })
 
     try {
@@ -862,7 +779,7 @@ check('race-switch', 'the officers\' read starts again when the race the page sh
 
 check('rows', 'the breakdown rows carry each term of the strength, a cell that tells a bonus from none and from unknown, and a provenance result for every figure that names what it read', async (w) => {
   const { transport } = await w.modules()
-  const stop = (sup, row = {}) => transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: 50 })], TECH, 1, { version: VERSION, support: sup })
+  const stop = (sup, row = {}) => transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: 50 })], TECH, 1, { support: sup })
   const rowsOf = (sup, row) => transport.handlingRows([{ key: 'a', label: 'Loading', breakdown: stop(sup, row).breakdown }, { key: 'b', label: 'Nothing moves', breakdown: null }])
   const rows = rowsOf(support({ commanders: { 1: 1.2 }, governors: { 7: null } }))
 
@@ -882,6 +799,8 @@ check('rows', 'the breakdown rows carry each term of the strength, a cell that t
   assert.deepEqual(Object.fromEntries(row.factors.map((factor) => [factor.key, factor.state])), { commander: 'applies', admin: 'none', governor: 'unknown', sector: 'none' })
   assert.ok(/1\.2/.test(cells.commander), 'the bonus shows its multiplier')
   near(row.result.value, row.strength)
+  assert.equal(row.result.inputs.missing.length, 1, 'the strength estimate has one unsettled officer')
+  assert.deepEqual(rowsOf(FULL())[0].result.inputs.missing, [], 'all four officer factors are known')
   assert.equal(rowsOf(FULL())[0].estimate, false)
 
   // A provenance result for every figure, settled or not: its value is the figure, and an officer the save cannot settle has none.
@@ -956,10 +875,10 @@ const CYCLE = { FleetID: 5, FleetName: 'Cycle', CargoCapacity: 1000, ColonistCap
 const REACH = { route: { km: 1e6, jumps: 0 }, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
 
 // A Hauling page instance: one fleet that repeats a cycle from colony 7 to colony 8, with the officers read in `state`.
-const haulingVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), fleets: [CYCLE], orders: ORDERS, fleetShips: [ship()], formulaVersion: VERSION, ...data } })
+const haulingVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), fleets: [CYCLE], orders: ORDERS, fleetShips: [ship()], ...data } })
 
 // A Transport page instance: a run from colony 7 to a colony site, with the fleet's ship, the officers read in `state`.
-const transportVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), formulaVersion: VERSION, origin: { kind: 'colony', name: 'Mars', colony: colony() }, destination: { kind: 'system', name: 'Site', SystemID: 3 }, reachOf: () => REACH, fleetShips: [ship()], ...data } })
+const transportVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), origin: { kind: 'colony', name: 'Mars', colony: colony() }, destination: { kind: 'system', name: 'Site', SystemID: 3 }, reachOf: () => REACH, fleetShips: [ship()], ...data } })
 
 check('pages', 'the Hauling and Transport pages hand the officers they read to the shared handling maths (the class runs and the fleets sailing together each), hold off no panel for them and track the read under the key the page labels it with', async (w) => {
   const hauling = await w.hauling()
@@ -1151,7 +1070,7 @@ check('template', 'every breakdown host of both pages is bound to the rows of it
   ]
 
   for (const [label, sup, row, crew] of cases) {
-    const stop = transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: crew })], TECH, 1, { version: VERSION, support: sup })
+    const stop = transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: crew })], TECH, 1, { support: sup })
     const rows = transport.handlingRows([{ key: 'a', label: 'Loading', breakdown: stop.breakdown }])
     const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { rows } })
     const scopeOf = (extra) => Object.assign(Object.create(vm), extra)
@@ -1201,26 +1120,23 @@ const shownIn = (panel, scope) => {
   }
 }
 
-check('summary', 'both pages retain a content panel while filled, empty, loading, failed or read in part', async (w) => {
+check('summary', 'both pages retain a content panel while filled, empty, loading or failed', async (w) => {
   const hauling = await w.hauling()
   const transportPage = await w.transport()
   const haulingVm = haulingVmOf(hauling)
   const transportVm = transportVmOf(transportPage)
-  const gap = support({ gaps: { commander: null, admin: 'the save lacks a table of the admin chain', governor: null, sector: null } })
   const views = {
     haulingPage: [
       ['filled', haulingVm(null)],
       ['empty', haulingVm(null, { fleets: [], orders: [], fleetShips: [] })],
       ['loading', haulingVm(undefined)],
       ['failed', haulingVm('the read failed')],
-      ['partial', haulingVm(null, { handlingSupport: gap })],
     ],
     transportPage: [
       ['filled', transportVm(null)],
       ['empty', transportVm(null, { origin: null, destination: null, fleetShips: [] })],
       ['loading', transportVm(undefined)],
       ['failed', transportVm('the read failed')],
-      ['partial', transportVm(null, { handlingSupport: gap })],
     ],
   }
 
@@ -1279,34 +1195,10 @@ const BENIGN = [
   edit('the held class trip parenthesises its officer support', 'transportPage', CLASS_SUPPORT, (m) => `${m[1]}(this.officerSupport)`),
 ].filter(present).map((one, index) => ({ ...one, id: `benign:${index}` }))
 
-// TFIN-03 catalog audit: zero-based indices and mapped checks are unchanged; replacements do not prove retired operators.
+// TFIN-03 catalog audit: replacements do not prove retired operators.
 // [16] Old: "a row with no value counts as neutral"; new: "a null officer bonus is reported as no bonus".
 // Original guard bypass calls null.toFixed at handling-bonuses.js:49 before a factor returns.
 // Replacement class: null bonus becomes a finite neutral factor. Original null-formatting crash class currently has no credited fault.
-// [23] Old: "the loader reads the sector column the save lacks"; new: "the returned sector gap hides missing save data".
-// Original prerequisite-guard removal invokes missing-column SQL in handling-support.js:59-64 and rejects before support returns.
-// Replacement class: falsely known/no-bonus sector availability. Original unsafe sector SQL-read class currently has no credited fault.
-// [24] Old: "the loader reads the commander table the save lacks"; new: "the returned commander gap hides missing save data".
-// Original prerequisite-guard removal invokes missing-table SQL and rejects before support returns.
-// Replacement class: falsely known/no-bonus commander availability. Original unsafe commander SQL-read class currently has no credited fault.
-// [25] Old: "the loader reads the admin chain the save lacks"; new: "the returned admin gap hides missing save data".
-// Original prerequisite-guard removal invokes missing-chain SQL in naval-admins.js:44,52 and rejects before support returns.
-// Replacement class: falsely known/no-bonus admin availability. Original unsafe admin-chain SQL-read class currently has no credited fault.
-// [26] Old: "a missing prerequisite of the admin chain rejects the whole read"; new: "a missing admin prerequisite marks all officer reads failed".
-// Original removal of the chain fallback rejects the whole support promise; no displayed factor values return.
-// Replacement class: available officers are falsely marked unread. Original unhandled whole-read rejection class currently has no credited fault.
-// [27] Old: "a save without the ranks is read as if it had them"; new: "missing ranks certify admin commands as eligible".
-// Original forced ranked mode queries absent rank data and rejects before support returns.
-// Replacement class: missing ranks falsely certify finite admin eligibility. Original unsafe rank SQL-read class currently has no credited fault.
-// [29] Old: "the sector gap leaves out the officers' tables"; new: "the returned sector gap ignores missing officer data".
-// Original officer-prerequisite omission invokes invalid sector SQL and rejects before support returns.
-// Replacement class: falsely known sector availability. Original unsafe officer-prerequisite SQL-read class currently has no credited fault.
-// [30] Old: "a column of the admin query is not in the list of what it needs"; new: "an undeclared admin column falls back to no commands".
-// [31] Old: "the population of the admin query is not in the list of what it needs"; new: "an undeclared admin population falls back to no commands".
-// Both exact Radius/population prerequisite deletions remain; their original unhandled SQL rejection cannot produce officer values.
-// Replacement explicitly resolves that query failure to empty rows, exposing false-none. Original prerequisite-omission class keeps a fault: yes.
-// The old unhandled SQL-rejection outcome is not itself retained or credited at either index.
-
 const FAULTS = [
   swap('the colony\'s addition is left out of the officer product', 'transport', 'strength: base * stack.product', 'strength: ownTerm * stack.product + additive', ['additive', 'ship-term']),
   swap('the colony adds the technology twice', 'transport', 'const additive = endpoint.service ? shuttleTechnology : 0', 'const additive = endpoint.service ? shuttleTechnology * 2 : 0', ['additive']),
@@ -1325,20 +1217,10 @@ const FAULTS = [
   swap('an officer unknown for one ship is hidden by another', 'bonuses', 'const rank = { unknown: 2, applies: 1, none: 0 }', 'const rank = { unknown: 0, applies: 1, none: 2 }', ['estimate']),
   swap('a null officer bonus is reported as no bonus', 'bonuses', '} else if (!Number.isFinite(map[id])) {', "} else if (!Number.isFinite(map[id])) {\n    return none(key, 'no Logistics bonus')", ['absent-vs-null']),
   swap('a missing row counts as unknown', 'bonuses', '} else if (!has(map, id)) {', '} else if (false) {', ['absent-vs-null', 'ship-term']),
-  edit('officers not read count as no bonus', 'bonuses', /(return OFFICER_KEYS\.map\(\(key\) => )unknown(\(key, [^\n]*\)\)\n\s*\}\n\n\s*const gap = )/, (m) => `${m[1]}none${m[2]}`, ['absent-vs-null', 'pages']),
+  edit('officers not read count as no bonus', 'bonuses', /(return OFFICER_KEYS\.map\(\(key\) => )unknown(\(key, [^\n]*\)\)\n\s*\}\n\n\s*const colony = )/, (m) => `${m[1]}none${m[2]}`, ['absent-vs-null', 'pages']),
   swap('a class plan reads officers', 'plan', 'support: CLASS_ONLY', 'support: null', ['shared']),
-  swap('the cycle ignores the officers', 'hauling', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version, support })', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version })', ['shared', 'estimate']),
-  swap('the round trip ignores the officers', 'transport', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { version, support })', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { version })', ['shared', 'estimate']),
-  swap('the returned sector gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, sector: null } }', ['loader-schema']),
-  swap('the returned commander gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, commander: null } }', ['loader-schema']),
-  swap('the returned admin gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, admin: null } }', ['loader-schema']),
-  swap('a missing admin prerequisite marks all officer reads failed', 'support', 'return support', "return support.gaps.admin ? { ...support, mode: 'failed' } : support", ['loader-schema']),
-  swap('missing ranks certify admin commands as eligible', 'support', 'return support', 'return ranks && lacking(rankReads).length ? { ...support, admins: Object.fromEntries(Object.entries(support.admins).map(([id, admin]) => [id, { ...admin, Eligible: true, Unknown: null }])) } : support', ['loader-schema']),
-  swap('the fleet\'s command column is not required', 'support', 'const FLEET_READS = { FCT_Fleet: [\'ParentCommandID\'] }', 'const FLEET_READS = { FCT_Fleet: [] }', ['loader-schema']),
-  swap('the returned sector gap ignores missing officer data', 'support', 'return support', 'return officers.length && !lacking(SECTOR_READS).length ? { ...support, gaps: { ...support.gaps, sector: null } } : support', ['loader-schema']),
-  edit('an undeclared admin column falls back to no commands', 'admins', /export const navalAdminReads = [\s\S]*/, (m) => m[0].replace("'CommandTypeID', 'Radius', share", "'CommandTypeID', share").replace('.then(([items]) => items)', '.then(([items]) => items, () => [])'), ['loader-schema']),
-  edit('an undeclared admin population falls back to no commands', 'admins', /export const navalAdminReads = [\s\S]*/, (m) => m[0].replace("  FCT_Population: ['PopulationID', 'SystemID'],\n", '').replace('.then(([items]) => items)', '.then(([items]) => items, () => [])'), ['loader-schema']),
-  swap('the loader reads a bonus that is withheld', 'support', 'if (blocked.has(LOGISTICS_BONUS)) {', 'if (false) {', ['absent-vs-null']),
+  swap('the cycle ignores the officers', 'hauling', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { support })', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, {})', ['shared', 'estimate']),
+  swap('the round trip ignores the officers', 'transport', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { support })', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, {})', ['shared', 'estimate']),
   edit('the loader turns a bonus with no value into 1', 'support', /(const byId = [^\n]*\? row\.BonusValue : )null/, (m) => `${m[1]}1`, ['loader', 'absent-vs-null']),
   edit('the loader reads the other race\'s officers', 'support', /\sand FCT_Commander\.RaceID = \$\{RaceID\}(?= and FCT_Commander\.CommandType = \$\{type\})/, () => '', ['loader']),
   swap('a command with no headquarters capacity covers nothing', 'admins', 'Systems: admin.SystemID == null ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius)', 'Systems: admin.SystemID == null || radius < 1 ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius)', ['zero-hq']),
@@ -1348,15 +1230,14 @@ const FAULTS = [
   edit('an explicit no sector reads as unknown', 'support', /(row\.SectorID === null \|\| row\.SectorID === undefined)( \? \[\[row\.SystemID, null\]\])/, (m) => `${m[1]} || row.SectorID === 0${m[2]}`, ['sector-assignment']),
   edit('a sector commander with no Logistics row reads as unknown', 'support', /row\.SectorID > 0 && row\.BonusRow/, () => 'row.SectorID > 0', ['sector-assignment']),
   edit('the sector read drops a system with no recorded sector in its join', 'support', /(from FCT_RaceSysSurvey )left join(?= FCT_Commander)/, (m) => `${m[1]}inner join`, ['sector-assignment']),
-  edit('a rank that cannot be evaluated does not make the command unknown', 'admins', /Unknown: withheld \|\| RANK_UNEVALUABLE/, () => 'Unknown: withheld', ['rank-unknown']),
-  edit('a rank that cannot be evaluated leaves the eligibility to its priority', 'admins', /\{ Eligible: null, Unknown: withheld/, () => '{ Unknown: withheld', ['rank-unknown']),
+  edit('a rank that cannot be evaluated does not make the command unknown', 'admins', /Unknown: RANK_UNEVALUABLE/, () => 'Unknown: null', ['rank-unknown']),
+  edit('a rank that cannot be evaluated leaves the eligibility to its priority', 'admins', /\{ Eligible: null, Unknown: RANK_UNEVALUABLE/, () => '{ Unknown: RANK_UNEVALUABLE', ['rank-unknown']),
   edit('a vacant command is unknown for want of a rank', 'admins', /admin\.Assigned && !Number\.isFinite/, () => '!Number.isFinite', ['rank-unknown']),
   edit('a vacant command above an unevaluable rank is unknown', 'admins', /\.filter\(\(id\) => byId\[id\]\.Assigned\)/, () => '', ['rank-unknown']),
   edit('the commands above an unevaluable rank are not unknown', 'admins', /(current && !reached\.has\(current\.NavalAdminCommandID\); current = )byId\[current\.ParentCommandID\]/, (m) => `${m[1]}null`, ['rank-unknown']),
   edit('the loader does not tell an assigned commander from a vacant command', 'admins', /FCT_Commander\.CommanderID is not null as Assigned, /, () => 'false as Assigned, ', ['rank-unknown']),
   edit('the captains of a fleet are only the ranked ones', 'admins', /left join (FCT_Ranks on FCT_Ranks\.RankID = FCT_Commander\.RankID where FCT_Fleet)/, (m) => `inner join ${m[1]}`, ['captain-rank']),
   edit('an unranked captain does not make its command unknown', 'admins', /\.\.\.captains\.filter\(\(captain\) => captain\.Unranked > 0\)/, () => '...[]', ['captain-rank']),
-  edit('a captain with no priority is not unranked', 'admins', /sum\(FCT_Ranks\.Priority is null\)/, () => 'sum(FCT_Ranks.RankID is null)', ['captain-rank']),
   edit('only a captain with no rank on the commander is unranked', 'admins', /sum\(FCT_Ranks\.Priority is null\)/, () => 'sum(FCT_Commander.RankID is null and FCT_Ranks.RankID is null)', ['captain-rank']),
   edit('a known captain hides an unranked one', 'admins', /sum\(FCT_Ranks\.Priority is null\) as Unranked/, () => 'min(FCT_Ranks.Priority is null) as Unranked', ['captain-rank']),
   edit('the commands above an unranked captain are not unknown', 'admins', /(captain\.Unranked > 0\)\.map\(\(captain\) => byId\[captain\.NavalAdminCommandID\]\))/, (m) => m[1] + '.map((seed) => ({ ...seed, ParentCommandID: 0 }))', ['captain-rank']),
@@ -1376,9 +1257,9 @@ const FAULTS = [
   edit('the technology cell carries the result of the own strength', 'component', /(data-technology>[^<]*(?:\{\{[^}]*\}\}[^<]*)?<provenance-mark :result=")row\.results\.technology/, (m) => `${m[1]}row.results.own`, ['template']),
   edit('the time cell carries the result of the crew share', 'component', /(data-time>[^<]*(?:\{\{[^}]*\}\}[^<]*)?<provenance-mark\s+:result\s*=\s*")row\.results\.seconds/, (m) => `${m[1]}row.results.crew`, ['template']),
   edit('the strength cell carries the result of the own strength', 'component', /(data-strength>[^<]*(?:\{\{[^}]*\}\}[^<]*)?<provenance-mark\s+:result\s*=\s*")row\.result(?=")/, (m) => `${m[1]}row.results.own`, ['template']),
-  edit('the Hauling page does not hand the officers over', 'haulingPage', /(cycleHandling\([^)]*\{ version: this\.formulaVersion, support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
+  edit('the Hauling page does not hand the officers over', 'haulingPage', /(cycleHandling\([^)]*\{ support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
   edit('the Transport page does not hand the officers to the class runs', 'transportPage', CLASS_SUPPORT, (m) => `${m[1]}null`, ['pages']),
-  fleetEdit('the Transport page does not hand the officers to the fleets', 'transportPage', /(fleetTrip\(profile, reach\.route\.km, endpoints, \{ colonists: true, version: this\.formulaVersion, support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
+  fleetEdit('the Transport page does not hand the officers to the fleets', 'transportPage', /(fleetTrip\(profile, reach\.route\.km, endpoints, \{ colonists: true, support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
   edit('the Hauling page waits for the officers', 'haulingPage', /const CORE_INPUTS = Object\.keys\(INPUT_LABELS\)\.filter\(\(key\) => !OPTIONAL_INPUTS\.includes\(key\)\)/, () => 'const CORE_INPUTS = Object.keys(INPUT_LABELS)', ['pages']),
   edit('the Transport page waits for the officers', 'transportPage', /const CORE_INPUTS = Object\.keys\(INPUT_LABELS\)\.filter\(\(key\) => !OPTIONAL_INPUTS\.includes\(key\)\)/, () => 'const CORE_INPUTS = Object.keys(INPUT_LABELS)', ['pages']),
   edit('the Hauling page tracks the read under another key', 'haulingPage', /tracked\('handlingSupport'(?=, async function)/, () => 'tracked(\'officers\'', ['pages']),

@@ -40,10 +40,10 @@ const labelsOf = (group, colonyNames) => {
   return { ...labels, ...colonyNames }
 }
 
-// The whole audit. `queues`: the stored queues (`loadRouteQueues`); `raceId`; `ships`: the ship rows by fleet; `rows`: the page's route rows by fleet (each with `profile`, `route`, `blocked`, `unknown`, `year`, `cargo.deliveries`, `Speed`); `colonyNames`: { [colony place key]: name }; `desires`: the player's desired routes (`desiresOf`). Returns `{ supported, reason, records, groups, closed, broken, desires, counts }`: each group with its name and where it came from, its members' states, its summed capacity, the places it names (`labels`) and the groups it is related to (`related`).
+// The whole audit. `queues`: the stored queues (`loadRouteQueues`); `raceId`; `ships`: the ship rows by fleet; `rows`: the page's route rows by fleet (each with `profile`, `route`, `blocked`, `unknown`, `year`, `cargo.deliveries`, `Speed`); `colonyNames`: { [colony place key]: name }; `desires`: the player's desired routes (`desiresOf`). Returns null until the queues are read, then `{ records, groups, closed, broken, desires, counts }`: each group with its name and where it came from, its members' states, its summed capacity, the places it names (`labels`) and the groups it is related to (`related`).
 export const auditOf = ({ queues, raceId, ships = {}, rows = {}, colonyNames = {}, desires = [] }) => {
-  if (!queues || !queues.supported) {
-    return { supported: false, reason: queues ? queues.reason : '', records: [], groups: [], closed: [], broken: [], desires: [], counts: { cycling: 0, groups: 0, duplicates: 0, closed: 0, broken: 0 } }
+  if (!queues) {
+    return null
   }
 
   const records = recordsOf(queues, { raceId, ships })
@@ -75,8 +75,6 @@ export const auditOf = ({ queues, raceId, ships = {}, rows = {}, colonyNames = {
   })
 
   return {
-    supported: true,
-    reason: '',
     records,
     groups,
     closed: records.filter((record) => record.shape === 'closed' || record.shape === 'finite-repeat').map((record) => ({ ...record, labels: { ...record.labels, ...colonyNames } })),

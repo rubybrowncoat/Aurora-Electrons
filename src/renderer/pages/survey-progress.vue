@@ -82,10 +82,7 @@
         <v-card is="page-section" section="survey-progress.fleets" class="panel" data-summary="Compare survey fleets by location, current activity and survey rate." elevation="1">
           <div class="panel-head">
             <span>Survey fleets</span>
-            <span class="d-flex align-center">
-              <v-chip small class="mr-2">Survey speed {{ surveySpeed }}%</v-chip>
-              <v-chip small>{{ formulaVersion ? 'Rates follow the game\'s rules' : 'Rates are estimates' }}</v-chip>
-            </span>
+            <v-chip small>Survey speed {{ surveySpeed }}%</v-chip>
           </div>
           <section-guide topic="survey-progress.fleets" />
           <v-data-table v-guide-anchor="'survey-progress.fleets.table'" :headers="fleetHeaders" :items="fleetRows" item-key="FleetID" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" show-expand single-expand disable-pagination hide-default-footer>
@@ -122,7 +119,7 @@
             </template>
             <template #expanded-item="{ headers, item }">
               <td :colspan="headers.length">
-                <survey-policy v-if="policy" :key="`${GameID}:${RaceID}:${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="item.queueLength" :version="formulaVersion" :policy="policy" />
+                <survey-policy v-if="policy" :key="`${GameID}:${RaceID}:${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="item.queueLength" :policy="policy" />
                 <div v-else class="py-2">The saved order lists are unavailable.</div>
               </td>
             </template>
@@ -278,11 +275,10 @@
         <v-card is="page-section" v-if="xenoColonies" section="survey-progress.xenoarchaeology" class="panel" data-xeno="panel" data-summary="Review the artifacts each colony holds and the research its xenoarchaeology formations draw from them and from ancient constructs." elevation="1">
           <div class="panel-head">
             <span>Xenoarchaeology research</span>
-            <v-chip v-if="xenoRows" small>{{ count(xenoRows.length) }} {{ xenoRows.length === 1 ? 'colony' : 'colonies' }}</v-chip>
+            <v-chip small>{{ count(xenoRows.length) }} {{ xenoRows.length === 1 ? 'colony' : 'colonies' }}</v-chip>
           </div>
           <section-guide topic="survey-progress.xenoarchaeology" />
-          <div v-if="!xenoRows" class="panel-body text--secondary" data-xeno="unsupported">The save lacks {{ xenoGaps }}, so the artifacts and the research of the colonies cannot be listed.</div>
-          <v-data-table v-else v-guide-anchor="'survey-progress.xenoarchaeology.table'" :headers="xenoHeaders" :items="xenoRows" item-key="id" :sort-by.sync="xenoTable.sortBy" :sort-desc.sync="xenoTable.sortDesc" :items-per-page.sync="xenoTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No colony of the race holds artifacts, has accrued xenoarchaeology research or stands on an ancient construct">
+          <v-data-table v-guide-anchor="'survey-progress.xenoarchaeology.table'" :headers="xenoHeaders" :items="xenoRows" item-key="id" :sort-by.sync="xenoTable.sortBy" :sort-desc.sync="xenoTable.sortDesc" :items-per-page.sync="xenoTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No colony of the race holds artifacts, has accrued xenoarchaeology research or stands on an ancient construct">
             <template #[`item.name`]="{ item }">
               <div class="py-2" :data-xeno-colony="item.id">
                 <div class="font-weight-medium">{{ item.name }}</div>
@@ -306,7 +302,7 @@
             </template>
             <template #[`item.shareSort`]="{ item }"><span data-figure="artifact-share" :data-value="figureData(item.share)">{{ shareText(item.share) }}</span><provenance-mark :result="item.share" /></template>
             <template #[`item.artifactSort`]="{ item }">
-              <span :class="{ 'text--secondary': !item.artifacts }" data-figure="artifacts">{{ item.artifacts === null ? 'Unknown' : item.artifacts ? count(item.artifacts, 1) : '—' }}</span>
+              <span :class="{ 'text--secondary': !item.artifacts }" data-figure="artifacts">{{ item.artifacts ? count(item.artifacts, 1) : '—' }}</span>
               <div v-if="item.accruedArtifacts" class="caption text--secondary">{{ count(item.accruedArtifacts, 1) }} accrued</div>
             </template>
             <template #[`item.studySort`]="{ item }">
@@ -322,114 +318,110 @@
         <v-card is="page-section" v-if="formations" ref="formationsPanel" section="survey-progress.formations" class="panel" data-summary="Review ground formations by geological survey, xenoarchaeology or other roles." elevation="1">
           <div class="panel-head">
             <span>Ground formations</span>
-            <span v-if="formationModel" class="d-flex align-center">
+            <span class="d-flex align-center">
               <v-chip v-if="formationSystem" small close class="mr-4" @click:close="formationSystem = null">{{ formationSystemName }}</v-chip>
               <v-switch v-model="remoteOnly" label="Remote only" dense hide-details class="mt-0 mr-4" data-formations="remote" />
               <v-chip small>{{ count(formationList.length) }} of {{ count(formationTotals.formations) }} {{ formationTotals.formations === 1 ? 'formation' : 'formations' }}</v-chip>
             </span>
           </div>
           <section-guide topic="survey-progress.formations" />
-          <div v-if="!formationModel" class="panel-body text--secondary">The save lacks {{ formationGaps }}, so the race's ground formations cannot be listed.</div>
-          <template v-else>
-            <div v-guide-anchor="'survey-progress.formations.filters'" class="panel-body pb-0">
-              <v-chip-group v-model="remoteRoles" multiple column aria-label="Roles shown">
-                <v-chip v-for="option in roleOptions" :key="option.value" :value="option.value" filter outlined small>{{ option.text }} ({{ count(formationTotals[option.value]) }})</v-chip>
-              </v-chip-group>
-              <v-btn-toggle v-model="formationBasis" mandatory dense class="mb-2" aria-label="Template compared with" data-compare="basis">
-                <v-btn v-for="basis in bases" :key="basis.value" :value="basis.value" small :data-compare-basis="basis.value">{{ basis.text }}</v-btn>
-              </v-btn-toggle>
-              <div v-if="canObserve" class="d-flex align-center flex-wrap mb-2" data-observe="control">
-                <v-switch :input-value="observeChoice" label="Observe formations" dense hide-details class="mt-0 mr-4" data-observe="switch" @change="setObserve" />
-                <span class="caption text--secondary" data-observe="purpose">{{ observationPurpose }} About {{ observationSize }} as stored for the formations now (an estimate).</span>
-                <div v-if="observeMessage" class="caption error--text" role="alert" data-observe="message">{{ observeMessage }}</div>
+          <div v-guide-anchor="'survey-progress.formations.filters'" class="panel-body pb-0">
+            <v-chip-group v-model="remoteRoles" multiple column aria-label="Roles shown">
+              <v-chip v-for="option in roleOptions" :key="option.value" :value="option.value" filter outlined small>{{ option.text }} ({{ count(formationTotals[option.value]) }})</v-chip>
+            </v-chip-group>
+            <v-btn-toggle v-model="formationBasis" mandatory dense class="mb-2" aria-label="Template compared with" data-compare="basis">
+              <v-btn v-for="basis in bases" :key="basis.value" :value="basis.value" small :data-compare-basis="basis.value">{{ basis.text }}</v-btn>
+            </v-btn-toggle>
+            <div v-if="observable" class="d-flex align-center flex-wrap mb-2" data-observe="control">
+              <v-switch :input-value="observeChoice" label="Observe formations" dense hide-details class="mt-0 mr-4" data-observe="switch" @change="setObserve" />
+              <span class="caption text--secondary" data-observe="purpose">{{ observationPurpose }} About {{ observationSize }} as stored for the formations now (an estimate).</span>
+              <div v-if="observeMessage" class="caption error--text" role="alert" data-observe="message">{{ observeMessage }}</div>
+            </div>
+          </div>
+          <v-data-table v-guide-anchor="'survey-progress.formations.table'" :headers="formationHeaders" :items="formationList" item-key="id" show-expand single-expand :expanded.sync="formationExpanded" :sort-by.sync="formationsTable.sortBy" :sort-desc.sync="formationsTable.sortDesc" :items-per-page.sync="formationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow">
+            <template #[`item.name`]="{ item }">
+              <div class="py-2">
+                <div class="font-weight-medium">{{ item.name }}</div>
+                <div v-if="item.abbreviation" class="caption text--secondary">{{ item.abbreviation }}</div>
               </div>
-              <div v-else-if="observable" class="caption text--secondary mb-2" data-observe="unavailable">Observing the formations is unavailable: the save lacks {{ observationGaps.join(', ') }}.</div>
-            </div>
-            <v-data-table v-guide-anchor="'survey-progress.formations.table'" :headers="formationHeaders" :items="formationList" item-key="id" show-expand single-expand :expanded.sync="formationExpanded" :sort-by.sync="formationsTable.sortBy" :sort-desc.sync="formationsTable.sortDesc" :items-per-page.sync="formationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow">
-              <template #[`item.name`]="{ item }">
-                <div class="py-2">
-                  <div class="font-weight-medium">{{ item.name }}</div>
-                  <div v-if="item.abbreviation" class="caption text--secondary">{{ item.abbreviation }}</div>
-                </div>
+            </template>
+            <template #[`item.systemName`]="{ item }">
+              <template v-if="item.system">
+                <span class="font-weight-medium">{{ item.system.name }}</span>
+                <page-link class="ml-1" :to="linkTo.map(item.system.id)" :name="item.system.name" />
               </template>
-              <template #[`item.systemName`]="{ item }">
-                <template v-if="item.system">
-                  <span class="font-weight-medium">{{ item.system.name }}</span>
-                  <page-link class="ml-1" :to="linkTo.map(item.system.id)" :name="item.system.name" />
-                </template>
-                <div v-else class="caption text--secondary">
-                  <div v-for="reason in item.reasons" :key="reason.kind">{{ reason.message }}</div>
-                </div>
-              </template>
-              <template #[`item.where`]="{ item }">
-                <span :class="{ 'text--secondary': item.remote !== true }">{{ item.where }}</span>
-              </template>
-              <template #[`item.roleLabel`]="{ item }">
-                <span :class="['text-no-wrap', { 'text--secondary': item.roles.undetermined }]">{{ item.roleLabel }}</span>
-              </template>
-              <template #[`item.geo`]="{ item }"><span :class="{ 'text--secondary': !item.geo }">{{ ratingText(item.geo) }}</span></template>
-              <template #[`item.xeno`]="{ item }"><span :class="{ 'text--secondary': !item.xeno }">{{ ratingText(item.xeno) }}</span></template>
-              <template #[`item.gapOrder`]="{ item }">
-                <span :class="['text-no-wrap', { 'text--secondary': item.gapOrder >= 3 }]" :data-compare-gap="item.id" :data-compare-order="item.gapOrder"><span v-for="(part, index) in item.gapParts" :key="index" :data-figure="part.role">{{ part.text }}</span></span>
-              </template>
-              <template #[`item.observedSort`]="{ item }">
-                <div :data-observed="item.id" :data-observed-state="item.observed.state">
+              <div v-else class="caption text--secondary">
+                <div v-for="reason in item.reasons" :key="reason.kind">{{ reason.message }}</div>
+              </div>
+            </template>
+            <template #[`item.where`]="{ item }">
+              <span :class="{ 'text--secondary': item.remote !== true }">{{ item.where }}</span>
+            </template>
+            <template #[`item.roleLabel`]="{ item }">
+              <span :class="['text-no-wrap', { 'text--secondary': item.roles.undetermined }]">{{ item.roleLabel }}</span>
+            </template>
+            <template #[`item.geo`]="{ item }"><span :class="{ 'text--secondary': !item.geo }">{{ ratingText(item.geo) }}</span></template>
+            <template #[`item.xeno`]="{ item }"><span :class="{ 'text--secondary': !item.xeno }">{{ ratingText(item.xeno) }}</span></template>
+            <template #[`item.gapOrder`]="{ item }">
+              <span :class="['text-no-wrap', { 'text--secondary': item.gapOrder >= 3 }]" :data-compare-gap="item.id" :data-compare-order="item.gapOrder"><span v-for="(part, index) in item.gapParts" :key="index" :data-figure="part.role">{{ part.text }}</span></span>
+            </template>
+            <template #[`item.observedSort`]="{ item }">
+              <div :data-observed="item.id" :data-observed-state="item.observed.state">
+                <div class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>
+                <div class="caption text--secondary" data-observed-summary>{{ item.observed.summary }}</div>
+              </div>
+            </template>
+            <template #expanded-item="{ headers, item }">
+              <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">
+                <div v-if="item.observed" class="mb-2" data-observed-detail :data-observed-formation="item.id" :data-observed-state="item.observed.state">
                   <div class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>
-                  <div class="caption text--secondary" data-observed-summary>{{ item.observed.summary }}</div>
+                  <div v-for="(line, index) in item.observed.details" :key="index" class="caption text--secondary" data-observed-line>{{ line }}</div>
                 </div>
-              </template>
-              <template #expanded-item="{ headers, item }">
-                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">
-                  <div v-if="item.observed" class="mb-2" data-observed-detail :data-observed-formation="item.id" :data-observed-state="item.observed.state">
-                    <div class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>
-                    <div v-for="(line, index) in item.observed.details" :key="index" class="caption text--secondary" data-observed-line>{{ line }}</div>
-                  </div>
-                  <div class="font-weight-medium" data-compare-template :data-compare-template-id="compareOf(item).template.id">{{ basisText(compareOf(item).which) }}: <span v-for="(part, index) in templateOf(compareOf(item).template)" :key="index" :data-figure="part.role">{{ part.text }}</span></div>
-                  <div class="caption text--secondary mb-2" data-compare-identity :data-compare-same="String(compareOf(item).identity.sameTemplate)">{{ identityLabel(compareOf(item)) }}</div>
-                  <div v-if="compareOf(item).state !== 'compared'" class="mb-2" data-compare-none :data-compare-state="compareOf(item).state">{{ noComparison(compareOf(item)) }}</div>
-                  <v-simple-table v-else dense class="mb-2" data-compare-classes>
-                    <thead>
-                      <tr>
-                        <th>Class</th>
-                        <th class="text-right">Actual</th>
-                        <th class="text-right">Intended</th>
-                        <th class="text-right">Short</th>
-                        <th class="text-right">Over</th>
-                        <th class="text-right">Actual mass (t)</th>
-                        <th class="text-right">Intended mass (t)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="row in compareOf(item).classes" :key="row.classId" data-compare-class :data-compare-class-id="row.classId" :data-compare-status="row.status">
-                        <td>{{ row.className || `Class ${row.classId}` }}<span v-if="row.sto" class="caption text--secondary"> · STO</span></td>
-                        <td class="text-right" data-compare-cell="actual">{{ unitsText(row.actual) }}</td>
-                        <td class="text-right" data-compare-cell="intended">{{ unitsText(row.intended) }}</td>
-                        <td class="text-right" data-compare-cell="short">{{ unitsText(row.deficit) }}</td>
-                        <td class="text-right" data-compare-cell="over">{{ unitsText(row.excess) }}</td>
-                        <td class="text-right" data-compare-cell="mass-actual">{{ massText(row.actualMass) }}</td>
-                        <td class="text-right" data-compare-cell="mass-intended">{{ massText(row.intendedMass) }}</td>
-                      </tr>
-                    </tbody>
-                  </v-simple-table>
-                  <div class="caption">
-                    <span data-figure="mass-actual">{{ massText(compareOf(item).actualMass.value) }} t</span> actual<span v-if="compareOf(item).state === 'compared'">, <span data-figure="mass-intended">{{ massText(compareOf(item).intendedMass.value) }} t</span> intended</span>
-                  </div>
-                  <div class="caption" data-compare="carry">
-                    <div data-compare-carry="now" :data-compare-fit="compareOf(item).carry.now.kind">Now: <span v-for="(part, index) in carryOf(compareOf(item).carry.now)" :key="index" :data-figure="part.role">{{ part.text }}</span></div>
-                    <div v-if="compareOf(item).state === 'compared'" data-compare-carry="intended" :data-compare-fit="compareOf(item).carry.intended.kind">At the intended mass: <span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role">{{ part.text }}</span></div>
-                  </div>
-                  <div v-if="compareOf(item).state === 'compared'" class="caption" data-compare="obsolete" :data-compare-flag="String(compareOf(item).obsolescence.flag)" :data-compare-review="String(compareOf(item).obsolescence.review)">{{ obsolescenceLabel(compareOf(item).obsolescence) }}</div>
-                  <div v-if="item.organisation" class="caption mt-2" data-organisation :data-organisation-formation="item.id">
-                    <div v-for="line in organisationOf(item.organisation)" :key="line.key" :data-organisation-line="line.key">{{ line.text }}</div>
-                  </div>
-                </td>
-              </template>
-            </v-data-table>
-            <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
-              {{ count(formationTotals.formations) }} {{ remoteOnly ? (formationTotals.formations === 1 ? 'formation in scope (remote, or at a colony the save does not hold)' : 'formations in scope (remote, or at a colony the save does not hold)') : (formationTotals.formations === 1 ? 'formation' : 'formations') }}, {{ count(formationTotals.placed) }} {{ formationTotals.placed === 1 ? 'is' : 'are' }} in a system the race has named and {{ count(formationTotals.unplaced) }} {{ formationTotals.unplaced === 1 ? 'has' : 'have' }} none. In the whole race {{ count(formationTotals.remote) }} {{ formationTotals.remote === 1 ? 'is' : 'are' }} remote, {{ count(formationTotals.atColonies) }} at colonies{{ formationTotals.remoteUnknown ? ` and ${count(formationTotals.remoteUnknown)} at a colony the save does not hold` : '' }}.
-            </div>
-            <div v-if="observationKey" class="px-4 pb-3 pt-2 caption text--secondary" data-observe="note">{{ observationRule }} <span data-observe="record">{{ observationNote }}</span></div>
-          </template>
+                <div class="font-weight-medium" data-compare-template :data-compare-template-id="compareOf(item).template.id">{{ basisText(compareOf(item).which) }}: <span v-for="(part, index) in templateOf(compareOf(item).template)" :key="index" :data-figure="part.role">{{ part.text }}</span></div>
+                <div class="caption text--secondary mb-2" data-compare-identity :data-compare-same="String(compareOf(item).identity.sameTemplate)">{{ identityLabel(compareOf(item)) }}</div>
+                <div v-if="compareOf(item).state !== 'compared'" class="mb-2" data-compare-none :data-compare-state="compareOf(item).state">{{ noComparison(compareOf(item)) }}</div>
+                <v-simple-table v-else dense class="mb-2" data-compare-classes>
+                  <thead>
+                    <tr>
+                      <th>Class</th>
+                      <th class="text-right">Actual</th>
+                      <th class="text-right">Intended</th>
+                      <th class="text-right">Short</th>
+                      <th class="text-right">Over</th>
+                      <th class="text-right">Actual mass (t)</th>
+                      <th class="text-right">Intended mass (t)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in compareOf(item).classes" :key="row.classId" data-compare-class :data-compare-class-id="row.classId" :data-compare-status="row.status">
+                      <td>{{ row.className || `Class ${row.classId}` }}<span v-if="row.sto" class="caption text--secondary"> · STO</span></td>
+                      <td class="text-right" data-compare-cell="actual">{{ unitsText(row.actual) }}</td>
+                      <td class="text-right" data-compare-cell="intended">{{ unitsText(row.intended) }}</td>
+                      <td class="text-right" data-compare-cell="short">{{ unitsText(row.deficit) }}</td>
+                      <td class="text-right" data-compare-cell="over">{{ unitsText(row.excess) }}</td>
+                      <td class="text-right" data-compare-cell="mass-actual">{{ massText(row.actualMass) }}</td>
+                      <td class="text-right" data-compare-cell="mass-intended">{{ massText(row.intendedMass) }}</td>
+                    </tr>
+                  </tbody>
+                </v-simple-table>
+                <div class="caption">
+                  <span data-figure="mass-actual">{{ massText(compareOf(item).actualMass.value) }} t</span> actual<span v-if="compareOf(item).state === 'compared'">, <span data-figure="mass-intended">{{ massText(compareOf(item).intendedMass.value) }} t</span> intended</span>
+                </div>
+                <div class="caption" data-compare="carry">
+                  <div data-compare-carry="now" :data-compare-fit="compareOf(item).carry.now.kind">Now: <span v-for="(part, index) in carryOf(compareOf(item).carry.now)" :key="index" :data-figure="part.role">{{ part.text }}</span></div>
+                  <div v-if="compareOf(item).state === 'compared'" data-compare-carry="intended" :data-compare-fit="compareOf(item).carry.intended.kind">At the intended mass: <span v-for="(part, index) in carryOf(compareOf(item).carry.intended)" :key="index" :data-figure="part.role">{{ part.text }}</span></div>
+                </div>
+                <div v-if="compareOf(item).state === 'compared'" class="caption" data-compare="obsolete" :data-compare-flag="String(compareOf(item).obsolescence.flag)" :data-compare-review="String(compareOf(item).obsolescence.review)">{{ obsolescenceLabel(compareOf(item).obsolescence) }}</div>
+                <div v-if="item.organisation" class="caption mt-2" data-organisation :data-organisation-formation="item.id">
+                  <div v-for="line in organisationOf(item.organisation)" :key="line.key" :data-organisation-line="line.key">{{ line.text }}</div>
+                </div>
+              </td>
+            </template>
+          </v-data-table>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
+            {{ count(formationTotals.formations) }} {{ remoteOnly ? (formationTotals.formations === 1 ? 'formation in scope (remote, or at a colony the save does not hold)' : 'formations in scope (remote, or at a colony the save does not hold)') : (formationTotals.formations === 1 ? 'formation' : 'formations') }}, {{ count(formationTotals.placed) }} {{ formationTotals.placed === 1 ? 'is' : 'are' }} in a system the race has named and {{ count(formationTotals.unplaced) }} {{ formationTotals.unplaced === 1 ? 'has' : 'have' }} none. In the whole race {{ count(formationTotals.remote) }} {{ formationTotals.remote === 1 ? 'is' : 'are' }} remote, {{ count(formationTotals.atColonies) }} at colonies{{ formationTotals.remoteUnknown ? ` and ${count(formationTotals.remoteUnknown)} at a colony the save does not hold` : '' }}.
+          </div>
+          <div v-if="observationKey" class="px-4 pb-3 pt-2 caption text--secondary" data-observe="note">{{ observationRule }} <span data-observe="record">{{ observationNote }}</span></div>
         </v-card>
       </template>
     </v-container>
@@ -449,7 +441,6 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -463,7 +454,7 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { navalAdminChain } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
-import { failureWords, fieldList, fieldWords, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { failureWords, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 import { bodyPointsSql, fleetSurveyRate, groundCommandMultipliers, groundSurveyRate, loadGroundCommand, loadSurveyShips, surveyShipSql } from '../utilities/survey'
 import { surveyDays } from '../utilities/survey-eta'
 import { decodeOrderPolicy, loadOrderPolicy } from '../utilities/order-explainer'
@@ -477,7 +468,6 @@ import { observationEstimate, observedKinds, readObservations, readOpenSave, sav
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE, observationRows, observationText, readObservationRecord, recordNote } from '../utilities/observation-view'
 import { BASES, basisView, carryParts, compareFormation, gapOf, identityText, noComparisonText, obsolescenceText, templateParts } from '../utilities/formation-composition'
 import { candidatesOf, candidateText, colonyGeoTeams, colonyXenoTeams, constructBodies, deploymentTotals, liftText, loadConstructSites, loadRuinSites, rolesView as deployRolesView, ROLE_CHOICES, ruinTargets, selectDeployments, specialistRows, STATE_CHOICES, statesView as deployStatesView, targetRows, geoTargets } from '../utilities/specialist-deployments'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { constructBonus } from '../utilities/map-features'
 import { loadXenoColonies, xenoLedgerRows, XENOARCHAEOLOGY_BONUS } from '../utilities/xenoarchaeology'
 import { forecastRows, loadRecoveryElements } from '../utilities/ruin-forecast'
@@ -498,7 +488,6 @@ const INPUT_LABELS = {
   troopBays: 'the troop ships',
   navalAdmins: 'naval admin commands',
   observationRead: 'the formations observed',
-  formulaVersion: 'the save\'s schema',
   xenoCommanders: 'the xenoarchaeology commanders',
   xenoColonies: 'the artifacts and xenoarchaeology research of the colonies',
   recoveryElements: 'the construction formations at the ruins',
@@ -511,8 +500,8 @@ const PAGE_SIZES = [15, 30, -1]
 const NO_TEAM = Object.freeze({ units: 0, base: 0, formations: Object.freeze([]), unknown: Object.freeze([]) })
 const STATE_STYLE = { idle: { icon: 'mdi-sleep', color: 'warning' }, busy: { icon: 'mdi-hammer-wrench', color: 'success' }, embarked: { icon: 'mdi-ferry', color: '' }, unresolved: { icon: 'mdi-help-circle-outline', color: '' }, unknown: { icon: 'mdi-help-rhombus-outline', color: '' } }
 const TARGET_STATUS = { worked: 'A formation is working here', unstaffed: 'No formation here', 'no-colony': 'No colony yet' }
-// The order the construct column sorts by: active, not active, state not stored, none.
-const CONSTRUCT_ORDER = { active: 0, inactive: 1, unknown: 2 }
+// The construct column sorts active first, then inactive, then no construct.
+const CONSTRUCT_ORDER = { active: 0, inactive: 1 }
 // The order the forecast's state column sorts by, and the words of each state.
 const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['Identified', 1], used: ['No installations left', 2], inactive: ['Not active', 3], active: ['Active', 4], unknown: ['Not stored', 5] }
 
@@ -520,7 +509,6 @@ export default {
   name: 'SurveyProgressPage',
   components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SystemMap },
   mixins: [
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -569,11 +557,6 @@ export default {
   computed: {
     ...mapGetters(['config', 'database', 'GameID', 'RaceID', 'StartYear', 'racePrefix', 'campaignId']),
 
-    // The survey rates rest on the Survey bonus (2) of the officers and of the naval admin chain; they are not given while the save's lookup row for it is not confirmed.
-    surveyBlocked() {
-      return this.blockedBonuses.has(2)
-    },
-
     appearance() {
       return activeAppearance()
     },
@@ -604,7 +587,7 @@ export default {
 
     // One row per survey fleet with its geological and gravitational points a day: `geo` and `grav` are provenance results (utilities/provenance.js) and `geoRate` and `gravRate` their values, null when unavailable.
     fleetRows() {
-      const { surveySpeed: speed, formulaVersion: version, navalAdmins } = this
+      const { surveySpeed: speed, navalAdmins } = this
       const fleets = {}
 
       this.ships.forEach((ship) => {
@@ -616,8 +599,8 @@ export default {
       return Object.values(fleets).map((fleet) => {
         const ships = fleet.ships.slice().sort((a, b) => a.ShipID - b.ShipID)
         const { bonus: admin, unknown: adminGap } = navalAdminChain(navalAdmins, fleet.SystemID, fleet.NavalAdminCommandID)
-        const geo = this.surveyBlocked ? this.withheldRate('survey.geoRate') : fleetSurveyRate(ships, 'geo', { speed, admin, adminGap, version })
-        const grav = this.surveyBlocked ? this.withheldRate('survey.gravRate') : fleetSurveyRate(ships, 'grav', { speed, admin, adminGap, version })
+        const geo = fleetSurveyRate(ships, 'geo', { speed, admin, adminGap })
+        const grav = fleetSurveyRate(ships, 'grav', { speed, admin, adminGap })
         const orders = this.orders.filter((order) => order.FleetID === fleet.FleetID)
         const decoded = decodeOrderPolicy(this.policy, fleet.FleetID, { queueLength: orders.length })
 
@@ -699,35 +682,35 @@ export default {
       }).sort((a, b) => a.remaining - b.remaining)
     },
 
-    // The effective Survey multiplier of each formation that has a commander (`groundCommandMultipliers`), as a map from the formation's id: the commander's bonus cut to the capacity of the formation's headquarters, times what the commanders above at the same colony pass down. A formation with no commander is not in it and counts as 1; one whose multiplier the save does not settle is null. Null while the save lacks what the read needs.
+    // The effective Survey multiplier of each formation that has a commander (`groundCommandMultipliers`), as a map from the formation's id: the commander's bonus cut to the capacity of the formation's headquarters, times what the commanders above at the same colony pass down. A formation with no commander is not in it and counts as 1; one whose multiplier the save does not settle is null.
     commanderMultipliers() {
-      return this.groundCommanders && this.groundCommanders.supported ? groundCommandMultipliers(this.groundCommanders.rows) : null
+      return this.groundCommanders ? groundCommandMultipliers(this.groundCommanders) : null
     },
 
-    // The geosurvey units, rating and formations of each colony, from the model's formations (`colonyGeoTeams`), so a colony's ground survey rate and the specialist list use the same ratings; null while the save lacks what the model reads.
+    // The geosurvey units, rating and formations of each colony, from the model's formations (`colonyGeoTeams`), so a colony's ground survey rate and the specialist list use the same ratings.
     colonyTeams() {
-      return this.formationModel ? colonyGeoTeams(this.formationModel, this.commanderMultipliers) : null
+      return this.formations ? colonyGeoTeams(this.formations, this.commanderMultipliers) : null
     },
 
-    // The effective Xenoarchaeology multiplier of each formation that has a commander, as `commanderMultipliers` gives the Survey one, over the commanders' Xenoarchaeology bonus (16); null while the save lacks what the read needs or its lookup row for the bonus is not confirmed, which leaves every rating with a commander unknown.
+    // The effective Xenoarchaeology multiplier of each formation that has a commander, as `commanderMultipliers` gives the Survey one, over the commanders' Xenoarchaeology bonus (16).
     xenoMultipliers() {
-      return !this.blockedBonuses.has(XENOARCHAEOLOGY_BONUS) && this.xenoCommanders && this.xenoCommanders.supported ? groundCommandMultipliers(this.xenoCommanders.rows) : null
+      return this.xenoCommanders ? groundCommandMultipliers(this.xenoCommanders) : null
     },
 
-    // The xenoarchaeology rating and formations of each colony (`colonyXenoTeams`), the rating the research ledger and the ruin forecast read; null while the save lacks what the formation model reads.
+    // The xenoarchaeology rating and formations of each colony (`colonyXenoTeams`), the rating the research ledger and the ruin forecast read.
     colonyXeno() {
-      return this.formationModel ? colonyXenoTeams(this.formationModel, this.xenoMultipliers) : null
+      return this.formations ? colonyXenoTeams(this.formations, this.xenoMultipliers) : null
     },
 
-    // The research ledger's colonies (`xenoLedgerRows`) with the keys their columns sort by, a figure that is not known sorting below every known one; null while the save lacks what the ledger reads.
+    // The research ledger's colonies (`xenoLedgerRows`) with the keys their columns sort by, a figure that is not known sorting below every known one.
     xenoRows() {
-      if (!this.xenoColonies || !this.xenoColonies.supported) {
+      if (!this.xenoColonies) {
         return null
       }
 
       const sortOf = (result) => (result && result.status !== 'unavailable' ? result.value : -1)
 
-      return xenoLedgerRows(this.xenoColonies.rows, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts ?? -1, studySort: sortOf(row.artifactRate) }))
+      return xenoLedgerRows(this.xenoColonies, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts, studySort: sortOf(row.artifactRate) }))
     },
 
     // The forecast of the race's known ruins and of the ancient constructs on its colony bodies (`forecastRows`), each row with the cells the table draws and the keys its columns sort by; null until the ruins or the colonies have been read.
@@ -736,7 +719,7 @@ export default {
         return null
       }
 
-      const rows = forecastRows({ ruins: this.ruinSites && this.ruinSites.supported ? this.ruinSites.rows : null, ledger: this.xenoRows, teams: this.colonyXeno, recovery: this.recoveryElements, blocked: this.blockedBonuses })
+      const rows = forecastRows({ ruins: this.ruinSites, ledger: this.xenoRows, teams: this.colonyXeno, recovery: this.recoveryElements })
 
       return rows.map((row) => {
         const cells = this.forecastCells(row)
@@ -754,10 +737,6 @@ export default {
         { text: 'A year', value: 'yearSort', align: 'end' },
         { text: 'Mean wait or time to dig', value: 'waitSort', align: 'end' },
       ]
-    },
-
-    xenoGaps() {
-      return this.xenoColonies && this.xenoColonies.missing ? fieldList(this.xenoColonies.missing) : ''
     },
 
     xenoHeaders() {
@@ -798,16 +777,16 @@ export default {
       })
     },
 
-    // The specialist formations against the known targets (`specialistRows`): the geological targets are the ground survey rows above, the xenoarchaeology ones the known ruins whose builders are not identified; null while the save lacks what the formation model reads. The ruins the race has not surveyed but a colony stands on are carried as the places the game may work (`unseen`), and a ruin read that failed leaves every place open (null).
+    // The specialist formations against the known targets (`specialistRows`): the geological targets are the ground survey rows above, the xenoarchaeology ones the known ruins whose builders are not identified. The ruins the race has not surveyed but a colony stands on are carried as the places the game may work (`unseen`), and a ruin read that failed leaves every place open (null).
     deployment() {
-      if (!this.formationModel) {
+      if (!this.formations) {
         return null
       }
 
-      const ruins = this.ruinSites && this.ruinSites.supported ? ruinTargets(this.ruinSites.rows) : { targets: [], states: null, unseen: null }
-      const constructs = this.constructSites && this.constructSites.supported ? constructBodies(this.constructSites.rows) : null
+      const ruins = this.ruinSites ? ruinTargets(this.ruinSites) : { targets: [], states: null, unseen: null }
+      const constructs = this.constructSites ? constructBodies(this.constructSites) : null
 
-      return Object.freeze({ ...specialistRows(this.formationModel, { geo: geoTargets(this.groundRows), xeno: ruins.targets, unseen: ruins.unseen, constructs }, this.troopBays.troops), ruinStates: ruins.states })
+      return Object.freeze({ ...specialistRows(this.formations, { geo: geoTargets(this.groundRows), xeno: ruins.targets, unseen: ruins.unseen, constructs }, this.troopBays.troops), ruinStates: ruins.states })
     },
 
     deployTotals() {
@@ -822,7 +801,7 @@ export default {
         return 'The ruins of the race could not be read from this save, so no xenoarchaeology target is listed and the activity of a xenoarchaeology formation at a colony is not known.'
       }
 
-      return `Of the ruins on the surveyed bodies, ${this.count(states.found)} await identification of their builders, ${this.count(states.identified)} have been identified, ${this.count(states.used)} have no installations left and ${this.count(states.unknown)} give no installations count.`
+      return `Of the ruins on the surveyed bodies, ${this.count(states.found)} await identification of their builders, ${this.count(states.identified)} have been identified and ${this.count(states.used)} have no installations left.`
     },
 
     deployList() {
@@ -873,18 +852,9 @@ export default {
       ]
     },
 
-    // The model of the race's ground formations when the save has what it needs, else null.
-    formationGaps() {
-      return fieldList(this.formations.missing)
-    },
-
-    formationModel() {
-      return this.formations && this.formations.supported ? this.formations : null
-    },
-
     // Every formation once (`formationRows`), whatever the table shows.
     formationAll() {
-      return this.formationModel ? Object.freeze(formationRows(this.formationModel)) : []
+      return this.formations ? Object.freeze(formationRows(this.formations)) : []
     },
 
     // The rows in the scope chosen: the roles on, the remote ones only if asked, and the system a link named.
@@ -899,19 +869,6 @@ export default {
       return !!this.campaignId && !!this.branchId && !!this.RaceID && !this.$store.state.RaceNPR
     },
 
-    // The columns of the read for the observation that the save lacks (the capability report's optional input `observationRead`): the page and the recorder go on without the observation, so only the observation is left out.
-    observationGaps() {
-      const report = this.$store.getters['capabilities/report']('/survey-progress')
-      const entry = report && report.degraded.find((degraded) => degraded.key === 'observationRead')
-
-      return entry ? entry.fields.map(fieldWords) : []
-    },
-
-    // The observation can be chosen when it is offered and the save holds what its read takes.
-    canObserve() {
-      return this.observable && this.observationGaps.length === 0
-    },
-
     branchId() {
       const settled = this.$store.getters['history/campaign']
 
@@ -920,7 +877,7 @@ export default {
 
     // Whether the race is observed: a player race of a settled branch with the choice on.
     observing() {
-      return this.canObserve && !!this.observeChoice
+      return this.observable && !!this.observeChoice
     },
 
     // What changes the record the page reads: the choice, the branch, the race, and the recorder having written (its pass is asked for at the switch). Null while the race is not observed.
@@ -972,8 +929,8 @@ export default {
     formationCompared() {
       const compared = new Map()
 
-      if (this.formationModel) {
-        this.formationModel.formations.forEach((node) => {
+      if (this.formations) {
+        this.formations.formations.forEach((node) => {
           const comparison = compareFormation(node, this.formationBasis, this.troopBays.troops)
 
           compared.set(node.id, { comparison, gap: gapOf(comparison) })
@@ -984,7 +941,7 @@ export default {
     },
 
     formationTotals() {
-      return this.formationModel ? rowTotals(this.formationModel, { remoteOnly: this.remoteOnly }) : null
+      return this.formations ? rowTotals(this.formations, { remoteOnly: this.remoteOnly }) : null
     },
 
     formationSystemName() {
@@ -1130,10 +1087,6 @@ export default {
     },
   },
   methods: {
-    withheldRate(rule) {
-      return unavailable({ rule, missing: ['commander bonus 2, Survey (the save\'s lookup row is not confirmed)'] })
-    },
-
     applyLink(query) {
       this.selectedSystemId = queryId(query.system)
       this.formationSystem = queryId(query.formations)
@@ -1272,9 +1225,9 @@ export default {
       return this.duration(result.value * 365)
     },
 
-    // The state of a construct: active, inactive or unknown (no state stored).
+    // The state of a construct: active or inactive.
     constructState(construct) {
-      return construct.active === true ? 'active' : construct.active === false ? 'inactive' : 'unknown'
+      return construct.active ? 'active' : 'inactive'
     },
 
     // A construct as its state, field and research bonus; None when the body holds none.
@@ -1284,17 +1237,13 @@ export default {
       }
 
       const bonus = valueOrNull(constructBonus(construct))
-      const state = { active: 'Active', inactive: 'Not active', unknown: 'State not stored' }[this.constructState(construct)]
+      const state = { active: 'Active', inactive: 'Not active' }[this.constructState(construct)]
 
-      return `${state} · ${construct.field || 'Field not stored'} ${bonus === null ? '(bonus not stored)' : `+${bonus}%`}`
+      return `${state} · ${construct.field || 'Field not stored'} +${bonus}%`
     },
 
     // Whether the colony's construct priority is set and what it does with the artifacts the colony holds.
     priorityText(item) {
-      if (item.priority === null) {
-        return 'Construct priority not stored'
-      }
-
       return item.takesPart === false ? 'Construct priority off: the artifacts are studied instead' : `Construct priority ${item.priority ? 'on' : 'off'}`
     },
 
@@ -1345,7 +1294,7 @@ export default {
 
       const bonus = valueOrNull(constructBonus({ bonus: row.bonus }))
 
-      return `Ancient construct · ${row.field || 'Field not stored'} ${bonus === null ? '(bonus not stored)' : `+${bonus}%`}`
+      return `Ancient construct · ${row.field || 'Field not stored'} +${bonus}%`
     },
 
     forecastState(row) {
@@ -1536,8 +1485,6 @@ export default {
     policy: {
       get: tracked('policy', async function () {
         if (!this.database || !this.GameID || !this.RaceID) { return null }
-        const report = this.$store.getters['capabilities/report']('/survey-progress')
-        if (report?.degraded.some((entry) => entry.key === 'policy')) { return null }
         return Object.freeze(await loadOrderPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: null,
@@ -1553,7 +1500,7 @@ export default {
       }),
       default: [],
     },
-    // The race's ground formations with what the multiplier of a commander rests on (`loadGroundCommand`), which the ground survey rate of a colony reads through `groundCommandMultipliers`, or { supported: false, missing } for a save without what it reads.
+    // The race's ground formations with what the multiplier of a commander rests on (`loadGroundCommand`), which the ground survey rate of a colony reads through `groundCommandMultipliers`.
     groundCommanders: {
       get: tracked('groundCommanders', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1564,7 +1511,7 @@ export default {
       }),
       default: null,
     },
-    // The race's ground formations with their commanders' Xenoarchaeology bonus (`loadGroundCommand` over bonus 16), which the xenoarchaeology rating of a formation reads through `groundCommandMultipliers`, or { supported: false, missing } for a save without what it reads.
+    // The race's ground formations with their commanders' Xenoarchaeology bonus (`loadGroundCommand` over bonus 16), which the xenoarchaeology rating of a formation reads through `groundCommandMultipliers`.
     xenoCommanders: {
       get: tracked('xenoCommanders', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1575,7 +1522,7 @@ export default {
       }),
       default: null,
     },
-    // The colonies with artifacts, accrued xenoarchaeology research, an ancient construct on their body or a ground formation (`loadXenoColonies`), or { supported: false, missing } for a save without what it reads.
+    // The colonies with artifacts, accrued xenoarchaeology research, an ancient construct on their body or a ground formation (`loadXenoColonies`).
     xenoColonies: {
       get: tracked('xenoColonies', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1586,7 +1533,7 @@ export default {
       }),
       default: null,
     },
-    // The construction elements of the race's formations at colonies, the colonies' No ruin recovery and the game's construction period (`loadRecoveryElements`), or { supported: false, missing } for a save without what it reads.
+    // The construction elements of the race's formations at colonies, the colonies' No ruin recovery and the game's construction period (`loadRecoveryElements`).
     recoveryElements: {
       get: tracked('recoveryElements', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1597,7 +1544,7 @@ export default {
       }),
       default: null,
     },
-    // The ruins on the bodies the race has surveyed (`loadRuinSites`), or { supported: false, missing } for a save without what it reads.
+    // The ruins on the bodies the race has surveyed (`loadRuinSites`).
     ruinSites: {
       get: tracked('ruinSites', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1608,7 +1555,7 @@ export default {
       }),
       default: null,
     },
-    // The ancient constructs on the bodies the race has a colony on (`loadConstructSites`), or { supported: false, missing } for a save without what it reads.
+    // The ancient constructs on the bodies the race has a colony on (`loadConstructSites`).
     constructSites: {
       get: tracked('constructSites', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1619,7 +1566,7 @@ export default {
       }),
       default: null,
     },
-    // The ships and troop-bay capacity of each class (`loadTroopBays`), or null when the save does not give them.
+    // The ships and troop-bay capacity of each class (`loadTroopBays`).
     troopBays: {
       get: tracked('troopBays', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1632,7 +1579,7 @@ export default {
       }),
       default: { troops: null },
     },
-    // The race's ground formations as one model (`loadGroundFormations`), or { supported: false, missing } for a save without what it reads.
+    // The race's ground formations as one model (`loadGroundFormations`).
     formations: {
       get: tracked('formations', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1663,22 +1610,9 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/survey-progress')
-
-        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 2, share: 'Survey', ranks, blocked })
+        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 2, share: 'Survey' })
       }),
       default: {},
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
   },
 }

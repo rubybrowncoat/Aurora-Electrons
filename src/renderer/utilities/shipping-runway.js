@@ -159,40 +159,17 @@ export const typedNumber = (text) => {
   return finite(value) ? value : null
 }
 
-// The race kind as the save stores it: true for a computer-run empire, false for a player's, null for a value that is neither (NULL included), never a player's by default.
-const raceKindOf = (stored) => {
-  if (typeof stored === 'boolean') {
-    return stored
-  }
-
-  if (finite(stored)) {
-    return stored !== 0
-  }
-
-  return null
-}
-
-const RACE_COLUMNS = ['ShippingLineTax', 'NPR']
-
-// The race's shipping-line tax rate and kind as the save stores them: { rate, missing, npr }. `rate` is null (and `missing` names why) for a save without the column, without the race or with no value stored; `npr` is null for a save without the column, without the race or with no value stored. Never a default.
+// The selected race's tax rate and kind; neither is known without a race row.
 export const loadShippingTax = async (database, { GameID, RaceID }) => {
-  const [columns] = await database.query('select name from pragma_table_info(\'FCT_Race\')')
-  const stored = RACE_COLUMNS.filter((name) => columns.some((column) => column.name === name))
-
-  if (!stored.length) {
-    return { rate: null, missing: 'the race\'s shipping line tax', npr: null }
-  }
-
-  const [rows] = await database.query(`select ${stored.join(', ')} from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`)
+  const [rows] = await database.query(`select ShippingLineTax, NPR from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`)
 
   if (!rows.length) {
     return { rate: null, missing: 'the race', npr: null }
   }
 
-  const { ShippingLineTax: rate, NPR: kind } = rows[0]
-  const tax = !stored.includes('ShippingLineTax') ? { rate: null, missing: 'the race\'s shipping line tax' } : rate === null || rate === undefined ? { rate: null, missing: 'a stored shipping line tax of the race' } : { rate: Number(rate), missing: '' }
+  const { ShippingLineTax: rate, NPR } = rows[0]
 
-  return { ...tax, npr: stored.includes('NPR') ? raceKindOf(kind) : null }
+  return { rate, missing: '', npr: NPR !== 0 }
 }
 
 // The tax rate set now as a result; unavailable while the read is not in or has no value (`tax` is the object of `loadShippingTax`).
@@ -232,18 +209,14 @@ const flowOf = (ledger, id) => {
   return combine({ rule: 'shippingRunway.windowFlow', parts: { coverage: ledger.coverage }, compute: () => (category ? category.perYear : 0), inputs: { present: [category ? 'wealth history' : 'no amount of this use logged in the window'] } })
 }
 
-// The civilian uses of the window as yearly results: the contracts the race paid, the taxes it took, the race's share of civilian fuel sales (not a shipping tax), the uses no rule books (`legacy`), and their net (taxes and fuel income less the rest). Every one is unavailable, naming the use, when the wealth use table puts a civilian use on the other side from the one the rules assume.
+// The civilian uses of the window as yearly results: contracts, taxes, fuel sales, legacy uses and their net. A logged use with no wealth-use definition is unknown, not a confirmed receipt or expense.
 export const civilianFlows = (ledger) => {
-  const gaps = CIVILIAN_USES.filter((use) => {
-    const category = ledger.categories.find((item) => item.id === use.id)
-
-    return category && category.income !== (use.side === 'income')
-  }).map((use) => `${use.label} on the ${use.side} side of the wealth use table`)
+  const gaps = CIVILIAN_USES.filter((use) => ledger.categories.some((category) => category.id === use.id && category.unmatched)).map((use) => `the wealth-use definition for ${use.label}`)
 
   if (gaps.length) {
     const none = () => unavailable({ rule: 'shippingRunway.windowFlow', missing: gaps })
 
-    return { contracts: none(), taxes: none(), fuel: none(), contractTax: none(), legacy: none(), net: none(), gaps }
+    return { contracts: none(), taxes: none(), fuel: none(), contractTax: none(), legacy: none(), net: none() }
   }
 
   const total = (ids) => sumResults({ rule: 'shippingRunway.windowFlow', results: ids.map((id) => flowOf(ledger, id)) })
@@ -253,7 +226,7 @@ export const civilianFlows = (ledger) => {
   const legacy = total(LEGACY_USES)
   const net = combine({ rule: 'shippingRunway.windowFlow', parts: { taxes, fuel, contracts, legacy }, compute: (values) => values.taxes + values.fuel - values.contracts - values.legacy })
 
-  return { contracts, taxes, fuel, contractTax: flowOf(ledger, CONTRACT_TAX_USE), legacy, net, gaps }
+  return { contracts, taxes, fuel, contractTax: flowOf(ledger, CONTRACT_TAX_USE), legacy, net }
 }
 
 // What the window logged apart from civilian shipping: each other use as { id, label, income, yearly }, spending first and the larger first, with the net of all of them (the Finances net less the civilian net).

@@ -94,7 +94,7 @@ export const stationEligibility = (shipClass, noArmour) => {
   return { state: blockers.length ? 'ineligible' : missing.length ? 'unknown' : 'capable', blockers, missing }
 }
 
-// What a colony's stock must hold before a class can be made there, for `hulls` hulls: components the race has not researched (alien ones) must be in the colony's own stock, whatever the way of making. `researched`: { [componentId]: 1, 0 or null } as loadPlatformSources reads it, null when not read; `stock`: { [componentId]: units held } or null when the save has no stock table. Returns { blockers, missing }.
+// What a colony's stock must hold before a class can be made there, for `hulls` hulls: components the race has not researched (alien ones) must be in the colony's own stock, whatever the way of making. `researched`: { [componentId]: 1, 0 or null } as loadPlatformSources reads it, null when not read; `stock`: { [componentId]: units held } or null when the colony is absent from the read. Returns { blockers, missing }.
 const admissionOf = ({ shipClass, components, researched, stock, hulls, wording }) => {
   const blockers = []
   const missing = []
@@ -312,11 +312,11 @@ const daysResult = (rule, days, present, missing) => (missing.length ? unavailab
 const empty = (base, state, extra = {}) => ({ ...base, state, bp: null, minerals: null, short: null, days: null, firstDays: null, retoolDays: null, startsLater: false, ...extra })
 
 // One shipyard as a path for `quantity` platforms: { path: 'yard', state (a state of `yardEligibility`, or 'stalled' where a task could never finish: its build points are 0 after the stored components, or the colony's shipbuilding output is 0), reasons, missing, notes, bp (the tasks' build points after the stored components, null where the state gives none), minerals, short, days, firstDays, retoolDays, startsLater (a yard with no free slipway), credit, labour, timeResult }. `yard`: a row of loadYards; `colony`: { name, modifiers, stock, minerals }; `researched`: { [componentId]: 1, 0 or null } of loadPlatformSources.
-export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context, version = null }) => {
+export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context }) => {
   const rule = 'platformPaths.yard'
   const eligibility = yardEligibility(yard, shipClass, 'build', context)
-  const planetary = yard.shipBased === false && isNumber(yard.type) && isNumber(yard.capacity) && isNumber(yard.slipways)
-  const labour = yard.shipBased === true ? labourOf(0, 'a yard that belongs to a ship, which holds no colony workers') : labourOf(planetary ? yardWorkers(yard.type, yard.capacity, yard.slipways) : null, yard.shipBased === false ? 'the yard\'s type, capacity and slipways' : 'whether the yard belongs to a ship, and its type, capacity and slipways')
+  const planetary = isNumber(yard.type) && isNumber(yard.capacity) && isNumber(yard.slipways)
+  const labour = yard.shipBased === true ? labourOf(0, 'a yard that belongs to a ship, which holds no colony workers') : labourOf(planetary ? yardWorkers(yard.type, yard.capacity, yard.slipways) : null, 'the yard\'s type, capacity and slipways')
   const base = { path: 'yard', key: `yard-${yard.id}`, state: eligibility.state, yardId: yard.id, where: yard.name, populationId: yard.populationId, colony: yard.colony, reasons: eligibility.reasons, missing: eligibility.missing, notes: eligibility.notes, slipways: eligibility.slipways, eligibility, labour, credit: null, timeResult: unavailable({ rule, missing: [eligibility.state === 'unknown' ? 'what decides whether the yard can build it' : `a yard that can build the class (${eligibility.state})`], units: 'days' }) }
 
   if (!['capable', 'busy', 'retool'].includes(eligibility.state)) {
@@ -337,12 +337,6 @@ export const yardPath = ({ shipClass, components, researched = null, recipe, qua
     return empty({ ...base, missing: [...base.missing, ...admission.missing], timeResult: unavailable({ rule, missing: admission.missing, units: 'days' }) }, 'unknown')
   }
 
-  if (eligibility.state === 'retool' && yard.shipBased !== false) {
-    const gap = ['whether the yard belongs to a ship, which decides whether the retool the class needs is possible']
-
-    return empty({ ...base, missing: [...base.missing, ...gap], timeResult: unavailable({ rule, missing: gap, units: 'days' }) }, 'unknown')
-  }
-
   const sums = tasksOf({ shipClass, components, recipe, quantity, stock: colony.stock })
   const rate = refitRate(colony.modifiers, shipClass)
   const bp = sums ? sums.tasks.reduce((total, task) => total + task.bp, 0) : null
@@ -354,7 +348,7 @@ export const yardPath = ({ shipClass, components, researched = null, recipe, qua
 
   if (eligibility.state === 'retool' && eligibility.tooling.kind === 'retool') {
     const operations = colony.modifiers && isNumber(colony.modifiers.ShipyardOperations) ? colony.modifiers.ShipyardOperations : null
-    const priced = retoolCost({ tooling: eligibility.tooling.tooled, target: shipClass, refit: eligibility.tooling.refit, slipways: yard.slipways, operations, version })
+    const priced = retoolCost({ tooling: eligibility.tooling.tooled, target: shipClass, refit: eligibility.tooling.refit, slipways: yard.slipways, operations })
 
     if (priced.kind === 'immediate') {
       retoolDays = 0
@@ -458,7 +452,7 @@ const industryPath = ({ shipClass, components, researched = null, recipe, quanti
 const hasShortfall = (short) => short !== null && Object.keys(short).length > 0
 
 // Every path for `quantity` platforms of `shipClass`, and what each colony gives of both: { recipe, station, rows (a row for every yard, for every colony with a spaceport, construction factories or installations not known, and for every colony with a yard), comparison (a row for every colony with both: `yards` every yard row of the colony, `yard` the quickest timed one, `industry`, `supply` 'covered' when both timed routes hold every mineral, 'short' when either lacks some, 'unknown' otherwise, `quicker` 'yard', 'industry', 'same' or null: a verdict only where both times are known and `supply` is 'covered', `rateQuicker` the same verdict on the rates alone, whatever the stock) }. `colonies`: { [populationId]: { name, modifiers, capacity, projects, stock (component stock), minerals, spaceports, factories, installationUnknown } }; `noArmour`: the class's No Armour setting; `researched`: { [componentId]: 1, 0 or null } of loadPlatformSources, null when not read.
-export const comparePaths = ({ shipClass, noArmour, components, researched = null, quantity, yards, colonies, context, version = null }) => {
+export const comparePaths = ({ shipClass, noArmour, components, researched = null, quantity, yards, colonies, context }) => {
   const recipe = recipeOf(shipClass, components)
   const station = stationEligibility(shipClass, noArmour)
 
@@ -467,7 +461,7 @@ export const comparePaths = ({ shipClass, noArmour, components, researched = nul
   }
 
   const colonyOf = (id) => colonies[id] || { name: null, modifiers: undefined, capacity: unavailable({ rule: 'platformPaths.industry', missing: ['the colony\'s production modifiers'], units: 'BP/yr' }), projects: null, stock: null, minerals: null, spaceports: null, factories: null }
-  const yardRows = yards.map((yard) => yardPath({ shipClass, components, researched, recipe, quantity, yard, colony: colonyOf(yard.populationId), context, version }))
+  const yardRows = yards.map((yard) => yardPath({ shipClass, components, researched, recipe, quantity, yard, colony: colonyOf(yard.populationId), context }))
   const industryIds = [...new Set([...Object.keys(colonies).map(Number).filter((id) => colonies[id].spaceports > 0 || (colonies[id].factories && colonies[id].factories.workers > 0) || colonies[id].installationUnknown === true), ...yards.map((yard) => yard.populationId)])]
   const industryRows = industryIds.map((id) => industryPath({ shipClass, components, researched, recipe, quantity, colony: { ...colonyOf(id), populationId: id }, station }))
   const comparison = industryRows.flatMap((industry) => {
@@ -488,41 +482,30 @@ export const comparePaths = ({ shipClass, noArmour, components, researched = nul
   return { invalid: null, recipe, station, rows: [...yardRows, ...industryRows], comparison }
 }
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-// What the comparison reads beside the shipyards and the classes of utilities/refits.js: { extras ({ [ShipClassID]: { noArmour (true, false or null when the save has no such setting), miningModules } }), colonies ({ [PopulationID]: { stock ({ [ComponentID]: units held }), minerals, projects, spaceports (null when the save has no installation table or a spaceport's amount is not stored), factories ({ workers } in millions, null when it has none or an amount or worker figure is not stored), installationUnknown (an installation row of the colony lacks a stored figure) } }), researched ({ [ComponentID]: 1 for a component of the race's classes the race has researched, 0 for one it has not, null when the save cannot say }), stockRead }. A colony's component stock is a row only while it holds some, so no row is none held.
+// What the comparison reads beside the shipyards and the classes of utilities/refits.js: { extras ({ [ShipClassID]: { noArmour (true, false or null when the save has no such setting), miningModules } }), colonies ({ [PopulationID]: { stock ({ [ComponentID]: units held }), minerals, projects, spaceports (null when a spaceport's amount or an installation's identity is unknown), factories ({ workers } in millions, null when it has none or an amount or worker figure is not stored), installationUnknown (an installation row of the colony lacks a stored figure) } }), researched ({ [ComponentID]: 1 for a component of the race's classes the race has researched, 0 for one it has not, null when the save cannot say }) }. A colony's component stock is a row only while it holds some, so no row is none held.
 export const loadPlatformSources = async (database, { GameID, RaceID }) => {
-  const [classColumns, projectColumns, installationColumns, definitionColumns, stockColumns, populationColumns] = await Promise.all(['FCT_ShipClass', 'FCT_IndustrialProjects', 'FCT_PopulationInstallations', 'DIM_PlanetaryInstallation', 'FCT_PopComponent', 'FCT_Population'].map((table) => columnsOf(database, table)))
   const replacements = { GameID, RaceID }
-  const flag = (column) => (classColumns.has(column) ? `FCT_ShipClass.${column}` : `null as ${column}`)
-  const [classes] = await database.query(`select FCT_ShipClass.ShipClassID, ${flag('NoArmour')}, ${flag('MiningModules')} from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID`, { replacements })
-  const minerals = MINERALS.map(({ name }) => (populationColumns.has(name) ? `FCT_Population.${name}` : `null as ${name}`)).join(', ')
+  const [classes] = await database.query('select FCT_ShipClass.ShipClassID, FCT_ShipClass.NoArmour, FCT_ShipClass.MiningModules from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID', { replacements })
+  const minerals = MINERALS.map(({ name }) => `FCT_Population.${name}`).join(', ')
   const [populations] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, ${minerals} from FCT_Population where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID`, { replacements })
-  const [stock] = stockColumns.has('PopulationID') ? await database.query('select FCT_PopComponent.PopulationID, FCT_PopComponent.ComponentID, FCT_PopComponent.Amount from FCT_PopComponent inner join FCT_Population on FCT_Population.PopulationID = FCT_PopComponent.PopulationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID', { replacements }) : [null]
-  const [projects] = ['PopulationID', 'ProductionType', 'Queue', 'Percentage'].every((column) => projectColumns.has(column)) ? await database.query('select FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Percentage from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID', { replacements }) : [null]
-  const installationsRead = ['PopID', 'PlanetaryInstallationID', 'Amount'].every((column) => installationColumns.has(column)) && ['PlanetaryInstallationID', 'Name', 'Workers', 'ConstructionValue'].every((column) => definitionColumns.has(column))
-  const [installations] = installationsRead ? await database.query('select FCT_PopulationInstallations.PopID as PopulationID, sum(case when DIM_PlanetaryInstallation.Name = \'Spaceport\' then FCT_PopulationInstallations.Amount else 0 end) as Spaceports, sum(case when (DIM_PlanetaryInstallation.Name = \'Spaceport\' and FCT_PopulationInstallations.Amount is null) or (DIM_PlanetaryInstallation.Name is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as SpaceportUnknown, sum(case when DIM_PlanetaryInstallation.ConstructionValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.Workers else 0 end) as FactoryWorkers, sum(case when (DIM_PlanetaryInstallation.ConstructionValue > 0 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.Workers is null)) or (DIM_PlanetaryInstallation.ConstructionValue is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as FactoryUnknown from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID group by FCT_PopulationInstallations.PopID', { replacements }) : [null]
-  const techColumns = await columnsOf(database, 'FCT_RaceTech')
-  const techKnown = techColumns.has('TechID') && techColumns.has('RaceID') ? (await database.query('select count(*) as TechRows from FCT_RaceTech where FCT_RaceTech.RaceID = :RaceID', { replacements }))[0][0].TechRows > 0 : false
-  const [classComponents] = await database.query(`select FCT_ClassComponent.ComponentID, ${techKnown ? 'max(case when FCT_RaceTech.TechID is null then 0 else 1 end)' : 'null'} as Researched from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID ${techKnown ? 'left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ClassComponent.ComponentID and FCT_RaceTech.RaceID = :RaceID' : ''} where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID group by FCT_ClassComponent.ComponentID`, { replacements })
+  const [stock] = await database.query('select FCT_PopComponent.PopulationID, FCT_PopComponent.ComponentID, FCT_PopComponent.Amount from FCT_PopComponent inner join FCT_Population on FCT_Population.PopulationID = FCT_PopComponent.PopulationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID', { replacements })
+  const [projects] = await database.query('select FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Percentage from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID', { replacements })
+  const [installations] = await database.query('select FCT_PopulationInstallations.PopID as PopulationID, sum(case when DIM_PlanetaryInstallation.Name = \'Spaceport\' then FCT_PopulationInstallations.Amount else 0 end) as Spaceports, sum(case when (DIM_PlanetaryInstallation.Name is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as SpaceportUnknown, sum(case when DIM_PlanetaryInstallation.ConstructionValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.Workers else 0 end) as FactoryWorkers, sum(case when (DIM_PlanetaryInstallation.ConstructionValue > 0 and DIM_PlanetaryInstallation.Workers is null) or (DIM_PlanetaryInstallation.ConstructionValue is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as FactoryUnknown from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID group by FCT_PopulationInstallations.PopID', { replacements })
+  const [classComponents] = await database.query('select FCT_ClassComponent.ComponentID, case when exists (select 1 from FCT_RaceTech where RaceID = :RaceID) then max(FCT_RaceTech.TechID is not null) end as Researched from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ClassComponent.ComponentID and FCT_RaceTech.RaceID = :RaceID where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID group by FCT_ClassComponent.ComponentID', { replacements })
   const byColony = {}
-  const entry = (id) => (byColony[id] = byColony[id] || { name: null, stock: stock === null ? null : {}, minerals: null, projects: projects === null ? null : [], spaceports: installations === null ? null : 0, factories: installations === null ? null : { workers: 0 }, installationUnknown: installations === null })
+  const entry = (id) => (byColony[id] = byColony[id] || { name: null, stock: {}, minerals: null, projects: [], spaceports: 0, factories: { workers: 0 }, installationUnknown: false })
 
   populations.forEach((row) => {
     entry(row.PopulationID).name = row.PopName
     entry(row.PopulationID).minerals = Object.fromEntries(MINERALS.map(({ name }) => [name, isNumber(row[name]) ? row[name] : null]))
   })
-  ;(stock || []).forEach((row) => {
+  stock.forEach((row) => {
     entry(row.PopulationID).stock[row.ComponentID] = isNumber(row.Amount) ? row.Amount : null
   })
-  ;(projects || []).forEach((row) => {
+  projects.forEach((row) => {
     entry(row.PopulationID).projects.push(row)
   })
-  ;(installations || []).forEach((row) => {
+  installations.forEach((row) => {
     const colony = entry(row.PopulationID)
     const spaceports = isNumber(row.Spaceports) ? row.Spaceports : 0
 
@@ -535,6 +518,5 @@ export const loadPlatformSources = async (database, { GameID, RaceID }) => {
     extras: Object.fromEntries(classes.map((row) => [row.ShipClassID, { noArmour: row.NoArmour === 1 ? true : row.NoArmour === 0 ? false : null, miningModules: isNumber(row.MiningModules) ? row.MiningModules : null }])),
     colonies: byColony,
     researched: Object.fromEntries(classComponents.map((row) => [row.ComponentID, row.Researched === 1 ? 1 : row.Researched === 0 ? 0 : null])),
-    stockRead: stock !== null,
   }
 }

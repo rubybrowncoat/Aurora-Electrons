@@ -150,7 +150,7 @@ const LAYOUT_CHECK = () => {
 }
 
 /*
-  SECTION_KEYS runs in the page and returns its section problems: a section (a drawn top-level .panel with a titled .panel-head, as the section navigation finds it) without a `data-section` key, and a key drawn twice. The layout's capability notice is not a section of the page, and a page the registry gives no sections (no Sections button: the Galaxy Map, the Tech Tree) has none to key.
+  SECTION_KEYS runs in the page and returns its section problems: a section (a drawn top-level .panel with a titled .panel-head, as the section navigation finds it) without a `data-section` key, and a key drawn twice. A page the registry gives no sections (no Sections button: the Galaxy Map, the Tech Tree) has none to key.
  */
 const SECTION_KEYS = () => {
   const main = document.querySelector('.v-main')
@@ -159,7 +159,7 @@ const SECTION_KEYS = () => {
   const problems = []
 
   ;(main ? [...main.querySelectorAll('.panel')] : []).forEach((panel) => {
-    if (panel.parentElement.closest('.panel') || !panel.getClientRects().length || panel.matches('[data-capability-state]')) {
+    if (panel.parentElement.closest('.panel') || !panel.getClientRects().length) {
       return
     }
 

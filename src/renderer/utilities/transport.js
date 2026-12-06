@@ -3,7 +3,7 @@
 import { crewFraction } from './crew'
 import { bonusProvenance, factorCell, mergeFactors, officerFactors, stackFactors } from './handling-bonuses'
 import { reverseSteps, routeLegs } from './jump-graph'
-import { joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 import { handleEvent, nebulaGapOf, routeEvents, speedIn, timingGaps, walkEvents } from './route-time'
 
 export const SECONDS_PER_YEAR = 31536000
@@ -184,14 +184,6 @@ registerRule({
   note: 'The route with the fewest jumps over the jump points the race has explored, and the shortest of those; the search was checked against the game\'s own routes.',
 })
 
-export const UNVERIFIED_VERSION = 'the landing and shuttle rules, though the save does not state which game rules it was played under'
-
-// The sentence a note states when the save does not state its game rules, or an empty text when it does.
-export const describeFormulaVersion = (version) => (version ? '' : 'The save does not state which game rules it was played under, so the landing rule is not verified against the save.')
-
-// Whether the loading rules hold for a game version: true for the line they are registered for, false for any other version and for a save that states none (the patch notes' 1000 t is not the game's shuttle limit, which is 10 hull spaces, and 20 hull spaces is the light naval classification limit). Where they do not hold, a ship's verdict and strength are not settled. On the line (a size of 10 hull spaces or less) the 10 hull spaces are the shuttle branch of the ship's own strength alone, since no ship's bays keep it from a colony there.
-export const loadingRulesHold = (version) => ruleSupports('transport.ownStrength', version) === true
-
 // Move actions that unload ship components at a colony or hand them to another fleet: Unload Ship Component and Unload All Ship Components are the only cargo unloads that take a fleet as their destination (a destination of type 10), and there the transfer is between ships, not cargo at a colony.
 const FLEET_UNLOADS = new Set([141, 189])
 const FLEET_DESTINATION = 10
@@ -211,8 +203,6 @@ const INPUT_NAMES = {
   size: 'a class\'s size',
   bays: 'a ship\'s cargo shuttle bays',
   service: 'the colony\'s installations',
-  'landing-unverified': 'a landing rule verified for the game version',
-  'handling-version': 'a loading rule verified for the game version',
   capacity: 'a ship\'s cargo and colonist capacity',
   endpoint: 'the stop\'s colony',
   'receiver-support': 'the receiving fleet\'s cargo shuttle bays or maintenance modules',
@@ -230,8 +220,8 @@ const shipNameOf = (ship) => ship.ShipName || ship.ClassName || 'A ship'
 
 const tonnes = (size) => `${size * TONNES_PER_HULL_SPACE} t`
 
-// Whether one ship can load or unload cargo at an endpoint by the game's rule: `status` 'permitted' (`via` says what lets it), 'blocked' (`reasons` names the ship or endpoint that lacks what is needed and what is missing: no crew aboard or a place with no colony) or 'unsupported' (an input is not in the save, or the game version is not known, so the answer is not known). Where the loading rules hold for the version (`loadingRulesHold`), the loaders test the transfer multiplier alone and a ship with its crew aboard loads at any colony, with or without bays, a spaceport or a cargo shuttle station; its time then needs the inputs `strengthGaps` names. The ship is { ShipName, ClassName, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew }.
-export const shipEligibility = (ship, given, version) => {
+// Whether one ship can load or unload cargo at an endpoint by the game's rule: `status` 'permitted' (`via` says what lets it), 'blocked' (`reasons` names the ship or endpoint that lacks what is needed and what is missing: no crew aboard or a place with no colony) or 'unsupported' (an input is not in the save, so the answer is not known). The loaders test the transfer multiplier alone and a ship with its crew aboard loads at any colony, with or without bays, a spaceport or a cargo shuttle station; its time then needs the inputs `strengthGaps` names. The ship is { ShipName, ClassName, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew }.
+export const shipEligibility = (ship, given) => {
   const endpoint = endpointOf(given)
   const name = shipNameOf(ship)
   const place = endpoint.place || 'the stop'
@@ -256,32 +246,28 @@ export const shipEligibility = (ship, given, version) => {
 
   if (helped.length) {
     return verdict('permitted', null, '', helped)
-  } else if (loadingRulesHold(version)) {
-    return verdict('permitted', null, '', [ship.Size <= SMALL_CRAFT_SIZE ? `a craft of ${tonnes(SMALL_CRAFT_SIZE)} or less` : 'one bay counted for a ship with no undamaged cargo shuttle bays'])
   }
 
-  return verdict('unsupported', 'landing-unverified', `whether ${name} loads at ${place} depends on the landing size, which is not verified for this save's game version`)
+  return verdict('permitted', null, '', [ship.Size <= SMALL_CRAFT_SIZE ? `a craft of ${tonnes(SMALL_CRAFT_SIZE)} or less` : 'one bay counted for a ship with no undamaged cargo shuttle bays'])
 }
 
-// What a loading strength needs besides a ship that may load: the race's technology, whether the colony has a spaceport or cargo shuttle station (true or false, not unknown), a loading rule verified for the game version, and the ship's size and (over `SMALL_CRAFT_SIZE`) its undamaged bays' strength. Each missing one is a code, said by `GAP_TEXT`.
-const strengthGaps = (ship, endpoint, shuttleTechnology, version) => [
+// What a loading strength needs besides a ship that may load: the race's technology, whether the colony has a spaceport or cargo shuttle station (true or false, not unknown), and the ship's size and (over `SMALL_CRAFT_SIZE`) its undamaged bays' strength. Each missing one is a code, said by `GAP_TEXT`.
+const strengthGaps = (ship, endpoint, shuttleTechnology) => [
   shuttleTechnology > 0 ? null : 'technology',
   typeof endpoint.service === 'boolean' ? null : 'service',
-  ruleSupports('transport.handlingStrength', version) ? null : 'handling-version',
   !Number.isFinite(ship.Size) ? 'size' : ship.Size > SMALL_CRAFT_SIZE && !Number.isFinite(ship.ShuttleStrength) ? 'bays' : null,
 ].filter(Boolean)
 
 const GAP_TEXT = {
   technology: () => 'the race\'s cargo shuttle technology is not in the save',
   service: (_name, place) => `whether ${place} has a spaceport or cargo shuttle station is not in the save`,
-  'handling-version': () => 'the loading strength rule is not verified for this save\'s game version',
   size: (name) => `${name}'s size is not in the save`,
   bays: (name) => `${name}'s cargo shuttle bays are not in the save`,
 }
 
-// The loading strength of one ship at a stop, by the game's rule, as its terms. The ship's own strength `own` is 1 for a craft of `SMALL_CRAFT_SIZE` hull spaces or less, whatever bays it has, and for a larger ship its undamaged bays' strength (`ShuttleStrength`), counted as 1 where it has none: a ship built without bays and a ship with every bay damaged alike have a ship term of one. The race's cargo handling technology times `own` is the ship's own term `ownTerm`; the colony's spaceport or cargo shuttle station adds that technology once more, however many it has, as `additive`; their sum is the `base`, and the officers' Logistics factors (`officerFactors`, 1 where an officer has no bonus or it is not known) multiply the whole base, the colony's addition included. `strength` is the base times the officers' product `officers`. Ships are { Size, ShuttleStrength, ShipID, NavalAdminCommandID }; `endpoint` as `colonyEndpoint` gives it; `shuttleTechnology` is the race's CargoShuttleLoadModifier; `version` the formula version; `support` the officers' bonuses. Any input that is not known (`strengthGaps`) gives null, never a guess; an officer that is not known counts as 1 and sets `estimate`.
-export const handlingBreakdown = (ship, endpoint, shuttleTechnology, version = null, support = null) => {
-  if (strengthGaps(ship, endpoint, shuttleTechnology, version).length) {
+// The loading strength of one ship at a stop, by the game's rule, as its terms. The ship's own strength `own` is 1 for a craft of `SMALL_CRAFT_SIZE` hull spaces or less, whatever bays it has, and for a larger ship its undamaged bays' strength (`ShuttleStrength`), counted as 1 where it has none: a ship built without bays and a ship with every bay damaged alike have a ship term of one. The race's cargo handling technology times `own` is the ship's own term `ownTerm`; the colony's spaceport or cargo shuttle station adds that technology once more, however many it has, as `additive`; their sum is the `base`, and the officers' Logistics factors (`officerFactors`, 1 where an officer has no bonus or it is not known) multiply the whole base, the colony's addition included. `strength` is the base times the officers' product `officers`. Ships are { Size, ShuttleStrength, ShipID, NavalAdminCommandID }; `endpoint` as `colonyEndpoint` gives it; `shuttleTechnology` is the race's CargoShuttleLoadModifier; `support` the officers' bonuses. Any input that is not known (`strengthGaps`) gives null, never a guess; an officer that is not known counts as 1 and sets `estimate`.
+export const handlingBreakdown = (ship, endpoint, shuttleTechnology, support = null) => {
+  if (strengthGaps(ship, endpoint, shuttleTechnology).length) {
     return null
   }
 
@@ -306,15 +292,15 @@ const shipTransferBreakdown = (ship, order, shuttleTechnology, support) => {
 }
 
 // Seconds a group of ships spends loading or unloading at one stop: every ship works at once, each taking cargo x 20 s (colonists x 10 s) / (its `handlingBreakdown` strength x its crew fraction), so the stop takes the slowest ship's time. A ship short of crew takes Class Crew / Current Crew times as long, once; an over-crewed ship is no faster and a ship with no crew aboard cannot load (docs `crew-and-commanders`, v2.6).
-// `ships`: [{ ShipName, ClassName, ShipID, NavalAdminCommandID, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew }]; `order`: { MoveActionID, endpoint } (an endpoint as `colonyEndpoint` gives it); `share`: the part of a full load moved; `version`: the formula version for the landing size (`loadFormulaVersion`); `support`: the officers' Logistics bonuses (`loadHandlingSupport`), `CLASS_ONLY` for a class plan, null when not read.
-// Returns `seconds` (null when a ship at the stop can't load or its eligibility is not known), `limiting` (the ship that takes longest, null when none has anything to move), `strength` (its loading strength), `breakdown` (that ship's factors as `handlingBreakdown` gives them, with its `crew` share and `seconds`), `estimate` (an officer's bonus at the stop is not known, so the time is counted without it and errs long) with the officers whose bonus `known` applies and `unknown` is not settled, and `eligibility`: { status: 'permitted' | 'blocked' | 'unsupported', category, appliesCargoRules, via, reasons, checked, version }, `reasons` each { status, code, text, ship, endpoint } naming the responsible ship or endpoint and what is missing. An order that is not a cargo load or unload (`transferCategory`: troops, ship-to-ship transfers, anything else) isn't judged by the cargo rules: `appliesCargoRules` is false and nothing about it is rejected here.
-export const stopHandling = (order, ships, shuttleTechnology, share = 1, { version = null, support = null, cargoPoints = null } = {}) => {
+// `ships`: [{ ShipName, ClassName, ShipID, NavalAdminCommandID, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew }]; `order`: { MoveActionID, endpoint } (an endpoint as `colonyEndpoint` gives it); `share`: the part of a full load moved; `support`: the officers' Logistics bonuses (`loadHandlingSupport`), `CLASS_ONLY` for a class plan, null when not read.
+// Returns `seconds` (null when a ship at the stop can't load or its eligibility is not known), `limiting` (the ship that takes longest, null when none has anything to move), `strength` (its loading strength), `breakdown` (that ship's factors as `handlingBreakdown` gives them, with its `crew` share and `seconds`), `estimate` (an officer's bonus at the stop is not known, so the time is counted without it and errs long) with the officers whose bonus `known` applies and `unknown` is not settled, and `eligibility`: { status: 'permitted' | 'blocked' | 'unsupported', category, appliesCargoRules, via, reasons, checked }, `reasons` each { status, code, text, ship, endpoint } naming the responsible ship or endpoint and what is missing. An order that is not a cargo load or unload (`transferCategory`: troops, ship-to-ship transfers, anything else) isn't judged by the cargo rules: `appliesCargoRules` is false and nothing about it is rejected here.
+export const stopHandling = (order, ships, shuttleTechnology, share = 1, { support = null, cargoPoints = null } = {}) => {
   const category = transferCategory(order.MoveActionID, order.DestinationType)
   const fleetComponents = category === 'ship-to-ship' && FLEET_UNLOADS.has(order.MoveActionID)
   const kind = category === 'cargo' || fleetComponents ? LOADS[order.MoveActionID] || UNLOADS[order.MoveActionID] : null
 
   if (!kind) {
-    return { seconds: 0, limiting: null, strength: 0, breakdown: null, estimate: false, known: [], unknown: [], eligibility: { status: 'unsupported', category, appliesCargoRules: false, via: [], reasons: [], checked: 0, version } }
+    return { seconds: 0, limiting: null, strength: 0, breakdown: null, estimate: false, known: [], unknown: [], eligibility: { status: 'unsupported', category, appliesCargoRules: false, via: [], reasons: [], checked: 0 } }
   }
 
   const endpoint = endpointOf(order.endpoint)
@@ -346,7 +332,7 @@ export const stopHandling = (order, ships, shuttleTechnology, share = 1, { versi
     checked += 1
 
     const crew = crewFraction(ship)
-    const verdict = fleetComponents ? { status: crew === null ? 'unsupported' : crew === 0 ? 'blocked' : 'permitted', via: ['ship-to-ship cargo shuttles'], reasons: crew === null || crew === 0 ? [{ status: crew === null ? 'unsupported' : 'blocked', code: 'crew', text: `${name}'s crew is ${crew === null ? 'not in the save' : 'not aboard'}`, ship: name, endpoint: endpoint.place }] : [] } : shipEligibility(ship, endpoint, version)
+    const verdict = fleetComponents ? { status: crew === null ? 'unsupported' : crew === 0 ? 'blocked' : 'permitted', via: ['ship-to-ship cargo shuttles'], reasons: crew === null || crew === 0 ? [{ status: crew === null ? 'unsupported' : 'blocked', code: 'crew', text: `${name}'s crew is ${crew === null ? 'not in the save' : 'not aboard'}`, ship: name, endpoint: endpoint.place }] : [] } : shipEligibility(ship, endpoint)
 
     reasons.push(...verdict.reasons)
 
@@ -356,7 +342,7 @@ export const stopHandling = (order, ships, shuttleTechnology, share = 1, { versi
 
     verdict.via.forEach((source) => via.add(source))
 
-    const gaps = fleetComponents ? [shuttleTechnology > 0 ? null : 'technology', Number.isFinite(ship.ShuttleStrength) ? null : 'bays', ruleSupports('transport.componentFleetTime', version) ? null : 'handling-version', order.TargetCargoSupport === 0 || order.TargetCargoSupport === 1 ? null : 'receiver-support'].filter(Boolean) : strengthGaps(ship, endpoint, shuttleTechnology, version)
+    const gaps = fleetComponents ? [shuttleTechnology > 0 ? null : 'technology', Number.isFinite(ship.ShuttleStrength) ? null : 'bays', order.TargetCargoSupport === 0 || order.TargetCargoSupport === 1 ? null : 'receiver-support'].filter(Boolean) : strengthGaps(ship, endpoint, shuttleTechnology)
 
     if (gaps.length) {
       reasons.push(...gaps.map((gap) => ({ status: 'unsupported', code: gap, text: gap === 'receiver-support' ? 'the receiving fleet\'s cargo shuttle bays or maintenance modules are not read' : GAP_TEXT[gap](name, endpoint.place), ship: name, endpoint: endpoint.place })))
@@ -364,7 +350,7 @@ export const stopHandling = (order, ships, shuttleTechnology, share = 1, { versi
       return
     }
 
-    const breakdown = fleetComponents ? shipTransferBreakdown(ship, order, shuttleTechnology, support) : handlingBreakdown(ship, endpoint, shuttleTechnology, version, support)
+    const breakdown = fleetComponents ? shipTransferBreakdown(ship, order, shuttleTechnology, support) : handlingBreakdown(ship, endpoint, shuttleTechnology, support)
     const shipSeconds = (amount * HANDLING_SECONDS[kind]) / (breakdown.strength * crew)
 
     entries.push(breakdown)
@@ -381,7 +367,7 @@ export const stopHandling = (order, ships, shuttleTechnology, share = 1, { versi
   const status = unique.some((reason) => reason.status === 'blocked') ? 'blocked' : unique.length ? 'unsupported' : 'permitted'
   const merged = mergeFactors(entries.map((entry) => entry.factors))
 
-  return { seconds: unique.length ? null : fleetComponents ? Math.floor(seconds) : seconds, limiting, strength, breakdown: slowest, estimate: merged.some((factor) => factor.state === 'unknown'), known: merged.filter((factor) => factor.state === 'applies'), unknown: merged.filter((factor) => factor.state === 'unknown'), eligibility: { status, category, appliesCargoRules: !fleetComponents, via: [...via], reasons: unique, checked, version } }
+  return { seconds: unique.length ? null : fleetComponents ? Math.floor(seconds) : seconds, limiting, strength, breakdown: slowest, estimate: merged.some((factor) => factor.state === 'unknown'), known: merged.filter((factor) => factor.state === 'applies'), unknown: merged.filter((factor) => factor.state === 'unknown'), eligibility: { status, category, appliesCargoRules: !fleetComponents, via: [...via], reasons: unique, checked } }
 }
 
 // Whether a fleet can transit an unstabilised jump point on its own: each group of its ships (military engines and commercial engines, ships in a hangar left out) needs a jump drive in the group that is rated for the group's largest ship. Commercial ships count commercial jump drives too; military ships don't. Ships are [{ Size, MilitaryEngines, Drive, AnyDrive, MothershipID }], `Drive` the best ordinary jump drive of the class and `AnyDrive` the best of any kind, as ship sizes.
@@ -482,16 +468,16 @@ export const freightRunProblem = (ships, { origin, destination }) => {
   return problemAt(origin, false) || problemAt(destination, true)
 }
 
-// One group of ships (one class in one fleet) on a route of `km` one way: the round trip is 2 x km at top speed plus loading cargo and colonists at the origin and unloading them at the destination, each stop taking the slowest ship's time (`stopHandling`); `colonists: false` times the cargo alone. Ships are [{ ShipName, ClassName, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity }], the first one standing for the group's speed and fuel. `endpoints`: { origin, destination }, each a `colonyEndpoint` or `bareEndpoint`. `version`: the formula version (`loadFormulaVersion`), null when the save's is not known.
+// One group of ships (one class in one fleet) on a route of `km` one way: the round trip is 2 x km at top speed plus loading cargo and colonists at the origin and unloading them at the destination, each stop taking the slowest ship's time (`stopHandling`); `colonists: false` times the cargo alone. Ships are [{ ShipName, ClassName, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity }], the first one standing for the group's speed and fuel. `endpoints`: { origin, destination }, each a `colonyEndpoint` or `bareEndpoint`.
 // `timing` (`fleetTimingOf` of utilities/route-time.js with the route's `steps`): the fleet's crew, which adds the waits for the jump shock to the cycle; `jumps` is the transits one way of a class timed alone, which the result then names as left out.
 // `service` ({ origin, destination } in seconds, none by default): the time a refuelling at each end takes, which joins the stop's own handling in the cycle and in the trip's time; `serviceSeconds` and `service` are returned, and `handlingSeconds` stays the loading and unloading alone.
-// Returns `status`: 'ok', 'blocked' (a ship can't load or unload, `problems` says which ship and where), 'unknown' (a needed input is missing or the landing rule is not verified for the version: `problems` says which), 'immobile' (the class has no speed), 'range' (the round trip needs more fuel than the tank holds) or 'none' (nothing to time); `problems`, each { where, status: 'blocked' | 'unsupported', code, text }; `stops`, each stop's `where`, `seconds`, `limiting` ship, its `strength` and `via` (what lets the ships load there); `limiting`, the longest stop's { where, ship, strength } (null when nothing is moved); and the times and fuel, null where they cannot be given: a trip that cannot run has no time of its own.
-export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists = true, version = null, support = null, timing = null, jumps = 0, service = NO_SERVICE, freightOrders = null } = {}) => {
+// Returns `status`: 'ok', 'blocked' (a ship can't load or unload, `problems` says which ship and where), 'unknown' (a needed input is missing: `problems` says which), 'immobile' (the class has no speed), 'range' (the round trip needs more fuel than the tank holds) or 'none' (nothing to time); `problems`, each { where, status: 'blocked' | 'unsupported', code, text }; `stops`, each stop's `where`, `seconds`, `limiting` ship, its `strength` and `via` (what lets the ships load there); `limiting`, the longest stop's { where, ship, strength } (null when nothing is moved); and the times and fuel, null where they cannot be given: a trip that cannot run has no time of its own.
+export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists = true, support = null, timing = null, jumps = 0, service = NO_SERVICE, freightOrders = null } = {}) => {
   const [shipClass] = ships
   // A single-hull manifest supplies the points each order times, with each timer truncated before the next order starts.
   const orders = freightOrders ? [...freightOrders.load.map((points) => ({ where: 'origin', order: LOAD_CARGO, points })), ...freightOrders.unload.map((points) => ({ where: 'destination', order: UNLOAD_CARGO, points }))] : STOPS.filter((stop) => colonists || !stop.colonists)
   const stops = orders.map((stop) => {
-    const result = stopHandling({ MoveActionID: stop.order, endpoint: endpoints[stop.where] }, ships, shuttleTechnology, 1, { version, support, cargoPoints: stop.points })
+    const result = stopHandling({ MoveActionID: stop.order, endpoint: endpoints[stop.where] }, ships, shuttleTechnology, 1, { support, cargoPoints: stop.points })
 
     return { ...stop, ...result, seconds: freightOrders && result.seconds !== null ? Math.trunc(result.seconds) : result.seconds }
   })
@@ -515,7 +501,6 @@ export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists =
   return {
     status,
     problems: [...problems, ...timingProblems],
-    versionSupported: loadingRulesHold(version),
     stops: stops.map(({ where, colonists: moves, seconds, limiting, strength, breakdown, estimate, known, unknown, eligibility }) => ({ where, kind: moves ? 'colonists' : 'cargo', seconds, limiting, strength, breakdown, estimate, known, unknown, via: eligibility.via })),
     limiting: slowest ? { where: slowest.where, ship: slowest.limiting, strength: slowest.strength } : null,
     estimate: merged.some((factor) => factor.state === 'unknown'),
@@ -549,7 +534,7 @@ export const tripResult = (trip) => {
     const { inputs, assumptions } = bonusProvenance(trip)
     const unwaited = trip.jumps > 0 && !trip.waitCounted
 
-    return ofRule({ rule: 'transport.roundTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs: unwaited ? { present: inputs.present, missing: [...inputs.missing, 'the crew of the ships, which the wait after each jump needs'] } : inputs, assumptions: joinAssumptions(trip.versionSupported ? [] : UNVERIFIED_VERSION, assumptions, unwaited ? 'the time is the least the cycle takes: the waits for the jump shock are not added' : []) })
+    return ofRule({ rule: 'transport.roundTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs: unwaited ? { present: inputs.present, missing: [...inputs.missing, 'the crew of the ships, which the wait after each jump needs'] } : inputs, assumptions: joinAssumptions(assumptions, unwaited ? 'the time is the least the cycle takes: the waits for the jump shock are not added' : []) })
   }
 
   return null

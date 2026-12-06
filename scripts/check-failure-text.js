@@ -446,7 +446,7 @@ const statementsOf = async (sources) => {
         const committed = []
         const database = failing(error)
 
-        await actions.retry({ commit: (...args) => committed.push(args), rootState: { database, freshness: { generation: 1 } } })
+        await actions.retry({ commit: (...args) => committed.push(args), getters: { refused: false }, rootState: { database, freshness: { generation: 1 } } })
 
         const failed = committed.find(([mutation]) => mutation === 'failed')
         if (!failed) {

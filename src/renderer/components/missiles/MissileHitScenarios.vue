@@ -155,7 +155,7 @@
 import countFormat from '../../mixins/count-format'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { sortRows } from '../../utilities/designed-tech'
-import { HIT_RULES, entered, jammerCurve, proposedMissile, savedMissile, scenarioRows, speedCurve, targetSpeedForChance, versionLimit } from '../../utilities/missile-hit'
+import { HIT_RULES, entered, jammerCurve, proposedMissile, savedMissile, scenarioRows, speedCurve, targetSpeedForChance } from '../../utilities/missile-hit'
 import { isAvailable, unavailable, valueOrNull } from '../../utilities/provenance'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpMarker from '../help/HelpMarker.vue'
@@ -191,7 +191,7 @@ const need = (value, test, message) => {
   return number !== null && test(number) ? '' : message
 }
 
-// The hit chance panel of the Designed page's missile category: the missiles of `missiles` (the page's shown designs) and one proposed missile, each against a target speed, missile jammer and tactical modifier entered here, with the curves of one missile. The figures come from utilities/missile-hit.js; `version` is the save's formula version.
+// The hit chance panel compares the shown designs and one proposed missile against the same target, jammer and tactical modifier.
 export default {
   name: 'MissileHitScenarios',
   components: { HelpMarker, HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
@@ -209,10 +209,6 @@ export default {
     missiles: {
       type: Array,
       required: true,
-    },
-    version: {
-      type: String,
-      default: null,
     },
   },
   data() {
@@ -252,11 +248,7 @@ export default {
       const jammer = this.errors.jammer ? 'no valid jammer strength' : `a target missile jammer of ${this.count(entered(this.hitJammer), 2)}`
       const modifier = this.errors.modifier ? 'no valid tactical modifier' : `a tactical modifier of ${this.count(entered(this.hitModifier), 2)}, entered here and not read from the save`
 
-      return `Results assume ${this.targetText}, ${jammer} and ${modifier}. A figure with no valid input shows a dash, never 0.${this.versionNote ? ` ${this.versionNote}.` : ''}`
-    },
-
-    versionNote() {
-      return versionLimit(this.version)
+      return `Results assume ${this.targetText}, ${jammer} and ${modifier}. A figure with no valid input shows a dash, never 0.`
     },
 
     proposed() {
@@ -268,7 +260,7 @@ export default {
     },
 
     scenario() {
-      return { targetSpeed: this.hitTargetSpeed, jammer: this.hitJammer, modifier: this.hitModifier, version: this.version }
+      return { targetSpeed: this.hitTargetSpeed, jammer: this.hitJammer, modifier: this.hitModifier }
     },
 
     rows() {
@@ -295,7 +287,7 @@ export default {
     tiles() {
       const { focus } = this
       const speedTile = (label, chance, note) => {
-        const result = targetSpeedForChance({ missile: focus, chance, jammer: this.hitJammer, modifier: this.hitModifier, version: this.version })
+        const result = targetSpeedForChance({ missile: focus, chance, jammer: this.hitJammer, modifier: this.hitModifier })
 
         return { label, value: isAvailable(result) ? `${this.count(result.value)} km/s` : '—', note, result }
       }

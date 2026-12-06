@@ -42,6 +42,7 @@ const PLANTED = Object.freeze([143, 211, 233, 373, 374, 375, 376, 377, 378, 379,
 const PLANTED_PREFIX = 'Event catalogue: '
 const FIELDS = Object.freeze(['IncrementID', 'GameID', 'RaceID', 'SMOnly', 'Time', 'EventType', 'MessageText', 'SystemID', 'Xcor', 'Ycor', 'IDType', 'PopulationID'])
 const PLANTED_INCREMENT = 999999
+const UNCATALOGUED = [[990101, 'Uncatalogued scout report'], [990102, 'Uncatalogued station report']]
 
 // The events the line split, every type each became, and the icon the release/2.7 branch drew for the one event (release/2.7 src/renderer/utilities/event-icons.js): the one alien ship became hostile, neutral, friendly and allied; the one civilian mining colony became the colony and its update; the one mineral exhausted became the mineral and all minerals. The line's IDs and names are held against `.github/exports/DIM_EventType.csv`, the icon against this table rather than the module's own mapping, so a mapping that does not keep the old icon fails here even when the module and its reader agree.
 const SPLITS = Object.freeze([
@@ -155,8 +156,10 @@ const makeSave = async () => {
   try {
     const tip = (await all(handle, 'select max(Time) as tip from FCT_GameLog where GameID = ?', [PLAYED.gameId]))[0].tip || 0
 
-    for (const [index, type] of PLANTED.entries()) {
-      const values = [PLANTED_INCREMENT, PLAYED.gameId, PLAYED.raceId, 0, Number(tip) + 1000 + index, type, `${PLANTED_PREFIX}${type}`, 0, 0, 0, 0, 0]
+    const events = [...PLANTED.map((type) => [type, `${PLANTED_PREFIX}${type}`]), ...UNCATALOGUED]
+
+    for (const [index, [type, message]] of events.entries()) {
+      const values = [PLANTED_INCREMENT, PLAYED.gameId, PLAYED.raceId, 0, Number(tip) + 1000 + index, type, message, 0, 0, 0, 0, 0]
 
       await run(handle, `insert into FCT_GameLog (${FIELDS.join(', ')}) values (${FIELDS.map(() => '?').join(', ')})`, values)
     }
@@ -246,6 +249,28 @@ const CHECKS = [
           assert.equal(row.TypeName, named.get(type), `type ${type} is named ${row.TypeName}`)
           assert.ok(opened.vm.eventIcons[type], `type ${type} is drawn with no icon`)
         })
+      } finally {
+        await opened.close()
+      }
+    },
+  },
+  {
+    name: 'events whose type rows are missing keep their messages and distinct original type IDs',
+    run: async ({ pageOptions, save }) => {
+      const names = await namesOf(save.file)
+      const opened = await openPage(save.file, pageOptions, save.startYear)
+
+      try {
+        for (const [type, message] of UNCATALOGUED) {
+          assert.ok(!names.has(type), `type ${type} unexpectedly has a catalogue definition`)
+          const events = opened.vm.logEvents.filter((row) => row.MessageText === message)
+
+          assert.deepEqual(events.map((row) => row.EventType), [type], 'the event must keep its own identity in the list')
+          const [event] = events
+
+          assert.deepEqual(String(event.TypeName).match(/\d+/g), [String(type)], 'the fallback type name must carry the unresolved type ID')
+          assert.ok(!event.Customized, 'an unmatched event must not acquire another type’s settings')
+        }
       } finally {
         await opened.close()
       }

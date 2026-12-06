@@ -259,8 +259,8 @@ import { tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, isKnownNumber, rangeFigure, rangeText as measureRange } from '../utilities/math'
 import { MINERALS } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
-import { GFCC_INSTALLATION, boxLineShown, boxLines, categoryOf, completionBins, componentCredit, creditLines, finishDays, flagOf, freeCapacity, idleFacilities, industryFigures, industryUsage, jobStatus, prepareForecast, queuedRemaining, queuedResearch, researchRate, shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, shortageOf, sortNullLast, taskUseComponents, terraformFinish, totalOf, trainingCapacity, trainingRate, trainingUsage, undecidedStarts, unknownKindCapacity } from '../utilities/production'
-import { DEVELOPMENT_ITEMS, PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, isDevelopmentType, loadedProject } from '../utilities/production-types'
+import { GFCC_INSTALLATION, boxLineShown, boxLines, categoryOf, completionBins, componentCredit, creditLines, finishDays, freeCapacity, idleFacilities, industryFigures, industryUsage, jobStatus, prepareForecast, queuedRemaining, queuedResearch, researchRate, shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, shortageOf, sortNullLast, taskUseComponents, terraformFinish, totalOf, trainingCapacity, trainingRate, trainingUsage } from '../utilities/production'
+import { PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, capacityKind, isDevelopmentType, loadedProject } from '../utilities/production-types'
 import { describeResultRuns, describeRuleRuns, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
 import { REFIT_TASK_TYPES } from '../utilities/refits'
 import { fieldBonuses, loadResearchConstructs } from '../utilities/research'
@@ -289,9 +289,6 @@ const INPUT_LABELS = {
 }
 
 const SECONDS_PER_DAY = 86400
-
-// The commander bonus ID of the research rate: a figure that rests on it is not given when the save's lookup row for it is not confirmed (`blockedBonuses`). The terraforming bonus is gated inside `loadTerraformSources`.
-const RESEARCH_BONUS = 3
 
 // Kinds of work, each with a fixed slot of the chart palette; short of minerals has the last.
 const TYPES = [
@@ -484,7 +481,7 @@ export default {
       const { projects, queues, bonuses } = this.researches
 
       return projects.flatMap((project) => {
-        const paused = flagOf(project.Paused)
+        const paused = Boolean(project.Paused)
         const rate = researchRate(project, bonuses)
         const finish = finishDays({ rule: 'production.researchFinish', rate, remaining: project.RemainingProduction, remainingName: 'the project\'s remaining research points', paused })
         const labs = `${this.count(project.Facilities)} ${project.Facilities === 1 ? 'lab' : 'labs'}`
@@ -534,7 +531,6 @@ export default {
 
     industryJobs() {
       const groups = {}
-      const undecided = undecidedStarts(this.industry)
 
       this.industry.forEach((project) => {
         const key = `${project.PopulationID}-${categoryOf(project.ProductionType)}`
@@ -561,10 +557,10 @@ export default {
 
       return Object.values(groups).flatMap((group) => {
         const { PopulationID, ProductionType } = group[0]
-        const category = categoryOf(ProductionType)
-        const capacity = category === 'unknown' ? unknownKindCapacity() : this.populationCapacityResult(PopulationID, category)
+        const category = capacityKind(ProductionType)
+        const capacity = this.populationCapacityResult(PopulationID, category)
         const forecasting = pending.has(PopulationID)
-        const figures = forecasts[PopulationID] ? null : industryFigures(group, capacity, undecided[PopulationID])
+        const figures = forecasts[PopulationID] ? null : industryFigures(group, capacity)
         const anyBuilding = isAvailable(capacity) && capacity.value > 0 && group.some((project) => !project.Queue && !project.Paused)
         const pausedAhead = group.some((project) => !project.Queue && project.Paused)
 
@@ -574,8 +570,8 @@ export default {
           // A spied NPR builds from its capital's stock.
           const { shortage, covers, unknown } = planned ? { shortage: planned.shortage, covers: planned.covers, unknown: [] } : (this.RaceNPR || forecasting) ? { shortage: null, covers: null, unknown: [] } : shortageOf(project)
           let { finish } = planned || figures[index]
-          const paused = flagOf(project.Paused)
-          const queued = Number.isFinite(project.Queue) && project.Queue > 0
+          const paused = Boolean(project.Paused)
+          const queued = project.Queue > 0
           let status
 
           if (forecasting && (queued || paused !== true)) {
@@ -589,8 +585,6 @@ export default {
             }
           } else if (paused === true) {
             status = { id: 'paused', label: 'Paused' }
-          } else if (!Number.isFinite(project.Queue) || paused === null) {
-            status = { id: 'unknown', label: 'Not known', note: 'Whether the project is queued or paused is not in the save' }
           } else if (!isAvailable(rate)) {
             status = { id: 'unknown', label: 'Not known', note: `Missing ${rate.inputs.missing.join(', ')}` }
           } else if (!(rate.value > 0)) {
@@ -601,7 +595,7 @@ export default {
             status = {
               id: 'short',
               label: `Short of ${shortage.name}`,
-              note: planned ? this.plannedShortNote(project, planned) : `The stock covers ${this.units(shortage.covered)} of ${this.units(project.Amount)}${Number.isFinite(project.ProdPerUnit) ? `, about ${this.duration((shortage.covered * project.ProdPerUnit / rate.value) * 365)}` : ''}${supplied !== null ? `, and with all the stock it needs it would finish in ${this.duration(supplied)}` : ''}`,
+              note: planned ? this.plannedShortNote(project, planned) : `The stock covers ${this.units(shortage.covered)} of ${this.units(project.Amount)}, about ${this.duration((shortage.covered * project.ProdPerUnit / rate.value) * 365)}${supplied !== null ? `, and with all the stock it needs it would finish in ${this.duration(supplied)}` : ''}`,
             }
 
             if (!planned) {
@@ -626,7 +620,7 @@ export default {
             rate,
             finish,
             rateText: this.rateText(rate, this.bp, 'BP/yr'),
-            rateNote: category === 'unknown' ? 'Production type not known' : isKnownNumber(project.Percentage) ? `${this.count(project.Percentage, 1)}% of ${CAPACITY_WORDS[category]}` : `Share of ${CAPACITY_WORDS[category]} not known`,
+            rateNote: `${this.count(project.Percentage, 1)}% of ${CAPACITY_WORDS[category]}`,
             amount: project.Amount,
             queued,
             shortage,
@@ -644,7 +638,7 @@ export default {
     shipJobs() {
       return this.ships.map((ship) => {
         const modifiers = this.populationProductionModifiers[ship.PopulationID]
-        const paused = flagOf(ship.Paused)
+        const paused = Boolean(ship.Paused)
         const rate = shipRate(modifiers, ship)
         const finish = shipTaskFinish({ rate, task: { remaining: ship.RemainingProduction, totalBP: ship.TotalBP, hulls: ship.Hulls }, paused })
 
@@ -689,7 +683,7 @@ export default {
           rateText: this.rateText(rate, this.bp, 'BP/yr'),
           rateNote: 'Modification rate',
           approx: shipyard.UpgradeTaskType === 8,
-          status: jobStatus({ paused: flagOf(shipyard.Paused), stalled: { label: 'No capacity' }, finish }),
+          status: jobStatus({ paused: Boolean(shipyard.Paused), stalled: { label: 'No capacity' }, finish }),
         })
       })
     },
@@ -725,14 +719,14 @@ export default {
         const rate = breakdown.rate
         const finish = terraformFinish(modifiers, { ...terraform, Gravity: colonies[terraform.PopulationID].gravity }, rate)
         const waterOnSurface = terraform.GasName === 'Water Vapour' && terraform.HydroID === 3
-        const adding = flagOf(terraform.TerraformStatus)
+        const adding = Boolean(terraform.TerraformStatus)
         const status = jobStatus({ paused: false, rate, stalled: { label: 'No capacity' } })
 
         return this.job({
           key: `terraforming-${terraform.PopulationID}`,
           type: 'terraforming',
           PopulationID: terraform.PopulationID,
-          name: adding && terraform.MaxAtm === 0 ? `${terraform.GasName || 'Unknown gas'} without a stop target` : `${terraform.GasName || 'Unknown gas'} to ${isKnownNumber(terraform.MaxAtm) ? terraform.MaxAtm : UNKNOWN_TEXT} atm`,
+          name: adding && terraform.MaxAtm === 0 ? `${terraform.GasName || 'Unknown gas'} without a stop target` : `${terraform.GasName || 'Unknown gas'} to ${terraform.MaxAtm} atm`,
           detail: waterOnSurface ? `Hydrographic extent ${this.count(terraform.HydroExt, 1)}%` : '',
           rate,
           finish,
@@ -997,13 +991,8 @@ export default {
       }
     },
 
-    // The line under a development project: its item, cost and minerals, or that the save's tables for the item were not read.
     developmentLine(project) {
-      if (this.developments.unread.includes(project.ProductionType)) {
-        return `Develops a ${DEVELOPMENT_ITEMS[project.ProductionType]}: the item and its development cost are not in the save's tables`
-      }
-
-      return developmentTerms(project, this.developments.items[project.ID], this.count)
+      return developmentTerms(project, this.developments[project.ID], this.count)
     },
 
     // The lines under a Light Naval or Space Station job: what the components in stock took off the project when it was made, told from its stored cost and minerals against its class (`componentCredit`) and worded by `creditLines`; none for another type. The box line carries the box rule's own result, which is unavailable: the stored cost never shows that the box was ticked.
@@ -1144,7 +1133,7 @@ export default {
     gfccCount(populationId) {
       const facilities = this.facilitiesByColony[populationId]
 
-      return facilities && isKnownNumber(facilities.TrainingFacilities) ? Math.floor(facilities.TrainingFacilities) : null
+      return facilities ? Math.floor(facilities.TrainingFacilities) : null
     },
 
     // A job's rate with its unit, a dash while the rate is not known.
@@ -1160,11 +1149,10 @@ export default {
           return []
         }
 
-        // A colony's count is not known while any installation row lacks its amount or value, a project's or yard's while any row lacks the figure; a colony with none of them has 0.
-        const installed = (value) => `(select case when sum(FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.${value} is null) > 0 then null else coalesce(sum(case when DIM_PlanetaryInstallation.${value} > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.${value} end), 0) end from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID)`
-        const training = `(select case when sum(FCT_PopulationInstallations.PlanetaryInstallationID is null or (FCT_PopulationInstallations.PlanetaryInstallationID = ${GFCC_INSTALLATION} and FCT_PopulationInstallations.Amount is null)) > 0 then null else coalesce(sum(case when FCT_PopulationInstallations.PlanetaryInstallationID = ${GFCC_INSTALLATION} then FCT_PopulationInstallations.Amount else 0 end), 0) end from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID)`
+        const installed = (value) => `(select case when sum(DIM_PlanetaryInstallation.${value} is null) > 0 then null else coalesce(sum(case when DIM_PlanetaryInstallation.${value} > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.${value} end), 0) end from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID)`
+        const training = `(select coalesce(sum(FCT_PopulationInstallations.Amount), 0) from FCT_PopulationInstallations where FCT_PopulationInstallations.PlanetaryInstallationID = ${GFCC_INSTALLATION} and FCT_PopulationInstallations.PopID = FCT_Population.PopulationID)`
 
-        const [rows] = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, ${installed('ResearchValue')} as ResearchFacilities, (select case when count(*) = count(FCT_ResearchProject.Facilities) then coalesce(sum(FCT_ResearchProject.Facilities), 0) end from FCT_ResearchProject where FCT_ResearchProject.PopulationID = FCT_Population.PopulationID and FCT_ResearchProject.RaceID = ${this.RaceID}) as ResearchFacilitiesUsed, ${training} as TrainingFacilities, (select case when count(*) = count(FCT_Shipyard.Slipways) then coalesce(sum(FCT_Shipyard.Slipways), 0) end from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.RaceID = ${this.RaceID}) as Slipways, (select case when count(*) = count(FCT_Shipyard.Slipways) then coalesce(sum(min(FCT_Shipyard.Slipways, (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID))), 0) end from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.RaceID = ${this.RaceID}) as SlipwaysUsed, (select count(*) from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.RaceID = ${this.RaceID}) as Shipyards from FCT_Population where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`)
+        const [rows] = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, ${installed('ResearchValue')} as ResearchFacilities, (select coalesce(sum(FCT_ResearchProject.Facilities), 0) from FCT_ResearchProject where FCT_ResearchProject.PopulationID = FCT_Population.PopulationID and FCT_ResearchProject.RaceID = ${this.RaceID}) as ResearchFacilitiesUsed, ${training} as TrainingFacilities, (select coalesce(sum(FCT_Shipyard.Slipways), 0) from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.RaceID = ${this.RaceID}) as Slipways, (select coalesce(sum(min(FCT_Shipyard.Slipways, (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID))), 0) from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.RaceID = ${this.RaceID}) as SlipwaysUsed, (select count(*) from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.RaceID = ${this.RaceID}) as Shipyards from FCT_Population where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`)
 
         return rows
       }),
@@ -1172,8 +1160,6 @@ export default {
     },
     researches: {
       get: tracked('researches', async function () {
-        const blocked = this.blockedBonuses
-
         if (!this.database || !this.GameID || !this.RaceID) {
           return { projects: [], queues: [], bonuses: {} }
         }
@@ -1181,11 +1167,10 @@ export default {
         const [queues] = await this.database.query(`select FCT_ResearchQueue.CurrentProjectID, FCT_ResearchQueue.ResearchOrder, FCT_ResearchQueue.TechSystemID, FCT_TechSystem.Name, FCT_TechSystem.DevelopCost, case when exists (select 1 from FCT_PausedResearch where FCT_PausedResearch.TechSystemID = FCT_ResearchQueue.TechSystemID and FCT_PausedResearch.GameID = ${this.GameID} and FCT_PausedResearch.RaceID = ${this.RaceID}) then (select FCT_PausedResearch.PointsAccumulated from FCT_PausedResearch where FCT_PausedResearch.TechSystemID = FCT_ResearchQueue.TechSystemID and FCT_PausedResearch.GameID = ${this.GameID} and FCT_PausedResearch.RaceID = ${this.RaceID}) else 0 end as Saved, DIM_TechType.FieldID as ProjectField from FCT_ResearchQueue inner join FCT_ResearchProject on FCT_ResearchProject.ProjectID = FCT_ResearchQueue.CurrentProjectID and FCT_ResearchProject.RaceID = ${this.RaceID} left join FCT_TechSystem on FCT_ResearchQueue.TechSystemID = FCT_TechSystem.TechSystemID left join DIM_TechType on DIM_TechType.TechTypeID = FCT_TechSystem.TechTypeID where FCT_ResearchQueue.GameID = ${this.GameID}`)
 
         // Only an absent percentage bonus row supplies the neutral multiplier; a present NULL stays unknown. No scientist retains the disclosed planner assumption, and an absent or nonmatching local construct is neutral.
-        const [projects] = await this.database.query(`select FCT_ResearchProject.ProjectID as ID, FCT_Population.PopName, FCT_Population.PopulationID, FCT_ResearchProject.TechID as TechSystemID, FCT_TechSystem.Name, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResearchPointsRequired as RemainingProduction, FCT_ResearchProject.Pause as Paused, FCT_Species.ResearchRateModifier, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, case when VIR_ResearchBonus.CommandID is null then 1 else VIR_ResearchBonus.CommanderBonus end as CommanderBonus, VIR_ResearchBonus.CommanderField, VIR_ResearchBonus.CommandID as ScientistCommandID, FCT_ResearchProject.ResSpecID as ProjectField, FCT_AncientConstruct.AncientConstructID as AnomalyID, FCT_AncientConstruct.ResearchField as AnomalyField, FCT_AncientConstruct.ResearchBonus as AnomalyBonus, case when VIR_ResearchBonus.CommandID is null then 1 when VIR_ResearchBonus.CommanderField = FCT_ResearchProject.ResSpecID then VIR_ResearchBonus.CommanderBonus * 4 - 3 else VIR_ResearchBonus.CommanderBonus end as ActualCommanderResearchBonus, case when FCT_AncientConstruct.ResearchField = FCT_ResearchProject.ResSpecID then FCT_AncientConstruct.ResearchBonus else 1 end as ActualAnomalyBonus from FCT_ResearchProject left join FCT_Population on FCT_Population.PopulationID = FCT_ResearchProject.PopulationID left join FCT_TechSystem on FCT_ResearchProject.TechID = FCT_TechSystem.TechSystemID left join (select FCT_Commander.CommandID, case when FCT_CommanderBonuses.CommanderID is null then 1 else FCT_CommanderBonuses.BonusValue end as CommanderBonus, FCT_Commander.ResSpecID as CommanderField from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.BonusID = 3 and FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommanderType in (3,4) and FCT_Commander.CommandType = 7 and FCT_Commander.CommandID <> 0) as VIR_ResearchBonus on VIR_ResearchBonus.CommandID = FCT_ResearchProject.ProjectID left join FCT_SystemBody on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_AncientConstruct on FCT_SystemBody.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_AncientConstruct.GameID = FCT_ResearchProject.GameID left join FCT_Race on FCT_Race.RaceID = FCT_ResearchProject.RaceID left join FCT_Game on FCT_Game.GameID = FCT_ResearchProject.GameID left join FCT_Species on FCT_Species.SpeciesID = FCT_Population.SpeciesID left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus where FCT_ResearchProject.GameID = ${this.GameID} and FCT_ResearchProject.RaceID = ${this.RaceID}`)
+        const [projects] = await this.database.query(`select FCT_ResearchProject.ProjectID as ID, FCT_Population.PopName, FCT_Population.PopulationID, FCT_ResearchProject.TechID as TechSystemID, FCT_TechSystem.Name, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResearchPointsRequired as RemainingProduction, FCT_ResearchProject.Pause as Paused, FCT_Species.ResearchRateModifier, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, case when VIR_ResearchBonus.CommandID is null then 1 else VIR_ResearchBonus.CommanderBonus end as CommanderBonus, VIR_ResearchBonus.CommanderField, VIR_ResearchBonus.CommandID as ScientistCommandID, FCT_ResearchProject.ResSpecID as ProjectField, FCT_AncientConstruct.ResearchField as AnomalyField, FCT_AncientConstruct.ResearchBonus as AnomalyBonus, case when VIR_ResearchBonus.CommandID is null then 1 when VIR_ResearchBonus.CommanderField = FCT_ResearchProject.ResSpecID then VIR_ResearchBonus.CommanderBonus * 4 - 3 else VIR_ResearchBonus.CommanderBonus end as ActualCommanderResearchBonus, case when FCT_AncientConstruct.ResearchField = FCT_ResearchProject.ResSpecID then FCT_AncientConstruct.ResearchBonus else 1 end as ActualAnomalyBonus from FCT_ResearchProject left join FCT_Population on FCT_Population.PopulationID = FCT_ResearchProject.PopulationID left join FCT_TechSystem on FCT_ResearchProject.TechID = FCT_TechSystem.TechSystemID left join (select FCT_Commander.CommandID, case when FCT_CommanderBonuses.CommanderID is null then 1 else FCT_CommanderBonuses.BonusValue end as CommanderBonus, FCT_Commander.ResSpecID as CommanderField from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.BonusID = 3 and FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommanderType in (3,4) and FCT_Commander.CommandType = 7 and FCT_Commander.CommandID <> 0) as VIR_ResearchBonus on VIR_ResearchBonus.CommandID = FCT_ResearchProject.ProjectID left join FCT_SystemBody on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_AncientConstruct on FCT_SystemBody.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_AncientConstruct.GameID = FCT_ResearchProject.GameID left join FCT_Race on FCT_Race.RaceID = FCT_ResearchProject.RaceID left join FCT_Game on FCT_Game.GameID = FCT_ResearchProject.GameID left join FCT_Species on FCT_Species.SpeciesID = FCT_Population.SpeciesID left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus where FCT_ResearchProject.GameID = ${this.GameID} and FCT_ResearchProject.RaceID = ${this.RaceID}`)
         const bonuses = fieldBonuses(await loadResearchConstructs(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
 
-        // A project with a scientist has the figure of the Research bonus the save's lookup row does not confirm left unknown, never read as no bonus.
-        return { projects: blocked.has(RESEARCH_BONUS) ? projects.map((project) => (project.ScientistCommandID === null ? project : { ...project, CommanderBonus: null, ActualCommanderResearchBonus: null })) : projects, queues, bonuses }
+        return { projects, queues, bonuses }
       }),
       default: { projects: [], queues: [], bonuses: {} },
     },
@@ -1248,9 +1233,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/production')
-
-        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial', ranks, blocked })
+        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial' })
       }),
       default: {},
     },
@@ -1261,7 +1244,7 @@ export default {
           return []
         }
 
-        const [terraforms] = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_SystemBody.SystemBodyID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBody.BodyTypeID, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_SystemBody.HydroID, FCT_SystemBody.HydroExt, FCT_SystemBody.AtmosPress, FCT_SystemBody.Radius, FCT_SystemBody.Gravity, FCT_SystemBody.SurfaceTemp, FCT_SystemBody.Albedo, FCT_SystemBody.DustLevel, FCT_SystemBody.DistanceToParent, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.Eccentricity, FCT_SystemBody.Year, VIR_Parent.DistanceToParent as ParentDistanceToParent, VIR_Parent.OrbitalDistance as ParentOrbitalDistance, VIR_Parent.Eccentricity as ParentEccentricity, VIR_Parent.Year as ParentYear, FCT_Star.Luminosity as StarLuminosity, FCT_Population.TerraformStatus, DIM_Gases.Name as GasName, FCT_Population.MaxAtm, FCT_AtmosphericGas.GasAtm, case when FCT_AtmosphericGas.GasAtm is null and FCT_AtmosphericGas.AtmosGasID is not null then 1 else 0 end as GasAtmUnknown from FCT_Population left join FCT_SystemBody on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_SystemBody as VIR_Parent on VIR_Parent.SystemBodyID = FCT_SystemBody.ParentBodyID and FCT_SystemBody.ParentBodyType = 1 left join FCT_SystemBodyName on FCT_SystemBody.SystemBodyID = FCT_SystemBodyName.SystemBodyID and FCT_Population.RaceID = FCT_SystemBodyName.RaceID left join FCT_RaceSysSurvey on FCT_Population.SystemID = FCT_RaceSysSurvey.SystemID and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID left join FCT_Star on FCT_SystemBody.StarID = FCT_Star.StarID left join DIM_Gases on FCT_Population.TerraformingGasID = DIM_Gases.GasID left join FCT_AtmosphericGas on FCT_Population.SystemBodyID = FCT_AtmosphericGas.SystemBodyID and FCT_Population.TerraformingGasID = FCT_AtmosphericGas.AtmosGasID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID} and FCT_Population.TerraformingGasID != 0`)
+        const [terraforms] = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_SystemBody.SystemBodyID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBody.BodyTypeID, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_SystemBody.HydroID, FCT_SystemBody.HydroExt, FCT_SystemBody.AtmosPress, FCT_SystemBody.Radius, FCT_SystemBody.Gravity, FCT_SystemBody.SurfaceTemp, FCT_SystemBody.Albedo, FCT_SystemBody.DustLevel, FCT_SystemBody.DistanceToParent, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.Eccentricity, FCT_SystemBody.Year, VIR_Parent.DistanceToParent as ParentDistanceToParent, VIR_Parent.OrbitalDistance as ParentOrbitalDistance, VIR_Parent.Eccentricity as ParentEccentricity, VIR_Parent.Year as ParentYear, FCT_Star.Luminosity as StarLuminosity, FCT_Population.TerraformStatus, DIM_Gases.Name as GasName, FCT_Population.MaxAtm, FCT_AtmosphericGas.GasAtm from FCT_Population left join FCT_SystemBody on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_SystemBody as VIR_Parent on VIR_Parent.SystemBodyID = FCT_SystemBody.ParentBodyID and FCT_SystemBody.ParentBodyType = 1 left join FCT_SystemBodyName on FCT_SystemBody.SystemBodyID = FCT_SystemBodyName.SystemBodyID and FCT_Population.RaceID = FCT_SystemBodyName.RaceID left join FCT_RaceSysSurvey on FCT_Population.SystemID = FCT_RaceSysSurvey.SystemID and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID left join FCT_Star on FCT_SystemBody.StarID = FCT_Star.StarID left join DIM_Gases on FCT_Population.TerraformingGasID = DIM_Gases.GasID left join FCT_AtmosphericGas on FCT_Population.SystemBodyID = FCT_AtmosphericGas.SystemBodyID and FCT_Population.TerraformingGasID = FCT_AtmosphericGas.AtmosGasID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID} and FCT_Population.TerraformingGasID != 0`)
 
         if (terraforms.some((row) => row.GasName === 'Water Vapour')) {
           const [gases] = await this.database.query(`select FCT_AtmosphericGas.SystemBodyID, FCT_AtmosphericGas.AtmosGasID, FCT_AtmosphericGas.GasAtm, FCT_AtmosphericGas.FrozenOut, DIM_Gases.FreezingPoint, DIM_Gases.GHGas, DIM_Gases.AntiGHGas from FCT_AtmosphericGas left join DIM_Gases on DIM_Gases.GasID = FCT_AtmosphericGas.AtmosGasID where FCT_AtmosphericGas.GameID = ${this.GameID} and exists (select 1 from FCT_Population where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID} and FCT_Population.SystemBodyID = FCT_AtmosphericGas.SystemBodyID and FCT_Population.TerraformingGasID = 5)`)
@@ -1294,7 +1277,7 @@ export default {
           return NO_TERRAFORM_SOURCES
         }
 
-        return await loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID, blocked: this.blockedBonuses })
+        return await loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_TERRAFORM_SOURCES,
     },
@@ -1310,7 +1293,7 @@ export default {
         const stocks = MINERALS.map((mineral) => mineral.name).join(', ')
 
         const [classes] = await this.database.query(`select ShipClassID, ClassName, Obsolete from FCT_ShipClass where ${scope} order by ClassName`)
-        const [parts] = await this.database.query(`select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.Prototype, FCT_ShipDesignComponents.ShippingLineSystem, ${needs}, FCT_RaceTech.Obsolete as TechObsolete, FCT_RaceTech.TechID as ResearchedTech from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ShipDesignComponents.SDComponentID and FCT_RaceTech.RaceID = ${this.RaceID} and FCT_RaceTech.GameID = ${this.GameID} where FCT_ClassComponent.GameID = ${this.GameID} and FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID}`)
+        const [parts] = await this.database.query(`select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.Prototype, FCT_ShipDesignComponents.ShippingLineSystem, ${needs}, FCT_RaceTech.Obsolete as TechObsolete, FCT_RaceTech.TechID as ResearchedTech from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ClassComponent.ComponentID and FCT_RaceTech.RaceID = ${this.RaceID} and FCT_RaceTech.GameID = ${this.GameID} where FCT_ClassComponent.GameID = ${this.GameID} and FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID}`)
         const [stock] = await this.database.query(`select FCT_PopComponent.PopulationID, FCT_PopComponent.ComponentID, FCT_PopComponent.Amount from FCT_PopComponent inner join FCT_Population on FCT_Population.PopulationID = FCT_PopComponent.PopulationID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`)
         const [populations] = await this.database.query(`select PopulationID, ${stocks} from FCT_Population where ${scope}`)
 

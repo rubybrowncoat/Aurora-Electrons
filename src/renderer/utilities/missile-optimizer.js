@@ -384,7 +384,7 @@ export const usedTechLines = ({ fields, baseDraft = null }) => {
 export const techNotesOf = (resolution, { fields, baseDraft = null }) => (resolution ? hypotheticalOf(resolution, usedTechLines({ fields, baseDraft }).map((name) => DESIGN_LINES[name])).assumptions : [])
 
 // The request of a run from the fields of the page, as the plain object the run is named by: `{ ok, errors, warnings, input }`. `fields` holds `goal`, `keep`, the swept figures and options of the sweep, the limits (`maxMsp`, `maxBp`, `minRangeKm`, `minSpeed`, `hitChance`) and `axes` (the front's, or null for the goal's own); `scenario` is the texts of the target speed, the missile jammer, the tactical modifier and the point-defence figure; `reference` is a reference missile (referenceOfColumn) or null; `baseDraft` the draft the base is read from, or null for a missile with no sensors; `stage` the second stage of a seeded design, if it has one; `techNotes` the assumptions of the hypothetical tech levels the design lines of the search read (techNotesOf), which every figure of the result then carries. A request that is not ok has an error for each field that is wrong and no input.
-export const readRequest = ({ fields, scenario, tech, reference = null, baseDraft = null, stage = null, version = null, techNotes = [] }) => {
+export const readRequest = ({ fields, scenario, tech, reference = null, baseDraft = null, stage = null, techNotes = [] }) => {
   const errors = {}
   const warnings = {}
   const goal = GOALS[fields.goal]
@@ -490,7 +490,6 @@ export const readRequest = ({ fields, scenario, tech, reference = null, baseDraf
     reference: goal.id === 'reference' ? { id: reference.id === undefined ? null : reference.id, name: reference.name || '', speed: finite(reference.speed), maxRange: finite(reference.maxRange), damage: finite(reference.damage), size: finite(reference.size), cost: finite(reference.cost) } : null,
     axes,
     techNotes: Object.freeze(techNotes.filter(isText)),
-    version,
   }
 
   return Object.freeze({ ok: true, errors: Object.freeze({}), warnings: Object.freeze(warnings), input })
@@ -529,7 +528,7 @@ const evaluations = new WeakMap()
 // The missile rules' own evaluation of an entry of a result (design-rules.js `evaluateMissile`, against the limits of the request and its scenario), worked out when first read.
 const evaluateEntry = (input, entry) => {
   if (!evaluations.has(entry)) {
-    const scenario = input.scenario.targetSpeed === null || input.scenario.jammer === null || input.scenario.modifier === null ? null : { targetSpeed: input.scenario.targetSpeed, jammer: input.scenario.jammer, modifier: input.scenario.modifier, version: input.version }
+    const scenario = input.scenario.targetSpeed === null || input.scenario.jammer === null || input.scenario.modifier === null ? null : { targetSpeed: input.scenario.targetSpeed, jammer: input.scenario.jammer, modifier: input.scenario.modifier }
 
     evaluations.set(entry, evaluateMissile(candidateOfEntry(input, entry.values), { budget: { maxMsp: input.constraints.maxMsp, maxBp: input.constraints.maxBp }, scenario }))
   }
@@ -702,7 +701,7 @@ export function* searchMissiles({ plan = null, maxCandidates = null, slice = SLI
     let found = hitMemo.get(key)
 
     if (found === undefined) {
-      found = valueOrNull(cappedHitChance(rawHitChance({ missileSpeed: speed, targetSpeed: scenario.targetSpeed, atg, modifier: scenario.modifier, jammer: scenario.jammer, eccm, version: input.version })))
+      found = valueOrNull(cappedHitChance(rawHitChance({ missileSpeed: speed, targetSpeed: scenario.targetSpeed, atg, modifier: scenario.modifier, jammer: scenario.jammer, eccm })))
 
       if (hitMemo.size >= HIT_MEMO_LIMIT) {
         hitMemo.clear()
@@ -1062,7 +1061,7 @@ export const resultsOf = (input, entry) => {
     const speed = mark(evaluation.figures.speed)
     const maxRange = mark(evaluation.figures.maxRange)
     const damage = mark(values.laser ? evaluation.figures.laserWarhead : evaluation.figures.warheadStrength)
-    const hitChance = mark(figures.hitChance === null ? unavailable({ rule: HIT_RULES.capped, missing: [HIT_UNKNOWN], units: '%' }) : cappedHitChance(rawHitChance({ missileSpeed: figures.speed, targetSpeed: scenario.targetSpeed, atg: values.terminal, modifier: scenario.modifier, jammer: scenario.jammer, eccm: values.eccm, version: input.version })))
+    const hitChance = mark(figures.hitChance === null ? unavailable({ rule: HIT_RULES.capped, missing: [HIT_UNKNOWN], units: '%' }) : cappedHitChance(rawHitChance({ missileSpeed: figures.speed, targetSpeed: scenario.targetSpeed, atg: values.terminal, modifier: scenario.modifier, jammer: scenario.jammer, eccm: values.eccm })))
     const carried = figures.warheadsCarried
     const costPerWarhead = carried > 0 ? combine({ rule: MISSILE_RULES.accounting, parts: { cost }, compute: (parts) => parts.cost / carried, units: 'BP' }) : unavailable({ rule: MISSILE_RULES.accounting, missing: ['a missile with no warhead has no BP per warhead'], units: 'BP' })
     const planner = plannerFigure({ warhead: damage, hitChance, speed, pd: scenario.pd === null ? '' : scenario.pd }).result

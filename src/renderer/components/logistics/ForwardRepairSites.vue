@@ -61,7 +61,6 @@ export default {
   props: {
     colonies: { type: Array, required: true },
     location: { type: Object, required: true },
-    version: { type: String, default: null },
   },
   data: () => ({ shipId: null, loadErrors: {}, headers, mineralNames: MINERALS.map(({ name }) => name), statusText: { confirmed: 'Eligible here', conditional: 'Conditional', unknown: 'Not established', blocked: 'Blocked' } }),
   computed: {
@@ -85,7 +84,7 @@ export default {
         const colony = colonies.get(yard.populationId)
         const parent = parents.get(yard.id)
         const stock = this.loadErrors.repairStocks === null ? this.repairStocks?.get(yard.populationId) : null
-        return { ...repairSite({ yard, parent, occupiedFleets, ship: this.ship, colony, version: this.version, facts, routes }), parent, colony, stock }
+        return { ...repairSite({ yard, parent, occupiedFleets, ship: this.ship, colony, facts, routes }), parent, colony, stock }
       }).sort((a, b) => rank[a.status] - rank[b.status] || (a.route?.jumps ?? Infinity) - (b.route?.jumps ?? Infinity) || (a.route?.km ?? Infinity) - (b.route?.km ?? Infinity))
     },
   },

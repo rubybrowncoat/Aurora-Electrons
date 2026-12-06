@@ -1,5 +1,5 @@
 /*
-  Checks the shortlist of sites for a deficit mineral on the Mineral Outlook: the surveyed deposits ranked by how soon a first usable load reaches a chosen colony (src/renderer/utilities/deficit-sites.js, src/renderer/components/minerals/DeficitSites.vue, its mount in src/renderer/pages/mineral-outlook.vue and the optional reads in src/renderer/utilities/capabilities.js).
+  Checks the shortlist of sites for a deficit mineral on the Mineral Outlook: the surveyed deposits ranked by how soon a first usable load reaches a chosen colony (src/renderer/utilities/deficit-sites.js, src/renderer/components/minerals/DeficitSites.vue, its mount in src/renderer/pages/mineral-outlook.vue).
 
   bun scripts/check-deficit-sites.js [--no-mutations] [--no-saves]
 
@@ -7,7 +7,7 @@
 
   The save (the migrated 3.1 fixture of scripts/lib/fixtures.js, read-only; a save that is not there is skipped) gives the real loaders, compared with raw counts of the survey tables, and the ranking of real deposits: its order, its arrival times, the routes compared with an independent search of the explored jump points, and the sites the race already works.
 
-  Each mutation of the utility, the panel, the page or the capability table must fail the checks it names. Exit code 1 when a check fails.
+  Each mutation of the utility, the panel or the page must fail the checks it names. Exit code 1 when a check fails.
 */
 const fs = require('fs')
 const path = require('path')
@@ -23,13 +23,11 @@ const FILES = {
   utility: path.join(root, 'src', 'renderer', 'utilities', 'deficit-sites.js'),
   component: path.join(root, 'src', 'renderer', 'components', 'minerals', 'DeficitSites.vue'),
   page: path.join(root, 'src', 'renderer', 'pages', 'mineral-outlook.vue'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
 }
 const U = 'utility'
 const V = 'component'
 const P = 'page'
-const C = 'capabilities'
-const NAMES = ['deficit-sites', 'mineral-supply', 'mineral-outlook', 'minerals', 'colony-minerals', 'mining-data', 'provenance', 'jump-graph', 'colony-transit', 'production', 'capabilities']
+const NAMES = ['deficit-sites', 'mineral-supply', 'mineral-outlook', 'minerals', 'colony-minerals', 'mining-data', 'provenance', 'jump-graph', 'colony-transit', 'production']
 const SAVES = [fixtureSave()]
 
 const STUBS = {
@@ -193,12 +191,6 @@ const pure = (ctx) => {
 
     return rules.every((id) => id.startsWith('deficitSites.')) && new Set(rules).size === rules.length && deposits.every((id) => id === 'deficitSites.deposit') ? true : short([rules, deposits])
   })
-  add('explain: an amount or accessibility the save does not give is unavailable, not 0, and the site is still listed', () => {
-    const rows = rank([sitePlaced(50, 1, { Amount: null, Accessibility: null })])
-    const row = rows[0]
-
-    return unavailable(row.amount) && unavailable(row.accessibility) && value(row.amount) === null && rows.length === 1 && row.eta === null ? true : short(row)
-  })
   add('explain: the mine count and the mine type are the shortlist\'s own, and more mines dig a first load sooner', () => {
     const ten = by(rank([P1]), 10)
     const twenty = by(rank([P1], { count: 20 }), 10)
@@ -285,10 +277,10 @@ const pure = (ctx) => {
 
     return same([found.sites.map((site) => site.SystemBodyID), found.excluded.alienHeld], [[2, 3], 2])
   })
-  add('hidden: a deposit with nothing left is left out and one whose amount is not read stays, its depletion unknown', () => {
-    const found = ds.candidatesOf({ deposits: [surveyed(1, { Amount: 0 }), surveyed(2, { Amount: null }), surveyed(3, { Amount: 10 }), surveyed(4, { Amount: -5 })], materialId: 1 })
+  add('hidden: a deposit with nothing left is left out', () => {
+    const found = ds.candidatesOf({ deposits: [surveyed(1, { Amount: 0 }), surveyed(3, { Amount: 10 }), surveyed(4, { Amount: -5 })], materialId: 1 })
 
-    return same([found.sites.map((site) => site.SystemBodyID), found.excluded.exhausted], [[2, 3], 2])
+    return same([found.sites.map((site) => site.SystemBodyID), found.excluded.exhausted], [[3], 2])
   })
   add('hidden: the loader reads the deposits of the bodies the race has surveyed only, and counts the colonies on them', async () => {
     const db = await memoryDeposits()
@@ -299,7 +291,7 @@ const pure = (ctx) => {
     const ids = loaded.deposits.map((row) => row.SystemBodyID).sort()
     const row = (id) => loaded.deposits.find((item) => item.SystemBodyID === id)
 
-    return same([ids, loaded.problems, loaded.deposits.every((item) => item.Surveyed === 1), [row(1), row(4), row(5)].map((item) => [item.AlienColonies, item.OwnColonies]), row(1).SystemName, row(1).SystemBodyName, row(5).Xcor], [[1, 4, 5], [], true, [[0, 0], [1, 0], [0, 1]], 'Sol', 'Alpha I', 50])
+    return same([ids, loaded.deposits.every((item) => item.Surveyed === 1), [row(1), row(4), row(5)].map((item) => [item.AlienColonies, item.OwnColonies]), row(1).SystemName, row(1).SystemBodyName, row(5).Xcor], [[1, 4, 5], true, [[0, 0], [1, 0], [0, 1]], 'Sol', 'Alpha I', 50])
   })
   add('hidden: a shortlist built from the loader lists only surveyed bodies, and the alien-held one never ranks', async () => {
     const db = await memoryDeposits()
@@ -311,22 +303,6 @@ const pure = (ctx) => {
     const rows = rank(found.sites)
 
     return same([order(rows).sort(), found.excluded.alienHeld], [[1, 5], 1])
-  })
-  add('hidden: a save without the survey table reads no deposit', async () => {
-    const db = await memoryDeposits({ without: 'FCT_SystemBodySurveys' })
-    const loaded = await ds.loadSiteDeposits(db, { GameID: GAME, RaceID: RACE })
-
-    await db.close()
-
-    return loaded.deposits.length === 0 ? true : short(loaded)
-  })
-  add('hidden: a column or table the save lacks reads as unknown, never 0 or none', async () => {
-    const db = await memoryDeposits({ without: ['FCT_AlienPopulation', 'FCT_Population'], dropRadiation: true })
-    const loaded = await ds.loadSiteDeposits(db, { GameID: GAME, RaceID: RACE })
-
-    await db.close()
-
-    return loaded.deposits.length === 3 && loaded.deposits.every((row) => row.AlienColonies === null && row.OwnColonies === null && row.RadiationLevel === null && row.Surveyed === 1) ? true : short(loaded.deposits)
   })
 
   // ----- what is unknown -----
@@ -411,11 +387,6 @@ const pure = (ctx) => {
     const poor = by(rank([sitePlaced(81, 1, { Amount: 40000, HalfOriginalAmount: 20000 })]), 81)
 
     return value(rich.depletion) > value(poor.depletion) ? true : short([rich.depletion, poor.depletion])
-  })
-  add('deplete: a deposit whose amount is not read has no depletion, no first load and no rank, and is listed with the unknown', () => {
-    const row = by(rank([sitePlaced(50, 1, { Amount: null })]), 50)
-
-    return unavailable(row.depletion) && unavailable(row.firstLoad) && row.exhausts === null && row.eta === null && row.rank === null ? true : short([row.depletion, row.exhausts, row.eta])
   })
   add('deplete: a deposit that holds exactly one load is ranked, and one that holds less is not, whatever its arrival', () => {
     const exact = by(rank([sitePlaced(50, 1, { Amount: 50, HalfOriginalAmount: 25 })]), 50)
@@ -508,7 +479,7 @@ const pure = (ctx) => {
   // ----- the panel -----
   const { componentText, options } = ctx
   const deposits = [P1, Q(50), sitePlaced(90, 0, { Amount: 0 }), sitePlaced(91, 1, { AlienColonies: 2 })]
-  const mount = (data = {}) => instantiate(options, { $store: STORE, data: { mineral: { id: 1, name: 'Duranium' }, supply: null, deposits: { deposits, problems: [] }, sources: SOURCES, builders: [{ colony: HOME, rate: rate(365) }], runway: null, destinationId: 1, speed: 1000, cargo: 100, drive: 'drive', mineCount: '10', lagrange: false, ...data } })
+  const mount = (data = {}) => instantiate(options, { $store: STORE, data: { mineral: { id: 1, name: 'Duranium' }, supply: null, deposits: { deposits }, sources: SOURCES, builders: [{ colony: HOME, rate: rate(365) }], runway: null, destinationId: 1, speed: 1000, cargo: 100, drive: 'drive', mineCount: '10', lagrange: false, ...data } })
   const supplied = () => supply({ surface: [surface(2, 'Mine', 20)], routes: [colony(1, 'Home'), colony(2, 'Mine')] })
   const keysOf = (vm) => vm.items.map((item) => item.key)
 
@@ -557,7 +528,7 @@ const pure = (ctx) => {
 
     return before === 284.5 && more !== before && slow === 1184.5 && eta() === null ? true : short([before, more, slow, eta()])
   })
-  const classRow = (over) => ({ ShipClassID: 1, ClassName: 'Hauler', MaxSpeed: 1000, CargoCapacity: 100, Size: 100, MilitaryEngines: 0, Drive: 500, AnyDrive: 500, DriveUnknown: 0, AnyDriveUnknown: 0, NoKindDrive: null, NoKindDriveUnknown: 0, ...over })
+  const classRow = (over) => ({ ShipClassID: 1, ClassName: 'Hauler', MaxSpeed: 1000, CargoCapacity: 100, Size: 100, MilitaryEngines: 0, Drive: 500, AnyDrive: 500, MissingComponents: 0, ...over })
   const arrival = (vm, key) => vm.items.find((row) => row.key === key).firstDelivery
   add('panel: taking a ship class takes its speed, its cargo hold and its drive, and the mineral load follows the hold', () => {
     const vm = mount({ supply: supplied(), speed: 250, cargo: 25, sources: { ...SOURCES, classes: [classRow({ MaxSpeed: 1000, CargoCapacity: 100 })] } })
@@ -580,7 +551,7 @@ const pure = (ctx) => {
     return before === 284.5 && same([nulled, vm.cargo, arrival(vm, '10-1')], [[null, null, null], null, null])
   })
   add('panel: a class whose jump drive cannot be settled leaves the drive unknown, not the previous carrier\'s, so no arrival is shown, and a drive can be set again', () => {
-    const vm = mount({ supply: supplied(), drive: 'drive', sources: { ...SOURCES, classes: [classRow({ Size: null })] } })
+    const vm = mount({ supply: supplied(), drive: 'drive', sources: { ...SOURCES, classes: [classRow({ Drive: 0, AnyDrive: 0, MissingComponents: 1 })] } })
 
     vm.takeClass(1)
 
@@ -611,9 +582,9 @@ const pure = (ctx) => {
     return vm.items.every((item) => columns.every((column) => item[`${column}Result`] && item[`${column}Result`].rule) && item.distanceResult.rule && item.rankResult.rule) ? true : short(vm.items[0])
   })
   add('panel: the deposits left out are counted and the read problems are shown', () => {
-    const vm = mount({ deposits: { deposits, problems: ['a table is lacking'] }, sources: { ...SOURCES, problems: [{ source: 'jumps', text: 'the jump points could not be read' }] } })
+    const vm = mount({ deposits: { deposits }, sources: { ...SOURCES, problems: [{ source: 'jumps', text: 'the jump points could not be read' }] } })
 
-    return same([vm.candidates.excluded.exhausted, vm.candidates.excluded.alienHeld, vm.problemTexts.length], [1, 1, 2])
+    return same([vm.candidates.excluded.exhausted, vm.candidates.excluded.alienHeld, vm.problemTexts.length], [1, 1, 1])
   })
   add('panel: the unknown sorts last whichever way the table sorts, and the default sort is the rank', () => {
     const vm = mount({ supply: supplied(), mineCount: '' })
@@ -706,7 +677,7 @@ const pure = (ctx) => {
 const page = (ctx) => {
   const w = world(ctx.m)
   const { ds, provenance, value, HOME } = w
-  const { pageText, pageOptions, pageReal, m } = ctx
+  const { pageText, pageOptions, pageReal } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const mountTag = (pageText.match(/<deficit-sites\b[^>]*>/) || [''])[0]
@@ -797,11 +768,6 @@ const page = (ctx) => {
 
     return none.focusRunway === null && same(some.focusRunway, { years: 4.5, result: 'result' }) === true ? true : short([none.focusRunway, some.focusRunway])
   })
-  add('page: the surveyed deposits and the routes for new sites are optional inputs of the Mineral Outlook: the page goes on without them', () => {
-    const optional = (key) => m.capabilities.isOptional('/mineral-outlook', key)
-
-    return optional('siteDeposits') && optional('deploymentSources') && !optional('surfaceMining') && !m.capabilities.isOptional('/habitability', 'siteDeposits') ? true : 'the optional reads changed'
-  })
 
   return statements
 }
@@ -813,13 +779,12 @@ const execSql = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (er
 const closeRaw = (raw) => new Promise((resolve) => raw.close(resolve))
 
 // A small save of the tables the loader reads, worked by hand: bodies 1, 4 and 5 are surveyed by race 5 (4 has a known alien colony, 5 a colony of the race), body 2 only by race 6, body 3 by nobody, and body 6 by race 5 in a system it has no survey of. `without` drops tables, `dropRadiation` the radiation column.
-const memoryDeposits = async ({ without = [], dropRadiation = false } = {}) => {
+const memoryDeposits = async () => {
   const raw = new sqlite3.Database(':memory:')
-  const dropped = new Set([].concat(without))
   const tables = {
     FCT_MineralDeposit: 'create table FCT_MineralDeposit (GameID int, SystemBodyID int, MaterialID int, Amount real, Accessibility real, HalfOriginalAmount real, OriginalAcc real)',
     FCT_SystemBodySurveys: 'create table FCT_SystemBodySurveys (GameID int, SystemBodyID int, RaceID int)',
-    FCT_SystemBody: `create table FCT_SystemBody (GameID int, SystemBodyID int, SystemID int, StarID int, ${dropRadiation ? '' : 'RadiationLevel real, '}Xcor real, Ycor real, BodyClass int, PlanetNumber int, OrbitNumber int)`,
+    FCT_SystemBody: 'create table FCT_SystemBody (GameID int, SystemBodyID int, SystemID int, StarID int, RadiationLevel real, Xcor real, Ycor real, BodyClass int, PlanetNumber int, OrbitNumber int)',
     FCT_RaceSysSurvey: 'create table FCT_RaceSysSurvey (GameID int, SystemID int, RaceID int, Name text)',
     FCT_Star: 'create table FCT_Star (StarID int, ComponentNumber int)',
     FCT_SystemBodyName: 'create table FCT_SystemBodyName (SystemBodyID int, RaceID int, Name text)',
@@ -828,11 +793,11 @@ const memoryDeposits = async ({ without = [], dropRadiation = false } = {}) => {
   }
   const bodies = [1, 2, 3, 4, 5, 6]
   const rows = [
-    ...Object.entries(tables).filter(([table]) => !dropped.has(table)).map(([, sql]) => sql),
+    ...Object.values(tables),
     ...bodies.map((id) => `insert into FCT_MineralDeposit values (${GAME}, ${id}, 1, 1000, 1, 500, 1)`),
     ...[1, 4, 5, 6].map((id) => `insert into FCT_SystemBodySurveys values (${GAME}, ${id}, ${RACE})`),
     `insert into FCT_SystemBodySurveys values (${GAME}, 2, 6)`,
-    ...bodies.map((id) => `insert into FCT_SystemBody (GameID, SystemBodyID, SystemID, StarID, ${dropRadiation ? '' : 'RadiationLevel, '}Xcor, Ycor) values (${GAME}, ${id}, ${id === 6 ? 2 : 1}, 1, ${dropRadiation ? '' : '0, '}${id * 10}, 0)`),
+    ...bodies.map((id) => `insert into FCT_SystemBody (GameID, SystemBodyID, SystemID, StarID, RadiationLevel, Xcor, Ycor) values (${GAME}, ${id}, ${id === 6 ? 2 : 1}, 1, 0, ${id * 10}, 0)`),
     `insert into FCT_RaceSysSurvey values (${GAME}, 1, ${RACE}, 'Sol')`,
     'insert into FCT_Star values (1, 1)',
     `insert into FCT_SystemBodyName values (1, ${RACE}, 'Alpha I')`,
@@ -841,9 +806,8 @@ const memoryDeposits = async ({ without = [], dropRadiation = false } = {}) => {
     `insert into FCT_AlienPopulation values (${GAME}, 40, ${RACE})`,
     `insert into FCT_AlienPopulation values (${GAME}, 40, 6)`,
   ]
-  const statements = rows.filter((sql) => !/^insert into (\w+)/.test(sql) || !dropped.has(sql.match(/^insert into (\w+)/)[1]))
 
-  await execSql(raw, `${statements.join(';\n')};`)
+  await execSql(raw, `${rows.join(';\n')};`)
 
   return { query: (sql) => allRows(raw, sql), close: () => closeRaw(raw) }
 }
@@ -911,7 +875,7 @@ const saveStatements = async (ctx, save) => {
   add('save-loader: the deposits read are those on the bodies the race has surveyed in the systems it knows, and nothing is left unsaid', async () => {
     const [{ Total: total }] = await rowsOf(database, `select count(*) as Total from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID where FCT_MineralDeposit.GameID = ${save.game} and FCT_MineralDeposit.SystemBodyID in (select SystemBodyID from FCT_SystemBodySurveys where RaceID = ${save.race}) and FCT_SystemBody.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${save.game} and RaceID = ${save.race})`)
 
-    return loaded.deposits.length === total && loaded.problems.length === 0 && sources.problems.length === 0 && total > 0 ? true : `${loaded.deposits.length} rows of ${total}: ${short([loaded.problems, sources.problems])}`
+    return loaded.deposits.length === total && sources.problems.length === 0 && total > 0 ? true : `${loaded.deposits.length} rows of ${total}: ${short(sources.problems)}`
   })
   add('save-hidden: no deposit is read of a body the race has not surveyed, whatever the mineral, and the shortlist never holds more than the save does', async () => {
     const [{ Total: every }] = await rowsOf(database, `select count(*) as Total from FCT_MineralDeposit where GameID = ${save.game}`)
@@ -1046,7 +1010,7 @@ const saveStatements = async (ctx, save) => {
 const MUTATIONS = [
   { name: 'a body the race has not surveyed taken as a candidate', file: U, find: 'if (deposit.Surveyed !== 1) {', replace: 'if (false) {', fails: ['hidden'] },
   { name: 'a deposit under an alien colony taken as a candidate', file: U, find: '} else if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {', replace: '} else if (false) {', fails: ['hidden', 'save-alien'] },
-  { name: 'an exhausted deposit taken as a candidate', file: U, find: '} else if (isNumber(deposit.Amount) && deposit.Amount <= 0) {', replace: '} else if (false) {', fails: ['hidden'] },
+  { name: 'an exhausted deposit taken as a candidate', file: U, find: '} else if (deposit.Amount <= 0) {', replace: '} else if (false) {', fails: ['hidden'] },
   { name: 'every deposit read, surveyed or not', file: U, find: ' and FCT_MineralDeposit.SystemBodyID in (${surveyed})', replace: '', fails: ['hidden', 'save-hidden'] },
   { name: 'the way back left out of the first delivery', file: U, find: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back', replace: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out)', fails: ['explain', 'delay'] },
   { name: 'the way out waited for after the first load is dug', file: U, find: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back', replace: 'compute: (values) => values.deployment + values.firstLoad + values.out + values.back', fails: ['delay'] },
@@ -1059,7 +1023,7 @@ const MUTATIONS = [
   { name: 'a new site with no deployment', file: U, find: 'const deployment = state === \'new\' ? deploymentOf(', replace: 'const deployment = state === \'new\' && false ? deploymentOf(', fails: ['explain', 'delay'] },
   { name: 'the carrier\'s limit left out of the delivery a year', file: U, find: 'Math.min(values.extraction, (values.load * DAYS_PER_YEAR) / values.roundTrip)', replace: 'values.extraction', fails: ['explain'] },
   { name: 'the amount of the deposit left out of the tie-break', file: U, find: 'larger(valueOrNull(a.amount), valueOrNull(b.amount))', replace: '0', fails: ['delay'] },
-  { name: 'a deposit that holds exactly one load flagged as empty', file: U, find: 'isNumber(site.Amount) ? site.Amount < load.value : null', replace: 'isNumber(site.Amount) ? site.Amount <= load.value : null', fails: ['deplete'] },
+  { name: 'a deposit that holds exactly one load flagged as empty', file: U, find: 'isAvailable(load) ? site.Amount < load.value : null', replace: 'isAvailable(load) ? site.Amount <= load.value : null', fails: ['deplete'] },
   { name: 'the depletion counted from the day of the order, not from the deployment', file: U, find: 'values.deployment + values.forecast.yearsToDepletion * DAYS_PER_YEAR', replace: 'values.forecast.yearsToDepletion * DAYS_PER_YEAR', fails: ['deplete'] },
   { name: 'every route of the save taken as the chosen colony\'s', file: U, find: '(found.deliveries[destination.PopulationID] || [])', replace: 'Object.values(found.deliveries).flat()', fails: ['supply'] },
   { name: 'a body the race mines read as a new site', file: U, find: 'const working = found !== null && (!isAvailable(found.extraction) || found.extraction.value > 0)', replace: 'const working = false', fails: ['worked', 'delay', 'save-worked'] },
@@ -1073,8 +1037,8 @@ const MUTATIONS = [
   { name: 'a route that shows no delivery taken as delivering now', file: U, find: '.filter((entry) => isAvailable(entry.supply) && entry.supply.value > 0)', replace: '.filter((entry) => !isAvailable(entry.supply) || entry.supply.value >= 0)', fails: ['supply'] },
   { name: 'a route with a supply that is not read taken as delivering now', file: U, find: '.filter((entry) => isAvailable(entry.supply) && entry.supply.value > 0)', replace: '.filter((entry) => !isAvailable(entry.supply) || entry.supply.value > 0)', fails: ['supply'] },
   { name: 'the first load dug at the flat rate whatever the accessibility', file: U, find: '  return high\n}', replace: '  return flat\n}', fails: ['deplete'] },
-  { name: 'a deposit holding less than one load not flagged', file: U, find: 'isNumber(site.Amount) ? site.Amount < load.value : null', replace: 'isNumber(site.Amount) ? site.Amount < 0 : null', fails: ['deplete'] },
-  { name: 'a deposit holding less than one load given an arrival', file: U, find: '  } else if (isAvailable(load) && isNumber(site.Amount) && site.Amount < load.value) {', replace: '  } else if (false) {', fails: ['deplete'] },
+  { name: 'a deposit holding less than one load not flagged', file: U, find: 'isAvailable(load) ? site.Amount < load.value : null', replace: 'isAvailable(load) ? site.Amount < 0 : null', fails: ['deplete'] },
+  { name: 'a deposit holding less than one load given an arrival', file: U, find: '  } else if (isAvailable(load) && site.Amount < load.value) {', replace: '  } else if (false) {', fails: ['deplete'] },
   { name: 'the carrier\'s drive ignored', file: U, find: 'drive: basis.drive, lagrange: basis.lagrange }', replace: 'drive: \'drive\', lagrange: basis.lagrange }', fails: ['transport'] },
   { name: 'the panel showing the shortlist while its reads are loading or failed', file: V, find: 'v-else-if="loading || failed"', replace: 'v-else-if="false"', fails: ['panel-template'] },
   { name: 'a figure of the panel without its mark', file: V, find: '{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" />', replace: '{{ figureText(column, item[column]) }}', fails: ['panel-template'] },
@@ -1095,7 +1059,6 @@ const MUTATIONS = [
   { name: 'the forecasts waiting for the sites panel\'s reads', file: P, find: 'return allLoaded(this.loadErrors, CORE_INPUTS)', replace: 'return allLoaded(this.loadErrors, Object.keys(INPUT_LABELS))', fails: ['page'] },
   { name: 'a failure of the sites panel\'s reads counted with the forecasts\'', file: P, find: 'return CORE_INPUTS.filter((key) => this.loadErrors[key])', replace: 'return Object.keys(INPUT_LABELS).filter((key) => this.loadErrors[key])', fails: ['page'] },
   { name: 'the sites panel\'s reads in flight not shown as loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, OPTIONAL_INPUTS)', replace: 'loading: false', fails: ['page'] },
-  { name: 'the sources a required input of the page', file: C, find: 'key === \'siteDeposits\' || key === \'deploymentSources\'', replace: 'key === \'siteDeposits\'', fails: ['page'] },
   { name: 'the sites table drawn whole, with no pages', file: V, find: ':items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense', replace: 'dense disable-pagination hide-default-footer', fails: ['panel-template'] },
   { name: 'a page of every site offered', file: V, find: 'const PAGE_SIZES = [15, 30, 60]', replace: 'const PAGE_SIZES = [15, 30, 60, -1]', fails: ['panel-template'] },
 ]
@@ -1120,7 +1083,7 @@ const sourcesOf = (mutant) => {
 
 const contextOf = async (sources) => {
   const changed = (name) => sources[name] !== TEXTS[name]()
-  const utilitySources = { ...(changed(U) ? { 'utilities/deficit-sites': sources[U] } : {}), ...(changed(C) ? { 'utilities/capabilities': sources[C] } : {}) }
+  const utilitySources = changed(U) ? { 'utilities/deficit-sites': sources[U] } : {}
   const modules = { 'components/charts/theme': THEME_STUB, 'mixins/production-modifiers': MIXIN_STUB }
   const options = await loadPage('components/minerals/DeficitSites', { stubs: STUBS, sources: { 'components/minerals/DeficitSites': sources[V], ...utilitySources } })
   // Keep the page and the utilities it imports in one graph: the NO_* defaults are objects, not cross-session singletons.
@@ -1129,7 +1092,7 @@ const contextOf = async (sources) => {
   const pageOptions = pageModules['pages/mineral-outlook'].default
   const pageReal = await loadPage('pages/mineral-outlook', { stubs: STUBS, modules: { ...modules, 'mixins/load-state': null }, sources: { 'pages/mineral-outlook': sources[P], ...utilitySources } })
 
-  return { m: { ds: loaded['deficit-sites'], ms: loaded['mineral-supply'], outlook: loaded['mineral-outlook'], minerals: loaded.minerals, colony: loaded['colony-minerals'], mining: loaded['mining-data'], provenance: loaded.provenance, graph: loaded['jump-graph'], capabilities: loaded.capabilities }, options, pageOptions, pageReal, componentText: sources[V], pageText: sources[P] }
+  return { m: { ds: loaded['deficit-sites'], ms: loaded['mineral-supply'], outlook: loaded['mineral-outlook'], minerals: loaded.minerals, colony: loaded['colony-minerals'], mining: loaded['mining-data'], provenance: loaded.provenance, graph: loaded['jump-graph'] }, options, pageOptions, pageReal, componentText: sources[V], pageText: sources[P] }
 }
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))

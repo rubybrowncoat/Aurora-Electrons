@@ -39,14 +39,13 @@ const patterns = {
 }
 // These props render component headings; Vue consumes them rather than emitting a native title.
 const TITLE_PROPS = [
-  { file: 'layouts/default.vue', tags: ['flyout-panel', 'capability-state', 'wip-notice'], reason: 'Heading of the flyout or visible capability notice.' },
+  { file: 'layouts/default.vue', tags: ['flyout-panel', 'wip-notice'], reason: 'Heading of the flyout or work-in-progress notice.' },
   { file: 'components/help/HelpMarker.vue', tags: ['help-popover'], reason: 'Heading inside the deliberately opened shared popover.' },
   { file: 'components/page/ProvenanceMark.vue', tags: ['help-popover'], reason: 'Heading inside the provenance popover.' },
   { file: 'components/guide/SectionGuide.vue', tags: ['help-popover'], reason: 'Heading inside the definition popover of a section guide.' },
   { file: 'components/page/SectionNav.vue', tags: ['help-popover'], reason: 'Heading inside the page index popover.' },
   { file: 'components/navigation/SectionFlyout.vue', tags: ['flyout-panel'], reason: 'Heading of the section flyout.' },
   { file: 'components/production/ComponentCalculator.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
-  { file: 'pages/commanders.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
   { file: 'pages/hauling.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
 ]
 const visit = (node, each, parent = null) => {

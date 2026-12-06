@@ -136,9 +136,7 @@ const LABELS = {
   OriginalAcc: 'original accessibility',
 }
 
-const BONUS_FIELDS = ['GovernorBonus', 'SectorBonus', 'CommanderBonus']
-
-const labelled = (fields, row) => fields.filter((field) => !finite(row[field])).map((field) => `${LABELS[field] || field}${row.BonusWithheld && BONUS_FIELDS.includes(field) ? ` (${row.BonusWithheld})` : ''}`)
+const labelled = (fields, row) => fields.filter((field) => !finite(row[field])).map((field) => LABELS[field] || field)
 
 const SURFACE_FIELDS = ['ManualMineCount', 'AutomatedMineCount', 'CivilianMineCount', 'MineProduction', 'Accessibility', 'GovernorBonus', 'SectorBonus', 'Efficiency', 'StabilityModifier', 'RadiationModifier', 'PoliticalModifier']
 
@@ -177,7 +175,7 @@ const ORBITAL_FIELDS = ['MiningModules', 'MineProduction', 'CommanderBonus', 'Ac
 // What an orbital miner takes a year from the deposit its row names, as a result of 'mineral.orbitalRate' (`orbitalMinerRate`, with the naval admins' chain bonus). A column the row lacks makes it unavailable.
 export const orbitalRateResult = (row, navalAdmins) => {
   const chain = orbitalChainGap(row, navalAdmins)
-  const missing = [...labelled(ORBITAL_FIELDS, row), ...(row.ClassCrew > 0 ? labelled(['CurrentCrew'], row) : []), ...(chain ? [chain] : []), ...(row.LocationUnknown ? (row.LocationInputs ? row.LocationInputs.split('|').filter(Boolean) : ['the orbital miner\'s coordinate-associated colony']) : [])]
+  const missing = [...labelled(ORBITAL_FIELDS, row), ...(row.ClassCrew > 0 ? labelled(['CurrentCrew'], row) : []), ...(chain ? [chain] : []), ...(row.LocationUnknown ? ['the orbital miner\'s coordinate-associated colony'] : [])]
 
   return missing.length ? unavailable({ rule: 'mineral.orbitalRate', missing }) : ofRule({ rule: 'mineral.orbitalRate', value: orbitalMinerRate(row, navalAdmins), inputs: { present: ['the ship\'s mining modules and crew'] } })
 }
@@ -189,28 +187,9 @@ export const miningSum = (results) => sumResults({ rule: 'mineral.miningRate', r
 export const holdingsResult = ({ stockpile, cargo, packets, mineral }) => {
   const stored = stockpile ? stockpile[mineral.name] : null
   const stock = finite(stored) ? ofRule({ rule: 'mineral.stock', value: stored, inputs: { present: [`${mineral.name} stockpile`] } }) : unavailable({ rule: 'mineral.stock', missing: [`${mineral.name} stockpile`] })
-  const held = cargo || {}
-  const missing = []
-  let carried = 0
-  let packed = 0
+  const carried = cargo && Object.prototype.hasOwnProperty.call(cargo, mineral.id) ? cargo[mineral.id] : 0
 
-  if (Object.prototype.hasOwnProperty.call(held, mineral.id)) {
-    carried = held[mineral.id]
-
-    if (!finite(carried)) {
-      missing.push(`${mineral.name} in ships' holds`)
-    }
-  }
-
-  if (!packets) {
-    missing.push('the mass-driver packets in flight')
-  } else if (finite(packets[mineral.name])) {
-    packed = packets[mineral.name]
-  } else if (packets.Packets !== 0) {
-    missing.push(`${mineral.name} in mass-driver packets`)
-  }
-
-  const transit = missing.length ? unavailable({ rule: 'mineral.stock', missing }) : ofRule({ rule: 'mineral.stock', value: carried + packed, inputs: { present: ['cargo and packets in transit'] } })
+  const transit = packets ? ofRule({ rule: 'mineral.stock', value: carried + (packets.Packets === 0 ? 0 : packets[mineral.name]), inputs: { present: ['cargo and packets in transit'] } }) : unavailable({ rule: 'mineral.stock', missing: ['the mass-driver packets in flight'] })
 
   return { stock, transit, held: sumResults({ rule: 'mineral.stock', results: [stock, transit] }) }
 }

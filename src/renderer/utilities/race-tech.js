@@ -115,15 +115,8 @@ const FIXED_TECHS = [819, 827, 33302, 33303]
 
 const LEVEL_COLUMNS = 'FCT_TechSystem.TechSystemID, FCT_TechSystem.GameID, FCT_TechSystem.TechTypeID, FCT_TechSystem.Name, FCT_TechSystem.ComponentName, FCT_TechSystem.AdditionalInfo, FCT_TechSystem.AdditionalInfo2, FCT_TechSystem.DevelopCost'
 
-const RACE_TECH_TABLE = 'FCT_RaceTech'
-
-// The columns a save may lack and the planners go on without: the obsolete flag of a researched level. It decides neither ownership nor the game's pick, so a save without it gives a level whose flag is null (unknown), and no query names the column by its table.
-const RACE_TECH_OPTIONAL = ['Obsolete']
-
-const optionalColumns = (columns) => RACE_TECH_OPTIONAL.map((name) => (columns.has(name) ? `${RACE_TECH_TABLE}.${name} as ${name}` : `null as ${name}`)).join(', ')
-
 // The levels the race has researched, whichever game they belong to: the baseline rows (game 0) and the rows a game adds.
-const researchedSql = (columns) => `select ${LEVEL_COLUMNS}, ${optionalColumns(columns)} from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = :GameID and FCT_RaceTech.RaceID = :RaceID and FCT_TechSystem.TechTypeID in (${RACE_TECH_TYPES.join(', ')}) order by FCT_TechSystem.TechTypeID, FCT_TechSystem.DevelopCost, FCT_TechSystem.TechSystemID`
+const RESEARCHED_SQL = `select ${LEVEL_COLUMNS}, FCT_RaceTech.Obsolete from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = :GameID and FCT_RaceTech.RaceID = :RaceID and FCT_TechSystem.TechTypeID in (${RACE_TECH_TYPES.join(', ')}) order by FCT_TechSystem.TechTypeID, FCT_TechSystem.DevelopCost, FCT_TechSystem.TechSystemID`
 
 const FIXED_SQL = `select ${LEVEL_COLUMNS} from FCT_TechSystem where FCT_TechSystem.TechSystemID in (${FIXED_TECHS.join(', ')})`
 
@@ -166,8 +159,7 @@ export const buildRaceTech = (researched, fixed = []) => {
 
 // Per tech type of RACE_TECH_TYPES, its line; `fixed` has the fixed techs by id. A race that has researched nothing on a line has an empty `levels` and a null `pick`.
 export const loadRaceTech = async (database, { GameID, RaceID }) => {
-  const [[columnRows], [fixed]] = await Promise.all([database.query(`select name from pragma_table_info('${RACE_TECH_TABLE}')`), database.query(FIXED_SQL)])
-  const [researched] = await database.query(researchedSql(new Set(columnRows.map((row) => row.name))), { replacements: { GameID, RaceID } })
+  const [[researched], [fixed]] = await Promise.all([database.query(RESEARCHED_SQL, { replacements: { GameID, RaceID } }), database.query(FIXED_SQL)])
 
   return buildRaceTech(researched, fixed)
 }

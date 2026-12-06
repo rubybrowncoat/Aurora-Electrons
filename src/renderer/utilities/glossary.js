@@ -229,7 +229,7 @@ const PAGE_HELP = Object.freeze({
     usage: [
       '[[ui:Survey map]] shades each known system by the work left; click a system to show its details in [[ui:Systems]].',
       '[[ui:Systems]] lists each system\'s gravitational and geological progress, points left and estimated completion time; [[ui:Show fully surveyed]] includes finished systems and [[ui:Search systems]] filters by name.',
-      '[[ui:Survey fleets]] lists each survey fleet\'s location, activity and points per day. Chips above the table give the game\'s survey speed and say whether the rates follow the game\'s rules or are estimates, and the link beside a fleet name opens [[ui:Route Finder & Distances]].',
+      '[[ui:Survey fleets]] lists each survey fleet\'s location, activity and points per day. The chip above the table gives the game\'s survey speed, and the link beside a fleet name opens [[ui:Route Finder & Distances]].',
       '[[ui:Ground surveys]], shown where bodies still have potential mineral deposits to uncover, lists the bodies a ground survey team can inspect with progress and time remaining; [[ui:Specialist deployments]] tracks each geosurvey and xenoarchaeology formation with its state.',
       '[[ui:Survey targets]] lists the surveyed bodies and ruins that still have work for a formation, and [[ui:Without a formation only]] keeps those where none is working. [[ui:Ground formations]] compares each formation with its [[ui:Original template]] or [[ui:Replacement template]], and [[ui:Observe formations]] records since when each has been seen where it is. Travel between targets is omitted from duration estimates.',
     ],

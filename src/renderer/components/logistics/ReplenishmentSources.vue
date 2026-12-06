@@ -103,7 +103,6 @@ import avoidRoutes from '../../mixins/avoid-routes'
 import countFormat from '../../mixins/count-format'
 import persistedView, { oneOf } from '../../mixins/persisted-view'
 import routePosition, { POSITION_LABELS } from '../../mixins/route-position'
-import { loadFormulaVersion } from '../../utilities/capabilities'
 import { linkTo, place } from '../../utilities/deep-links'
 import { loadFleetShips } from '../../utilities/fleet-profile'
 import { SERVICE_REASONS, loadFuelSites } from '../../utilities/fuel-ledger'
@@ -114,7 +113,7 @@ import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
 import { derive } from '../../utilities/query-cache'
 import { CONDITIONS, SERVICES, SOURCE_KINDS, SOURCE_REASONS, loadReplenishmentSources, loadResupplyPriorities, rankSources } from '../../utilities/replenishment-sources'
 import { colonyPlaceEndpoint } from '../../utilities/route-position'
-import { avoidFields, loadPlannedAvoidSystems } from '../../utilities/safe-routes'
+import { avoidFields, loadAvoidSystems } from '../../utilities/safe-routes'
 import { loadShipRuntime } from '../../utilities/ship-runtime'
 
 // The reads of the panel and the words that name each when it fails.
@@ -123,7 +122,6 @@ const LABELS = {
   fuelSites: 'the refuelling sites',
   jumpPoints: 'the jump points',
   ...POSITION_LABELS,
-  formulaVersion: 'the save\'s schema',
   fleetShips: 'the ships of the fleet',
 }
 // The reads every ranking waits on; the danger and control of the systems are waited on only while an avoid setting is on (mixins/avoid-routes.js).
@@ -210,9 +208,9 @@ export default {
         return null
       }
 
-      const { service, chosenFleet: fleet, fleetShips, amountValue: amount, fuelSites: sites, replenishSources: sources, jumpPoints, avoid, positionRead: facts, reserves, formulaVersion: version } = this
+      const { service, chosenFleet: fleet, fleetShips, amountValue: amount, fuelSites: sites, replenishSources: sources, jumpPoints, avoid, positionRead: facts, reserves } = this
 
-      return derive(this.database, 'logistics.replenish', [service, fleet, fleetShips, amount, sites, sources, jumpPoints, avoid, facts, reserves, version], () => rankSources({ service, fleet, ships: fleetShips.ships, runtime: fleetShips.runtime, amount, sites, sources, jumpPoints, avoid, facts, reserves, version }))
+      return derive(this.database, 'logistics.replenish', [service, fleet, fleetShips, amount, sites, sources, jumpPoints, avoid, facts, reserves], () => rankSources({ service, fleet, ships: fleetShips.ships, runtime: fleetShips.runtime, amount, sites, sources, jumpPoints, avoid, facts, reserves }))
     },
 
     statusText() {
@@ -310,16 +308,6 @@ export default {
       }),
       default: [],
     },
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
-    },
     // The known systems with the danger and control the avoid settings read.
     avoidSystems: {
       get: tracked('avoidSystems', async function () {
@@ -327,7 +315,7 @@ export default {
           return []
         }
 
-        return await loadPlannedAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        return await loadAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },

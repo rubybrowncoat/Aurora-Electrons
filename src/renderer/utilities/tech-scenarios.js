@@ -68,7 +68,7 @@ const candidateOf = (row, entry, graph) => ({
   pathRp: entry.pathRp,
 })
 
-const byCost = (a, b) => (isKnownNumber(a.cost) ? (isKnownNumber(b.cost) ? a.cost - b.cost : -1) : isKnownNumber(b.cost) ? 1 : 0) || a.id - b.id
+const byCost = (a, b) => a.cost - b.cost || a.id - b.id
 
 // The lines of `raceTech` with their candidates, what is `excluded` and the `next` level, and `known`, every tech of the catalogue and of the race by id. `research` has the rows the queries read: `catalogue` (FCT_TechSystem with DIM_TechType's Description as TypeName and FieldID), the ids `researched` and `eligible`, the `projects` ({ TechID, ResearchPointsRequired }), the `queued` ids and the `paused` rows ({ TechSystemID, PointsAccumulated }).
 export const withCandidates = (raceTech, { raceId, catalogue, researched, eligible = [], projects = [], queued = [], paused = [] }) => {
@@ -115,7 +115,7 @@ export const withCandidates = (raceTech, { raceId, catalogue, researched, eligib
     lines[typeId] = Object.freeze({
       ...entry,
       candidates: own,
-      excluded: (excluded[typeId] || []).sort(byCost),
+      excluded: (excluded[typeId] || []).sort((a, b) => a.id - b.id),
       next: own.find((item) => item.status === AVAILABLE && (!pick || item.cost > pick.cost)) || null,
     })
   })
@@ -143,8 +143,6 @@ export const loadTechChoices = async (database, { GameID, RaceID }) => {
 export const NO_TECH_CHOICES = withCandidates(buildRaceTech([]), { raceId: 0, catalogue: [], researched: [] })
 
 // ---- A choice ------------------------------------------------------------------------------------------------------
-
-const textOfRp = (value) => (isKnownNumber(value) ? `${value} RP` : 'an RP cost the save does not give')
 
 // Why a tech is not a level of its line the race can design with, as a player reads it.
 const reasonOf = (tech, typeId, choice, name) => {
@@ -230,26 +228,26 @@ export const selectionOf = (preference = {}, scenario = {}) => {
 
 const stateOf = (candidate) => {
   if (candidate.status === AVAILABLE) {
-    return `researchable now for ${textOfRp(candidate.cost)}`
+    return `researchable now for ${candidate.cost} RP`
   }
 
   if (candidate.status === LOCKED) {
-    return `it needs ${candidate.missing.map((item) => item.name).join(', ')} first, ${isKnownNumber(candidate.pathRp) ? `${candidate.pathRp} RP on the whole path` : 'and the save does not give the cost of the path'}`
+    return `it needs ${candidate.missing.map((item) => item.name).join(', ')} first, ${candidate.pathRp} RP on the whole path`
   }
 
   return candidate.status === ACTIVE ? 'being researched' : candidate.status === QUEUED ? 'queued for research' : candidate.statusLabel
 }
 
-// A candidate's status in words for a menu: researchable only when every prerequisite is researched; a locked one names what it needs and the cost of the path, and an unknown cost is said to be unknown, never 0. `format` writes a number.
+// A candidate's status in words for a menu: researchable only when every prerequisite is researched; a locked one names what it needs and the cost of the path. `format` writes a number.
 export const candidateText = (candidate, format = String) => {
-  const cost = isKnownNumber(candidate.cost) ? `${format(candidate.cost)} RP` : 'cost not in the save'
+  const cost = `${format(candidate.cost)} RP`
 
   if (candidate.status === AVAILABLE) {
     return `${cost} · researchable now`
   }
 
   if (candidate.status === LOCKED) {
-    return `${cost} · locked, needs ${candidate.missing.map((item) => item.name).join(', ')} first · ${isKnownNumber(candidate.pathRp) ? `${format(candidate.pathRp)} RP on the path` : 'path cost not in the save'}`
+    return `${cost} · locked, needs ${candidate.missing.map((item) => item.name).join(', ')} first · ${format(candidate.pathRp)} RP on the path`
   }
 
   return `${cost} · ${candidate.statusLabel.toLowerCase()}, not researched yet`
@@ -290,7 +288,7 @@ export const markHypothetical = (result, assumptions) => {
 export const markAllHypothetical = (results, assumptions) => Object.fromEntries(Object.entries(results).map(([key, result]) => [key, markHypothetical(result, assumptions)]))
 
 // The choice of a line as a result: the level's figure, assumed. Null when the line's choice is not hypothetical.
-export const choiceResult = (resolved) => (resolved.hypothetical && isKnownNumber(resolved.level.info) ? envelope({ value: Number(resolved.level.info), status: STATUS.ASSUMED, rule: 'tech.scenarioChoice', inputs: { present: [resolved.level.name] }, assumptions: [describeHypothetical(resolved)] }) : null)
+export const choiceResult = (resolved) => (resolved.hypothetical ? envelope({ value: Number(resolved.level.info), status: STATUS.ASSUMED, rule: 'tech.scenarioChoice', inputs: { present: [resolved.level.name] }, assumptions: [describeHypothetical(resolved)] }) : null)
 
 // ---- The record ----------------------------------------------------------------------------------------------------
 

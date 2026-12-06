@@ -6,7 +6,7 @@
 
   The manifest is run on hull plans, stock, claims and queued projects worked by hand (labelled synthetic): overlapping plans divide each stocked component once and the stock goes to the first plan in the order listed; the stock at the colony the hulls are needed at is used before the stock elsewhere (the colonies in its system first), and stock before queued manufacture, local before remote; a task takes stock at creation, but a construction or refit task that repeats can take stock again, even with Use Components off if the race has not researched a part; that also applies to an automatic refit with more than one ship left; a stock row with no amount is unknown and an absent row is none; a queued project is counted in whole units from the remaining amount and the part-built unit, a paused or unknown one is no supply, and an unread queue makes a shortage an upper bound; the export separates available, held back, queued and net shortage and local from remote stock, and an unknown figure is an empty cell, never 0.
 
-  The reads run on a small in-memory database of their own (a column or table the save lacks is unknown, not 0), the component and the page are run as pseudo instances and their text is read, and the save (the fixture of scripts/lib/fixtures.js, the migrated Galactic Shogunate save, game 141, race 784, read-only; one that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, compared with raw counts, the manifest of real classes with its allocation invariants, the shared component read (cost and mount counts) against the design data, and copies of the save in memory (temporary tables over the read-only save) with an automatic refit that holds stock back and a stock row left without an amount.
+  The reads run on a small in-memory database of their own, the component and the page are run as pseudo instances and their text is read, and the save (the fixture of scripts/lib/fixtures.js, the migrated Galactic Shogunate save, game 141, race 784, read-only; one that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, compared with raw counts, the manifest of real classes with its allocation invariants, the shared component read (cost and mount counts) against the design data, and copies of the save in memory (temporary tables over the read-only save) with an automatic refit that holds stock back and a stock row left without an amount.
 
   Each planted fault in a utility, the component or the page must fail the checks it names. Exit code 1 when a check fails.
 */
@@ -25,9 +25,8 @@ const U = 'src/renderer/utilities/procurement-manifest.js'
 const D = 'src/renderer/utilities/procurement-data.js'
 const C = 'src/renderer/components/production/ProcurementManifest.vue'
 const P = 'src/renderer/pages/production.vue'
-const K = 'src/renderer/utilities/capabilities.js'
-const FILES = { [U]: 'procurement-manifest', [D]: 'procurement-data', [K]: 'capabilities' }
-const NAMES = ['csv-cell', 'procurement-manifest', 'procurement-data', 'component-calc', 'design-data', 'provenance', 'production', 'minerals', 'capabilities']
+const FILES = { [U]: 'procurement-manifest', [D]: 'procurement-data' }
+const NAMES = ['csv-cell', 'procurement-manifest', 'procurement-data', 'component-calc', 'design-data', 'provenance', 'production', 'minerals']
 const NO_SAVES = process.argv.includes('--no-saves')
 const SAVES = [fixtureSave()]
 const STUBS = {
@@ -925,8 +924,8 @@ const TABLES = {
   FCT_ShipClass: ['ShipClassID', 'Cost'],
   FCT_ShipyardTask: ['TaskID', 'GameID', 'RaceID', 'PopulationID', 'TaskTypeID', 'ClassID', 'RefitID', 'Paused', 'UseComponents', 'TotalBP', 'CompletedBP', 'NumShips'],
   FCT_IndustrialProjects: ['ProjectID', 'GameID', 'RaceID', 'PopulationID', 'SpeciesID', 'ProductionType', 'ProductionID', 'WealthUse', 'Amount', 'PartialCompletion', 'Percentage', 'Queue', 'Description', 'Pause'],
-  FCT_ShipDesignComponents: ['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost'],
-  FCT_RaceTech: ['GameID', 'TechID', 'RaceID'],
+  FCT_ShipDesignComponents: ['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'PowerRequirement', 'HTK', 'MilitarySystem', 'ShippingLineSystem', 'NoMaintFailure', 'SingleSystemOnly', 'ShipyardRepairOnly', 'BGTech1', 'BGTech2', 'BGTech3', 'BGTech4', 'BGTech5', 'BGTech6', 'BGTech7', 'ComponentValue', 'JumpRating', 'JumpDistance', 'MaxSensorRange', 'Resolution', 'Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'],
+  FCT_RaceTech: ['GameID', 'TechID', 'RaceID', 'Obsolete'],
   FCT_Race: ['RaceID', 'GameID'],
   FCT_Species: ['SpeciesID', 'GameID'],
   DIM_WealthUse: ['WealthUseID', 'Description'],
@@ -972,9 +971,9 @@ const FIXTURE_ROWS = {
     { SDComponentID: 103, GameID: 0, Name: 'Not researched', ComponentTypeID: 11, Size: 0.5, Cost: 10 },
   ],
   FCT_RaceTech: [
-    { GameID: 1, TechID: 101, RaceID: 1 },
-    { GameID: 1, TechID: 102, RaceID: 1 },
-    { GameID: 1, TechID: 103, RaceID: 2 },
+    { GameID: 1, TechID: 101, RaceID: 1, Obsolete: 0 },
+    { GameID: 1, TechID: 102, RaceID: 1, Obsolete: 0 },
+    { GameID: 1, TechID: 103, RaceID: 2, Obsolete: 0 },
   ],
   FCT_Race: [
     { RaceID: 1, GameID: 1 },
@@ -997,18 +996,13 @@ const runSql = (raw, sql) => new Promise((resolve, reject) => raw.run(sql, (erro
 // The application's database object over a sqlite handle: `query(sql, { replacements })` resolves [rows], with the named replacements bound.
 const queryOf = (raw) => (sql, options = {}) => allRows(raw, sql, Object.fromEntries(Object.entries(options.replacements || {}).map(([name, value]) => [`:${name}`, value])))
 
-// An in-memory database with the tables above (those named in `without` as 'Table' or 'Table.Column' left out).
-const fixtureDatabase = (without = []) => new Promise((resolve, reject) => {
+// An in-memory database with the tables above.
+const fixtureDatabase = () => new Promise((resolve, reject) => {
   const raw = new sqlite3.Database(':memory:')
-  const columnsOf = (table) => TABLES[table].filter((column) => !without.includes(`${table}.${column}`))
-  const tables = Object.keys(TABLES).filter((table) => !without.includes(table))
-
   raw.serialize(() => {
-    tables.forEach((table) => {
-      raw.run(`create table ${table} (${columnsOf(table).join(', ')})`)
+    Object.entries(TABLES).forEach(([table, columns]) => {
+      raw.run(`create table ${table} (${columns.join(', ')})`)
       ;(FIXTURE_ROWS[table] || []).forEach((row) => {
-        const columns = columnsOf(table)
-
         raw.run(`insert into ${table} (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`, columns.map((column) => row[column] === undefined ? null : row[column]))
       })
     })
@@ -1022,8 +1016,8 @@ const loaders = (ctx) => {
   const scope = { GameID: 1, RaceID: 1 }
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  const read = async (without = []) => {
-    const db = await fixtureDatabase(without)
+  const read = async () => {
+    const db = await fixtureDatabase()
 
     try {
       return await data.loadProcurementSources(db, scope)
@@ -1068,14 +1062,10 @@ const loaders = (ctx) => {
     return true
   })
 
-  add('loaders: a project row the game does not load is no project: a species of 0 or one the game does not hold, a wealth use DIM_WealthUse does not hold and a colony the game does not hold are skipped when the game loads the save, and a save without the tables that say so is not read', async () => {
+  add('loaders: a project row the game does not load is no project: a species of 0 or one the game does not hold, a wealth use DIM_WealthUse does not hold and a colony the game does not hold are skipped when the game loads the save', async () => {
     const { projects } = await read()
-    const noSpecies = await read(['FCT_Species'])
-    const noWealth = await read(['DIM_WealthUse'])
-    const noSpeciesColumn = await read(['FCT_IndustrialProjects.SpeciesID'])
 
     assert.deepEqual(projects.map((entry) => entry.id), [1, 4], 'rows 5 (species 0), 6 (wealth use 999) and 7 (colony 99) are left out')
-    assert.deepEqual([noSpecies.read.projects, noWealth.read.projects, noSpeciesColumn.read.projects], [false, false, false], 'a save that cannot say which rows the game loads leaves the projects unread')
 
     return true
   })
@@ -1088,54 +1078,6 @@ const loaders = (ctx) => {
     assert.equal(components[102].tons, null)
     assert.equal(components[101].name, 'Engine')
     assert.equal(reads.components, true)
-
-    return true
-  })
-
-  add('loaders: a column the save lacks is unknown, not 0 (no pause flag, no cost of a class, no shipyard table, no survey)', async () => {
-    const noPause = await read(['FCT_IndustrialProjects.Pause'])
-    const noClassCost = await read(['FCT_ShipClass.Cost'])
-    const noYards = await read(['FCT_Shipyard'])
-    const noSurvey = await read(['FCT_RaceSysSurvey'])
-    const noAmounts = await read(['FCT_IndustrialProjects.Amount', 'FCT_IndustrialProjects.PartialCompletion'])
-    const noUse = await read(['FCT_ShipyardTask.UseComponents'])
-    const noShips = await read(['FCT_ShipyardTask.NumShips'])
-
-    assert.deepEqual(noPause.projects.map((entry) => entry.paused), [null, null])
-    assert.deepEqual(noClassCost.tasks.map((task) => task.classCost), [null, null])
-    assert.equal(noYards.colonies[1].yards, null)
-    assert.equal(noSurvey.colonies[1].systemName, null)
-    assert.deepEqual(noAmounts.projects.map((entry) => [entry.amount, entry.partial]), [[null, null], [null, null]])
-    assert.deepEqual(noUse.tasks.map((task) => task.useComponents), [null, null])
-    assert.deepEqual(noShips.tasks.map((task) => task.hulls), [null, null])
-
-    return true
-  })
-
-  add('loaders: a table the save lacks says it was not read (tasks, projects, colonies), never an empty read', async () => {
-    const noTasks = await read(['FCT_ShipyardTask'])
-    const noProjects = await read(['FCT_IndustrialProjects'])
-    const noColonies = await read(['FCT_Population'])
-    const noType = await read(['FCT_ShipyardTask.TaskTypeID'])
-    const noProduction = await read(['FCT_IndustrialProjects.ProductionID'])
-
-    assert.deepEqual([noTasks.read.tasks, noTasks.tasks], [false, []])
-    assert.deepEqual([noProjects.read.projects, noProjects.projects], [false, []])
-    assert.deepEqual([noColonies.read.colonies, noColonies.colonies], [false, {}])
-    assert.equal(noType.read.tasks, false)
-    assert.equal(noProduction.read.projects, false)
-
-    return true
-  })
-
-  add('registry: the reads of the page declare the size and the cost of the components, so that a save without them is unsupported and the page is held back, not shown with the tons of every unit unknown', () => {
-    const entry = m.capabilities.INPUTS['/production'].find((input) => input.key === 'procurementSources')
-
-    assert.ok(entry, 'the read is not an input of the page')
-    assert.ok(entry.reads.FCT_ShipDesignComponents, 'the components are not read')
-    assert.ok(entry.reads.FCT_ShipDesignComponents.includes('Size'), 'no Size')
-    assert.ok(entry.reads.FCT_ShipDesignComponents.includes('Cost'), 'no Cost')
-    assert.equal(entry.optional, false)
 
     return true
   })
@@ -1154,7 +1096,7 @@ const loaders = (ctx) => {
 
 const COMPONENT_NAME = 'components/production/ProcurementManifest'
 
-const STORE = { $store: { getters: { 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} } }
+const STORE = { $store: { getters: {}, state: {}, dispatch: async () => {} } }
 
 const SOURCES = { classes: [{ id: 1, name: 'Alpha', obsolete: false }, { id: 2, name: 'Beta', obsolete: false }], parts: PARTS, stock: STOCK, minerals: {} }
 
@@ -1770,14 +1712,10 @@ const MUTATIONS = [
   { name: 'projects of every production type read', file: D, find: ' and FCT_IndustrialProjects.ProductionType in (${PROJECT_TYPES.join(\', \')})', replace: '', fails: ['loaders', 'save-counts'] },
   { name: 'another race\'s projects read', file: D, find: ' and FCT_IndustrialProjects.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
   { name: 'another race\'s colonies read', file: D, find: ' where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by', replace: ' where FCT_Population.GameID = ${GameID} order by', fails: ['loaders'] },
-  { name: 'the system named from another race\'s survey', file: D, find: ' and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID\'', replace: '\'', fails: ['loaders'] },
+  { name: 'the system named from another race\'s survey', file: D, find: ' and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID', replace: '', fails: ['loaders'] },
   { name: 'the shipyards of other games counted', file: D, find: ' and FCT_Shipyard.GameID = FCT_Population.GameID', replace: '', fails: ['loaders'] },
-  { name: 'the pause flag not read', file: D, find: '${projects.has(\'Pause\') ? \'FCT_IndustrialProjects.Pause\' : \'null\'} as Paused', replace: 'null as Paused', fails: ['loaders'] },
-  { name: 'a column the save lacks read as 0', file: D, find: ': `null as ${name}`)', replace: ': `0 as ${name}`)', fails: ['loaders'] },
-  { name: 'the class cost not read', file: D, find: '? \'FCT_ShipClass.Cost\' : \'null\'', replace: '? \'null\' : \'null\'', fails: ['loaders'] },
-  { name: 'a save without shipyard tasks read as an empty list', file: D, find: 'return { tasks: [], read: false }', replace: 'return { tasks: [], read: true }', fails: ['loaders'] },
-  { name: 'a save without projects read as an empty list', file: D, find: 'return { projects: [], read: false }', replace: 'return { projects: [], read: true }', fails: ['loaders'] },
-  { name: 'a save without colonies read as an empty list', file: D, find: 'return { colonies: {}, read: false }', replace: 'return { colonies: {}, read: true }', fails: ['loaders'] },
+  { name: 'the pause flag not read', file: D, find: 'FCT_IndustrialProjects.Pause as Paused', replace: 'null as Paused', fails: ['loaders'] },
+  { name: 'the class cost not read', file: D, find: 'FCT_ShipClass.Cost as ClassCost', replace: 'null as ClassCost', fails: ['loaders'] },
   { name: 'the tons of a unit not from the size', file: D, find: 'valueOrNull(quantityOf(component, \'tons\'))', replace: 'valueOrNull(quantityOf(component, \'sizeHS\'))', fails: ['loaders', 'save-sources'] },
   { name: 'an unknown size read as 0 tons', file: D, find: 'valueOrNull(quantityOf(component, \'tons\'))', replace: '(valueOrNull(quantityOf(component, \'tons\')) || 0)', fails: ['loaders'] },
   { name: 'a null amount of a project read as 0', file: D, find: 'amount: numberOrNull(row.Amount)', replace: 'amount: numberOrNull(row.Amount) || 0', fails: ['loaders'] },
@@ -1818,7 +1756,6 @@ const MUTATIONS = [
   { name: 'the colony of a manufacturing record lost', file: U, find: 'Colony: entry.colonyName, System: entry.systemName', replace: 'Colony: entry.componentName, System: entry.systemName', fails: ['manufacture'] },
   { name: 'the panel keys a manufacturing location without its state', file: C, find: '`${entry.componentId}-${entry.populationId}-${entry.state}`', replace: '`${entry.componentId}-${entry.populationId}`', fails: ['manufacture'] },
   { name: 'the panel shows the unknown stock here as its known rows', file: C, find: 'figure(item.stock.known.local)', replace: 'figure(item.stock.local)', fails: ['template'] },
-  { name: 'the size of a component not declared among the reads of the page', file: K, find: 'procurementSources: \'FCT_ShipDesignComponents(Size Cost)\'', replace: 'procurementSources: \'FCT_ShipDesignComponents(Cost)\'', fails: ['registry'] },
 
   // the projects whose units or pause flag are not known
   { name: 'a project of units not known dropped with its colony', file: U, find: 'project.uncertain.forEach((entry) => keep(entry.populationId, entry.state, entry.units))', replace: 'void project.uncertain', fails: ['queueunknown'] },
@@ -1856,7 +1793,7 @@ const TEXTS = {}
 const textOf = (file) => (TEXTS[file] = TEXTS[file] || fs.readFileSync(path.join(root, file), 'utf8'))
 
 const sourcesOf = (mutant) => {
-  const sources = Object.fromEntries([U, D, C, P, K].map((file) => [file, textOf(file)]))
+  const sources = Object.fromEntries([U, D, C, P].map((file) => [file, textOf(file)]))
 
   if (mutant) {
     sources[mutant.file] = patched(mutant.file, sources[mutant.file], mutant.find, mutant.replace)
@@ -1866,7 +1803,7 @@ const sourcesOf = (mutant) => {
 }
 
 const contextOf = async (sources) => {
-  const utilitySources = Object.fromEntries([U, D, K].filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
+  const utilitySources = Object.fromEntries([U, D].filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
   const m = await loadUtilities(NAMES, { stubs: STUBS, sources: utilitySources })
   const moduleSources = Object.fromEntries(Object.entries(utilitySources).map(([name, text]) => [`utilities/${name}`, text]))
   const componentOptions = await loadPage(COMPONENT_NAME, { stubs: STUBS, sources: { [COMPONENT_NAME]: sources[C], ...moduleSources } })

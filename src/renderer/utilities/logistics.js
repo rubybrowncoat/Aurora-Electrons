@@ -6,8 +6,7 @@ import { loadOrbitalCensus } from './orbital-census'
 import { maintenanceClusters, shipFigures } from './maintenance-pools'
 import { rangeFigure, roundToDecimal } from './math'
 import { fleetCommandChain, wholeCapacity } from './minerals'
-import { MINING_BONUS, MINING_WITHHELD } from './mining-data'
-import { UNVERIFIED_SAVE, combine, envelope, getRule, isAvailable, ofRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
+import { combine, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { totalOf } from './production'
 
 // The racial "Maintenance Production Rate" is BP per facility per year; 1 MSP is 0.25 BP.
@@ -62,9 +61,7 @@ export const refineryOutput = (colony, modifier) => {
   const rule = 'logistics.refineryOutput'
   const refineries = isNumber(colony.Refineries) ? wholeCapacity(colony.Refineries, colony.RefineriesTerms) : null
 
-  if (!isNumber(colony.FuelProdStatus)) {
-    return unavailable({ rule, missing: ['whether fuel production is on'] })
-  } else if (!colony.FuelProdStatus || refineries === 0) {
+  if (!colony.FuelProdStatus || refineries === 0) {
     return ofRule({ rule, value: 0, inputs: { present: [colony.FuelProdStatus ? 'the colony has no refineries' : 'fuel production is off'] } })
   }
 
@@ -77,20 +74,14 @@ export const refineryOutput = (colony, modifier) => {
 export const refineryYield = (colony, modifier) => {
   const output = refineryOutput(colony, modifier)
 
-  if (isNumber(colony.Sorium)) {
-    return colony.Sorium > 0 ? output : ofRule({ rule: 'logistics.refineryOutput', value: 0, inputs: { present: ['the colony has no Sorium'] } })
-  }
-
-  return isAvailable(output) && output.value === 0 ? output : unavailable({ rule: 'logistics.refineryOutput', missing: [...(isAvailable(output) ? [] : output.inputs.missing), 'the colony\'s Sorium stock'] })
+  return colony.Sorium > 0 ? output : ofRule({ rule: 'logistics.refineryOutput', value: 0, inputs: { present: ['the colony has no Sorium'] } })
 }
 
-// Years a colony's Sorium lasts at its refinery output (a result), as a 'logistics.soriumLasts' result: unavailable while the output or the stock is not known, and for a colony that refines nothing (the Sorium does not run down).
+// Years a colony's Sorium lasts at its refinery output (a result), as a 'logistics.soriumLasts' result: unavailable while the output is not known, and for a colony that refines nothing (the Sorium does not run down).
 export const soriumLasts = (colony, output) => {
   const rule = 'logistics.soriumLasts'
 
-  if (!isNumber(colony.Sorium)) {
-    return unavailable({ rule, missing: ['the colony\'s Sorium stock'] })
-  } else if (isAvailable(output) && !(output.value > 0)) {
+  if (isAvailable(output) && !(output.value > 0)) {
     return unavailable({ rule, missing: ['a refinery output above 0 (the Sorium does not run down)'] })
   }
 
@@ -126,8 +117,6 @@ export const mspActiveProduction = (colony, modifier) => {
     return ofRule({ rule, value: 0, inputs: { present: ['maintenance production is off'] } })
   } else if (valueOrNull(populated) === false) {
     return combine({ rule, parts: { populated }, compute: () => 0 })
-  } else if (!isNumber(colony.MaintProdStatus)) {
-    return unavailable({ rule, missing: ['whether maintenance production is on'] })
   }
 
   const production = mspProduction(colony, modifier)
@@ -231,22 +220,18 @@ export const facilityCapacity = (colony) => {
   return factors.every(isNumber) ? Math.max(0, factors.reduce((product, factor) => product * factor, 1)) : null
 }
 
-// A stored column summed over rows, as { result, unknown, value, gap } under `rule`: a row whose figure is not a number, or whose `flags` (columns counting the ships behind it that the save does not describe) are above 0, is left out and counted. A row that is itself a sum may count, in `missingKey`, the members it left out: the row then stays in the sum as a partial figure, those members are counted as unknown and the result says so. `value` is the sum of the rest (null when no row has a figure), `gap` names what is missing, null when nothing is. Pass the singular and plural nouns as [one, many] for the count left out.
-export const columnTotal = (rule, rows, key, label, nouns, flags = [], missingKey = null) => {
-  const missingIn = (row) => (missingKey && row[missingKey] > 0 ? row[missingKey] : 0)
+// A stored column summed over rows, as { result, unknown, value, gap } under `rule`: a row whose figure is not a number, or whose `flags` (columns counting the ships behind it that the save does not describe) are above 0, is left out and counted. `value` is the sum of the rest (null when no row has a figure), `gap` names what is missing, null when nothing is. Pass the singular and plural nouns as [one, many] for the count left out.
+export const columnTotal = (rule, rows, key, label, nouns, flags = []) => {
   const included = (row) => isNumber(row[key]) && !flags.some((flag) => row[flag] > 0)
   const results = rows.map((row) => {
     if (!included(row)) {
       return unavailable({ rule, missing: [label] })
     }
 
-    const missing = missingIn(row)
-    const assumptions = missing ? [`${missing} of the ${nouns[1]} ${missing === 1 ? 'has no figure and is not counted' : 'have no figure and are not counted'}`] : []
-
-    return ofRule({ rule, value: row[key], inputs: { present: [label] }, assumptions })
+    return ofRule({ rule, value: row[key], inputs: { present: [label] } })
   })
   const total = totalOf(rule, results, nouns)
-  const unknown = rows.reduce((count, row) => count + (included(row) ? missingIn(row) : missingIn(row) || 1), 0)
+  const unknown = total.unknown
 
   return { result: total.result, unknown, value: valueOrNull(total.result), gap: unknown ? `${label} of ${unknown} ${nouns[unknown === 1 ? 0 : 1]}` : null }
 }
@@ -276,9 +261,9 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const capacityGaps = [...(surfaceUnknown ? [`the maintenance facility figures of ${surfaceUnknown} ${surfaceUnknown === 1 ? 'colony' : 'colonies'}`] : []), ...(moduleUnknown ? [`the undamaged maintenance modules of ${moduleUnknown} ${moduleUnknown === 1 ? 'ship' : 'ships'}${isNumber(maintenanceCapacity) ? '' : ' and the racial maintenance capacity'}`] : [])]
     const capacity = capacityGaps.length ? null : location.sources.reduce((total, source) => total + source.tons, 0)
     const capacityResult = capacity === null ? unavailable({ rule: CAPACITY_RULE, missing: capacityGaps }) : ofRule({ rule: CAPACITY_RULE, value: capacity, inputs: { present: ['the facilities and maintenance modules there'] } })
-    const tonsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedTons', 'the size of the maintained ships', ['ship', 'ships'], ['MaintainedUnknown', 'TonsUnknown'])
+    const tonsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedTons', 'the size of the maintained ships', ['ship', 'ships'], ['MaintainedUnknown'])
     const shipsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedShips', 'the maintained ships', ['ship', 'ships'], ['MaintainedUnknown'])
-    const requiredTotal = columnTotal(FLEET_RULE, rows, 'AnnualMSP', 'the maintenance cost of the ships', ['ship', 'ships'], ['MaintainedUnknown', 'AnnualUnknown'])
+    const requiredTotal = columnTotal(FLEET_RULE, rows, 'AnnualMSP', 'the maintenance cost of the ships', ['ship', 'ships'], ['MaintainedUnknown'])
     const tons = wholeValue(tonsTotal)
     const required = wholeValue(requiredTotal)
     const modifierKnown = isNumber(economicModifier)
@@ -297,9 +282,9 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const blocked = location.colonies.reduce((total, colony, index) => total + (colony.MaintProdStatus && valueOrNull(mspPopulated(colony)) === true && isAvailable(potentials[index]) && isAvailable(outputs[index]) ? potentials[index].value - outputs[index].value : 0), 0)
     const missing = [...new Set(location.colonies.flatMap((colony) => mspMineralShortfall(colony, modifierOf(colony.PopulationID))))]
     const stock = columnTotal(STOCK_RULE, location.colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', ['colony', 'colonies'])
-    const supplyRows = rows.filter((row) => row.designated !== false)
-    const supply = columnTotal(STOCK_RULE, supplyRows, 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'], ['SupplyUnknown'])
-    const supplyAbove = columnTotal(STOCK_RULE, supplyRows, 'SupplyAboveMinimum', 'the stock of the supply ships above their minimums', ['ship', 'ships'], ['SupplyUnknown'])
+    const supplyRows = rows.filter((row) => row.designated)
+    const supply = columnTotal(STOCK_RULE, supplyRows, 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'])
+    const supplyAbove = columnTotal(STOCK_RULE, supplyRows, 'SupplyAboveMinimum', 'the stock of the supply ships above their minimums', ['ship', 'ships'])
     const netResult = combine({ rule: LOCATION_RULE, parts: { production: made.result, upkeep: upkeepResult }, compute: (values) => values.production - values.upkeep, inputs: { present: ['the upkeep of the ships there'] } })
     const net = valueOrNull(netResult)
     const stockGaps = [stock.gap, supply.gap].filter(Boolean)
@@ -352,7 +337,7 @@ export const maintenanceSupplyTotals = (locations, modifierOf) => {
   const made = mspOutputTotal(colonies.map((colony) => mspOutput(colony, modifierOf(colony.PopulationID))))
   const possible = totalOf('logistics.mspProduction', colonies.map((colony) => mspProduction(colony, modifierOf(colony.PopulationID))), ['colony', 'colonies'])
   const stock = columnTotal(STOCK_RULE, colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', ['colony', 'colonies'])
-  const supply = columnTotal(STOCK_RULE, ships.filter((ship) => ship.designated !== false), 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'], ['SupplyUnknown'])
+  const supply = columnTotal(STOCK_RULE, ships.filter((ship) => ship.designated), 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'])
   const stocks = totalOf(STOCK_RULE, [stock.result, supply.result], ['stock', 'stocks'])
 
   return {
@@ -370,16 +355,13 @@ export const maintenanceSupplyTotals = (locations, modifierOf) => {
 // Fuel a class burns per ship and year at full power: engine power x litres per EP-hour.
 export const fullPowerBurn = (shipClass) => shipClass.EnginePower * shipClass.FuelEfficiency * HOURS_PER_YEAR
 
-// The rows of the page's harvesters query with the commander's Mining bonus left unknown (and `BonusWithheld` set to why) when `blocked` holds the Mining bonus, so no fuel rate rests on a bonus the save does not name as the planners expect.
-export const gateHarvesterRows = (rows, blocked) => (blocked.has(MINING_BONUS) ? rows.map((row) => ({ ...row, MiningBonus: null, BonusWithheld: MINING_WITHHELD })) : rows)
-
 // The naval admin Mining multiplier a harvester earns: its fleet's command up the chain, and for a fleet with no command the race's root command. `admins`: as `loadNavalAdmins` gives them; `ship`: { SystemID, NavalAdminCommandID }.
 const harvesterChain = (admins, ship) => fleetCommandChain(admins, ship.SystemID, ship.NavalAdminCommandID)
 
 // The multiplier, null while the chain is not known (`harvesterAdminGap` says why).
 export const harvesterAdminBonus = (admins, ship) => harvesterChain(admins, ship).bonus
 
-// Why the naval admin chain of a harvester is not known (a rank or a lookup row the save does not settle), as text, null when it is.
+// Why the naval admin chain of a harvester is not known, as text, null when it is.
 export const harvesterAdminGap = (admins, ship) => harvesterChain(admins, ship).unknown
 
 // Reasons a harvester gives no fuel now, in the order the game tests them: no undamaged module, no room in the undamaged tanks (any room at all is filled), not at a gas giant or super-Jovian (found by the fleet's coordinates), no Sorium in the deposit. Null when it harvests.
@@ -418,13 +400,7 @@ const UNKNOWN_REASONS = ['Modules unknown', 'Tanks unknown', 'Not surveyed']
 // Whether an idle reason stands for a missing input (the output is then unknown, not 0).
 const harvesterReasonIsUnknown = (reason) => UNKNOWN_REASONS.includes(reason)
 
-// A rule's status for a save: the rule's own verification where it holds for the save's formula version (`loadFormulaVersion`, null when the save lacks the formula columns), otherwise an estimate.
-const statusFor = (rule, version) => (ruleSupports(rule, version) === true ? getRule(rule).verification : 'estimated')
-
-const assumptionsFor = (rule, version) => (ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE])
-
-// What the commander's Mining bonus and the naval admin chain lack: the commander's bonus left unknown while the save's lookup row for it is not confirmed (`BonusWithheld`), and the chain's reason (`adminGap`).
-const bonusGaps = (ship, adminGap) => [...(Number.isFinite(ship.MiningBonus) ? [] : [ship.BonusWithheld ? `the commander's Mining bonus (${ship.BonusWithheld})` : 'the commander\'s Mining bonus']), ...(adminGap ? [adminGap] : [])]
+const bonusGaps = (ship, adminGap) => [...(Number.isFinite(ship.MiningBonus) ? [] : ['the commander\'s Mining bonus']), ...(adminGap ? [adminGap] : [])]
 
 // The inputs of the unconstrained rate the save does not give.
 const rateMissing = (ship, gaps = []) => [
@@ -435,7 +411,7 @@ const rateMissing = (ship, gaps = []) => [
 ]
 
 // A harvester's unconstrained fuel per year, as a provenance result of 'logistics.harvesterOutput': undamaged modules x the racial rate x the commander's and naval admin Mining bonuses x the deposit's accessibility x the crew share. Unavailable (not 0) while the modules or the deposit are not known. Ignores the tanks: it is the rate at which the harvester works, not fuel that fits.
-const harvesterRate = (ship, admin, version, gaps) => {
+const harvesterRate = (ship, admin, gaps) => {
   const rule = 'logistics.harvesterOutput'
   const missing = rateMissing(ship, gaps)
 
@@ -445,16 +421,16 @@ const harvesterRate = (ship, admin, version, gaps) => {
 
   const value = ship.Harvesters * ship.FuelProduction * ship.MiningBonus * admin * crewFraction(ship) * (ship.SoriumAccessibility || 0)
 
-  return envelope({ value, status: statusFor(rule, version), rule, inputs: { present: ['the undamaged modules', 'the racial rate', 'the commander and naval admin bonuses', 'the crew', 'the deposit'] }, assumptions: assumptionsFor(rule, version) })
+  return ofRule({ value, rule, inputs: { present: ['the undamaged modules', 'the racial rate', 'the commander and naval admin bonuses', 'the crew', 'the deposit'] } })
 }
 
-// One harvester's standing: why it works or not, its undamaged modules, tank room, unconstrained rate (a result and its value, null when unknown) and the years the rate takes to fill the room and the deposit's litres. `ship` is a row of the page's harvesters query; `admin` the naval admin multiplier (`harvesterAdminBonus`) and `adminGap` why it is not known (`harvesterAdminGap`); `version` the formula version.
-export const harvesterBasis = (ship, { admin = 1, adminGap = null, version = null } = {}) => {
+// One harvester's standing: why it works or not, its undamaged modules, tank room, unconstrained rate (a result and its value, null when unknown) and the years the rate takes to fill the room and the deposit's litres. `ship` is a row of the page's harvesters query; `admin` the naval admin multiplier (`harvesterAdminBonus`) and `adminGap` why it is not known (`harvesterAdminGap`).
+export const harvesterBasis = (ship, { admin = 1, adminGap = null } = {}) => {
   const idle = harvesterIdleReason(ship)
   const crew = crewFraction(ship)
   const gaps = bonusGaps(ship, adminGap)
   const room = Number.isFinite(ship.FuelCapacity) ? Math.max(0, ship.FuelCapacity - ship.Fuel) : null
-  const rate = harvesterRate(ship, admin, version, gaps)
+  const rate = harvesterRate(ship, admin, gaps)
   const perYear = rate.value
   const depositLitres = ship.Surveyed && Number.isFinite(ship.SoriumAmount) ? ship.SoriumAmount * LITRES_PER_TON : null
 
@@ -476,7 +452,7 @@ export const harvesterBasis = (ship, { admin = 1, adminGap = null, version = nul
 
 // The fuel a harvester can add over `horizon` years, as { result, litres, limit }: its rate times the horizon, held first to the Sorium the deposit has and then to the room in its tanks (the game's order). `limit`: 'tanks', 'deposit' or 'rate' for what binds, null when the harvester gives nothing now. A harvester that cannot work for a known reason gives 0 litres; a missing module count, tank capacity or deposit gives an unavailable result with null litres, never 0. Each ship is taken against the whole deposit: `harvesterReport` holds a shared deposit to what it has.
 // `drain` is the harvester's drain (`harvesterDrain` of utilities/fuel-donors.js). A drained harvester is emptied between harvests, so it is held instead to the room it can empty into: its own room now plus what its fleet passes on, the smaller of the free room of the ships it feeds (`drain.pool`) and its class rate over the horizon; and to its tanks once per construction cycle, the first lump into the room it has now and each later one into tanks emptied to the class minimum. Its `limit` is then 'tanks', 'fleet tanks', 'transfer rate', 'deposit' or 'rate'. Full tanks now do not stop it. Any other drain keeps the figure above.
-export const harvesterObtainable = (basis, horizon, version = null, drain = null) => {
+export const harvesterObtainable = (basis, horizon, drain = null) => {
   const rule = 'logistics.harvesterObtainable'
 
   if (basis.unknown) {
@@ -491,8 +467,6 @@ export const harvesterObtainable = (basis, horizon, version = null, drain = null
     return { result: unavailable({ rule, missing, present: ['the tank level', 'the harvester modules'] }), litres: null, limit: null }
   }
 
-  const status = statusFor(rule, version)
-  const assumptions = assumptionsFor(rule, version)
   const inputs = { present: ['the undamaged modules', 'the undamaged tanks', 'the tank level', 'the deposit'] }
   const drained = Boolean(drain) && drain.state === 'drained' && (basis.idle === null || basis.idle === 'Tanks full')
   // A harvester that works needs the deposit's Sorium and its rate: a deposit the save does not give (a drained harvester with full tanks over a body the race has not surveyed, say) leaves its fuel unknown, never held to 0.
@@ -513,11 +487,11 @@ export const harvesterObtainable = (basis, horizon, version = null, drain = null
     ]
     const litres = Math.min(...bounds.map(([, value]) => value))
 
-    return { result: envelope({ value: litres, status, rule, inputs: { present: [...inputs.present, 'the drain into the fleet'] }, assumptions }), litres, limit: bounds.find(([, value]) => value === litres)[0] }
+    return { result: ofRule({ value: litres, rule, inputs: { present: [...inputs.present, 'the drain into the fleet'] } }), litres, limit: bounds.find(([, value]) => value === litres)[0] }
   }
 
   if (basis.idle) {
-    return { result: envelope({ value: 0, status, rule, inputs, assumptions }), litres: 0, limit: null }
+    return { result: ofRule({ value: 0, rule, inputs }), litres: 0, limit: null }
   }
 
   if (basis.depositLitres === null) {
@@ -527,7 +501,7 @@ export const harvesterObtainable = (basis, horizon, version = null, drain = null
   const litres = Math.min(basis.perYear * horizon, basis.depositLitres, basis.room)
   const limit = litres === basis.room ? 'tanks' : litres === basis.depositLitres ? 'deposit' : 'rate'
 
-  return { result: envelope({ value: litres, status, rule, inputs, assumptions }), litres, limit }
+  return { result: ofRule({ value: litres, rule, inputs }), litres, limit }
 }
 
 // The fuel the harvesters of a fleet that are drained can add together: each is taken against the whole of the fleet's tanks, so their total is held to their own room plus the smaller of the free room of every ship they feed (each counted once) and their rates together over the horizon.
@@ -539,14 +513,14 @@ const fleetDrainCap = (entries, horizon) => {
   return entries.reduce((sum, { basis }) => sum + basis.room, 0) + Math.min(room, rate)
 }
 
-// A race's harvesters over `horizon` years, one row per ship: the row of the query with `basis` fields, `obtainable` (a result), `obtainableLitres`, `limit`, `depositYears` (how long the body's deposit lasts at the rate of the ships that can fill their tanks now, null when any ship there is unknown) and `ships` and `overDeposit` for bodies shared by several. Ships over one body take from one deposit: the report's `knownLitres` holds each body's total to the deposit, of the ships whose output is known only. `unknown` counts ships whose output is unknown and `gaps` names what they lack (a lookup row, a rank, a crew); `litres` is the total of every ship and is null while any ship's output is unknown, never the lower bound of the known ones. `admins`: as `loadNavalAdmins` gives them; `version`: the formula version (`loadFormulaVersion`).
+// A race's harvesters over `horizon` years, one row per ship: the row of the query with `basis` fields, `obtainable` (a result), `obtainableLitres`, `limit`, `depositYears` (how long the body's deposit lasts at the rate of the ships that can fill their tanks now, null when any ship there is unknown) and `ships` and `overDeposit` for bodies shared by several. Ships over one body take from one deposit: the report's `knownLitres` holds each body's total to the deposit, of the ships whose output is known only. `unknown` counts ships whose output is unknown and `gaps` names what they lack (a Mining bonus, a rank, a crew); `litres` is the total of every ship and is null while any ship's output is unknown, never the lower bound of the known ones. `admins`: as `loadNavalAdmins` gives them.
 // `drains`: the drain of each harvester by ShipID (`harvesterDrains` of utilities/fuel-donors.js), null while it is not read. Each row has `drain` (null when not read or not given), `drained`, and for a drained ship `overFleet` when the drained ships of its fleet together would add more than the fleet's tanks take; their fleet's total is held to that. `drainUnknown` counts the harvesters whose drain is not known: they keep the figure held to their own tanks.
 // `fullRate`: the harvesters' rate over the horizon held only to the deposits (shared per body as above), with no tank held against it: { litres (null while any rate is unknown), knownLitres, unknown }.
-export const harvesterReport = (ships, { admins, horizon, version = null, drains = null }) => {
+export const harvesterReport = (ships, { admins, horizon, drains = null }) => {
   const entries = ships.map((ship) => {
-    const basis = harvesterBasis(ship, { admin: harvesterAdminBonus(admins, ship), adminGap: harvesterAdminGap(admins, ship), version })
+    const basis = harvesterBasis(ship, { admin: harvesterAdminBonus(admins, ship), adminGap: harvesterAdminGap(admins, ship) })
     const drain = drains ? drains.get(ship.ShipID) || null : null
-    const taken = harvesterObtainable(basis, horizon, version, drain)
+    const taken = harvesterObtainable(basis, horizon, drain)
 
     return { ship, basis, drain, taken, drained: taken.litres !== null && Boolean(drain) && drain.state === 'drained' && (basis.idle === null || basis.idle === 'Tanks full') }
   })

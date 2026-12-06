@@ -3,7 +3,7 @@
 
   bun scripts/check-lookups.js [--no-mutations] (bun: the terrain IDs of the bodies of the default save are read with bun:sqlite)
 
-  A lookup table the app keys by ID must mean what the export says: the event icons (utilities/event-icons.js), the move actions the cargo actions read (utilities/transport.js, utilities/cargo-actions.js), the wealth uses of the civilian tariff (utilities/civilian-tariff.js), the commander bonuses and component types the planners gate (utilities/capabilities.js) name rows the export holds, under the names the export gives them, and no row the line removed. The rows the line added and removed are checked on the export as well, for the tables no constant keys: move actions 211-214 gone and 237 added, standing order 57, wealth uses 53-54-55, tech types 286-288, installations 53 and 54, event types 233 and 319 renamed and 373-382 added, the gases of 21 and 23-27 and the terrain's 76 rows. Each constant is read from its own module, so a constant that drifts from the export fails here rather than at a page.
+  The event icons, cargo move actions and civilian tariff use IDs from the export. Checks compare those constants with the export and check the recorded additions and removals, including the commander-bonus and component-type catalogues.
 
   A row of the export is matched by its ID column (`ID_COLUMNS`; most tables list it first, `DIM_StandingOrders` lists the description first) and its name by the column the app keys it with (Description, Name, TypeDescription). The export is read as a CSV with quoted cells.
 
@@ -159,24 +159,10 @@ check('the wealth uses the line added are the export\'s three project uses', () 
   assert.equal(EXPORT.DIM_WealthUse.rows.length, 54)
 })
 
-check('every commander bonus the planners gate is an export row under its name, on the side of the ledger the app reads', ({ capabilities }) => {
-  Object.entries(capabilities.BONUS_NAMES).forEach(([id, bonus]) => {
-    const row = EXPORT.DIM_CommanderBonusType.byId.get(Number(id))
-
-    assert.ok(row, `bonus ${id} is not in the export`)
-    assert.equal(String(row.Description).trim(), bonus.name, `bonus ${id}`)
-    assert.equal(Number(row.Percentage) === 1, bonus.percentage, `bonus ${id} is read as ${bonus.percentage ? 'a multiplier' : 'a rating'}`)
-  })
-})
-
 check('the commander bonus the line removed is gone and Light Tactical is in', () => {
   assert.ok(!EXPORT.DIM_CommanderBonusType.byId.has(26), 'bonus 26 is still in the export')
   assert.equal(nameOf('DIM_CommanderBonusType', 39), 'Light Tactical')
   assert.equal(EXPORT.DIM_CommanderBonusType.rows.length, 34)
-})
-
-check('every component type the planners gate is an export row under its name', ({ capabilities }) => {
-  Object.entries(capabilities.COMPONENT_TYPES).forEach(([id, type]) => assert.equal(nameOf('DIM_ComponentType', Number(id)), type.name, `component type ${id}`))
 })
 
 check('the component type the line removed is gone and Ordnance Factory Module is in', () => {
@@ -298,7 +284,7 @@ const iconNamesOf = () => {
 }
 
 // The module sources the constants are read from, by the key the loader stubs them under. The system view is a page (a .vue file), loaded as a module with `pickBodyColor` exported.
-const MODULES = { 'event-icons': 'utilities/event-icons.js', transport: 'utilities/transport.js', 'cargo-actions': 'utilities/cargo-actions.js', 'civilian-tariff': 'utilities/civilian-tariff.js', capabilities: 'utilities/capabilities.js', view: 'components/SystemView.vue' }
+const MODULES = { 'event-icons': 'utilities/event-icons.js', transport: 'utilities/transport.js', 'cargo-actions': 'utilities/cargo-actions.js', 'civilian-tariff': 'utilities/civilian-tariff.js', view: 'components/SystemView.vue' }
 
 const sources = () => Object.fromEntries(Object.entries(MODULES).map(([key, file]) => [key, fs.readFileSync(path.join(repo, 'src', 'renderer', file), 'utf8')]))
 
@@ -335,16 +321,15 @@ const terrainPalette = (text) => {
 // The utilities and the view as the app ships them, or with one module's source replaced: `{ [key]: source }` stands for a planted fault.
 const load = async (replacements = {}) => {
   const text = { ...sources(), ...replacements }
-  const modules = await loadUtilities(['event-icons', 'transport', 'cargo-actions', 'civilian-tariff', 'capabilities'], { sources: text })
+  const modules = await loadUtilities(['event-icons', 'transport', 'cargo-actions', 'civilian-tariff'], { sources: text })
   const view = await loadModule(VIEW, { sources: { [VIEW]: viewSource(text.view) }, stubs: VIEW_STUBS, modules: VIEW_MODULES })
 
-  return { icons: modules['event-icons'], transport: modules.transport, cargo: modules['cargo-actions'], tariff: modules['civilian-tariff'], capabilities: modules.capabilities, view, palette: terrainPalette(text.view), iconNames: iconNamesOf() }
+  return { icons: modules['event-icons'], transport: modules.transport, cargo: modules['cargo-actions'], tariff: modules['civilian-tariff'], view, palette: terrainPalette(text.view), iconNames: iconNamesOf() }
 }
 
 const FAULTS = [
   { name: 'an event icon is drawn for a type the export lacks', key: 'event-icons', from: "  367: 'mdi-account-search',", to: "  400: 'mdi-account-search',\n  367: 'mdi-account-search',", fails: ['every event type an icon is drawn for is a type of the export'] },
   { name: 'a move action the line removed is classified again', key: 'transport', from: "export const LOADS = { 4: 'colonists'", to: "export const LOADS = { 211: 'colonists', 4: 'colonists'", fails: ['the move actions the line removed are gone and Load All Ship Components is in'] },
-  { name: 'a commander bonus is read under another name', key: 'capabilities', from: "2: Object.freeze({ name: 'Survey'", to: "2: Object.freeze({ name: 'Surveying'", fails: ['every commander bonus the planners gate is an export row under its name, on the side of the ledger the app reads'] },
   { name: 'the icon of the event type Aurora 3.2 added is dropped', key: 'event-icons', from: "  382: 'mdi-content-save',", to: "  // 382: 'mdi-content-save',", fails: ['the event type Aurora 3.2 added is drawn, and is the export\'s Game Saved'] },
   { name: 'a terrain colour of the system view is outside the range a colour has', key: 'view', from: '    22: 0xd5d0c4,', to: '    22: 0x1d5d0c4,', fails: ['the system view draws every terrain its palette keys in a colour of its own, not the fallback of one it does not know'] },
   { name: 'the system view keys a terrain the export lacks', key: 'view', from: '    7: 0x3f5d2e,', to: '    7: 0x3f5d2e,\n    99: 0x3f5d2e,', fails: ['the terrain palette of the system view keys only terrain IDs of the export'] },

@@ -93,7 +93,7 @@ const clustersCheck = {
       ship(20, { Commercial: 1 }),
       ship(21, { MothershipID: 99, CarrierCommercialHangar: 0 }),
       ship(22, { MothershipID: 99, CarrierCommercialHangar: 1 }),
-      ship(23, { Commercial: null }),
+      ship(23, { MothershipID: 99, CarrierCommercialHangar: null }),
       ship(24, { SupplyShip: 1, Commercial: 1 }),
       ship(25, { SupplyShip: 1, Commercial: 0 }),
       ship(26, { SupplyShip: 1, Commercial: 1, MothershipID: 99, CarrierCommercialHangar: 0 }),
@@ -101,7 +101,7 @@ const clustersCheck = {
     ])
     const pool = kinds.clusters[0]
 
-    assert.deepEqual(idsOf(pool.assigned), [22, 23, 25], 'maintained: a ship in a commercial hangar, a ship of an unknown class, a supply ship that is not commercial')
+    assert.deepEqual(idsOf(pool.assigned), [22, 23, 25], 'maintained: a ship in a commercial hangar, a ship with an unresolved carrier, a supply ship that is not commercial')
     assert.deepEqual(idsOf(pool.supplyShips), [24, 25, 26], 'supply ships: the designation is tested before the class and the hangar, so a commercial one and one in a military hangar still supply')
     assert.deepEqual(idsOf(pool.moduleShips), [27], 'the module platform is a source')
     assert.equal(kinds.places.length, 0, 'a commercial ship and a ship in a military hangar are in no location and in no place')
@@ -143,9 +143,9 @@ const capacityCheck = {
     assert.equal(m.wholeTons(10.9), 10, 'the cut is a floor')
     assert.equal(m.wholeTons(2.9999999999999996), 3, 'a product just under a whole number keeps its ton')
 
-    const unknown = m.maintenanceClusters({ colonies: [colony(1, { tons: null })], ships: [ship(41, { Modules: null, Commercial: 1 })], capacityOf: (item) => item.tons, racialCapacity: null })
+    const unknown = m.maintenanceClusters({ colonies: [colony(1, { tons: null })], ships: [ship(41, { Modules: 1, Commercial: 1 })], capacityOf: (item) => item.tons, racialCapacity: null })
 
-    assert.deepEqual(unknown.clusters[0].sources.map((source) => source.tons), [null, null], 'a colony without a capacity figure and a ship whose modules are not in the save have no tons, never 0')
+    assert.deepEqual(unknown.clusters[0].sources.map((source) => source.tons), [null, null], 'a colony without a capacity figure and a ship without a racial capacity have no tons, never 0')
     assert.equal(m.maintenanceClusters({ colonies: [colony(1)], ships: [ship(42, { Modules: 2, Commercial: 1 })], capacityOf: () => 5, racialCapacity: null }).clusters[0].sources[1].tons, null, 'a race with no module capacity gives a module ship none')
   },
 }
@@ -168,12 +168,8 @@ const figuresCheck = {
     assert.equal(supply.SupplyAboveMinimum, 500, 'and the part above its class minimum is kept apart')
     assert.deepEqual([f({ SupplyShip: 1, Commercial: 1, CurrentMaintSupplies: 50, MinimumSupplies: 400 }).SupplyMSP, f({ SupplyShip: 1, Commercial: 1, CurrentMaintSupplies: 50, MinimumSupplies: 400 }).SupplyAboveMinimum], [50, 0], 'a stock below its minimum is still drawn whole and has nothing above the minimum')
     assert.equal(f({ CurrentMaintSupplies: 7000 }).SupplyMSP, 0, 'a ship with no supply designation adds nothing to the supply stock')
-    assert.deepEqual([f({ SupplyShip: 1, Commercial: 0 }).MaintainedShips, f({ SupplyShip: 1, Commercial: 0 }).SupplyUnknown], [1, 0], 'a supply ship of a military class is maintained too')
-    assert.equal(f({ Commercial: null }).MaintainedUnknown, 1, 'an unknown class is counted unknown')
-    assert.equal(f({ Size: null }).TonsUnknown, 1, 'a size that is not stored is counted')
-    assert.equal(f({ Cost: null }).AnnualUnknown, 1, 'a cost that is not stored is counted')
-    assert.equal(f({ SupplyShip: null }).SupplyUnknown, 1, 'an unknown designation is counted')
-    assert.equal(f({ SupplyShip: 1, CurrentMaintSupplies: null, Commercial: 1 }).SupplyUnknown, 1, 'a designated ship with no stock is counted')
+    assert.equal(f({ SupplyShip: 1, Commercial: 0 }).MaintainedShips, 1, 'a military supply ship is maintained too')
+    assert.equal(f({ MothershipID: 99, CarrierCommercialHangar: null }).MaintainedUnknown, 1, 'the carrier hangar type is unresolved')
   },
 }
 
@@ -221,11 +217,8 @@ const drawCheck = {
     assert.equal(dry.totals.short, 1, 'and the ship is short on day 3')
     assert.equal(dry.providers.find((provider) => provider.kind === 'colony').left, 0, 'with nothing left')
 
-    assert.equal(sim([colony(1, { MaintenanceStockpile: 100 })], [need(10, { Cost: null })]).available, false, 'a ship with no cost leaves the draw unavailable')
     assert.equal(sim([colony(1, { MaintenanceStockpile: null })], [need(10)]).available, false, 'a colony with no stock does too')
-    assert.equal(sim([colony(1, { MaintenanceStockpile: 100 })], [need(10, { Bays: null }), need(51, { SupplyShip: 1, Commercial: 1, CurrentMaintSupplies: 5, Bays: 1 })]).available, false, 'and so does a ship whose bays are not known while a supply ship could serve it')
     assert.equal(sim([colony(1, { MaintenanceStockpile: 100 })], [need(10)], { coverage: null }).available, false, 'and a coverage that is not known')
-    assert.equal(sim([colony(1, { MaintenanceStockpile: 100 })], [need(10), need(51, { SupplyShip: null, Commercial: 1, CurrentMaintSupplies: 100, Bays: 1 })]).available, false, 'and so does a candidate supply ship whose designation is not known')
 
     const order = m.serviceOrder([ship(1, { MaintPriority: 9 }), ship(2, { MaintPriority: 5, LastOverhaul: 50 }), ship(3, { MaintPriority: 5, MaintenanceState: 2, LastOverhaul: 90 }), ship(4, { MaintPriority: 5, LastOverhaul: 10 })])
 

@@ -1,4 +1,4 @@
-import { UNVERIFIED_SAVE, combine, ofRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
+import { combine, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
 // The hit chance of a missile against a target, as scenarios: the raw continuous chance the speeds, guidance, tactical modifier and jammer give, the chance capped at 100, and the whole-number chance one warhead has on its roll, each its own figure with its own rule so none is read for another. Every function is pure and returns provenance results (utilities/provenance.js): a missing, zero or invalid input leaves a result with no value, never 0.
 
@@ -100,13 +100,8 @@ export const entered = (value) => {
   return null
 }
 
-const versionNotes = (rule, version) => (ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE])
-
-// The sentence a panel states when the save's game version is not shown to be one the rules were read for, or an empty text when it is; the same note every result of the rules carries among its assumptions.
-export const versionLimit = (version) => versionNotes(HIT_RULES.raw, version)[0] || ''
-
 // The multiplier a target's missile jammer puts on the hit chance: 1 for no jammer or one not above the ECCM, else 0.75 to the full jammer strength. Without a jammer the ECCM is not needed; with one it is, since it decides whether the jammer counts.
-export const jammerMultiplier = ({ jammer, eccm, version = null }) => {
+export const jammerMultiplier = ({ jammer, eccm }) => {
   const rule = HIT_RULES.jammer
   const strength = entered(jammer)
 
@@ -114,7 +109,7 @@ export const jammerMultiplier = ({ jammer, eccm, version = null }) => {
     return unavailable({ rule, missing: [JAMMER] })
   }
 
-  const assumptions = [`a target missile jammer of ${strength}`, ...versionNotes(rule, version)]
+  const assumptions = [`a target missile jammer of ${strength}`]
 
   if (strength === 0) {
     return ofRule({ rule, value: 1, inputs: { present: [JAMMER] }, assumptions })
@@ -130,7 +125,7 @@ export const jammerMultiplier = ({ jammer, eccm, version = null }) => {
 }
 
 // The continuous hit chance in percent, not limited to 100. A missile speed that is not above 0 or a target speed that is not 0 or more has no chance; a stationary target (speed 0) is hit at 100 whatever the guidance, modifier and jammer, and those are then not needed.
-export const rawHitChance = ({ missileSpeed, targetSpeed, atg, modifier = 1, jammer = 0, eccm = null, version = null }) => {
+export const rawHitChance = ({ missileSpeed, targetSpeed, atg, modifier = 1, jammer = 0, eccm = null }) => {
   const rule = HIT_RULES.raw
   const speed = entered(missileSpeed)
   const target = entered(targetSpeed)
@@ -148,7 +143,7 @@ export const rawHitChance = ({ missileSpeed, targetSpeed, atg, modifier = 1, jam
     return unavailable({ rule, missing })
   }
 
-  const assumptions = [`a target moving at ${target} km/s`, ...versionNotes(rule, version)]
+  const assumptions = [`a target moving at ${target} km/s`]
 
   if (target === 0) {
     return ofRule({ rule, value: STATIONARY_CHANCE, inputs: { present: [MISSILE_SPEED, TARGET_SPEED] }, assumptions: [...assumptions, 'a stationary target, which the game always hits'] })
@@ -156,7 +151,7 @@ export const rawHitChance = ({ missileSpeed, targetSpeed, atg, modifier = 1, jam
 
   const guidance = entered(atg)
   const tactical = entered(modifier)
-  const effect = jammerMultiplier({ jammer, eccm, version })
+  const effect = jammerMultiplier({ jammer, eccm })
 
   if (guidance === null || guidance < 0) {
     missing.push(GUIDANCE)
@@ -223,10 +218,10 @@ const notComparable = (missile) => {
 }
 
 // The results of one missile in one scenario: `effect` (the jammer multiplier), `raw`, `capped` and `roll` hit chances and the expected warhead hits on the capped chance (`hitsCapped`) and on the roll chance (`hitsRoll`). `stationary` is true when the target does not move, which no jammer or guidance affects. A ship decoy has no chance.
-export const hitScenario = ({ missile, targetSpeed, jammer = 0, modifier = 1, version = null }) => {
-  const effect = jammerMultiplier({ jammer, eccm: missile.eccm, version })
+export const hitScenario = ({ missile, targetSpeed, jammer = 0, modifier = 1 }) => {
+  const effect = jammerMultiplier({ jammer, eccm: missile.eccm })
   const blocked = notComparable(missile)
-  const raw = blocked.length ? unavailable({ rule: HIT_RULES.raw, missing: blocked }) : rawHitChance({ missileSpeed: missile.speed, targetSpeed, atg: missile.atg, modifier, jammer, eccm: missile.eccm, version })
+  const raw = blocked.length ? unavailable({ rule: HIT_RULES.raw, missing: blocked }) : rawHitChance({ missileSpeed: missile.speed, targetSpeed, atg: missile.atg, modifier, jammer, eccm: missile.eccm })
   const capped = cappedHitChance(raw)
   const roll = rollHitChance(capped)
 
@@ -234,13 +229,13 @@ export const hitScenario = ({ missile, targetSpeed, jammer = 0, modifier = 1, ve
 }
 
 // The target speed in km/s at which the raw chance is `chance` percent for the missile under a jammer and modifier; unavailable when the chance is not above 0 or any factor is missing.
-export const targetSpeedForChance = ({ missile, chance, jammer = 0, modifier = 1, version = null }) => {
+export const targetSpeedForChance = ({ missile, chance, jammer = 0, modifier = 1 }) => {
   const rule = HIT_RULES.targetSpeed
   const speed = entered(missile.speed)
   const guidance = entered(missile.atg)
   const tactical = entered(modifier)
   const percent = entered(chance)
-  const effect = jammerMultiplier({ jammer, eccm: missile.eccm, version })
+  const effect = jammerMultiplier({ jammer, eccm: missile.eccm })
   const missing = notComparable(missile)
 
   if (speed === null || speed <= 0) {
@@ -278,14 +273,14 @@ const withEntered = (steps, value, minimum) => {
 }
 
 // One missile across target speeds, each row `{ speed, current, ...hitScenario }`; `targetSpeed` is the scenario's own speed, added to the steps and marked current.
-export const speedCurve = ({ missile, targetSpeed, jammer = 0, modifier = 1, version = null }) => withEntered(TARGET_SPEEDS, targetSpeed, 0).map((speed) => ({ speed, current: speed === entered(targetSpeed), ...hitScenario({ missile, targetSpeed: speed, jammer, modifier, version }) }))
+export const speedCurve = ({ missile, targetSpeed, jammer = 0, modifier = 1 }) => withEntered(TARGET_SPEEDS, targetSpeed, 0).map((speed) => ({ speed, current: speed === entered(targetSpeed), ...hitScenario({ missile, targetSpeed: speed, jammer, modifier }) }))
 
 // One missile across jammer strengths against one target speed, each row `{ jammer, current, ...hitScenario }`; the scenario's own jammer is added to the steps and marked current.
-export const jammerCurve = ({ missile, targetSpeed, jammer = 0, modifier = 1, version = null }) => withEntered(JAMMER_STRENGTHS, jammer, 0).map((strength) => ({ jammer: strength, current: strength === entered(jammer), ...hitScenario({ missile, targetSpeed, jammer: strength, modifier, version }) }))
+export const jammerCurve = ({ missile, targetSpeed, jammer = 0, modifier = 1 }) => withEntered(JAMMER_STRENGTHS, jammer, 0).map((strength) => ({ jammer: strength, current: strength === entered(jammer), ...hitScenario({ missile, targetSpeed, jammer: strength, modifier }) }))
 
 // The table of missiles under one scenario: one row per missile of `missiles` (savedMissile or proposedMissile), each `{ key, name, kind, obsolete, speed, atg, eccm, warheads (numbers, null when not known), ...hitScenario, rawValue, cappedValue, rollValue, hitsValue, hitsRollValue, effectValue }` so a table sorts on them, a missing figure null.
-export const scenarioRows = ({ missiles, targetSpeed, jammer = 0, modifier = 1, version = null }) => missiles.map((missile) => {
-  const scenario = hitScenario({ missile, targetSpeed, jammer, modifier, version })
+export const scenarioRows = ({ missiles, targetSpeed, jammer = 0, modifier = 1 }) => missiles.map((missile) => {
+  const scenario = hitScenario({ missile, targetSpeed, jammer, modifier })
 
   return {
     key: missile.key,

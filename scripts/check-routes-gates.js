@@ -1,9 +1,9 @@
 /*
-  Checks that Route Finder offers the aether gates among its small places (src/renderer/pages/routes.vue `smallPlaces`, src/renderer/utilities/place-data.js `loadSmallPlaces`): every small place group (waypoints, wrecks, life pods, contacts, aether gates) is read at its stored place and compared with an independent SQL read of the save, the gates of systems the race does not know are not offered, and the page offers no place of another group. A save without FCT_AetherGates is unsupported for /routes (check-capabilities.js).
+  Checks that Route Finder offers every small place group (waypoints, wrecks, life pods, contacts, aether gates) at its stored place and excludes gates of systems the race does not know. Expected places come from an independent SQL read of the save.
 
   Run: bun scripts/check-routes-gates.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
-  The saved game is the fixture (scripts/lib/fixtures.js, game 141, race 784). The check copies it into a folder of its own and plants what the save lacks: one waypoint of the race and one marked for deletion, one aether gate in a system the race knows and one in a system it does not, one life pod of the race and two of another race, one of a class the race holds an alias for and one of a class it holds none for. The page's script runs on the copy with the capability report that the real preflight gives for it (utilities/capabilities.js, run over the copy), and the expected figures come from SQL over the copy. A pod of another race must show the race's alias for its class and its id and never its ship name or crew, which the game shows only the owner of the pod (check `pods`).
+  The check copies the fixture (scripts/lib/fixtures.js, game 141, race 784) and plants what it lacks: one waypoint of the race and one marked for deletion, one aether gate in a known system and one in an unknown system, one life pod of the race and two of another race. A foreign pod must show its id and the race's alias for its class if known, never its ship name or crew, which the game shows only to the owner.
 
   Every planted fault must fail the checks it names by a wrong value or by the read error the page reports (`loadErrors.smallPlaces`), never because a call threw (scripts/lib/fault-credit.js), and each rewrite that says the same thing must leave every check passing.
 
@@ -15,8 +15,8 @@ const path = require('path')
 const { Database } = require('bun:sqlite')
 const { runSuite } = require('./lib/suite-runner')
 const { HarnessError } = require('./lib/browser-observe')
-const { assert, boundary, harnessOwn, subjectModule, isSubjectThrow, runChecks, judged, caughtAll, notCaught } = require('./lib/fault-credit')
-const { loadModule, loadPage, instantiate } = require('./lib/page-loader')
+const { assert, boundary, harnessOwn, isSubjectThrow, runChecks, judged, caughtAll, notCaught } = require('./lib/fault-credit')
+const { loadPage, instantiate } = require('./lib/page-loader')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -38,7 +38,6 @@ const RENDERER = path.join(root, 'src', 'renderer')
 const FILES = {
   routes: path.join(RENDERER, 'pages', 'routes.vue'),
   places: path.join(RENDERER, 'utilities', 'place-data.js'),
-  capabilities: path.join(RENDERER, 'utilities', 'capabilities.js'),
 }
 const LOAD_STATE = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
 // The groups of small places, with the prefix of the place key each one has (utilities/deep-links.js).
@@ -116,10 +115,9 @@ const closeCopies = () => {
 
 // ---------- what the page does with a copy ----------
 
-// The capability report of a copy as the real preflight gives it, and the page's small places read over it: { report, rows, lifepodReads, error, loadError }. `lifepodReads` holds the rows the life pod read of the page got back from the copy, as the page's read asked for them (the harness's adapter notes them, as it does not run the page's code). `loadError` is what the page reports for the read (`loadErrors.smallPlaces`, null for a read that succeeded) and `error` the message of the read when the page's own read threw; the page's code runs through the boundary of scripts/lib/fault-credit.js, so a failure of the harness (the store, the adapter) stops the run and only a throw of the page's read is taken as its reported error.
-const readOf = async ({ caps, page }, db) => {
-  const result = await caps.preflight(adapter(db))
-  const store = { getters: { 'capabilities/result': result, 'capabilities/report': harnessOwn((route) => result.reports[route] || null), 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: harnessOwn(async () => {}) }
+// Record the rows the page's own life pod query returns, before the page formats them for display. Only a throw from the page read is a subject error; a harness failure stops the run.
+const readOf = async (page, db) => {
+  const store = { getters: {}, state: {}, dispatch: harnessOwn(async () => {}) }
   const lifepodReads = []
   const recording = { query: async (sql) => { const read = await adapter(db).query(sql); lifepodReads.push(...read[0].filter((row) => 'LifepodID' in row)); return read } }
   const vm = instantiate(page, { $store: store, database: recording, GameID: GAME, RaceID: RACE, data: { loadErrors: {} }, boundary })
@@ -136,7 +134,7 @@ const readOf = async ({ caps, page }, db) => {
     error = thrown.message
   }
 
-  return { report: result.reports['/routes'], rows, lifepodReads, error, loadError: vm.loadErrors.smallPlaces }
+  return { rows, lifepodReads, error, loadError: vm.loadErrors.smallPlaces }
 }
 
 // What the save itself says of the small places the race is offered, from SQL over the copy and never from the page: { [group]: [[place key, SystemID, Xcor, Ycor], ...] sorted by key }. The race's own waypoints (not those marked for deletion), every wreck, life pod and aether gate of the systems it knows, and the contacts other races' sensors give it that were detected at the game's time now (a contact is stored once for each way it was detected, so its tracks collapse into the highest UniqueID, the key a move order names).
@@ -170,11 +168,10 @@ const intactChecks = {
   id: 'intact',
   name: 'every small place is offered at its stored place, a gate among them and only the gates of the systems the race knows',
   run: async ({ read, db }) => {
-    const { report, rows, loadError } = read.intact
+    const { rows, loadError } = read.intact
     const oracle = oracleOf(db.intact)
 
     assert.equal(loadError, null, `the read error the page reports for the copy: ${loadError}`)
-    assert.notEqual(report.status, 'unsupported', 'the report keeps Route Finder in service')
     assert.ok(GROUPS.every((group) => oracle[group].length > 0), `the save holds a place of each group to check: ${GROUPS.map((group) => `${group} ${oracle[group].length}`).join(', ')}`)
     assert.ok(oracle.gatesInTable > oracle.aether.length, 'the save holds a gate in a system the race does not know, which is not offered')
     assertAgainstSave(rows, oracle, GROUPS, 'the copy')
@@ -337,12 +334,11 @@ const results = async (variant, ids) => {
     given[variant.file] = variant.change(texts[variant.file])
   }
 
-  const sources = { 'utilities/capabilities': given.capabilities, 'utilities/place-data': markStanding(given.places), 'pages/routes': given.routes }
-  const caps = subjectModule(await loadModule('utilities/capabilities', { sources }), 'utility')
-  const page = await loadPage('pages/routes', { sources: { ...sources, 'pages/routes': given.routes }, modules: { 'mixins/load-state': LOAD_STATE } })
+  const sources = { 'utilities/place-data': markStanding(given.places), 'pages/routes': given.routes }
+  const page = await loadPage('pages/routes', { sources, modules: { 'mixins/load-state': LOAD_STATE } })
   const db = copies()
 
-  const read = { intact: await readOf({ caps, page }, db.intact) }
+  const read = { intact: await readOf(page, db.intact) }
 
   return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { read, db })
 }
@@ -385,11 +381,11 @@ const checkRewrite = async (rewrite) => {
   report(`variant passes: ${rewrite.name}`, wrong.length === 0, wrong.join('; '))
 }
 
-// The deadline of a variant, in seconds: it loads the page and the registry, runs the real preflight over the copy and reads its small places (the copy is made once in a worker).
+// The deadline of a variant, in seconds: it loads the page and reads the small places from the copy (made once per worker).
 const DEADLINE = 180
 
 const variantsOf = (mutating) => [
-  { key: 'head', name: 'the head: the small places read of Route Finder over a save with aether gates', head: true, heading: 'The Route Finder small places read (pages/routes.vue, utilities/place-data.js, utilities/capabilities.js)', deadline: DEADLINE, run: checkHead },
+  { key: 'head', name: 'the head: the small places read of Route Finder over a save with aether gates', head: true, heading: 'The Route Finder small places read (pages/routes.vue, utilities/place-data.js)', deadline: DEADLINE, run: checkHead },
   ...(mutating ? FAULTS.map((fault, index) => ({ key: `fault:${index}`, name: `fault caught: ${fault.name}`, heading: '\nplanted faults', deadline: DEADLINE, run: () => checkFault(fault) })) : []),
   ...(mutating ? BENIGN.map((rewrite, index) => ({ key: `benign:${index}`, name: `variant passes: ${rewrite.name}`, heading: '\nrewrites that say the same thing', deadline: DEADLINE, run: () => checkRewrite(rewrite) })) : []),
 ]

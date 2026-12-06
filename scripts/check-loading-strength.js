@@ -38,7 +38,6 @@ const root = path.resolve(__dirname, '..')
 const SAVE = FIXTURE.file
 const GAME = FIXTURE.gameId
 const RACE = FIXTURE.raceId
-const VERSION = '3.3.x'
 // The Logistics commander bonus (DIM_CommanderBonusType 24) and the cargo shuttle bay component type (DIM_ComponentType 14).
 const LOGISTICS = 24
 const BAY_TYPE = 14
@@ -82,7 +81,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 
 const command = (id, system, parent, bonus, share, systems) => ({ NavalAdminCommandID: id, SystemID: system, ParentCommandID: parent, BonusValue: bonus, Share: share, Eligible: true, Unknown: null, BonusUnknown: null, Systems: new Set(systems) })
 
-const support = (extra = {}) => ({ mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {}, ...extra })
+const support = (extra = {}) => ({ mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: { 10: command(10, 3, 0, 1, 0.25, [3]) }, ...extra })
 
 // Every officer applies: the ship's commander 1.2, the admin chain 1 + 0.2 x 0.25 = 1.05, the governor 1.1 and the sector commander's quarter, 1 + 0.4 x 0.25 = 1.1.
 const FULL = () => support({ commanders: { 1: 1.2 }, governors: { 7: 1.1 }, sectors: { 3: 1.4 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3]) } })
@@ -90,9 +89,9 @@ const FULL_PRODUCT = 1.2 * 1.05 * 1.1 * 1.1
 const NO_GOVERNOR = 1.2 * 1.05 * 1.1
 const COMMANDER = () => support({ commanders: { 1: 1.2 } })
 
-const at = (transport, { tech = 1.5, sup = support(), row = {}, extra = {} } = {}) => transport.handlingBreakdown(ship(extra), transport.colonyEndpoint(colony(row)), tech, VERSION, sup)
+const at = (transport, { tech = 1.5, sup = support(), row = {}, extra = {} } = {}) => transport.handlingBreakdown(ship(extra), transport.colonyEndpoint(colony(row)), tech, sup)
 
-const stopAt = (transport, order, { tech = 1.5, sup = support(), row = {}, extra = {}, share = 1 } = {}) => transport.stopHandling({ MoveActionID: order, endpoint: transport.colonyEndpoint(colony(row)) }, [ship(extra)], tech, share, { version: VERSION, support: sup })
+const stopAt = (transport, order, { tech = 1.5, sup = support(), row = {}, extra = {}, share = 1 } = {}) => transport.stopHandling({ MoveActionID: order, endpoint: transport.colonyEndpoint(colony(row)) }, [ship(extra)], tech, share, { support: sup })
 
 // A colony with no spaceport and no cargo shuttle station.
 const UNSERVED = { ShuttleCapacity: 0, ServiceNames: '' }
@@ -296,7 +295,7 @@ check('load-all', 'move action 237 is a cargo load filling the free capacity of 
   const handled = (orders, ships = [ship()]) => {
     const cargo = hauling.cycleCargo(orders, fleet)
 
-    return { cargo, handling: hauling.cycleHandling(orders, cargo, fleet, ships, { version: VERSION, support: FULL() }) }
+    return { cargo, handling: hauling.cycleHandling(orders, cargo, fleet, ships, { support: FULL() }) }
   }
 
   const carried = handled([order(237, here, 'Mars'), order(189, there, 'Venus')])
@@ -351,7 +350,7 @@ check('components', 'the ship components a load puts in the hold stay in it unti
   assert.deepEqual(shape(consecutive), [['components', 'load', 1000], ['components', 'load', 0], ['components', 'unload', 1000]])
   assert.deepEqual(consecutive.deliveries, [{ PopulationID: 9, name: 'Ceres', kind: 'components', amount: 1000, sources: [{ from: 7, amount: 1000 }] }])
 
-  const timed = hauling.cycleHandling([order(237, here, 'Mars'), order(237, there, 'Venus'), order(189, third, 'Ceres')], consecutive, fleet, [ship()], { version: VERSION, support: FULL() })
+  const timed = hauling.cycleHandling([order(237, here, 'Mars'), order(237, there, 'Venus'), order(189, third, 'Ceres')], consecutive, fleet, [ship()], { support: FULL() })
 
   near(timed.stops[0].seconds, (1000 * 20) / (4.5 * FULL_PRODUCT), 'the first load fills the hold')
   near(timed.stops[1].seconds, 0, 'the second load finds it full')
@@ -409,14 +408,14 @@ check('components', 'the ship components a load puts in the hold stay in it unti
   assert.equal(transferred.ledger.components[0].amount, null, 'no guaranteed empty hold')
   assert.equal(transferred.ledger.components[0].unknownRemainder, true)
 
-  const passed = transport.stopHandling(toFleet, [ship()], 1.5, 1, { version: VERSION, support: FULL() })
+  const passed = transport.stopHandling(toFleet, [ship()], 1.5, 1, { support: FULL() })
 
   assert.equal(passed.eligibility.category, 'ship-to-ship')
   assert.equal(passed.eligibility.appliesCargoRules, false)
   assert.deepEqual(passed.eligibility.reasons, [])
   near(passed.seconds, Math.floor(20000 / (2 * 1.5 * 1.2 * 1.05 + 1)))
 
-  const stranded = transport.stopHandling({ ...order(189, convoy, 'Open space'), DestinationType: 2 }, [ship()], 1.5, 1, { version: VERSION, support: FULL() })
+  const stranded = transport.stopHandling({ ...order(189, convoy, 'Open space'), DestinationType: 2 }, [ship()], 1.5, 1, { support: FULL() })
 
   assert.equal(stranded.eligibility.category, 'cargo', 'the same order at a body is cargo')
   assert.deepEqual(stranded.eligibility.reasons.map((reason) => reason.code), ['no-colony'])
@@ -438,7 +437,7 @@ check('component-types', 'bulk composition is unknown even when a typed unload h
     assert.deepEqual(cargo.ledger.components, [{ from: 7, item: null, amount: null, maximum: 1000, unknownRemainder: true }])
     assert.deepEqual(cargo.ledger.minerals, [], 'downstream mineral load is not executed with an invented free hold')
     assert.ok(cargo.moves.every((move) => move === null), 'neither an exact unloaded amount nor a downstream load is published')
-    const handling = hauling.cycleHandling(orders, cargo, fleet, [ship()], { version: VERSION, support: FULL() })
+    const handling = hauling.cycleHandling(orders, cargo, fleet, [ship()], { support: FULL() })
 
     assert.equal(handling.seconds, null, 'the downstream timing is not a zero or full-hold exact time')
     assert.ok(handling.stops.every((stop) => stop.seconds === null), 'the unworked stops do not claim exact zero times')
@@ -453,7 +452,7 @@ check('component-types', 'bulk composition is unknown even when a typed unload h
   assert.deepEqual(matching.moves.map((move) => move.amount), [1000, 1000, 500, 0, 500], 'a known matching typed unload really frees the hold')
   assert.equal(absent.settled, true)
   assert.deepEqual(absent.moves.map((move) => move.amount), [1000, 0, 0, 1000, 0], 'a known non-matching typed unload frees no space')
-  near(hauling.cycleHandling([order(140, here, 'Mars', { DestinationItemID: 7 }), order(141, there, 'Venus', { DestinationItemID: 7 }), order(62, there, 'Venus'), order(189, here, 'Mars'), order(63, here, 'Mars')], matching, fleet, [ship()], { version: VERSION, support: FULL() }).stops[2].seconds, 20000 / 4.5 / NO_GOVERNOR)
+  near(hauling.cycleHandling([order(140, here, 'Mars', { DestinationItemID: 7 }), order(141, there, 'Venus', { DestinationItemID: 7 }), order(62, there, 'Venus'), order(189, here, 'Mars'), order(63, here, 'Mars')], matching, fleet, [ship()], { support: FULL() }).stops[2].seconds, 20000 / 4.5 / NO_GOVERNOR)
 })
 
 check('fleet-timer', 'both component unloads to a fleet time the selected tonnes with ship-to-ship bays, technology, commander and naval command, then the receiver addition, and crew exactly once; missing receiver inputs are unavailable', async (w) => {
@@ -465,7 +464,7 @@ check('fleet-timer', 'both component unloads to a fleet time the selected tonnes
       for (const bays of [0, 0.4, 2]) {
         const target = { ...order(action, convoy, 'Convoy'), DestinationType: 10, DestinationItemID: 7, PopulationID: 0, SystemID: 3, TargetCargoSupport: addition }
         const given = ship({ Size: 5, ShuttleStrength: bays, CurrentCrew: 50 })
-        const timed = transport.stopHandling(target, [given], 1.5, 0.3, { version: VERSION, support: FULL() })
+        const timed = transport.stopHandling(target, [given], 1.5, 0.3, { support: FULL() })
         const strength = (bays === 0 ? 1 : bays) * 1.5 * 1.2 * 1.05 + addition
 
         assert.equal(timed.eligibility.status, 'permitted')
@@ -473,7 +472,7 @@ check('fleet-timer', 'both component unloads to a fleet time the selected tonnes
         near(timed.seconds, Math.floor(300 * 20 / strength / 0.5))
         assert.ok(timed.seconds > 0, 'a fleet unload is not instantaneous')
         assert.deepEqual(timed.breakdown.factors.map((factor) => factor.key), ['commander', 'admin'])
-        const missing = transport.stopHandling({ ...target, TargetCargoSupport: null }, [given], 1.5, 0.3, { version: VERSION, support: FULL() })
+        const missing = transport.stopHandling({ ...target, TargetCargoSupport: null }, [given], 1.5, 0.3, { support: FULL() })
 
         assert.equal(missing.seconds, null)
         assert.deepEqual(missing.eligibility.reasons.map((reason) => reason.code), ['receiver-support'])
@@ -482,11 +481,16 @@ check('fleet-timer', 'both component unloads to a fleet time the selected tonnes
   }
 
   const target = { ...order(189, convoy, 'Convoy'), DestinationType: 10, SystemID: 3, TargetCargoSupport: 1 }
-  const slow = transport.stopHandling(target, [ship(), ship({ ShipID: 2, ShipName: 'Slow', CurrentCrew: 25 })], 1.5, 1, { version: VERSION, support: FULL() })
+  const slow = transport.stopHandling(target, [ship(), ship({ ShipID: 2, ShipName: 'Slow', CurrentCrew: 25 })], 1.5, 1, { support: FULL() })
 
   near(slow.seconds, Math.floor(20000 / (2 * 1.5 * 1.05 + 1) / 0.25), 'the fleet takes the slowest ship, not the sum')
   assert.equal(slow.limiting.ShipName, 'Slow')
-  assert.equal(transport.stopHandling(target, [ship({ CurrentCrew: 0 })], 1.5, 1, { version: VERSION, support: FULL() }).seconds, null)
+  assert.equal(transport.stopHandling(target, [ship({ CurrentCrew: 0 })], 1.5, 1, { support: FULL() }).seconds, null)
+
+  const transfer = transport.stopHandling(target, [ship()], 1.5, 1, { support: { ...FULL(), commanders: { 1: null } } })
+
+  assert.deepEqual([transfer.breakdown.estimate, transfer.breakdown.known.map(({ key }) => key), transfer.breakdown.unknown.map(({ key }) => key)], [true, ['admin'], ['commander']])
+  assert.equal(transfer.seconds, Math.floor(20000 / (2 * 1.5 * 1.05 + 1)), 'the unsettled commander counts as one in the transfer estimate')
 })
 
 check('component-display', 'a components delivery selects its rendered cargo branch and excludes the no-deliveries branch, with or without freight', async (w) => {
@@ -504,7 +508,7 @@ check('component-display', 'a components delivery selects its rendered cargo bra
   assert.deepEqual(rendered.errors, [])
   for (const mixed of [false, true]) {
     const orders = mixed ? [{ ...load, MoveActionID: 178, DestinationItemID: 1, MaxItems: 100 }, load, unload, { ...unload, MoveActionID: 63 }] : [load, unload]
-    const vm = instantiate(page, { $store: { getters: {}, state: {} }, GameID: 1, RaceID: 2, data: { loadErrors: new Proxy({}, { get: () => null }), handlingSupport: FULL(), formulaVersion: VERSION, fleets: [{ FleetID: 5, FleetName: 'Components', Speed: 1000, Ships: 1, ShuttleTechnology: 1.5 }], fleetShips: [carrier], orders, simulateRoute: () => null } })
+    const vm = instantiate(page, { $store: { getters: {}, state: {} }, GameID: 1, RaceID: 2, data: { loadErrors: new Proxy({}, { get: () => null }), handlingSupport: FULL(), fleets: [{ FleetID: 5, FleetName: 'Components', Speed: 1000, Ships: 1, ShuttleTechnology: 1.5 }], fleetShips: [carrier], orders, simulateRoute: () => null } })
     const [row] = vm.routeRows
 
     assert.ok(row.year, `the components route has a year to display: ${row.profileText}; ${row.unknownText}; ${row.blockedText}`)
@@ -541,7 +545,7 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
     const strength = own * TECH * FULL_PRODUCT
     const seconds = (1000 * 20) / strength
     const farSeconds = (1000 * 20) / (own * TECH * NO_GOVERNOR)
-    const verdict = transport.shipEligibility(given, bare, VERSION)
+    const verdict = transport.shipEligibility(given, bare)
 
     assert.equal(verdict.status, 'permitted', `${label}: the verdict`)
 
@@ -555,11 +559,10 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
     }
 
     // The Transport round trip between two colonies with no service: no problem, the time of both stops, the rule verified for the line.
-    const trip = transport.roundTrip([{ ...given, ...aloft }], 1e6, { origin: bare, destination: other }, TECH, { colonists: false, version: VERSION, support: FULL() })
+    const trip = transport.roundTrip([{ ...given, ...aloft }], 1e6, { origin: bare, destination: other }, TECH, { colonists: false, support: FULL() })
 
     assert.equal(trip.status, 'ok', `${label}: the round trip is ${trip.status}: ${trip.problems.map((problem) => problem.text).join('; ')}`)
     assert.deepEqual(trip.problems, [], `${label}: no problem`)
-    assert.equal(trip.versionSupported, true, `${label}: the rule is verified for the line`)
     near(trip.handlingSeconds, seconds + farSeconds, `${label}: both stops`)
     near(trip.tripSeconds, 2e6 / 1000 + seconds + farSeconds, `${label}: the round trip`)
 
@@ -571,10 +574,9 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
     // The Hauling cycle of a load at one colony and an unload at the other.
     const orders = [order(62, bare, 'Mars'), order(63, other, 'Venus')]
     const cargo = hauling.cycleCargo(orders, fleet)
-    const handling = hauling.cycleHandling(orders, cargo, fleet, [given], { version: VERSION, support: FULL() })
+    const handling = hauling.cycleHandling(orders, cargo, fleet, [given], { support: FULL() })
 
     assert.deepEqual([handling.blocked, handling.unknown], [[], []], `${label}: nothing blocked or unknown in the cycle`)
-    assert.equal(handling.versionSupported, true)
     near(handling.seconds, seconds + farSeconds, `${label}: the cycle's stops`)
 
     const year = hauling.routeYear({ Speed: 1000, FuelPerHour: 1 }, { km: 1e6 }, cargo, handling)
@@ -590,7 +592,7 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
   // What is still not known stays unknown, and a ship that cannot load is still blocked.
   const bayless = { Size: 600, ShuttleStrength: 0, DesignedShuttleStrength: 0 }
 
-  assert.equal(transport.shipEligibility(ship({ Size: 600, ShuttleStrength: null }), bare, VERSION).status, 'permitted', 'bays not in the save do not decide the verdict')
+  assert.equal(transport.shipEligibility(ship({ Size: 600, ShuttleStrength: null }), bare).status, 'permitted', 'bays not in the save do not decide the verdict')
 
   const unknownBays = stopAt(transport, 62, { row: UNSERVED, extra: { Size: 600, ShuttleStrength: null } })
 
@@ -602,17 +604,11 @@ check('unserved', 'a ship with its crew aboard loads and unloads at a colony wit
   assert.equal(unknownService.eligibility.status, 'unsupported')
   assert.equal(unknownService.seconds, null, 'a colony whose service is not in the save has no strength')
   assert.deepEqual(unknownService.eligibility.reasons.map((reason) => reason.code), ['service'])
-  assert.equal(transport.shipEligibility(ship(bayless), transport.colonyEndpoint(colony({ ShuttleCapacity: null })), VERSION).status, 'permitted', 'and the verdict does not wait for it')
+  assert.equal(transport.shipEligibility(ship(bayless), transport.colonyEndpoint(colony({ ShuttleCapacity: null }))).status, 'permitted', 'and the verdict does not wait for it')
 
-  const noRules = transport.shipEligibility(ship(bayless), bare, null)
-
-  assert.equal(noRules.status, 'unsupported', 'a save that states no game rules gets no verdict')
-  assert.deepEqual(noRules.reasons.map((reason) => reason.code), ['landing-unverified'])
-  assert.deepEqual(transport.shipEligibility(ship({ ...bayless, CurrentCrew: 0 }), bare, VERSION).reasons.map((reason) => [reason.status, reason.code]), [['blocked', 'crew']], 'no crew aboard')
-  assert.deepEqual(transport.shipEligibility(ship({ ...bayless, CurrentCrew: null }), bare, VERSION).reasons.map((reason) => [reason.status, reason.code]), [['unsupported', 'crew']], 'a crew not in the save')
-  assert.deepEqual(transport.shipEligibility(ship(bayless), transport.bareEndpoint('Open space'), VERSION).reasons.map((reason) => [reason.status, reason.code]), [['blocked', 'no-colony']], 'a place with no colony')
-
-  assert.deepEqual(transport.shipEligibility(ship(bayless), bare, '3.0.0').reasons.map((reason) => [reason.status, reason.code]), [['unsupported', 'landing-unverified']], 'another line has no verdict for a bayless ship at a colony with no service')
+  assert.deepEqual(transport.shipEligibility(ship({ ...bayless, CurrentCrew: 0 }), bare).reasons.map((reason) => [reason.status, reason.code]), [['blocked', 'crew']], 'no crew aboard')
+  assert.deepEqual(transport.shipEligibility(ship({ ...bayless, CurrentCrew: null }), bare).reasons.map((reason) => [reason.status, reason.code]), [['unsupported', 'crew']], 'a crew not in the save')
+  assert.deepEqual(transport.shipEligibility(ship(bayless), transport.bareEndpoint('Open space')).reasons.map((reason) => [reason.status, reason.code]), [['blocked', 'no-colony']], 'a place with no colony')
 })
 
 check('versions', 'the registered loading and officer rules hold only for the supported save line, where a ship with no bays still has a loading verdict', async (w) => {
@@ -623,18 +619,14 @@ check('versions', 'the registered loading and officer rules hold only for the su
     assert.deepEqual(versions(id), ['3.3.x'], `${id} is a 3.2 rule`)
   }
 
-  assert.equal(transport.loadingRulesHold('3.3.x'), true, 'the loading rules hold for the 3.2 line')
-  assert.equal(transport.loadingRulesHold('3.0.0'), false, 'and not for another line')
-  assert.equal(transport.loadingRulesHold(null), false, 'a save that states no game rules has no verdict')
   assert.ok(at(transport, { extra: { Size: 20, ShuttleStrength: 0, DesignedShuttleStrength: 0 } }).strength > 0, 'a bayless freighter has a strength on the 3.2 line')
-  assert.equal(transport.handlingBreakdown(ship(), transport.colonyEndpoint(colony()), 1.5, '3.0.0', support()), null, 'another line has no loading strength of this rule')
 
   const bareColony = transport.colonyEndpoint(colony(UNSERVED))
   const bayless = ship({ ShuttleStrength: 0, DesignedShuttleStrength: 0 })
 
-  assert.equal(transport.shipEligibility(bayless, bareColony, VERSION).status, 'permitted', 'a bayless freighter at a colony with no service loads on the 3.2 line')
-  assert.equal(transport.shipEligibility(bayless, transport.colonyEndpoint(colony()), VERSION).status, 'permitted', 'a spaceport lets it load')
-  assert.equal(transport.shipEligibility(ship(), bareColony, VERSION).status, 'permitted', 'undamaged bays let it load')
+  assert.equal(transport.shipEligibility(bayless, bareColony).status, 'permitted', 'a bayless freighter at a colony with no service loads on the 3.2 line')
+  assert.equal(transport.shipEligibility(bayless, transport.colonyEndpoint(colony())).status, 'permitted', 'a spaceport lets it load')
+  assert.equal(transport.shipEligibility(ship(), bareColony).status, 'permitted', 'undamaged bays let it load')
 })
 
 // ---- The fixture ---------------------------------------------------------------------------------------------------------
@@ -707,7 +699,7 @@ check('fixture', 'on the fixture the loaders\' ship columns, colony service, rac
       for (const place of places) {
         const endpoint = transport.colonyEndpoint({ PopName: place.PopName, PopulationID: place.PopulationID, SystemID: place.SystemID, ShuttleCapacity: place.capacity, ServiceNames: place.capacity ? 'service' : '' })
         const given = rowOf(row)
-        const found = transport.handlingBreakdown(given, endpoint, tech, VERSION, sup)
+        const found = transport.handlingBreakdown(given, endpoint, tech, sup)
         const where = `${label}: ${row.ShipName} (${row.ClassName}) at ${place.PopName}`
 
         assert.ok(found, `${where}: a strength`)
@@ -733,7 +725,7 @@ check('fixture', 'on the fixture the loaders\' ship columns, colony service, rac
         near(found.officers, product, `${where}: the officers' product`)
         near(found.strength, (bays * tech + (place.capacity >= 1 ? tech : 0)) * product, `${where}: strength`)
 
-        const stop = transport.stopHandling({ MoveActionID: 62, endpoint }, [given], tech, 1, { version: VERSION, support: sup })
+        const stop = transport.stopHandling({ MoveActionID: 62, endpoint }, [given], tech, 1, { support: sup })
         const share = Math.min(1, row.CurrentCrew / row.ClassCrew)
         // The loader proceeds whenever the transfer multiplier is not zero and the ship term never is (a ship with no undamaged bay counts one, a craft of 10 hull spaces or less the technology): a ship with its crew aboard loads at a colony with no service, with bays or without, and its time is the rule's.
         assert.equal(stop.eligibility.status, 'permitted', `${where}: the verdict`)
@@ -764,7 +756,7 @@ check('fixture', 'on the fixture the loaders\' ship columns, colony service, rac
   // A class of five bays cut to 10 hull spaces (the limit included) has a ship term of one, cut to 15 its five bays.
   for (const [label, database, bays] of [['a class of 10 hull spaces', ten, 1], ['a class of 15 hull spaces', fifteen, 5]]) {
     const cut = oracleShips(database).filter((row) => row.ShipClassID === FIVE_BAY_CLASS)
-    const found = transport.handlingBreakdown({ ...cut[0], ShuttleStrength: cut[0].bays, DesignedShuttleStrength: cut[0].designed }, transport.colonyEndpoint({ PopName: 'x', PopulationID: 1, SystemID: 1, ShuttleCapacity: 1, ServiceNames: 'x' }), tech, VERSION, null)
+    const found = transport.handlingBreakdown({ ...cut[0], ShuttleStrength: cut[0].bays, DesignedShuttleStrength: cut[0].designed }, transport.colonyEndpoint({ PopName: 'x', PopulationID: 1, SystemID: 1, ShuttleCapacity: 1, ServiceNames: 'x' }), tech, null)
 
     assert.ok(found, `${label}: a strength`)
     near(found.own, bays, `${label}: the ship term`)
@@ -796,7 +788,7 @@ check('recorded', 'of the loads in progress the migrated save stores a time for,
       continue
     }
 
-    const stop = transport.stopHandling({ MoveActionID: 62, endpoint }, fleet, tech, 1, { version: VERSION, support: sup })
+    const stop = transport.stopHandling({ MoveActionID: 62, endpoint }, fleet, tech, 1, { support: sup })
 
     assert.ok(Number.isFinite(stop.seconds), `order ${order.MoveOrderID}: a time`)
     assert.ok(stop.seconds + 1 >= order.TimeRequired, `order ${order.MoveOrderID}: the full-hold time ${stop.seconds} s is shorter than the time ${order.TimeRequired} s still to run`)
@@ -808,7 +800,7 @@ check('recorded', 'of the loads in progress the migrated save stores a time for,
 
     // The earlier order, worked here from the same terms: the officers multiply the ship's own term alone and the colony's addition comes after.
     const slowest = Math.max(...fleet.map((row) => {
-      const found = transport.handlingBreakdown(row, endpoint, tech, VERSION, sup)
+      const found = transport.handlingBreakdown(row, endpoint, tech, sup)
 
       return (row.CargoCapacity * 20) / ((found.ownTerm * found.officers + found.additive) * Math.min(1, row.CurrentCrew / row.ClassCrew))
     }))
@@ -853,12 +845,11 @@ const FAULTS = [
   { name: 'the stop does not tell the destination of its order to the category', target: 'transport', from: 'transferCategory(order.MoveActionID, order.DestinationType)', to: 'transferCategory(order.MoveActionID)', fails: ['components'] },
   { name: 'an unload of one component takes every component', target: 'cargo', from: 'new Set([141, 177, 179])', to: 'new Set([177, 179])', fails: ['components'] },
   { name: 'a load of one component loads no item', target: 'cargo', from: 'new Set([140, 176, 178, 180])', to: 'new Set([176, 178, 180])', fails: ['components'] },
-  { name: 'the loading rules are registered for another line', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x']", fails: ['formula', 'bays', 'load-all', 'unserved', 'versions', 'fixture', 'recorded'] },
+  { name: 'the loading rules are registered for another line', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x']", fails: ['versions'] },
   { name: 'the loading rules are registered for another line besides', target: 'transport', from: "const LOADING_VERSIONS = ['3.3.x']", to: "const LOADING_VERSIONS = ['3.0.x', '3.3.x']", fails: ['versions'] },
-  { name: 'a ship with no undamaged bays is refused at a colony with no service', target: 'transport', from: '} else if (loadingRulesHold(version)) {', to: '} else if (false) {', fails: ['unserved', 'versions', 'fixture'] },
-  { name: 'a ship whose bays are not in the save waits for them to be told whether it loads', target: 'transport', from: "} else if (loadingRulesHold(version)) {\n    return verdict('permitted'", to: "} else if (loadingRulesHold(version) && Number.isFinite(bays)) {\n    return verdict('permitted'", fails: ['unserved'] },
+  { name: 'a ship with no undamaged bays is refused at a colony with no service', target: 'transport', from: "return verdict('permitted', null, '', [ship.Size <= SMALL_CRAFT_SIZE", to: "return verdict('blocked', 'bays', name, [ship.Size <= SMALL_CRAFT_SIZE", fails: ['unserved', 'versions', 'fixture'] },
+  { name: 'a ship whose bays are not in the save waits for them to be told whether it loads', target: 'transport', from: "return verdict('permitted', null, '', [ship.Size <= SMALL_CRAFT_SIZE", to: "return verdict(Number.isFinite(ship.ShuttleStrength) ? 'permitted' : 'unsupported', 'bays', name, [ship.Size <= SMALL_CRAFT_SIZE", fails: ['unserved'] },
   { name: 'a ship with no crew aboard is let load', target: 'transport', from: '} else if (share === 0) {', to: '} else if (false) {', fails: ['unserved'] },
-  { name: 'the loading rules hold for no line', target: 'transport', from: "export const loadingRulesHold = (version) => ruleSupports('transport.ownStrength', version) === true", to: 'export const loadingRulesHold = (version) => false', fails: ['versions', 'unserved'] },
   { name: 'the officers\' rule is registered for another line', target: 'bonuses', from: "versions: ['3.3.x']", to: "versions: ['3.0.x']", fails: ['versions'] },
   { name: 'the landing size is 20 hull spaces', target: 'transport', from: 'const SMALL_CRAFT_SIZE = 10', to: 'const SMALL_CRAFT_SIZE = 20', fails: ['bays', 'fixture'] },
   { name: 'the rows carry the ship term for the base', target: 'transport', from: '    base: breakdown.base,\n', to: '    base: breakdown.ownTerm,\n', fails: ['formula'] },

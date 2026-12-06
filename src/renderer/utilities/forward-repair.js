@@ -4,7 +4,7 @@ import { flagOf } from './production'
 import { valueOrNull } from './provenance'
 import { loadYards, yardEligibility } from './refits'
 import { positionRecord } from './route-position'
-import { avoidRules, loadPlannedAvoidSystems } from './safe-routes'
+import { avoidRules, loadAvoidSystems } from './safe-routes'
 import { JUMP_DRIVE_COLUMNS, fleetCanTransit } from './transport'
 
 const rows = async (database, replacements, sql) => (await database.query(sql, { replacements }))[0]
@@ -60,7 +60,7 @@ export const repairWork = (parts, armour, cells) => {
 export const loadRepairRoutes = async (database, ids, ship) => {
   const [points, systems, members] = await Promise.all([
     loadJumpPoints(database, ids),
-    loadPlannedAvoidSystems(database, ids),
+    loadAvoidSystems(database, ids),
     rows(database, { ...ids, FleetID: ship.FleetID }, `select FCT_Ship.MothershipID, FCT_ShipClass.Size, FCT_ShipClass.MilitaryEngines, ${JUMP_DRIVE_COLUMNS} from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID and FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID where ${inGame} and FCT_Ship.FleetID = :FleetID`),
   ])
   const profileKnown = members.length && members.every((member) => known(member.MothershipID) && (member.MothershipID > 0 || (known(member.Size) && known(member.MilitaryEngines)))) && [ship.ShippingLine, ship.AvoidDanger, ship.AvoidAlienSystems].every(known)
@@ -74,9 +74,9 @@ export const loadRepairRoutes = async (database, ids, ship) => {
 const positioned = (place) => place && [place.SystemID, place.Xcor, place.Ycor].every(known)
 const local = (a, b) => positioned(a) && positioned(b) && a.SystemID === b.SystemID && Math.abs(a.Xcor - b.Xcor) < 1 && Math.abs(a.Ycor - b.Ycor) < 1
 
-export const repairSite = ({ yard, parent, occupiedFleets, ship, colony, version, facts, routes }) => {
+export const repairSite = ({ yard, parent, occupiedFleets, ship, colony, facts, routes }) => {
   const target = { name: ship.ClassName, sizeHS: ship.Size, commercial: flagOf(ship.Commercial) }
-  const fit = yardEligibility(yard, target, 'repair', { version })
+  const fit = yardEligibility(yard, target, 'repair')
   const gap = known(ship.Size) && known(yard.capacity) ? Math.max(0, ship.Size - yard.capacity / 50) * 50 : null
   const site = yard.shipBased === true ? parent : yard.shipBased === false ? colony : null
   const position = positioned(site) ? site : null
@@ -94,7 +94,7 @@ export const repairSite = ({ yard, parent, occupiedFleets, ship, colony, version
   if (fit.state === 'busy') note('blocked', 'No free slipway')
   else if (fit.state !== 'capable') note(fit.state === 'ineligible' ? 'blocked' : 'unknown', fit.reasons.join('; '))
   if (ship.HasTask) note('blocked', 'Ship already in a yard task')
-  if (!version || ship.NPR !== 0) note('unknown', 'Player repair rules not established for this selection')
+  if (ship.NPR !== 0) note('unknown', 'Player repair rules not established for this selection')
   if (!position) note('unknown', 'Site position not known')
   if (yard.shipBased === true) {
     if (!parent || !known(parent.AssignedPopulationID) || !known(yard.populationId)) note('unknown', 'Platform assignment not known')

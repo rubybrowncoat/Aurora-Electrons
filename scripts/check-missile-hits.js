@@ -86,12 +86,6 @@ const synthetic = ({ hit, provenance }) => {
   const noValue = (result) => !isAvailable(result) && result.value === null
 
   add('50,000 km/s, guidance 1.4, modifier 1 against a 10,000 km/s target without jamming: raw 70', () => close(valueOrNull(raw()), 70) || `${valueOrNull(raw())}`)
-  add('raw hit chance is unchanged when the rules version is unknown', () => {
-    const unknown = valueOrNull(raw({ version: null }))
-    const supported = valueOrNull(raw({ version: '3.3.x' }))
-
-    return close(unknown, 70) && close(supported, 70) && close(unknown, supported) ? true : `${unknown} != ${supported} (expected 70)`
-  })
   add('the same case, capped: 70, and on the whole-number roll: 70', () => {
     const scene = scenario()
 
@@ -382,7 +376,6 @@ const MUTATIONS = [
   ['a staged missile treated as a terminal missile', 'else if (missile.secondStageId > 0) {', 'else if (false) {'],
   ['an unknown stage read as single-stage', 'if (missile.secondStageId === null || missile.secondStageId === undefined) {', 'if (false) {'],
   ['the stage fields dropped from a saved missile', 'secondStageId: entered(row.SecondStageID), secondStages: entered(row.NumSS) })', 'secondStageId: 0, secondStages: 0 })'],
-  ['the supported rules version changes the raw hit chance', 'Math.max(guidance, 1) * multiplier,', 'Math.max(guidance, 1) * multiplier * (version === \'3.3.x\' ? 0.5 : 1),', undefined, 'raw hit chance is unchanged when the rules version is unknown'],
 ]
 
 const parseArguments = (argv) => {

@@ -3,7 +3,6 @@
 import { systemBodyName } from './aurora'
 import { nowProvenance } from './colonization'
 import { sortTableItems } from './colony-transit'
-import { isKnownNumber } from './math'
 import { MINERALS } from './minerals'
 import { ofRule, registerRule, unavailable } from './provenance'
 
@@ -52,9 +51,6 @@ const unsurveyedCell = (mineral) => ({
   accessResult: unavailable({ rule: ACCESSIBILITY_RULE, missing: [SURVEY_INPUT] }),
 })
 
-// A stored figure as a number, or null when the save holds none: null, an empty or whitespace-only text and anything that is not a finite number are not figures, a numeric 0 is.
-const recorded = (value) => (isKnownNumber(value) && (typeof value !== 'string' || value.trim() !== '') ? Number(value) : null)
-
 const depositCell = (mineral, deposits) => {
   if (!deposits.length) {
     return { id: mineral.id, name: mineral.name, status: 'none', amount: 0, accessibility: null, amountResult: ofRule({ rule: AMOUNT_RULE, value: 0, inputs: { present: ['the body\'s survey'] }, assumptions: ['a surveyed body with no deposit row of the mineral holds none of it'] }), accessResult: null }
@@ -66,9 +62,7 @@ const depositCell = (mineral, deposits) => {
     return { id: mineral.id, name: mineral.name, status: 'ambiguous', amount: null, accessibility: null, amountResult: unavailable({ rule: AMOUNT_RULE, missing }), accessResult: unavailable({ rule: ACCESSIBILITY_RULE, missing }) }
   }
 
-  const [deposit] = deposits
-  const amount = recorded(deposit.Amount)
-  const accessibility = recorded(deposit.Accessibility)
+  const [{ Amount: amount, Accessibility: accessibility }] = deposits
 
   return {
     id: mineral.id,
@@ -76,8 +70,8 @@ const depositCell = (mineral, deposits) => {
     status: 'deposit',
     amount,
     accessibility,
-    amountResult: amount === null ? unavailable({ rule: AMOUNT_RULE, missing: [`the amount of ${mineral.name}`] }) : ofRule({ rule: AMOUNT_RULE, value: amount, inputs: { present: ['the deposit', 'the body\'s survey'] } }),
-    accessResult: accessibility === null ? unavailable({ rule: ACCESSIBILITY_RULE, missing: [`the accessibility of ${mineral.name}`] }) : ofRule({ rule: ACCESSIBILITY_RULE, value: accessibility, inputs: { present: ['the deposit', 'the body\'s survey'] } }),
+    amountResult: ofRule({ rule: AMOUNT_RULE, value: amount, inputs: { present: ['the deposit', 'the body\'s survey'] } }),
+    accessResult: ofRule({ rule: ACCESSIBILITY_RULE, value: accessibility, inputs: { present: ['the deposit', 'the body\'s survey'] } }),
   }
 }
 

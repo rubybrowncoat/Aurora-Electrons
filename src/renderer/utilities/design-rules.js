@@ -1106,7 +1106,7 @@ const missileEffect = (definition, context) => {
 const missileEfficacy = ({ input, figures, scenario, effects }) => {
   const speed = isAvailable(figures.speed) ? figures.speed.value : null
   const missile = { key: 'candidate', name: 'Candidate', kind: 'candidate', speed, atg: input.options.terminal, eccm: input.options.eccm, warheads: input.warheads, shipDecoy: input.shipDecoy, obsolete: false, secondStageId: input.stages > 0 ? 1 : 0, secondStages: input.stages }
-  const hit = scenario === null ? null : hitScenario({ missile, targetSpeed: scenario.targetSpeed, jammer: scenario.jammer, modifier: scenario.modifier, version: scenario.version })
+  const hit = scenario === null ? null : hitScenario({ missile, targetSpeed: scenario.targetSpeed, jammer: scenario.jammer, modifier: scenario.modifier })
   const context = { input, figures, scenario, hit }
   const listed = effects.filter((definition) => definition.applies(context)).map((definition) => missileEffect(definition, context))
 

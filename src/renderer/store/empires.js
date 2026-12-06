@@ -47,6 +47,14 @@ export const actions = {
     const { database } = rootState
 
     try {
+      if (database) {
+        await dispatch('capabilities/preflight', null, { root: true })
+
+        if (read !== latest || rootState.database !== database || rootGetters['capabilities/refused']) {
+          return
+        }
+      }
+
       const games = database ? await loadEmpires(database, rootGetters.config.get('spyNPR', false)) : []
 
       if (read === latest && rootState.database === database) {

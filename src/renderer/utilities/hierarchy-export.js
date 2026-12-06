@@ -5,7 +5,6 @@
 import { csvCell } from './csv-cell'
 import { fileSlug } from './file-slug'
 import { POSTS } from './commanders'
-import { fieldList } from './provenance'
 
 export const HIERARCHY_TREES = ['naval', 'ground']
 
@@ -29,9 +28,9 @@ export const HIERARCHY_COLUMNS = ['Tree', 'Game ID', 'Race ID', 'Kind', 'ID', 'N
 const NUMBER_COLUMNS = new Set(['Game ID', 'Race ID', 'ID', 'Depth', 'Parent ID', 'Holder ID'])
 
 // The problems that are about the structure or the posts, which the Note column and the outline list by kind.
-const NOTE_KINDS = new Set(['orphan-parent', 'foreign-parent', 'parent-unknown', 'parent-cycle', 'post-shared', 'post-unsettled', 'shipping-line-unknown'])
+const NOTE_KINDS = new Set(['orphan-parent', 'foreign-parent', 'parent-unknown', 'parent-cycle', 'post-shared', 'shipping-line-unknown'])
 
-const VACANCIES = { held: 'held', vacant: 'vacant', shared: 'several holders', unknown: 'not settled', unread: 'not read', none: 'not a post' }
+const VACANCIES = { held: 'held', vacant: 'vacant', shared: 'several holders', unread: 'not read', none: 'not a post' }
 
 const POST_OF_KIND = { formation: POSTS[5], command: POSTS[12], ship: POSTS[1] }
 
@@ -110,7 +109,7 @@ const counted = (count, one, many) => `${count} ${count === 1 ? one : many}`
 export const hierarchySummary = (model, tree) => {
   const { summary } = model
   const posts = summary.posts
-  const postText = model.holders.read ? `, posts: ${posts.held} held, ${posts.vacant} vacant, ${posts.shared} with several holders, ${posts.unknown} not settled` : ', serving commanders not read'
+  const postText = model.holders.read ? `, posts: ${posts.held} held, ${posts.vacant} vacant, ${posts.shared} with several holders` : ', serving commanders not read'
 
   if (tree === 'ground') {
     return `${counted(summary.formations, 'formation', 'formations')}${postText}; ${counted(summary.orphans + summary.foreignParents + summary.unknownParents, 'unresolved parent link', 'unresolved parent links')}, ${counted(summary.cycles, 'loop', 'loops')}`
@@ -181,7 +180,7 @@ const branchSummary = (model, tree, branch) => {
   const kinds = (kind) => branch.rows.filter((row) => row.Kind === kind).length
   const posts = branch.rows.filter((row) => row.Post !== '')
   const vacancies = (vacancy) => posts.filter((row) => row.Vacancy === vacancy).length
-  const postText = model.holders.read ? `, posts: ${vacancies(VACANCIES.held)} held, ${vacancies(VACANCIES.vacant)} vacant, ${vacancies(VACANCIES.shared)} with several holders, ${vacancies(VACANCIES.unknown)} not settled` : ', serving commanders not read'
+  const postText = model.holders.read ? `, posts: ${vacancies(VACANCIES.held)} held, ${vacancies(VACANCIES.vacant)} vacant, ${vacancies(VACANCIES.shared)} with several holders` : ', serving commanders not read'
   const place = branch.above.length ? `under ${markdownText(branch.above.join(' / '))}` : 'at the top'
   const counts = tree === 'ground' ? counted(kinds('formation'), 'formation', 'formations') : `${counted(kinds('command'), 'command', 'commands')}, ${counted(kinds('fleet'), 'fleet', 'fleets')}, ${counted(kinds('ship'), 'ship', 'ships')}`
 
@@ -276,23 +275,4 @@ export const hierarchyExport = (model, tree, format, empire = '', branch = null)
   }
 
   return { text, fileName: `${prefix}${part === null ? '' : `-${part.replace(':', '-')}`}.${csv ? 'csv' : 'md'}`, type: csv ? 'text/csv' : 'text/markdown' }
-}
-
-// What the page says in place of the export, or null when the model can be exported: the model is not supported (the save lacks tables or columns), the serving commanders could not be read (the posts then are not listed), or the ships' Senior CO flag could not be read (the mark is not shown, and the rank each ship's captain requires is unknown, since the game would have raised it by one had the flag been set).
-export const hierarchyNotice = (model, tree) => {
-  if (!model.supported) {
-    return `The save lacks ${fieldList(model.missing)}, so the ${TREE_NOUNS[tree]} cannot be listed.`
-  }
-
-  const notes = []
-
-  if (!model.holders.read) {
-    notes.push(`The save lacks ${fieldList(model.holders.missing)}, so the serving commanders are not listed.`)
-  }
-
-  if (model.seniorCO && !model.seniorCO.read) {
-    notes.push(`The save lacks ${fieldList(model.seniorCO.missing)}, so the Senior CO mark is not shown and the rank each ship's captain requires is unknown.`)
-  }
-
-  return notes.length ? notes.join(' ') : null
 }

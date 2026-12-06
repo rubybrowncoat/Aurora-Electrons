@@ -10,7 +10,7 @@
   - research: the planner's tech lines are registered tech types, a candidate is never researched, a hypothetical level marks the figures built on it and only those, an unresolved choice designs with the pick, a line with no level is unavailable, a hardening tech row that stores no cost factor leaves every figure available while an ECCM tech row that stores none leaves the cost unavailable, and the single weapon switch is offered only for a researched or chosen level;
   - beam: the range and the tracking axes sized apart, the range cap, a single weapon control against an unrestricted one, the table of designs, and a saved control's limiting axis;
   - target: a size in tons, a missile and a saved class as the target, the floor of 0.3 HS, the cloak as a second scenario, and a blank or unreadable size unavailable;
-  - loaders: the active sensors and the beam fire controls read as stored for the race and the game, a save without an optional column giving null figures, one without a required column refused by name, and the obsolete flag read only when the save has it;
+  - loaders: the active sensors and beam fire controls of the race and game, including their stored obsolete flags;
   - saves: the saved sensors and beam fire controls of every save of the line in saves/ (`LINE_SAVE_FILES`) rebuilt from the tech levels of the module (read-only), the saved sensors sized at their own size, the beam controls of the migrated save pinned by their first figure that differs and by their stored and rebuilt range, tracking speed, size and cost (a copy of the migrated save in the temp folder with one stored figure moved must leave its control unexplained, in a run that plants faults), and the stored cost figures of its designs made under the earlier rule pinned by their exact figures (a pin of a save that is not in saves/ is not checked, a stale pin of one that is there is a failure); a save that is not there is reported as skipped, never as passed.
 
   Mutations: each deliberate fault planted in the source of a module (the module is loaded from its text, scripts/lib/utilities.js, with a registry of provenance rules of its own, so no fault reaches another) runs the checks it names and must fail them. Prints `N of N checks passed`; exit code 1 when a check fails.
@@ -939,6 +939,7 @@ check('beam: a single weapon control halves the size and the cost and carries sp
   const noSingle = m.sp.beamSizing({ rangeKm: 200000, trackingKmS: 10000, tech: beamTech(m), singleWeapon: true })
 
   assert.equal(noSingle.restriction.offered, false)
+  unknown(noSingle.restriction.weaponNumber, 'without research or a hypothetical choice there is no single weapon number')
   unknown(noSingle.design, 'a single weapon control the race has not researched')
   assert.equal(noSingle.range.multiplier, 3.13, 'the axes need no weapon number')
   assert.equal(m.sp.beamSizing({ rangeKm: 200000, trackingKmS: 10000, tech: beamTech(m) }).design.status !== 'unavailable', true)
@@ -996,13 +997,13 @@ check('beam: a saved control names the axis that limits it, both when both fall 
     { id: 2, rangeKm: 100000, trackingKmS: 20000 },
     { id: 3, rangeKm: 100000, trackingKmS: 5000 },
     { id: 4, rangeKm: 1e6, trackingKmS: 20000 },
-    { id: 5, rangeKm: null, trackingKmS: 20000 },
+    { id: 5, rangeKm: 0, trackingKmS: 20000 },
     { id: 6, rangeKm: 1e6, trackingKmS: 0 },
   ]
   const result = m.sp.existingBeamControls({ controls, rangeKm: 200000, trackingKmS: 10000 })
 
   assert.deepEqual(result.map((entry) => [entry.row.id, entry.meets, entry.limiting]), [[1, false, 'tracking'], [2, false, 'range'], [3, false, 'both'], [4, true, null], [5, null, null], [6, null, null]])
-  unknown(result[4].range.result, 'a control with no stored range')
+  unknown(result[4].range.result, 'a control with a range of 0')
   unknown(result[5].tracking.result, 'a control with a tracking speed of 0')
   assert.deepEqual(m.sp.existingBeamControls({ controls, rangeKm: '', trackingKmS: 10000 }).map((entry) => [entry.meets, entry.limiting]), [[false, 'tracking'], [null, null], [false, 'tracking'], [null, null], [null, null], [null, null]], 'a blank range wanted leaves the range axis unknown')
 })
@@ -1382,18 +1383,9 @@ const COMPONENT_ROWS = [
   "insert into FCT_ShipDesignComponents values (105, 1, 'Thermal', 8, 1, 5, 2, 5, 0, 25, null, null, null, null, null, null, null, null)",
 ]
 
-const RACE_TECH_ROWS_PLAIN = ['insert into FCT_RaceTech values (1, 2, 100), (1, 2, 101), (1, 3, 102), (5, 2, 103), (1, 2, 104), (1, 2, 105)']
-
 const RACE_TECH_ROWS = ['insert into FCT_RaceTech values (1, 2, 100, 0), (1, 2, 101, 1), (1, 3, 102, 0), (5, 2, 103, 0), (1, 2, 104, 0), (1, 2, 105, 0)']
 
 const WHOLE_SCHEMA = [WHOLE_COMPONENTS, 'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer, Obsolete integer)', ...COMPONENT_ROWS, ...RACE_TECH_ROWS]
-
-const BARE_SCHEMA = [
-  'create table FCT_ShipDesignComponents (SDComponentID integer, GameID integer, Name text, ComponentTypeID integer, Size real, ComponentValue real, MaxSensorRange real, Resolution real, TrackingSpeed real)',
-  'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer)',
-  "insert into FCT_ShipDesignComponents values (100, 1, 'Search', 24, 2, 11, 3000000, 5, null), (104, 1, 'Beam', 19, 3.9, 640000, null, null, 20000)",
-  'insert into FCT_RaceTech values (1, 2, 100), (1, 2, 104)',
-]
 
 const withMemory = async (statements, run) => {
   const memory = await memoryDatabase(statements)
@@ -1429,65 +1421,6 @@ check('loaders: the beam fire controls are read as stored, the range as the stor
     assert.deepEqual([rows[0].rangeKm, rows[0].trackingKmS, rows[0].rangeMultiplier, rows[0].trackingMultiplier, rows[0].specialFunction, rows[0].eccm, rows[0].ctd, rows[0].obsolete], [640000, 20000, 10, 5, 6, 1, 50, false])
     assert.deepEqual(await m.dd.ownedBeamFireControls(database, 1, 3), [], 'another race')
     assert.deepEqual(await m.dd.ownedBeamFireControls(database, 5, 2), [], 'another game')
-  })
-})
-
-check('loaders: a save without the optional columns gives null figures, never 0, and the same rows', async (m) => {
-  await withMemory(BARE_SCHEMA, async (database) => {
-    const [search] = await m.dd.ownedActiveSensors(database, 1, 2)
-    const [beam] = await m.dd.ownedBeamFireControls(database, 1, 2)
-
-    assert.deepEqual([search.id, search.kind, search.sizeHS, search.rangeKm, search.resolution, search.strength], [100, 'search', 2, 3000000, 5, 11])
-    assert.deepEqual([search.cost, search.crew, search.uridium, search.corbomite, search.eccm, search.ctd, search.obsolete], [null, null, null, null, null, null, null])
-    assert.deepEqual([beam.id, beam.sizeHS, beam.rangeKm, beam.trackingKmS], [104, 3.9, 640000, 20000])
-    assert.deepEqual([beam.cost, beam.crew, beam.uridium, beam.corbomite, beam.rangeMultiplier, beam.trackingMultiplier, beam.specialFunction, beam.eccm, beam.ctd, beam.obsolete], [null, null, null, null, null, null, null, null, null, null])
-  })
-})
-
-check('loaders: a save without a column the read cannot do without is refused, and the flag of a level is read only when the save has it', async (m) => {
-  const component = WHOLE_COMPONENTS
-  const lacking = (column) => [component.replace(new RegExp(`, ${column} \\w+`), ''), 'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer, Obsolete integer)']
-  const refusedBeforeRead = async (database, loader) => {
-    let readRows = false
-    const watched = {
-      query: (sql, options) => {
-        readRows ||= /\bfrom\s+FCT_ShipDesignComponents\b/i.test(sql)
-
-        return database.query(sql, options)
-      },
-    }
-
-    await assert.rejects(() => loader(watched, 1, 2))
-    assert.equal(readRows, false, 'preflight refuses before issuing the component query')
-  }
-
-  await withMemory(lacking('MaxSensorRange'), async (database) => {
-    await refusedBeforeRead(database, m.dd.ownedActiveSensors)
-    assert.deepEqual(await m.dd.ownedBeamFireControls(database, 1, 2), [], 'the beam read does not need the sensor range')
-  })
-
-  await withMemory(lacking('Resolution'), async (database) => {
-    await refusedBeforeRead(database, m.dd.ownedActiveSensors)
-    assert.deepEqual(await m.dd.ownedBeamFireControls(database, 1, 2), [], 'the beam read does not need the active resolution')
-  })
-
-  await withMemory(lacking('TrackingSpeed'), async (database) => {
-    await refusedBeforeRead(database, m.dd.ownedBeamFireControls)
-    assert.deepEqual(await m.dd.ownedActiveSensors(database, 1, 2), [], 'the sensor read does not need the tracking speed')
-  })
-
-  await withMemory([component, 'create table FCT_RaceTech (GameID integer, TechID integer)'], async (database) => {
-    await refusedBeforeRead(database, m.dd.ownedActiveSensors)
-    await refusedBeforeRead(database, m.dd.ownedBeamFireControls)
-  })
-
-  await withMemory([component, 'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer)', ...COMPONENT_ROWS, ...RACE_TECH_ROWS_PLAIN], async (database) => {
-    assert.deepEqual((await m.dd.ownedActiveSensors(database, 1, 2)).map((row) => row.obsolete), [null, null], 'a save with no flag')
-    assert.deepEqual((await m.dd.ownedBeamFireControls(database, 1, 2)).map((row) => row.obsolete), [null])
-  })
-
-  await withMemory(WHOLE_SCHEMA, async (database) => {
-    assert.deepEqual((await m.dd.ownedBeamFireControls(database, 1, 2)).map((row) => row.obsolete), [false])
   })
 })
 
@@ -2058,17 +1991,12 @@ const MUTATIONS = [
   { name: 'the active sensor range read from the component value', file: 'design-data.js', find: 'rangeKm: row.MaxSensorRange,', replace: 'rangeKm: row.ComponentValue,', fails: ['loaders: the active', 'minerals (save)', 'saves: a saved active sensor'] },
   { name: 'the active sensors of every race read', file: 'design-data.js', find: 'c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })\n\n  return rows.map((row) => Object.freeze({\n    id: row.SDComponentID,\n    name: row.Name,\n    type: row.ComponentTypeID,\n    kind', replace: 'c.GameID in (0, :game) and r.GameID = :game order by c.SDComponentID`, { replacements: { game, race } })\n\n  return rows.map((row) => Object.freeze({\n    id: row.SDComponentID,\n    name: row.Name,\n    type: row.ComponentTypeID,\n    kind', fails: ['loaders: the active'] },
   { name: 'the beam fire controls of every race read', file: 'design-data.js', find: 'c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })\n\n  return rows.map((row) => Object.freeze({\n    id: row.SDComponentID,\n    name: row.Name,\n    type: row.ComponentTypeID,\n    sizeHS', replace: 'c.GameID in (0, :game) and r.GameID = :game order by c.SDComponentID`, { replacements: { game, race } })\n\n  return rows.map((row) => Object.freeze({\n    id: row.SDComponentID,\n    name: row.Name,\n    type: row.ComponentTypeID,\n    sizeHS', fails: ['loaders: the beam'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the absent optional columns of an active sensor become 0', file: 'design-data.js', find: "${selectedColumns('c', componentColumns, ACTIVE_SENSOR_OPTIONAL)}", replace: "${selectedColumns('c', componentColumns, ACTIVE_SENSOR_OPTIONAL).replace(/null as/g, '0 as')}", fails: ['loaders: a save without the optional'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the absent optional columns of a beam fire control become 0', file: 'design-data.js', find: "${selectedColumns('c', componentColumns, BEAM_FIRE_CONTROL_OPTIONAL)}", replace: "${selectedColumns('c', componentColumns, BEAM_FIRE_CONTROL_OPTIONAL).replace(/null as/g, '0 as')}", fails: ['loaders: a save without the optional'] },
   { name: 'a fire control read as a search sensor', file: 'design-data.js', find: "kind: row.ComponentTypeID === SENSOR_COMPONENT_TYPES.missileFireControl ? 'fireControl' : 'search'", replace: "kind: row.ComponentTypeID === SENSOR_COMPONENT_TYPES.missileFireControl ? 'search' : 'fireControl'", fails: ['loaders: the active'] },
   { name: 'the tracking speed read from the speed multiplier', file: 'design-data.js', find: 'trackingKmS: row.TrackingSpeed,', replace: 'trackingKmS: row.FCSpeedModifier,', fails: ['loaders: the beam', 'saves: the beam'] },
-  { name: 'the sensor range no required column', file: 'design-data.js', find: "'Size', 'MaxSensorRange', 'Resolution'])", replace: "'Size', 'Resolution'])", fails: ['loaders: a save without a column'] },
   { name: 'every sensor obsolete flag is treated as set', file: 'design-data.js', find: 'const storedFlag = (value) => (value === null || value === undefined ? null : Boolean(value))', replace: 'const storedFlag = () => true', fails: ['loaders: the active', 'loaders: the beam'] },
   { name: 'the reach of a saved sensor table drops the design of a proposed one', file: 'sensor-planner.js', find: "...(source ? { 'sensor design': source } : {}) }", replace: '}', fails: ['target: a reach of a proposed sensor'] },
   { name: 'the curve drops the design of a proposed sensor', file: 'sensor-planner.js', find: "parts: { reach, 'sensor design': source }, compute: (values) => values.reach, units: 'km' }) : reach)", replace: "parts: { reach }, compute: (values) => values.reach, units: 'km' }) : reach)", fails: ['target: a reach of a proposed sensor'] },
-  { name: 'a stored beam range above the cap is not marked', file: 'sensor-planner.js', find: 'const aboveCap = cap !== null && known !== null && known > cap', replace: 'const aboveCap = false', fails: ['beam: a stored range above the cap'] },
+  { name: 'a stored beam range above the cap is not marked', file: 'sensor-planner.js', find: 'const aboveCap = cap !== null && stored > cap', replace: 'const aboveCap = false', fails: ['beam: a stored range above the cap'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'a stored beam range above the cap is cut to it', file: 'sensor-planner.js', find: 'value: known, inputs: { present: [`stored ${label}`] }, assumptions })', replace: 'value: cap !== null ? Math.min(known, cap) : known, inputs: { present: [`stored ${label}`] }, assumptions })', fails: ['beam: a stored range above the cap'] },
 ]

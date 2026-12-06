@@ -100,7 +100,7 @@
         </template>
         <template #[`item.class`]="{ item }">
           <help-tooltip v-if="!item.minimums.class.applies" :text="item.minimums.class.why" :disabled="!item.minimums.class.why" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" data-reserve-class="none" v-bind="attrs" v-on="on">{{ minimumWords.class.none }}</span></template></help-tooltip>
-          <span v-else-if="item.minimums.class.value !== null" class="text-no-wrap" :data-reserve-class="item.minimums.class.unknown > 0 ? 'partial' : 'figure'"><span v-if="item.minimums.class.unknown > 0" class="caption text--secondary">at least </span><span data-reserve-value="class">{{ figure(item.minimums.class.value) }}</span> {{ unitOf(item.resource) }}<span v-if="item.minimums.class.className" class="caption text--secondary"> {{ shipClassLabel(item.minimums.class.className, item.minimums.class.shipClassId) }}</span><help-tooltip v-if="item.minimums.class.unknown > 0" :text="`${count(item.minimums.class.unknown)} more ${item.minimums.class.unknown === 1 ? 'class' : 'classes'} with ships and no recorded minimum`" dedicated><template #activator="{ on, attrs }"><span class="caption text--secondary" v-bind="attrs" v-on="on"> (<span data-reserve-value="class-unknown">{{ count(item.minimums.class.unknown) }}</span> not recorded)</span></template></help-tooltip></span>
+          <span v-else-if="item.minimums.class.value !== null" class="text-no-wrap" data-reserve-class="figure"><span data-reserve-value="class">{{ figure(item.minimums.class.value) }}</span> {{ unitOf(item.resource) }}<span v-if="item.minimums.class.className" class="caption text--secondary"> {{ shipClassLabel(item.minimums.class.className, item.minimums.class.shipClassId) }}</span></span>
           <help-tooltip v-else :text="item.minimums.class.why" :disabled="!item.minimums.class.why" dedicated><template #activator="{ on, attrs }"><span class="text--secondary" data-reserve-class="unknown" v-bind="attrs" v-on="on">{{ minimumWords.class.unknown }}</span></template></help-tooltip>
           <provenance-mark rule="reserveLedger.classMinimum" />
         </template>
@@ -651,7 +651,7 @@ export default {
         return shipClass.why
       }
 
-      return shipClass.value === null ? shipClass.why : `${shipClass.unknown > 0 ? 'at least ' : ''}${this.figure(shipClass.value)} ${this.unitOf(item.resource)}${shipClass.className ? ` (class ${this.shipClassLabel(shipClass.className, shipClass.shipClassId)})` : ''}, the most of the ${this.count(shipClass.classes)} ${shipClass.classes === 1 ? 'class' : 'classes'} with ships that ${shipClass.classes === 1 ? 'records' : 'record'} one${shipClass.unknown > 0 ? `; ${this.count(shipClass.unknown)} more ${shipClass.unknown === 1 ? 'class' : 'classes'} with ships ${shipClass.unknown === 1 ? 'records' : 'record'} none, so the most of all of them is not known` : ''}`
+      return shipClass.value === null ? shipClass.why : `${this.figure(shipClass.value)} ${this.unitOf(item.resource)}${shipClass.className ? ` (class ${this.shipClassLabel(shipClass.className, shipClass.shipClassId)})` : ''}, the most of the ${this.count(shipClass.classes)} ${shipClass.classes === 1 ? 'class' : 'classes'} with ships`
     },
 
     playerText(item) {

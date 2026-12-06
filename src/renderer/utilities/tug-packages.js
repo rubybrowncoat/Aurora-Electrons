@@ -2,7 +2,7 @@ import { fleetProfile, fleetTrip, fleetTripResult } from './fleet-profile'
 import { CLASS_ONLY } from './handling-bonuses'
 import { routeLegs } from './jump-graph'
 import { fleetTimingOf } from './route-time'
-import { fleetCanTransit, freightRunProblem, loadingRulesHold } from './transport'
+import { fleetCanTransit, freightRunProblem } from './transport'
 
 const ENGINE = 1
 const HOLD = 4
@@ -83,13 +83,12 @@ const transitOf = (ships) => {
 
 const emptyRow = (kind, key, name) => ({ key, kind, name, status: 'unknown', note: '', baylessBarge: false, canTransit: null, cargo: null, speed: null, cost: null, fuelPerHour: null, fuelPerTrip: null, handlingSeconds: null, tripSecondsLow: null, tripSeconds: null, tonsYear: null, provenance: null })
 
-const designRoute = (row, ships, { version, endpoints, systemDust, reachOf }) => {
-  const profile = fleetProfile(ships, null, { version })
-  const valid = profile.status === 'ok' && !profile.cargo.left.ships.length
+const designRoute = (row, ships, { endpoints, systemDust, reachOf }) => {
+  const profile = fleetProfile(ships)
+  const valid = profile.status === 'ok'
   const canTransit = transitOf(ships)
   const base = { ...row, canTransit, cost: ships.every((ship) => known(ship.Cost)) ? ships.reduce((total, ship) => total + ship.Cost, 0) : null, cargo: valid ? profile.cargo.counted.cargo : null, speed: profile.cruise, fuelPerHour: profile.fuelPerHour }
 
-  if (!loadingRulesHold(version)) { return { ...base, note: 'Cargo handling is not verified for this save.' } }
   if (!valid) { return { ...base, status: profile.status === 'immobile' ? 'immobile' : 'unknown', note: [...profile.reasons, ...profile.notes].map((issue) => issue.text).join('; ') } }
   const problem = freightRunProblem(ships, endpoints)
 
@@ -114,20 +113,20 @@ const designRoute = (row, ships, { version, endpoints, systemDust, reachOf }) =>
   if (steps.length - flights.length !== route.jumps || flights.some((step) => !known(step.SystemID) || !known(step.km) || step.km < 0) || flights.reduce((km, step) => km + step.km, 0) !== route.km) { return { ...base, note: 'The saved route legs are incomplete.' } }
   const timing = { ...fleetTimingOf(profile.participants, systemDust), steps }
 
-  return { ...base, profile, tripFor: (freightOrders = null, stops = endpoints) => fleetTrip(profile, route.km, stops, { version, colonists: false, timing, support: CLASS_ONLY, freightOrders }) }
+  return { ...base, tripFor: (freightOrders = null, stops = endpoints) => fleetTrip(profile, route.km, stops, { colonists: false, timing, support: CLASS_ONLY, freightOrders }) }
 }
 
 export const freighterRoute = (cls, route) => designRoute(emptyRow('freighter', `freighter:${cls.ShipClassID}`, label(cls)), [fresh(cls, 1)], route)
 
 const compare = (row, ships, route) => {
-  const { profile, tripFor, ...base } = designRoute(row, ships, route)
+  const { tripFor, ...base } = designRoute(row, ships, route)
 
   if (!tripFor) { return base }
 
   const trip = tripFor()
   const timed = trip.status === 'ok' || trip.status === 'range'
 
-  return { ...base, status: trip.status, handlingSeconds: trip.handlingSeconds, tripSecondsLow: trip.tripSecondsLow, tripSeconds: trip.tripSeconds, fuelPerTrip: timed ? trip.fuelPerTrip : null, tonsYear: trip.status === 'ok' ? trip.tonsYear : null, provenance: fleetTripResult(trip, profile), note: trip.problems.map((problem) => problem.text).join('; ') }
+  return { ...base, status: trip.status, handlingSeconds: trip.handlingSeconds, tripSecondsLow: trip.tripSecondsLow, tripSeconds: trip.tripSeconds, fuelPerTrip: timed ? trip.fuelPerTrip : null, tonsYear: trip.status === 'ok' ? trip.tonsYear : null, provenance: fleetTripResult(trip), note: trip.problems.map((problem) => problem.text).join('; ') }
 }
 
 export const tugPackageRows = ({ classes, tugId, bargeIds, freighterId, ...route }) => {

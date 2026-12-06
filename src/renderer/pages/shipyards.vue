@@ -38,8 +38,7 @@
                 </div>
               </template>
               <template #[`item.freeSlipways`]="{ item }">
-                <span v-if="item.slipwaysText" class="text-no-wrap">{{ item.slipwaysText }}</span>
-                <span v-else class="text-no-wrap">—<provenance-mark :result="item.slipwaysGap" /></span>
+                <span class="text-no-wrap">{{ item.slipwaysText }}</span>
                 <div v-if="item.retooling" class="caption text--secondary">A retool holds no slipway</div>
               </template>
               <template #[`item.capacity`]="{ item }">{{ count(item.capacity) }}</template>
@@ -54,8 +53,7 @@
                 </span>
               </template>
               <template #[`item.taskCount`]="{ item }">
-                <span v-if="item.taskCount === null" class="text-no-wrap">—<provenance-mark :result="item.taskGap" /></span>
-                <span v-else-if="!item.taskCount" class="text--secondary">None</span>
+                <span v-if="!item.taskCount" class="text--secondary">None</span>
                 <div v-else class="py-1">
                   <div class="font-weight-medium">{{ count(item.taskCount) }}</div>
                   <div v-for="line in item.taskLines.slice(0, 3)" :key="line.id" class="caption text--secondary">{{ line.label }}<span v-if="line.hullsText"> ({{ line.hullsText }})<help-marker subject="Remaining ships" :prose="line.hullsNote" /></span> · {{ line.subject }} · <span class="text-no-wrap">{{ taskTime(line) }}<provenance-mark :result="line.result" /></span></div>
@@ -79,8 +77,7 @@
                   <v-row dense>
                     <v-col cols="12" md="6">
                       <div class="font-weight-medium mb-1">Tasks</div>
-                      <div v-if="item.taskLines === null" class="caption text--secondary">The save does not list the tasks at the yard.</div>
-                      <div v-else-if="!item.taskLines.length" class="caption text--secondary">No task at the yard.</div>
+                      <div v-if="!item.taskLines.length" class="caption text--secondary">No task at the yard.</div>
                       <v-simple-table v-else dense>
                         <thead>
                           <tr>
@@ -411,7 +408,7 @@
           <div class="panel-body pt-2 caption text--secondary" data-guide-notice>Not checked: whether ships of the source class are at the yard's colony, or whether a damaged ship is there to repair.</div>
         </v-card>
 
-        <platform-paths v-if="view === 'classes'" :classes="classes" :extras="platformSources.extras" :components="components" :yards="yards" :colonies="platformColonies" :context="eligibilityContext" :version="formulaVersion" :researched="platformSources.researched" />
+        <platform-paths v-if="view === 'classes'" :classes="classes" :extras="platformSources.extras" :components="components" :yards="yards" :colonies="platformColonies" :context="eligibilityContext" :researched="platformSources.researched" />
 
         <v-card is="page-section" v-if="(view === 'refits' || view === 'classes') && runningRows.length" section="shipyards.running" class="panel" data-summary="Compare stored and rule-calculated costs for refits and retools currently under way." elevation="1">
           <div class="panel-head">
@@ -488,12 +485,11 @@ import { UNKNOWN_TEXT } from '../utilities/math'
 import { MINERALS } from '../utilities/minerals'
 import { plural } from '../utilities/mine-bootstrap'
 import { loadPlatformSources } from '../utilities/platform-paths'
-import { flagOf, shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, sortNullLast } from '../utilities/production'
+import { shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, sortNullLast } from '../utilities/production'
 import { isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
 import { REFIT_TASK_TYPES, YARD_OPERATIONS, checkRefitTask, checkRetoolTask, costShare, inBand, loadRefitClasses, loadRefitTasks, loadRetoolTasks, loadShipCounts, loadYards, refitCost, refitRate, refitTime, refitTotal, retoolCost, retoolTime, tooledClassOf, yardEligibility } from '../utilities/refits'
 import { CONTINUAL_ACTIVITY, RETOOL_ACTIVITY, SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES, activityFinish, continualPrice, continualTime, loadShipyardOperations, modificationRate, shipyardOperations, slipwayPrice, taskFinish, upgradePrices, upgradeTime } from '../utilities/shipyard-growth'
 import { SHIPYARD_TYPE, growsInCapacity } from '../utilities/shipyard-types'
-import { loadFormulaVersion } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
   refitData: 'the ship classes and their components',
@@ -504,7 +500,6 @@ const INPUT_LABELS = {
   retoolTasks: 'the running retools',
   populationProductionModifiers: 'the colonies\' production rates',
   shipyardOperationsHeld: 'the race\'s Shipyard Operations levels',
-  formulaVersion: 'the save\'s schema',
 }
 const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }]
 // The tons the Growth view's continual target starts above the yard's capacity until a target is typed.
@@ -646,9 +641,9 @@ export default {
       return Object.fromEntries(Object.entries(platformSources.colonies).map(([id, colony]) => [id, { ...colony, modifiers: modifiersOf[id], capacity: this.populationCapacityResult(id, 'construction') }]))
     },
 
-    // What the yards take, for the shared eligibility: the classes by id, the components and the save's formula version, with a cache for the refits between classes.
+    // What the yards take, for the shared eligibility: the classes by id and the components, with a cache for the refits between classes.
     eligibilityContext() {
-      return { classesById: this.classById, components: this.components, version: this.formulaVersion, cache: new Map() }
+      return { classesById: this.classById, components: this.components, cache: new Map() }
     },
 
     // The operation the yards table is about: a refit on the Refits view, the picked one on the Class to yards view.
@@ -772,7 +767,7 @@ export default {
 
     // The matrix: the rows are the classes ships can be refitted from, the columns the classes they can become, each cell priced once. `rows[].cells[]` are { target, state ('same'; 'outside' the size window, both sizes known; 'priced'; or 'unpriced' when a figure is missing), refit, days, time, shareSource, shareTarget, info }. With the size window on, a row or column with no pair in the window is left out, which keeps a save with many classes to the pairs worth reading. `tooLarge` is set, with `pairs` the cells to price, when the matrix would be too big to draw.
     matrix() {
-      const { classes, components, formulaVersion, shipCounts, yardSummaryOf, sizeWindow, shipsOnly, hideObsolete, searchText, fromId, toId } = this
+      const { classes, components, shipCounts, yardSummaryOf, sizeWindow, shipsOnly, hideObsolete, searchText, fromId, toId } = this
       const matches = (shipClass) => !searchText || shipClass.name.toLowerCase().includes(searchText)
       const priceable = (source, target) => source.id !== target.id && !(sizeWindow && inBand(source, target) === false)
       const candidateRows = classes.filter((shipClass) => shipClass.id === fromId || (matches(shipClass) && (!shipsOnly || shipCounts[shipClass.id] > 0) && (!hideObsolete || shipClass.obsolete !== true || shipCounts[shipClass.id] > 0)))
@@ -797,7 +792,7 @@ export default {
             return { target, state: 'outside' }
           }
 
-          const refit = refitTotal(source, target, components, formulaVersion)
+          const refit = refitTotal(source, target, components)
 
           if (!isAvailable(refit.total)) {
             unpriced++
@@ -826,8 +821,8 @@ export default {
         return null
       }
 
-      const { components, formulaVersion, yardSummaryOf } = this
-      const refit = refitCost(pair.from, pair.to, components, formulaVersion)
+      const { components, yardSummaryOf } = this
+      const refit = refitCost(pair.from, pair.to, components)
       const info = yardSummaryOf(pair.from, pair.to)
       const time = info.untimed ? null : refitTime(refit.total, info.gap || info.best.rate)
 
@@ -841,7 +836,7 @@ export default {
         ],
         shareSource: costShare(refit.total, { name: pair.from.name, cost: pair.from.cost }),
         shareTarget: costShare(refit.total, { name: pair.to.name, cost: pair.to.cost }),
-        reverse: refitTotal(pair.to, pair.from, components, formulaVersion),
+        reverse: refitTotal(pair.to, pair.from, components),
         info,
         yard: info.best ? info.best.yard : null,
         time,
@@ -863,14 +858,14 @@ export default {
 
     // One row for each shipyard against the class and work in scope: the shared eligibility, the refit time and the retool costed from the yard's own tooled class.
     yardRows() {
-      const { yardScope, yards, classById, components, formulaVersion, modifiersOf, eligibilityContext } = this
+      const { yardScope, yards, classById, components, modifiersOf, eligibilityContext } = this
 
       if (!yardScope) {
         return []
       }
 
       const { operation, source, target } = yardScope
-      const refit = source && source.id !== target.id ? refitTotal(source, target, components, formulaVersion).total : null
+      const refit = source && source.id !== target.id ? refitTotal(source, target, components).total : null
 
       return yards.map((yard) => {
         const modifiers = modifiersOf[yard.populationId]
@@ -879,17 +874,16 @@ export default {
         const timed = operation === 'refit' && refit !== null && ['capable', 'busy', 'retool'].includes(result.state)
         const rate = timed ? refitRate(modifiers, target) : null
         const refitTimeResult = rate ? refitTime(refit, rate) : null
-        const { free, total, tasks } = result.slipways
-        const retool = operation === 'repair' ? null : this.retoolOf(yard, result, target, modifiers, formulaVersion)
+        const { free, total } = result.slipways
+        const retool = operation === 'repair' ? null : this.retoolOf(yard, result, target, modifiers)
         const tooled = tooledClassOf(yard, classById)
-        const slipwayGaps = [...(total === null ? ['the yard\'s slipways'] : []), ...(tasks === null ? ['the tasks at the yard'] : [])]
 
         return {
           id: yard.id,
           name: yard.name,
           populationId: yard.populationId,
           colony: yard.colony,
-          type: YARD_TYPES[yard.type] || (isNumber(yard.type) ? `Type ${yard.type}` : UNKNOWN_TEXT),
+          type: this.typeLabel(yard),
           capacity: yard.capacity,
           tooled,
           untooled: yard.type === SHIPYARD_TYPE.LIGHT,
@@ -901,7 +895,7 @@ export default {
           result: result.result,
           freeSlipways: free,
           slipwaysText: free === null ? '' : `${this.count(free)} of ${this.count(total)}`,
-          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: slipwayGaps, units: '' }),
+          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: ['the yard\'s slipways'], units: '' }),
           timed,
           refitDays: valueOrNull(refitTimeResult),
           refitTime: refitTimeResult,
@@ -913,21 +907,21 @@ export default {
 
     // The refit tasks and retool activities the yards are working on, each checked against the rules; the time left is the Production Recap's.
     runningRows() {
-      const { classById, components, formulaVersion, modifiersOf } = this
+      const { classById, components, modifiersOf } = this
       const name = (id) => (classById[id] ? classById[id].name : `class #${id}`)
       const refits = this.refitTasks.map((task) => {
-        const check = checkRefitTask(task, classById, components, formulaVersion)
+        const check = checkRefitTask(task, classById, components)
         const modifiers = modifiersOf[task.PopulationID]
-        const paused = flagOf(task.Paused)
+        const paused = Boolean(task.Paused)
         const finish = shipTaskFinish({ rate: shipRate(modifiers, task), task: { remaining: task.RemainingProduction, totalBP: task.TotalBP, hulls: task.Hulls }, paused })
 
         return this.runningRow({ key: `refit-${task.ID}`, kind: task.ShipyardTaskType === REFIT_TASK_TYPES[1] ? 'Automatic refit' : 'Refit', name: task.Name || `Refit #${task.ID}`, yardName: task.ShipyardName, sourceId: task.SourceClassID, targetId: task.TargetClassID, sourceName: name(task.SourceClassID), targetName: name(task.TargetClassID), stored: task.TotalBP, completed: task.CompletedBP, check, paused, finish: finish.result, idle: finish.idle })
       })
       const retools = this.retoolTasks.map((task) => {
-        const check = checkRetoolTask(task, classById, components, modifiersOf[task.PopulationID] ? modifiersOf[task.PopulationID].ShipyardOperations : null, formulaVersion)
+        const check = checkRetoolTask(task, classById, components, modifiersOf[task.PopulationID] ? modifiersOf[task.PopulationID].ShipyardOperations : null)
         const modifiers = modifiersOf[task.PopulationID]
         const shipyard = task
-        const paused = flagOf(task.Paused)
+        const paused = Boolean(task.Paused)
         const finish = shipyardFinish(modifiers, shipyard, shipyardUpgradeRate(modifiers, shipyard))
 
         return this.runningRow({ key: `retool-${task.ID}`, kind: 'Retool', name: task.ShipyardName, yardName: '', sourceId: task.SourceClassID, targetId: task.TargetClassID, sourceName: task.SourceClassID ? name(task.SourceClassID) : 'No class', targetName: name(task.TargetClassID), stored: task.RequiredBP, completed: task.CompletedBP, check, paused, finish: finish.result, idle: finish.idle })
@@ -956,7 +950,7 @@ export default {
 
     // The race's shipyard operations as a result of its held levels.
     operations() {
-      return shipyardOperations(this.shipyardOperationsHeld, this.formulaVersion)
+      return shipyardOperations(this.shipyardOperationsHeld)
     },
 
     colonyName() {
@@ -968,7 +962,7 @@ export default {
 
     // The upgrades of a yard priced and timed, kept for each yard and target: { rate, rows, longest }, `rows` being { key, taskType, label, tons, price, time, days, idle, approx } with a continual upgrade to `target` tons last when a target is given.
     growthOf() {
-      const { modifiersOf, operations, formulaVersion } = this
+      const { modifiersOf, operations } = this
       const kept = new Map()
 
       return (yard, target = null) => {
@@ -976,14 +970,14 @@ export default {
 
         if (!kept.has(key)) {
           const modifiers = modifiersOf[yard.populationId]
-          const rows = upgradePrices({ yard, operations, version: formulaVersion }).map((step) => {
+          const rows = upgradePrices({ yard, operations }).map((step) => {
             const time = upgradeTime(modifiers, yard, step.taskType, step.price)
 
             return { ...step, time: time.result, days: valueOrNull(time.result), idle: time.idle, approx: false }
           })
 
           if (target !== null && growsInCapacity(yard.type)) {
-            const price = continualPrice({ yard, target, operations, version: formulaVersion })
+            const price = continualPrice({ yard, target, operations })
             const time = continualTime(modifiers, yard, target, price)
 
             rows.push({ key: 'continual', taskType: CONTINUAL_ACTIVITY, label: `Continual to ${this.count(target)} t`, tons: isNumber(yard.capacity) ? target - yard.capacity : null, price, time: time.result, days: valueOrNull(time.result), idle: time.idle, approx: true })
@@ -1032,17 +1026,17 @@ export default {
 
     // One row for each shipyard of the race: its slipways, tooling, tasks (each timed as the Production Recap times a task), its own activity, and the price to add a slipway. The colony, search and free-slipway filters leave a yard out, except the yard a link named on this visit, which the saved filters never hide; a yard with no task stays in.
     inventoryRows() {
-      const { yards, classById, modifiersOf, colonyId, idleOnly, linkedYardId, operations, formulaVersion } = this
+      const { yards, classById, modifiersOf, colonyId, idleOnly, linkedYardId, operations } = this
       const search = (this.yardSearch || '').trim().toLowerCase()
       const matches = (yard) => (colonyId === null || yard.populationId === colonyId) && (yard.id === linkedYardId || !search || yard.name.toLowerCase().includes(search) || (yard.colony || '').toLowerCase().includes(search))
-      const full = (yard) => isNumber(yard.slipways) && isNumber(yard.tasks) && yard.slipways - yard.tasks <= 0
+      const full = (yard) => yard.slipways - yard.tasks <= 0
 
       return yards.filter((yard) => matches(yard) && !(idleOnly && yard.id !== linkedYardId && full(yard))).map((yard) => {
         const modifiers = modifiersOf[yard.populationId]
-        const slipwayResult = slipwayPrice({ yard, operations, version: formulaVersion })
+        const slipwayResult = slipwayPrice({ yard, operations })
         const tooled = tooledClassOf(yard, classById)
-        const taskLines = yard.taskRows === null ? null : yard.taskRows.map((task) => this.taskLineOf(task, modifiers))
-        const free = isNumber(yard.slipways) && isNumber(yard.tasks) ? yard.slipways - yard.tasks : null
+        const taskLines = yard.taskRows.map((task) => this.taskLineOf(task, modifiers))
+        const free = yard.slipways - yard.tasks
         const activity = isNumber(yard.taskType) && yard.taskType > 0 ? this.activityOf(yard, modifiers) : null
 
         return {
@@ -1055,16 +1049,14 @@ export default {
           type: this.typeLabel(yard),
           capacity: yard.capacity,
           freeSlipways: free,
-          slipwaysText: free === null ? '' : `${this.count(free)} of ${this.count(yard.slipways)}`,
-          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: [...(isNumber(yard.slipways) ? [] : ['the yard\'s slipways']), ...(isNumber(yard.tasks) ? [] : ['the tasks at the yard'])], units: '' }),
+          slipwaysText: `${this.count(free)} of ${this.count(yard.slipways)}`,
           retooling: yard.taskType === RETOOL_ACTIVITY,
           tooled,
           untooled: yard.type === SHIPYARD_TYPE.LIGHT,
           tooledName: tooled ? tooled.name : null,
           tooledGap: unavailable({ rule: 'refit.yardEligibility', missing: ['the class the yard is tooled for'], units: '' }),
-          taskCount: isNumber(yard.tasks) ? yard.tasks : null,
+          taskCount: yard.tasks,
           taskLines,
-          taskGap: unavailable({ rule: 'production.shipFinish', missing: ['the tasks at the yard'], units: '' }),
           activity,
           activitySort: activity ? activity.days : null,
           slipwayResult,
@@ -1089,17 +1081,16 @@ export default {
     yardTiles() {
       const { yards, operations } = this
       const typed = (type) => yards.filter((yard) => yard.type === type).length
-      const others = yards.filter((yard) => !isNumber(yard.type) || ![SHIPYARD_TYPE.NAVAL, SHIPYARD_TYPE.COMMERCIAL, SHIPYARD_TYPE.REPAIR, SHIPYARD_TYPE.LIGHT].includes(yard.type)).length
-      const known = yards.filter((yard) => isNumber(yard.slipways) && isNumber(yard.tasks))
-      const slipways = known.reduce((total, yard) => total + yard.slipways, 0)
-      const free = known.reduce((total, yard) => total + yard.slipways - yard.tasks, 0)
-      const tasks = yards.reduce((total, yard) => total + (isNumber(yard.tasks) ? yard.tasks : 0), 0)
+      const others = yards.filter((yard) => ![SHIPYARD_TYPE.NAVAL, SHIPYARD_TYPE.COMMERCIAL, SHIPYARD_TYPE.REPAIR, SHIPYARD_TYPE.LIGHT].includes(yard.type)).length
+      const slipways = yards.reduce((total, yard) => total + yard.slipways, 0)
+      const free = yards.reduce((total, yard) => total + yard.slipways - yard.tasks, 0)
+      const tasks = yards.reduce((total, yard) => total + yard.tasks, 0)
       const activities = yards.filter((yard) => isNumber(yard.taskType) && yard.taskType > 0).length
       const operationsValue = valueOrNull(operations)
 
       return [
         { label: 'Shipyards', hook: 'shipyards', value: this.count(yards.length), title: 'The number of the race\'s shipyards in the save. The note splits them by their stored type.', note: `${this.count(typed(SHIPYARD_TYPE.NAVAL))} naval, ${this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ${this.count(typed(SHIPYARD_TYPE.COMMERCIAL))} commercial, ${this.count(typed(SHIPYARD_TYPE.REPAIR))} repair${others ? `, ${this.count(others)} of no type the rules cover` : ''}` },
-        { label: 'Free slipways', hook: 'free-slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them. A yard whose slipways or tasks are not known is left out.', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway or task count not known, not counted` : 'Slipways with no task working' },
+        { label: 'Free slipways', hook: 'free-slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them.', note: 'Slipways with no task working' },
         { label: 'Work running', hook: 'work-running', value: `${this.count(tasks)} ${tasks === 1 ? 'task' : 'tasks'}`, title: 'The number of tasks at the race\'s shipyards. The note counts the yards with an upgrade or a retool under way.', note: `${this.count(activities)} yard ${activities === 1 ? 'activity' : 'activities'} (upgrades and retools)` },
         { label: 'Shipyard operations', hook: 'operations', value: operationsValue === null ? UNKNOWN_TEXT : this.count(operationsValue, 2), rule: 'shipyardGrowth.operations', result: operations, note: 'Multiplier on the price of every upgrade and retool' },
       ]
@@ -1116,8 +1107,7 @@ export default {
       const covered = yards.filter((yard) => yard.type === SHIPYARD_TYPE.NAVAL || yard.type === SHIPYARD_TYPE.COMMERCIAL)
       const light = yards.filter((yard) => yard.type === SHIPYARD_TYPE.LIGHT)
       const repair = yards.filter((yard) => yard.type === SHIPYARD_TYPE.REPAIR)
-      const typeless = yards.filter((yard) => !isNumber(yard.type))
-      const others = yards.length - covered.length - light.length - repair.length - typeless.length
+      const others = yards.length - covered.length - light.length - repair.length
       const refits = runningRows.filter((row) => row.kind !== 'Retool')
       const retools = runningRows.filter((row) => row.kind === 'Retool')
       const balance = (rows, rule, none) => {
@@ -1135,7 +1125,7 @@ export default {
       }
       const refitBalance = balance(refits, 'refit.cost', 'No yard is refitting a ship')
       const retoolBalance = balance(retools, 'refit.retool', 'No yard is being retooled')
-      const notCovered = [repair.length ? `${this.count(repair.length)} repair yards, which neither build nor refit` : '', others ? `${this.count(others)} of a type the rules do not cover` : '', typeless.length ? `${this.count(typeless.length)} with no type known` : ''].filter(Boolean).join('; ')
+      const notCovered = [repair.length ? `${this.count(repair.length)} repair yards, which neither build nor refit` : '', others ? `${this.count(others)} of a type the rules do not cover` : ''].filter(Boolean).join('; ')
       const lead = light.length ? `Naval and commercial yards, and ${this.count(light.length)} light ${light.length === 1 ? 'yard' : 'yards'} that need no retool` : 'Naval and commercial yards'
 
       return [
@@ -1290,7 +1280,7 @@ export default {
     },
 
     typeLabel(yard) {
-      return YARD_TYPES[yard.type] || (isNumber(yard.type) ? `Type ${yard.type}` : UNKNOWN_TEXT)
+      return YARD_TYPES[yard.type] || `Type ${yard.type}`
     },
 
     // The tons the Growth view's continual upgrade of a yard aims at: the one typed, else the yard's capacity and DEFAULT_GROWTH_TONS; null while the capacity is not known.
@@ -1424,7 +1414,7 @@ export default {
     },
 
     // A yard's retool to `target` from its eligibility `result`, costed from its own tooled class: { state, label, note, cost, days, costResult, timeResult, gap }.
-    retoolOf(yard, result, target, modifiers, version) {
+    retoolOf(yard, result, target, modifiers) {
       const none = (state, label, note = '') => ({ state, label, note, cost: null, days: null, costResult: null, timeResult: null, gap: null })
       const { tooling } = result
 
@@ -1445,7 +1435,7 @@ export default {
       }
 
       const operations = modifiers && isNumber(modifiers.ShipyardOperations) ? modifiers.ShipyardOperations : null
-      const priced = retoolCost({ tooling: tooling.tooled, target, refit: tooling.refit, slipways: yard.slipways, operations, version })
+      const priced = retoolCost({ tooling: tooling.tooled, target, refit: tooling.refit, slipways: yard.slipways, operations })
 
       if (priced.kind === 'immediate') {
         return none('immediate', 'At once', 'The refit from the tooled class costs nothing')
@@ -1498,12 +1488,12 @@ export default {
     platformSources: {
       get: tracked('platformSources', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
-          return { extras: {}, colonies: {}, researched: null, stockRead: false }
+          return { extras: {}, colonies: {}, researched: null }
         }
 
         return await loadPlatformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
-      default: { extras: {}, colonies: {}, researched: null, stockRead: false },
+      default: { extras: {}, colonies: {}, researched: null },
     },
     // The race's ships, not destroyed, by class: the own-ship count the other pages use.
     shipCounts: {
@@ -1556,17 +1546,6 @@ export default {
         return await loadRetoolTasks(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
   },
 }

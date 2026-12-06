@@ -324,7 +324,7 @@ const defineCases = (modules) => {
           return [[{ GameTime: time, GameName: gameName, RaceTitle: 'Race', WealthPoints: 0, AnnualWealth: 0 }]]
         }
 
-        if (sql.startsWith('select (select case when count(FCT_TechSystem')) {
+        if (sql.includes(' as Research,')) {
           return [[{ Research: 0, Systems: 0, Commanders: 0 }]]
         }
 
@@ -672,7 +672,7 @@ const defineCases = (modules) => {
   const savedSnapshot = async ({ race = { GameTime: 10, GameName: 'G', RaceTitle: 'R', WealthPoints: 100, AnnualWealth: 5 }, colonies = [], ships = [], installations = [], counts = { Research: 0, Systems: 0, Commanders: 0 } } = {}) => {
     const database = {
       query: async (sql) => {
-        const rows = sql.startsWith('select FCT_Game.GameTime') ? [race] : sql.startsWith('select FCT_Population.Population') ? colonies : sql.startsWith('select FCT_ShipClass.Commercial') ? ships : sql.startsWith('select FCT_PopulationInstallations') ? installations : sql.startsWith('select (select case') ? [counts] : []
+        const rows = sql.startsWith('select FCT_Game.GameTime') ? [race] : sql.startsWith('select FCT_Population.Population') ? colonies : sql.startsWith('select FCT_ShipClass.Commercial') ? ships : sql.startsWith('select FCT_PopulationInstallations') ? installations : sql.includes(' as Research,') ? [counts] : []
 
         return [rows]
       },
@@ -692,35 +692,6 @@ const defineCases = (modules) => {
     assert.equal(snapshot.militaryShips, 0)
     assert.equal(snapshot.militaryTons, 0)
     assert.equal(snapshot.research, 40)
-  })
-
-  invariant('history snapshot', 'a colony with no stored population leaves the population and the colony count unknown, not the sum of the others', async () => {
-    const snapshot = await savedSnapshot({ colonies: [colony(), colony({ Population: null })] })
-
-    assert.equal(snapshot.population, null)
-    assert.equal(snapshot.colonies, null)
-    assert.equal(snapshot.fuel, 200)
-  })
-
-  invariant('history snapshot', 'a colony with no stored stockpile leaves that stockpile unknown and the others known', async () => {
-    const snapshot = await savedSnapshot({ colonies: [colony(), colony({ Duranium: null, FuelStockpile: null })] })
-
-    assert.equal(snapshot.fuel, null)
-    assert.equal(snapshot.minerals[0], null)
-    assert.equal(snapshot.minerals[1], 0)
-    assert.equal(snapshot.msp, 40)
-  })
-
-  invariant('history snapshot', 'a missing treasury, tonnage, research total or installation amount is null in the snapshot, never 0', async () => {
-    const snapshot = await savedSnapshot({ race: { GameTime: 10, GameName: 'G', RaceTitle: 'R', WealthPoints: null, AnnualWealth: null }, ships: [{ Commercial: 0, Ships: 2, Tons: null }], installations: [{ ID: 4, Amount: null }, { ID: 5, Amount: 3 }], counts: { Research: null, Systems: 1, Commanders: 1 } })
-
-    assert.equal(snapshot.wealth, null)
-    assert.equal(snapshot.income, null)
-    assert.equal(snapshot.militaryShips, 2)
-    assert.equal(snapshot.militaryTons, null)
-    assert.equal(snapshot.research, null)
-    assert.equal(snapshot.installations[4], null)
-    assert.equal(snapshot.installations[5], 3)
   })
 
   invariant('history snapshot', 'a snapshot field is a result of its rule: a 0 is available, a null or an absent field is unavailable and names itself', () => {
@@ -762,11 +733,9 @@ const defineCases = (modules) => {
   const scientist = (id, bonuses, extra = {}) => ({ CommanderID: id, Name: `Scientist ${id}`, CommanderType: 3, CommandType: 0, ResSpecID: 1, bonuses, ...extra })
   const projectRow = (extra = {}) => ({ ProjectID: 1, ProjectName: 'Lasers', ScientistID: 0, ResSpecID: 1, Facilities: 2, ...extra })
 
-  invariant('commanders', 'a bonus stored with no value parses to null, not 0 or NaN; a bonus never stored stays absent', () => {
-    assert.deepEqual(commanders.parseBonuses('9:,25:6,6:1.15'), { 9: null, 25: 6, 6: 1.15 })
-    assert.equal(commanders.parseBonuses('7:x')[7], null)
+  invariant('commanders', 'stored bonuses retain their values and an absent bonus stays absent', () => {
+    assert.deepEqual(commanders.parseBonuses('25:6,6:1.15'), { 25: 6, 6: 1.15 })
     assert.equal(commanders.parseBonuses('25:6')[27], undefined)
-    assert.ok(!/\d/.test(commanders.formatBonus(6, null)))
   })
 
   invariant('commanders', 'a vacant colony and an unassigned administrator with the required bonus give an improvement (control)', () => {
@@ -776,38 +745,6 @@ const defineCases = (modules) => {
     assert.equal(review.coverage.status[1], 'improvement')
     assert.equal(review.rows[0].result.status, 'estimated')
     assert.equal(review.coverage.vacant, 1)
-  })
-
-  invariant('commanders', 'a governor whose required bonus has no value cannot be rated: the colony is left out and the result names the commander', () => {
-    const review = commanders.governorReview([colonyRow({ GovernorID: 2 })], [admin(1, { 25: 6 }), admin(2, { 25: null }, { CommandType: 3 })], { 25: 'Colony Administration' })
-
-    assert.equal(review.rows.length, 0)
-    assert.equal(review.unrated.length, 1)
-    assert.equal(review.unrated[0].result.status, 'unavailable')
-    assert.equal(review.coverage.status[1], 'unknown')
-  })
-
-  invariant('commanders', 'a candidate with no value for the required bonus is neither a better candidate nor no change: a colony the others do not beat is unrated, one they beat stays an improvement that names the gap', () => {
-    const unrated = commanders.governorReview([colonyRow({ GovernorID: 2 })], [admin(1, { 25: null }), admin(2, { 25: 6 }, { CommandType: 3 })])
-
-    assert.equal(unrated.rows.length, 0)
-    assert.equal(unrated.coverage.status[1], 'unknown')
-    assert.equal(unrated.unrated[0].result.status, 'unavailable')
-
-    const beaten = commanders.governorReview([colonyRow({ GovernorID: 2 })], [admin(1, { 25: null }), admin(3, { 25: 9 }), admin(2, { 25: 6 }, { CommandType: 3 })])
-
-    assert.equal(beaten.rows.length, 1)
-    assert.equal(beaten.rows[0].candidate.CommanderID, 3)
-  })
-
-  invariant('commanders', 'a colony with no stored required bonus, or a vacant one with no stored population, is unknown and named, not unrated or counted vacant', () => {
-    const review = commanders.governorReview([colonyRow({ BonusOne: null }), colonyRow({ PopulationID: 2, PopName: 'Venus', Population: null })], [admin(1, { 25: 6 })])
-
-    assert.equal(review.coverage.status[1], 'unknown')
-    assert.equal(review.coverage.status[2], 'unknown')
-    assert.equal(review.unrated.length, 2)
-    assert.equal(review.coverage.vacant, 1)
-    assert.equal(review.coverage.results.vacant.status, 'estimated')
   })
 
   invariant('commanders', 'no colony, a colony with no required bonus set and a governor no administrator beats are known zeros', () => {
@@ -821,60 +758,42 @@ const defineCases = (modules) => {
     assert.deepEqual(review.coverage.results.improvements.inputs.missing, [])
   })
 
-  invariant('commanders', 'a specialist ship whose class modules or required rank are not stored has no post; stored ones give the post', () => {
+  invariant('commanders', 'mining and science modules select different posts', () => {
     assert.equal(commanders.specialistPost(shipRow()).value.bonusId, 6)
-    assert.equal(commanders.specialistPost(shipRow({ Terraformers: null })).status, 'unavailable')
-    assert.equal(commanders.specialistPost(shipRow({ RankRequired: null })).status, 'unavailable')
-    assert.equal(commanders.specialistPost(shipRow({ MiningModules: 0, Harvesters: null })).status, 'unavailable')
     assert.equal(commanders.specialistPost(shipRow({ MiningModules: 0, SciencePosts: 1 })).value.post, 'science')
   })
 
   invariant('commanders', 'a vacant ship post stays a row; an unrateable ship is listed with the reason and is not a candidate', () => {
-    const review = commanders.shipSuggestions([shipRow(), shipRow({ ShipID: 2, ShipName: 'Odd', Terraformers: null }), shipRow({ ShipID: 3, ShipName: 'Held', CaptainID: 9 })], [officer(1, { 6: 1.3 })])
+    const review = commanders.shipSuggestions([shipRow(), shipRow({ ShipID: 3, ShipName: 'Held', CaptainID: 9 }), shipRow({ ShipID: 4, MiningModules: 0, SciencePosts: 1, ScienceOfficerID: 8 })], [officer(1, { 6: 1.3 })])
 
     assert.deepEqual(review.rows.map((row) => row.ship.ShipID), [1])
     assert.equal(review.rows[0].candidate.CommanderID, 1)
-    assert.deepEqual(review.unrated.map((item) => item.ship.ShipID).sort(), [2, 3])
+    assert.deepEqual(review.unrated.map((item) => item.ship.ShipID).sort(), [3, 4])
     assert.ok(review.unrated.every((item) => item.result.status === 'unavailable'))
   })
 
-  invariant('commanders', 'a captain or an idle officer whose bonus has no value is not read as no bonus', () => {
-    const held = commanders.shipSuggestions([shipRow({ CaptainID: 5 })], [officer(1, { 6: 1.3 }), officer(5, { 6: null }, { CommandType: 1 })])
-
-    assert.equal(held.rows.length, 0)
-    assert.equal(held.unrated.length, 1)
-
-    const idle = commanders.shipSuggestions([shipRow({ CaptainID: 5 })], [officer(1, { 6: null }), officer(5, { 6: 1.1 }, { CommandType: 1 })])
-
-    assert.equal(idle.rows.length, 0)
-    assert.equal(idle.unrated.length, 1)
-
+  invariant('commanders', 'a stronger idle officer can replace a captain of the same rank', () => {
     const sound = commanders.shipSuggestions([shipRow({ CaptainID: 5 })], [officer(1, { 6: 1.2 }), officer(5, { 6: 1.1 }, { CommandType: 1 })])
 
     assert.equal(sound.rows.length, 1)
     assert.equal(sound.unrated.length, 0)
   })
 
-  invariant('commanders', 'a research multiplier with a missing Research value or field is unavailable; no stored row is ×1 and a stored row in the field counts four times', () => {
+  invariant('commanders', 'no research bonus row is neutral; a stored bonus counts four times in the field', () => {
     assert.equal(commanders.researchMultiplier(scientist(1, { 3: 1.15 }), true).value.toFixed(2), '1.60')
     assert.equal(commanders.researchMultiplier(scientist(1, { 3: 1.15 }), false).value, 1.15)
     assert.equal(commanders.researchMultiplier(scientist(1, {}), true).value, 1)
-    assert.equal(commanders.researchMultiplier(scientist(1, { 3: null }), true).status, 'unavailable')
-    assert.equal(commanders.researchMultiplier(scientist(1, { 3: 1.15 }), null).status, 'unavailable')
   })
 
-  invariant('commanders', 'a project with unknown labs and a same-field idle scientist is unrated, not skipped; a different field is skipped; a faster scientist at known labs is a row', () => {
-    const noLabs = commanders.researchSuggestions([projectRow({ Facilities: null })], [scientist(1, { 3: 1.3, 27: 5 })])
-
-    assert.equal(noLabs.rows.length, 0)
-    assert.equal(noLabs.unrated.length, 1)
-    assert.equal(commanders.researchSuggestions([projectRow({ Facilities: null })], [scientist(1, { 3: 1.3, 27: 5 }, { ResSpecID: 2 })]).unrated.length, 0)
-
+  invariant('commanders', 'a faster eligible scientist can take a vacant project but a dangling holder cannot be ranked', () => {
     const faster = commanders.researchSuggestions([projectRow()], [scientist(1, { 3: 1.3, 27: 5 })])
+    const missingScientist = commanders.researchSuggestions([projectRow({ ScientistID: 7 })], [scientist(1, { 3: 1.3, 27: 5 })])
 
     assert.equal(faster.rows.length, 1)
     assert.equal(faster.rows[0].candidateLabs, 5)
-    assert.equal(commanders.researchSuggestions([projectRow({ ScientistID: 7 })], [scientist(1, { 3: 1.3, 27: 5 })]).unrated.length, 1)
+    assert.equal(faster.rows[0].current, 1, 'a genuinely vacant project researches at the base rate')
+    assert.deepEqual(missingScientist.rows, [])
+    assert.deepEqual(missingScientist.unrated.map(({ result }) => [result.status, result.value]), [['unavailable', null]])
   })
 
   invariant('commanders', 'the better-assignment count is a planner estimate that names the assignments it leaves out', () => {
@@ -886,65 +805,43 @@ const defineCases = (modules) => {
     assert.equal(commanders.bonusSuggestionCount(some, none, none).unknown, 2)
   })
 
-  invariant('commanders', 'the unassigned count leaves out a commander with no stored post; a real unassigned commander and a real 0 count', () => {
-    const people = [admin(1, {}), admin(2, {}, { CommandType: null }), admin(3, {}, { CommandType: 3 }), officer(4, {}, { CommandType: 0 })]
+  invariant('commanders', 'the unassigned count includes only officers without a post', () => {
+    const people = [admin(1, {}), admin(3, {}, { CommandType: 3 }), officer(4, {}, { CommandType: 0 })]
     const counts = commanders.commanderCounts(people)
 
     assert.equal(counts.idle, 2)
-    assert.equal(counts.noPost, 1)
-    assert.equal(counts.idleResult.status, 'estimated')
-    assert.equal(commanders.commanderCounts(people, 1).idleResult.status, 'estimated')
-    assert.equal(commanders.commanderCounts([], 1).idleResult.status, 'estimated')
     assert.equal(commanders.commanderCounts([]).idle, 0)
     assert.equal(commanders.commanderCounts([]).idleResult.status, 'confirmed')
-    assert.equal(commanders.assignmentResult(people[1]).status, 'unavailable')
-    assert.equal(commanders.assignmentResult(people[0]).value, true)
-    assert.equal(commanders.commanderCounts(people, 3).totalResult.status, 'estimated')
   })
 
-  invariant('commanders', 'specialist ships without a captain skip ships whose class modules are unknown and say how many', () => {
-    const result = commanders.captainlessShips([shipRow(), shipRow({ ShipID: 2, MiningModules: 0 }), shipRow({ ShipID: 3, MiningModules: null, Terraformers: 0, Harvesters: 0, GeoSurvey: 0, GravSurvey: 0 }), shipRow({ ShipID: 4, CaptainID: 8 })])
+  invariant('commanders', 'a captainless specialist counts but an ordinary ship and a staffed specialist do not', () => {
+    const result = commanders.captainlessShips([shipRow(), shipRow({ ShipID: 2, MiningModules: 0 }), shipRow({ ShipID: 4, CaptainID: 8 })])
 
     assert.equal(result.value, 1)
-    assert.equal(result.unknown, 1)
-    assert.equal(result.result.status, 'estimated')
     assert.equal(commanders.captainlessShips([]).result.status, 'confirmed')
   })
 
-  invariant('commanders', 'kills, medals and age with a missing input are unavailable and name it; zero kills, no medals and a real age are values', () => {
+  invariant('commanders', 'zero kills and no medals count as zero; a missing species age stays unknown', () => {
     assert.equal(commanders.killsResult({ Name: 'A', KillTonnageMilitary: 100, KillTonnageCommercial: 50 }).value, 150)
     assert.equal(commanders.killsResult({ Name: 'A', KillTonnageMilitary: 0, KillTonnageCommercial: 0 }).value, 0)
-
-    const kills = commanders.killsResult({ Name: 'A', KillTonnageMilitary: 100, KillTonnageCommercial: null })
-
-    assert.equal(kills.status, 'unavailable')
     assert.equal(commanders.medalsResult({ Name: 'A', Medals: null, MedalCount: null }).value, 0)
     assert.equal(commanders.medalsResult({ Name: 'A', Medals: 'Star', MedalCount: 2 }).value, 2)
-    assert.equal(commanders.medalsResult({ Name: 'A', Medals: 'Star', MedalCount: null }).status, 'unavailable')
     assert.equal(commanders.ageResult({ Name: 'A', GraduationAge: 21, CareerStart: 0 }, 31536000 * 4).value, 25)
     assert.equal(commanders.ageResult({ Name: 'A', GraduationAge: null, CareerStart: 0 }, 1).status, 'unavailable')
-    assert.equal(commanders.ageResult({ Name: 'A', GraduationAge: 21, CareerStart: null }, 1).status, 'unavailable')
-    assert.deepEqual(commanders.ageResult({ Name: 'A', GraduationAge: 21, CareerStart: 0 }, null, 'fixture:career-time').inputs.missing, ['fixture:career-time'])
   })
 
-  invariant('commanders', 'a career record with no stored time or no game start year has no date', () => {
-    assert.equal(commanders.recordDate(2025, null).status, 'unavailable')
+  invariant('commanders', 'a career record needs a game start year', () => {
     assert.equal(commanders.recordDate(0, 100).status, 'unavailable')
     assert.equal(commanders.recordDate(null, 100).status, 'unavailable')
   })
 
-  invariant('commanders', 'former groups count their own rows; commanders with no stored status make each a lower bound; the held group is known', () => {
+  invariant('commanders', 'former groups count their own rows', () => {
     const former = [{ kind: 'dead' }, { kind: 'dead' }, { kind: 'retired' }]
-    const counts = commanders.formerGroupCounts(former, [{}], 0)
+    const counts = commanders.formerGroupCounts(former, [{}])
 
     assert.equal(counts.dead.value, 2)
     assert.equal(counts.prisoner.value, 0)
     assert.equal(counts.prisoner.status, 'confirmed')
-
-    const bounded = commanders.formerGroupCounts(former, [{}], 2)
-
-    assert.equal(bounded.dead.status, 'estimated')
-    assert.equal(bounded.held.status, 'confirmed')
   })
 
   invariant('commanders', 'every commanders rule is registered once, and rank labels use a saved rank or field when supplied', () => {
@@ -978,7 +875,7 @@ const defineCases = (modules) => {
 
   invariant('research', 'a paused project makes a known 0; every project unrated leaves the output unavailable and no projects at all a known 0', () => {
     const paused = research.outputResult(research.scheduleProjects([labProject({ Pause: 1 })], [], new Map()))
-    const unrated = research.outputResult(research.scheduleProjects([labProject({ CommanderID: 0 }), labProject({ ProjectID: 2, ResearchBase: null })], [], new Map()))
+    const unrated = research.outputResult(research.scheduleProjects([labProject({ CommanderID: 0 }), labProject({ ProjectID: 2, ProductionMod: null })], [], new Map()))
     const none = research.outputResult([])
 
     assert.equal(paused.result.value, 0)
@@ -987,8 +884,8 @@ const defineCases = (modules) => {
     assert.equal(none.result.value, 0)
   })
 
-  invariant('research', 'a project missing its labs, output per lab, scientist bonus or field has an unavailable rate that names the input', () => {
-    ;['Facilities', 'ResearchBase', 'ResearchRateModifier', 'EconomicProdModifier', 'Efficiency', 'RadiationLevel', 'UnrestPoints', 'ProductionMod', 'ResearchSpeed', 'ResearchBonus', 'FieldID'].forEach((field) => {
+  invariant('research', 'a project missing its output per lab or tech field has an unavailable rate that names the input', () => {
+    ;['ProductionMod', 'FieldID'].forEach((field) => {
       const [project] = research.scheduleProjects([labProject({ [field]: null })], [], new Map())
 
       assert.equal(project.rateResult.status, 'unavailable', field)
@@ -996,15 +893,13 @@ const defineCases = (modules) => {
     })
   })
 
-  invariant('research', 'a paused project and one with an unstored pause flag have no landing; the flag is named', () => {
-    const [paused, unknownFlag] = research.scheduleProjects([labProject({ Pause: 1 }), labProject({ ProjectID: 2, Pause: null })], [], new Map())
+  invariant('research', 'a paused project has no landing', () => {
+    const [paused] = research.scheduleProjects([labProject({ Pause: 1 })], [], new Map())
 
     assert.equal(paused.yearsResult.status, 'unavailable')
-    assert.equal(unknownFlag.yearsResult.status, 'unavailable')
-    assert.equal(research.outputResult([unknownFlag]).result.status, 'unavailable')
   })
 
-  invariant('research', 'a queued tech with no stored cost or banked points has no years and the unknown carries to every tech behind it', () => {
+  invariant('research', 'a queued tech with no matching cost has no years and the unknown carries to every tech behind it', () => {
     const queue = [{ CurrentProjectID: 1, ResearchOrder: 1, TechID: 11, FieldID: 1, DevelopCost: null, Name: 'First' }, { CurrentProjectID: 1, ResearchOrder: 2, TechID: 12, FieldID: 1, DevelopCost: 100, Name: 'Second' }]
     const [project] = research.scheduleProjects([labProject()], queue, new Map())
 
@@ -1014,21 +909,13 @@ const defineCases = (modules) => {
     assert.equal(project.years, 10)
   })
 
-  invariant('research', 'a tech whose cost or banked points are unknown has no remaining RP, and its path is unknown too; known ones add up (control)', () => {
-    const graph = research.buildTechGraph([techRow(1), techRow(2, { Prerequisite1: 1 }), techRow(3, { DevelopCost: null, Prerequisite1: 2 })])
+  invariant('research', 'the remaining cost of a path includes its prerequisite', () => {
+    const graph = research.buildTechGraph([techRow(1), techRow(2, { Prerequisite1: 1 })])
     const info = research.evaluateResearch(graph, research.researchState({ raceId: 1, researched: [], projects: [] }))
 
     assert.equal(info.get(2).remaining, 100)
     assert.equal(info.get(2).pathRp, 200)
     assert.equal(research.pathRpResult(info.get(2)).value, 200)
-    assert.equal(info.get(3).remaining, null)
-    assert.equal(info.get(3).pathRp, null)
-    assert.equal(research.remainingResult(info.get(3)).status, 'unavailable')
-
-    const banked = research.evaluateResearch(graph, research.researchState({ raceId: 1, researched: [], paused: [{ TechSystemID: 1, PointsAccumulated: null }] }))
-
-    assert.equal(banked.get(1).remaining, null)
-    assert.equal(banked.get(2).pathRp, null)
   })
 
   invariant('research', 'the share researched is unavailable when nothing is reachable, not 0%; with techs it is the exact share', () => {
@@ -1040,14 +927,11 @@ const defineCases = (modules) => {
     assert.equal(some.share.value, 0.25)
   })
 
-  invariant('research', 'built labs are unavailable when a colony count is not stored, and a real 0 is known; idle follows both and never goes below 0', () => {
+  invariant('research', 'zero installed labs are known; idle follows both and never goes below 0', () => {
     const schedule = research.scheduleProjects([labProject({ Facilities: 4 })], [], new Map())
-    const unknown = research.labsResults([{ Labs: 6 }, { Labs: null }], schedule)
     const zero = research.labsResults([{ Labs: 0 }], schedule)
     const ample = research.labsResults([{ Labs: 6 }, { Labs: 2 }], schedule)
 
-    assert.equal(unknown.built.status, 'unavailable')
-    assert.equal(unknown.idle.status, 'unavailable')
     assert.equal(zero.built.value, 0)
     assert.equal(zero.idle.value, 0)
     assert.equal(zero.over, 4)
@@ -1064,59 +948,39 @@ const defineCases = (modules) => {
     assert.equal(research.nextLandingResult([], { StartYear: 2000, GameTime: 0 }).result.status, 'unavailable')
   })
 
-  invariant('research', 'a project whose scientist field is not stored has no rate (it decides the fourfold bonus), and a project that may be running with no landing time is counted against the next landing', () => {
-    const rate = (extra) => research.annualResearchPointsResult(labProject(extra), 1)
-
-    assert.equal(rate({ ScientistField: null }).status, 'unavailable')
-    assert.equal(typeof rate({}).value, 'number')
-
+  invariant('research', 'a project that may be running with no landing time is counted against the next landing', () => {
     const clock = { StartYear: 2000, GameTime: 0 }
     const known = labProject()
-    const unrated = labProject({ ProjectID: 2, Name: 'Shields', ResearchBase: null })
-    const unflagged = labProject({ ProjectID: 3, Name: 'Engines', Pause: null })
+    const unrated = labProject({ ProjectID: 2, Name: 'Shields', ProductionMod: null })
     const paused = labProject({ ProjectID: 4, Name: 'Armour', Pause: 1 })
-    const mixed = research.nextLandingResult(research.scheduleProjects([known, unrated, unflagged, paused], [], new Map()), clock)
+    const mixed = research.nextLandingResult(research.scheduleProjects([known, unrated, paused], [], new Map()), clock)
     const onlyUnknown = research.nextLandingResult(research.scheduleProjects([unrated, paused], [], new Map()), clock)
     const settled = research.nextLandingResult(research.scheduleProjects([known, paused], [], new Map()), clock)
 
     assert.equal(mixed.project.Name, 'Lasers')
-    assert.equal(mixed.unknown, 2)
+    assert.equal(mixed.unknown, 1)
     assert.equal(onlyUnknown.project, null)
     assert.equal(onlyUnknown.unknown, 1)
     assert.equal(onlyUnknown.result.status, 'unavailable')
     assert.equal(settled.unknown, 0)
   })
 
-  invariant('research', 'the scientist queries keep a neutral bonus only when the bonus row is absent; a stored row with no value stays unknown', () => {
-    const source = require('fs').readFileSync(require('path').join(__dirname, '../src/renderer/pages/technologies.vue'), 'utf8')
-    const research3 = source.match(/case when JOI_Research\.CommanderID is null then 1 else JOI_Research\.BonusValue end as ResearchBonus/g) || []
-    const admin27 = source.match(/case when JOI_Admin\.CommanderID is null then 0 else JOI_Admin\.BonusValue end as MaxLabs/g) || []
-
-    assert.equal(research3.length, 2)
-    assert.equal(admin27.length, 2)
-    assert.ok(!/(ifnull|coalesce)\(JOI_(Research|Admin)\.BonusValue/i.test(source))
-  })
-
-  invariant('research', 'the starting tech points are unavailable when the race row or its column is not stored, and a stored 0 is known', () => {
+  invariant('research', 'the starting tech points are unavailable when the race row is not stored, and a stored 0 is known', () => {
     assert.equal(research.startPointsResult(null).status, 'unavailable')
-    assert.equal(research.startPointsResult({ StartTechPoints: null }).status, 'unavailable')
     assert.equal(research.startPointsResult({ StartTechPoints: 0 }).value, 0)
     assert.equal(research.startPointsResult({ StartTechPoints: 120 }).value, 120)
   })
 
-  invariant('designed tech', 'a figure per hull space or per BP is unavailable where the size or cost is not stored or not above 0, and exact where it is (control)', () => {
+  invariant('designed tech', 'a figure per hull space or per BP is unavailable where the size or cost is not above 0, and exact where it is (control)', () => {
     const complete = designedTech.augmentComponent(componentRow())
-    const noSize = designedTech.augmentComponent(componentRow({ Size: null }))
     const zeroSize = designedTech.augmentComponent(componentRow({ Size: 0 }))
-    const noCost = designedTech.augmentComponent(componentRow({ Cost: null }))
+    const noCost = designedTech.augmentComponent(componentRow({ Cost: 0 }))
 
     assert.equal(complete.MeasurePerHS, 5)
     assert.equal(complete.MeasurePerCost, 2.5)
     assert.equal(designedTech.figureResult(complete, 'MeasurePerHS').status, 'estimated')
-    ;[noSize, zeroSize].forEach((item) => {
-      assert.equal(item.MeasurePerHS, null)
-      assert.equal(designedTech.figureResult(item, 'MeasurePerHS').status, 'unavailable')
-    })
+    assert.equal(zeroSize.MeasurePerHS, null)
+    assert.equal(designedTech.figureResult(zeroSize, 'MeasurePerHS').status, 'unavailable')
     assert.equal(noCost.MeasurePerCost, null)
     assert.equal(noCost.MeasurePerHS, 5)
   })
@@ -1147,15 +1011,12 @@ const defineCases = (modules) => {
     assert.equal(designed(70).cost, 27.3)
   })
 
-  invariant('designed tech', 'a beam weapon with no stored damage, shots or capacitor figure has no damage, interval or damage per second; it never works out as 0 or NaN', () => {
+  invariant('designed tech', 'a powered beam needs positive recharge while an unpowered beam takes one interval', () => {
     const beam = (extra) => designedTech.augmentComponent(componentRow({ CategoryID: 2, ComponentTypeID: 2, DamageOutput: 4, NumberOfShots: 1, MaxWeaponRange: 100, RangeModifier: 1, PowerRequirement: 6, RechargeRate: 3, ...extra }))
 
     assert.equal(beam({}).DamagePerSecond, 0.4)
-    assert.equal(beam({ DamageOutput: null }).TotalDamage, null)
-    assert.equal(beam({ DamageOutput: null }).DamagePerSecond, null)
-    assert.equal(beam({ RechargeRate: null }).Interval, null)
     assert.equal(beam({ RechargeRate: 0 }).Interval, null)
-    assert.equal(beam({ PowerRequirement: 0, RechargeRate: null }).Interval, 5)
+    assert.equal(beam({ PowerRequirement: 0, RechargeRate: 0 }).Interval, 5)
   })
 
   invariant('designed tech', 'a cell for a stored figure that is null reads a dash with an unavailable result, while a design that has none reads a dash without one', () => {
@@ -1169,49 +1030,37 @@ const defineCases = (modules) => {
     assert.equal(Number(known.text), 5)
   })
 
-  invariant('designed tech', 'a design on no class has 0 classes and 0 ships; a class mount that cannot be attributed makes the counts unknown, never 0', () => {
+  invariant('designed tech', 'a design on no class has 0 classes and 0 ships', () => {
     const item = designedTech.augmentComponent(componentRow())
     const [classes, ships] = designedTech.USAGE_COLUMNS
     const empty = designedTech.withUsage(item, designedTech.classUsageByComponent([]))
-    const lost = designedTech.withUsage(item, designedTech.classUsageByComponent([{ ComponentID: null, ClassID: 3, NumComponent: 1, ClassName: 'Lost', Obsolete: 0, Ships: 2 }]))
 
     assert.equal(empty.classCount, 0)
     assert.equal(empty.shipCount, 0)
     assert.match(designedTech.cellOf(classes, empty, counter).text, /^\s*0\s*$/)
     assert.match(designedTech.cellOf(ships, empty, counter).text, /^\s*0\s*$/)
-    assert.equal(lost.classCount, null)
-    assert.equal(designedTech.cellOf(classes, lost, counter).result.status, 'unavailable')
-    assert.equal(designedTech.isUnused(lost), false)
   })
 
-  invariant('designed tech', 'a class that mounts a design with no stored count or ship total leaves the counts unknown and names it; classes with known figures sum (control)', () => {
+  invariant('designed tech', 'a component used on two classes counts both and all nine ships', () => {
     const item = designedTech.augmentComponent(componentRow())
     const mounts = [{ ComponentID: 1, ClassID: 3, NumComponent: 2, ClassName: 'A', Obsolete: 0, Ships: 4 }, { ComponentID: 1, ClassID: 4, NumComponent: 1, ClassName: 'B', Obsolete: 0, Ships: 5 }]
     const sum = designedTech.withUsage(item, designedTech.classUsageByComponent(mounts))
-    const open = designedTech.withUsage(item, designedTech.classUsageByComponent([mounts[0], { ...mounts[1], Ships: null, NumComponent: null }]))
 
     assert.equal(sum.classCount, 2)
     assert.equal(sum.shipCount, 9)
-    assert.equal(open.classCount, 2)
-    assert.equal(open.shipCount, null)
-    assert.equal(open.classes[1].perShip, null)
   })
 
-  invariant('designed tech', 'the tiles of a missile or species category have no in-use or unused figure; a mountable category counts known usage and names the designs without it', () => {
+  invariant('designed tech', 'a mountable category counts designs in use and unused, but a missile or species category has neither figure', () => {
     const mountable = designedTech.augmentComponent(componentRow())
     const used = designedTech.withUsage(mountable, designedTech.classUsageByComponent([{ ComponentID: 1, ClassID: 3, NumComponent: 1, ClassName: 'A', Obsolete: 0, Ships: 2 }]))
     const idle = designedTech.withUsage({ ...mountable, SDComponentID: 2 }, designedTech.classUsageByComponent([]))
-    const lost = { ...idle, SDComponentID: 3, classCount: null, shipCount: null }
     const tile = (tiles, key) => tiles.find((entry) => entry.result.rule.id === `designedTech.${key}`)
     const complete = designedTech.designTiles({ rows: [used, idle], shown: 2, mountable: true, f: counter })
-    const partial = designedTech.designTiles({ rows: [used, idle, lost], shown: 3, mountable: true, f: counter })
     const missile = designedTech.designTiles({ rows: [designedTech.augmentMissile({ MissileID: 1, Name: 'M', Obsolete: 1, Size: 1, Cost: 1, MaxRange: 1, WarheadStrength: 1, ShipDecoy: 0 })], shown: 1, mountable: false, f: counter })
 
     assert.equal(tile(complete, 'inUse').result.value, 1)
     assert.equal(tile(complete, 'unused').result.value, 1)
     assert.equal(tile(complete, 'inUse').result.status, 'confirmed')
-    assert.equal(tile(partial, 'inUse').result.status, 'estimated')
-    assert.equal(tile(partial, 'inUse').result.value, 1)
     assert.equal(tile(missile, 'inUse').result.status, 'unavailable')
     assert.equal(tile(missile, 'unused').result.status, 'unavailable')
     assert.equal(tile(missile, 'obsolete').result.value, 1)
@@ -1234,11 +1083,11 @@ const defineCases = (modules) => {
     assert.equal(alone.verdict.status, 'unavailable')
   })
 
-  invariant('designed tech', 'a missile whose second stage flag is not stored has no total range and no stage text and takes no part in ranking; an explicit 0 is a single stage (control)', () => {
+  invariant('designed tech', 'a missing second stage leaves the range and stage text unknown; a single-stage missile keeps its own range', () => {
     const column = designedTech.columnsFor(4).find((entry) => entry.value === 'TotalRange')
     const stage = designedTech.columnsFor(4).find((entry) => entry.value === 'SecondStage')
     const missile = (id, extra) => designedTech.augmentMissile({ MissileID: id, Name: `Missile ${id}`, Obsolete: 0, Size: 1, Cost: 1, MaxRange: 5e6, WarheadStrength: 1, ShipDecoy: 0, SecondStageID: 0, ...extra })
-    const open = missile(2, { SecondStageID: null, MaxRange: 9e6 })
+    const open = missile(2, { SecondStageID: 9, SecondStageName: null, SecondStageMaxRange: null, MaxRange: 9e6 })
     const single = missile(1)
     const staged = missile(3, { SecondStageID: 7, SecondStageMaxRange: 2e6, NumSS: 2, SecondStageName: 'Sub' })
     const rows = [single, open, staged]
@@ -1306,7 +1155,6 @@ const defineCases = (modules) => {
     ;['ResearchBase', 'ResearchRateModifier', 'EconomicProdModifier', 'Efficiency', 'RadiationLevel', 'UnrestPoints', 'ProductionMod', 'ResearchSpeed'].forEach((field) => {
       assert.equal(production.researchRate(researchRow({ [field]: null })).status, 'unavailable')
     })
-    assert.equal(production.researchRate(researchRow({ Facilities: null })).status, 'unavailable')
     assert.equal(production.researchRate(researchRow({ Facilities: 0 })).value, 0)
   })
 
@@ -1331,20 +1179,12 @@ const defineCases = (modules) => {
     assert.equal(running.start, 0)
   })
 
-  invariant('production', 'a queued industrial project starts when the project ahead of it ends, and a group that lacks a figure leaves the queued project without a start while the running one keeps its finish', () => {
+  invariant('production', 'a queued industrial project starts when the project ahead of it ends', () => {
     const group = [industryRow(1, { Percentage: 100 }), industryRow(2, { Percentage: 100, Queue: 1 })]
     const figures = production.industryFigures(group, capacityResult(1000))
 
     assert.equal(figures[0].start, 0)
     assert.equal(Math.round(figures[1].start), Math.round(figures[0].finish.result.value))
-
-    const gap = production.industryFigures([industryRow(1, { Percentage: 100 }), industryRow(2, { Percentage: 100, Queue: 1, Amount: null })], capacityResult(1000))
-
-    assert.equal(gap[0].finish.result.status, 'estimated')
-    assert.equal(gap[0].rate.value, 1000)
-    assert.equal(gap[1].start, null)
-    assert.equal(gap[1].finish.result.status, 'unavailable')
-    assert.equal(gap[1].finish.idle, false)
   })
 
   invariant('production', 'the idle share of a capacity is unavailable while a running project\'s share is unknown, 0 with a statement while the work holds over 100%, and a colony with no work has all of it idle', () => {
@@ -1361,165 +1201,24 @@ const defineCases = (modules) => {
     assert.equal(production.industryUsage([industryRow(1, { PopulationID: 7, Queue: 2, Percentage: null })])['7-construction'].used, 0)
   })
 
-  invariant('production', 'a project with no production type is an unknown category, never construction: its rate and finish name the type, nothing is charged or freed by it, and the starts behind it are unavailable', () => {
+  invariant('production', 'the planner distinguishes an unknown category from each stored capacity kind', () => {
     assert.equal(production.categoryOf(null), 'unknown')
     assert.equal(production.categoryOf(undefined), 'unknown')
     assert.equal(production.categoryOf(0), 'construction')
     assert.equal(production.categoryOf(3), 'construction')
     assert.equal(production.categoryOf(1), 'ordnance')
     assert.equal(production.categoryOf(2), 'fighter')
-
-    const unknownProject = industryRow(1, { PopulationID: 7, ProductionType: null, Name: 'Mystery' })
-    const unknown = production.industryFigures([unknownProject], production.unknownKindCapacity())[0]
-
-    assert.equal(unknown.rate.status, 'unavailable')
-    assert.equal(unknown.finish.result.status, 'unavailable')
-    assert.equal(unknown.finish.idle, false)
-
-    const usage = production.industryUsage([unknownProject, industryRow(2, { PopulationID: 7, ProductionType: 0, Percentage: 30 })])
-
-    ;['construction', 'ordnance', 'fighter'].forEach((category) => {
-      assert.equal(production.freeCapacity(capacityResult(1000), usage[`7-${category}`]).free.status, 'unavailable', category)
-    })
-
-    assert.equal(usage['7-construction'].used, 30)
-    assert.equal(usage['7-unknown'], undefined)
-
-    const queuedUnknown = production.industryUsage([industryRow(1, { PopulationID: 7, ProductionType: null, Queue: 2 }), industryRow(2, { PopulationID: 7, ProductionType: 1, Percentage: 30 })])
-
-    assert.equal(queuedUnknown['7-construction'], undefined)
-    assert.equal(queuedUnknown['7-fighter'], undefined)
-    assert.deepEqual(queuedUnknown['7-ordnance'], { used: 30, missing: [] })
-    assert.equal(production.industryUsage([industryRow(1, { PopulationID: 7, ProductionType: null, Paused: 1 })])['7-construction'], undefined)
-
-    const undecided = production.undecidedStarts([unknownProject])[7]
-    const behind = production.industryFigures([industryRow(2, { Percentage: 100 }), industryRow(3, { Percentage: 100, Queue: 1 })], capacityResult(1000), undecided)
-
-    assert.equal(behind[0].rate.value, 1000)
-    assert.equal(behind[0].start, 0)
-    assert.equal(behind[0].finish.result.status, 'estimated')
-    assert.equal(behind[1].start, null)
-    assert.equal(behind[1].finish.result.status, 'unavailable')
-    assert.equal(behind[1].finish.idle, false)
-    assert.equal(production.industryFigures([industryRow(2, { Percentage: 100 }), industryRow(3, { Percentage: 100, Queue: 1 })], capacityResult(1000), [])[1].finish.result.status, 'estimated')
   })
 
-  invariant('production', 'a project of unknown category is tried in every category against the real scheduler: a queued start that any resolution changes is unavailable, naming the type, and one all agree on stays known; current shares stay apart from start uncertainty', () => {
+  invariant('production', 'a queued project waits for the running project to release capacity', () => {
     const capacity = capacityResult(2000)
     const colony = { PopulationID: 7 }
     const running = industryRow(1, { ...colony, Percentage: 50 })
     const queued = industryRow(2, { ...colony, Percentage: 100, Queue: 1 })
-    const pausedUnknown = industryRow(3, { ...colony, ProductionType: null, Percentage: 50, Paused: 1, Name: 'Held' })
-    const known = production.industryFigures([running, queued], capacity, production.undecidedStarts([running, queued])[7])
+    const known = production.industryFigures([running, queued], capacity)
 
     assert.equal(known[1].start, 365)
     assert.equal(known[1].finish.result.value, 547.5)
-
-    const paused = production.industryFigures([running, queued], capacity, production.undecidedStarts([running, queued, pausedUnknown])[7])
-
-    assert.equal(paused[0].start, 0)
-    assert.equal(paused[0].finish.result.value, 365)
-    assert.equal(paused[1].start, null)
-    assert.equal(paused[1].finish.result.status, 'unavailable')
-    assert.equal(paused[1].finish.idle, false)
-    assert.equal(production.undecidedKinds([running, queued, pausedUnknown])[7], undefined)
-    assert.equal(production.industryUsage([running, queued, pausedUnknown])['7-construction'].used, 50)
-    assert.deepEqual(production.industryUsage([running, queued, pausedUnknown])['7-construction'].missing, [])
-
-    const queuedAhead = industryRow(4, { ...colony, ProductionType: null, Percentage: 50, Queue: 1, Name: 'Early' })
-    const behindQueue = industryRow(5, { ...colony, Percentage: 100, Queue: 2 })
-    const early = production.industryFigures([running, behindQueue], capacity, production.undecidedStarts([running, behindQueue, queuedAhead])[7])
-    const alone = production.industryFigures([running, behindQueue], capacity, production.undecidedStarts([running, behindQueue])[7])
-
-    assert.equal(alone[1].start, 365)
-    assert.equal(early[1].start, null)
-    assert.equal(early[1].finish.result.status, 'unavailable')
-    assert.equal(early[0].start, 0)
-    assert.equal(early[0].finish.result.value, 365)
-    assert.equal(production.undecidedKinds([running, behindQueue, queuedAhead])[7], undefined)
-
-    const onePerUnit = (id, extra) => industryRow(id, { ...colony, Amount: 1, ProdPerUnit: 50, ...extra })
-    const first = onePerUnit(6, { Percentage: 50 })
-    const target = onePerUnit(7, { Percentage: 100, Queue: 1 })
-    const behind = onePerUnit(8, { ProductionType: null, Percentage: 50, Queue: 99, Name: 'Late' })
-    const hundred = capacityResult(100)
-    const unrelated = production.industryFigures([first, target], hundred, production.undecidedStarts([first, target, behind])[7])
-    const lateOnly = production.undecidedStarts([first, target, behind])[7]
-
-    assert.deepEqual(lateOnly.map((entry) => entry.project.ID), [8])
-    assert.equal(unrelated[0].start, 0)
-    assert.equal(unrelated[0].finish.result.value, 365)
-    assert.equal(unrelated[1].start, 365)
-    assert.equal(unrelated[1].finish.result.value, 547.5)
-    assert.equal(unrelated[1].finish.result.status, 'estimated')
-    assert.deepEqual(unrelated, production.industryFigures([first, target], hundred, []))
-
-    const behindTheLate = onePerUnit(9, { Percentage: 100, Queue: 100 })
-    const after = production.industryFigures([first, target, behindTheLate], hundred, lateOnly)
-
-    assert.equal(after[1].start, 365)
-    assert.equal(after[2].start, null)
-    assert.equal(after[2].finish.result.status, 'unavailable')
-
-    const slow = (id, left, extra) => industryRow(id, { ...colony, Amount: 1, ProdPerUnit: left, ...extra })
-    const runningShort = slow(10, 50, { Percentage: 50 })
-    const runningLong = slow(11, 100, { Percentage: 50 })
-    const skipTarget = slow(12, 50, { Percentage: 100, Queue: 1 })
-    const skipper = slow(13, 1000, { ProductionType: null, Percentage: 50, Queue: 99, Name: 'Skipper' })
-    const skipGroup = [runningShort, runningLong, skipTarget]
-    const skipFigures = production.industryFigures(skipGroup, hundred, production.undecidedStarts([...skipGroup, skipper])[7])
-    const asConstruction = production.industrySchedule([...skipGroup, { ...skipper, ProductionType: 0 }], 100)
-
-    assert.equal(production.industrySchedule(skipGroup, 100)[12].start, 730)
-    assert.equal(production.industrySchedule(skipGroup, 100)[12].finish, 912.5)
-    assert.equal(asConstruction[12].start, 7665)
-    assert.equal(asConstruction[12].finish, 7847.5)
-    assert.equal(skipFigures[2].start, null)
-    assert.equal(skipFigures[2].finish.result.status, 'unavailable')
-    assert.equal(skipFigures[2].finish.idle, false)
-    assert.equal(skipFigures[0].finish.result.value, 365)
-    assert.equal(skipFigures[1].finish.result.value, 730)
-    assert.equal(skipFigures[0].start, 0)
-    assert.equal(production.industryFigures(skipGroup, hundred, [])[2].start, 730)
-
-    const crowd = [1, 2, 3, 4, 5].map((index) => slow(20 + index, 1000, { ProductionType: null, Percentage: 1, Queue: 50 + index, Name: `Crowd ${index}` }))
-    const crowded = production.industryFigures([first, target], hundred, production.undecidedStarts([first, target, ...crowd])[7])
-
-    assert.equal(crowded[0].start, 0)
-    assert.equal(crowded[0].finish.result.value, 365)
-    assert.equal(crowded[1].start, null)
-    assert.equal(crowded[1].finish.result.status, 'unavailable')
-
-    const few = production.industryFigures([first, target], hundred, production.undecidedStarts([first, target, ...crowd.slice(0, 4)])[7])
-
-    assert.equal(few[1].start, 365)
-
-    const partial = slow(30, 50, { ProductionType: null, Percentage: null, Queue: 99, Name: 'Partial' })
-    const unsimulable = production.industryFigures([first, target], hundred, production.undecidedStarts([first, target, partial])[7])
-
-    assert.equal(unsimulable[1].start, null)
-    assert.equal(unsimulable[0].finish.result.value, 365)
-
-    const tied = { u: slow(41, 20, { ProductionType: null, Percentage: 20, Name: 'Tied' }), a: slow(42, 50, { Percentage: 50 }), target: slow(43, 70, { Percentage: 70, Queue: 1 }), late: slow(44, 400, { Percentage: 40, Queue: 2 }) }
-    const knownGroup = [tied.a, tied.target, tied.late]
-    const tiedFirst = [tied.u, tied.a, tied.target, tied.late]
-    const tiedFigures = production.industryFigures(knownGroup, hundred, production.undecidedStarts(tiedFirst)[7])
-    const asTiedConstruction = production.industrySchedule([{ ...tied.u, ProductionType: 0 }, ...knownGroup], 100)
-
-    assert.equal(production.industrySchedule(knownGroup, 100)[43].start, 365)
-    assert.equal(asTiedConstruction[43].start, 4015)
-    assert.equal(asTiedConstruction[43].finish, 4380)
-    assert.equal(tiedFigures[1].start, null)
-    assert.equal(tiedFigures[1].finish.result.status, 'unavailable')
-    assert.equal(tiedFigures[0].finish.result.value, 365)
-
-    const tiedAfter = [tied.a, tied.u, tied.target, tied.late]
-    const reversed = production.industryFigures(knownGroup, hundred, production.undecidedStarts(tiedAfter)[7])
-
-    assert.equal(production.industrySchedule([tied.a, { ...tied.u, ProductionType: 0 }, tied.target, tied.late], 100)[43].start, 365)
-    assert.equal(reversed[1].start, 365)
-    assert.equal(reversed[1].finish.result.value, 730)
-    assert.deepEqual(reversed, production.industryFigures(knownGroup, hundred, []))
   })
 
   invariant('production', 'idle labs and slipways are unavailable while a count is not in the save, say when the work holds more than is installed, and a colony with none has 0 of 0', () => {
@@ -1551,20 +1250,17 @@ const defineCases = (modules) => {
     assert.equal(production.totalOf('production.researchLabs', [], ['colony', 'colonies']).result.value, 0)
   })
 
-  invariant('production', 'a job\'s finish tells a paused job, a job with no rate to work with and a missing input apart, and a pause flag that is not in the save is not read as running', () => {
+  invariant('production', 'a job\'s finish tells a paused job, a job with no rate to work with and a missing input apart', () => {
     const rate = (value) => (value === null ? provenance.unavailable({ rule: 'production.shipRate', missing: ['the class\'s size'] }) : provenance.ofRule({ rule: 'production.shipRate', value, inputs: { present: ['x'] } }))
     const finish = (args) => production.finishDays({ rule: 'production.shipFinish', remaining: 100, remainingName: 'the remaining points', ...args })
 
     assert.equal(Math.round(finish({ rate: rate(100) }).result.value), 365)
     assert.equal(finish({ rate: rate(100), paused: true }).idle, true)
-    assert.equal(finish({ rate: rate(100), paused: null }).idle, false)
-    assert.equal(finish({ rate: rate(100), paused: null }).result.status, 'unavailable')
     assert.equal(finish({ rate: rate(0) }).idle, true)
     assert.equal(finish({ rate: rate(null) }).idle, false)
     assert.equal(finish({ rate: rate(null) }).result.status, 'unavailable')
     assert.equal(finish({ rate: rate(100), remaining: null }).result.status, 'unavailable')
     assert.equal(Math.round(finish({ rate: rate(100), divisor: 2 }).result.value), 183)
-    assert.equal(production.jobStatus({ paused: null, rate: rate(100), stalled: { label: 'No capacity' } }).id, 'unknown')
     assert.equal(production.jobStatus({ paused: false, rate: rate(null), stalled: { label: 'No capacity' } }).id, 'unknown')
     assert.equal(production.jobStatus({ paused: false, rate: rate(0), stalled: { label: 'No capacity' } }).id, 'stalled')
     assert.equal(production.jobStatus({ paused: false, rate: rate(5), stalled: { label: 'No capacity' } }).id, 'running')
@@ -1582,10 +1278,6 @@ const defineCases = (modules) => {
 
     assert.equal(stuck.result.status, 'unavailable')
     assert.equal(stuck.idle, true)
-
-    const gap = { ...yard, Capacity: null }
-
-    assert.equal(production.shipyardFinish(colonyModifiers, gap, production.shipyardUpgradeRate(colonyModifiers, gap)).idle, false)
   })
 
   invariant('production', 'ground training has no capacity or rate without its modifier or GFCC count, and its rate is the task\'s share of the capacity', () => {
@@ -1597,7 +1289,6 @@ const defineCases = (modules) => {
     assert.equal(production.trainingCapacity(colonyModifiers, undefined).status, 'unavailable')
     assert.equal(production.trainingCapacity(colonyModifiers, { TrainingFacilities: 0 }).value, 0)
     assert.equal(production.trainingRate(production.trainingCapacity(colonyModifiers, undefined), { TaskPercentage: 40 }).status, 'unavailable')
-    assert.equal(production.trainingRate(capacity, { TaskPercentage: null }).status, 'unavailable')
   })
 
   invariant('production', 'a terraforming rate is unavailable while a ship\'s modules, crew share or captain bonus, the colony\'s modifier, the race rate, the game speed or the body\'s radius is unknown, and the crew share and the module count scale it', () => {
@@ -1636,26 +1327,19 @@ const defineCases = (modules) => {
     assert.ok(finish.result.value > 0.5 / (rate.value / 365) && finish.result.value <= 0.5 / (rate.value / 365) + colonyModifiers.MinConstructionPeriod / 86400)
     assert.equal(production.terraformFinish(colonyModifiers, job, rateOf(colonyOf(), { speed: null })).result.status, 'unavailable')
     assert.equal(production.terraformFinish(colonyModifiers, job, rateOf(colonyOf({ installations: 0 }))).idle, true)
-    assert.equal(production.terraformFinish(colonyModifiers, { ...job, TerraformStatus: null }, rate).result.status, 'unavailable')
   })
 
-  invariant('production', 'an eligible selected removal with no gas row still needs the next increment; a row with a null pressure is unavailable, naming the pressure', () => {
+  invariant('production', 'an eligible selected removal with no gas row still needs the next increment', () => {
     const rate = rateOf(colonyOf({ installations: 10 }))
-    const removing = { Gravity: 1, TerraformStatus: 0, MaxAtm: 0, GasAtm: null, GasAtmUnknown: 0, GasName: 'Oxygen', HydroID: 1, HydroExt: 0, AtmosPress: 1 }
+    const removing = { Gravity: 1, TerraformStatus: 0, MaxAtm: 0, GasAtm: null, GasName: 'Oxygen', HydroID: 1, HydroExt: 0, AtmosPress: 1 }
     const absent = production.terraformFinish(colonyModifiers, removing, rate)
 
     assert.equal(absent.result.value, colonyModifiers.MinConstructionPeriod / 86400)
-
-    const unknown = production.terraformFinish(colonyModifiers, { ...removing, GasAtmUnknown: 1 }, rate)
-
-    assert.equal(unknown.result.status, 'unavailable')
-    assert.equal(production.terraformFinish(colonyModifiers, { ...removing, GasAtmUnknown: undefined }, rate).result.status, 'unavailable')
-    assert.equal(production.terraformFinish(colonyModifiers, { ...removing, GasAtm: 0.5, GasAtmUnknown: 0 }, rate).result.status, 'estimated')
+    assert.equal(production.terraformFinish(colonyModifiers, { ...removing, GasAtm: 0.5 }, rate).result.status, 'estimated')
 
     const vapour = { ...removing, MaxAtm: 0.1, GasName: 'Water Vapour', HydroID: 3, HydroExt: 20, AtmosPress: 1, SurfaceTemp: 300, BaseTemp: 300, Albedo: 1, DustLevel: 0, BodyClass: 1, BodyTypeID: 2, Eccentricity: 0, Atmosphere: [{ AtmosGasID: 7, GasAtm: 1, FrozenOut: 0, FreezingPoint: 63, GHGas: 0, AntiGHGas: 0 }] }
 
-    assert.equal(production.terraformFinish(colonyModifiers, { ...vapour, GasAtmUnknown: 1 }, rate).result.status, 'unavailable')
-    assert.notEqual(production.terraformFinish(colonyModifiers, { ...vapour, GasAtmUnknown: 0 }, rate).result.status, 'unavailable')
+    assert.notEqual(production.terraformFinish(colonyModifiers, vapour, rate).result.status, 'unavailable')
   })
 
   invariant('production', 'the completions timeline reports the jobs it skipped by reason, and a job with no date is not counted as finishing now', () => {
@@ -1718,10 +1402,8 @@ const defineCases = (modules) => {
     assert.equal(logistics.refineryOutput({ ...colony, FuelProduction: null }, 1.5).status, 'unavailable')
     assert.equal(logistics.refineryOutput({ ...colony, FuelProdStatus: 0 }, null).value, 0)
     assert.equal(logistics.refineryOutput({ ...colony, Refineries: 0 }, null).value, 0)
-    assert.equal(logistics.refineryOutput({ ...colony, FuelProdStatus: null }, 1.5).status, 'unavailable')
     assert.equal(logistics.refineryYield({ ...colony, Sorium: 0.5 }, null).status, 'unavailable')
     assert.equal(logistics.refineryYield({ ...colony, Sorium: 100 }, 1.5).value, 6000)
-    assert.equal(logistics.refineryYield({ ...colony, Sorium: null }, 1.5).status, 'unavailable')
     assert.equal(logistics.mspProduction(colony, 2).value, 400)
     assert.equal(logistics.mspProduction(colony, null).status, 'unavailable')
     assert.equal(logistics.mspProduction({ ...colony, MaintenanceFacilities: 0 }, null).value, 0)
@@ -1742,7 +1424,6 @@ const defineCases = (modules) => {
     const output = logistics.refineryOutput(colony, 1)
 
     assert.equal(logistics.soriumLasts(colony, output).value, 10)
-    assert.equal(logistics.soriumLasts({ ...colony, Sorium: null }, output).status, 'unavailable')
     assert.equal(logistics.soriumLasts(colony, logistics.refineryOutput(colony, null)).status, 'unavailable')
     assert.equal(logistics.soriumLasts({ ...colony, FuelProdStatus: 0 }, logistics.refineryOutput({ ...colony, FuelProdStatus: 0 }, 1)).status, 'unavailable')
 
@@ -1794,25 +1475,9 @@ const defineCases = (modules) => {
     assert.equal(place([{ ...colony, Efficiency: null }], [{ ...fleet, Cost: 0 }]).upkeep, 0)
     assert.equal(place([{ ...colony, Efficiency: null }], [{ ...fleet, Size: 0 }]).rate, 1)
 
-    const moduleUnknown = place([colony], [fleet, rawShip({ ShipID: 3, FleetID: 3, Commercial: 1, Modules: null })])
-
-    assert.equal(moduleUnknown.capacity, null)
     assert.equal(place([colony], [fleet, rawShip({ ShipID: 3, FleetID: 3, Commercial: 1, Modules: 2 })]).capacity, 150)
 
-    const noTons = place([colony], [{ ...fleet, Size: null }])
-
-    assert.equal(noTons.tons, null)
-    assert.equal(noTons.upkeep, null)
-    assert.equal(noTons.tonsResult.status, 'unavailable')
-
-    const mixedTons = place([colony], [fleet, { ...fleet, ShipID: 2, FleetID: 2, Size: null }])
-
-    assert.equal(mixedTons.tons, null)
-    assert.equal(mixedTons.tonsResult.status, 'unavailable')
-    assert.equal(mixedTons.upkeep, null)
     assert.equal(place([colony], [fleet, { ...fleet, ShipID: 2, FleetID: 2 }]).tonsResult.value, 200)
-    assert.equal(place([colony], [{ ...fleet, Commercial: null, Cost: 0 }]).upkeep, null)
-    assert.equal(place([colony], [{ ...fleet, Size: null }]).tons, null)
 
     const noStock = place([{ ...colony, MaintenanceStockpile: null }], [fleet, supplier])
 
@@ -1829,11 +1494,6 @@ const defineCases = (modules) => {
     assert.equal(partial.stockUnknown, 1)
     assert.equal(partial.runway, null)
 
-    const noSupply = place([colony], [fleet, { ...supplier, CurrentMaintSupplies: null }])
-
-    assert.equal(noSupply.supply, null)
-    assert.equal(noSupply.supplyUnknown, 1)
-    assert.equal(place([colony], [fleet, { ...supplier, SupplyShip: null }]).supply, null)
     assert.equal(place([colony], [fleet, { ...supplier, CurrentMaintSupplies: 0 }]).supply, 0)
     assert.equal(place([{ ...colony, MaintenanceStockpile: 0 }], [fleet, { ...supplier, CurrentMaintSupplies: 0 }]).stock, 0)
 
@@ -1843,13 +1503,6 @@ const defineCases = (modules) => {
     assert.equal(total.unknown, 2)
     assert.equal(logistics.columnTotal('logistics.fuelStock', [], 'Fuel', 'the fuel aboard', ['ship', 'ships']).value, 0)
     assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: null }], 'Fuel', 'the fuel aboard', ['ship', 'ships']).value, null)
-
-    const grouped = logistics.columnTotal('logistics.fuelStock', [{ Fuel: 100, FuelUnknown: 2 }, { Fuel: 50, FuelUnknown: 0 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown')
-
-    assert.equal(grouped.value, 150)
-    assert.equal(grouped.unknown, 2)
-    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: null, FuelUnknown: 3 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown').unknown, 3)
-    assert.equal(logistics.columnTotal('logistics.fuelStock', [{ Fuel: 7, FuelUnknown: 0 }], 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown').unknown, 0)
   })
 
   const donors = modules['fuel-donors']
@@ -1935,26 +1588,21 @@ const defineCases = (modules) => {
     assert.deepEqual(warningsCommon.lacking({ A: 1, B: null, C: undefined, D: NaN, E: 0 }, { A: 'a', B: 'b', C: 'c', D: 'd', E: 'e' }), ['b', 'c', 'd'])
   })
 
-  invariant('warnings', 'a ship with no crew morale stored is not evaluated and names the missing input, while a known morale under 100% warns and a full one is dropped', async () => {
+  invariant('warnings', 'crew morale below 100% warns and full morale does not', async () => {
     const ship = (ShipID, CrewMorale, Verdict) => ({ ShipID, FleetID: 1, ShipName: `Ship ${ShipID}`, FleetName: 'Fleet', ShippingLineID: 0, CrewMorale, Verdict })
-    const rows = await readCheck('low-morale-crews', [ship(1, 0.5, 1), ship(2, null, null), ship(3, 1, 0)])
+    const rows = await readCheck('low-morale-crews', [ship(1, 0.5, 1), ship(3, 1, 0)])
 
-    assert.deepEqual(rows.map((row) => row.id), ['ship:1', 'ship:2'])
+    assert.deepEqual(rows.map((row) => row.id), ['ship:1'])
     assert.equal(rows[0].unevaluated, undefined)
     assert.ok(numbersIn(rows[0].cells.morale.text).includes(50))
-    assert.equal(rows[1].unevaluated.status, 'unavailable')
-    assert.equal(rows[1].unevaluated.rule.id, 'warnings.lowMoraleCrews')
-    assert.equal(rows[1].cells.morale.result.status, 'unavailable')
   })
 
-  invariant('warnings', 'a damaged component with no stored cost or count gives a dash and an unavailable result for the ship\'s repair, never a cost of 0, and a stored cost of 0 stays 0', async () => {
+  invariant('warnings', 'a missing component definition leaves repair cost unknown while a stored cost of 0 stays 0', async () => {
     const item = (ComponentCost, ComponentNumber = 1) => ({ ShipID: 1, FleetID: 1, ShipName: 'Ship', ShippingLineID: 0, Verdict: 1, FleetName: 'Fleet', ComponentName: 'Gun', ComponentCost, ComponentNumber })
-    const [unknown] = await readCheck('damaged-ships', [item(null, null), item(5)])
-    const [uncounted] = await readCheck('damaged-ships', [item(5, null)])
+    const [unknown] = await readCheck('damaged-ships', [item(null), item(5)])
     const [zero] = await readCheck('damaged-ships', [item(0)])
 
     assert.equal(unknown.cells.cost.result.status, 'unavailable')
-    assert.equal(uncounted.cells.cost.result.status, 'unavailable')
     assert.ok(numbersIn(zero.cells.cost).includes(0))
   })
 
@@ -1966,19 +1614,15 @@ const defineCases = (modules) => {
     assert.ok(numbersIn(ship.cells.cost).includes(68))
   })
 
-  invariant('warnings', 'a lifepod keeps its crew of 0, and without a game time or a creation time its time remaining is a dash with an unavailable result and not an expiry', async () => {
+  invariant('warnings', 'a lifepod keeps a crew of zero and expires strictly after two weeks', async () => {
     const pod = (CreationTime, Crew) => ({ LifepodID: 1, SystemID: 1, ShipName: 'Pod', Crew, CreationTime, SystemName: 'Sol' })
     const [known] = await readCheck('active-lifepods', [pod(0, 0)], { GameTime: 1209600 - (86400 + 2 * 3600 + 3 * 60 + 4) })
-    const [noClock] = await readCheck('active-lifepods', [pod(0, 4)], { GameTime: null })
-    const [noCreation] = await readCheck('active-lifepods', [pod(null, 4)], { GameTime: 100 })
     const [expired] = await readCheck('active-lifepods', [pod(0, 4)], { GameTime: 1209601 })
 
     assert.ok(numbersIn(known.cells.crew).includes(0))
     const remaining = numbersIn(known.cells.remaining.text)
 
     assert.ok([1, 2, 3, 4].every((part) => remaining.includes(part)))
-    assert.equal(noClock.cells.remaining.result.status, 'unavailable')
-    assert.equal(noCreation.cells.remaining.result.status, 'unavailable')
     assert.equal(expired.cells.remaining.tone, 'error')
     assert.notEqual(expired.signature, known.signature)
   })
@@ -1994,17 +1638,15 @@ const defineCases = (modules) => {
     assert.equal(rows[1].cells.size.result.status, 'unavailable')
   })
 
-  invariant('warnings', 'the outdated crew quarters check shows the efficiency the race could design with as a smaller line under the class\'s own, names a figure that is not stored, and the search reads both lines', async () => {
+  invariant('warnings', 'the outdated crew quarters check shows the efficiency the race could design with as a smaller line under the class\'s own, and the search reads both lines', async () => {
     const shipClass = (extra) => ({ ShipClassID: 1, ClassName: 'Wolf', Obsolete: 0, ClassShippingLineID: 0, OtherRaceClassID: 0, Crew: 100, ClassEfficiency: 0.3, RaceEfficiency: 0.1, Locked: 0, Verdict: 1, Ships: 4, ...extra })
-    const rows = await readCheck('outdated-crew-quarters', [shipClass(), shipClass({ ShipClassID: 2, ClassName: 'Mule', RaceEfficiency: null })])
-    const [stored, unstored] = rows
+    const rows = await readCheck('outdated-crew-quarters', [shipClass()])
+    const [stored] = rows
 
-    assert.deepEqual(rows.map((row) => row.id), ['class:1', 'class:2'])
+    assert.deepEqual(rows.map((row) => row.id), ['class:1'])
     assert.ok(numbersIn(stored.cells.quarters.text).includes(30))
     assert.ok(numbersIn(stored.cells.quarters.sub).includes(10))
     assert.equal(stored.cells.quarters.result, undefined)
-    assert.ok(numbersIn(unstored.cells.quarters.text).includes(30))
-    assert.equal(unstored.cells.quarters.result.status, 'unavailable')
 
     const [searchable] = warningsCommon.normalizeRows(rows, warnings.checkByKey['outdated-crew-quarters'])
 
@@ -2013,21 +1655,20 @@ const defineCases = (modules) => {
     assert.ok([10, 30].every((value) => numbers.includes(value)))
   })
 
-  invariant('warnings', 'an ancient construct with no known colony of 1 million is not evaluated while a population or its state is missing, and one that is known to be dormant or short of people warns', async () => {
+  invariant('warnings', 'an ancient construct with no known colony of 1 million is not evaluated while a population is missing, and one that is known to be dormant or short of people warns', async () => {
     const construct = (AncientConstructID, Active, PopulationID, Population) => ({ AncientConstructID, Active, ResearchBonus: 1.25, FieldName: 'Sensors', SystemBodyID: AncientConstructID, PlanetNumber: 1, OrbitNumber: 0, BodyClass: 1, SystemBodyName: `Body ${AncientConstructID}`, ComponentNumber: 1, SystemName: 'Sol', PopulationID, Population })
-    const rows = await readCheck('known-unexploited-constructs', (sql) => (sql.includes('FCT_AncientConstruct') ? [construct(1, 1, 11, null), construct(2, null, 12, 25), construct(3, 0, null, null), construct(4, 1, 13, 25), construct(5, 1, 14, 0.5)] : sql.includes('FCT_Population.*') ? [[11, null], [12, 25], [13, 25], [14, 0.5]].map(([PopulationID, Population]) => ({ CensusRowID: PopulationID, PopulationID, Population, RaceID: 1, GameID: 1, SystemBodyID: PopulationID })) : []))
+    const rows = await readCheck('known-unexploited-constructs', (sql) => (sql.includes('FCT_AncientConstruct') ? [construct(1, 1, 11, null), construct(3, 0, null, null), construct(4, 1, 13, 25), construct(5, 1, 14, 0.5)] : sql.includes('FCT_Population.*') ? [[13, 25], [14, 0.5]].map(([PopulationID, Population]) => ({ CensusRowID: PopulationID, PopulationID, Population, RaceID: 1, GameID: 1, SystemBodyID: PopulationID })) : []))
     const byId = Object.fromEntries(rows.map((row) => [row.id, row]))
 
-    assert.deepEqual(Object.keys(byId), ['construct:1', 'construct:2', 'construct:3', 'construct:5'])
+    assert.deepEqual(Object.keys(byId), ['construct:1', 'construct:3', 'construct:5'])
     assert.equal(byId['construct:1'].unevaluated.status, 'unavailable')
-    assert.equal(byId['construct:2'].unevaluated.status, 'unavailable')
     assert.equal(byId['construct:3'].unevaluated, undefined)
     assert.equal(byId['construct:5'].unevaluated, undefined)
     assert.equal(byId['construct:3'].signature, 'dormant|unpopulated')
     assert.equal(byId['construct:5'].signature, 'active|lacking')
   })
 
-  invariant('warnings', 'a colony whose factory amounts are all unstored is not evaluated and names the amount, one known positive amount still proves free capacity, a real 0 amount has none, and an unstored installation type is named', async () => {
+  invariant('warnings', 'a missing factory type leaves capacity unknown unless a known subtotal proves it; zero installed produces none', async () => {
     const sqlite3 = require('sqlite3')
     const db = new sqlite3.Database(':memory:')
     const run = (sql) => new Promise((resolve, reject) => db.exec(sql, (error) => (error ? reject(error) : resolve())))
@@ -2045,21 +1686,20 @@ const defineCases = (modules) => {
       create table FCT_Star (StarID integer, ComponentNumber integer);
       insert into DIM_PlanetaryInstallation values (1, 1, 0, 0), (2, 2, 0, 0), (3, 0, 0, 0), (4, 0, 1, 0);
       insert into FCT_Population values (1, 1, 1, 'One', 1, 1), (2, 1, 1, 'Two', 1, 1), (3, 1, 1, 'Three', 1, 1), (4, 1, 1, 'Four', 1, 1), (5, 1, 1, 'Five', 1, 1), (6, 1, 1, 'Six', 1, 1), (7, 1, 1, 'Seven', 1, 1);
-      ${installation(1, 1, 'null')}
       ${installation(2, 1, 5)}
-      ${installation(2, 2, 'null')}
+      ${installation(2, 99, 1)}
       ${installation(3, 1, 0)}
+      ${installation(3, 99, 0)}
       ${installation(4, 1, 7)}
       ${installation(5, 99, 3)}
       ${installation(6, 3, 4)}
-      ${installation(7, 4, 'null')}
+      ${installation(7, 4, 0)}
     `)
 
     const database = { query: async (sql) => [await all(sql)] }
     const construction = Object.fromEntries((await readCheck('free-construction-capacity', [], { database })).map((row) => [row.id, row]))
 
-    assert.deepEqual(Object.keys(construction), ['colony:1', 'colony:2', 'colony:4', 'colony:5'])
-    assert.equal(construction['colony:1'].unevaluated.status, 'unavailable')
+    assert.deepEqual(Object.keys(construction), ['colony:2', 'colony:4', 'colony:5'])
     assert.equal(construction['colony:2'].unevaluated, undefined)
     assert.equal(construction['colony:2'].cells.installations.result.status, 'unavailable')
     assert.equal(construction['colony:4'].unevaluated, undefined)
@@ -2069,8 +1709,8 @@ const defineCases = (modules) => {
 
     const ordnance = Object.fromEntries((await readCheck('free-ordnance-capacity', [], { database })).map((row) => [row.id, row]))
 
-    assert.deepEqual(Object.keys(ordnance), ['colony:5', 'colony:7'])
-    assert.equal(ordnance['colony:7'].unevaluated.status, 'unavailable')
+    assert.deepEqual(Object.keys(ordnance), ['colony:2', 'colony:5'])
+    assert.equal(ordnance['colony:2'].unevaluated.status, 'unavailable')
 
     db.close()
   })

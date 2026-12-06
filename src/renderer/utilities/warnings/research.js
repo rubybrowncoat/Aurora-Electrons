@@ -10,7 +10,6 @@ import { QUARTER, allOf, anyOf, amount, bandOf, bandWords, checksOf, colonyText,
 export const group = { key: 'research', title: 'Research', summary: 'Review idle labs, dead or forgotten projects and scientists working outside their field.' }
 
 const LAB_INSTALLATIONS = 'the amount or the type of a research installation of the colony'
-const PAUSED = 'whether the project is paused'
 const ASSIGNED_LABS = 'the labs assigned to the project'
 
 // Research and administration counts must be nonnegative whole numbers within Int32; unsupported saved counts remain unavailable.
@@ -39,11 +38,7 @@ const researchCapacity = async (ctx) => {
     } else if (decimal.positive(value)) {
       capacity.Known += 1
 
-      if (isKnownNumber(installation.Amount)) {
-        capacity.Labs = decimal.add(capacity.Labs, decimal.multiply(decimal.fromDouble(installation.Amount), value))
-      } else {
-        capacity.LabGaps += 1
-      }
+      capacity.Labs = decimal.add(capacity.Labs, decimal.multiply(decimal.fromDouble(installation.Amount), value))
     }
 
     capacities.set(installation.PopID, capacity)
@@ -61,10 +56,10 @@ const researchCapacity = async (ctx) => {
   return capacities
 }
 
-// Missing installation lines can change a zero known whole capacity, but cannot erase a proven whole lab. A missing pause or assignment flag likewise remains unknown only while it can change the predicate.
+// Missing installation lines can change a zero known whole capacity, but cannot erase a proven whole lab.
 const hasLabs = (project) => project.Labs > 0 ? 1 : project.LabGaps > 0 ? null : 0
-const DEAD = (project) => allOf(isKnownNumber(project.Pause) ? project.Pause === 0 : null, hasLabs(project) === null ? null : hasLabs(project) === 0)
-const STALLED = (project) => anyOf(isKnownNumber(project.Pause) ? project.Pause !== 0 : null, allOf(hasLabs(project), isKnownNumber(project.Facilities) ? project.Facilities === 0 : null))
+const DEAD = (project) => allOf(project.Pause === 0, hasLabs(project) === null ? null : hasLabs(project) === 0)
+const STALLED = (project) => anyOf(project.Pause !== 0, allOf(hasLabs(project), isKnownNumber(project.Facilities) ? project.Facilities === 0 : null))
 
 // Read operands before deciding the project condition: filtering a binary SQL capacity first can discard the very row whose exact decimal total reaches a whole lab.
 const researchProjects = async (ctx, condition) => {
@@ -97,7 +92,7 @@ const NO_RESEARCH_SETTING = 'the race\'s No Research Projects setting'
 
 const noResearchOf = async (ctx) => (await loadNoResearchProjects(ctx.database, ctx)).value
 
-// The colony's effective whole research facilities: a dash while an installation's type or amount is not stored.
+// The colony's effective whole research facilities: a dash while an installation's type or effective capacity is unknown.
 const labsCell = (ctx, project) => figure(ctx, project.LabGaps > 0 ? null : project.Labs, LAB_INSTALLATIONS)
 
 export const checks = checksOf([
@@ -131,7 +126,7 @@ export const checks = checksOf([
 
       const { GameID, RaceID } = ctx
 
-      const candidates = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Race.NPR, FCT_Race.SpecialNPRID, case when VIR_PopulationResearch.Gaps > 0 then null else coalesce(VIR_PopulationResearch.Facilities, 0) end as OccupiedFacilities, ${COLONY_COLUMNS} from FCT_Population left join FCT_Race on FCT_Race.GameID = FCT_Population.GameID and FCT_Race.RaceID = ${RaceID} ${COLONY_JOINS} left join (select FCT_ResearchProject.PopulationID, SUM(FCT_ResearchProject.Facilities) as Facilities, sum(case when FCT_ResearchProject.Facilities is null then 1 else 0 end) as Gaps from FCT_ResearchProject where FCT_ResearchProject.GameID = ${GameID} and FCT_ResearchProject.RaceID = ${RaceID} group by FCT_ResearchProject.PopulationID) as VIR_PopulationResearch on FCT_Population.PopulationID = VIR_PopulationResearch.PopulationID where FCT_Population.GameID = ${GameID} and (FCT_Population.RaceID = ${RaceID} or FCT_Population.RaceID is null) order by FCT_Population.PopulationID`)
+      const candidates = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Race.NPR, FCT_Race.SpecialNPRID, coalesce(VIR_PopulationResearch.Facilities, 0) as OccupiedFacilities, ${COLONY_COLUMNS} from FCT_Population left join FCT_Race on FCT_Race.GameID = FCT_Population.GameID and FCT_Race.RaceID = ${RaceID} ${COLONY_JOINS} left join (select FCT_ResearchProject.PopulationID, SUM(FCT_ResearchProject.Facilities) as Facilities from FCT_ResearchProject where FCT_ResearchProject.GameID = ${GameID} and FCT_ResearchProject.RaceID = ${RaceID} group by FCT_ResearchProject.PopulationID) as VIR_PopulationResearch on FCT_Population.PopulationID = VIR_PopulationResearch.PopulationID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopulationID`)
       const capacities = await researchCapacity(ctx)
       const populations = []
 
@@ -163,7 +158,7 @@ export const checks = checksOf([
             const availableRoom = isCount(admin) && isCount(project.Facilities) ? Math.max(0, admin - project.Facilities) : null
 
             if (availableRoom !== 0) {
-              if (!isKnownNumber(project.AssignNew) || availableRoom === null) {
+              if (availableRoom === null) {
                 room.gaps = true
               } else {
                 room.known += availableRoom
@@ -202,7 +197,7 @@ export const checks = checksOf([
           ...(population.RaceMatches === null ? ['the colony race'] : []),
           ...(population.Known > 0 || !(population.TypeGaps > 0) ? [] : ['the type of an installation of the colony']),
           ...(isKnownNumber(population.AvailableFacilities) ? [] : ['the amount of a research facility of the colony']),
-          ...(isKnownNumber(population.OccupiedFacilities) ? [] : [population.AllocationGaps ? 'the automatic-assignment setting or scientist administration limit of a research project' : 'the labs assigned to a research project of the colony']),
+          ...(isKnownNumber(population.OccupiedFacilities) ? [] : [population.AllocationGaps ? 'the scientist administration limit of a research project' : 'the labs assigned to a research project of the colony']),
           ...(population.ProcessingGaps ? ['the colony\'s surface or orbital population, or the race\'s research-processing status', ...population.PopulationMissing] : []),
           ...(exempt === null ? [NO_RESEARCH_SETTING] : []),
         ],
@@ -211,7 +206,7 @@ export const checks = checksOf([
           cells: {
             colony: colonyText(population),
             labs: figure(ctx, population.AvailableFacilities, 'the amount of a research facility of the colony'),
-            used: figure(ctx, population.OccupiedFacilities, population.AllocationGaps ? 'the automatic-assignment setting or scientist administration limit of a research project' : 'the labs assigned to a research project of the colony'),
+            used: figure(ctx, population.OccupiedFacilities, population.AllocationGaps ? 'the scientist administration limit of a research project' : 'the labs assigned to a research project of the colony'),
           },
           link: linkTo.techTree(),
           signature: signatureOf(bandOf(isKnownNumber(population.AvailableFacilities) && isKnownNumber(population.OccupiedFacilities) && population.AvailableFacilities > 0 ? (population.AvailableFacilities - population.OccupiedFacilities) / population.AvailableFacilities : null, [QUARTER])),
@@ -230,7 +225,7 @@ export const checks = checksOf([
       verification: 'confirmed',
       versions: ['3.3.x'],
       structure: ['whether the project is paused and its assigned labs', 'the amount and research value of the colony\'s installations'],
-      note: 'Research is processed only with a positive whole weighted sum of installation amounts times their research value; fractional capacity below one supplies no whole facility. A nonpaused project at a colony with zero whole capacity cannot advance with that capacity, regardless of its assigned labs. Missing paused flags or installation data that could change the zero-capacity verdict are listed apart, as not evaluated. A race whose No Research Projects setting is on is not checked, and a project of a race whose setting is not stored is listed apart, as not evaluated.',
+      note: 'Research is processed only with a positive whole weighted sum of installation amounts times their research value; fractional capacity below one supplies no whole facility. A nonpaused project at a colony with zero whole capacity cannot advance with that capacity, regardless of its assigned labs. Missing installation data that could change the zero-capacity verdict are listed apart, as not evaluated. A race whose No Research Projects setting is on is not checked, and a project of a race whose setting is not stored is listed apart, as not evaluated.',
     },
     columns: [
       { key: 'colony', text: 'Colony' },
@@ -249,7 +244,7 @@ export const checks = checksOf([
 
       return verdictRows(ctx, projects, {
         verdict: (project) => allOf(project.Verdict, exempt === null ? null : 1),
-        missing: (project) => [...lacking(project, { Pause: PAUSED }), ...(project.Labs > 0 || !(project.LabGaps > 0) ? [] : [LAB_INSTALLATIONS]), ...(exempt === null ? [NO_RESEARCH_SETTING] : [])],
+        missing: (project) => [...(project.Labs > 0 || !(project.LabGaps > 0) ? [] : [LAB_INSTALLATIONS]), ...(exempt === null ? [NO_RESEARCH_SETTING] : [])],
         build: (project) => projectRow(project, { labs: labsCell(ctx, project), assigned: figure(ctx, project.Facilities, ASSIGNED_LABS) }),
       })
     },
@@ -279,11 +274,11 @@ export const checks = checksOf([
       const projects = await researchProjects(ctx, STALLED)
 
       return verdictRows(ctx, projects, {
-        missing: (project) => [...lacking(project, { Pause: PAUSED, Facilities: ASSIGNED_LABS }), ...(project.Labs > 0 || !(project.LabGaps > 0) ? [] : [LAB_INSTALLATIONS])],
+        missing: (project) => [...lacking(project, { Facilities: ASSIGNED_LABS }), ...(project.Labs > 0 || !(project.LabGaps > 0) ? [] : [LAB_INSTALLATIONS])],
         build: (project) => projectRow(project, {
-          status: project.Pause === null ? unknownCell(ctx, [PAUSED]) : project.Pause ? 'Paused' : 'No labs assigned',
+          status: project.Pause ? 'Paused' : 'No labs assigned',
           assigned: figure(ctx, project.Facilities, ASSIGNED_LABS),
-        }, signatureOf(isKnownNumber(project.Pause) ? (project.Pause ? 'paused' : 'unassigned') : null)),
+        }, signatureOf(project.Pause ? 'paused' : 'unassigned')),
       })
     },
   },
@@ -296,7 +291,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_ShipDesignComponents.Prototype', 'FCT_ResearchProject', 'FCT_ResearchQueue', 'FCT_IndustrialProjects.ProductionType, ProductionID'],
-      note: 'A presence check on stored rows: a component marked for research with no research project, no queue entry and no Engineering Project of the race. The game offers a component marked for research to an Engineering Project of any race, and completing that project researches the component and clears the mark, so such a project develops it as a research project would. A component whose research mark is not stored is listed apart, as not evaluated.',
+      note: 'A presence check on stored rows: a component marked for research with no research project, no queue entry and no Engineering Project of the race. The game offers a component marked for research to an Engineering Project of any race, and completing that project researches the component and clears the mark, so such a project develops it as a research project would.',
     },
     columns: [
       { key: 'component', text: 'Component' },
@@ -308,7 +303,6 @@ export const checks = checksOf([
       const components = await rowsOf(ctx, `select FCT_ShipDesignComponents.SDComponentID, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.Prototype, (FCT_ShipDesignComponents.Prototype = 3) as Verdict, DIM_ComponentType.TypeDescription from FCT_RaceTech inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_RaceTech.TechID left join DIM_ComponentType on DIM_ComponentType.ComponentTypeID = FCT_ShipDesignComponents.ComponentTypeID where FCT_RaceTech.GameID = ${GameID} and FCT_RaceTech.RaceID = ${RaceID} and (FCT_ShipDesignComponents.Prototype = 3) is not 0 and not exists (select 1 from FCT_ResearchProject where FCT_ResearchProject.TechID = FCT_RaceTech.TechID and FCT_ResearchProject.RaceID = FCT_RaceTech.RaceID and FCT_ResearchProject.GameID = FCT_RaceTech.GameID) and not exists (select 1 from FCT_ResearchQueue inner join FCT_Population on FCT_Population.PopulationID = FCT_ResearchQueue.PopulationID where FCT_ResearchQueue.TechSystemID = FCT_RaceTech.TechID and FCT_ResearchQueue.GameID = FCT_RaceTech.GameID and FCT_Population.RaceID = FCT_RaceTech.RaceID) and not exists (select 1 from FCT_IndustrialProjects where FCT_IndustrialProjects.ProductionType = ${PRODUCTION_TYPE.ENGINEERING_PROJECTS} and FCT_IndustrialProjects.ProductionID = FCT_RaceTech.TechID and FCT_IndustrialProjects.GameID = FCT_RaceTech.GameID and FCT_IndustrialProjects.RaceID = FCT_RaceTech.RaceID and ${loadedProject()}) order by FCT_ShipDesignComponents.Name`)
 
       return verdictRows(ctx, components, {
-        missing: (component) => lacking(component, { Prototype: 'whether the component is marked for research' }),
         build: (component) => ({
           id: `component:${component.SDComponentID}`,
           cells: {

@@ -467,13 +467,13 @@ const MAP_SYSTEMS = [[9, 'Alpha'], [80, 'Beta'], [50, 'Sol'], [7, 'Dark']].map((
 const mapView = (ctx, data = {}) => {
   globalThis.__appearance = ctx.appearance
 
-  return instantiate(ctx.pages.map, { $store: { getters: { StartYear: 2050, GameTime: 12345, racePrefix: null, config: { get: (_key, fallback) => fallback } }, state: { history: { revision: 0 } } }, GameID: GAME, RaceID: RACE, data: { loadErrors: {}, systems: MAP_SYSTEMS, jumpPoints: [], sectors: [], aliens: [], features: Object.fromEntries(MAP_SYSTEMS.map((system) => [String(system.SystemID), NO_FEATURES])), habitability: null, formulaVersion: null, hierarchy: 'restrained', layer: 'geological', borders: 'none', activateSnackbar: () => {}, ...data } })
+  return instantiate(ctx.pages.map, { $store: { getters: { StartYear: 2050, GameTime: 12345, racePrefix: null, config: { get: (_key, fallback) => fallback } }, state: { history: { revision: 0 } } }, GameID: GAME, RaceID: RACE, data: { loadErrors: { groundFormations: null }, systems: MAP_SYSTEMS, jumpPoints: [], sectors: [], aliens: [], features: Object.fromEntries(MAP_SYSTEMS.map((system) => [String(system.SystemID), NO_FEATURES])), habitability: null, hierarchy: 'restrained', layer: 'geological', borders: 'none', activateSnackbar: () => {}, ...data } })
 }
 
 const marked = (vm) => vm.systemRows.filter((row) => vm.glyphsOf(row).some((glyph) => glyph.name === 'remote')).map((row) => row.SystemID).sort((a, b) => a - b)
 
 pageAdd('page-map-mark', 'the map marks the systems that hold remote formations of the selected roles, once each, only while the mark is on, and a marked system keeps its name at full strength', (ctx) => {
-  const on = mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.supportedConstructed, remoteRoles: ALL_ROLES })
+  const on = mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.constructed, remoteRoles: ALL_ROLES })
 
   assert.deepEqual(marked(on), [9, 80])
   assert.deepEqual(Object.keys(on.remoteBySystem).sort(), ['80', '9'])
@@ -483,13 +483,12 @@ pageAdd('page-map-mark', 'the map marks the systems that hold remote formations 
   const glyph = on.marksLegend.find((item) => item.kind === 'glyph' && item.path === on.glyphStyles.remote.path && item.color === on.glyphStyles.remote.color)
 
   assert.ok((glyph?.label.match(/\d+/g) || []).map(Number).includes(2), 'the remote glyph counts two marked systems')
-  assert.deepEqual(marked(mapView(ctx, { marks: [], groundFormations: ctx.models.supportedConstructed, remoteRoles: ALL_ROLES })), [])
-  assert.deepEqual(marked(mapView(ctx, { marks: ['remote'], groundFormations: { supported: false, missing: ['FCT_GroundUnitFormation'] }, remoteRoles: ALL_ROLES })), [])
+  assert.deepEqual(marked(mapView(ctx, { marks: [], groundFormations: ctx.models.constructed, remoteRoles: ALL_ROLES })), [])
   assert.deepEqual(marked(mapView(ctx, { marks: ['remote'], groundFormations: null, remoteRoles: ALL_ROLES })), [])
 })
 
 pageAdd('page-map-roles', 'the role filter of the map narrows the marked systems to those with formations of the selected roles', (ctx) => {
-  const at = (remoteRoles) => marked(mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.supportedConstructed, remoteRoles }))
+  const at = (remoteRoles) => marked(mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.constructed, remoteRoles }))
 
   assert.deepEqual(at(['geo']), [9])
   assert.deepEqual(at(['xeno']), [9])
@@ -535,7 +534,7 @@ pageAdd('page-map-read', 'the map reads the ground formations only while the mar
 pageAdd('page-map-panel', 'the panel of a marked system states its remote formations and opens them in the table, and an unmarked one says nothing', (ctx) => {
   const pushed = []
   const panel = (id, remoteRoles = ALL_ROLES) => {
-    const vm = mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.supportedConstructed, remoteRoles, hops: {}, groupOf: {}, $router: { push: (location) => pushed.push(location) } })
+    const vm = mapView(ctx, { marks: ['remote'], groundFormations: ctx.models.constructed, remoteRoles, hops: {}, groupOf: {}, $router: { push: (location) => pushed.push(location) } })
 
     vm.panelSystem = vm.rowById[String(id)]
     vm.count = fixtureCount
@@ -551,7 +550,7 @@ pageAdd('page-map-panel', 'the panel of a marked system states its remote format
   assert.equal(panel(9, ['other']), undefined)
 })
 
-const surveyView = (ctx, data = {}) => instantiate(ctx.pages.survey, { $store: { getters: {}, state: {} }, data: { loadErrors: {}, formations: ctx.models.supportedConstructed, remoteRoles: ALL_ROLES, remoteOnly: false, formationSystem: null, ...data } })
+const surveyView = (ctx, data = {}) => instantiate(ctx.pages.survey, { $store: { getters: {}, state: {} }, data: { loadErrors: {}, formations: ctx.models.constructed, remoteRoles: ALL_ROLES, remoteOnly: false, formationSystem: null, ...data } })
 
 pageAdd('page-survey-table', 'the table lists the rows the roles, the remote switch and a system select, and its totals are those of the rows', (ctx) => {
   const listed = (data) => ids(surveyView(ctx, data).formationList).sort((a, b) => a - b)
@@ -562,8 +561,8 @@ pageAdd('page-survey-table', 'the table lists the rows the roles, the remote swi
   assert.deepEqual(listed({ remoteRoles: [] }), [])
   assert.deepEqual(listed({ formationSystem: 9 }), [3, 4, 5, 11])
   assert.deepEqual(listed({ formationSystem: 9, remoteRoles: ['xeno'] }), [3, 4])
-  assert.deepEqual(surveyView(ctx, { remoteOnly: true }).formationTotals, ctx.mod.rowTotals(ctx.models.supportedConstructed, { remoteOnly: true }))
-  assert.deepEqual(surveyView(ctx, { formations: { supported: false, missing: ['FCT_GroundUnitFormation'] } }).formationList, [])
+  assert.deepEqual(surveyView(ctx, { remoteOnly: true }).formationTotals, ctx.mod.rowTotals(ctx.models.constructed, { remoteOnly: true }))
+  assert.deepEqual(surveyView(ctx, { formations: null }).formationList, [])
 })
 
 // The handler the Ground formations table binds to a click on a row, as the page's template gives it, run with `vm` as the template's scope: a method's name or a function written in place is the handler, and any other statement runs with the event as Vue 2 runs it. The table is the one whose items, as its compiled binding evaluates them on the page, are the formations the page lists, however the binding is written.
@@ -727,7 +726,6 @@ const main = async () => {
   const loaded = await loadUtilities(['remote-formations', 'ground-formations', 'deep-links'], { stubs: { dayjs: real('dayjs'), 'dayjs/plugin/utc.js': real('dayjs/plugin/utc.js'), romanum: 'export default { toNumeral: String }' } })
   const ground = loaded['ground-formations']
   const models = { constructed: ground.buildGroundFormations(frozen(constructedRows()), { GameID: GAME, RaceID: RACE }) }
-  models.supportedConstructed = { supported: true, ...models.constructed }
   const saves = []
 
   for (const fixture of FIXTURES) {

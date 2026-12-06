@@ -112,7 +112,7 @@ const all = (database, sql, parameters = []) => new Promise((resolve, reject) =>
 const loadApp = async () => {
   const { logistics, minerals, crew, 'naval-admins': navalAdmins, provenance: registry, 'design-rules': designRules, 'fuel-donors': fuelDonors, capabilities } = await loadUtilities(['logistics', 'minerals', 'crew', 'naval-admins', 'provenance', 'design-rules', 'fuel-donors', 'capabilities'])
 
-  return { ...logistics, crewFraction: crew.crewFraction, navalAdminChainBonus: minerals.navalAdminChainBonus, loadNavalAdmins: navalAdmins.loadNavalAdmins, registry, roundHalfEven: designRules.roundHalfEven, fuelDonors, loadFormulaVersion: capabilities.loadFormulaVersion, LINE_SIGNATURE: capabilities.LINE_SIGNATURE, STATED_FORMULA_VERSION: capabilities.STATED_FORMULA_VERSION }
+  return { ...logistics, crewFraction: crew.crewFraction, navalAdminChainBonus: minerals.navalAdminChainBonus, loadNavalAdmins: navalAdmins.loadNavalAdmins, registry, roundHalfEven: designRules.roundHalfEven, fuelDonors, STATED_FORMULA_VERSION: capabilities.STATED_FORMULA_VERSION }
 }
 
 // The page's own harvesters query, read from its source so the check compares what the page runs, not a copy of it.
@@ -250,7 +250,6 @@ const loadWorld = async (database, raceId, app) => {
 
   const parameters = { ':game': race.GameID, ':race': race.RaceID }
   const [game] = await query(database, 'select GameID, GameName, GameTime, LastGrowthTime, MinConstructionPeriod from FCT_Game where GameID = :game', { ':game': race.GameID })
-  const formulaVersion = await app.loadFormulaVersion({ query: (sql) => all(database, sql).then((rows) => [rows]) })
   const [tech] = await query(database, 'select max(FCT_TechSystem.AdditionalInfo) as Rate, count(*) as Techs from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = :game and FCT_RaceTech.RaceID = :race and FCT_TechSystem.TechTypeID = ' + FUEL_RACIAL_RATE_TECH_TYPE, parameters)
   const components = await query(database, 'select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.ComponentValue from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.GameID = :game and FCT_ClassComponent.ClassID in (select ShipClassID from FCT_ShipClass where GameID = :game and RaceID = :race) and FCT_ShipDesignComponents.ComponentTypeID in (' + HARVESTER_TYPE + ', ' + FUEL_STORAGE_TYPE + ')', parameters)
   const classes = new Map((await query(database, 'select ShipClassID, ClassName, Crew, Harvesters, FuelCapacity from FCT_ShipClass where GameID = :game and RaceID = :race', parameters)).map((row) => [row.ShipClassID, { ...row, harvesterRows: [], tankRows: [] }]))
@@ -279,7 +278,7 @@ const loadWorld = async (database, raceId, app) => {
   const admins = await app.loadNavalAdmins({ query: (sql) => all(database, sql).then((rows) => [rows]) }, { GameID: race.GameID, RaceID: race.RaceID, bonusId: MINING_BONUS, share: 'Industrial' })
   const rootAdmin = Object.values(admins).find((admin) => !admin.ParentCommandID) || null
 
-  return { race, game, formulaVersion, tech, classes, ships: harvesterShips, damaged, commanders, bodies, bodyTypes, deposits, surveyed, admins, rootAdmin, pageRows: new Map() }
+  return { race, game, tech, classes, ships: harvesterShips, damaged, commanders, bodies, bodyTypes, deposits, surveyed, admins, rootAdmin, pageRows: new Map() }
 }
 
 // The page's rows for the race: the query of logistics.vue run on the save.
@@ -327,14 +326,7 @@ const readShip = (world, ship, app) => {
 }
 
 // The page's report as logistics.vue builds it: harvesterReport over every row of the page's query, for `years`. Its rows by ShipID.
-const pageReport = (world, app, years) => new Map(app.harvesterReport([...world.pageRows.values()], { admins: world.admins, horizon: years, version: world.formulaVersion }).rows.map((row) => [row.ShipID, row]))
-
-// The status a result of a rule carries for a version, written from the registry: the rule's own verification where the version is one it is registered for, an estimate otherwise (the helpers' `statusFor`, read independently of them).
-const statusFor = (app, ruleId, version) => {
-  const rule = app.registry.getRule(ruleId)
-
-  return version !== null && rule.versions.includes(version) ? rule.verification : 'estimated'
-}
+const pageReport = (world, app, years) => new Map(app.harvesterReport([...world.pageRows.values()], { admins: world.admins, horizon: years }).rows.map((row) => [row.ShipID, row]))
 
 // What the page shows of one ship, in the rule's three states: it works, it does not, or the output is unknown (an unsurveyed body, or a missing module or tank count).
 const pageState = (page) => (page.unknown ? 'unknown' : page.limit === null ? 'idle' : 'works')
@@ -375,13 +367,12 @@ const reconcileShips = (world, read, app, reports, years) => {
     reports.body.compare(rowId, 'body', row.SystemBodyID || 0, state.body ? state.body.SystemBodyID : 0, 'exact')
     reports.status.compare(rowId, 'harvesting state', pageState(row), ruleState(state), 'exact')
 
-    // The version the helpers were given is the one the capability loader states for the save: a result the page makes carries the status the registry gives that version (an unavailable result states no version).
     if (row.rate.status !== 'unavailable') {
-      reports.version.compare(rowId, 'status of the rate', row.rate.status, statusFor(app, 'logistics.harvesterOutput', world.formulaVersion), 'exact')
+      reports.verification.compare(rowId, 'status of the rate', row.rate.status, app.registry.getRule('logistics.harvesterOutput').verification, 'exact')
     }
 
     if (row.obtainable.status !== 'unavailable') {
-      reports.version.compare(rowId, 'status of the obtainable fuel', row.obtainable.status, statusFor(app, 'logistics.harvesterObtainable', world.formulaVersion), 'exact')
+      reports.verification.compare(rowId, 'status of the obtainable fuel', row.obtainable.status, app.registry.getRule('logistics.harvesterObtainable').verification, 'exact')
     }
 
     // The rate is compared wherever the race can see the deposit, tanks full or not; the unconstrained figure is the rate the harvester works at.
@@ -441,52 +432,19 @@ const checkStoredInputs = (world, app) => {
   return [rate, classes, deposits, tanks]
 }
 
-// The formula version the save's schema stands for, written from the schema here and not through the loader: the stated version when every column of the line signature is in its table, none otherwise.
-const versionByColumns = async (database, app) => {
-  const present = await Promise.all(app.LINE_SIGNATURE.map(async (field) => {
-    const [table, column] = field.split('.')
-
-    return (await query(database, `select count(*) as n from pragma_table_info('${table}') where name = '${column}'`))[0].n === 1
-  }))
-
-  return present.every(Boolean) ? app.STATED_FORMULA_VERSION : null
-}
-
-// The formula version the page's own loader (`loadFormulaVersion`, utilities/capabilities.js) states for a schema made in memory that holds exactly `fields` ('Table.Column'): the read the Logistics page makes, over a save that is only its columns.
-const loadedVersion = async (app, fields) => {
-  const database = new sqlite3.Database(':memory:')
-  const tables = new Map()
-
-  for (const field of fields) {
-    const [table, column] = field.split('.')
-
-    tables.set(table, [...(tables.get(table) || []), column])
-  }
-
-  await new Promise((resolve, reject) => database.exec([...tables].map(([table, columns]) => `create table ${table} (${columns.join(', ')});`).join(' '), (error) => (error ? reject(error) : resolve())))
-
-  try {
-    return await app.loadFormulaVersion({ query: (sql) => all(database, sql).then((rows) => [rows]) })
-  } finally {
-    await new Promise((resolve) => database.close(resolve))
-  }
-}
-
 // Worked cases on synthetic in-memory rows, labelled as such: each has its expected value written out by hand and must hold, or the check fails. Where the page's helper gives a different answer for the same case, `page` records it (a known gap, not a failure).
-const workedCases = async (app) => {
+const workedCases = (app) => {
   const cases = []
-  // The version the page's rules are registered for: the in-memory cases below are worked under it, as under a save the rules hold for.
-  const ruleVersion = app.registry.getRule('logistics.harvesterOutput').versions[0]
   const add = (name, actual, expected, kind = 'exact') => cases.push({ name, actual, expected, kind })
   const base = { modules: 10, fuel: 0, capacity: 1000000, perYear: 400000, depositTons: 1000 }
   const step = (overrides, years = 1) => harvestStep({ ...base, ...overrides }, years)
   const potential = (overrides) => annualPotential({ modules: 10, rate: 40000, commander: 1, admin: 1, crew: 100, classCrew: 100, accessibility: 1, ...overrides })
   const row = (overrides) => ({ ClassCrew: 100, CurrentCrew: 100, Harvesters: 10, ClassHarvesters: 10, FuelProduction: 40000, MiningBonus: 1, SoriumAccessibility: 1, SoriumAmount: 1000, Surveyed: 1, SystemBodyID: 1, Fuel: 0, FuelCapacity: 1000000, ...overrides })
-  // The page's helpers on the same case: its basis and the step over `years` (with the version the rules are registered for unless given).
-  const page = (overrides, years = 1, version = ruleVersion) => {
-    const basis = app.harvesterBasis(row(overrides), { version })
+  // The page's helpers on the same case: its basis and the step over `years`.
+  const page = (overrides, years = 1) => {
+    const basis = app.harvesterBasis(row(overrides))
 
-    return { basis, taken: app.harvesterObtainable(basis, years, version) }
+    return { basis, taken: app.harvesterObtainable(basis, years) }
   }
   const root = { 1: { NavalAdminCommandID: 1, SystemID: 5, ParentCommandID: 0, BonusValue: 1.2, Share: 0.05, Eligible: true, Systems: new Set([5]) } }
 
@@ -535,26 +493,16 @@ const workedCases = async (app) => {
   add('page: not at a gas giant: 0 litres, the rate unknown', `${page({ SystemBodyID: null, Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).taken.litres} ${page({ SystemBodyID: null, Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).basis.perYear}`, '0 null')
   add('page: unknown tank capacity (damaged-capacity data missing): the step is unknown, the rate and the fuel in the tanks stay', `${page({ FuelCapacity: null }).taken.litres} ${page({ FuelCapacity: null }).basis.perYear} ${page({ FuelCapacity: null }).basis.room}`, 'null 400000 null')
   add('page: unknown module count: the rate and the step are unknown', `${page({ Harvesters: null }).basis.perYear} ${page({ Harvesters: null }).taken.litres}`, 'null null')
-  add('page: a result is confirmed for a version the rule is registered for and estimated for none', `${page({}).basis.rate.status} ${page({}, 1, null).basis.rate.status} ${page({}).taken.result.status} ${page({}, 1, null).taken.result.status}`, 'confirmed estimated confirmed estimated')
-  add('page: the version the capability loader states for a save of the line gives the status the registry gives it', `${page({}, 1, app.STATED_FORMULA_VERSION).basis.rate.status} ${page({}, 1, app.STATED_FORMULA_VERSION).taken.result.status}`, `${statusFor(app, 'logistics.harvesterOutput', app.STATED_FORMULA_VERSION)} ${statusFor(app, 'logistics.harvesterObtainable', app.STATED_FORMULA_VERSION)}`)
-  add('rules: both harvester rules are registered for the version the capability loader states for a save of the line', ['logistics.harvesterOutput', 'logistics.harvesterObtainable'].map((id) => app.registry.getRule(id).versions.join()).join(' '), `${app.STATED_FORMULA_VERSION} ${app.STATED_FORMULA_VERSION}`)
+  add('page: the rate and obtainable fuel carry their registered statuses', `${page({}).basis.rate.status} ${page({}).taken.result.status}`, `${app.registry.getRule('logistics.harvesterOutput').verification} ${app.registry.getRule('logistics.harvesterObtainable').verification}`)
+  add('rules: both harvester rules are registered for the stated formula line', ['logistics.harvesterOutput', 'logistics.harvesterObtainable'].map((id) => app.registry.getRule(id).versions.join()).join(' '), `${app.STATED_FORMULA_VERSION} ${app.STATED_FORMULA_VERSION}`)
   add('page: a fleet with no command takes the root command: 1.01', app.harvesterAdminBonus(root, { SystemID: 5, NavalAdminCommandID: 0 }), 1.01, 'decimal')
   add('page: a fleet out of the root command\'s range: 1', app.harvesterAdminBonus(root, { SystemID: 6, NavalAdminCommandID: 0 }), 1)
 
   // A deposit of 0.75 t (1,500 L) shared by two ships that would each fill 400,000 L: the body's total is the deposit, not twice it.
-  const shared = app.harvesterReport([row({ ShipID: 1, SoriumAmount: 0.75 }), row({ ShipID: 2, SoriumAmount: 0.75 })], { admins: {}, horizon: 1, version: ruleVersion })
+  const shared = app.harvesterReport([row({ ShipID: 1, SoriumAmount: 0.75 }), row({ ShipID: 2, SoriumAmount: 0.75 })], { admins: {}, horizon: 1 })
 
   add('page: two ships over a 1,500 L deposit: the body gives 1,500 L, not 3,000 L', shared.litres, 1500)
   add('page: two ships over a deposit that cannot cover them: each is flagged', shared.rows.every((entry) => entry.overDeposit), true)
-
-  // The version the page is given comes from the seven columns of the line signature and from nothing else: the pair of game columns (AllowCMC, AncientRelics) a save of the earlier line also carries is no alternative oracle.
-  const pair = ['FCT_Game.AllowCMC', 'FCT_Game.AncientRelics']
-  const signature = [...app.LINE_SIGNATURE]
-
-  add('version: a save with the seven columns of the line signature states the stated version', await loadedVersion(app, [...pair, ...signature]), app.STATED_FORMULA_VERSION)
-  add('version: a save with the old pair of columns and none of the seven (a save from before 3.0) states none', await loadedVersion(app, pair), null)
-  add('version: a save lacking any one of the seven, the old pair present, states none, whichever column it lacks', (await Promise.all(signature.map((missing) => loadedVersion(app, [...pair, ...signature.filter((field) => field !== missing)])))).every((version) => version === null), true)
-  add('version: the seven columns without the old pair still state the stated version', await loadedVersion(app, signature), app.STATED_FORMULA_VERSION)
 
   return cases
 }
@@ -722,7 +670,7 @@ const checkFuelService = async (database, world, app) => {
   const known = tankers.filter((row) => row.fuel !== null)
   // The sum of the fuel the save states: 0 with no counted tanker, unknown when counted tankers exist and none states any.
   const tankerSum = tankers.length === 0 ? 0 : known.length ? known.reduce((sum, row) => sum + row.fuel, 0) : null
-  const donorReport = app.fuelDonors.tankerReport(rows, { version: world.formulaVersion })
+  const donorReport = app.fuelDonors.tankerReport(rows)
 
   report.compare({ id: 'all', name: 'every tanker' }, 'the tanker total against the sum of the fuel aboard', donorReport.totals.stored.value, tankerSum, kindOf(donorReport.totals.stored.value, tankerSum))
   report.compare({ id: 'all', name: 'every tanker' }, 'the number of counted tankers', donorReport.totals.ships, tankers.length, 'exact')
@@ -765,10 +713,10 @@ const PLANT_STUBS = {
   'lodash/partition': 'export default (list, test) => list.reduce((parts, item) => { parts[test(item) ? 0 : 1].push(item); return parts }, [[], []])',
 }
 const PLANT_THEME = 'export const chartTheme = () => ({ categorical: [], ink: "", inkMuted: "", primary: "" }); export const withAlpha = (color) => color; export const patternImage = () => null; export const seriesIdentity = () => null'
-const PLANT_STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null, 'capabilities/result': {}, config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
+const PLANT_STORE = { getters: { config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
 // The page's reads the harvester figures and the fuel balance rest on, and the inputs that are in.
-const PLANT_READS = ['formulaVersion', 'colonies', 'populationProductionModifiers', 'navalAdmins', 'harvesters', 'harvesterFleets']
-const PLANT_LOADED = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'formulaVersion', 'harvesterFleets', 'noOverhauls']
+const PLANT_READS = ['colonies', 'populationProductionModifiers', 'navalAdmins', 'harvesters', 'harvesterFleets']
+const PLANT_LOADED = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'harvesterFleets', 'noOverhauls']
 
 let fixtureBytes = null
 
@@ -784,9 +732,9 @@ const fixtureCopy = () => {
 // The copy as the sqlite3 handle the rule's readers above take (`all(database, sql, parameters, callback)`).
 const sqlite3Like = (database) => ({ all: (sql, parameters, callback) => { try { callback(null, database.query(sql).all(...(Array.isArray(parameters) ? parameters : [parameters]))) } catch (error) { callback(error) } } })
 
-// The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued, a standing and a conditional order; a Sorium amount of the body in tonnes; a column of FCT_Ship dropped.
+// The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued, a standing and a conditional order; a Sorium amount of the body in tonnes.
 const plantDrain = (database, changes = {}) => {
-  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, drop: null, ...changes }
+  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, ...changes }
   const one = (sql) => {
     const row = database.query(sql).get()
 
@@ -844,10 +792,6 @@ const plantDrain = (database, changes = {}) => {
 
   if (plan.sorium !== null) {
     run(`update FCT_MineralDeposit set Amount = ${plan.sorium} where SystemBodyID = ${body.SystemBodyID} and MaterialID = ${SORIUM}`)
-  }
-
-  if (plan.drop) {
-    run(`alter table FCT_Ship drop column ${plan.drop}`)
   }
 
   // The planted fleet's queued, standing and conditional orders as the copy holds them.
@@ -1172,19 +1116,15 @@ const PLANTED_CHECKS = [
     assert.ok(expected.full > expected.made, 'the oracle: the full rate is more than the fuel that fits')
     assert.ok(seen.totals.production !== null && close(seen.totals.production, seen.totals.refineries + expected.made), `the Made total is ${seen.totals.production}, expected the refineries ${seen.totals.refineries} and the fuel that fits ${expected.made}`)
   }],
-  ['missing-column', 'a save without FCT_Ship.RefuelStatus leaves every drain unknown, the harvester held to its own tanks, its drain marked, the Made total a minimum and the harvesters of unknown drain counted on the Fuel per year tile', async ({ texts, app, assert }) => {
-    const seen = await plantedCase(texts, app, { drop: 'RefuelStatus' })
-    const known = seen.rows.filter((row) => row.obtainableLitres !== null)
-    const tile = seen.vm.tiles.find((entry) => entry.hook === 'fuelPerYear')
-    const numbers = (String(tile && tile.note).match(/\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((token) => Number(token.replace(/['’,]/g, '')))
+  ['unknown-status', 'an unmapped refuel status holds the harvester to its own tanks and makes the Made total a minimum', async ({ texts, app, assert }) => {
+    const seen = await plantedCase(texts, app, { status: 99 })
 
-    assert.ok(seen.rows.every((row) => row.drain && row.drain.state === 'unknown'), 'every drain is unknown')
+    assert.equal(seen.row.drain.state, 'unknown')
     assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), `the year's fuel is ${seen.row.obtainableLitres}, expected ${ownTanksYear(seen.oracle)}`)
-    assert.equal(seen.totals.harvestersDrainUnknown, known.length, 'the balance counts every harvester with a figure as of unknown drain')
-    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'missing-column')
+    assert.equal(seen.totals.harvestersDrainUnknown, 1, 'the balance counts the harvester with an unmapped status')
+    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'unknown-status')
     assert.equal(seen.totals.productionAtLeast, true, 'the fuel made is a minimum')
     assert.equal(seen.balance[0].atLeast, true, 'the Made total is marked a minimum')
-    assert.ok(known.length > 1 && numbers.includes(known.length), `the tile's Made text gives the ${known.length} harvesters of unknown drain: ${numbers.join(' ')}`)
 
     const cell = drainCell(texts, seen)
 
@@ -1218,7 +1158,7 @@ const PLANTED_CHECKS = [
     // A working harvester whose deposit is not given, the rest known: the helper's own contract.
     const working = { ...logistics.harvesterBasis(row), depositLitres: null }
     const drain = { state: 'drained', pool: 1000000, rate: 30000, minimum: 0, cycleSeconds: 86400, recipients: [] }
-    const drained = logistics.harvesterObtainable(hidden, 1, null, drain)
+    const drained = logistics.harvesterObtainable(hidden, 1, drain)
     const undrained = logistics.harvesterObtainable(working, 1)
 
     assert.equal(hidden.idle, 'Tanks full', 'the case: full tanks, which a drain empties')
@@ -1420,8 +1360,7 @@ const PLANTED_FAULTS = [
   { name: 'a fleet of tankers with a status transfers too', target: 'donors', from: "holders.includes(null) ? unknown('fleet', 'fleet-unknown') : fail('fleet', 'only-tankers')", to: "holders.includes(null) ? unknown('fleet', 'fleet-unknown') : pass('fleet')", fails: ['only-tankers'] },
   { name: 'the Subfleet status serves every ship of the fleet', target: 'donors', from: 'allOf([!tanker, sameSubfleet])', to: 'allOf([!tanker])', fails: ['subfleet'] },
   { name: 'a low rate serves recipients of any size', target: 'donors', from: 'isNumber(ship.Size) ? ship.Size <= LOW_RATE_RECIPIENT_HS : null', to: 'true', fails: ['low-rate'] },
-  { name: 'a missing column is read as 0', target: 'donors', from: "(columns.has(name) ? `${table}.${name}` : 'null')", to: "(columns.has(name) ? `${table}.${name}` : '0')", fails: ['missing-column'] },
-  { name: 'a drain that cannot be decided counts as drained', target: 'donors', from: "const state = failed ? 'not' : undecidedGate ? 'unknown' : 'drained'", to: "const state = failed ? 'not' : 'drained'", fails: ['missing-column'] },
+  { name: 'a drain that cannot be decided counts as drained', target: 'donors', from: "const state = failed ? 'not' : undecidedGate ? 'unknown' : 'drained'", to: "const state = failed ? 'not' : 'drained'", fails: ['unknown-status'] },
   { name: 'a recipient\'s room is its whole tank', target: 'donors', from: 'Math.max(0, ship.FuelCapacity - ship.Fuel) : null', to: 'ship.FuelCapacity : null', fails: ['full-recipient'] },
   { name: 'the store\'s room is not counted', target: 'donors', from: '.reduce((sum, recipient) => sum + recipient.room, 0) : null', to: '.reduce((sum) => sum, 0) : null', fails: ['drained'] },
   { name: 'a drained harvester is held to its own room', target: 'util', from: "'transfer rate', basis.room + transfer]", to: "'transfer rate', basis.room]", fails: ['drained'] },
@@ -1431,12 +1370,11 @@ const PLANTED_FAULTS = [
   { name: 'the full rate is held to the tanks', target: 'util', from: 'body.full += basis.perYear * horizon', to: 'body.full += taken.litres', fails: ['full-rate'] },
   { name: 'the full rate is not held to the deposit', target: 'util', from: 'body.fullLitres = body.depositLitres === null ? body.full : Math.min(body.full, body.depositLitres)', to: 'body.fullLitres = body.full', fails: ['deposit'] },
   { name: 'the Made total adds the full rate', target: 'page', from: 'production: refineries === null || harvesters === null ? null : refineries + harvesters,', to: 'production: refineries === null || harvesters === null ? null : refineries + harvesters + this.harvesterYear.fullRate.knownLitres,', fails: ['full-rate'] },
-  { name: 'the balance reads the harvesters as never drained', target: 'page', from: 'horizon: 1, version: this.formulaVersion, drains: this.harvesterDrainMap })', to: 'horizon: 1, version: this.formulaVersion, drains: null })', fails: ['drained'] },
-  { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['missing-column'] },
-  { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['missing-column'] },
-  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['missing-column'] },
-  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['missing-column'] },
-  { name: 'the tile does not count the harvesters of unknown drain', target: 'page', from: "${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}", to: '', fails: ['missing-column'] },
+  { name: 'the balance reads the harvesters as never drained', target: 'page', from: 'horizon: 1, drains: this.harvesterDrainMap })', to: 'horizon: 1, drains: null })', fails: ['drained'] },
+  { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['unknown-status'] },
+  { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['unknown-status'] },
+  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['unknown-status'] },
+  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['unknown-status'] },
   { name: 'a working harvester with no deposit is held to 0', target: 'util', from: '  if (basis.depositLitres === null) {\n    return noDeposit()\n  }\n\n  const litres', to: '  const litres', fails: ['null-deposit'] },
   { name: 'a drained harvester with no deposit is held to 0', target: 'util', from: '    if (basis.depositLitres === null || basis.perYear === null) {\n      return noDeposit()\n    }\n\n    const transfer', to: '    const transfer', fails: ['null-deposit'] },
   { name: 'a rate of exactly 20,000 LPH is a low rate', target: 'donors', from: 'isNumber(rate) && rate > 0 && rate < LOW_RATE_LPH', to: 'isNumber(rate) && rate > 0 && rate <= LOW_RATE_LPH', fails: ['played-drain'] },
@@ -1536,7 +1474,7 @@ const main = async () => {
   world.pageRows = await loadPageRows(database, world).catch((error) => fail(`The page's harvesters query fails on this save: ${error.message}`))
   const read = world.ships.map((ship) => readShip(world, ship, app))
 
-  console.log(`${path.basename(options.save)}: race ${world.race.RaceID} "${world.race.RaceName}"${world.race.NPR ? ' (NPR)' : ''}, game ${world.game.GameID} "${world.game.GameName}", ${world.formulaVersion === null ? 'no formula version is stated for it (a column of the line signature is missing): the rules are unverified for it, treat every figure as an estimate' : `formula version ${world.formulaVersion}, as the Logistics page reads it (every column of the line signature is present)`}`)
+  console.log(`${path.basename(options.save)}: race ${world.race.RaceID} "${world.race.RaceName}"${world.race.NPR ? ' (NPR)' : ''}, game ${world.game.GameID} "${world.game.GameName}"`)
   console.log(`${read.length} harvester ships, ${read.reduce((sum, state) => sum + state.modules, 0)} undamaged modules (class totals ${read.reduce((sum, state) => sum + state.classModules, 0)}); by state: ${Object.entries(read.reduce((counts, state) => ({ ...counts, [state.status]: (counts[state.status] || 0) + 1 }), {})).map(([status, count]) => `${count} ${status}`).join(', ') || 'none'}`)
   console.log(`factors away from neutral, over the ${read.length} ships: Mining bonus above 1 on ${read.filter((state) => state.commander !== 1).length}, admin bonus above 1 on ${read.filter((state) => state.admin !== 1).length}, crew below the class crew on ${read.filter((state) => state.input.crew < state.input.classCrew).length}, accessibility below 1 on ${read.filter((state) => state.input.accessibility !== null && state.input.accessibility < 1).length}, damaged harvester modules on ${read.filter((state) => state.modules !== state.classModules).length}, damaged tanks on ${read.filter((state) => state.capacity !== state.shipClass.FuelCapacity).length}, racial rate above the base ${BASE_RACIAL_RATE} on ${read.filter((state) => state.input.rate !== BASE_RACIAL_RATE).length}`)
 
@@ -1555,10 +1493,9 @@ const main = async () => {
     status: new Report('harvesting state on the page', APP_RULES),
     output: new Report('annual rate on the page', APP_RULES),
     obtainable: new Report(`fuel that fits over ${options.years} yr on the page`, APP_RULES),
-    version: new Report('formula version on the page', [], 'the version the page\'s loader states, against the columns of the line signature read from the schema here, and the status each result carries for it'),
+    verification: new Report('registered status of the harvester results', APP_RULES),
   }
 
-  reports.version.compare({ id: world.game.GameID, name: path.basename(options.save) }, 'formula version', world.formulaVersion, await versionByColumns(database, app), 'exact')
   reconcileShips(world, read, app, reports, options.years)
   reports.fuelService = await checkFuelService(database, world, app).catch((error) => fail(`The fuel service read fails on this save: ${error.message}`))
 

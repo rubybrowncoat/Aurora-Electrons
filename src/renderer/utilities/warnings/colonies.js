@@ -2,18 +2,17 @@ import { linkTo, place } from '../deep-links'
 import { isKnownNumber, roundToDecimal } from '../math'
 import { deliveryVerdict } from '../mining-sites'
 import { assessRedeployment, assetText, unknownInputs } from '../mining-redeployment'
-import { QUARTER, amount, anyOf, bandOf, bandWords, bodyText, categoriesOf, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, lacking, levelTone, needInputs, needsCell, needsSignature, needWords, readMiningSites, readRedeploymentSites, rowsOf, signatureOf, unknownCell, verdictRows } from './common'
+import { QUARTER, amount, anyOf, bandOf, bandWords, bodyText, categoriesOf, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, levelTone, needInputs, needsCell, needsSignature, needWords, readMiningSites, readRedeploymentSites, rowsOf, signatureOf, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'colonies', title: 'Colonies', summary: 'Review colonies that are inefficient, stockpiling minerals or wasting their mines and terraformers.' }
 
 const POPULATION = 'the colony\'s population'
 const OUTPUT_PER_UNIT = 'the output per unit of an installation'
-const INSTALLATION_AMOUNT = 'the amount of an installation'
 
-const installationText = (item) => `${isKnownNumber(item.Amount) ? `${item.Amount}x` : 'An unknown number of'} ${item.Name || 'an unknown installation'}`
+const installationText = (item) => `${item.Amount}x ${item.Name || 'an unknown installation'}`
 
-// One row per colony from a query with a row per installation: `valueKey` is the installation's output per unit, and each row carries `Verdict` (the check's condition for that installation or colony, null while a stored value it needs is missing). A colony is a warning when any of its rows is one, and not evaluated when none is and one is null. Its total output is a dash, naming what is missing, when an amount or an output per unit is; such colonies come last.
-const installationRows = (ctx, items, valueKey, link, missing) => {
+// Sum the installations at each qualifying colony. An unknown output per unit leaves the total unknown and sorts last.
+const installationRows = (ctx, items, valueKey, link) => {
   const colonies = Object.values(items.reduce((aggregate, item) => {
     if (!aggregate[item.PopulationID]) {
       aggregate[item.PopulationID] = { ...item, Installations: [], TotalProductionValue: 0, Gaps: new Set(), Verdict: 0 }
@@ -25,8 +24,6 @@ const installationRows = (ctx, items, valueKey, link, missing) => {
 
     if (!isKnownNumber(item[valueKey])) {
       colony.Gaps.add(OUTPUT_PER_UNIT)
-    } else if (!isKnownNumber(item.Amount)) {
-      colony.Gaps.add(INSTALLATION_AMOUNT)
     } else {
       colony.TotalProductionValue += item[valueKey] * item.Amount
     }
@@ -39,7 +36,7 @@ const installationRows = (ctx, items, valueKey, link, missing) => {
   const ordered = colonies.sort((alpha, beta) => (alpha.Gaps.size > 0) - (beta.Gaps.size > 0) || beta.TotalProductionValue - alpha.TotalProductionValue)
 
   return verdictRows(ctx, ordered, {
-    missing: (colony) => [...missing(colony), ...colony.Gaps],
+    missing: (colony) => [...colony.Gaps],
     build: (colony) => ({
       id: `colony:${colony.PopulationID}`,
       cells: {
@@ -81,7 +78,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'estimated',
       structure: ['FCT_Population.Efficiency', 'FCT_Population.Population'],
-      note: 'The condition is a stored efficiency under 1 on a colony with people. The colour of the efficiency (above 85% good, under 30% bad) is this page\'s choice, not a figure the game states. A colony whose efficiency or population is not stored is listed apart, as not evaluated.',
+      note: 'The condition is a stored efficiency under 1 on a colony with people. The colour of the efficiency (above 85% good, under 30% bad) is this page\'s choice, not a figure the game states.',
       assumptions: ['The colour bands of the efficiency (85% and 30%) are a choice of this page.'],
     },
     columns: [
@@ -95,7 +92,6 @@ export const checks = checksOf([
       const populations = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Efficiency, FCT_Population.Population, ${LOW_EFFICIENCY} as Verdict, ${COLONY_COLUMNS} from FCT_Population ${COLONY_JOINS} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and ${LOW_EFFICIENCY} is not 0 order by FCT_Population.Efficiency asc, FCT_Population.Population desc`)
 
       return populationRows(ctx, populations, {
-        missing: (population) => lacking(population, { Efficiency: 'the colony\'s efficiency', Population: POPULATION }),
         signature: (population) => signatureOf(bandOf(population.Efficiency, [1 - QUARTER])),
         cell: (population) => ({
           efficiency: figure(ctx, population.Efficiency, 'the colony\'s efficiency', (known) => `${roundToDecimal(known * 100, 1)}%`, levelTone),
@@ -113,7 +109,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'estimated',
       structure: ['FCT_Population.Efficiency', 'FCT_Population.Population', 'FCT_Population.Capital', 'FCT_Population.ColonistDestination'],
-      note: 'The 10 million threshold is a rule of this page, not a figure the game states; the efficiency, capital and destination flags are stored values. A colony with any of them not stored is listed apart, as not evaluated.',
+      note: 'The 10 million threshold is a rule of this page, not a figure the game states; the efficiency, capital and destination flags are stored values.',
       assumptions: ['A colony above 10 million at full efficiency no longer needs colonists shipped to it.'],
     },
     columns: [
@@ -126,7 +122,6 @@ export const checks = checksOf([
       const populations = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Efficiency, FCT_Population.Population, FCT_Population.Capital, FCT_Population.ColonistDestination, ${SELF_SUSTAINING} as Verdict, ${COLONY_COLUMNS} from FCT_Population ${COLONY_JOINS} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and ${SELF_SUSTAINING} is not 0 order by FCT_Population.Population desc`)
 
       return populationRows(ctx, populations, {
-        missing: (population) => lacking(population, { Efficiency: 'the colony\'s efficiency', Population: POPULATION, Capital: 'whether the colony is the capital', ColonistDestination: 'whether the colony is a colonist destination' }),
         cell: (population) => ({ population: figure(ctx, population.Population, POPULATION, (known) => ctx.count(known * 1000000)) }),
       })
     },
@@ -140,7 +135,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_Population.PurchaseCivilianMinerals', 'FCT_Population.MassDriverDest', 'FCT_Population mineral stockpiles'],
-      note: 'A presence check on two stored flags; the stockpile shown is the sum of the stored mineral columns. A colony with a flag not stored is listed apart, as not evaluated; a stockpile with a mineral not stored shows a dash.',
+      note: 'A presence check on two stored flags; the stockpile shown is the sum of the stored mineral columns.',
     },
     columns: [
       { key: 'colony', text: 'Colony' },
@@ -152,7 +147,6 @@ export const checks = checksOf([
       const populations = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.PurchaseCivilianMinerals, FCT_Population.MassDriverDest, FCT_Population.Duranium + FCT_Population.Neutronium + FCT_Population.Corbomite + FCT_Population.Tritanium + FCT_Population.Boronide + FCT_Population.Mercassium + FCT_Population.Vendarite + FCT_Population.Sorium + FCT_Population.Uridium + FCT_Population.Corundium + FCT_Population.Gallicite as TotalStockpile, ${STOCKPILING} as Verdict, ${COLONY_COLUMNS} from FCT_Population ${COLONY_JOINS} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and ${STOCKPILING} is not 0 order by TotalStockpile desc`)
 
       return populationRows(ctx, populations, {
-        missing: (population) => lacking(population, { PurchaseCivilianMinerals: 'whether the colony buys civilian minerals', MassDriverDest: 'the colony\'s mass driver destination' }),
         cell: (population) => ({ stock: figure(ctx, population.TotalStockpile, 'a mineral stockpile of the colony', (known) => `${ctx.count(known)} t`) }),
       })
     },
@@ -265,7 +259,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_Population.TerraformingGasID', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.TerraformValue'],
-      note: 'A presence check on stored rows: terraforming installations on a colony whose stored gas selection is 0. A colony whose gas selection is not stored is listed apart, as not evaluated; a total with an amount or value not stored shows a dash.',
+      note: 'A presence check on stored rows: terraforming installations on a colony whose stored gas selection is 0.',
     },
     columns: [
       { key: 'colony', text: 'Colony' },
@@ -286,7 +280,7 @@ export const checks = checksOf([
           where (FCT_Population.TerraformingGasID = 0) is not 0 AND DIM_PlanetaryInstallation.Name = 'Terraforming Installation' and FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}
         `)
 
-      return installationRows(ctx, items, 'TerraformValue', (colony) => linkTo.planner({ bodies: [colony] }), (colony) => lacking(colony, { TerraformingGasID: 'the gas the colony terraforms with' }))
+      return installationRows(ctx, items, 'TerraformValue', (colony) => linkTo.planner({ bodies: [colony] }))
     },
   },
   {

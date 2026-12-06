@@ -3,7 +3,7 @@
 
   bun scripts/check-shipping-runway.js [--no-mutations] [--no-saves]
 
-  The checks that need no save run the utility on wealth logs worked by hand: a year of 5-day cycles whose per-cycle amounts make every yearly figure a whole number, so each expected figure is written out below from the amounts, not read from the module. They prove: the logged civilian flows keep the fuel sale's income apart from the shipping taxes (a window of fuel income is not tax); the no-change scenario is the Finances runway itself (the same object of the ledger, and the same value as the treasury over the loss worked by hand, for every window and for a treasury that lasts, one that is never exhausted, a net of exactly 0 and a treasury that is empty); the exhaustion of piecewise nets (two stretches, the first with a surplus, an exhaustion inside the first stretch, one reached in the second) and the balance at a year; the verdict over a horizon (exhausted within it, past it, never, now, unknown) and the date of an exhaustion; contracts delayed, at the tax rate of now, at a rate of 0 and at a changed rate, for a player and for a computer-run empire (whose receipt is halved); government transports, which are never taken as free (a blank running cost gives no figure, a running cost of 0 is a figure) and whose break-even running cost leaves the net as it is; planned contracts of each category (installation cargo pays the line its receipt after the tax, the others carry the tax only), a blank line ignored, no line entered giving no figure, a start after the delay; every blank or unreadable field giving no figure; an unsupported game version, a tax rate that is not stored, a tax rate of 100 %, a logged tax below what the contracts imply and a civilian use on the wrong side of the wealth use table; the saved tax rate read from the save by a loader that checks the column; actual figures (logged, scaled) kept apart from estimates and assumptions; the spread across the windows; and the panel and the page (the optional read that never holds the page back, the summary, the marks, the table beside the chart, no first or second person, no source name of the game).
+  The hand-worked log is one year of 5-day cycles. Checks cover logged flows and the no-change runway, balance and exhaustion across changes of net, delayed and planned civilian contracts, government transport costs, tax and race-kind inputs, and a logged civilian use with no matching wealth-use definition. They distinguish actual flows from estimates and unknowns from zero.
 
   Each planted fault (a change of the utility, of the Finances utility, of the panel or of the page, made in an isolated copy by scripts/lib/mutant-source.js) must fail every group it declares, including each declared save witness. A save witness that did not run rejects the variant, even when its save-free group failed. Ordinary mutants retain their save mappings; composed replants declare only their save-free groups and deliberately do not read saves. Each fault is located by structure (the attribute, key or state it belongs to and its whole value), never by wording or a default. Benign edits must leave every save-free check green, one at a time and all together, and every planted fault must still apply exactly once and fail its declared checks on the source with every benign edit applied.
 
@@ -212,7 +212,7 @@ const scenarioOf = (built, id) => built.scenarios.find((scenario) => scenario.id
 const value = (result) => (result && result.value !== undefined ? result.value : null)
 
 // A database that answers the schema question with `columns` and every other query with `rows`, keeping the queries it was asked.
-const fakeDatabase = (columns, rows, sqls = []) => ({ query: async (sql) => { sqls.push(sql); return [/pragma_table_info/.test(sql) ? columns.map((name) => ({ name })) : rows] } })
+const fakeDatabase = (rows, sqls = []) => ({ query: async (sql) => { sqls.push(sql); return [rows] } })
 
 const line = (category, quantity, distance, perYear) => ({ category, quantity: String(quantity), distance: String(distance), perYear: String(perYear) })
 
@@ -583,10 +583,10 @@ const runs = (m) => {
 
     return same([value(flows.contracts), value(flows.taxes), value(flows.net)], [0, 0, 0])
   })
-  add('flows: a civilian use on the other side of the wealth use table gives no flow', () => {
+  add('flows: a logged civilian contract with no matching wealth-use definition is unknown', () => {
     const w = world(m)
-    const wrong = w.wealth.map((row) => (row.UseID === 44 ? { ...row, Income: 1 } : row))
-    const ledger = m.finances.buildLedger({ treasury: w.treasury, wealth: wrong, windowDays: 365 })
+    const unmatched = w.wealth.map((row) => (row.UseID === 44 ? { ...row, Income: null } : row))
+    const ledger = m.finances.buildLedger({ treasury: w.treasury, wealth: unmatched, windowDays: 365 })
     const flows = sr.civilianFlows(ledger)
     const built = sr.buildScenarios({ ledger, version: '3.3.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
 
@@ -630,39 +630,26 @@ const runs = (m) => {
   const fake = fakeDatabase
   add('load: a stored rate is read for the game and race, and a stored 0 is a rate of 0', async () => {
     const sqls = []
-    const read = await sr.loadShippingTax(fake(['RaceID', 'ShippingLineTax'], [{ ShippingLineTax: 0.2 }], sqls), { GameID: 7, RaceID: 9 })
-    const zero = await sr.loadShippingTax(fake(['ShippingLineTax'], [{ ShippingLineTax: 0 }]), { GameID: 7, RaceID: 9 })
+    const read = await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2, NPR: 0 }], sqls), { GameID: 7, RaceID: 9 })
+    const zero = await sr.loadShippingTax(fake([{ ShippingLineTax: 0, NPR: 0 }]), { GameID: 7, RaceID: 9 })
 
     return same([read.rate, zero.rate, /GameID = 7/.test(sqls.join()) && /RaceID = 9/.test(sqls.join())], [0.2, 0, true])
   })
-  add('load: a save without the column, a race without a row and a null value give no rate, never 0', async () => {
-    const noColumn = await sr.loadShippingTax(fake(['RaceID'], [{ ShippingLineTax: 0.5 }]), { GameID: 1, RaceID: 1 })
-    const noRow = await sr.loadShippingTax(fake(['ShippingLineTax'], []), { GameID: 1, RaceID: 1 })
-    const nulled = await sr.loadShippingTax(fake(['ShippingLineTax'], [{ ShippingLineTax: null }]), { GameID: 1, RaceID: 1 })
+  add('load: a race without a row gives no rate, never 0', async () => {
+    const noRow = await sr.loadShippingTax(fake([]), { GameID: 1, RaceID: 1 })
 
-    return [noColumn, noRow, nulled].every((read) => read.rate === null && gap(sr.taxRateResult(read)) === true) ? true : short([noColumn, noRow, nulled])
+    return noRow.rate === null && gap(sr.taxRateResult(noRow)) === true ? true : short(noRow)
   })
-  add('load: the race kind is the stored NPR, read only where the save has the column: 1 is computer-run, 0 a player\'s, NULL, a value that is no number, no row and no column are unknown, never a player\'s', async () => {
-    const withSqls = []
-    const withoutSqls = []
+  add('load: the race kind distinguishes a computer-run race, a player race and an unknown kind', async () => {
     const kinds = []
 
-    for (const stored of [1, 0, null, 'x']) {
-      kinds.push((await sr.loadShippingTax(fake(['ShippingLineTax', 'NPR'], [{ ShippingLineTax: 0.2, NPR: stored }], withSqls), { GameID: 1, RaceID: 1 })).npr)
+    for (const stored of [1, 0]) {
+      kinds.push((await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2, NPR: stored }]), { GameID: 1, RaceID: 1 })).npr)
     }
 
-    const without = await sr.loadShippingTax(fake(['ShippingLineTax'], [{ ShippingLineTax: 0.2, NPR: 1 }], withoutSqls), { GameID: 1, RaceID: 1 })
-    const noRow = await sr.loadShippingTax(fake(['ShippingLineTax', 'NPR'], []), { GameID: 1, RaceID: 1 })
-    const kindOnly = await sr.loadShippingTax(fake(['NPR'], [{ NPR: 1 }]), { GameID: 1, RaceID: 1 })
+    const noRow = await sr.loadShippingTax(fake([]), { GameID: 1, RaceID: 1 })
 
-    return same([kinds, without.npr, noRow.npr, kindOnly.npr, kindOnly.rate, /NPR/.test(withSqls[1]), /NPR/.test(withoutSqls[1])], [[true, false, null, null], null, null, true, null, true, false])
-  })
-  add('load: the column is looked for in the save\'s schema before it is selected', async () => {
-    const sqls = []
-
-    await sr.loadShippingTax(fake([], [], sqls), { GameID: 1, RaceID: 1 })
-
-    return sqls.length === 1 && /pragma_table_info/.test(sqls[0]) ? true : sqls.join(' | ')
+    return same([kinds, noRow.npr], [[true, false], null])
   })
 
   // ----- actual and estimated, assumptions and uncertainty -----
@@ -742,7 +729,7 @@ const componentChecks = (ctx) => {
   const w = world(m)
   const fake = fakeDatabase
   const date = (seconds) => String(Math.round(seconds)).replace(/\d/g, (digit) => 'abcdefghij'[digit])
-  const props = (over = {}) => ({ ledger: w.ledger, treasury: w.treasury, wealth: w.wealth, windowDays: 365, windowOptions: [30, 90, 180, 365], formulaVersion: '3.3.x', npr: false, tax: SAVED_TAX, taxState: { loading: false, failed: '', error: '' }, date, separator: '', historyRecorded: true, ...over })
+  const props = (over = {}) => ({ ledger: w.ledger, treasury: w.treasury, wealth: w.wealth, windowDays: 365, windowOptions: [30, 90, 180, 365], npr: false, tax: SAVED_TAX, taxState: { loading: false, failed: '', error: '' }, date, separator: '', historyRecorded: true, ...over })
   // Every input of the panel at a value of its own, so that no check rests on the default the panel starts with.
   const INPUT_DATA = { horizon: 25, futureTax: null, pauseYears: '2', governmentCost: '', planStart: '0', view: 'chart' }
   const mount = (over = {}, data = {}) => instantiate(componentOptions, { boundary, $store: STORE, data: { ...props(over), ...INPUT_DATA, ...data } })
@@ -898,7 +885,7 @@ const componentChecks = (ctx) => {
       () => [{ taxState: failed }, {}],
       () => [{ tax: null }, {}],
       (fresh) => [{ ledger: m.finances.buildLedger({ treasury: fresh.treasury, wealth: [], windowDays: 365 }), wealth: [] }, {}],
-      () => [{ npr: true, formulaVersion: null }, { horizon: 100, view: 'table', governmentCost: '9', lines: [{ id: 1, ...line('tradeGood', 100, 4, 10) }] }],
+      () => [{ npr: true }, { horizon: 100, view: 'table', governmentCost: '9', lines: [{ id: 1, ...line('tradeGood', 100, 4, 10) }] }],
     ]
     const seen = states.map((state) => rendered(state))
 
@@ -972,20 +959,20 @@ const componentChecks = (ctx) => {
   const mountTag = (pageText.match(/<shipping-runway\b[^>]*>/) || [''])[0]
   const READ = 'shippingTax'
   const mountPage = (data = {}) => instantiate(pageOptions, { boundary, $store: STORE, data: { loadErrors: {}, ...data } })
-  const mountReal = (data = {}) => instantiate({ mixins: [pageReal], methods: { inputSettled() {} } }, { boundary, $store: STORE, data: { loadErrors: {}, treasury: w.treasury, wealth: w.wealth, formulaVersion: { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } }, ...data } })
+  const mountReal = (data = {}) => instantiate({ mixins: [pageReal], methods: { inputSettled() {} } }, { boundary, $store: STORE, data: { loadErrors: {}, treasury: w.treasury, wealth: w.wealth, ...data } })
   const coreSettled = () => Object.assign({}, ...labelKeys.filter((key) => key !== READ).map((key) => ({ [key]: null })))
 
-  add('page: the panel is mounted once with the ledger, the treasury row, the wealth rows, the window, the version, the race kind, the tax read and its state, and registered', () => {
+  add('page: the panel is mounted once with the ledger, the treasury row, the wealth rows, the window, the race kind, the tax read and its state, and registered', () => {
     const bound = attributesOf(mountTag)
-    const wanted = { ':ledger': 'ledger', ':treasury': 'treasury', ':wealth': 'wealth', ':window-days': 'windowDays', ':window-options': 'windowOptions', ':formula-version': 'saveRules', ':tax': 'shippingTaxState.value', ':tax-state': 'shippingTaxState', ':date': 'date', ':separator': 'separator', '@retry': 'retryShippingTax' }
+    const wanted = { ':ledger': 'ledger', ':treasury': 'treasury', ':wealth': 'wealth', ':window-days': 'windowDays', ':window-options': 'windowOptions', ':tax': 'shippingTaxState.value', ':tax-state': 'shippingTaxState', ':date': 'date', ':separator': 'separator', '@retry': 'retryShippingTax' }
 
     return Object.entries(wanted).every(([name, expression]) => bound[name] === expression) && isText(bound[':npr']) && !/RaceNPR/.test(bound[':npr']) && (pageText.match(/<shipping-runway\b/g) || []).length === 1 && 'ShippingRunway' in pageOptions.components ? true : `${mountTag} ${Object.keys(pageOptions.components)}`
   })
-  add('page: the race kind reaches the panel as stored: NULL is unknown whatever the selection\'s flag says, 1 is computer-run and 0 a player\'s, and an unknown kind gives the panel no figure that depends on it', async () => {
+  add('page: the race kind reaches the panel as stored: a missing race is unknown whatever the selection\'s flag says, 1 is computer-run and 0 a player\'s, and an unknown kind gives the panel no figure that depends on it', async () => {
     const bound = String(attributesOf(mountTag)[':npr'])
     const names = bound.match(/[A-Za-z_$][\w$]*/g) || []
     const given = async (stored, flag) => {
-      const vm = mountPage({ database: fake(['ShippingLineTax', 'NPR'], [{ ShippingLineTax: 0.2, NPR: stored }]), GameID: 7, RaceID: 9, RaceNPR: flag })
+      const vm = mountPage({ database: fake(stored === null ? [] : [{ ShippingLineTax: 0.2, NPR: stored }]), GameID: 7, RaceID: 9, RaceNPR: flag })
 
       await vm.runAsync(READ)
 
@@ -1019,10 +1006,10 @@ const componentChecks = (ctx) => {
   add('page: the read is of the race and game selected, waits for a database, a game and a race, and keeps the saved tax rate or its absence', async () => {
     const empty = mountPage({ database: null, GameID: 1, RaceID: 2 })
     const none = await empty.runAsync(READ)
-    const noRace = await mountPage({ database: fake([], []), GameID: 1, RaceID: null }).runAsync(READ)
-    const noGame = await mountPage({ database: fake([], []), GameID: null, RaceID: 2 }).runAsync(READ)
+    const noRace = await mountPage({ database: fake([]), GameID: 1, RaceID: null }).runAsync(READ)
+    const noGame = await mountPage({ database: fake([]), GameID: null, RaceID: 2 }).runAsync(READ)
     const sqls = []
-    const database = fake(['ShippingLineTax'], [{ ShippingLineTax: 0.3 }], sqls)
+    const database = fake([{ ShippingLineTax: 0.3, NPR: 0 }], sqls)
     const full = mountPage({ database, GameID: 7, RaceID: 9 })
     const read = await full.runAsync(READ)
 
@@ -1107,7 +1094,7 @@ const saveStatements = async (ctx, save) => {
   const { m, pageOptions } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  const vm = instantiate(pageOptions, { boundary, $store: STORE, database, GameID: save.game, RaceID: save.race, data: { loadErrors: {}, formulaVersion: { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } } } })
+  const vm = instantiate(pageOptions, { boundary, $store: STORE, database, GameID: save.game, RaceID: save.race, data: { loadErrors: {} } })
 
   await Promise.all(['treasury', 'wealth', 'shippingTax'].map((key) => vm.runAsync(key)))
 
@@ -1190,12 +1177,8 @@ const MUTATIONS = [
   { name: 'a tax rate of 100 % is divided by', file: U, at: /const taxBelowOne = [^\n]+\n\s*const raw = piece\([^\n]+/, to: (m) => m[0].replace('windowTax.value >= 1', 'windowTax.value > 1').replace('(1 - values.windowTax)', '(values.windowTax === 1 ? values.windowTax : 1 - values.windowTax)'), fails: ['inputs'] },
   { name: 'a negative tax rate is a rate', file: U, find: 'finite(tax.rate) && tax.rate >= 0 ?', replace: 'finite(tax.rate) ?', fails: ['inputs'] },
   { name: 'an unknown race kind is a player\'s', file: U, find: 'typeof npr === \'boolean\' ? ofRule', replace: 'true ? ofRule', fails: ['inputs'] },
-  { name: 'an absent saved tax rate is 0', file: U, at: /rate === null \|\| rate === undefined/, to: () => 'false', fails: ['load'] },
   { name: 'a race with no row has a tax rate of 0', file: U, at: /(if \(!rows\.length\) \{\s*return )\{[^}]*\}/, to: (m) => `${m[1]}{ rate: 0, missing: '' }`, fails: ['load'] },
-  { name: 'a save without the column has a tax rate of 0', file: U, at: /(if \(!stored\.length\) \{\s*return )\{[^}]*\}/, to: (m) => `${m[1]}{ rate: 0, missing: '' }`, fails: ['load'] },
-  { name: 'the columns are selected without looking at the schema', file: U, at: /const stored = RACE_COLUMNS\.filter\([^\n]*\)/, to: () => 'const stored = RACE_COLUMNS', fails: ['load'] },
-  { name: 'the race kind is not read', file: U, at: /const RACE_COLUMNS = \[[^\]]*\]/, to: () => 'const RACE_COLUMNS = [\'ShippingLineTax\']', fails: ['load', 'page', 'save-kind'] },
-  { name: 'a race kind stored as NULL is a player\'s', file: U, at: /(const raceKindOf = [\s\S]*?)return null/, to: (m) => `${m[1]}return false`, fails: ['load', 'page'] },
+  { name: 'the stored race kind is ignored', file: U, find: 'npr: NPR !== 0', replace: 'npr: null', fails: ['load', 'page', 'save-kind'] },
   { name: 'the tax rate is read for any race', file: U, at: / and RaceID = \$\{Number\(RaceID\)\}/, to: () => '', fails: ['load'] },
   { name: 'installation cargo costs the line nothing', file: U, find: 'receiptOf(gross, { taxRate: values.futureTax, modifier: values.kind })', replace: '0', fails: ['plan'] },
   { name: 'trade goods are charged the line\'s receipt', file: U, find: 'const installation = line.category === \'cargoPoint\'', replace: 'const installation = true', fails: ['plan'] },
@@ -1258,7 +1241,7 @@ const MUTATIONS = [
 
 MUTATIONS.push(
   { name: 'the yearly ledger uses one day less than the stated year', file: L, find: 'HISTORY_DAYS / coverage.value', replace: '(HISTORY_DAYS - 1) / coverage.value', fails: ['world'] },
-  { name: 'a stored shipping tax rate is unavailable even when present', file: U, find: "{ rate: Number(rate), missing: '' }", replace: "{ rate: null, missing: 'the stored shipping line tax' }", fails: ['load', 'save-tax'] },
+  { name: 'a stored shipping tax rate is unavailable even when present', file: U, find: "{ rate, missing: '', npr: NPR !== 0 }", replace: "{ rate: null, missing: 'the stored shipping line tax' }", fails: ['load', 'save-tax'] },
   { name: 'the logged contracts are unavailable even when their amount is known, zero included', file: U, find: 'const contracts = flowOf(ledger, CONTRACT_USE)', replace: "const contracts = unavailable({ rule: 'shippingRunway.windowFlow', missing: ['the logged installation contracts'] })", fails: ['flows', 'save-flows'] },
   { name: 'the delayed-contract net is unavailable even with its inputs present', file: U, find: 'net: now, later: segments[segments.length - 1].net', replace: "net: id === 'delay' ? unavailable({ rule: 'shippingRunway.scenarioNet', missing: ['the delayed-contract yearly net'] }) : now, later: segments[segments.length - 1].net", fails: ['delay', 'save-delay'] }
 )

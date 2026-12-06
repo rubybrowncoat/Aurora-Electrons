@@ -5,7 +5,7 @@
         <div class="toolbar">
           <div v-guide-anchor="'habitability.toolbar.goal'" class="tool-group">
             <div class="tool tool--species">
-              <div class="tool__label caption text--secondary">Species<provenance-mark v-if="speciesPopulationGap" :result="speciesPopulationGap" /></div>
+              <div class="tool__label caption text--secondary">Species</div>
               <v-autocomplete v-model="selectedSpeciesId" :items="speciesItems" item-text="text" item-value="value" aria-label="Species" dense outlined hide-details />
             </div>
             <div class="tool">
@@ -108,7 +108,7 @@
                       </v-col>
                     </v-row>
                     <div class="tool__label caption text--secondary mt-2">Crossing jump points</div>
-                    <v-btn-toggle v-model="transitDrive" mandatory dense>
+                    <v-btn-toggle :value="transitDrive" dense @change="setTransitDrive">
                       <help-tooltip v-for="option in drives" :key="option.id" :prose="option.hint">
                         <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
                       </help-tooltip>
@@ -344,7 +344,6 @@ import BodyDetail from '../components/planner/BodyDetail.vue'
 import ColonyWorksheet from '../components/planner/ColonyWorksheet.vue'
 import SystemSelect from '../components/planner/SystemSelect.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -357,7 +356,7 @@ import { people } from '../utilities/colonies'
 import { GRAVITY_CLASSES } from '../utilities/habitability'
 import { HABITABILITY_TOPICS } from '../utilities/guide/habitability'
 import { assessBodies, BEST_TARGET_SCORE, cmcNote, GOALS, NO_CMC_RULES, normaliseRanking, NO_OUTLOOK, rankBodies, rowProvenance, terraformCapacityResult, UNKNOWN_STATE } from '../utilities/colonization'
-import { loadBodies, loadCmcRules, loadGases, loadLagrangePoints, loadMineralOutlook, loadRaceRules, loadRoutes, loadSpecies, loadTransitClasses, NO_RACE_RULES, speciesPopulationResult } from '../utilities/colonization-data'
+import { loadBodies, loadCmcRules, loadGases, loadLagrangePoints, loadMineralOutlook, loadRaceRules, loadRoutes, loadSpecies, loadTransitClasses, NO_RACE_RULES } from '../utilities/colonization-data'
 import { bodyReference, linkTo, queryBodies, queryIds } from '../utilities/deep-links'
 import { PLAN_STATES, STATE_BY_ID, STATE_GROUPS } from '../utilities/colonization-states'
 import { DEFAULT_BASIS, DRIVES, DRIVE_IDS, SORT_IDS, TRANSIT_SORTS, TRANSIT_STATE_TEXT, basisText, driveOfClass, normaliseSpeed, sortTableItems, transitEstimator, transitSortValues, transitText } from '../utilities/colony-transit'
@@ -369,7 +368,7 @@ import { roundToDecimal, separatedNumber, thousandsSeparator } from '../utilitie
 import { MINERALS, compact as compactTons } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { sectionById } from '../utilities/navigation'
-import { combine, isAvailable, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
+import { combine, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, loadTerraformSources } from '../utilities/terraform-capacity'
 import { PLAN_MODE, timeWords } from '../utilities/terraforming'
 
@@ -433,7 +432,6 @@ export default {
   components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SystemSelect, UiProse },
   mixins: [
     classLabels,
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -449,7 +447,7 @@ export default {
       bodyClasses: { key: 'habitabilityBodyClasses', default: [1, 2, 3, 5], normalise: (stored) => (Array.isArray(stored) ? stored.filter((value) => BODY_CLASS_NAMES[value]) : undefined) },
       systems: { key: 'habitabilitySystems', default: [] },
       transitSpeed: { key: 'habitabilityTransitSpeed', default: DEFAULT_BASIS.speed, scope: 'race', normalise: normaliseSpeed },
-      transitDrive: { key: 'habitabilityTransitDrive', default: DEFAULT_BASIS.drive, scope: 'race', valid: oneOf(DRIVE_IDS) },
+      transitDrive: { key: 'habitabilityTransitDrive', default: DEFAULT_BASIS.drive, scope: 'race', valid: oneOf([null, ...DRIVE_IDS]) },
       transitLagrange: { key: 'habitabilityTransitLagrange', default: DEFAULT_BASIS.lagrange, scope: 'race', normalise: (stored) => (typeof stored === 'boolean' ? stored : undefined) },
       transitSort: { key: 'habitabilityTransitSort', default: 'time', scope: 'race', valid: oneOf(SORT_IDS) },
       table: tableView('habitabilityTable', { sortBy: ['sortRank'], sortDesc: [false], itemsPerPage: DEFAULT_ROWS, itemsPerPageOptions: PAGE_SIZES }),
@@ -517,17 +515,7 @@ export default {
       return this.ready ? this.species : []
     },
     speciesItems() {
-      return [{ text: 'Best of all species', value: null }, ...this.speciesRows.map((species) => {
-        const population = valueOrNull(speciesPopulationResult(species))
-
-        return { text: `${species.SpeciesName} (${population === null ? '—' : separatedNumber(roundToDecimal(population, 2), this.separator)} M)`, value: species.SpeciesID }
-      })]
-    },
-    // The species whose population the save does not give, as one unavailable result, or null when every species has one.
-    speciesPopulationGap() {
-      const gaps = this.speciesRows.filter((species) => !isAvailable(speciesPopulationResult(species)))
-
-      return gaps.length ? unavailable({ rule: 'habitability.speciesPopulation', missing: gaps.map((species) => `${species.SpeciesName} population`) }) : null
+      return [{ text: 'Best of all species', value: null }, ...this.speciesRows.map((species) => ({ text: `${species.SpeciesName} (${separatedNumber(roundToDecimal(species.TotalPopulation, 2), this.separator)} M)`, value: species.SpeciesID }))]
     },
     // The chosen species, or null (best of all) when it isn't one of the race's any more.
     activeSpeciesId() {
@@ -583,7 +571,7 @@ export default {
       return TRANSIT_SORTS.find((option) => option.id === this.transitSort).label
     },
     transitHeaderHelp() {
-      return [{ text: `One-way travel estimate from the nearest populated colony (${this.transitBasisText}), sorted by ` }, { label: this.transitSortLabel }, { text: '. Bodies with no figure to sort by go last: no explored route, or no time while no speed is set.' }]
+      return [{ text: `One-way travel estimate from the nearest populated colony (${this.transitBasisText}), sorted by ` }, { label: this.transitSortLabel }, { text: '. Bodies with no figure to sort by go last.' }]
     },
     // The estimate of a body's trip: a new one whenever the speed, the drive or Lagrange routing changes. It searches only the jump points the race has charted and explored, whatever the basis.
     transitOf() {
@@ -599,7 +587,7 @@ export default {
     },
     // The ship class whose speed and drive are the ones set, or null when they match none (a figure typed in, or an edit after the pick).
     pickedClass() {
-      const found = this.transitClasses.find((shipClass) => normaliseSpeed(shipClass.MaxSpeed) === this.transitSpeed && [null, this.transitDrive].includes(driveOfClass(shipClass)))
+      const found = this.transitClasses.find((shipClass) => normaliseSpeed(shipClass.MaxSpeed) === this.transitSpeed && driveOfClass(shipClass) === this.transitDrive)
 
       return found ? found.ShipClassID : null
     },
@@ -932,13 +920,15 @@ export default {
     setTransitSpeed(value) {
       this.transitSpeed = normaliseSpeed(value)
     },
-    // Takes the speed and the drive of a ship class; a class whose drive is not known leaves the drive as set.
+    setTransitDrive(value) {
+      this.transitDrive = DRIVE_IDS.includes(value) ? value : null
+    },
     takeClass(id) {
       const found = this.transitClasses.find((shipClass) => shipClass.ShipClassID === id)
 
       if (found) {
         this.transitSpeed = normaliseSpeed(found.MaxSpeed)
-        this.transitDrive = driveOfClass(found) || this.transitDrive
+        this.transitDrive = driveOfClass(found)
       }
     },
     // The transit time in the unit that reads best; a real 0 is 0 h.
@@ -1125,9 +1115,7 @@ export default {
           return NO_OUTLOOK
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/habitability')
-
-        return kept(this, 'outlook', [this.GameID, this.RaceID, ranks, [...blocked].sort().join()], () => loadMineralOutlook(this.database, { GameID: this.GameID, RaceID: this.RaceID, ranks, blocked }).then(Object.freeze))
+        return kept(this, 'outlook', [this.GameID, this.RaceID], () => loadMineralOutlook(this.database, { GameID: this.GameID, RaceID: this.RaceID }).then(Object.freeze))
       }),
       default: NO_OUTLOOK,
     },
@@ -1137,9 +1125,7 @@ export default {
           return NO_TERRAFORM_SOURCES
         }
 
-        const { blocked } = await this.capabilityGates('/habitability')
-
-        return kept(this, 'terraformSources', [this.GameID, this.RaceID, [...blocked].sort().join()], () => loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID, blocked }))
+        return kept(this, 'terraformSources', [this.GameID, this.RaceID], () => loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: NO_TERRAFORM_SOURCES,
     },
@@ -1149,9 +1135,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/habitability')
-
-        return kept(this, 'navalAdmins', [this.GameID, this.RaceID, ranks, [...blocked].sort().join()], () => loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial', ranks, blocked }))
+        return kept(this, 'navalAdmins', [this.GameID, this.RaceID], () => loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial' }))
       }),
       default: {},
     },

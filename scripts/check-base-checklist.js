@@ -73,7 +73,7 @@ const READER = Object.freeze({ colony: (id) => (id === 1 ? 10000 : null), suppli
 
 const yard = (id, extra = {}) => ({ id, populationId: 1, name: `Yard ${id}`, type: 1, slipways: 2, tasks: 0, capacity: 5000, tooledId: null, ...extra })
 
-const input = (extra = {}) => ({ body: BODY, roster: [], thresholds: { coverage: 1, runwayYears: 1, fuel: null }, planned: [], colonies: [colony(1)], locations: [pool()], ships: [], noOverhauls: false, economicModifier: 1, supplied: null, years: 1, reserves: READER, site: SITE, yards: [], system: SYSTEM, version: null, ...extra })
+const input = (extra = {}) => ({ body: BODY, roster: [], thresholds: { coverage: 1, runwayYears: 1, fuel: null }, planned: [], colonies: [colony(1)], locations: [pool()], ships: [], noOverhauls: false, economicModifier: 1, supplied: null, years: 1, reserves: READER, site: SITE, yards: [], system: SYSTEM, ...extra })
 
 const near = (actual, expected, message) => assert.ok(typeof actual === 'number' && Math.abs(actual - expected) < 1e-6, `${message}: ${actual} against ${expected}`)
 

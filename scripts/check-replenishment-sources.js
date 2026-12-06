@@ -44,7 +44,6 @@ const swap = (from, to) => (text) => {
 const KM = 3.6e6
 const HOUR = 3600
 const GAME_TIME = 1000
-const VERSION = '2.7.1'
 // The race's colony refuelling rate, small so that the hours of a fill show beside the travel.
 const RATE = 100
 
@@ -70,7 +69,7 @@ const NO_RESERVES = { colony: () => null, ship: () => null, supplies: () => null
 // A runtime record as utilities/ship-runtime.js gives it, the part the ranking reads.
 const runtimeOf = (entries) => new Map(entries.map(([id, clockMode, draw = null]) => [id, { ShipID: id, maintenance: { clockMode, clockReason: `clock ${clockMode}`, supplyDraw: { value: draw } } }]))
 
-const rankOf = ({ mod }, { service = 'fuel', ships = [ship(1)], world, amount = null, jumpPoints = [], avoid = null, facts = factsOf(), reserves = NO_RESERVES, runtime = new Map() }) => mod.rankSources({ service, fleet: FLEET, ships, runtime, amount, sites: world.sites, sources: world.sources, jumpPoints, avoid, facts, reserves, version: VERSION })
+const rankOf = ({ mod }, { service = 'fuel', ships = [ship(1)], world, amount = null, jumpPoints = [], avoid = null, facts = factsOf(), reserves = NO_RESERVES, runtime = new Map() }) => mod.rankSources({ service, fleet: FLEET, ships, runtime, amount, sites: world.sites, sources: world.sources, jumpPoints, avoid, facts, reserves })
 
 const close = (a, b) => typeof a === 'number' && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b))
 const near = (a, b, what) => assert.equal(close(a, b), true, `${what}: ${a} is not ${b}`)
@@ -387,7 +386,7 @@ const cleanUp = () => {
 
 const PAGE_FILES = { panel: 'src/renderer/components/logistics/ReplenishmentSources.vue', module: MODULE_FILE }
 const STORE = { getters: { config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: async () => {} }
-const READS = ['replenishSources', 'fuelSites', 'jumpPoints', 'positionFacts', 'formulaVersion', 'avoidSystems', 'fleetShips']
+const READS = ['replenishSources', 'fuelSites', 'jumpPoints', 'positionFacts', 'avoidSystems', 'fleetShips']
 // The reserve reader's report once the records are read and hold no reserve.
 const NO_RESERVE_READ = { ready: true, loading: false, failed: false, error: '', retry: () => {}, reader: NO_RESERVES }
 

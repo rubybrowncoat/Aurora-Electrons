@@ -5,14 +5,13 @@
 
   The rules are the game's: the role, the symbol (the tonnage test of the elements and the headquarters pass), the echelon (the place of the ground rank of the required rank's priority among the race's ground ranks), the naming and the template settings. The game saves none of the three figures, so no saved value can confirm them; this check works them out again in SQL and arithmetic written here, from the same stored rows, and compares.
   - `role`: the five vehicle bases, infantry and static; the exact 40% and 60% ties (also with fractional sizes, where a float sum would round the wrong way); logistics against twice the rest; the order of the kinds; the class's surface-to-orbit weapon, which counts for the symbol and not for the role; a component counted once per class; a logistics vehicle that counts as a vehicle while the rest leaves logistics out.
-  - `symbol`: the template's own symbol type, the auto detection in the game's order, a template that is none, missing, foreign or not stored, the headquarters pass (the commonest symbol below, ties by the order of the game's own string comparison, which puts A2 before A-2 where JavaScript's puts it after and leaves a tie it does not order unknown, only formations at the same colony, a ship-borne formation outside the chart), and the symbol types the game has no name for.
+  - `symbol`: the template's own symbol type, the auto detection in the game's order, a template that is none, missing or foreign, the headquarters pass (the commonest symbol below, ties by the order of the game's own string comparison, which puts A2 before A-2 where JavaScript's puts it after and leaves a tie it does not order unknown, only formations at the same colony, a ship-borne formation outside the chart), and the symbol types the game has no name for.
   - `echelon`: the template's own echelon, the place of the ground rank of the required rank's priority among the race's ground ranks (company to army, army above), a naval rank that holds a ground rank's priority, one whose priority no ground rank holds, a required rank of 0 or one the race has not, and ranks not read.
   - `naming`: the numbered themes, a themed template with its name count and random flag, a theme the catalogue lacks (read as the name plus a number), and the themes the 3.2 line added.
   - `unknown`: an element, class, component, size, unit type or setting the save does not give leaves the figure it feeds unknown, naming what is missing in plain words, never a table or column.
-  - `fixture`: every formation of every race of two saves (the interim 3.1 save, 5,337 formations of race 784, and the played 3.2 save, 1,236 formations of eleven races) agrees with the independent working, the stored symbol text is empty in all of them, and the template settings are the ones the saves hold.
-  - `planted`: game-shaped template rows on copies of the interim save (every column the game's template loader reads is stored; the settings take values of the game's enumerations): a template that sets its symbol, echelon and naming, the seven naming themes of the 3.1 line with their name counts, a theme the catalogue lacks, required ranks of 0, of a naval rank, of a naval rank whose priority no ground rank holds and of another race's, and a save without a column the rules start from, which keeps the rest of the model and reads the organisation as unknown naming the field.
+  - `fixture`: every formation of every race of two saves (the interim 3.1 save, 5,337 formations of race 784, and the played 3.2 save, 1,236 formations of eleven races) agrees with the independent working, and the template settings are the ones the saves hold.
+  - `planted`: game-shaped template rows on copies of the interim save (every column the game's template loader reads is stored; the settings take values of the game's enumerations): a template that sets its symbol, echelon and naming, the seven naming themes of the 3.1 line with their name counts, a theme the catalogue lacks, required ranks of 0, of a naval rank, of a naval rank whose priority no ground rank holds and of another race's.
   - `rows`: Survey Progress's rows carry the organisation of each formation.
-  - `capability`: the registry no longer declares the template and symbol columns as read later by another item, the reports that read the formations name them, and a save without one of them degrades those reports and does not withhold the pages.
   - `text`: the expanded row of the formations table draws the organisation lines.
 
   A planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -43,10 +42,9 @@ const FILES = {
   groundOrganisation: path.join(root, 'src', 'renderer', 'utilities', 'ground-organisation.js'),
   groundFormations: path.join(root, 'src', 'renderer', 'utilities', 'ground-formations.js'),
   remoteFormations: path.join(root, 'src', 'renderer', 'utilities', 'remote-formations.js'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   surveyPage: path.join(root, 'src', 'renderer', 'pages', 'survey-progress.vue'),
 }
-const MODULES = { groundOrganisation: 'ground-organisation', groundFormations: 'ground-formations', remoteFormations: 'remote-formations', capabilities: 'capabilities' }
+const MODULES = { groundOrganisation: 'ground-organisation', groundFormations: 'ground-formations', remoteFormations: 'remote-formations' }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The packages the utilities import, as the least the checks need of them.
@@ -146,10 +144,10 @@ const RANKS = [...Array.from({ length: 8 }, (_, index) => ({ RankID: 101 + index
 const THEMES = [{ ThemeID: 0, Description: 'Class Name Only' }, { ThemeID: 1, Description: 'Name Plus Number' }, { ThemeID: 2, Description: 'US States' }, { ThemeID: 643, Description: 'Legendary Creatures' }, { ThemeID: 645, Description: 'WH40K Imperial Armoured Regiments' }]
 const THEME_NAMES = [{ NameThemeID: 2, Names: 50 }, { NameThemeID: 643, Names: 765 }, { NameThemeID: 645, Names: 34 }]
 
-const formationRow = (f) => ({ FormationID: f.id, Name: f.name === undefined ? `Formation ${f.id}` : f.name, Abbreviation: f.abbreviation === undefined ? '' : f.abbreviation, RaceID: PURE_RACE, GameID: PURE_GAME, OriginalTemplateID: f.template === undefined ? 0 : f.template, ReplacementTemplateID: 0, PopulationID: f.colony === undefined ? 1 : f.colony, ShipID: f.ship === undefined ? 0 : f.ship, ParentFormationID: f.parent === undefined ? 0 : f.parent, RequiredRank: f.rank === undefined ? 108 : f.rank, FormationSymbol: f.symbol === undefined ? null : f.symbol })
+const formationRow = (f) => ({ FormationID: f.id, Name: f.name === undefined ? `Formation ${f.id}` : f.name, Abbreviation: f.abbreviation === undefined ? '' : f.abbreviation, RaceID: PURE_RACE, GameID: PURE_GAME, OriginalTemplateID: f.template === undefined ? 0 : f.template, ReplacementTemplateID: 0, PopulationID: f.colony === undefined ? 1 : f.colony, ShipID: f.ship === undefined ? 0 : f.ship, ParentFormationID: f.parent === undefined ? 0 : f.parent, RequiredRank: f.rank === undefined ? 108 : f.rank })
 
-// The rows of `groundFormationSql` for a scenario: `classes`, `formations` ({ id, elements: [[classId, units]], template, colony, ship, parent, rank, symbol, name, abbreviation }), `templates`, and what the organisation reads besides (`ranks`, `themes`, `names`; `noRanks` and `noThemes` leave those statements out, `gaps` names the columns the save lacks).
-const rowsOf = ({ classes, formations, templates = [], ranks = RANKS, themes = THEMES, names = THEME_NAMES, noRanks = false, noThemes = false, gaps = [], components = COMPONENT_ROWS }) => {
+// The rows of `groundFormationSql` for a scenario: `classes`, `formations` ({ id, elements: [[classId, units]], template, colony, ship, parent, rank, name, abbreviation }), `templates`, and what the organisation reads besides (`ranks`, `themes`, `names`; `noRanks` and `noThemes` leave those statements out).
+const rowsOf = ({ classes, formations, templates = [], ranks = RANKS, themes = THEMES, names = THEME_NAMES, noRanks = false, noThemes = false, components = COMPONENT_ROWS }) => {
   const rows = {
     formations: formations.map(formationRow),
     outsideParents: [],
@@ -161,7 +159,6 @@ const rowsOf = ({ classes, formations, templates = [], ranks = RANKS, themes = T
     ships: [],
     fleets: [],
     populations: [{ PopulationID: 1, PopName: 'Home', RaceID: PURE_RACE, SystemID: 1, SystemBodyID: 1, SystemName: 'Sol' }, { PopulationID: 2, PopName: 'Away', RaceID: PURE_RACE, SystemID: 1, SystemBodyID: 2, SystemName: 'Sol' }],
-    organisation: { read: gaps.length === 0, gaps },
   }
 
   if (!noRanks) {
@@ -275,15 +272,15 @@ check('symbol', 'the symbol is the template\'s own type, else the game\'s auto d
   assert.equal(await idOf(infantry, [[1, 1]], settings({ SymbolType: 0 })), 2, 'a template on Auto leaves it to the elements')
   assert.equal(await idOf(infantry, [[1, 1]], { templates: [template(10, { SymbolType: 3, RaceID: 99 })], formation: { template: 10 } }), 3, 'a template of another race sets the symbol the same, as the game does not look at the race')
   assert.equal(await idOf(infantry, [[1, 1]], { formation: { template: 0 } }), 2, 'a formation with no template is worked out from its elements')
-  assert.equal(await idOf(infantry, [[1, 1]], { formation: { template: 77 } }), 2, 'and so is one whose template is not in the save')
+  const missingTemplate = (await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: 77 } }))).symbol
 
-  for (const stored of [null, undefined, 99, -1, 1.5]) {
+  assert.deepEqual([missingTemplate.status, missingTemplate.value], ['unavailable', null], 'template 77 could have set a symbol other than infantry')
+
+  for (const stored of [99, -1]) {
     const result = (await organisationOf(w, one(infantry, [[1, 1]], settings({ SymbolType: stored })))).symbol
 
     assert.equal(result.status, 'unavailable', `a symbol type of ${String(stored)} is unknown, never worked out from the elements`)
   }
-
-  assert.equal((await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: null } }))).symbol.status, 'unavailable', 'a template id that is not stored leaves the symbol unknown')
 
   // The headquarters pass. The head is a class with headquarters capacity alone; each child is one class of the kind named.
   const head = unit(1, 0, 100, [], { HQCapacity: 5000 })
@@ -374,7 +371,7 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
 
   assert.equal(value(unheld).id, 1, 'a rank whose priority no ground rank of the race holds draws no echelon, as the game reads the null ground rank as none')
 
-  for (const stored of [0, 9999, null]) {
+  for (const stored of [0, 9999]) {
     const result = await echelon({ formation: { rank: stored } })
 
     assert.equal(result.status, 'unavailable', `a required rank of ${String(stored)} is not worked out: the game takes it from the size of the formation and the ranks below it`)
@@ -398,7 +395,7 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
   assert.equal((await set(2)).id, 2, 'a template echelon of 2 is a team')
   assert.equal((await set(12)).id, 12, 'and 12 an army')
 
-  for (const stored of [null, undefined, 99, -1]) {
+  for (const stored of [99, -1]) {
     const result = await echelon({ templates: [template(10, { EchelonLevel: stored })], formation: { template: 10 } })
 
     assert.equal(result.status, 'unavailable', `a template echelon of ${String(stored)} is unknown`)
@@ -406,7 +403,9 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
 
   assert.equal(value(await echelon({ templates: [template(10, { EchelonLevel: 0 })], formation: { template: 10, rank: 105 } })).id, 9, 'a template on Auto takes the rank')
   assert.equal(value(await echelon({ formation: { template: 0, rank: 105 } })).id, 9, 'a formation with no template takes the rank')
-  assert.equal(value(await echelon({ formation: { template: 77, rank: 105 } })).id, 9, 'so does one whose template is not in the save')
+  const missingTemplate = await echelon({ formation: { template: 77, rank: 105 } })
+
+  assert.deepEqual([missingTemplate.status, missingTemplate.value], ['unavailable', null], 'template 77 could have overridden the rank')
 })
 
 check('naming', 'a template names its formations by the numbered themes (0 and 1) or from its theme, its random flag and its name count, a theme the catalogue lacks is read as the name plus a number, and the new themes read', async (w) => {
@@ -479,16 +478,6 @@ check('unknown', 'the figure is unavailable without its inputs, and a formation 
   const withSet = await organisationOf(w, { classes: [unit(1, 0, 100)], formations: [{ id: 1, elements: [], template: 10 }], templates: [template(10, { SymbolType: 3 })] })
 
   assert.equal(value(withSet.symbol).id, 3, 'a template that sets the symbol gives it to a formation with no elements')
-
-  const complete = one([unit(1, 0, 100)], [[1, 1]])
-  const known = await organisationOf(w, complete)
-  const gaps = await organisationOf(w, { ...complete, gaps: ['FCT_GroundUnitFormationTemplate.SymbolType', 'DIM_NamingTheme'] })
-
-  assert.deepEqual([value(known.role).id, value(known.symbol).id, value(known.echelon).id], [0, 2, 6], 'the same rows can otherwise classify the formation')
-
-  for (const figure of ['role', 'symbol', 'echelon']) {
-    assert.equal(gaps[figure].status, 'unavailable', `${figure}: a save without a column the rules start from is unknown`)
-  }
 })
 
 // ---- The saves, worked out again in SQL written here -----------------------------------------------------------------
@@ -653,7 +642,7 @@ const workedOut = (database, ids) => {
     }
 
     const set = templates.get(row.OriginalTemplateID)
-    let symbol = set && set.SymbolType > 0 ? set.SymbolType : row.rows.length ? symbolWorked(row.rows) : null
+    let symbol = row.OriginalTemplateID > 0 && !set ? null : set && set.SymbolType > 0 ? set.SymbolType : row.rows.length ? symbolWorked(row.rows) : null
 
     if (symbol === 1 && row.PopulationID > 0 && !trail.has(row.FormationID)) {
       const below = row.kids.filter((kid) => kid.PopulationID === row.PopulationID)
@@ -688,7 +677,7 @@ const workedOut = (database, ids) => {
     const set = templates.get(row.OriginalTemplateID)
     const rank = ranks.find((one) => one.RankID === row.RequiredRank)
     const place = rank ? ground.findIndex((one) => one.Priority === rank.Priority) : null
-    const echelon = set && set.EchelonLevel > 0 ? set.EchelonLevel : row.RequiredRank > 0 && rank ? (place < 0 ? 1 : Math.min(6 + place, MAX_ECHELON)) : null
+    const echelon = row.OriginalTemplateID > 0 && !set ? null : set && set.EchelonLevel > 0 ? set.EchelonLevel : row.RequiredRank > 0 && rank ? (place < 0 ? 1 : Math.min(6 + place, MAX_ECHELON)) : null
 
     return [row.FormationID, { role: mine.rows.length ? roleWorked(mine.rows) : null, symbol: draw(mine, new Set()), echelon }]
   }))
@@ -696,7 +685,7 @@ const workedOut = (database, ids) => {
 
 const racesOf = (database, save) => database.query(`select RaceID, count(*) as n from FCT_GroundUnitFormation where GameID = ${SAVES[save].GameID} group by RaceID order by RaceID`).all()
 
-check('fixture', 'every formation of every race of the interim 3.1 save and of the played 3.2 save has the role, symbol and echelon that SQL and arithmetic written here give, the stored symbol text is empty in all of them, and the templates hold the settings the saves do', async (w) => {
+check('fixture', 'every formation of every race of the interim 3.1 save and of the played 3.2 save has the role, symbol and echelon that SQL and arithmetic written here give, and the templates hold the settings the saves do', async (w) => {
   const { groundFormations: g } = await w.modules()
   let seen = 0
 
@@ -712,8 +701,6 @@ check('fixture', 'every formation of every race of the interim 3.1 save and of t
       const ids = { GameID: SAVES[save].GameID, RaceID: race.RaceID }
       const model = await g.loadGroundFormations(loaderOf(database), ids)
 
-      assert.equal(model.supported, true, `${save} race ${race.RaceID}: the save is supported`)
-      assert.deepEqual(model.organisation, { read: true, gaps: [] }, `${save} race ${race.RaceID}: every column the organisation starts from is read`)
       assert.equal(model.formations.length, race.n, `${save} race ${race.RaceID}: every formation of the race is in the model`)
 
       const worked = workedOut(database, ids)
@@ -725,14 +712,10 @@ check('fixture', 'every formation of every race of the interim 3.1 save and of t
 
         assert.deepEqual(got, expected, `${save} formation ${node.id}: role, symbol and echelon ids`)
 
-        assert.equal(mine.storedSymbol, null, `${save} formation ${node.id}: the stored symbol text is empty`)
-
         Object.entries(got).forEach(([figure, id]) => counts[figure].set(id, (counts[figure].get(id) || 0) + 1))
         seen++
       })
     }
-
-    assert.equal(database.query(`select count(*) as n from FCT_GroundUnitFormation where GameID = ${SAVES[save].GameID} and FormationSymbol is not null and trim(FormationSymbol) != ''`).get().n, 0, `${save}: no formation stores a symbol text, as the game neither reads nor writes the column`)
 
     const templates = database.query(`select count(*) as n, sum(SymbolType = 0 and EchelonLevel = 0 and NameThemeID = 0 and RandomFormationNameFromTheme in (0, 1)) as plain from FCT_GroundUnitFormationTemplate where GameID = ${SAVES[save].GameID}`).get()
 
@@ -772,8 +755,6 @@ const PLANTS = {
   unlisted: () => [`update FCT_GroundUnitFormationTemplate set NameThemeID = 99999 where TemplateID = ${PICKS().used.id}`],
   ranks: () => [`update FCT_GroundUnitFormation set RequiredRank = 0 where FormationID = ${PICKS().formations[0]}`, `update FCT_GroundUnitFormation set RequiredRank = ${PICKS().naval.id} where FormationID = ${PICKS().formations[1]}`, `update FCT_GroundUnitFormation set RequiredRank = ${PICKS().foreign} where FormationID = ${PICKS().formations[2]}`],
   navalAbsent: () => [`insert into FCT_Ranks (RankID, RaceID, RankName, Priority, RankType, RankAbbrev, GameID) values (${PICKS().absent.id}, ${RACE}, 'Admiral of the Void', ${PICKS().absent.priority}, 0, 'AV', ${GAME})`, `update FCT_GroundUnitFormation set RequiredRank = ${PICKS().absent.id} where FormationID = ${PICKS().formations[3]}`],
-  noSymbolType: () => ['alter table FCT_GroundUnitFormationTemplate drop column SymbolType'],
-  noNames: () => ['drop table DIM_NamingTheme'],
 }
 
 const planted = (name) => copyOf('migrated', name, PLANTS[name]())
@@ -785,7 +766,7 @@ const loadedOn = async (w, database) => {
   return g.loadGroundFormations(loaderOf(database), IDS)
 }
 
-check('planted', 'game-shaped template rows on copies of the interim save: a template that sets its symbol, echelon and naming; the seven themes of the 3.2 line with their name counts; a theme the catalogue lacks; required ranks of 0, a naval rank, a naval rank whose priority no ground rank holds and another race\'s; and a save without a column the rules start from', async (w) => {
+check('planted', 'game-shaped template rows on copies of the interim save: a template that sets its symbol, echelon and naming; the seven themes of the 3.2 line with their name counts; a theme the catalogue lacks; required ranks of 0, a naval rank, a naval rank whose priority no ground rank holds and another race\'s', async (w) => {
   if (!present('migrated')) {
     return
   }
@@ -852,35 +833,6 @@ check('planted', 'game-shaped template rows on copies of the interim save: a tem
   const absent = unheld.byId.get(picks.formations[3]).organisation.echelon
 
   assert.equal(value(absent).id, 1, `a naval rank whose priority no ground rank of the race holds draws no echelon (priority ${picks.absent.priority})`)
-
-  const { groundFormations } = await w.modules()
-  const databaseWithColumns = copyOf('migrated')
-  const rows = Object.fromEntries(Object.entries(groundFormations.groundFormationSql(IDS)).map(([key, sql]) => [key, databaseWithColumns.query(sql).all()]))
-  const figures = ['role', 'symbol', 'echelon']
-  const witness = intact.formations.find(({ organisation }) => figures.every((figure) => organisation[figure].value !== null))
-
-  assert.ok(witness, 'the intact save has a formation with all three figures known')
-
-  // A save without the template's symbol type, and one without the naming names.
-  for (const name of ['noSymbolType', 'noNames']) {
-    const lacking = await loadedOn(w, planted(name))
-
-    assert.equal(lacking.supported, true, `${name}: the model is still read`)
-    assert.equal(lacking.organisation.read, false, `${name}: the organisation is not read`)
-    assert.equal(lacking.organisation.gaps.length, 1, `${name}: one field is named: ${lacking.organisation.gaps.join(', ')}`)
-    assert.equal(lacking.formations.length, intact.formations.length, `${name}: every formation is in the model`)
-    assert.deepEqual(lacking.formations.map((node) => [node.id, node.mass.value, node.geo.value, node.xeno.value]), intact.formations.map((node) => [node.id, node.mass.value, node.geo.value, node.xeno.value]), `${name}: the masses and ratings are unchanged`)
-
-    const first = lacking.formations[0].organisation
-
-    // The incomplete read supplies nulls, which can also yield unavailable without the guard.
-    const otherwiseKnown = groundFormations.buildGroundFormations({ ...rows, organisation: lacking.organisation }, IDS).byId.get(witness.id).organisation
-
-    for (const figure of figures) {
-      assert.equal(first[figure].status, 'unavailable', `${name}: the ${figure} is unknown`)
-      assert.equal(otherwiseKnown[figure].status, 'unavailable', `${name}: the schema gap blocks the ${figure} even with complete rows`)
-    }
-  }
 })
 
 check('rows', 'Survey Progress\'s formation rows carry the organisation of each formation, as the model has it', async (w) => {
@@ -894,45 +846,6 @@ check('rows', 'Survey Progress\'s formation rows carry the organisation of each 
 
   assert.equal(rows.length, loaded.formations.length, 'one row per formation')
   rows.forEach((row) => assert.equal(row.organisation, loaded.byId.get(row.id).organisation, `formation ${row.id}: the row carries the organisation of the node`))
-})
-
-check('capability', 'the registry no longer declares the symbol and template columns as read later, the reports that read the formations name each column, and a save without one degrades those reports by their formation inputs and withholds no page', async (w) => {
-  const { capabilities: k } = await w.modules()
-  const declared = k.DECLARED.filter((entry) => ['FCT_GroundUnitFormation', 'FCT_GroundUnitFormationTemplate'].includes(entry.table))
-
-  assert.deepEqual(declared.map((entry) => `${entry.table} ${entry.columns.join()}`), [], 'the pages read the columns, so the registry does not declare them')
-
-  const wanted = { FCT_GroundUnitFormation: ['RequiredRank', 'FormationSymbol'], FCT_GroundUnitFormationTemplate: ['NameThemeID', 'RandomFormationNameFromTheme', 'SymbolType', 'EchelonLevel'], FCT_GroundUnitClass: ['BaseType', 'HQCapacity'], DIM_GroundComponentType: ['LogisticsPoints', 'BombardmentWeapon', 'AAWeapon', 'Construction', 'Decontamination'], FCT_Ranks: ['RankID', 'Priority', 'RankType'], DIM_NamingThemeTypes: ['ThemeID', 'Description'], DIM_NamingTheme: ['NameThemeID'] }
-
-  for (const [route, key] of [['/map', 'groundFormations'], ['/survey-progress', 'formations'], ['/commanders', 'groundTree']]) {
-    const input = k.INPUTS[route].find((one) => one.key === key)
-
-    assert.ok(input && input.optional === true, `${route} ${key}: an input the page goes on without`)
-
-    Object.entries(wanted).forEach(([table, columns]) => {
-      columns.forEach((column) => assert.ok(input.reads[table] && input.reads[table].includes(column), `${route} ${key}: reads ${table}.${column}`))
-    })
-  }
-
-  if (!present('migrated')) {
-    return
-  }
-
-  const whole = await k.preflight(loaderOf(copyOf('migrated')))
-
-  for (const route of ['/map', '/survey-progress', '/commanders']) {
-    assert.equal(whole.reports[route].status, 'supported', `${route}: whole on the interim save`)
-  }
-
-  const lacking = await k.preflight(loaderOf(planted('noSymbolType')))
-
-  for (const route of ['/map', '/survey-progress', '/commanders']) {
-    const report = lacking.reports[route]
-
-    assert.equal(report.status, 'degraded', `${route}: a save without the symbol type degrades the report and withholds no page, not ${report.status}`)
-    assert.deepEqual(report.missing, [], `${route}: nothing the page cannot do without`)
-    assert.ok(report.degraded.some((entry) => entry.fields.includes('FCT_GroundUnitFormationTemplate.SymbolType')), `${route}: the report names the column`)
-  }
 })
 
 // The text of the page's template from the element of the organisation lines to the cell that ends it, empty where the template has none.
@@ -968,16 +881,6 @@ check('text', 'the expanded row of the formations table draws the organisation l
   assert.ok(naming.includes(THEMES.find(({ ThemeID }) => ThemeID === 643).Description), 'the naming line displays the saved theme name')
   assert.ok(nodes.some((node) => node.data.attrs && node.data.attrs['data-organisation-formation'] === 7), 'the block is marked with its formation')
 
-  const stored = await organisationOf(w, one([unit(1, 0, 100)], [[1, 1]], { formation: { symbol: ' AB ' } }))
-  const storedLines = o.organisationLines(stored)
-
-  assert.equal(stored.storedSymbol, 'AB', 'a symbol text a save holds is kept, trimmed')
-  const storedText = storedLines.find((line) => line.key === 'stored')?.text
-
-  assert.ok(storedText?.includes(stored.storedSymbol), 'the stored-symbol line renders the value from the save')
-  assert.deepEqual(o.organisationLines(organisation).filter((line) => line.key === 'stored'), [], 'a formation whose symbol text is empty shows no such line')
-  assert.equal((await organisationOf(w, one([unit(1, 0, 100)], [[1, 1]], { formation: { symbol: '   ' } }))).storedSymbol, null, 'a blank text is no text')
-
   const none = renderTree(`<template><div>${block}</div></template>`, { item: { id: 8, organisation: null }, organisationOf: (value_) => o.organisationLines(value_) })
 
   assert.equal(treeOf(none.tree).filter((node) => node.data.attrs && 'data-organisation-line' in node.data.attrs).length, 0, 'a row with no organisation draws no lines')
@@ -1003,9 +906,9 @@ const FAULTS = [
   { name: 'static defence needs only two fifths', target: 'groundOrganisation', from: '[\'statics\', SYMBOL.staticDefence, 3, 5]', to: '[\'statics\', SYMBOL.staticDefence, 2, 5]', fails: ['symbol'] },
   { name: 'any infantry or vehicles make mechanised infantry', target: 'groundOrganisation', from: 'sums.infantry > 0 && sums.vehicles > 0', to: 'sums.infantry > 0 || sums.vehicles > 0', fails: ['symbol'] },
   { name: 'supply at exactly twice the rest is supply', target: 'groundOrganisation', from: '} else if (sums.logistics > rest * 2) {', to: '} else if (sums.logistics >= rest * 2) {', fails: ['symbol'] },
-  { name: 'a template on Auto is taken as the symbol type it stores', target: 'groundOrganisation', from: 'const set = template.settings && template.settings.symbolType', to: 'const setting = template.settings && template.settings.symbolType\n    const set = setting && { ...setting, auto: false }', fails: ['symbol', 'fixture'] },
-  { name: 'the symbol type of another race\'s template is ignored', target: 'groundOrganisation', from: '  if (template.state === \'found\' || template.state === \'foreign\') {\n    const set = template.settings && template.settings.symbolType', to: '  if (template.state === \'found\') {\n    const set = template.settings && template.settings.symbolType', fails: ['symbol'] },
-  { name: 'a symbol type the game has no name for is taken as it is', target: 'groundOrganisation', from: 'Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null', to: 'Number.isInteger(stored) && stored >= 0 ? labels[stored] : null', fails: ['symbol', 'echelon'] },
+  { name: 'a template on Auto is taken as the symbol type it stores', target: 'groundOrganisation', from: 'const set = template.settings.symbolType', to: 'const setting = template.settings.symbolType\n    const set = setting && { ...setting, auto: false }', fails: ['symbol', 'fixture'] },
+  { name: 'the symbol type of another race\'s template is ignored', target: 'groundOrganisation', from: '  if (template.state === \'found\' || template.state === \'foreign\') {\n    const set = template.settings.symbolType', to: '  if (template.state === \'found\') {\n    const set = template.settings.symbolType', fails: ['symbol'] },
+  { name: 'a symbol type the game has no name for is taken as it is', target: 'groundOrganisation', from: 'labels[stored] ?? null', to: 'labels[stored] ?? 0', fails: ['symbol', 'echelon'] },
   { name: 'a naval rank is no ground rank', target: 'groundOrganisation', from: '  const rank = ranks.find((one) => one.RankID === rankId)\n\n  if (!rank || !isNumber(rank.Priority)) {\n    return null\n  }', to: '  const rank = ranks.find((one) => one.RankID === rankId && one.RankType === GROUND_RANK)\n\n  if (!rank || !isNumber(rank.Priority)) {\n    return { id: ECHELON_NONE, place: -1 }\n  }', fails: ['echelon', 'planted'] },
   { name: 'the echelon stops at corps', target: 'groundOrganisation', from: 'Math.min(place, CHART_ECHELONS.length - 1)', to: 'Math.min(place, CHART_ECHELONS.length - 2)', fails: ['echelon'] },
   { name: 'the ground ranks are counted from the highest', target: 'groundOrganisation', from: '.sort((a, b) => b.Priority - a.Priority)', to: '.sort((a, b) => a.Priority - b.Priority)', fails: ['echelon', 'fixture'] },
@@ -1022,16 +925,12 @@ const FAULTS = [
   { name: 'the children below a headquarters are sorted by the smallest capacity first', target: 'groundOrganisation', from: 'const capacity = (second.hq ?? 0) - (first.hq ?? 0)', to: 'const capacity = (first.hq ?? 0) - (second.hq ?? 0)', fails: ['symbol'] },
   { name: 'a headquarters aboard a ship takes the symbol of the formations below', target: 'groundOrganisation', from: '|| !(entry.colony > 0)', to: '|| false', fails: ['symbol'] },
   { name: 'a formation with no element rows is classed from nothing', target: 'groundOrganisation', from: 'if (!items.length) {', to: 'if (false) {', fails: ['unknown'] },
-  { name: 'a save without a column the rules start from is worked out from null columns', target: 'groundOrganisation', from: 'export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead, gaps }) => {\n  if (gaps.length) {', to: 'export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead, gaps }) => {\n  if (false) {', fails: ['unknown', 'planted'] },
-  { name: 'the loader reports every column of the organisation as read', target: 'groundFormations', from: 'rows.organisation = { read: !gaps.length, gaps }', to: 'rows.organisation = { read: true, gaps: [] }', fails: ['planted'] },
   { name: 'the formation read leaves the required rank out', target: 'groundFormations', from: '${organisation ? \'FCT_GroundUnitFormation.RequiredRank\' : \'null as RequiredRank\'}', to: '${\'null as RequiredRank\'}', fails: ['fixture', 'planted'] },
   { name: 'a theme\'s name count is one too many', target: 'groundFormations', from: 'count(*) as Names', to: 'count(*) + 1 as Names', fails: ['planted'] },
   { name: 'the ranks of every race of the game are read', target: 'groundFormations', from: 'where FCT_Ranks.GameID = ${g} and FCT_Ranks.RaceID = ${r}`', to: 'where FCT_Ranks.GameID = ${g}`', fails: ['fixture'] },
   { name: 'a template carries no settings', target: 'groundFormations', from: 'settings: settingsOf(row, themes, counts) }', to: 'settings: null }', fails: ['fixture', 'planted'] },
   { name: 'the name counts of the themes are not passed on', target: 'groundFormations', from: 'counts: themeNameRows ? new Map(themeNameRows.map((row) => [row.NameThemeID, row.Names])) : null', to: 'counts: null', fails: ['planted'] },
   { name: 'the rows leave the organisation out', target: 'remoteFormations', from: 'mass: node.mass.value, organisation: node.organisation }', to: 'mass: node.mass.value }', fails: ['rows'] },
-  { name: 'the registry declares the symbol column as read later again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-05\', table: \'FCT_GroundUnitFormation\', columns: Object.freeze([\'FormationSymbol\']) }),', fails: ['capability'] },
-  { name: 'Survey Progress cannot do without the formations', target: 'capabilities', from: '[\'formations\', \'groundCommanders\', \'ruinSites\'', to: '[\'groundCommanders\', \'ruinSites\'', fails: ['capability'] },
   { name: 'the expanded row draws no organisation', target: 'surveyPage', from: '<div v-if="item.organisation" class="caption mt-2" data-organisation', to: '<div v-if="false" class="caption mt-2" data-organisation', fails: ['text'] },
   { name: 'the organisation lines are keyed by their text', target: 'surveyPage', from: ':data-organisation-line="line.key"', to: ':data-organisation-line="line.text"', fails: ['text'] },
   { name: 'the expanded row loops over no lines', target: 'surveyPage', from: 'v-for="line in organisationOf(item.organisation)"', to: 'v-for="line in []"', fails: ['text'] },

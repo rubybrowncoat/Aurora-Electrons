@@ -192,7 +192,6 @@ import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
 import { ROUTES_TOPICS } from '../utilities/guide/routes'
 import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeResults, searchRoutes } from '../utilities/jump-graph'
@@ -221,11 +220,10 @@ const INPUT_LABELS = {
   systemDust: 'the nebula density of the systems',
   routeFleetShips: 'the ships of the route\'s fleet',
   fuelSites: 'the refuelling sites',
-  formulaVersion: 'the save\'s schema',
   ...POSITION_LABELS,
 }
 // The read that dates the positions alone: the page never waits for it, and the positions note says while it is in flight or failed that their age is unknown.
-const OPTIONAL_INPUTS = ['routeFleetShips', 'fuelSites', 'formulaVersion', ...POSITION_INPUTS]
+const OPTIONAL_INPUTS = ['routeFleetShips', 'fuelSites', ...POSITION_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 
 // A fleet's movement settings, as the game's auto-route applies them. None of them keeps a route from leaving its origin.
@@ -465,7 +463,7 @@ export default {
         return null
       }
 
-      return fleetTimingOf(fleetProfile(ships, fleet, { basis: 'maximum', version: this.formulaVersion }).participants, this.systemDust)
+      return fleetTimingOf(fleetProfile(ships, fleet, { basis: 'maximum' }).participants, this.systemDust)
     },
 
     // The timing of the plan: the speed, the nebula caps at the fleet's thinnest armour and the shock the crew draws; null with no speed. The shock is null (not known) with no fleet taken as the first stop.
@@ -560,7 +558,7 @@ export default {
       const sites = this.fuelSitesRead
       const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, fleet.FleetID))
 
-      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum', version: this.formulaVersion }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
+      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum' }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, cycle: this.cycle })
     },
 
     // Where the route's fleet runs dry, the fuel sites on that leg (`fuelSiteCandidates`), with the kilometres to each over the route's options from where the leg starts, and the place in the stops an Insert takes: before the end of the dry leg. Null for a run that does not run dry.
@@ -579,7 +577,7 @@ export default {
 
         return route ? route.km : null
       }
-      const sites = fuelSiteCandidates(ledger, { sites: this.fuelSitesRead, reserves: this.fuelReserveReader, version: this.formulaVersion, systems: legSystems(leg), distanceOf })
+      const sites = fuelSiteCandidates(ledger, { sites: this.fuelSitesRead, reserves: this.fuelReserveReader, systems: legSystems(leg), distanceOf })
 
       return { leg, at: leg.closing ? this.stopKeys.length : leg.to.stopIndex, sites, reach: sites.reach }
     },
@@ -1690,17 +1688,6 @@ export default {
         }
 
         return await loadFuelSites(this.database, { GameID: this.GameID, RaceID: this.RaceID })
-      }),
-      default: null,
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`), which the fuel rules are verified for.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
       }),
       default: null,
     },

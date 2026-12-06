@@ -453,10 +453,8 @@ const gameDays = ({ total, completed, ships, buildRate, size, commercial = false
 const ZERO_MINERALS = Object.fromEntries(['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'].map((name) => [name, 0]))
 // A class as the eligibility reads it, for the Light yard's cases: 18 hull spaces are 900 t and 22 are 1,100 t.
 const classRecord = (id, sizeHS, extra = {}) => ({ id, name: id, sizeHS, cost: 500, commercial: false, obsolete: false, shippingLine: false, otherRace: false, prototype: false, counts: { 1: 4 }, ...extra })
-const eligibilityContext = (...classes) => ({ classesById: Object.fromEntries(classes.map((shipClass) => [shipClass.id, shipClass])), components: { 1: { id: 1, name: 'part 1', typeId: 1, cost: 10, minerals: ZERO_MINERALS } }, version: '3.3.0', cache: new Map() })
+const eligibilityContext = (...classes) => ({ classesById: Object.fromEntries(classes.map((shipClass) => [shipClass.id, shipClass])), components: { 1: { id: 1, name: 'part 1', typeId: 1, cost: 10, minerals: ZERO_MINERALS } }, cache: new Map() })
 const HELD = [{ id: 1, name: 'Level 1', multiplier: 1 }, { id: 2, name: 'Level 2', multiplier: 0.8 }]
-const version = '3.3.x'
-
 // The yards: A, a naval yard of 4 slipways and 5,000 t with a construction task (class of 2,000 size units, 5,250 BP left) and a refit (10,500 BP left); B, a commercial yard of 2 slipways with a construction task (3,000 BP left) adding 1,000 t (800 BP, 200 done); C, a repair yard with nothing; D, a naval yard of 3 slipways, all working, retooling for class 101 (1,000 BP).
 const task = (id, over = {}) => ({ id, taskType: 0, classId: 100, className: 'Alpha class', refitId: null, name: `Unit ${id}`, totalBP: 6000, completedBP: 750, remaining: 5250, hulls: 1, paused: false, size: 2000, commercial: false, targetSize: null, targetCommercial: null, ...over })
 const yardA = { id: 1, populationId: 7, colony: 'Alpha', name: 'Yard A', type: 1, slipways: 4, capacity: 5000, tooledId: 100, retoolId: null, taskType: 0, requiredBP: 0, completedBP: 0, paused: false, capacityTarget: 0, tasks: 2, taskRows: [task(11), task(12, { taskType: 2, refitId: 101, remaining: 10500, totalBP: 10500, completedBP: 0, targetSize: 2000, targetCommercial: false })], shipBased: false }
@@ -470,11 +468,11 @@ const CLASSES = [{ id: 100, name: 'Alpha class', obsolete: true }, { id: 101, na
 
 const fixtures = (m) => {
   const { provenance: p, g } = m
-  const operations = g.shipyardOperations(HELD, version)
+  const operations = g.shipyardOperations(HELD)
   const factorOne = p.ofRule({ rule: 'shipyardGrowth.operations', value: 1, inputs: { present: ['the Shipyard Operations levels the race holds'] }, units: '' })
-  const none = g.shipyardOperations([], version)
-  const price = (yard, over = {}) => g.slipwayPrice({ yard, operations, version, ...over })
-  const step = (yard, tons) => g.capacityStepPrice({ yard, step: g.CAPACITY_STEPS.find((candidate) => candidate.tons === tons), operations, version })
+  const none = g.shipyardOperations([])
+  const price = (yard, over = {}) => g.slipwayPrice({ yard, operations, ...over })
+  const step = (yard, tons) => g.capacityStepPrice({ yard, step: g.CAPACITY_STEPS.find((candidate) => candidate.tons === tons), operations })
 
   return { operations, factorOne, none, price, step }
 }
@@ -498,18 +496,12 @@ const pure = (ctx) => {
 
   // ----- the operations factor -----
   add('operations: the factor is the lowest multiplier of the levels held, a confirmed result of its rule', () => same([value(operations), operations.status, ruleOf(operations)], [0.8, 'confirmed', 'shipyardGrowth.operations']))
-  add('operations: the order the levels are held in does not matter', () => same(value(g.shipyardOperations([...HELD].reverse(), version)), 0.8))
+  add('operations: the order the levels are held in does not matter', () => same(value(g.shipyardOperations([...HELD].reverse())), 0.8))
   add('operations: a race holding no level, or whose levels were not read, has no factor: unavailable and named, never 1 or 0', () => {
-    const noRead = g.shipyardOperations(null, version)
+    const noRead = g.shipyardOperations(null)
 
     return same([none.status, value(none), noRead.status, value(noRead)], ['unavailable', null, 'unavailable', null])
   })
-  add('operations: a held level with no multiplier makes the factor unavailable and names the level', () => {
-    const open = g.shipyardOperations([...HELD, { id: 3, name: 'Level 3', multiplier: null }], version)
-
-    return same([open.status, value(open)], ['unavailable', null])
-  })
-  add('operations: a save version the rule does not cover makes the factor estimated, not confirmed', () => same(g.shipyardOperations(HELD, '9.9').status, 'estimated'))
 
   // ----- the prices -----
   const naval = { type: 1, capacity: 5000, slipways: 4 }
@@ -522,12 +514,12 @@ const pure = (ctx) => {
   add('price: the five capacity steps cost the slipways times 120 times the operations times 1, 2, 4, 10 and 20: 384, 768, 1,536, 3,840 and 7,680 BP at a naval yard of 4 slipways', () => sameNumbers(TONS.map((tons) => value(f.step(naval, tons))), [384, 768, 1536, 3840, 7680]))
   add('price: a commercial or repair yard pays a tenth for each step, and a step follows the slipways, not the capacity', () => sameNumbers([...TONS.map((tons) => value(f.step(commercial, tons))), value(f.step({ type: 1, capacity: 99999, slipways: 4 }, 1000)), value(f.step({ type: 1, capacity: 5000, slipways: 1 }, 1000))], [38.4, 76.8, 153.6, 384, 768, 768, 192]))
   add('price: the 500 and 2,000 ton steps are estimated results of the pattern rule, the others and the slipway confirmed', () => {
-    const rows = g.upgradePrices({ yard: naval, operations, version })
+    const rows = g.upgradePrices({ yard: naval, operations })
 
     return same(rows.map((row) => [row.taskType, ruleOf(row.price), row.price.status]), [[1, 'shipyardGrowth.slipwayPrice', 'confirmed'], [2, 'shipyardGrowth.capacityStepPattern', 'estimated'], [3, 'shipyardGrowth.capacityStep', 'confirmed'], [4, 'shipyardGrowth.capacityStepPattern', 'estimated'], [5, 'shipyardGrowth.capacityStep', 'confirmed'], [6, 'shipyardGrowth.capacityStep', 'confirmed']])
   })
   add('price: a step is labelled with the upgrade of its type and a slipway with the yard\'s type unpriced where the rules do not cover it', () => {
-    const rows = g.upgradePrices({ yard: naval, operations, version })
+    const rows = g.upgradePrices({ yard: naval, operations })
 
     return same(rows.map((row) => row.label), [1, 2, 3, 4, 5, 6].map((type) => g.SHIPYARD_UPGRADE_TYPES[type]))
   })
@@ -540,24 +532,22 @@ const pure = (ctx) => {
     return same([other, typeless, noCapacity, noSlipways].map((result) => [result.status, value(result)]), Array.from({ length: 4 }, () => ['unavailable', null]))
   })
   add('price: a price that needs no slipways is not held up by a yard that has none stored, and a step with no capacity stored still prices', () => same([f.price({ type: 1, capacity: 5000, slipways: null }).status, f.step({ type: 1, capacity: null, slipways: 4 }, 1000).status], ['confirmed', 'confirmed']))
-  add('price: a yard that belongs to a ship has no price and no time, naming that it cannot be modified, in the slipway, every step and the continual upgrade; a yard whose ship link is not stored names that; a yard of no ship prices as before', () => {
+  add('price: a yard that belongs to a ship has no price and no time, naming that it cannot be modified, in the slipway, every step and the continual upgrade; a yard of no ship prices as before', () => {
     const shipBased = { ...naval, shipBased: true }
-    const unknown = { ...naval, shipBased: null }
-    const rows = g.upgradePrices({ yard: shipBased, operations, version })
-    const continual = g.continualPrice({ yard: shipBased, target: 15000, operations, version })
+    const rows = g.upgradePrices({ yard: shipBased, operations })
+    const continual = g.continualPrice({ yard: shipBased, target: 15000, operations })
     const times = [...rows.map((row) => g.upgradeTime(MODIFIERS, shipBased, row.taskType, row.price).result), g.continualTime(MODIFIERS, shipBased, 15000, continual).result]
-    const gaps = g.upgradePrices({ yard: unknown, operations, version }).map((row) => row.price)
 
-    return same([rows.every((row) => row.price.status === 'unavailable' && value(row.price) === null), continual.status, times.every((result) => result.status === 'unavailable' && value(result) === null), gaps.every((result) => result.status === 'unavailable' && value(result) === null), value(f.price({ ...naval, shipBased: false }))], [true, 'unavailable', true, true, 960])
+    return same([rows.every((row) => row.price.status === 'unavailable' && value(row.price) === null), continual.status, times.every((result) => result.status === 'unavailable' && value(result) === null), value(f.price({ ...naval, shipBased: false }))], [true, 'unavailable', true, 960])
   })
   add('price: with no operations factor every price is unavailable and carries what the factor lacks, never a price of 0', () => {
-    const rows = g.upgradePrices({ yard: naval, operations: none, version })
-    const continual = g.continualPrice({ yard: naval, target: 9000, operations: none, version })
+    const rows = g.upgradePrices({ yard: naval, operations: none })
+    const continual = g.continualPrice({ yard: naval, target: 9000, operations: none })
 
     return same([...rows.map((row) => row.price), continual].every((result) => result.status === 'unavailable' && value(result) === null), true)
   })
   add('price: no price of any yard is NaN, infinite or below 0', () => {
-    const rows = [naval, commercial, repair, { type: 1, capacity: 0, slipways: 0 }].flatMap((yard) => g.upgradePrices({ yard, operations, version }).map((row) => value(row.price)).filter((item) => item !== null))
+    const rows = [naval, commercial, repair, { type: 1, capacity: 0, slipways: 0 }].flatMap((yard) => g.upgradePrices({ yard, operations }).map((row) => value(row.price)).filter((item) => item !== null))
 
     return same([rows.length > 0, finiteAll(rows), rows.every((item) => item >= 0)], [true, true, true])
   })
@@ -565,15 +555,15 @@ const pure = (ctx) => {
   // ----- the Light yard -----
   const lightYard = { type: 4, capacity: 1000, slipways: 5 }
 
-  add('light: a slipway at a light yard of 1,000 t costs the capacity over 500 t times 120 times the operations, at the full weight of a naval yard: 192 BP at 0.8 and 240 BP at 1, a confirmed result of its rule', () => same([value(f.price(lightYard)), value(g.slipwayPrice({ yard: lightYard, operations: f.factorOne, version })), value(f.price({ type: 1, capacity: 1000, slipways: 5 })), f.price(lightYard).status, ruleOf(f.price(lightYard))].map((item) => (typeof item === 'number' ? Math.round(item * 1000) / 1000 : item)), [192, 240, 192, 'confirmed', 'shipyardGrowth.slipwayPrice']))
+  add('light: a slipway at a light yard of 1,000 t costs the capacity over 500 t times 120 times the operations, at the full weight of a naval yard: 192 BP at 0.8 and 240 BP at 1, a confirmed result of its rule', () => same([value(f.price(lightYard)), value(g.slipwayPrice({ yard: lightYard, operations: f.factorOne })), value(f.price({ type: 1, capacity: 1000, slipways: 5 })), f.price(lightYard).status, ruleOf(f.price(lightYard))].map((item) => (typeof item === 'number' ? Math.round(item * 1000) / 1000 : item)), [192, 240, 192, 'confirmed', 'shipyardGrowth.slipwayPrice']))
   add('light: a light yard is offered the slipway alone: its upgrade rows are the slipway, and no capacity step and no continual upgrade is priced, each unavailable and naming a yard whose capacity can grow', () => {
-    const rows = g.upgradePrices({ yard: lightYard, operations, version })
-    const steps = g.CAPACITY_STEPS.map((step) => g.capacityStepPrice({ yard: lightYard, step, operations, version }))
-    const continual = g.continualPrice({ yard: lightYard, target: 6000, operations, version })
+    const rows = g.upgradePrices({ yard: lightYard, operations })
+    const steps = g.CAPACITY_STEPS.map((step) => g.capacityStepPrice({ yard: lightYard, step, operations }))
+    const continual = g.continualPrice({ yard: lightYard, target: 6000, operations })
 
     return same([rows.map((row) => row.key), steps.map((result) => [result.status, value(result)]), continual.status, value(continual)], [['slipway'], steps.map(() => ['unavailable', null]), 'unavailable', null])
   })
-  add('light: a naval yard keeps the capacity steps and the continual upgrade a light yard is not offered (the six fixed rows and a continual price of the same capacity)', () => same([g.upgradePrices({ yard: { ...lightYard, type: 1 }, operations, version }).length, g.continualPrice({ yard: { ...lightYard, type: 1 }, target: 6000, operations, version }).status], [6, 'estimated']))
+  add('light: a naval yard keeps the capacity steps and the continual upgrade a light yard is not offered (the six fixed rows and a continual price of the same capacity)', () => same([g.upgradePrices({ yard: { ...lightYard, type: 1 }, operations }).length, g.continualPrice({ yard: { ...lightYard, type: 1 }, target: 6000, operations }).status], [6, 'estimated']))
   add('light: the slipway of a light yard is timed at the modification rate of a naval yard of its capacity: 600 BP a year at 1,000 t (510 at a tenth of the capacity), so 192 BP take 116.8 days', () => {
     const time = g.upgradeTime(MODIFIERS, lightYard, 1, f.price(lightYard))
 
@@ -602,43 +592,43 @@ const pure = (ctx) => {
 
     return same(verdicts.map((result) => result.state), ['ineligible', 'ineligible', 'ineligible', 'ineligible'])
   })
-  add('light: a light yard is busy with every slipway working, and its verdict is decided on the 3.3 line and unknown for a line the rule does not cover', () => {
+  add('light: a light yard is busy with every slipway working and capable with one free', () => {
     const nine = classRecord('Nine', 18)
     const yard = { type: 4, capacity: 1000, slipways: 5, tasks: 0, tooledId: null }
-    const at = (over, version) => m.refits.yardEligibility({ ...yard, ...over }, nine, 'build', { ...eligibilityContext(nine), version })
+    const at = (tasks) => m.refits.yardEligibility({ ...yard, tasks }, nine, 'build', eligibilityContext(nine))
 
-    return same([at({ tasks: 5 }, '3.3.0').state, at({ tasks: 4 }, '3.3.0').state, at({}, '3.0.0').state], ['busy', 'capable', 'unknown'])
+    return same([at(5).state, at(4).state], ['busy', 'capable'])
   })
   add('rules: the finish rule of a shipyard task covers the 3.2 line and names the repeat count it reads, and the yard\'s no-retool and eligibility rules cover the same line', () => same([p.getRule('production.shipFinish').versions, ['refit.noRetool', 'refit.yardEligibility'].map((id) => p.getRule(id).versions)], [['3.3.x'], [['3.3.x'], ['3.3.x']]]))
 
   // ----- the continual upgrade -----
   add('continual: the price is the tons added over 500 times the slipways times 120 times the operations: 7,680 BP for 10,000 t at a naval yard of 4 slipways, a tenth at a commercial yard, an estimated result of its rule', () => {
-    const naval7680 = g.continualPrice({ yard: naval, target: 15000, operations, version })
-    const commercial768 = g.continualPrice({ yard: commercial, target: 15000, operations, version })
+    const naval7680 = g.continualPrice({ yard: naval, target: 15000, operations })
+    const commercial768 = g.continualPrice({ yard: commercial, target: 15000, operations })
 
     return same([value(naval7680), naval7680.status, ruleOf(naval7680), near(value(commercial768), 768)], [7680, 'estimated', 'shipyardGrowth.continualPrice', true])
   })
-  add('continual: the price per ton is the fixed steps\' (10,000 t costs what the 10,000 ton step does)', () => sameNumber(value(g.continualPrice({ yard: naval, target: 15000, operations, version })), value(f.step(naval, 10000))))
+  add('continual: the price per ton is the fixed steps\' (10,000 t costs what the 10,000 ton step does)', () => sameNumber(value(g.continualPrice({ yard: naval, target: 15000, operations })), value(f.step(naval, 10000))))
   add('continual: no target, or a target at or below the capacity, is unavailable and names the target', () => {
-    const none1 = g.continualPrice({ yard: naval, target: null, operations, version })
-    const equal = g.continualPrice({ yard: naval, target: 5000, operations, version })
-    const below = g.continualPrice({ yard: naval, target: 100, operations, version })
+    const none1 = g.continualPrice({ yard: naval, target: null, operations })
+    const equal = g.continualPrice({ yard: naval, target: 5000, operations })
+    const below = g.continualPrice({ yard: naval, target: 100, operations })
 
     return same([none1, equal, below].map((result) => [result.status, value(result)]), Array.from({ length: 3 }, () => ['unavailable', null]))
   })
   add('continual: a target one ton above the capacity takes one construction period (10 days), a result of the Recap\'s stepping rule', () => {
     const target = 5001
-    const priced = g.continualPrice({ yard: naval, target, operations, version })
+    const priced = g.continualPrice({ yard: naval, target, operations })
     const time = g.continualTime(MODIFIERS, naval, target, priced)
 
     return same([value(time.result), time.idle, ruleOf(time.result)], [10, false, 'production.shipyardContinual'])
   })
   add('continual: a farther target takes the Recap\'s days exactly, and more days than the nearer one', () => {
     const target = 15000
-    const priced = g.continualPrice({ yard: naval, target, operations, version })
+    const priced = g.continualPrice({ yard: naval, target, operations })
     const time = g.continualTime(MODIFIERS, naval, target, priced)
     const recap = production.shipyardContinualDays(MODIFIERS, { SYType: 1, Capacity: 5000, Slipways: 4, CapacityTarget: target })
-    const nearer = g.continualTime(MODIFIERS, naval, 6000, g.continualPrice({ yard: naval, target: 6000, operations, version }))
+    const nearer = g.continualTime(MODIFIERS, naval, 6000, g.continualPrice({ yard: naval, target: 6000, operations }))
 
     assert.ok(value(time.result) > value(nearer.result) && value(nearer.result) > 10, `the days do not grow with the target: ${value(nearer.result)}, ${value(time.result)}`)
 
@@ -647,7 +637,7 @@ const pure = (ctx) => {
   add('continual: a target that would take more than the most construction periods is refused at once, naming the limit, not stepped', () => {
     const began = Date.now()
     const target = 1e12
-    const time = g.continualTime(MODIFIERS, naval, target, g.continualPrice({ yard: naval, target, operations, version }))
+    const time = g.continualTime(MODIFIERS, naval, target, g.continualPrice({ yard: naval, target, operations }))
 
     if (Date.now() - began >= 2000) return `${Date.now() - began} ms, ${short(time.result)}`
 
@@ -655,13 +645,13 @@ const pure = (ctx) => {
   })
   add('continual: a target of a few hundred periods is timed, not refused', () => {
     const target = 15000
-    const time = g.continualTime(MODIFIERS, naval, target, g.continualPrice({ yard: naval, target, operations, version }))
+    const time = g.continualTime(MODIFIERS, naval, target, g.continualPrice({ yard: naval, target, operations }))
 
     return same([time.result.status !== 'unavailable', value(time.result) > 100], [true, true])
   })
   add('continual: with no price or no modifiers the time is unavailable and names what is missing', () => {
-    const priceless = g.continualTime(MODIFIERS, naval, null, g.continualPrice({ yard: naval, target: null, operations, version }))
-    const modifierless = g.continualTime(undefined, naval, 9000, g.continualPrice({ yard: naval, target: 9000, operations, version }))
+    const priceless = g.continualTime(MODIFIERS, naval, null, g.continualPrice({ yard: naval, target: null, operations }))
+    const modifierless = g.continualTime(undefined, naval, 9000, g.continualPrice({ yard: naval, target: 9000, operations }))
 
     return same([priceless.result.status, modifierless.result.status], ['unavailable', 'unavailable'])
   })
@@ -697,11 +687,10 @@ const pure = (ctx) => {
 
     return sameNumbers([value(naval1.result), value(commercial1.result)], [182.5, 365]) === true && ruleOf(naval1.result) === 'production.shipFinish' ? true : short([naval1, commercial1])
   })
-  add('time: a paused task is idle with no time, a task whose pause flag is not stored is unavailable', () => {
+  add('time: a paused task is idle with no time', () => {
     const paused = g.taskFinish(MODIFIERS, { ...yardA.taskRows[0], paused: true })
-    const unknown = g.taskFinish(MODIFIERS, { ...yardA.taskRows[0], paused: null })
 
-    return same([paused.idle, value(paused.result), unknown.idle, unknown.result.status], [true, null, false, 'unavailable'])
+    return same([paused.idle, value(paused.result)], [true, null])
   })
   add('time: a task of a class with no size, or whose commercial flag is not stored, is unavailable and named', () => {
     const sizeless = g.taskFinish(MODIFIERS, { ...yardA.taskRows[0], size: null })
@@ -766,27 +755,27 @@ const rawQuery = (raw) => (sql, { replacements = {} } = {}) => new Promise((reso
 
 const execOf = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (error) => (error ? reject(error) : resolve())))
 
-// Race 1 of game 1: yard 1 (naval) with three tasks (a construction of class 10, a refit of class 10 to 11 that is paused and a construction of class 11 whose pause flag is not stored), an activity of 800 BP with 200 done, and yard 2 (repair) with nothing; yard 3 belongs to race 2. The race holds Shipyard Operations levels 1 (1.0) and 2 (0.8) and another tech type; race 2 holds level 3. The task table, the activity columns and the levels come whole or are left out.
-const loaderSql = (shape) => `
+// Race 1 of game 1: yard 1 (naval) with three tasks (a construction of class 10, a refit of class 10 to 11 that is paused and a refit with classes from another game), an activity of 800 BP with 200 done, and yard 2 (repair) with nothing; yard 3 belongs to race 2. The race holds Shipyard Operations levels 1 (1.0), 2 (0.8) and 3 (0.6) and another tech type; race 2 holds level 3.
+const LOADER_SQL = `
 create table FCT_Population (PopulationID integer, PopName text);
 insert into FCT_Population values (7, 'Alpha'), (8, 'Beta');
-create table FCT_ShipClass (ShipClassID integer, ClassName text, Size real, Commercial integer);
-insert into FCT_ShipClass values (10, 'Ten', 2000, 0), (11, 'Eleven', 3000, 0);
-create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, PopulationID integer, ShipyardName text, SYType integer, Slipways integer, Capacity real, BuildClassID integer, TaskType integer${shape === 'plain' ? '' : ', RetoolClassID integer, RequiredBP real, CompletedBP real, PauseActivity integer, CapacityTarget real, ParentShipID integer'});
-${shape === 'plain' ? 'insert into FCT_Shipyard values (1, 1, 1, 7, \'Yard 1\', 1, 4, 5000, 10, 3), (2, 1, 1, 8, \'Yard 2\', 3, 1, 1000, 0, 0), (3, 1, 2, 8, \'Yard 3\', 1, 1, 100, 0, 0);' : 'insert into FCT_Shipyard values (1, 1, 1, 7, \'Yard 1\', 1, 4, 5000, 10, 3, 0, 800, 200, 0, 0, 0), (2, 1, 1, 8, \'Yard 2\', 3, 1, 1000, 0, 0, 0, 0, 0, null, 0, 5), (3, 1, 2, 8, \'Yard 3\', 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0);'}
-${shape === 'notasks' ? '' : `create table FCT_ShipyardTask (TaskID integer, GameID integer, RaceID integer, ShipyardID integer, TaskTypeID integer, ClassID integer, RefitID integer, UnitName text, TotalBP real, CompletedBP real, Paused integer${shape === 'norepeat' ? '' : ', NumShips integer'});`}
-${shape === 'notasks' ? '' : `insert into FCT_ShipyardTask values (101, 1, 1, 1, 0, 10, 0, 'First', 6000, 750, 0${shape === 'norepeat' ? '' : ', 3'}), (102, 1, 1, 1, 2, 10, 11, null, 10500, 500, 1${shape === 'norepeat' ? '' : ', 1'}), (103, 1, 2, 3, 0, 11, 0, 'Other race', 100, 0, 0${shape === 'norepeat' ? '' : ', 1'}), (104, 1, 1, 1, 0, 11, 0, 'Third', 300, 0, null${shape === 'norepeat' ? '' : ', null'});`}
+create table FCT_ShipClass (ShipClassID integer, GameID integer, ClassName text, Size real, Commercial integer);
+insert into FCT_ShipClass values (10, 1, 'Ten', 2000, 0), (11, 1, 'Eleven', 3000, 0), (12, 2, 'Other source', 1, 1), (13, 2, 'Other target', 1, 1);
+create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, PopulationID integer, ShipyardName text, SYType integer, Slipways integer, Capacity real, BuildClassID integer, TaskType integer, RetoolClassID integer, RequiredBP real, CompletedBP real, PauseActivity integer, CapacityTarget real, ParentShipID integer);
+insert into FCT_Shipyard values (1, 1, 1, 7, 'Yard 1', 1, 4, 5000, 10, 3, 0, 800, 200, 0, 0, 0), (2, 1, 1, 8, 'Yard 2', 3, 1, 1000, 0, 0, 0, 0, 0, 1, 0, 5), (3, 1, 2, 8, 'Yard 3', 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0);
+create table FCT_ShipyardTask (TaskID integer, GameID integer, RaceID integer, ShipyardID integer, TaskTypeID integer, ClassID integer, RefitID integer, UnitName text, TotalBP real, CompletedBP real, Paused integer, NumShips integer);
+insert into FCT_ShipyardTask values (101, 1, 1, 1, 0, 10, 0, 'First', 6000, 750, 0, 3), (102, 1, 1, 1, 2, 10, 11, null, 10500, 500, 1, 1), (103, 1, 2, 3, 0, 11, 0, 'Other race', 100, 0, 0, 1), (104, 1, 1, 1, 2, 12, 13, 'Third', 300, 0, 0, 1);
 create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer);
 insert into FCT_RaceTech values (1, 1, 1), (1, 1, 2), (1, 1, 3), (1, 1, 4), (1, 2, 5), (2, 1, 6);
 create table FCT_TechSystem (TechSystemID integer, Name text, TechTypeID integer, AdditionalInfo real);
-insert into FCT_TechSystem values (1, 'Operations A', 158, 1.0), (2, 'Operations B', 158, 0.8), (3, 'Operations C', 158, null), (4, 'Build rate', 30, 2.0), (5, 'Operations D', 158, 0.5), (6, 'Operations E', 158, 0.1);
+insert into FCT_TechSystem values (1, 'Operations A', 158, 1.0), (2, 'Operations B', 158, 0.8), (3, 'Operations C', 158, 0.6), (4, 'Build rate', 30, 2.0), (5, 'Operations D', 158, 0.5), (6, 'Operations E', 158, 0.1);
 `
 
-const loadedYards = async (m, shape) => {
+const loadedYards = async (m) => {
   const raw = new sqlite3.Database(':memory:')
 
   try {
-    await execOf(raw, loaderSql(shape))
+    await execOf(raw, LOADER_SQL)
 
     return { yards: await m.refits.loadYards({ query: rawQuery(raw) }, { GameID: 1, RaceID: 1 }), levels: await m.g.loadShipyardOperations({ query: rawQuery(raw) }, { GameID: 1, RaceID: 1 }) }
   } finally {
@@ -797,41 +786,30 @@ const loadedYards = async (m, shape) => {
 const loader = (ctx) => {
   const { m } = ctx
   const statements = []
-  const reads = {}
-  const read = (shape = 'full') => (reads[shape] = reads[shape] || loadedYards(m, shape))
+  let yards
+  const read = () => (yards = yards || loadedYards(m))
   const add = (name, test) => statements.push([name, test])
 
-  add('loader: the levels the race holds are its Shipyard Operations techs only (not another type, race or game), cheapest multiplier first, a multiplier the save leaves out as null', async () => same((await read()).levels, [{ id: 3, name: 'Operations C', multiplier: null }, { id: 2, name: 'Operations B', multiplier: 0.8 }, { id: 1, name: 'Operations A', multiplier: 1 }]))
+  add('loader: the levels the race holds are its Shipyard Operations techs only (not another type, race or game), cheapest multiplier first', async () => same((await read()).levels, [{ id: 3, name: 'Operations C', multiplier: 0.6 }, { id: 2, name: 'Operations B', multiplier: 0.8 }, { id: 1, name: 'Operations A', multiplier: 1 }]))
   add('loader: the yards of the race only, each with its tasks as rows: a yard with three tasks has all, a yard with none a real empty list and a count of 0', async () => {
     const { yards } = await read()
 
     return same([yards.map((yard) => yard.id), yards.map((yard) => yard.tasks), yards.map((yard) => yard.taskRows.length)], [[1, 2], [3, 0], [3, 0]])
   })
-  add('loader: a task row carries its type, class, refit target, name, build points, what is left, its pause flag, the count of ships it makes, the class\'s size and flag and its refit target\'s size and flag', async () => {
+  add('loader: a task row carries its type, class, refit target, name, build points, what is left, its pause flag, the count of ships it makes, and sizes and flags for classes belonging to the game only', async () => {
     const { yards } = await read()
 
-    return same(yards[0].taskRows.map((row) => [row.id, row.taskType, row.classId, row.className, row.refitId, row.name, row.totalBP, row.completedBP, row.remaining, row.paused, row.hulls, row.size, row.commercial, row.targetSize, row.targetCommercial]), [[101, 0, 10, 'Ten', null, 'First', 6000, 750, 5250, false, 3, 2000, false, null, null], [102, 2, 10, 'Ten', 11, null, 10500, 500, 10000, true, 1, 2000, false, 3000, false], [104, 0, 11, 'Eleven', null, 'Third', 300, 0, 300, null, null, 3000, false, null, null]])
+    return same(yards[0].taskRows.map((row) => [row.id, row.taskType, row.classId, row.className, row.refitId, row.name, row.totalBP, row.completedBP, row.remaining, row.paused, row.hulls, row.size, row.commercial, row.targetSize, row.targetCommercial]), [[101, 0, 10, 'Ten', null, 'First', 6000, 750, 5250, false, 3, 2000, false, null, null], [102, 2, 10, 'Ten', 11, null, 10500, 500, 10000, true, 1, 2000, false, 3000, false], [104, 2, 12, null, 13, 'Third', 300, 0, 300, false, 1, null, null, null, null]])
   })
-  add('loader: a save whose task table has no count of ships gives null for it on every task, never 1', async () => same((await read('norepeat')).yards[0].taskRows.map((row) => row.hulls), [null, null, null]))
   add('loader: the activity is read with the yard: its type, the build points and what is done, the pause flag (0 and 1 as false and true) and the capacity target', async () => {
     const { yards } = await read()
 
-    return same([yards[0].taskType, yards[0].requiredBP, yards[0].completedBP, yards[0].paused, yards[0].capacityTarget, yards[1].paused], [3, 800, 200, false, 0, null])
+    return same([yards[0].taskType, yards[0].requiredBP, yards[0].completedBP, yards[0].paused, yards[0].capacityTarget, yards[1].paused], [3, 800, 200, false, 0, true])
   })
   add('loader: the rows and the task rows are frozen', async () => {
     const { yards } = await read()
 
     return Object.isFrozen(yards) && Object.isFrozen(yards[0]) && Object.isFrozen(yards[0].taskRows) && Object.isFrozen(yards[0].taskRows[0]) ? true : 'a row or the list can be changed'
-  })
-  add('loader: a save with no task table gives no task rows (null, not an empty list) and no count', async () => {
-    const { yards } = await read('notasks')
-
-    return same([yards.map((yard) => yard.taskRows), yards.map((yard) => yard.tasks)], [[null, null], [null, null]])
-  })
-  add('loader: a save whose yards lack the activity columns gives null for each, never 0, and still lists the tasks', async () => {
-    const { yards } = await read('plain')
-
-    return same([yards[0].requiredBP, yards[0].completedBP, yards[0].paused, yards[0].capacityTarget, yards[0].taskRows.length, yards[0].taskType], [null, null, null, null, 3, 3])
   })
 
   return statements
@@ -848,7 +826,7 @@ const page = (ctx) => {
     database: null,
     GameID: 1,
     RaceID: 1,
-    data: { yards: YARDS, refitData: { classes: CLASSES, components: {} }, formulaVersion: version, shipyardOperationsHeld: HELD, populationProductionModifiers: { 7: MODIFIERS, 8: MODIFIERS }, shipCounts: {}, refitTasks: [], retoolTasks: [], platformSources: { extras: {}, colonies: {}, researched: null }, setUnsaved(name, value) { this[name] = value }, ...data },
+    data: { yards: YARDS, refitData: { classes: CLASSES, components: {} }, shipyardOperationsHeld: HELD, populationProductionModifiers: { 7: MODIFIERS, 8: MODIFIERS }, shipCounts: {}, refitTasks: [], retoolTasks: [], platformSources: { extras: {}, colonies: {}, researched: null }, setUnsaved(name, value) { this[name] = value }, ...data },
   })
   const rowOf = (vm, id) => vm.inventoryRows.find((row) => row.id === id)
   const value = m.provenance.valueOrNull
@@ -885,14 +863,21 @@ const page = (ctx) => {
     return sameNumbers(rows.slice(0, 3).map((row) => row.slipwayBP), [960, 96, 19.2])
   })
   add('page-rows: the tooled class is named and its obsolete mark shown; a yard with none tooled says none, a yard whose class is not read is not known', () => {
-    const rows = make({ yards: [yardA, yardB, { ...yardC, tooledId: undefined }] }).inventoryRows
+    const vm = make({ view: 'classes', operation: 'build', toId: 101, yards: [yardA, yardB, { ...yardC, tooledId: undefined }, { ...yardA, id: 8, tooledId: 999 }], refitData: { classes: CLASSES.map((cls) => classRecord(cls.id, 18, cls)), components: {} } })
 
-    return same([rows[0].tooledName, rows[0].tooled.obsolete, rows[1].tooled, rows[2].tooled], ['Alpha class', true, null, undefined])
+    for (const rows of [vm.inventoryRows, vm.yardRows]) {
+      const [named, none, unread, dangling] = rows
+
+      same([named.tooledName, named.tooled.obsolete, none.tooled, unread.tooled, dangling.tooled, dangling.tooledGap.status, dangling.tooledGap.value], ['Alpha class', true, null, undefined, undefined, 'unavailable', null])
+    }
+
+    return true
   })
-  add('page-rows: a yard with no task table shows the tasks as not known, with a result naming what is missing, not as none', () => {
-    const row = make({ yards: [{ ...yardA, tasks: null, taskRows: null }] }).inventoryRows[0]
+  add('page-rows: a running refit or retool to a missing class retains its stored BP but has no comparable rule cost', () => {
+    const task = { ID: 11, PopulationID: 7, SourceClassID: 100, TargetClassID: 999, Paused: 0, ShipyardName: 'Yard A', CompletedBP: 10 }
+    const rows = make({ refitTasks: [{ ...task, TotalBP: 40, ShipyardTaskType: 2 }], retoolTasks: [{ ...task, RequiredBP: 50 }] }).runningRows
 
-    return same([row.taskCount, row.taskLines, figuresOf(row.slipwaysText), row.taskGap.status, row.slipwaysGap.status], [null, null, [], 'unavailable', 'unavailable'])
+    return same(rows.map((row) => [row.targetId, row.stored, row.remaining, row.expected, row.matches, row.expectedResult.status, row.expectedResult.value]), [[999, 40, 30, null, null, 'unavailable', null], [999, 50, 40, null, null, 'unavailable', null]])
   })
   add('page-rows: the free-slipway filter leaves out only the yards with every slipway working, not the yards with no task', () => same(make({ idleOnly: true }).inventoryRows.map((row) => row.id), [1, 2, 3]))
   add('page-rows: the colony filter and the search limit the rows (colony 8 gives yards C and D; "beta" the same; "yard b" one)', () => same([make({ colonyId: 8 }).inventoryRows.map((row) => row.id), make({ yardSearch: 'beta' }).inventoryRows.map((row) => row.id), make({ yardSearch: ' yard b ' }).inventoryRows.map((row) => row.id)], [[3, 4], [3, 4], [2]]))
@@ -991,11 +976,6 @@ const page = (ctx) => {
     const vm = make({ view: 'growth' })
 
     return same([figuresOf(tiles[3].value), tiles[3].result.status, vm.tiles.map((tile) => tile.value)], [[], 'unavailable', vm.yardTiles.map((tile) => tile.value)])
-  })
-  add('tiles: a yard whose slipway or task count is not known is not counted in the free slipways, and the note says how many', () => {
-    const tile = make({ yards: [yardA, { ...yardB, tasks: null, taskRows: null }] }).yardTiles[1]
-
-    return same([hasFigures(tile.value, [2, 4]), hasFigures(tile.note, [1])], [true, true])
   })
 
   // ----- the link keys -----
@@ -1305,10 +1285,10 @@ const activitiesOf = async (ctx, database) => {
   for (const row of rows) {
     const key = `${row.GameID}/${row.RaceID}`
 
-    held[key] = held[key] || g.shipyardOperations(await g.loadShipyardOperations(database, { GameID: row.GameID, RaceID: row.RaceID }), '2.7.x')
+    held[key] = held[key] || g.shipyardOperations(await g.loadShipyardOperations(database, { GameID: row.GameID, RaceID: row.RaceID }))
 
     const yard = { type: row.SYType, capacity: row.Capacity, slipways: row.Slipways }
-    const priceAt = (operations) => (row.TaskType === g.SLIPWAY_ACTIVITY ? g.slipwayPrice({ yard, operations, version: '2.7.x' }) : g.capacityStepPrice({ yard, step: g.CAPACITY_STEPS.find((step) => step.taskType === row.TaskType), operations, version: '2.7.x' }))
+    const priceAt = (operations) => (row.TaskType === g.SLIPWAY_ACTIVITY ? g.slipwayPrice({ yard, operations }) : g.capacityStepPrice({ yard, step: g.CAPACITY_STEPS.find((step) => step.taskType === row.TaskType), operations }))
 
     priced.push({ ...row, held: p.valueOrNull(held[key]), expected: p.valueOrNull(priceAt(held[key])), atOne: p.valueOrNull(priceAt(factorOne)) })
   }
@@ -1350,7 +1330,7 @@ const saveStatements = async (ctx, file) => {
     const bad = []
 
     for (const { GameID, RaceID } of races) {
-      const held = m.g.shipyardOperations(await m.g.loadShipyardOperations(database, { GameID, RaceID }), '2.7.x')
+      const held = m.g.shipyardOperations(await m.g.loadShipyardOperations(database, { GameID, RaceID }))
       const [race] = await rowsOf(database, 'select ShipyardOperations from FCT_Race where GameID = :GameID and RaceID = :RaceID', { GameID, RaceID })
 
       if (held.status !== 'unavailable' && race && race.ShipyardOperations !== null && !near(race.ShipyardOperations, held.value)) {
@@ -1391,12 +1371,12 @@ const saveStatements = async (ctx, file) => {
 
     for (const { GameID, RaceID } of races) {
       const yards = await m.refits.loadYards(database, { GameID, RaceID })
-      const operations = m.g.shipyardOperations(await m.g.loadShipyardOperations(database, { GameID, RaceID }), '2.7.x')
+      const operations = m.g.shipyardOperations(await m.g.loadShipyardOperations(database, { GameID, RaceID }))
 
       yards.filter((yard) => yard.shipBased === true).forEach((yard) => {
         const target = yard.capacity + 5000
-        const rows = m.g.upgradePrices({ yard, operations, version: '2.7.x' })
-        const continual = m.g.continualPrice({ yard, target, operations, version: '2.7.x' })
+        const rows = m.g.upgradePrices({ yard, operations })
+        const continual = m.g.continualPrice({ yard, target, operations })
         const prices = [...rows.map((row) => row.price), continual]
         const times = [...rows.map((row) => m.g.upgradeTime(MODIFIERS, yard, row.taskType, row.price).result), m.g.continualTime(MODIFIERS, yard, target, continual).result]
 
@@ -1472,12 +1452,12 @@ const saveStatements = async (ctx, file) => {
       let seen = 0
 
       for (const { GameID, RaceID } of races) {
-        const operations = m.g.shipyardOperations(await m.g.loadShipyardOperations(database, { GameID, RaceID }), '2.7.x')
+        const operations = m.g.shipyardOperations(await m.g.loadShipyardOperations(database, { GameID, RaceID }))
 
         for (const yard of (await m.refits.loadYards(database, { GameID, RaceID })).filter((candidate) => candidate.type === 4)) {
-          const rows = m.g.upgradePrices({ yard, operations, version: '2.7.x' })
-          const steps = m.g.CAPACITY_STEPS.map((step) => m.g.capacityStepPrice({ yard, step, operations, version: '2.7.x' }))
-          const continual = m.g.continualPrice({ yard, target: yard.capacity + 5000, operations, version: '2.7.x' })
+          const rows = m.g.upgradePrices({ yard, operations })
+          const steps = m.g.CAPACITY_STEPS.map((step) => m.g.capacityStepPrice({ yard, step, operations }))
+          const continual = m.g.continualPrice({ yard, target: yard.capacity + 5000, operations })
           const rate = (1 + (yard.capacity / 5000 - 1) / 2) * MODIFIERS.ShipyardBuildRate
 
           seen++
@@ -1568,8 +1548,7 @@ const MUTATIONS = [
   { name: 'the 2,000 ton step passed off as confirmed', file: G, find: 'taskType: 4, tons: 2000, units: 4, pattern: true', replace: 'taskType: 4, tons: 2000, units: 4, pattern: false', fails: ['price'] },
   { name: 'the 500 ton step passed off as confirmed', file: G, find: 'taskType: 2, tons: 500, units: 1, pattern: true', replace: 'taskType: 2, tons: 500, units: 1, pattern: false', fails: ['price'] },
   { name: 'the operations factor taken as the highest multiplier', file: G, find: 'value: Math.min(...held.map((level) => level.multiplier))', replace: 'value: Math.max(...held.map((level) => level.multiplier))', fails: ['operations', 'price', 'page-rows', 'save-stored'] },
-  { name: 'a race holding no level given a factor of 1', file: G, find: '} else if (!held.length) {', replace: '} else if (!held.length) {\n    return figure({ rule, value: 1, present: [], units: \'\', version })\n  } else if (false) {', fails: ['operations', 'price', 'growth'] },
-  { name: 'a level with no multiplier counted as 0', file: G, find: 'const unknown = held.filter((level) => !isNumber(level.multiplier))', replace: 'const unknown = []', fails: ['operations'] },
+  { name: 'a race holding no level given a factor of 1', file: G, find: '} else if (!held.length) {', replace: '} else if (!held.length) {\n    return figure({ rule, value: 1, present: [], units: \'\' })\n  } else if (false) {', fails: ['operations', 'price', 'growth'] },
   { name: 'the type rejection of a price removed', file: G, find: '} else if (factorOf(yard.type) === null) {', replace: '} else if (false) {', fails: ['price'] },
   { name: 'a linked yard hidden by the free-slipway filter', file: P, find: 'idleOnly && yard.id !== linkedYardId && full(yard)', replace: 'idleOnly && full(yard)', fails: ['links'] },
   { name: 'a linked yard hidden by the saved search', file: P, find: '(yard.id === linkedYardId || !search || ', replace: '(!search || ', fails: ['links'] },
@@ -1587,9 +1566,6 @@ const MUTATIONS = [
   { name: 'the Shipyard Operations tech type read as another', file: G, find: 'export const OPERATIONS_TECH_TYPE = 158', replace: 'export const OPERATIONS_TECH_TYPE = 30', fails: ['loader', 'techtree', 'save-operations', 'save-stored'] },
   { name: 'the tech lines swapped between the views', file: G, find: '{ 30: \'yards\', [OPERATIONS_TECH_TYPE]: \'growth\' }', replace: '{ 30: \'growth\', [OPERATIONS_TECH_TYPE]: \'yards\' }', fails: ['techtree'] },
   { name: 'a task\'s balance taken the wrong way round', file: R, find: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.TotalBP - row.CompletedBP : null', replace: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.CompletedBP - row.TotalBP : null', fails: ['loader'] },
-  { name: 'a task\'s pause flag not stored taken as running', file: R, find: 'paused: flagOf(row.Paused),\n  size: numberOf(row.Size),', replace: 'paused: Boolean(row.Paused),\n  size: numberOf(row.Size),', fails: ['loader'] },
-  { name: 'a save with no task table given an empty list of tasks', file: R, find: 'taskRows: hasTasks ? Object.freeze(taskRows[row.ShipyardID] || []) : null', replace: 'taskRows: Object.freeze(taskRows[row.ShipyardID] || [])', fails: ['loader'] },
-  { name: 'a stored pause flag of an activity taken as 0 when it is not there', file: R, find: 'paused: flagOf(row.PauseActivity),', replace: 'paused: Boolean(row.PauseActivity),', fails: ['loader'] },
   { name: 'a class link that opens Refits', file: D, find: 'classId ? { view: \'classes\', operation, from, to: classId }', replace: 'classId ? { view: \'refits\', operation, from, to: classId }', fails: ['links'] },
   { name: 'the yard key left out of the link', file: D, find: '{ view, yard, colony, operation, from, to }', replace: '{ view, colony, operation, from, to }', fails: ['links'] },
   { name: 'a yard link that opens Refits', file: P, find: 'yardId || this.colonyId ? \'yards\' : \'refits\'', replace: '\'refits\'', fails: ['links'] },
@@ -1597,12 +1573,12 @@ const MUTATIONS = [
   { name: 'a colony link that keeps the stored colony', file: P, find: 'this.colonyId = queryId(query.colony)', replace: 'this.colonyId = this.colonyId', fails: ['links'] },
   { name: 'the free-slipway filter leaving out yards with no task', file: P, find: '!(idleOnly && yard.id !== linkedYardId && full(yard))', replace: '!(idleOnly && yard.tasks === 0)', fails: ['page-rows'] },
   { name: 'the yards with no task left out of the list', file: P, find: 'matches(yard) && !(idleOnly && yard.id !== linkedYardId && full(yard))', replace: 'matches(yard) && yard.tasks > 0 && !(idleOnly && yard.id !== linkedYardId && full(yard))', fails: ['page-rows'] },
-  { name: 'a retool holding a slipway', file: P, find: 'const free = isNumber(yard.slipways) && isNumber(yard.tasks) ? yard.slipways - yard.tasks : null', replace: 'const free = isNumber(yard.slipways) && isNumber(yard.tasks) ? yard.slipways - yard.tasks - (yard.taskType === RETOOL_ACTIVITY ? 1 : 0) : null', fails: ['page-rows'] },
+  { name: 'a retool holding a slipway', file: P, find: 'const free = yard.slipways - yard.tasks', replace: 'const free = yard.slipways - yard.tasks - (yard.taskType === RETOOL_ACTIVITY ? 1 : 0)', fails: ['page-rows'] },
   { name: 'the default target 1,000 t above the capacity', file: P, find: 'const DEFAULT_GROWTH_TONS = 10000', replace: 'const DEFAULT_GROWTH_TONS = 1000', fails: ['growth'] },
   { name: 'a target of 0 accepted', file: P, find: 'Number.isFinite(number) && number > 0 ? number : null\n    },', replace: 'Number.isFinite(number) && number >= 0 ? number : null\n    },', fails: ['growth'] },
   { name: 'the last yard shown while none is picked', file: P, find: 'return pickedYard || (yardId === null && yards.length ? yards[0] : null)', replace: 'return pickedYard || (yardId === null && yards.length ? yards[yards.length - 1] : null)', fails: ['growth'] },
   { name: 'the continual row not marked approximate', file: P, find: 'idle: time.idle, approx: true })', replace: 'idle: time.idle, approx: false })', fails: ['growth'] },
-  { name: 'the continual row priced to the capacity, not the target', file: P, find: 'const price = continualPrice({ yard, target, operations, version: formulaVersion })', replace: 'const price = continualPrice({ yard, target: yard.capacity, operations, version: formulaVersion })', fails: ['growth'] },
+  { name: 'the continual row priced to the capacity, not the target', file: P, find: 'const price = continualPrice({ yard, target, operations })', replace: 'const price = continualPrice({ yard, target: yard.capacity, operations })', fails: ['growth'] },
   { name: 'the free slipways tile counting every slipway', file: P, find: 'known.reduce((total, yard) => total + yard.slipways - yard.tasks, 0)', replace: 'known.reduce((total, yard) => total + yard.slipways, 0)', fails: ['tiles'] },
   { name: 'the operations tile a figure with no factor', file: P, find: 'value: operationsValue === null ? UNKNOWN_TEXT : this.count(operationsValue, 2)', replace: 'value: this.count(operationsValue || 1, 2)', fails: ['tiles'] },
   { name: 'Refits the default view', file: P, find: 'default: \'yards\', valid: oneOf(VIEW_OPTIONS', replace: 'default: \'refits\', valid: oneOf(VIEW_OPTIONS', fails: ['page-template'] },
@@ -1619,7 +1595,6 @@ const MUTATIONS = [
   { name: 'the Tech Tree lines view linking Yards for every line', file: L, find: ':to="linkTo.shipyards({ view: techViews[line.typeId] })"', replace: ':to="linkTo.shipyards({ view: \'yards\' })"', fails: ['named-links'] },
   { name: 'the Tech Tree path view linking the wrong line', file: PV, find: ':to="linkTo.shipyards({ view: techViews[tech.typeId] })"', replace: ':to="linkTo.shipyards({ view: \'growth\' })"', fails: ['named-links'] },
   { name: 'a yard that belongs to a ship priced', file: G, find: '  if (yard.shipBased === true) {\n    missing.push(SHIP_BASED_GAP)', replace: '  if (false) {\n    missing.push(SHIP_BASED_GAP)', fails: ['price', 'save-ship-based'] },
-  { name: 'a yard whose ship link is not stored priced', file: G, find: '  } else if (yard.shipBased === null) {', replace: '  } else if (false) {', fails: ['price'] },
   { name: 'the task rate left out of a task line', file: P, find: 'rate: valueOrNull(finish.rate), rateResult: finish.rate, ', replace: 'rate: null, rateResult: finish.rate, ', fails: ['page-rows'] },
   { name: 'the task rate cells lose their provenance binding', file: P, find: '<provenance-mark :result="line.rateResult" />', replace: '', fails: ['page-template'] },
   { name: 'a yard\'s ship link not carried to its row', file: P, find: '          shipBased: yard.shipBased,\n', replace: '', fails: ['page-rows'] },

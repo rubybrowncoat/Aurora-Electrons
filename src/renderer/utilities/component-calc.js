@@ -112,7 +112,7 @@ export const requirements = ({ parts, hulls, stock }) => {
       missing.add(`the stock of ${part.name} at the colony`)
     }
 
-    const units = buildability.buildable === true ? (remaining === null ? null : Math.max(0, Math.ceil(remaining - EPSILON))) : 0
+    const units = buildability.buildable === true ? (remaining === null ? null : Math.max(0, Math.ceil(remaining - EPSILON))) : buildability.buildable === false || remaining === 0 ? 0 : null
 
     return { ...row, units, surplus: units === null ? null : units > 0 ? units - remaining : 0, bp: units === null || row.cost === null ? null : units * row.cost }
   })
@@ -141,7 +141,7 @@ export const sourcesOf = ({ classes, parts, stock, populations, npr = false }) =
   parts.forEach((row) => {
     ;(byClass[row.ClassID] = byClass[row.ClassID] || []).push({
       componentId: row.ComponentID,
-      name: row.Name,
+      name: row.Name ?? `component #${row.ComponentID}`,
       typeId: row.ComponentTypeID,
       count: row.NumComponent,
       cost: row.Cost,

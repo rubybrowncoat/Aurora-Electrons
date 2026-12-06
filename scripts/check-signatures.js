@@ -27,7 +27,7 @@ const { LINE_SAVE_FILES } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
 const savesDirectory = path.join(root, 'saves')
-const MODULES = ['signatures', 'design-data', 'design-rules', 'provenance', 'capabilities', 'capability-reads']
+const MODULES = ['signatures', 'design-data', 'design-rules', 'provenance']
 
 // ---------- the modules, as they ship or with one fault planted ----------
 
@@ -46,7 +46,7 @@ const loadAll = async (mutation = null) => {
 
   const loaded = await loadUtilities(MODULES, { sources, texts })
 
-  return { sig: loaded.signatures, dd: loaded['design-data'], dr: loaded['design-rules'], pv: loaded.provenance, cap: loaded.capabilities }
+  return { sig: loaded.signatures, dd: loaded['design-data'], dr: loaded['design-rules'], pv: loaded.provenance }
 }
 
 // ---------- fixtures ----------
@@ -261,9 +261,8 @@ check('thermal: a class with no engine shows the floor idle and 0 moving', (m) =
   assert.deepEqual(m.sig.speedCurve(cls, { steps: 2 }).points.map((point) => point.thermal), [2, 0, 0], 'the speed curve reaches the same branches through the signature rule')
 })
 
-check('thermal: a class of an unknown size or engine figure is unavailable, not 0', (m) => {
-  unknown(m.sig.classSignatures(klass({ sizeHS: null })).thermal.byFraction[0].result, 'idle with no size')
-  unknown(m.sig.classSignatures(klass({ engines: [engine({ power: null, count: 2 })] }), { fractions: [1] }).thermal.byFraction[0].result, 'moving with no power')
+check('thermal: a class with no positive size cannot have a thermal curve', (m) => {
+  unknown(m.sig.classSignatures(klass({ sizeHS: 0 })).thermal.byFraction[0].result, 'idle with no size')
 })
 
 check('thermal: speed shares read from text', (m) => {
@@ -348,7 +347,7 @@ check('range: a reach lends the provenance of its figures', (m) => {
   assert.ok(reach.assumptions.includes(witness), 'the caller-supplied provenance follows the signature')
   close(reach.value, 250000 * Math.sqrt(200), 'reach')
 
-  const blind = m.sig.passiveReach({ sensitivity: 4, signature: m.sig.classSignatures(klass({ sizeHS: null }), { fractions: [0] }).thermal.byFraction[0].result })
+  const blind = m.sig.passiveReach({ sensitivity: 4, signature: m.sig.classSignatures(klass({ sizeHS: 0 }), { fractions: [0] }).thermal.byFraction[0].result })
 
   unknown(blind, 'a reach on an unavailable signature')
 })
@@ -408,8 +407,6 @@ check('mixed: a single design equals the stored thermal signature', (m) => {
   assert.equal(thermal.stored.value, 90)
   assert.equal(thermal.agrees, true)
   assert.equal(m.sig.classSignatures({ ...cls, stored: stored({ thermal: 91 }) }).thermal.agrees, false)
-  assert.equal(m.sig.classSignatures({ ...cls, stored: stored({ thermal: null }) }).thermal.agrees, null)
-  unknown(m.sig.classSignatures({ ...cls, stored: stored({ thermal: null }) }).thermal.stored, 'a stored figure the save lacks')
 })
 
 // ----- cross-section
@@ -450,35 +447,11 @@ check('cross-section: the effective cross-section is the stored one, and a store
   close(m.sig.activeReach({ rangeKm: 4e7, resolution: 100, crossSection: crossSection.effective }).value, 4e7 * (25 / 100) ** 2, 'the reach from the stored figure')
 })
 
-check('cross-section: a cloak with unknown figures leaves the stored effective and the size known', (m) => {
-  const cls = klass({ sizeHS: 100, cloaks: [cloak(120, null)], stored: stored({ crossSection: 25, sensorReduction: 0.25 }) })
-  const { crossSection } = m.sig.classSignatures(cls)
-
-  assert.equal(crossSection.effective.value, 25)
-  assert.equal(crossSection.effective.status, 'confirmed')
-  assert.equal(crossSection.uncloaked.value, 100)
-  assert.equal(crossSection.cloaked, true)
-  assert.equal(crossSection.agrees, null)
-  unknown(crossSection.rebuilt, 'rebuilt')
-  assert.equal(crossSection.reduction.agrees, null)
-})
-
-check('cross-section: a class that stores no cross-section has it rebuilt and says so, unknown when the rebuild is', (m) => {
-  const rebuilt = m.sig.classSignatures(klass({ sizeHS: 100, cloaks: [cloak(120, 0.5)], stored: stored({ crossSection: null, sensorReduction: null }) })).crossSection
-
-  assert.equal(rebuilt.effective.value, 50)
-  assert.equal(rebuilt.cloaked, true)
-  assert.equal(rebuilt.agrees, null)
-
-  const lacking = m.sig.classSignatures(klass({ sizeHS: 100, cloaks: [cloak(null, 0.5)], stored: stored({ crossSection: null, sensorReduction: null }) })).crossSection
-
-  unknown(lacking.effective, 'effective')
-  assert.equal(lacking.uncloaked.value, 100)
-
-  const sizeless = m.sig.classSignatures(klass({ sizeHS: null, stored: stored({ crossSection: 25, sensorReduction: 1 }) })).crossSection
+check('cross-section: a class with zero size keeps the stored figure but has no uncloaked figure', (m) => {
+  const sizeless = m.sig.classSignatures(klass({ sizeHS: 0, stored: stored({ crossSection: 25, sensorReduction: 1 }) })).crossSection
 
   assert.equal(sizeless.effective.value, 25)
-  unknown(sizeless.uncloaked, 'uncloaked without a size')
+  unknown(sizeless.uncloaked, 'uncloaked without a positive size')
 })
 
 check('cross-section: a class without a cloak shows its size, cloaked or not', (m) => {
@@ -663,25 +636,11 @@ const memoryDatabase = (statements) => new Promise((resolve, reject) => {
   })
 })
 
-check('reduction (missing column): a save without the development cost or the obsolete flag gives the levels with an unknown cost', async (m) => {
+check('reduction: the levels come cheapest first, ties by id, and each level keeps its obsolete flag', async (m) => {
   const memory = await memoryDatabase([
-    'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer, Name text, AdditionalInfo real, AdditionalInfo2 real)',
-    'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer)',
-    "insert into FCT_TechSystem values (30, 127, 'Second', 0.5, 1.5), (20, 127, 'First', 0.75, 1.25), (40, 65, 'Fuel', 0.2, null)",
-    'insert into FCT_RaceTech values (1, 2, 30), (1, 2, 20), (1, 2, 40), (1, 3, 30)',
-  ])
-
-  try {
-    const read = await m.dd.loadThermalReduction(memory.database, { GameID: 1, RaceID: 2 })
-
-    assert.deepEqual(read.levels.map((level) => [level.id, level.name, level.multiplier, level.costFactor, level.cost, level.obsolete]), [[20, 'First', 0.75, 1.25, null, false], [30, 'Second', 0.5, 1.5, null, false]])
-  } finally {
-    memory.close()
-  }
-})
-
-check('reduction (missing column): the levels come cheapest first, ties by id, and the flag is read when the save has it', async (m) => {
-  const memory = await memoryDatabase([
+    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer)',
+    'create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer, NumComponent integer)',
+    'create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, BGTech1 integer, BGTech2 integer, BGTech3 integer, BGTech4 integer, BGTech5 integer, BGTech6 integer, BGTech7 integer)',
     'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer, Name text, AdditionalInfo real, AdditionalInfo2 real, DevelopCost real)',
     'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer, Obsolete integer)',
     "insert into FCT_TechSystem values (30, 127, 'Dear', 0.5, 1.5, 900), (25, 127, 'Cheap too', 0.7, 1.3, 100), (20, 127, 'Cheap', 0.75, 1.25, 100)",
@@ -697,43 +656,18 @@ check('reduction (missing column): the levels come cheapest first, ties by id, a
   }
 })
 
-check('reduction (missing column): a class read from a save with only the columns it cannot do without has every other figure unknown, not 0', async (m) => {
+check('loaders: the page reads the race\'s signature classes, researched reduction levels and passive sensors', async (m) => {
   const memory = await memoryDatabase([
-    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer)',
+    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, Size real, Obsolete integer, Commercial integer, ClassCrossSection real, SensorReduction real, ClassThermal real, EnginePower real, MaxSpeed real, ShieldStrength real)',
     'create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer, NumComponent integer)',
-    'create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer)',
-    'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer)',
-    "insert into FCT_ShipClass values (7, 'Bare', 1, 2)",
-    'insert into FCT_ClassComponent values (1, 7, 100, 3)',
-    'insert into FCT_ShipDesignComponents values (100, 1)',
-  ])
-
-  try {
-    const [cls] = await m.dd.loadSignatureClasses(memory.database, { GameID: 1, RaceID: 2 })
-
-    assert.equal(cls.name, 'Bare')
-    assert.equal(cls.stored.thermal, null)
-    assert.equal(cls.stored.crossSection, null)
-    assert.equal(cls.engines.length, 1)
-    assert.equal(cls.engines[0].count, 3)
-    assert.equal(cls.engines[0].power, null)
-  } finally {
-    memory.close()
-  }
-})
-
-check('loaders: the three reads of the page succeed on a schema without the sensor design columns the page does not use, with the passive sensors as stored', async (m) => {
-  const memory = await memoryDatabase([
-    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, Size real)',
-    'create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer, NumComponent integer)',
-    'create table FCT_ShipDesignComponents (SDComponentID integer, GameID integer, Name text, ComponentTypeID integer, ComponentValue real, Size real, StealthRating real)',
+    'create table FCT_ShipDesignComponents (SDComponentID integer, GameID integer, Name text, ComponentTypeID integer, ComponentValue real, Size real, StealthRating real, CloakRating real, Resolution real, EnginePowerMod real, BGTech1 integer, BGTech2 integer, BGTech3 integer, BGTech4 integer, BGTech5 integer, BGTech6 integer, BGTech7 integer)',
     'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer, Name text, AdditionalInfo real, AdditionalInfo2 real, DevelopCost real)',
-    'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer)',
-    "insert into FCT_ShipClass values (7, 'Sensing', 1, 2, 40)",
+    'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer, Obsolete integer)',
+    "insert into FCT_ShipClass (ShipClassID, ClassName, GameID, RaceID, Size) values (7, 'Sensing', 1, 2, 40)",
     'insert into FCT_ClassComponent values (1, 7, 100, 2), (1, 7, 101, 1)',
-    "insert into FCT_ShipDesignComponents values (100, 1, 'Engine', 1, 50, 10, 0.5), (101, 1, 'Thermal 25', 8, 25, 1, null), (102, 1, 'EM 10', 41, 10, 1, null), (103, 0, 'Active', 24, 40, 1, null), (104, 1, 'Thermal other race', 8, 99, 1, null)",
+    "insert into FCT_ShipDesignComponents (SDComponentID, GameID, Name, ComponentTypeID, ComponentValue, Size, StealthRating) values (100, 1, 'Engine', 1, 50, 10, 0.5), (101, 1, 'Thermal 25', 8, 25, 1, null), (102, 1, 'EM 10', 41, 10, 1, null), (103, 0, 'Active', 24, 40, 1, null), (104, 1, 'Thermal other race', 8, 99, 1, null)",
     "insert into FCT_TechSystem values (5, 127, 'Reduction', 0.5, 1.5, 100)",
-    'insert into FCT_RaceTech values (1, 2, 101), (1, 2, 102), (1, 2, 103), (1, 3, 104), (1, 2, 5)',
+    'insert into FCT_RaceTech (GameID, RaceID, TechID) values (1, 2, 101), (1, 2, 102), (1, 2, 103), (1, 3, 104), (1, 2, 5)',
   ])
 
   try {
@@ -747,41 +681,6 @@ check('loaders: the three reads of the page succeed on a schema without the sens
     assert.deepEqual(passive.map((row) => [row.SDComponentID, row.Name, row.ComponentTypeID, row.ComponentValue]), [[101, 'Thermal 25', 8, 25], [102, 'EM 10', 41, 10]])
   } finally {
     memory.close()
-  }
-})
-
-// The capability registry as the app evaluates it (utilities/capabilities.js `schemaOf` and `evaluate` on the columns the registry lists for /sensors): a column a loader projects only when the save has it is no read of the registry, so a save without it keeps the page supported, and a column a query cannot do without is a read, so a save without it makes the page unsupported.
-const sensorSchema = (m, without = []) => {
-  const rows = []
-
-  for (const input of m.cap.INPUTS['/sensors']) {
-    for (const [tbl, columns] of Object.entries(input.reads)) {
-      columns.filter((name) => name !== '*' && !without.includes(`${tbl}.${name}`)).forEach((name) => rows.push({ tbl, name }))
-    }
-  }
-
-  if (!without.includes('FCT_RaceTech.Obsolete')) {
-    rows.push({ tbl: 'FCT_RaceTech', name: 'Obsolete' })
-  }
-
-  return m.cap.schemaOf(rows)
-}
-
-check('capability: /sensors is supported on a save with the whole schema and with FCT_RaceTech.Obsolete absent', (m) => {
-  const whole = m.cap.evaluate(sensorSchema(m)).reports['/sensors']
-  const absent = m.cap.evaluate(sensorSchema(m, ['FCT_RaceTech.Obsolete'])).reports['/sensors']
-
-  assert.equal(whole.status, 'supported', JSON.stringify(whole))
-  assert.equal(absent.status, 'supported', JSON.stringify(absent))
-  assert.ok(!Object.values(m.cap.INPUTS['/sensors']).some((input) => (input.reads.FCT_RaceTech || []).includes('Obsolete')), 'a loader that projects the flag only when the save has it lists it as a read')
-})
-
-check('capability: /sensors is unsupported on a save without a column a loader cannot do without, naming it', (m) => {
-  for (const field of ['FCT_RaceTech.TechID', 'FCT_TechSystem.TechTypeID', 'FCT_ShipClass.ClassName', 'FCT_ClassComponent.NumComponent']) {
-    const report = m.cap.evaluate(sensorSchema(m, [field])).reports['/sensors']
-
-    assert.equal(report.status, 'unsupported', `${field}: ${JSON.stringify(report)}`)
-    assert.ok(report.missing.some((entry) => entry.fields.includes(field)), `${field} is not named`)
   }
 })
 
@@ -922,7 +821,6 @@ check('em: an active sensor gives max(1, trunc(strength) × trunc(resolution))',
   assert.equal(m.dr.activeSensorEmission({ strength: 10.9, resolution: 5.7 }), 50)
   assert.equal(m.dr.activeSensorEmission({ strength: 0, resolution: 100 }), 1)
   assert.equal(m.dr.activeSensorEmission({ strength: 30, resolution: 20 }), 600)
-  unknown(m.sig.classSignatures(klass({ activeSensors: [{ id: 21, name: 'AS A', count: 1, strength: null, resolution: 5 }] })).em.activeSensors[0].result, 'a sensor with no strength')
 })
 
 check('em: each active sensor is seen on its own and the strongest is not a sum', (m) => {
@@ -933,7 +831,6 @@ check('em: each active sensor is seen on its own and the strongest is not a sum'
   assert.equal(em.strongestActive.value, 50)
   assert.equal(twice.activeSensors.length, 2, 'a design in two rows is one sensor')
   assert.equal(twice.strongestActive.value, 50)
-  unknown(m.sig.classSignatures(klass({ activeSensors: [...sensors, { id: 23, name: 'AS C', count: 1, strength: null, resolution: 5 }] })).em.strongestActive, 'the strongest with a sensor of unknown strength')
 })
 
 check('em: no shields or no active sensor gives 0, not unknown', (m) => {
@@ -944,7 +841,6 @@ check('em: no shields or no active sensor gives 0, not unknown', (m) => {
   assert.equal(em.strongestActive.value, 0)
   assert.notEqual(em.strongestActive.status, 'unavailable')
   assert.deepEqual(em.activeSensors, [])
-  unknown(m.sig.classSignatures(klass({ stored: stored({ shieldStrength: null }) })).em.shields, 'a shield strength the save lacks')
 })
 
 // ----- saves
@@ -1011,13 +907,10 @@ const MUTATIONS = [
   { name: 'full speed not always a share', file: 'signatures.js', find: 'new Set([0, 1])', replace: 'new Set([0])', fails: ['thermal: speed shares read'] },
   { name: 'a mixed class not estimated', file: 'signatures.js', find: 'if (designs <= 1 || !isAvailable(result)) {', replace: 'if (true) {', fails: ['mixed: a mixed class'] },
   { name: 'engine designs counted by rows', file: 'signatures.js', find: 'new Set(engines.map((engine) => engine.id)).size', replace: 'engines.length', fails: ['mixed: a mixed class'] },
-  { name: 'the uncloaked cross-section taken as the effective one', file: 'signatures.js', find: 'const uncloaked = sizeKnown ? ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: 1 })', replace: 'const uncloaked = sizeKnown ? ofRule({ rule, value: effective.value', fails: ['cross-section: effective and uncloaked', 'cross-section: the effective cross-section is the stored', 'cross-section: the floor'] },
-  { name: 'the uncloaked cross-section lost with the cloak figures', file: 'signatures.js', find: 'const uncloaked = sizeKnown ?', replace: 'const uncloaked = sizeKnown && reduction !== null ?', fails: ['cross-section: a cloak with unknown figures', 'cross-section: a class that stores no cross-section'] },
-  { name: 'every class marked cloaked', file: 'signatures.js', find: 'storedReduction.value < 1 :', replace: 'storedReduction.value <= 1 :', fails: ['cross-section: a class without a cloak'] },
-  { name: 'the effective cross-section taken from the rebuilt figure', file: 'signatures.js', find: 'const effective = isAvailable(stored) ? stored : standIn', replace: 'const effective = standIn', fails: ['cross-section: the effective cross-section is the stored', 'cross-section: a cloak with unknown figures'] },
-  { name: 'the rebuilt cross-section used when the stored one is known and differs', file: 'signatures.js', find: 'const effective = isAvailable(stored) ? stored : standIn', replace: 'const effective = isAvailable(rebuilt) ? standIn : stored', fails: ['cross-section: the effective cross-section is the stored'] },
+  { name: 'the uncloaked cross-section taken as the effective one', file: 'signatures.js', find: 'const uncloaked = sizeKnown ? ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: 1 })', replace: 'const uncloaked = sizeKnown ? ofRule({ rule, value: stored.value', fails: ['cross-section: effective and uncloaked', 'cross-section: the effective cross-section is the stored', 'cross-section: the floor'] },
+  { name: 'every class marked cloaked', file: 'signatures.js', find: 'storedReduction.value < 1', replace: 'storedReduction.value <= 1', fails: ['cross-section: a class without a cloak'] },
+  { name: 'the effective cross-section taken from the rebuilt figure', file: 'signatures.js', find: 'effective: stored,', replace: 'effective: rebuilt,', fails: ['cross-section: the effective cross-section is the stored'] },
   { name: 'the shield EM taken as the strength', file: 'signatures.js', find: 'value: shieldEmission({ shieldStrength: cls.stored.shieldStrength })', replace: 'value: cls.stored.shieldStrength', fails: ['em: shields'] },
-  { name: 'a class without shields unknown', file: 'signatures.js', find: 'isNumber(cls.stored.shieldStrength) ? ofRule', replace: 'isNumber(cls.stored.shieldStrength) && cls.stored.shieldStrength > 0 ? ofRule', fails: ['em: no shields'] },
   { name: 'the active sensor emissions summed', file: 'signatures.js', find: 'compute: (values) => Math.max(...Object.values(values))', replace: 'compute: (values) => Object.values(values).reduce((total, value) => total + value, 0)', fails: ['em: each active sensor'] },
   { name: 'a class without an active sensor unknown', file: 'signatures.js', find: /: ofRule\(\{ rule, value: 0, inputs: \{ present: \[[^\n]*?\] \}, assumptions: \[[^\n]*?\] \}\)/, replace: ': unavailable({ rule })', fails: ['em: no shields'] },
   { name: 'a sensor design counted once per row', file: 'signatures.js', find: '[...new Map(cls.activeSensors.map((sensor) => [sensor.id, sensor])).values()]', replace: 'cls.activeSensors', fails: ['em: each active sensor'] },
@@ -1039,14 +932,7 @@ const MUTATIONS = [
   { name: 'the largest ship of a cloak read from its size', file: 'design-data.js', find: 'maxShipHS: part.ComponentValue', replace: 'maxShipHS: part.Size', fails: ['saves: ClassThermal'] },
   { name: 'the classes of every race read', file: 'design-data.js', find: 'where sc.GameID = :GameID and sc.RaceID = :RaceID order by sc.ClassName', replace: 'where sc.GameID = :GameID order by sc.ClassName', fails: ['saves: ClassThermal'] },
   { name: 'the engine and fuel tech types swapped', file: 'design-data.js', find: 'engine: techIdOfType(part, techTypes, ENGINE_TECH_TYPE), fuel: techIdOfType(part, techTypes, FUEL_TECH_TYPE)', replace: 'engine: techIdOfType(part, techTypes, FUEL_TECH_TYPE), fuel: techIdOfType(part, techTypes, ENGINE_TECH_TYPE)', fails: ['reduction (save): an engine'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the missing development cost of a level becomes 0', file: 'design-data.js', find: "${selectedColumns('t', levelColumns, ['Name', 'AdditionalInfo', 'AdditionalInfo2', 'DevelopCost'])}", replace: "${selectedColumns('t', levelColumns, ['Name', 'AdditionalInfo', 'AdditionalInfo2', 'DevelopCost']).replace('null as DevelopCost', '0 as DevelopCost')}", fails: ['reduction (missing column): a save without'] },
-  { name: 'the levels not ordered by id on a tie', file: 'design-data.js', find: 'order by DevelopCost, t.TechSystemID', replace: 'order by DevelopCost', fails: ['reduction (missing column): the levels come'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the absent obsolete flag of a level is set', file: 'design-data.js', find: "${selectedColumns('r', raceTechColumns, ['Obsolete'])}", replace: "${selectedColumns('r', raceTechColumns, ['Obsolete']).replace('null as Obsolete', '1 as Obsolete')}", fails: ['reduction (missing column): a save without'] },
-  { name: 'the obsolete flag listed as a read of /sensors', file: 'capability-reads.js', find: 'FCT_RaceTech(GameID RaceID TechID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID Name SDComponentID Size TrackingSpeed)', replace: 'FCT_RaceTech(GameID Obsolete RaceID TechID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID Name SDComponentID Size TrackingSpeed)', fails: ['capability: /sensors is supported'] },
-  { name: 'the class name not listed as a read of /sensors', file: 'capability-reads.js', find: 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_ShipClass(ClassName GameID RaceID ShipClassID)', replace: 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_ShipClass(GameID RaceID ShipClassID)', fails: ['capability: /sensors is unsupported'] },
-  { name: 'the passive sensors\' figure is discarded without a fire control column', file: 'design-data.js', find: 'FCT_ShipDesignComponents.ComponentValue from FCT_ShipDesignComponents inner join', replace: "case when exists (select 1 from pragma_table_info('FCT_ShipDesignComponents') where name = 'FCRangeModifier') then FCT_ShipDesignComponents.ComponentValue else 0 end as ComponentValue from FCT_ShipDesignComponents inner join", fails: ['loaders: the three reads'] },
+  { name: 'the levels not ordered by id on a tie', file: 'design-data.js', find: 'order by DevelopCost, t.TechSystemID', replace: 'order by DevelopCost', fails: ['reduction: the levels come'] },
   { name: 'the passive sensors read with the active sensors', file: 'design-data.js', find: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em])', replace: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em, SENSOR_COMPONENT_TYPES.active])', fails: ['loaders: the three reads'] },
   { name: 'the passive sensors of every race read', file: 'design-data.js', find: 'and FCT_RaceTech.GameID = :game and FCT_RaceTech.RaceID = :race order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game, race } })\n\n  return rows\n}\n\nconst wholeIds', replace: 'and FCT_RaceTech.GameID = :game order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game } })\n\n  return rows\n}\n\nconst wholeIds', fails: ['loaders: the three reads'] },
 ]

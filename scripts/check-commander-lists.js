@@ -209,7 +209,7 @@ const HEADERS = {
   held: '    held: {\n      get: tracked(\'held\'',
 }
 
-const valuesOf = (c, ids) => Object.fromEntries([...Object.entries(c.rosterParts(null, ids)).map(([name, sql]) => [`parts.${name}`, sql]), ['this.GameID', ids.GameID], ['this.RaceID', ids.RaceID], ['SERVING_COMMANDER', c.SERVING_COMMANDER]])
+const valuesOf = (c, ids) => Object.fromEntries([...Object.entries(c.rosterParts(ids)).map(([name, sql]) => [`parts.${name}`, sql]), ['this.GameID', ids.GameID], ['this.RaceID', ids.RaceID], ['SERVING_COMMANDER', c.SERVING_COMMANDER]])
 
 const readOf = (text, c, database, ids, name) => database.query(queryOf(text, HEADERS[name], valuesOf(c, ids), name === 'history' ? '`)' : undefined)).all()
 
@@ -278,7 +278,15 @@ check('table', 'the table of bonus and share pairs is the game\'s, every wrong p
 const gameFactor = (admins, id, systemId, depth = 0) => {
   const admin = admins[id]
 
-  if (!admin || depth > 200 || !admin.Systems.has(systemId)) {
+  if (!admin) {
+    return id > 0 ? null : 1
+  } else if (depth > 200 || admin.NeutralChain || admin.Assigned === 0 || admin.Eligible === false) {
+    return 1
+  }
+
+  const rangeUnknown = (!admin.ShipID && admin.PopulationID > 0 && admin.SystemID == null) || (systemId === null && admin.Systems.size > 0)
+
+  if (!rangeUnknown && !admin.Systems.has(systemId)) {
     return 1
   } else if (admin.Unknown || (admin.Eligible && admin.BonusUnknown)) {
     return null
@@ -287,9 +295,9 @@ const gameFactor = (admins, id, systemId, depth = 0) => {
   }
 
   const own = admin.BonusValue ? 1 + (admin.BonusValue - 1) * admin.Share : 1
-  const parent = admin.ParentCommandID ? gameFactor(admins, admin.ParentCommandID, admin.SystemID, depth + 1) : 1
+  const parent = admin.ParentCommandID ? gameFactor(admins, admin.ParentCommandID, admin.PopulationID > 0 ? admin.PopulationSystemID : admin.SystemID, depth + 1) : 1
 
-  return parent === null ? null : own * parent
+  return parent === null || (rangeUnknown && own * parent !== 1) ? null : own * parent
 }
 
 const near = (a, b) => (a === null || b === null ? a === b : Math.abs(a - b) < 1e-9)
@@ -576,7 +584,7 @@ const FAULTS = [
   { name: 'the bonus read is the Mining one whatever is asked', target: 'navalAdmins', from: 'FCT_CommanderBonuses.BonusID = ${Number(bonusId)}', to: 'FCT_CommanderBonuses.BonusID = 6', fails: ['admin'] },
   { name: 'the chain leaves the share out', target: 'minerals', from: 'bonus *= 1 + (current.BonusValue - 1) * current.Share', to: 'bonus *= current.BonusValue', fails: ['admin'] },
   { name: 'the chain scales the bonus by the share twice', target: 'minerals', from: 'bonus *= 1 + (current.BonusValue - 1) * current.Share', to: 'bonus *= 1 + (current.BonusValue - 1) * current.Share * current.Share', fails: ['admin'] },
-  { name: 'the parent is judged at the ship\'s system, not the command\'s own', target: 'minerals', from: 'location = current.SystemID', to: 'location = systemId', fails: ['admin'] },
+  { name: 'the parent is judged at the ship\'s system, not the command\'s own', target: 'minerals', from: 'location = current.PopulationID > 0 ? current.PopulationSystemID : current.SystemID', to: 'location = systemId', fails: ['admin'] },
   { name: 'a serving commander includes the prisoners', target: 'commanders', from: 'export const SERVING_COMMANDER = \'FCT_Commander.RetireStatus = 0 and FCT_Commander.Prisoner = 0\'', to: 'export const SERVING_COMMANDER = \'FCT_Commander.RetireStatus = 0\'', fails: ['lists'] },
   { name: 'a serving commander includes the retired', target: 'commanders', from: 'export const SERVING_COMMANDER = \'FCT_Commander.RetireStatus = 0 and FCT_Commander.Prisoner = 0\'', to: 'export const SERVING_COMMANDER = \'FCT_Commander.Prisoner = 0\'', fails: ['lists'] },
   { name: 'the roster takes the serving commanders by the retire status alone', target: 'commandersPage', from: 'and ${SERVING_COMMANDER} order by FCT_Commander.CommanderType', to: 'and FCT_Commander.RetireStatus = 0 order by FCT_Commander.CommanderType', fails: ['lists'] },

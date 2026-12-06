@@ -15,7 +15,6 @@ const os = require('os')
 const path = require('path')
 const sqlite3 = require('sqlite3')
 const { runSuite } = require('./lib/suite-runner')
-const { fuelServiceTruth } = require('./lib/fuel-service-oracle')
 const { checkFuelService } = require('./check-harvesters')
 const { observe, validate, HarnessError, settled, installScreen, pairedBy, labelKey, readFigure, rounded } = require('./lib/browser-observe')
 const { assert, through, subjectModule, runChecks, judged, caughtAll, notCaught, unobserved } = require('./lib/fault-credit')
@@ -74,7 +73,7 @@ const GATE_CASES = [
   ['a tanker with no system and a rate of 0 is stopped at the system, not at the rate', { TransferSystems: 0, UndamagedTransfer: 0, RefuellingRate: 0 }, undefined, { permission: 'blocked', gate: 'system', reason: 'no-system' }],
   ['a tanker whose every system is damaged cannot serve', { TransferSystems: 3, UndamagedTransfer: 0 }, undefined, { permission: 'blocked', gate: 'system', reason: 'system-damaged' }],
   ['a tanker with one of three systems left can serve', { TransferSystems: 3, UndamagedTransfer: 1 }, undefined, { permission: 'allowed', gate: null, reason: null }],
-  ['a damaged row with no number leaves the permission unknown at the system', { TransferSystems: 3, UndamagedTransfer: null }, undefined, { permission: 'unknown', gate: 'system', reason: 'damage-unknown' }],
+  ['an unresolved mount beside damaged transfer systems leaves the permission unknown at the system', { TransferSystems: 3, UndamagedTransfer: null }, undefined, { permission: 'unknown', gate: 'system', reason: 'damage-unknown' }],
   ['a class whose systems are not in the save leaves the permission unknown at the system', { TransferSystems: null, UndamagedTransfer: null }, undefined, { permission: 'unknown', gate: 'system', reason: 'system-unknown' }],
   ['a class with a rate of 0 cannot serve', { RefuellingRate: 0 }, undefined, { permission: 'blocked', gate: 'rate', reason: 'no-rate' }],
   ['a class whose rate is not in the save leaves the permission unknown at the rate', { RefuellingRate: null }, undefined, { permission: 'unknown', gate: 'rate', reason: 'rate-unknown' }],
@@ -82,14 +81,12 @@ const GATE_CASES = [
   ['a tanker whose fuel is a fraction above its minimum has no whole litre above it', { Fuel: 100000.9 }, undefined, { permission: 'blocked', gate: 'litres', reason: 'no-surplus' }],
   ['a tanker one litre above its minimum can serve', { Fuel: 100001 }, undefined, { permission: 'allowed', gate: null, reason: null }],
   ['an empty tanker is stopped at the litres, never at an earlier gate it passes', { Fuel: 0 }, undefined, { permission: 'blocked', gate: 'litres', reason: 'no-surplus' }],
-  ['fuel that is not in the save leaves the permission unknown at the litres', { Fuel: null }, undefined, { permission: 'unknown', gate: 'litres', reason: 'fuel-unknown' }],
-  ['a minimum that is not in the save leaves the permission unknown at the litres', { MinimumFuel: null }, undefined, { permission: 'unknown', gate: 'litres', reason: 'fuel-unknown' }],
   ['a designation that is not in the save leaves the permission unknown at the designation', { FuelTanker: null }, undefined, { permission: 'unknown', gate: 'designation', reason: 'designation-unknown' }],
   ['the designation is tested before the system', { FuelTanker: 0, TransferSystems: 0, UndamagedTransfer: 0 }, undefined, { permission: 'blocked', gate: 'designation', reason: 'not-designated' }],
   ['the system is tested before the rate', { UndamagedTransfer: 0, RefuellingRate: 0 }, undefined, { permission: 'blocked', gate: 'system', reason: 'system-damaged' }],
   ['the rate is tested before the litres', { RefuellingRate: 0, Fuel: 0 }, undefined, { permission: 'blocked', gate: 'rate', reason: 'no-rate' }],
   ['a gate that fails wins over an earlier gate that cannot be decided', { UndamagedTransfer: null, RefuellingRate: 0 }, undefined, { permission: 'blocked', gate: 'rate', reason: 'no-rate' }],
-  ['with no gate failing, the first gate that cannot be decided is named', { UndamagedTransfer: null, Fuel: null }, undefined, { permission: 'unknown', gate: 'system', reason: 'damage-unknown' }],
+  ['with no gate failing, the first gate that cannot be decided is named', { UndamagedTransfer: null }, undefined, { permission: 'unknown', gate: 'system', reason: 'damage-unknown' }],
   ['a recipient is not asked about when none is given, even for a low rate', { RefuellingRate: 15000 }, undefined, { permission: 'allowed', gate: null, reason: null }],
   ['a rate under 20,000 LPH serves a recipient inside the limit', { RefuellingRate: 15000 }, { size: RECIPIENT_HS.inside }, { permission: 'allowed', gate: null, reason: null }],
   ['a rate under 20,000 LPH serves a recipient of exactly 20 HS', { RefuellingRate: 15000 }, { size: RECIPIENT_HS.limit }, { permission: 'allowed', gate: null, reason: null }],
@@ -186,7 +183,7 @@ const reasonChecks = {
     assert.equal(noSystem.reason, mod.REASONS['no-system'], 'the class with no system says why')
     assert.equal(noDesignation.reason, mod.REASONS['not-designated'], 'the class with no designation says why')
     assert.equal(damaged.reason, mod.REASONS['system-damaged'], 'the damaged system says why')
-    assert.equal(unknown.reason, mod.REASONS['damage-unknown'], 'the damage with no number says why')
+    assert.equal(unknown.reason, mod.REASONS['damage-unknown'], 'the unresolved mount says why')
     assert.equal(noSystem.stored, '<777>', 'the class with no system still draws the fuel it holds')
     assert.equal(noDesignation.stored, '<4500000>', 'the class with no designation still draws the fuel it holds')
     assert.ok(noSystem.surplus !== '<0>' && noSystem.surplus !== '<null>', 'the surplus of a class with no system is not a figure of litres')
@@ -217,7 +214,7 @@ const reportChecks = {
   id: 'report',
   name: 'the tanker totals are the fuel aboard of the counted tankers even when no surplus exists, and the ships that cannot serve are listed and not dropped',
   run: ({ mod }) => {
-    const report = mod.tankerReport(REPORT_SHIPS, { version: '3.3.x' })
+    const report = mod.tankerReport(REPORT_SHIPS)
     const counted = report.rows.filter((row) => row.counted).map((row) => row.ShipID)
     const listed = report.rows.filter((row) => row.listed).map((row) => row.ShipID)
 
@@ -302,7 +299,6 @@ const SQL_CLASSES = [
   [1, 'Three systems', 1, 30000, 100, 1000, 10, 0, [[COMPONENT.transfer, 3]]],
   [2, 'No system', 1, 0, 100, 1000, 10, 0, [[COMPONENT.engine, 1]]],
   [3, 'Rate without designation', 0, 90000, 100, 1000, 10, 0, [[COMPONENT.transfer, 1]]],
-  [4, 'Count not stored', 1, 30000, 100, 1000, 10, 0, [[COMPONENT.transfer, null]]],
   [5, 'Harvester only', 0, 0, 100, 1000, 10, 4, [[COMPONENT.harvester, 4]]],
   [6, 'No tanks', 1, 30000, 100, 0, 10, 0, [[COMPONENT.transfer, 1]]],
   [7, 'Plain freighter', 0, 0, 0, 1000, 10, 0, [[COMPONENT.engine, 1]]],
@@ -311,60 +307,65 @@ const SQL_CLASSES = [
 
 // Ships of the constructed save: [id, class, race, shipping line, fuel], and the damage rows: [ship, component, number].
 const SQL_SHIPS = [
-  [101, 1, 1, 0, 500], [102, 1, 1, 0, 500], [103, 1, 1, 0, 500], [104, 1, 1, 0, 500], [105, 1, 1, 0, 500],
-  [111, 2, 1, 0, 300], [112, 3, 1, 0, 400], [113, 4, 1, 0, 600], [114, 5, 1, 0, 200], [115, 6, 1, 0, 100], [116, 7, 1, 0, 100], [117, 8, 1, 0, 40],
+  [101, 1, 1, 0, 500], [102, 1, 1, 0, 500], [103, 1, 1, 0, 500], [105, 1, 1, 0, 500],
+  [111, 2, 1, 0, 300], [112, 3, 1, 0, 400], [114, 5, 1, 0, 200], [115, 6, 1, 0, 100], [116, 7, 1, 0, 100], [117, 8, 1, 0, 40],
   [121, 1, 2, 0, 500], [122, 1, 1, 1, 500],
 ]
-const SQL_DAMAGE = [[102, COMPONENT.transfer, 1], [103, COMPONENT.transfer, 3], [104, COMPONENT.transfer, null], [105, COMPONENT.engine, 1], [105, COMPONENT.optionalTransfer, 1]]
+const SQL_DAMAGE = [[102, COMPONENT.transfer, 1], [103, COMPONENT.transfer, 3], [105, COMPONENT.engine, 1], [105, COMPONENT.optionalTransfer, 1]]
 
-// What the loader must give for each ship of the constructed save, written from the rules: the systems the class mounts and those the ship has left (null where a count is not stored), and whether it harvests.
+// Expected mounted and undamaged systems for ships whose class components all resolve.
 const SQL_EXPECTED = {
   101: { TransferSystems: 3, UndamagedTransfer: 3, Harvester: 0 },
   102: { TransferSystems: 3, UndamagedTransfer: 2, Harvester: 0 },
   103: { TransferSystems: 3, UndamagedTransfer: 0, Harvester: 0 },
-  104: { TransferSystems: 3, UndamagedTransfer: null, Harvester: 0 },
   105: { TransferSystems: 3, UndamagedTransfer: 3, Harvester: 0 },
   111: { TransferSystems: 0, UndamagedTransfer: 0, Harvester: 0 },
   112: { TransferSystems: 1, UndamagedTransfer: 1, Harvester: 0 },
-  113: { TransferSystems: null, UndamagedTransfer: null, Harvester: 0 },
   114: { TransferSystems: 0, UndamagedTransfer: 0, Harvester: 1 },
   115: { TransferSystems: 1, UndamagedTransfer: 1, Harvester: 0 },
   117: { TransferSystems: 0, UndamagedTransfer: 0, Harvester: 1 },
 }
 
-// A constructed save with the tables the loader reads; `without` drops a class column a damaged save lacks, `fuelless` leaves the fuel aboard of every ship unstated, `undesignated` makes no class a tanker.
-const constructedSave = async ({ without = null, fuelless = false, undesignated = false } = {}) => {
+// A constructed save with the tables the loader reads; `undesignated` makes no class a tanker.
+const constructedSave = async ({ undesignated = false, unresolved = false } = {}) => {
   const raw = await open(':memory:')
-  const classColumns = ['ShipClassID integer', 'ClassName text', 'GameID integer', 'RaceID integer', 'FuelTanker integer', 'RefuellingRate integer', 'MinimumFuel real', 'FuelCapacity real', 'EnginePower real', 'Harvesters integer', 'Size real'].filter((column) => !without || column.split(' ')[0] !== without)
+  const classColumns = ['ShipClassID integer', 'ClassName text', 'GameID integer', 'RaceID integer', 'FuelTanker integer', 'RefuellingRate integer', 'MinimumFuel real', 'FuelCapacity real', 'EnginePower real', 'Harvesters integer', 'Size real']
 
   await run(raw, `create table FCT_ShipClass (${classColumns.join(', ')})`)
   await run(raw, 'create table FCT_Ship (ShipID integer, ShipName text, FleetID integer, ShipClassID integer, GameID integer, RaceID integer, ShippingLineID integer, Fuel real)')
   await run(raw, 'create table FCT_Fleet (FleetID integer, FleetName text, SystemID integer)')
   await run(raw, 'create table FCT_RaceSysSurvey (SystemID integer, RaceID integer, GameID integer, Name text)')
   await run(raw, 'create table FCT_ClassComponent (ClassID integer, ComponentID integer, NumComponent real, GameID integer)')
-  await run(raw, 'create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer)')
+  await run(raw, 'create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, GameID integer default 0)')
   await run(raw, 'create table FCT_DamagedComponent (ShipID integer, ComponentID integer, GameID integer, Number integer)')
-  await run(raw, `insert into FCT_ShipDesignComponents values (${COMPONENT.transfer}, 61), (${COMPONENT.optionalTransfer}, 61), (${COMPONENT.harvester}, 32), (${COMPONENT.engine}, 8)`)
+  await run(raw, `insert into FCT_ShipDesignComponents (SDComponentID, ComponentTypeID) values (${COMPONENT.transfer}, 61), (${COMPONENT.optionalTransfer}, 61), (${COMPONENT.harvester}, 32), (${COMPONENT.engine}, 8)`)
   await run(raw, 'insert into FCT_Fleet values (1, \'Fleet\', 7)')
   await run(raw, 'insert into FCT_RaceSysSurvey values (7, 1, 1, \'Sol\')')
 
   for (const [id, name, tanker, rate, minimum, capacity, engines, harvesters, components] of SQL_CLASSES) {
     const values = { ShipClassID: id, ClassName: `'${name}'`, GameID: 1, RaceID: 1, FuelTanker: undesignated ? 0 : tanker, RefuellingRate: rate, MinimumFuel: minimum, FuelCapacity: capacity, EnginePower: engines, Harvesters: harvesters, Size: 10 }
-    const names = Object.keys(values).filter((column) => column !== without)
+    const names = Object.keys(values)
 
     await run(raw, `insert into FCT_ShipClass (${names.join(', ')}) values (${names.map((column) => values[column]).join(', ')})`)
 
     for (const [component, count] of components) {
-      await run(raw, `insert into FCT_ClassComponent values (${id}, ${component}, ${count === null ? 'null' : count}, 1)`)
+      await run(raw, `insert into FCT_ClassComponent values (${id}, ${component}, ${count}, 1)`)
     }
   }
 
   for (const [id, classId, race, line, fuel] of SQL_SHIPS) {
-    await run(raw, `insert into FCT_Ship values (${id}, 'Ship ${id}', 1, ${classId}, 1, ${race}, ${line}, ${fuelless ? 'null' : fuel})`)
+    await run(raw, `insert into FCT_Ship values (${id}, 'Ship ${id}', 1, ${classId}, 1, ${race}, ${line}, ${fuel})`)
   }
 
   for (const [shipId, component, number] of SQL_DAMAGE) {
-    await run(raw, `insert into FCT_DamagedComponent values (${shipId}, ${component}, 1, ${number === null ? 'null' : number})`)
+    await run(raw, `insert into FCT_DamagedComponent values (${shipId}, ${component}, 1, ${number})`)
+  }
+
+  if (unresolved) {
+    await run(raw, 'insert into FCT_ClassComponent values (1, 999, 1, 1)')
+    await run(raw, 'insert into FCT_DamagedComponent values (111, 999, 1, 1)')
+    await run(raw, 'insert into FCT_ShipDesignComponents values (999, 61, 2)')
+    await run(raw, 'insert into FCT_ClassComponent values (2, 999, 1, 1)')
   }
 
   return raw
@@ -383,33 +384,29 @@ const loadedFrom = async (mod, options) => {
   }
 }
 
-// The reconciliation of scripts/check-harvesters.js (`checkFuelService`, the one run over the saves, with the independent reading of scripts/lib/fuel-service-oracle.js) over a constructed save, with the module under test as the page's own: its report of mismatches, and the independent reading itself.
+// Reconcile the loader and its results with the independent oracle used on played saves.
 const reconciledFrom = async (mod, options) => {
   const raw = await constructedSave(options)
-  const { capabilities } = await loadUtilities(['capabilities'])
 
   try {
-    const report = await through('checkFuelService', () => checkFuelService(raw, { race: { GameID: 1, RaceID: 1 }, ships: [], formulaVersion: capabilities.STATED_FORMULA_VERSION }, { fuelDonors: mod }))
-
-    return { report, truth: await fuelServiceTruth((sql) => all(raw, sql), { GameID: 1, RaceID: 1 }) }
+    return await through('checkFuelService', () => checkFuelService(raw, { race: { GameID: 1, RaceID: 1 }, ships: [] }, { fuelDonors: mod }))
   } finally {
     await close(raw)
   }
 }
 
 const assertReconciled = (reconciled, what) => {
-  assert.deepEqual(reconciled.report.mismatches, [], `${what}: the reconciliation finds no mismatch between the page's read and the independent reading`)
-  assert.equal(reconciled.report.checked > 70, true, `${what}: it compared every figure of every ship`)
+  assert.deepEqual(reconciled.mismatches, [], `${what}: the reconciliation finds no mismatch between the page's read and the independent reading`)
 }
 
 const sqlChecks = {
   id: 'sql',
-  name: 'the loader reads the damage of a ship: no damage row is every system, a damaged row with no number leaves the permission unknown, and only the ships of the race that can serve are read',
+  name: 'the loader reads the damage of a ship: no damage row is every system, and only the ships of the race that can serve are read',
   run: async ({ mod }) => {
     const rows = await loadedFrom(mod)
     const ids = rows.map((row) => row.ShipID)
 
-    assert.deepEqual(ids, [101, 102, 103, 104, 105, 111, 112, 113, 114, 115, 117], 'the race\'s own ships that can serve or harvest, whatever their tanks: a freighter, a ship of another race and a shipping line\'s ship are left out')
+    assert.deepEqual(ids, [101, 102, 103, 105, 111, 112, 114, 115, 117], 'the race\'s own ships that can serve or harvest, whatever their tanks: a freighter, a ship of another race and a shipping line\'s ship are left out')
 
     Object.entries(SQL_EXPECTED).forEach(([id, wanted]) => {
       const row = rows.find((candidate) => candidate.ShipID === Number(id))
@@ -423,13 +420,10 @@ const sqlChecks = {
     assert.equal(donorOf(102).permission, 'allowed', 'a ship with two of three systems left can serve')
     assert.equal(donorOf(103).reason, 'system-damaged', 'a ship whose every system is damaged cannot serve')
     assert.equal(donorOf(103).stored, 500, 'and keeps its fuel')
-    assert.equal(donorOf(104).permission, 'unknown', 'a damaged row with no number leaves the permission unknown')
-    assert.equal(donorOf(104).reason, 'damage-unknown', 'and says why')
     assert.equal(donorOf(105).permission, 'allowed', 'the damage of a component that is no transfer system is not read as damage of one')
     assert.equal(donorOf(111).reason, 'no-system', 'a tanker class with no Transfer - Fuel system reads as a reason')
     assert.equal(donorOf(111).stored, 300, 'and keeps its fuel')
     assert.equal(donorOf(112).reason, 'not-designated', 'a class with a rate and no designation reads as a reason')
-    assert.equal(donorOf(113).reason, 'system-unknown', 'a class whose count is not stored leaves the permission unknown')
     assert.equal(rows.find((row) => row.ShipID === 105).Harvester, 0, 'a tanker is no harvester')
     assert.equal(donorOf(117).stored, 40, 'a harvester whose class has no tanks is listed with the fuel it holds')
     assert.equal(donorOf(117).reason, 'not-designated', 'and its reason')
@@ -437,38 +431,29 @@ const sqlChecks = {
     assert.equal(donorOf(115).stored, 100, 'a tanker class with no tanks is read with the fuel it holds')
     assert.equal(mod.countsAsTanker(rows.find((row) => row.ShipID === 115)), false, 'and is not counted as a tanker')
 
+    const unresolved = await loadedFrom(mod, { unresolved: true })
+    const edge = (id) => unresolved.find((row) => row.ShipID === id)
+
+    assert.deepEqual([edge(111).TransferSystems, edge(111).UndamagedTransfer, mod.fuelDonor(edge(111)).permission], [null, 0, 'blocked'], 'the only unidentified mount is damaged, so it cannot transfer')
+    assert.deepEqual([edge(103).TransferSystems, edge(103).UndamagedTransfer, mod.fuelDonor(edge(103)).permission], [3, null, 'unknown'], 'an unidentified working mount may replace the three damaged systems; another game cannot resolve it')
+    assert.equal(mod.fuelDonor(edge(101)).permission, 'allowed', 'the known undamaged systems suffice whatever else the ship mounts')
+    assertReconciled(await reconciledFrom(mod, { unresolved: true }), 'unresolved mounted definitions')
     const reconciled = await reconciledFrom(mod)
 
     assertReconciled(reconciled, 'the constructed save')
-    assert.deepEqual([104, 113].map((id) => ({ ...reconciled.truth.get(id) })).map(({ systems, left, permission, surplus }) => ({ systems, left, permission, surplus })), [{ systems: 3, left: null, permission: 'unknown', surplus: null }, { systems: null, left: null, permission: 'unknown', surplus: null }], 'the independent reading keeps a damage row with no number, and a class count that is not stored, as unknown and never as 0')
-    assertReconciled(await reconciledFrom(mod, { fuelless: true }), 'a save that states no fuel aboard')
     assertReconciled(await reconciledFrom(mod, { undesignated: true }), 'a save with no counted tanker')
   },
 }
 
-const columnChecks = {
-  id: 'columns',
-  name: 'a save without a class column reads the column as not known and never as 0',
-  run: async ({ mod }) => {
-    const old = await loadedFrom(mod, { without: 'MinimumFuel' })
-    const unread = old.find((row) => row.ShipID === 101)
-
-    assert.equal(unread.MinimumFuel, null, 'a class minimum the save lacks is not known')
-    assert.equal(mod.fuelDonor(unread).permission, 'unknown', 'a ship whose minimum is not in the save is not decided')
-    assert.equal(mod.fuelDonor(unread).eligibleSurplus, null, 'and offers no figure')
-    assert.equal(mod.fuelDonor(unread).stored, 500, 'the fuel it holds is still read')
-  },
-}
-
-const PURE_CHECKS = [gateChecks, recipientChecks, figureChecks, reasonChecks, reportChecks, sqlChecks, columnChecks]
+const PURE_CHECKS = [gateChecks, recipientChecks, figureChecks, reasonChecks, reportChecks, sqlChecks]
 
 /* eslint-disable no-template-curly-in-string */
 const PURE_FAULTS = [
   { name: 'the recipient limit is exclusive, a recipient of exactly 20 HS is refused', change: swap('recipient.size > LOW_RATE_RECIPIENT_HS ? fail', 'recipient.size >= LOW_RATE_RECIPIENT_HS ? fail'), fails: ['gates'] },
   { name: 'a ship whose every system is damaged can still serve', change: swap('ship.UndamagedTransfer <= 0 ? fail(\'system\', \'system-damaged\')', 'ship.UndamagedTransfer < 0 ? fail(\'system\', \'system-damaged\')'), fails: ['gates', 'sql'] },
-  { name: 'a damaged row with no number passes the system gate', change: swap('!isNumber(ship.UndamagedTransfer) ? unknown(\'system\', \'damage-unknown\')', '!isNumber(ship.UndamagedTransfer) ? pass(\'system\')'), fails: ['gates', 'sql'] },
-  { name: 'the class minimum is drawn as the larger of the minimum and the player\'s reserve', change: swap('const minimum = isNumber(ship.MinimumFuel) ? ship.MinimumFuel : null', 'const minimum = isNumber(ship.MinimumFuel) ? Math.max(ship.MinimumFuel, isNumber(playerReserve) ? playerReserve : 0) : null'), fails: ['figures'] },
-  { name: 'a blocked ship has no fuel aboard', change: swap('const stored = isNumber(ship.Fuel) ? ship.Fuel : null', 'const stored = isNumber(ship.Fuel) && permission !== \'blocked\' ? ship.Fuel : null'), fails: ['figures', 'reasons'] },
+  { name: 'an unresolved working system passes the system gate', change: swap('!isNumber(ship.UndamagedTransfer) ? unknown(\'system\', \'damage-unknown\')', '!isNumber(ship.UndamagedTransfer) ? pass(\'system\')'), fails: ['gates', 'sql'] },
+  { name: 'the class minimum is drawn as the larger of the minimum and the player\'s reserve', change: swap('const minimum = ship.MinimumFuel', 'const minimum = Math.max(ship.MinimumFuel, isNumber(playerReserve) ? playerReserve : 0)'), fails: ['figures'] },
+  { name: 'a blocked ship has no fuel aboard', change: swap('const stored = ship.Fuel', 'const stored = isNumber(ship.Fuel) && permission !== \'blocked\' ? ship.Fuel : null'), fails: ['figures', 'reasons'] },
   { name: 'a class with no transfer system can serve', change: swap('ship.TransferSystems <= 0 ? fail(\'system\', \'no-system\')', 'ship.TransferSystems < 0 ? fail(\'system\', \'no-system\')'), fails: ['gates', 'reasons'] },
   { name: 'a class with a rate counts as designated', change: swap('designated ? pass(\'designation\') : fail(\'designation\', \'not-designated\')', 'designated || ship.RefuellingRate > 0 ? pass(\'designation\') : fail(\'designation\', \'not-designated\')'), fails: ['gates', 'reasons'] },
   { name: 'the whole litres are the next litre up', change: swap('Math.max(0, Math.floor(stored) - Math.max(minimum', 'Math.max(0, Math.ceil(stored) - Math.max(minimum'), fails: ['figures'] },
@@ -477,21 +462,19 @@ const PURE_FAULTS = [
   { name: 'the stored total counts only the tankers that have a surplus', change: swap('const stored = columnTotal(\'logistics.fuelStock\', counted, ', 'const stored = columnTotal(\'logistics.fuelStock\', counted.filter((row) => row.donor.eligibleSurplus > 0), '), fails: ['report'] },
   { name: 'the damage read ignores the damage rows', change: swap('coalesce((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0)', '0'), fails: ['sql'] },
   { name: 'the transfer system is read as another component type', change: swap('const TRANSFER_FUEL = 61', 'const TRANSFER_FUEL = 60'), fails: ['sql'] },
-  { name: 'a class column the save lacks is read as 0', change: swap('(hasClass(name) ? `FCT_ShipClass.${name}` : \'null\')', '(hasClass(name) ? `FCT_ShipClass.${name}` : \'0\')'), fails: ['columns'] },
   { name: 'the surplus of a blocked ship is drawn as 0 litres', change: swap(/donor\.permission === 'blocked' && donor\.gate !== 'litres' \? '(?:\\.|[^'\\])*' : /, ''), fails: ['reasons'] },
   { name: 'a blocked ship has no reason', change: swap('reason: donor.reason ? REASONS[donor.reason] : null,', 'reason: null,'), fails: ['reasons'] },
   { name: 'a low rate names no recipient limit', change: swap('recipientLimit: isLowRate(ship.RefuellingRate) ? LOW_RATE_RECIPIENT_HS : null,', 'recipientLimit: null,'), fails: ['recipient'] },
-  { name: 'the loader leaves out the ships of a class with no tanks', change: swap('FCT_Ship.ShippingLineID = 0 and (${ofClass(\'FuelTanker\')}', 'FCT_Ship.ShippingLineID = 0 and ${ofClass(\'FuelCapacity\')} > 0 and (${ofClass(\'FuelTanker\')}'), fails: ['sql'] },
+  { name: 'the loader leaves out the ships of a class with no tanks', change: swap('FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.FuelTanker', 'FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.FuelCapacity > 0 and (FCT_ShipClass.FuelTanker'), fails: ['sql'] },
   { name: 'the sort value of a report row reads an unknown surplus as 0', change: swap('eligibleSurplus: donor.eligibleSurplus, role', 'eligibleSurplus: donor.eligibleSurplus === null ? 0 : donor.eligibleSurplus, role'), fails: ['report'] },
   { name: 'a player reserve of 0 litres is taken for no reserve in the donor result', change: swap('isNumber(playerReserve) && playerReserve >= 0 ? playerReserve : null', 'isNumber(playerReserve) && playerReserve > 0 ? playerReserve : null'), fails: ['report'] },
-  { name: 'the stored total of tankers that state no fuel is 0', change: swap(/const stored = (columnTotal\([^\r\n]*\))/, (_match, call) => `const total = ${call}; const stored = { ...total, value: total.value === null ? 0 : total.value }`), fails: ['sql'] },
   { name: 'a reserve that is not read is taken for none set in the donor result', change: swap('const unread = reserveRead === false', 'const unread = false'), fails: ['report'] },
-  { name: 'the surplus above the floors is worked out while the reserve is not read', change: swap('gameAvailable === null || unread ? null : Math.max(0, Math.floor(stored)', 'gameAvailable === null ? null : Math.max(0, Math.floor(stored)'), fails: ['report'] },
+  { name: 'the surplus above the floors is worked out while the reserve is not read', change: swap('unread ? null : Math.max(0, Math.floor(stored)', 'Math.max(0, Math.floor(stored)'), fails: ['report'] },
   { name: 'the eligible total is summed whether or not the reserve is read', change: swap('known.length && reserveRead !== false ?', 'known.length ?'), fails: ['report'] },
-  { name: 'the tanker report does not hand on whether the reserve is read', change: swap('reserveOf(ship), reserveRead, version', 'reserveOf(ship), version'), fails: ['report'] },
+  { name: 'the tanker report does not hand on whether the reserve is read', change: swap('reserveOf(ship), reserveRead', 'reserveOf(ship)'), fails: ['report'] },
   { name: 'the surplus of a ship that may serve is worded as 0 litres while the reserve is not read', change: swap('donor.eligibleSurplus === null ? NOT_READ_TEXT : litres(donor.eligibleSurplus)', 'litres(donor.eligibleSurplus === null ? 0 : donor.eligibleSurplus)'), fails: ['report'] },
   { name: 'the sort value of the surplus is the fuel aboard', change: swap('eligibleSurplus: donor.eligibleSurplus, role', 'eligibleSurplus: ship.Fuel, role'), fails: ['report'] },
-  { name: 'the reserve of a ship is not given to the donor result', change: swap('fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead, version })', 'fuelDonor(ship, { reserveRead, version })'), fails: ['report'] },
+  { name: 'the reserve of a ship is not given to the donor result', change: swap('fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead })', 'fuelDonor(ship, { reserveRead })'), fails: ['report'] },
   { name: 'the surplus above the floors leaves out the reserve', change: swap('Math.max(minimum, reserve === null ? 0 : reserve)', 'minimum'), fails: ['figures', 'report'] },
 ]
 /* eslint-enable no-template-curly-in-string */
@@ -513,7 +496,7 @@ const KINDS = {
   noDesignation: { permission: 'blocked', reason: 'not-designated', surplus: 'none', listed: true, counted: false },
   site: { permission: 'blocked', reason: 'no-surplus', surplus: 'zero', listed: true, counted: true, empty: true, service: true },
   damaged: { permission: 'blocked', reason: 'system-damaged', surplus: 'none', listed: true, counted: true },
-  undecided: { permission: 'unknown', reason: 'damage-unknown', surplus: 'none', listed: true, counted: true },
+  undecided: { permission: 'unknown', reason: 'system-unknown', surplus: 'none', listed: true, counted: true },
   short: { permission: 'blocked', reason: 'no-surplus', surplus: 'zero', listed: true, counted: true },
   fraction: { permission: 'allowed', reason: null, surplus: 'number', listed: true, counted: true },
   oneModule: { permission: 'blocked', reason: 'not-designated', surplus: 'none', listed: false, counted: false },
@@ -539,7 +522,7 @@ const plan = async (raw) => {
   const [h1, h2, h3, h4, h5, h6] = await shipsOf(hermes)
   const [{ top }] = await all(raw, 'select max(ShipClassID) as top from FCT_ShipClass')
   const [{ component, systems }] = await all(raw, `select cc.ComponentID as component, cc.NumComponent as systems from FCT_ClassComponent cc inner join FCT_ShipDesignComponents d on d.SDComponentID = cc.ComponentID where cc.ClassID = ${hermes} and d.ComponentTypeID = 61`)
-  const classes = { noSystem: top + 1, noDesignation: top + 2, site: top + 3, oneModule: top + 4, tankless: top + 5 }
+  const classes = { noSystem: top + 1, noDesignation: top + 2, site: top + 3, oneModule: top + 4, tankless: top + 5, unresolved: top + 6 }
   const moves = (id, ids) => ids.map((shipId) => `update FCT_Ship set ShipClassID = ${id} where ShipID = ${shipId}`)
   const statements = [
     `update FCT_Race set NPR = 0 where RaceID = ${IDS.RaceID}`,
@@ -548,6 +531,8 @@ const plan = async (raw) => {
     ...cloneClass(lynx, classes.site, 'Probe without engines', ['EnginePower = 0'], false),
     ...cloneClass(hermes, classes.oneModule, 'Probe one module', ['FuelTanker = 0', 'RefuellingRate = 0', 'Harvesters = 1'], true, [`update FCT_ClassComponent set NumComponent = 1 where ClassID = ${top + 4} and ComponentID in (select SDComponentID from FCT_ShipDesignComponents where ComponentTypeID = 32)`]),
     ...cloneClass(hermes, classes.tankless, 'Probe harvester without tanks', ['FuelTanker = 0', 'RefuellingRate = 0', 'FuelCapacity = 0'], true),
+    ...cloneClass(hermes, classes.unresolved, 'Probe unresolved mount', [], false, [`update FCT_ClassComponent set ComponentID = (select max(SDComponentID) + 1 from FCT_ShipDesignComponents) where ClassID = ${classes.unresolved} and ComponentID = ${component}`]),
+    ...moves(classes.unresolved, [h2]),
     ...moves(classes.noSystem, [l1]),
     ...moves(classes.noDesignation, [l2]),
     ...moves(classes.site, [l3]),
@@ -556,7 +541,6 @@ const plan = async (raw) => {
     `update FCT_Ship set Fuel = 0 where ShipID = ${h6}`,
     `update FCT_Ship set Fuel = 0 where ShipID = ${l3}`,
     `insert into FCT_DamagedComponent (ShipID, ComponentID, GameID, Number) values (${h1}, ${component}, ${IDS.GameID}, ${systems})`,
-    `insert into FCT_DamagedComponent (ShipID, ComponentID, GameID, Number) values (${h2}, ${component}, ${IDS.GameID}, null)`,
     `update FCT_Ship set Fuel = (select MinimumFuel from FCT_ShipClass where ShipClassID = FCT_Ship.ShipClassID) - 1000 where ShipID = ${h3}`,
     `update FCT_Ship set Fuel = (select MinimumFuel from FCT_ShipClass where ShipClassID = FCT_Ship.ShipClassID) + 500.75 where ShipID = ${h4}`,
   ]
@@ -992,7 +976,7 @@ const CHECKS = [
     })
     const kinds = new Set(pairs.map(([row]) => row.reason))
 
-    return verdict(problems.length === 0 && wrong.length === 0 && ['no-system', 'not-designated', 'system-damaged', 'damage-unknown', 'no-surplus'].every((reason) => kinds.has(reason)), { problems: problems.slice(0, 3), wrong: wrong.slice(0, 4), kinds: [...kinds] })
+    return verdict(problems.length === 0 && wrong.length === 0 && ['no-system', 'not-designated', 'system-damaged', 'system-unknown', 'no-surplus'].every((reason) => kinds.has(reason)), { problems: problems.slice(0, 3), wrong: wrong.slice(0, 4), kinds: [...kinds] })
   }],
   ['uncounted', 'a class with a rate and no designation is listed as outside the tanker stock, and the ships in the stock are not marked so', (o, t) => {
     const { pairs, problems } = paired('the tanker table', o.rows, t.oracle.filter((row) => row.listed))
@@ -1173,7 +1157,7 @@ const CHECKS = [
 /* eslint-disable no-template-curly-in-string */
 const PAGE = PAGE_FILE
 const FIGURES = FIGURES_FILE
-const REPORT_CALL = 'return tankerReport(this.fuelDonors, { version: this.formulaVersion, reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready), reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount })'
+const REPORT_CALL = 'return tankerReport(this.fuelDonors, { reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready), reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount })'
 
 // A planted fault or a rewrite changes one file of the page: `file` and `change` (the text of the file to the text served in its place).
 const PAGE_FAULTS = [

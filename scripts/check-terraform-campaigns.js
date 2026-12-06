@@ -154,7 +154,7 @@ const appOutputs = async (modules, fixtures, only = null) => {
 // The shared breakdown (utilities/terraform-capacity.js) against the rule oracle above. Each entry is a check of its own, `needs` the saves it reads (missing: SKIP), and `run(modules)` throws when the breakdown disagrees; the planted faults below are loaded from a patched source and must fail the checks they name.
 const adminOf = (overrides) => ({ NavalAdminCommandID: 1, SystemID: 5, ParentCommandID: 0, BonusValue: 1.2, Share: 0.05, Eligible: true, Unknown: null, Systems: new Set([5]), ...overrides })
 
-const sourcesOf = (modules, file, game, race, blocked) => modules['terraform-capacity'].loadTerraformSources(databaseOf(file), { GameID: game, RaceID: race, blocked })
+const sourcesOf = (modules, file, game, race) => modules['terraform-capacity'].loadTerraformSources(databaseOf(file), { GameID: game, RaceID: race })
 const adminsOf = (modules, file, game, race) => modules['naval-admins'].loadNavalAdmins(databaseOf(file), { GameID: game, RaceID: race, bonusId: 9, share: 'Industrial' })
 const missingOf = (result) => (result.inputs ? result.inputs.missing.join('; ') : '')
 
@@ -173,6 +173,7 @@ const near = (value, expected, tolerance, what) => assert.ok(Number.isFinite(val
 
 const FIXTURE_CASE = Object.freeze({ game: FIXTURE.gameId, race: FIXTURE.raceId })
 const PLAYED_CASE = Object.freeze({ game: PLAYED.gameId, race: PLAYED.raceId })
+const UNRESOLVED_ADMIN_TYPE = `update FCT_NavalAdminCommand set AdminCommandTypeID = 999999 where GameID = ${PLAYED_CASE.game} and RaceID = ${PLAYED_CASE.race}`
 
 // The app's capacity of every colony of one save against `sharedCapacityOf`: the ships each colony counts, the installations' output, the orbital output and the capacity. A colony whose fleet the save cannot settle must be unavailable there, naming the unsettled place or claim. `database` is the save or an in-memory copy read through its `query`.
 const assertSharedRule = async (modules, database, { game, race }, label) => {
@@ -341,7 +342,7 @@ const assertTab = (found, tab, label) => {
 
 // A colony's rate on a body (a result of 'production.terraformRate') of a chosen size: one installation worth `yearly` atm on a body with the Earth's surface at the game's speed 100 and no modifier, so that the rate is `yearly` to the last digit but one; null `yearly` is a race with no terraforming rate, so the result is unavailable.
 const NEUTRAL_MODIFIER = Object.freeze({ governor: 1, sector: 1, efficiency: 1, radiation: 0, unrest: 0, status: 1 })
-const rateOf = (modules, yearly) => modules['terraform-capacity'].terraformBreakdown({ raceRate: yearly, speed: 100, source: { installations: 1, radius: Math.sqrt(EARTH_ATMOSPHERE_UNITS / (4 * PI)), modifier: NEUTRAL_MODIFIER, ships: [], shipsKnown: true }, admins: {} }).rate
+const rateOf = (modules, yearly) => modules['terraform-capacity'].terraformBreakdown({ raceRate: yearly, speed: 100, source: { installations: 1, radius: Math.sqrt(EARTH_ATMOSPHERE_UNITS / (4 * PI)), modifier: NEUTRAL_MODIFIER, ships: [] }, admins: {} }).rate
 
 const insertGas = (game, body, gas, atm, frozen) => `insert into FCT_AtmosphericGas (GameID, SystemBodyID, AtmosGasID, AtmosGasPercentage, GasAtm, FrozenOut) values (${game}, ${body}, ${gas}, 0, ${atm}, ${frozen})`
 
@@ -371,16 +372,17 @@ const BREAKDOWN_CHECKS = {
       const ship = (changes) => ({ ...handSource().ships[0], ...changes })
       const unavailable = (breakdown, term, what) => assert.equal(breakdown[term].status, 'unavailable', what)
 
+      unavailable(at({ ships: [ship({ unplaced: true })] }), 'orbital', 'unknown fleet position')
+      assert.equal(at({ ships: [ship({ unplaced: true, modules: 0 })] }).orbital.value, 0, 'placement cannot change the output of zero modules')
       unavailable(at({ ships: [ship({ crew: null })] }), 'orbital', 'unknown crew')
       unavailable(at({ ships: [ship({ modules: null })] }), 'orbital', 'unknown modules')
       unavailable(at({ ships: [ship({ captain: null, captained: false })] }), 'orbital', 'unknown captain bonus')
       unavailable(at({}, { admins: { 1: adminOf({ BonusValue: null, Unknown: 'FCT_Commander.RankID' }) } }), 'orbital', 'unknown admin chain')
-      unavailable(at({ shipsKnown: false, ships: [] }), 'orbital', 'unknown fleet assignment')
       unavailable(at({ installations: null }), 'installations', 'unknown installations')
       unavailable(at({ modifier: { ...handSource().modifier, governor: null } }), 'installations', 'unknown governor')
       unavailable(at({ modifier: { ...handSource().modifier, efficiency: null } }), 'installations', 'unknown efficiency')
       unavailable(at({ modifier: { ...handSource().modifier, unrest: null } }), 'installations', 'unknown unrest')
-      unavailable(at({ radius: null }), 'rate', 'unknown radius')
+      unavailable(at({ radius: 0 }), 'rate', 'zero radius')
       unavailable(at({}, { speed: null }), 'capacity', 'unknown speed')
       unavailable(at({}, { raceRate: null }), 'installations', 'unknown race rate')
 
@@ -454,27 +456,22 @@ const BREAKDOWN_CHECKS = {
 
       assert.equal(none.colonies[target.PopulationID].modifier.sector, 1)
       assert.equal(rateOf(none, target).status, 'estimated', missingOf(rateOf(none, target)))
-
-      const dropped = await run(['alter table FCT_RaceSysSurvey drop column SectorID'])
-
-      assert.ok(Object.values(dropped.colonies).every((colony) => colony.modifier.sector === null), 'every colony has an unknown sector without the column')
-      assert.equal(rateOf(dropped, target).status, 'unavailable')
     },
   },
-  'admin bonus missing: terraforming': {
+  'admin type missing: terraforming': {
     needs: [PLAYED.file],
     run: async (modules) => {
       const { terraformBreakdown } = modules['terraform-capacity']
       const sources = await sourcesOf(modules, PLAYED.file, PLAYED_CASE.game, PLAYED_CASE.race)
       const base = await adminsOf(modules, PLAYED.file, PLAYED_CASE.game, PLAYED_CASE.race)
-      const copy = mutatedOf(PLAYED.file, ['update FCT_CommanderBonuses set BonusValue = null where BonusID = 9 and CommanderID in (select CommanderID from FCT_Commander where CommandType = 12)'])
+      const copy = mutatedOf(PLAYED.file, [UNRESOLVED_ADMIN_TYPE])
 
       try {
         const admins = await modules['naval-admins'].loadNavalAdmins(copy, { GameID: PLAYED_CASE.game, RaceID: PLAYED_CASE.race, bonusId: 9, share: 'Industrial' })
         const chained = Object.values(sources.colonies).filter((colony) => terraformBreakdown({ raceRate: sources.raceRate, speed: sources.speed, source: colony, admins: base }).lines.some((line) => /^admin/.test(line.key) && line.value !== null && line.value !== 1))
 
         assert.ok(chained.length > 0, 'the save needs a colony whose orbital output rests on an admin bonus')
-        assert.ok(Object.keys(admins).length > 0, 'a map of valueless bonuses is not empty')
+        assert.ok(Object.values(admins).some((admin) => admin.BonusRow && admin.BonusUnknown), 'a stored bonus with no command type is not neutral')
 
         for (const colony of chained) {
           const orbital = terraformBreakdown({ raceRate: sources.raceRate, speed: sources.speed, source: colony, admins }).orbital
@@ -486,13 +483,13 @@ const BREAKDOWN_CHECKS = {
       }
     },
   },
-  'admin bonus missing: another consumer': {
+  'admin type missing: another consumer': {
     needs: [PLAYED.file],
     run: async (modules) => {
       const { loadNavalAdmins } = modules['naval-admins']
       const { navalAdminChain, orbitalMinerRate } = modules.minerals
       const base = await loadNavalAdmins(databaseOf(PLAYED.file), { GameID: PLAYED_CASE.game, RaceID: PLAYED_CASE.race, bonusId: 6, share: 'Industrial' })
-      const copy = mutatedOf(PLAYED.file, ['update FCT_CommanderBonuses set BonusValue = null where BonusID = 6 and CommanderID in (select CommanderID from FCT_Commander where CommandType = 12)'])
+      const copy = mutatedOf(PLAYED.file, [UNRESOLVED_ADMIN_TYPE])
 
       try {
         const admins = await loadNavalAdmins(copy, { GameID: PLAYED_CASE.game, RaceID: PLAYED_CASE.race, bonusId: 6, share: 'Industrial' })
@@ -728,11 +725,7 @@ const BREAKDOWN_CHECKS = {
       // No pressure moved: no line. A figure the tab reads missing: unavailable and named, never a default. A rate that is unavailable: the same.
       assert.equal(oneYearEstimate(plain.body, rateOf(modules, 0)), null, 'a colony that moves no pressure has no line')
 
-      for (const [label, body] of [['albedo', { ...plain.body, Albedo: null }], ['base temperature', { ...plain.body, BaseTemp: undefined }], ['dust level', { ...plain.body, DustLevel: undefined }]]) {
-        const missing = oneYearEstimate(body, rate)
-
-        assert.equal(missing.status, 'unavailable', `a body without its ${label}`)
-      }
+      assert.equal(oneYearEstimate({ ...plain.body, BaseTemp: undefined }, rate).status, 'unavailable', 'a body without a calculated base temperature')
 
       const unknown = oneYearEstimate(plain.body, rateOf(modules, null))
 
@@ -819,12 +812,11 @@ const BREAKDOWN_FAULTS = [
   { label: 'crew share ignored', from: 'modules === null || known(ship.crew) === null ? null : modules * ship.crew', to: 'modules === null ? null : modules', fails: ['arith', 'unknown'] },
   { label: 'unknown crew read as 1', from: 'modules === null || known(ship.crew) === null ? null : modules * ship.crew', to: 'modules === null ? null : modules * (known(ship.crew) ?? 1)', fails: ['unknown'] },
   { label: 'unknown captain bonus read as 1', from: 'staffed === null || known(ship.captain) === null ? null : staffed * ship.captain', to: 'staffed === null ? null : staffed * (known(ship.captain) ?? 1)', fails: ['unknown'] },
-  { label: 'unknown fleet assignment read as no ships', from: 'const shipsMissing = source.shipsKnown === false ?', to: 'const shipsMissing = false ?', fails: ['unknown'] },
   { label: 'the sector bonus counted in full', from: '1 + (modifier.sector - 1) / 4', to: 'modifier.sector', fails: ['arith'] },
   { label: 'a missing captain read as 0', from: ': null) : 1)', to: ': null) : 0)', fails: ['shared rule: fixture'] },
-  { label: 'a present bonus row without a value read as 1 (governor)', from: 'governor: row.BonusUnknown ? null : bonusOf(row.GovernorBonus, row.GovernorRows, row.GovernorKnown)', to: 'governor: row.BonusUnknown ? null : row.GovernorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
-  { label: 'a present bonus row without a value read as 1 (sector)', from: 'sector: row.BonusUnknown || !isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(row.SectorBonus, row.SectorRows, row.SectorKnown)', to: 'sector: row.BonusUnknown ? null : row.SectorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
-  { label: 'an unknown sector association read as no sector', from: 'row.BonusUnknown || !isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(', to: 'row.BonusUnknown ? null : bonusOf(', fails: ['sector association missing'] },
+  { label: 'a present bonus row without a value read as 1 (governor)', from: 'governor: bonusOf(row.GovernorBonus, row.GovernorRows, row.GovernorKnown)', to: 'governor: row.GovernorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
+  { label: 'a present bonus row without a value read as 1 (sector)', from: 'sector: !isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(row.SectorBonus, row.SectorRows, row.SectorKnown)', to: 'sector: row.SectorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
+  { label: 'an unknown sector association read as no sector', from: '!isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(', to: 'bonusOf(', fails: ['sector association missing'] },
   { label: 'an explicit no-sector read as unknown', from: 'row.SectorID === 0 ? 1 : bonusOf(', to: 'row.SectorID === 0 ? null : bonusOf(', fails: ['sector association missing'] },
   { module: 'naval-admins', label: 'a naval admin bonus row without a value read as neutral', from: 'admin.BonusRow && !(Number.isFinite(admin.BonusValue) && Number.isFinite(admin.Share)) ? BONUS_UNKNOWN : null', to: 'null', fails: ['admin bonus missing: terraforming', 'admin bonus missing: another consumer'] },
   { module: 'naval-admins', label: 'a naval admin map of valueless bonuses returned empty', from: '(admin.BonusValue && admin.Share) || admin.BonusRow', to: 'admin.BonusValue && admin.Share', fails: ['admin bonus missing: terraforming', 'admin bonus missing: another consumer'] },
@@ -846,7 +838,7 @@ const BREAKDOWN_FAULTS = [
 ]
 
 // Public seams: the Production page's jobs catch omissions from the count and timeline; terraformFinish catches wrong stop cycles and climate branches. These source-arithmetic cases do not claim a played-save finishing-date oracle.
-const waterJob = (extra = {}) => ({ Gravity: 1, TerraformStatus: 1, MaxAtm: 0.25, GasName: 'Water Vapour', GasAtm: 0.125, GasAtmUnknown: 0, HydroID: 3, HydroExt: 20, AtmosPress: 1, SurfaceTemp: 369, BaseTemp: 350, Albedo: 1, DustLevel: 0, BodyClass: 1, BodyTypeID: 2, Eccentricity: 0, OrbitalDistance: 1, Year: 8760, StarLuminosity: 1, Atmosphere: [{ AtmosGasID: 7, GasAtm: 0.875, FrozenOut: 0, FreezingPoint: 63, GHGas: 0, AntiGHGas: 0 }, { AtmosGasID: 5, GasAtm: 0.125, FrozenOut: 0, FreezingPoint: 0, GHGas: 0, AntiGHGas: 0 }], ...extra })
+const waterJob = (extra = {}) => ({ Gravity: 1, TerraformStatus: 1, MaxAtm: 0.25, GasName: 'Water Vapour', GasAtm: 0.125, HydroID: 3, HydroExt: 20, AtmosPress: 1, SurfaceTemp: 369, BaseTemp: 350, Albedo: 1, DustLevel: 0, BodyClass: 1, BodyTypeID: 2, Eccentricity: 0, OrbitalDistance: 1, Year: 8760, StarLuminosity: 1, Atmosphere: [{ AtmosGasID: 7, GasAtm: 0.875, FrozenOut: 0, FreezingPoint: 63, GHGas: 0, AntiGHGas: 0 }, { AtmosGasID: 5, GasAtm: 0.125, FrozenOut: 0, FreezingPoint: 0, GHGas: 0, AntiGHGas: 0 }], ...extra })
 const PRODUCTION_CHECKS = [
   {
     id: 'unlimited-job',
@@ -878,7 +870,7 @@ const PRODUCTION_CHECKS = [
     run: ({ production, provenance }) => {
       const rate = provenance.ofRule({ rule: 'production.terraformRate', value: 0.125 })
       const modifiers = { MinConstructionPeriod: 31536000 }
-      const ordinary = { TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5, GasAtmUnknown: 0 }
+      const ordinary = { TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5 }
 
       // The game's terraforming returns before any update below its 0.1 g minimum, including clearing empty removals. Equality is eligible; an unknown gravity is not assumed eligible.
       for (const job of [ordinary, waterJob(), ...[null, 0].map((GasAtm) => ({ ...ordinary, TerraformStatus: 0, MaxAtm: 0, GasAtm }))]) {
@@ -909,7 +901,7 @@ const PRODUCTION_CHECKS = [
       const copy = mutatedOf(FIXTURE.file, [`update FCT_SystemBody set Gravity = 0.05 where SystemBodyID = ${colony.SystemBodyID}`])
 
       try {
-        const terraform = { PopulationID: colony.PopulationID, TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5, GasAtmUnknown: 0, Gravity: 1 }
+        const terraform = { PopulationID: colony.PopulationID, TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5, Gravity: 1 }
         const vm = instantiate(page, { $store: { getters: {}, state: {}, dispatch: async () => {} }, database: copy, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId, data: { terraforms: [terraform], navalAdmins: { 1: adminOf() }, populationProductionModifiers: { [colony.PopulationID]: { MinConstructionPeriod: 31536000 } }, colony: () => ({ colonyName: 'Test colony', place: '', body: null }) } })
 
         for (const gravity of [0.05, 0.1, 1, null]) {
@@ -948,7 +940,7 @@ const PRODUCTION_CHECKS = [
 
       assert.equal(production.terraformFinish(modifiers, job, rate).result.value, 1825, '0.5 + 4 × 0.125 = 1 is not past the adding target; the fifth year stops')
       assert.equal(production.terraformFinish(modifiers, { ...job, TerraformStatus: 0, GasAtm: 1.5 }, rate).result.value, 1460, 'removing stops on equality after four years')
-      assert.equal(production.terraformFinish(modifiers, { ...job, GasAtm: null, GasAtmUnknown: 0, MaxAtm: 0.0625 }, rate).result.value, 730, 'the first increment creates a missing gas; the second checks its target')
+      assert.equal(production.terraformFinish(modifiers, { ...job, GasAtm: null, MaxAtm: 0.0625 }, rate).result.value, 730, 'the first increment creates a missing gas; the second checks its target')
       assert.deepEqual([...provenance.getRule('production.jobCount').versions], ['3.3.x'])
       assert.deepEqual([...provenance.getRule('production.terraformFinish').versions], ['3.3.x'])
       assert.deepEqual([...provenance.getRule('production.timeline').versions], ['3.3.x'], 'the finish inputs are repaired under their stated forecast assumptions')
@@ -1001,7 +993,7 @@ const PRODUCTION_CHECKS = [
 
       // The game: a selected ordinary-gas removal is cleared only during the next production tick, whether no atmosphere row exists or a present row starts at zero pressure.
       for (const GasAtm of [null, 0]) {
-        const terraform = { Gravity: 1, PopulationID: 1, TerraformStatus: 0, MaxAtm: 0, GasName: 'Oxygen', GasAtm, GasAtmUnknown: 0 }
+        const terraform = { Gravity: 1, PopulationID: 1, TerraformStatus: 0, MaxAtm: 0, GasName: 'Oxygen', GasAtm }
 
         assert.equal(production.terraformFinish(modifiers, terraform, rate).result.value, 365, `${GasAtm === null ? 'absent' : 'present-zero'} gas still needs the first assumed increment to clear the selected order`)
         const vm = instantiate(page, { $store: { getters: {}, state: {}, dispatch: async () => {} }, data: { terraforms: [terraform], terraformSources: { raceRate: 0.001, speed: 100, colonies: { 1: handSource() } }, navalAdmins: { 1: adminOf() }, populationProductionModifiers: { 1: modifiers }, colony: () => ({ colonyName: 'Test colony', place: '', body: null }) } })

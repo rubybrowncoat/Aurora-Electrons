@@ -155,16 +155,16 @@ const jumpIdsOf = (m, estimate) => legsOf(m, estimate).filter((leg) => leg.kind 
 
 const legsOf = (m, estimate) => (estimate.route ? m.graph.routeLegs(estimate.route) : [])
 
-// An in-memory SQLite database of the tables `loadTransitClasses` reads, with the ship classes of race 2 in game 1: NoDrive (a component that is no jump drive), Big (an ordinary drive of 100), NullRating (an ordinary drive whose rating is not stored), NullEngine (a commercial drive of 100, the engine flag not stored), NullMixed (an ordinary drive of 100 and a commercial one whose rating is not stored), NullOrdinary (an ordinary drive of 100 and an ordinary one whose rating is not stored), NullSmall (an ordinary drive of 50 and one whose rating is not stored), NoKind (a military hull whose only drive, rated 100, has no kind stored), NoKindSmall (the same drive rated 50), NoKindKnown (an ordinary drive of 100 and a drive of no kind), NoKindUnrated (a drive of no kind and no rating) and NoKindCommercial (a drive of no kind rated 100 on a commercial hull); and three that are left out (another race's, one at speed 1, one with no ship).
+// The classes of race 2 in game 1: a class without a jump drive, an ordinary drive at the hull size, an ordinary drive below it, a commercial drive on a military or commercial hull, and unresolved component definitions.
 const LOADER_FIXTURE = `
   create table FCT_ShipClass (ShipClassID integer primary key, GameID integer, RaceID integer, ClassName text, MaxSpeed integer, Size real, MilitaryEngines integer);
   create table FCT_Ship (ShipID integer primary key, GameID integer, RaceID integer, ShipClassID integer);
-  create table FCT_ClassComponent (ClassID integer, ComponentID integer);
-  create table FCT_ShipDesignComponents (SDComponentID integer primary key, ComponentTypeID integer, SpecialFunction integer, ComponentValue real);
-  insert into FCT_ShipDesignComponents values (10, 16, 0, 100), (11, 16, 0, null), (12, 16, 1, 100), (13, 5, 0, 999), (14, 16, 1, null), (15, 16, 0, 50), (16, 16, null, 100), (17, 16, null, null), (18, 16, null, 50);
-  insert into FCT_ShipClass values (1, 1, 2, 'NoDrive', 500, 100, 1), (2, 1, 2, 'Big', 900, 100, 1), (3, 1, 2, 'NullRating', 700, 100, 1), (4, 1, 2, 'NullEngine', 600, 100, null), (5, 1, 2, 'NullMixed', 800, 100, 0), (6, 1, 3, 'Other', 900, 100, 1), (7, 1, 2, 'Slow', 1, 100, 1), (8, 1, 2, 'Empty', 900, 100, 1), (9, 1, 2, 'NullOrdinary', 650, 100, 1), (10, 1, 2, 'NullSmall', 640, 100, 1), (11, 1, 2, 'NoKind', 630, 100, 1), (12, 1, 2, 'NoKindSmall', 620, 100, 1), (13, 1, 2, 'NoKindKnown', 610, 100, 1), (14, 1, 2, 'NoKindUnrated', 605, 100, 1), (15, 1, 2, 'NoKindCommercial', 604, 100, 0);
-  insert into FCT_Ship values (1, 1, 2, 1), (2, 1, 2, 2), (3, 1, 2, 3), (4, 1, 2, 4), (5, 1, 2, 5), (6, 1, 3, 6), (7, 1, 2, 7), (8, 1, 2, 9), (9, 1, 2, 10), (10, 1, 2, 11), (11, 1, 2, 12), (12, 1, 2, 13), (13, 1, 2, 14), (14, 1, 2, 15);
-  insert into FCT_ClassComponent values (1, 13), (2, 10), (3, 11), (4, 12), (5, 10), (5, 14), (6, 10), (7, 10), (8, 10), (9, 10), (9, 11), (10, 15), (10, 11), (11, 16), (12, 18), (13, 10), (13, 16), (14, 17), (15, 16);
+  create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer);
+  create table FCT_ShipDesignComponents (SDComponentID integer primary key, GameID integer, ComponentTypeID integer, SpecialFunction integer, ComponentValue real);
+  insert into FCT_ShipDesignComponents values (10, 0, 16, 0, 100), (12, 1, 16, 1, 100), (13, 1, 5, 0, 999), (15, 1, 16, 0, 50), (99, 2, 16, 0, 500);
+  insert into FCT_ShipClass values (1, 1, 2, 'NoDrive', 500, 100, 1), (2, 1, 2, 'Big', 900, 100, 1), (3, 1, 2, 'Dangling', 700, 100, 1), (4, 1, 2, 'Military', 600, 100, 1), (5, 1, 2, 'Commercial', 800, 100, 0), (6, 1, 3, 'Other', 900, 100, 1), (7, 1, 2, 'Slow', 1, 100, 1), (8, 1, 2, 'Empty', 900, 100, 1), (9, 1, 2, 'DanglingAndBig', 650, 100, 1), (10, 1, 2, 'Small', 640, 100, 1), (11, 1, 2, 'WrongGame', 630, 100, 0);
+  insert into FCT_Ship values (1, 1, 2, 1), (2, 1, 2, 2), (3, 1, 2, 3), (4, 1, 2, 4), (5, 1, 2, 5), (6, 1, 3, 6), (7, 1, 2, 7), (8, 1, 2, 9), (9, 1, 2, 10), (10, 1, 2, 11);
+  insert into FCT_ClassComponent values (1, 1, 13), (1, 2, 10), (1, 3, 999), (1, 4, 12), (1, 5, 12), (1, 6, 10), (1, 7, 10), (1, 8, 10), (1, 9, 10), (1, 9, 999), (1, 10, 15), (1, 11, 99);
 `
 
 // An in-memory SQLite database of the tables `loadJumpPoints` reads, for race 2 in game 1, which knows systems 1, 9 and 10: 14 in system 1 is charted and explored, and its far side 91 in system 9 is in the save but the race has not charted it; 15 in system 1 and its far side 101 in system 10 are both charted and explored.
@@ -194,6 +194,23 @@ const fixtures = (m) => {
   const { isAvailable } = m.provenance
   const estimator = (basis, lagrange = LAGRANGE, routes = ROUTES) => transitEstimator(routes, lagrange, basis)
   const base = { speed: 1000, drive: 'drive', lagrange: false }
+
+  add('unknown-drive: an equally short stabilised way decides the trip in either input order, a longer one does not', () => {
+    const ungated = [jp(1, 1, 2, 1, 0), jp(2, 2, 1, 0, 0)]
+    const gated = [jp(3, 1, 4, 1, 0, { JumpGateStrength: 1 }), jp(4, 2, 3, 0, 0)]
+    const target = body(201, 2, 2, 0)
+    const estimate = (jumpPoints) => estimator({ ...base, drive: null }, [], { ...ROUTES, jumpPoints })(target)
+
+    for (const jumpPoints of [[...ungated, ...gated], [...gated, ...ungated]]) {
+      const result = estimate(jumpPoints)
+
+      same([result.state, result.km, result.jumps], ['routed', 3, 1])
+      same(jumpIdsOf(m, result), [[3, 4]])
+      near(result.days, 3 / 1000 / SECONDS_PER_DAY)
+    }
+
+    same([estimate([...ungated, { ...gated[0], Xcor: 2 }, gated[1]]).state, estimate(ungated).days], ['no-drive', null])
+  })
 
   add('three: two bodies three jumps away by different system legs have a distinct distance and a distinct time', () => {
     const estimate = estimator(base)
@@ -562,70 +579,21 @@ const fixtures = (m) => {
     same(order('distance'), ['Y', 'O', 'X'])
   })
 
-  add('class: the drive of a ship class is the jump drive that carries its largest hull, none when the size is not stored', () => {
+  add('class: ordinary drives carry either hull, but only commercial hulls can use a commercial drive', () => {
     same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 100, AnyDrive: 100 }), 'drive')
     same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 50, AnyDrive: 50 }), 'gates')
     same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 0, AnyDrive: 500 }), 'gates')
     same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 0, AnyDrive: 100 }), 'drive')
     same(driveOfClass({ Size: 300, MilitaryEngines: 0, Drive: 0, AnyDrive: 0 }), 'gates')
-    same(driveOfClass({ Size: null, MilitaryEngines: 0, Drive: 0, AnyDrive: 0 }), null)
     same(driveOfClass({ Size: 0, MilitaryEngines: 0, Drive: 0, AnyDrive: 0 }), null)
-    same(driveOfClass({ Size: undefined, MilitaryEngines: 1, Drive: 0, AnyDrive: 0 }), null)
   })
 
-  add('class: a class whose engine flag or drive rating the save does not store is unknown where the stored figures cannot settle it, and settled where they can', () => {
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 0, AnyDrive: 100 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: undefined, Drive: 0, AnyDrive: 100 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 100, AnyDrive: 100 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 0, AnyDrive: 50 }), 'gates')
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 50, AnyDrive: 50 }), 'gates')
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: null, AnyDrive: null }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 100, AnyDrive: null }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: null, AnyDrive: 100 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 100, AnyDrive: null }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 100, AnyDrive: null }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: null, AnyDrive: 100 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 50, AnyDrive: null }), 'gates')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 50, DriveUnknown: 1, AnyDrive: 50, AnyDriveUnknown: 0 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 100, DriveUnknown: 1, AnyDrive: 100, AnyDriveUnknown: 1 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 100, DriveUnknown: 0, AnyDrive: 100, AnyDriveUnknown: 1 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 0, DriveUnknown: 0, AnyDrive: 100, AnyDriveUnknown: 1 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 50, DriveUnknown: 1, AnyDrive: 50, AnyDriveUnknown: 1 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 50, DriveUnknown: 0, AnyDrive: 50, AnyDriveUnknown: 1 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 50, DriveUnknown: 0, AnyDrive: 50, AnyDriveUnknown: 1 }), 'gates')
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 50, DriveUnknown: 1, AnyDrive: 50, AnyDriveUnknown: 1 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 100, DriveUnknown: 1, AnyDrive: 100, AnyDriveUnknown: 1 }), 'drive')
-  })
-
-  add('class: a drive whose kind the save does not store is no ordinary drive proven absent: it leaves a military hull open where it could carry it, and a known sufficient ordinary drive still settles it', () => {
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 0, DriveUnknown: 0, AnyDrive: 100, AnyDriveUnknown: 0, NoKindDrive: 100, NoKindDriveUnknown: 0 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 0, DriveUnknown: 0, AnyDrive: 50, AnyDriveUnknown: 0, NoKindDrive: 50, NoKindDriveUnknown: 0 }), 'gates')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 0, DriveUnknown: 0, AnyDrive: 0, AnyDriveUnknown: 1, NoKindDrive: 0, NoKindDriveUnknown: 1 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 100, DriveUnknown: 0, AnyDrive: 100, AnyDriveUnknown: 0, NoKindDrive: 100, NoKindDriveUnknown: 1 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: 0, Drive: 0, DriveUnknown: 0, AnyDrive: 100, AnyDriveUnknown: 0, NoKindDrive: 100, NoKindDriveUnknown: 0 }), 'drive')
-    same(driveOfClass({ Size: 100, MilitaryEngines: null, Drive: 0, DriveUnknown: 0, AnyDrive: 100, AnyDriveUnknown: 0, NoKindDrive: 100, NoKindDriveUnknown: 0 }), null)
-    same(driveOfClass({ Size: 100, MilitaryEngines: 1, Drive: 0, DriveUnknown: 0, AnyDrive: 0, AnyDriveUnknown: 0 }), 'gates')
-  })
-
-  add('loader: a class with no jump drive component has a drive of 0, a component whose rating is not stored leaves the drive null, and the other classes read as stored', async () => {
+  add('loader: a known drive can settle the class even with a missing component; a missing or wrong-game definition cannot prove the class has no drive', async () => {
     const database = await memory(LOADER_FIXTURE)
 
     try {
       const rows = await m.data.loadTransitClasses(database, { GameID: 1, RaceID: 2 })
-      const byName = Object.fromEntries(rows.map((row) => [row.ClassName, row]))
-
-      same(rows.map((row) => row.ClassName).sort(), ['Big', 'NoDrive', 'NoKind', 'NoKindCommercial', 'NoKindKnown', 'NoKindSmall', 'NoKindUnrated', 'NullEngine', 'NullMixed', 'NullOrdinary', 'NullRating', 'NullSmall'])
-      same([byName.NoDrive.Drive, byName.NoDrive.DriveUnknown, byName.NoDrive.AnyDrive, byName.NoDrive.AnyDriveUnknown], [0, 0, 0, 0])
-      same([byName.Big.Drive, byName.Big.DriveUnknown, byName.Big.AnyDrive, byName.Big.AnyDriveUnknown], [100, 0, 100, 0])
-      same([byName.NullRating.Drive, byName.NullRating.DriveUnknown, byName.NullRating.AnyDrive, byName.NullRating.AnyDriveUnknown], [0, 1, 0, 1])
-      same([byName.NullEngine.MilitaryEngines, byName.NullEngine.Drive, byName.NullEngine.DriveUnknown, byName.NullEngine.AnyDrive, byName.NullEngine.AnyDriveUnknown], [null, 0, 0, 100, 0])
-      same([byName.NullMixed.Drive, byName.NullMixed.DriveUnknown, byName.NullMixed.AnyDrive, byName.NullMixed.AnyDriveUnknown], [100, 0, 100, 1])
-      same([byName.NullOrdinary.Drive, byName.NullOrdinary.DriveUnknown, byName.NullOrdinary.AnyDrive, byName.NullOrdinary.AnyDriveUnknown], [100, 1, 100, 1])
-      same([byName.NullSmall.Drive, byName.NullSmall.DriveUnknown, byName.NullSmall.AnyDrive, byName.NullSmall.AnyDriveUnknown], [50, 1, 50, 1])
-      same([byName.NoKind.Drive, byName.NoKind.DriveUnknown, byName.NoKind.AnyDrive, byName.NoKind.NoKindDrive, byName.NoKind.NoKindDriveUnknown], [0, 0, 100, 100, 0])
-      same([byName.NoKindUnrated.NoKindDrive, byName.NoKindUnrated.NoKindDriveUnknown, byName.NoKindUnrated.AnyDriveUnknown], [0, 1, 1])
-      same([byName.Big.NoKindDrive, byName.Big.NoKindDriveUnknown], [0, 0])
-      same(Object.fromEntries(rows.map((row) => [row.ClassName, driveOfClass(row)])), { NoDrive: 'gates', Big: 'drive', NullRating: null, NullEngine: null, NullMixed: 'drive', NullOrdinary: 'drive', NullSmall: null, NoKind: null, NoKindSmall: 'gates', NoKindKnown: 'drive', NoKindUnrated: null, NoKindCommercial: 'drive' })
+      same(Object.fromEntries(rows.map((row) => [row.ClassName, driveOfClass(row)])), { NoDrive: 'gates', Big: 'drive', Dangling: null, Military: 'gates', Commercial: 'drive', DanglingAndBig: 'drive', Small: 'gates', WrongGame: null })
     } finally {
       database.close()
     }
@@ -930,19 +898,19 @@ const saveStatements = (m, held) => {
       const drives = world.classes.map((shipClass) => m.transit.driveOfClass(shipClass))
 
       world.classes.forEach((shipClass, index) => {
-        const stored = Number.isFinite(shipClass.Size) && shipClass.Size > 0 && shipClass.MilitaryEngines !== null && !shipClass.DriveUnknown && !shipClass.AnyDriveUnknown && !shipClass.NoKindDrive && !shipClass.NoKindDriveUnknown
-        const expected = stored ? (m.transport.fleetCanTransit([shipClass]) ? 'drive' : 'gates') : drives[index]
+        const expected = shipClass.Size <= 0 ? null : m.transport.fleetCanTransit([shipClass]) ? 'drive' : shipClass.MissingComponents ? null : 'gates'
 
         assert.strictEqual(drives[index], expected)
       })
 
       return [true, `${count} classes, ${drives.filter((drive) => drive === 'drive').length} with a drive that carries them`]
     }),
-    ...per('the drive sizes the loader reads are the shared columns\' wherever no rating is missing', async (world, save) => {
+    ...per('the drive sizes of classes with resolved components agree with the shared columns', async (world, save) => {
       const shared = await world.raw(`select FCT_ShipClass.ShipClassID, ${m.transport.JUMP_DRIVE_COLUMNS} from FCT_ShipClass where FCT_ShipClass.GameID = ${save.game} and FCT_ShipClass.RaceID = ${save.race}`)
       const byId = new Map(shared.map((row) => [row.ShipClassID, row]))
 
       world.classes.forEach((shipClass) => {
+        if (shipClass.MissingComponents) { return }
         assert.strictEqual(shipClass.Drive, byId.get(shipClass.ShipClassID).Drive)
         assert.strictEqual(shipClass.AnyDrive, byId.get(shipClass.ShipClassID).AnyDrive)
       })
@@ -977,23 +945,10 @@ const MUTATIONS = [
   { name: 'the time sort tie dropped', file: T, find: 'tie: sort === \'time\' ? estimate.km : estimate.jumps }', replace: 'tie: null }', fails: ['sorts'] },
   { name: 'the jumps sort tie dropped', file: T, find: 'return { value: estimate.jumps, tie: estimate.km }', replace: 'return { value: estimate.jumps, tie: null }', fails: ['sorts'] },
   { name: 'the tie broken on an unknown value', file: T, find: 'by === \'transitValue\' && a[by] !== null ?', replace: 'by === \'transitValue\' ?', fails: ['sorts'] },
-  { name: 'a class with no stored size read as carried by a drive', file: T, find: 'if (!Number.isFinite(hull) || hull <= 0) {', replace: 'if (false) {', fails: ['class'] },
-  { name: 'a class whose drive is too small read as carried', file: T, find: 'Number.isFinite(size) && size >= hull)', replace: 'Number.isFinite(size) && size > 0)', fails: ['class'] },
-  { name: 'a drive whose rating is not stored read as no drive', file: T, find: 'return unrated || sizes.some((size) => !Number.isFinite(size)) ? null : false', replace: 'return false', fails: ['class'] },
-  { name: 'the flag that a rating is not stored ignored', file: T, find: 'return unrated || sizes.some(', replace: 'return sizes.some(', fails: ['class'] },
-  { name: 'a known sufficient drive discarded when another drive has no rating', file: T, find: 'if (sizes.some((size) => Number.isFinite(size) && size >= hull)) {', replace: 'if (!unrated && sizes.some((size) => Number.isFinite(size) && size >= hull)) {', fails: ['class', 'loader'] },
-  { name: 'a sufficient ordinary drive not counted for a commercial hull', file: T, find: 'carries([any, ordinary], Boolean(anyUnrated || ordinaryUnrated), hull)', replace: 'carries([any], Boolean(anyUnrated), hull)', fails: ['class'] },
-  { name: 'an ordinary drive with no rating left out of a commercial hull\'s unknowns', file: T, find: 'Boolean(anyUnrated || ordinaryUnrated)', replace: 'Boolean(anyUnrated)', fails: ['class'] },
-  { name: 'an engine flag that is not stored read as a commercial hull', file: T, find: 'const unsure = engines === null || engines === undefined', replace: 'const unsure = false', fails: ['class', 'loader'] },
-  { name: 'an engine flag that is not stored left no way to tell the drives apart as no drive', file: T, find: 'military === true ? true : null) : engines', replace: 'military === true ? true : false) : engines', fails: ['class', 'loader'] },
-  { name: 'a rating that is not stored left out of the unrated flag', file: D, find: 'max(FCT_ShipDesignComponents.ComponentValue is null) ${from}), 0)', replace: '0 ${from}), 0)', fails: ['loader'] },
-  { name: 'a drive whose rating is not stored left out of the largest rating', file: D, find: 'coalesce((select max(FCT_ShipDesignComponents.ComponentValue) ${from}), 0) as ${alias},', replace: 'coalesce((select case when max(FCT_ShipDesignComponents.ComponentValue is null) then null else max(FCT_ShipDesignComponents.ComponentValue) end ${from}), 0) as ${alias},', fails: ['loader'] },
-  { name: 'a class with no jump drive component read as a drive whose rating is not stored', file: D, find: 'max(FCT_ShipDesignComponents.ComponentValue is null) ${from}), 0)', replace: 'max(FCT_ShipDesignComponents.ComponentValue is null) ${from}), 1)', fails: ['loader'] },
-  { name: 'the ordinary drives counted with every kind', file: D, find: 'const ORDINARY_DRIVES = \' and FCT_ShipDesignComponents.SpecialFunction = 0\'', replace: 'const ORDINARY_DRIVES = \'\'', fails: ['loader'] },
-  { name: 'a drive whose kind is not stored dropped from the classes read', file: D, find: 'const UNKNOWN_KIND_DRIVES = \' and FCT_ShipDesignComponents.SpecialFunction is null\'', replace: 'const UNKNOWN_KIND_DRIVES = \' and 0\'', fails: ['loader'] },
-  { name: 'a drive whose kind is not stored read as no drive for a military hull', file: T, find: 'const military = ordinaryCarries === false && (', replace: 'const military = false && (', fails: ['class', 'loader'] },
-  { name: 'a drive whose kind is not stored and has no rating left out of a military hull\'s unknowns', file: T, find: '(noKindUnrated || (Number.isFinite(noKind) && noKind >= hull))', replace: '(Number.isFinite(noKind) && noKind >= hull)', fails: ['class', 'loader'] },
-  { name: 'a drive whose kind is not stored always leaves a military hull open', file: T, find: '(noKindUnrated || (Number.isFinite(noKind) && noKind >= hull)) ? null : ordinaryCarries', replace: 'true ? null : ordinaryCarries', fails: ['class', 'loader'] },
+  { name: 'a class without positive hull size shown as carried by a drive', file: T, find: 'if (hull <= 0) {', replace: 'if (false) {', fails: ['class'] },
+  { name: 'a class whose drive is too small read as carried', file: T, find: '(MilitaryEngines ? Drive : AnyDrive) >= hull', replace: '(MilitaryEngines ? Drive : AnyDrive) > 0', fails: ['class', 'loader'] },
+  { name: 'a sufficient drive discarded when another component is missing', file: T, find: 'return (MilitaryEngines ? Drive : AnyDrive) >= hull ? \'drive\' : MissingComponents ? null : \'gates\'', replace: 'return MissingComponents ? null : (MilitaryEngines ? Drive : AnyDrive) >= hull ? \'drive\' : \'gates\'', fails: ['loader'] },
+  { name: 'the ordinary drives counted with every kind', file: D, find: 'jumpRating(\' and FCT_ShipDesignComponents.SpecialFunction = 0\')', replace: 'jumpRating()', fails: ['loader'] },
   { name: 'the points flagged to be ignored for distance left out of the search', file: T, find: 'const { jumpPoints, colonies } = routes', replace: 'const { colonies } = routes\n  const jumpPoints = routes.jumpPoints.filter((jumpPoint) => !jumpPoint.IgnoreForDistance)', fails: ['ignored'] },
   { name: 'the fewest jumps taken instead of the shortest route', file: T, find: 'const options = { order: \'km\',', replace: 'const options = { order: \'jumps\',', fails: ['order'] },
   { name: 'a body in no known origin system read as reached', file: T, find: 'const hasOrigin = colonies.some(hasPosition)', replace: 'const hasOrigin = true', fails: ['unknown'] },

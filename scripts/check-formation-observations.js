@@ -322,13 +322,12 @@ const unitChecks = (m) => {
     ['units: a record of a later save, or of the same game time on another ledger, is not compared with the open save, and one of an earlier or the same save is', () => same([[150, 1], [400, 3], [400, 9], [500, 4], [300, 1]].map(([t, n]) => obs.observationOf(aheadRecord, 1, dg(1), { t, n }).state).concat(obs.observationOf(aheadRecord, 1, dg(1)).state, obs.observationOf(aheadRecord, 1, dg(2), { t: 150, n: 1 }).state), ['ahead', 'observed', 'ahead', 'observed', 'ahead', 'observed', 'ahead'])],
     ['units: the open save says its game time and its increments, and nothing when it cannot', async () => {
       const database = await memory('create table FCT_Game (GameID integer, GameTime integer); create table FCT_Increments (GameID integer, IncrementID integer); insert into FCT_Game values (7, 5000), (8, 6000); insert into FCT_Increments values (7, 1), (7, 2), (7, 3), (8, 1);')
-      const bare = await memory('create table FCT_Other (a integer);')
+      const failedRead = { query: async () => { throw new Error('disk I/O error') } }
 
       try {
-        return same(await Promise.all([obs.readOpenSave(database, { GameID: 7 }), obs.readOpenSave(database, { GameID: 9 }), obs.readOpenSave(database, { GameID: 'x' }), obs.readOpenSave(bare, { GameID: 7 })]), [{ t: 5000, n: 3 }, null, null, null])
+        return same(await Promise.all([obs.readOpenSave(database, { GameID: 7 }), obs.readOpenSave(database, { GameID: 9 }), obs.readOpenSave(database, { GameID: 'x' }), obs.readOpenSave(failedRead, { GameID: 7 })]), [{ t: 5000, n: 3 }, null, null, null])
       } finally {
         database.handle.close()
-        bare.handle.close()
       }
     }],
     ['units: a formation on a ship with no fleet of its own is where the ship that carries it is, so moving the carrier moves it, while a ship with a fleet of its own is not moved by its carrier', async () => {
@@ -1448,12 +1447,12 @@ const BROWSER_MUTATIONS = [
   { name: 'the Observed column left out', file: SURVEY_FILE, find: /\.\.\.\(this\.observationKey \? \[\{ text: '[^\r\n]*?', value: 'observedSort' \}\] : \[\]\)/, replace: '...[]', fails: ['browser: turning the switch on'], until: 'first' },
   { name: 'the switch asking for no pass', file: SURVEY_FILE, find: "if (on) {\n        this.$store.commit('history/capture')", replace: "if (false) {\n        this.$store.commit('history/capture')", fails: ['browser: turning the switch on'], until: 'first' },
   { name: 'the History page counting no object', file: path.join(pagesDirectory, 'history.vue'), find: 'this.count(budget.objects, 0)', replace: 'this.count(0, 0)', fails: ['browser: the History page'], until: 'history' },
-  { name: 'the block of the switch hidden by an ancestor of the switch', file: SURVEY_FILE, find: '<div v-if="canObserve" class="d-flex align-center flex-wrap mb-2" data-observe="control">', replace: '<div v-if="canObserve" class="d-flex align-center flex-wrap mb-2" style="display: none !important" data-observe="control">', fails: ['browser: before the switch'], until: 'off' },
-  { name: 'the headline of a cell hidden by itself', file: SURVEY_FILE, find: '<div class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>\n                  <div class="caption text--secondary" data-observed-summary>', replace: '<div v-show="false" class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>\n                  <div class="caption text--secondary" data-observed-summary>', fails: ['browser: turning the switch on'], until: 'first' },
+  { name: 'the block of the switch hidden by an ancestor of the switch', file: SURVEY_FILE, find: '<div v-if="observable" class="d-flex align-center flex-wrap mb-2" data-observe="control">', replace: '<div v-if="observable" class="d-flex align-center flex-wrap mb-2" style="display: none !important" data-observe="control">', fails: ['browser: before the switch'], until: 'off' },
+  { name: 'the headline of a cell hidden by itself', file: SURVEY_FILE, find: '<div class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>\n                <div class="caption text--secondary" data-observed-summary>', replace: '<div v-show="false" class="font-weight-medium" data-observed-headline>{{ item.observed.headline }}</div>\n                <div class="caption text--secondary" data-observed-summary>', fails: ['browser: turning the switch on'], until: 'first' },
   { name: 'the cell put in a slot the table does not take', file: SURVEY_FILE, find: '<template #[`item.observedSort`]="{ item }">', replace: '<template #[`item.observedSortx`]="{ item }">', fails: ['browser: turning the switch on'], until: 'first' },
   { name: 'the account of the record hidden by itself', file: SURVEY_FILE, find: '<span data-observe="record">', replace: '<span v-show="false" data-observe="record">', fails: ['browser: the foot of the table'], until: 'first' },
   { name: 'the opened row hidden by an ancestor', file: SURVEY_FILE, find: '<td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', replace: '<td :colspan="headers.length" class="py-3" style="display: none" data-compare="detail" :data-compare-formation="item.id">', fails: ['browser: the opened row'], until: 'detail' },
-  { name: 'the opened row put in a slot the table does not take', file: SURVEY_FILE, find: '<template #expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', replace: '<template #expanded-itemx="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', fails: ['browser: the opened row'], until: 'detail' },
+  { name: 'the opened row put in a slot the table does not take', file: SURVEY_FILE, find: '<template #expanded-item="{ headers, item }">\n              <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', replace: '<template #expanded-itemx="{ headers, item }">\n              <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', fails: ['browser: the opened row'], until: 'detail' },
   { name: 'the dates of the page one day late, its hooks left as they are', file: SURVEY_FILE, find: 'gameDateText(this.StartYear, seconds).slice(0, 10)', replace: 'gameDateText(this.StartYear, seconds + 86400).slice(0, 10)', fails: ['browser: turning the switch on', 'browser: a later save'] },
   { name: 'the size predicted for the formations in view, not for every formation of the race', file: SURVEY_FILE, find: 'observationEstimate({ objects: this.formationAll.length })', replace: 'observationEstimate({ objects: this.formationList.length })', fails: ['browser: before the switch'], until: 'off' },
 ]
@@ -1476,8 +1475,8 @@ const BROWSER_BENIGN = [
       [SURVEY_FILE, 'v-model="remoteOnly"', ':input-value="remoteOnly" @change="remoteOnly = $event"'],
       [SURVEY_FILE, '@change="setObserve" />', 'v-on:change="setObserve" />'],
       [SURVEY_FILE, '<template #[`item.observedSort`]="{ item }">', '<template v-slot:[`item.observedSort`]="{ item }">'],
-      [SURVEY_FILE, '<template #expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', '<template v-slot:expanded-item="{ headers, item }">\n                <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">'],
-      [SURVEY_FILE, '<div v-if="canObserve" class="d-flex', '<div v-if="(canObserve)" class="d-flex'],
+      [SURVEY_FILE, '<template #expanded-item="{ headers, item }">\n              <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">', '<template v-slot:expanded-item="{ headers, item }">\n              <td :colspan="headers.length" class="py-3" data-compare="detail" :data-compare-formation="item.id">'],
+      [SURVEY_FILE, '<div v-if="observable" class="d-flex', '<div v-if="(observable)" class="d-flex'],
       [SURVEY_FILE, '<div class="caption text--secondary" data-observed-summary>', '<div class="text--secondary caption" data-observed-summary>'],
     ],
   },

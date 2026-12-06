@@ -24,7 +24,6 @@ export const basisView = Object.freeze({ key: 'groundCompareBasis', scope: 'race
 // Why a template cannot be compared with, by the state the model gives it (`empty` is a template that lists no elements).
 const NO_TEMPLATE = Object.freeze({
   none: 'No template is recorded',
-  unknown: 'The template is not stored as a template id',
   missing: 'The template is not in the save',
   foreign: 'The template belongs to another race',
   empty: 'The template lists no elements',
@@ -123,20 +122,17 @@ const obsolescenceOf = (template, rows) => {
   return { flag: template.obsolete, templateSto, actualOnlySto, stoClasses: [...templateSto, ...actualOnlySto], sto, unknownSto: rows.filter((row) => row.sto === null).length, review: template.obsolete === true && sto !== 'none' }
 }
 
-// Whether two templates are one: true when both ids are the same, false when they differ (a recorded template and none included), null where an id is not stored.
-const sameTemplate = (a, b) => (isNumber(a.id) && isNumber(b.id) ? a.id === b.id : null)
-
 const refOf = (template) => ({ id: template.id, state: template.state, name: template.name, abbreviation: template.abbreviation, obsolete: template.obsolete })
 
 // A formation (`node` of the model) compared with its `which` template ('original' or 'replacement'), with the race's troop ships (`troops`, null when not known). Gives { which, state, reason, template, otherTemplate, identity, classes, totals, actualMass, intendedMass, massDifference, obsolescence, carry }:
-// - `state` is `compared`, `no-template` (`reason` says why: none, unknown, missing, foreign or empty) or `no-elements` (the formation has no element rows). Only a compared formation has `classes`, each { classId, className, actual, intended, deficit, excess, status ('short', 'over', 'match' or 'unknown'), size, actualMass, intendedMass, sto }, and `totals` { short, over, unknown (classes), deficit, excess (units, of the classes known) }.
+// - `state` is `compared`, `no-template` (`reason` says why: none, missing, foreign or empty) or `no-elements` (the formation has no element rows). Only a compared formation has `classes`, each { classId, className, actual, intended, deficit, excess, status ('short', 'over', 'match' or 'unknown'), size, actualMass, intendedMass, sto }, and `totals` { short, over, unknown (classes), deficit, excess (units, of the classes known) }.
 // - `actualMass` and `intendedMass` are the model's figures { value, from, unknown }; `massDifference` is intended minus actual when both are known, else null.
 // - `identity.sameTemplate` is whether the original and replacement templates are one; `template` is the chosen one and `otherTemplate` the other, each { id, state, name, abbreviation, obsolete }, and `obsolescence` what the chosen one's flag and STO classes say.
 // - `carry` is { now, intended } (`troopFit` at the actual mass and at the intended mass); with no usable template the intended mass is not known and `intended` is `unsized` (or `unknown` where the troop ships are not).
 export const compareFormation = (node, which, troops = null) => {
   const template = node.templates[which]
   const other = node.templates[which === 'original' ? 'replacement' : 'original']
-  const base = { which, template: refOf(template), identity: { sameTemplate: sameTemplate(node.templates.original, node.templates.replacement) }, actualMass: node.mass, carry: { now: troopFit(node.mass.value, troops), intended: null }, otherTemplate: refOf(other) }
+  const base = { which, template: refOf(template), identity: { sameTemplate: node.templates.original.id === node.templates.replacement.id }, actualMass: node.mass, carry: { now: troopFit(node.mass.value, troops), intended: null }, otherTemplate: refOf(other) }
   const empty = { classes: [], totals: { short: 0, over: 0, unknown: 0, deficit: 0, excess: 0 }, intendedMass: null, massDifference: null, obsolescence: { flag: template.obsolete, templateSto: [], actualOnlySto: [], stoClasses: [], sto: 'none', unknownSto: 0, review: false } }
 
   if (template.state !== 'found' || template.elements.length === 0) {
@@ -177,7 +173,6 @@ const NOT_COMPARED_TEXT = Object.freeze({
   ...Object.fromEntries(Object.entries(NO_TEMPLATE).map(([reason, words]) => [reason, `${words}, so nothing is compared.`])),
 })
 const OBSOLESCENCE_TEXT = Object.freeze({
-  unknown: 'Whether the template is obsolete is not stored.',
   current: 'The template is not marked obsolete.',
   obsolete: 'The template is marked obsolete.',
   review: 'The template is marked obsolete and holds STO classes: a replacement review, not a direct upgrade of the STO class.',
@@ -186,7 +181,6 @@ const OBSOLESCENCE_TEXT = Object.freeze({
 export const IDENTITY_TEXT = Object.freeze({
   same: 'The original and replacement templates are the same template.',
   differ: 'The original and replacement templates differ.',
-  unknown: 'Whether the original and replacement templates differ is not stored.',
 })
 export const CARRY_TEXT = Object.freeze({
   fits: 'Fits one troop bay ({mass}; the largest holds {largest})',
@@ -232,10 +226,6 @@ export const noComparisonText = (comparison) => NOT_COMPARED_TEXT[comparison.sta
 
 // What obsolescence says of a comparison's template, in words. An obsolete template with STO classes is a replacement review and never a direct upgrade.
 export const obsolescenceText = (obsolescence) => {
-  if (obsolescence.flag === null) {
-    return OBSOLESCENCE_TEXT.unknown
-  }
-
   if (obsolescence.flag === false) {
     return OBSOLESCENCE_TEXT.current
   }
@@ -244,10 +234,10 @@ export const obsolescenceText = (obsolescence) => {
 }
 
 // Whether the original and replacement templates are one template, in words.
-export const identityText = (comparison) => (comparison.identity.sameTemplate === true ? IDENTITY_TEXT.same : comparison.identity.sameTemplate === false ? IDENTITY_TEXT.differ : IDENTITY_TEXT.unknown)
+export const identityText = (comparison) => (comparison.identity.sameTemplate ? IDENTITY_TEXT.same : IDENTITY_TEXT.differ)
 
 // A troop fit (`troopFit`) in words, as parts: the mass and the largest bay are figures with the roles `mass` and `largest`, each written in tonnes by `count`. The roles are the builder's: they come from `fit`, whatever the order of the words.
 export const carryParts = (fit, count) => partsOf(CARRY_TEXT[fit.kind], fit, tonnes(count))
 
 // A template as the page names it, as parts: its own name, or its id (a figure with the role `id`) where it has none, or the fact that none is recorded.
-export const templateParts = (template) => (template.id === null || template.state === 'none' ? [{ text: TEMPLATE_TEXT.none }] : template.name ? [{ text: template.name }] : partsOf(TEMPLATE_TEXT.unnamed, template, String))
+export const templateParts = (template) => (template.state === 'none' ? [{ text: TEMPLATE_TEXT.none }] : template.name ? [{ text: template.name }] : partsOf(TEMPLATE_TEXT.unnamed, template, String))

@@ -92,7 +92,6 @@ import cytoscape from 'cytoscape'
 import countFormat from '../../mixins/count-format'
 import { activeAppearance } from '../../utilities/appearance'
 import { linkTo } from '../../utilities/deep-links'
-import { isKnownNumber, UNKNOWN_TEXT } from '../../utilities/math'
 import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, prerequisiteChain, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
 import { SHIPYARD_TECH_VIEWS } from '../../utilities/shipyard-growth'
 import { chartTheme, mapFont, withAlpha } from '../charts/theme'
@@ -170,25 +169,24 @@ export default {
       const { entry, tech } = this
       const { paused } = this.research.state
       const banked = paused.has(tech.id) ? paused.get(tech.id) : 0
-      const costKnown = isKnownNumber(tech.cost)
-      const cost = { label: 'Cost', value: costKnown ? `${this.count(tech.cost)} RP` : UNKNOWN_TEXT, ...(costKnown ? {} : { status: 'unavailable' }) }
+      const cost = { label: 'Cost', value: `${this.count(tech.cost)} RP` }
 
       if (entry.status === DONE) {
         return [cost, { label: 'Opens', value: `${entry.unlocks}`, note: entry.unlocks === 1 ? 'technology not yet researched' : 'technologies not yet researched' }]
       } else if (entry.status === BLOCKED) {
-        return [cost, ...(entry.inList ? [{ label: 'Saved points', value: isKnownNumber(entry.saved) ? `${this.points(entry.saved)} RP` : UNKNOWN_TEXT, note: entry.notResearchable.length ? `Not researchable: ${entry.notResearchable.map((reason) => NOT_RESEARCHABLE_REASONS[reason]).join('; ')}` : '' }] : [])]
+        return [cost, ...(entry.inList ? [{ label: 'Saved points', value: `${this.points(entry.saved)} RP`, note: entry.notResearchable.length ? `Not researchable: ${entry.notResearchable.map((reason) => NOT_RESEARCHABLE_REASONS[reason]).join('; ')}` : '' }] : [])]
       }
 
-      const facts = [{ label: entry.status === ACTIVE ? 'RP left on this project' : 'RP to research it', value: isKnownNumber(entry.remaining) ? `${this.count(entry.remaining)} RP` : UNKNOWN_TEXT, result: remainingResult(entry), note: banked > 0 ? `${this.points(banked)} banked of ${this.count(tech.cost)}` : entry.status === ACTIVE ? `of ${this.count(tech.cost)}` : '' }]
+      const facts = [{ label: entry.status === ACTIVE ? 'RP left on this project' : 'RP to research it', value: `${this.count(entry.remaining)} RP`, result: remainingResult(entry), note: banked > 0 ? `${this.points(banked)} banked of ${this.count(tech.cost)}` : entry.status === ACTIVE ? `of ${this.count(tech.cost)}` : '' }]
 
       if (entry.missing.length) {
-        facts.push({ label: 'RP to get there', value: isKnownNumber(entry.pathRp) ? `${this.count(entry.pathRp)} RP` : UNKNOWN_TEXT, result: pathRpResult(entry), note: `${entry.missing.length + 1} steps, prerequisites included` })
+        facts.push({ label: 'RP to get there', value: `${this.count(entry.pathRp)} RP`, result: pathRpResult(entry), note: `${entry.missing.length + 1} steps, prerequisites included` })
       }
 
       const rate = this.research.totalRate
 
       if (rate > 0) {
-        facts.push({ label: 'With every lab on it', value: isKnownNumber(entry.pathRp) ? durationLabel(entry.pathRp / rate, this.separator) : UNKNOWN_TEXT, result: pathRpResult(entry), note: `at ${this.count(rate)} RP a year, if one scientist could run them all` })
+        facts.push({ label: 'With every lab on it', value: durationLabel(entry.pathRp / rate, this.separator), result: pathRpResult(entry), note: `at ${this.count(rate)} RP a year, if one scientist could run them all` })
       }
 
       facts.push({ label: 'Opens', value: `${entry.unlocks}`, note: entry.unlocks === 1 ? 'technology' : 'technologies' })
@@ -277,7 +275,7 @@ export default {
             const status = info.get(node.id).status
 
             return {
-              data: { id: String(node.id), status, target: node.id === this.tech.id, label: status === DONE ? truncate(tech.name, 30) : `${truncate(tech.name, 30)}\n${isKnownNumber(info.get(node.id).remaining) ? `${this.count(info.get(node.id).remaining)} RP` : 'RP not known'}` },
+              data: { id: String(node.id), status, target: node.id === this.tech.id, label: status === DONE ? truncate(tech.name, 30) : `${truncate(tech.name, 30)}\n${this.count(info.get(node.id).remaining)} RP` },
               position: { x: node.layer * COLUMN_WIDTH, y: node.row * ROW_HEIGHT },
             }
           }),

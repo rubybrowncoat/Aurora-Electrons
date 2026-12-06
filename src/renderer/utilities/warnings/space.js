@@ -3,10 +3,10 @@ import _partition from 'lodash/partition'
 import { systemBodyName } from '../aurora'
 import { HELD_CONTACT } from '../contacts'
 import { linkTo } from '../deep-links'
-import { isKnownNumber, roundToDecimal } from '../math'
+import { roundToDecimal } from '../math'
 import { loadOrbitalCensus } from '../orbital-census'
 import { valueOrNull } from '../provenance'
-import { amount, anyOf, bodyText, categoriesOf, checksOf, figure, lacking, listWords, rowsOf, signatureOf, systemText, tokenWords, unknownCell, verdictRows } from './common'
+import { amount, anyOf, bodyText, categoriesOf, checksOf, figure, listWords, rowsOf, signatureOf, systemText, tokenWords, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'space', title: 'Contacts and space', summary: 'Review intruders, hazards and finds in surveyed space that may need a response.' }
 
@@ -24,12 +24,8 @@ const CONTACT_TYPES = {
 
 const HOSTILE = 0
 
-// `13d 4h 2m 9s`, or `Expired` once game time is strictly past the pod's creation time plus two weeks; at exactly two weeks it still has 0s left. Missing creation time or game time leaves it unknown.
+// `13d 4h 2m 9s`, or `Expired` once game time is strictly past the pod's creation time plus two weeks; at exactly two weeks it still has 0s left.
 const podExpiration = (lifepod, gameTime) => {
-  if (!isKnownNumber(lifepod.CreationTime) || !isKnownNumber(gameTime)) {
-    return null
-  }
-
   const left = SECONDS_PER_TWO_WEEKS - (gameTime - lifepod.CreationTime)
 
   if (left < 0) {
@@ -50,16 +46,15 @@ const podExpiration = (lifepod, gameTime) => {
   return [days && `${days}d`, hours && `${hours}h`, minutes && `${minutes}m`, remaining && `${remaining}s`].filter(Boolean).join(' ') || '0s'
 }
 
-// A pod's survivors as a cell reads them: its crew, with the officers aboard after it, and for a pod with no crew only the officers, which an evacuation can leave alone in a pod. An officer count that is not known leaves the crew as it is.
-const survivorsText = (ctx, crew, officers) => {
-  const aboard = isKnownNumber(officers) ? Number(officers) : 0
+// A pod's survivors as a cell reads them: its crew, with the officers aboard after it, and for a pod with no crew only the officers, which an evacuation can leave alone in a pod.
+const survivorsText = (ctx, crew, aboard) => {
   const word = aboard === 1 ? 'officer' : 'officers'
 
   return crew === 0 && aboard > 0 ? `officers only (${ctx.count(aboard)})` : aboard > 0 ? `${ctx.count(crew)} + ${ctx.count(aboard)} ${word}` : ctx.count(crew)
 }
 
-// The inputs a contact can lack, keyed by the kind it is counted apart under, in that order: the standing of its empire, then whether it is held now (the time it was last detected, or the game time).
-export const OPEN_INPUTS = Object.freeze({ standing: 'the standing of the empire a contact belongs to', detection: 'the time the race last detected a contact', clock: 'the game time' })
+// A missing clock leaves the contact's current detection undecided.
+export const OPEN_INPUTS = Object.freeze({ clock: 'the game time' })
 
 // The words after each count of a system's contacts, as [one, many]: a type of contact by the standing of its empire (keyed as the categories of the row's signature), then the contacts counted apart, by the first input each lacks.
 export const CONTACT_WORDS = Object.freeze({
@@ -75,8 +70,6 @@ export const CONTACT_WORDS = Object.freeze({
   'neutral Shipyard': ['Shipyard', 'Shipyards'],
   'hostile Other': ['Hostile Other Contact', 'Hostile Other Contacts'],
   'neutral Other': ['Other Contact', 'Other Contacts'],
-  standing: ['contact of unknown standing', 'contacts of unknown standing'],
-  detection: ['contact with no stored detection time', 'contacts with no stored detection time'],
   clock: ['contact not known to be detected now', 'contacts not known to be detected now'],
 })
 
@@ -84,12 +77,6 @@ const plural = (count, one, many) => (count === 1 ? `${count} ${one}` : `${count
 
 // `3 Hostile Ships`, the count with the page's separator.
 const contactCount = (ctx, count, kind) => `${ctx.count(count)} ${CONTACT_WORDS[kind][count === 1 ? 0 : 1]}`
-
-// What a contact lacks, as keys of OPEN_INPUTS: its empire's standing, and whether it is held now. `Held` is 1 when one of its tracks carries the game time; the query has already left out the contacts whose every track is older.
-const openInputs = (contact) => [...(isKnownNumber(contact.ContactStatus) ? [] : ['standing']), ...(contact.Held === 1 ? [] : [isKnownNumber(contact.GameTime) ? 'detection' : 'clock'])]
-
-// The names of every input the contacts counted apart lack.
-const openNames = (unknown) => [...new Set(unknown.flatMap((item) => item.open))].map((kind) => OPEN_INPUTS[kind])
 
 // What a system's contacts add up to by type, hostile ones first; tone is `error` when any is hostile. Contacts that lack an input are counted apart, by the first input each lacks, with the unavailable result naming every input missing.
 const intruderTotals = (ctx, { Totals, Unknown }) => {
@@ -109,15 +96,11 @@ const intruderTotals = (ctx, { Totals, Unknown }) => {
     }
   })
 
-  Object.keys(OPEN_INPUTS).forEach((kind) => {
-    const open = Unknown.filter((item) => item.open[0] === kind).length
+  if (Unknown) {
+    parts.push(contactCount(ctx, Unknown, 'clock'))
+  }
 
-    if (open) {
-      parts.push(contactCount(ctx, open, kind))
-    }
-  })
-
-  return { text: parts.join(', '), tone: hostile ? 'error' : undefined, result: Unknown.length ? ctx.unknown(openNames(Unknown)) : undefined }
+  return { text: parts.join(', '), tone: hostile ? 'error' : undefined, result: Unknown ? ctx.unknown([OPEN_INPUTS.clock]) : undefined }
 }
 
 // The words of the line under a system that names each empire with contacts there: the name shown for an empire whose name is not stored, and the mark of a hostile one.
@@ -139,12 +122,13 @@ const UNINHABITED = 'FCT_Population.Population = 0'
 const HAS_INSTALLATIONS = 'exists (select 1 from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID)'
 const HAS_STOCK = `(${STOCKPILES.map((stockpile) => `FCT_Population.${stockpile} != 0`).join(' or ')})`
 const HAS_GROUND_UNITS = 'exists (select 1 from FCT_GroundUnitFormation where FCT_GroundUnitFormation.PopulationID = FCT_Population.PopulationID)'
+const OPEN_USE = `(FCT_Population.Population is null or (${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK} is null))`
 
 const RIFT_COLONY_INPUT = 'the population or stockpiles of a colony in the rift\'s system'
 
-const OCCUPANTS = ['CivilianFleets', 'MilitaryFleets', 'UnknownFleets', 'InhabitedColonies', 'UsedColonies', 'StockedColonies', 'GroundUnitBases']
+const OCCUPANTS = ['CivilianFleets', 'MilitaryFleets', 'InhabitedColonies', 'UsedColonies', 'StockedColonies', 'GroundUnitBases']
 
-const OCCUPANT_WORDS = { CivilianFleets: 'civilian fleets', MilitaryFleets: 'military fleets', UnknownFleets: 'unidentified fleets', InhabitedColonies: 'inhabited colonies', UsedColonies: 'colonies in use', StockedColonies: 'stocked colonies', GroundUnitBases: 'ground unit bases' }
+const OCCUPANT_WORDS = { CivilianFleets: 'civilian fleets', MilitaryFleets: 'military fleets', InhabitedColonies: 'inhabited colonies', UsedColonies: 'colonies in use', StockedColonies: 'stocked colonies', GroundUnitBases: 'ground unit bases' }
 
 export const checks = checksOf([
   {
@@ -158,7 +142,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID, LastUpdate', 'FCT_Game.GameTime', 'FCT_AlienRace.ContactStatus', 'FCT_RaceSysSurvey.Name'],
-      note: 'A presence check on the contacts the race holds now: a contact counts when one of its tracks (one for each way it is detected) carries the game time of the save, the time the game gives every track it still detects at each sensor pass. A lost contact keeps the time it was last detected and stays stored for up to a year; it is left out, whatever its type, colonies included. Each contact counts once, and empires stored as allied or friendly are left out. A contact whose empire has no stored standing, or whose detection time or the game time is not stored, is counted apart; a system whose only contacts are such is listed apart, as not evaluated.',
+      note: 'A presence check on the contacts the race holds now: a contact counts when one of its tracks (one for each way it is detected) carries the game time of the save, the time the game gives every track it still detects at each sensor pass. A lost contact keeps the time it was last detected and stays stored for up to a year; it is left out, whatever its type, colonies included. Each contact counts once, and empires stored as allied or friendly are left out. A contact whose game clock is unavailable is counted apart; a system whose only contacts are such is listed apart, as not evaluated.',
     },
     columns: [
       { key: 'system', text: 'System' },
@@ -167,8 +151,8 @@ export const checks = checksOf([
     async read(ctx) {
       const { GameID, RaceID } = ctx
 
-      // The tracks of the contacts the race may hold now: those at the game time, and those whose time or the game time is not stored. A contact whose every track is older is lost and never read.
-      const tracks = await rowsOf(ctx, `select FCT_Contacts.ContactID, FCT_Contacts.SystemID, FCT_Contacts.ContactRaceID, FCT_Contacts.ContactType, (${HELD_CONTACT}) as Held, FCT_Game.GameTime, FCT_RaceSysSurvey.Name as SystemName, FCT_AlienRace.AlienRaceName, FCT_AlienRace.ContactStatus from FCT_Contacts inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Contacts.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} inner join FCT_AlienRace on FCT_AlienRace.AlienRaceID = FCT_Contacts.ContactRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} left join FCT_Game on FCT_Game.GameID = FCT_Contacts.GameID where FCT_Contacts.GameID = ${GameID} and FCT_Contacts.DetectRaceID = ${RaceID} and FCT_Contacts.ContactRaceID != ${RaceID} and FCT_Contacts.ContactType in (1, 3, 4, 12, 14, 16) and (${HELD_CONTACT}) is not 0`)
+      // The tracks of the contacts the race may hold now: those at the game time, and those with no matching game clock. A contact whose every track is older is lost and never read.
+      const tracks = await rowsOf(ctx, `select FCT_Contacts.ContactID, FCT_Contacts.SystemID, FCT_Contacts.ContactRaceID, FCT_Contacts.ContactType, (${HELD_CONTACT}) as Held, FCT_RaceSysSurvey.Name as SystemName, FCT_AlienRace.AlienRaceName, FCT_AlienRace.ContactStatus from FCT_Contacts inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Contacts.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} inner join FCT_AlienRace on FCT_AlienRace.AlienRaceID = FCT_Contacts.ContactRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} left join FCT_Game on FCT_Game.GameID = FCT_Contacts.GameID where FCT_Contacts.GameID = ${GameID} and FCT_Contacts.DetectRaceID = ${RaceID} and FCT_Contacts.ContactRaceID != ${RaceID} and FCT_Contacts.ContactType in (1, 3, 4, 12, 14, 16) and (${HELD_CONTACT}) is not 0`)
 
       // One contact for each type and subject in a system, held while one of its tracks is. A colony's ground units of both kinds are one contact.
       const contacts = new Map()
@@ -193,12 +177,11 @@ export const checks = checksOf([
 
             Races: {},
             Totals: Object.fromEntries(Object.values(CONTACT_TYPES).map((type) => [type, []])),
-            Unknown: [],
+            Unknown: 0,
           }
         }
 
         const system = aggregate[contact.SystemID]
-        const open = openInputs(contact)
 
         if (!system.Races[contact.ContactRaceID]) {
           system.Races[contact.ContactRaceID] = {
@@ -210,8 +193,8 @@ export const checks = checksOf([
 
         system.Races[contact.ContactRaceID].Types[contact.Type].push(contact)
 
-        if (open.length) {
-          system.Unknown.push({ contact, open })
+        if (contact.Held !== 1) {
+          system.Unknown += 1
         } else {
           system.Totals[contact.Type].push(contact)
         }
@@ -221,7 +204,7 @@ export const checks = checksOf([
 
       return verdictRows(ctx, Object.values(systems), {
         verdict: (system) => (Object.values(system.Totals).some((totals) => totals.length) ? 1 : null),
-        missing: (system) => openNames(system.Unknown),
+        missing: () => [OPEN_INPUTS.clock],
         build: (system) => ({
           id: `system:${system.SystemID}`,
           cells: {
@@ -230,7 +213,7 @@ export const checks = checksOf([
           },
           caption: intruderRaces(ctx, system.Races),
           link: linkTo.map(system.SystemID),
-          signature: system.Unknown.length ? null : signatureOf(categoriesOf(Object.entries(system.Totals).flatMap(([type, contacts]) => [...(contacts.some((contact) => contact.ContactStatus === HOSTILE) ? [`hostile ${type}`] : []), ...(contacts.some((contact) => contact.ContactStatus !== HOSTILE) ? [`neutral ${type}`] : [])]))),
+          signature: system.Unknown ? null : signatureOf(categoriesOf(Object.entries(system.Totals).flatMap(([type, contacts]) => [...(contacts.some((contact) => contact.ContactStatus === HOSTILE) ? [`hostile ${type}`] : []), ...(contacts.some((contact) => contact.ContactStatus !== HOSTILE) ? [`neutral ${type}`] : [])]))),
         }),
       })
     },
@@ -260,21 +243,17 @@ export const checks = checksOf([
       const fleets = (condition) => `(select count(*) from FCT_Fleet where FCT_Fleet.SystemID = FCT_AetherRift.SystemID and FCT_Fleet.RaceID = ${RaceID} and ${condition})`
       const colonies = (condition) => `(select count(*) from FCT_Population where FCT_Population.SystemID = FCT_AetherRift.SystemID and FCT_Population.RaceID = ${RaceID} and (${condition}))`
 
-      const rifts = await rowsOf(ctx, `select FCT_AetherRift.SystemID, FCT_AetherRift.Xcor, FCT_AetherRift.Ycor, FCT_AetherRift.Diameter, FCT_RaceSysSurvey.Name as SystemName, ${fleets('FCT_Fleet.ShippingLine != 0')} as CivilianFleets, ${fleets('FCT_Fleet.ShippingLine = 0')} as MilitaryFleets, ${fleets('FCT_Fleet.ShippingLine is null')} as UnknownFleets, ${colonies(INHABITED)} as InhabitedColonies, ${colonies(`${UNINHABITED} and ${HAS_INSTALLATIONS}`)} as UsedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK}`)} as StockedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and not ${HAS_STOCK} and ${HAS_GROUND_UNITS}`)} as GroundUnitBases, ${colonies(`FCT_Population.Population is null or (${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK} is null and not ${HAS_GROUND_UNITS})`)} as OpenColonies from FCT_AetherRift inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_AetherRift.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} where FCT_AetherRift.GameID = ${GameID} order by FCT_AetherRift.Diameter desc`)
+      const rifts = await rowsOf(ctx, `select FCT_AetherRift.SystemID, FCT_AetherRift.Xcor, FCT_AetherRift.Ycor, FCT_AetherRift.Diameter, FCT_RaceSysSurvey.Name as SystemName, ${fleets('FCT_Fleet.ShippingLine != 0')} as CivilianFleets, ${fleets('FCT_Fleet.ShippingLine = 0')} as MilitaryFleets, ${colonies(INHABITED)} as InhabitedColonies, ${colonies(`${UNINHABITED} and ${HAS_INSTALLATIONS}`)} as UsedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK}`)} as StockedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and not ${HAS_STOCK} and ${HAS_GROUND_UNITS}`)} as GroundUnitBases, ${colonies(OPEN_USE)} as OpenColonies, ${colonies(`${OPEN_USE} and (${HAS_INSTALLATIONS} or ${HAS_STOCK} or ${HAS_GROUND_UNITS})`)} as OccupiedOpenColonies from FCT_AetherRift inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_AetherRift.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} where FCT_AetherRift.GameID = ${GameID} order by FCT_AetherRift.Diameter desc`)
 
       return verdictRows(ctx, rifts, {
-        verdict: (rift) => (OCCUPANTS.some((occupant) => rift[occupant] > 0) ? 1 : rift.OpenColonies > 0 ? null : 0),
+        verdict: (rift) => (rift.OccupiedOpenColonies > 0 || OCCUPANTS.some((occupant) => rift[occupant] > 0) ? 1 : rift.OpenColonies > 0 ? null : 0),
         missing: () => [RIFT_COLONY_INPUT],
         build: (rift) => ({
           id: `rift:${rift.SystemID}:${rift.Xcor}:${rift.Ycor}`,
           cells: {
             system: systemText(rift),
             size: figure(ctx, rift.Diameter, 'the diameter of the rift', (known) => `${ctx.count(known / 1000000, 2)} Mkm`),
-            fleets: (() => {
-              const text = joined([rift.MilitaryFleets && plural(rift.MilitaryFleets, 'military fleet', 'military fleets'), rift.CivilianFleets && plural(rift.CivilianFleets, 'civilian fleet', 'civilian fleets'), rift.UnknownFleets && plural(rift.UnknownFleets, 'fleet of unknown type', 'fleets of unknown type')])
-
-              return rift.UnknownFleets ? { text, result: ctx.unknown(['whether a fleet is a shipping line\'s']) } : text
-            })(),
+            fleets: joined([rift.MilitaryFleets && plural(rift.MilitaryFleets, 'military fleet', 'military fleets'), rift.CivilianFleets && plural(rift.CivilianFleets, 'civilian fleet', 'civilian fleets')]),
             colonies: (() => {
               const text = joined([
                 rift.InhabitedColonies && plural(rift.InhabitedColonies, 'inhabited colony', 'inhabited colonies'),
@@ -326,11 +305,11 @@ export const checks = checksOf([
           cells: {
             ship: lifepod.ShipName || unknownCell(ctx, ['the name of the ship the lifepod came from']),
             crew: figure(ctx, lifepod.Crew, 'the crew of the lifepod', (known) => survivorsText(ctx, known, lifepod.Officers)),
-            remaining: remaining === null ? unknownCell(ctx, [...lacking(lifepod, { CreationTime: 'the creation time of the lifepod' }), ...(isKnownNumber(GameTime) ? [] : ['the game time'])]) : { text: remaining, tone: remaining === 'Expired' ? 'error' : undefined },
+            remaining: { text: remaining, tone: remaining === 'Expired' ? 'error' : undefined },
           },
           caption: lifepod.OrbitLagrangeID > 0 ? [lifepod.SystemName, 'at a Lagrange point'].filter(Boolean).join(' — ') : lifepod.SystemName || undefined,
           link: lifepod.SystemID ? linkTo.map(lifepod.SystemID) : undefined,
-          signature: signatureOf(remaining === null ? null : remaining === 'Expired' ? 'expired' : 'adrift'),
+          signature: signatureOf(remaining === 'Expired' ? 'expired' : 'adrift'),
         }
       })
     },
@@ -362,7 +341,7 @@ export const checks = checksOf([
         cells: {
           wreck: wreck.Owned ? wreck.OwnClassName || 'Unknown class' : wreck.AlienClassName || 'Unknown',
           size: figure(ctx, wreck.Size, 'the size of the wreck', (known) => ctx.count(known, 1)),
-          design: isKnownNumber(wreck.Owned) ? (wreck.Owned ? 'Owned' : '') : unknownCell(ctx, ['the empire the wreck belonged to']),
+          design: wreck.Owned ? 'Owned' : '',
         },
         caption: wreck.SystemBodyID ? `${systemText(wreck)} — orbiting ${bodyText(wreck)}` : wreck.OrbitLagrangeID > 0 ? `${systemText(wreck)} — at a Lagrange point` : systemText(wreck),
         link: linkTo.map(wreck.SystemID),
@@ -417,7 +396,7 @@ export const checks = checksOf([
 
       // The racial contribution requires Active and at least 1 million at one colony, not 10 million and not an aggregate over colonies.
       const verdictOf = ({ construct, populations }) => {
-        const dormant = isKnownNumber(construct.Active) ? Number(!construct.Active) : null
+        const dormant = Number(!construct.Active)
         const unknown = populations.filter((population) => population === null).length
         const populated = populations.some((population) => population !== null && population >= 1)
         const blocked = populated ? 0 : unknown ? null : 1
@@ -427,7 +406,7 @@ export const checks = checksOf([
 
       return verdictRows(ctx, [...constructs.values()], {
         verdict: verdictOf,
-        missing: ({ construct, missing }) => [...lacking(construct, { Active: 'whether the ancient construct is active' }), ...new Set(missing)],
+        missing: ({ missing }) => [...new Set(missing)],
         build: ({ construct, populations }) => {
           const known = populations.filter((population) => population !== null)
           const unknown = populations.length - known.length
@@ -436,10 +415,10 @@ export const checks = checksOf([
 
           return {
             id: `construct:${construct.AncientConstructID}`,
-            signature: signatureOf(isKnownNumber(construct.Active) ? (construct.Active ? 'active' : 'dormant') : null, unknown ? null : !known.length ? 'unpopulated' : known.some((population) => population >= 1) ? 'populated' : 'lacking'),
+            signature: signatureOf(construct.Active ? 'active' : 'dormant', unknown ? null : !known.length ? 'unpopulated' : known.some((population) => population >= 1) ? 'populated' : 'lacking'),
             cells: {
               construct: `${systemText(construct)} — ${systemBodyName(construct)}`,
-              bonus: !isKnownNumber(construct.Active) ? unknownCell(ctx, ['whether the ancient construct is active']) : construct.Active ? figure(ctx, construct.ResearchBonus, 'the research bonus of the ancient construct', (bonus) => `${roundToDecimal((bonus - 1) * 10)}% field-wide ${construct.FieldName || 'of an unknown field'}`) : 'Dormant',
+              bonus: construct.Active ? figure(ctx, construct.ResearchBonus, 'the research bonus of the ancient construct', (bonus) => `${roundToDecimal((bonus - 1) * 10)}% field-wide ${construct.FieldName || 'of an unknown field'}`) : 'Dormant',
               blocker: unknown ? { text: blocker, result: ctx.unknown(['the population of a colony on the construct\'s body']) } : blocker,
             },
             link: linkTo.planner({

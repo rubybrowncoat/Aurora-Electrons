@@ -273,7 +273,7 @@ export default {
       return [`${this.count(total, 0)} surveyed ${total === 1 ? 'deposit' : 'deposits'} listed, ${this.count(ranked, 0)} ranked.`, this.leftOutText].filter(Boolean).join(' ')
     },
     problemTexts() {
-      return [...this.deposits.problems, ...this.sources.problems.map((problem) => problem.text)]
+      return this.sources.problems.map((problem) => problem.text)
     },
   },
   methods: {

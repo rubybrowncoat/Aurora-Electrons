@@ -4,15 +4,14 @@
   Run: bun scripts/check-specialist-deployments.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
   The groups, each check a PASS or FAIL line:
-  - A constructed race of 27 formations (busy, idle, embarked, unresolved and of unknown activity; one, both or no rating; a template that names far more than the formation holds) against ground survey bodies and ruins held in a small database built here from the saves' own table definitions (a hidden body, a body in a system the race does not know, a completed body, colonies of 0, 0.9999, 1, 1.0001 and an unstored population, colonies on ruins the race has not surveyed, in a system it does not know, with no installations count, identified and used up): the states, the targets, the candidates, the troop lifts, the totals and the ground survey rates are worked out by hand.
+  - A constructed race of 27 formations (busy, idle, embarked, unresolved and of unknown activity; one, both or no rating; a template that names far more than the formation holds) against ground survey bodies and ruins held in a small database built here from the saves' own table definitions (a hidden body, a body in a system the race does not know, a completed body, colonies of 0, 0.9999, 1, 1.0001 and an unstored population, colonies on ruins the race has not surveyed, in a system it does not know, identified and used up): the states, the targets, the candidates, the troop lifts, the totals and the ground survey rates are worked out by hand.
   - The view preferences, the page's lists, sort keys and load state, on the page's pseudo instance (the page's script without its template).
   - The named saves, opened read-only: the migrated Galactic Shogunate save and the four played saves (A, B and the two branches from B, C1 and C2, of scripts/lib/fixtures.js). The targets, the ruins, the states, the lifts and the ground survey rates (of every colony of the race, not only those with ground survey work) are compared with SQL written separately here, and with the counts the saves are known to hold. The played saves hold no specialist formation and no ruin found by the race, so there they witness the targets (bodies the race has surveyed, with ground survey work and without a colony) and the ruins it has not surveyed, and every state, lift and rate is the empty case.
   - The page in Chromium over a copy of the save: click the role chips, state chips and unstaffed switch, then leave and reopen the page. Match displayed rows to the SQL-backed oracle by their IDs, read state and chip roles from hooks, and read chip figures in the configured grouping.
-  - The page on copies of a save that lack what one optional read of the page needs (the ancient constructs without their Active column or table, the ruins without the known-ruin table, the troop ships without the capacity column), each in a process of its own: the real capability check leaves the page in service with that input degraded, the panels are drawn, and the formations whose work cannot be told read as unknown, never as idle. The planted fault serves the capability registry with that input required, which makes the page unsupported.
   - Plant faults in the utility and page and serve template faults to the browser. A fault needs a named assertion that fails on the wrong value; an observed page error is credit only when explicitly declared (`throws: true`). Equivalent code rewrites leave every check passing.
-  - Controls of the harness, each paired with the case that is as it should be: the mark of an assertion and the adapters (a throw, a rejection and a getter that throws, with an AssertionError and with any other error), a lookup and a callback of the harness that go wrong and a malformed store (each stops the run), a normaliser of a view that throws, a crash of the harness itself in the context handed to a check (on healthy code, a benign rewrite and a fault), a fault that makes a computed value throw, a failure of the page on the first start only, a child that prints a result and then fails, hangs or closes with a cleanup that fails, a result that cannot be read and one that is not two whole observations, an error raised only in the half read with an input required, the records handed to a check with an input required, whole or not, the status of the process when a cleanup fails after a failure of its own, and `--only` selecting the fault of one input in a child of its own (which judges the records of the page this run made, `--records`, and starts no browser). What the page raises (a page error, or a console error, where Vue logs what it catches) fails the observation that saw it; a cleanup that fails ends the process with a status other than 0; a record that is not whole stops the run.
+  - Harness controls distinguish a subject assertion from a harness failure and exercise page errors, malformed observations, variant selection and cleanup failures.
 
-  Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. A save that is not there fails its checks: none is skipped. The head (`head`) and every fault, control and rewrite (`planted:N`, `required:<input>`, `controls`, `benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that opens the saves, makes the copies of the browser's save, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. The cases of the optional reads keep a page server of their own each, warmed in their process before they are read. --only=<text> runs the head and the variants whose names hold the text (a focused run while working; the run that counts has none).
+  Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. A missing save fails its checks. The head, faults, controls and rewrites run through scripts/lib/suite-runner.js with per-variant deadlines. `--resume` continues from its record; `--only=<text>` selects the head and matching variants.
 */
 const fs = require('fs')
 const os = require('os')
@@ -107,7 +106,7 @@ const formationRow = (FormationID, over = {}) => ({ FormationID, Name: `Formatio
 const elementRow = (FormationID, ClassID, Units = 1) => ({ RowID: ++rowSequence, ElementID: rowSequence * 10, FormationID, ClassID, SpeciesID: 1, Units })
 const classRow = (GroundUnitClassID, ClassName, ComponentA, Size = 5) => ({ GroundUnitClassID, ClassName, Size, ComponentA, ComponentB: 0, ComponentC: 0, ComponentD: 0 })
 
-// The colonies, by id: 1 to 5 on the ground survey bodies 101 to 105 (population 0, 0.9999, 1, 1.0001 and not stored), 6 on the ruin 111 (so is colony 11, which holds no formation), 7 a quiet colony (body 120, no work, an active ancient construct), 8 on body 109 (the survey is completed), 9 in no system and 10 on no body. All are in system 50 (Sol) except 9. Colonies 12 to 17 stand where the race has not surveyed or has nothing to find: 12 on the ruin 114 the race has not surveyed, 13 on the ruin 115 in a system it does not know (Beta), 14 on the ruin 116 with no installations count, 15 on the ruin 112 whose builders are identified, 16 on the ruin 117 that is used up and not surveyed, 17 on the body 107 with ground survey potential that the race has not surveyed. Colonies 18 and 19 stand on ancient constructs: 18 on the body 122 (a construct that is not active, on a body the race has not surveyed), 19 on the body 123 (a construct with no stored state).
+// The colonies, by id: 1 to 5 on the ground survey bodies 101 to 105 (population 0, 0.9999, 1, 1.0001 and not stored), 6 on the ruin 111 (so is colony 11, which holds no formation), 7 a quiet colony (body 120, no work, an active ancient construct), 8 on body 109 (the survey is completed), 9 in no system and 10 on no body. All are in system 50 (Sol) except 9. Colonies 12 to 17 stand where the race has not surveyed or has nothing to find: 12 on the ruin 114 the race has not surveyed, 13 on the ruin 115 in a system it does not know (Beta), 14 on the ruin 116 not yet surveyed, 15 on the ruin 112 whose builders are identified, 16 on the ruin 117 that is used up and not surveyed, 17 on the body 107 with ground survey potential that the race has not surveyed. Colonies 18 and 19 stand on ancient constructs: 18 on the body 122 (a construct that is not active, on a body the race has not surveyed), 19 on the body 123 (a construct with no stored state).
 const POPULATIONS = [
   { PopulationID: 1, PopName: 'Zero', RaceID: RACE, SystemID: 50, SystemBodyID: 101, SystemName: 'Sol' },
   { PopulationID: 2, PopName: 'Almost one', RaceID: RACE, SystemID: 50, SystemBodyID: 102, SystemName: 'Sol' },
@@ -121,7 +120,7 @@ const POPULATIONS = [
   { PopulationID: 10, PopName: 'Bodiless', RaceID: RACE, SystemID: 50, SystemBodyID: null, SystemName: 'Sol' },
   { PopulationID: 12, PopName: 'Unsurveyed ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 114, SystemName: 'Sol' },
   { PopulationID: 13, PopName: 'Strange system', RaceID: RACE, SystemID: 51, SystemBodyID: 115, SystemName: 'Beta' },
-  { PopulationID: 14, PopName: 'Uncounted ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 116, SystemName: 'Sol' },
+  { PopulationID: 14, PopName: 'Unsurveyed ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 116, SystemName: 'Sol' },
   { PopulationID: 15, PopName: 'Known builders', RaceID: RACE, SystemID: 50, SystemBodyID: 112, SystemName: 'Sol' },
   { PopulationID: 16, PopName: 'Spent ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 117, SystemName: 'Sol' },
   { PopulationID: 17, PopName: 'Unsurveyed body', RaceID: RACE, SystemID: 50, SystemBodyID: 107, SystemName: 'Sol' },
@@ -202,7 +201,7 @@ const COMMAND_ROWS = [
 const MULTIPLIERS = { 1: 1, 12: 2, 4: 1.5, 11: 2, 14: 2, 15: 1, 18: 2, 13: 1, 19: null }
 const DAILY = { 1: 0.4, 3: 0.1, 4: 0.8, 6: 4, 7: 21.05 }
 
-// The states and masses the constructed race must show, by hand. Formation 4 names a template of 100 geo units and holds 18; 21 is aboard a ship the save lacks; 10, 16 and 20 are no specialists (no survey rating, no elements, a rating the save leaves unknown). A xenoarchaeology formation on a ruin outside the known targets may be at work, since the game works a ruin whatever the survey: 22 (the body not surveyed), 23 (the system not known) and 24 (no installations count) are of unknown activity, 12 too (the rating of its xenoarchaeology is not stored, where a target is); 25 (builders identified) and 26 (a used up ruin) are idle, and so is 27, a geological formation on a body the race has not surveyed, which the game does not work. The game also works a xenoarchaeology formation at a colony on an ancient construct that is not active, with no ruin and whatever the survey: 28 is busy on one (the body not surveyed by the race), 29 is of unknown activity on a construct with no stored state and 30, whose xenoarchaeology rating is not stored, on the first; 5, at a colony on an active construct, is idle.
+// The states and masses the constructed race must show, by hand. Formation 4 names a template of 100 geo units and holds 18; 21 is aboard a ship the save lacks; 10, 16 and 20 are no specialists (no survey rating, no elements, a rating the save leaves unknown). A xenoarchaeology formation on a ruin outside the known targets may be at work, since the game works a ruin whatever the survey: 22 (the body not surveyed), 23 (the system not known) and 24 (another unsurveyed body) are of unknown activity, 12 too (the rating of its xenoarchaeology is not stored, where a target is); 25 (builders identified) and 26 (a used up ruin) are idle, and so is 27, a geological formation on a body the race has not surveyed, which the game does not work. The game also works a xenoarchaeology formation at a colony on an ancient construct that is not active, with no ruin and whatever the survey: 28 is busy on one (the body not surveyed by the race), 29 is of unknown activity on a construct with no stored state and 30, whose xenoarchaeology rating is not stored, on the first; 5, at a colony on an active construct, is idle.
 const STATES = { busy: [1, 2, 3, 13, 18, 19, 28], idle: [4, 5, 11, 14, 15, 17, 25, 26, 27], embarked: [6], unresolved: [7, 8, 9, 21], unknown: [12, 22, 23, 24, 29, 30] }
 const LISTED = sorted(Object.values(STATES).flat())
 const OTHERS = [10, 16, 20]
@@ -222,15 +221,15 @@ const body = (SystemBodyID, over = {}) => ({ SystemBodyID, GameID: GAME, SystemI
 
 const colony = (PopulationID, SystemBodyID, Population, over = {}) => ({ PopulationID, GameID: GAME, RaceID: RACE, SystemBodyID, SystemID: 50, PopName: `Colony ${PopulationID}`, Population, GroundGeoSurvey: 0, ...over })
 
-// Bodies 101 to 105 have ground survey potential and a colony of the race (a population of 0, 0.9999, 1, 1.0001 and none stored), 106 has potential and no colony (another race has one), 107 has potential and the race has not surveyed it (it has a colony), 108 is in a system the race does not know, 109 has its survey completed (and a colony). Ruins: 111 is found (two colonies), 112 identified (a colony), 113 identified and used up, 114 unsurveyed by the race (a colony), 115 in a system the race does not know (a colony), 116 identified with no installations count stored (a colony), 117 identified, used up and unsurveyed (a colony), 118 found and unsurveyed with no colony. Ancient constructs: 120 active (a colony), 122 not active and not surveyed by the race (a colony), 123 with no stored state (a colony), 125 not active with no colony of the race (another race has one).
+// Bodies 101 to 105 have ground survey potential and a colony of the race (a population of 0, 0.9999, 1, 1.0001 and none stored), 106 has potential and no colony (another race has one), 107 has potential and the race has not surveyed it (it has a colony), 108 is in a system the race does not know, 109 has its survey completed (and a colony). Ruins: 111 is found (two colonies), 112 identified (a colony), 113 identified and used up, 114 unsurveyed by the race (a colony), 115 in a system the race does not know (a colony), 116 unsurveyed by the race (a colony), 117 identified, used up and unsurveyed (a colony), 118 found and unsurveyed with no colony. Ancient constructs: 120 active (a colony), 122 not active and not surveyed by the race (a colony), 123 with no stored state (a colony), 125 not active with no colony of the race (another race has one).
 const MEMORY = {
   FCT_SystemBody: [
     body(101, { GroundMineralSurvey: 3 }), body(102, { GroundMineralSurvey: 3 }), body(103, { GroundMineralSurvey: 2 }), body(104, { GroundMineralSurvey: 2 }), body(105, { GroundMineralSurvey: 2 }), body(106, { GroundMineralSurvey: 1 }),
     body(107, { GroundMineralSurvey: 4 }), body(108, { GroundMineralSurvey: 2, SystemID: 51 }), body(109, { GroundMineralSurvey: 0 }),
     body(111, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(112, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 4 }), body(113, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(114, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }),
-    body(115, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5, SystemID: 51 }), body(116, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: null }), body(117, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(118, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(120), body(121), body(122), body(123), body(125),
+    body(115, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5, SystemID: 51 }), body(116, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 1 }), body(117, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(118, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(120), body(121), body(122), body(123), body(125),
   ],
-  FCT_SystemBodySurveys: [101, 102, 103, 104, 105, 106, 108, 109, 111, 112, 113, 115, 116, 120, 123].map((SystemBodyID) => ({ SystemBodyID, RaceID: RACE, GameID: GAME })),
+  FCT_SystemBodySurveys: [101, 102, 103, 104, 105, 106, 108, 109, 111, 112, 113, 115, 120, 123].map((SystemBodyID) => ({ SystemBodyID, RaceID: RACE, GameID: GAME })),
   FCT_RaceSysSurvey: [{ SystemID: 50, RaceID: RACE, GameID: GAME, Name: 'Sol' }],
   FCT_SystemBodyName: [],
   FCT_Star: [{ StarID: 1, ComponentNumber: 0 }],
@@ -252,7 +251,7 @@ const MEMORY = {
 
 // The bodies the race knows and that hold ground survey work, and the ruins it has found, in the small database.
 const GEO_BODIES = [101, 102, 103, 104, 105, 106]
-const RUIN_STATES = { found: 1, identified: 1, used: 1, unknown: 1 }
+const RUIN_STATES = { found: 1, identified: 1, used: 1 }
 
 // ---------- the saves ----------
 
@@ -300,7 +299,7 @@ const memoryDatabase = async (source, tables) => {
   return wrap(raw)
 }
 
-// The formation that is put at a colony on a ruin in the planted save below, and moved from there to a colony with no ruin and no construct in the copies of the browser's tests: one of ten specialist formations of the migrated save, all aboard ships. The migrated save has no ruin the race has found (its three ruins on colony bodies are all identified). `plantedFixture` makes the save once, in the temp folder, from the fixture with the builders of the first such ruin made unidentified (the race's row in the table of known ruin builders deleted) and that formation taken off its ship and put at the colony on it, so that the race has formations in two states and one of them works a ruin.
+// The formation that is put at a colony on a ruin in the planted save below: one of ten specialist formations of the migrated save, all aboard ships. The migrated save has no ruin the race has found (its three ruins on colony bodies are all identified). `plantedFixture` makes the save once, in the temp folder, from the fixture with the builders of the first such ruin made unidentified (the race's row in the table of known ruin builders deleted) and that formation taken off its ship and put at the colony on it, so that the race has formations in two states and one of them works a ruin.
 const BROWSER_FORMATION = 2508
 const plantedFixture = () => {
   const source = path.resolve(root, FIXTURE.file)
@@ -405,8 +404,8 @@ const oracle = async (database, GameID, RaceID) => {
   })
   // A ruin is found while the race has not identified its builders, whatever its hidden count of installations.
   const found = new Set(ruinsAll.filter((row) => row.seen && !row.identified).map((row) => row.id))
-  // Where the game may work a xenoarchaeology formation with no known target: a ruin on a colony body of the race that it has not surveyed (or in a system it does not know) with builders not identified or installations left not stored, and an identified ruin whose installations left are not stored.
-  const unseen = new Set(ruinsAll.filter((row) => row.colony && ((!row.seen && (!row.identified || row.factories === null)) || (row.seen && row.identified && row.factories === null))).map((row) => row.id))
+  // Where the game may work a xenoarchaeology formation with no known target: a ruin on a colony body of the race that it has not surveyed (or in a system it does not know) with builders not identified.
+  const unseen = new Set(ruinsAll.filter((row) => row.colony && !row.seen && !row.identified).map((row) => row.id))
   // The ancient constructs on the bodies the race has a colony on: the game works a xenoarchaeology formation at a colony on one that is not active, with no ruin and whatever the survey, and one with no stored state may be worked.
   const constructsAll = await q(`select distinct c.SystemBodyID as id, c.Active as active from FCT_AncientConstruct c where c.GameID = ${GameID} and exists (select 1 from FCT_Population p where p.SystemBodyID = c.SystemBodyID and p.RaceID = ${RaceID} and p.GameID = ${GameID})`)
   const inactive = new Set(constructsAll.filter((row) => row.active === 0).map((row) => row.id))
@@ -481,9 +480,9 @@ const surveyView = (ctx, data = {}) => instantiate(ctx.pages.survey, {
     groundSurveys: ctx.memory.groundSurveys,
     ruinSites: ctx.memory.ruinSites,
     constructSites: ctx.memory.constructSites,
-    groundCommanders: { supported: true, rows: COMMAND_ROWS },
+    groundCommanders: COMMAND_ROWS,
     troopBays: { troops: TROOPS },
-    formations: ctx.models.supportedConstructed,
+    formations: ctx.models.constructed,
     ...data,
   },
 })
@@ -576,7 +575,7 @@ add('boundary-population', 'a colony is a candidate at any population: 0, 0.9999
 add('targets-eligible', 'the targets are the bodies and ruins the race has surveyed in systems it knows: a hidden body, a hidden ruin, a body in an unknown system and a completed survey never enter; a ruin it has not surveyed is read only where a colony stands, never as a target', (ctx) => {
   const vm = surveyView(ctx)
   const geo = vm.groundSurveys.map((row) => row.SystemBodyID)
-  const ruins = ctx.memory.ruinSites.rows.map((row) => row.SystemBodyID)
+  const ruins = ctx.memory.ruinSites.map((row) => row.SystemBodyID)
 
   assert.deepEqual([...new Set(geo)].sort((a, b) => a - b), GEO_BODIES)
   assert.deepEqual([...new Set(ruins)].sort((a, b) => a - b), [111, 112, 113, 114, 115, 116, 117])
@@ -587,7 +586,7 @@ add('targets-eligible', 'the targets are the bodies and ruins the race has surve
   assert.ok(![107, 108, 109].some((id) => geo.includes(id)))
   assert.ok(!ruins.includes(118), 'a ruin the race has not surveyed, with no colony, was read')
   assert.ok(![114, 115, 116, 117].some((id) => vm.deployment.index.byBody.xeno.has(id)), 'a ruin outside the known ones is a target')
-  assert.deepEqual(sorted(ctx.memory.constructSites.rows.map((row) => row.SystemBodyID)), [120, 122, 123], 'the constructs read are those on a colony body of the race, surveyed or not, and no other')
+  assert.deepEqual(sorted(ctx.memory.constructSites.map((row) => row.SystemBodyID)), [120, 122, 123], 'the constructs read are those on a colony body of the race, surveyed or not, and no other')
   assert.deepEqual([...vm.deployment.index.constructs.inactive.keys()], [122])
   assert.deepEqual(sorted(vm.deployment.index.constructs.unknown), [123])
   assert.ok(![120, 122, 123, 125].some((id) => vm.deployment.index.byBody.xeno.has(id)), 'an ancient construct is a target')
@@ -629,14 +628,14 @@ add('target-rows', 'each target is one row with its colony, the work left, the f
   assert.deepEqual(surveyView(ctx, { deployRoles: [] }).targetList, [])
 })
 
-add('hidden-count', 'the targets and ruin counts of a ruin whose builders are not identified are the same whatever its hidden count of installations, none and not stored included', (ctx) => {
-  const views = [5, 0, null].map((count) => {
-    const vm = surveyView(ctx, { ruinSites: { ...ctx.memory.ruinSites, rows: ctx.memory.ruinSites.rows.map((row) => (row.SystemBodyID === 111 ? { ...row, AbandonedFactories: count } : row)) } })
+add('hidden-count', 'the targets and ruin counts of a ruin whose builders are not identified are the same whatever its hidden count of installations, zero included', (ctx) => {
+  const views = [5, 0].map((count) => {
+    const vm = surveyView(ctx, { ruinSites: ctx.memory.ruinSites.map((row) => (row.SystemBodyID === 111 ? { ...row, AbandonedFactories: count } : row)) })
 
     return JSON.stringify([vm.targetList.filter((row) => row.role === 'xeno'), vm.deployment.ruinStates])
   })
 
-  assert.ok(JSON.parse(views[0])[0].length === 2 && views.every((view) => view === views[0]), 'ruin 111 is a target of its two colonies with the same rows and counts at 5, 0 and no stored count')
+  assert.ok(JSON.parse(views[0])[0].length === 2 && views.every((view) => view === views[0]), 'ruin 111 is a target of its two colonies with the same rows and counts at 5 and 0')
 })
 
 add('lifts', 'a formation larger than the largest troop bay needs none, one that fits but must wait needs a later lift, the rest one lift; each verdict is the first-fit packing of the model\'s mass', (ctx) => {
@@ -687,14 +686,14 @@ add('lifts-bays', 'no troop ship, unknown troop bays and a bay of 10 000 t again
   assert.equal(lifted(sized([100]), null).kind, 'unsized')
 })
 
-add('lifts-unavailable', 'with the troop bays unread every formation is unknown, never none, and with the model unsupported nothing is listed', (ctx) => {
+add('lifts-unavailable', 'with the troop bays unread every formation is unknown, never none, and with no model nothing is listed', (ctx) => {
   const unread = surveyView(ctx, { troopBays: { troops: null } }).deployment.rows
 
   assert.ok(unread.every((row) => row.lift.kind === 'unknown' || row.lift.kind === 'aboard'))
   assert.ok(unread.filter((row) => row.state !== 'embarked').every((row) => row.lift.kind === 'unknown'))
-  assert.equal(surveyView(ctx, { formations: { supported: false, missing: ['FCT_GroundUnitFormation'] } }).deployment, null)
-  assert.deepEqual(surveyView(ctx, { formations: { supported: false, missing: ['FCT_GroundUnitFormation'] } }).deployList, [])
-  assert.deepEqual(surveyView(ctx, { formations: { supported: false, missing: ['FCT_GroundUnitFormation'] } }).targetList, [])
+  assert.equal(surveyView(ctx, { formations: null }).deployment, null)
+  assert.deepEqual(surveyView(ctx, { formations: null }).deployList, [])
+  assert.deepEqual(surveyView(ctx, { formations: null }).targetList, [])
 })
 
 add('select', 'the role and state filters keep the rows in a chosen role (both once) and state, and the chip counts are those of the rows', (ctx) => {
@@ -742,7 +741,7 @@ add('rates', 'the ground survey of a colony is the rating of each formation time
   near(rows.get(3).PointsPerDay, DAILY[3])
   near(rows.get(4).PointsPerDay, DAILY[4])
   // The colony 7 has no ground survey body of its own: the row of the colony 5 is read as its row, and the formation 16 with no element (a rating the save leaves unknown) is left out of its model.
-  const model = { ...ctx.models.supportedConstructed, formations: ctx.models.supportedConstructed.formations.filter((node) => node.id !== 16) }
+  const model = { ...ctx.models.constructed, formations: ctx.models.constructed.formations.filter((node) => node.id !== 16) }
   const atSeven = (speed) => surveyView(ctx, { game: { SurveySpeed: speed }, formations: model, groundSurveys: ctx.memory.groundSurveys.map((row) => (row.PopulationID === 5 ? { ...row, PopulationID: 7 } : row)) }).groundRows.find((row) => row.PopulationID === 7)
 
   near(atSeven(100).PointsPerDay, DAILY[7])
@@ -759,9 +758,9 @@ add('rates', 'the ground survey of a colony is the rating of each formation time
   assert.equal(rows.get(-106).PointsPerDay, 0)
   assert.equal(rows.get(-106).rateUnknown, false)
   assert.equal(surveyView(ctx, { game: null }).groundRows.every((row) => row.rate.status === 'unavailable'), true)
-  assert.equal(surveyView(ctx, { formations: { supported: false, missing: ['x'] } }).groundRows.filter((row) => row.PopulationID).every((row) => row.rate.status === 'unavailable'), true)
-  assert.equal(surveyView(ctx, { groundCommanders: { supported: false, missing: ['x'] } }).groundRows.filter((row) => row.PopulationID && row.Units > 0).every((row) => row.rate.status === 'unavailable'), true, 'commanders that were not read leave the rate unknown')
-  assert.equal(surveyView(ctx, { groundCommanders: { supported: false, missing: ['x'] } }).groundRows.find((row) => row.PopulationID === 1).rateUnknown, true)
+  assert.equal(surveyView(ctx, { formations: null }).groundRows.filter((row) => row.PopulationID).every((row) => row.rate.status === 'unavailable'), true)
+  assert.equal(surveyView(ctx, { groundCommanders: null }).groundRows.filter((row) => row.PopulationID && row.Units > 0).every((row) => row.rate.status === 'unavailable'), true, 'commanders that were not read leave the rate unknown')
+  assert.equal(surveyView(ctx, { groundCommanders: null }).groundRows.find((row) => row.PopulationID === 1).rateUnknown, true)
   // The rate and the multipliers called as they are, with figures the page never hands them: a rating that is not known is no rating of nothing, and a descendant whose class gives a size but no headquarters capacity leaves its commander's multiplier as it is.
   assert.equal(ctx.survey.groundSurveyRate([{ base: null, multiplier: 2 }], 100).status, 'unavailable')
   assert.equal(ctx.survey.groundSurveyRate([{ base: undefined, multiplier: 2 }], 100).status, 'unavailable')
@@ -806,24 +805,11 @@ add('ready', 'the page holds its content back while the commanders, the ruins or
   })
 })
 
-add('ruins-unsupported', 'a save without what the ruin read needs gives no xenoarchaeology target and says what is missing, and the geological targets stay', async (ctx) => {
-  const vm = surveyView(ctx, { ruinSites: { supported: false, missing: ['FCT_KnownRuinRace'] } })
-
-  assert.deepEqual(vm.deployment.index.byRole.xeno, [])
-  assert.equal(vm.deployment.ruinStates, null)
-  assert.equal(vm.deployment.index.byRole.geo.length, 6)
-  assert.equal(surveyView(ctx, { ruinSites: null }).deployment.index.byRole.xeno.length, 0)
-  assert.ok(vm.targetList.every((row) => row.role === 'geo'))
-  assert.equal(typeof vm.ruinSummary, 'string')
-  assert.equal(typeof surveyView(ctx).ruinSummary, 'string')
-  assert.notEqual(vm.ruinSummary, surveyView(ctx).ruinSummary)
-})
-
 add('unknown-sites', 'a xenoarchaeology formation on a ruin the race has not fully surveyed is of unknown activity, never idle, whether the survey row of one body is missing or the ruins could not be read; a geological formation on an unsurveyed body is idle', (ctx) => {
   const kinds = (rows, id) => rowOf(rows, id).stateReasons.map((reason) => reason.kind)
   const read = ctx.memory.ruinSites
   // Only the survey row of the body 111 is taken away: its ruin is still there, and a colony stands on it.
-  const unsurveyed = surveyView(ctx, { ruinSites: { supported: true, rows: read.rows.map((row) => (row.SystemBodyID === 111 ? { ...row, Surveyed: 0 } : row)) } })
+  const unsurveyed = surveyView(ctx, { ruinSites: read.map((row) => (row.SystemBodyID === 111 ? { ...row, Surveyed: 0 } : row)) })
   const rows = unsurveyed.deployment.rows
 
   assert.deepEqual(unsurveyed.deployment.index.byRole.xeno, [])
@@ -835,16 +821,14 @@ add('unknown-sites', 'a xenoarchaeology formation on a ruin the race has not ful
   assert.deepEqual(unsurveyed.deployTotals.states, { idle: 9, busy: 6, embarked: 1, unresolved: 4, unknown: 7 })
   assert.deepEqual(unsurveyed.targetList.filter((row) => row.role === 'xeno'), [])
 
-  ;[{ supported: false, missing: ['FCT_KnownRuinRace'] }, null].forEach((ruinSites) => {
-    const unread = surveyView(ctx, { ruinSites }).deployment
+  const unread = surveyView(ctx, { ruinSites: null }).deployment
 
-    assert.equal(unread.index.unseen, null)
-    assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'unknown'), [2, 5, 11, 12, 22, 23, 24, 25, 26, 29, 30])
-    assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'idle'), [4, 14, 15, 17, 27])
-    assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'busy'), [1, 3, 13, 18, 19, 28])
-    assert.deepEqual(kinds(unread.rows, 2), ['ruins-unread'])
-    assert.deepEqual(unread.rows.filter((row) => row.state === 'unknown').map((row) => row.lift.kind).filter((kind) => kind !== 'one'), [])
-  })
+  assert.equal(unread.index.unseen, null)
+  assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'unknown'), [2, 5, 11, 12, 22, 23, 24, 25, 26, 29, 30])
+  assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'idle'), [4, 14, 15, 17, 27])
+  assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'busy'), [1, 3, 13, 18, 19, 28])
+  assert.deepEqual(kinds(unread.rows, 2), ['ruins-unread'])
+  assert.deepEqual(unread.rows.filter((row) => row.state === 'unknown').map((row) => row.lift.kind).filter((kind) => kind !== 'one'), [])
 
   const whole = rowsOf(ctx)
 
@@ -855,13 +839,13 @@ add('unknown-sites', 'a xenoarchaeology formation on a ruin the race has not ful
 
 add('construct-sites', 'a xenoarchaeology formation at a colony on an inactive ancient construct is busy with no ruin and whatever the survey, the construct is no target, an active construct is no work, one with no stored state leaves the formation of unknown activity, and constructs that could not be read leave it so too', (ctx) => {
   const read = ctx.memory.constructSites
-  const withRows = (rows) => surveyView(ctx, { constructSites: { supported: true, rows } })
-  const active = (body, value) => read.rows.map((row) => (row.SystemBodyID === body ? { ...row, Active: value } : row))
+  const withRows = (rows) => surveyView(ctx, { constructSites: rows })
+  const active = (body, value) => read.map((row) => (row.SystemBodyID === body ? { ...row, Active: value } : row))
   const kinds = (rows, id) => rowOf(rows, id).stateReasons.map((reason) => reason.kind)
   const whole = surveyView(ctx)
   const rows = whole.deployment.rows
 
-  assert.deepEqual(sorted(read.rows.map((row) => row.SystemBodyID)), [120, 122, 123])
+  assert.deepEqual(sorted(read.map((row) => row.SystemBodyID)), [120, 122, 123])
   assert.equal(rowOf(rows, 28).state, 'busy')
   assert.deepEqual(rowOf(rows, 28).work.map((item) => [item.role, item.bodyId]), [['xeno', 122]])
   assert.equal(whole.deployment.index.byBody.xeno.has(122), false)
@@ -882,22 +866,20 @@ add('construct-sites', 'a xenoarchaeology formation at a colony on an inactive a
   assert.equal(rowOf(dormant, 5).lift.kind, 'one', 'a formation at work is judged alone')
 
   // An inactive construct on the body of a ruin already worked: the formation is at that one work once, and the ruin's target keeps its count of formations.
-  const both = withRows([...read.rows, { ...read.rows.find((row) => row.SystemBodyID === 122), SystemBodyID: 111, Active: 0 }])
+  const both = withRows([...read, { ...read.find((row) => row.SystemBodyID === 122), SystemBodyID: 111, Active: 0 }])
 
   assert.equal(rowOf(both.deployment.rows, 2).work.length, 1)
   assert.equal(both.targetList.find((row) => row.key === 'xeno:111:6').busy, 1)
 
   // The constructs could not be read.
-  ;[null, { supported: false, missing: ['FCT_AncientConstruct'] }].forEach((constructSites) => {
-    const unread = surveyView(ctx, { constructSites }).deployment
+  const unread = surveyView(ctx, { constructSites: null }).deployment
 
-    assert.equal(unread.index.constructs, null)
-    assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'unknown'), [5, 11, 12, 22, 23, 24, 25, 26, 28, 29, 30])
-    assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'idle'), [4, 14, 15, 17, 27])
-    assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'busy'), [1, 2, 3, 13, 18, 19])
-    assert.deepEqual(kinds(unread.rows, 5), ['constructs-unread'])
-    assert.deepEqual(kinds(unread.rows, 28), ['constructs-unread'])
-  })
+  assert.equal(unread.index.constructs, null)
+  assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'unknown'), [5, 11, 12, 22, 23, 24, 25, 26, 28, 29, 30])
+  assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'idle'), [4, 14, 15, 17, 27])
+  assert.deepEqual(idsWhere(unread.rows, (row) => row.state === 'busy'), [1, 2, 3, 13, 18, 19])
+  assert.deepEqual(kinds(unread.rows, 5), ['constructs-unread'])
+  assert.deepEqual(kinds(unread.rows, 28), ['constructs-unread'])
 })
 
 FIXTURES.forEach((fixture, index) => {
@@ -1048,25 +1030,10 @@ const judge = async (ctx, list = results) => judged(await runChecks(list, ctx))
 
 // The save the browser opens and the game and race to pick on the Empires page: a race with formations in two states and a ruin worked by one of them, which tells every control apart. Each variant of the page gets a new browser context, so nothing it stores reaches another.
 const BROWSER_SAVE = 1
-const CAPABILITIES_FILE = path.join(utilitiesDirectory, 'capabilities.js')
-const WITHHELD_TIMEOUT = 15000
 // The bounds of the children the controls of the harness start (`checkControls`): a probe of `finish`, which prints and ends before it starts a page server (a second or two), and the run of this script on the records of the page (`--only`, 7 s measured), each over five times its measured time, a minute for the probes and two for the run.
 const QUICK_LIMIT = 60000
 const NESTED_LIMIT = 120000
 
-// The formation of the browser's save that works the ruin there, and the colony it is put on in every copy below: one that holds no ruin and no ancient construct, so that the formation is idle when everything is read and only an unread ruin or construct read can leave its work in doubt.
-const MOVED_FORMATION = BROWSER_FORMATION
-const movedStatement = (fixture) => `update FCT_GroundUnitFormation set PopulationID = (select p.PopulationID from FCT_Population p where p.GameID = ${fixture.GameID} and p.RaceID = ${fixture.RaceID} and p.SystemBodyID not in (select SystemBodyID from FCT_SystemBody where GameID = ${fixture.GameID} and AbandonedFactories > 0) and p.SystemBodyID not in (select SystemBodyID from FCT_AncientConstruct where GameID = ${fixture.GameID}) order by p.PopulationID limit 1) where FormationID = ${MOVED_FORMATION}`
-
-// The optional reads of the page, each case with what is taken from a copy of the browser's save so that the read finds nothing, and the text of the capability registry that makes the input required (the planted fault).
-const UNREAD = [
-  { kind: 'construct-column', input: 'constructSites', also: ['xenoColonies'], statements: ['alter table FCT_AncientConstruct drop column Active'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
-  { kind: 'construct-table', input: 'constructSites', also: ['xenoColonies'], statements: ['drop table FCT_AncientConstruct'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
-  { kind: 'ruin-table', input: 'ruinSites', statements: ['drop table FCT_KnownRuinRace'], from: "'ruinSites', 'constructSites'", to: "'constructSites'" },
-  { kind: 'troop-column', input: 'troopBays', statements: ['alter table FCT_ShipClass drop column TroopCapacity'], from: "'constructSites', 'troopBays'", to: "'constructSites'" },
-]
-const UNREAD_INPUTS = [...new Set(UNREAD.map((entry) => entry.input))]
-const EMPIRE_LIST_FILE = path.join(root, 'src', 'renderer', 'components', 'navigation', 'EmpireList.vue')
 const BROWSER_TIMEOUT = 120000
 
 // Read formation, filter, target and panel hooks and visibility through scripts/lib/browser-observe.js.
@@ -1086,12 +1053,11 @@ const readScreen = () => {
   return { panels, chips: { roles: chips('roles'), states: chips('states') }, formations, targets: hooked(document.body, 'data-target-key'), unstaffed: Boolean(input && input.checked), switchShown: control ? visible(control) : null, grouping: window.$app.$store.getters.config.get('selectedSeparator', 'Tick') }
 }
 
-// The page of the browser's save as a player uses it: the race is picked, the page opened, each role chip, each state chip and the switch are clicked (and clicked back) and the screen is read after each; then the two filters and the switch are left set, the page is left for another and opened again, and the screen is read once more. Resolves to the record of `observe` (scripts/lib/browser-observe.js: the page errors, the console errors, the failed requests and the phase are in it whether the page went through or not) with the value { initial, geoOff, ..., combined, restored }. With `unread` the page is read once, after the capability check has answered, and the value is { initial, capability }: the status of the page's report and the inputs it names as missing and degraded; a page that is not drawn is read as it is, after a short wait.
-const observePage = (browser, url, { unread = false, withheld = false, timeout = BROWSER_TIMEOUT, until = null } = {}) => observe(browser, async ({ page, step }) => {
-  const settle = (loading = pageLoading) => {
+const observePage = (browser, url, { timeout = BROWSER_TIMEOUT, until = null } = {}) => observe(browser, async ({ page, step }) => {
+  const settle = () => {
     step('waiting for the page to settle')
 
-    return settled(page, { limit: timeout, loading })
+    return settled(page, { limit: timeout, loading: pageLoading })
   }
   const go = async (route) => {
     step(`opening ${route}`)
@@ -1142,33 +1108,6 @@ const observePage = (browser, url, { unread = false, withheld = false, timeout =
 
   step('waiting for the race')
   await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout })
-
-  if (unread) {
-    // A page may not be drawn at all (a save without a table makes the landing page unsupported, and the registry with the input required withholds this one), so the pages are never waited for as loading: only the database calls are, and the chips are waited for until they are drawn or the layout shows, in place of the page, the capability state of a page the report says is unsupported.
-    step('waiting for the capability report')
-    await page.waitForFunction(() => Boolean(window.$app.$store.getters['capabilities/report']('/survey-progress')), null, { timeout })
-    await settle(() => false)
-    step('opening /survey-progress')
-    await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), '/survey-progress')
-
-    await page.waitForFunction(() => {
-      const report = window.$app.$store.getters['capabilities/report']('/survey-progress')
-
-      return window.$app.$route.path === '/survey-progress' && (document.querySelector('[data-deploy="panel"] [data-deploy-chip]') !== null || (Boolean(report) && report.status === 'unsupported' && document.querySelector('[data-capability-state="unsupported"]') !== null))
-    }, null, { timeout: withheld ? WITHHELD_TIMEOUT : timeout }).catch(() => {})
-
-    const drawn = await page.evaluate(() => document.querySelector('[data-deploy="panel"] [data-deploy-chip]') !== null)
-
-    await settle(drawn ? pageLoading : () => false)
-
-    const capability = await page.evaluate(() => {
-      const report = window.$app.$store.getters['capabilities/report']('/survey-progress')
-
-      return report ? { status: report.status, missing: report.missing.map((entry) => entry.key), degraded: report.degraded.map((entry) => entry.key) } : null
-    })
-
-    return { initial: await read(), capability }
-  }
 
   await settle()
   await go('/survey-progress')
@@ -1269,14 +1208,6 @@ const screenProblems = (screen, want) => [...chipProblems(screen, want), ...form
 // The groups of the page with an element of a hook that is there and not on screen.
 const hiddenOf = (screen) => [['chips', [...screen.chips.roles.entries, ...screen.chips.states.entries]], ['formations', screen.formations.flatMap((line) => line.cell)], ['targets', screen.targets], ['switch', screen.switchShown === false ? [{ on: false }] : []]].filter(([, entries]) => entries.some((entry) => !entry.on)).map(([group]) => group)
 
-// The state key of the formation's visible row.
-const stateShown = (screen, id) => {
-  const line = screen.formations.find((item) => item.cell.some((entry) => entry.on && entry.role === String(id)))
-  const states = line ? line.state.filter((entry) => entry.on) : []
-
-  return states.length === 1 ? states[0].role : null
-}
-
 // The value of the observation of the page, or the failure: a record of another shape is a defect of the harness (HarnessError). An observation that failed in itself (the context did not open or close, the work threw, a server that did not start) fails the check with an error of its own, which no fault is credited for, even where a screen was kept and the page raised errors besides. A page that raised an error nothing named fails the check on an assertion, what the renderer does being behaviour (a fault in the page's template is caught that way).
 const observed = (ctx) => {
   validate(ctx.browser, 'the observation of the page')
@@ -1292,14 +1223,6 @@ const observed = (ctx) => {
   return ctx.browser.value
 }
 
-// The two halves of the record of one case, each a whole record: the page as the registry has it (`real`) and with the input required (`fault`).
-const halvesOf = (seen, label) => {
-  if (!seen || typeof seen !== 'object') {
-    throw new HarnessError(`the record of ${label} is not a record of two observations`)
-  }
-
-  return [['real', validate(seen.real, `${label}: real`)], ['fault', validate(seen.fault, `${label}: fault`)]]
-}
 const differs = (a, b) => assert.notEqual(JSON.stringify(a), JSON.stringify(b), 'the control would change nothing the browser reads')
 
 add('browser-panels', 'the deployments and targets panels are each drawn once and visible', (ctx) => {
@@ -1372,47 +1295,6 @@ add('browser-clean', 'the page raises no error while it is driven: no page error
   observed(ctx)
 })
 
-const unreadRows = (ctx, name) => {
-  if (ctx.unreadRows[name] instanceof Error) {
-    throw ctx.unreadRows[name]
-  }
-
-  return ctx.unreadRows[name]
-}
-
-add('browser-unread', 'a save without what an optional read of the page needs leaves the page in service: the capability report is degraded by that input only, both panels are drawn, and a formation whose work cannot be told reads as unknown and not as idle', (ctx) => {
-  const moved = new Map(unreadRows(ctx, 'moved').map((row) => [row.id, row.state]))
-
-  assert.equal(moved.get(MOVED_FORMATION), 'idle', 'the moved formation is idle when everything is read')
-
-  for (const entry of UNREAD) {
-    const halves = halvesOf(ctx.unreadSeen[entry.kind], entry.kind)
-
-    for (const [half, seen] of halves) {
-      if (seen.error) {
-        throw new Error(`the browser did not get through ${entry.kind} ${half} ${failureLine(seen)}`)
-      }
-    }
-
-    const { initial, capability } = halves[0][1].value
-    const expected = unreadRows(ctx, entry.kind)
-
-    assert.deepEqual({ ...capability, degraded: capability && [...capability.degraded].sort() }, { status: 'degraded', missing: [], degraded: [entry.input, ...(entry.also || [])].sort() }, `${entry.kind}: the capability report`)
-    assert.deepEqual(initial.panels.filter((panel) => panel.kind !== 'other').map((panel) => `${panel.kind} ${panel.visible}`).sort(), ['deploy true', 'targets true'], entry.kind)
-    assert.deepEqual(hiddenOf(initial), [], entry.kind)
-    assert.deepEqual(formationProblems(initial, expected), [], entry.kind)
-
-    const flipped = expected.filter((row) => row.state === 'unknown' && moved.get(row.id) === 'idle').map((row) => row.id)
-
-    if (entry.input === 'troopBays') {
-      assert.deepEqual(new Map(expected.map((row) => [row.id, row.state])), moved, `${entry.kind}: the troop ships do not change a state`)
-    } else {
-      assert.deepEqual(flipped, [MOVED_FORMATION], `${entry.kind}: the formation that was idle reads as unknown`)
-      assert.equal(stateShown(initial, MOVED_FORMATION), 'unknown', entry.kind)
-    }
-  }
-})
-
 // A fault or a benign rewrite: [name, from, to, file, expected ids (a fault; the check ids one of which must fail), browser (the page is served to the browser and driven), { throws } (a fault whose catch is a throw of the code under test, which credits it; scripts/lib/fault-credit.js `caughtBy`)].
 const SPEC_RELATIVE = 'utilities/specialist-deployments'
 const SURVEY_RELATIVE = 'utilities/survey'
@@ -1430,8 +1312,7 @@ const MUTANTS = [
   ['a ruin on a colony body the race has not surveyed is not read', 'or FCT_Population.PopulationID is not null) order by', 'or false) order by', SPEC_FILE, ['targets-eligible']],
   ['a ruin in a system the race does not know counts as surveyed', 'Boolean(row.Surveyed) && Boolean(row.SystemKnown)', 'Boolean(row.Surveyed)', SPEC_FILE, ['targets-eligible', 'target-rows']],
   ['a formation on a ruin outside the known ones is idle', 'index.unseen.has(bodyId)', 'false', SPEC_FILE, ['states', 'state-details', 'unknown-sites']],
-  ['a known ruin with no installations count is no place the game may work', 'if (!RUIN_STATES.includes(state) && isId(row.PopulationID)) {', 'if (false) {', SPEC_FILE, ['targets-eligible', 'states']],
-  ['a spent or identified ruin out of sight is a place the game may work', "state === 'found' || !RUIN_STATES.includes(state)", 'true', SPEC_FILE, ['targets-eligible', 'states']],
+  ['a spent or identified ruin out of sight is a place the game may work', "state === 'found'", 'true', SPEC_FILE, ['targets-eligible', 'states']],
   ['a target shows the hidden count of an unidentified ruin', "ruin: row.Ruin || 'Ruins', left: null })", "ruin: row.Ruin || 'Ruins', left: row.AbandonedFactories })", SPEC_FILE, ['target-rows', 'hidden-count']],
   ['an unidentified ruin with none left is used up', 'const stateOfRuin = (row) => valueOrNull(', "const stateOfRuin = (row) => (row.AbandonedFactories === 0 ? 'used' : null) || valueOrNull(", SPEC_FILE, ['hidden-count']],
   ['a geological formation is of unknown activity wherever the ruins are unread', 'if (roles.xeno !== false) {', 'if (true) {', SPEC_FILE, ['unknown-sites']],
@@ -1449,10 +1330,10 @@ const MUTANTS = [
   ['the persisted filter is shared by every race', "key: 'deployRoles', scope: 'race'", "key: 'deployRoles', scope: 'game'", SPEC_FILE, ['views']],
   ['the persisted filter shares the key of the other', "key: 'deployStates', scope: 'race'", "key: 'deployRoles', scope: 'race'", SPEC_FILE, ['views']],
   ['a body the race has not surveyed is a ground survey target', 'inner join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${this.RaceID} and FCT_SystemBodySurveys.GameID = ${this.GameID} inner join FCT_RaceSysSurvey', 'left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${this.RaceID} and FCT_SystemBodySurveys.GameID = ${this.GameID} inner join FCT_RaceSysSurvey', SURVEY_FILE, ['targets-eligible', 'save-2-targets', 'save-3-targets', 'save-4-targets', 'save-5-targets']],
-  ['a body in a system the race does not know is a target', 'inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${this.RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_Population', 'left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${this.RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_Population', SURVEY_FILE, ['targets-eligible', 'ruins-unsupported']],
+  ['a body in a system the race does not know is a target', 'inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${this.RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_Population', 'left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${this.RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_Population', SURVEY_FILE, ['targets-eligible']],
   ['the ground rate ignores a formation of unknown rating', 'groundSurveyRate(teamUnknown ? null : team.formations, this.surveySpeed)', 'groundSurveyRate(team ? team.formations : [], this.surveySpeed)', SURVEY_FILE, ['rates']],
-  ['the commanders are not given to the colony teams', 'colonyGeoTeams(this.formationModel, this.commanderMultipliers)', 'colonyGeoTeams(this.formationModel, new Map())', SURVEY_FILE, ['rates', 'save-1-all-rates']],
-  ['commanders that were not read count as none', 'groundCommandMultipliers(this.groundCommanders.rows) : null', 'groundCommandMultipliers(this.groundCommanders.rows) : new Map()', SURVEY_FILE, ['rates']],
+  ['the commanders are not given to the colony teams', 'colonyGeoTeams(this.formations, this.commanderMultipliers)', 'colonyGeoTeams(this.formations, new Map())', SURVEY_FILE, ['rates', 'save-1-all-rates']],
+  ['commanders that were not read count as none', 'groundCommandMultipliers(this.groundCommanders) : null', 'groundCommandMultipliers(this.groundCommanders) : new Map()', SURVEY_FILE, ['rates']],
   ['a multiplier counts once in the rate of a formation', 'total + base * multiplier * multiplier', 'total + base * multiplier', SURVEY_UTILITY_FILE, ['rates']],
   ['a multiplier that is not known counts as a rate of nothing', '} else if (formations.some((formation) => !Number.isFinite(formation.multiplier))) {', '} else if (false) {', SURVEY_UTILITY_FILE, ['rates']],
   ['the command capacity cuts nothing', '(share < 1 ? 1 + (bonus - 1) * share : bonus) * above', 'bonus * above', SURVEY_UTILITY_FILE, ['rates']],
@@ -1471,7 +1352,7 @@ const MUTANTS = [
   ['an unread ruin read leaves every formation idle', '{ targets: [], states: null, unseen: null }', '{ targets: [], states: null, unseen: new Set() }', SURVEY_FILE, ['unknown-sites']],
   ['the page forgets to wait for the constructs', /^ {2}constructSites: [^\n]+\n/m, '', SURVEY_FILE, ['ready']],
   ['the page does not hand the constructs to the rows', 'unseen: ruins.unseen, constructs }', 'unseen: ruins.unseen }', SURVEY_FILE, ['states', 'construct-sites']],
-  ['unread constructs are taken for none', 'constructBodies(this.constructSites.rows) : null', 'constructBodies(this.constructSites.rows) : { inactive: new Map(), unknown: new Set() }', SURVEY_FILE, ['construct-sites']],
+  ['unread constructs are taken for none', 'constructBodies(this.constructSites) : null', 'constructBodies(this.constructSites) : { inactive: new Map(), unknown: new Set() }', SURVEY_FILE, ['construct-sites']],
   ['an inactive construct is no work for a formation', 'index.constructs ? index.constructs.inactive.get(bodyId) : undefined', 'index.constructs ? undefined : undefined', SPEC_FILE, ['states', 'construct-sites']],
   ['an active construct is work too', 'if (state === 0) {', 'if (state === 0 || state === 1) {', SPEC_FILE, ['states', 'construct-sites']],
   ['a construct with no stored state counts as inactive', 'row.Active === null || row.Active === undefined ? null : Number(row.Active)', 'row.Active === undefined ? null : Number(row.Active)', SPEC_FILE, ['states', 'construct-sites']],
@@ -1561,26 +1442,6 @@ const plantCleanups = (failing) => {
   })
 }
 
-// A copy of the browser's save with the formation moved and the statements of one case run on it (`UNREAD`; none for the copy of the formation moved only).
-const unreadCopy = async (name) => {
-  const entry = UNREAD.find((item) => item.kind === name)
-  const fixture = FIXTURES[BROWSER_SAVE]
-  const copy = path.join(os.tmpdir(), `ae-unread-${process.pid}-${name}.db`)
-
-  cleanups.push(async () => fs.rmSync(copy, { force: true, maxRetries: 10, retryDelay: 200 }))
-  fs.copyFileSync(path.resolve(root, fixture.file), copy)
-
-  const database = new sqlite3.Database(copy)
-
-  for (const statement of [movedStatement(fixture), ...(entry ? entry.statements : [])]) {
-    await new Promise((resolve, reject) => database.run(statement, (error) => (error ? reject(error) : resolve())))
-  }
-
-  await new Promise((resolve) => database.close(resolve))
-
-  return copy
-}
-
 // A flag of the child, `--name=value`, or null.
 const flagOf = (name) => {
   const given = process.argv.find((argument) => argument.startsWith(`--${name}=`))
@@ -1588,48 +1449,10 @@ const flagOf = (name) => {
   return given ? given.slice(name.length + 3) : null
 }
 
-// The page on the copy `file` of one case (`UNREAD`), read on the worker's own page server and browser: the page as the registry has it (`real`) and with that input made required (`fault`), each the whole record of an observation. The server is put back as it started afterwards (`reset`), the file of the registry and the copy of the save included. `control`, for the controls of the harness only: `page-failure` serves a renderer module that throws for the first start of the case only, the count of the starts being kept in `trial` outside the case so that a second start of the same case (a retry that hides the first failure) serves the healthy page and the control sees it; `fault-half:throw` serves one that raises an uncaught error for the second half after the page has been read as the registry has it.
-const readUnread = async (server, chrome, entry, file, { control = '', trial = { starts: 0 }, timeout = BROWSER_TIMEOUT } = {}) => {
-  const plant = (code) => server.replace(EMPIRE_LIST_FILE, patched(EMPIRE_LIST_FILE, fs.readFileSync(EMPIRE_LIST_FILE, 'utf8'), '<script>', `<script>\n${code}`))
-
-  try {
-    await server.useSave(file)
-
-    if (control === 'page-failure') {
-      trial.starts += 1
-
-      if (trial.starts === 1) {
-        plant("throw new Error('a failure planted for the first start only')")
-      }
-    }
-
-    const real = await observePage(chrome, server.url, { unread: true, timeout })
-
-    server.replace(EMPIRE_LIST_FILE, null)
-    server.replace(CAPABILITIES_FILE, patched(CAPABILITIES_FILE, fs.readFileSync(CAPABILITIES_FILE, 'utf8'), entry.from, entry.to))
-
-    if (control.startsWith('fault-half:')) {
-      plant(`setTimeout(() => { ${control === 'fault-half:throw' ? "throw new Error('a failure planted for the second half only')" : 'void 0'} }, 0)`)
-    }
-
-    const fault = await observePage(chrome, server.url, { unread: true, withheld: true, timeout })
-
-    return { real, fault }
-  } finally {
-    try {
-      server.replace(EMPIRE_LIST_FILE, null)
-      server.replace(CAPABILITIES_FILE, null)
-    } finally {
-      await server.reset()
-    }
-  }
-}
-
-// What a worker sets up once before its first variant (`setUp`, run by the runner): the utility and the page as they are, the saves and what no planted fault reaches in them, the small database, the copies of the browser's save for the optional reads, the page in a browser (one page server over a copy of the browser's save, warmed, one Chromium, a new context for each variant of the page), and what every variant is judged against, read once for the page as it is (`baseline`): the page, the cases of the optional reads and the screen expected. A fault in the template is served to the browser in place of the page's file. The setup reads the baseline before the first variant, whichever variant that is (a fresh worker's, a resumed run's, one `--variants` names), so that no variant waits for the cases, each a child under a watchdog of minutes, within a deadline set for its own work.
 let ENV = null
 
 const setUp = async () => {
-  // `--records=<file>`: the records another run of this script made of the page as it is ({ seen, unread }), judged here in place of observing the page again. The control of `--only` hands its child the records of its own run: which variants a run selects has no browser surface, so that child starts no page server and no browser, and a variant it would serve to the browser gets an observation that did not happen.
+  // `--records=<file>`: the records another run of this script made of the page as it is ({ seen }), judged here in place of observing the page again. The control of `--only` hands its child the records of its own run: which variants a run selects has no browser surface, so that child starts no page server and no browser, and a variant it would serve to the browser gets an observation that did not happen.
   const recordsFile = flagOf('records')
   const records = recordsFile ? JSON.parse(fs.readFileSync(recordsFile, 'utf8')) : null
 
@@ -1650,8 +1473,6 @@ const setUp = async () => {
 
   const base = await utilitiesOf(sources)
   const models = { constructed: base.ground.buildGroundFormations(frozen(constructedRows()), { GameID: GAME, RaceID: RACE }) }
-
-  models.supportedConstructed = { supported: true, ...models.constructed }
 
   const databases = []
 
@@ -1724,20 +1545,18 @@ const setUp = async () => {
     }
   }
 
-  const env = { sources, server, observeVariant, baselineSeen: null, baselineUnread: {} }
+  const env = { sources, server, observeVariant, baselineSeen: null }
 
   // The context of one variant of the sources: the page and the utility as given, the small database and the saves read through them, and what the browser showed (`seen`).
   const reads = new Map()
   let expected = () => {
     throw new Error('the expected screen is not worked out')
   }
-  const unreadFiles = {}
-  const unreadDatabases = {}
-  const contextOf = async (given, seen = env.baselineSeen, unreadSeen = env.baselineUnread) => {
+  const contextOf = async (given, seen = env.baselineSeen) => {
     const { pages, fields } = await pagesOf(given)
     const utilities = await utilitiesOf(given)
     const mod = subjectModule(utilities.mod)
-    const ctx = { mod, survey: subjectModule(utilities.survey), pages, fields: subjectFields(fields), models, browser: seen, expected, memory: null, saves: [], unreadSeen, unreadRows: null }
+    const ctx = { mod, survey: subjectModule(utilities.survey), pages, fields: subjectFields(fields), models, browser: seen, expected, memory: null, saves: [] }
 
     // A read is kept for the text that makes it (the page for the ground surveys, the utility for the ruins), so a variant that changes neither does not read the saves again.
     const read = async (kind, text, label, database, ids) => {
@@ -1771,88 +1590,14 @@ const setUp = async () => {
       vm.groundSurveys = await read('groundSurveys', given.survey, String(index), databases[index], fixture)
       vm.ruinSites = await read('ruinSites', given.spec, String(index), databases[index], fixture)
       vm.constructSites = await read('constructSites', given.spec, String(index), databases[index], fixture)
-      ctx.saves.push({ vm, truth: held.truth, systems: held.systems, troops: held.troopBays.troops, ruinRows: vm.ruinSites.supported ? vm.ruinSites.rows : [], constructRows: vm.constructSites.supported ? vm.constructSites.rows : [] })
-    }
-
-    // The rows of the browser's save with the formation moved, as the pseudo instance gives them from each copy read by the page's own loaders: `moved` (nothing taken away) and each case.
-    if (ctx.saves[BROWSER_SAVE]) {
-      const fixture = FIXTURES[BROWSER_SAVE]
-      const rowsOf = async (name) => {
-        const database = unreadDatabases[name]
-        const label = `unread-${name}`
-        const data = { loadErrors: {}, game: { SurveySpeed: 100 } }
-
-        for (const key of ['formations', 'systems', 'groundCommanders', 'troopBays']) {
-          data[key] = await read(key, given.survey, label, database, fixture)
-        }
-
-        const probe = instantiate(pages.survey, { boundary, $store: { getters: {}, state: {} }, database, GameID: fixture.GameID, RaceID: fixture.RaceID, data })
-
-        probe.groundSurveys = await read('groundSurveys', given.survey, label, database, fixture)
-        probe.ruinSites = await read('ruinSites', given.spec, label, database, fixture)
-        probe.constructSites = await read('constructSites', given.spec, label, database, fixture)
-
-        return listedRows(mod.selectDeployments(probe.deployment.rows, { roles: ALL_ROLES, states: ALL_STATES }))
-      }
-
-      ctx.unreadRows = {}
-
-      for (const name of Object.keys(unreadDatabases)) {
-        // A fault planted in the utility may fail on these copies: the failure is kept for the check that reads the rows, so that it fails there and the run goes on. What it is stays what it was: a marked failure of a call of the code under test, or anything else, which stops the run there.
-        ctx.unreadRows[name] = await rowsOf(name).catch((error) => error)
-      }
+      ctx.saves.push({ vm, truth: held.truth, systems: held.systems, troops: held.troopBays.troops, ruinRows: vm.ruinSites, constructRows: vm.constructSites })
     }
 
     return ctx
   }
 
-  // The copies of the browser's save for the optional reads, and each case on the worker's own page server (`readUnread`): {real, fault}, the whole record of each observation (scripts/lib/browser-observe.js). A case is never run twice: a browser that did not get through, or that saw the page raise an error, is a failed case, with what it reported (`report`).
-  for (const name of ['moved', ...UNREAD.map((entry) => entry.kind)]) {
-    unreadFiles[name] = await unreadCopy(name)
-    unreadDatabases[name] = await openSave(unreadFiles[name])
-  }
-
-  cleanups.push(() => Promise.all(Object.values(unreadDatabases).filter(Boolean).map((database) => database.close())))
-
-  const unreadCase = async (entry, { control = '', quiet = false, trial = { starts: 0 } } = {}) => {
-    let seen
-
-    if (records && !control) {
-      seen = records.unread[entry.kind]
-    } else if (startFailure) {
-      seen = { real: failedObservation(startFailure), fault: failedObservation(startFailure) }
-    } else {
-      try {
-        sayStep(`the case ${entry.kind} of the optional reads${control ? ` (${control})` : ''}`)
-        seen = await readUnread(server, chrome, entry, unreadFiles[entry.kind], { control, trial, timeout: control === 'page-failure' ? 10000 : BROWSER_TIMEOUT })
-      } catch (error) {
-        const message = String(error.message).slice(0, 4000)
-
-        seen = { real: failedObservation(message, 'the case'), fault: failedObservation(message, 'the case') }
-      }
-    }
-
-    // A record that is not whole is a defect of the harness and stops the run.
-    const halves = halvesOf(seen, entry.kind)
-
-    if (!quiet) {
-      for (const [half, observation] of halves) {
-        if (observation.error !== null && !(half === 'fault' && seen.fault.error === seen.real.error)) {
-          report(`case ${entry.kind} (${half})`, observation)
-        }
-      }
-    }
-
-    return seen
-  }
-
-  // What every variant is judged against, worked out from the page as it is: the page, the cases of the optional reads and the screen expected. The setup reads it before the first variant; the head reads the page again on the worker's server each time it runs, so that the head run after a fault (the control of the warm page server) reads the page anew. The cases of the optional reads are each read on the worker's server too, one after another, and are kept.
   env.baseline = async () => {
     env.baselineSeen = records ? records.seen : await observeVariant(sources.survey)
-
-    for (const entry of UNREAD.filter((item) => !env.baselineUnread[item.kind])) {
-      env.baselineUnread[entry.kind] = await unreadCase(entry)
-    }
 
     const baselineContext = await contextOf(sources)
 
@@ -1866,16 +1611,8 @@ const setUp = async () => {
     return baselineContext
   }
 
-  const unreadChecks = results.filter((item) => item.id === 'browser-unread')
-
   env.databases = databases
   env.contextOf = contextOf
-  env.unreadCase = unreadCase
-  // The outcome of browser-unread for the records given: the one result, or a HarnessError when a record is not whole.
-  env.outcome = async (given) => (await runChecks(unreadChecks, await contextOf(sources, env.baselineSeen, given)))[0]
-  // The records with the cases of one input changed, the others as they are.
-  env.adapted = (input, change) => Object.fromEntries(UNREAD.map((entry) => [entry.kind, entry.input === input ? change(env.baselineUnread[entry.kind]) : env.baselineUnread[entry.kind]]))
-  env.withCase = (kind, seen) => ({ ...env.baselineUnread, [kind]: seen })
   // The sources with the changes of a fault or a rewrite ([name, from, to, file, ...]; `from` and `to` are lists for the rewrites served as one, applied in turn); a fault is planted through `plantedPatch`, a rewrite of a head check's own through `patched`.
   env.variantOf = ([, from, to, file], patch = patched) => {
     const given = { ...sources }
@@ -1927,19 +1664,8 @@ const checkPlanted = async ([name, from, to, file, caught, browser, { throws = f
   }
 }
 
-// An input of the page that is required makes the save without it unsupported: the page the browser saw for that input is the withheld one, in both halves of the record. What fails must be the capability report of browser-unread, not a record that is not whole.
-const requiredName = (input) => `${input} is required by the capability registry`
-
-const checkRequired = async (input) => {
-  const planted = await ENV.outcome(ENV.adapted(input, (seen) => ({ real: seen.fault, fault: seen.fault })))
-
-  check(`planted: ${requiredName(input)}: caught by the capability report; credited by browser-unread (${planted.threw ? 'throw' : 'value'})`, caughtBy([planted], ['browser-unread'], { name: requiredName(input) }) && /the capability report/.test(planted.detail), `${planted.kind}: ${planted.detail}`)
-}
-
-// The controls of the harness: a case that fails must fail the check, however it fails and whatever a later start would give. Each runs the case's own function (`unreadCase`) and judges browser-unread on what it returns, and each is paired with the case that is as it should be and must pass.
 const checkControls = async () => {
-  const { sources, contextOf, variantOf, outcome, adapted, withCase, unreadCase, baselineSeen, baselineUnread } = ENV
-  const construct = UNREAD.find((item) => item.kind === 'construct-table')
+  const { sources, contextOf, variantOf, baselineSeen } = ENV
   // The runs of this script in a child (the probes of `finish` and the run on the records of this one), each under the limit given to startChild.
   const childOf = (args, limit) => {
     sayStep(`a run of this script in a child (${args.join(' ')})`)
@@ -2050,19 +1776,6 @@ const checkControls = async () => {
   check('control: a fault that makes a computed value throw fails the reading check without stopping the run', Boolean(crash) && crash.kind === 'assertion' && crash.threw === true && !busy.some((result) => result.kind === 'error'), JSON.stringify(busy.map((result) => [result.id, result.kind, result.detail.slice(0, 80)])))
   check('control: the same fault is caught by the checks named for it', caughtBy(busy, ['states', 'state-details']), JSON.stringify(busy.map((result) => [result.id, result.kind])))
 
-  for (const input of UNREAD_INPUTS) {
-    const neutral = await outcome(adapted(input, (seen) => ({ real: seen.real, fault: seen.fault })))
-
-    check(`control: the substitution of the records of ${input} that keeps both halves leaves browser-unread passing`, neutral.ok, `${neutral.kind}: ${neutral.detail}`)
-  }
-
-  const trial = { starts: 0 }
-  const once = await unreadCase(construct, { control: 'page-failure', quiet: true, trial })
-  const onceOutcome = await outcome(withCase(construct.kind, once))
-
-  check('control: a page failure in the real half fails browser-unread without another attempt', trial.starts === 1 && !onceOutcome.ok && onceOutcome.detail.includes(construct.kind) && once.real.error !== null && once.fault.error === null, `${trial.starts} starts: ${onceOutcome.detail}`)
-  check('control: the failed observation of that first start keeps its phase, the whole message and what the page and the browser reported', Boolean(once.real.error) && once.real.phase === 'picking the race by ID' && once.real.errors.length + once.real.console.length + once.real.failed.length > 0, JSON.stringify(once.real).slice(0, 600))
-
   for (const failing of [true, false]) {
     const result = await childOf(['--finish-probe', failing ? 'reject' : 'resolve'], QUICK_LIMIT)
     const ranAfter = result.stdout.includes(CLEANUP_RAN)
@@ -2076,29 +1789,19 @@ const checkControls = async () => {
   check('control: a process that ends with a status of its own keeps it when a cleanup fails too, runs the cleanup after it and reports the planted failure', kept.code === 7 && kept.stdout.includes(CLEANUP_RAN) && kept.stderr.includes(CLEANUP_PLANTED), `${kept.code} ${kept.stderr.trim().slice(-300)}`)
   check('control: the same status with every cleanup resolved is kept without the planted failure', plain.code === 7 && plain.stdout.includes(CLEANUP_RAN) && !plain.stderr.includes(CLEANUP_PLANTED), `${plain.code} ${plain.stderr.trim().slice(-300)}`)
 
-  const raising = await unreadCase(construct, { control: 'fault-half:throw', quiet: true })
-  const raisingOutcome = await outcome(withCase(construct.kind, raising))
-
-  check('control: an uncaught error raised only in the half read with the input required fails browser-unread, and the error is kept', raising.real.error === null && raising.fault.errors.some((text) => text.includes('second half')) && !raisingOutcome.ok && raisingOutcome.detail.includes(construct.kind), `${raising.real.error} ${raising.fault.errors} ${raisingOutcome.detail}`)
-
-  const whole = baselineUnread[construct.kind]
-  const complete = await outcome(withCase(construct.kind, { real: whole.real, fault: whole.fault }))
-
-  check('control: a record with both observations whole passes browser-unread', complete.ok, `${complete.kind}: ${complete.detail}`)
-
-  for (const [what, record] of [['a record without the half read with the input required', { real: whole.real }], ['an observation whose lists are missing', { real: { ...whole.real, console: undefined }, fault: whole.fault }], ['an observation that is not a record', { real: 'seen', fault: whole.fault }], ['an observation that went through and holds no value', { real: { ...whole.real, value: null }, fault: whole.fault }], ['no record at all', undefined]]) {
-    const stopped = await outcome(withCase(construct.kind, record)).then(() => null, (error) => error)
+  for (const [what, record] of [['an observation whose lists are missing', { ...baselineSeen, console: undefined }], ['an observation that is not a record', 'seen'], ['an observation that went through and holds no value', { ...baselineSeen, value: null }], ['no record at all', undefined]]) {
+    const stopped = await baselineOf(record).then(() => null, (error) => error)
 
     check(`control: ${what} stops the run as a defect of the harness, and is never a fault that was caught`, stopped instanceof HarnessError, String(stopped))
   }
 
-  // The names a run is told to select are the ones it runs, the required-input faults included: a child of its own (a run of scripts/lib/suite-runner.js, its record removed after it) runs the head, judging the records of the page this run made (`--records`), and the fault of one input, and passes.
+  // Check variant selection on the recorded page so the child does not start another browser.
   const recordsOut = path.join(os.tmpdir(), `ae-specialist-records-${process.pid}.json`)
 
   cleanups.push(async () => fs.rmSync(recordsOut, { force: true }))
-  fs.writeFileSync(recordsOut, JSON.stringify({ seen: baselineSeen, unread: baselineUnread }))
+  fs.writeFileSync(recordsOut, JSON.stringify({ seen: baselineSeen }))
 
-  const selected = await childOf(['--only=constructSites', `--records=${recordsOut}`], NESTED_LIMIT)
+  const selected = await childOf(['--only=the state filter is ignored', `--records=${recordsOut}`], NESTED_LIMIT)
   const childRecord = /^The record of this run: (.+?) \(--resume/m.exec(selected.stdout)
   const total = HEAD_CHECKS + 1
 
@@ -2106,7 +1809,7 @@ const checkControls = async () => {
     fs.rmSync(path.resolve(root, childRecord[1]), { force: true })
   }
 
-  check('control: a run told to select the fault of one input runs that one among the others and no other, and ends with every check passed', selected.code === 0 && selected.stdout.includes(`PASS  planted: ${requiredName('constructSites')}`) && !/planted: (ruinSites|troopBays)/.test(selected.stdout) && selected.stdout.includes(`${total} of ${total} checks passed`), `${selected.code} ${selected.stdout.trim().slice(-400)} ${selected.stderr.trim().slice(-300)}`)
+  check('control: selecting one fault runs only the head and that fault', selected.code === 0 && selected.stdout.includes('PASS  planted: the state filter is ignored') && selected.stdout.includes(`${total} of ${total} checks passed`), `${selected.code} ${selected.stdout.trim().slice(-400)} ${selected.stderr.trim().slice(-300)}`)
 
   const observeNavigation = async (options) => {
     const context = await pretendBrowser().newContext()
@@ -2121,9 +1824,9 @@ const checkControls = async () => {
 
     return observePage({ newContext: async () => context }, 'http://pretend.test/', options)
   }
-  const navigations = [await observeNavigation(), await observeNavigation({ unread: true })]
+  const navigations = [await observeNavigation(), await observeNavigation({ until: 'initial' })]
 
-  check('control: an observation whose navigation does not end, read whole or read once after the capability report, names the step of that navigation (a step is said before the call it names), so the deadline of the runner names it too', navigations.every((seen) => seen.error === NAVIGATION_FAILED && seen.phase === 'opening /survey-progress'), JSON.stringify(navigations.map((seen) => ({ error: seen.error, phase: seen.phase }))))
+  check('control: a failed navigation names the route for both the full drive and the first-screen observation', navigations.every((seen) => seen.error === NAVIGATION_FAILED && seen.phase === 'opening /survey-progress'), JSON.stringify(navigations.map((seen) => ({ error: seen.error, phase: seen.phase }))))
 }
 
 const checkBenign = async ([name, from, to, file, , browser]) => {
@@ -2133,16 +1836,15 @@ const checkBenign = async ([name, from, to, file, , browser]) => {
   check(`benign: ${name}: no check fails`, failed.length === 0, failed.join(', '))
 }
 
-// The deadlines, in seconds. A variant's own work: five times the slowest time measured (the head 13 s, a variant served to the browser 18 s, one in memory 2 s), at least two minutes, and for what the browser reads at least a minute past its longest step (BROWSER_TIMEOUT, 120 s for a click or a wait of the page), so that a step that does not end is named by its own timeout first. The controls of the harness start children one after another, the four probes of `finish` under QUICK_LIMIT and the run of this script on the head's records under NESTED_LIMIT (CONTROL_BOUNDS), and read four cases of the optional reads on the worker's server, each within the 180 s of a variant of the browser; their deadline is the sum of those bounds and the time measured (81 s). The setup opens the saves, makes the copies of the browser's save and starts and warms the page server, the one cold start of the run (900 s), and reads what every variant is judged against (`baseline`): the page and the cases of the optional reads, each within the 180 s of a variant of the browser; a run given the records of another (`--records`) reads neither. Between two variants and in its close a worker has the runner's 900 s.
+// The controls run four cleanup probes and the selection probe in sequence. Setup opens the saves and warms the server, then observes the baseline unless a recording was supplied.
 const CONTROL_BOUNDS = 4 * QUICK_LIMIT + NESTED_LIMIT
-const DEADLINES = { head: 180, browser: 180, memory: 120, controls: CONTROL_BOUNDS / 1000 + 4 * 180 + 81, setup: 900 + (flagOf('records') ? 0 : (1 + UNREAD.length) * 180) }
+const DEADLINES = { head: 180, browser: 180, memory: 120, controls: CONTROL_BOUNDS / 1000 + 81, setup: 900 + (flagOf('records') ? 0 : 180) }
 // The planted fault the control runs before the head: one the head's reading of the page catches.
 const CONTROL_FAULT = 'the figure of each role chip is drawn one higher, its count hook left as it is'
 
 const variantsOf = () => [
   { key: 'head', name: 'the head: the constructed race, the preferences, the page, the saves and the browser', head: true, pool: 'suite', deadline: DEADLINES.head, run: checkHead },
   ...(options.mutations ? MUTANTS.map((entry, index) => ({ key: `planted:${index}`, name: `planted: ${entry[0]}`, heading: '\nPlanted faults', pool: 'suite', deadline: entry[5] ? DEADLINES.browser : DEADLINES.memory, run: () => checkPlanted(entry) })) : []),
-  ...(options.mutations ? UNREAD_INPUTS.map((input) => ({ key: `required:${input}`, name: `planted: ${requiredName(input)}`, heading: '\nPlanted faults', pool: 'suite', deadline: DEADLINES.memory, run: () => checkRequired(input) })) : []),
   ...(options.mutations ? [{ key: 'controls', name: 'the controls of the harness', heading: '\nControls of the harness', pool: 'suite', deadline: DEADLINES.controls, run: checkControls }] : []),
   ...(options.mutations ? BENIGN.map((entry, index) => ({ key: `benign:${index}`, name: `benign: ${entry[0]}`, heading: '\nBenign rewrites', pool: 'suite', deadline: entry[5] ? DEADLINES.browser : DEADLINES.memory, run: () => checkBenign(entry) })) : []),
 ]

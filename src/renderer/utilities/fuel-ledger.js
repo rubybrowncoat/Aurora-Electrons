@@ -3,9 +3,8 @@
 // The module is pure: it takes the fleet's profile (utilities/fleet-profile.js), the legs of the run as kilometres, the stops where the fleet stands, the fuel sites a loader read (`loadFuelSites`) and the player's reserves, and searches nothing. A source shared between ships or between fleets is debited ship by ship and fleet by fleet in the game's own order, never twice: `stocks` carries what each source has available into a plan and `stocksAfter` out of it, so a host threads one fleet's draw into the next (`netLedgers`).
 
 import { LOW_RATE_RECIPIENT_HS, REASONS as DONOR_REASONS, REFUEL_STATUS, fuelDonor, holdsStatus, isLowRate, loadFuelDonors, takesFrom } from './fuel-donors'
-import { columnsOf } from './mine-bootstrap-data'
 import { capacitySum } from './mining-data'
-import { UNVERIFIED_SAVE, joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 
 const LEDGER_VERSIONS = ['3.3.x']
 const SECONDS_PER_HOUR = 3600
@@ -169,9 +168,9 @@ const recipientsOf = (ships, fuel, wants) => ships.map((entry) => ({ id: entry.i
 // The hours the largest receipt takes at `rate` L/h per ship.
 const hoursOf = (litres, rate) => (isNumber(rate) && rate > 0 ? litres / rate : null)
 
-// A colony's service to the recipients. `site` is the colony row of `loadFuelSites` (null when no colony of the race stands at the stop); `recipients` in the order the game serves them (`recipientsOf`, by ID); `options`: `rate` (the race's refuelling rate per ship), `reserve` (the player's reserve at the colony, 0 when the records are read and hold none, null when they are not read), `saved` (the litres above the reserve the save holds), `now` (the litres available now, after what the run and the fleets ahead drew; null when not known), `entry` (the litres available when the plan began), `ahead` ({ taken, unknown } of `netLedgers`) and `version`.
+// A colony's service to the recipients. `site` is the colony row of `loadFuelSites` (null when no colony of the race stands at the stop); `recipients` in the order the game serves them (`recipientsOf`, by ID); `options`: `rate` (the race's refuelling rate per ship), `reserve` (the player's reserve at the colony, 0 when the records are read and hold none, null when they are not read), `saved` (the litres above the reserve the save holds), `now` (the litres available now, after what the run and the fleets ahead drew; null when not known), `entry` (the litres available when the plan began), `ahead` ({ taken, unknown } of `netLedgers`).
 // The result: `permission` ('allowed', 'blocked' or 'unknown': unknown wherever an input of the service is not known, the recipients' litres, the reserve records, a stock a fleet ahead left not known), `gate`, `reason` and `gates`, the figures (`stock`, `reserve`, `entry`, `available`, `received`, `residual`), `perShip` (Map of ShipID to litres received), `hours` (null when not known), `limiter` ('stock', 'rate' or 'none') and `limiting` (the ship that receives most), `exhausted` (a ship was left short by the stock) and `drawn` (Map of the source's key to the litres taken).
-export const colonyService = (site, recipients, { rate = null, reserve = null, saved = null, now = null, entry = null, ahead = EMPTY_AHEAD, version = null } = {}) => {
+export const colonyService = (site, recipients, { rate = null, reserve = null, saved = null, now = null, entry = null, ahead = EMPTY_AHEAD } = {}) => {
   const key = site ? colonyKey(site.PopulationID) : null
   const stock = site && isNumber(site.FuelStockpile) ? site.FuelStockpile : null
   const takenBy = key ? (ahead.taken.get(key) || []) : []
@@ -205,8 +204,7 @@ export const colonyService = (site, recipients, { rate = null, reserve = null, s
   const received = [...perShip.values()].reduce((total, litres) => total + litres, 0)
   const exhausted = serves && wanting.some((recipient) => perShip.get(recipient.id) < recipient.want)
   const largest = serves ? [...perShip.entries()].reduce((best, entryOfShip) => (!best || entryOfShip[1] > best[1] ? entryOfShip : best), null) : null
-  const supported = ruleSupports('fuelService.colonyFill', version) === true
-  const assumptions = [...(supported ? [] : [UNVERIFIED_SAVE]), ...(exhausted ? ['which ship goes short when the stock runs out follows the order the ships load in, which is inferred'] : [])]
+  const assumptions = exhausted ? ['which ship goes short when the stock runs out follows the order the ships load in, which is inferred'] : []
 
   return {
     kind: 'colony',
@@ -238,8 +236,8 @@ export const colonyService = (site, recipients, { rate = null, reserve = null, s
 }
 
 // The donors of a stationary fleet as the allocation takes them: the ships of the fleet with their donor result, the surplus each has entering the plan (`entrySurplus`) and now (`nowSurplus`), the richest share of the tank first.
-const tankersOf = (fleet, { reserves, reserveRead, version, entrySurplus, nowSurplus }) => fleet.ships.map((ship) => {
-  const donor = fuelDonor(ship, { playerReserve: reserves && reserveRead ? reserves.ship(ship) : null, reserveRead, version })
+const tankersOf = (fleet, { reserves, reserveRead, entrySurplus, nowSurplus }) => fleet.ships.map((ship) => {
+  const donor = fuelDonor(ship, { playerReserve: reserves && reserveRead ? reserves.ship(ship) : null, reserveRead })
   const key = tankerKey(ship.ShipID)
   const now = nowSurplus(key, donor.eligibleSurplus)
   const fuelNow = isNumber(donor.eligibleSurplus) && isNumber(now) ? ship.Fuel - (donor.eligibleSurplus - now) : ship.Fuel
@@ -261,10 +259,10 @@ export const stationaryOf = (value) => {
   return text === '1' || text === 'TRUE' ? true : text === '0' || text === 'FALSE' ? false : null
 }
 
-// A stationary tanker fleet's service to the recipients. `fleet` is a fleet of `loadFuelSites` ({ FleetID, FleetName, LastMoveTime, FirstOrderStationary, ships }); `recipients` in the game's order (`recipientsOf`, then by refuelling priority, class priority and the size of the tank); `options`: `gameTime`, `reserves` ({ ship(row) }) and `reserveRead`, `version`, `entrySurplus(key, saved)` and `nowSurplus(key, saved)` (the litres each tanker has entering the plan and now) and `ahead`.
+// A stationary tanker fleet's service to the recipients. `fleet` is a fleet of `loadFuelSites` ({ FleetID, FleetName, LastMoveTime, FirstOrderStationary, ships }); `recipients` in the game's order (`recipientsOf`, then by refuelling priority, class priority and the size of the tank); `options`: `gameTime`, `reserves` ({ ship(row) }) and `reserveRead`, `entrySurplus(key, saved)` and `nowSurplus(key, saved)` (the litres each tanker has entering the plan and now) and `ahead`.
 // The result is the colony service's, with `tankers` (each { name, rate, permission, reason, saved, entry, drawn, residual }), `bound` 'at-least' on the hours and `drawn` the litres taken from each tanker's key. The service is not known (permission 'unknown') wherever an input of it is not: a tanker that cannot be decided, a recipient's size, litres wanted or priority, the tank that orders the tankers, and the records or the levels a fleet ahead left not known.
-export const tankerService = (fleet, recipients, { gameTime = null, reserves = null, reserveRead = true, version = null, entrySurplus = (_key, saved) => saved, nowSurplus = (_key, saved) => saved, ahead = EMPTY_AHEAD } = {}) => {
-  const tankers = tankersOf(fleet, { reserves, reserveRead, version, entrySurplus, nowSurplus })
+export const tankerService = (fleet, recipients, { gameTime = null, reserves = null, reserveRead = true, entrySurplus = (_key, saved) => saved, nowSurplus = (_key, saved) => saved, ahead = EMPTY_AHEAD } = {}) => {
+  const tankers = tankersOf(fleet, { reserves, reserveRead, entrySurplus, nowSurplus })
   const eligible = tankers.filter((tanker) => tanker.donor.permission === 'allowed')
   const undecided = tankers.filter((tanker) => tanker.donor.permission === 'unknown')
   const movedUnknown = !isNumber(fleet.LastMoveTime) || !isNumber(gameTime)
@@ -326,7 +324,6 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
   const pooled = rates.reduce((total, litres) => total + litres, 0)
   const top = rates.length ? Math.max(...rates) : 0
   const largest = serves ? [...perShip.entries()].reduce((best, entryOfShip) => (!best || entryOfShip[1] > best[1] ? entryOfShip : best), null) : null
-  const supported = ruleSupports('fuelService.tankerFill', version) === true
   const harvesters = tankers.filter((tanker) => tanker.ship.Harvester).length
 
   return {
@@ -355,7 +352,7 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
     drawn,
     after: new Map(serves ? eligible.map((tanker) => [tanker.key, isNumber(tanker.now) ? left.get(tanker.key) : null]) : []),
     keys: tankers.filter((tanker) => tanker.donor.permission !== 'blocked').map((tanker) => tanker.key),
-    assumptions: supported ? [] : [UNVERIFIED_SAVE],
+    assumptions: [],
   }
 }
 
@@ -382,10 +379,10 @@ const reserveOfColony = (reserves, site) => (reserves ? (reserves.colony(site.Po
 
 const savedOfColony = (site, reserve) => (site && isNumber(site.FuelStockpile) && isNumber(reserve) ? Math.max(0, site.FuelStockpile - reserve) : null)
 
-// The service at a stop: the colony's, when one stands there (or nothing else does), then each stationary fleet's, each taking what the ships still want. `context`: { ships (the ledger's ships), fuel (Map of the fuel each holds now), sites, reserves ({ ship(row), colony(id) } or null while the records are not read), version, gameTime, levels, ahead, ownFleetId }; `wants` the Map of the litres each ship is to be given (a ship with no entry is not known to want any, so nothing is allocated to it and what is received is not complete). Changes nothing of `context`.
+// The service at a stop: the colony's, when one stands there (or nothing else does), then each stationary fleet's, each taking what the ships still want. `context`: { ships (the ledger's ships), fuel (Map of the fuel each holds now), sites, reserves ({ ship(row), colony(id) } or null while the records are not read), gameTime, levels, ahead, ownFleetId }; `wants` the Map of the litres each ship is to be given (a ship with no entry is not known to want any, so nothing is allocated to it and what is received is not complete). Changes nothing of `context`.
 // The result: `stop`, `services` (each as `colonyService` and `tankerService` give them), `permission` ('allowed' when any serves, else 'unknown' when any cannot be decided, else 'blocked'), `received` (Map of ShipID to litres), `hours` (the hours of the services, one after another), `bound` ('at-least' when a tanker service sets the hours) and `after` (Map of each source's key to its level after the service).
 export const serviceAt = (stop, context, wants) => {
-  const { ships, fuel, sites, reserves, version, gameTime, levels, ahead = EMPTY_AHEAD, ownFleetId = null } = context
+  const { ships, fuel, sites, reserves, gameTime, levels, ahead = EMPTY_AHEAD, ownFleetId = null } = context
   const colony = colonyAt(stop, sites)
   const found = fleetsAt(stop, colony, sites, ownFleetId)
   // A fleet taken as a stop that the sites do not list holds no ship that can give fuel: it stands in as a fleet of no tanker, which its service rejects for that.
@@ -408,11 +405,11 @@ export const serviceAt = (stop, context, wants) => {
     const now = key ? levels.now(key, saved) : null
     const entry = key ? levels.entry(key, saved) : null
 
-    take(colonyService(colony, recipientsOf(tanks, fuel, remaining).sort((a, b) => a.id - b.id), { rate: sites.rates.MaxRefuellingRate, reserve, saved, now, entry, ahead, version }))
+    take(colonyService(colony, recipientsOf(tanks, fuel, remaining).sort((a, b) => a.id - b.id), { rate: sites.rates.MaxRefuellingRate, reserve, saved, now, entry, ahead }))
   }
 
   fleets.forEach((fleet) => {
-    take(tankerService(fleet, recipientsOf(tanks, fuel, remaining), { gameTime, reserves, reserveRead, version, entrySurplus: (key, saved) => levels.entry(key, saved), nowSurplus: (key, saved) => levels.now(key, saved), ahead }))
+    take(tankerService(fleet, recipientsOf(tanks, fuel, remaining), { gameTime, reserves, reserveRead, entrySurplus: (key, saved) => levels.entry(key, saved), nowSurplus: (key, saved) => levels.now(key, saved), ahead }))
   })
 
   const allowed = services.some((service) => service.permission === 'allowed')
@@ -566,7 +563,7 @@ export const underwayLeg = (own, entries, fuel, litres, hours) => {
 
 // The ledger of a run. `profile` as `fleetProfile` gives it; `legs` the kilometres of each leg (one fewer than the `stops`); `stops` [{ name, PopulationID, FleetID, SystemID, Xcor, Ycor, service }] where the fleet stands, `FleetID` set for a stop that is a tanker fleet and `service` false for a stop where no service is sought (a system, a jump point, the fleet's own place); `sites` as `loadFuelSites` gives them (null while not read); `reserves` ({ ship(row), colony(PopulationID) } or null while the records are not read); `target` 'full' (fill every tank) or 'required' (the litres the run to the next stop that serves needs, with the ship's reserve); `stocks` the levels the fleets ahead left (`stocksAfter` of their ledger); `ahead` what they drew; `cycle` whether the last stop is the first again, so the fleet is served there too; `netted` whether the fleets are drawn one after another.
 // Returns `status` ('ok', 'range' when a leg runs dry with every input known, 'unknown' when an input is missing, or the profile's own status when it cannot run), `unknownAt` (the first stop the run is not known from: that stop's service and every later figure and verdict read not known, null while every input is known), `ships`, `legs` (each with the departure, arrival and shortfall of every ship), `stops` (each with the arrival, the service, what was received and the hours), `returnFuel` (Map of ShipID to litres on arrival at the last stop, before any service there), `limiting` (the ship that arrives with the least of its tank), `rejected` (every service that cannot serve or cannot be decided, by its cause), `required` (the litres per ship and stop the run to the next serving stop needs), `missing`, `stocksAfter`, `drawn` (Map of the litres taken of each source), `tainted` (the sources whose level is no longer known), `assumptions`, `results` ({ ledger }), and the total `hours` of the services.
-export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null, version = null, target = 'full', stocks = new Map(), ahead = EMPTY_AHEAD, cycle = false, netted = false }) => {
+export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null, target = 'full', stocks = new Map(), ahead = EMPTY_AHEAD, cycle = false, netted = false }) => {
   const entries = profile.status === 'ok' ? profile.participants.map(entryOf) : []
   const base = { status: profile.status, fleetId: profile.FleetID, ships: entries, legs: [], stops: [], stopCount: stops.length, returnFuel: null, limiting: null, rejected: [], required: [], missing: [], stocksAfter: new Map(stocks), drawn: new Map(), tainted: [], assumptions: [], results: { ledger: null }, hours: 0, hoursAt: [], dryLeg: null, unknownAt: null, target, cycle }
 
@@ -576,13 +573,12 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
 
   const last = stops.length - 1
   const serving = (index) => (index < last || cycle) && stops[index].service !== false
-  const contextOf = (levels, fuel) => ({ ships: entries, fuel, sites, reserves, version, gameTime: sites ? sites.gameTime : null, levels, ahead, ownFleetId: profile.FleetID })
+  const contextOf = (levels, fuel) => ({ ships: entries, fuel, sites, reserves, gameTime: sites ? sites.gameTime : null, levels, ahead, ownFleetId: profile.FleetID })
   const probes = stops.map((stop, index) => (sites && serving(index) ? serviceAt(stop, contextOf(levelsOf(stocks), new Map()), new Map()) : null))
   const lacking = entries.flatMap((entry) => [...(!isNumber(entry.capacity) ? [`the fuel capacity of ${entry.name}`] : []), ...((entry.role === 'independent' || entry.tank) && !isNumber(entry.ship.Fuel) ? [`the fuel aboard ${entry.name}`] : [])])
-  const supported = ruleSupports('fuelService.ledger', version) === true
   const own = ownTankersOf(entries, sites, profile.FleetID)
   const giving = new Set(own.active ? own.donors.map((donor) => donor.entry.id) : [])
-  const assumptions = [...new Set(['the fleet starts at the first stop with the fuel it has aboard now', ...(supported ? [] : [UNVERIFIED_SAVE]), ...(cycle ? ['the closing visit at the first stop fills the ships again, from what the opening visit left'] : []), ...(target === 'required' ? ['each ship takes the litres the run to the next stop that serves needs, with its reserve, not a full tank'] : []), ...(target === 'required' && giving.size ? ['a tanker that passes fuel to the fleet as it sails takes a full tank'] : []), ...(own.active ? ['the fleet\'s own tankers pass fuel to the ships their refuel status serves as it sails, worked out in steps of at most an hour'] : []), ...(netted ? [NETTING_ASSUMPTION] : [])])]
+  const assumptions = [...new Set(['the fleet starts at the first stop with the fuel it has aboard now', ...(cycle ? ['the closing visit at the first stop fills the ships again, from what the opening visit left'] : []), ...(target === 'required' ? ['each ship takes the litres the run to the next stop that serves needs, with its reserve, not a full tank'] : []), ...(target === 'required' && giving.size ? ['a tanker that passes fuel to the fleet as it sails takes a full tank'] : []), ...(own.active ? ['the fleet\'s own tankers pass fuel to the ships their refuel status serves as it sails, worked out in steps of at most an hour'] : []), ...(netted ? [NETTING_ASSUMPTION] : [])])]
 
   if (lacking.length) {
     const levels = levelsOf(stocks)
@@ -803,14 +799,14 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
 
 const pushed = (map, key, item) => map.set(key, [...(map.get(key) || []), item])
 
-// The ledgers of several fleets that draw on the same sources, in the order of `fleets` ([{ profile, legs, stops, cycle, name }]): each fleet's whole run, then the next, from the levels the one before left. `options`: `stocks` (the levels entering the first fleet), `sites`, `reserves`, `version`, `target`. Returns `ledgers` (each with `draw`: { position, of, ahead } naming the fleets before it), the `stocks` after the last fleet and the draw `order`. A fleet behind one whose draw is not known reads that source as not known.
-export const netLedgers = (fleets, { stocks = new Map(), sites = null, reserves = null, version = null, target = 'full' } = {}) => {
+// The ledgers of several fleets that draw on the same sources, in the order of `fleets` ([{ profile, legs, stops, cycle, name }]): each fleet's whole run, then the next, from the levels the one before left. `options`: `stocks` (the levels entering the first fleet), `sites`, `reserves`, `target`. Returns `ledgers` (each with `draw`: { position, of, ahead } naming the fleets before it), the `stocks` after the last fleet and the draw `order`. A fleet behind one whose draw is not known reads that source as not known.
+export const netLedgers = (fleets, { stocks = new Map(), sites = null, reserves = null, target = 'full' } = {}) => {
   let current = new Map(stocks)
   const taken = new Map()
   const unknownBy = new Map()
   const copy = (map) => new Map([...map].map(([key, list]) => [key, [...list]]))
   const ledgers = fleets.map((fleet, index) => {
-    const ledger = fuelLedger({ ...fleet, sites, reserves, version, target, stocks: current, ahead: { taken: copy(taken), unknown: copy(unknownBy) }, netted: fleets.length > 1 })
+    const ledger = fuelLedger({ ...fleet, sites, reserves, target, stocks: current, ahead: { taken: copy(taken), unknown: copy(unknownBy) }, netted: fleets.length > 1 })
 
     new Set([...ledger.drawn.keys(), ...ledger.tainted]).forEach((key) => pushed(taken, key, { fleet: fleet.name, litres: ledger.tainted.includes(key) ? null : ledger.drawn.get(key) }))
     ledger.tainted.forEach((key) => pushed(unknownBy, key, fleet.name))
@@ -823,7 +819,7 @@ export const netLedgers = (fleets, { stocks = new Map(), sites = null, reserves 
 }
 
 // The fuel sites a run that runs dry could stop at on its dry leg: the colonies and the stationary tanker fleets of the sites in `systems` (the SystemIDs the leg crosses) that would serve the fleet with the fuel it holds leaving the leg's start, at the levels the run left them, and that the fuel aboard reaches. `distanceOf({ kind, id, SystemID })` gives the kilometres from the leg's start to a site (null where no route reaches it); `options` as `fuelLedger` takes them. Returns [] for a run that does not run dry; else the sites nearest first (then colonies before fleets, then by ID), each { kind ('colony' or 'tankers'), id (PopulationID or FleetID), name, SystemID, km, litres (what the site would give) }, with `reach` the kilometres the ship that runs out first gets along the leg.
-export const fuelSiteCandidates = (ledger, { sites, reserves = null, version = null, systems, distanceOf }) => {
+export const fuelSiteCandidates = (ledger, { sites, reserves = null, systems, distanceOf }) => {
   if (!ledger || ledger.status !== 'range' || !sites) {
     return Object.assign([], { reach: null })
   }
@@ -833,7 +829,7 @@ export const fuelSiteCandidates = (ledger, { sites, reserves = null, version = n
   const reach = Math.min(...burning.map((row) => (row.departure / row.litres) * leg.km))
   const fuel = new Map(leg.ships.map((row) => [row.id, row.departure]))
   const wants = new Map(ledger.ships.filter((entry) => entry.tank).map((entry) => [entry.id, Math.max(0, entry.capacity - fuel.get(entry.id))]))
-  const context = { ships: ledger.ships, fuel, sites, reserves, version, gameTime: sites.gameTime, levels: levelsOf(ledger.stocksAfter), ahead: EMPTY_AHEAD, ownFleetId: ledger.fleetId }
+  const context = { ships: ledger.ships, fuel, sites, reserves, gameTime: sites.gameTime, levels: levelsOf(ledger.stocksAfter), ahead: EMPTY_AHEAD, ownFleetId: ledger.fleetId }
   const crossed = new Set(systems)
   const colonies = sites.colonies.filter((colony) => crossed.has(colony.SystemID)).map((colony) => ({ kind: 'colony', id: colony.PopulationID, name: colony.PopName, SystemID: colony.SystemID, stop: { name: colony.PopName, PopulationID: colony.PopulationID, SystemID: colony.SystemID }, key: colonyKey(colony.PopulationID) }))
   const fleets = sites.fleets.filter((fleet) => fleet.FleetID !== ledger.fleetId && crossed.has(fleet.SystemID)).map((fleet) => ({ kind: 'tankers', id: fleet.FleetID, name: fleet.FleetName, SystemID: fleet.SystemID, stop: { name: fleet.FleetName, FleetID: fleet.FleetID, SystemID: fleet.SystemID }, key: `fleet:${fleet.FleetID}` }))
@@ -919,26 +915,21 @@ export const ledgerNote = (ledger, { litres = String, hours = String, ordinal = 
   return served.map((stop) => `Refuels at ${stop.stop.name}: ${litres(stop.receivedTotal)}${isNumber(stop.hours) ? ` over ${stop.bound === 'at-least' ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${hours(stop.hours)}` : ''}`).join('; ')
 }
 
-// The colonies of the race with what a service there needs, the stationary tanker fleets and the race's refuelling rates, for `serviceAt`: { gameTime, rates: { MaxRefuellingRate, UnderwayReplenishmentRate }, colonies: [{ PopulationID, PopName, SystemID, SystemBodyID, Population, FuelStockpile, FuelProdStatus, RefuellingPoints, Refineries }], fleets: [{ FleetID, FleetName, SystemID, OrbitBodyID, Xcor, Ycor, LastMoveTime, FirstOrderStationary, ships }] }. Every colony of the race is listed, with `RefuellingPoints` the sum of the refuelling mass of its installations, so a colony without a point reads as one. A fleet is listed when one of its ships is a tanker, a ship with a refuelling rate, a transfer system or a harvester (the rows of `loadFuelDonors`, grouped); `FirstOrderStationary` is 1 for a fleet with no orders or a first order that is a stationary action, 0 for one that is not, null when the action's flag is not in the save. A column the save lacks reads as null. Throws when a read fails.
+// The colonies of the race with what a service there needs, the stationary tanker fleets and the race's refuelling rates, for `serviceAt`: { gameTime, rates: { MaxRefuellingRate, UnderwayReplenishmentRate }, colonies: [{ PopulationID, PopName, SystemID, SystemBodyID, Population, FuelStockpile, FuelProdStatus, RefuellingPoints, Refineries }], fleets: [{ FleetID, FleetName, SystemID, OrbitBodyID, Xcor, Ycor, LastMoveTime, FirstOrderStationary, ships }] }. Every colony of the race is listed, with `RefuellingPoints` the sum of the refuelling mass of its installations, so a colony without a point reads as one. A fleet is listed when one of its ships is a tanker, a ship with a refuelling rate, a transfer system or a harvester (the rows of `loadFuelDonors`, grouped); `FirstOrderStationary` is 1 for a fleet with no orders or a first order that is a stationary action, 0 for one that is not, null when the action's flag is not in the save. Throws when a read fails.
 export const loadFuelSites = async (database, { GameID, RaceID }) => {
-  const [populationColumns, fleetColumns, raceColumns] = await Promise.all([columnsOf(database, 'FCT_Population'), columnsOf(database, 'FCT_Fleet'), columnsOf(database, 'FCT_Race')])
-  const has = (columns, name) => columns.size === 0 || columns.has(name)
-  const population = (name) => (has(populationColumns, name) ? `FCT_Population.${name}` : 'null')
-  const fleetColumn = (name) => (has(fleetColumns, name) ? `FCT_Fleet.${name}` : 'null')
-  const race = (name) => (has(raceColumns, name) ? `FCT_Race.${name}` : 'null')
   const points = 'select coalesce(sum(DIM_PlanetaryInstallation.MassRefuelling * FCT_PopulationInstallations.Amount), 0) from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID and FCT_PopulationInstallations.GameID = FCT_Population.GameID'
   const refineries = `select ${capacitySum('1', 'DIM_PlanetaryInstallation.RefineryProductionValue > 0')} from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID and FCT_PopulationInstallations.GameID = FCT_Population.GameID`
   const [[games], [races], [colonies], donors] = await Promise.all([
     database.query(`select GameTime from FCT_Game where GameID = ${Number(GameID)}`),
-    database.query(`select ${race('MaxRefuellingRate')} as MaxRefuellingRate, ${race('UnderwayReplenishmentRate')} as UnderwayReplenishmentRate from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`),
-    database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, ${population('SystemBodyID')} as SystemBodyID, ${population('Population')} as Population, ${population('FuelStockpile')} as FuelStockpile, ${population('FuelProdStatus')} as FuelProdStatus, (${points}) as RefuellingPoints, (${refineries}) as Refineries from FCT_Population where FCT_Population.GameID = ${Number(GameID)} and FCT_Population.RaceID = ${Number(RaceID)} order by FCT_Population.PopulationID`),
+    database.query(`select FCT_Race.MaxRefuellingRate, FCT_Race.UnderwayReplenishmentRate from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`),
+    database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.SystemBodyID, FCT_Population.Population, FCT_Population.FuelStockpile, FCT_Population.FuelProdStatus, (${points}) as RefuellingPoints, (${refineries}) as Refineries from FCT_Population where FCT_Population.GameID = ${Number(GameID)} and FCT_Population.RaceID = ${Number(RaceID)} order by FCT_Population.PopulationID`),
     loadFuelDonors(database, { GameID, RaceID }),
   ])
   const byFleet = donors.reduce((total, ship) => total.set(ship.FleetID, [...(total.get(ship.FleetID) || []), ship]), new Map())
   const ids = [...byFleet.keys()]
   const orders = 'select FCT_MoveOrders.MoveOrderID from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = FCT_Fleet.GameID'
   const first = 'select DIM_MoveAction.StationaryAction from FCT_MoveOrders inner join DIM_MoveAction on DIM_MoveAction.MoveActionID = FCT_MoveOrders.MoveActionID where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = FCT_Fleet.GameID order by FCT_MoveOrders.MoveOrder, FCT_MoveOrders.MoveOrderID limit 1'
-  const [fleets] = ids.length ? await database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, ${fleetColumn('OrbitBodyID')} as OrbitBodyID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, ${fleetColumn('LastMoveTime')} as LastMoveTime, (select count(*) from (${orders})) as OrderCount, (${first}) as FirstAction from FCT_Fleet where FCT_Fleet.GameID = ${Number(GameID)} and FCT_Fleet.FleetID in (${ids.map(Number).join(', ')}) order by FCT_Fleet.FleetID`) : [[]]
+  const [fleets] = ids.length ? await database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.OrbitBodyID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.LastMoveTime, (select count(*) from (${orders})) as OrderCount, (${first}) as FirstAction from FCT_Fleet where FCT_Fleet.GameID = ${Number(GameID)} and FCT_Fleet.FleetID in (${ids.map(Number).join(', ')}) order by FCT_Fleet.FleetID`) : [[]]
 
   return Object.freeze({
     gameTime: games.length ? games[0].GameTime : null,

@@ -47,8 +47,9 @@ registerRule({
 const known = (value) => typeof value === 'number' && Number.isFinite(value)
 const whole = wholeCapacity
 
-// A Duranium or Gallicite deposit that does not meet the rule for certain but could: its amount or accessibility is not recorded, and what is recorded does not rule it out. The recorded part is tested at the best the unrecorded one allows.
-const couldQualify = (deposit) => !depositReadable(deposit) && qualifiesForCmc({ Amount: known(deposit.Amount) ? deposit.Amount : Infinity, Accessibility: known(deposit.Accessibility) ? deposit.Accessibility : 1 })
+// Match the candidate ranking: a negative amount or accessibility is no more usable for scoring than an unread figure. The other figure may still rule the deposit out.
+const readableFigure = (value) => known(value) && value >= 0
+const couldQualify = (deposit) => !depositReadable(deposit) && qualifiesForCmc({ Amount: readableFigure(deposit.Amount) ? deposit.Amount : Infinity, Accessibility: readableFigure(deposit.Accessibility) ? deposit.Accessibility : 1 })
 
 // Whether a body's star and the body itself are in reach of a civilian mining complex: the page marks a body in reach of its star (`cmcBodyInReach`) and its star in reach (`cmcStarInReach`).
 const reachOf = (body) => !!body.cmcInReach && !!body.cmcStarInReach

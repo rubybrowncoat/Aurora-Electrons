@@ -7,8 +7,6 @@ import { MINING_BONUS } from './mining-data'
 import { combine, ofRule, registerRule, unavailable } from './provenance'
 
 const VERSIONS = ['3.3.x']
-const NONE = new Set()
-
 // DIM_ComponentType: Orbital Mining Module and Ordnance Factory Module.
 export const ORBITAL_MINING_MODULE = 38
 export const ORDNANCE_FACTORY_MODULE = 72
@@ -63,19 +61,18 @@ export const classOrdnance = ({ stored, mounted = null, rate }) => {
 
 export const NO_ORBITAL_ORDNANCE = Object.freeze({ mineRate: null, colonies: Object.freeze({}) })
 
-// What the orbital term of the race's colonies is made of, as `{ mineRate, colonies: { [PopulationID]: { ships } } }`: the race's mine production and, for each colony of the race, the ships mounting Orbital Mining Modules in the fleets the game counts for it (colonization.js `fleetCountsForColony`: a fleet of the race within one unit of the colony's body on both axes, assigned to the colony or to none): { ShipID, FleetID, ParentCommandID, FleetSystemID, modules (undamaged, null while the damage is not stored), crew (the share of the class crew aboard, null while unknown), captain (the Mining bonus, 1 without a captain, null while unknown), captained, unplaced (the save gives no place for the fleet or the colony's body, so the fleet may or may not be at the colony), contested (the fleet has no colony and lies within one unit of more than one colony of the race, so the game gives it to whichever asks first, which a save does not record) }. The Mining bonus of a lookup row the save does not confirm (`blocked` holds the bonus ID) leaves every captain unknown. A colony with no such ship is not in the map.
-export const loadOrbitalOrdnance = async (database, { GameID, RaceID, blocked = NONE }) => {
+// What the orbital term of the race's colonies is made of, as `{ mineRate, colonies: { [PopulationID]: { ships } } }`: the race's mine production and, for each colony of the race, the ships mounting Orbital Mining Modules in the fleets the game counts for it (colonization.js `fleetCountsForColony`: a fleet of the race within one unit of the colony's body on both axes, assigned to the colony or to none): { ShipID, FleetID, ParentCommandID, FleetSystemID, modules (undamaged, null while the damage is not stored), crew (the share of the class crew aboard, null while unknown), captain (the Mining bonus, 1 without a captain, null while unknown), captained, unplaced (the save gives no place for the fleet or the colony's body, so the fleet may or may not be at the colony), contested (the fleet has no colony and lies within one unit of more than one colony of the race, so the game gives it to whichever asks first, which a save does not record) }. A colony with no such ship is not in the map.
+export const loadOrbitalOrdnance = async (database, { GameID, RaceID }) => {
   const [[race]] = await database.query(`select FCT_Race.MineProduction from FCT_Race where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
   const [places] = await database.query(`select FCT_Population.PopulationID, FCT_Population.RaceID, FCT_Population.SystemBodyID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor from FCT_Population left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`)
-  const withheld = blocked.has(MINING_BONUS)
-  const bonusTable = withheld ? 'select null as CommandID, null as BonusValue, null as Rows, null as Known where 0' : `select FCT_Commander.CommandID, max(FCT_CommanderBonuses.BonusValue) as BonusValue, count(*) as Rows, count(FCT_CommanderBonuses.BonusValue) as Known from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType = 1 and FCT_CommanderBonuses.BonusID = ${MINING_BONUS} group by FCT_Commander.CommandID`
-  const [lines] = await database.query(`with VIR_Captains as materialized (${bonusTable}) select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Fleet.RaceID as FleetRaceID, FCT_Fleet.AssignedPopulationID, exists (select 1 from FCT_Population as VIR_Assigned where VIR_Assigned.PopulationID = FCT_Fleet.AssignedPopulationID) as AssignedExists, FCT_Fleet.OrbitBodyID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.ParentCommandID, FCT_Fleet.SystemID as FleetSystemID, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, FCT_ClassComponent.NumComponent as Designed, (select FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID order by FCT_DamagedComponent.rowid limit 1) as Damaged, (select count(*) from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID) as DamageRows, VIR_Captains.BonusValue as CaptainBonus, VIR_Captains.Rows as CaptainRows, VIR_Captains.Known as CaptainKnown, ${withheld ? 1 : 0} as BonusWithheld from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID and FCT_ClassComponent.GameID = FCT_Ship.GameID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID = ${ORBITAL_MINING_MODULE} inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join VIR_Captains on VIR_Captains.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${GameID}`)
+  const bonusTable = `select FCT_Commander.CommandID, max(FCT_CommanderBonuses.BonusValue) as BonusValue, count(*) as Rows, count(FCT_CommanderBonuses.BonusValue) as Known from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType = 1 and FCT_CommanderBonuses.BonusID = ${MINING_BONUS} group by FCT_Commander.CommandID`
+  const [lines] = await database.query(`with VIR_Captains as materialized (${bonusTable}) select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Fleet.RaceID as FleetRaceID, FCT_Fleet.AssignedPopulationID, exists (select 1 from FCT_Population as VIR_Assigned where VIR_Assigned.PopulationID = FCT_Fleet.AssignedPopulationID) as AssignedExists, FCT_Fleet.OrbitBodyID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.ParentCommandID, FCT_Fleet.SystemID as FleetSystemID, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, FCT_ClassComponent.NumComponent as Designed, (select FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID order by FCT_DamagedComponent.rowid limit 1) as Damaged, (select count(*) from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID) as DamageRows, VIR_Captains.BonusValue as CaptainBonus, VIR_Captains.Rows as CaptainRows, VIR_Captains.Known as CaptainKnown from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID and FCT_ClassComponent.GameID = FCT_Ship.GameID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID = ${ORBITAL_MINING_MODULE} inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join VIR_Captains on VIR_Captains.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${GameID}`)
   const ships = new Map()
   const fleets = new Map()
 
   // A ship with two lines of the module adds the lines, as the game adds its class components.
   lines.forEach((row) => {
-    const ship = ships.get(row.ShipID) || { ShipID: row.ShipID, FleetID: row.FleetID, ParentCommandID: row.ParentCommandID, FleetSystemID: row.FleetSystemID, crew: crewFraction({ CurrentCrew: row.CurrentCrew, ClassCrew: row.ClassCrew }), captain: row.BonusWithheld ? null : bonusOf(row.CaptainBonus, row.CaptainRows, row.CaptainKnown), captained: isNumber(row.CaptainRows) && row.CaptainRows > 0, modules: 0 }
+    const ship = ships.get(row.ShipID) || { ShipID: row.ShipID, FleetID: row.FleetID, ParentCommandID: row.ParentCommandID, FleetSystemID: row.FleetSystemID, crew: crewFraction({ CurrentCrew: row.CurrentCrew, ClassCrew: row.ClassCrew }), captain: bonusOf(row.CaptainBonus, row.CaptainRows, row.CaptainKnown), captained: isNumber(row.CaptainRows) && row.CaptainRows > 0, modules: 0 }
     const damageKnown = row.DamageRows === 0 || isNumber(row.Damaged)
 
     ship.modules = ship.modules === null || !isNumber(row.Designed) || !damageKnown ? null : ship.modules + Math.max(0, row.Designed - (row.DamageRows > 0 ? row.Damaged : 0))
@@ -113,19 +110,14 @@ export const loadOrbitalOrdnance = async (database, { GameID, RaceID, blocked = 
 
 // The orbital term of one colony's ordnance capacity (BP/yr), a result of 'production.orbitalOrdnance': `source`, the colony's `{ ships }` of `loadOrbitalOrdnance` (undefined for a colony no fleet counts for, which adds 0), `mineRate` the race's mine production and `admins` the race's naval admin commands for the Production bonus at the Industrial share (`loadNavalAdmins`). The ships of one fleet add up first, then take the Production bonus of the fleet's naval admin chain at the system the fleet is in; a chain the save does not settle leaves the term unavailable, and so does a ship that may add (modules other than 0) and whose fleet's place is not given or whose fleet the game may give to another colony of the race.
 export const orbitalOrdnanceTerm = ({ source, mineRate, admins = {} }) => {
-  if (!source || source.ships.length === 0) {
-    return ofRule({ rule: 'production.orbitalOrdnance', value: 0, inputs: { present: ['no ship with orbital mining modules is at the colony for it to count'] } })
-  }
-
   const missing = []
-
-  if (!isNumber(mineRate)) {
-    missing.push('the race\'s mine production')
-  }
-
   const fleets = new Map()
 
-  source.ships.forEach((ship) => {
+  source?.ships.forEach((ship) => {
+    if (ship.modules === 0) {
+      return
+    }
+
     const fleet = fleets.get(ship.FleetID) || { system: ship.FleetSystemID, command: ship.ParentCommandID, output: 0 }
     const known = [ship.modules, ship.crew, ship.captain].every(isNumber)
 
@@ -141,17 +133,23 @@ export const orbitalOrdnanceTerm = ({ source, mineRate, admins = {} }) => {
       missing.push('the captain\'s Mining bonus of a ship with orbital mining modules')
     }
 
-    if (ship.modules !== 0 && ship.unplaced) {
+    if (ship.unplaced) {
       missing.push('where a fleet with orbital mining modules is (the save gives no position for the fleet or the colony\'s body, and no body the fleet orbits)')
     }
 
-    if (ship.modules !== 0 && ship.contested) {
+    if (ship.contested) {
       missing.push('which colony of the race an unassigned fleet with orbital mining modules goes to: it is within one unit of more than one, and the game gives it to the first that asks')
     }
 
     fleet.output = fleet.output === null || !known ? null : fleet.output + ship.modules * ship.crew * ship.captain
     fleets.set(ship.FleetID, fleet)
   })
+
+  if (!fleets.size) {
+    return ofRule({ rule: 'production.orbitalOrdnance', value: 0, inputs: { present: ['no undamaged orbital mining modules to count'] } })
+  } else if (!isNumber(mineRate)) {
+    missing.push('the race\'s mine production')
+  }
 
   let output = 0
 

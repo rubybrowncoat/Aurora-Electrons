@@ -171,8 +171,8 @@ const FAULTS = [
   { name: 'a wreck of another race with no alias falls back to its real class', change: then(swap(GATE, UNGATED), swap('wreck.AlienClassName ||', 'wreck.AlienClassName || wreck.OwnClassName ||')), fails: ['names'] },
   { name: 'a wreck of the race is named by an alias', change: swap('wreck.OwnClassName ||', 'wreck.AlienClassName ||'), fails: ['names'] },
   { name: 'the alias is read from the intelligence of another race', change: swap('FCT_AlienClass.ViewRaceID = ${RaceID}', 'FCT_AlienClass.ViewRaceID != ${RaceID}'), fails: ['names'] },
-  { name: 'a wreck of another race is marked as the race\'s', change: swap('design: isKnownNumber(wreck.Owned) ? (wreck.Owned ?', 'design: isKnownNumber(wreck.Owned) ? (true ?'), fails: ['names'] },
-  { name: 'a wreck of the race is not marked as the race\'s', change: swap('design: isKnownNumber(wreck.Owned) ? (wreck.Owned ?', 'design: isKnownNumber(wreck.Owned) ? (false ?'), fails: ['names'] },
+  { name: 'a wreck of another race is marked as the race\'s', change: swap('design: wreck.Owned ?', 'design: true ?'), fails: ['names'] },
+  { name: 'a wreck of the race is not marked as the race\'s', change: swap('design: wreck.Owned ?', 'design: false ?'), fails: ['names'] },
   { name: 'the wrecks leave out the Lagrange point they are tied to', change: swap('FCT_Wrecks.OrbitLagrangeID, ', ''), fails: ['anchored'] },
   { name: 'the life pods leave out the Lagrange point they are tied to', change: swap('FCT_Lifepods.OrbitLagrangeID, ', ''), fails: ['anchored'] },
 ]

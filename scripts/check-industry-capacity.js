@@ -30,7 +30,8 @@ const withIndustrialDatabase = async (runCase) => {
       create table FCT_GroundUnitTraining (PopulationID integer, GameID integer, RaceID integer, TaskPercentage real);
       create table FCT_GroundUnitTrainingQueue (PopulationID integer, GameID integer);
       create table FCT_ResearchProject (PopulationID integer, RaceID integer, Facilities real);
-      create table FCT_Shipyard (PopulationID integer, RaceID integer, ShipyardID integer, Slipways real);
+      create table FCT_Shipyard (PopulationID integer, RaceID integer, ShipyardID integer, Slipways real, GameID integer, ShipyardName text, BuildClassID integer, Capacity real);
+      create table FCT_ShipClass (ShipClassID integer, GameID integer, RaceID integer, ClassName text, Obsolete integer);
       create table FCT_ShipyardTask (ShipyardID integer);
       create table FCT_SystemBody (SystemBodyID integer, PlanetNumber integer, OrbitNumber integer, BodyClass integer, StarID integer);
       create table FCT_SystemBodyName (SystemBodyID integer, RaceID integer, Name text);
@@ -38,7 +39,7 @@ const withIndustrialDatabase = async (runCase) => {
       create table FCT_Star (StarID integer, ComponentNumber integer);
       insert into DIM_PlanetaryInstallation values (1,1,0,0,0,0),(2,0.5,0,0,0,0),(3,0,1,0,0,0),(4,0,0,1,0,0),(17,0,0,0,7,0),(18,0,0,0,99,0);
       insert into FCT_Population values ${Array.from({ length: 9 }, (_, index) => `(${index + 1},1,1,'Colony ${index + 1}',10,0.5,1,1)`).join(',')};
-      insert into FCT_PopulationInstallations values (1,1,0.9,1),(1,17,0.9,1),(2,1,1.5,1),(2,17,1.5,1),(3,2,1.5,1),(4,18,10,1),(5,17,null,1),(6,17,0,1),(7,3,1.5,1),(8,4,0.9,1),(9,4,1.5,1);
+      insert into FCT_PopulationInstallations values (1,1,0.9,1),(1,17,0.9,1),(2,1,1.5,1),(2,17,1.5,1),(3,2,1.5,1),(4,18,10,1),(6,17,0,1),(7,3,1.5,1),(8,4,0.9,1),(9,4,1.5,1);
     `)
     return await runCase({ query }, exec)
   } finally {
@@ -81,9 +82,19 @@ const CASES = [
     assert.deepEqual((await read('free-ordnance-capacity')).map((row) => row.id), ['colony:7'])
     assert.deepEqual((await read('free-fighter-capacity')).map((row) => row.id), ['colony:9'])
     const training = await read('idle-ground-training')
-    assert.deepEqual(training.map((row) => row.id).sort(), ['colony:2', 'colony:5'])
+    assert.deepEqual(training.map((row) => row.id).sort(), ['colony:2'])
     assert.equal(training.find((row) => row.id === 'colony:2').cells.staffed, '0.5')
-    assert.ok(training.find((row) => row.id === 'colony:5').unevaluated)
+  })],
+  ['obsolete-build-class', async (m) => withIndustrialDatabase(async (database, exec) => {
+    await exec(`
+      insert into FCT_ShipClass values (1,1,2,'Retired',1),(2,1,1,'Current',0),(998,2,1,'Other Game',0);
+      insert into FCT_Shipyard values (1,1,1,1,1,'Untooled',0,100),(1,1,2,1,1,'Current',2,100),(1,1,3,1,1,'Retired',1,200),(1,1,4,1,1,'Unresolved',999,100),(1,1,5,1,1,'Foreign game',998,50);
+    `)
+    const rows = await m['utilities/warnings/industry'].checks.find((check) => check.key === 'obsolete-shipyards').read({ database, GameID: 1, RaceID: 1, count: String })
+    assert.deepEqual(rows.map((row) => row.id), ['shipyard:3', 'shipyard:4', 'shipyard:5'], 'untooled and current designs do not warn')
+    assert.equal(rows[0].unevaluated, undefined, 'an obsolete class of another race in the game still resolves')
+    assert.deepEqual(rows.slice(1).map((row) => row.unevaluated?.status), ['unavailable', 'unavailable'], 'an absent class and a class from another game have no obsolete verdict')
+    assert.deepEqual(rows.slice(1).map((row) => row.cells.class.result?.status), ['unavailable', 'unavailable'], 'neither unresolved class is presented as an untooled yard')
   })],
   ['decimal-factory-queries', async (m) => withIndustrialDatabase(async (database, exec) => {
     await exec(`
@@ -92,15 +103,15 @@ const CASES = [
       delete from DIM_PlanetaryInstallation;
       insert into DIM_PlanetaryInstallation values (1,1,1,1,0,0),(2,0.5,0.5,0.5,0,0),(3,0.9999999999999999,0.9999999999999999,0.9999999999999999,0,0),(4,null,null,null,0,0),${Array.from({ length: 10 }, (_, index) => `(${index + 20},1,1,1,0,0)`).join(',')};
       insert into FCT_Population values ${Array.from({ length: 19 }, (_, index) => `(${index + 1},1,1,'Colony ${index + 1}',10,1,1,1)`).join(',')};
-      insert into FCT_PopulationInstallations values (1,1,0.9999999999999999,1),(2,1,0.9,1),(3,1,1,1),(4,1,1.5,1),(5,3,1,1),${Array.from({ length: 10 }, (_, index) => `(6,${index + 20},0.1,1)`).join(',')},(7,1,null,1),(8,4,1,1),(9,1,1,1),(9,4,1,1),(10,1,1,1),(10,2,null,1),(11,1,1,1),(12,1,1,1),(13,1,1,1),(14,1,1,1),(15,1,1,1),(16,1,1,1),(17,4,1,1),(18,999,1,1),(19,2,1.5,1);
+      insert into FCT_PopulationInstallations values (1,1,0.9999999999999999,1),(2,1,0.9,1),(3,1,1,1),(4,1,1.5,1),(5,3,1,1),${Array.from({ length: 10 }, (_, index) => `(6,${index + 20},0.1,1)`).join(',')},(8,4,1,1),(9,1,1,1),(9,4,1,1),(14,1,1,1),(15,1,1,1),(16,1,1,1),(17,999,1,1),(18,999,1,1),(19,2,1.5,1);
     `)
     for (const [key, type] of [['free-construction-capacity', 0], ['free-ordnance-capacity', 1], ['free-fighter-capacity', 2]]) {
       await exec(`
         delete from FCT_IndustrialProjects;
-        insert into FCT_IndustrialProjects (ProjectID,GameID,RaceID,PopulationID,Queue,ProductionType,Percentage) values (11,1,1,11,0,${type},null),(12,1,1,12,null,${type},50),(13,1,1,13,0,null,50),(14,1,1,14,0,${type},100),(15,1,1,15,0,${type},99.99997),(16,1,1,16,0,${type},99.9999),(17,1,1,17,0,${type},100);
+        insert into FCT_IndustrialProjects (ProjectID,GameID,RaceID,PopulationID,Queue,ProductionType,Percentage) values (14,1,1,14,0,${type},100),(15,1,1,15,0,${type},99.99997),(16,1,1,16,0,${type},99.9999),(17,1,1,17,0,${type},100);
       `)
       const rows = await m['utilities/warnings/industry'].checks.find((check) => check.key === key).read({ database, GameID: 1, RaceID: 1, count: String })
-      const ids = [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, ...(type === 0 ? [] : [15]), 16, 18]
+      const ids = [1, 3, 4, 5, 6, 8, 9, ...(type === 0 ? [] : [15]), 16, 18]
       assert.deepEqual(rows.map((row) => row.id), ids.map((id) => `colony:${id}`), key)
       for (const id of [1, 3, 4, 5, 6, 16]) {
         const row = rows.find((row) => row.id === `colony:${id}`)
@@ -108,17 +119,14 @@ const CASES = [
         assert.ok(!row.unevaluated, `${key}: known capacity at colony ${id}`)
       }
       assert.equal(rows.find((row) => row.id === 'colony:1').cells.free, '100%')
-      for (const id of [7, 8, 18]) {
+      for (const id of [8, 18]) {
         const row = rows.find((row) => row.id === `colony:${id}`)
-        assert.ok(row.unevaluated, `${key}: unread count at colony ${id}`)
-        assert.ok(row.cells.installations.result, `${key}: unread count is not zero at colony ${id}`)
+        assert.equal(row.unevaluated?.status, 'unavailable', `${key}: unread count at colony ${id}`)
+        assert.equal(row.cells.installations.result?.status, 'unavailable', `${key}: unread count is not zero at colony ${id}`)
       }
-      for (const id of [9, 10]) {
-        const row = rows.find((row) => row.id === `colony:${id}`)
-        assert.ok(!row.unevaluated, `${key}: known subtotal proves productive presence at colony ${id}`)
-        assert.ok(row.cells.installations.result, `${key}: productive presence does not fill a count gap at colony ${id}`)
-      }
-      for (const id of [11, 12, 13]) assert.ok(rows.find((row) => row.id === `colony:${id}`).unevaluated, `${key}: unread project input at colony ${id}`)
+      const partial = rows.find((row) => row.id === 'colony:9')
+      assert.ok(!partial.unevaluated, `${key}: the known subtotal proves productive presence`)
+      assert.ok(partial.cells.installations.result, `${key}: the unknown weight still leaves the total open`)
     }
   })],
   ['decimal-training-query', async (m) => withIndustrialDatabase(async (database, exec) => {
@@ -126,14 +134,12 @@ const CASES = [
       delete from FCT_PopulationInstallations;
       delete from FCT_Population;
       insert into FCT_Population values ${Array.from({ length: 12 }, (_, index) => `(${index + 1},1,1,'Colony ${index + 1}',10,1,1,1)`).join(',')};
-      insert into FCT_PopulationInstallations values (1,17,0.9999999999999999,1),(2,17,0.9,1),(3,17,1,1),(4,17,1.5,1),(5,17,null,1),(6,17,1,1),(7,17,1,1),(8,17,1,1),(9,17,1,1),(10,null,1,1),(11,17,1,1),(12,17,1,1);
+      insert into FCT_PopulationInstallations values (1,17,0.9999999999999999,1),(2,17,0.9,1),(3,17,1,1),(4,17,1.5,1),(6,17,1,1),(11,17,1,1),(12,17,1,1);
       update FCT_Population set Population = 0 where PopulationID = 6;
-      update FCT_Population set Efficiency = null where PopulationID = 7;
-      update FCT_Population set Population = null where PopulationID = 9;
-      insert into FCT_GroundUnitTraining values (8,1,1,null),(11,1,1,100),(12,1,1,50);
+      insert into FCT_GroundUnitTraining values (11,1,1,100),(12,1,1,50);
     `)
     const rows = await m['utilities/warnings/industry'].checks.find((check) => check.key === 'idle-ground-training').read({ database, GameID: 1, RaceID: 1, count: String })
-    assert.deepEqual(rows.map((row) => row.id).sort(), [1, 3, 4, 5, 7, 8, 9, 10, 12].map((id) => `colony:${id}`).sort())
+    assert.deepEqual(rows.map((row) => row.id).sort(), [1, 3, 4, 12].map((id) => `colony:${id}`).sort())
     for (const id of [1, 3, 4]) {
       const row = rows.find((row) => row.id === `colony:${id}`)
       assert.equal(row.cells.staffed, '1')
@@ -144,8 +150,6 @@ const CASES = [
     assert.equal(rows.find((row) => row.id === 'colony:1').cells.installed, '0.9999999999999999')
     assert.equal(rows.find((row) => row.id === 'colony:4').cells.installed, '1.5')
     assert.equal(rows.find((row) => row.id === 'colony:12').cells.idle, '0.5')
-    for (const id of [5, 7, 8, 9, 10]) assert.ok(rows.find((row) => row.id === `colony:${id}`).unevaluated, `unread training input at colony ${id}`)
-    assert.ok(rows.find((row) => row.id === 'colony:5').cells.staffed.result)
   })],
   ['effective-training', (m) => {
     const production = m['utilities/production']

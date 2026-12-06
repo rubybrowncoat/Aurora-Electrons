@@ -250,7 +250,7 @@ const enumerate = (m, fields, scenario, tech, _reference = null, extra = {}) => 
     item.figures = { size: valueOf(m, totals.size), cost: valueOf(m, totals.cost), speed: valueOf(m, figures.speed), maxRange: valueOf(m, figures.maxRange), damage, costPerWarhead: item.carried > 0 ? valueOf(m, totals.cost) / item.carried : null }
 
     if (item.admitted) {
-      item.figures.hitChance = m.hit.hitScenario({ missile: { key: 'x', name: 'x', kind: 'candidate', speed: item.figures.speed, atg: values.terminal, eccm: values.eccm, warheads: Math.max(1, item.carried), shipDecoy: false, obsolete: false, secondStageId: 0, secondStages: 0 }, targetSpeed: scenario.targetSpeed, jammer: scenario.jammer, modifier: scenario.modifier, version: null }).capped.value
+      item.figures.hitChance = m.hit.hitScenario({ missile: { key: 'x', name: 'x', kind: 'candidate', speed: item.figures.speed, atg: values.terminal, eccm: values.eccm, warheads: Math.max(1, item.carried), shipDecoy: false, obsolete: false, secondStageId: 0, secondStages: 0 }, targetSpeed: scenario.targetSpeed, jammer: scenario.jammer, modifier: scenario.modifier }).capped.value
     }
   }
 
@@ -968,7 +968,7 @@ const designs = () => ({ fixture: fixtureOf(STOCK), obsolete: {}, excluded: 0 })
 // The baseline of the stock fixture, its draft and the search request around it.
 const reoptimise = (m, over = {}) => {
   const { fixture } = designs()
-  const context = m.md.designerContext({ fixture, resolution: resolutionOf(m, fixture, STOCK.race), version: null, obsolete: {} })
+  const context = m.md.designerContext({ fixture, resolution: resolutionOf(m, fixture, STOCK.race), obsolete: {} })
   const spec = { baselineId: ORDINARY, alternatives: [], scenario: SCENARIO }
   const baseline = m.md.compareDesigns(context, spec).columns[0]
   const seeded = m.md.seedAlternative(context, ORDINARY)
@@ -1302,7 +1302,7 @@ const pageStatements = async (mutate, m) => {
   const options = await loadPage(PAGE, { stubs: STUBS, mutate, modules: { 'mixins/persisted-view': FIELDS_STUB } })
   const stored = globalThis.__missileOptimiserFields
   const { fixture } = designs()
-  const page = (data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 138, RaceID: STOCK.race, data: { designs: designs(), techResolution: resolutionOf(m, fixture, STOCK.race), formulaVersion: null, baselineId: ORDINARY, alternatives: [], hitTargetSpeed: '2000', hitJammer: '0', hitModifier: '1', pd: '0', ...data } })
+  const page = (data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 138, RaceID: STOCK.race, data: { designs: designs(), techResolution: resolutionOf(m, fixture, STOCK.race), baselineId: ORDINARY, alternatives: [], hitTargetSpeed: '2000', hitJammer: '0', hitModifier: '1', pd: '0', ...data } })
   const around = reoptimise(m)
   const ready = (data = {}) => page({ optimiserFields: around.fields, ...data })
   const clipboard = async (test) => {

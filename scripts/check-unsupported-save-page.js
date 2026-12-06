@@ -26,7 +26,7 @@ const pageLoading = require('./page-loading')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
-// The refusal test: a recorded save from before the line, which the page must refuse, and the fixture, which it must accept.
+// One save from before the supported line, and an admitted fixture missing a marker that Finances does not read.
 const SAVE_271 = 'saves/AuroraDB_271_skoormit_saved.db'
 const SAVE_310 = FIXTURE.file
 // The game and race each copy lists: the save from before 3.0's own, and the 3.1 fixture's, whose race is the one the picker settles.
@@ -50,10 +50,10 @@ const LINE_COLUMNS = [
   'FCT_Race.NoResearchProjects',
   'FCT_Population.AlienArtifacts',
 ]
-// The copies served, in the order they are read: the save from before 3.0 as it is (refused as a save from before 3.0), the 3.1 fixture as it is.
+// Copies served in order: the older save as it is, then the fixture without one line marker.
 const SCENES = [
   { key: 'refused', what: 'the save from before 3.0', source: SAVE_271, statements: [] },
-  { key: 'accepted', what: 'the 3.1 save as it is', source: SAVE_310, statements: [] },
+  { key: 'accepted', what: 'the save with six line markers', source: SAVE_310, statements: ['alter table FCT_Population rename column AlienArtifacts to OmittedMarker', `update FCT_Race set ShippingLineTax = 0.25, NPR = 0 where GameID = ${FIXTURE.gameId} and RaceID = ${FIXTURE.raceId}`] },
 ]
 const DETAIL = process.argv.includes('--detail')
 
@@ -65,7 +65,7 @@ const short = (value) => {
 
 // ---------- what each copy holds, in SQL written here ----------
 
-const all = (raw, sql) => new Promise((resolve, reject) => raw.all(sql, (error, rows) => (error ? reject(error) : resolve(rows))))
+const all = (raw, sql, params = []) => new Promise((resolve, reject) => raw.all(sql, params, (error, rows) => (error ? reject(error) : resolve(rows))))
 
 // A copy of `source` in a folder of its own, with `statements` run on it.
 const saveCopy = async (prefix, source, statements) => {
@@ -89,8 +89,8 @@ const saveCopy = async (prefix, source, statements) => {
   return { folder, file }
 }
 
-// What the copy is: whether it has FCT_Game, which of the seven columns it lacks, the reason SQL gives for refusing it (null when it is not refused: a save with FCT_Game that lacks fewer than all seven) and the games it lists.
-const truthOf = async (file) => {
+// Read the save's line markers and, on the older fixture, the selection to use when testing a route left open.
+const truthOf = async (file, names) => {
   const raw = await new Promise((resolve, reject) => {
     const database = new sqlite3.Database(file, sqlite3.OPEN_READONLY, (error) => (error ? reject(error) : resolve(database)))
   })
@@ -110,7 +110,13 @@ const truthOf = async (file) => {
 
     const games = hasGame ? await all(raw, 'select GameID as id, GameName as name from FCT_Game') : []
 
-    return { hasGame, absent, reason: !hasGame ? 'not-aurora' : absent.length === LINE_COLUMNS.length ? 'pre-3.0' : null, games }
+    const reason = !hasGame ? 'not-aurora' : absent.length === LINE_COLUMNS.length ? 'pre-3.0' : null
+    const [row] = reason === 'pre-3.0' ? await all(raw, 'select FCT_Game.GameID, GameTime, StartYear, FCT_Race.RaceID, NPR, SpecialNPRID from FCT_Game join FCT_Race on FCT_Race.GameID = FCT_Game.GameID where GameName = ? and RaceTitle = ?', [names.game, names.race]) : []
+    const selection = row ? { game: { GameID: row.GameID, GameTime: row.GameTime, StartYear: row.StartYear, CivilianShippingLinesActive: null }, race: { RaceID: row.RaceID, NPR: Boolean(row.NPR), SpecialNPRID: row.SpecialNPRID } } : null
+
+    const [tariff] = reason === null ? await all(raw, 'select ShippingLineTax as tax, NPR as npr from FCT_Race where GameID = ? and RaceID = ?', [FIXTURE.gameId, FIXTURE.raceId]) : []
+
+    return { hasGame, absent, reason, games, selection, tariff }
   } finally {
     raw.close()
   }
@@ -127,6 +133,11 @@ const readScreen = () => {
     return element ? { visible: visible(element), disabled: element.matches(':disabled') } : { visible: false, disabled: true }
   }
   const release = document.querySelector('[data-unsupported-release]')
+  const payout = (selector) => {
+    const element = document.querySelector(selector)
+
+    return element && visible(element) ? { value: Number(visibleText(element)), estimated: Boolean(element.parentElement.querySelector('.provenance-mark--estimated')) } : null
+  }
 
   return {
     path: window.$app.$route.path,
@@ -138,6 +149,9 @@ const readScreen = () => {
     columns: hooked(document.body, 'data-unsupported-column'),
     retry: button('[data-unsupported-retry]'),
     savePanel: button('[data-save-choose]'),
+    gamePicker: Boolean(document.querySelector('.game-picker')),
+    fare: payout('[data-civilian-fare]'),
+    receipt: payout('[data-civilian-receipt]'),
     games: [...document.querySelectorAll('.game-picker .empire-list__game')].map((element) => {
       const key = element.parentElement.__vue__?._vnode?.children?.find((node) => node.elm === element)?.key
 
@@ -148,14 +162,17 @@ const readScreen = () => {
   }
 }
 
-// Count requests that ask the database for the save's schema, so the retry control can prove that it started a fresh read.
+// Observe the line check and whether the app goes on to read empire data.
 const track = (page) => {
-  const state = { schemaReads: 0 }
+  const state = { schemaReads: 0, empireReads: 0 }
   const isDatabaseCall = (request) => request.url().includes('/__aurora-db/') && !new URL(request.url()).pathname.endsWith('/stat')
 
   page.on('request', (request) => {
-    if (isDatabaseCall(request) && /pragma_table_xinfo/.test(request.postData() || '')) {
-      state.schemaReads++
+    if (isDatabaseCall(request)) {
+      const body = request.postData() || ''
+
+      if (body.includes('pragma_table_xinfo')) state.schemaReads++
+      if (body.includes('VIR_Capital.PopName')) state.empireReads++
     }
   })
 
@@ -233,19 +250,28 @@ const observeScene = (browser, url, scene, t) => observe(browser, async ({ page,
   await installScreen(page)
   step('waiting for the check of the save')
   await page.waitForFunction(() => Boolean(window.$app && window.$app.$store && window.$app.$store.getters.database) && window.$app.$store.getters['capabilities/line'] !== null, null, { timeout: TIMEOUT })
+  if (scene.truth.reason === null) {
+    await page.waitForFunction(() => window.$app.$store.state.empires.games.length > 0, null, { timeout: TIMEOUT })
+  }
+
   await settledPage(page)
 
   const seen = { home: await read(page, t) }
 
-  // Click the actual picker entry when it is available; refusals are reached as with a race already open when the save was replaced.
-  const pick = await page.evaluate(({ game, race }) => {
-    const found = window.$app.$store.state.empires.games.find((entry) => entry.GameName === game)
-    const index = found.Races.findIndex((entry) => entry.RaceTitle === race)
+  let pick
 
-    return { game: found.GameID, race: found.Races[Math.max(0, index)].RaceID, index: Math.max(0, index) }
-  }, scene.names)
+  if (scene.truth.reason === null) {
+    pick = await page.evaluate(({ game, race }) => {
+      const found = window.$app.$store.state.empires.games.find((entry) => entry.GameName === game)
+      const index = found?.Races.findIndex((entry) => entry.RaceTitle === race)
 
-  if (seen.home.games.some((entry) => entry.on)) {
+      return index >= 0 ? { game: found.GameID, race: found.Races[index].RaceID, index } : null
+    }, scene.names)
+
+    if (!pick) {
+      throw new HarnessError('the accepted fixture did not list the named game and race')
+    }
+
     const picker = page.locator('.game-picker .empire-list').first()
     const game = seen.home.games.filter((entry) => entry.on).findIndex((entry) => entry.id === pick.game)
 
@@ -261,13 +287,16 @@ const observeScene = (browser, url, scene, t) => observe(browser, async ({ page,
       await picker.locator('.empire-list__races').nth(game).locator('.empire-list__race').nth(pick.index).click({ timeout: TIMEOUT })
     }
   } else {
-    step('selecting the race the way the pick of the list does')
-    await page.evaluate(({ game, race }) => {
-      const store = window.$app.$store
-      const found = store.state.empires.games.find((entry) => entry.GameName === game)
+    // Stand in for a selection left open when the file changed. The older data is not read by the app.
+    const selection = scene.truth.selection
 
-      return store.dispatch('changeGame', { game: found, race: found.Races.find((entry) => entry.RaceTitle === race) || found.Races[0] })
-    }, { game: scene.names.game, race: scene.names.race })
+    if (!selection) {
+      throw new HarnessError('the older fixture has no game and race for the retained selection')
+    }
+
+    step('restoring the selection of a report already open')
+    await page.evaluate((value) => window.$app.$store.dispatch('changeGame', value), selection)
+    pick = { game: selection.game.GameID, race: selection.race.RaceID }
   }
 
   step('waiting for the save of the race')
@@ -277,7 +306,20 @@ const observeScene = (browser, url, scene, t) => observe(browser, async ({ page,
   seen.page = await visit(page, '/finances', t, step)
 
   if (scene.truth.reason === null) {
-    return seen
+    if (seen.page.fare !== null) {
+      step('entering the trade good fare inputs')
+      const panel = page.locator('[data-section="finances.payouts"]')
+
+      await panel.locator('[aria-haspopup="listbox"]').click({ timeout: 10000 })
+      await page.getByRole('option', { name: 'Trade good', exact: true }).click({ timeout: 10000 })
+
+      await panel.locator('input[aria-label="Units carried"]').fill('10', { timeout: TIMEOUT })
+      await panel.locator('input[aria-label="One-way loaded distance in billion km"]').fill('20', { timeout: TIMEOUT })
+      await settledPage(page)
+      seen.page = await read(page, t)
+    }
+
+    return { ...seen, empireReads: state.empireReads, schemaReads: state.schemaReads }
   }
 
   // The button is pressed where the screen shows it: a notice that is not drawn has no button to press.
@@ -295,7 +337,7 @@ const observeScene = (browser, url, scene, t) => observe(browser, async ({ page,
   seen.settings = await visit(page, '/settings', t, step)
   seen.about = await visit(page, '/about', t, step)
 
-  return seen
+  return { ...seen, empireReads: state.empireReads }
 })
 
 // The records of the copies joined into one whose value holds the screens of all of them; the first that did not get through is returned as it is.
@@ -379,14 +421,15 @@ const acceptedProblems = (o, scene) => {
 
 const CHECKS = [
   ['refused-notice', 'the Empires page of the save from before 3.0 (none of the seven columns of the line) draws one notice for the reason SQL gives, with the version, the line, the release and each missing column', (o, t) => verdict(noticeProblems(o.refused.home, t.scenes.refused, t).length === 0, noticeProblems(o.refused.home, t.scenes.refused, t))],
-  ['refused-no-list', 'the Empires page of that copy lists no empire', (o) => verdict(shown(o.refused.home.games).length === 0, shown(o.refused.home.games))],
+  ['refused-no-list', 'the refused copy offers no picker and never reads empire data, unlike the accepted copy', (o) => verdict(!o.refused.home.gamePicker && o.refused.empireReads === 0 && o.accepted.empireReads > 0, { picker: o.refused.home.gamePicker, refusedReads: o.refused.empireReads, acceptedReads: o.accepted.empireReads })],
   ['refused-save-panel', 'the Save panel stays on screen under the notice and can be used', (o) => verdict(o.refused.home.savePanel.visible && !o.refused.home.savePanel.disabled, o.refused.home.savePanel)],
   ['refused-page', 'a report route of that copy draws the same notice in place of its panels', (o, t) => verdict(noticeProblems(o.refused.page, t.scenes.refused, t).length === 0 && o.refused.page.path === '/finances' && o.refused.page.panels === 0, { problems: noticeProblems(o.refused.page, t.scenes.refused, t), path: o.refused.page.path, panels: o.refused.page.panels })],
   ['open-pages', 'Settings and About draw their panels and no notice', (o) => verdict(['settings', 'about'].every((name) => shown(o.refused[name].card).length === 0 && o.refused[name].panels > 0 && o.refused[name].path === `/${name}`), ['settings', 'about'].map((name) => ({ name, path: o.refused[name].path, cards: shown(o.refused[name].card).length, panels: o.refused[name].panels })))],
   ['refused-status', 'the status line shows the refusal for the reason SQL gives', (o, t) => verdict(same(o.refused.home.status, [t.scenes.refused.reason]) && same(o.refused.page.status, [t.scenes.refused.reason]), [o.refused.home.status, o.refused.page.status])],
   ['refused-retry', 'the button that checks the save again asks the database for the schema again and the notice is there afterwards', (o, t) => verdict(o.refused.retry.asked && noticeProblems(o.refused.retry.screen, t.scenes.refused, t).length === 0, { asked: o.refused.retry.asked, problems: noticeProblems(o.refused.retry.screen, t.scenes.refused, t) })],
-  ['accepted-home', 'the Empires page of the save as it is lists its games with the Save panel and no notice', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).filter(([name]) => name !== 'the page').length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
-  ['accepted-page', 'a report route of the save as it is draws its panels, no notice and no refusal in the status line', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
+  ['accepted-home', 'the partial-signature save lists its games with the Save panel and no notice', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).filter(([name]) => name !== 'the page').length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
+  ['accepted-page', 'a report route of the partial-signature save draws its panels, no notice and no refusal in the status line', (o, t) => verdict(acceptedProblems(o.accepted, t.scenes.accepted).length === 0, acceptedProblems(o.accepted, t.scenes.accepted))],
+  ['stated-fare', '10 trade goods carried 20 billion km at 0.375 yield a fare of 75 and, after 25% tax, a receipt of 56.25, both estimated, with no second schema read', (o) => verdict(o.accepted.page.fare?.value === 75 && o.accepted.page.fare.estimated && o.accepted.page.receipt?.value === 56.25 && o.accepted.page.receipt.estimated && o.accepted.schemaReads === 1, { fare: o.accepted.page.fare, receipt: o.accepted.page.receipt, schemaReads: o.accepted.schemaReads })],
   ['no-errors', 'the app raises no error on any copy', (o) => verdict(o.unexpected.length === 0, o.unexpected.slice(0, 3))],
 ]
 
@@ -468,12 +511,12 @@ const REFUSAL_ANYWAY = swap('return this.line ? REFUSALS[this.line.reason] : und
 
 const FAULTS = [
   { name: 'the notice is not displayed', changes: [[COMPONENT, swap('<v-card v-if="refusal" class="unsupported-save"', '<v-card v-if="refusal" v-show="false" class="unsupported-save"')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
-  { name: 'the notice is shown on a report route of a save that is not refused', changes: [[LAYOUT, swap('return this.refused && this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)', 'return this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)')], [COMPONENT, REFUSAL_ANYWAY]], fails: ['accepted-page'] },
+  { name: 'the notice is shown on a report route of a save that is not refused', changes: [[LAYOUT, swap('return this.refused && needsRace(this.$route.path)', 'return needsRace(this.$route.path)')], [COMPONENT, REFUSAL_ANYWAY]], fails: ['accepted-page'] },
   { name: 'the empire list is drawn beside the notice', changes: [[INDEX, swap('<v-card v-else class="game-picker"', '<v-card class="game-picker"')]], fails: ['refused-no-list'] },
   { name: 'the Save panel is not drawn on a refused save', changes: [[INDEX, swap('<save-panel />', '<save-panel v-if="!refused" />')]], fails: ['refused-save-panel'] },
   { name: 'the status line says nothing of the refusal', changes: [[STATUS, swap('capabilityText () {\n      if (this.refusal) {', 'capabilityText () {\n      if (false) {')]], fails: ['refused-status'] },
   { name: 'the button that checks the save again does nothing', changes: [[COMPONENT, swap('@click="retry"', '@click="() => {}"')]], fails: ['refused-retry'] },
-  { name: 'the notice is drawn on every route, Settings and About as well', changes: [[LAYOUT, swap('return this.refused && this.$route.path !== \'/\' && REPORT_ROUTES.includes(this.$route.path)', 'return this.refused && this.$route.path !== \'/\'')]], fails: ['open-pages'] },
+  { name: 'the notice is drawn on every route, Settings and About as well', changes: [[LAYOUT, swap('return this.refused && needsRace(this.$route.path)', 'return this.refused && this.$route.path !== \'/\'')]], fails: ['open-pages'] },
   { name: 'the notice shows another refusal while its reason key is correct', changes: [[COMPONENT, swap('return this.line ? REFUSALS[this.line.reason] : undefined', "return this.line ? REFUSALS['not-aurora'] : undefined")]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
   { name: 'the status line shows another refusal', changes: [[STATUS, swap('return this.refusal.status', "return REFUSALS['not-aurora'].status")]], fails: ['refused-status'] },
   { name: 'the link has the correct release tag in a different repository', changes: [[COMPONENT, swap('releaseUrl: `' + '$' + '{RELEASES_URL}/v' + '$' + '{RELEASE_VERSION}`', 'releaseUrl: `https://github.com/example/unrelated/releases/tag/v' + '$' + '{RELEASE_VERSION}`')]], fails: ['refused-notice', 'refused-page', 'refused-retry'] },
@@ -525,7 +568,7 @@ const setUp = async () => {
     const copy = await saveCopy(`ae-unsupported-${scene.key}-`, scene.source, scene.statements)
 
     cleanups.push(async () => fs.rmSync(copy.folder, { recursive: true, force: true }))
-    scenes[scene.key] = { ...scene, names: NAMES[scene.key], file: copy.file, truth: await truthOf(copy.file) }
+    scenes[scene.key] = { ...scene, names: NAMES[scene.key], file: copy.file, truth: await truthOf(copy.file, NAMES[scene.key]) }
   }
 
   const labels = Object.fromEntries(Object.keys(capabilities.REFUSALS).map((reason, index) => [reason, { notice: `[[ae-notice-${index}]]`, status: `[[ae-status-${index}]]` }]))
@@ -661,7 +704,8 @@ const checkHead = async () => {
   const baseline = await view([])
 
   resultsOf(baseline, truth, { strict: false, label: 'the app' }).forEach(({ name, result }) => report(name, result))
-  report('control: the copies are what the checks take them for: the first has FCT_Game and lacks all seven columns of the line, and the second lacks none', truth.scenes.refused.hasGame && truth.scenes.refused.reason === 'pre-3.0' && truth.scenes.refused.absent.length === LINE_COLUMNS.length && truth.scenes.accepted.reason === null && truth.scenes.accepted.absent.length === 0 && truth.scenes.accepted.games.some(({ name }) => name === NAMES.accepted.game) ? true : short(truth.scenes))
+  report('control: the older copy has FCT_Game and lacks every line marker; the admitted copy lacks AlienArtifacts alone', truth.scenes.refused.hasGame && truth.scenes.refused.reason === 'pre-3.0' && truth.scenes.refused.absent.length === LINE_COLUMNS.length && truth.scenes.accepted.reason === null && same(truth.scenes.accepted.absent, ['FCT_Population.AlienArtifacts']) && truth.scenes.accepted.games.some(({ name }) => name === NAMES.accepted.game) ? true : short(truth.scenes))
+  report('control: the tariff example is a player race with a stored tax of 25%', same(truth.scenes.accepted.tariff, { tax: 0.25, npr: 0 }) ? true : short(truth.scenes.accepted.tariff))
 }
 
 const checkFault = async (fault) => {

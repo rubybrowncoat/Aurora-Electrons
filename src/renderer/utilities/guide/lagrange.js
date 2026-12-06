@@ -48,7 +48,7 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
       {
         title: 'Ships table and what each fleet is doing',
         body: 'Compare captain Production bonuses, crew ratios, time multipliers, and current Lagrange or jump point work; click a fleet link to open [[ui:Route Finder & Distances]].',
-        detail: 'Where the save does not say which of a fleet\'s orders comes first, [[ui:Doing]] lists every order that could be first. A jump point stabilisation order shows no time left, because the unit of its stored time is not known; [[ui:Jump point infrastructure]] says more. The panel is hidden when the race has no ship with a stabilisation module, or when the save lacks what the table needs.',
+        detail: 'Where the save does not say which of a fleet\'s orders comes first, [[ui:Doing]] lists every order that could be first. A jump point stabilisation order shows no time left, because the unit of its stored time is not known; [[ui:Jump point infrastructure]] says more. The panel is hidden when no ship with a stabilisation module is listed.',
         anchor: 'lagrange.ships.table',
       },
     ],
@@ -109,7 +109,7 @@ export const LAGRANGE_ANCHORS = freezeContent({
   'lagrange.map.canvas': { component: 'pages/lagrange.vue', reason: 'Always shown once Lagrange inputs load.' },
   'lagrange.bodies.controls': { component: 'pages/lagrange.vue', reason: 'Always shown once Lagrange inputs load.' },
   'lagrange.bodies.table': { component: 'pages/lagrange.vue', reason: 'Always shown once Lagrange inputs load.' },
-  'lagrange.ships.table': { component: 'pages/lagrange.vue', reason: 'Shown when ships with jump point stabilisation modules are known and confirmed.' },
+  'lagrange.ships.table': { component: 'pages/lagrange.vue', reason: 'Shown when ships with jump point stabilisation modules are listed.' },
   'lagrange.infrastructure.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has charted at least one jump point.' },
   'lagrange.buoys.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has a buoy in a system another race controls.' },
   'lagrange.aether.table': { component: 'pages/lagrange.vue', reason: 'Shown whenever the race knows any system.' },

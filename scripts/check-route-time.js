@@ -33,7 +33,7 @@ const NAMES = ['route-time', 'jump-graph', 'route-plan', 'provenance', 'transpor
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(path.join(renderer, file), 'utf8').replace(/\r\n/g, '\n')]))
 const LABELS_STUB = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
 const RECORDER = 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults, table: true }); export default (fields) => { globalThis.__persistedFields = fields; return { data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) } }'
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 let failures = 0
 let checks = 0
@@ -54,7 +54,6 @@ const near = (actual, expected, epsilon = 1e-9) => assert.ok(typeof actual === '
 
 // ---------- the fixture ----------
 
-const VERSION = '3.3.x'
 const TECH = 1.5
 const SPEED = 100
 const SHOCK = { lo: 121, hi: 180 }
@@ -223,17 +222,17 @@ const worldOf = async (edits = [], { withPage = true } = {}) => {
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))
 
-const memoryDatabase = async (withColumn = true) => {
+const memoryDatabase = async () => {
   const raw = new sqlite3.Database(':memory:')
   const run = (sql) => new Promise((resolve, reject) => raw.run(sql, (error) => (error ? reject(error) : resolve())))
 
-  await run(`create table FCT_System (SystemID, GameID${withColumn ? ', DustDensity' : ''})`)
+  await run('create table FCT_System (SystemID, GameID, DustDensity)')
   await run('create table FCT_RaceSysSurvey (SystemID, GameID, RaceID)')
 
   const systems = [[1, 1, 0], [5, 1, 500], [6, 1, 100], [7, 1, 200], [8, 2, 300]]
 
   for (const [id, game, density] of systems) {
-    await run(`insert into FCT_System (SystemID, GameID${withColumn ? ', DustDensity' : ''}) values (${id}, ${game}${withColumn ? `, ${density}` : ''})`)
+    await run(`insert into FCT_System values (${id}, ${game}, ${density})`)
   }
 
   for (const [system, game, race] of [[1, 1, 2], [5, 1, 2], [6, 1, 3], [7, 1, 2], [8, 2, 2]]) {
@@ -352,7 +351,7 @@ const fixtures = (world) => {
     const hull = { ShipName: 'Hauler', ClassName: 'Freighter', Size: 20, ShuttleStrength: 2, DesignedShuttleStrength: 2, CurrentCrew: 100, ClassCrew: 100, CargoCapacity: 1000, ColonistCapacity: 200, NavalAdminCommandID: 10, MaxSpeed: SPEED, EnginePower: 10, FuelEfficiency: 1, FuelCapacity: 1e9, ShuttleTechnology: TECH }
     const route = search(GRAPH, 'km', crewed()).toPlace(DESTINATION)
     const steps = graph.routeLegs(route)
-    const trip = (timing, jumps) => transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, version: VERSION, support: null, timing, jumps })
+    const trip = (timing, jumps) => transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, support: null, timing, jumps })
     const missingGrade = 'fixture:grade-points'
     const blind = trip({ steps, dust: {}, armour: 5, shock: null, shockMissing: [missingGrade], startDelay: 0 }, 3)
 
@@ -499,7 +498,7 @@ const fixtures = (world) => {
     ;['km', 'time', 'jumps'].forEach((order) => {
       const route = search(GRAPH, order, crewed()).toPlace(DESTINATION)
       const timing = { steps: graph.routeLegs(route), dust: {}, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0 }
-      const trip = transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, version: VERSION, support: null, timing, jumps: route.jumps })
+      const trip = transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, support: null, timing, jumps: route.jumps })
       const way = graph.routeLegs(route)
       const there = way.map((step) => (step.kind === 'fly' ? fly(step.km / SPEED) : JUMP))
       const back = graph.reverseSteps(way).map((step) => (step.kind === 'fly' ? fly(step.km / SPEED) : JUMP))
@@ -523,7 +522,7 @@ const fixtures = (world) => {
   add('order-offset: a minimum-distance arrival changes the next leg and every yearly hauling consumer', () => {
     const orders = [[0, 0, 0], [10, 0, 2], [10, 10, 0]].map(([X, Y, MinDistance], index) => ({ X, Y, ExitX: X, ExitY: Y, SystemID: 1, ExitSystemID: 1, MinDistance, label: String(index) }))
     const route = hauling.walkRoute(orders)
-    const handling = { seconds: 10, stops: orders.map(() => ({ seconds: 10 / 3 })), blocked: [], unknown: [], versionSupported: true }
+    const handling = { seconds: 10, stops: orders.map(() => ({ seconds: 10 / 3 })), blocked: [], unknown: [] }
     const fleet = { Speed: 2, FuelPerHour: 3600 }
     const walk = hauling.cycleWalk(orders, fleet, route, handling, { shock: SHOCK, dust: {}, armour: 5 })
     const year = hauling.routeYear(fleet, route, { perTrip: { minerals: 3, installations: 2, colonists: 7 } }, handling, 0, walk)
@@ -563,7 +562,7 @@ const fixtures = (world) => {
 
   add('order-offset-unknown: an unread minimum distance is not a zero offset or a yearly capacity', () => {
     const at = (X, extra = {}) => ({ X, Y: 1000, ExitX: X, ExitY: 1000, SystemID: 1, ExitSystemID: 1, MinDistance: 0, ...extra })
-    const handling = { seconds: 10, stops: [{ seconds: 5 }, { seconds: 5 }], blocked: [], unknown: [], versionSupported: true }
+    const handling = { seconds: 10, stops: [{ seconds: 5 }, { seconds: 5 }], blocked: [], unknown: [] }
     const fleet = { Speed: 2, FuelPerHour: 3600 }
     const cargo = { perTrip: { minerals: 3, installations: 2, colonists: 7 } }
     const from = { Xcor: 1000, Ycor: 1000 }
@@ -636,14 +635,6 @@ const fixtures = (world) => {
       assert.deepEqual({ ...await time.loadSystemDust(database, { GameID: 2, RaceID: 2 }) }, { 8: 300 })
     } finally {
       database.close()
-    }
-
-    const bare = await memoryDatabase(false)
-
-    try {
-      assert.deepEqual({ ...await time.loadSystemDust(bare, { GameID: 1, RaceID: 2 }) }, {}, 'a save without the column has no dust')
-    } finally {
-      bare.close()
     }
   })
 
@@ -775,7 +766,7 @@ const fixtures = (world) => {
     const { ends, hull } = transportFixture()
     const route = search(GRAPH, 'km', crewed()).toPlace(DESTINATION)
     const steps = graph.routeLegs(route)
-    const trip = transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, version: VERSION, support: null, timing: { steps, dust: {}, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0, retry: 100 }, jumps: route.jumps })
+    const trip = transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, support: null, timing: { steps, dust: {}, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0, retry: 100 }, jumps: route.jumps })
     const cycle = [stop(trip.stops.filter((one) => one.where === 'origin').reduce((sum, one) => sum + one.seconds, 0)), ...steps.map((step) => (step.kind === 'fly' ? fly(step.km / SPEED) : JUMP)), stop(trip.stops.filter((one) => one.where === 'destination').reduce((sum, one) => sum + one.seconds, 0)), ...graph.reverseSteps(steps).map((step) => (step.kind === 'fly' ? fly(step.km / SPEED) : JUMP))]
 
     near(trip.tripSeconds, simulate(cycle, SHOCK.hi + 100, { rounds: 3 }).total)
@@ -1062,7 +1053,7 @@ const fixtures = (world) => {
     const steps = graph.routeLegs(route)
     const out = [5000, 1000, 1000, 2000]
     const back = [3000, 1000, 1000, 4000]
-    const trip = transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, version: VERSION, support: null, timing: { steps, flights: { out, back }, dust: {}, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0 }, jumps: route.jumps })
+    const trip = transport.roundTrip([hull], route.km, ends, TECH, { colonists: true, support: null, timing: { steps, flights: { out, back }, dust: {}, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0 }, jumps: route.jumps })
 
     assert.deepEqual(flightsOf(trip.cycle), [...out, ...back], 'a cycle of Transport keeps the inter-jump flights of both ways')
     near(trip.travelSeconds, 180)
@@ -1082,7 +1073,7 @@ const fixtures = (world) => {
     const { ends, hull } = transportFixture()
     const route = search(GRAPH, 'jumps', crewed()).toPlace(DESTINATION)
     const tight = { ...hull, FuelCapacity: 1.5 }
-    const tripOver = (dust) => transport.roundTrip([tight], route.km, ends, TECH, { colonists: true, version: VERSION, support: null, timing: { steps: graph.routeLegs(route), dust, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0 }, jumps: route.jumps })
+    const tripOver = (dust) => transport.roundTrip([tight], route.km, ends, TECH, { colonists: true, support: null, timing: { steps: graph.routeLegs(route), dust, armour: 5, shock: SHOCK, shockMissing: [], startDelay: 0 }, jumps: route.jumps })
     const clear = tripOver({})
     const capped = tripOver({ 1: 250 })
 

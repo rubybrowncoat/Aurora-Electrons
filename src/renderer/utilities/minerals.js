@@ -724,14 +724,29 @@ export const navalAdminRequiredRanks = (admins, captainRanks, ladder) => {
 }
 
 // Naval admin bonuses chain up the command tree: the ship must be within its own command's range, and each command's HQ within its parent's range for the parent to apply too. A command without a commander of the required rank breaks the chain (docs/DATABASE.md § Commander bonus rules). Each one passes on its commander's bonus scaled by the command type's share.
-// `admins`: { [NavalAdminCommandID]: { SystemID, ParentCommandID, BonusValue, Share, Eligible, Unknown, BonusUnknown, Systems: Set } }. A command in range whose rank or bonus the save does not settle (`Unknown`, the reason as text, with `Eligible` null), or an eligible one whose commander holds the bonus row without a value (`BonusUnknown`, the reason as text), makes the chain unknown: `{ bonus: null, unknown: reason }`, never a multiplier of 1.
+// `admins`: { [NavalAdminCommandID]: { SystemID, ParentCommandID, BonusValue, Share, Eligible, Unknown, BonusUnknown, Systems: Set } }. A command in range whose rank or bonus the save does not settle (`Unknown`, the reason as text, with `Eligible` null), or an eligible one whose bonus share is not known (`BonusUnknown`, the reason as text), makes the chain unknown: `{ bonus: null, unknown: reason }`, never a multiplier of 1.
 export const navalAdminChain = (admins, systemId, commandId) => {
   let bonus = 1
   let location = systemId
+  let rangeUnsettled = false
   const visited = new Set()
-  let current = admins[commandId]
+  let id = commandId
 
-  while (current && !visited.has(current.NavalAdminCommandID) && current.Systems.has(location)) {
+  while (id > 0 && !visited.has(id)) {
+    const current = admins[id]
+
+    if (!current) {
+      return { bonus: null, unknown: `naval admin command ${id} is not in the save` }
+    } else if (current.NeutralChain || current.Assigned === 0 || current.Eligible === false) {
+      break
+    }
+
+    if ((!current.ShipID && current.PopulationID > 0 && current.SystemID == null) || (location === null && current.Systems.size > 0)) {
+      rangeUnsettled = true
+    } else if (!current.Systems.has(location)) {
+      break
+    }
+
     if (current.Unknown) {
       return { bonus: null, unknown: current.Unknown }
     } else if (!current.Eligible) {
@@ -745,11 +760,15 @@ export const navalAdminChain = (admins, systemId, commandId) => {
     visited.add(current.NavalAdminCommandID)
 
     if (current.BonusValue) {
+      if (rangeUnsettled && current.BonusValue !== 1 && current.Share !== 0) {
+        return { bonus: null, unknown: 'the system of the naval command headquarters' }
+      }
+
       bonus *= 1 + (current.BonusValue - 1) * current.Share
     }
 
-    location = current.SystemID
-    current = admins[current.ParentCommandID]
+    location = current.PopulationID > 0 ? current.PopulationSystemID : current.SystemID
+    id = current.ParentCommandID
   }
 
   return { bonus, unknown: null }

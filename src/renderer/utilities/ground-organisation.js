@@ -1,13 +1,13 @@
 // The organisation the game gives a ground formation: its role, the symbol and echelon its order-of-battle chart draws for it, and the naming and symbol settings of the template it was raised from. Pure rules over the rows of the ground model (utilities/ground-formations.js); nothing is read here.
 //
-// None of the three figures is stored in a save: Aurora works out the role when a formation commander gains experience, and the symbol and echelon when drawing the colony chart. The save holds only the starting settings (template symbol type, echelon level, naming theme and random naming, plus elements and classes), so each figure follows game logic rather than a saved field (the table's text Symbol column is unused).
+// None of the three figures is stored in a save: Aurora works out the role when a formation commander gains experience, and the symbol and echelon when drawing the colony chart. The save holds only the starting settings (template symbol type, echelon level, naming theme and random naming, plus elements and classes), so each figure follows game logic rather than a saved field.
 //
 // - Role: for every element the class size times the units is counted in the formation's total, in the kind of its unit base type (static, infantry, or one of the five vehicle sizes) and once in each of the kinds its class's components give it (logistics, bombardment, anti-air, construction, geological survey, xenoarchaeology, decontamination, surface to orbit). Logistics beyond twice the rest give ground logistics; then each kind above 40% of what is left after logistics gives, in this order, ground artillery, ground anti-aircraft, engineering, survey, xenoarchaeology, decontamination and planetary defence; then vehicles above 60% give ground attack and static units above 60% ground defence; otherwise the role is generic (tentative). Tonnage checks count all vehicle sizes equally and evaluate element tonnage directly rather than construction rating or static-only weights.
 // - Symbol: the original template's symbol type when it is not Auto, otherwise a type worked out from the elements by the same tonnage test as the role, in the order headquarters (units of a class with headquarters capacity above half of the total), supply, artillery, air defence, surface to orbit, engineer, geosurvey, xenoarchaeology, decontamination, static defence, armour, infantry, mechanised infantry (both infantry and vehicles, neither above 60%) and generic. A formation whose symbol is headquarters and which has formations of its own colony below it takes the commonest symbol of those below that is neither headquarters nor generic, the first of the formations, sorted by headquarters capacity, abbreviation and name with the game's own string comparison, winning a tie; where that comparison does not order two of them, the symbol is left unknown. Only a formation at a colony is drawn in a chart.
 // - Echelon: the original template's echelon when it is not Auto, otherwise the formation's required rank taken as a place among the race's ground ranks from the lowest: company, battalion, regiment, brigade, division, corps, army, and army for any place above. The stored rank may be any rank of the race: the game takes its priority and the ground rank of that priority, so a naval rank draws the ground rank of its priority and not none. A priority no ground rank of the race holds gives no echelon. The rank is the stored required rank; the game works one out from the size and the commanders below when none is set, and that case is left unknown here.
 // - Naming: a template whose naming theme is the class name only or the name plus a number numbers its formations; any other theme names them from its list, shuffled when the template asks for random names, and the first name not in use wins. A theme the catalogue does not hold is read as the name plus a number.
 
-import { fieldWords, ofRule, registerRule, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable } from './provenance'
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 const isCount = (value) => isNumber(value) && value >= 0
@@ -74,7 +74,7 @@ registerRule({
 
 // ---- Template settings -------------------------------------------------------------------------------------------------
 
-const enumSetting = (stored, labels) => (isNumber(stored) ? { value: stored, label: Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null, auto: stored === 0 } : null)
+const enumSetting = (stored, labels) => ({ value: stored, label: labels[stored] ?? null, auto: stored === 0 })
 
 // The naming a template stores, as { themeId, theme: { id, name, listed } | null, random, mode, names }: `themeId` is the stored theme (null when not stored), `theme` the catalogue row the game uses for it (the stored theme, or the name-plus-number theme when the catalogue has no row of that id: `listed` is then false), `random` whether names are drawn at random (null when not stored), `mode` 'numbered' or 'themed' by the theme the game uses and `names` how many names that theme lists (null when the names are not read). `themes` is the catalogue by theme id, `counts` the names of each theme.
 const namingOf = (row, themes, counts) => {
@@ -92,7 +92,7 @@ const namingOf = (row, themes, counts) => {
   return { themeId, theme: found ? { id, name: found.Description ?? null, listed } : null, random, mode: id <= NUMBERED_THEMES ? 'numbered' : 'themed', names: counts && counts.has(id) ? counts.get(id) : counts ? 0 : null }
 }
 
-// The settings of a template row as { naming, symbolType, echelon }: the symbol type and echelon each { value, label, auto } or null when the save does not store them (`label` is null for a value the game has no name for).
+// The settings of a template row as { naming, symbolType, echelon }: the symbol type and echelon each { value, label, auto } (`label` is null for a value the game has no name for).
 export const settingsOf = (row, themes, counts) => ({ naming: namingOf(row, themes, counts), symbolType: enumSetting(row.SymbolType, SYMBOL_TYPES), echelon: enumSetting(row.EchelonLevel, ECHELONS) })
 
 // ---- The classes ---------------------------------------------------------------------------------------------------------
@@ -326,16 +326,14 @@ const roleResult = (items, classes, figures) => {
 const ownSymbol = (items, classes, figures, template) => {
   const rule = 'groundOrganisation.symbol'
 
-  if (template.state === 'unknown') {
+  if (template.state === 'missing') {
     return unavailable({ rule, missing: ['the original template of the formation'] })
   }
 
   if (template.state === 'found' || template.state === 'foreign') {
-    const set = template.settings && template.settings.symbolType
+    const set = template.settings.symbolType
 
-    if (!set) {
-      return unavailable({ rule, missing: ['the symbol type of the original template'] })
-    } else if (set.label === null) {
+    if (set.label === null) {
       return unavailable({ rule, missing: ['the symbol type of the original template, which is not a type the game knows'] })
     } else if (!set.auto) {
       return ofRule({ rule, value: { id: set.value, label: set.label, source: 'template' }, inputs: { present: ['the symbol type of the original template'] } })
@@ -508,16 +506,14 @@ const drawnSymbols = (entries, classes, figures) => {
 const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
   const rule = 'groundOrganisation.echelon'
 
-  if (template.state === 'unknown') {
+  if (template.state === 'missing') {
     return unavailable({ rule, missing: ['the original template of the formation'] })
   }
 
   if (template.state === 'found' || template.state === 'foreign') {
-    const set = template.settings && template.settings.echelon
+    const set = template.settings.echelon
 
-    if (!set) {
-      return unavailable({ rule, missing: ['the echelon of the original template'] })
-    } else if (set.label === null) {
+    if (set.label === null) {
       return unavailable({ rule, missing: ['the echelon of the original template, which is not an echelon the game knows'] })
     } else if (!set.auto) {
       return ofRule({ rule, value: { id: set.value, label: set.label, source: 'template' }, inputs: { present: ['the echelon of the original template'] } })
@@ -526,8 +522,6 @@ const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
 
   if (!ranksRead) {
     return unavailable({ rule, missing: ['the ranks of the race'] })
-  } else if (!isNumber(requiredRank)) {
-    return unavailable({ rule, missing: ['the required rank of the formation'] })
   }
 
   const found = requiredRank > 0 ? echelonOfRank(ranks, requiredRank) : null
@@ -539,23 +533,8 @@ const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
   return ofRule({ rule, value: { id: found.id, label: ECHELONS[found.id], source: 'rank', place: found.place < 0 ? null : found.place + 1 }, inputs: { present: ['the required rank of the formation', 'the ranks of the race'] } })
 }
 
-// The stored symbol text of a formation: the trimmed text, null for an empty column. The game neither reads nor writes it.
-const storedSymbolOf = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null)
-
-const settingsGaps = (gaps) => gaps.map(fieldWords)
-
-// Sets `node.organisation` on every node of `order` (parents before their children): { role, symbol, echelon, template: { state, settings }, storedSymbol }, the first three results of their rules. `rowOf(id)` is the stored formation row (its required rank, colony and symbol text), `classes` and `figures` are the model's, `ranks` the race's ranks `{ RankID, Priority, RankType }` and `ranksRead` whether they were read. `gaps` names, as 'Table.Column' fields, the columns the rules start from that the save lacks: every result is then unavailable and says so.
-export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead, gaps }) => {
-  if (gaps.length) {
-    const missing = settingsGaps(gaps)
-
-    order.forEach((node) => {
-      node.organisation = { role: unavailable({ rule: 'groundOrganisation.role', missing }), symbol: unavailable({ rule: 'groundOrganisation.symbol', missing }), echelon: unavailable({ rule: 'groundOrganisation.echelon', missing }), template: { state: node.templates.original.state, settings: null }, storedSymbol: null }
-    })
-
-    return
-  }
-
+// Sets `node.organisation` on every node of `order` (parents before their children): { role, symbol, echelon, template: { state, settings } }, the first three results of their rules. `rowOf(id)` is the stored formation row (its required rank and colony), `classes` and `figures` are the model's, `ranks` the race's ranks `{ RankID, Priority, RankType }` and `ranksRead` whether they were read.
+export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead }) => {
   const entries = order.map((node) => {
     const row = rowOf(node.id)
     const hqs = node.elements.map((item) => (classes.has(item.classId) && figures.get(item.classId).traits.hq !== null ? figures.get(item.classId).traits.hq : null))
@@ -568,7 +547,7 @@ export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead, gap
     const row = rowOf(node.id)
     const template = { state: node.templates.original.state, settings: node.templates.original.settings || null }
 
-    node.organisation = { role: roleResult(node.elements, classes, figures), symbol: drawn.get(node.id), echelon: echelonResult({ template, requiredRank: row.RequiredRank, ranks, ranksRead }), template, storedSymbol: storedSymbolOf(row.FormationSymbol) }
+    node.organisation = { role: roleResult(node.elements, classes, figures), symbol: drawn.get(node.id), echelon: echelonResult({ template, requiredRank: row.RequiredRank, ranks, ranksRead }), template }
   })
 }
 
@@ -594,10 +573,6 @@ const namingText = (template) => {
     return 'Naming: no original template, so none'
   } else if (template.state === 'missing') {
     return 'Naming: the original template is not in the save'
-  } else if (template.state === 'unknown') {
-    return 'Naming: unknown, the original template is not stored'
-  } else if (!template.settings) {
-    return 'Naming: unknown, the settings of the original template are not stored'
   }
 
   const { naming } = template.settings
@@ -613,19 +588,14 @@ const namingText = (template) => {
   return `Naming: ${naming.theme.name ?? 'unnamed theme'}${naming.theme.listed ? '' : ' (the stored theme is not in the catalogue)'}, ${how}`
 }
 
-// The lines the page shows for a formation's organisation, as [{ key, text }]: the role, the symbol, the echelon, the naming of the original template and, when the save holds one, the stored symbol text.
+// The lines the page shows for a formation's organisation, as [{ key, text }]: the role, the symbol, the echelon and the naming of the original template.
 export const organisationLines = (organisation) => {
   const role = organisation.role
-  const lines = [
+
+  return [
     { key: 'role', text: role.status === 'unavailable' ? `Role: ${lacking(role)}` : `Role: ${role.value.label}, by the tonnage of its elements` },
     { key: 'symbol', text: symbolText(organisation.symbol) },
     { key: 'echelon', text: echelonText(organisation.echelon) },
     { key: 'naming', text: namingText(organisation.template) },
   ]
-
-  if (organisation.storedSymbol !== null) {
-    lines.push({ key: 'stored', text: `Symbol text stored with the formation: ${organisation.storedSymbol}, which the game does not read` })
-  }
-
-  return lines
 }

@@ -5,7 +5,6 @@
 // Future positions are estimated in fixed steps of STEP_SECONDS that the app chooses for every save, never from the saved sub-pulse or increment length. The game advances the clock, updates sub-pulse orbits, then processes movement; after-increment orbits update only after movement ends. Thus the saved update order selects only which step a movement in (t0 + (n-1)S, t0 + nS] sees: step n when bodies move in each sub-pulse and step n-1 when they move after the increment. A no-movement snapshot instead advances circular and moon-own bearings for the entire elapsed time, and an eccentric bearing by whole steps then one final remainder step. That local partial step never enters the whole-step cache. Exactly t0 remains saved. Every eccentric step recalculates current/mean and counts against MAX_CALLS; no coarser substitute is used. Prediction assumes no future forced load/edit updates: loading can force 60 seconds of orbital advance without advancing GameTime, but saved coordinates remain the baseline and no load history is inferred here.
 
 import { KM_PER_AU } from './jump-graph'
-import { inputWords } from './provenance'
 import { derive } from './query-cache'
 
 // A fleet's arrival is solved to this many seconds and in at most this many evaluations of the body's position, as the bounded fixed point the saves converged in (at most four evaluations to one second in 3,000 body legs at 5,000 km/s).
@@ -525,9 +524,6 @@ export const ANCHOR_FAMILIES = Object.freeze(['fleet', 'waypoint', 'wreck', 'lif
 // The table and key column that hold the point each family is anchored to.
 const ANCHOR_TABLES = Object.freeze({ fleet: ['FCT_Fleet', 'FleetID'], waypoint: ['FCT_Waypoint', 'WaypointID'], wreck: ['FCT_Wrecks', 'WreckID'], lifepod: ['FCT_Lifepods', 'LifepodID'], salvo: ['FCT_MissileSalvo', 'MissileSalvoID'] })
 
-// What each kind is called in the text that says a save lacks what the read needs.
-const ANCHOR_NOUNS = Object.freeze({ fleet: 'fleets', waypoint: 'waypoints', wreck: 'wrecks', lifepod: 'life pods', salvo: 'missile salvos' })
-
 export const anchorAdapter = (endpoint, { facts, at = null, from = null, speed = null, base = null }) => {
   const anchor = base && base.anchor
 
@@ -544,33 +540,19 @@ export const anchorAdapter = (endpoint, { facts, at = null, from = null, speed =
 // The adapter serves only an object a point is read to carry (`state.anchor` of its static record): any other object is held by the treatment of its kind whatever adapters a consumer gives, and a consumer asks `serves` before it counts the endpoint as served.
 anchorAdapter.serves = (state) => Boolean(state && state.anchor)
 
-// The Lagrange points that the endpoints of the anchor families ride, as { family, lacking, points }: the points the save names for them (`OrbitLagrangeID` above 0), and `lacking` true when the table of the family holds the objects without the column or the key (a save with no such table has no such objects, and says nothing). The orbit read takes these points with the ones the endpoints name, so an anchored object's point has its orbit.
+// The Lagrange points referenced by the requested fleets, waypoints, wrecks, life pods and salvos.
 const anchorPointsOf = (database, game, wanted) => {
   const families = [...new Set(wanted.map((endpoint) => endpoint.family).filter((family) => ANCHOR_TABLES[family]))]
 
   return Promise.all(families.map(async (family) => {
     const [table, key] = ANCHOR_TABLES[family]
-    const columns = await columnsOf(database, table)
-
-    if (columns.size === 0) {
-      return { family, lacking: false, points: [] }
-    } else if (!['GameID', key, 'OrbitLagrangeID'].every((name) => columns.has(name))) {
-      return { family, lacking: true, points: [] }
-    }
-
     const rows = await rowsIn(database, `select ${table}.OrbitLagrangeID from ${table} where ${table}.GameID = ${game} and ${table}.OrbitLagrangeID > 0 and ${table}.${key}`, integers(wanted.filter((endpoint) => endpoint.family === family).map((endpoint) => endpoint.id)))
 
-    return { family, lacking: null, points: rows.map((row) => row.OrbitLagrangeID) }
+    return rows.map((row) => row.OrbitLagrangeID)
   }))
 }
 
 // ---- The read ---------------------------------------------------------------------------------------------------------
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
 const integers = (values) => [...new Set(values.map(Number).filter(Number.isInteger))]
 
 const listOf = (values) => values.join(',')
@@ -581,34 +563,17 @@ const rowsIn = async (database, select, values) => (await Promise.all(chunks(val
 
 const numberOrNull = (value) => (isNumber(value) ? value : null)
 
-const BODY_COLUMNS = ['SystemBodyID', 'SystemID', 'StarID', 'GameID', 'BodyClass', 'TrojanAsteroid', 'OrbitalDistance', 'Bearing', 'Year', 'Eccentricity', 'EccentricityDirection', 'ParentBodyID', 'ParentBodyType', 'FixedBody', 'Xcor', 'Ycor']
-
-// The orbit fields of what the endpoints name: `bodies` by SystemBodyID (the body each endpoint stands on, its parents and its Lagrange points' bodies), `stars` by StarID, `points` by LagrangePointID, `bodyOf` (the body of each colony, by PopulationID), `hidden` (the systems of named bodies the race has not surveyed, by SystemBodyID) and `hiddenPoints` likewise. Only bodies and Lagrange points of systems the race has surveyed (`FCT_RaceSysSurvey`) have their orbit fields read: the save holds the coordinates of every system, and those of the others are not the race's to use. `problems` names what the save lacks. Kept per save, game and race with the endpoints that were asked for (utilities/query-cache.js `derive`).
+// The orbit fields of what the endpoints name: `bodies` by SystemBodyID (the body each endpoint stands on, its parents and its Lagrange points' bodies), `stars` by StarID, `points` by LagrangePointID, `bodyOf` (the body of each colony, by PopulationID), `hidden` (the systems of named bodies the race has not surveyed, by SystemBodyID) and `hiddenPoints` likewise. Only bodies and Lagrange points of systems the race has surveyed (`FCT_RaceSysSurvey`) have their orbit fields read: the save holds the coordinates of every system, and those of the others are not the race's to use. Kept per save, game and race with the endpoints that were asked for (utilities/query-cache.js `derive`).
 export const loadOrbitFacts = (database, { GameID, RaceID }, endpoints) => {
   const wanted = endpoints.filter(Boolean)
   const key = JSON.stringify(wanted.map((endpoint) => [endpoint.family, endpoint.id]).sort())
 
   return derive(database, 'orbit-facts', [GameID, RaceID, key], async () => {
-    const [bodyColumns, pointColumns, populationColumns, starColumns, surveyColumns] = await Promise.all(['FCT_SystemBody', 'FCT_LagrangePoint', 'FCT_Population', 'FCT_Star', 'FCT_RaceSysSurvey'].map((table) => columnsOf(database, table)))
-    const problems = []
     const game = Number(GameID)
     const race = Number(RaceID)
-    const missing = (columns, have) => columns.filter((name) => !have.has(name))
-    const lacking = [['FCT_SystemBody', BODY_COLUMNS, bodyColumns], ['FCT_Star', ['StarID', 'ComponentNumber', 'Xcor', 'Ycor'], starColumns], ['FCT_RaceSysSurvey', ['SystemID', 'GameID', 'RaceID'], surveyColumns]].map(([table, columns, have]) => [table, missing(columns, have)]).filter(([, absent]) => absent.length)
-
-    lacking.forEach(([table, absent]) => problems.push(`the save has no ${absent.map((column) => inputWords(table, column)).join(', ')}, so no orbit could be read`))
-
-    const none = Object.freeze({ bodies: Object.freeze({}), stars: Object.freeze({}), points: Object.freeze({}), bodyOf: Object.freeze({}), hidden: Object.freeze({}), hiddenPoints: Object.freeze({}), problems: Object.freeze([...problems]) })
-
-    if (lacking.length) {
-      return none
-    }
-
     const colonyIds = integers(wanted.filter((endpoint) => endpoint.family === 'colony').map((endpoint) => endpoint.id))
     const anchored = await anchorPointsOf(database, game, wanted)
-    const pointIds = integers([...wanted.filter((endpoint) => endpoint.family === 'lagrange-point').map((endpoint) => endpoint.id), ...anchored.flatMap((entry) => entry.points)])
-
-    anchored.filter((entry) => entry.lacking).forEach((entry) => problems.push(`The save lacks the key, game or Lagrange point of the ${ANCHOR_NOUNS[entry.family]}, so the points that they ride could not be read`))
+    const pointIds = integers([...wanted.filter((endpoint) => endpoint.family === 'lagrange-point').map((endpoint) => endpoint.id), ...anchored.flat()])
 
     const bodyIds = new Set(integers(wanted.filter((endpoint) => endpoint.family === 'body').map((endpoint) => endpoint.id)))
     const bodyOf = {}
@@ -618,18 +583,16 @@ export const loadOrbitFacts = (database, { GameID, RaceID }, endpoints) => {
     const bodies = {}
     const surveyed = new Set((await database.query(`select FCT_RaceSysSurvey.SystemID from FCT_RaceSysSurvey where FCT_RaceSysSurvey.GameID = ${game} and FCT_RaceSysSurvey.RaceID = ${race}`))[0].map((row) => row.SystemID))
 
-    if (colonyIds.length && populationColumns.has('PopulationID') && populationColumns.has('SystemBodyID')) {
+    if (colonyIds.length) {
       ;(await rowsIn(database, `select FCT_Population.PopulationID, FCT_Population.SystemBodyID from FCT_Population where FCT_Population.GameID = ${game} and FCT_Population.PopulationID`, colonyIds)).forEach((row) => {
         if (Number.isInteger(row.SystemBodyID)) {
           bodyOf[row.PopulationID] = row.SystemBodyID
           bodyIds.add(row.SystemBodyID)
         }
       })
-    } else if (colonyIds.length) {
-      problems.push('The save lacks the ID and body of the colonies, so the bodies of colonies could not be read')
     }
 
-    if (pointIds.length && ['LagrangePointID', 'SystemID', 'PlanetID', 'Distance', 'Bearing', 'Xcor', 'Ycor', 'GameID'].every((name) => pointColumns.has(name))) {
+    if (pointIds.length) {
       const pointSites = await rowsIn(database, `select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.SystemID from FCT_LagrangePoint where FCT_LagrangePoint.GameID = ${game} and FCT_LagrangePoint.LagrangePointID`, pointIds)
 
       pointSites.filter((row) => !surveyed.has(row.SystemID)).forEach((row) => {
@@ -644,8 +607,6 @@ export const loadOrbitFacts = (database, { GameID, RaceID }, endpoints) => {
           }
         }
       })
-    } else if (pointIds.length) {
-      problems.push('The save lacks the identity, system, parent body, distance, bearing, position or game of the Lagrange points, so the orbits of Lagrange points could not be read')
     }
 
     const starIds = new Set()
@@ -659,7 +620,7 @@ export const loadOrbitFacts = (database, { GameID, RaceID }, endpoints) => {
       })
 
       const open = sites.filter((row) => surveyed.has(row.SystemID)).map((row) => row.SystemBodyID)
-      const rows = await rowsIn(database, `select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.StarID, FCT_SystemBody.BodyClass, FCT_SystemBody.TrojanAsteroid, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.Bearing, FCT_SystemBody.Year, FCT_SystemBody.Eccentricity, FCT_SystemBody.EccentricityDirection, FCT_SystemBody.ParentBodyID, FCT_SystemBody.ParentBodyType, FCT_SystemBody.FixedBody, ${bodyColumns.has('FixedBodyParentID') ? 'FCT_SystemBody.FixedBodyParentID' : 'null'} as FixedBodyParentID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor from FCT_SystemBody where FCT_SystemBody.GameID = ${game} and FCT_SystemBody.SystemBodyID`, open)
+      const rows = await rowsIn(database, `select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.StarID, FCT_SystemBody.BodyClass, FCT_SystemBody.TrojanAsteroid, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.Bearing, FCT_SystemBody.Year, FCT_SystemBody.Eccentricity, FCT_SystemBody.EccentricityDirection, FCT_SystemBody.ParentBodyID, FCT_SystemBody.ParentBodyType, FCT_SystemBody.FixedBody, FCT_SystemBody.FixedBodyParentID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor from FCT_SystemBody where FCT_SystemBody.GameID = ${game} and FCT_SystemBody.SystemBodyID`, open)
 
       pending = []
       rows.forEach((row) => {
@@ -677,7 +638,7 @@ export const loadOrbitFacts = (database, { GameID, RaceID }, endpoints) => {
       stars[row.StarID] = Object.freeze({ id: row.StarID, component: row.ComponentNumber, xcor: numberOrNull(row.Xcor), ycor: numberOrNull(row.Ycor) })
     })
 
-    return Object.freeze({ bodies: Object.freeze(bodies), stars: Object.freeze(stars), points: Object.freeze(points), bodyOf: Object.freeze(bodyOf), hidden: Object.freeze(hidden), hiddenPoints: Object.freeze(hiddenPoints), problems: Object.freeze(problems) })
+    return Object.freeze({ bodies: Object.freeze(bodies), stars: Object.freeze(stars), points: Object.freeze(points), bodyOf: Object.freeze(bodyOf), hidden: Object.freeze(hidden), hiddenPoints: Object.freeze(hiddenPoints) })
   })
 }
 

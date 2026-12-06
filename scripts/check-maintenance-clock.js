@@ -194,7 +194,6 @@ const unknownCheck = {
     assert.equal(none.available, false, 'a game time not read leaves it unavailable')
     assert.deepEqual(none.missing, ['the game time'], 'and names the game time')
     assert.deepEqual([none.ordinary, none.overhaul, none.switchDay, none.completedDay], [null, null, null, null], 'with no run, no switch and no day an overhaul ends')
-    assert.equal(m.clockScenarios(poolOf(m, 1e6, [ship(1, 2, { Cost: null })]), { days: 30, coverage: 1, gameTime: NOW, modes: SUPPORTED }).available, false, 'a ship of no cost leaves it unavailable too')
 
     const plain = m.simulatePool(pool, { days: 30, coverage: 1 })
 

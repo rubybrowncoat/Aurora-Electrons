@@ -63,7 +63,7 @@ const PLANNER_STUBS = {
   'dayjs/plugin/utc.js': 'export default {}',
   romanum: 'export default { toNumeral: String }',
 }
-const STORE = { getters: { config: { get: () => 'Tick' }, 'capabilities/result': {}, 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => ({ groups: { navalRank: true } }) }, state: {} }
+const STORE = { getters: { config: { get: () => 'Tick' } }, state: {} }
 
 let failures = 0
 let checks = 0
@@ -131,7 +131,7 @@ const fixtures = (m) => {
   // 10,500 t at 1 on a body that also holds 90,000 t of three other minerals at 0.9: a high headline potential, 300 t a year, a lifetime near 90 years.
   const marginal = body(2, 'Marginal', [dep(1, 10500, 1), dep(2, 90000, 0.9), dep(3, 90000, 0.9), dep(4, 90000, 0.9)])
   // Duranium that is plentiful and perfect, with no half of the original amount recorded, on a body rich in four other minerals: the top headline body, no lifetime.
-  const rich = body(4, 'Rich', [dep(1, 200000, 1, null, 1), dep(2, 200000, 1), dep(3, 200000, 1), dep(4, 200000, 1), dep(5, 200000, 1)])
+  const rich = body(4, 'Rich', [dep(1, 200000, 1, -1, 1), dep(2, 200000, 1), dep(3, 200000, 1), dep(4, 200000, 1), dep(5, 200000, 1)])
   const hot = body(5, 'Hot', [dep(1, 50000, 0.9)], { RadiationLevel: 10000 })
 
   return { candidates, minerals, provenance, value, unknown, dep, body, RACE, settings, rank, names, lifetimeOf, deep, marginal, rich, hot }
@@ -221,7 +221,7 @@ const pure = (ctx) => {
     return same(got.map((rate, index) => near(rate, [7, 0, 14, 28][index])), [true, true, true, true]) === true && near(direct(1.5), 7) && near(direct(4.5), 28) && provenance.isAvailable(idle.lifetime) && value(idle.lifetime) === 0 ? true : short([got, direct(1.5), idle.lifetime])
   })
   add('rank: the mark of the rank cell belongs to the order shown: the potential in the headline order, the score in the longevity order, each unknown where its own figure is', () => {
-    const shaky = body(15, 'Shaky', [dep(1, 50000, 0.9), dep(2, null, null)])
+    const shaky = body(15, 'Shaky', [dep(1, 50000, 0.9), dep(2, -1, -1)])
     const headline = rank([deep, shaky, rich])
     const longevity = rank([deep, shaky, rich], { ranking: 'longevity' })
     const missing = (result) => (result.inputs && result.inputs.missing) || []
@@ -277,7 +277,7 @@ const pure = (ctx) => {
 
   // ----- unknown stays unknown -----
   add('unknown: a Duranium deposit with no recorded amount is a possible candidate whose figures are unknown, never 0, with no rank and last in both orders', () => {
-    const open = body(7, 'Unread', [dep(1, null, 0.9)])
+    const open = body(7, 'Unread', [dep(1, -1, 0.9)])
     const headline = rank([open, deep, marginal])
     const longevity = rank([open, deep, marginal], { ranking: 'longevity' })
     const row = byName(longevity, 'Unread')
@@ -285,12 +285,12 @@ const pure = (ctx) => {
     return same([row.status, [row.reserve, row.accessibility, row.lifetime, row.score].map(unknown), [row.reserve, row.accessibility, row.lifetime, row.score].map(value), row.rank, row.headlineRank, row.longevityRank, names(headline).slice(-1), names(longevity).slice(-1)], ['possible', [true, true, true, true], [null, null, null, null], null, null, null, ['Unread'], ['Unread']])
   })
   add('unknown: an unreadable deposit beside a qualifying one leaves the reserve unknown, not the smaller sum', () => {
-    const partial = body(6, 'Partial', [dep(1, 20000, 0.9), dep(11, null, null)])
+    const partial = body(6, 'Partial', [dep(1, 20000, 0.9), dep(11, -1, -1)])
     const row = byName(rank([partial], { ranking: 'longevity' }), 'Partial')
 
     return row.status === 'known' && unknown(row.reserve) && unknown(row.accessibility) && unknown(row.lifetime) && unknown(row.score) && row.longevityRank === null && row.headlineRank === null && value(row.lines[0].rate) === 3 * 10 * 10 * 0.9 && unknown(row.lines[1].rate) ? true : short(row)
   })
-  add('unknown: an unreadable deposit that cannot qualify is no candidate', () => same(names(rank([body(8, 'Poor', [dep(1, null, 0.3)]), body(9, 'Small', [dep(1, 5000, null)]), body(10, 'Iron', [dep(2, 99999, 1)])])), []))
+  add('unknown: an unreadable deposit that cannot qualify is no candidate', () => same(names(rank([body(8, 'Poor', [dep(1, -1, 0.3)]), body(9, 'Small', [dep(1, 5000, -1)]), body(10, 'Iron', [dep(2, 99999, 1)])])), []))
   add('unknown: a race figure the save does not record leaves the rate, the lifetime and the score unknown while the reserve and the accessibility stay known', () => {
     const rows = [{ MineProduction: null, ComplexMining: 10 }, { MineProduction: 10, ComplexMining: null }, null].map((race) => byName(rank([deep], { race, ranking: 'longevity' }), 'Deep'))
 
@@ -302,7 +302,7 @@ const pure = (ctx) => {
     return unknown(row.lines[0].rate) && unknown(row.lifetime) && unknown(row.score) && provenance.isAvailable(row.reserve) ? true : short(row)
   })
   add('unknown: a half of the original amount or an original accessibility the save does not record leaves the lifetime unknown and the reserve known', () => {
-    const rows = [dep(1, 80000, 0.7, null, 0.7), dep(1, 80000, 0.7, 80000, null)].map((deposit, index) => byName(rank([body(14 + index, 'Gap', [deposit])], { ranking: 'longevity' }), 'Gap'))
+    const rows = [dep(1, 80000, 0.7, -1, 0.7), dep(1, 80000, 0.7, 80000, -1)].map((deposit, index) => byName(rank([body(14 + index, 'Gap', [deposit])], { ranking: 'longevity' }), 'Gap'))
 
     return rows.every((row) => unknown(row.lifetime) && unknown(row.score) && value(row.reserve) === 80000 && provenance.isAvailable(row.lines[0].rate)) ? true : short(rows.map((row) => row.lifetime))
   })
@@ -319,7 +319,7 @@ const pure = (ctx) => {
     return same([names(result), value(byName(result, 'Hot').score), byName(result, 'Hot').longevityRank, byName(result, 'Rich').longevityRank], [['Deep', 'Marginal', 'Hot', 'Rich'], 0, 3, null])
   })
   add('unknown: a body with no unknown deposit but an unreadable other mineral keeps its score and has no headline potential', () => {
-    const shaky = body(15, 'Shaky', [dep(1, 50000, 0.9), dep(2, null, null)])
+    const shaky = body(15, 'Shaky', [dep(1, 50000, 0.9), dep(2, -1, -1)])
     const result = rank([shaky, deep], { ranking: 'longevity' })
     const row = byName(result, 'Shaky')
 
@@ -473,7 +473,7 @@ const pure = (ctx) => {
     return potentials[0] === potentials[1] && same(names(result), ['B Q', 'A P']) === true ? true : short([potentials, names(result)])
   })
   add('headline: a body whose potential is not known comes last, with no rank', () => {
-    const result = rank([body(15, 'Shaky', [dep(1, 50000, 0.9), dep(2, null, null)]), deep, marginal])
+    const result = rank([body(15, 'Shaky', [dep(1, 50000, 0.9), dep(2, -1, -1)]), deep, marginal])
 
     return same([names(result), result.rows.map((row) => row.rank)], [['Marginal', 'Deep', 'Shaky'], [1, 2, null]])
   })
@@ -672,8 +672,8 @@ const MEMORY_ROWS = {
   FCT_Game: [{ GameID: 1, AllowCMC: 1 }],
   FCT_Race: [{ RaceID: 2, GameID: 1, NPR: 0, MineProduction: 10, MaximumOrbitalMiningDiameter: 200 }],
   DIM_PlanetaryInstallation: [{ PlanetaryInstallationID: 1, CivilianInstallation: 1, MiningProductionValue: 8 }, { PlanetaryInstallationID: 2, CivilianInstallation: 1, MiningProductionValue: 10 }, { PlanetaryInstallationID: 3, CivilianInstallation: 0, MiningProductionValue: 25 }],
-  FCT_SystemBody: [body(1, 1, { RadiationLevel: 12.5 }), body(2, 1, { ParentBodyID: 5, ParentBodyType: 1, RadiationLevel: null }), body(3, 1), body(4, 2), body(5, 1, { OrbitalDistance: 7 })],
-  FCT_MineralDeposit: [stored(1, 1, 80000, 0.7), stored(2, 1, 5000, 1, { HalfOriginalAmount: null }), stored(3, 1, 90000, 0.9), stored(4, 1, 90000, 0.9), stored(1, 1, 90000, 0.9, { GameID: 9 })],
+  FCT_SystemBody: [body(1, 1, { RadiationLevel: 12.5 }), body(2, 1, { ParentBodyID: 5, ParentBodyType: 1, RadiationLevel: 10 }), body(3, 1), body(4, 2), body(5, 1, { OrbitalDistance: 7 })],
+  FCT_MineralDeposit: [stored(1, 1, 80000, 0.7), stored(2, 1, 5000, 1, { HalfOriginalAmount: -1 }), stored(3, 1, 90000, 0.9), stored(4, 1, 90000, 0.9), stored(1, 1, 90000, 0.9, { GameID: 9 })],
   FCT_RaceSysSurvey: [{ SystemID: 1, RaceID: 2, GameID: 1, Name: 'Sol' }, { SystemID: 2, RaceID: 3, GameID: 1, Name: 'Elsewhere' }],
   FCT_SystemBodyName: [{ SystemBodyID: 1, RaceID: 2, Name: 'Deep' }, { SystemBodyID: 1, RaceID: 3, Name: 'Other' }],
   FCT_Star: [{ StarID: 1, SystemID: 1, GameID: 1, ComponentNumber: 1, OrbitingComponent: 0, OrbitalDistance: 0, Eccentricity: 0, Luminosity: 1 }],
@@ -836,7 +836,7 @@ const page = (ctx) => {
   const deposits = [row(1, 'Deep', 1, 80000, 0.7), row(2, 'Marginal', 1, 10500, 1), row(2, 'Marginal', 2, 90000, 0.9), row(2, 'Marginal', 3, 90000, 0.9), row(2, 'Marginal', 4, 90000, 0.9), row(3, 'Far', 1, 90000, 0.9, { OrbitalDistance: 200 })]
   const race = { ...RACE, MaximumOrbitalMiningDiameter: 200, AllowCMC: true }
   const panels = panelsOf(pageText)
-  const panelDeposits = [...deposits, row(15, 'Shaky', 1, 50000, 0.9), row(15, 'Shaky', 2, null, null), row(16, 'Partial', 1, 20000, 0.9), row(16, 'Partial', 11, null, null), row(4, 'Rich', 1, 200000, 1, { HalfOriginalAmount: null }), row(4, 'Rich', 2, 200000, 1), row(4, 'Rich', 3, 200000, 1), row(4, 'Rich', 4, 200000, 1), row(4, 'Rich', 5, 200000, 1)]
+  const panelDeposits = [...deposits, row(15, 'Shaky', 1, 50000, 0.9), row(15, 'Shaky', 2, -1, -0.1), row(16, 'Partial', 1, 20000, 0.9), row(16, 'Partial', 11, -1, -0.1), row(4, 'Rich', 1, 200000, 1, { HalfOriginalAmount: -1 }), row(4, 'Rich', 2, 200000, 1), row(4, 'Rich', 3, 200000, 1), row(4, 'Rich', 4, 200000, 1), row(4, 'Rich', 5, 200000, 1)]
 
   // The page as a real Vue instance over the real persisted-view mixin and an in-memory settings store, with the rows of the deposits read given.
   const mountPage = ({ config = new MemoryConfig(), prefix = KEY } = {}) => {
@@ -960,14 +960,14 @@ const page = (ctx) => {
   const attempt = (vm, name) => vm.runAsync(name).then(() => null, (error) => String(error.message))
   const failed = (message) => typeof message === 'string' && message.length > 0
 
-  add('read: the deposit read gives the deposits of the bodies the race has surveyed in the systems it knows, each with the radiation of its body, a radiation or an amount not recorded staying null', () => over([], {}, async (vm) => {
+  add('read: the deposit read gives the deposits of the bodies the race has surveyed in the systems it knows, each with the radiation of its body', () => over([], {}, async (vm) => {
     const rows = [...(await vm.runAsync('deposits'))].sort((a, b) => a.SystemBodyID - b.SystemBodyID || a.MaterialID - b.MaterialID)
 
-    return same([rows.map((item) => [item.SystemBodyID, item.MaterialID]), rows.map((item) => item.RadiationLevel), rows.map((item) => item.ParentOrbitalDistance), rows.map((item) => item.HalfOriginalAmount), rows.map((item) => item.SystemBodyName), rows.map((item) => item.SystemName), vm.loadErrors.deposits], [[[1, 1], [2, 1]], [12.5, null], [null, 7], [80000, null], ['Deep', null], ['Sol', 'Sol'], null])
+    return same([rows.map((item) => [item.SystemBodyID, item.MaterialID]), rows.map((item) => item.RadiationLevel), rows.map((item) => item.ParentOrbitalDistance), rows.map((item) => item.HalfOriginalAmount), rows.map((item) => item.SystemBodyName), rows.map((item) => item.SystemName), vm.loadErrors.deposits], [[[1, 1], [2, 1]], [12.5, 10], [null, 7], [80000, -1], ['Deep', null], ['Sol', 'Sol'], null])
   }))
   add('read: the race read gives the mining production, the largest orbital mining diameter, the mining value of the best civilian complex and the game switch', () => over([], {}, async (vm) => same([await vm.runAsync('race'), vm.loadErrors.race], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: 10, AllowCMC: true }, null])))
   add('read: no civilian installation leaves the mining value of a complex unknown and not 0', () => over([], { DIM_PlanetaryInstallation: [{ PlanetaryInstallationID: 3, CivilianInstallation: 0, MiningProductionValue: 25 }] }, async (vm) => same([await vm.runAsync('race')], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: null, AllowCMC: true }])))
-  add('read: a game without the AllowCMC column reads the switch as not known, never as on or off, and the race\'s figures stay', () => over(['FCT_Game.AllowCMC'], {}, async (vm) => same([await vm.runAsync('race'), vm.loadErrors.race, vm.raceRules.AllowCMC], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: 10, AllowCMC: null }, null, null])))
+  add('read: an unknown stored AllowCMC flag stays unknown and the race\'s figures stay available', () => over([], { FCT_Game: [{ GameID: 1, AllowCMC: null }] }, async (vm) => same([await vm.runAsync('race'), vm.loadErrors.race, vm.raceRules.AllowCMC], [{ MineProduction: 10, MaximumOrbitalMiningDiameter: 200, ComplexMining: 10, AllowCMC: null }, null, null])))
   add('read: a column or a table the save lacks fails that read with a message and leaves its figure at the default, and the other read is unaffected', async () => {
     const noRadiation = await over(['FCT_SystemBody.RadiationLevel'], {}, async (vm) => [await attempt(vm, 'deposits'), await attempt(vm, 'race'), vm.deposits, vm.loadErrors.race, vm.race.ComplexMining])
     const noSurveys = await over(['FCT_SystemBodySurveys'], {}, async (vm) => [await attempt(vm, 'deposits'), vm.deposits])
@@ -994,7 +994,18 @@ const page = (ctx) => {
 
     return keys.length > 0 && same([settled, loaded, [...vm.failedInputs].sort()], [keys, true, keys]) === true ? true : short([keys, settled, loaded, vm.failedInputs])
   })
-  add('read: a civilian installation whose count or kind the save does not record leaves the complexes on its body unknown, so the body is a possible candidate with no rank, while an absent installation is no complex and an installation of another kind does not matter', async () => {
+  add('read: an unmatched installation leaves mining and the untapped ranking unknown, but a zero amount or no installation does not', async () => {
+    const colony = { PopulationID: 10, GameID: 1, RaceID: 2, SystemID: 1, SystemBodyID: 1, PopName: 'Colony', Population: 0 }
+    const observe = (amount) => over([], { FCT_Population: [colony], FCT_MineralDeposit: [stored(1, 1, 80000, 0.7)], FCT_PopulationInstallations: amount === null ? [] : [{ GameID: 1, PopID: 10, PlanetaryInstallationID: 999, Amount: amount }] }, async (vm) => {
+      for (const key of ['race', 'deposits', 'colonies']) await vm.runAsync(key)
+      const [body] = vm.bodies
+      const stat = vm.mineralStats[1]
+      return [body.mining, body.worked, body.untapped, stat.worked, stat.best?.name || null, stat.bestResult?.status === 'unavailable']
+    })
+    const open = [0, false, true, 0, 'Deep', false]
+    return same([await observe(1), await observe(0), await observe(null)], [[null, null, false, null, null, true], open, open])
+  })
+  add('read: a civilian installation whose kind the save does not record leaves the complexes on its body unknown, so the body is a possible candidate with no rank, while an absent installation is no complex and an installation of another kind does not matter', async () => {
     const colony = { PopulationID: 10, GameID: 1, RaceID: 2, PopName: 'Colony', SystemID: 1, SystemBodyID: 1, Population: 0, Capital: 0, MassDriverDest: 0, PurchaseCivilianMinerals: 1 }
     const installed = (planetary, amount) => ({ PopID: 10, GameID: 1, PlanetaryInstallationID: planetary, Amount: amount })
     const definitions = [...MEMORY_ROWS.DIM_PlanetaryInstallation, { PlanetaryInstallationID: 6, CivilianInstallation: null, Workers: 0, MiningProductionValue: 10, MassDriverValue: 0 }, { PlanetaryInstallationID: 7, CivilianInstallation: 1, Workers: 0, MiningProductionValue: null, MassDriverValue: 0 }]
@@ -1011,7 +1022,7 @@ const page = (ctx) => {
     })
     const free = { status: 'known', ranks: [1, 1], known: [true, true], named: false, complexes: 0 }
     const unsure = { status: 'possible', ranks: [null, null], known: [false, false], named: true, complexes: 0 }
-    const got = [await candidateOf([]), await candidateOf([installed(2, null)]), await candidateOf([installed(2, 2)]), await candidateOf([installed(3, null)]), await candidateOf([installed(6, 1)]), await candidateOf([installed(7, 1)])]
+    const got = [await candidateOf([]), await candidateOf([installed(999, 1)]), await candidateOf([installed(2, 2)]), await candidateOf([installed(3, 1)]), await candidateOf([installed(6, 1)]), await candidateOf([installed(7, 1)])]
 
     return same(got, [free, unsure, null, free, unsure, unsure])
   })

@@ -1,12 +1,11 @@
 /*
   Checks the known jump point infrastructure table (src/renderer/utilities/jump-infrastructure.js and the panel of the Lagrange page that draws it, with the map selection its rows open) against the save in SQL written here, in a browser.
 
-  Run: bun scripts/check-jump-infrastructure.js [--no-mutations] [--no-lacking] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
+  Run: bun scripts/check-jump-infrastructure.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
   One dataset, with its oracle, read from the save by SQL written here and never from the module. The fixture (scripts/lib/fixtures.js `FIXTURE`, the race Shogunate of game 141, a save of the present line) is run as it is (a copy of the file, which is never written): the system with gates and the points of the cases are chosen from it by SQL (a gate whose far side the race has charted, a point whose far side is not charted, a point of a known system that the race has not charted), and every case the fixture can exercise runs on it: the rows of the charted points with their numbers, systems, far sides and gates (the race's own), the stabilisation, the minefield and buoy counts and the objects detected as the save has them (none), the probe figure, the whole list once the system is cleared, the link to the map, the side panel, the System view, a point a link names that its system lacks, and the two saves lacking a column. What the fixture cannot exercise is printed as SKIP, with what the save holds counted by SQL (needs tier b): it holds no stabilisation order (move action 64), no salvo of any race, no stationary contact of the race, no gate built by another race or by none recorded and no explored point whose far side is not charted; the cases that need one, and the planted faults that need them, are not run on the page and are judged by the small save written here alone where they name a check of it. The rules of the module wait on AE-303-04 and list the earlier line only: the fixture gives them no case of their own for the stabilisation, the objects of the race and the objects detected.
   - module: the rows of every charted point of the race hold the figures SQL gives (the number of the point, its gate, its orders, each count once for each observed object id), a point the race has not charted has no row, a figure the save cannot support is unknown and never 0, and the probe count is never given; the same on a small save written here for the cases of duplicate rows, a salvo of no known design, a point with no position, a missing game time and an order with no time;
   - page: the table of /lagrange?system=<id> draws a row for each charted point of the system and for no other, each row's number, system, far side, gate, stabilisation with its fleets, minefield and buoy counts, probe figure and detected objects as the oracle says (words read back through the module's own tables), gate and stabilisation apart, and the whole list once the system is cleared; a row's link opens the map with the system and the point in the route, the side panel naming that point, and the System view opened from it is told that point;
-  - a save lacking a column the infrastructure reads (the speed of the salvos, or the builder of the gates) still draws every point, a gate whose builder is not read as built by none recorded, and every figure that rests on the missing column reads as unknown, never 0;
   - a point a link names that its system does not have is dropped from the route once the map has settled, and is not selected when its own system is picked afterwards;
   - ships: the Stabilisation ships panel's Doing cell, on the page's own script over rows written here, names a fleet's jump point stabilisation order at its point and system with no time left, its Lagrange point order with its time left, and an order whose arrival the save does not record without a state; it names one order alone only when every order of the fleet has a recorded place and the lowest of them is held once, and otherwise names together every order that could be first, those with no recorded place and those at the lowest recorded place, the same however the rows arrive; a fleet with neither reads no order, and where the save cannot give the jump point orders every fleet reads Unknown, never no order.
   Every planted fault is served in place of the module's or the page's file (or run on the module's text) and each must fail the checks it names by a value; the rewrites must leave every check passing and the screen as it was. Table wording is human-reviewed prose: the check reads the words back through the modules' own labels (GATE_TEXT, STABILISATION_TEXT, UNKNOWN_TEXT, DETECTED_ZERO_TEXT and the jump point label of places.js), each matched exactly and in the order the page can tell them apart, and reads the number of the earlier contacts from the element the page gives it, never from its place in a caption.
@@ -109,7 +108,7 @@ const fixtureDataset = () => {
     !cases.orders && { name: 'a stabilisation order', checks: ['m-orders', 'stabilisation', 'distinct'], reason: `the fixture holds ${orders} stabilisation orders of the race (move action ${STABILISE}), so no point is queued, running or awaiting and no fleet is named under one` },
     !cases.salvos && { name: 'a stationary salvo', checks: ['m-counts', 'counts'], reason: `the fixture holds ${salvos} stationary salvos of the race, so every minefield and buoy count is 0` },
     !cases.contacts && { name: 'a contact of a salvo', checks: ['m-detected', 'detected'], reason: `the race holds ${objects} stationary contacts of a salvo in the fixture (it holds contacts of other kinds only), so no object is detected and no earlier contact is counted` },
-    !cases.builders && { name: 'a gate built by another race or by none recorded', checks: ['m-gate', 'gate', 'lacking-builders'], reason: `${gateCounts.own} of the ${gateCounts.gates} gates at the ${gateCounts.charted} charted points are built by the race (${gateCounts.other} by another race, ${gateCounts.unrecorded} by none recorded)` },
+    !cases.builders && { name: 'a gate built by another race or by none recorded', checks: ['m-gate', 'gate'], reason: `${gateCounts.own} of the ${gateCounts.gates} gates at the ${gateCounts.charted} charted points are built by the race (${gateCounts.other} by another race, ${gateCounts.unrecorded} by none recorded)` },
     !cases.farUncharted && { name: 'a far side explored but not charted', checks: ['name'], reason: `${farUncharted} of the explored points have a far side the race has not charted` },
   ].filter(Boolean)
 
@@ -218,8 +217,9 @@ const SMALL = [
   'create table FCT_MissileSalvo (MissileSalvoID integer, GameID integer, RaceID integer, MissileID integer, MissileSpeed real, SystemID integer, Xcor real, Ycor real, LurkerMode integer default 0, OrbitLagrangeID integer default 0)',
   'create table FCT_Contacts (ContactID integer, GameID integer, DetectRaceID integer, ContactType integer, Speed real, SystemID integer, Xcor real, Ycor real, LastUpdate real)',
   'insert into FCT_Game values (1, 1000)',
-  "insert into FCT_Fleet values (10, 'Alpha'), (11, 'Bravo')",
+  "insert into FCT_Fleet values (10, 'Alpha'), (11, 'Bravo'), (12, 'Charlie'), (13, 'Delta')",
   'insert into FCT_MoveOrders values (1, 1, 2, 10, 64, 1, 1, 1, 500, 1), (1, 1, 2, 10, 64, 1, 1, 1, 500, 1), (2, 1, 2, 10, 64, 1, 1, 0, 0, 2), (3, 1, 2, 11, 64, 1, 2, 0, 0, 1), (4, 1, 2, 11, 64, 1, 2, 1, 0, 2), (5, 1, 3, 10, 64, 1, 1, 1, 500, 1), (6, 1, 2, 10, 217, 1, 1, 1, 500, 3), (7, 1, 2, 10, 64, 2, 1, 1, 500, 4), (8, 1, 2, 11, 64, 1, 4, 1, NULL, 3), (9, 1, 2, 11, 64, 1, 6, NULL, 500, 4)',
+  'insert into FCT_MoveOrders values (10, 1, 2, 12, 64, 1, 999, 0, 0, 1)',
   'insert into FCT_MissileType values (70, 1, 7, 0), (71, 1, 0, 0), (72, 1, 7, 5), (73, 1, 0, 5)',
   'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor) values (501, 1, 2, 70, 0, 10, 100.5, 100), (501, 1, 2, 70, 0, 10, 100.5, 100), (502, 1, 2, 70, 0, 10, 100, 100.9), (503, 1, 2, 71, 0, 10, 99.2, 100), (504, 1, 2, 71, 0, 10, 101, 100), (505, 1, 2, 72, 5, 10, 100, 100), (506, 1, 3, 70, 0, 10, 100, 100), (507, 1, 2, 70, 0, 11, 100, 100), (508, 1, 2, 70, 0, 10, 5000, 5000), (509, 1, 2, 99, 0, 10, 5000.2, 5000), (510, 1, 2, 70, 0, 13, NULL, 200), (520, 1, 2, 71, 0, 14, 1299, 1299), (521, 1, 2, 70, 0, 15, 1400, 400), (522, 1, 3, 70, 0, 16, 500, 500), (523, 1, 2, 70, 0, 10, 150, 100)',
   'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor, LurkerMode) values (511, 1, 2, 73, 5, 10, 100.2, 100.2, 1), (511, 1, 2, 73, 5, 10, 100.2, 100.2, 1), (513, 1, 3, 73, 5, 10, 100, 100.1, 1), (514, 1, 2, 72, 5, 10, 100.1, 99.9, 1), (515, 1, 2, 73, 5, 10, 100.1, 99.9, 0)',
@@ -237,6 +237,8 @@ const SMALL_POINTS = [
   { WarpPointID: 8, SystemID: 16, WPLink: 93, Distance: 1, Xcor: 500, Ycor: 500, JumpGateStrength: 0, Explored: 0 },
 ]
 const SMALL_IDS = { GameID: 1, RaceID: 2 }
+let shipPage
+const loadShipPage = () => (shipPage ||= loadPage('pages/lagrange'))
 
 // The modules' answers on the real fixture and on the small save.
 const observeModule = async (changes) => {
@@ -263,8 +265,12 @@ const observeModule = async (changes) => {
       const unbuilt = infrastructure.infrastructureRows(SMALL_POINTS, smallFacts, { RaceID: 2 })
       const timeless = infrastructure.infrastructureRows(SMALL_POINTS, { ...smallFacts, gameTime: null }, { RaceID: 2, builders: smallBuilders })
       const withheld = infrastructure.infrastructureRows(SMALL_POINTS, null, { RaceID: 2, missing: ['the save lacks FCT_Contacts.Speed'], builders: smallBuilders })
+      const page = await loadShipPage()
+      const vm = instantiate(page, { $store: { getters: {} }, data: { ships: [shipOf(1, 'Builder', 12), shipOf(2, 'Idle', 13)], orders: [], jumpInfrastructure: smallFacts, jumpPoints: SMALL_POINTS, systems: [], bodies: [] } })
+      const target = vm.jumpOrdersByFleet[12]?.[0]
+      const dangling = [target?.name, target?.systemName, ...vm.shipRows.map((row) => typeof row.activity === 'string'), vm.infrastructureRows.some((row) => row.WarpPointID === 999), smallRows.some((row) => row.fleets.some((fleet) => fleet.FleetID === 12))]
 
-      return { rows, points: points.map((point) => point.WarpPointID), small: smallRows, unbuilt, timeless, withheld }
+      return { rows, points: points.map((point) => point.WarpPointID), small: smallRows, unbuilt, timeless, withheld, dangling }
     } finally {
       small.close()
     }
@@ -333,6 +339,11 @@ const MODULE_CHECKS = [
     const want = ['running', ['Alpha'], 'awaiting', ['Bravo'], 'none', 'unknown']
 
     return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
+  }],
+  ['m-dangling-target', 'the fleet still has work when its target is absent; the target has no charted name or system and no charted point acquires that order', (o) => {
+    const [point, system, working, idle, invented, misplaced] = o.dangling
+
+    return (point === null && system === null && working && !idle && !invented && !misplaced) || short(o.dangling)
   }],
   ['m-small-unknown', 'on the small save a figure the save cannot give is unknown and never 0: a salvo of no known design, a point with no position, a missing game time, and every figure when the save is withheld', (o) => {
     const [a, b, c, d] = o.small
@@ -431,17 +442,15 @@ const openApp = async (page, url, step, ids) => {
 
 const rendered = (page) => page.evaluate(async () => { await window.$app.$nextTick() })
 
-// The Lagrange page on `system`, once its table names the system and the page's reads are in. `read` is whether the infrastructure read is expected to have an answer (a save lacking a column of it has none).
-const showSystem = async (page, step, system, name, read) => {
+// The Lagrange page on `system`, once its table names the system and the page's reads are in.
+const showSystem = async (page, step, system, name) => {
   step(`opening /lagrange for ${name}`)
   await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), `/lagrange?system=${system}`)
   await page.waitForFunction(pageLoading.arrived, `/lagrange?system=${system}`, { timeout: TIMEOUT })
   await page.waitForFunction((wanted) => { const chip = document.querySelector('[data-jump-infrastructure] .v-chip'); return Boolean(chip) && chip.textContent.includes(wanted) }, name, { timeout: TIMEOUT })
   await page.waitForFunction(`!(${pageLoading})()`, null, { timeout: TIMEOUT })
 
-  if (read) {
-    await page.waitForFunction((both) => { const view = window.$app.$route.matched[0].instances.default; return view.jumpInfrastructure !== null && (!both || view.jumpBuilders !== null) }, read === true, { timeout: TIMEOUT })
-  }
+  await page.waitForFunction(() => { const view = window.$app.$route.matched[0].instances.default; return view.jumpInfrastructure !== null && view.jumpBuilders !== null }, null, { timeout: TIMEOUT })
 
   await rendered(page)
 
@@ -449,7 +458,7 @@ const showSystem = async (page, step, system, name, read) => {
 }
 
 // Everything a player does on the page, and what the screen shows after each step: { systems: { [SystemID]: table }, cleared, map, view }.
-const observePage = (browser, url, truth, { map = true, read = true, systems = truth.dataset.shown } = {}) => observe(browser, async ({ page, step }) => {
+const observePage = (browser, url, truth, { map = true, systems = truth.dataset.shown } = {}) => observe(browser, async ({ page, step }) => {
   const { point, systems: where } = truth.dataset
 
   await openApp(page, url, step, truth.dataset.ids)
@@ -457,7 +466,7 @@ const observePage = (browser, url, truth, { map = true, read = true, systems = t
   const seen = { systems: {} }
 
   for (const system of systems) {
-    seen.systems[system] = await showSystem(page, step, system, truth.systemNames.get(system), read)
+    seen.systems[system] = await showSystem(page, step, system, truth.systemNames.get(system))
   }
 
   step('the system is cleared')
@@ -483,7 +492,7 @@ const observePage = (browser, url, truth, { map = true, read = true, systems = t
     await rendered(page)
     seen.rejected = { before, after: await page.evaluate(readMap) }
 
-    await showSystem(page, step, where.gates, truth.systemNames.get(where.gates), read)
+    await showSystem(page, step, where.gates, truth.systemNames.get(where.gates))
     step('the row of a point is opened on the map')
     await page.locator(`[data-jump-cell="map"][data-jump="${point.contacts}"]`).first().click({ timeout: STEP })
     await page.waitForFunction(() => window.$app.$route.path === '/map', null, { timeout: TIMEOUT })
@@ -694,38 +703,6 @@ const PAGE_CHECKS = [
   ['no-errors', 'the page raises no error', (o) => (o.unexpected.length === 0 ? true : short(o.unexpected.slice(0, 3)))],
 ]
 
-// The save lacking a column the infrastructure reads (`read`: what the page is waited for, see showSystem): the points are drawn and every figure that rests on the missing column is as the save can say it.
-const observeLacking = (browser, url, truth, read) => observe(browser, async ({ page, step }) => {
-  await openApp(page, url, step, truth.dataset.ids)
-
-  return { table: await showSystem(page, step, truth.dataset.systems.gates, truth.systemNames.get(truth.dataset.systems.gates), read) }
-})
-
-const LACKING_CHECKS = [
-  ['lacking-unknown', 'a save lacking a column the salvos need still draws every point with its gate, and its stabilisation, minefields, buoys and detected objects read as unknown, never 0', (o, t) => {
-    const table = o.table
-    const rows = wanted(t, t.dataset.systems.gates)
-    const wrong = rows.filter((row) => {
-      const figures = ['stabilisation', 'minefields', 'buoys', 'probes', 'detected'].map((cell) => oneText(table, row.id, cell))
-
-      return !figures.every((text) => isUnknown(text)) || labelKey(oneText(table, row.id, 'gate') || '', ENV.words.gate) !== row.gate
-    }).map((row) => [row.id, ['stabilisation', 'minefields', 'buoys', 'probes', 'detected'].map((cell) => oneText(table, row.id, cell))])
-
-    return (rowProblems(table, rows).length === 0 && wrong.length === 0) || short({ problems: rowProblems(table, rows), wrong: wrong.slice(0, 2) })
-  }],
-]
-
-const BUILDER_CHECKS = [
-  ['lacking-builders', 'a save lacking the column of the gate builder still draws every point: a gate reads as built by none recorded, no gate as no gate, and the stabilisation and the counts are the ones SQL gives', (o, t) => {
-    const table = o.table
-    const rows = wanted(t, t.dataset.systems.gates)
-    const wrong = rows.filter((row) => labelKey(oneText(table, row.id, 'gate') || '', ENV.words.gate) !== (row.gate === 'none' ? 'none' : 'unrecorded') || labelKey(oneText(table, row.id, 'stabilisation') || '', ENV.words.stabilisation) !== row.state || countOf(oneText(table, row.id, 'minefields')) !== row.mines || buoyOf(oneText(table, row.id, 'buoys')) !== buoyWord(row.buoys)).map((row) => [row.id, oneText(table, row.id, 'gate'), row.gate])
-    const distinct = !t.dataset.cases.builders || (rows.some((row) => row.gate === 'own') && rows.some((row) => row.gate === 'other'))
-
-    return (rowProblems(table, rows).length === 0 && wrong.length === 0 && distinct) || short({ problems: rowProblems(table, rows), wrong: wrong.slice(0, 2), distinct })
-  }],
-]
-
 // ---------- the faults and the rewrites ----------
 
 const swap = (from, to, count = 1) => {
@@ -797,7 +774,7 @@ const PAGE_FAULTS = [
   { name: 'the link of a row opens the system without the point', file: PAGE, change: swap(':to="linkTo.map(item.SystemID, item.WarpPointID)"', ':to="linkTo.map(item.SystemID)"'), fails: ['map-select'], map: true },
   { name: 'the map selects the first point of the system whatever the route names', file: MAP, change: swap('entry.jumpPoint.WarpPointID === this.pointId && ', ''), fails: ['map-select'], map: true },
   { name: 'the System view is told no point', file: MAP, change: swap(':jump-point-id="viewedPoint ? viewedPoint.jumpPoint.WarpPointID : null"', ':jump-point-id="null"'), fails: ['map-view'], map: true },
-  { name: 'the gate builders are not given to the table', file: PAGE, change: swap('missing: this.infrastructureMissing, builders: this.jumpBuilders }', 'missing: this.infrastructureMissing, builders: null }'), fails: ['gate', 'distinct'] },
+  { name: 'the gate builders are not given to the table', file: PAGE, change: swap('builders: this.jumpBuilders }', 'builders: null }'), fails: ['gate', 'distinct'] },
   { name: 'a point a link names is kept once the map has settled', file: MAP, change: swap('return this.ready && !this.pendingFocus && this.pointId !== null && !this.selectedPoint', 'return false'), fails: ['map-reject'], map: true },
   { name: 'a point a link names is dropped before the map has applied the link', file: MAP, change: swap('return this.ready && !this.pendingFocus && this.pointId !== null && !this.selectedPoint', 'return this.ready && this.pointId !== null && !this.selectedPoint'), fails: ['map-select'], map: true },
   { name: 'the fleets of a point list one fleet twice and leave another out', file: PAGE, change: swap('row.fleets.map((fleet) => fleet.FleetName', 'Array(row.fleets.length).fill(row.fleets[0]).map((fleet) => fleet.FleetName'), fails: ['stabilisation'] },
@@ -843,19 +820,6 @@ const MODULE_BENIGN = [
   { name: 'the arrival flag of an order spelled out', file: MODULE, change: swap('export const arrivalOf = (flag) => ([0, 1, true, false].includes(flag) ? Boolean(flag) : null)', 'export const arrivalOf = (flag) => ((flag === 0 || flag === 1 || flag === true || flag === false) ? Boolean(flag) : null)') },
 ]
 
-const LACKING_FAULTS = [
-  { name: 'a figure the save cannot give draws 0 where a column is lacking', file: PAGE, change: swap('text: value === null ? this.unknownText : known(value)', "text: value === null ? '0' : known(value)"), fails: ['lacking-unknown'] },
-]
-
-const BUILDER_FAULTS = [
-  { name: 'a gate whose builder column is lacking is the race\'s own', file: MODULE, change: swap('const builder = builders ? builders[point.WarpPointID] : null', 'const builder = builders ? builders[point.WarpPointID] : RaceID'), fails: ['lacking-builders'] },
-]
-
-// The saves lacking a column, by the kind of the variant: the statement that drops it, what the page is waited for, the words naming it, the checks and the faults.
-const LACKS = {
-  salvos: { key: 'lacking', drop: 'alter table FCT_MissileSalvo drop column MissileSpeed', read: false, label: 'FCT_MissileSalvo.MissileSpeed', checks: LACKING_CHECKS, faults: LACKING_FAULTS },
-  builders: { key: 'lacking-builders', drop: 'alter table FCT_JumpPoint drop column JumpGateRaceID', read: 'facts', label: 'FCT_JumpPoint.JumpGateRaceID', checks: BUILDER_CHECKS, faults: BUILDER_FAULTS },
-}
 /* eslint-enable no-template-curly-in-string */
 
 // The cases a planted fault is only told from the page as it is where the dataset holds them: the figure the fault changes is the same with it and without it when the save holds none of the case. A fault that needs a case the fixture lacks is judged by its checks of the small save written here alone, and is not run when it names none, and the head of the fixture says so.
@@ -869,7 +833,7 @@ const NEEDS = {
 
 // Puts the cases of NEEDS on the faults that name them: `needs` is the list of cases of a fault.
 const applyNeeds = () => {
-  const faults = [...MODULE_FAULTS, ...PAGE_FAULTS, ...LACKING_FAULTS, ...BUILDER_FAULTS]
+  const faults = [...MODULE_FAULTS, ...PAGE_FAULTS]
 
   for (const [key, names] of Object.entries(NEEDS)) {
     for (const name of names) {
@@ -903,7 +867,7 @@ const judge = (o, t, list, ids = null) => list.filter(([id]) => !ids || ids.incl
 })
 
 // The results of the page checks over a record of `observe`: the screens read, or a HarnessError when the record has none and `strict`.
-const pageResults = (seen, truth, { ids = null, strict = true, label = 'the observation', list = PAGE_CHECKS } = {}) => {
+const pageResults = (seen, truth, { ids = null, strict = true, label = 'the observation' } = {}) => {
   validate(seen, label)
 
   if (unobserved(seen)) {
@@ -911,10 +875,10 @@ const pageResults = (seen, truth, { ids = null, strict = true, label = 'the obse
       throw new HarnessError(`${label} did not get through: ${failureLine(seen)}`)
     }
 
-    return list.filter(([id]) => !ids || ids.includes(id)).map(([id, name]) => ({ id, name, result: failureLine(seen), kind: 'unobserved' }))
+    return PAGE_CHECKS.filter(([id]) => !ids || ids.includes(id)).map(([id, name]) => ({ id, name, result: failureLine(seen), kind: 'unobserved' }))
   }
 
-  return judge({ ...seen.value, unexpected: seen.unexpected }, truth, list, ids)
+  return judge({ ...seen.value, unexpected: seen.unexpected }, truth, PAGE_CHECKS, ids)
 }
 
 // ---------- the run ----------
@@ -1036,18 +1000,13 @@ const SHIP_EXPECTED = [
 ]
 const SHIP_EXPECTED_BLIND = SHIP_EXPECTED.map(([name]) => [name, [], false, null])
 
-// The page's own script on the planted rows, as the page's read of the jump point infrastructure either gives its orders or cannot (`missing` names the columns the save lacks): { available, blind, reversed }, the last with the jump point orders and the Lagrange point orders in the opposite row order.
+// The page's own script on the planted rows, as the page's read of the jump point infrastructure either gives its orders or cannot: { available, blind, reversed }, the last with the jump point orders and the Lagrange point orders in the opposite row order.
 const shipWorld = async (mutate = null) => {
-  const page = await loadPage('pages/lagrange', mutate ? { mutate } : {})
-  const make = (missing, jumpOrders = SHIP_JUMP_ORDERS, lagrangeOrders = SHIP_LAGRANGE_ORDERS) => {
+  const page = await (mutate ? loadPage('pages/lagrange', { mutate }) : loadShipPage())
+  const make = (jumpOrders = SHIP_JUMP_ORDERS, lagrangeOrders = SHIP_LAGRANGE_ORDERS) => {
     const vm = instantiate(page, {
-      $store: {
-        getters: {
-          'capabilities/gates': () => ({ bonuses: { 5: { status: 'confirmed' } }, components: { 29: { status: 'confirmed' } } }),
-          'capabilities/report': (route) => ({ degraded: route === '/lagrange' && missing.length ? [{ key: 'jumpInfrastructure', label: 'the jump point infrastructure', affects: [], fields: missing }] : [] }),
-        },
-      },
-      data: { ships: SHIP_ROWS, orders: lagrangeOrders, jumpInfrastructure: missing.length ? null : jumpOrders, jumpPoints: SHIP_POINTS, systems: SHIP_SYSTEMS, bodies: SHIP_BODIES, formulaVersion: null },
+      $store: { getters: {} },
+      data: { ships: SHIP_ROWS, orders: lagrangeOrders, jumpInfrastructure: jumpOrders, jumpPoints: SHIP_POINTS, systems: SHIP_SYSTEMS, bodies: SHIP_BODIES },
     })
 
     vm.orderText = (order) => `{l:${order.SystemBodyID}:${order.Arrived ?? '?'}:${order.TimeRequired}}`
@@ -1056,7 +1015,7 @@ const shipWorld = async (mutate = null) => {
     return vm
   }
 
-  return { available: make([]), blind: make(['FCT_Contacts.Speed']), reversed: make([], { ...SHIP_JUMP_ORDERS, orders: [...SHIP_JUMP_ORDERS.orders].reverse() }, [...SHIP_LAGRANGE_ORDERS].reverse()) }
+  return { available: make(), blind: make(null), reversed: make({ ...SHIP_JUMP_ORDERS, orders: [...SHIP_JUMP_ORDERS.orders].reverse() }, [...SHIP_LAGRANGE_ORDERS].reverse()) }
 }
 
 const doingOf = (world) => world.shipRows.map((row) => [row.ShipName, (row.activity?.match(/\{[jl]:[^}]+\}/g) || []).sort(), row.activity !== null, row.timeLeft?.value == null ? null : Math.round(row.timeLeft.value * 86400)])
@@ -1097,7 +1056,7 @@ const printSkips = (dataset, where) => {
     console.log(`SKIP  ${where}: ${lack.name}: needs tier b: ${lack.reason}; no case of it for the checks ${lack.checks.join(', ')}, which still compare each figure with SQL`)
   }
 
-  const faults = [...MODULE_FAULTS, ...PAGE_FAULTS, ...LACKING_FAULTS, ...BUILDER_FAULTS]
+  const faults = [...MODULE_FAULTS, ...PAGE_FAULTS]
   const needing = faults.filter((fault) => (fault.needs || []).some((key) => !dataset.cases[key]))
   const unjudged = needing.filter((fault) => failsOn(fault, dataset.cases).length === 0)
 
@@ -1293,7 +1252,7 @@ const checkPageComposite = async () => {
   try {
     ENV.words = wordsOf(await loadModules(moduleChanges))
     seen = await viewWithSources(sources, { map: true })
-    wrong = pageResults(seen, ENV.truth, { label: `the page with ${PAGE_COMPOSITE_A.name}`, list: PAGE_CHECKS }).filter(({ result }) => result !== true).map(({ id }) => id)
+    wrong = pageResults(seen, ENV.truth, { label: `the page with ${PAGE_COMPOSITE_A.name}` }).filter(({ result }) => result !== true).map(({ id }) => id)
   } finally {
     ENV.words = words
   }
@@ -1304,41 +1263,6 @@ const checkPageComposite = async () => {
   report(`variant passes: ${PAGE_COMPOSITE_A.name}${datasetNote()}`, wrong.length === 0 && same ? true : wrong.length ? `fails ${wrong.join(', ')}` : 'the page and map structure differs from the head')
 }
 
-// A save lacking a column: served from now until the reset after the variant.
-const lackingView = async (kind, fault) => {
-  const lack = LACKS[kind]
-
-  if (!ENV.lackingFiles[kind]) {
-    const lacking = await saveCopy(`ae-jump-infrastructure-lacking-${kind}-`, [lack.drop], ENV.dataset.source)
-
-    cleanups.push(async () => fs.rmSync(lacking.folder, { recursive: true, force: true }))
-    ENV.lackingFiles[kind] = lacking.file
-  }
-
-  await ENV.server.useSave(ENV.lackingFiles[kind])
-
-  if (fault) {
-    ENV.server.replace(fault.file, fault.change(ENV.original[fault.file]))
-  }
-
-  try {
-    return told(`the save lacking ${lack.label}`, await observeLacking(ENV.chrome, ENV.server.url, ENV.truth, lack.read))
-  } finally {
-    if (fault) {
-      ENV.server.replace(fault.file, null)
-    }
-  }
-}
-
-const checkLackingHead = async (kind) => {
-  pageResults(await lackingView(kind, null), ENV.truth, { strict: false, label: `the save lacking ${LACKS[kind].label}`, list: LACKS[kind].checks }).forEach(({ name, result }) => report(`${name}${datasetNote()}`, result))
-}
-
-const checkLackingFault = async (kind, fault) => {
-  refusePlanting(fault.name)
-  reportFault(fault, pageResults(await lackingView(kind, fault), ENV.truth, { ids: fault.fails, label: `the save lacking ${LACKS[kind].label} with the fault "${fault.name}"`, list: LACKS[kind].checks }))
-}
-
 // What a worker sets up once before its first variant: the copy of the save of its dataset, the oracle's reading of it, the words of the module's tables, the texts of the files a variant may change, and one page server over the copy, warmed, with one Chromium.
 const setUp = async (dataset) => {
   const { startPageServer } = require('./lib/page-server')
@@ -1346,7 +1270,7 @@ const setUp = async (dataset) => {
 
   cleanups.push(async () => fs.rmSync(copy.folder, { recursive: true, force: true }))
 
-  const env = { dataset, copy, truth: await truthOf(copy.file, dataset), words: wordsOf(await loadModules()), original: {}, lackingFiles: {}, baseline: null }
+  const env = { dataset, copy, truth: await truthOf(copy.file, dataset), words: wordsOf(await loadModules()), original: {}, baseline: null }
 
   for (const file of [PAGE, MAP, GRAPH, MODULE, PLACES]) {
     env.original[file] = source(file)
@@ -1371,7 +1295,7 @@ const CONTROL_FAULT = 'the minefields cell is hidden with v-show'
 // A variant on the dataset `key`: the dataset is its pool, so that a worker (which keeps one page server, for the one save the page-server middleware is loaded for) runs the variants of one dataset.
 const on = (key, variant) => ({ ...variant, pool: key })
 
-const variantsOf = (doMutations, lacking, explicitSelection) => {
+const variantsOf = (doMutations, explicitSelection) => {
   applyNeeds()
 
   const cases = doMutations ? fixtureDataset().cases : null
@@ -1390,8 +1314,6 @@ const variantsOf = (doMutations, lacking, explicitSelection) => {
     ...(doMutations ? SHIP_FAULTS.map((fault, index) => ({ key: `ships-fault:${index}`, name: `fault caught: ${fault.name} (on the planted ships)`, heading: '\nplanted faults of the stabilisation ships panel', deadline: DEADLINES.module, pool: SHIP_POOL, run: () => checkShipFault(fault) })) : []),
     ...(doMutations ? [on('fixture', { key: `fixture-${PAGE_COMPOSITE_A.key}`, name: `variant passes: ${PAGE_COMPOSITE_A.name} (on the fixture)`, heading: '\ncomposed variants that say the same thing, on the fixture', deadline: DEADLINES.view, baseline: true, run: checkPageComposite })] : []),
     ...pageBenign,
-    ...(lacking ? Object.entries(LACKS).map(([kind, lack]) => on('fixture', { key: `fixture-${lack.key}`, name: `the head on the fixture: a save lacking ${lack.label}`, head: true, heading: `\nA save lacking ${lack.label}, on the fixture`, deadline: DEADLINES.view, run: () => checkLackingHead(kind) })) : []),
-    ...(lacking && doMutations ? Object.entries(LACKS).flatMap(([kind, lack]) => there(lack.faults).map(({ fault, index, fails }) => on('fixture', { key: `fixture-${lack.key}-fault:${index}`, name: `fault caught: ${fault.name} (on the fixture)`, heading: `\nA save lacking ${lack.label}, on the fixture`, deadline: DEADLINES.view, run: () => checkLackingFault(kind, { ...fault, fails }) }))) : []),
   ]
 }
 
@@ -1402,7 +1324,7 @@ const main = async () => {
     script: __filename,
     workers: 4,
     inputs: [FIXTURE.file],
-    variants: variantsOf(doMutations, !process.argv.includes('--no-lacking'), explicitSelection),
+    variants: variantsOf(doMutations, explicitSelection),
     counts: () => ({ checks, failures }),
     prepare: async (queue) => {
       if (queue.every((variant) => variant.pool === SHIP_POOL)) {

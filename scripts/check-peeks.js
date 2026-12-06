@@ -3,7 +3,7 @@
 
   node scripts/check-peeks.js [--stock <save.db> <GameID> <RaceID>] [--modded <save.db> <GameID> <RaceID>] [--budget <ms>] [--laps <n>] [--no-mutations] [--only=<text>[|<text>...]]
 
-  The synthetic checks need no save: they build a small database in memory with two games, several races, a shipping line, a ship that cannot move, a warship, classes with no recorded cargo or colonist capacity, and colonies and outposts of the race and of other races and games, among them two records on one body, outposts with no people, a body of a class and a body of a type the planner leaves out, and a colony in a system the race has not surveyed. They prove: the Transport line counts only the selected race's own ships that can move and carry cargo or colonists, in the selected game, with the capacity summed (hand-written lines for each race); a race with no such ship reads "No transport ships"; a capacity that is not recorded makes the line unknown (null), never 0; the Colonization line counts, as the planner's Colonies view does, the bodies of surveyed systems that hold a colony or outpost of the race (one body once however many records it has, an outpost with no people as one), and the surveyed systems that hold one, never a body of another race or game, one in a system the race has not surveyed, or one of a class or type the planner leaves out; a race that knows no system reads "No known systems"; a read that gives no row, or a figure that is null, leaves the line null; the lines read FCT_SystemBody only by primary key from the race's own population records (never a scan of it) and every statement they send is scoped by GameID and RaceID; a line shown again reuses the cached read (the underlying database sees no statement), the Galaxy Map line and the Colonization line share one read of the known systems, and a write to a table they read drops the kept read; and the store keeps a line until the database, game, race, history revision or separator changes, loads nothing a second time and leaves a failing peek's line null. A value is compared with its expectation part by part (an array item by item, an object key by key, whatever order its keys were added in), so the store's lines are compared route by route and the order the lines finish loading in cannot change a result; two controls force each order on a game change (the database sends one line's statements only once the store has set the other line) and must pass. Then each of the mutations below, one fault planted in a copy of the sources, must make at least one check fail, so that the checks cannot pass by checking nothing; a mutation that names a check counts only when that check fails by a wrong value, never by a throw. Exit code 1 when a check fails.
+  The synthetic checks need no save: they build a small database in memory with two games, several races, a shipping line, a ship that cannot move, a warship, and colonies and outposts of the race and of other races and games, among them two records on one body, outposts with no people, a body of a class and a body of a type the planner leaves out, and a colony in a system the race has not surveyed. They prove: the Transport line counts only the selected race's own ships that can move and carry cargo or colonists, in the selected game, with the capacity summed (hand-written lines for each race); a race with no such ship reads "No transport ships"; the Colonization line counts, as the planner's Colonies view does, the bodies of surveyed systems that hold a colony or outpost of the race (one body once however many records it has, an outpost with no people as one), and the surveyed systems that hold one, never a body of another race or game, one in a system the race has not surveyed, or one of a class or type the planner leaves out; a race that knows no system reads "No known systems"; a read that gives no row, or a figure that is null, leaves the line null; the lines read FCT_SystemBody only by primary key from the race's own population records (never a scan of it) and every statement they send is scoped by GameID and RaceID; a line shown again reuses the cached read (the underlying database sees no statement), the Galaxy Map line and the Colonization line share one read of the known systems, and a write to a table they read drops the kept read; and the store keeps a line until the database, game, race, history revision or separator changes, loads nothing a second time and leaves a failing peek's line null. A value is compared with its expectation part by part (an array item by item, an object key by key, whatever order its keys were added in), so the store's lines are compared route by route and the order the lines finish loading in cannot change a result; two controls force each order on a game change (the database sends one line's statements only once the store has set the other line) and must pass. Then each of the mutations below, one fault planted in a copy of the sources, must make at least one check fail, so that the checks cannot pass by checking nothing; a mutation that names a check counts only when that check fails by a wrong value, never by a throw. Exit code 1 when a check fails.
 
   With a save (by default the fixture of scripts/lib/fixtures.js, the migrated Galactic Shogunate save, game 141 race 784; a save named by --stock or --modded is run as given, and one that is not there is reported as not run) it also compares, for every race of the game, the Transport numbers with a direct reading of the same tables (the rows summed here in JavaScript, not by the peek's SQL), and the Colonization numbers with the planner's own `loadBodies` (colonised bodies, and the systems they are in, of the bodies whose `OwnPopulations` is not empty), for every race with a population record and the selected race; it checks that the race's figures are not the whole game's and that another game's data does not reach them (a save that holds one game only prints a skip), that the save holds outposts with no people (and reports bodies with several records), and measures the cold cost of each line (the median of --laps fresh connections, default 7, each timing the first statements of a connection; a median over the budget is measured again, up to three rounds, for the other work on the machine) against --budget (default 20 ms, the flyout's budget in docs/ARCHITECTURE.md), and the warm cost, which must reach the database not at all.
 
@@ -90,10 +90,6 @@ const lineFigures = (lines) => Object.fromEntries(Object.entries(lines).map(([ro
 const CARGO_SCALES = [['Tt', 1e12], ['Gt', 1e9], ['Mt', 1e6], ['kt', 1e3], ['t', 1]]
 
 const checkTransportLine = (line, { ships, cargo, colonists }) => {
-  if (cargo === null || colonists === null) {
-    return same(line, null)
-  }
-
   if (ships === 0) {
     return same(shownFigures(line), [])
   }
@@ -171,20 +167,18 @@ const SCHEMA = `
   create table FCT_Population (PopulationID integer primary key, GameID integer, RaceID integer, SystemID integer, SystemBodyID integer, Population real);
 `
 
-// Game 1 has races 10 (the one asked about), 11, 12, 13 and 15; game 2 has race 10 too, under its own ids. Race 14 has nothing.
+// Game 1 has races 10 (the one asked about), 11, 12 and 13; game 2 has race 10 too, under its own ids. Race 14 has nothing.
 // Bodies are (id, game, system, class, type): body 10 is of a class and body 11 of a type the planner leaves out, body 12 is an asteroid.
 // Race 10 (game 1) has records 1 and 2 on body 1, outposts with no people on bodies 2, 3 and 12, and records on bodies 6 (a system it has not surveyed), 7 (surveyed only in game 2), 10 and 11 (left out). Race 11 has records 10 and 11 on body 4, one on body 5 and one on body 13, in a system race 10 has surveyed.
 const DATA = `
-  insert into FCT_ShipClass values (1, 12500, 0, 100), (2, 0, 500, 100), (3, 5000, 0, 1), (4, 0, 0, 100), (5, null, 50, 100), (6, 5000, null, 100);
-  insert into FCT_Fleet values (1, 1, 10, 0), (2, 1, 10, 1), (3, 1, 11, 0), (4, 2, 10, 0), (5, 1, 12, 0), (7, 1, 13, 1), (8, 1, 15, 0);
+  insert into FCT_ShipClass values (1, 12500, 0, 100), (2, 0, 500, 100), (3, 5000, 0, 1), (4, 0, 0, 100);
+  insert into FCT_Fleet values (1, 1, 10, 0), (2, 1, 10, 1), (3, 1, 11, 0), (4, 2, 10, 0), (7, 1, 13, 1);
   insert into FCT_Ship values
     (1, 1, 10, 1, 1), (2, 1, 10, 1, 1), (3, 1, 10, 1, 2), (4, 1, 10, 1, 3), (5, 1, 10, 1, 4),
     (6, 1, 10, 2, 1), (7, 1, 10, 2, 1), (8, 1, 10, 2, 1),
     (9, 1, 11, 3, 1), (10, 1, 11, 3, 1), (11, 1, 11, 3, 1), (12, 1, 11, 3, 1),
     (13, 2, 10, 4, 1),
-    (14, 1, 12, 5, 5),
-    (15, 1, 13, 7, 1),
-    (16, 1, 15, 8, 6);
+    (15, 1, 13, 7, 1);
   insert into FCT_RaceSysSurvey values (1, 10, 1), (1, 10, 2), (1, 10, 3), (1, 11, 1), (1, 11, 4), (1, 11, 5), (1, 11, 6), (1, 11, 7), (1, 11, 8), (2, 10, 9), (1, 12, 20);
   insert into FCT_SystemBody values (1, 1, 1, 1, 10), (2, 1, 1, 1, 10), (3, 1, 2, 1, 10), (4, 1, 4, 1, 10), (5, 1, 5, 1, 10), (6, 1, 8, 1, 10), (7, 1, 9, 1, 10), (8, 2, 9, 1, 10), (9, 2, 1, 1, 10), (10, 1, 3, 4, 10), (11, 1, 3, 1, 4), (12, 1, 3, 3, 10), (13, 1, 1, 1, 10);
   insert into FCT_Population values
@@ -294,8 +288,6 @@ const synthetic = (m) => {
   add('Transport: race 11 has its own 4 ships and no colony bays, so no colonist figure', withDatabase(async (database) => checkTransportLine(await line('/information', 1, 11, database), { ships: 4, cargo: 50000, colonists: 0 })))
   add('Transport: the same race id in game 2 has only that game\'s one ship', withDatabase(async (database) => checkTransportLine(await line('/information', 2, 10, database), { ships: 1, cargo: 12500, colonists: 0 })))
   add('Transport: a race whose only ship sails for a shipping line, and a race with no ship, show no figures', withDatabase(async (database) => same([await line('/information', 1, 13, database), await line('/information', 1, 14, database)].map(shownFigures), [[], []])))
-  add('Transport: a class with no recorded cargo capacity makes the line null, and the cargo of its totals null, not 0', withDatabase(async (database) => same([await line('/information', 1, 12, database), await transportTotals(database, { GameID: 1, RaceID: 12 })], [null, { ships: 1, cargo: null, colonists: 50 }])))
-  add('Transport: a class with no recorded colonist capacity makes the line null, and the colonists of its totals null, not 0', withDatabase(async (database) => same([await line('/information', 1, 15, database), await transportTotals(database, { GameID: 1, RaceID: 15 })], [null, { ships: 1, cargo: 5000, colonists: null }])))
   add('Transport: the separator comes from the context', withDatabase(async (database) => {
     await database.rows('update FCT_ShipClass set ColonistCapacity = 1200 where ShipClassID = 2')
 
@@ -319,10 +311,7 @@ const synthetic = (m) => {
     const figures = { Ships: 2, Cargo: 100, Colonists: 0, Systems: 4, Bodies: 1, Settled: 1 }
     const shapes = [
       ['no row at all', [], null, null],
-      ['every figure null', [{ Ships: null, Cargo: null, Colonists: null, Systems: null, Bodies: null, Settled: null }], null, null],
       ['the known systems null', [{ ...figures, Systems: null }], [2, 100], null],
-      ['the cargo null', [{ ...figures, Cargo: null }], null, [1, 1, 4]],
-      ['the colonists null', [{ ...figures, Colonists: null }], null, [1, 1, 4]],
       ['the colonised bodies null', [{ ...figures, Bodies: null }], [2, 100], null],
       ['the settled systems null', [{ ...figures, Settled: null }], [2, 100], null],
     ]
@@ -644,8 +633,6 @@ const MUTATIONS = [
   ['the Transport read counts a shipping line\'s ships', 'utilities/peeks.js', TRANSPORT_WHERE, TRANSPORT_WHERE.replace(' and FCT_Fleet.ShippingLine = 0', ''), ['Transport: a race whose only ship sails']],
   ['the Transport read counts a ship that cannot move', 'utilities/peeks.js', TRANSPORT_WHERE, TRANSPORT_WHERE.replace(' and FCT_ShipClass.MaxSpeed > 1', ''), ['Transport: its numbers are']],
   ['the Transport read counts ships with no hold and no colony bay', 'utilities/peeks.js', TRANSPORT_WHERE, TRANSPORT_WHERE.replace(' and (FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.ColonistCapacity > 0)', ''), ['Transport: its numbers are']],
-  ['the Transport cargo of an unrecorded capacity is 0, not unknown', 'utilities/peeks.js', 'case when count(FCT_ShipClass.CargoCapacity) = count(*) then coalesce(sum(FCT_ShipClass.CargoCapacity), 0) else null end as Cargo', 'coalesce(sum(FCT_ShipClass.CargoCapacity), 0) as Cargo', ['Transport: a class with no recorded cargo capacity']],
-  ['the Transport colonists of an unrecorded capacity are 0, not unknown', 'utilities/peeks.js', 'case when count(FCT_ShipClass.ColonistCapacity) = count(*) then coalesce(sum(FCT_ShipClass.ColonistCapacity), 0) else null end as Colonists', 'coalesce(sum(FCT_ShipClass.ColonistCapacity), 0) as Colonists', ['Transport: a class with no recorded colonist capacity']],
   ['the Transport line shows an unknown cargo as a line', 'utilities/peeks.js', '!isKnownNumber(totals.cargo) || ', '', ['Transport: a class with no recorded cargo capacity']],
   ['the Transport line shows a figure when no ship qualifies', 'utilities/peeks.js', 'if (totals.ships === 0) {', 'if (false) {', ['Transport: a race whose only ship sails']],
   ['the Transport line changes the cargo figure after formatting', 'utilities/peeks.js', 'compactTons(totals.cargo)', "compactTons(totals.cargo).replace(/\\d+(?:\\.\\d+)?(?=[^\"]*$)/, '1')", ['Transport: race 10 has']],
@@ -753,7 +740,7 @@ const directTransport = async (database, GameID, RaceID) => {
   const fleets = new Map((await database.rows(`select FCT_Fleet.FleetID, FCT_Fleet.ShippingLine from FCT_Fleet where FCT_Fleet.GameID = ${GameID} and FCT_Fleet.RaceID = ${RaceID}`)).map((fleet) => [fleet.FleetID, fleet.ShippingLine]))
   const classes = new Map((await database.rows('select FCT_ShipClass.ShipClassID, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.MaxSpeed from FCT_ShipClass')).map((shipClass) => [shipClass.ShipClassID, shipClass]))
   const carriers = ships.map((ship) => classes.get(ship.ShipClassID)).filter((shipClass, index) => fleets.has(ships[index].FleetID) && !fleets.get(ships[index].FleetID) && shipClass && shipClass.MaxSpeed > 1 && (shipClass.CargoCapacity > 0 || shipClass.ColonistCapacity > 0))
-  const sum = (column) => (carriers.some((shipClass) => shipClass[column] === null || shipClass[column] === undefined) ? null : carriers.reduce((total, shipClass) => total + shipClass[column], 0))
+  const sum = (column) => carriers.reduce((total, shipClass) => total + shipClass[column], 0)
 
   return { ships: carriers.length, cargo: sum('CargoCapacity'), colonists: sum('ColonistCapacity') }
 }

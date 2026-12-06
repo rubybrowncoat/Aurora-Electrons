@@ -162,10 +162,10 @@ const plantedRows = ({ officers = OFFICERS, fleets = FLEETS, commands = COMMANDS
     rows.push(insert('FCT_Ship', { ShipID: id === 5 ? 50 : 10 * id, GameID: G, RaceID: R, FleetID: id, ShipName: `Ship${id}`, ShipClassID: survey ? 2 : 1, ShippingLineID: 0 }))
 
     if (captain !== null) {
-      rows.push(insert('FCT_Commander', { CommanderID: 1000 + id, GameID: G, RaceID: R, Name: `Captain${id}`, CommanderType: 0, CommandType: 1, CommandID: id === 5 ? 50 : 10 * id, RankID: captain === 'unranked' ? null : RANK(captain), RetireStatus: 0, Prisoner: 0 }))
+      rows.push(insert('FCT_Commander', { CommanderID: 1000 + id, GameID: G, RaceID: R, Name: `Captain${id}`, CommanderType: 0, CommandType: 1, CommandID: id === 5 ? 50 : 10 * id, RankID: captain === 'unranked' ? 0 : RANK(captain), RetireStatus: 0, Prisoner: 0 }))
     }
   })
-  officers.forEach(([id, rank, type, command]) => rows.push(insert('FCT_Commander', { CommanderID: id, GameID: G, RaceID: R, Name: `Officer${id}`, CommanderType: 0, CommandType: type, CommandID: command, RankID: rank === null ? null : RANK(rank), RetireStatus: 0, Prisoner: 0 })))
+  officers.forEach(([id, rank, type, command]) => rows.push(insert('FCT_Commander', { CommanderID: id, GameID: G, RaceID: R, Name: `Officer${id}`, CommanderType: 0, CommandType: type, CommandID: command, RankID: rank === null ? 0 : RANK(rank), RetireStatus: 0, Prisoner: 0 })))
   BONUSES.forEach(([commander, bonus, value]) => rows.push(insert('FCT_CommanderBonuses', { CommanderID: commander, BonusID: bonus, BonusValue: value })))
 
   return rows
@@ -201,7 +201,7 @@ const replaceCaptain = (fleet, rank) => FLEETS.map((row) => (row[0] === fleet ? 
 const oracleOf = async (database, game, race) => {
   const own = `GameID = ${game} and RaceID = ${race}`
   const commands = await database.all(`select NavalAdminCommandID as id, ParentAdminCommandID as parent, MinimumRankPriority as minimum from FCT_NavalAdminCommand where ${own} order by NavalAdminCommandID`)
-  const ladder = (await database.all(`select Priority from FCT_Ranks where RaceID = ${race} and RankType = 0 and Priority is not null`)).map((row) => row.Priority)
+  const ladder = (await database.all(`select Priority from FCT_Ranks where RaceID = ${race} and RankType = 0`)).map((row) => row.Priority)
   const captains = await database.all(`select f.ParentCommandID as command, f.FleetID as fleet, r.Priority as priority from FCT_Fleet f join FCT_Ship s on s.FleetID = f.FleetID join FCT_Commander c on c.CommandID = s.ShipID and c.CommandType = 1 and c.RaceID = s.RaceID left join FCT_Ranks r on r.RankID = c.RankID where f.GameID = ${game} and f.RaceID = ${race}`)
   const holders = await database.all(`select c.CommandID as command, r.Priority as priority from FCT_Commander c left join FCT_Ranks r on r.RankID = c.RankID where c.GameID = ${game} and c.RaceID = ${race} and c.CommandType = 12 and c.RetireStatus = 0 and c.Prisoner = 0`)
   const ids = new Set(commands.map((row) => row.id))
@@ -375,6 +375,24 @@ const checksOf = (mods, saves) => {
         assert.deepEqual([systems(1), systems(8), systems(5)], [[1, 2, 3, 4], [8], [2]], 'the systems of Top, Vacant off and Flag')
         assert.deepEqual([1, 2, 3, 4, 5, 8].map((jumps) => mods['naval-review'].coveringCapacity(jumps, 1)), [1, 2, 4, 8, 16, 128], 'the capacity that covers 1, 2, 3, 4, 5 and 8 jumps at radius 1')
         assert.deepEqual([1, 2, 3, 4, 6].map((jumps) => mods['naval-review'].coveringCapacity(jumps, 2)), [1, 1, 2, 2, 4], 'the capacity that covers 1, 2, 3, 4 and 6 jumps at radius 2')
+      },
+    },
+    {
+      id: 'missing-headquarters',
+      name: 'a headquarters assigned to a missing colony leaves range and fleet bonuses unevaluated, not absent',
+      run: async () => {
+        const result = await review({ commands: COMMANDS.map(([id, name, parent, population, ...rest]) => [id, name, parent, [3, 4, 8].includes(id) ? 99 : population, ...rest]) })
+        const { range } = result.commands.get(3)
+        const { chain } = result.fleets.find((fleet) => fleet.id === 1)
+
+        assert.deepEqual([range.level, range.reach, range.systems, chain.stop, chain.multipliers.crewTraining], [null, null, null, null, null])
+        assert.ok(result.notEvaluated.some((item) => item.subject === 'command' && item.id === 3 && item.check === 'range'))
+        assert.deepEqual(findingsOf(result, 'no-location').map((item) => item.commandId), [14], 'only the command with neither a colony nor a ship lacks a headquarters')
+        for (const [fleetId, reason] of [[2, 'junior'], [11, 'vacant']]) {
+          const stopped = result.fleets.find((fleet) => fleet.id === fleetId).chain
+
+          assert.deepEqual([stopped.stop?.reason, stopped.multipliers.survey], [reason, 1], 'a known ineffective holder or a vacancy cannot pass a bonus')
+        }
       },
     },
     {
@@ -585,8 +603,8 @@ const FAULTS = [
   ['a fleet with no command is left out of the root in the shared loader', 'naval-admins', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : rootId', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : undefined', ['root-fleets']],
   ['the warning lists the vacant commands instead of the junior ones', 'warnings/administration', ".filter((finding) => finding.kind === 'junior')", ".filter((finding) => finding.kind === 'vacant')", ['warning']],
   ['the warning names no fleet that loses the chain', 'warnings/administration', 'fleets: fleetsCell(finding.data.lostFleets)', 'fleets: fleetsCell([])', ['warning']],
-  ['a race with no naval ladder reads its holders as not eligible', 'naval-admins', 'Eligible: ranks && ladder.length ?', 'Eligible: ranks ?', ['ladder-unknown']],
-  ['a command that is its own parent is not the root in the shared loader', 'naval-admins', 'admin.ParentCommandID === admin.NavalAdminCommandID || !byId', '!byId', ['self-parent']],
+  ['a race with no naval ladder reads its holders as not eligible', 'naval-admins', 'Eligible: ladder.length ?', 'Eligible: true ?', ['ladder-unknown']],
+  ['a command that is its own parent is not the root in the shared loader', 'naval-admins', 'if (admin.ParentCommandID === admin.NavalAdminCommandID) {', 'if (false) {', ['self-parent']],
 ]
 
 let checks = 0

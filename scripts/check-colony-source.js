@@ -54,6 +54,24 @@ const readArks = async (a, database, save) => {
 
 const CASES = [
   {
+    id: 'ark-dangling-cargo-species',
+    run: async ({ arks }, sources) => {
+      await withArkSnapshot(sources, async ({ database, execute, save }) => {
+        await execute('update FCT_ShipCargo set SpeciesID = (select max(SpeciesID) + 1 from main.FCT_Species)')
+        const { layer } = await readArks(arks, database, save)
+
+        near(layer.totals.occupied.value, 100)
+        assert.equal(layer.ships[0].results.species.status, 'unavailable')
+        assert.ok(layer.bodies.every((body) => body.species.status === 'unavailable'))
+        await execute('update FCT_ShipCargo set Amount = 0')
+        const empty = await readArks(arks, database, save)
+
+        near(empty.layer.totals.occupied.value, 0)
+        assert.deepEqual(empty.layer.ships[0].results.species.value, [])
+      })
+    },
+  },
+  {
     id: 'ark-membership',
     run: async ({ arks: a, 'colony-environment': environment }, sources) => {
       await withArkSnapshot(sources, async ({ database, execute, save }) => {
@@ -76,8 +94,6 @@ const CASES = [
         assert.deepEqual(occupied(await read()), [100, 100], 'an assignment on another body does not hold the fleet away')
         await execute('update FCT_Population set SystemBodyID = 1 where PopulationID = 2')
         assert.deepEqual(occupied(await read()), [100, 0], 'another colony on the same body holds its assignment')
-        await execute('update FCT_Fleet set AssignedPopulationID = null')
-        assert.ok((await read()).people.every((result) => result.status === 'unavailable'), 'unknown assignment is not explicit zero')
         await execute('update FCT_Fleet set AssignedPopulationID = 0')
         const alternatives = await read()
 
@@ -102,23 +118,12 @@ const CASES = [
         await execute(`update FCT_Fleet set RaceID = ${save.race}; update FCT_ShipClass set ArkShip = 0`)
         assert.deepEqual(occupied(await read()), [0, 0], 'a non-Ark ship is excluded')
         await execute('update FCT_ShipClass set ArkShip = 1')
-        await execute('delete from FCT_MoveOrders; update FCT_ShipCargo set CargoTypeID = null')
-        const unread = await read()
-
-        assert.equal(unread.loaded.cargo.length, 1, 'the real cargo SQL preserves unknown categories')
-        assert.ok(unread.people.every((result) => result.status === 'unavailable'))
-        assert.equal(unread.layer.totals.occupied.status, 'unavailable')
-        assert.equal(unread.layer.bodies[0].species.status, 'unavailable')
-        await execute('update FCT_ShipCargo set Amount = 0')
-        assert.deepEqual(occupied(await read()), [0, 0], 'known zero is zero even with unknown category')
         await execute('update FCT_ShipCargo set Amount = 100000000, CargoTypeID = 2')
         assert.deepEqual(occupied(await read()), [0, 0], 'known non-colonist cargo is excluded')
-        await execute('update FCT_ShipCargo set CargoTypeID = 1; update FCT_Population set SystemBodyID = 2 where PopulationID = 2; update FCT_SystemBody set Xcor = 100 where SystemBodyID = 2; update FCT_Fleet set AssignedPopulationID = null')
-        assert.deepEqual(occupied(await read()), [100, 0], 'unknown assignment cannot change a unique-body membership or a coordinate exclusion')
+        await execute('update FCT_ShipCargo set CargoTypeID = 1; update FCT_Population set SystemBodyID = 2 where PopulationID = 2; update FCT_SystemBody set Xcor = 100 where SystemBodyID = 2')
+        assert.deepEqual(occupied(await read()), [100, 0], 'a fleet without an assignment follows a unique-body membership or a coordinate exclusion')
         await execute(`insert into FCT_Population select * from FCT_Population where PopulationID = 1; update FCT_Population set PopulationID = 3, RaceID = ${save.race + 1} where rowid = (select max(rowid) from FCT_Population); update FCT_Fleet set AssignedPopulationID = 3`)
         assert.deepEqual(occupied(await read()), [0, 0], 'an assignment to another race colony on this body holds the fleet there')
-        await execute('update FCT_Fleet set AssignedPopulationID = null')
-        assert.equal((await read()).people[0].status, 'unavailable', 'unknown assignment can mean a foreign same-body hold, unlike explicit zero')
         await execute('update FCT_Fleet set AssignedPopulationID = 0')
         assert.deepEqual(occupied(await read()), [100, 0], 'explicit unassigned permits the sole own colony to receive the fleet')
         await execute('update FCT_Fleet set AssignedPopulationID = 3; update FCT_Population set SystemBodyID = 2 where PopulationID = 3')
@@ -139,11 +144,7 @@ const CASES = [
         near(absent.layer.bodies[0].occupied.value, 100)
         near(absent.layer.totals.occupied.value, 100)
         near(absent.layer.totals.empty.value, 0)
-        await execute(`insert into FCT_Population select * from FCT_Population where PopulationID = 1; update FCT_Population set PopulationID = 3, RaceID = ${save.race + 1}, SystemBodyID = null where rowid = (select max(rowid) from FCT_Population); update FCT_Fleet set AssignedPopulationID = 3`)
-        const unreadBody = await readArks(a, database, save)
-
-        assert.equal(environment.orbitalPopulationResult(unreadBody.layer, unreadBody.loaded.colonies[0]).status, 'unavailable', 'a present target with an unread body is not a proven absent target')
-        await execute('update FCT_Population set SystemBodyID = 1 where PopulationID = 3')
+        await execute(`insert into FCT_Population select * from FCT_Population where PopulationID = 1; update FCT_Population set PopulationID = 3, RaceID = ${save.race + 1}, SystemBodyID = 1 where rowid = (select max(rowid) from FCT_Population); update FCT_Fleet set AssignedPopulationID = 3`)
         near((await readArks(a, database, save)).layer.byPopulation[1].occupied.value, 0, 'a present foreign same-body assignment still holds the fleet')
         await execute('update FCT_Fleet set AssignedPopulationID = 999; update FCT_Population set SystemBodyID = 1 where PopulationID = 2')
         const alternatives = await readArks(a, database, save)
@@ -175,43 +176,11 @@ const CASES = [
           near(row.workersNow.available, 38.76586748096509)
           assert.ok(row.workersLater !== null, 'the zero contribution also preserves horizon workers')
         })
-        await execute(`insert into FCT_Population select * from FCT_Population where PopulationID = 1; update FCT_Population set PopulationID = 3, RaceID = ${save.race + 1} where rowid = (select max(rowid) from FCT_Population); update FCT_Fleet set AssignedPopulationID = null`)
-        const unplacedEmpty = await readArks(a, database, save)
-
-        assert.equal(unplacedEmpty.layer.ships[0].results.orbit.status, 'unavailable')
-        near(unplacedEmpty.layer.bodies[0].occupied.value, 0)
-        assert.deepEqual(unplacedEmpty.layer.bodies[0].species.value, [], 'no occupants contribute no species under every body attribution')
-        near(unplacedEmpty.layer.totals.occupied.value, 0)
-        assert.equal(unplacedEmpty.layer.totals.empty.status, 'unavailable')
-        await execute('update FCT_Fleet set AssignedPopulationID = 0')
         await execute(`insert into FCT_Fleet select * from FCT_Fleet; update FCT_Fleet set FleetID = 2, AssignedPopulationID = 1 where rowid = (select max(rowid) from FCT_Fleet); insert into FCT_Ship select * from FCT_Ship; update FCT_Ship set ShipID = 2, FleetID = 2 where rowid = (select max(rowid) from FCT_Ship); insert into FCT_ShipCargo (GameID, ShipID, CargoTypeID, SpeciesID, Amount) select ${save.game}, 2, 1, SpeciesID, 50000000 from main.FCT_Species where GameID = ${save.game} limit 1`)
         const mixed = await readArks(a, database, save)
 
         near(environment.orbitalPopulationResult(mixed.layer, mixed.loaded.colonies[0]).value, 50, 'an attribution-uncertain zero must not poison another ship\'s positive contribution')
         near(environment.orbitalPopulationResult(mixed.layer, mixed.loaded.colonies[1]).value, 0)
-      })
-    },
-  },
-  {
-    id: 'ark-correlated-assignment',
-    run: async ({ arks: a, 'colony-environment': environment }, sources) => {
-      await withArkSnapshot(sources, async ({ database, execute, save }) => {
-        await execute(`update FCT_Fleet set AssignedPopulationID = null; insert into FCT_Population select * from FCT_Population where PopulationID = 1; update FCT_Population set PopulationID = 3, RaceID = ${save.race + 1} where rowid = (select max(rowid) from FCT_Population); insert into FCT_Population select * from FCT_Population where PopulationID = 2; update FCT_Population set PopulationID = 4, RaceID = ${save.race + 1} where rowid = (select max(rowid) from FCT_Population)`)
-        const correlated = await readArks(a, database, save)
-
-        assert.ok(correlated.loaded.colonies.every((row) => environment.orbitalPopulationResult(correlated.layer, row).status === 'unavailable'))
-        assert.ok(correlated.layer.bodies.every((body) => body.occupied.status === 'unavailable'), 'each body can be excluded by its foreign same-body hold')
-        near(correlated.layer.totals.occupied.value, 100, 'one shared assignment cannot exclude both coincident bodies')
-        near(correlated.layer.totals.empty.value, 0)
-        assert.equal(correlated.layer.totals.unknown, 0)
-        assert.equal(correlated.layer.unplaced.length, 0)
-        assert.deepEqual(correlated.layer.ships[0].results.orbit.value, { counted: true, memberships: [], bodies: [], uncertain: true })
-        await execute('update FCT_SystemBody set Xcor = 100 where SystemBodyID = 2')
-        const varying = await readArks(a, database, save)
-
-        assert.equal(varying.layer.totals.occupied.status, 'unavailable', 'a single possible body with a foreign hold really can lose the ship')
-        near(varying.layer.totals.empty.value, 0, 'an unknown inclusion still cannot change a known zero contribution')
-        assert.equal(varying.layer.totals.unknown, 1)
       })
     },
   },
@@ -237,9 +206,6 @@ const CASES = [
       assert.strictEqual(counted[0].workersNow, null, 'unknown capacity is required at the colony that counts the ship')
       assert.ok(counted[1].workersNow !== null, 'unknown capacity is irrelevant to a different colony')
       near(counted[1].OrbitalPopulation, 0)
-      const ambiguous = rows({ AssignedPopulationID: 0, Xcor: null })
-
-      assert.ok(ambiguous.every((row) => row.workersNow === null), 'unresolved membership must not silently become zero')
     },
   },
   {
@@ -441,17 +407,13 @@ const CASES = [
 
 const FAULTS = [
   { name: 'Ark membership requires system equality', file: 'arks', from: "if (x === false || y === false) return excluded('space')", to: "if (ship.SystemID !== colony.SystemID || x === false || y === false) return excluded('space')", fails: 'ark-membership' },
-  { name: 'Ark cargo query drops unknown categories', file: 'arks', from: '(FCT_ShipCargo.CargoTypeID = ${COLONIST_CARGO} or FCT_ShipCargo.CargoTypeID is null)', to: 'FCT_ShipCargo.CargoTypeID = ${COLONIST_CARGO}', fails: 'ark-membership' },
-  { name: 'Ark unknown assignment defaults to zero', file: 'arks', from: 'const outcomes = finite(assignmentId)', to: 'assignmentId = assignmentId ?? 0; const outcomes = finite(assignmentId)', fails: 'ark-membership' },
   { name: 'Ark assignment on another body excludes membership', file: 'arks', from: 'return assigned.SystemBodyID === colony.SystemBodyID ? false : reassigned', to: 'return false', fails: 'ark-membership' },
-  { name: 'Ark coordinate tolerance is inclusive', file: 'arks', from: '< POSITION_TOLERANCE : null', to: '<= POSITION_TOLERANCE : null', fails: 'ark-membership' },
+  { name: 'Ark coordinate tolerance is inclusive', file: 'arks', from: '< POSITION_TOLERANCE', to: '<= POSITION_TOLERANCE', fails: 'ark-membership' },
   { name: 'Ark same-body attribution alternatives become certain', file: 'arks', from: 'const reassigned = bodyWide || candidates.length === 1 ? true : null', to: 'const reassigned = true', fails: 'ark-membership' },
-  { name: 'Ark grand inventory requires decided colony attribution', file: 'arks', from: 'const orbit = orbitResult(memberships, bodyMemberships, countedInEveryAssignment)', to: 'const orbit = orbitResult(memberships, memberships, false)', fails: 'ark-membership' },
+  { name: 'Ark grand inventory requires decided colony attribution', file: 'arks', from: 'const orbit = orbitResult(memberships, bodyMemberships)', to: 'const orbit = orbitResult(memberships, memberships)', fails: 'ark-membership' },
   { name: 'Ark absent assignment target becomes unknown', file: 'arks', from: 'if (!assigned) return reassigned', to: 'if (!assigned) return null', fails: 'ark-absent-assignment' },
   { name: 'Ark attribution uncertainty suppresses zero scalars', file: 'arks', from: "isAvailable(result) && (result.value === 0 || (key === 'species' && result.value.length === 0)) ? result :", to: 'false ? result :', fails: 'ark-zero-attribution' },
   { name: 'orbital workers reject every unresolved membership', file: 'colony-environment', from: 'export const orbitalPopulationResult = (ark, colony) => {', to: "export const orbitalPopulationResult = (ark, colony) => { if (ark.ships.some((ship) => !isAvailable(ship.memberships[colony.PopulationID]))) return unavailable({ rule: 'colonies.workers', missing: ['the colony assignment of orbital population'] });", fails: 'ark-zero-attribution' },
-  { name: 'Ark grand inclusion collapses body assignment alternatives independently', file: 'arks', from: 'if (bodies.length || countedInEveryAssignment)', to: 'if (bodies.length)', fails: 'ark-correlated-assignment' },
-  { name: 'Ark uncertain grand inclusion suppresses zero scalars', file: 'arks', from: 'scoped(member, member.results.orbit).results[name]', to: 'unavailable({ rule: TOTALS, missing: member.results.orbit.inputs.missing })', fails: 'ark-correlated-assignment' },
   { name: 'Ark zero body species requires uncertain berth attribution', file: 'arks', from: 'const contributing = members.filter((member) => !(isAvailable(member.results.occupied) && member.results.occupied.value === 0))', to: 'const contributing = members', fails: 'ark-zero-attribution' },
   { name: 'unused low-gravity value added to the balance', file: 'colonies', from: 'const terms = [colony.Infrastructure, arriving ? arriving.Infrastructure : 0]', to: 'const terms = [colony.Infrastructure, colony.LGInfrastructure, arriving ? arriving.Infrastructure : 0]', fails: 'infrastructure-balance' },
   { name: 'installed balance includes the unused low-gravity column', file: 'page', from: 'sum(DIM_PlanetaryInstallation.InfrastructureValue * FCT_PopulationInstallations.Amount) as Infrastructure', to: 'sum((DIM_PlanetaryInstallation.InfrastructureValue + DIM_PlanetaryInstallation.LGInfrastructureValue) * FCT_PopulationInstallations.Amount) as Infrastructure', fails: 'infrastructure-balance' },

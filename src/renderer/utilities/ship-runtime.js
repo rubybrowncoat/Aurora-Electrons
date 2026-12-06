@@ -5,14 +5,12 @@
 import { averageRepairCost, incrementFailureChance, maintenanceLifeSeries, roundHalfEven } from './design-rules'
 import { crewFraction } from './crew'
 import { loadFleetShips } from './fleet-profile'
-import { loadFormulaVersion } from './capabilities'
+import { STATED_FORMULA_VERSION } from './capabilities'
 import { NO_OVERHAULS, loadGameOption } from './game-options'
-import { columnsOf } from './mine-bootstrap-data'
-import { combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { combine, ofRule, registerRule, unavailable } from './provenance'
 import { SECONDS_PER_YEAR } from './transport'
 
 const SECONDS_PER_MONTH = 2592000
-const UNSUPPORTED_VERSION = 'the game version the save was played under, which the hangar and shore-leave rates are read for'
 const RUNTIME_VERSIONS = ['3.3.x']
 // DIM_MaintenanceState: operational and under maintenance (an overhaul).
 const OPERATIONAL = 0
@@ -152,10 +150,7 @@ const known = (value) => Number.isFinite(value)
 
 const flag = (value) => (value === 1 || value === true ? true : value === 0 || value === false ? false : null)
 
-// A stored figure as the save has it, or unavailable naming the column it lacks.
-const OBSERVED_WORDS = { CrewMorale: 'the crew\'s morale', CurrentCrew: 'the ship\'s crew', CurrentMaintSupplies: 'the maintenance supplies aboard', Fuel: 'the fuel aboard', GradePoints: 'the crew\'s grade points', LastOverhaul: 'the time of the last overhaul', LastShoreLeave: 'the time of the last shore leave', OverhaulFactor: 'the overhaul factor' }
-
-const observed = (name, value, units) => (known(value) ? ofRule({ rule: OBSERVED, value, inputs: { present: [name] }, units }) : unavailable({ rule: OBSERVED, missing: [OBSERVED_WORDS[name] || name], units }))
+const observed = (name, value, units) => ofRule({ rule: OBSERVED, value, inputs: { present: [name] }, units })
 
 const seen = new WeakSet()
 
@@ -186,7 +181,7 @@ const classOf = (row, components) => {
 
 const CASE_TEXT = { normal: 'Outside a hangar, not under tow and not overhauling', overhaul: 'Under overhaul', hangared: 'Carried in a hangar', towed: 'Under tow', unknown: 'Support not known' }
 
-// How a ship's maintenance clock runs, in the order the game takes its cases: a ship in a shipyard task that is not paused is out of maintenance and failure testing ('yard'), a race that is not played or a commercial class has its clock set to now ('reset'), a supply ship follows the maintenance cluster it is assigned to ('supply'), a ship that is not commercial in a military hangar has its clock advanced by the hangar ('advanced'), and any other ship's age follows the maintenance support at its location ('support'). A carried ship's cases are given only for a version their rules hold for. A setting the game has for overhauls being off, an input the save lacks or a version the hangar rules are not read for leaves it 'unknown'. Returns { mode, reason } with a reason for every mode but 'support' and 'advanced'.
+// How a ship's maintenance clock runs, in the order the game takes its cases: a ship in a shipyard task that is not paused is out of maintenance and failure testing ('yard'), a race that is not played or a commercial class has its clock set to now ('reset'), a supply ship follows the maintenance cluster it is assigned to ('supply'), a ship that is not commercial in a military hangar has its clock advanced by the hangar ('advanced'), and any other ship's age follows the maintenance support at its location ('support'). A missing input can leave the mode 'unknown'. Returns { mode, reason } with a reason for every mode but 'support' and 'advanced'.
 const clockModeOf = (ship, hangared, yardTask, context) => {
   const commercial = flag(ship.Commercial)
   const supply = flag(ship.SupplyShip)
@@ -212,8 +207,6 @@ const clockModeOf = (ship, hangared, yardTask, context) => {
     return { mode: 'reset', reason: 'a commercial class has its clock set to now' }
   } else if (hangared && carrierCommercial === null) {
     return { mode: 'unknown', reason: 'whether the carrier has a commercial hangar is not in the save' }
-  } else if (hangared && ruleSupports(AGE_RATE, context.version) !== true) {
-    return { mode: 'unknown', reason: UNSUPPORTED_VERSION }
   } else if (hangared && !carrierCommercial) {
     return { mode: 'advanced', reason: `a military hangar moves the clock of a carried ship ${HANGAR_CLOCK_MULTIPLIER} times as fast as time` }
   }
@@ -229,7 +222,7 @@ const supportOf = (ship, context) => {
   const hangared = known(ship.MothershipID) ? ship.MothershipID > 0 : null
   const towed = known(ship.TractorParentShipID) ? ship.TractorParentShipID > 0 : null
   const conditions = []
-  const task = context.yardTasks ? context.yardTasks.get(ship.ShipID) || 'none' : null
+  const task = context.yardTasks.get(ship.ShipID) || 'none'
   const yardTask = task === 'unknown' ? null : task
   let supportCase
   let reason = ''
@@ -274,18 +267,18 @@ const supportOf = (ship, context) => {
 
 // ---- The ship's figures --------------------------------------------------------------------------------------------------
 
-const timeOf = (value, context) => (known(value) && context.gameTime !== null ? context.gameTime - value : null)
+const timeOf = (value, context) => (context.gameTime !== null ? context.gameTime - value : null)
 
 const maintenanceOf = (ship, support, crew, context, scenario) => {
   const lastOverhaul = observed('LastOverhaul', ship.LastOverhaul, 's')
   const ageSeconds = timeOf(ship.LastOverhaul, context)
-  const age = ageSeconds === null ? lacks(AGE, [context.gameTime === null ? 'the game time' : null, known(ship.LastOverhaul) ? null : 'the ship\'s last overhaul time'].filter(Boolean), 'years') : ofRule({ rule: AGE, value: ageSeconds / SECONDS_PER_YEAR, inputs: { present: ['the game time', 'LastOverhaul'] } })
+  const age = ageSeconds === null ? lacks(AGE, 'the game time', 'years') : ofRule({ rule: AGE, value: ageSeconds / SECONDS_PER_YEAR, inputs: { present: ['the game time', 'LastOverhaul'] } })
   const { clock } = support
   const ageRate = support.case === 'towed' || support.case === 'unknown' ? lacks(AGE_RATE, support.case === 'towed' ? clock.reason : support.reason) : clock.mode === 'yard' ? ofRule({ rule: YARD_AGE_RATE, value: 0, inputs: { present: ['the ship\'s shipyard task', 'LastOverhaul'] } }) : clock.mode === 'advanced' ? ofRule({ rule: AGE_RATE, value: 1 - HANGAR_CLOCK_MULTIPLIER, inputs: { present: ['the carrier\'s hangar type', 'the class'] }, assumptions: ['the age stops falling at 0 (the clock is held at now)'] }) : clock.mode === 'reset' ? ofRule({ rule: AGE_RATE, value: 0, inputs: { present: ['the class', 'the race'] }, assumptions: [clock.reason] }) : lacks(AGE_RATE, clock.mode === 'support' ? 'the maintenance support at the ship\'s location: the share of its maintenance that is met (not read)' : clock.reason)
 
   const damaged = ship.DamagedEngineering
   const classRate = ship.BaseFailureChance
-  const failureRate = !known(classRate) ? lacks(FAILURE_RATE, 'the class\'s annual failure rate') : !known(damaged) ? lacks(FAILURE_RATE, 'the ship\'s damaged engineering') : damaged > 0 ? lacks(FAILURE_RATE, 'undamaged engineering: the ship has engineering damaged, which raises its own failure rate above the class\'s') : ofRule({ rule: FAILURE_RATE, value: classRate, inputs: { present: ['the class\'s annual failure rate', 'the ship\'s engineering damage'] } })
+  const failureRate = damaged > 0 ? lacks(FAILURE_RATE, 'undamaged engineering: the ship has engineering damaged, which raises its own failure rate above the class\'s') : ofRule({ rule: FAILURE_RATE, value: classRate, inputs: { present: ['the class\'s annual failure rate', 'the ship\'s engineering damage'] } })
   const failureNow = failureRate.value === null || age.value === null ? lacks(FAILURE_NOW, [failureRate.value === null ? 'the annual failure rate' : null, age.value === null ? 'the maintenance age' : null].filter(Boolean)) : ofRule({ rule: FAILURE_NOW, value: failureRate.value * age.value, inputs: { present: ['the annual failure rate', 'the maintenance age'] } })
   const repairCost = ship.class.repairCost
   const supplyDraw = combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })
@@ -298,7 +291,7 @@ const maintenanceOf = (ship, support, crew, context, scenario) => {
 const crewOf = (ship) => {
   const fraction = crewFraction({ CurrentCrew: ship.CurrentCrew, ClassCrew: ship.ClassCrew })
   const grade = ship.GradePoints
-  const performance = !known(grade) || grade < 0 || !known(ship.CrewMorale) || !known(ship.OverhaulFactor) ? lacks(CREW_PERFORMANCE, [known(grade) && grade >= 0 ? null : 'the ship\'s grade points', known(ship.CrewMorale) ? null : 'the ship\'s morale', known(ship.OverhaulFactor) ? null : 'the ship\'s overhaul factor'].filter(Boolean)) : ofRule({ rule: CREW_PERFORMANCE, value: (1 + roundHalfEven(Math.sqrt(grade) - 10) / 100) * ship.CrewMorale * ship.OverhaulFactor, inputs: { present: ['GradePoints', 'CrewMorale', 'OverhaulFactor'] } })
+  const performance = grade < 0 ? lacks(CREW_PERFORMANCE, 'non-negative grade points') : ofRule({ rule: CREW_PERFORMANCE, value: (1 + roundHalfEven(Math.sqrt(grade) - 10) / 100) * ship.CrewMorale * ship.OverhaulFactor, inputs: { present: ['GradePoints', 'CrewMorale', 'OverhaulFactor'] } })
 
   return {
     current: observed('CurrentCrew', ship.CurrentCrew, 'crew'),
@@ -331,14 +324,13 @@ const deploymentModeOf = (ship, context) => {
 const deploymentOf = (ship, support, crew, context) => {
   const { mode, reason } = deploymentModeOf(ship, context)
   const ageSeconds = timeOf(ship.LastShoreLeave, context)
-  const age = ageSeconds === null ? lacks(DEPLOYMENT_AGE, [context.gameTime === null ? 'the game time' : null, known(ship.LastShoreLeave) ? null : 'the ship\'s last shore leave time'].filter(Boolean), 'months') : ofRule({ rule: DEPLOYMENT_AGE, value: ageSeconds / SECONDS_PER_MONTH, inputs: { present: ['the game time', 'LastShoreLeave'] } })
-  const planned = known(ship.PlannedDeployment) ? observed('the class\'s planned deployment', ship.PlannedDeployment, 'months') : lacks(OBSERVED, 'the class\'s planned deployment', 'months')
+  const age = ageSeconds === null ? lacks(DEPLOYMENT_AGE, 'the game time', 'months') : ofRule({ rule: DEPLOYMENT_AGE, value: ageSeconds / SECONDS_PER_MONTH, inputs: { present: ['the game time', 'LastShoreLeave'] } })
+  const planned = observed('the class\'s planned deployment', ship.PlannedDeployment, 'months')
   const checked = mode === 'checked'
   const margin = !checked ? lacks(DEPLOYMENT_MARGIN, reason || 'a class with a deployment check') : age.value === null ? lacks(DEPLOYMENT_MARGIN, 'the deployment age') : ofRule({ rule: DEPLOYMENT_MARGIN, value: ship.PlannedDeployment - age.value, inputs: { present: ['the deployment age', 'the class\'s planned deployment'] } })
   const overdue = margin.value === null ? null : margin.value < 0
   const gain = crew.fraction.value === null ? null : SHORE_LEAVE_MULTIPLIER * crew.fraction.value + (support.hangared === true ? 1 : 0)
-  const unsupported = ruleSupports(RECOVERY, context.version) !== true
-  const recovery = !checked ? lacks(RECOVERY, reason || 'a class with a deployment check') : unsupported ? lacks(RECOVERY, UNSUPPORTED_VERSION) : support.hangared === null ? lacks(RECOVERY, 'the ship\'s hangar link: whether the ship is docked is not in the save') : gain === null ? lacks(RECOVERY, 'the ship\'s crew share') : ofRule({ rule: RECOVERY, value: gain - 1, inputs: { present: ['the crew share', 'the ship\'s hangar link', 'the class\'s deployment check'] } })
+  const recovery = !checked ? lacks(RECOVERY, reason || 'a class with a deployment check') : support.hangared === null ? lacks(RECOVERY, 'the ship\'s hangar link: whether the ship is docked is not in the save') : gain === null ? lacks(RECOVERY, 'the ship\'s crew share') : ofRule({ rule: RECOVERY, value: gain - 1, inputs: { present: ['the crew share', 'the ship\'s hangar link', 'the class\'s deployment check'] } })
   const eta = recovery.value === null ? lacks(RECOVERY_ETA, recovery.inputs.missing.length ? recovery.inputs.missing : 'the recovery') : recovery.value <= 0 ? lacks(RECOVERY_ETA, 'a recovery above 0: the age does not fall at this crew share') : age.value === null ? lacks(RECOVERY_ETA, 'the deployment age') : combine({ rule: RECOVERY_ETA, parts: { age, recovery }, compute: (values) => Math.max(0, values.age) / values.recovery })
 
   return { lastShoreLeave: observed('LastShoreLeave', ship.LastShoreLeave, 's'), mode, reason, age, planned, margin, overdue, recovery, eta, carried: support.hangared === true }
@@ -346,7 +338,7 @@ const deploymentOf = (ship, support, crew, context) => {
 
 // ---- The records ---------------------------------------------------------------------------------------------------------
 
-// The frozen per-ship records of `rows` (the ships `loadFleetShips` gives), by ShipID, from `context`: { revision, gameTime (null when unread), npr, noOverhauls (true, false or null when the save does not say), yardTasks (a Map of ShipID to 'active', 'paused' or 'unknown' for the ships the shipyard tasks name, or null when the save does not show the tasks: a ship in an active task is out of maintenance and failure testing, and with no tasks shown no ship's clock mode is known), classes ({ [ShipClassID]: the class's damage allocation components as { chanceToHit, cost, noMaintFailure }, for the race's own classes }), scenario: { elapsedYears, uncoveredFraction, engineeringBonus, training } (what the caller assumes for the failure chance of one increment, null where it assumes nothing) }. Each record has the ship's identity, `revision`, `class`, `support`, the clocks and stocks the save stores (`clocks`, `stocks`), `crew`, `maintenance` and `deployment`. The same rows and context give the same records.
+// The frozen per-ship records of `rows` (the ships `loadFleetShips` gives), by ShipID, from `context`: { revision, gameTime (null when unread), npr, noOverhauls (true, false or null when the save does not say), yardTasks (a Map of ShipID to 'active', 'paused' or 'unknown' for the ships the shipyard tasks name: a ship in an active task is out of maintenance and failure testing), classes ({ [ShipClassID]: the class's damage allocation components as { chanceToHit, cost, noMaintFailure }, for the race's own classes }), scenario: { elapsedYears, uncoveredFraction, engineeringBonus, training } (what the caller assumes for the failure chance of one increment, null where it assumes nothing) }. Each record has the ship's identity, `revision`, `class`, `support`, the clocks and stocks the save stores (`clocks`, `stocks`), `crew`, `maintenance` and `deployment`. The same rows and context give the same records.
 export const buildShipRuntime = (rows, context) => {
   const classes = new Map()
   const classOfRow = (row) => {
@@ -403,11 +395,7 @@ const classComponents = async (database, { GameID, RaceID, ids }) => {
     return {}
   }
 
-  const components = await columnsOf(database, 'FCT_ClassComponent')
-  const hit = components.size === 0 || components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : 'null'
-  const designs = await columnsOf(database, 'FCT_ShipDesignComponents')
-  const immunity = designs.has('NoMaintFailure') ? 'FCT_ShipDesignComponents.NoMaintFailure' : 'null'
-  const [rows] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ClassComponent.ComponentID, ${hit} as ChanceToHit, FCT_ShipDesignComponents.Cost, ${immunity} as NoMaintFailure from FCT_ShipClass left join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID}${ids ? ` and FCT_ShipClass.ShipClassID in (${ids.join(', ')})` : ''} order by ShipClassID, ChanceToHit, ComponentID`)
+  const [rows] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.ChanceToHit, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.NoMaintFailure from FCT_ShipClass left join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID}${ids ? ` and FCT_ShipClass.ShipClassID in (${ids.join(', ')})` : ''} order by ShipClassID, ChanceToHit, ComponentID`)
   const byClass = {}
 
   rows.forEach((row) => {
@@ -421,27 +409,15 @@ const classComponents = async (database, { GameID, RaceID, ids }) => {
   return byClass
 }
 
-// A column's value for one row of a table, null when the table has no such column or row.
+// The stored value, or null when the row is absent.
 const optionalValue = async (database, table, column, where) => {
-  const columns = await columnsOf(database, table)
-
-  if (!columns.has(column)) {
-    return null
-  }
-
   const [[row]] = await database.query(`select ${column} as value from ${table} where ${where}`)
 
   return row && row.value !== undefined ? row.value : null
 }
 
-// The ships the game's shipyard tasks name, as a Map of ShipID to 'active' (a task that is not paused: the game takes the ship out of maintenance and failure testing), 'paused' or 'unknown' (every task of the ship has an empty pause flag). Null when the save has no task table or lacks a column it is read by, so no ship's task is known.
+// The ships the game's shipyard tasks name, as a Map of ShipID to 'active' (a task that is not paused: the game takes the ship out of maintenance and failure testing), 'paused' or 'unknown' (every task of the ship has an empty pause flag).
 const shipyardTasks = async (database, { GameID }) => {
-  const columns = await columnsOf(database, 'FCT_ShipyardTask')
-
-  if (!['GameID', 'ShipID', 'Paused'].every((name) => columns.has(name))) {
-    return null
-  }
-
   const [rows] = await database.query(`select ShipID, Paused from FCT_ShipyardTask where GameID = ${GameID} and ShipID > 0`)
   const tasks = new Map()
 
@@ -456,24 +432,24 @@ const shipyardTasks = async (database, { GameID }) => {
   return tasks
 }
 
-// The race's ships of `classIds` (all its classes when null, none when an empty list), read once and worked out as `buildShipRuntime` does, for `GameID` and `RaceID` of the database at `generation` (the store's freshness generation, null when the caller has none). Only the race's own classes are read: an id that is not one of them is listed in `rejected` and no ship is read for it, and every ship read is the race's own, so no other race's ship is joined through a class. `scenario` as `buildShipRuntime` takes it. Returns { status: 'ok', revision, formulaVersion, ships, classes, rejected, problems }; `revision` is { key, generation, GameID, RaceID, gameTime } and `formulaVersion` the game version the save's schema stands for (null when it is not shown to be a version the rules hold for): the hangar and shore-leave rates are given only for such a version.
+// The race's ships of `classIds` (all its classes when null, none when an empty list), read once and worked out as `buildShipRuntime` does, for `GameID` and `RaceID` of the database at `generation` (the store's freshness generation, null when the caller has none). Only the race's own classes are read: an id that is not one of them is listed in `rejected` and no ship is read for it, and every ship read is the race's own, so no other race's ship is joined through a class. `scenario` as `buildShipRuntime` takes it. Returns { status: 'ok', revision, formulaVersion, ships, classes, rejected, problems }; `revision` is { key, generation, GameID, RaceID, gameTime } and `formulaVersion` the stated formula version.
 export const loadShipRuntime = async (database, { GameID, RaceID, classIds = null, generation = null, scenario = {} }) => {
   const asked = requested(classIds)
   const wanted = asked && asked.ids
-  const [gameTimeRead, byClass, noOverhauls, npr, formulaVersion, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), loadGameOption(database, { GameID }, NO_OVERHAULS), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), loadFormulaVersion(database), shipyardTasks(database, { GameID })])
+  const [gameTimeRead, byClass, noOverhauls, npr, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), loadGameOption(database, { GameID }, NO_OVERHAULS), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), shipyardTasks(database, { GameID })])
   const owned = Object.keys(byClass).map(Number)
   const rejected = asked ? [...asked.invalid, ...wanted.filter((id) => !owned.includes(id))] : []
   const gameTime = known(gameTimeRead) ? gameTimeRead : null
   const revision = deepFreeze({ key: `${known(generation) ? generation : 'unread'}:${GameID}:${RaceID}:${gameTime === null ? 'unread' : gameTime}`, generation: known(generation) ? generation : null, GameID, RaceID, gameTime })
   const rows = wanted && !owned.length ? [] : await loadFleetShips(database, { GameID, RaceID, fleetWhere: wanted ? `FCT_ShipClass.ShipClassID in (${owned.join(', ')})` : '1 = 1' })
-  const ships = buildShipRuntime(rows, { revision, gameTime, version: formulaVersion, npr: flag(npr), noOverhauls, yardTasks, classes: byClass, scenario })
+  const ships = buildShipRuntime(rows, { revision, gameTime, npr: flag(npr), noOverhauls, yardTasks, classes: byClass, scenario })
   const classes = {}
 
   ships.forEach((ship) => {
     classes[ship.ShipClassID] = ship.class
   })
 
-  return deepFreeze({ status: 'ok', revision, formulaVersion, ships, classes, rejected, problems: gameTime === null ? ['The save lacks the game time'] : [] })
+  return deepFreeze({ status: 'ok', revision, formulaVersion: STATED_FORMULA_VERSION, ships, classes, rejected, problems: gameTime === null ? ['The save lacks the game time'] : [] })
 }
 
 // Whether a projection is of the scope now open: the same game, race and save copy (the freshness generation). A projection of an earlier scope is stale and must not be shown.

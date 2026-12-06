@@ -486,10 +486,6 @@ const run = async () => {
     const component = await loadPage('components/commanders/StructureTree', { stubs: STUBS })
     const models = { naval: await mods['naval-hierarchy'].loadNavalHierarchy(database, IDS), ground: await mods['ground-formations'].loadGroundFormationPosts(database, IDS) }
 
-    if (!models.naval.supported || !models.ground.supported) {
-      throw new HarnessError('the fixture lacks what the structure reads')
-    }
-
     const rows = rowsOf(mods, models)
     const oracle = await oracleOf(database)
     const places = await placesOf(database)

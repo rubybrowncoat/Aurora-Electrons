@@ -1,7 +1,7 @@
 // The civilian mining complex policy audit of the Mineral Breakdown: per colony of the race whose complexes produce, whether the race buys or taxes their output, where a bought output goes by mass driver, which of the transfer's prerequisites are missing or not known, and what the other choice would change. The purchase and tax rates are game constants the save does not store, held to the version they were reproduced for. Evidence: docs/plans/backlog/evidence/AE-076-01.md.
 
 import { MINERALS, civilianPacketShare, massDriverRateResult, surfaceRate, wholeCapacity } from './minerals'
-import { capacityTerms, gateMiningRows, loadOrbitalMining, loadSurfaceMining } from './mining-data'
+import { capacityTerms, loadOrbitalMining, loadSurfaceMining } from './mining-data'
 import { miningSum, orbitalRateResult, surfaceRateResult } from './mineral-outlook'
 import { loadNavalAdmins } from './naval-admins'
 import { combine, isAvailable, ofRule, registerRule, ruleSupports, sumResults, unavailable } from './provenance'
@@ -117,50 +117,41 @@ const whole = wholeCapacity
 const installations = (GameID, condition, columns) => `select FCT_PopulationInstallations.PopID, ${columns} from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID}${condition} group by FCT_PopulationInstallations.PopID`
 
 // Drivers by colony: the driver count (amount times driver value) and how many installation rows have an amount or a driver value not recorded.
-const DRIVER_COLUMNS = `sum(case when DIM_PlanetaryInstallation.MassDriverValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MassDriverValue else 0 end) as Drivers, sum(case when FCT_PopulationInstallations.Amount is not 0 and DIM_PlanetaryInstallation.MassDriverValue is not 0 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.MassDriverValue is null) then 1 else 0 end) as Gaps, ${capacityTerms('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as DriverTerms`
+const DRIVER_COLUMNS = `sum(case when DIM_PlanetaryInstallation.MassDriverValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MassDriverValue else 0 end) as Drivers, sum(case when FCT_PopulationInstallations.Amount is not 0 and DIM_PlanetaryInstallation.MassDriverValue is null then 1 else 0 end) as Gaps, ${capacityTerms('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as DriverTerms`
 
 // The driver count and gaps of every colony of a game, as one row per PopID: the sub-select the policy rows and the Mineral Outlook's site routes read.
 export const driversByColony = (GameID) => installations(GameID, '', DRIVER_COLUMNS)
 
 // One row per colony of the race with civilian mining complexes: the stored choice, what decides whether the complexes produce, the colony's drivers and its destination with that colony's race, system and drivers.
-const policyQuery = ({ GameID, RaceID }) => `select FCT_Population.PopulationID, FCT_Population.SystemID, ${MINERALS.map((mineral) => `FCT_Population.${mineral.name}, FCT_Population.Reserve${mineral.name}`).join(', ')}, FCT_Population.PurchaseCivilianMinerals, FCT_Population.MassDriverDest, FCT_Race.NPR, FCT_Race.MineProduction, FCT_SystemBody.RadiationLevel, VIR_Civilian.Complexes, VIR_Civilian.ComplexesTerms, VIR_Civilian.CivilianCapacity, VIR_Civilian.CivilianCapacityTerms, VIR_Civilian.Gaps as CivilianGaps, coalesce(VIR_Drivers.Drivers, 0) as Drivers, VIR_Drivers.DriverTerms, coalesce(VIR_Drivers.Gaps, 0) as DriverGaps, (select count(*) from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = FCT_Population.SystemBodyID and FCT_MineralDeposit.GameID = FCT_Population.GameID and FCT_MineralDeposit.Amount > 0) as Deposits, (select count(*) from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = FCT_Population.SystemBodyID and FCT_MineralDeposit.GameID = FCT_Population.GameID and FCT_MineralDeposit.Amount is null) as DepositGaps, VIR_Destination.PopulationID as DestinationID, VIR_Destination.PopName as DestinationName, VIR_Destination.RaceID as DestinationRaceID, VIR_Destination.SystemID as DestinationSystemID, coalesce(VIR_DestinationDrivers.Drivers, 0) as DestinationDrivers, VIR_DestinationDrivers.DriverTerms as DestinationDriverTerms, coalesce(VIR_DestinationDrivers.Gaps, 0) as DestinationDriverGaps from FCT_Population inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join (${installations(GameID, ' and (DIM_PlanetaryInstallation.CivilianInstallation = 1) is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and (FCT_PopulationInstallations.Amount > 0) is not 0', `sum(FCT_PopulationInstallations.Amount) as Complexes, ${capacityTerms('1')} as ComplexesTerms, sum(FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MiningProductionValue) as CivilianCapacity, ${capacityTerms('DIM_PlanetaryInstallation.MiningProductionValue')} as CivilianCapacityTerms, sum(case when FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.CivilianInstallation is null or DIM_PlanetaryInstallation.MiningProductionValue is null then 1 else 0 end) as Gaps`)}) as VIR_Civilian on VIR_Civilian.PopID = FCT_Population.PopulationID left join (${installations(GameID, '', DRIVER_COLUMNS)}) as VIR_Drivers on VIR_Drivers.PopID = FCT_Population.PopulationID left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_Population.MassDriverDest and VIR_Destination.GameID = FCT_Population.GameID and FCT_Population.MassDriverDest > 0 left join (${installations(GameID, '', DRIVER_COLUMNS)}) as VIR_DestinationDrivers on VIR_DestinationDrivers.PopID = VIR_Destination.PopulationID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (VIR_Civilian.Complexes > 0 or VIR_Civilian.Gaps > 0)`
+const policyQuery = ({ GameID, RaceID }) => `select FCT_Population.PopulationID, FCT_Population.SystemID, ${MINERALS.map((mineral) => `FCT_Population.${mineral.name}, FCT_Population.Reserve${mineral.name}`).join(', ')}, FCT_Population.PurchaseCivilianMinerals, FCT_Population.MassDriverDest, FCT_Race.NPR, FCT_Race.MineProduction, FCT_SystemBody.RadiationLevel, VIR_Civilian.Complexes, VIR_Civilian.ComplexesTerms, VIR_Civilian.CivilianCapacity, VIR_Civilian.CivilianCapacityTerms, VIR_Civilian.Gaps as CivilianGaps, coalesce(VIR_Drivers.Drivers, 0) as Drivers, VIR_Drivers.DriverTerms, coalesce(VIR_Drivers.Gaps, 0) as DriverGaps, (select count(*) from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = FCT_Population.SystemBodyID and FCT_MineralDeposit.GameID = FCT_Population.GameID and FCT_MineralDeposit.Amount > 0) as Deposits, VIR_Destination.PopulationID as DestinationID, VIR_Destination.PopName as DestinationName, VIR_Destination.RaceID as DestinationRaceID, VIR_Destination.SystemID as DestinationSystemID, coalesce(VIR_DestinationDrivers.Drivers, 0) as DestinationDrivers, VIR_DestinationDrivers.DriverTerms as DestinationDriverTerms, coalesce(VIR_DestinationDrivers.Gaps, 0) as DestinationDriverGaps from FCT_Population inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join (${installations(GameID, ' and (DIM_PlanetaryInstallation.CivilianInstallation = 1) is not 0 and (DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0 and FCT_PopulationInstallations.Amount > 0', `sum(FCT_PopulationInstallations.Amount) as Complexes, ${capacityTerms('1')} as ComplexesTerms, sum(FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MiningProductionValue) as CivilianCapacity, ${capacityTerms('DIM_PlanetaryInstallation.MiningProductionValue')} as CivilianCapacityTerms, sum(case when DIM_PlanetaryInstallation.CivilianInstallation is null or DIM_PlanetaryInstallation.MiningProductionValue is null then 1 else 0 end) as Gaps`)}) as VIR_Civilian on VIR_Civilian.PopID = FCT_Population.PopulationID left join (${installations(GameID, '', DRIVER_COLUMNS)}) as VIR_Drivers on VIR_Drivers.PopID = FCT_Population.PopulationID left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_Population.MassDriverDest and VIR_Destination.GameID = FCT_Population.GameID and FCT_Population.MassDriverDest > 0 left join (${installations(GameID, '', DRIVER_COLUMNS)}) as VIR_DestinationDrivers on VIR_DestinationDrivers.PopID = VIR_Destination.PopulationID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (VIR_Civilian.Complexes > 0 or VIR_Civilian.Gaps > 0)`
 
-// The race's complex colonies (`colonies`, by policyQuery) and the deposit rows of its colonies with civilian capacity (`surface`, mining-data.js `surfaceMiningQuery`, with the Mining bonus left unknown for the `blocked` bonus IDs), for `cmcPolicyRows`.
-export const loadCmcPolicy = async (database, { GameID, RaceID, blocked = new Set(), ranks = true }) => {
+// The race's complex colonies (`colonies`, by policyQuery) and the deposit rows of its colonies with civilian capacity (`surface`, mining-data.js `surfaceMiningQuery`), for `cmcPolicyRows`.
+export const loadCmcPolicy = async (database, { GameID, RaceID }) => {
   const [[colonies], surface, orbital] = await Promise.all([
     database.query(policyQuery({ GameID, RaceID })),
     loadSurfaceMining(database, { GameID, RaceID }),
     loadOrbitalMining(database, { GameID, RaceID }),
   ])
-  const navalAdmins = orbital.length ? await loadNavalAdmins(database, { GameID, RaceID, bonusId: 6, share: 'Industrial', ranks, blocked }) : {}
+  const navalAdmins = orbital.length ? await loadNavalAdmins(database, { GameID, RaceID, bonusId: 6, share: 'Industrial' }) : {}
 
-  return Object.freeze({ colonies: Object.freeze(colonies), surface: Object.freeze(gateMiningRows(surface, blocked).filter((row) => whole(row.CivilianMineCount, row.CivilianMineTerms) !== 0)), orbital: Object.freeze(gateMiningRows(orbital, blocked)), navalAdmins })
+  return Object.freeze({ colonies: Object.freeze(colonies), surface: Object.freeze(surface.filter((row) => whole(row.CivilianMineCount, row.CivilianMineTerms) !== 0)), orbital: Object.freeze(orbital), navalAdmins })
 }
 
 export const NO_CMC_POLICY = Object.freeze({ colonies: Object.freeze([]), surface: Object.freeze([]), orbital: Object.freeze([]), navalAdmins: Object.freeze({}) })
 
-const choiceOf = (row) => {
-  if (row.NPR === 1) {
-    return 'npr'
-  } else if (row.NPR !== 0) {
-    return null
-  }
+const choiceOf = (row) => (row.NPR ? 'npr' : row.PurchaseCivilianMinerals ? 'buy' : 'tax')
 
-  return row.PurchaseCivilianMinerals === 1 ? 'buy' : row.PurchaseCivilianMinerals === 0 ? 'tax' : null
-}
-
-const choiceResult = (row, choice) => (choice ? ofRule({ rule: 'cmcPolicy.choice', value: choice, inputs: { present: ['FCT_Population.PurchaseCivilianMinerals', 'FCT_Race.NPR'] } }) : unavailable({ rule: 'cmcPolicy.choice', missing: [row.NPR === 0 || row.NPR === 1 ? 'the colony\'s civilian mineral purchase setting' : 'whether the race is an NPR'] }))
+const choiceResult = (choice) => ofRule({ rule: 'cmcPolicy.choice', value: choice, inputs: { present: ['FCT_Population.PurchaseCivilianMinerals', 'FCT_Race.NPR'] } })
 
 // Whether the complexes produce: true or false, or null while an input that could decide it is not recorded. One condition known to fail settles it as false.
 const productionResult = (row) => {
   const capacity = whole(row.CivilianCapacity, row.CivilianCapacityTerms)
   const capacityKnown = known(capacity) && !(row.CivilianGaps > 0)
-  const depositsKnown = row.Deposits > 0 || !(row.DepositGaps > 0)
   const conditions = [
     [capacityKnown ? capacity >= 1 : null, 'the number of civilian mining complexes on the colony'],
     [known(row.MineProduction) ? row.MineProduction > 0 : null, 'the race\'s mine production'],
     [known(row.RadiationLevel) ? row.RadiationLevel < 10000 : null, 'the body\'s radiation level'],
-    [depositsKnown ? row.Deposits > 0 : null, 'the amount of the deposits'],
+    [row.Deposits > 0, 'the amount of the deposits'],
   ]
   const present = ['FCT_PopulationInstallations.Amount', 'FCT_Race.MineProduction', 'FCT_SystemBody.RadiationLevel', 'FCT_MineralDeposit.Amount']
 
@@ -173,26 +164,22 @@ const productionResult = (row) => {
   return missing.length ? unavailable({ rule: 'cmcPolicy.production', missing }) : ofRule({ rule: 'cmcPolicy.production', value: true, inputs: { present } })
 }
 
-const OUTPUT_INPUTS = { Amount: 'the amount of the deposit', CivilianMineCount: 'the number of civilian mining complexes on the colony', MineProduction: 'the race\'s mine production', Accessibility: 'the accessibility of the deposit', RadiationModifier: 'the body\'s radiation level', GovernorBonus: 'the value of the commander\'s bonus', SectorBonus: 'the value of the commander\'s bonus' }
+const OUTPUT_COLUMNS = ['FCT_MineralDeposit.Amount', 'FCT_PopulationInstallations.Amount', 'FCT_Race.MineProduction', 'FCT_MineralDeposit.Accessibility', 'FCT_SystemBody.RadiationLevel', 'FCT_CommanderBonuses.BonusValue']
 
-const OUTPUT_COLUMNS = { Amount: 'FCT_MineralDeposit.Amount', CivilianMineCount: 'FCT_PopulationInstallations.Amount', MineProduction: 'FCT_Race.MineProduction', Accessibility: 'FCT_MineralDeposit.Accessibility', RadiationModifier: 'FCT_SystemBody.RadiationLevel', GovernorBonus: 'FCT_CommanderBonuses.BonusValue', SectorBonus: 'FCT_CommanderBonuses.BonusValue' }
-
-// What the complexes dig a year over the body's deposits (`deposits`: the colony's `surface` rows). A deposit with nothing left gives nothing; one whose amount is not recorded makes the output unavailable. The colony's own mines are left out: the surface rate is taken with the civilian capacity alone.
+// What the complexes dig a year over the body's deposits (`deposits`: the colony's `surface` rows). A deposit with nothing left gives nothing. The colony's own mines are left out: the surface rate is taken with the civilian capacity alone.
 const outputResult = (deposits) => {
   if (!deposits.length) {
     return unavailable({ rule: 'cmcPolicy.output', missing: ['the body\'s deposits as the race surveyed them'] })
   }
 
-  const live = deposits.filter((row) => !(Number.isFinite(row.Amount) && row.Amount <= 0))
-  const missing = [...new Set(live.flatMap((row) => Object.keys(OUTPUT_COLUMNS).filter((column) => !Number.isFinite(row[column])).map((column) => (row.BonusWithheld && (column === 'GovernorBonus' || column === 'SectorBonus') ? row.BonusWithheld : OUTPUT_INPUTS[column]))))]
-
-  if (missing.length) {
-    return unavailable({ rule: 'cmcPolicy.output', missing })
+  const live = deposits.filter((row) => row.Amount > 0)
+  if (live.some((row) => !Number.isFinite(row.CivilianMineCount))) {
+    return unavailable({ rule: 'cmcPolicy.output', missing: ['the number of civilian mining complexes on the colony'] })
   }
 
   const tons = live.reduce((total, row) => total + surfaceRate({ ...row, ManualMineCount: 0, ManualMineTerms: null, AutomatedMineCount: 0, AutomatedMineTerms: null }, false), 0)
 
-  return Number.isFinite(tons) ? ofRule({ rule: 'cmcPolicy.output', value: tons, inputs: { present: [...new Set(Object.values(OUTPUT_COLUMNS))] } }) : unavailable({ rule: 'cmcPolicy.output', missing: ['a mining modifier of the colony'] })
+  return Number.isFinite(tons) ? ofRule({ rule: 'cmcPolicy.output', value: tons, inputs: { present: OUTPUT_COLUMNS } }) : unavailable({ rule: 'cmcPolicy.output', missing: ['a mining modifier of the colony'] })
 }
 
 const complexesOf = (row) => (known(row.Complexes) && !(row.CivilianGaps > 0) ? whole(row.Complexes, row.ComplexesTerms) : null)
@@ -210,9 +197,7 @@ const rateResult = (complexes, perComplex, version) => {
 
 // The wealth the choice moves a year now: the purchase cost as a negative, the tax as a positive, 0 for an NPR. Unavailable while it is not known that the complexes produce, as the game charges and pays only for production.
 const wealthResult = (choice, complexes, production, version) => {
-  if (!choice) {
-    return unavailable({ rule: 'cmcPolicy.rates', missing: ['the colony\'s civilian mineral purchase setting'] })
-  } else if (!isAvailable(production)) {
+  if (!isAvailable(production)) {
     return unavailable({ rule: 'cmcPolicy.rates', missing: production.inputs.missing })
   }
 
@@ -255,7 +240,10 @@ export const targetOf = (row, RaceID) => {
   return row.DestinationSystemID === row.SystemID ? 'valid' : 'elsewhere'
 }
 
-const targetResult = (row, target) => (target ? ofRule({ rule: 'cmcPolicy.destination', value: target, inputs: { present: ['FCT_Population.MassDriverDest', 'FCT_Population.RaceID, SystemID'] } }) : unavailable({ rule: 'cmcPolicy.destination', missing: [Number.isInteger(row.MassDriverDest) ? 'the race or system of the destination colony' : 'the colony\'s mass driver destination'] }))
+const targetResult = (row, target) => {
+  if (target === 'gone') return unavailable({ rule: 'cmcPolicy.destination', missing: [`the colony with population ID ${row.MassDriverDest}`] })
+  return target ? ofRule({ rule: 'cmcPolicy.destination', value: target, inputs: { present: ['FCT_Population.MassDriverDest', 'FCT_Population.RaceID, SystemID'] } }) : unavailable({ rule: 'cmcPolicy.destination', missing: [Number.isInteger(row.MassDriverDest) ? 'the race or system of the destination colony' : 'the colony\'s mass driver destination'] })
+}
 
 // Whether a colony has a mass driver: true or false, or null when a driver installation's amount or value is not recorded.
 const driverResult = (drivers, gaps, terms, where) => {
@@ -286,7 +274,7 @@ const shippedResult = (row, deposits, orbital, navalAdmins) => sumResults({
 // Annualised bought output remaining after the one-year local-reserve top-up, compared with the separate stock-driver capacity.
 const throughputOf = (choice, target, output, capacity, shipped) => {
   if (choice !== 'buy') {
-    return { state: choice ? 'unbought' : 'unknown', result: choice ? null : unavailable({ rule: 'cmcPolicy.throughput', missing: ['the colony\'s civilian mineral purchase setting'] }) }
+    return { state: 'unbought', result: null }
   } else if (STAYS.includes(target)) {
     return { state: 'stays', result: ofRule({ rule: 'cmcPolicy.throughput', value: { shipped: 0 }, inputs: { present: ['FCT_Population.MassDriverDest'] } }) }
   } else if (INVALID.includes(target)) {
@@ -301,7 +289,7 @@ const throughputOf = (choice, target, output, capacity, shipped) => {
 }
 
 const stateOf = ({ choice, producing, target, source, receiver, throughput, acknowledged }) => {
-  if (!choice || producing !== true) {
+  if (producing !== true) {
     return 'unknown'
   } else if (choice === 'npr') {
     return 'kept'
@@ -324,7 +312,7 @@ const stateOf = ({ choice, producing, target, source, receiver, throughput, ackn
 
 const verdictOf = (result) => (isAvailable(result) ? result.value : null)
 
-// The policy rows: one per complex colony whose complexes produce (or might: production not known), none for one whose complexes produce nothing, which `idle` counts. `RaceID` is the race the colonies belong to; `version` the save's formula version (capabilities.js `loadFormulaVersion`), which decides whether the rates hold; `acknowledged` the PopulationIDs whose taxation is acknowledged as intended.
+// The policy rows: one per complex colony whose complexes produce (or might: production not known), none for one whose complexes produce nothing, which `idle` counts. `RaceID` is the race the colonies belong to; `version` the save's formula version, which decides whether the rates hold; `acknowledged` the PopulationIDs whose taxation is acknowledged as intended.
 export const cmcPolicyRows = ({ colonies, surface, orbital = [], navalAdmins = {} }, { RaceID, version, acknowledged = [] }) => {
   const depositsBy = {}
   const acknowledgedIds = new Set(acknowledged)
@@ -357,13 +345,13 @@ export const cmcPolicyRows = ({ colonies, surface, orbital = [], navalAdmins = {
       row,
       production,
       choice,
-      choiceResult: choiceResult(row, choice),
+      choiceResult: choiceResult(choice),
       complexes,
       output,
       wealth: wealthResult(choice, complexes, production, version),
       target,
       targetResult: targetResult(row, target),
-      destination: target && target !== 'none' ? { PopulationID: row.MassDriverDest, name: row.DestinationName || null } : null,
+      destination: row.MassDriverDest > 0 ? { PopulationID: row.MassDriverDest, name: row.DestinationRaceID === RaceID ? row.DestinationName || null : null } : null,
       capacity,
       sourceDrivers,
       receiverDrivers,

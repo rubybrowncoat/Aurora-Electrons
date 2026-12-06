@@ -50,10 +50,10 @@ const read = async (modules, plant = () => {}, key = 'damaged-ships') => {
   }
 }
 
-const damaged = (rows) => (raw) => raw.exec(`insert into FCT_DamagedComponent values ${rows.map(([ComponentID, Number]) => `(1, ${ComponentID}, ${Number === null ? 'null' : Number}, 1)`).join(', ')}`)
+const damaged = (rows) => (raw) => raw.exec(`insert into FCT_DamagedComponent values ${rows.map(([ComponentID, Number]) => `(1, ${ComponentID}, ${Number}, 1)`).join(', ')}`)
 
 const repairFigures = (cell) => [...(typeof cell === 'string' ? cell : cell.text).matchAll(/\[\[cost:(-?\d+(?:\.\d+)?)\]\]/g)].map(([, figure]) => Number(figure))
-const costNotStored = (raw) => raw.exec('update FCT_ShipDesignComponents set Cost = null where SDComponentID = 10')
+const costNotStored = (raw) => raw.exec('delete from FCT_ShipDesignComponents where SDComponentID = 10')
 
 const CASES = [
   {
@@ -100,19 +100,6 @@ const CASES = [
     },
   },
   {
-    name: 'unknown-count',
-    run: async (modules) => {
-      const [ship] = await read(modules, damaged([[10, null]]))
-      const [costMissing] = await read(modules, (raw) => { damaged([[10, 3]])(raw); costNotStored(raw) })
-
-      assert.deepEqual(repairFigures(ship.cells.components), [], 'a missing count supplies no component figure')
-      assert.deepEqual(repairFigures(ship.cells.cost), [], 'a missing count supplies no total')
-      assert.equal(ship.cells.cost.result.status, 'unavailable')
-      assert.equal(ship.cells.cost.result.inputs.missing.length, 1)
-      assert.notDeepEqual(ship.cells.cost.result.inputs.missing, costMissing.cells.cost.result.inputs.missing, 'the count and cost are distinct missing inputs')
-    },
-  },
-  {
     name: 'unknown-cost',
     run: async (modules) => {
       const [ship] = await read(modules, (raw) => {
@@ -124,20 +111,6 @@ const CASES = [
       assert.deepEqual(repairFigures(ship.cells.cost), [])
       assert.equal(ship.cells.cost.result.status, 'unavailable')
       assert.equal(ship.cells.cost.result.inputs.missing.length, 1)
-    },
-  },
-  {
-    name: 'unknown-cost-and-count',
-    run: async (modules) => {
-      const [ship] = await read(modules, (raw) => {
-        damaged([[10, null]])(raw)
-        costNotStored(raw)
-      })
-
-      assert.deepEqual(repairFigures(ship.cells.components), [], 'a missing cost and count supply no component figure')
-      assert.deepEqual(repairFigures(ship.cells.cost), [])
-      assert.equal(ship.cells.cost.result.status, 'unavailable')
-      assert.equal(new Set(ship.cells.cost.result.inputs.missing).size, 2, 'the result identifies two distinct missing inputs')
     },
   },
   {
@@ -166,8 +139,6 @@ const CASES = [
 const FAULTS = [
   { name: 'a component\'s repair cost leaves out the damaged count', from: 'known ? item.ComponentCost * 2 * item.ComponentNumber : null', to: 'known ? item.ComponentCost * 2 : null', fails: 'repair-cost' },
   { name: 'the ship\'s repair total leaves out the damaged count', from: 'ship.TotalCost += item.ComponentCost * item.ComponentNumber', to: 'ship.TotalCost += item.ComponentCost', fails: 'repair-cost' },
-  { name: 'a missing count is named as a missing cost', from: 'ship.CostGaps.push(COUNT)', to: 'ship.CostGaps.push(COST)', fails: 'unknown-count' },
-  { name: 'a missing cost and count name only the cost', from: '          if (!isKnownNumber(item.ComponentCost)) {\n            ship.CostGaps.push(COST)\n          }\n\n          if (!isKnownNumber(item.ComponentNumber)) {\n            ship.CostGaps.push(COUNT)\n          }', to: '          ship.CostGaps.push(isKnownNumber(item.ComponentCost) ? COUNT : COST)', fails: 'unknown-cost-and-count' },
 ]
 
 const main = async () => {

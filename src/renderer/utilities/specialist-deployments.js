@@ -12,7 +12,6 @@ import { systemBodyName } from './aurora'
 import { formationPlace, formationRoles } from './ground-formations'
 import { ruinState } from './map-features'
 import { carryFormations } from './mine-bootstrap'
-import { columnsOf, gaps } from './mine-bootstrap-data'
 import { valueOrNull } from './provenance'
 import { formationRows } from './remote-formations'
 
@@ -56,13 +55,11 @@ export const geoTargets = (rows) => rows.map((row) => {
 })
 
 // The ruin states of the ruins on bodies the race has surveyed in systems it knows (`loadRuinSites` rows), counted: `found` (builders not identified, whatever the hidden count of installations), `identified`, `used` (identified, no installations left) and `unknown` (identified, the save does not give the installations left).
-const RUIN_STATES = Object.freeze(['found', 'identified', 'used'])
-
-const stateOfRuin = (row) => valueOrNull(ruinState({ factories: Number.isFinite(row.AbandonedFactories) ? row.AbandonedFactories : null, known: Boolean(row.Known) }))
+const stateOfRuin = (row) => valueOrNull(ruinState({ factories: row.AbandonedFactories, known: Boolean(row.Known) }))
 
 // The xenoarchaeology targets and the ruin counts from the ruin rows: `targets` is one per known ruin whose builders are not identified (and per colony of the race on it), { key, role: 'xeno', bodyId, systemId, systemName, name, colony, ruin, race: null, left: null (the game shows no count of installations before the builders are identified) }; `states` counts the known ruins by state, the colonies of one ruin counted once. A row is known when the race has surveyed its body in a system it knows (`Surveyed` and `SystemKnown`); the read also holds the ruins on colony bodies that are not, which are never a target or counted. `unseen` is the set of bodies the game may work with no known target: a colony body with a ruin the race has not surveyed (or in a system it does not know) and whose builders are not identified or whose installations left are not stored, and a known identified ruin whose installations left are not stored.
 export const ruinTargets = (rows) => {
-  const states = { found: 0, identified: 0, used: 0, unknown: 0 }
+  const states = { found: 0, identified: 0, used: 0 }
   const counted = new Set()
   const unseen = new Set()
   const targets = []
@@ -72,7 +69,7 @@ export const ruinTargets = (rows) => {
     const known = Boolean(row.Surveyed) && Boolean(row.SystemKnown)
 
     if (!known) {
-      if (isId(row.PopulationID) && (state === 'found' || !RUIN_STATES.includes(state))) {
+      if (isId(row.PopulationID) && state === 'found') {
         unseen.add(row.SystemBodyID)
       }
 
@@ -81,11 +78,7 @@ export const ruinTargets = (rows) => {
 
     if (!counted.has(row.SystemBodyID)) {
       counted.add(row.SystemBodyID)
-      states[RUIN_STATES.includes(state) ? state : 'unknown']++
-    }
-
-    if (!RUIN_STATES.includes(state) && isId(row.PopulationID)) {
-      unseen.add(row.SystemBodyID)
+      states[state]++
     }
 
     if (state === 'found') {
@@ -96,61 +89,18 @@ export const ruinTargets = (rows) => {
   return { targets, states, unseen }
 }
 
-// The columns the ruin read needs; a save that lacks one has no ruin targets, and the read says which.
-const RUIN_COLUMNS = {
-  FCT_SystemBody: ['SystemBodyID', 'SystemID', 'GameID', 'BodyClass', 'PlanetNumber', 'OrbitNumber', 'StarID', 'RuinID', 'RuinRaceID', 'AbandonedFactories'],
-  FCT_SystemBodySurveys: ['SystemBodyID', 'RaceID', 'GameID'],
-  FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'GameID', 'Name'],
-  FCT_Star: ['StarID', 'ComponentNumber'],
-  FCT_SystemBodyName: ['SystemBodyID', 'RaceID', 'Name'],
-  DIM_Ruin: ['RuinID', 'Description'],
-  FCT_RuinRace: ['RuinRaceID', 'GameID', 'Name'],
-  FCT_KnownRuinRace: ['RuinRaceID', 'GameID', 'RaceID'],
-  FCT_Population: ['PopulationID', 'PopName', 'Population', 'RaceID', 'GameID', 'SystemBodyID'],
-}
-
-// The ruins on the bodies the race has surveyed in the systems it knows, and those on a colony body of the race whether or not it has surveyed them, one row per ruin and per colony of the race on its body, from the same join as the map's ruins (utilities/map-features.js) with the body and the colony added: { supported: true, rows } or { supported: false, missing }. `Surveyed` and `SystemKnown` say whether the race has surveyed the body and knows its system; a row with either missing is read only for its colony, since the game works a ruin at a colony without asking for the survey. `Known` is whether the race has identified the ruin's builders.
+// The ruins on the bodies the race has surveyed in the systems it knows, and those on a colony body of the race whether or not it has surveyed them, one row per ruin and per colony of the race on its body, from the same join as the map's ruins (utilities/map-features.js) with the body and the colony added. `Surveyed` and `SystemKnown` say whether the race has surveyed the body and knows its system; a row with either missing is read only for its colony, since the game works a ruin at a colony without asking for the survey. `Known` is whether the race has identified the ruin's builders.
 export const loadRuinSites = async (database, { GameID, RaceID }) => {
-  const missing = []
-
-  for (const [table, wanted] of Object.entries(RUIN_COLUMNS)) {
-    missing.push(...gaps(table, await columnsOf(database, table), wanted))
-  }
-
-  if (missing.length) {
-    return { supported: false, missing }
-  }
-
   const [rows] = await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, DIM_Ruin.Description as Ruin, FCT_SystemBody.AbandonedFactories, FCT_RuinRace.Name as RuinRaceName, FCT_KnownRuinRace.RuinRaceID is not null as Known, FCT_SystemBodySurveys.SystemBodyID is not null as Surveyed, FCT_RaceSysSurvey.SystemID is not null as SystemKnown, FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population as ColonyPopulation from FCT_SystemBody left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID} left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.GameID = ${GameID} and FCT_SystemBodySurveys.RaceID = ${RaceID} inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join DIM_Ruin on DIM_Ruin.RuinID = FCT_SystemBody.RuinID left join FCT_RuinRace on FCT_RuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_RuinRace.GameID = FCT_SystemBody.GameID left join FCT_KnownRuinRace on FCT_KnownRuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_KnownRuinRace.GameID = FCT_SystemBody.GameID and FCT_KnownRuinRace.RaceID = ${RaceID} left join FCT_Population on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} where FCT_SystemBody.GameID = ${GameID} and FCT_SystemBody.RuinID > 0 and ((FCT_SystemBodySurveys.SystemBodyID is not null and FCT_RaceSysSurvey.SystemID is not null) or FCT_Population.PopulationID is not null) order by FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_Population.PopulationID`)
 
-  return { supported: true, rows }
+  return rows
 }
 
-// The columns the construct read needs; a save that lacks one has no construct read, and the read says which.
-const CONSTRUCT_COLUMNS = {
-  FCT_AncientConstruct: ['SystemBodyID', 'GameID', 'Active'],
-  FCT_SystemBody: ['SystemBodyID', 'SystemID', 'BodyClass', 'PlanetNumber', 'OrbitNumber', 'StarID'],
-  FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'GameID', 'Name'],
-  FCT_Star: ['StarID', 'ComponentNumber'],
-  FCT_SystemBodyName: ['SystemBodyID', 'RaceID', 'Name'],
-  FCT_Population: ['PopulationID', 'RaceID', 'GameID', 'SystemBodyID'],
-}
-
-// The ancient constructs on the bodies the race has a colony on, whether or not it has surveyed them: the game's xenoarchaeology process works a formation at a colony on a construct that is not active and asks nothing more (no ruin, no survey), so a formation there is at work. The same table the map reads (`FCT_AncientConstruct.Active`), but not through the map's join, which keeps the bodies the race has surveyed only: { supported: true, rows } or { supported: false, missing }; a row is { SystemBodyID, SystemID, BodyClass, PlanetNumber, OrbitNumber, ComponentNumber, SystemBodyName, SystemName, Active }, one per colony of the race on the body.
+// The ancient constructs on the bodies the race has a colony on, whether or not it has surveyed them: the game's xenoarchaeology process works a formation at a colony on a construct that is not active and asks nothing more (no ruin, no survey), so a formation there is at work. The same table the map reads (`FCT_AncientConstruct.Active`), but not through the map's join, which keeps the bodies the race has surveyed only.
 export const loadConstructSites = async (database, { GameID, RaceID }) => {
-  const missing = []
-
-  for (const [table, wanted] of Object.entries(CONSTRUCT_COLUMNS)) {
-    missing.push(...gaps(table, await columnsOf(database, table), wanted))
-  }
-
-  if (missing.length) {
-    return { supported: false, missing }
-  }
-
   const [rows] = await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, FCT_AncientConstruct.Active from FCT_AncientConstruct inner join FCT_Population on FCT_Population.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_AncientConstruct.SystemBodyID inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID} where FCT_AncientConstruct.GameID = ${GameID} group by FCT_AncientConstruct.SystemBodyID`)
 
-  return { supported: true, rows }
+  return rows
 }
 
 // The bodies the game works a xenoarchaeology formation on without any ruin, from the construct rows: `inactive` maps the id of a body whose construct is not active to { bodyId, name, kind: 'construct' } (the work a busy formation there names), `unknown` is the set of bodies whose construct has no stored state, where a formation may or may not be at work. An active construct is no work.

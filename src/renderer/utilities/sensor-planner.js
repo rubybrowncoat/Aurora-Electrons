@@ -578,10 +578,9 @@ export const beamSizing = ({ rangeKm = null, trackingKmS = null, tech = NO_SENSO
 
 // One axis of a saved beam fire control: its stored figure as a result, whether it meets the wanted one (null when either is unknown) and, for a range given a `cap`, whether the stored figure is above it. A stored figure above the cap (a modded control) is kept as stored and is the one the check holds to the wanted range, as the combat rules compare the stored range; the result carries that as an assumption.
 const axisCheck = ({ stored, wanted, label, cap = null }) => {
-  const known = figureOf(stored)
-  const aboveCap = cap !== null && known !== null && known > cap
+  const aboveCap = cap !== null && stored > cap
   const assumptions = aboveCap ? [`the stored ${label} is above the ${cap} km a designed fire control is capped at: the stored figure is kept and is the one a shot is held to`] : []
-  const result = known === null || !(known > 0) ? unavailable({ rule: SENSOR_RULES.beam, missing: [`the stored ${label}`] }) : ofRule({ rule: SENSOR_RULES.beam, value: known, inputs: { present: [`stored ${label}`] }, assumptions })
+  const result = !(stored > 0) ? unavailable({ rule: SENSOR_RULES.beam, missing: [`the stored ${label}`] }) : ofRule({ rule: SENSOR_RULES.beam, value: stored, inputs: { present: [`stored ${label}`] }, assumptions })
 
   return { result, wanted, aboveCap, meets: isAvailable(result) && wanted !== null ? reaches(result.value, wanted) : null }
 }

@@ -1,7 +1,7 @@
 // How short a ship's crew is and what that costs: the one crew share every figure that scales with the crew aboard takes, and the activities a deficit slows. Handling (utilities/transport.js), harvesters (logistics.js), survey (survey.js), orbital mining (minerals.js) and the crew warning (warnings/ships.js) all read the share from `crewFraction`, so the same ship gives the same number everywhere. Evidence: docs/plans/backlog/evidence/AE-103-01.md.
 
 import { roundToDecimal } from './math'
-import { UNVERIFIED_SAVE, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable } from './provenance'
 
 const CREW_VERSIONS = ['3.3.x']
 // Stabilisation rules apply to current saves, which skip an uncrewed ship instead of dividing by zero.
@@ -19,8 +19,8 @@ export const crewFraction = (ship) => {
   return Math.min(1, Math.max(0, ship.CurrentCrew) / ship.ClassCrew)
 }
 
-// The same share as an SQL expression over a ship table and its class table: null while the crew or the class crew is not in the save, like `crewFraction` (SQLite's two-argument `max` is null when either argument is).
-export const crewFractionSql = (ship = 'FCT_Ship', shipClass = 'FCT_ShipClass') => `(case when ${shipClass}.Crew is null then null when ${shipClass}.Crew > 0 then min(1.0, max(0, ${ship}.CurrentCrew) * 1.0 / ${shipClass}.Crew) else 1.0 end)`
+// The same crew share for a ship joined to its class.
+export const crewFractionSql = (ship = 'FCT_Ship', shipClass = 'FCT_ShipClass') => `(case when ${shipClass}.Crew > 0 then min(1.0, max(0, ${ship}.CurrentCrew) * 1.0 / ${shipClass}.Crew) else 1.0 end)`
 
 const BASE_STRUCTURE = ['FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew']
 const MODULE_STRUCTURE = [...BASE_STRUCTURE, 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID', 'FCT_DamagedComponent']
@@ -57,43 +57,31 @@ const percent = (share) => (share > 0 && share < 0.0005 ? 'under 0.1%' : `${roun
 
 const inputsOf = (activity) => ({ present: ['the ship\'s crew and its class crew', activity.types ? 'the class\'s modules and the ship\'s damage' : 'the class\'s holds'] })
 
-// What one activity costs a ship at crew share `fraction` (not null) and with `aboard` whether a crew is aboard (false for a ship the game skips, whatever its class needs; null when the ship's current crew is not in the save), as { key, label, state, factor, idle, result, text }: `factor` the share of its normal output or speed the ship keeps (0 to 1; null where the game defines none), `state` 'full' (no deficit), 'reduced', 'stopped' (a module rate scaled to 0), 'blocked' (no crew aboard: nothing is handled and nothing is stabilised, as the game skips such a ship) or 'unknown' (an activity the game only does with a crew aboard, when whether one is aboard is not in the save), `idle` that every module is damaged already so the deficit costs nothing now, `result` the provenance result of 'crew.<key>' and `text` a short phrase.
-const effectOf = (activity, fraction, idle, version, aboard) => {
+// What one activity costs a ship at crew share `fraction` (not null) and with `aboard` whether a crew is aboard (false for a ship the game skips, whatever its class needs), as { key, label, state, factor, idle, result, text }: `factor` the share of its normal output or speed the ship keeps (0 to 1; null where the game defines none), `state` 'full' (no deficit), 'reduced', 'stopped' (a module rate scaled to 0), 'blocked' (no crew aboard: nothing is handled and nothing is stabilised, as the game skips such a ship), `idle` that every module is damaged already so the deficit costs nothing now, `result` the provenance result of 'crew.<key>' and `text` a short phrase.
+const effectOf = (activity, fraction, idle, aboard) => {
   const rule = `crew.${activity.key}`
-  const assumptions = ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE]
   const base = { key: activity.key, label: activity.label, idle }
   const suffix = idle ? ' (every module damaged)' : ''
-
-  if (activity.aboard && aboard === null) {
-    return { ...base, state: 'unknown', factor: null, result: unavailable({ rule, missing: ['the ship\'s crew'] }), text: `${activity.label} unknown${suffix}` }
-  }
 
   if ((!activity.aboard || aboard) && (fraction > 0 || !activity.zero)) {
     const factor = activity.twice ? fraction * fraction : fraction
     const state = fraction >= 1 ? 'full' : factor > 0 ? 'reduced' : 'stopped'
     const detail = activity.twice && fraction < 1 ? ', the share counted twice' : activity.time && fraction < 1 ? `, ${roundToDecimal(1 / fraction, 2)}× the time` : ''
 
-    return { ...base, state, factor, result: ofRule({ rule, value: factor, inputs: inputsOf(activity), assumptions }), text: `${activity.label} ${percent(factor)}${detail}${suffix}` }
+    return { ...base, state, factor, result: ofRule({ rule, value: factor, inputs: inputsOf(activity) }), text: `${activity.label} ${percent(factor)}${detail}${suffix}` }
   }
 
-  return { ...base, state: 'blocked', factor: 0, result: ofRule({ rule, value: 0, inputs: inputsOf(activity), assumptions }), text: `${activity.label} blocked, no crew aboard${suffix}` }
+  return { ...base, state: 'blocked', factor: 0, result: ofRule({ rule, value: 0, inputs: inputsOf(activity) }), text: `${activity.label} blocked, no crew aboard${suffix}` }
 }
 
-// The activities a crew deficit slows on one ship, each as `effectOf` gives it, for the activities the ship has: a hold (`holds`, true, false or null when the class's capacities are not in the save) or modules of the types in `modules`. `modules` is { [typeId]: { designed, working } } for the class's component lines of each type, or null when the class's lines are not in the save: the modules are then unknown, not absent, and one 'unknown' entry says so. A crew or class crew that is not in the save gives that one entry alone, except a class that needs no crew whose current crew is missing: the other activities keep the share of 1 and one the game only does with a crew aboard (stabilisation) is unknown. A ship at its full crew has entries at state 'full'. `version`: the formula version of the save (`loadFormulaVersion`).
-export const crewEffects = (ship, { modules, holds, version = null }) => {
+// The activities a crew deficit slows on one ship, each as `effectOf` gives it, for the activities the ship has: a hold (`holds`) or modules of the types in `modules`. `modules` is { [typeId]: { designed, working } } for the class's component lines of each type, or null when the class's lines are not in the save: the modules are then unknown, not absent, and one 'unknown' entry says so.
+export const crewEffects = (ship, { modules, holds }) => {
   const fraction = crewFraction(ship)
-  const aboard = Number.isFinite(ship.CurrentCrew) ? ship.CurrentCrew > 0 : null
-
-  if (fraction === null) {
-    return [{ key: 'crew', label: 'Crew', state: 'unknown', factor: null, idle: false, result: unavailable({ rule: 'crew.fraction', missing: ['the ship\'s crew or its class crew'] }), text: 'Crew unknown' }]
-  }
-
+  const aboard = ship.CurrentCrew > 0
   const effects = []
 
-  if (holds === null) {
-    effects.push({ key: 'handling', label: 'Cargo handling', state: 'unknown', factor: null, idle: false, result: unavailable({ rule: 'crew.handling', missing: ['the class\'s cargo, colonist and troop capacity'] }), text: 'Cargo handling unknown' })
-  } else if (holds) {
-    effects.push(effectOf(ACTIVITIES[0], fraction, false, version, aboard))
+  if (holds) {
+    effects.push(effectOf(ACTIVITIES[0], fraction, false, aboard))
   }
 
   if (modules === null) {
@@ -106,7 +94,7 @@ export const crewEffects = (ship, { modules, holds, version = null }) => {
     const { designed, working } = moduleCount(modules, activity.types)
 
     if (designed > 0) {
-      effects.push(effectOf(activity, fraction, working <= 0, version, aboard))
+      effects.push(effectOf(activity, fraction, working <= 0, aboard))
     }
   })
 

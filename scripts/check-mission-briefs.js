@@ -620,11 +620,10 @@ const alternativeChecks = (m) => {
     }],
     ['alternative: a saved class is unknown for what the save lacks, never 0', () => {
       const none = mb.propulsionAlternative(rowOf(m, 'class', { pinned: true }), null)
-      const partial = classAlternative({}, { cargoCapacity: null, hangarCapacity: null, plannedDeployment: null, commercial: null })
       const keys = ['cargoTons', 'hangarHS', 'deploymentMonths', 'classification']
-      const all = [none, partial].map((alternative) => keys.map((key) => mb.figureOf(alternative, key, {})))
+      const all = keys.map((key) => mb.figureOf(none, key, {}))
 
-      return all.every((figures) => figures.every((figure) => !pv.isAvailable(figure) && figure.value === null)) ? true : short(all.map((figures) => figures.map((figure) => figure.inputs.missing)))
+      return all.every((figure) => !pv.isAvailable(figure) && figure.value === null) ? true : short(all)
     }],
     ['alternative: a cargo capacity equal to the requirement passes, one ton under fails, and a set is open for it', () => {
       const result = evaluated(m, briefOf(m, { minCargoTons: 100 }), [classAlternative(), classAlternative({ key: 'under' }, { ...FIGURES, cargoCapacity: 99 }), mb.propulsionAlternative(rowOf(m, 'set'), null)].map((alternative, index) => ({ ...alternative, id: ['equal', 'under', 'set'][index] })))
@@ -664,9 +663,9 @@ const alternativeChecks = (m) => {
           return [rows, {}]
         },
       })
-      const all = await mb.loadClassFigures(make([{ ShipClassID: 1, CargoCapacity: 250, ParasiteCapacity: 12.5, PlannedDeployment: 36, Commercial: 0 }, { ShipClassID: 2, CargoCapacity: null, ParasiteCapacity: null, PlannedDeployment: null, Commercial: null }, { ShipClassID: 3, CargoCapacity: 0, ParasiteCapacity: 0, PlannedDeployment: 3, Commercial: 1 }]), { GameID: 1, RaceID: 2 })
+      const all = await mb.loadClassFigures(make([{ ShipClassID: 1, CargoCapacity: 250, ParasiteCapacity: 12.5, PlannedDeployment: 36, Commercial: 0 }, { ShipClassID: 3, CargoCapacity: 0, ParasiteCapacity: 0, PlannedDeployment: 3, Commercial: 1 }]), { GameID: 1, RaceID: 2 })
 
-      return equal(all[1], { cargoCapacity: 250, hangarCapacity: 12.5, plannedDeployment: 36, commercial: false }) && all[2].cargoCapacity === null && all[2].hangarCapacity === null && all[2].plannedDeployment === null && all[2].commercial === null && all[3].cargoCapacity === 0 && all[3].hangarCapacity === 0 && all[3].commercial === true && asked.length === 1 && asked[0].includes('ParasiteCapacity') ? true : short(all)
+      return equal(all[1], { cargoCapacity: 250, hangarCapacity: 12.5, plannedDeployment: 36, commercial: false }) && all[3].cargoCapacity === 0 && all[3].hangarCapacity === 0 && all[3].commercial === true && asked.length === 1 && asked[0].includes('ParasiteCapacity') ? true : short(all)
     }],
   ]
 }

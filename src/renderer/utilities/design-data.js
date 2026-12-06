@@ -1,8 +1,8 @@
 // The race's ship classes and the parts the propulsion planner starts from: the classes with the engines, fuel tanks and jump drives they mount, the stock fuel tanks the race may fit, and the race's own engine designs; then the shared component contract every planner builds on (a component record with its quantities, flags and provenance, the loaders that read the race's own components, and additive totals that refuse to mix saves or races). Sizes are in hull spaces (HS), power in engine power (EP), fuel in litres, as in design-rules.js.
 
 import { MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
-import { STATUS, combine, envelope, fieldList, getRule, inputWords, joinAssumptions, registerRule, ruleSupports, satisfies, unavailable } from './provenance'
-import { loadFormulaVersion } from './capabilities'
+import { combine, getRule, ofRule, registerRule, satisfies, unavailable } from './provenance'
+import { STATED_FORMULA_VERSION } from './capabilities'
 
 const ENGINE_TECH_TYPE = 40
 const FUEL_TECH_TYPE = 65
@@ -222,21 +222,7 @@ const stated = (component, label, value, units, assumptions = []) => {
     return unavailable({ rule, missing: [input], units })
   }
 
-  const extra = []
-  let status = STATUS.ASSUMED
-
-  if (source.origin === COMPONENT_ORIGIN.RECOMPUTED) {
-    status = getRule(source.rule).verification
-    extra.push('Worked out by a design rule, not read from the save')
-  } else if (source.origin === COMPONENT_ORIGIN.IMPORTED) {
-    status = ruleSupports(rule, source.formulaVersion) === true ? STATUS.CONFIRMED : STATUS.ESTIMATED
-
-    if (status === STATUS.ESTIMATED) {
-      extra.push('The save does not state which game rules it was played under, so the meaning of the stored figures is not verified')
-    }
-  }
-
-  return envelope({ value, status, rule, inputs: { present: [input] }, units, assumptions: joinAssumptions(assumptions, extra) })
+  return ofRule({ value, rule, inputs: { present: [input] }, units, assumptions: source.origin === COMPONENT_ORIGIN.RECOMPUTED ? [...assumptions, 'Worked out by a design rule, not read from the save'] : assumptions })
 }
 
 const unsupported = (component, label, reason) => unavailable({ rule: ruleOf(component), missing: [`${label} of ${component.name} (${reason})`] })
@@ -459,65 +445,36 @@ const digestLane = (text, seed) => {
 
 const digestOf = (text) => `${digestLane(text, 0)}${digestLane(text, 0x9e3779b9)}${text.length.toString(16)}`
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-const hasAll = (columns, names) => names.every((name) => columns.has(name))
-
 const loadFingerprint = async (database, GameID) => {
-  const systemColumns = await columnsOf(database, 'FCT_System')
-
-  if (!hasAll(systemColumns, [...ANCHOR_COLUMNS, 'GameID', 'SolSystem'])) {
-    return null
-  }
-
   const [rows] = await database.query(ANCHOR_SQL, { replacements: { GameID } })
 
   return Object.freeze(rows.map((row) => Object.freeze({ ...row })))
 }
 
 const loadRevision = async (database, GameID) => {
-  const [gameColumns, incrementColumns] = await Promise.all([columnsOf(database, 'FCT_Game'), columnsOf(database, 'FCT_Increments')])
-  let gameTime = null
-  let increments = null
-  let tipIncrementId = null
+  const [[game]] = await database.query(GAME_TIME_SQL, { replacements: { GameID } })
+  const [[ledger]] = await database.query(LEDGER_SQL, { replacements: { GameID } })
+  const [[ledgerText]] = await database.query(LEDGER_TEXT_SQL, { replacements: { GameID } })
+  const gameTime = game ? numberOf(game.GameTime) : null
+  const increments = ledger ? numberOf(ledger.Increments) : null
+  const tipIncrementId = ledger ? numberOf(ledger.TipID) : null
+  const ledgerDigest = ledgerText && typeof ledgerText.Ledger === 'string' ? digestOf(ledgerText.Ledger) : null
   let tipGameTime = null
-  let ledgerDigest = null
 
-  if (hasAll(gameColumns, ['GameID', 'GameTime'])) {
-    const [[game]] = await database.query(GAME_TIME_SQL, { replacements: { GameID } })
+  if (tipIncrementId !== null) {
+    const [[tip]] = await database.query(TIP_SQL, { replacements: { TipID: tipIncrementId } })
 
-    gameTime = game ? numberOf(game.GameTime) : null
-  }
-
-  if (hasAll(incrementColumns, ['IncrementID', 'GameID', 'GameTime'])) {
-    const [[ledger]] = await database.query(LEDGER_SQL, { replacements: { GameID } })
-
-    increments = ledger ? numberOf(ledger.Increments) : null
-    tipIncrementId = ledger ? numberOf(ledger.TipID) : null
-
-    if (tipIncrementId !== null) {
-      const [[tip]] = await database.query(TIP_SQL, { replacements: { TipID: tipIncrementId } })
-
-      tipGameTime = tip ? numberOf(tip.GameTime) : null
-    }
-
-    const [[ledgerText]] = await database.query(LEDGER_TEXT_SQL, { replacements: { GameID } })
-
-    ledgerDigest = ledgerText && typeof ledgerText.Ledger === 'string' ? digestOf(ledgerText.Ledger) : null
+    tipGameTime = tip ? numberOf(tip.GameTime) : null
   }
 
   return Object.freeze({ gameTime, increments, tipIncrementId, tipGameTime, ledgerDigest })
 }
 
-// What a component read from an opened save is tied to, so components of different saves, races or revisions are never combined without notice: `gameId`, `raceId`, the `formulaVersion` the save's schema stands for (`loadFormulaVersion`, null when the save lacks the formula columns), `openId` (the opened copy of the save, which lasts as long as the database object), the `fingerprint` that tells campaigns apart without any app state (the lowest-numbered systems other than the home system, as the campaign-identity evidence describes), the `revision` of the save (game time, the number of increments in the game's ledger, its last one and a digest of the whole ledger, `ledgerDigest`) and `componentState`, a digest of every component row the race holds (all columns, with its research flags), which tells two opens at one point of the ledger apart when a component was edited without the game time moving. `campaignId` and `branchId` stay null until the campaign store supplies them. A part the save cannot give is null.
+// What a component read from an opened save is tied to, so components of different saves, races or revisions are never combined without notice: `gameId`, `raceId`, the stated `formulaVersion`, `openId` (the opened copy of the save, which lasts as long as the database object), the `fingerprint` that tells campaigns apart without any app state (the lowest-numbered systems other than the home system, as the campaign-identity evidence describes), the `revision` of the save (game time, the number of increments in the game's ledger, its last one and a digest of the whole ledger, `ledgerDigest`) and `componentState`, a digest of every component row the race holds (all columns, with its research flags), which tells two opens at one point of the ledger apart when a component was edited without the game time moving. `campaignId` and `branchId` stay null until the campaign store supplies them. A part the save cannot give is null.
 export const loadComponentSource = async (database, { GameID, RaceID }, { campaignId = null, branchId = null } = {}) => {
-  const [formulaVersion, fingerprint, revision, componentState] = await Promise.all([loadFormulaVersion(database), loadFingerprint(database, GameID), loadRevision(database, GameID), loadComponentState(database, GameID, RaceID)])
+  const [fingerprint, revision, componentState] = await Promise.all([loadFingerprint(database, GameID), loadRevision(database, GameID), loadComponentState(database, GameID, RaceID)])
 
-  return Object.freeze({ gameId: GameID, raceId: RaceID, campaignId, branchId, formulaVersion, openId: openIdOf(database), fingerprint, revision, componentState })
+  return Object.freeze({ gameId: GameID, raceId: RaceID, campaignId, branchId, formulaVersion: STATED_FORMULA_VERSION, openId: openIdOf(database), fingerprint, revision, componentState })
 }
 
 // Whether two fingerprints are of one campaign: 'same' (every system they share agrees, and they share at least as many as it takes to tell), 'different' (a shared system disagrees) or 'insufficient' (too few shared systems, as in a template or a new game, or a fingerprint the save could not give).
@@ -541,7 +498,7 @@ const REVISION_FIELDS = Object.freeze(['gameTime', 'increments', 'tipIncrementId
 // Whether two revisions are one point of a save: true, false, or null when either lacks a figure. The ledger digest covers every increment, so ledgers that agree in count, tip and game time but not in the middle are different.
 const sameRevision = (a, b) => (!a || !b || REVISION_FIELDS.some((field) => a[field] === null || b[field] === null) ? null : REVISION_FIELDS.every((field) => a[field] === b[field]))
 
-// How two component sources relate, for the rule that nothing combines silently: 'same', 'other-race', 'other-save' (another game, another campaign or a fingerprint that differs), 'other-revision' (one campaign at another point of its ledger, or at the same point with different component rows) or 'unknown-save' (the fingerprints, the ledger or the component rows cannot tell, as for a template, a new game or a save that lacks a table, and the sources are not the same opened copy). One opened copy of one game is the same save; two opened copies are the same only when their fingerprints agree, their ledgers are equal in digest and their component rows are equal in digest.
+// How two component sources relate, for the rule that nothing combines silently: 'same', 'other-race', 'other-save' (another game, another campaign or a fingerprint that differs), 'other-revision' (one campaign at another point of its ledger, or at the same point with different component rows) or 'unknown-save' (the fingerprints, the ledger or the component rows cannot tell, as for a template or a new game, and the sources are not the same opened copy). One opened copy of one game is the same save; two opened copies are the same only when their fingerprints agree, their ledgers are equal in digest and their component rows are equal in digest.
 export const compareSources = (a, b) => {
   if (a.raceId !== b.raceId) {
     return 'other-race'
@@ -586,38 +543,18 @@ export const compareSources = (a, b) => {
   return a.componentState === b.componentState ? 'same' : 'other-revision'
 }
 
-const COMPONENT_TABLE = 'FCT_ShipDesignComponents'
-const RACE_TECH_TABLE = 'FCT_RaceTech'
-const REQUIRED_COMPONENT_COLUMNS = Object.freeze(['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost'])
-const REQUIRED_RACE_TECH_COLUMNS = Object.freeze(['GameID', 'TechID', 'RaceID'])
-const OPTIONAL_COMPONENT_COLUMNS = Object.freeze([...new Set(['Crew', 'PowerRequirement', 'HTK', ...MINERALS, ...Object.values(FLAG_COLUMNS), ...TECH_COLUMNS, ...Object.values(TYPED_QUANTITIES).map((quantity) => quantity.column)])])
+const COMPONENT_SELECT = [...new Set(['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'PowerRequirement', 'HTK', ...MINERALS, ...Object.values(FLAG_COLUMNS), ...TECH_COLUMNS, ...Object.values(TYPED_QUANTITIES).map((quantity) => quantity.column)])].map((column) => `c.${column}`).join(', ')
 
-const missingColumns = (componentColumns, raceTechColumns) => [...REQUIRED_COMPONENT_COLUMNS.filter((column) => !componentColumns.has(column)).map((column) => `${COMPONENT_TABLE}.${column}`), ...REQUIRED_RACE_TECH_COLUMNS.filter((column) => !raceTechColumns.has(column)).map((column) => `${RACE_TECH_TABLE}.${column}`)]
-
-const componentsSql = (componentColumns, raceTechColumns, types, scope) => {
-  const missing = missingColumns(componentColumns, raceTechColumns)
-
-  if (missing.length) {
-    throw new Error(`The save lacks ${fieldList(missing)}, which the component read needs`)
-  }
-
-  const selected = [...REQUIRED_COMPONENT_COLUMNS, ...OPTIONAL_COMPONENT_COLUMNS].map((column) => (componentColumns.has(column) ? `c.${column} as ${column}` : `null as ${column}`))
-  const obsolete = raceTechColumns.has('Obsolete') ? 't.Obsolete as Obsolete' : 'null as Obsolete'
+const componentsSql = (types, scope) => {
   const typeTest = types ? ` and c.ComponentTypeID in (${types.join(', ')})` : ''
   const scopeTest = scope === 'stock' ? 'c.GameID = 0' : '(c.GameID = 0 or c.GameID = :GameID)'
 
-  return `select ${selected.join(', ')}, ${obsolete} from FCT_RaceTech t inner join FCT_ShipDesignComponents c on c.SDComponentID = t.TechID and ${scopeTest} where t.GameID = :GameID and t.RaceID = :RaceID${typeTest} order by c.ComponentTypeID, c.Name, c.SDComponentID`
+  return `select ${COMPONENT_SELECT}, t.Obsolete from FCT_RaceTech t inner join FCT_ShipDesignComponents c on c.SDComponentID = t.TechID and ${scopeTest} where t.GameID = :GameID and t.RaceID = :RaceID${typeTest} order by c.ComponentTypeID, c.Name, c.SDComponentID`
 }
 
-// A digest of every component row the race holds, as the unfiltered read returns them, or null when the save lacks a table or column the read needs.
+// A digest of every component row the race holds, in query order.
 const loadComponentState = async (database, GameID, RaceID) => {
-  const [componentColumns, raceTechColumns] = await Promise.all([columnsOf(database, COMPONENT_TABLE), columnsOf(database, RACE_TECH_TABLE)])
-
-  if (missingColumns(componentColumns, raceTechColumns).length) {
-    return null
-  }
-
-  const [rows] = await database.query(componentsSql(componentColumns, raceTechColumns, null, 'any'), { replacements: { GameID, RaceID } })
+  const [rows] = await database.query(componentsSql(null, 'any'), { replacements: { GameID, RaceID } })
 
   return digestOf(JSON.stringify(rows.map((row) => Object.values(row))))
 }
@@ -644,9 +581,8 @@ const readComponents = async (database, { GameID, RaceID }, { types = null, scop
     throw new Error('The source was read from another opened copy of the save, so it does not describe this one; load a new one with loadComponentSource')
   }
 
-  const saveSource = source || (identify ? loadComponentSource(database, { GameID, RaceID }) : { ...PORTABLE_SOURCE, gameId: GameID, raceId: RaceID })
-  const [componentColumns, raceTechColumns, resolvedSource] = await Promise.all([columnsOf(database, COMPONENT_TABLE), columnsOf(database, RACE_TECH_TABLE), saveSource])
-  const [rows] = await database.query(componentsSql(componentColumns, raceTechColumns, types, scope), { replacements: { GameID, RaceID } })
+  const saveSource = source || (identify ? loadComponentSource(database, { GameID, RaceID }) : { ...PORTABLE_SOURCE, gameId: GameID, raceId: RaceID, formulaVersion: STATED_FORMULA_VERSION })
+  const [resolvedSource, [rows]] = await Promise.all([saveSource, database.query(componentsSql(types, scope), { replacements: { GameID, RaceID } })])
 
   return Object.freeze(rows.map((row) => importedComponent(row, resolvedSource)))
 }
@@ -1030,7 +966,7 @@ export const ownedSensors = async (database, game, race = null) => {
 
 const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em])
 
-// The thermal and EM sensors a race has researched, as rows of { SDComponentID, Name, ComponentTypeID, ComponentValue } (the sensitivity): the four columns a passive sensor is read by and no other, so a save without the fire control or active sensor columns of `ownedSensors` reads them as well.
+// The thermal and EM sensors a race has researched, as rows of { SDComponentID, Name, ComponentTypeID, ComponentValue } (the sensitivity).
 export const ownedPassiveSensors = async (database, game, race) => {
   const [rows] = await database.query(`select FCT_ShipDesignComponents.SDComponentID, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.ComponentValue from FCT_ShipDesignComponents inner join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ShipDesignComponents.SDComponentID where FCT_ShipDesignComponents.ComponentTypeID in (${PASSIVE_SENSOR_TYPE_IDS.join(',')}) and FCT_ShipDesignComponents.GameID in (0, :game) and FCT_RaceTech.GameID = :game and FCT_RaceTech.RaceID = :race order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game, race } })
 
@@ -1040,22 +976,10 @@ export const ownedPassiveSensors = async (database, game, race) => {
 const wholeIds = (ids) => [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0).sort((a, b) => a - b)
 
 const ACTIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.active, SENSOR_COMPONENT_TYPES.missileFireControl])
-const ACTIVE_SENSOR_REQUIRED = Object.freeze(['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'MaxSensorRange', 'Resolution'])
-const ACTIVE_SENSOR_OPTIONAL = Object.freeze(['Cost', 'Crew', 'Uridium', 'Corbomite', 'ComponentValue', 'ECCM', 'ElectronicCTD'])
-const BEAM_FIRE_CONTROL_REQUIRED = Object.freeze(['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'ComponentValue', 'TrackingSpeed'])
-const BEAM_FIRE_CONTROL_OPTIONAL = Object.freeze(['Cost', 'Crew', 'Uridium', 'Corbomite', 'FCRangeModifier', 'FCSpeedModifier', 'SpecialFunction', 'ECCM', 'ElectronicCTD'])
-const SENSOR_RACE_TECH_OPTIONAL = Object.freeze(['Obsolete'])
 
-const storedFlag = (value) => (value === null || value === undefined ? null : Boolean(value))
-
-// The active sensors and missile fire controls a race has researched, as `{ id, name, type (24 search sensor, 25 missile fire control), kind ('search' or 'fireControl'), sizeHS, cost, crew, uridium, corbomite, rangeKm (the stored maximum range, a fire control's already twice a search sensor's), resolution, eccm, ctd, strength, obsolete }`, ordered by id. The stored size, maximum range and resolution are what the read cannot do without, and a save that lacks one of those columns is refused; any other figure the save does not hold is null, never 0, and so is the obsolete flag of a save without one.
+// The active sensors and missile fire controls a race has researched, as `{ id, name, type (24 search sensor, 25 missile fire control), kind ('search' or 'fireControl'), sizeHS, cost, crew, uridium, corbomite, rangeKm (the stored maximum range, a fire control's already twice a search sensor's), resolution, eccm, ctd, strength, obsolete }`, ordered by id.
 export const ownedActiveSensors = async (database, game, race) => {
-  const [componentColumns, raceTechColumns] = await Promise.all([columnsOf(database, COMPONENT_TABLE), columnsOf(database, RACE_TECH_TABLE)])
-
-  requireColumns(componentColumns, COMPONENT_TABLE, ACTIVE_SENSOR_REQUIRED, 'active sensor read')
-  requireColumns(raceTechColumns, RACE_TECH_TABLE, REQUIRED_RACE_TECH_COLUMNS, 'active sensor read')
-
-  const [rows] = await database.query(`select c.SDComponentID as SDComponentID, c.Name as Name, c.ComponentTypeID as ComponentTypeID, c.Size as Size, c.MaxSensorRange as MaxSensorRange, c.Resolution as Resolution, ${selectedColumns('c', componentColumns, ACTIVE_SENSOR_OPTIONAL)}, ${selectedColumns('r', raceTechColumns, SENSOR_RACE_TECH_OPTIONAL)} from FCT_ShipDesignComponents c inner join FCT_RaceTech r on r.TechID = c.SDComponentID where c.ComponentTypeID in (${ACTIVE_SENSOR_TYPE_IDS.join(',')}) and c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })
+  const [rows] = await database.query(`select c.SDComponentID as SDComponentID, c.Name as Name, c.ComponentTypeID as ComponentTypeID, c.Size as Size, c.MaxSensorRange as MaxSensorRange, c.Resolution as Resolution, c.Cost, c.Crew, c.Uridium, c.Corbomite, c.ComponentValue, c.ECCM, c.ElectronicCTD, r.Obsolete from FCT_ShipDesignComponents c inner join FCT_RaceTech r on r.TechID = c.SDComponentID where c.ComponentTypeID in (${ACTIVE_SENSOR_TYPE_IDS.join(',')}) and c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })
 
   return rows.map((row) => Object.freeze({
     id: row.SDComponentID,
@@ -1072,18 +996,13 @@ export const ownedActiveSensors = async (database, game, race) => {
     eccm: row.ECCM,
     ctd: row.ElectronicCTD,
     strength: row.ComponentValue,
-    obsolete: storedFlag(row.Obsolete),
+    obsolete: Boolean(row.Obsolete),
   }))
 }
 
-// The beam fire controls a race has researched, as `{ id, name, type (19), sizeHS, cost, crew, uridium, corbomite, rangeKm (the stored range, ComponentValue), trackingKmS (the stored tracking speed), rangeMultiplier, trackingMultiplier, specialFunction, eccm, ctd, obsolete }`, ordered by id. The stored size, range and tracking speed are what the read cannot do without; any other figure the save does not hold is null, never 0.
+// The beam fire controls a race has researched, as `{ id, name, type (19), sizeHS, cost, crew, uridium, corbomite, rangeKm (the stored range, ComponentValue), trackingKmS (the stored tracking speed), rangeMultiplier, trackingMultiplier, specialFunction, eccm, ctd, obsolete }`, ordered by id.
 export const ownedBeamFireControls = async (database, game, race) => {
-  const [componentColumns, raceTechColumns] = await Promise.all([columnsOf(database, COMPONENT_TABLE), columnsOf(database, RACE_TECH_TABLE)])
-
-  requireColumns(componentColumns, COMPONENT_TABLE, BEAM_FIRE_CONTROL_REQUIRED, 'beam fire control read')
-  requireColumns(raceTechColumns, RACE_TECH_TABLE, REQUIRED_RACE_TECH_COLUMNS, 'beam fire control read')
-
-  const [rows] = await database.query(`select c.SDComponentID as SDComponentID, c.Name as Name, c.ComponentTypeID as ComponentTypeID, c.Size as Size, c.ComponentValue as ComponentValue, c.TrackingSpeed as TrackingSpeed, ${selectedColumns('c', componentColumns, BEAM_FIRE_CONTROL_OPTIONAL)}, ${selectedColumns('r', raceTechColumns, SENSOR_RACE_TECH_OPTIONAL)} from FCT_ShipDesignComponents c inner join FCT_RaceTech r on r.TechID = c.SDComponentID where c.ComponentTypeID = ${SENSOR_COMPONENT_TYPES.beamFireControl} and c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })
+  const [rows] = await database.query(`select c.SDComponentID as SDComponentID, c.Name as Name, c.ComponentTypeID as ComponentTypeID, c.Size as Size, c.ComponentValue as ComponentValue, c.TrackingSpeed as TrackingSpeed, c.Cost, c.Crew, c.Uridium, c.Corbomite, c.FCRangeModifier, c.FCSpeedModifier, c.SpecialFunction, c.ECCM, c.ElectronicCTD, r.Obsolete from FCT_ShipDesignComponents c inner join FCT_RaceTech r on r.TechID = c.SDComponentID where c.ComponentTypeID = ${SENSOR_COMPONENT_TYPES.beamFireControl} and c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })
 
   return rows.map((row) => Object.freeze({
     id: row.SDComponentID,
@@ -1101,7 +1020,7 @@ export const ownedBeamFireControls = async (database, game, race) => {
     specialFunction: row.SpecialFunction,
     eccm: row.ECCM,
     ctd: row.ElectronicCTD,
-    obsolete: storedFlag(row.Obsolete),
+    obsolete: Boolean(row.Obsolete),
   }))
 }
 
@@ -1154,33 +1073,11 @@ export const sensorTechOf = (fixture, row, type) => {
 
 const COMPONENT_CLOAK = 46
 const SIGNATURE_PART_TYPES = Object.freeze([COMPONENT_ENGINE, SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em, SENSOR_COMPONENT_TYPES.active, COMPONENT_CLOAK])
-const SIGNATURE_CLASS_COLUMNS = Object.freeze(['Size', 'Obsolete', 'Commercial', 'ClassCrossSection', 'SensorReduction', 'ClassThermal', 'EnginePower', 'MaxSpeed', 'ShieldStrength'])
-const SIGNATURE_PART_COLUMNS = Object.freeze(['Name', 'Size', 'ComponentValue', 'StealthRating', 'CloakRating', 'Resolution', 'EnginePowerMod'])
-const SIGNATURE_TECH_COLUMNS = Object.freeze(['Name', 'AdditionalInfo', 'AdditionalInfo2'])
-
-// The select list of `names` from a table aliased `alias`: a column the save lacks is read as null, which means unknown, never 0.
-const selectedColumns = (alias, columns, names) => names.map((name) => (columns.has(name) ? `${alias}.${name} as ${name}` : `null as ${name}`)).join(', ')
-
-const requireColumns = (columns, table, names, read = 'signature read') => {
-  const missing = names.filter((name) => !columns.has(name))
-
-  if (missing.length) {
-    throw new Error(`The save lacks ${missing.map((name) => inputWords(table, name)).join(', ')}, which the ${read} needs`)
-  }
-}
-
 const ENGINE_TECH_TYPES = Object.freeze([ENGINE_TECH_TYPE, FUEL_TECH_TYPE, THERMAL_TECH_TYPE])
 
 // The tech rows (engine 40, fuel 65, thermal reduction 127) the engines mounted by the race's classes name in their tech slots.
 const engineTechRows = async (database, { GameID, RaceID }) => {
-  const [techColumns, componentColumns] = await Promise.all([columnsOf(database, 'FCT_TechSystem'), columnsOf(database, COMPONENT_TABLE)])
-  const slots = TECH_COLUMNS.filter((column) => componentColumns.has(column))
-
-  if (!slots.length || !hasAll(techColumns, ['TechSystemID', 'TechTypeID'])) {
-    return []
-  }
-
-  const [rows] = await database.query(`select distinct t.TechSystemID as TechSystemID, t.TechTypeID as TechTypeID, ${selectedColumns('t', techColumns, SIGNATURE_TECH_COLUMNS)} from FCT_TechSystem t inner join FCT_ShipDesignComponents c on t.TechSystemID in (${slots.map((slot) => `c.${slot}`).join(', ')}) inner join FCT_ClassComponent cc on cc.ComponentID = c.SDComponentID inner join FCT_ShipClass sc on sc.ShipClassID = cc.ClassID where cc.GameID = :GameID and sc.GameID = :GameID and sc.RaceID = :RaceID and c.ComponentTypeID = ${COMPONENT_ENGINE} and t.TechTypeID in (${ENGINE_TECH_TYPES.join(', ')}) order by t.TechSystemID`, { replacements: { GameID, RaceID } })
+  const [rows] = await database.query(`select distinct t.TechSystemID as TechSystemID, t.TechTypeID as TechTypeID, t.Name, t.AdditionalInfo, t.AdditionalInfo2 from FCT_TechSystem t inner join FCT_ShipDesignComponents c on t.TechSystemID in (${TECH_COLUMNS.map((slot) => `c.${slot}`).join(', ')}) inner join FCT_ClassComponent cc on cc.ComponentID = c.SDComponentID inner join FCT_ShipClass sc on sc.ShipClassID = cc.ClassID where cc.GameID = :GameID and sc.GameID = :GameID and sc.RaceID = :RaceID and c.ComponentTypeID = ${COMPONENT_ENGINE} and t.TechTypeID in (${ENGINE_TECH_TYPES.join(', ')}) order by t.TechSystemID`, { replacements: { GameID, RaceID } })
 
   return rows
 }
@@ -1197,18 +1094,11 @@ const techIdOfType = (row, techTypes, type) => {
 
 const partOf = (row) => ({ id: row.SDComponentID, name: row.Name, count: row.NumComponent })
 
-// The race's classes with what their signatures are made of: `{ id, name, sizeHS, obsolete, commercial, stored: { crossSection, sensorReduction, thermal, enginePower, speed, shieldStrength }, engines: [{ id, name, power, thermalRating, thrust, sizeHS, count, techIds: { engine, fuel, thermal } }], cloaks: [{ id, name, maxShipHS, rating, count }] (in the order the class mounts them), activeSensors: [{ id, name, strength, resolution, count }], thermalSensors: [{ id, name, sensitivity, count }], emSensors: [{ id, name, sensitivity, count }] }`, ordered by name. The `stored` figures are the class's own, to compare with the rules; a figure the save lacks is null, never 0. An engine's `techIds` are the techs of its engine, fuel and thermal reduction lines its tech slots name, null where none or several do.
+// The race's classes with what their signatures are made of: `{ id, name, sizeHS, obsolete, commercial, stored: { crossSection, sensorReduction, thermal, enginePower, speed, shieldStrength }, engines: [{ id, name, power, thermalRating, thrust, sizeHS, count, techIds: { engine, fuel, thermal } }], cloaks: [{ id, name, maxShipHS, rating, count }] (in the order the class mounts them), activeSensors: [{ id, name, strength, resolution, count }], thermalSensors: [{ id, name, sensitivity, count }], emSensors: [{ id, name, sensitivity, count }] }`, ordered by name. The `stored` figures are the class's own, to compare with the rules. An engine's `techIds` are the techs of its engine, fuel and thermal reduction lines its tech slots name, null where none or several do.
 export const loadSignatureClasses = async (database, { GameID, RaceID }) => {
-  const [classColumns, mountColumns, componentColumns] = await Promise.all([columnsOf(database, 'FCT_ShipClass'), columnsOf(database, 'FCT_ClassComponent'), columnsOf(database, COMPONENT_TABLE)])
-
-  requireColumns(classColumns, 'FCT_ShipClass', ['ShipClassID', 'ClassName', 'GameID', 'RaceID'])
-  requireColumns(mountColumns, 'FCT_ClassComponent', ['GameID', 'ClassID', 'ComponentID', 'NumComponent'])
-  requireColumns(componentColumns, COMPONENT_TABLE, ['SDComponentID', 'ComponentTypeID'])
-
-  const partSelect = selectedColumns('c', componentColumns, [...SIGNATURE_PART_COLUMNS, ...TECH_COLUMNS])
   const [[classRows], [partRows], techRows] = await Promise.all([
-    database.query(`select sc.ShipClassID as ShipClassID, sc.ClassName as ClassName, ${selectedColumns('sc', classColumns, SIGNATURE_CLASS_COLUMNS)} from FCT_ShipClass sc where sc.GameID = :GameID and sc.RaceID = :RaceID order by sc.ClassName, sc.ShipClassID`, { replacements: { GameID, RaceID } }),
-    database.query(`select cc.ClassID as ClassID, cc.NumComponent as NumComponent, c.SDComponentID as SDComponentID, c.ComponentTypeID as ComponentTypeID, ${partSelect} from FCT_ClassComponent cc inner join FCT_ShipClass sc on sc.ShipClassID = cc.ClassID inner join FCT_ShipDesignComponents c on c.SDComponentID = cc.ComponentID where cc.GameID = :GameID and sc.GameID = :GameID and sc.RaceID = :RaceID and c.ComponentTypeID in (${SIGNATURE_PART_TYPES.join(', ')}) order by cc.ClassID, cc.rowid`, { replacements: { GameID, RaceID } }),
+    database.query('select sc.ShipClassID as ShipClassID, sc.ClassName as ClassName, sc.Size, sc.Obsolete, sc.Commercial, sc.ClassCrossSection, sc.SensorReduction, sc.ClassThermal, sc.EnginePower, sc.MaxSpeed, sc.ShieldStrength from FCT_ShipClass sc where sc.GameID = :GameID and sc.RaceID = :RaceID order by sc.ClassName, sc.ShipClassID', { replacements: { GameID, RaceID } }),
+    database.query(`select cc.ClassID as ClassID, cc.NumComponent as NumComponent, c.SDComponentID as SDComponentID, c.ComponentTypeID as ComponentTypeID, c.Name, c.Size, c.ComponentValue, c.StealthRating, c.CloakRating, c.Resolution, c.EnginePowerMod, ${TECH_COLUMNS.map((column) => `c.${column}`).join(', ')} from FCT_ClassComponent cc inner join FCT_ShipClass sc on sc.ShipClassID = cc.ClassID inner join FCT_ShipDesignComponents c on c.SDComponentID = cc.ComponentID where cc.GameID = :GameID and sc.GameID = :GameID and sc.RaceID = :RaceID and c.ComponentTypeID in (${SIGNATURE_PART_TYPES.join(', ')}) order by cc.ClassID, cc.rowid`, { replacements: { GameID, RaceID } }),
     engineTechRows(database, { GameID, RaceID }),
   ])
   const techTypes = Object.fromEntries(techRows.map((row) => [row.TechSystemID, row.TechTypeID]))
@@ -1225,8 +1115,8 @@ export const loadSignatureClasses = async (database, { GameID, RaceID }) => {
       id: row.ShipClassID,
       name: row.ClassName,
       sizeHS: row.Size,
-      obsolete: row.Obsolete === null ? null : Boolean(row.Obsolete),
-      commercial: row.Commercial === null ? null : Boolean(row.Commercial),
+      obsolete: Boolean(row.Obsolete),
+      commercial: Boolean(row.Commercial),
       stored: Object.freeze({ crossSection: row.ClassCrossSection, sensorReduction: row.SensorReduction, thermal: row.ClassThermal, enginePower: row.EnginePower, speed: row.MaxSpeed, shieldStrength: row.ShieldStrength }),
       engines: Object.freeze(engines),
       cloaks: Object.freeze(parts(COMPONENT_CLOAK).map((part) => Object.freeze({ ...partOf(part), maxShipHS: part.ComponentValue, rating: part.CloakRating }))),
@@ -1242,12 +1132,8 @@ export const NO_THERMAL_REDUCTION = Object.freeze({ levels: Object.freeze([]), t
 
 // The thermal reduction the race can design engines with: `levels` its researched thermal reduction levels, cheapest to develop first, as `{ id, name, multiplier (the share of the power that shows as heat), costFactor (what the reduction multiplies the engine cost by), cost (to develop), obsolete }`, and `techs` the engine, fuel and thermal reduction tech rows the engines of its classes name, as `{ [id]: { type, name, info, info2 } }`.
 export const loadThermalReduction = async (database, context) => {
-  const [levelColumns, raceTechColumns, techRows] = await Promise.all([columnsOf(database, 'FCT_TechSystem'), columnsOf(database, 'FCT_RaceTech'), engineTechRows(database, context)])
-
-  requireColumns(levelColumns, 'FCT_TechSystem', ['TechSystemID', 'TechTypeID'])
-  requireColumns(raceTechColumns, 'FCT_RaceTech', ['GameID', 'RaceID', 'TechID'])
-
-  const [researched] = await database.query(`select t.TechSystemID as TechSystemID, ${selectedColumns('t', levelColumns, ['Name', 'AdditionalInfo', 'AdditionalInfo2', 'DevelopCost'])}, ${selectedColumns('r', raceTechColumns, ['Obsolete'])} from FCT_RaceTech r inner join FCT_TechSystem t on t.TechSystemID = r.TechID where r.GameID = :GameID and r.RaceID = :RaceID and t.TechTypeID = ${THERMAL_TECH_TYPE} order by DevelopCost, t.TechSystemID`, { replacements: { GameID: context.GameID, RaceID: context.RaceID } })
+  const techRows = await engineTechRows(database, context)
+  const [researched] = await database.query(`select t.TechSystemID as TechSystemID, t.Name, t.AdditionalInfo, t.AdditionalInfo2, t.DevelopCost, r.Obsolete from FCT_RaceTech r inner join FCT_TechSystem t on t.TechSystemID = r.TechID where r.GameID = :GameID and r.RaceID = :RaceID and t.TechTypeID = ${THERMAL_TECH_TYPE} order by DevelopCost, t.TechSystemID`, { replacements: { GameID: context.GameID, RaceID: context.RaceID } })
   const levels = researched.map((row) => Object.freeze({ id: row.TechSystemID, name: row.Name, multiplier: row.AdditionalInfo, costFactor: row.AdditionalInfo2, cost: row.DevelopCost, obsolete: Boolean(row.Obsolete) }))
   const techs = Object.fromEntries(techRows.map((row) => [row.TechSystemID, Object.freeze({ type: row.TechTypeID, name: row.Name, info: row.AdditionalInfo, info2: row.AdditionalInfo2 })]))
 

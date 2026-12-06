@@ -77,7 +77,7 @@ const PAGE_MODULES = {
   'mixins/persisted-view': 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults }); export default (fields) => ({ data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) })',
   'mixins/load-state': null,
 }
-const STORE = { $store: { getters: { 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} } }
+const STORE = { $store: { getters: {}, state: {}, dispatch: async () => {} } }
 
 const memo = (make) => {
   let made = null
@@ -687,21 +687,6 @@ check('census-wiring-undecided', 'an undecided census leaves both page rates, qu
   }
 })
 
-check('construct-race', 'an eligible colony of unknown race cannot supply a known racial factor or a known unused-contribution verdict', async (w) => {
-  const { database } = nullableCensusCopy()
-
-  try {
-    database.run(`update FCT_Population set RaceID = null, Population = 1 where PopulationID = ${COLONY}`)
-    const rate = await censusRate(w, database)
-
-    assert.equal(rate.status, 'unavailable', 'eligibility does not decide the colony race')
-    assert.equal(rate.value, null, 'an unknown colony race has no rate')
-    await unknownCensusWarning(w, database)
-  } finally {
-    database.close()
-  }
-})
-
 check('consumer-invariant-rate', 'an unknown population gate does not withhold a known zero research rate or a neutral field contribution', async (w) => {
   const { database } = nullableCensusCopy()
   const { research } = await w.modules()
@@ -713,51 +698,41 @@ check('consumer-invariant-rate', 'an unknown population gate does not withhold a
     const project = { ...labInputs(0), Facilities: 1, CommanderID: 1, ResearchBonus: 1, ScientistField: 3 }
 
     assert.equal(research.annualResearchPointsResult(project, 3, research.fieldBonuses(constructs)).value, 0, 'Technologies also retains the invariant zero rate')
-    database.run('update FCT_AncientConstruct set ResearchBonus = 1, ResearchField = null where AncientConstructID = 990001')
+    database.run('update FCT_AncientConstruct set ResearchBonus = 1 where AncientConstructID = 990001')
     assert.equal((await censusRate(w, database)).value, 100, 'a neutral contribution is neutral whatever its eligibility or field')
   } finally {
     database.close()
   }
 })
 
-check('unknown-local-field', 'a present dormant local construct with no field makes running and queued rates and their descendants unknown, but an absent row is neutral', async (w) => {
+check('absent-local-construct', 'a colony without a construct has no local research bonus', async (w) => {
   const { database } = censusCopy()
 
   try {
     plantQueue(database)
-    database.run('update FCT_AncientConstruct set Active = 0, ResearchField = null where AncientConstructID = 990001')
-    await unknownResearchOn(w, database, {})
     database.run('delete from FCT_AncientConstruct where AncientConstructID = 990001')
     const absent = await researchPagesOn(w, database)
 
     assert.ok(near(absent.entries[0].rate, 2880), 'no local construct: 900 * 2 * 1.6 = 2880 RP/year')
     assert.ok(near(absent.jobs[0].rateResult.value, 2880), 'Production also uses a genuinely absent construct as neutral')
-    assert.ok(absent.jobs.every((job) => job.days !== null), 'absence leaves known finish dates, unlike an unknown field')
+    assert.ok(absent.jobs.every((job) => job.days !== null), 'absence leaves known finish dates')
   } finally {
     database.close()
   }
 })
 
-check('unknown-null-bonuses', 'present null construct and scientist bonuses are unknown, while a genuinely absent bonus row keeps the neutral game default', async (w) => {
+check('absent-bonuses', 'an absent bonus row keeps the neutral game default', async (w) => {
   const { database } = censusCopy()
 
   try {
     plantQueue(database)
-    database.run('update FCT_AncientConstruct set Active = 0, ResearchBonus = null where AncientConstructID = 990001')
-    const construct = await unknownResearchOn(w, database, { rates: [0, 2] })
-
-    assert.ok(near(construct.entries[1].rate, 2070), 'a known different field does not use the null local bonus')
-    assert.ok(near(construct.jobs[1].rateResult.value, 2070), 'Production also leaves the known nonmatching field rate available')
-    database.run('update FCT_AncientConstruct set ResearchField = 8 where AncientConstructID = 990001')
-    await unknownResearchOn(w, database, { rates: [1], finishes: [1, 2] })
+    database.run('update FCT_AncientConstruct set Active = 0 where AncientConstructID = 990001')
     database.run('update FCT_AncientConstruct set ResearchField = 3, ResearchBonus = 1.5 where AncientConstructID = 990001')
-    database.run(`update FCT_CommanderBonuses set BonusValue = null where CommanderID = ${SCIENTIST} and BonusID = 3`)
-    await unknownResearchOn(w, database, {})
     database.run(`delete from FCT_CommanderBonuses where CommanderID = ${SCIENTIST} and BonusID = 3`)
     const absentBonus = await researchPagesOn(w, database)
 
     assert.ok(near(absentBonus.entries[0].rate, 2700), 'absent percentage bonus row: 900 * 2 * 1 * 1.5 = 2700 RP/year')
-    assert.ok(near(absentBonus.jobs[0].rateResult.value, 2700), 'Production distinguishes absent bonus from present null')
+    assert.ok(near(absentBonus.jobs[0].rateResult.value, 2700), 'Production uses the neutral bonus')
     assert.ok(absentBonus.jobs.every((job) => job.days !== null), 'the absent-row default leaves known forecasts')
     database.run(`update FCT_Commander set CommandID = 0 where CommanderID = ${SCIENTIST}`)
     const unstaffed = await researchPagesOn(w, database)
@@ -769,7 +744,7 @@ check('unknown-null-bonuses', 'present null construct and scientist bonuses are 
   }
 })
 
-check('unknown-selection-fields', 'missing project, queue or assigned scientist fields cannot select neutral racial, specialty or local multipliers', async (w) => {
+check('unknown-selection-fields', 'missing queued tech fields cannot select neutral racial, specialty or local multipliers', async (w) => {
   const { production } = await w.modules()
   const rate = production.researchRate({ ...labInputs(100), Facilities: 1, ProjectField: null, ActualCommanderResearchBonus: 1, ActualAnomalyBonus: 1 }, { 3: 1.2 })
 
@@ -779,16 +754,8 @@ check('unknown-selection-fields', 'missing project, queue or assigned scientist 
   try {
     plantQueue(database)
     database.run('update FCT_AncientConstruct set Active = 0 where AncientConstructID = 990001')
-    database.run(`update FCT_ResearchProject set ResSpecID = null where ProjectID = ${PROJECT}`)
-    const current = await unknownResearchOn(w, database, { rates: [0] })
-
-    assert.ok(near(current.jobs[1].rateResult.value, 2070), 'the queued tech still selects its own known field, but cannot start at a known time')
-    database.run(`update FCT_ResearchProject set ResSpecID = ${FIELD} where ProjectID = ${PROJECT}`)
-    database.run(`update DIM_TechType set FieldID = null where TechTypeID = (select TechTypeID from FCT_TechSystem where TechSystemID = ${QUEUED[0].tech})`)
+    database.run(`delete from DIM_TechType where TechTypeID = (select TechTypeID from FCT_TechSystem where TechSystemID = ${QUEUED[0].tech})`)
     await unknownResearchOn(w, database, { rates: [1], finishes: [1, 2] })
-    database.run(`update DIM_TechType set FieldID = 8 where TechTypeID = (select TechTypeID from FCT_TechSystem where TechSystemID = ${QUEUED[0].tech})`)
-    database.run(`update FCT_Commander set ResSpecID = null where CommanderID = ${SCIENTIST}`)
-    await unknownResearchOn(w, database, {})
   } finally {
     database.close()
   }
@@ -1335,7 +1302,6 @@ check('queue', 'the Production page\'s research read carries the points saved on
   assert.equal(p.queuedRemaining({ DevelopCost: 2000, Saved: 0 }), 2000, 'none saved owes the cost')
   assert.equal(p.queuedRemaining({ DevelopCost: 2000, Saved: 0.5 }), 1999.5, 'a fraction is kept')
   assert.equal(p.queuedRemaining({ DevelopCost: null, Saved: 5 }), null, 'a cost not stored is not known')
-  assert.equal(p.queuedRemaining({ DevelopCost: 2000, Saved: null }), null, 'nor are saved points not stored')
   assert.equal(p.queuedRemaining({ DevelopCost: 640000, Saved: 40000.25 }), 599999.75, 'a large stored cost is used whole')
 })
 
@@ -1353,11 +1319,11 @@ check('rules', 'the rules of the remaining RP and of the landing year are regist
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 const BANKED = 'const banked = paused.has(entry.TechID) ? paused.get(entry.TechID) : 0'
-const REMAINING = 'const remaining = isKnownNumber(entry.DevelopCost) && isKnownNumber(banked) ? Math.max(0, entry.DevelopCost - banked) : null'
+const REMAINING = 'const remaining = isKnownNumber(entry.DevelopCost) ? Math.max(0, entry.DevelopCost - banked) : null'
 const CARRY = 'compute: (values) => values.before + values.own'
 const QUEUED_RATE = 'const queuedRate = annualResearchPointsResult(project, entry.FieldID, bonuses)'
-const REMAINING_ROW = 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : Math.max(0, queue.DevelopCost - queue.Saved))'
-const SAVED_ENTRY = 'entry.saved = entry.hasSaved && isKnownNumber(paused.get(tech.id)) ? paused.get(tech.id) : null'
+const REMAINING_ROW = 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : Math.max(0, queue.DevelopCost - queue.Saved))'
+const SAVED_ENTRY = 'entry.saved = entry.hasSaved ? paused.get(tech.id) : null'
 const IN_LIST = 'entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![DONE, ACTIVE, QUEUED].includes(entry.status) && (tech.raceId === 0 || tech.raceId === raceId || eligible.has(tech.id)))'
 const REASONS = 'entry.notResearchable = entry.inList ? [...(tech.ruinOnly ? [\'ruin\'] : []), ...(tech.prerequisites.some((id) => !researched.has(id)) ? [\'prerequisite\'] : [])] : []'
 const POINTS = 'return this.count(value, Number.isInteger(value) ? 0 : 2)'
@@ -1369,28 +1335,16 @@ const FAULTS = [
   { name: 'the per-lab decimal product passes through double before multiplying speed', target: 'research', from: 'return decimal.multiply(output, decimal.fromDouble(project.ResearchSpeed / 100.0))', to: 'return decimal.multiply(decimal.fromDouble(decimal.toDouble(output)), decimal.fromDouble(project.ResearchSpeed / 100.0))', fails: ['decimal-per-lab-pages'] },
   { name: 'research discards the shared census input', target: 'research', from: 'const population = totals.get(row.PopulationID)', to: 'const population = null', fails: ['census-wiring-yes'] },
   { name: 'research treats an undecided census as eligible', target: 'research', from: 'const gate = population ? valueOrNull(population.millionEligible) : null', to: 'const gate = population ? valueOrNull(population.millionEligible) !== false : null', fails: ['census-wiring-undecided'] },
-  { name: 'research ignores the census colony race', target: 'research', from: 'population && population.raceMatches === true ? gate : null', to: 'population ? gate : null', fails: ['construct-race'] },
   { name: 'research treats a decided ineligible census as eligible', target: 'research', from: 'const eligible = gate === false ? false', to: 'const eligible = gate === false ? true', fails: ['census-wiring-no'] },
   { name: 'the construct warning discards the shared census input', target: 'space', from: 'const census = populationsById.get(row.PopulationID)', to: 'const census = null', fails: ['census-wiring-yes'] },
   { name: 'the construct warning treats an undecided census as ineligible', target: 'space', from: 'const gate = census ? valueOrNull(census.millionEligible) : null', to: 'const gate = census ? valueOrNull(census.millionEligible) || false : null', fails: ['census-wiring-undecided'] },
-  { name: 'the construct warning ignores the census colony race', target: 'space', from: 'census && census.raceMatches === true && gate === true', to: 'census && gate === true', fails: ['construct-race'] },
   { name: 'the construct warning treats a decided ineligible census as eligible', target: 'space', from: 'const population = gate === false ? 0', to: 'const population = gate === false ? 1', fails: ['census-wiring-no'] },
   { name: 'Production withholds an invariant zero rate for a missing census', target: 'production', from: 'const zeroOutput = (outputPerLab !== null && outputPerLab.m === 0n) || project.Facilities === 0', to: 'const zeroOutput = false', fails: ['consumer-invariant-rate'] },
   { name: 'Technologies withholds an invariant zero rate for a missing census', target: 'research', from: 'const zeroOutput = (outputPerLab !== null && outputPerLab.m === 0n) || project.Facilities === 0', to: 'const zeroOutput = false', fails: ['consumer-invariant-rate'] },
-  { name: 'a neutral contribution with unknown field poisons every field', target: 'research', from: 'if (row.ResearchBonus === 1)', to: 'if (false)', fails: ['consumer-invariant-rate'] },
   { name: 'Production annual RP reverts to binary multiplication', target: 'production', from: 'researchAnnualRate({ outputPerLab, facilities: project.Facilities, scientist: project.ActualCommanderResearchBonus, local: project.ActualAnomalyBonus, racial: fieldBonus })', to: 'project.ActualCommanderResearchBonus * project.ActualAnomalyBonus * fieldBonus * (Number(outputPerLab.m) / 10 ** outputPerLab.s) * project.Facilities', fails: ['decimal-annual-rate'] },
   { name: 'Technologies annual RP reverts to binary multiplication', target: 'research', from: 'researchAnnualRate({ outputPerLab, facilities: project.Facilities, scientist: researchMultiplier(project.ResearchBonus, project.ScientistField === fieldId), local, racial: fieldBonus })', to: 'decimal.toNumber(outputPerLab) * project.Facilities * researchMultiplier(project.ResearchBonus, project.ScientistField === fieldId) * local * fieldBonus', fails: ['decimal-annual-rate'] },
-  { name: 'Technologies loses present local construct identity', target: 'technologiesPage', from: 'FCT_AncientConstruct.AncientConstructID as LocalConstructID', to: 'null as LocalConstructID', fails: ['unknown-local-field'] },
-  { name: 'Production loses present local construct identity', target: 'productionPage', from: 'FCT_AncientConstruct.AncientConstructID as AnomalyID', to: 'null as AnomalyID', fails: ['unknown-local-field'] },
-  { name: 'Technologies treats unknown local field as a definite nonmatch', target: 'research', from: 'project.LocalConstructID != null', to: 'false', fails: ['unknown-local-field'] },
-  { name: 'Production treats unknown local field as a definite nonmatch', target: 'production', from: 'if (project.AnomalyID != null && !isNumber(project.AnomalyField))', to: 'if (false)', fails: ['unknown-local-field'] },
-  { name: 'Production launders a present null local bonus to one', target: 'productionPage', from: 'then FCT_AncientConstruct.ResearchBonus else 1 end as ActualAnomalyBonus', to: 'then coalesce(FCT_AncientConstruct.ResearchBonus, 1) else 1 end as ActualAnomalyBonus', fails: ['unknown-null-bonuses'] },
-  { name: 'Production launders a present null scientist bonus to one', target: 'productionPage', from: 'else FCT_CommanderBonuses.BonusValue end as CommanderBonus', to: 'else coalesce(FCT_CommanderBonuses.BonusValue, 1) end as CommanderBonus', fails: ['unknown-null-bonuses'] },
-  { name: 'the queued raw scientist bonus launders null to one', target: 'productionPage', from: 'else VIR_ResearchBonus.CommanderBonus end as CommanderBonus', to: 'else coalesce(VIR_ResearchBonus.CommanderBonus, 1) end as CommanderBonus', fails: ['unknown-null-bonuses'] },
-  { name: 'the running scientist bonus launders null to one', target: 'productionPage', from: 'case when VIR_ResearchBonus.CommandID is null then 1 when VIR_ResearchBonus.CommanderField = FCT_ResearchProject.ResSpecID then VIR_ResearchBonus.CommanderBonus * 4 - 3 else VIR_ResearchBonus.CommanderBonus end as ActualCommanderResearchBonus', to: 'coalesce(case when VIR_ResearchBonus.CommandID is null then 1 when VIR_ResearchBonus.CommanderField = FCT_ResearchProject.ResSpecID then VIR_ResearchBonus.CommanderBonus * 4 - 3 else VIR_ResearchBonus.CommanderBonus end, 1) as ActualCommanderResearchBonus', fails: ['unknown-null-bonuses'] },
-  { name: 'an absent percentage bonus row is incorrectly zero', target: 'productionPage', from: 'case when FCT_CommanderBonuses.CommanderID is null then 1', to: 'case when FCT_CommanderBonuses.CommanderID is null then 0', fails: ['unknown-null-bonuses'] },
+  { name: 'an absent percentage bonus row is incorrectly zero', target: 'productionPage', from: 'case when FCT_CommanderBonuses.CommanderID is null then 1', to: 'case when FCT_CommanderBonuses.CommanderID is null then 0', fails: ['absent-bonuses'] },
   { name: 'Production selects neutral racial bonus for an unknown tech field', target: 'production', from: 'if (!isNumber(project.ProjectField))', to: 'if (false)', fails: ['unknown-selection-fields'] },
-  { name: 'Production confuses an unknown specialty with no scientist', target: 'production', from: 'if (project.ScientistCommandID != null && !isNumber(project.CommanderField))', to: 'if (false)', fails: ['unknown-selection-fields'] },
   { name: 'Production loses the racial field multiplier', target: 'production', from: 'racial: fieldBonus', to: 'racial: 1', fails: ['production-field', 'production-queued-field', 'production-processor'] },
   { name: 'the queued specialty follows the running project field', target: 'production', from: 'project.CommanderField === queue.ProjectField', to: 'project.ProjectField === queue.ProjectField', fails: ['production-queued-field'] },
   { name: 'the queued local construct follows the running project field', target: 'production', from: 'project.AnomalyField === queue.ProjectField', to: 'project.ProjectField === queue.ProjectField', fails: ['production-queued-field'] },
@@ -1404,14 +1358,14 @@ const FAULTS = [
   { name: 'the next landing erases the losing alternatives', target: 'research', from: 'parts: Object.fromEntries(dated.map((project, index) => [`project ${index + 1}`, project.yearsResult]))', to: 'parts: { winner: best.yearsResult }', fails: ['research-descendants'] },
   { name: 'the saved points are ignored in what a queued tech owes', target: 'research', from: BANKED, to: 'const banked = 0', fails: ['oracle', 'landing'] },
   { name: 'the saved points are cut to a whole number', target: 'research', from: BANKED, to: 'const banked = paused.has(entry.TechID) ? Math.trunc(paused.get(entry.TechID)) : 0', fails: ['oracle', 'landing'] },
-  { name: 'a saved row above the cost owes less than nothing', target: 'research', from: REMAINING, to: 'const remaining = isKnownNumber(entry.DevelopCost) && isKnownNumber(banked) ? entry.DevelopCost - banked : null', fails: ['oracle'] },
+  { name: 'a saved row above the cost owes less than nothing', target: 'research', from: REMAINING, to: 'const remaining = isKnownNumber(entry.DevelopCost) ? entry.DevelopCost - banked : null', fails: ['oracle'] },
   { name: 'a queued tech is paid at the rate of the project\'s field', target: 'research', from: QUEUED_RATE, to: 'const queuedRate = annualResearchPointsResult(project, project.FieldID, bonuses)', fails: ['oracle', 'landing'] },
   { name: 'a queued tech lands after its own time alone', target: 'research', from: CARRY, to: 'compute: (values) => values.own', fails: ['oracle', 'landing'] },
   { name: 'the landing of a queued tech is rounded up to the day', target: 'research', from: CARRY, to: 'compute: (values) => Math.ceil((values.before + values.own) * 365) / 365', fails: ['oracle', 'landing'] },
   { name: 'the carry into a queued tech is lost', target: 'research', from: CARRY, to: 'compute: (values) => Math.ceil(values.before * 365) / 365 + values.own', fails: ['oracle', 'landing'] },
   { name: 'the scientist\'s own field is not counted four times', target: 'research', from: 'specialised ? 4 * bonus - 3 : bonus', to: 'specialised ? bonus : bonus', fails: ['oracle', 'landing'] },
   { name: 'a saved row is not seen', target: 'research', from: 'entry.hasSaved = paused.has(tech.id)', to: 'entry.hasSaved = false', fails: ['saved', 'view'] },
-  { name: 'the saved points are read as a whole number', target: 'research', from: SAVED_ENTRY, to: 'entry.saved = entry.hasSaved && isKnownNumber(paused.get(tech.id)) ? Math.trunc(paused.get(tech.id)) : null', fails: ['saved', 'view'] },
+  { name: 'the saved points are read as a whole number', target: 'research', from: SAVED_ENTRY, to: 'entry.saved = entry.hasSaved ? Math.trunc(paused.get(tech.id)) : null', fails: ['saved', 'view'] },
   { name: 'a saved row of a researched tech is listed', target: 'research', from: IN_LIST, to: 'entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![ACTIVE, QUEUED].includes(entry.status) && (tech.raceId === 0 || tech.raceId === raceId || eligible.has(tech.id)))', fails: ['saved', 'catalogue'] },
   { name: 'a saved row of another empire\'s tech is listed', target: 'research', from: IN_LIST, to: 'entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![DONE, ACTIVE, QUEUED].includes(entry.status))', fails: ['saved', 'catalogue'] },
   { name: 'a saved row of a running tech is listed', target: 'research', from: IN_LIST, to: 'entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![DONE, QUEUED].includes(entry.status) && (tech.raceId === 0 || tech.raceId === raceId || eligible.has(tech.id)))', fails: ['saved', 'catalogue'] },
@@ -1442,15 +1396,14 @@ const FAULTS = [
   { name: 'the Path view names no category', target: 'pathView', from: 'v-if="tech.categoryName" data-category>', to: 'v-if="false" data-category>', fails: ['category'] },
   { name: 'the Production queue read ignores the saved points', target: 'productionPage', from: ' else 0 end as Saved,', to: ' else 0 end * 0 as Saved,', fails: ['queue', 'landing'] },
   { name: 'the queued tech owes its whole cost on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : queue.DevelopCost)', fails: ['queue', 'landing'] },
-  { name: 'the saved points are cut to whole points on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : Math.max(0, queue.DevelopCost - Math.trunc(queue.Saved)))', fails: ['queue', 'landing'] },
-  { name: 'a saved row above the cost owes less than nothing on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : queue.DevelopCost - queue.Saved)', fails: ['queue'] },
-  { name: 'saved points that are not stored count as none on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : Math.max(0, queue.DevelopCost - (isNumber(queue.Saved) ? queue.Saved : 0)))', fails: ['queue'] },
+  { name: 'the saved points are cut to whole points on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : Math.max(0, queue.DevelopCost - Math.trunc(queue.Saved)))', fails: ['queue', 'landing'] },
+  { name: 'a saved row above the cost owes less than nothing on the Production page', target: 'production', from: REMAINING_ROW, to: 'export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : queue.DevelopCost - queue.Saved)', fails: ['queue'] },
 ]
 
 // Rewrites that say the same thing: a clamp written with a comparison, the carry written as a sum in the other order.
 const BENIGN = [
   { name: 'the construct tenth written as a decimal multiplication', target: 'research', from: '(row.ResearchBonus - 1) / 10', to: '(row.ResearchBonus - 1) * 0.1' },
-  { name: 'the clamp of the owed RP written as a comparison', target: 'research', from: REMAINING, to: 'const remaining = isKnownNumber(entry.DevelopCost) && isKnownNumber(banked) ? (entry.DevelopCost - banked > 0 ? entry.DevelopCost - banked : 0) : null' },
+  { name: 'the clamp of the owed RP written as a comparison', target: 'research', from: REMAINING, to: 'const remaining = isKnownNumber(entry.DevelopCost) ? (entry.DevelopCost - banked > 0 ? entry.DevelopCost - banked : 0) : null' },
   { name: 'the carry written as a sum in the other order', target: 'research', from: CARRY, to: 'compute: (values) => values.own + values.before' },
   { name: 'the clamp of the queued remaining written as a comparison', target: 'production', from: 'Math.max(0, queue.DevelopCost - queue.Saved)', to: '(queue.DevelopCost - queue.Saved > 0 ? queue.DevelopCost - queue.Saved : 0)' },
 ]

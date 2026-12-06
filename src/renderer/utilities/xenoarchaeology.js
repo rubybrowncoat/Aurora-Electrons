@@ -7,7 +7,6 @@
 
 import { systemBodyName } from './aurora'
 import { floor, fromDouble, fromString, multiply, subtract, toNumber } from './decimal'
-import { columnsOf, gaps } from './mine-bootstrap-data'
 import { ofRule, registerRule, unavailable } from './provenance'
 
 const VERSIONS = ['3.3.x']
@@ -63,35 +62,11 @@ registerRule({
   note: 'The artifacts held over the artifacts studied a year, at today\'s formations, commanders and construct.',
 })
 
-// The columns the colony read needs; a save that lacks one has no xenoarchaeology research ledger, and the read says which.
-const COLUMNS = {
-  FCT_Population: ['PopulationID', 'PopName', 'RaceID', 'GameID', 'SystemID', 'SystemBodyID', 'AlienArtifacts', 'AccruedArtifactPoints', 'AccruedConstructPoints', 'ConstructPriority'],
-  FCT_SystemBody: ['SystemBodyID', 'StarID', 'BodyClass', 'PlanetNumber', 'OrbitNumber', 'RadiationLevel'],
-  FCT_Star: ['StarID', 'ComponentNumber'],
-  FCT_SystemBodyName: ['SystemBodyID', 'RaceID', 'Name'],
-  FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'GameID', 'Name'],
-  FCT_AncientConstruct: ['SystemBodyID', 'GameID', 'Active', 'ResearchField', 'ResearchBonus'],
-  DIM_ResearchField: ['ResearchFieldID', 'FieldName'],
-  FCT_Race: ['RaceID', 'GameID', 'Research'],
-  FCT_Game: ['GameID', 'ResearchSpeed'],
-  FCT_GroundUnitFormation: ['PopulationID', 'GameID', 'RaceID'],
-}
-
-// The colonies of the race that hold artifacts, research points accrued from artifacts or a construct, a construct on their body or a ground formation, one row each: { supported: true, rows } or { supported: false, missing }. A row holds the colony and its body, the artifact columns, the construct (null columns when there is none), the body's radiation and the race's research rate and the game's research speed. The artifact reserve and the ruin level the game keeps on a body are hidden from the race and are not read.
+// The colonies of the race that hold artifacts, research points accrued from artifacts or a construct, a construct on their body or a ground formation, one row each. A row holds the colony and its body, the artifact columns, the construct (null columns when there is none), the body's radiation and the race's research rate and the game's research speed. The artifact reserve and the ruin level the game keeps on a body are hidden from the race and are not read.
 export const loadXenoColonies = async (database, { GameID, RaceID }) => {
-  const missing = []
-
-  for (const [table, wanted] of Object.entries(COLUMNS)) {
-    missing.push(...gaps(table, await columnsOf(database, table), wanted))
-  }
-
-  if (missing.length) {
-    return { supported: false, missing }
-  }
-
   const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemBodyID, FCT_Population.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, FCT_Population.AlienArtifacts, FCT_Population.AccruedArtifactPoints, FCT_Population.AccruedConstructPoints, FCT_Population.ConstructPriority, FCT_SystemBody.RadiationLevel, FCT_AncientConstruct.SystemBodyID as ConstructBodyID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField, DIM_ResearchField.FieldName, FCT_AncientConstruct.ResearchBonus, FCT_Race.Research, FCT_Game.ResearchSpeed from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} left join FCT_AncientConstruct on FCT_AncientConstruct.SystemBodyID = FCT_Population.SystemBodyID and FCT_AncientConstruct.GameID = ${GameID} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_AncientConstruct.ResearchField left join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID and FCT_Race.GameID = ${GameID} left join FCT_Game on FCT_Game.GameID = ${GameID} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_Population.AlienArtifacts > 0 or FCT_Population.AccruedArtifactPoints > 0 or FCT_Population.AccruedConstructPoints > 0 or FCT_AncientConstruct.SystemBodyID is not null or FCT_Population.PopulationID in (select FCT_GroundUnitFormation.PopulationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID})) order by FCT_Population.PopulationID`)
 
-  return { supported: true, rows }
+  return rows
 }
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
@@ -123,16 +98,10 @@ export const constructThreshold = ({ bonus, research, radiation, speed }) => {
   return Math.max(0, toNumber(floor(product)))
 }
 
-// Whether a colony takes part in the study of the construct on its body: true, false, or null when the save does not settle it.
-export const takesPart = ({ priority, artifacts, active }) => {
-  if (priority === 1 || artifacts === 0 || active === false) {
-    return true
-  }
+// Whether the colony spends its formations' time on the construct.
+export const takesPart = ({ priority, artifacts, active }) => priority === 1 || artifacts === 0 || !active
 
-  return priority === 0 && isNumber(artifacts) && artifacts > 0 && active === true ? false : null
-}
-
-// The study of one colony: { constructRate, threshold, share, artifactRate, studyTime }, each a provenance result. `colony` is { rating (Q, null when not known), artifacts, priority (1, 0 or null), construct (null, or { active: true, false or null, bonus }), research, radiation, speed }. The most a technology from the study may cost rests on the ruin's level, which the game never shows the race, so it is not worked out here.
+// The study of one colony: { constructRate, threshold, share, artifactRate, studyTime }, each a provenance result. `colony` is { rating (Q, null when not known), artifacts, priority (1 or 0), construct (null, or { active, bonus }), research, radiation, speed }. The most a technology from the study may cost rests on the ruin's level, which the game never shows the race, so it is not worked out here.
 export const colonyStudy = (colony) => {
   const { rating, artifacts, priority, construct, research, radiation, speed } = colony
   const factor = researchFactor({ research, radiation, speed })
@@ -154,14 +123,8 @@ export const colonyStudy = (colony) => {
 
     threshold = cap === null ? unavailable({ rule: 'xeno.constructThreshold', missing: [...bonusMissing, ...factorMissing] }) : ofRule({ rule: 'xeno.constructThreshold', value: cap, inputs: { present: ['the construct\'s bonus', 'the research rate', 'the radiation', 'the research speed'] } })
 
-    if (active === null) {
-      constructRate = unavailable({ rule: 'xeno.constructRate', missing: ['whether the construct is active'] })
-      share = unavailable({ rule: 'xeno.artifactShare', missing: ['whether the construct is active'] })
-    } else if (!active) {
+    if (!active) {
       share = ofRule({ rule: 'xeno.artifactShare', value: 0, inputs: { present: ['the construct is not active'] }, assumptions: ['The formations try to activate the construct and leave nothing for the artifacts.'] })
-    } else if (part === null) {
-      constructRate = unavailable({ rule: 'xeno.constructRate', missing: ['the colony\'s construct priority'] })
-      share = unavailable({ rule: 'xeno.artifactShare', missing: ['the colony\'s construct priority'] })
     } else if (!part) {
       constructRate = ofRule({ rule: 'xeno.constructRate', value: 0, inputs: { present: ['the construct priority is off', 'the colony holds artifacts'] }, assumptions: ['The colony studies its artifacts and not the construct.'] })
       share = ofRule({ rule: 'xeno.artifactShare', value: 1, inputs: { present: ['the construct priority is off', 'the colony holds artifacts'] } })
@@ -179,7 +142,7 @@ export const colonyStudy = (colony) => {
   let artifactRate = null
   let studyTime = null
 
-  if (isNumber(artifacts) && artifacts > 0) {
+  if (artifacts > 0) {
     const shareValue = share.status === 'unavailable' ? null : share.value
     const missing = [...ratingMissing, ...factorMissing, ...(shareValue === null ? share.inputs.missing : [])]
 
@@ -192,15 +155,12 @@ export const colonyStudy = (colony) => {
       artifactRate = ofRule({ rule: 'xeno.artifactRate', value: Math.min(rate, artifacts), inputs: { present: [...present, 'the share left for the artifacts', 'the artifacts held'] } })
       studyTime = rate > 0 ? ofRule({ rule: 'xeno.studyTime', value: artifacts / rate, inputs: { present: ['the artifacts held', 'the artifact study rate'] } }) : null
     }
-  } else if (!isNumber(artifacts)) {
-    artifactRate = unavailable({ rule: 'xeno.artifactRate', missing: ['the artifacts the colony holds'] })
   }
 
   return { constructRate, threshold, share, artifactRate, studyTime, takesPart: part }
 }
 
 const numberOrNull = (value) => (isNumber(value) ? value : null)
-const flagOf = (value) => (value === null || value === undefined ? null : Number(value) !== 0)
 
 // One row per colony of the ledger, from the read's rows (`loadXenoColonies`) and the colonies' xenoarchaeology teams (`colonyXenoTeams`): { id, name, bodyId, bodyName, systemId, systemName, artifacts, accruedArtifacts, accruedConstruct, priority, rating, formations, construct, ...colonyStudy }. A colony is listed when it holds artifacts, has accrued research points or stands on a construct; one with xenoarchaeology formations and none of these has no research to show and is left to the ruin forecast. `teams` null (the formations could not be read) leaves every rating unknown.
 export const xenoLedgerRows = (rows, teams) => {
@@ -213,10 +173,10 @@ export const xenoLedgerRows = (rows, teams) => {
 
     seen.add(row.PopulationID)
 
-    const artifacts = numberOrNull(row.AlienArtifacts)
+    const artifacts = row.AlienArtifacts
     const accruedArtifacts = numberOrNull(row.AccruedArtifactPoints)
     const accruedConstruct = numberOrNull(row.AccruedConstructPoints)
-    const construct = row.ConstructBodyID === null || row.ConstructBodyID === undefined ? null : { active: flagOf(row.Active), field: row.FieldName ?? null, bonus: numberOrNull(row.ResearchBonus) }
+    const construct = row.ConstructBodyID === null || row.ConstructBodyID === undefined ? null : { active: Boolean(row.Active), field: row.FieldName ?? null, bonus: row.ResearchBonus }
 
     if (!(artifacts !== 0 || accruedArtifacts > 0 || accruedConstruct > 0 || construct)) {
       return []
@@ -224,7 +184,7 @@ export const xenoLedgerRows = (rows, teams) => {
 
     const team = teams === null ? null : teams.get(row.PopulationID) || { base: 0, rating: 0, formations: [], unknown: [] }
     const rating = team === null ? null : team.rating
-    const priority = row.ConstructPriority === null || row.ConstructPriority === undefined ? null : Number(row.ConstructPriority) === 1 ? 1 : 0
+    const priority = Number(row.ConstructPriority) === 1 ? 1 : 0
     const study = colonyStudy({ rating, artifacts, priority, construct, research: numberOrNull(row.Research), radiation: numberOrNull(row.RadiationLevel), speed: numberOrNull(row.ResearchSpeed) })
 
     return [{ id: row.PopulationID, name: row.PopName || `Colony ${row.PopulationID}`, bodyId: row.SystemBodyID, bodyName: systemBodyName(row, { Name: row.SystemName }), systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, artifacts, accruedArtifacts, accruedConstruct, priority, rating, formations: team ? team.formations.length : null, construct, ...study }]

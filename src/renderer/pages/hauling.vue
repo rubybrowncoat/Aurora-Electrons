@@ -84,7 +84,7 @@
             <div v-for="row in unmetRows" :key="row.key" class="caption">{{ row.name }}: {{ row.text }}<div v-for="cut in row.cuts" :key="cut.key" class="text--secondary" data-cut-off><ui-prose :text="cut.runs" /></div></div>
           </div>
           <resource-reserves :key="`${GameID}-${RaceID}`" embedded kind="minerals" :colonies="colonies" :plan="plan" :timed="plannedDays" />
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-propagation-basis>A stop where it is not known whether a ship can load gets no time.<template v-if="versionNote"> {{ versionNote }}</template> Moving-body arrivals fall back to saved positions when a target lacks a survey, fails the orbit check, or matches or outpaces the freighter.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-propagation-basis>A stop where it is not known whether a ship can load gets no time. Moving-body arrivals fall back to saved positions when a target lacks a survey, fails the orbit check, or matches or outpaces the freighter.</div>
         </v-card>
 
         <v-card is="page-section" section="hauling.repeating-routes" class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
@@ -177,14 +177,14 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fleet-basis>Routes with unknown loading status, zero active holds, or missing ship crew are left out of the totals, with the reason shown.<template v-if="versionNote"> {{ versionNote }}</template> Overhauls and refuelling are not counted. A cycle with a minimum-distance order keeps its destinations at their saved positions, and the legs listed under a route are the saved ones.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fleet-basis>Routes with unknown loading status, zero active holds, or missing ship crew are left out of the totals, with the reason shown. Overhauls and refuelling are not counted. A cycle with a minimum-distance order keeps its destinations at their saved positions, and the legs listed under a route are the saved ones.</div>
         </v-card>
 
         <route-groups :audit="routeAudit" :state="routeQueuesState" :separator="separator" :finder-link="groupFinder" :fleet-link="fleetPlace" @retry="retryRouteQueues" />
 
         <standing-fleets :read="standingFleets" :state="standingFleetsState" :separator="separator" :fleet-link="fleetPlace" @retry="retryStandingFleets" />
 
-        <route-desires :state="desireState" :read="desireRead" :covers="routeAudit.desires" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />
+        <route-desires :state="desireState" :read="desireRead" :covers="routeAudit ? routeAudit.desires : []" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />
 
         <v-row>
           <v-col cols="12" xl="6">
@@ -245,7 +245,6 @@ import StandingFleets from '../components/hauling/StandingFleets.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
 import avoidRoutes from '../mixins/avoid-routes'
-import capabilityGates from '../mixins/capability-gates'
 import guideTopics from '../mixins/guide-topics'
 import handlingSupport from '../mixins/handling-support'
 import loadState from '../mixins/load-state'
@@ -262,13 +261,12 @@ import { JUMP_SHOCK_MARK, fleetJumpShock } from '../utilities/jump-shock'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, routeResults as routeFigures, searchRoutes } from '../utilities/jump-graph'
 import { loadHandlingSupport } from '../utilities/handling-support'
 import { timeHauls } from '../utilities/msp-supply'
-import { avoidFields, cutOffRuns, detourRuns, loadPlannedAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
+import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
 import { ofRule, unavailable } from '../utilities/provenance'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { orderPlaceKey } from '../utilities/places'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { distanceResult, simulateCycles } from '../utilities/route-plan'
 import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, colonyPlaceEndpoint, figureOf, orderEndpoint, orderExitEndpoint, routePositions, summarisePositions, withPositions, withSavedComparison } from '../utilities/route-position'
@@ -278,7 +276,7 @@ import { loadStandingFleets } from '../utilities/civilian-contract'
 import { loadOrderBodies, orderBodyName } from '../utilities/order-bodies'
 import { loadRouteQueues } from '../utilities/route-queues'
 import { cycleStopsOf } from '../utilities/route-signatures'
-import { CLASS_SHUTTLE_STRENGTH_COLUMNS, SHUTTLE_SERVICE_COLUMNS, bareEndpoint, colonyEndpoint, describeFormulaVersion, handlingRows, shuttleServiceJoin, tripResult } from '../utilities/transport'
+import { CLASS_SHUTTLE_STRENGTH_COLUMNS, SHUTTLE_SERVICE_COLUMNS, bareEndpoint, colonyEndpoint, handlingRows, shuttleServiceJoin, tripResult } from '../utilities/transport'
 
 const INPUT_LABELS = {
   classes: 'the freighter classes',
@@ -290,7 +288,6 @@ const INPUT_LABELS = {
   packets: 'the mass-driver packets in flight',
   jumpPoints: 'the jump points',
   shuttleTechnology: 'the shuttle technology',
-  formulaVersion: 'the save\'s schema',
   systemDust: 'the nebula density of the systems',
   handlingSupport: 'the officers\' Logistics bonuses',
   avoidSystems: 'the danger and control of the systems',
@@ -349,7 +346,6 @@ export default {
   mixins: [
     classLabels,
     avoidRoutes,
-    capabilityGates,
     guideTopics,
     handlingSupport,
     routeDesires,
@@ -438,11 +434,6 @@ export default {
       return colonyChoices(this.desireContext ? this.desireContext.objects : null)
     },
 
-    // The formula version the save's schema stands for, in words for a panel foot.
-    versionNote() {
-      return describeFormulaVersion(this.formulaVersion)
-    },
-
     ordersByFleet() {
       const byFleet = {}
 
@@ -465,10 +456,10 @@ export default {
         const offset = orders.some((order) => order.MinDistance > 0)
         const route = walkRoute(orders)
         const ships = this.shipsByFleet[fleet.FleetID] || []
-        const profile = fleetProfile(ships, fleet, { basis: 'saved', version: this.formulaVersion })
+        const profile = fleetProfile(ships, fleet, { basis: 'saved' })
         const sailing = hauledFleet(fleet, profile)
         const cargo = cycleCargo(orders, sailing)
-        const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { version: this.formulaVersion, support: this.officerSupport })
+        const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { support: this.officerSupport })
         const delay = orders.reduce((sum, order) => sum + (order.OrderDelay || 0), 0)
         const timing = fleetTimingOf(profile.participants, this.systemDust, { holdsSpeed: profile.useMaximumSpeed === false })
         const heldWalk = cycleWalk(orders, sailing, route, handling, timing)
@@ -595,9 +586,9 @@ export default {
 
     // The days each planned haul takes with the freighters it is given, for the reserve ledger.
     plannedDays() {
-      const { plan, freighters, shuttleTechnology, formulaVersion } = this
+      const { plan, freighters, shuttleTechnology } = this
 
-      return plan.hauls.length ? timeHauls({ plan, freighters, shuttleTechnology, formulaVersion }) : []
+      return plan.hauls.length ? timeHauls({ plan, freighters, shuttleTechnology }) : []
     },
 
     // The positions the planned hauls rest on: every colony they draw from or deliver to, as the freighter classes' flights moved them and, beside them, as the saved distance of the haul takes them (`withSavedComparison`). Each class and each route is its own simulation, so a colony one of them kept at its saved position says so whichever comes first.
@@ -621,7 +612,7 @@ export default {
 
     // Each haul with every freighter class timed on it, those that can carry it first and the quickest single ship before the others.
     planRows() {
-      const { freighters, shuttleTechnology, mineralDeliveries, formulaVersion } = this
+      const { freighters, shuttleTechnology, mineralDeliveries } = this
       const reasons = (item) => Object.keys(HAUL_REASONS).filter((reason) => item[reason] >= 1).map((reason) => `${this.tons(item[reason])} ${HAUL_REASONS[reason].label}`).join(', ')
       const searches = new Map()
       // The haul's route searched from the giving colony, the way the cargo sails, once per colony.
@@ -638,9 +629,9 @@ export default {
         const route = this.positionRead ? routeOf(haul) : null
         const estimates = freighters.map((shipClass) => {
           const name = this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)
-          const held = haulByClass(haul, shipClass, shuttleTechnology, formulaVersion, 'minerals', name)
+          const held = haulByClass(haul, shipClass, shuttleTechnology, 'minerals', name)
           const flown = this.flyHaul(haul, route, shipClass, held)
-          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, formulaVersion, 'minerals', name) : held
+          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, 'minerals', name) : held
           const problems = estimate.problems.map((problem) => problem.text).join('; ')
           const note = estimate.status === 'range' ? 'A round trip needs more fuel than its tanks hold' : estimate.status === 'blocked' ? `Can't load or unload: ${problems}` : estimate.status === 'unknown' ? `Not known: ${problems}` : estimate.status === 'immobile' ? 'The class has no speed' : ''
 
@@ -1027,41 +1018,27 @@ export default {
       }),
       default: null,
     },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
-    },
     // The officers' Logistics bonuses that multiply a ship's loading strength (`loadHandlingSupport`): optional, so the page renders without them and counts each as unknown until they are in. Null when the race row is not selected.
     handlingSupport: {
       get: tracked('handlingSupport', async function () {
         const { database, GameID, RaceID } = this
-        const gates = this.capabilityGates('/hauling')
 
         if (!database || !GameID || !RaceID) {
           return null
         }
 
-        const { ranks, blocked } = await gates
-
-        return await loadHandlingSupport(database, { GameID, RaceID, ranks, blocked })
+        return await loadHandlingSupport(database, { GameID, RaceID })
       }),
       default: null,
     },
-    // The known systems with the danger and control the avoid settings read (`loadPlannedAvoidSystems`): optional, so the page renders at once and plans under a setting only once it is in.
+    // The known systems with the danger and control the avoid settings read (`loadAvoidSystems`): optional, so the page renders at once and plans under a setting only once it is in.
     avoidSystems: {
       get: tracked('avoidSystems', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
-        return await loadPlannedAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        return await loadAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },

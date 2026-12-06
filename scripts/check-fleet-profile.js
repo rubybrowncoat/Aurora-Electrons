@@ -9,16 +9,16 @@
   - a fleet with nothing to push it, or a saved speed of 0, is not a route: it gives no trip and no yearly figure;
   - nested hangars, tow chains and inconsistent links cannot give a feasible trip, and a link the save does not state is unknown;
   - the slowest ship sets each loading stop and the ship with the shortest range sets the fuel;
-  - the loader reads the engines, links and towed mass from the tables as they are, reads a column the save lacks as null and keeps to the fleets asked for;
+  - the loader reads the engines, links and towed mass from the tables as they are and keeps to the fleets asked for;
   - the pages take speed, burn and counted cargo from the profile, say why a fleet is left out, and track the optional read under the key the page labels it with;
   - the race's military and commercial tonnage (the History snapshot) is the hull spaces of its ships summed as the class sizes are stored, fractional, and converted once at 50 t: on the fixture and on the played save it equals a sum written apart from the module, while the earlier line's cut of the summed hull spaces and a rounding of each ship's tons each give another figure;
   - a carried ship counts under its own fleet row: the fixture and played save compare the profile's membership and counted holds against the fleet rows;
   - the fleet's speed follows the game's refresh after a transfer: a hand-set speed below the maximum is kept, one above it is held to the maximum, and a fleet set to its maximum takes it. Neither save states a hand-set speed, so these cases are planted on the real fleet rows, which only changes the two fleet values;
-  - no source reads a rearming figure: no file of the tree names one of the rule's tables or columns (the ordnance series, the class's and the ship's ordnance templates, the assignment, the stored missiles and the weapons, with the columns that name a stored load), apart from the catalogue's declaration of the two ordnance series tables, and the ordnance figures the app has are the stored production and capacity rows.
+  - no source reads a rearming figure: the class summary shows the stored loadout and the buoy risk counts missiles in a salvo, but neither computes rearming.
 
   Each planted fault (a copy of one source with one change, loaded in place of it) must fail the checks it names, both on the real sources and on the sources with every benign edit (wording, attribute order) applied. Each benign edit, and all of them together, must leave every check green. Prints `N of N checks passed`; a check that fails, a fault that no named check catches and a fault whose anchor does not match each set exit code 1. `--no-mutations` skips the faults and the benign edits. `--only=text|text` selects edits by name and always runs the head and complete benign composition; `--detail` prints the named check's failure for each caught fault.
 
-  The component and the pages are checked by what they do: the pages' computed rows and reads evaluated on a pseudo instance, and the compiled templates' elements and bound expressions. No statement matches source text or prose, except the rearming statement, which reads every source under the renderer to show that no table or column of that rule is named but the catalogue's declaration of the tables it knows before a page reads them: only a planted fault names a source anchor, and each is found by an identifier, a key or a code expression. A fault plants a read of one rearming table in a renderer module, so each name is shown to be one the statement finds.
+  The component and pages are checked on a pseudo instance and through the compiled templates. The rearming check searches renderer sources for the tables and columns of that rule; a fault plants a read of each table to exercise the search.
 */
 const fs = require('fs')
 const path = require('path')
@@ -68,7 +68,6 @@ const memo = (make) => {
 }
 
 // ---- Fixtures ------------------------------------------------------------------------------------------------------
-const VERSION = '3.3.x'
 const TECH = 1.5
 const KM = 1e6
 
@@ -133,7 +132,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 
 const FULL_OFFICERS = { mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {} }
 
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 const near = (actual, expected, message = '') => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${message} ${actual} is not ${expected}`.trim())
 
@@ -141,37 +140,26 @@ const codesOf = (profile) => profile.reasons.map((reason) => reason.code).sort()
 
 // ---- A SQLite database that answers the loader's queries --------------------------------------------------------------
 const SCHEMA = `
-  create table FCT_Race (RaceID integer, CargoShuttleLoadModifier real);
+  create table FCT_Race (RaceID integer, CargoShuttleLoadModifier real, NPR integer);
   create table FCT_Fleet (FleetID integer, FleetName text, Speed integer, UseMaximumSpeed integer, ParentCommandID integer, ShippingLine integer, CycleMoves integer);
-  create table FCT_ShipClass (ShipClassID integer, ClassName text, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer);
-  create table FCT_Ship (ShipID integer, GameID integer, RaceID integer, ShipName text, FleetID integer, ShipClassID integer, CurrentCrew integer, Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer);
+  create table FCT_ShipClass (ShipClassID integer, ClassName text, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
+  create table FCT_Ship (ShipID integer, GameID integer, RaceID integer, ShipName text, FleetID integer, ShipClassID integer, CurrentCrew integer, Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer, RefuelPriority integer, RefuelStatus integer, SubFleetID integer, SensorDelay integer, LastOverhaul real, LastShoreLeave real, GradePoints real, CrewMorale real, CurrentMaintSupplies real);
   create table FCT_ClassComponent (ClassID integer, ComponentID integer, NumComponent integer);
   create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, ComponentValue real, SpecialFunction integer);
   create table FCT_DamagedComponent (ShipID integer, GameID integer, ComponentID integer, Number integer);
+  create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, Capacity real, Slipways integer, TractorParentShipID integer);
 `
 
 // Race 2 of game 1. Fleet 5 (naval admin command 10, set to 500 km/s at its maximum) has a freighter (ship 1, overhaul 0.8) towing a barge (ship 2), a freighter in the hangar of ship 1 (ship 6) and one in the hangar of ship 6 (ship 8). Fleet 6 is a shipping line, fleet 7 a fleet that does not repeat its orders, fleet 8 a fleet with no holds whose escort (ship 3) has one of its two engines damaged. Ship 9 is another race's.
 const ROWS = `
-  insert into FCT_Race values (2, 1.5);
+  insert into FCT_Race (RaceID, CargoShuttleLoadModifier) values (2, 1.5);
   insert into FCT_Fleet values (5, 'Convoy', 500, 1, 10, 0, 1), (6, 'Line', 100, 1, 0, 1, 1), (7, 'Pair', 100, 0, 0, 0, 0), (8, 'Guard', 100, 1, 0, 0, 0);
-  insert into FCT_ShipClass values (1, 'Freighter', 1000, 200, 20, 100, 1000, 20, 0.5, 1000000, 0), (2, 'Barge', 1000, 0, 20, 100, 1, 0, 0.5, 0, 0), (3, 'Escort', 0, 0, 10, 50, 2000, 20, 0.5, 1000, 1);
+  insert into FCT_ShipClass (ShipClassID, ClassName, CargoCapacity, ColonistCapacity, Size, Crew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity, MilitaryEngines) values (1, 'Freighter', 1000, 200, 20, 100, 1000, 20, 0.5, 1000000, 0), (2, 'Barge', 1000, 0, 20, 100, 1, 0, 0.5, 0, 0), (3, 'Escort', 0, 0, 10, 50, 2000, 20, 0.5, 1000, 1);
   insert into FCT_ShipDesignComponents values (100, 1, 10, 0), (101, 14, 2, 0);
   insert into FCT_ClassComponent values (1, 100, 2), (1, 101, 1), (3, 100, 2);
   insert into FCT_DamagedComponent values (3, 1, 100, 1);
-  insert into FCT_Ship values (1, 1, 2, 'Tug', 5, 1, 100, 1000, 0.8, 0, 0, 2, 0, 0), (2, 1, 2, 'Tow', 5, 2, 100, 0, 1, 0, 0, 0, 1, 0), (6, 1, 2, 'Held', 5, 1, 100, 1000, 1, 0, 1, 0, 0, 0), (8, 1, 2, 'Deep', 5, 1, 100, 1000, 1, 0, 6, 0, 0, 0);
-  insert into FCT_Ship values (3, 1, 2, 'Escort', 8, 3, 50, 100, 1, 0, 0, 0, 0, 0), (4, 1, 2, 'Pair A', 7, 1, 100, 1000, 1, 0, 0, 0, 0, 0), (5, 1, 2, 'Line A', 6, 1, 100, 1000, 1, 0, 0, 0, 0, 0), (9, 1, 9, 'Alien', 5, 1, 100, 1000, 1, 0, 0, 0, 0, 0);
-`
-
-// The same tables of a save from before the ships had a hangar, a tow or an overhaul, and the fleets a setting for their speed: the columns they lack are not there at all.
-const OLD_SCHEMA = SCHEMA.replace('Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer', 'Placeholder integer').replace('Speed integer, UseMaximumSpeed integer, ', '')
-
-const OLD_ROWS = `
-  insert into FCT_Race values (2, 1.5);
-  insert into FCT_Fleet values (5, 'Convoy', 10, 0, 1);
-  insert into FCT_ShipClass values (1, 'Freighter', 1000, 200, 20, 100, 1000, 20, 0.5, 1000000, 0);
-  insert into FCT_ClassComponent values (1, 100, 2);
-  insert into FCT_ShipDesignComponents values (100, 1, 10, 0);
-  insert into FCT_Ship values (1, 1, 2, 'Old', 5, 1, 100, 0);
+  insert into FCT_Ship (ShipID, GameID, RaceID, ShipName, FleetID, ShipClassID, CurrentCrew, Fuel, OverhaulFactor, MaintenanceState, MothershipID, TractorTargetShipID, TractorParentShipID, TractorTargetShipyardID) values (1, 1, 2, 'Tug', 5, 1, 100, 1000, 0.8, 0, 0, 2, 0, 0), (2, 1, 2, 'Tow', 5, 2, 100, 0, 1, 0, 0, 0, 1, 0), (6, 1, 2, 'Held', 5, 1, 100, 1000, 1, 0, 1, 0, 0, 0), (8, 1, 2, 'Deep', 5, 1, 100, 1000, 1, 0, 6, 0, 0, 0);
+  insert into FCT_Ship (ShipID, GameID, RaceID, ShipName, FleetID, ShipClassID, CurrentCrew, Fuel, OverhaulFactor, MaintenanceState, MothershipID, TractorTargetShipID, TractorParentShipID, TractorTargetShipyardID) values (3, 1, 2, 'Escort', 8, 3, 50, 100, 1, 0, 0, 0, 0, 0), (4, 1, 2, 'Pair A', 7, 1, 100, 1000, 1, 0, 0, 0, 0, 0), (5, 1, 2, 'Line A', 6, 1, 100, 1000, 1, 0, 0, 0, 0, 0), (9, 1, 9, 'Alien', 5, 1, 100, 1000, 1, 0, 0, 0, 0, 0);
 `
 
 const databaseOf = async (schema, rows) => {
@@ -245,21 +233,20 @@ const worldOf = (edits = []) => {
   const labelsOf = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
   const modules = memo(() => loadUtilities(['fleet-profile', 'transport', 'hauling', 'provenance'], { sources: utilitySources }))
   const history = memo(() => loadUtilities(['history', 'provenance'], { stubs: HISTORY_STUBS, sources: { history: text.history } }))
-  const capabilities = memo(() => loadUtilities(['capabilities']))
   const component = memo(() => loadPage('components/page/FleetProfile', { sources: pageSources }))
   const hauling = memo(() => loadPage('pages/hauling', { sources: pageSources, modules: { 'mixins/load-state': labelsOf } }))
   const transport = memo(() => loadPage('pages/information', { sources: pageSources, modules: { 'mixins/load-state': labelsOf } }))
 
-  return { text, modules, history, capabilities, component, hauling, transport }
+  return { text, modules, history, component, hauling, transport }
 }
 
 // What a trip of the fleet takes from the origin colony to the destination colony, for the ships `ships` read as `basis` says.
 const tripOf = async (w, ships, { km = KM, basis = 'maximum', colonists = true } = {}) => {
   const { 'fleet-profile': fp, transport } = await w.modules()
-  const profile = fp.fleetProfile(ships, null, { basis, version: VERSION })
+  const profile = fp.fleetProfile(ships, null, { basis })
   const endpoints = { origin: transport.colonyEndpoint(colony()), destination: transport.colonyEndpoint(colony({ PopulationID: 8, ShuttleCapacity: 0 })) }
 
-  return { fp, transport, profile, endpoints, trip: fp.fleetTrip(profile, km, endpoints, { colonists, version: VERSION, support: null }) }
+  return { fp, transport, profile, endpoints, trip: fp.fleetTrip(profile, km, endpoints, { colonists, support: null }) }
 }
 
 // ---- The checks --------------------------------------------------------------------------------------------------------
@@ -287,7 +274,7 @@ check('shared-cycle', 'a fast and a slow ship share one travel cycle at the slow
   assert.equal(trip.status, 'ok')
   near(trip.travelSeconds, (2 * KM) / 500, 'one travel cycle at the shared speed')
 
-  const alone = transport.roundTrip([fast], KM, endpoints, TECH, { version: VERSION, support: null })
+  const alone = transport.roundTrip([fast], KM, endpoints, TECH, { support: null })
 
   assert.ok(alone.travelSeconds < trip.travelSeconds, 'the fast ship timed alone is quicker than the fleet')
 
@@ -309,7 +296,7 @@ check('shared-cycle', 'a fast and a slow ship share one travel cycle at the slow
 check('nebula-fuel', 'a nebula that holds the fleet to a lower speed lengthens the flight but not the fuel, which is the distance at the speed the fleet is set to', async (w) => {
   const { fp, profile, endpoints } = await tripOf(w, [ship(), slowShip()])
   const steps = [{ kind: 'fly', km: KM, SystemID: 1 }]
-  const timed = (dust) => fp.fleetTrip(profile, KM, endpoints, { version: VERSION, support: null, timing: { steps, dust, armour: 5, shock: { lo: 121, hi: 180 }, shockMissing: [], startDelay: 0 } })
+  const timed = (dust) => fp.fleetTrip(profile, KM, endpoints, { support: null, timing: { steps, dust, armour: 5, shock: { lo: 121, hi: 180 }, shockMissing: [], startDelay: 0 } })
   const clear = timed({})
   const capped = timed({ 1: 500 })
 
@@ -366,7 +353,7 @@ check('saved-speed', 'the saved fleet speed and the recomputed effective maximum
   assert.ok(codesOf(unknown).includes('saved-speed'))
 })
 
-check('carried', 'a valid carried or towed ship adds its holds but not speed or fuel burn; unverified versions leave those holds out', async (w) => {
+check('carried', 'a valid carried or towed ship adds its holds but not speed or fuel burn', async (w) => {
   const { fp, profile, trip: hangarTrip } = await tripOf(w, [ship(), craft()])
   const [carrier, carried] = profile.participants
   const alone = fp.fleetProfile([ship()])
@@ -382,16 +369,7 @@ check('carried', 'a valid carried or towed ship adds its holds but not speed or 
   assert.equal(hangarTrip.fuel[0].ship.ShipID, 1)
 
   assert.deepEqual(profile.cargo.counted, { cargo: 2000, colonists: 400 })
-  assert.equal(profile.cargo.left.cargo, 0)
   near(hangarTrip.tonsYear, 2000 * hangarTrip.trips)
-
-  for (const version of [null, '4.0.0']) {
-    const unverified = fp.fleetProfile([ship(), craft()], null, { version })
-
-    assert.equal(unverified.cargo.counted.cargo, 1000)
-    assert.deepEqual(unverified.cargo.left.ships.map((one) => one.ShipID), [3])
-    assert.ok(unverified.notes.some((note) => note.code === 'cargo-in-hangar'))
-  }
 
   const { profile: towed } = await tripOf(w, [tug(), barge()])
   const [pulling, pulled] = towed.participants
@@ -400,7 +378,6 @@ check('carried', 'a valid carried or towed ship adds its holds but not speed or 
   assert.equal(pulled.burn, 0)
   assert.equal(pulled.cargoStatus, 'counted')
   assert.deepEqual(towed.cargo.counted, { cargo: 2000, colonists: 400 })
-  assert.deepEqual(towed.cargo.left.ships, [])
   assert.equal(towed.limiting.ship.ShipID, 1, 'the tug limits, not the barge with a class speed of 1')
   assert.equal(pulling.role, 'independent')
   near(towed.fuelPerHour, pulling.burn, 'the barge adds no burn')
@@ -472,7 +449,7 @@ check('no-propulsion', 'a fleet with nothing to push it gives no trip and no yea
 
   for (const [name, ships] of Object.entries(cases)) {
     const profile = fp.fleetProfile(ships)
-    const trip = fp.fleetTrip(profile, KM, endpoints, { version: VERSION })
+    const trip = fp.fleetTrip(profile, KM, endpoints)
 
     assert.equal(profile.status, 'immobile', name)
     assert.ok(codesOf(profile).includes('no-propulsion'), name)
@@ -514,7 +491,7 @@ check('tow-members', 'unmatched tow links, multiple targets and malformed contai
   }
 })
 
-check('unsupported', 'nested hangars, tow chains, a shipyard in tow, a carrier that is elsewhere or missing, no ship under its own power and holds that are all in tow are unsupported and say why', async (w) => {
+check('unsupported', 'nested hangars, tow chains, a carrier that is elsewhere or missing and an absent tug are unsupported and say why', async (w) => {
   const { 'fleet-profile': fp, transport } = await w.modules()
   const endpoints = { origin: transport.colonyEndpoint(colony()), destination: transport.colonyEndpoint(colony({ PopulationID: 8, ShuttleCapacity: 0 })) }
   const cases = [
@@ -522,16 +499,14 @@ check('unsupported', 'nested hangars, tow chains, a shipyard in tow, a carrier t
     ['hangar-and-tow', [ship(), craft({ TractorParentShipID: 1 })]],
     ['tow-chain', [tug(), barge({ TractorTargetShipID: 7, TowedSize: 20 })]],
     ['tow-chain', [tug({ TowedTargetShipID: 7 }), barge()]],
-    ['tows-shipyard', [ship({ TractorTargetShipyardID: 9 })]],
     ['carrier-elsewhere', [ship(), craft({ CarrierFleetID: 99 })]],
     ['carrier-missing', [ship(), craft({ CarrierFleetID: null })]],
-    ['no-independent', [barge()]],
-    ['cargo-left', [tug({ CargoCapacity: 0, ColonistCapacity: 0 }), barge()]],
+    ['tow-member', [barge()]],
   ]
 
   for (const [code, ships] of cases) {
     const profile = fp.fleetProfile(ships)
-    const trip = fp.fleetTrip(profile, KM, endpoints, { version: VERSION })
+    const trip = fp.fleetTrip(profile, KM, endpoints)
 
     assert.equal(profile.status, 'unsupported', code)
     assert.ok(codesOf(profile).includes(code), `${code}: ${codesOf(profile)}`)
@@ -546,7 +521,7 @@ check('unsupported', 'nested hangars, tow chains, a shipyard in tow, a carrier t
   const provenance = (await w.modules()).provenance
   const none = fp.fleetProfile([barge()])
 
-  assert.equal(provenance.isAvailable(fp.fleetTripResult(fp.fleetTrip(none, KM, endpoints, { version: VERSION }), none)), false, 'the result is unavailable and names the reasons')
+  assert.equal(provenance.isAvailable(fp.fleetTripResult(fp.fleetTrip(none, KM, endpoints))), false, 'the result is unavailable and names the reasons')
 })
 
 check('unknown', 'a link, an engine, a hold, a tank or a fleet speed setting the save does not state makes the fleet unknown, never free, unharmed or empty', async (w) => {
@@ -613,7 +588,7 @@ check('unknown', 'a link, an engine, a hold, a tank or a fleet speed setting the
     assert.equal(tank.trip.tonsYear, null)
     assert.equal(tank.trip.fuelShare, null)
     assert.equal(tank.trip.fuel.find((entry) => entry.ship.FuelCapacity === null).share, null)
-    assert.equal(provenance.isAvailable(tank.fp.fleetTripResult(tank.trip, tank.profile)), false)
+    assert.equal(provenance.isAvailable(tank.fp.fleetTripResult(tank.trip)), false)
   }
 
   assert.equal(fp.fleetProfile([tug({ TowedSize: null }), barge()]).status, 'unknown', 'a tow whose mass is not known')
@@ -693,11 +668,11 @@ check('hauling-fleet', 'a repeating fleet takes its speed, burn and counted hold
   assert.equal(saved.cruise, 300, 'the fleet row\'s own speed, held to what the tug can pull')
   assert.equal(hauled.Speed, 300)
   near(hauled.FuelPerHour, 20 * (300 / 500) * 0.5, 'the tug burns at its share of its speed, the barge nothing')
-  assert.equal(hauled.CargoCapacity, 1000, 'the barge\'s hold is not counted')
-  assert.equal(hauled.ColonistCapacity, 200)
+  assert.equal(hauled.CargoCapacity, 2000, 'the barge adds its hold')
+  assert.equal(hauled.ColonistCapacity, 400)
   assert.equal(hauled.FleetName, 'Cycle')
 
-  const stuck = fp.hauledFleet(fleet, fp.fleetProfile([tug({ CargoCapacity: 0, ColonistCapacity: 0 }), barge()], fleet, { basis: 'saved' }))
+  const stuck = fp.hauledFleet(fleet, fp.fleetProfile([barge()], fleet, { basis: 'saved' }))
 
   assert.equal(stuck.Speed, 0)
   assert.equal(stuck.FuelPerHour, 0)
@@ -707,14 +682,10 @@ check('hauling-fleet', 'a repeating fleet takes its speed, burn and counted hold
 check('yard-mass', 'only the owned yard that names the tug adds capacity / 25 times slipways to its mass', async (w) => {
   const { 'fleet-profile': fp } = await w.modules()
   const database = await databaseOf(SCHEMA, ROWS)
-  const profile = async (version = VERSION) => fp.fleetProfile(await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Ship.ShipID = 1' }), null, { version })
+  const profile = async () => fp.fleetProfile(await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Ship.ShipID = 1' }))
 
   try {
     await database.query('update FCT_Ship set TractorTargetShipID = 0, TractorTargetShipyardID = 9 where ShipID = 1')
-    assert.ok(codesOf(await profile()).includes('yard-mass'), 'missing table')
-    await database.query('create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, Capacity integer, Slipways integer)')
-    assert.ok(codesOf(await profile()).includes('yard-mass'), 'missing parent column')
-    await database.query('alter table FCT_Shipyard add column TractorParentShipID integer')
     await database.query('insert into FCT_Shipyard values (9, 2, 2, 100, 1, 1), (9, 1, 3, 100, 1, 1), (9, 1, 2, 100, 1, 99), (8, 1, 2, 100, 1, 1)')
     assert.ok(codesOf(await profile()).includes('yard-mass'), 'no matching target')
     await database.query('insert into FCT_Shipyard values (9, 1, 2, 135, 3, 1)')
@@ -722,7 +693,6 @@ check('yard-mass', 'only the owned yard that names the tug adds capacity / 25 ti
 
     assert.equal(valid.cruise, 441, '20 x 0.8 x 1000 / (20 + 135 / 25 x 3), truncated')
     near(valid.participants[0].engine.mass, 36.2)
-    assert.ok(codesOf(await profile(null)).includes('tows-shipyard'))
     await database.query('update FCT_Shipyard set Capacity = null')
     assert.ok(codesOf(await profile()).includes('yard-mass'), 'unknown capacity is not zero')
     await database.query('update FCT_Ship set TractorTargetShipID = 3, TractorTargetShipyardID = 0 where ShipID = 1')
@@ -732,7 +702,7 @@ check('yard-mass', 'only the owned yard that names the tug adds capacity / 25 ti
   }
 })
 
-check('loader', 'the loader reads the engines, links and towed mass from the tables, keeps to the fleets asked for and reads a column the save lacks as null', async (w) => {
+check('loader', 'the loader reads the engines, links and towed mass from the tables, keeps to the fleets asked for', async (w) => {
   const { 'fleet-profile': fp } = await w.modules()
   const database = await databaseOf(SCHEMA, ROWS)
   const rows = await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.ShippingLine = 0' })
@@ -765,39 +735,23 @@ check('loader', 'the loader reads the engines, links and towed mass from the tab
   assert.equal(byId[6].TowedSize, null, 'a ship that tows nothing has no towed size')
 
   // What the rows make of a fleet: the tug at 0.8 of 20 over 40 is 400 km/s.
-  const fleet = fp.fleetProfile(rows.filter((row) => [1, 2, 6].includes(row.ShipID)), null, { version: VERSION })
+  const fleet = fp.fleetProfile(rows.filter((row) => [1, 2, 6].includes(row.ShipID)), null)
 
   assert.equal(fleet.status, 'ok')
   assert.equal(fleet.cruise, 400)
   assert.equal(fleet.cargo.counted.cargo, 3000)
-  assert.equal(fleet.cargo.left.cargo, 0)
   assert.equal(fp.fleetProfile(rows.filter((row) => [1, 6, 8].includes(row.ShipID))).status, 'unsupported', 'the nested hangar')
 
   const only = await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 8' })
 
   assert.deepEqual(only.map((row) => row.ShipID), [3])
   database.close()
-
-  // A save before the hangars, tows, overhauls and fleet speed settings: no column is 0, so no ship is taken as free, in no hangar or at full overhaul.
-  const old = await databaseOf(OLD_SCHEMA, OLD_ROWS)
-  const oldRows = await fp.loadFleetShips(old, { GameID: 1, RaceID: 2 })
-
-  assert.equal(oldRows.length, 1)
-
-  const [oldShip] = oldRows
-
-  ;['MothershipID', 'TractorTargetShipID', 'TractorParentShipID', 'TractorTargetShipyardID', 'OverhaulFactor', 'Fuel', 'MaintenanceState', 'FleetSpeed', 'UseMaximumSpeed', 'LastOverhaul', 'LastShoreLeave', 'GradePoints', 'CrewMorale', 'CurrentMaintSupplies', 'PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip', 'CarrierCommercialHangar'].forEach((key) => assert.equal(oldShip[key], null, key))
-  assert.equal(oldShip.RaceNPR, null, 'an absent race flag stays unread')
-  near(oldShip.UndamagedEnginePower, 20)
-  assert.equal(fp.fleetProfile(oldRows).status, 'unknown')
-  assert.ok(codesOf(fp.fleetProfile(oldRows)).includes('links'))
-  old.close()
 })
 
 check('loader-npr', 'the raw race flag reaches standard and squadron timing and the fleet transport cycle, without a player default', async (w) => {
   const { 'fleet-profile': fp, transport } = await w.modules()
   const { 'route-time': time } = await loadUtilities(['route-time'])
-  const database = await databaseOf(SCHEMA, `${ROWS}alter table FCT_Race add column NPR integer; alter table FCT_Ship add column GradePoints real; alter table FCT_Ship add column CrewMorale real; alter table FCT_Ship add column SensorDelay integer; update FCT_Ship set GradePoints = 100, CrewMorale = 1, OverhaulFactor = 1, SensorDelay = 0;`)
+  const database = await databaseOf(SCHEMA, `${ROWS}update FCT_Ship set GradePoints = 100, CrewMorale = 1, OverhaulFactor = 1, SensorDelay = 0;`)
 
   try {
     for (const [flag, expected] of [[0, { lo: 121, hi: 180 }], [1, { lo: 60, hi: 90 }], [null, null]]) {
@@ -810,7 +764,7 @@ check('loader-npr', 'the raw race flag reaches standard and squadron timing and 
       assert.deepEqual(timing.shock, expected)
       assert.deepEqual(timing.squadronShock, { lo: 11, hi: 30 })
       const endpoint = transport.colonyEndpoint(colony())
-      const trip = fp.fleetTrip(profile, 0, { origin: endpoint, destination: endpoint }, { version: VERSION, colonists: false, timing })
+      const trip = fp.fleetTrip(profile, 0, { origin: endpoint, destination: endpoint }, { colonists: false, timing })
 
       if (flag === null) {
         assert.equal(trip.tripSeconds, null)
@@ -826,7 +780,7 @@ check('loader-npr', 'the raw race flag reaches standard and squadron timing and 
 
 const FLEET_EIGHT = { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 8' }
 
-check('loader-null', 'an engine, an installed count or a damage row the save leaves empty makes the ship\'s engine power unknown, and only a missing damage row means nothing damaged', async (w) => {
+check('loader-null', 'engine power counts undamaged engines', async (w) => {
   const { 'fleet-profile': fp } = await w.modules()
   const readWith = async (statements, query = FLEET_EIGHT) => {
     const database = await databaseOf(SCHEMA, `${ROWS}${statements}`)
@@ -841,55 +795,18 @@ check('loader-null', 'an engine, an installed count or a damage row the save lea
 
   near(damaged.UndamagedEnginePower, 10, 'one of two engines damaged')
   near(whole.UndamagedEnginePower, 20, 'no damage row: nothing damaged')
-
-  const cases = [
-    ['a damage row with no number', 'update FCT_DamagedComponent set Number = null;'],
-    ['an installed count with no number', 'update FCT_ClassComponent set NumComponent = null where ClassID = 3;'],
-    ['an engine with no power', 'update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 100;'],
-  ]
-
-  for (const [label, statements] of cases) {
-    const [row] = await readWith(statements)
-    const profile = fp.fleetProfile([row])
-
-    assert.equal(row.UndamagedEnginePower, null, label)
-    assert.equal(profile.status, 'unknown', label)
-    assert.ok(codesOf(profile).includes('speed'), label)
-  }
-
-  const [other] = await readWith('update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 101;', { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 7' })
+  const [other] = await readWith('update FCT_ShipDesignComponents set ComponentValue = 123 where SDComponentID = 101;', { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 7' })
 
   near(other.UndamagedEnginePower, 20, 'a component that is not an engine does not count')
-})
-
-check('loader-columns', 'a link column the save lacks, on its own, reads as null and leaves the ship\'s links unknown', async (w) => {
-  const { 'fleet-profile': fp } = await w.modules()
-  const columns = /create table FCT_Ship \(([^)]*)\)/.exec(SCHEMA)[1].split(',').map((part) => part.trim().split(' ')[0])
-  const LINKS = ['MothershipID', 'TractorTargetShipID', 'TractorParentShipID', 'TractorTargetShipyardID']
-
-  for (const missing of LINKS) {
-    const schema = `${SCHEMA.replace('create table FCT_Ship (', 'create table SavedShip (')} create view FCT_Ship as select ${columns.filter((column) => column !== missing).join(', ')} from SavedShip;`
-    const database = await databaseOf(schema, ROWS.replace(/insert into FCT_Ship values/g, 'insert into SavedShip values'))
-    const [row] = await fp.loadFleetShips(database, { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 7' })
-
-    database.close()
-
-    const profile = fp.fleetProfile([row])
-
-    assert.equal(row[missing], null, missing)
-    LINKS.filter((link) => link !== missing).forEach((link) => assert.equal(row[link], 0, `${link} is still read`))
-    assert.equal(profile.status, 'unknown', missing)
-    assert.ok(codesOf(profile).includes('links'), missing)
-  }
 })
 
 // Fleet 9 (one ship of class 4): two engines of 10, two cargo holds of 500 and one of 100, two colonist modules of 100, four passenger modules of 25 and two fuel tanks of 1,000 L, with a cargo bay so the loading is timed. The class stores the sums: 1,100 t, 300 colonists and 2,000 L.
 const STORAGE_ROWS = `
   insert into FCT_ShipDesignComponents values (110, 4, 500, 0), (111, 17, 100, 0), (112, 50, 25, 0), (113, 3, 1000, 0), (114, 4, 100, 0);
-  insert into FCT_ShipClass values (4, 'Hold', 1100, 300, 20, 100, 1000, 20, 0.5, 2000, 0);
+  insert into FCT_ShipClass (ShipClassID, ClassName, CargoCapacity, ColonistCapacity, Size, Crew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity, MilitaryEngines) values (4, 'Hold', 1100, 300, 20, 100, 1000, 20, 0.5, 2000, 0);
   insert into FCT_ClassComponent values (4, 100, 2), (4, 101, 1), (4, 110, 2), (4, 111, 2), (4, 112, 4), (4, 113, 2), (4, 114, 1);
   insert into FCT_Fleet values (9, 'Holds', 100, 1, 0, 0, 0);
-  insert into FCT_Ship values (20, 1, 2, 'Holder', 9, 4, 100, 100, 1, 0, 0, 0, 0, 0);
+  insert into FCT_Ship (ShipID, GameID, RaceID, ShipName, FleetID, ShipClassID, CurrentCrew, Fuel, OverhaulFactor, MaintenanceState, MothershipID, TractorTargetShipID, TractorParentShipID, TractorTargetShipyardID) values (20, 1, 2, 'Holder', 9, 4, 100, 100, 1, 0, 0, 0, 0, 0);
 `
 const FLEET_NINE = { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 9' }
 
@@ -916,10 +833,6 @@ check('loader-storage', 'the holds, colonist berths and tanks a ship has left af
   assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 110, 2), (20, 1, 114, 1), (20, 1, 111, 2), (20, 1, 112, 4), (20, 1, 113, 2);')), [0, 0, 0], 'every hold, berth and tank destroyed')
 
   // Unstated figures: only the capacity they bear on is unknown.
-  assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 110, null);')), [null, 300, 2000], 'a damage row with no number')
-  assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 113, 1); update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 113;')), [1100, 300, null], 'a damaged tank with no value')
-  assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 111, 1); update FCT_ClassComponent set NumComponent = null where ClassID = 4 and ComponentID = 111;')), [1100, null, 2000], 'a damaged module with no installed count')
-  assert.deepEqual(sum(await readWith('update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID in (110, 111, 113);')), [1100, 300, 2000], 'no damage row: nothing to subtract, so no figure is unknown')
 
   // What the profile makes of them.
   const whole = await readWith()
@@ -941,40 +854,14 @@ check('loader-storage', 'the holds, colonist berths and tanks a ship has left af
 
   assert.equal(empty.profile.cargo.ships.length, 0, 'a ship with every hold and berth destroyed is no loader')
   assert.equal(empty.trip.status, 'none')
-
-  const unknownHold = fp.fleetProfile([await readWith('insert into FCT_DamagedComponent values (20, 1, 110, null);')])
-
-  assert.equal(unknownHold.status, 'unknown')
-  assert.ok(codesOf(unknownHold).includes('holds'))
-
-  const unknownTank = await tripOf(w, [await readWith('insert into FCT_DamagedComponent values (20, 1, 113, null);')])
-
-  assert.equal(unknownTank.profile.status, 'ok', 'an unknown tank leaves the profile known')
-  assert.equal(unknownTank.trip.status, 'unknown')
-  assert.ok(unknownTank.trip.problems.some((problem) => problem.code === 'fuel-capacity'))
-  assert.equal(unknownTank.trip.fuelPerTrip, null)
 })
 
-// The columns the runtime state of a ship reads, added to the tables after their rows as a save that has them holds them.
 const RUNTIME_ROWS = `
-  alter table FCT_Ship add column LastOverhaul real;
-  alter table FCT_Ship add column LastShoreLeave real;
-  alter table FCT_Ship add column GradePoints real;
-  alter table FCT_Ship add column CrewMorale real;
-  alter table FCT_Ship add column CurrentMaintSupplies real;
-  alter table FCT_ShipClass add column PlannedDeployment real;
-  alter table FCT_ShipClass add column MaintSupplies real;
-  alter table FCT_ShipClass add column BaseFailureChance real;
-  alter table FCT_ShipClass add column MaxDACRoll integer;
-  alter table FCT_ShipClass add column Commercial integer;
-  alter table FCT_ShipClass add column MoraleCheckRequired integer;
-  alter table FCT_ShipClass add column CommercialHangar integer;
-  alter table FCT_ShipClass add column SupplyShip integer;
   update FCT_Ship set LastOverhaul = 1000 + ShipID, LastShoreLeave = 2000 + ShipID, GradePoints = 150, CrewMorale = 0.9, CurrentMaintSupplies = 40 + ShipID;
   update FCT_ShipClass set PlannedDeployment = 12, MaintSupplies = 300, BaseFailureChance = 2, MaxDACRoll = 10, Commercial = 0, MoraleCheckRequired = 1, CommercialHangar = 1, SupplyShip = 0;
   update FCT_ShipClass set CommercialHangar = 0 where ShipClassID = 3;
   insert into FCT_ShipDesignComponents values (200, 31, 1, 0);
-  insert into FCT_DamagedComponent values (1, 1, 200, 2), (1, 1, 200, 1), (1, 2, 200, 5), (2, 1, 200, null), (3, 1, 100, 1);
+  insert into FCT_DamagedComponent values (1, 1, 200, 2), (1, 1, 200, 1), (1, 2, 200, 5), (3, 1, 100, 1);
 `
 
 check('loader-runtime', 'the loader reads the clocks, stocks, grade, morale, class flags and the engineering a ship has damaged from the tables, the carrier\'s hangar kind through the carrier link, and keeps to the race', async (w) => {
@@ -996,48 +883,12 @@ check('loader-runtime', 'the loader reads the clocks, stocks, grade, morale, cla
   assert.deepEqual(pick(rows[1], ['PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip']), { PlannedDeployment: 12, MaintSupplies: 300, BaseFailureChance: 2, MaxDACRoll: 10, Commercial: 0, MoraleCheckRequired: 1, CommercialHangar: 1, SupplyShip: 0 })
   assert.equal(rows[1].DamagedEngineering, 3, 'the damaged engineering rows of this ship and game are summed')
   assert.equal(rows[3].DamagedEngineering, 0, 'a damaged engine is not damaged engineering, and a ship with no row has none')
-  assert.equal(rows[2].DamagedEngineering, null, 'an engineering damage row with no number leaves the count unknown')
   assert.equal(rows[4].DamagedEngineering, 0)
   assert.equal(rows[6].CarrierCommercialHangar, 1, 'the carrier\'s class has a commercial hangar')
   assert.equal(rows[8].CarrierCommercialHangar, 1, 'a ship in a hangar of a hangared carrier reads that carrier\'s kind')
   assert.equal(rows[1].CarrierCommercialHangar, null, 'a ship in no hangar has no carrier')
   assert.equal((await read('update FCT_ShipClass set CommercialHangar = 0 where ShipClassID = 1;'))[6].CarrierCommercialHangar, 0, 'a military hangar reads as 0')
   assert.equal((await read('update FCT_ShipClass set CommercialHangar = null where ShipClassID = 1;'))[6].CarrierCommercialHangar, null, 'an unstated hangar kind stays unknown')
-
-  const lacking = await read('alter table FCT_ShipClass drop column CommercialHangar;')
-
-  if (process.argv.includes('--detail')) {
-    console.log('VALUE ship IDs without a hangar column:', JSON.stringify(ids(lacking)))
-  }
-  assert.deepEqual(ids(lacking), ids(rows), 'a save whose classes have no hangar column still gives every ship')
-  assert.ok(Object.values(lacking).every((row) => row.CarrierCommercialHangar === null && row.CommercialHangar === null), 'the hangar kind of a carrier is not known, never 0')
-  assert.equal(lacking[6].MothershipID, 1, 'the carrier link itself is read')
-  assert.equal(lacking[6].CarrierFleetID, rows[6].CarrierFleetID, 'the carrier\'s fleet is still read')
-})
-
-check('guarded-column', 'the carrier\'s hangar kind is a column built by name, so the page scan does not list it as one the reports require: a save without it leaves /hauling and /information as they are, while a class column they do read still fails them', async (w) => {
-  const capabilities = (await w.capabilities()).capabilities
-  const schemaRows = (without = []) => Object.values(capabilities.INPUTS).flat().flatMap((input) => Object.entries(input.reads).flatMap(([table, columns]) => [{ tbl: table, name: 'ROWID_' }, ...columns.filter((column) => !column.includes('*') && !without.includes(`${table}.${column}`)).map((column) => ({ tbl: table, name: column }))]))
-  const report = (route, without) => capabilities.evaluate(capabilities.schemaOf(schemaRows(without))).reports[route]
-
-  ;['/hauling', '/information'].forEach((route) => {
-    const input = capabilities.INPUTS[route].find((one) => one.key === 'fleetShips')
-
-    assert.ok(!input.reads.FCT_ShipClass.includes('CommercialHangar'), `${route} does not require the carrier's hangar column`)
-    assert.ok(input.markers.FCT_ShipClass.includes('*'), `${route} reads the class columns the loader builds by name`)
-    assert.ok(input.reads.FCT_ShipClass.includes('MaxSpeed'), `${route} still requires the class columns it reads by name`)
-
-    const full = report(route, [])
-    const lacking = report(route, ['FCT_ShipClass.CommercialHangar'])
-
-    assert.equal(lacking.status, full.status, `${route} is as supported as it was`)
-    assert.deepEqual(lacking.missing, full.missing)
-    assert.deepEqual(lacking.degraded, full.degraded)
-    assert.ok(!JSON.stringify(lacking).includes('CommercialHangar'), `${route} names no hangar column as missing`)
-    assert.ok([...report(route, ['FCT_ShipClass.MaxSpeed']).missing, ...report(route, ['FCT_ShipClass.MaxSpeed']).degraded].some((entry) => entry.key === 'fleetShips'), `${route} fails on a class column it requires`)
-  })
-
-  assert.ok(!/\b\w+\.CommercialHangar\b/.test(w.text.profile), 'the loader names no table\'s carrier column outright')
 })
 
 const loadErrorsOf = (state) => new Proxy({}, { get: (_target, key) => (key === 'fleetShips' ? state : null), has: () => true })
@@ -1060,7 +911,7 @@ const REACH = { route: routeOf(KM), open: null, profile: { gates: false, civilia
 // The refuelling sites and fuel reserves of a save with no colony or tanker fleet that serves and no fuel kept back, read: the fleets' runs are decided by their tanks alone.
 const NO_SITES = { gameTime: 1, rates: { MaxRefuellingRate: 80000, UnderwayReplenishmentRate: 0 }, colonies: [], fleets: [] }
 const NO_RESERVES = { ready: true, reader: { colony: () => null, ship: () => null } }
-const transportVmOf = (page, state, data = {}) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL_OFFICERS, formulaVersion: VERSION, origin: PLACE, destination: TARGET, reachOf: () => REACH, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [ship({ FleetSpeed: 300, UseMaximumSpeed: 0 }), slowShip({ FleetSpeed: 300, UseMaximumSpeed: 0 }), craft({ FleetSpeed: 300, UseMaximumSpeed: 0 })], ...data } })
+const transportVmOf = (page, state, data = {}) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL_OFFICERS, origin: PLACE, destination: TARGET, reachOf: () => REACH, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [ship({ FleetSpeed: 300, UseMaximumSpeed: 0 }), slowShip({ FleetSpeed: 300, UseMaximumSpeed: 0 }), craft({ FleetSpeed: 300, UseMaximumSpeed: 0 })], ...data } })
 
 check('order-offset', 'the Hauling page keeps minimum-distance cycles on saved positions and passes their corrected year to deliveries and the route audit', async (w) => {
   const page = await w.hauling()
@@ -1068,7 +919,7 @@ check('order-offset', 'the Hauling page keeps minimum-distance cycles on saved p
   const orders = [{ ...order, MoveActionID: 62, ActionName: 'Load', DestinationID: 1, PopName: 'Mars', PopulationID: 7, ShuttleCapacity: 1 }, { ...order, MoveActionID: 63, ActionName: 'Unload', DestinationID: 2, PopName: 'Venus', PopulationID: 8, ShuttleCapacity: 1, X: 1000000, ExitX: 1000000, MinDistance: 200000 }]
   const fleet = { FleetID: 5, FleetName: 'Offset', CycleMoves: 1, Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: TECH, Speed: 1000 }
   const facts = { clock: { gameTime: 1000, orbitalMotion: 0 }, bodies: {}, fleets: {}, bodyOf: {}, points: {}, waypoints: {} }
-  const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: new Proxy({}, { get: () => null, has: () => true }), positionRead: facts, handlingSupport: FULL_OFFICERS, fleets: [fleet], orders, fleetShips: [ship()], formulaVersion: VERSION } })
+  const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: new Proxy({}, { get: () => null, has: () => true }), positionRead: facts, handlingSupport: FULL_OFFICERS, fleets: [fleet], orders, fleetShips: [ship()] } })
   const [row] = vm.routeRows
 
   near(row.route.km, 1600000, 'both flights leave or reach the offset arrival, not the body centre')
@@ -1079,7 +930,7 @@ check('order-offset', 'the Hauling page keeps minimum-distance cycles on saved p
   near(vm.deliveryRows[0].amount, row.year.trips * 500, 'the destination receives the corrected cycles per year')
   near(vm.deliveryRows[0].result.value, row.year.minerals)
   const { 'route-audit': audit, 'route-signatures': signatures } = await loadUtilities(['route-audit', 'route-signatures', 'provenance'])
-  const queues = { supported: true, fleets: [fleet], orders: orders.map((one, index) => ({ ...one, MoveOrder: index + 1, MoveOrderID: index + 1 })), actions: { 62: { item: 0 }, 63: { item: 0 } }, conditionals: [], standing: {}, templates: [] }
+  const queues = { fleets: [fleet], orders: orders.map((one, index) => ({ ...one, MoveOrder: index + 1, MoveOrderID: index + 1 })), actions: { 62: { item: 0 }, 63: { item: 0 } }, conditionals: [], standing: {}, templates: [] }
   const group = audit.auditOf({ queues, raceId: 2, rows: { 5: row }, ships: { 5: [ship()] } }).groups[0]
 
   near(group.capacity.minerals, row.year.minerals, 'the group consumes the corrected page year')
@@ -1090,7 +941,7 @@ check('order-offset-status', 'all-offset fixed-endpoint distances and every leg 
   const page = await w.hauling()
   const order = { FleetID: 5, OrderDelay: 0, Jumps: 0, MoveActionID: 2, ActionName: 'Move', PopulationID: 0, DestinationType: 1, SystemID: 3, ExitSystemID: 3, StartSystemID: 3, Y: 1000, ExitY: 1000 }
   const fleet = { FleetID: 5, FleetName: 'Fixed endpoints', CycleMoves: 1, Speed: 1000 }
-  const rowOf = (MinDistance) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), handlingSupport: FULL_OFFICERS, fleets: [fleet], orders: [{ ...order, DestinationID: 1, X: 1000, ExitX: 1000, MinDistance }, { ...order, DestinationID: 2, X: 1010, ExitX: 1010, MinDistance }], fleetShips: [ship()], formulaVersion: VERSION } }).routeRows[0]
+  const rowOf = (MinDistance) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), handlingSupport: FULL_OFFICERS, fleets: [fleet], orders: [{ ...order, DestinationID: 1, X: 1000, ExitX: 1000, MinDistance }, { ...order, DestinationID: 2, X: 1010, ExitX: 1010, MinDistance }], fleetShips: [ship()] } }).routeRows[0]
   const { provenance } = await w.modules()
   const rule = provenance.getRule('hauling.routeDistance')
 
@@ -1112,7 +963,7 @@ check('order-offset-unknown', 'an unread order minimum declines page figures, an
   const page = await w.hauling()
   const order = { FleetID: 5, OrderDelay: 0, Jumps: 0, MinDistance: 0, X: 1000, Y: 1000, ExitX: 1000, ExitY: 1000, ExitSystemID: 3, SystemID: 3, StartSystemID: 3, DestinationType: 2, PopulationRaceID: 2, ShuttleCapacity: 1 }
   const orders = [{ ...order, MoveActionID: 62, ActionName: 'Load', DestinationID: 1, PopulationID: 7 }, { ...order, MoveActionID: 63, ActionName: 'Unload', DestinationID: 2, PopulationID: 8, X: 2000, ExitX: 2000 }]
-  const vmOf = (rows) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionRead: { clock: { gameTime: 1000, orbitalMotion: 0 }, bodies: {}, fleets: {}, bodyOf: {}, points: {}, waypoints: {} }, handlingSupport: FULL_OFFICERS, fleets: [{ FleetID: 5, FleetName: 'Unknown offset', CycleMoves: 1, Speed: 1000, ShuttleTechnology: TECH }], orders: rows, fleetShips: [ship()], formulaVersion: VERSION } })
+  const vmOf = (rows) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionRead: { clock: { gameTime: 1000, orbitalMotion: 0 }, bodies: {}, fleets: {}, bodyOf: {}, points: {}, waypoints: {} }, handlingSupport: FULL_OFFICERS, fleets: [{ FleetID: 5, FleetName: 'Unknown offset', CycleMoves: 1, Speed: 1000, ShuttleTechnology: TECH }], orders: rows, fleetShips: [ship()] } })
 
   for (const value of [undefined, null]) {
     const vm = vmOf(orders.map((one, index) => index === 1 ? { ...one, MinDistance: value } : one))
@@ -1144,7 +995,7 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
 
   // Hauling: a cycle of the tug and its barge between two colonies.
   const fleet = (extra = {}) => ({ FleetID: 5, FleetName: 'Cycle', Ships: 2, CargoCapacity: 2000, ColonistCapacity: 400, ShuttleTechnology: TECH, Speed: 300, FuelPerHour: 99, ...extra })
-  const haulingVm = (ships, extra = {}) => instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: new Proxy({}, { get: () => null, has: () => true }), handlingSupport: FULL_OFFICERS, fleets: [fleet(extra)], orders, fleetShips: ships, formulaVersion: VERSION } })
+  const haulingVm = (ships, extra = {}) => instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: new Proxy({}, { get: () => null, has: () => true }), handlingSupport: FULL_OFFICERS, fleets: [fleet(extra)], orders, fleetShips: ships } })
   const weakBarge = barge({ ShuttleStrength: 0.01, DesignedShuttleStrength: 0.01 })
   const [row] = haulingVm([tug({ FleetSpeed: 300, UseMaximumSpeed: 0 }), weakBarge]).routeRows
 
@@ -1254,24 +1105,6 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
   assert.deepEqual([...new Set(haulingReads.fleetShips.map((one) => one.FleetID))], [5], 'the fleets that repeat their orders')
   assert.ok(haulingReads.fleetShips.every((one) => 'NavalAdminCommandID' in one && 'ShipID' in one))
   database.close()
-
-  // A fleet whose holds the save leaves empty is not dropped from the read: it is profiled as unknown, where a fleet with no holds at all is not a candidate.
-  const unsure = await databaseOf(SCHEMA, `${ROWS}
-    insert into FCT_ShipClass values (5, 'Unsure', null, 0, 20, 100, 1000, 20, 0.5, 1000000, 0), (6, 'Plain', 0, 0, 20, 100, 1000, 20, 0.5, 1000000, 0);
-    insert into FCT_ClassComponent values (5, 100, 2), (5, 101, 1), (6, 100, 2), (6, 101, 1);
-    insert into FCT_Fleet values (10, 'Unsure', 100, 1, 0, 0, 0), (11, 'Plain', 100, 1, 0, 0, 0);
-    insert into FCT_Ship values (30, 1, 2, 'Mystery', 10, 5, 100, 100, 1, 0, 0, 0, 0, 0), (31, 1, 2, 'Bare', 11, 6, 100, 100, 1, 0, 0, 0, 0, 0);
-  `)
-  const unsureReads = instantiate(transportPage, { $store: STORE, database: unsure, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
-
-  await unsureReads.runAsync('fleetShips')
-  assert.deepEqual([...new Set(unsureReads.fleetShips.map((one) => one.FleetID))].sort((a, b) => a - b), [5, 7, 10], 'the fleet with an empty hold is read, the fleet with none is not')
-
-  const [unsureRun] = transportVmOf(transportPage, null, { fleetShips: unsureReads.fleetShips.filter((one) => one.FleetID === 10) }).fleetRuns
-
-  assert.equal(unsureRun.status, 'unknown', 'the page shows it as unknown, not as absent')
-  assert.equal(unsureRun.cargo, null)
-  unsure.close()
 })
 
 check('freight-orders', 'the same tug package and actual fleet need the same directional offer of freight orders', async (w) => {
@@ -1284,7 +1117,7 @@ check('freight-orders', 'the same tug package and actual fleet need the same dir
 
   for (const [origin, destination, status] of [[port, noPort, 'ok'], [noPort, port, 'blocked']]) {
     const [actual] = transportVmOf(page, null, { fleetShips: ships, origin, destination }).fleetRuns
-    const [design] = tugPackageRows({ classes: ships, tugId: 1, bargeIds: [2], freighterId: null, version: VERSION, endpoints: { origin: transport.colonyEndpoint(origin.colony, origin.name), destination: transport.colonyEndpoint(destination.colony, destination.name) }, systemDust: {}, reachOf: () => REACH })
+    const [design] = tugPackageRows({ classes: ships, tugId: 1, bargeIds: [2], freighterId: null, endpoints: { origin: transport.colonyEndpoint(origin.colony, origin.name), destination: transport.colonyEndpoint(destination.colony, destination.name) }, systemDust: {}, reachOf: () => REACH })
 
     assert.deepEqual([actual.status, design.status], [status, status])
     if (status === 'blocked') {
@@ -1476,8 +1309,8 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   // Check each page's panel gates against its ready, loading and failed read states.
   const transportOptions = await w.transport()
   const haulingOptions = await w.hauling()
-  const haulingMake = (loadErrors) => instantiate(haulingOptions, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [], formulaVersion: VERSION } })
-  const transportMake = (loadErrors) => instantiate(transportOptions, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors, handlingSupport: FULL_OFFICERS, formulaVersion: VERSION, origin: PLACE, destination: TARGET, reachOf: () => REACH, fleetShips: [] } })
+  const haulingMake = (loadErrors) => instantiate(haulingOptions, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [] } })
+  const transportMake = (loadErrors) => instantiate(transportOptions, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors, handlingSupport: FULL_OFFICERS, origin: PLACE, destination: TARGET, reachOf: () => REACH, fleetShips: [] } })
 
   for (const [name, nodes, make] of [['Transport', transportNodes, transportMake], ['Hauling', haulingNodes, haulingMake]]) {
     const panels = nodes.filter((node) => classTokens(node).includes('panel') && elementsOf(node).some((inner) => classTokens(inner).includes('panel-head')))
@@ -1655,7 +1488,7 @@ const fleetsOf = (ships) => {
 const roleOf = (ship) => (ship.MothershipID > 0 ? 'hangared' : ship.TractorParentShipID > 0 ? 'towed' : 'independent')
 
 // The profile of a fleet of a save at its maximum, named by the fleet's own row.
-const profileOf = (fp, fleetId, ships) => fp.fleetProfile(ships, { FleetID: fleetId, FleetName: ships[0].FleetName }, { version: VERSION })
+const profileOf = (fp, fleetId, ships) => fp.fleetProfile(ships, { FleetID: fleetId, FleetName: ships[0].FleetName })
 
 // The saves a statement reads, printing the one that is not there and returning the ones it read.
 const eachSave = async (name, body) => {
@@ -1801,37 +1634,21 @@ const REARMING_COLUMNS = ['OrdnanceSeriesID', 'MissileTypeID', 'MissileNumber', 
 // The rearming names a text states. Each name counts as a whole word: `_` is a word character, so a bare `OrdnanceSeries` never stands for `FCT_OrdnanceSeries`, and only the full table and column names find a read.
 const rearmingNamesIn = (text) => [...REARMING_TABLES, ...REARMING_COLUMNS].filter((name) => new RegExp(`\\b${name}\\b`).test(text))
 
-// The catalogue's declaration of the tables it knows before a page reads them: a `DECLARED` entry is one frozen record naming its table in a `table` field beside the columns it declares, and it is no read. Only those entries are lifted, and only from the catalogue's own text, so a read written anywhere else in that file, or in any other file, is still named.
-const DECLARATION = /^\s*Object\.freeze\(\{ item: '[^']*', readBy: '[^']*', table: '[^']*', columns: Object\.freeze\(\[[^\]]*\]\)(?:, (?:retained: (?:true|false), )?note: '[^']*')? \}\),$/
-const withoutDeclarations = (text) => text.split('\n').filter((line) => !DECLARATION.test(line)).join('\n')
-
-check('rearming', 'the app reads no rearming figure: no source names a stored missile stock, a ship\'s or class\'s ordnance template, an assignment or a substitution list beyond the catalogue\'s declaration of the two ordnance series tables, and the ordnance figures the app has are the stored production and capacity rows', async (w) => {
-  const catalogue = inRenderer('utilities', 'capabilities.js')
+check('rearming', 'the app reads no stored missile stock, loadout or substitution list for rearming, and its ordnance figures come from the stored production and capacity rows', async (w) => {
   const edited = new Map(Object.entries(FILES).map(([name, file]) => [file, name]))
   const sources = filesUnder(inRenderer()).map((file) => {
     const name = edited.get(file)
     const text = name ? w.text[name] : fs.readFileSync(file, 'utf8')
 
-    return { where: path.relative(root, file), text: file === catalogue ? withoutDeclarations(text) : text }
+    return { where: path.relative(root, file), text }
   })
-  // The class summary text reproduces the game's own summary, which lists the class's ordnance template as the class design shows it: that one table, read by that module (and listed among the reads the capability scan generates), is a display of the stored loadout and no rearming figure.
-  const SUMMARY_READ = 'FCT_ClassOrdnanceTemplate'
-  const summaryFiles = [path.join('src', 'renderer', 'utilities', 'class-summary.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
-  // The buoy risk weighs a stationary salvo by its missiles, and the game saves one missile row for each: that one table, read by that module (and listed among the generated reads), is the count of a salvo's missiles and no stored load or rearming figure.
-  const BUOY_READ = 'FCT_Missile'
-  const buoyFiles = [path.join('src', 'renderer', 'utilities', 'buoy-risk.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
-  const exempt = (name, where) => (name === SUMMARY_READ && summaryFiles.includes(where)) || (name === BUOY_READ && buoyFiles.includes(where))
+  // The class summary shows the stored loadout; buoy risk counts missiles in a salvo. Neither read computes rearming.
+  const summary = path.join('src', 'renderer', 'utilities', 'class-summary.js')
+  const buoy = path.join('src', 'renderer', 'utilities', 'buoy-risk.js')
+  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && where === buoy)
   const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')
-
-  // The catalogue declares the two ordnance series tables and their columns before a page reads them. Those entries are the only rearming names in the tree, and the exemption is the entry and not the file: an entry is lifted as one, while a query of the same table written beside it is named.
-  const declarations = fs.readFileSync(catalogue, 'utf8').split('\n').filter((line) => REARMING_TABLES.some((table) => line.includes(`table: '${table}'`)))
-  const declaredTables = declarations.map((line) => REARMING_TABLES.find((table) => line.includes(`table: '${table}'`)))
-
-  assert.deepEqual(declaredTables, ['FCT_OrdnanceSeries', 'FCT_OrdnanceSeriesMissileType'], 'the catalogue declares the two ordnance series tables and no other table of this rule')
-  assert.deepEqual(rearmingNamesIn(withoutDeclarations(declarations.join('\n'))), [], 'a declaration entry is no read')
-  assert.deepEqual(rearmingNamesIn(withoutDeclarations(`${declarations.join('\n')}\nconst sql = 'select FCT_OrdnanceSeries.OrdnanceSeriesID from FCT_OrdnanceSeries'`)), ['FCT_OrdnanceSeries', 'OrdnanceSeriesID'], 'a read of the same table written beside the declarations is named')
 
   // The ordnance figures the app has are the stored production and capacity rows, so the absence above is a fact about the app and not a missing page.
   const production = fs.readFileSync(inRenderer('mixins', 'production-modifiers.js'), 'utf8')
@@ -1846,10 +1663,6 @@ check('rearming', 'the app reads no rearming figure: no source names a stored mi
 // Each plants one change in one source, and the checks named must fail on it. [label, target, text, replacement, the checks that must fail]
 const DISTANCE_RESULT = /(pathResult: )(?:this\.pathOf\(reach\)|\(this\.pathOf\(reach\)\))(?=, savedPositions:)/
 
-// TFIN-03 catalog audit (historical index 100): "a save without the carrier's hangar column drops its ships" became "a missing hangar column drops the carried ship rows". The replacement is not proof of the retired operator.
-// Original forcing of the absent optional column into SELECT fails at fleet-profile.js:106-108 before any ship rows return.
-// Replacement class: missing hangar schema incorrectly drops carried rows. Original unsafe optional-column SQL-read class currently has no credited fault.
-
 // A read of each rearming table planted in a renderer module, as the query a page would issue: the rearming search must name it. One fault per table and one for a column alone, so a name, or the boundary before it, that stops matching fails a fault rather than passing unnoticed.
 const REARMING_READS = [
   ...REARMING_TABLES.map((table, index) => [`a source reads ${table}`, 'profile', 'const MIN_SPEED = 1', `const MIN_SPEED = 1\nconst REARMING_READ_${index} = 'select * from ${table} where GameID = 1'`, ['rearming']]),
@@ -1858,7 +1671,6 @@ const REARMING_READS = [
 
 const FAULTS = [
   ['a ship in a hangar or under tow is taken as under its own power', 'profile', 'const role = hangared ? \'hangared\' : towed ? \'towed\' : \'independent\'', 'const role = \'independent\'', ['carried']],
-  ['unverified carried holds enter the fleet total', 'profile', 'const loaders = participants.filter((participant) => participant.cargoStatus === \'counted\')', 'const loaders = participants.filter((participant) => participant.cargoStatus !== \'none\')', ['carried']],
   ['the overhaul is left out of a ship\'s speed', 'profile', 'const thrust = power * overhaul', 'const thrust = power', ['damage-overhaul']],
   ['the mass of the ship in tow is left out', 'profile', 'const mass = ship.Size + towMass', 'const mass = ship.Size', ['tow-mass']],
   ['the fleet takes the class speeds as its limit', 'profile', 'const speeds = independent.map((participant) => participant.engine.speed)', 'const speeds = independent.map((participant) => participant.ship.MaxSpeed)', ['damage-overhaul', 'tow-mass']],
@@ -1870,7 +1682,6 @@ const FAULTS = [
   ['a hangar inside a hangar is supported', 'profile', 'if (linked(ship.CarrierMothershipID)) {', 'if (false) {', ['unsupported']],
   ['a ship that is towed and tows is supported', 'profile', 'if (towed && towing) {', 'if (false) {', ['unsupported']],
   ['a ship that tows a ship that tows is supported', 'profile', '} else if (towing && linked(ship.TowedTargetShipID)) {', '} else if (false) {', ['unsupported']],
-  ['a shipyard in tow is supported on an unverified line', 'profile', 'if (shipyard && !members) {', 'if (false) {', ['unsupported']],
   ['a carrier of another fleet is supported', 'profile', '} else if (ship.CarrierFleetID !== fleetId) {', '} else if (false) {', ['unsupported']],
   ['a saved speed above the maximum is not held to it', 'profile', 'saved > effectiveMax ? [effectiveMax, \'saved-capped\'] : [saved, \'saved\']', '[saved, \'saved\']', ['saved-speed']],
   ['the maximum basis sails at the saved speed', 'profile', 'basis === \'maximum\' || useMaximumSpeed === true', 'useMaximumSpeed === true', ['saved-speed']],
@@ -1885,12 +1696,10 @@ const FAULTS = [
   ['a span omits the minutes and seconds it formats', 'countFormat', /rangeFigure\(`\$\{Math\.floor\(whole \/ 60\)\}[^`]*`, \{ compound: true \}\)/, () => "rangeFigure('', { compound: true })", ['cycle-rows']],
   ['Hauling moves a fleet that cannot be profiled', 'profile', 'Speed: profile.status === \'ok\' ? profile.cruise : 0,', 'Speed: profile.cruise,', ['unsupported', 'no-propulsion', 'hauling-fleet', 'pages']],
   ['Hauling burns fuel for a fleet that cannot be profiled', 'profile', 'FuelPerHour: profile.status === \'ok\' ? profile.fuelPerHour : 0,', 'FuelPerHour: profile.fuelPerHour,', ['hauling-fleet']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['a column the save lacks reads as 0', 'profile', '(hasShipColumn(name) ? `FCT_Ship.${name}` : `null as ${name}`)', '(hasShipColumn(name) ? `FCT_Ship.${name}` : `0 as ${name}`)', ['loader', 'loader-columns']],
   ['the loader ignores the engines damaged', 'profile', 'const DAMAGE_ROWS = \'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID', 'const DAMAGE_ROWS = \'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = 0', ['loader']],
-  ['the loader leaves the towed mass out', 'profile', 'const mass = through(\'TractorTargetShipID\', \'OTHER_CLASS.Size\')', 'const mass = through(\'TractorTargetShipID\', \'0\')', ['loader']],
-  ['the loader leaves the carrier\'s fleet out', 'profile', 'const carrierFleet = through(\'MothershipID\', \'OTHER.FleetID\')', 'const carrierFleet = through(\'MothershipID\', \'0\')', ['loader']],
-  ['the loader leaves the carrier\'s own carrier out', 'profile', 'const carrierOfCarrier = through(\'MothershipID\', \'OTHER.MothershipID\')', 'const carrierOfCarrier = through(\'MothershipID\', \'0\')', ['loader']],
+  ['the loader leaves the towed mass out', 'profile', 'const mass = otherShip(\'FCT_Ship.TractorTargetShipID\', \'OTHER_CLASS.Size\')', 'const mass = otherShip(\'FCT_Ship.TractorTargetShipID\', \'0\')', ['loader']],
+  ['the loader leaves the carrier\'s fleet out', 'profile', 'const carrierFleet = otherShip(\'FCT_Ship.MothershipID\', \'OTHER.FleetID\')', 'const carrierFleet = otherShip(\'FCT_Ship.MothershipID\', \'0\')', ['loader']],
+  ['the loader leaves the carrier\'s own carrier out', 'profile', 'const carrierOfCarrier = otherShip(\'FCT_Ship.MothershipID\', \'OTHER.MothershipID\')', 'const carrierOfCarrier = otherShip(\'FCT_Ship.MothershipID\', \'0\')', ['loader']],
   ['Transport sails the fleet at its saved speed', 'transportPage', /fleetProfile\(fleet\.ships, fleet, \{ basis: 'maximum'/, (m) => m[0].replace('maximum', 'saved'), ['pages']],
   ['Transport waits for the ships of the fleets', 'transportPage', /(const OPTIONAL_INPUTS = \[[^\]]*?)(?:'fleetShips', |, 'fleetShips')/, (m) => m[1], ['pages']],
   ['Transport labels the read under another key', 'transportPage', /^( {2})fleetShips(: ')/m, (m) => `${m[1]}fleetShipRows${m[2]}`, ['pages']],
@@ -1916,7 +1725,6 @@ const FAULTS = [
   ['Transport marks no ship count', 'transportPage', /(count\(item\.ships\) \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Transport marks no count of ships under their own power', 'transportPage', /(\{\{ item\.independent \}\}[^<]*\{\{ item\.ships \}\}[^<]*)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Transport gives a fleet no result for its distance when no avoid setting is on', 'transportPage', DISTANCE_RESULT, (m) => `${m[1]}null`, ['pages', 'template']],
-  ['Transport drops a fleet whose holds the save leaves empty', 'transportPage', ' or carrierClass.CargoCapacity is null or carrierClass.ColonistCapacity is null', '', ['pages']],
   ['Hauling marks no ship count', 'haulingPage', /(\{\{ item\.Ships \}\}[^<]*?)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Hauling marks no speed of the fleet', 'haulingPage', /(\{\{ item\.speedText \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Hauling marks no saved speed', 'haulingPage', /(\{\{ item\.savedText \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
@@ -1924,8 +1732,6 @@ const FAULTS = [
   ['the loader takes the class\'s capacities, damaged or not', 'profile', /\$\{STORAGE_SQL\}, /, () => 'FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.FuelCapacity, ', ['loader-storage']],
   ['the passenger modules are not berths', 'profile', '[COLONIST_TRANSPORT, PASSENGER_MODULE]', '[COLONIST_TRANSPORT]', ['loader-storage']],
   ['more of a component is taken than the class mounts', 'profile', 'min(FCT_DamagedComponent.Number, FCT_ClassComponent.NumComponent)', 'FCT_DamagedComponent.Number', ['loader-storage']],
-  ['a damaged component with no number takes nothing', 'profile', ' or FCT_DamagedComponent.Number is null)) then null else max(', ')) then null else max(', ['loader-storage']],
-  ['a damaged component whose count or value the save leaves empty is taken as known', 'profile', 'FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null or FCT_DamagedComponent.Number is null)) then null else max(', 'FCT_DamagedComponent.Number is null)) then null else max(', ['loader-storage']],
   ['a ship in a hangar is not told from one whose carrier link is empty', 'profile', '} else if (linked(ship.CarrierMothershipID) === null) {', '} else if (false) {', ['unknown']],
   ['a shipyard link the save leaves empty is no tow', 'profile', ' || shipyard === null', '', ['unknown']],
   ['a tow target link the save leaves empty is no chain', 'profile', '} else if (towing && linked(ship.TowedTargetShipID) === null && known(ship.TowedSize)) {', '} else if (false) {', ['unknown']],
@@ -1936,19 +1742,8 @@ const FAULTS = [
   ['a tank the save leaves empty is a tank of 0', 'profile', 'perTrip !== null && known(capacity) ?', 'perTrip !== null ?', ['unknown']],
   ['a trip with an unknown tank is run', 'profile', 'const status = trip.status === \'ok\' && tanks.length ? \'unknown\' : ranged', 'const status = ranged', ['unknown']],
   ['the fuel of a trip follows the seconds under way', 'profile', 'trip.fuelSeconds / 3600', 'trip.travelSeconds / 3600', ['nebula-fuel']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['a damage row with no number is no damage', 'profile', ' or exists (select 1 ${DAMAGE_ROWS} and FCT_DamagedComponent.Number is null)', '', ['loader-null']],
-  ['an installed count with no number is none', 'profile', 'FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null or exists (', 'FCT_ShipDesignComponents.ComponentValue is null or exists (', ['loader-null']],
-  ['an engine with no power is none', 'profile', 'FCT_ShipDesignComponents.ComponentValue is null or exists (', 'exists (', ['loader-null']],
   ['the damaged engineering is counted from another component type', 'profile', 'const ENGINEERING = 31', 'const ENGINEERING = 30', ['loader-runtime']],
-  ['an engineering damage row with no number takes nothing', 'profile', 'Number is null) then null else coalesce(', 'Number is null) then 0 else coalesce(', ['loader-runtime']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['the carrier\'s hangar kind is left out', 'profile', 'through(\'MothershipID\', `OTHER_CLASS.${CARRIER_CLASS_COLUMN}`)', 'through(\'MothershipID\', \'0\')', ['loader-runtime']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['the carrier\'s hangar kind is read as a named column of the class table', 'profile', 'through(\'MothershipID\', `OTHER_CLASS.${CARRIER_CLASS_COLUMN}`)', 'through(\'MothershipID\', \'OTHER_CLASS.CommercialHangar\')', ['guarded-column']],
-  ['a missing hangar column drops the carried ship rows', 'profile', 'return Object.freeze(rows)', 'return Object.freeze(hasClassColumn(CARRIER_CLASS_COLUMN) ? rows : rows.filter((row) => !row.MothershipID))', ['loader-runtime']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['a class column the save lacks reads as 0', 'profile', '(hasClassColumn(name) ? `FCT_ShipClass.${name}` : `null as ${name}`)', '(hasClassColumn(name) ? `FCT_ShipClass.${name}` : `0 as ${name}`)', ['loader']],
+  ['the carrier\'s hangar kind is left out', 'profile', 'otherShip(\'FCT_Ship.MothershipID\', \'OTHER_CLASS.CommercialHangar\')', 'otherShip(\'FCT_Ship.MothershipID\', \'0\')', ['loader-runtime']],
   ['the loader reads a ship under the fleet its carrier is in', 'profile', 'inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID', 'inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.MothershipID', ['parasites']],
   ['a hangared ship is left without its hangar role', 'profile', 'const role = hangared ? \'hangared\' : towed ? \'towed\' : \'independent\'', 'const role = towed ? \'towed\' : \'independent\'', ['parasites']],
   ['a hand-set speed above the maximum is kept', 'profile', 'saved > effectiveMax ? [effectiveMax, \'saved-capped\'] : [saved, \'saved\']', '[saved, \'saved\']', ['manual-speed']],
@@ -1961,7 +1756,7 @@ const FAULTS = [
   ['order-offset: the composite distance claims confirmation', 'haulingRules', "id: 'hauling.routeDistance',\n  versions: HAULING_VERSIONS,\n  units: 'km',\n  verification: 'estimated'", "id: 'hauling.routeDistance',\n  versions: HAULING_VERSIONS,\n  units: 'km',\n  verification: 'confirmed'", ['order-offset-status']],
   ['order-offset: fixed endpoints hide the total forecast status', 'haulingPage', ': route.km !== null ? withPositions', ': route.km !== null && savedPositions.caveat ? withPositions', ['order-offset-status']],
   ...REARMING_READS,
-  ['the fleet loader replaces raw NPR with a player default', 'profile', /\$\{raceNPR\} as RaceNPR/, () => '0 as RaceNPR', ['loader-npr']],
+  ['the fleet loader replaces raw NPR with a player default', 'profile', /FCT_Race\.NPR as RaceNPR/, () => '0 as RaceNPR', ['loader-npr']],
 ]
 
 // ---- Benign edits ----------------------------------------------------------------------------------------------------

@@ -146,7 +146,7 @@ export const readOpenSave = async (database, { GameID }) => {
     const [game] = await database.query(`select FCT_Game.GameTime from FCT_Game where FCT_Game.GameID = ${Number(GameID)}`)
     const [ledger] = await database.query(`select count(FCT_Increments.IncrementID) as n from FCT_Increments where FCT_Increments.GameID = ${Number(GameID)}`)
 
-    return game.length && isKnownNumber(Number(game[0].GameTime)) && ledger.length ? { t: Number(game[0].GameTime), n: Number(ledger[0].n) } : null
+    return game.length && ledger.length ? { t: Number(game[0].GameTime), n: Number(ledger[0].n) } : null
   } catch {
     return null
   }

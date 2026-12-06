@@ -342,7 +342,7 @@ export const projectionResults = (members, years, uncapped = null) => {
   // The body's census is shared by every colony on it, so an unknown term in it is not repeated as each colony's own missing input.
   const census = members.every((member) => finite(member.colony.BodyPopulation)) ? [] : [BODY_CENSUS_MISSING]
   const lacks = members.map((member) => {
-    const own = PROJECTION_COLUMNS.filter((name) => name !== 'BodyPopulation' && !finite(member.colony[name])).map(wordsOf)
+    const own = finite(member.colony.CurrentColonyCost) ? [] : [wordsOf('CurrentColonyCost')]
     const parts = Object.entries(partsOf(member)).filter(([, part]) => !isAvailable(part)).flatMap(([name, part]) => (part.inputs.missing.length ? part.inputs.missing : [name]))
 
     return unique([...own, ...(finite(member.inboundColonists) ? [] : ['colonists on their way']), ...parts])

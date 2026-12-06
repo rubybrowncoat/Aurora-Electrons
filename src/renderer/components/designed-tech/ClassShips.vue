@@ -7,7 +7,7 @@
         <span v-if="item.Docked" class="caption text--secondary ml-1">docked</span>
       </template>
       <template #[`item.hullNumber`]="{ item }">
-        <span class="text-no-wrap" data-hull-number :data-ship-id="item.ShipID">{{ item.hull.status === 'unavailable' ? '—' : hullText(item.hull.value) }}</span><provenance-mark v-if="item.hull.status === 'unavailable'" :result="item.hull" />
+        <span class="text-no-wrap" data-hull-number :data-ship-id="item.ShipID">{{ hullText(item.HullNumber) }}</span>
       </template>
       <template #[`item.FleetName`]="{ item }">
         <span class="text-no-wrap">{{ item.FleetName == null ? '—' : item.FleetName }}</span>
@@ -39,7 +39,7 @@ const HEADERS = [
   { text: 'Assigned mothership', value: 'mothership' },
 ]
 
-// The ships in service of a class (utilities/designed-tech.js `classShip`, with `mapLink` the Galaxy Map link of the fleet's system and `mothership` the assigned mothership's name to sort by): each by the name the game displays, its stored hull number, its fleet and system with a link that centres the map on that system, and its assigned mothership with the mothership's fleet below, a dash for none, unknown with its mark where the save does not store it or the stored mothership is not a ship of the race in service.
+// The ships in service of a class (utilities/designed-tech.js `classShip`, with `mapLink` the Galaxy Map link of the fleet's system and `mothership` the assigned mothership's name to sort by): each by the name the game displays, its stored hull number, its fleet and system with a link that centres the map on that system, and its assigned mothership with the mothership's fleet below, a dash for none, unknown with its mark where the stored mothership is not a ship of the race in service.
 export default {
   name: 'ClassShips',
   components: { PageLink, ProvenanceMark },
