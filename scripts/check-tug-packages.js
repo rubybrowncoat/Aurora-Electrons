@@ -17,7 +17,7 @@ const gated = { km: 1998000, jumps: 2, end: flight(point(3), 999000, jump(point(
 const near = (actual, expected) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, `${actual} should equal ${expected}`)
 
 const main = async () => {
-  const { 'tug-packages': { loadTugClasses, tugPackageRows }, 'hold-packages': { cargoManifest, planManifestTrips }, 'manifest-run': { manifestRuns } } = await loadUtilities(['tug-packages', 'hold-packages', 'manifest-run'])
+  const { 'tug-packages': { loadTugClasses, tugPackageRows }, 'hold-packages': { cargoManifest, planManifestTrips }, 'manifest-run': { manifestRuns, outpostRuns } } = await loadUtilities(['tug-packages', 'hold-packages', 'manifest-run'])
   const args = { classes: [tug, light, heavy, freighter], tugId: 1, bargeIds: [2, 3], freighterId: 4, version: '3.3.x', endpoints, systemDust: {}, reachOf: () => ({ route, pending: false, blockers: [] }) }
   const first = (overrides = {}) => tugPackageRows({ ...args, ...overrides })[0]
   const checks = {
@@ -53,6 +53,33 @@ const main = async () => {
 
       assert.deepEqual([blocked.status, blocked.time, blocked.pointsPerYearPerBP], ['blocked', null, null])
       assert.deepEqual([ranged.status, ranged.time, ranged.pointsPerYearPerBP], ['range', null, null])
+    },
+    'Outpost service is checked before, not after, the station arrives; removing origin service can stop the next trip'() {
+      const request = cargoManifest([{ kind: 'installation', id: 46, quantity: 1 }], [{ id: 46, points: 250000 }])
+      const plans = { whole: planManifestTrips(request, 25000, 'whole'), fractional: planManifestTrips(request, 25000, 'fractional') }
+      const carrier = { ...freighter, CargoHoldPoints: 25000 }
+      const bayless = { ...carrier, ShuttleStrength: 0, CargoShuttleStrength: 0 }
+      const stock = { origin: [{ id: 46, shuttle: 1, amount: 2 }], destination: [{ id: 46, shuttle: 1, amount: 0.75 }], shuttle: 1 }
+      const run = outpostRuns(carrier, plans, args, stock).fractional
+
+      // Three of the ten 0.1-station trips unload before service reaches one. Loading has both bay and colony support throughout.
+      assert.deepEqual([run.status, run.handlingSeconds, run.time], ['ok', 17 * 83333 + 3 * 125000, 17 * 83333 + 3 * 125000 + 19980])
+      const bare = outpostRuns(carrier, plans, { ...args, endpoints: { ...endpoints, destination: { place: 'Asteroid', colony: false, service: false } } }, stock).fractional
+      const noFirst = outpostRuns(bayless, plans, args, stock).fractional
+      const originDrained = outpostRuns(bayless, plans, args, { ...stock, origin: [{ id: 46, shuttle: 1, amount: 1 }], destination: [{ id: 46, shuttle: 1, amount: 1 }] }).fractional
+      const unavailable = outpostRuns(carrier, plans, args, { ...stock, origin: [] }).fractional
+
+      assert.deepEqual([bare, noFirst, originDrained, unavailable].map(({ status, time, fuel }) => [status, time, fuel]), Array.from({ length: 4 }, () => ['blocked', null, null]))
+    },
+    'Unknown station value never drops the repeated trips from a capacity plan'() {
+      const request = cargoManifest([{ kind: 'installation', id: 46, quantity: 1 }], [{ id: 46, points: 250000 }])
+      const carrier = { ...freighter, CargoHoldPoints: 25000 }
+      const plans = { whole: planManifestTrips(request, 25000, 'whole'), fractional: planManifestTrips(request, 25000, 'fractional') }
+      const stock = { origin: [{ id: 46, shuttle: 1, amount: 2 }], destination: [], shuttle: null }
+      const result = outpostRuns(carrier, plans, args, stock).fractional
+
+      // Handling is known for the first 0.1-station trip, not for the remaining nine. A false complete estimate must not time just the first trip.
+      assert.deepEqual([result.status, result.time, result.fuel], ['unknown', null, null])
     },
     'Both typed load orders count toward jump-shock recovery before the next cycle'() {
       const request = cargoManifest([{ kind: 'installation', id: 7, quantity: 1 }, { kind: 'mineral', id: 'Duranium', quantity: 0.5 }], [{ id: 7, name: 'Mine', points: 3 }])

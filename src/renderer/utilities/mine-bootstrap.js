@@ -80,7 +80,7 @@ const derived = (rule, value, { units = '', name, present = [] }) => (isNumber(v
 
 const mineralName = (id) => (MINERALS.find((mineral) => mineral.id === id) || { name: `mineral ${id}` }).name
 
-// What `quantity` of an installation type (`type`: { Name, Cost, CargoPoints, Workers, recipe: { [mineralId]: amount }, eligibility: [text] }) takes: { type, quantity, manned, bp, tonnes, workers, recipe } where bp, tonnes and workers are results (unavailable, naming the missing column, for a null one) and recipe is the minerals the number needs as [{ id, name, tonnes }] (null when the save lacks the recipe). `eligibility` names what the save does not say about whether the race can build the type (empty, or absent, when it does): every result is then unavailable. `manned` is null when the type's workers are not known: the workers result says so and a route never takes the type as automated.
+// Cost, cargo points, workers and mineral recipe for a chosen installation count. Unknown build eligibility leaves the figures unavailable.
 export const mineRequirements = (type, quantity) => {
   const rule = 'mineBootstrap.requirements'
   const unknownEligibility = type.eligibility && type.eligibility.length ? type.eligibility : null
@@ -97,7 +97,7 @@ export const mineRequirements = (type, quantity) => {
     quantity,
     manned: isNumber(type.Workers) ? type.Workers > 0 : null,
     bp: times(type.Cost, `the build cost of ${type.Name}`, 'BP'),
-    tonnes: times(type.CargoPoints, `the cargo points of ${type.Name}`, 't'),
+    cargoPoints: times(type.CargoPoints, `the cargo points of ${type.Name}`, 'cargo points'),
     workers: times(type.Workers, `the workers of ${type.Name}`, 'M workers'),
     recipe: type.recipe && isNumber(quantity) ? Object.entries(type.recipe).filter(([, amount]) => isNumber(amount) && amount > 0).map(([id, amount]) => ({ id: Number(id), name: mineralName(Number(id)), tonnes: amount * quantity })) : null,
   }
@@ -265,13 +265,13 @@ export const builderOptions = ({ requirement, target, builders, jumpPoints }) =>
 export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, version, workers, gaps: readGaps = [], format = plainNumber, classLabel = (name) => name }) => {
   const t = texts(format)
   const route = routeBase('import', 'Import')
-  const missing = [...new Set([requirement.bp, requirement.tonnes, requirement.workers].filter((result) => !isAvailable(result)).flatMap((result) => result.inputs.missing))]
+  const missing = [...new Set([requirement.bp, requirement.cargoPoints, requirement.workers].filter((result) => !isAvailable(result)).flatMap((result) => result.inputs.missing))]
 
   if (missing.length || readGaps.length) {
     return { ...route, missing: [...missing, ...readGaps], limits: ['The import cannot be judged without these inputs.'] }
   }
 
-  const weight = requirement.tonnes.value
+  const weight = requirement.cargoPoints.value
   const need = mineNeeds({ requirement, workers, stock: null, t })
   const { extra } = need
   // The mines' own labour need beyond the colony's free workers; the colony's shortage before they stand is kept apart.
@@ -281,7 +281,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
   const limits = []
   const unread = [...standing]
   const rule = 'mineBootstrap.import'
-  const figures = { tonnes: requirement.tonnes, labour, builder: builder ? { name: builder.colony.PopName, jumps: builder.route ? builder.route.jumps : null, km: builder.route ? builder.route.km : null, buildDays: builder.buildDays } : null }
+  const figures = { cargoPoints: requirement.cargoPoints, labour, builder: builder ? { name: builder.colony.PopName, jumps: builder.route ? builder.route.jumps : null, km: builder.route ? builder.route.km : null, buildDays: builder.buildDays } : null }
   const labourResults = {
     needed: requirement.workers,
     deficitNow: derived(rule, labour.deficitNow, { units: 'M workers', name: 'the colony\'s workers and colony cost', present: ['the workers of the mines', 'the colony\'s worker split'] }),
@@ -341,7 +341,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
   Object.assign(figures, { options, best, freightDeficit: deficit, trips: lifted ? lifted.trips : null, tripDays: best ? best.estimate.tripDays : null, haulDays: best ? best.estimate.classDays : null, totalDays, shortMinerals: gaps.short, results })
 
   if (!options.length) {
-    limits.push(`No freighter: the whole ${t.tonnes(weight)} is a freight deficit.`)
+    limits.push(`No freighter can carry the ${t.figure(weight)} cargo points.`)
   } else if (!best) {
     const why = options[0].estimate.problems.map((problem) => problem.text).join('; ')
 
@@ -365,7 +365,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
     }
 
     if (deficit > 0) {
-      limits.push(`Freight deficit: ${t.tonnes(deficit)} beyond one lift of ${t.tonnes(best.lift)}, so ${best.trips} ${plural(best.trips, 'trip')}.`)
+      limits.push(`A lift holds ${t.figure(best.lift)} cargo points, ${t.figure(deficit)} short of the request. The haul takes ${best.trips} ${plural(best.trips, 'trip')}.`)
     }
   }
 

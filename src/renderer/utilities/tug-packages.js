@@ -114,7 +114,7 @@ const designRoute = (row, ships, { version, endpoints, systemDust, reachOf }) =>
   if (steps.length - flights.length !== route.jumps || flights.some((step) => !known(step.SystemID) || !known(step.km) || step.km < 0) || flights.reduce((km, step) => km + step.km, 0) !== route.km) { return { ...base, note: 'The saved route legs are incomplete.' } }
   const timing = { ...fleetTimingOf(profile.participants, systemDust), steps }
 
-  return { ...base, profile, tripFor: (freightOrders = null) => fleetTrip(profile, route.km, endpoints, { version, colonists: false, timing, support: CLASS_ONLY, freightOrders }) }
+  return { ...base, profile, tripFor: (freightOrders = null, stops = endpoints) => fleetTrip(profile, route.km, stops, { version, colonists: false, timing, support: CLASS_ONLY, freightOrders }) }
 }
 
 export const freighterRoute = (cls, route) => designRoute(emptyRow('freighter', `freighter:${cls.ShipClassID}`, label(cls)), [fresh(cls, 1)], route)

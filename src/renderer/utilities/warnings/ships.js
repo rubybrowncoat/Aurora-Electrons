@@ -45,6 +45,14 @@ const pairCell = (ctx, { left, right, join, stack = false, leftName, rightName, 
 
 // Replacement crew needs strictly more than one million surface and orbital residents. Unknown census bounds never become a claim that no destination exists.
 const REPLACEMENT_LIMIT = 3
+const million = fromString('1')
+
+export const replacementPopulation = (population) => {
+  const total = population && population.totalPopulation
+  const eligible = total ? compare(total.lo, million) > 0 ? true : compare(total.hi, million) <= 0 ? false : null : null
+
+  return { Eligible: eligible, TotalPopulation: total ? toNumber(total.lo) : null, CensusMissing: total ? total.missing : ['the colony\'s surface and orbital population'] }
+}
 
 const replacementText = (ctx, ship, colonies) => {
   const eligible = colonies.filter((colony) => colony.Eligible === true)
@@ -146,14 +154,7 @@ export const checks = checksOf([
           linesByShip[line.ShipID] = [line]
         }
       }
-      const replacements = colonies.map((colony) => {
-        const population = census.get(colony.PopulationID)
-        const total = population && population.totalPopulation
-        const million = fromString('1')
-        const eligible = total ? compare(total.lo, million) > 0 ? true : compare(total.hi, million) <= 0 ? false : null : null
-
-        return { ...colony, Eligible: eligible, TotalPopulation: total ? toNumber(total.lo) : null, CensusMissing: total ? total.missing : ['the colony\'s surface and orbital population'] }
-      })
+      const replacements = colonies.map((colony) => ({ ...colony, ...replacementPopulation(census.get(colony.PopulationID)) }))
 
       return verdictRows(ctx, ships, {
         missing: (ship) => lacking(ship, { CurrentCrew: CREW_ABOARD, ClassCrew: CLASS_CREW }),

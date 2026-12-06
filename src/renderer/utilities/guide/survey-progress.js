@@ -50,6 +50,12 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
         detail: 'A fleet\'s points a day are worked out ship by ship: the rating of its undamaged sensors times 24 hours, its officer factor, its crew morale and the share of its crew aboard. The ships are added up, embarked ones included, and the sum is multiplied by the naval admin Survey share in range and by the game\'s survey speed. The officer factor is the science officer\'s Survey bonus, which applies only while the Science Department is undamaged, times the captain\'s bonus: the full bonus for a ship of 20 hull spaces or less, half of it for a larger one, and 1 with no captain. The game applies a short-crewed ship\'s crew share twice, and the result depends on the order of the ships, so such a fleet\'s rate lies in a range. The game keeps a fleet\'s gravitational rate in memory until the save is reloaded, so the rate shown may not be the game\'s until then.',
         anchor: 'survey-progress.fleets.table',
       },
+      {
+        title: 'Return rules and ship limits',
+        body: 'Expand a fleet to inspect [[ui:Conditional orders]] beside its fuel, maintenance supplies and planned deployment. The first true condition ends the scan, even if its action finds no destination.',
+        detail: 'A standing order chooses survey targets only when the queue is empty. The geological distance limit applies to bodies, not survey locations, system moves or return routes. Copy-on-detach settings do not enable or disable either scan. A return estimate assumes no active diversion; the save does not record one. The route link opens the endpoints for comparison, not a queued order.',
+        anchor: 'survey-progress.fleets.table',
+      },
     ],
     terms: ['survey-progress', 'commander-bonus', 'estimated-output'],
   },

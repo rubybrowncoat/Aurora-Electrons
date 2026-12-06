@@ -27,12 +27,13 @@ const { fixtureSave } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const U = 'src/renderer/utilities/mine-bootstrap.js'
 const D = 'src/renderer/utilities/mine-bootstrap-data.js'
+const G = 'src/renderer/utilities/ground-formations.js'
 const H = 'src/renderer/utilities/haul-plan.js'
 const P = 'src/renderer/pages/colony-outlook.vue'
 const C = 'src/renderer/utilities/capabilities.js'
 const M = 'src/renderer/mixins/production-modifiers.js'
-const FILES = { [U]: 'mine-bootstrap', [D]: 'mine-bootstrap-data', [H]: 'haul-plan' }
-const NAMES = ['mine-bootstrap', 'mine-bootstrap-data', 'colonies', 'production', 'haul-plan', 'provenance', 'minerals']
+const FILES = { [U]: 'mine-bootstrap', [D]: 'mine-bootstrap-data', [G]: 'ground-formations', [H]: 'haul-plan' }
+const NAMES = [...Object.values(FILES), 'colonies', 'production', 'provenance', 'minerals']
 const SAVES = [fixtureSave()]
 const STUBS = {
   dayjs: 'const dayjs = () => ({}); dayjs.extend = () => {}; export default dayjs',
@@ -210,12 +211,12 @@ const pure = (ctx) => {
   })
 
   // ----- what a number of mines takes -----
-  add('requirements: ten manned mines cost 1200 BP, weigh 250000 t, need 0.5 M workers and 1200 t of Corundium', () => {
+  add('requirements: ten manned mines cost 1200 BP, use 250000 cargo points, need 0.5 M workers and 1200 t of Corundium', () => {
     const r = req()
 
     assert.equal(r.manned, true)
     near(r.bp.value, 1200)
-    near(r.tonnes.value, 250000)
+    near(r.cargoPoints.value, 250000)
     near(r.workers.value, 0.5)
     assert.deepEqual(r.recipe, [{ id: 10, name: 'Corundium', tonnes: 1200 }])
     assert.equal(r.bp.status, 'confirmed')
@@ -372,7 +373,7 @@ const pure = (ctx) => {
 
     return true
   })
-  add('import: ten manned mines weigh 250000 t, one lift of the two freighters is 200000 t, so 50000 t is a freight deficit and the haul takes 2 trips', () => {
+  add('import: ten manned mines use 250000 cargo points, the two freighters lift 200000, and the 50000-point gap takes a second trip', () => {
     const route = runImport()
     const best = route.figures.best
 
@@ -380,8 +381,8 @@ const pure = (ctx) => {
     assert.equal(best.trips, 2)
     near(best.lift, 200000)
     near(route.figures.freightDeficit, 50000)
-    near(route.figures.tonnes.value, 250000)
-    assert.equal(route.figures.tonnes.units, 't')
+    near(route.figures.cargoPoints.value, 250000)
+    assert.equal(route.figures.cargoPoints.units, 'cargo points')
     assert.equal(route.status, 'limited')
 
     return true
@@ -742,7 +743,7 @@ const pure = (ctx) => {
     const type = { ...MINE, eligibility: ['fixture:mine-admission'] }
     const requirement = req(type)
 
-    ;[requirement.bp, requirement.tonnes, requirement.workers].forEach((result) => {
+    ;[requirement.bp, requirement.cargoPoints, requirement.workers].forEach((result) => {
       assert.equal(result.status, 'unavailable')
       assert.ok(result.inputs.missing.includes(type.eligibility[0]))
     })
@@ -1189,6 +1190,7 @@ const fixtureDatabase = (without = [], after = []) => new Promise((resolve, reje
 const loaders = (ctx) => {
   const { m } = ctx
   const data = m['mine-bootstrap-data']
+  const { loadConstructionFormations } = m['ground-formations']
   const scope = { GameID: 1, RaceID: 1 }
   const statements = []
   const add = (name, test) => statements.push([name, test])
@@ -1262,7 +1264,7 @@ const loaders = (ctx) => {
     return true
   })
   add('loaders: a formation keeps the fraction of its saved tonnage, which decides if a troop bay holds it', async () => {
-    const { formations } = await data.loadGroundFormations(await fixtureDatabase(), scope)
+    const { formations } = await loadConstructionFormations(await fixtureDatabase(), scope)
     const half = { formation: formations.find((formation) => formation.FormationID === 2), bp: 1 }
     const carry = (bay) => m['mine-bootstrap'].carryFormations([half], { classes: [{ TroopCapacity: bay, Ships: 1 }] })
 
@@ -1304,7 +1306,7 @@ const loaders = (ctx) => {
   })
   add('loaders: the formations of the race carry their own size (whole), headquarters capacity (the largest), rating (null while a class has none), place and parent', async () => {
     const db = await fixtureDatabase()
-    const { formations } = await data.loadGroundFormations(db, scope)
+    const { formations } = await loadConstructionFormations(db, scope)
     const byId = Object.fromEntries(formations.map((formation) => [formation.FormationID, formation]))
 
     assert.deepEqual(formations.map((formation) => formation.FormationID), [1, 2, 3, 4, 5, 6, 8])
@@ -1322,7 +1324,7 @@ const loaders = (ctx) => {
   })
   add('loaders: a commander counts for a ground formation of its own race only, of a ground type; its Production bonus is 1 with no bonus row and unknown with a null value', async () => {
     const db = await fixtureDatabase()
-    const { formations } = await data.loadGroundFormations(db, scope)
+    const { formations } = await loadConstructionFormations(db, scope)
     const byId = Object.fromEntries(formations.map((formation) => [formation.FormationID, formation]))
 
     assert.deepEqual(byId[1].commander, { bonus: 1.2 })
@@ -1336,15 +1338,15 @@ const loaders = (ctx) => {
   })
   add('loaders: with the commander bonus lookup not confirmed every commander\'s bonus is unknown, never 1', async () => {
     const db = await fixtureDatabase()
-    const { formations } = await data.loadGroundFormations(db, { ...scope, blocked: new Set([5]) })
+    const { formations } = await loadConstructionFormations(db, { ...scope, blocked: new Set([5]) })
 
     assert.deepEqual(formations.filter((formation) => formation.commander).map((formation) => formation.commander.bonus), [null, null, null])
 
     return true
   })
   add('loaders: a missing table or column leaves the engineers unavailable, without formation data', async () => {
-    const column = await data.loadGroundFormations(await fixtureDatabase(['FCT_GroundUnitClass.ConstructionRating']), scope)
-    const table = await data.loadGroundFormations(await fixtureDatabase(['FCT_CommanderBonuses']), scope)
+    const column = await loadConstructionFormations(await fixtureDatabase(['FCT_GroundUnitClass.ConstructionRating']), scope)
+    const table = await loadConstructionFormations(await fixtureDatabase(['FCT_CommanderBonuses']), scope)
 
     const { runGround } = fixtures(m)
 
@@ -2082,7 +2084,7 @@ const saveStatements = async (ctx, save) => {
 
       assert.deepEqual(vm.bootstrapRoutes.map((route) => route.id), ['import', 'local', 'ground'])
       vm.bootstrapRoutes.forEach((route) => assert.ok(STATUSES.includes(route.status)))
-      near(routes.import.figures.tonnes.value, type.CargoPoints * 5)
+      near(routes.import.figures.cargoPoints.value, type.CargoPoints * 5)
 
       if (routes.local.figures.days && Number.isFinite(routes.local.figures.days.value)) {
         near(routes.local.figures.days.value, (type.Cost * 5 / routes.local.figures.rate.value) * 365, 1e-9)
@@ -2240,7 +2242,7 @@ const MUTATIONS = [
   { name: 'the share the running projects hold ignored', file: U, find: 'export const idleConstruction = (capacity, usage) => freeCapacity(capacity, usage).free', replace: 'export const idleConstruction = (capacity, usage) => freeCapacity(capacity, undefined).free', fails: ['local', 'ground', 'page'] },
   { name: 'the workers of manned mines left out of the mines\' needs', file: U, find: 'const extra = known ? requirement.workers.value : 0', replace: 'const extra = 0', fails: ['local', 'import'] },
   { name: 'unknown workers of the mines left out of the local build', file: U, find: 'const needs = [requirement.bp, requirement.workers]', replace: 'const needs = [requirement.bp]', fails: ['requirements'] },
-  { name: 'unknown workers of the mines left out of the import', file: U, find: '[requirement.bp, requirement.tonnes, requirement.workers].filter((result) => !isAvailable(result))', replace: '[requirement.bp, requirement.tonnes].filter((result) => !isAvailable(result))', fails: ['requirements'] },
+  { name: 'unknown workers of the mines left out of the import', file: U, find: '[requirement.bp, requirement.cargoPoints, requirement.workers].filter((result) => !isAvailable(result))', replace: '[requirement.bp, requirement.cargoPoints].filter((result) => !isAvailable(result))', fails: ['requirements'] },
   { name: 'every type taken as manned', file: U, find: 'manned: isNumber(type.Workers) ? type.Workers > 0 : null', replace: 'manned: true', fails: ['requirements'] },
   { name: 'a type with no workers value taken as automated', file: U, find: 'manned: isNumber(type.Workers) ? type.Workers > 0 : null', replace: 'manned: !(type.Workers > 0) ? false : true', fails: ['requirements'] },
   { name: 'an automated mine charged workers', file: U, find: 'workers: times(type.Workers,', replace: 'workers: times(Math.max(type.Workers, 0.05),', fails: ['requirements'] },
@@ -2281,15 +2283,15 @@ const MUTATIONS = [
   { name: 'a route with no troop lift called open', file: U, find: 'if (!(troopCapacity.lift > 0)) {', replace: 'if (false) {', fails: ['ground'] },
   { name: 'a route with no idle capacity called open', file: U, find: 'if (rateWith !== null && isAvailable(rateWith) && !(rateWith.value > 0)) {', replace: 'if (false) {', fails: ['ground'] },
   { name: 'the ground route shows the wrong aboard count', file: U, find: '${aboard.length}', replace: '${aboard.length + 1}', fails: ['ground'] },
-  { name: 'the commander bonus lookup not honoured', file: D, find: 'bonus: blocked.has(PRODUCTION_BONUS) ? null : row.Rows === 0', replace: 'bonus: row.Rows === 0', fails: ['loaders'] },
-  { name: 'a null bonus value taken as 1', file: D, find: 'row.Known === 0 ? null : row.BonusValue', replace: 'row.Known === 0 ? 1 : row.BonusValue', fails: ['loaders'] },
-  { name: 'a commander with no bonus row taken as unknown', file: D, find: 'row.Rows === 0 ? 1 :', replace: 'row.Rows === 0 ? null :', fails: ['loaders'] },
-  { name: 'a naval commander counted for a formation', file: D, find: ' and FCT_Commander.CommanderType in (${GROUND_COMMANDER_TYPES})', replace: '', fails: ['loaders'] },
-  { name: 'a commander of a population counted for a formation', file: D, find: 'FCT_Commander.CommandType = ${FORMATION_COMMAND}', replace: 'FCT_Commander.CommandType >= 0', fails: ['loaders'] },
-  { name: 'another race\'s commander counted', file: D, find: ' and FCT_Commander.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
-  { name: 'the headquarters capacity summed, not the largest', file: D, find: 'Math.max(best, item.HQCapacity)', replace: 'best + item.HQCapacity', fails: ['loaders'] },
-  { name: 'a null rating taken as 0', file: D, find: 'rows.some((row) => read(row) === null || read(row) === undefined || row.Units === null || row.Units === undefined) ? null :', replace: '', fails: ['loaders'] },
-  { name: 'a missing ground table or column taken as a complete read', file: D, find: 'return { gaps: missing, formations: [] }', replace: 'return { gaps: [], formations: [] }', fails: ['loaders'] },
+  { name: 'the commander bonus lookup not honoured', file: G, find: 'bonus: blocked.has(PRODUCTION_BONUS) ? null : row.Rows === 0', replace: 'bonus: row.Rows === 0', fails: ['loaders'] },
+  { name: 'a null bonus value taken as 1', file: G, find: 'row.Known === 0 ? null : row.BonusValue', replace: 'row.Known === 0 ? 1 : row.BonusValue', fails: ['loaders'] },
+  { name: 'a commander with no bonus row taken as unknown', file: G, find: 'row.Rows === 0 ? 1 :', replace: 'row.Rows === 0 ? null :', fails: ['loaders'] },
+  { name: 'a naval commander counted for a formation', file: G, find: ' and FCT_Commander.CommanderType in (${GROUND_COMMANDER_TYPES})', replace: '', fails: ['loaders'] },
+  { name: 'a commander of a population counted for a formation', file: G, find: 'FCT_Commander.CommandType = ${GROUND_POST}', replace: 'FCT_Commander.CommandType >= 0', fails: ['loaders'] },
+  { name: 'another race\'s commander counted', file: G, find: ' and FCT_Commander.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
+  { name: 'the headquarters capacity summed, not the largest', file: G, find: 'Math.max(formation.hq, row.HQCapacity)', replace: 'formation.hq + row.HQCapacity', fails: ['loaders'] },
+  { name: 'a null rating taken as 0', file: G, find: 'rating === null || formation.rating === null ? null : formation.rating + rating', replace: 'formation.rating + rating', fails: ['loaders'] },
+  { name: 'a missing ground table or column taken as a complete read', file: G, find: 'return { gaps: missing.map(fieldWords), formations: [] }', replace: 'return { gaps: [], formations: [] }', fails: ['loaders'] },
   { name: 'a technology of another race counted', file: D, find: ' and FCT_RaceTech.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
   { name: 'a civilian installation offered', file: D, find: 'blocks: isSet(row.CivilianInstallation)', replace: 'blocks: false', fails: ['loaders'] },
   { name: 'an installation that cannot be built offered', file: D, find: 'blocks: isSet(row.NoBuild)', replace: 'blocks: false', fails: ['loaders'] },
@@ -2301,9 +2303,9 @@ const MUTATIONS = [
   { name: 'the pause flag not read', file: D, find: '${projects.has(\'Pause\') ? \'FCT_IndustrialProjects.Pause\' : \'null\'} as Paused', replace: 'null as Paused', fails: ['loaders'] },
   { name: 'a class that cannot move counted as a freighter', file: D, find: 'and FCT_ShipClass.MaxSpeed > 1 group by', replace: 'and FCT_ShipClass.MaxSpeed >= 0 group by', fails: ['loaders'] },
   { name: 'a class with no cargo space counted as a freighter', file: D, find: 'and FCT_ShipClass.CargoCapacity > 0 and', replace: 'and FCT_ShipClass.CargoCapacity >= 0 and', fails: ['loaders'] },
-  { name: 'the troop lift taken as the largest class', file: D, find: 'classes.reduce((total, item) => total + item.TroopCapacity * item.Ships, 0)', replace: 'classes.reduce((total, item) => Math.max(total, item.TroopCapacity), 0)', fails: ['loaders'] },
+  { name: 'the troop lift taken as the largest class', file: G, find: 'lift += item.TroopCapacity * item.Ships', replace: 'lift = Math.max(lift, item.TroopCapacity)', fails: ['loaders'] },
   { name: 'a race with no shuttle technology given one', file: D, find: 'row && row.CargoShuttleLoadModifier > 0 ? row.CargoShuttleLoadModifier : null', replace: 'row ? row.CargoShuttleLoadModifier : null', fails: ['loaders'] },
-  { name: 'a ground read of a save without a troop column given a lift', file: D, find: 'if (!shipClass.has(\'TroopCapacity\')) {', replace: 'if (false) {', fails: ['loaders'] },
+  { name: 'a ground read of a save without a troop column given a lift', file: G, find: 'return null\n  }\n\n  const [classes]', replace: 'return { lift: 0, ships: 0, classes: [] }\n  }\n\n  const [classes]', fails: ['loaders'] },
   { name: 'every read made before a colony is picked', file: P, find: 'if (!this.bootstrapPicked || !this.database || !this.GameID || !this.RaceID) {\n          return NO_BOOTSTRAP_SOURCES', replace: 'if (!this.database || !this.GameID || !this.RaceID) {\n          return NO_BOOTSTRAP_SOURCES', fails: ['page'] },
   { name: 'the formula version read before a colony is picked', file: P, find: 'if (!this.bootstrapPicked || !this.database) {\n          return null', replace: 'if (!this.database) {\n          return null', fails: ['page'] },
   { name: 'the reads made again for every colony picked', file: P, find: 'if (!this.bootstrapPicked || !this.database || !this.GameID || !this.RaceID) {', replace: 'if (!this.bootstrapColonyId || !this.database || !this.GameID || !this.RaceID) {', fails: ['page'] },
@@ -2398,7 +2400,7 @@ const MUTATIONS = [
   { name: 'the total time left out of an import that stops before the haul', file: U, find: 'totalDays: derived(rule, null, { units: \'days\', name }), ', replace: '', fails: ['results', 'page'] },
   { name: 'the freight left out of an import that stops before the haul', file: U, find: 'freight: derived(rule, null, { units: \'trips\', name }), labour: labourResults })', replace: 'labour: labourResults })', fails: ['results'] },
   { name: 'the freight of an import held for unknown inputs not worked out', file: U, find: 'freight: derived(rule, lifted.trips,', replace: 'freight: derived(rule, null,', fails: ['results'] },
-  { name: 'the saved fraction of a formation\'s tonnage dropped by the loader', file: D, find: 'ownSize: size, hq,', replace: 'ownSize: size === null ? null : Math.floor(size), hq,', fails: ['loaders'] },
+  { name: 'the saved fraction of a formation\'s tonnage dropped by the loader', file: G, find: 'formation.ownSize + mass', replace: 'Math.floor(formation.ownSize + mass)', fails: ['loaders'] },
   { name: 'the headquarters load counting the fraction of a formation\'s tonnage', file: U, find: 'Math.floor(formation.ownSize) + parts', replace: 'formation.ownSize + parts', fails: ['ground-command'] },
   { name: 'a bay with a null count or strength counted as no bay', file: D, find: '(FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null)', replace: '(1 = 0)', fails: ['loaders'] },
   { name: 'a class with no bay row left unknown', file: D, find: 'then null else coalesce((select sum(FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue) ${BAYS}), 0) end', replace: 'then null else (select sum(FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue) ${BAYS}) end', fails: ['loaders'] },
@@ -2420,7 +2422,7 @@ const TEXTS = {}
 const textOf = (file) => (TEXTS[file] = TEXTS[file] || fs.readFileSync(path.join(root, file), 'utf8'))
 
 const sourcesOf = (mutant) => {
-  const sources = Object.fromEntries([U, D, H, P, C, M].map((file) => [file, textOf(file)]))
+  const sources = Object.fromEntries([...Object.keys(FILES), P, C, M].map((file) => [file, textOf(file)]))
 
   if (mutant) {
     sources[mutant.file] = patched(mutant.file, sources[mutant.file], mutant.find, mutant.replace)
@@ -2439,7 +2441,7 @@ const buildersOf = (keys) => BUILDER_NAMES.filter((name) => keys.some((key) => b
 const loadsPage = (keys) => keys.some((key) => key.startsWith('save-')) || buildersOf(keys).includes('page')
 
 const contextOf = async (sources, page = true, mutant = null) => {
-  const utilitySources = Object.fromEntries([U, D, H].filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
+  const utilitySources = Object.fromEntries(Object.keys(FILES).filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
   const m = await loadUtilities(NAMES, { stubs: STUBS, sources: utilitySources })
   const ctx = { m, pageText: sources[P], capabilitiesText: sources[C], mutant: mutant ? mutant.id : null }
 

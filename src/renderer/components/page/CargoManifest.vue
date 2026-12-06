@@ -1,12 +1,37 @@
 <template>
   <div class="manifest px-4 py-3">
-    <div class="manifest-controls">
+    <v-switch v-guide-anchor="'information.cargo-manifest.outpost'" :input-value="outpost" label="Mine outpost kit" dense hide-details class="mt-0 mb-3" @change="$emit('update:outpost', Boolean($event))" />
+    <template v-if="outpost">
+      <div class="manifest-controls">
+        <v-text-field :value="kit.mines" label="Automated mines" type="number" min="0" step="1" dense outlined hide-details @input="changeKit('mines', $event)" />
+        <v-text-field :value="kit.drivers" label="Mass drivers" type="number" min="0" step="1" dense outlined hide-details @input="changeKit('drivers', $event)" />
+        <v-checkbox :input-value="kit.station" label="Include one cargo shuttle station" dense hide-details class="mt-0" @change="changeKit('station', Boolean($event))" />
+      </div>
+      <div class="manifest-controls mt-2">
+        <v-autocomplete :value="siteId" :items="outpostSites" item-text="name" item-value="id" label="Surveyed outpost site" placeholder="Use the To colony" no-data-text="No matching site without a colony" :loading="sitesLoading" dense outlined hide-details clearable @change="$emit('update:siteId', $event == null ? null : $event)" />
+        <span class="caption text--secondary">Destination: {{ destinationName || 'Select a colony or an outpost site' }}</span>
+      </div>
+      <div v-if="sitesError" class="caption warning--text mt-2">Surveyed sites could not be read: {{ sitesError }} <v-btn x-small text @click="$emit('retry-sites')">Retry</v-btn></div>
+      <div v-else-if="siteId !== null && !sitesLoading && !outpostSites.some((site) => site.id === siteId)" class="caption warning--text mt-2">This site is no longer listed. Select its colony if one has been founded.</div>
+      <div v-if="stockError" class="caption warning--text mt-2">Installation stock could not be read: {{ stockError }} <v-btn x-small text @click="$emit('retry-stock')">Retry</v-btn></div>
+      <div v-else-if="stockLoading" class="caption text--secondary mt-2">Reading installation stock.</div>
+      <div v-if="manifest.status === 'unknown'" class="caption warning--text mt-2">Enter whole counts for mines and mass drivers. Cargo points must be known for each installation.</div>
+      <v-simple-table dense class="mt-3 manifest-table">
+        <thead><tr><th scope="col">Installation</th><th scope="col">Requested</th><th scope="col">At origin</th><th scope="col">Short at origin</th><th scope="col">Points per unit</th><th scope="col">Payload points</th></tr></thead>
+        <tbody>
+          <tr v-for="(line, i) in manifest.lines" :key="line.id">
+            <th scope="row" class="text-start">{{ cargoName(line) }}</th><td>{{ figure(line.quantity) }}</td><td>{{ figure(stock[i] && stock[i].available) }}</td><td :class="{ 'warning--text': stock[i] && stock[i].short > 0 }">{{ figure(stock[i] && stock[i].short) }}</td><td>{{ figure(line.unitPoints) }}</td><td>{{ figure(line.points) }}</td>
+          </tr>
+        </tbody>
+      </v-simple-table>
+    </template>
+    <div v-else class="manifest-controls">
       <v-select v-model="kind" :items="kinds" label="Cargo type" dense outlined hide-details @change="pick = null" />
       <v-autocomplete v-if="kind === 'installation'" v-model="pick" :items="installations" item-text="name" item-value="id" label="Installation" no-data-text="No matching installations" dense outlined hide-details clearable />
       <v-select v-else v-model="pick" :items="minerals" item-text="name" item-value="name" label="Mineral" dense outlined hide-details clearable />
       <v-btn small outlined :disabled="pick == null" @click="add">Add cargo</v-btn>
     </div>
-    <v-simple-table v-if="entries.length" dense class="mt-3 manifest-table">
+    <v-simple-table v-if="!outpost && entries.length" dense class="mt-3 manifest-table">
       <thead><tr><th scope="col">Cargo</th><th scope="col">Quantity</th><th scope="col">Whole installations</th><th scope="col">Fractional remainder</th><th scope="col">Points per unit</th><th scope="col">Payload points</th><th scope="col">Edit</th></tr></thead>
       <tbody>
         <tr v-for="(row, i) in entries" :key="keys[i]">
@@ -31,9 +56,10 @@
     <div v-else class="body-2">No researched cargo holds available.</div>
 
     <h3 class="subtitle-1 mt-5">Saved hull on this run</h3>
-    <div class="manifest-controls my-2"><v-autocomplete :value="classId" :items="classes" :item-text="classLabel" item-value="ShipClassID" label="Saved class" no-data-text="No matching class with cargo capacity" dense outlined hide-details clearable @change="$emit('update:classId', $event == null ? null : $event)" /><page-link v-if="selected" :to="classLink" :name="classLabel(selected)" /></div>
+    <div class="manifest-controls my-2"><v-autocomplete :value="classId" :items="classes" :item-text="classChoice" item-value="ShipClassID" label="Saved class" no-data-text="No matching class with cargo capacity" dense outlined hide-details clearable @change="$emit('update:classId', $event == null ? null : $event)" /><page-link v-if="selected" :to="classLink" :name="classLabel(selected)" /></div>
     <template v-if="selected">
       <div class="body-2 mb-2">Hold capacity: {{ figure(selected.CargoHoldPoints) }} cargo points per trip. Full hull build cost: {{ count(selected.Cost, 2) }} BP.</div>
+      <div v-if="outpost" class="caption text--secondary mb-2">Loads below show what one hull can carry, before checking colony service and current stock. They do not reserve installations.</div>
       <v-simple-table dense class="comparison">
         <thead><tr><th scope="col">Shipment</th><th v-for="policy in policies" :key="policy.key" scope="col">{{ policy.label }}</th></tr></thead>
         <tbody>
@@ -84,6 +110,16 @@ export default {
     classId: { type: Number, default: null },
     plans: { type: Object, required: true },
     runs: { type: Object, required: true },
+    outpost: { type: Boolean, default: false },
+    kit: { type: Object, required: true },
+    siteId: { type: Number, default: null },
+    outpostSites: { type: Array, required: true },
+    destinationName: { type: String, default: '' },
+    stock: { type: Array, required: true },
+    sitesLoading: { type: Boolean, default: false },
+    sitesError: { type: String, default: null },
+    stockLoading: { type: Boolean, default: false },
+    stockError: { type: String, default: null },
   },
   data: () => ({
     kind: 'installation',
@@ -116,6 +152,8 @@ export default {
   },
   methods: {
     classLabel(cls) { return cls.label || cls.ClassName },
+    classChoice(cls) { return this.outpost ? `${this.classLabel(cls)} · ${Number.isFinite(cls.CargoHoldPoints) ? `${this.figure(cls.CargoHoldPoints)} cargo points` : 'Hold capacity unknown'}` : this.classLabel(cls) },
+    changeKit(key, value) { this.$emit('update:kit', { ...this.kit, [key]: value }) },
     typeName(kind) { return kind === 'mineral' ? 'Mineral' : 'Installation' },
     cargoName(row) { return row.name || (row.kind === 'mineral' ? row.id : this.installationNames.get(row.id)) || `${this.typeName(row.kind)} ${row.id}` },
     figure(value) { return separatedNumber(value, this.separator) },

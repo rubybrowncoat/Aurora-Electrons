@@ -70,9 +70,15 @@ export const INFORMATION_TOPICS = admitTopics('information', [
     cards: [
       {
         title: 'Hold packages and saved-hull delivery',
-        body: 'List the installations and minerals in loading order. One tonne of minerals takes two cargo points. Installation weights come from the save. Each hold package fits repeats of one researched component on the same hull; the cost covers the holds alone.',
-        detail: 'The whole-installation plan leaves any fraction uncarried. Fractional loading can split one installation across trips. The saved hull uses the selected route with a return on every trip, starting each trip with full tanks. Handling includes an order for each load and separate unloading for installations and minerals. Estimates assume stock at the origin and ignore officers and time to refuel.',
+        body: 'List the installations and minerals in loading order. One tonne of minerals takes two cargo points. The cargo points of each installation come from the save. Each hold package fits repeats of one researched component on the same hull; the cost covers the holds alone.',
+        detail: 'The whole-installation plan leaves any fraction uncarried. Fractional loading can split one installation across trips. The saved hull uses the selected route with a return on every trip, starting each trip with full tanks. Handling includes an order for each load and separate unloading for installations and minerals. Estimates ignore officers and time to refuel. Ordinary manifests assume the requested cargo is available.',
         anchor: 'information.cargo-manifest.calculator',
+      },
+      {
+        title: 'Mine outpost kit',
+        body: 'Set the numbers of automated mines and mass drivers, and include a cargo shuttle station if needed. The origin’s saved inventory is compared with the kit. Pick a surveyed site to check a first delivery before a colony stands there, or use the colony in [[ui:To]].',
+        detail: 'Cargo cannot be unloaded until a colony exists. At a colony, the shipment still needs cargo handling support before it unloads. A station in the hold does not serve the shipment carrying it. A kit uses one hull of the saved class, regardless of the fleets selected above.',
+        anchor: 'information.cargo-manifest.outpost',
       },
     ],
     terms: ['round-trip', 'ton', 'fuel-litres', 'estimated-output'],
@@ -105,6 +111,7 @@ export const INFORMATION_ANCHORS = freezeContent({
   'information.fleets.table': { component: 'pages/information.vue', reason: 'Shown once fleet ship data loads cleanly.' },
   'information.tug-packages.comparison': { component: 'pages/information.vue', reason: 'Shown once the ship designs load.' },
   'information.cargo-manifest.calculator': { component: 'pages/information.vue', reason: 'Shown after the installations and researched holds load.' },
+  'information.cargo-manifest.outpost': { component: 'components/page/CargoManifest.vue', reason: 'Shown after the installations and researched holds load.' },
   'information.orders.search': { component: 'pages/information.vue', reason: 'Shown when civilian shipping lines are active in the game.' },
   'information.orders.table': { component: 'pages/information.vue', reason: 'Shown when civilian shipping lines are active in the game.' },
 })

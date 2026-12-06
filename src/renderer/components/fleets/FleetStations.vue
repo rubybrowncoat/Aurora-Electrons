@@ -129,7 +129,7 @@
               </section>
 
               <section class="fleet-stations__region" data-station-orders>
-                <div class="fleet-stations__title">Saved orders: what the game will do</div>
+                <div class="fleet-stations__title">Saved move queue</div>
                 <div v-if="!item.orders.list.length" class="text--secondary" data-station-no-orders>No move order is saved for this fleet.</div>
                 <ol v-else class="fleet-stations__orders">
                   <li v-for="order in item.orders.list" :key="order.id" :data-station-order-arrived="order.arrived === true ? 'arrived' : 'under way'">{{ order.text || 'An order with no description' }}<span v-if="order.arrived"> (arrived; any work at the destination may still be running)</span></li>
@@ -139,6 +139,7 @@
                 <div v-else-if="item.orders.destination === 'unknown'" class="caption" :data-station-heads="item.orders.destination">The destination of the last saved order is not fully recorded, so it is not known whether it names the station.</div>
               </section>
             </div>
+            <fleet-order-decision :key="`${gameId}-${raceId}-${item.key}`" ref="orderDecision" :database="database" :game-id="gameId" :race-id="raceId" :fleet-id="item.fleet.id" :queue-length="item.orders.list.length" />
 
             <div v-if="checklistFor(item).length" class="fleet-stations__checklist" data-station-checklist>
               <div class="fleet-stations__title">To set in the game</div>
@@ -146,6 +147,7 @@
                 <li v-for="step in checklistFor(item)" :key="step.key + (step.role || '')" :data-station-step="step.key">{{ stepText(step) }}</li>
               </ol>
               <div class="caption text--secondary">These are steps for the player to take in the game: this panel gives no order and writes nothing to the save.</div>
+              <v-btn x-small text color="primary" @click="$refs.orderDecision.$el.focus()">Review saved order policy</v-btn>
             </div>
           </td>
         </template>
@@ -240,6 +242,7 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import PageSection from '../page/PageSection.vue'
 import { failureWords } from '../../utilities/provenance'
 import { NOTE_LENGTH, checklistOf, confirmTarget, deleteStation, loadStationBodies, rebaseStation, saveStation, stationChoices } from '../../utilities/fleet-stations'
+import FleetOrderDecision from './FleetOrderDecision.vue'
 
 const ROLE_WORDS = { fleet: 'Fleet', station: 'Station', base: 'Supply base' }
 
@@ -252,7 +255,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, fleetPick: 
 // The intended station and supply base of each fleet as local notes (utilities/fleet-stations.js), with the fleet's location and its saved orders beside them as three separate regions. `view` is what the host's `stationView` gives; the reads behind it are the host's, each with its own loading, failure and Retry.
 export default {
   name: 'FleetStations',
-  components: { HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, UiProse },
+  components: { FleetOrderDecision, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, UiProse },
   props: {
     // The reads' state `{ loading, failed, error }`, and what they gave once in (null until then).
     state: {

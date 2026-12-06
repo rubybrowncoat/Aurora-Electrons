@@ -893,7 +893,7 @@ const MUTANTS = [
   ['an orphan parent is made a root', 'parent = { id: raw, state: \'orphan\' }', 'parent = { id: null, state: \'none\' }', ['orphan', 'roots', 'parents', 'problems']],
   ['loops are not looked for', 'const cycles = findCycles(parentOf).map(', 'const cycles = [].map(', ['cycle', 'partition', 'roots']],
   ['a loop is not cut', 'const cut = new Set(cycles.map((cycle) => cycle.cutAt))', 'const cut = new Set()', ['partition', 'roots', 'cycle']],
-  ['mass ignores units', 'value += item.units * per', 'value += per', ['mass', 'trace', 'tree']],
+  ['mass ignores units', 'value += contribution', 'value += per', ['mass', 'trace', 'tree']],
   ['a formation with no elements weighs 0', 'const noElements = () => ({ value: null,', 'const noElements = () => ({ value: 0,', ['unknown', 'mass', 'trace']],
   ['a missing class weighs 0', /(?<=else if \(!cls\) \{\s*)unknown\.push\(\{ elementId: item\.id, classId: item\.classId, reason: [^\r\n]+ \}\)/, 'value += 0', ['unknown', 'mass', 'trace']],
   ['unknown units weigh 0', 'units: isCount(row.Units) ? row.Units : null', 'units: isCount(row.Units) ? row.Units : 0', ['unknown', 'units', 'problems']],

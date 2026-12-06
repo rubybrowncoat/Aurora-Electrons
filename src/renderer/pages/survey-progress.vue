@@ -88,7 +88,7 @@
             </span>
           </div>
           <section-guide topic="survey-progress.fleets" />
-          <v-data-table v-guide-anchor="'survey-progress.fleets.table'" :headers="fleetHeaders" :items="fleetRows" item-key="FleetID" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" disable-pagination hide-default-footer>
+          <v-data-table v-guide-anchor="'survey-progress.fleets.table'" :headers="fleetHeaders" :items="fleetRows" item-key="FleetID" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" show-expand single-expand disable-pagination hide-default-footer>
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.FleetName }}<page-link class="ml-1" :to="linkTo.routes({ from: place.fleet(item.FleetID) })" :name="item.FleetName" /></div>
@@ -111,6 +111,20 @@
                 {{ item.activity.label }}
               </span>
               <div v-if="item.activity.note" class="caption text--secondary">{{ item.activity.note }}</div>
+            </template>
+            <template #[`item.policy`]="{ item }">
+              <span v-if="!item.audit">Policy unknown</span>
+              <span v-else-if="item.audit.shadows.length">Rule {{ item.audit.shadows[0].row.Priority }} never runs. Earlier rule {{ item.audit.shadows[0].earlier.Priority }}: {{ item.audit.shadows[0].earlier.orderLabel }}.</span>
+              <span v-else>{{ item.audit.refuel === 'stored' ? 'Refuel rule stored' : item.audit.refuel === 'absent' ? 'No conditional refuel rule' : 'Refuel rule unknown' }}</span>
+            </template>
+            <template #[`item.data-table-expand`]="{ item, expand, isExpanded }">
+              <v-btn icon small :aria-expanded="isExpanded ? 'true' : 'false'" :aria-label="`Fallback policy for ${item.FleetName}`" @click.stop="expand(!isExpanded)"><v-icon small>{{ isExpanded ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon></v-btn>
+            </template>
+            <template #expanded-item="{ headers, item }">
+              <td :colspan="headers.length">
+                <survey-policy v-if="policy" :key="`${GameID}:${RaceID}:${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="item.queueLength" :version="formulaVersion" :policy="policy" />
+                <div v-else class="py-2">The saved order lists are unavailable.</div>
+              </td>
             </template>
           </v-data-table>
         </v-card>
@@ -429,6 +443,7 @@ import { chartTheme, withAlpha } from '../components/charts/theme'
 import { activeAppearance } from '../utilities/appearance'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
+import SurveyPolicy from '../components/exploration/SurveyPolicy.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -451,15 +466,16 @@ import { loadNavalAdmins } from '../utilities/naval-admins'
 import { failureWords, fieldList, fieldWords, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 import { bodyPointsSql, fleetSurveyRate, groundCommandMultipliers, groundSurveyRate, loadGroundCommand, loadSurveyShips, surveyShipSql } from '../utilities/survey'
 import { surveyDays } from '../utilities/survey-eta'
+import { decodeOrderPolicy, loadOrderPolicy } from '../utilities/order-explainer'
+import { surveyDecision, surveyStanding } from '../utilities/survey-policy'
 import { formationRows, remoteOnlyView, REMOTE_DEFINITION, ROLE_OPTIONS, rolesView, rowTotals, selectRows } from '../utilities/remote-formations'
-import { loadGroundFormations } from '../utilities/ground-formations'
+import { loadGroundFormations, loadTroopBays } from '../utilities/ground-formations'
 import { organisationLines } from '../utilities/ground-organisation'
 import { durationText, bytesText } from '../utilities/history'
 import { gameDateText } from '../utilities/history-milestones'
 import { observationEstimate, observedKinds, readObservations, readOpenSave, saveObservationChoice } from '../utilities/observations'
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE, observationRows, observationText, readObservationRecord, recordNote } from '../utilities/observation-view'
 import { BASES, basisView, carryParts, compareFormation, gapOf, identityText, noComparisonText, obsolescenceText, templateParts } from '../utilities/formation-composition'
-import { loadBootstrapFreight } from '../utilities/mine-bootstrap-data'
 import { candidatesOf, candidateText, colonyGeoTeams, colonyXenoTeams, constructBodies, deploymentTotals, liftText, loadConstructSites, loadRuinSites, rolesView as deployRolesView, ROLE_CHOICES, ruinTargets, selectDeployments, specialistRows, STATE_CHOICES, statesView as deployStatesView, targetRows, geoTargets } from '../utilities/specialist-deployments'
 import { loadFormulaVersion } from '../utilities/capabilities'
 import { constructBonus } from '../utilities/map-features'
@@ -473,7 +489,7 @@ const INPUT_LABELS = {
   links: 'the jump points',
   ships: 'the survey ships',
   orders: 'fleet orders',
-  standingOrders: 'standing orders',
+  policy: 'standing and conditional orders',
   groundSurveys: 'ground surveys',
   formations: 'the ground formations',
   groundCommanders: 'the ground survey commanders',
@@ -502,7 +518,7 @@ const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['I
 
 export default {
   name: 'SurveyProgressPage',
-  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
+  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SystemMap },
   mixins: [
     capabilityGates,
     countFormat,
@@ -602,6 +618,8 @@ export default {
         const { bonus: admin, unknown: adminGap } = navalAdminChain(navalAdmins, fleet.SystemID, fleet.NavalAdminCommandID)
         const geo = this.surveyBlocked ? this.withheldRate('survey.geoRate') : fleetSurveyRate(ships, 'geo', { speed, admin, adminGap, version })
         const grav = this.surveyBlocked ? this.withheldRate('survey.gravRate') : fleetSurveyRate(ships, 'grav', { speed, admin, adminGap, version })
+        const orders = this.orders.filter((order) => order.FleetID === fleet.FleetID)
+        const decoded = decodeOrderPolicy(this.policy, fleet.FleetID, { queueLength: orders.length })
 
         return {
           ...fleet,
@@ -610,7 +628,9 @@ export default {
           grav,
           geoRate: valueOrNull(geo),
           gravRate: valueOrNull(grav),
-          activity: this.activity(fleet),
+          audit: decoded.shape === 'rules' ? surveyDecision(decoded) : null,
+          queueLength: orders.length,
+          activity: this.activity(orders, decoded),
         }
       }).sort((a, b) => a.FleetName.localeCompare(b.FleetName))
     },
@@ -1060,6 +1080,8 @@ export default {
         { text: 'Geological pts / day', value: 'geoRate', align: 'end' },
         { text: 'Gravitational pts / day', value: 'gravRate', align: 'end' },
         { text: 'Doing', value: 'activity', sortable: false },
+        { text: 'Fallback policy', value: 'policy', sortable: false },
+        { text: '', value: 'data-table-expand', sortable: false },
       ]
     },
 
@@ -1390,15 +1412,16 @@ export default {
       return true
     },
 
-    activity(fleet) {
-      const orders = this.orders.filter((order) => order.FleetID === fleet.FleetID)
-      const standing = this.standingOrders.filter((order) => order.FleetID === fleet.FleetID).map((order) => order.Description)
+    activity(orders, decoded) {
+      const standing = (decoded.standing || []).filter((row) => surveyStanding.has(row.StandingOrderID)).map((row) => row.orderLabel || `Order #${row.StandingOrderID}`)
 
       // The current order (lowest MoveOrder) decides; a survey order further down is still to come.
       if (orders.length && SURVEY_ORDERS.has(orders[0].MoveActionID)) {
         return { label: 'Surveying', note: orders[0].Description, icon: 'mdi-radar', color: 'success' }
       } else if (orders.length) {
         return { label: 'Under way', note: orders[0].Description, icon: 'mdi-arrow-right-bold', color: '' }
+      } else if (decoded.shape !== 'rules') {
+        return { label: 'No queued orders', note: 'Standing orders unknown', icon: 'mdi-help-circle-outline', color: '' }
       } else if (standing.length) {
         return { label: 'Standing orders', note: standing.join(', '), icon: 'mdi-autorenew', color: '' }
       }
@@ -1510,15 +1533,14 @@ export default {
       }),
       default: [],
     },
-    standingOrders: {
-      get: tracked('standingOrders', async function () {
-        if (!this.database || !this.GameID || !this.RaceID) {
-          return []
-        }
-
-        return await this.database.query(`select FCT_FleetStandingOrder.FleetID, DIM_StandingOrders.Description from FCT_FleetStandingOrder inner join DIM_StandingOrders on DIM_StandingOrders.OrderID = FCT_FleetStandingOrder.StandingOrderID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_FleetStandingOrder.FleetID where FCT_Fleet.GameID = ${this.GameID} and FCT_Fleet.RaceID = ${this.RaceID} and (DIM_StandingOrders.Description like 'SV:%' or DIM_StandingOrders.Description like '%survey%') order by FCT_FleetStandingOrder.FleetID, FCT_FleetStandingOrder.Priority`).then(([items]) => items)
+    policy: {
+      get: tracked('policy', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) { return null }
+        const report = this.$store.getters['capabilities/report']('/survey-progress')
+        if (report?.degraded.some((entry) => entry.key === 'policy')) { return null }
+        return Object.freeze(await loadOrderPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
-      default: [],
+      default: null,
     },
     // Geologically surveyed bodies with ground-survey potential left, with the race's colony there (progress in GroundGeoSurvey) and its geosurvey formations' points a day.
     groundSurveys: {
@@ -1597,14 +1619,14 @@ export default {
       }),
       default: null,
     },
-    // The race's troop ships by class (`loadBootstrapFreight`), whose bays the formations are carried in: { troops: { classes } } or { troops: null } when the save does not give them.
+    // The ships and troop-bay capacity of each class (`loadTroopBays`), or null when the save does not give them.
     troopBays: {
       get: tracked('troopBays', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return { troops: null }
         }
 
-        const { troops } = await loadBootstrapFreight(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        const troops = await loadTroopBays(this.database, { GameID: this.GameID, RaceID: this.RaceID })
 
         return Object.freeze({ troops })
       }),

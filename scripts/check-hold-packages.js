@@ -15,7 +15,7 @@ const check = (name, body) => {
 }
 
 const run = async () => {
-  const { 'hold-packages': { cargoManifest, holdPackages, planManifestTrips } } = await loadUtilities(['hold-packages'])
+  const { 'hold-packages': { cargoManifest, holdPackages, planManifestTrips }, 'outpost-kit': { outpostEntries, outpostInventory } } = await loadUtilities(['hold-packages', 'outpost-kit'])
   const definitions = [{ id: 1, name: 'Mine', points: 25000 }, { id: 2, name: 'Cargo Shuttle Station', points: 250000 }]
   const installation = (id, quantity) => ({ kind: 'installation', id, quantity })
   const mineral = (id, quantity) => ({ kind: 'mineral', id, quantity })
@@ -40,6 +40,18 @@ const run = async () => {
     assert.deepEqual(mines.map((row) => row.unused), [0, 0, 0, 0, 100000])
     assert.deepEqual(stations.map((row) => row.count), [5000, 500, 50, 10, 2])
     assert.deepEqual(stations.map((row) => row.unused), [0, 0, 0, 0, 0])
+  })
+
+  check('outpost kit reconciles installation stock, cargo points and a hold smaller than one unit', () => {
+    const request = cargoManifest(outpostEntries({ mines: '4', drivers: '2', station: true }), [{ id: 12, points: 25000 }, { id: 24, points: 25000 }, { id: 46, points: 250000 }])
+    assert.deepEqual([request.points, request.lines.map(({ points }) => points)], [400000, [100000, 50000, 250000]])
+    assert.deepEqual(outpostInventory(request, [{ id: 12, amount: 3.5 }, { id: 46, amount: null }]), [{ available: 3.5, short: 0.5 }, { available: 0, short: 2 }, { available: null, short: null }])
+    const whole = planManifestTrips(request, 10000, 'whole')
+    const fractional = planManifestTrips(request, 10000, 'fractional')
+
+    assert.deepEqual([whole.status, whole.trips, whole.lines.map(({ left }) => left)], ['blocked', 0, [4, 2, 1]])
+    assert.deepEqual([fractional.status, fractional.trips, fractional.points], ['ok', 40, 400000])
+    assert.deepEqual(fractional.groups[0].loads.map(({ quantity }) => quantity), [0.4])
   })
 
   check('a mine and 1,000 tonnes of mineral fit one pooled six-hold package', () => {

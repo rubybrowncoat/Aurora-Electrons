@@ -36,6 +36,7 @@ const inRenderer = (...parts) => path.join(root, 'src', 'renderer', ...parts)
 
 const FILES = {
   signatures: inRenderer('utilities', 'route-signatures.js'),
+  fuel: inRenderer('utilities', 'order-fuel.js'),
   audit: inRenderer('utilities', 'route-audit.js'),
   queues: inRenderer('utilities', 'route-queues.js'),
   desires: inRenderer('utilities', 'route-desires.js'),
@@ -46,7 +47,7 @@ const FILES = {
   desireMixin: inRenderer('mixins', 'route-desires.js'),
   history: inRenderer('pages', 'history.vue'),
 }
-const UTILITY_NAMES = { signatures: 'route-signatures', audit: 'route-audit', queues: 'route-queues', desires: 'route-desires', cargo: 'hauling' }
+const UTILITY_NAMES = { signatures: 'route-signatures', fuel: 'order-fuel', audit: 'route-audit', queues: 'route-queues', desires: 'route-desires', cargo: 'hauling' }
 const NAMES = ['route-signatures', 'route-audit', 'route-queues', 'route-desires', 'hauling', 'scenario-records', 'provenance', 'history-milestones', 'economy-notes']
 
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
@@ -1159,8 +1160,8 @@ const MUTATIONS = [
   { name: 'the conditional rows are keyed in the order they were read', file: S, find: 'const sorted = [...rows].sort((a, b) => a.Priority - b.Priority || a.ConditionID - b.ConditionID)', to: 'const sorted = [...rows]', fails: ['conditions'] },
   { name: 'a fleet that ignores its conditional orders keeps their key', file: S, find: "const key = ignored ? '' :", to: 'const key =', fails: ['conditions'] },
   { name: 'the standing orders are part of the key', file: S, find: 'hashText(`${signature.key}\\n${conditional.key}`)', to: 'hashText(`${signature.key}\\n${conditional.key}${standing}`)', fails: ['conditions'] },
-  { name: 'a fuel condition at its share is armed', file: S, find: 'known.some((share) => share <= atMost)', to: 'known.some((share) => share < atMost)', fails: ['conditions'] },
-  { name: 'a condition of anything but fuel is armed', file: S, find: "if (atMost === undefined && conditionId !== FUEL_FULL) {\n    return 'unresolvable'", to: "if (atMost === undefined && conditionId !== FUEL_FULL) {\n    return 'armed'", fails: ['conditions'] },
+  { name: 'a fuel condition at its share is armed', file: 'fuel', find: 'fuel <= capacity * FUEL_PERCENT[id] / 100', to: 'fuel < capacity * FUEL_PERCENT[id] / 100', fails: ['conditions'] },
+  { name: 'a condition of anything but fuel is armed', file: S, find: "if (FUEL_PERCENT[conditionId] === undefined) {\n    return 'unresolvable'", to: "if (FUEL_PERCENT[conditionId] === undefined) {\n    return 'armed'", fails: ['conditions'] },
   { name: 'a condition that is true now is called armed', file: S, find: "return met ? 'true-now' :", to: "return met ? 'armed' :", fails: ['conditions'] },
   { name: 'a closed queue is a route', file: S, find: "const shape = cycling ? (!queue.length ? 'empty' : problem ? 'untraceable' : 'route') :", to: "const shape = true ? (!queue.length ? 'empty' : problem ? 'untraceable' : 'route') :", fails: ['shapes', 'audit'] },
   { name: 'a queue that repeats a fixed number of times is closed', file: S, find: "signature.repeats > 1 ? 'finite-repeat' : 'closed'", to: "'closed'", fails: ['shapes', 'audit'] },

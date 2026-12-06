@@ -171,6 +171,7 @@
                 <div v-else class="caption text--secondary mt-2" data-cargo-unsettled>{{ item.cargo.unmodelled || cargoUnsettled }}</div>
                 <fleet-profile :participants="item.participantRows" :speeds="item.speeds" :reasons="[]" :conditions="item.profileNotes" class="mt-2" />
                 <div v-if="item.cargo.holdShare > 0 && item.cargo.holdShare < 1" class="caption text--secondary mt-2" data-hold-share>The amounts set on its mineral orders fill {{ count(item.cargo.holdShare * 100) }}% of the hold (a tonne of mineral takes two tonnes of cargo space): {{ item.tripText }} a trip.</div>
+                <fleet-order-decision :key="`${GameID}-${RaceID}-${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="(ordersByFleet[item.FleetID] || []).length" :profile="item.profile" :route-link="item.routesLink" />
               </td>
             </template>
           </v-data-table>
@@ -223,6 +224,7 @@ import { mapGetters } from 'vuex'
 import classLabels from '../mixins/ship-class-label'
 
 import FleetProfile from '../components/page/FleetProfile.vue'
+import FleetOrderDecision from '../components/fleets/FleetOrderDecision.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
@@ -340,7 +342,7 @@ const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !or
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
+  components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
   mixins: [
     classLabels,
     avoidRoutes,

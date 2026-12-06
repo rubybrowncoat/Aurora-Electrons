@@ -299,8 +299,8 @@ const noFlight = (missing, state = 'no-endpoint') => ({ state, km: null, au: nul
 
 const timeOf = (flight) => (isAvailable(flight.results.time) ? ofRule({ rule: 'deficitSites.route', value: flight.results.time.value, inputs: { present: flight.results.time.inputs.present }, units: 'days', assumptions: flight.results.time.assumptions }) : unavailable({ rule: 'deficitSites.route', missing: flight.results.time.inputs.missing, present: flight.results.time.inputs.present, units: 'days', assumptions: flight.results.time.assumptions }))
 
-// The mineral one trip takes, from the cargo hold in tonnes (`cargo`, null when none is entered).
-const loadResult = (cargo) => (cargo === null ? unavailable({ rule: 'deficitSites.load', missing: ['a cargo hold (none entered)'], units: 't' }) : ofRule({ rule: 'deficitSites.load', value: cargo / CARGO_PER_MINERAL, inputs: { present: ['the cargo hold entered or taken from a ship class'] }, units: 't', assumptions: [`each tonne of mineral takes ${CARGO_PER_MINERAL} tonnes of hold`] }))
+// Mineral tonnes a trip can carry, from the hold's cargo points (null when not entered).
+const loadResult = (cargo) => (cargo === null ? unavailable({ rule: 'deficitSites.load', missing: ['a cargo hold (none entered)'], units: 't' }) : ofRule({ rule: 'deficitSites.load', value: cargo / CARGO_PER_MINERAL, inputs: { present: ['the cargo hold entered or taken from a ship class'] }, units: 't', assumptions: [`each tonne of mineral takes ${CARGO_PER_MINERAL} cargo points`] }))
 
 const standing = (rule, text, units) => ofRule({ rule, value: 0, inputs: { present: [text] }, units })
 
@@ -377,7 +377,7 @@ const firstLoadOf = ({ extraction, load, site }) => {
   return combine({ rule, parts: { extraction, load, forecast }, compute: (values) => yearsToDig(site, values.extraction, values.load) * DAYS_PER_YEAR, units: 'days' })
 }
 
-// The deployment of mines at a site that has none, as a result of 'deficitSites.deployment': the build over `build` (a days result) and the carry of the mines from the builder in as many trips as the carrier's cargo hold (`cargo`, hold tonnes) needs for the mines' cargo points. `builder` { colony, rate } or null, `requirement` what `mineRequirements` gives or null, `flight(from, to)` one flight of the carrier. A colony of the race is taken as standing on the body unless the save says none does.
+// Time to build and carry the mines, treating the hold and the mines' sizes as cargo points. A new colony is a prerequisite, not part of this estimate.
 const deploymentOf = ({ here, builder, build, requirement, cargo, flight, foundingNeeded }) => {
   const rule = 'deficitSites.deployment'
   const assumptions = foundingNeeded ? ['a colony must be founded on the body first, and its founding is not counted'] : []
@@ -391,13 +391,13 @@ const deploymentOf = ({ here, builder, build, requirement, cargo, flight, foundi
   if (samePlace(builder.colony, here)) {
     carry = standing(rule, 'the builder colony stands on the body', 'days')
   } else {
-    const tonnes = requirement ? requirement.tonnes : null
-    const missing = [...(tonnes ? (isAvailable(tonnes) ? [] : tonnes.inputs.missing) : ['the cargo points of the mines']), ...(cargo ? [] : ['a cargo hold (none entered)'])]
+    const points = requirement?.cargoPoints
+    const missing = [...(points ? (isAvailable(points) ? [] : points.inputs.missing) : ['the cargo points of the mines']), ...(cargo ? [] : ['a cargo hold (none entered)'])]
 
     if (missing.length) {
       carry = unavailable({ rule, missing, units: 'days' })
     } else {
-      const trips = Math.ceil(tonnes.value / cargo)
+      const trips = Math.ceil(points.value / cargo)
       const parts = { there: timeOf(flight(builder.colony, here)), ...(trips > 1 ? { back: timeOf(flight(here, builder.colony)) } : {}) }
 
       carry = combine({ rule, parts, compute: (values) => values.there * trips + (trips > 1 ? values.back * (trips - 1) : 0), units: 'days' })
@@ -409,7 +409,7 @@ const deploymentOf = ({ here, builder, build, requirement, cargo, flight, foundi
 
 const defaultName = (site) => `Body ${site.SystemBodyID}`
 
-// The shortlist for one mineral. `candidates`: `candidatesOf`'s sites; `mined`: `minedBodies`' map (empty when no supply is read); `destination`: the colony to deliver to, { PopulationID, PopName, SystemID, Xcor, Ycor }, or null; `builder`: { colony, rate (the colony's idle construction BP/yr as a result) } or null; `type`: a mine type of `loadDeploymentSources`, or null; `count`: mines, a whole number or null; `basis`: { speed, drive, lagrange, cargo } of the representative carrier, `cargo` the hold in tonnes (a blank speed or cargo is null, never 0; a drive that is not 'drive' or 'gates' is not known and leaves every route unknown); `sources`: `loadDeploymentSources`' value; `nameOf(site)` names a body.
+// The shortlist for one mineral. `basis` gives the representative carrier's `speed`, `drive`, `lagrange` and `cargo` in points; blank speed or cargo is unknown. `sources` comes from `loadDeploymentSources`, and `nameOf(site)` names the body.
 // Each row: { key, SystemBodyID, name, state ('delivering', 'worked' or 'new'), amount, accessibility, distance, deployment, extraction, firstLoad, out, back, roundTrip, depletion, firstDelivery, delivered, exhausts (true when the deposit holds less than one load), notes } with the figures as provenance results and `rank` (the place among the ranked, else null) and `order` (the place in the whole list). The ranked come first by first delivery; then the sites whose deposit holds less than a load; then those with no known arrival.
 export const rankSites = ({ candidates, mined = new Map(), destination = null, builder = null, type = null, count = null, basis, sources, nameOf = defaultName }) => {
   const chosen = { speed: normaliseSpeed(basis.speed), drive: basis.drive, lagrange: basis.lagrange }

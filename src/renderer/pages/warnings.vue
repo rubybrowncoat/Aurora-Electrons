@@ -97,6 +97,12 @@
                           <help-tooltip v-if="!row.unevaluated" :prose="section.mutedIds.has(row.id) ? 'Unmute this warning' : 'Mute this warning'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.mutedIds.has(row.id) ? 'Unmute' : 'Mute'} ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="toggleRowMuted(section.check.key, row.id)"><v-icon small>{{ section.mutedIds.has(row.id) ? 'mdi-eye-outline' : 'mdi-eye-off-outline' }}</v-icon></v-btn></template></help-tooltip>
                           <help-tooltip v-if="section.snoozedIds.has(row.id)" :prose="snoozeOf(section, row).scope === 'check' ? 'Cancel the snooze of the whole check' : 'Cancel this snooze'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="snoozeOf(section, row).scope === 'check' ? `Cancel the snooze of the whole ${checkLabel(section.check)} check` : `Cancel the snooze of ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="cancelSnooze(snoozeOf(section, row))"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn></template></help-tooltip>
                           <help-tooltip v-else-if="!row.unevaluated && !section.mutedIds.has(row.id)" prose="Snooze this warning"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Snooze ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="openSnooze(section.check, row)"><v-icon small>mdi-bell-sleep-outline</v-icon></v-btn></template></help-tooltip>
+                          <help-tooltip v-if="section.check.key === 'undermanned-ships'" :prose="`Plan crew recovery for ${cellText(row, section.check.columns[0])}`"><template #activator="{ on, attrs }"><v-btn v-guide-anchor="'warnings.group.recovery'" icon x-small :aria-label="`Plan crew recovery for ${cellText(row, section.check.columns[0])}`" v-bind="attrs" :aria-expanded="expandedRecovery === row.id ? 'true' : 'false'" :aria-controls="expandedRecovery === row.id ? `recovery-${row.id}` : undefined" v-on="on" @click="toggleCrewRecovery(row.id)"><v-icon small>mdi-lifebuoy</v-icon></v-btn></template></help-tooltip>
+                        </td>
+                      </tr>
+                      <tr v-if="section.check.key === 'undermanned-ships' && expandedRecovery === row.id" :id="`recovery-${row.id}`" :key="`recovery-${row.id}`">
+                        <td :colspan="section.check.columns.length + 1">
+                          <crew-recovery :key="`${GameID}:${RaceID}:${row.id}`" :ship-id="Number(row.id.slice(5))" />
                         </td>
                       </tr>
                     </template>
@@ -176,6 +182,7 @@ import { mapGetters, mapState } from 'vuex'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
+import CrewRecovery from '../components/page/CrewRecovery.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -235,7 +242,7 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 }]))
 
 export default {
-  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, CrewRecovery },
   mixins: [
     countFormat,
     classLabels,
@@ -281,6 +288,7 @@ export default {
       checkFilter: null,
 
       expanded: {},
+      expandedRecovery: null,
       previewRows: PREVIEW_ROWS,
       checkCount: CHECKS.length,
     }
@@ -1013,6 +1021,9 @@ export default {
 
     toggleExpanded(key) {
       this.$set(this.expanded, key, !this.expanded[key])
+    },
+    toggleCrewRecovery(id) {
+      this.expandedRecovery = this.expandedRecovery === id ? null : id
     },
 
     // The rows a section lists, up to the preview unless expanded, with the rows that could not be evaluated after them under a separator.

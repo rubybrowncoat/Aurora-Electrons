@@ -549,11 +549,76 @@ const mutationChecks = async () => {
   }
 }
 
+const forwardRepair = ({ repairWork, repairSite }) => {
+  const place = { SystemID: 1, Xcor: 202, Ycor: -5 }
+  const ship = { ...place, ShipID: 7, Size: 20, Commercial: 0, HasTask: 0, NPR: 0 }
+  const yard = { id: 8, type: 3, shipBased: true, populationId: 2, capacity: 1000, slipways: 1, tasks: 0, Xcor: 0, Ycor: 0 }
+  const parent = { ...place, FleetID: 9, AssignedPopulationID: 2, MothershipID: 0, TractorParentShipID: 0 }
+  const colony = { ...place, Xcor: 202.5, Population: 0, MspPopulated: { value: true } }
+  const fleet = { following: false, orders: 0, anchor: 0, lastMoveTime: 10 }
+  const facts = { clock: { gameTime: 10 }, fleets: { 9: fleet } }
+  const site = (overrides = {}) => repairSite({ yard, parent, ship, facts, occupiedFleets: new Set(), colony, routes: null, version: '3.3.x', ...overrides })
+  const exact = site()
+  check('repair: a 1,000 t ship fits at its mobile yard and the Ark-inclusive gate, not the zero surface population, admits work', exact.status === 'confirmed' && exact.gap === 0 && exact.site.Xcor === 202 && exact.site.Ycor === -5)
+  check('repair: two 1,000 t yards cannot take a 1,001 t ship, even together', [yard, { ...yard, id: 10 }].every((y) => { const row = site({ yard: y, ship: { ...ship, Size: 20.02 } }); return row.status === 'blocked' && near(row.gap, 1) }))
+  check('repair: an occupied slipway is not a displacement shortfall', site({ yard: { ...yard, tasks: 1 } }).fit.state === 'busy' && site({ yard: { ...yard, tasks: 1 } }).gap === 0)
+  check('repair: no population blocks execution without erasing a fit, and an unread census never grants service', site({ colony: { ...colony, MspPopulated: { value: false } } }).status === 'blocked' && site({ colony: { ...colony, MspPopulated: { value: false } } }).fit.state === 'capable' && site({ colony: { ...colony, MspPopulated: null } }).status === 'unknown')
+  check('repair: an unsighted system or a missing provider never falls back to the assigned colony', site({ parent: { ...parent, SystemID: null } }).site === null && site({ parent: null }).site === null && site({ parent: null }).status !== 'confirmed')
+  check('repair: unassigned, reassigned, carried and towed platforms never confirm service', [{ AssignedPopulationID: 0 }, { AssignedPopulationID: 3 }, { MothershipID: 7 }, { TractorParentShipID: 8 }].every((change) => site({ parent: { ...parent, ...change } }).status !== 'confirmed'))
+  check('repair: orders, anchors, another yard task in the provider fleet and unread position facts prevent confirmation', [{ orders: 1 }, { anchor: 8 }].every((change) => site({ facts: { ...facts, fleets: { 9: { ...fleet, ...change } } } }).status === 'conditional') && site({ occupiedFleets: new Set([9]) }).status === 'conditional' && site({ facts: null }).status === 'unknown')
+  check('repair: one coordinate unit from the colony is not local; the same coordinates in another system do not qualify', [{ Xcor: colony.Xcor + 1 }, { SystemID: 2 }].every((change) => site({ ship: { ...ship, ...change } }).status !== 'confirmed'))
+  check('repair: a ship in a task cannot enter another, and a lost route blocks a remote yard', site({ ship: { ...ship, HasTask: 1 } }).status === 'blocked' && site({ ship: { ...ship, SystemID: 2 }, routes: { toPlace: () => null } }).status === 'blocked')
+  const work = repairWork([{ Cost: 6, Number: 3, Duranium: 4 }], { Cost: 10, ComponentValue: 4, Duranium: 8 }, 2)
+  check('repair: three damaged copies and two armour cells cost 23 BP but only 4 t Duranium, not 8 t', work.bp === 23 && work.minerals.Duranium === 4 && work.minerals.Sorium === null)
+  check('repair: unread armour damage leaves the bill unknown; zero cells require no armour inputs', repairWork([], null, null).bp === null && repairWork([], null, 0).bp === 0)
+}
+
+const repairSelection = async ({ loadRepairSites, loadRepairStocks, loadRepairWork }) => {
+  const raw = new sqlite3.Database(':memory:')
+  const metals = MINERALS.join(', ')
+  const schema = `
+    create table FCT_Shipyard (GameID, RaceID, ShipyardID, ShipyardName, ParentShipID, PopulationID, SYType, Slipways, Capacity, BuildClassID, TaskType);
+    create table FCT_ShipyardTask (GameID, RaceID, TaskID, ShipyardID, ShipID, PopulationID, TaskTypeID, ClassID, RefitID, UnitName, TotalBP, CompletedBP, Paused);
+    create table FCT_Population (GameID, RaceID, PopulationID, PopName, ${metals});
+    create table FCT_Ship (GameID, RaceID, ShipID, ShipName, ShipClassID, FleetID, Destroyed, MothershipID, TractorParentShipID);
+    create table FCT_Fleet (GameID, RaceID, FleetID, FleetName, SystemID, Xcor, Ycor, ShippingLine, AvoidDanger, AvoidAlienSystems, AssignedPopulationID);
+    create table FCT_RaceSysSurvey (GameID, RaceID, SystemID, Name);
+    create table FCT_Race (GameID, RaceID, NPR);
+    create table FCT_ShipClass (GameID, RaceID, ShipClassID, ClassName, Size, Commercial);
+    create table FCT_DamagedComponent (GameID, ShipID, Number, ComponentID);
+    create table FCT_ArmourDamage (GameID, ShipID, Damage);
+    create table FCT_ClassComponent (GameID, ClassID, ComponentID);
+    create table FCT_ShipDesignComponents (GameID, SDComponentID, ComponentTypeID, ComponentValue, Cost, ${metals});
+    insert into FCT_Ship (GameID,RaceID,ShipID,ShipName,ShipClassID,Destroyed) values (1,1,1,'A',1,0),(1,1,2,'B',1,0),(1,1,3,'C',1,0),(1,2,4,'D',1,0),(2,1,5,'E',1,0),(1,1,6,'F',1,1);
+    insert into FCT_ArmourDamage values (1,1,2),(1,4,1),(2,5,1),(1,6,1);
+    insert into FCT_DamagedComponent values (1,2,3,7),(1,2,2,8);
+    insert into FCT_ClassComponent values (1,1,9);
+    insert into FCT_ShipDesignComponents (GameID,SDComponentID,ComponentTypeID,ComponentValue,Cost,Duranium) values (0,7,3,1,4,2),(1,8,2,1,3,8),(1,9,11,4,20,6);
+    insert into FCT_Population (GameID,RaceID,PopulationID,PopName,Duranium) values (1,1,10,'Depot',12);
+    insert into FCT_ShipyardTask (GameID,RaceID,ShipID,PopulationID,TaskTypeID,Paused) values (1,1,1,10,1,0),(1,1,0,10,3,0),(1,1,0,10,0,1);
+  `
+  try {
+    await new Promise((resolve, reject) => raw.exec(schema, (error) => error ? reject(error) : resolve()))
+    const database = { query: rawQuery(raw) }
+    const ids = { GameID: 1, RaceID: 1 }
+    const sites = await loadRepairSites(database, ids)
+    const stocks = await loadRepairStocks(database, ids)
+    const bills = await Promise.all(sites.ships.map((ship) => loadRepairWork(database, { ...ids, ClassID: ship.ShipClassID, ShipID: ship.ShipID })))
+    check('repair selector: armour-only and component-only ships appear once, including a busy ship but not healthy, destroyed, foreign or other-game ships', sites.ships.map((ship) => ship.ShipID).join(',') === '1,2' && sites.ships[0].HasTask === 1 && sites.ships[1].HasTask === 0)
+    check('repair stock: one active repair shares the 12 t stock; neither a paused build nor a scrap reserves minerals', stocks.get(10).Active === 1 && stocks.get(10).Duranium === 12)
+    check('repair bill: 2 armour cells cost half a plate and 1.5 t; 3 + 2 damaged components cost 18 BP and 5 t', bills[0].bp === 10 && bills[0].minerals.Duranium === 1.5 && bills[1].bp === 18 && bills[1].minerals.Duranium === 5)
+  } finally {
+    raw.close()
+  }
+}
+
 const main = async () => {
   const saves = parseArguments(process.argv.slice(2))
-  const utilities = await loadUtilities(['refits', 'provenance', 'capabilities'])
+  const utilities = await loadUtilities(['refits', 'provenance', 'capabilities', 'forward-repair'])
 
   worked(utilities.refits, utilities.provenance)
+  forwardRepair(utilities['forward-repair'])
+  await repairSelection(utilities['forward-repair'])
   await loaderChecks(utilities.refits)
 
   for (const [index, save] of saves.entries()) {

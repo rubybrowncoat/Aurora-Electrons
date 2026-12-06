@@ -37,7 +37,7 @@
             <v-autocomplete :value="pickedClass" :items="classItems" item-text="text" item-value="id" label="Take from a ship class" :hint="classItems.length ? 'Its top speed, jump drive and cargo' : 'The race has no ship that moves'" persistent-hint :disabled="!classItems.length" dense outlined @change="takeClass" />
           </v-col>
           <v-col cols="12" sm="6" md="3">
-            <v-text-field :value="cargo" type="number" min="0" label="Cargo hold (t)" :hint="cargoHint" persistent-hint dense outlined @change="setCargo" />
+            <v-text-field :value="cargo" type="number" min="0" label="Cargo hold (points)" :hint="cargoHint" persistent-hint dense outlined @change="setCargo" />
           </v-col>
           <v-col cols="12" sm="6" md="3">
             <v-btn-toggle :value="drive" dense @change="setDrive">
@@ -63,6 +63,7 @@
             <v-chip x-small label class="text-no-wrap" :color="item.view.color || undefined"><v-icon x-small left>{{ item.view.icon }}</v-icon>{{ item.view.label }}</v-chip>
             <v-chip v-if="item.exhausts" x-small label color="warning" class="text-no-wrap ml-1">Holds less than one load</v-chip>
             <div v-for="text in item.notes" :key="text" class="caption text--secondary">{{ text }}</div>
+            <page-link v-if="item.outpost" :to="item.outpost" :name="`Plan outpost kit for ${item.name}`" />
             <div v-if="item.gaps.length" class="caption warning--text">Not known: {{ item.gaps.join('; ') }}</div>
           </div>
         </template>
@@ -83,6 +84,7 @@
 import classLabels from '../../mixins/ship-class-label'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
+import PageLink from '../page/PageLink.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import PageSection from '../page/PageSection.vue'
@@ -91,6 +93,7 @@ import persistedView, { tableView } from '../../mixins/persisted-view'
 import { systemBodyName } from '../../utilities/aurora'
 import { DEFAULT_BASIS, DRIVES, DRIVE_IDS, TRANSIT_STATE_TEXT, driveOfClass, normaliseSpeed } from '../../utilities/colony-transit'
 import { CARGO_PER_MINERAL, candidatesOf, minedBodies, normaliseCount, rankSites } from '../../utilities/deficit-sites'
+import { linkTo, place } from '../../utilities/deep-links'
 import { sortNullLast } from '../../utilities/production'
 import { isAvailable, valueOrNull } from '../../utilities/provenance'
 
@@ -133,7 +136,7 @@ const idOf = (value) => (Number.isInteger(value) ? value : null)
 
 export default {
   name: 'DeficitSites',
-  components: { HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     classLabels,
     countFormat,
@@ -211,12 +214,12 @@ export default {
       return { speed: this.speed, drive: this.drive, lagrange: this.lagrange, cargo: this.cargo }
     },
     cargoHint() {
-      return this.cargo === null ? 'Blank: no first load' : `A trip takes ${this.count(this.cargo / CARGO_PER_MINERAL, 1)} t of mineral: ${CARGO_PER_MINERAL} t of hold each`
+      return this.cargo === null ? 'Blank: no first load' : `A trip takes ${this.count(this.cargo / CARGO_PER_MINERAL, 1)} t of mineral: ${CARGO_PER_MINERAL} cargo points per tonne`
     },
     classItems() {
       const drives = { drive: 'its own jump drive carries it', gates: 'no jump drive that carries it' }
 
-      return this.sources.classes.map((shipClass) => ({ id: shipClass.ShipClassID, text: `${this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)}: ${this.count(shipClass.MaxSpeed)} km/s, ${shipClass.CargoCapacity > 0 ? `${this.count(shipClass.CargoCapacity)} t of hold` : 'no cargo figure'}, ${drives[driveOfClass(shipClass)] || 'jump drive not known'}` }))
+      return this.sources.classes.map((shipClass) => ({ id: shipClass.ShipClassID, text: `${this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)}: ${this.count(shipClass.MaxSpeed)} km/s, ${shipClass.CargoCapacity > 0 ? `${this.count(shipClass.CargoCapacity)} cargo points` : 'no cargo figure'}, ${drives[driveOfClass(shipClass)] || 'jump drive not known'}` }))
     },
     // The ship class whose speed, drive and cargo are the ones set, or null when they match none.
     pickedClass() {
@@ -247,6 +250,7 @@ export default {
         name: row.name,
         system: row.system,
         view: STATE_VIEW[row.state],
+        outpost: row.state === 'new' && row.site.OwnColonies === 0 ? linkTo.transport({ from: this.builder ? place.colony(this.builder.colony.PopulationID) : null, to: place.body(row.SystemBodyID) }) : null,
         exhausts: row.exhausts === true,
         notes: row.notes,
         gaps: isAvailable(row.firstDelivery) ? [] : [...new Set(row.firstDelivery.inputs.missing)].slice(0, 3),
