@@ -7,6 +7,7 @@
   - key: Ctrl-F on /map moves focus to the find field (the browser's own find is kept from opening), while the same key on another page is left alone and does not focus the map's field;
   - match: a text typed in capitals lists exactly the known systems whose names hold it in any case, no more and no fewer;
   - select: picking a result with the pointer, and the first result with Enter, selects that system on the map (the page's selection holds its id and its graph node is selected) and nothing else.
+  - campaign retarget: an existing jump link is still drawn but no longer highlighted after the campaign changes without a change to the graph topology.
 
   Each planted fault (a copy of the page served in place of it) must fail the checks it names by a value. Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2.
 */
@@ -104,11 +105,11 @@ const typeIn = async (page, text) => {
   await page.waitForFunction((count) => document.querySelectorAll('.menuable__content__active .v-list-item').length === count, namesHolding(text).length, { timeout: SETTLE }).catch(() => {})
 }
 
-const KEYS = ['key-focus', 'key-prevent', 'match', 'select-pick', 'select-enter', 'key-elsewhere', 'key-return']
+const KEYS = ['key-focus', 'key-prevent', 'match', 'select-pick', 'select-enter', 'key-elsewhere', 'key-return', 'campaign-link']
 
 const spec = {
   key: 'find',
-  name: 'Ctrl-F on the map focuses the system search, which lists the known systems holding the text in any case and selects the one picked',
+  name: 'the map finds and selects known systems and clears link highlights when the campaign changes',
   route: '/map',
   run: async ({ page, base, check }) => {
     await prepare(page, base)
@@ -158,6 +159,45 @@ const spec = {
     const again = await pressFind(page)
 
     check('key-return: Ctrl-F works again on the map reopened', again.onField === true && JSON.stringify(again.prevented) === JSON.stringify([true]))
+
+    await page.waitForFunction(() => {
+      const { $route, $store } = window.$app
+      const map = $route.matched[0].instances.default
+
+      return map.mapKey && !map.fitPending && $store.getters['history/campaign']
+    }, null, { timeout: TIMEOUT })
+
+    // Inject a settled campaign without replacing the save, so only the campaign's map state can change.
+    const before = await page.evaluate(() => {
+      const { $route, $store } = window.$app
+      const map = $route.matched[0].instances.default
+      const edge = map.graph.edges()[0]
+      const campaign = $store.getters['history/campaign']
+
+      edge.select()
+      edge.addClass('hover')
+
+      const old = { key: map.mapKey, link: [edge.id(), edge.source().id(), edge.target().id()], selected: edge.selected(), hovered: edge.hasClass('hover') }
+
+      $store.commit('history/resolved', { GameID: $store.state.GameID, generation: campaign.generation, resolution: { ...campaign, campaignId: `${campaign.campaignId}-retarget` } })
+
+      return old
+    })
+
+    assert.ok(before.selected && before.hovered, 'the first campaign has a highlighted link')
+    await page.waitForFunction((key) => {
+      const map = window.$app.$route.matched[0].instances.default
+
+      return map.mapKey !== key && !map.fitPending
+    }, before.key, { timeout: TIMEOUT })
+
+    const after = await page.evaluate((id) => {
+      const edge = window.$app.$route.matched[0].instances.default.graph.getElementById(id)
+
+      return edge.nonempty() ? { link: [edge.id(), edge.source().id(), edge.target().id()], selected: edge.selected(), hovered: edge.hasClass('hover') } : null
+    }, before.link[0])
+
+    check('campaign-link: the same link is drawn without the old campaign’s highlight', JSON.stringify(after) === JSON.stringify({ link: before.link, selected: false, hovered: false }))
   },
 }
 

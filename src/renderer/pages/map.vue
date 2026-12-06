@@ -2998,25 +2998,73 @@ export default {
 
     buildElements(positions) {
       const graph = this.graph
+      const { systemRows: rows, links: { list: links }, pinnedSet } = this
+      const nodes = graph.nodes()
+      const edges = graph.edges()
       const selected = new Set(this.selectedIds)
-      const markers = Object.fromEntries(this.systemRows.map((row) => [row.id, this.markerData(row)]))
+      const nodeData = (row) => ({ size: row.size, ...this.markerData(row) })
+      const linkData = ({ gate, travel, galactic }, dim) => ({ gate, travel, galactic, dim })
+      // Reusing a live graph avoids a full repaint, but restoring a campaign's view must also discard transient state such as highlighted edges.
+      const sameTopology = !this.fitPending && nodes.length === rows.length && edges.length === links.length && rows.every((row, index) => nodes[index].id() === row.id) && links.every(({ id, source, target }, index) => {
+        const data = edges[index].data()
+
+        return data.id === id && data.source === source && data.target === target
+      })
 
       graph.batch(() => {
-        graph.elements().remove()
-        graph.add([
-          ...this.systemRows.map((row) => ({
-            group: 'nodes',
-            data: { id: row.id, size: row.size, ...markers[row.id] },
-            position: { ...positions[row.id] },
-            locked: this.pinnedSet.has(row.id),
-            selected: selected.has(row.id),
-            pannable: this.locked,
-          })),
-          ...this.links.list.map((link) => ({
-            group: 'edges',
-            data: { id: link.id, source: link.source, target: link.target, gate: link.gate, travel: link.travel, galactic: link.galactic, dim: markers[link.source].dim || markers[link.target].dim },
-          })),
-        ])
+        if (sameTopology) {
+          rows.forEach((row, index) => {
+            const node = nodes[index]
+            const data = nodeData(row)
+            const current = node.data()
+
+            if (Object.keys(data).some((key) => data[key] !== current[key])) {
+              node.data(data)
+            }
+
+            const position = positions[row.id]
+            const previous = node.position()
+            const moved = position.x !== previous.x || position.y !== previous.y
+            const locked = node.locked()
+            const pinned = pinnedSet.has(row.id)
+
+            // A saved position can move even if its marker is pinned; the setter ignores locked nodes.
+            if (locked && (moved || !pinned)) node.unlock()
+            if (moved) node.position(position)
+            if (pinned && (!locked || moved)) node.lock()
+
+            const picked = selected.has(row.id)
+
+            if (node.selected() !== picked) node[picked ? 'select' : 'unselect']()
+          })
+          links.forEach((link, index) => {
+            const edge = edges[index]
+            const data = linkData(link, edge.source().data('dim') || edge.target().data('dim'))
+            const current = edge.data()
+
+            if (data.gate !== current.gate || data.travel !== current.travel || data.galactic !== current.galactic || data.dim !== current.dim) {
+              edge.data(data)
+            }
+          })
+        } else {
+          const markers = Object.fromEntries(rows.map((row) => [row.id, nodeData(row)]))
+
+          graph.elements().remove()
+          graph.add([
+            ...rows.map((row) => ({
+              group: 'nodes',
+              data: { id: row.id, ...markers[row.id] },
+              position: { ...positions[row.id] },
+              locked: pinnedSet.has(row.id),
+              selected: selected.has(row.id),
+              pannable: this.locked,
+            })),
+            ...links.map((link) => ({
+              group: 'edges',
+              data: { id: link.id, source: link.source, target: link.target, ...linkData(link, markers[link.source].dim || markers[link.target].dim) },
+            })),
+          ])
+        }
       })
 
       this.queueSelection()
