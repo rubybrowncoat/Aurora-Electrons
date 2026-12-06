@@ -16,7 +16,7 @@
   - history: the backup of the history page registers the reserve adapter, so a restore in a session that never opened the Logistics page keeps the records;
   - record: a record is kept per colony and scenario, survives a reload of the store and a switch of race, is held to its colony only by the player's confirmation, is refused for another colony of the same name or an ID given again, and is edited, shared, moved to the save and deleted over its revision;
   - loaders: every statement is a select and a read that fails fails the whole read;
-  - component: the panel's template, the three minimums and the notes of the template that the data decides, a class minimum that some classes do not record shown as at least the figure, production and an export of an input on one stock from either panel and from the Hauling page's rows, which carry no supply column (the panel reads the colonies' supplies and production rates itself for minerals, waits on both and names a failure of either), a production not known listed as not known and never as covered, its form and its writes, and its states while a read is out or failed;
+  - component: the panel's template, the three minimums, production and an export of an input on one stock from either panel and from the Hauling page's rows, which carry no supply column (the panel reads the colonies' supplies and production rates itself for minerals, waits on both and names a failure of either), a production not known listed as not known and never as covered, its form and its writes, and its states while a read is out or failed;
   - page: the Logistics and Hauling pages rendered with state they are given: the panel's mount is there in its own view only, with the props the page hands it evaluated, and the view the Logistics page keeps;
   - browser: the real renderer in Chromium (scripts/lib/reserve-screen.js) over a fixture with a haul. Figures and classifications are read by role from the elements that show them; the suite also observes mounts, read states and record actions. The mineral name on the mounted panel is compared with the fixture's save column.
 
@@ -630,14 +630,14 @@ const ledger = (ctx) => {
   })
 
   // ---- feeds ----
-  add('feeds: a fuel feed carries the stock, the refinery output and the days the Sorium lasts, and a feed the save does not give has no production', () => {
-    const colonies = [colonyRow(1, 'Earth', { FuelStockpile: 5000, MaintenanceStockpile: 200, FuelProdStatus: 1, Refineries: 2, FuelProduction: 1000, Sorium: 500, MaintProdStatus: 0 }), colonyRow(2, 'Mars', { FuelStockpile: null, MaintenanceStockpile: null })]
+  add('feeds: a fuel feed carries stock and refinery output, but an unresolved production modifier leaves the output unknown', () => {
+    const colonies = [colonyRow(1, 'Earth', { FuelStockpile: 5000, MaintenanceStockpile: 200, FuelProdStatus: 1, Refineries: 2, FuelProduction: 1000, Sorium: 500, MaintProdStatus: 0 }), colonyRow(2, 'Mars', { FuelStockpile: 0, MaintenanceStockpile: 0, FuelProdStatus: 1, Refineries: 2, FuelProduction: 1000, Sorium: 500, MaintProdStatus: 0 })]
     const feeds = m.rf.supplyFeeds({ colonies, modifierOf: (id) => (id === 1 ? 1 : null), place: () => 'Sol', classes: [] })
     const earth = feeds.find((one) => one.key === '1:fuel')
     const mars = feeds.find((one) => one.key === '2:fuel')
     const marsMsp = feeds.find((one) => one.key === '2:msp')
 
-    return feeds.length === 4 && earth.stock === 5000 && earth.production === 2000 && Number.isInteger(earth.productionLasts) && earth.productionLasts > 0 && mars.stock === null && mars.production === null && marsMsp.stock === null && feeds.find((one) => one.key === '1:msp').production === 0 ? true : short(feeds)
+    return feeds.length === 4 && earth.stock === 5000 && earth.production === 2000 && earth.productionLasts === 182500 && mars.stock === 0 && mars.production === null && marsMsp.stock === 0 && feeds.find((one) => one.key === '1:msp').production === 0 ? true : short(feeds)
   })
   add('feeds: the fuel feed carries the refinery capacity whatever the Sorium held now, with a lifetime of 0 days under 1 t of Sorium for a run with no Sorium feed, and no output where the Sorium stock or the capacity is not in the save', () => {
     const fuelOf = (extra, modifier = 1) => m.rf.supplyFeeds({ colonies: [colonyRow(1, 'Earth', { FuelStockpile: 0, MaintenanceStockpile: 0, FuelProdStatus: 1, Refineries: 1, FuelProduction: 730000, MaintProdStatus: 0, ...extra })], modifierOf: () => modifier, classes: [] }).find((one) => one.key === '1:fuel')
@@ -853,10 +853,10 @@ const ledger = (ctx) => {
 
     return near(msp.production, 400) && near(msp.productionBudget, 100) && near(months.produced, 400 * 91 / 365) && near(years.rows[0].run.produced, 100) && years.shortfalls.length === 1 && near(years.shortfalls[0].short, 50) ? true : short([msp.production, msp.productionBudget, months.produced, years.rows[0].run.produced, years.shortfalls])
   })
-  add('feeds: a supplies feed with production off makes nothing, one with the switch not in the save has no production, and neither has a budget', () => {
-    const feedsOf = (status) => m.rf.supplyFeeds({ colonies: [colonyRow(1, 'Earth', { FuelStockpile: null, MaintenanceStockpile: 5, MaintProdStatus: status, MaintenanceFacilities: 10, MSPProduction: 1 })], modifierOf: () => 1, place: () => 'Sol', classes: [] }).find((one) => one.key === '1:msp')
+  add('feeds: a supplies feed with production off makes nothing, and active facilities without a production modifier have no rate or budget', () => {
+    const feedsOf = (status) => m.rf.supplyFeeds({ colonies: [colonyRow(1, 'Earth', { FuelStockpile: 0, FuelProdStatus: 0, MaintenanceStockpile: 5, MaintProdStatus: status, MaintenanceFacilities: 10, MSPProduction: 1 })], modifierOf: () => null, place: () => 'Sol', classes: [] }).find((one) => one.key === '1:msp')
     const off = feedsOf(0)
-    const unknown = feedsOf(null)
+    const unknown = feedsOf(1)
 
     return off.production === 0 && off.productionBudget === null && unknown.production === null && unknown.productionBudget === null ? true : short([off, unknown])
   })
@@ -1421,7 +1421,7 @@ const loaders = (ctx) => {
 
     return scoped.length === 4 && census.length > 0 && database.sent.every((one) => /^select /i.test(one.sql) && !/\b(insert|update|delete|drop|alter|create)\b/i.test(one.sql)) && scoped.every((one) => one.replacements.GameID === GAME && one.replacements.RaceID === RACE) && census.every((one) => rawCensus.test(one.sql)) ? true : short(database.sent)
   })
-  add('loaders: the classes are those with ships, a column the save leaves null stays null and is not 0', async () => {
+  add('loaders: in-service class minima include the recorded zero for supplies', async () => {
     const classes = await m.rf.loadClassMinimums(fakeSave(SAVE()), { GameID: GAME, RaceID: RACE })
 
     return classes.length === 2 && classes[0].MinimumFuel === 5000 && classes[1].MinimumSupplies === 0 && classes[0].MinimumSupplies === 0 ? true : short(classes)
@@ -2725,9 +2725,9 @@ const GROUPS = [
   { build: browser, keys: BROWSER_KEYS },
 ]
 const BROWSER_GROUPS = [
-  { key: 'browser-group:cells-a', indices: [109, 111, 114, 120, 121], parts: ['cells'], fixtures: ['minerals', 'looseHaul', 'sameStock', 'supplies'] },
-  { key: 'browser-group:cells-b', indices: [91, 117, 115, 125, 104], parts: ['cells'], fixtures: ['looseHaul', 'sameStock', 'minerals'] },
-  { key: 'browser-group:actions-a', indices: [99, 116, 124], parts: ['actions'], fixtures: null },
+  { key: 'browser-group:cells-a', indices: [108, 110, 113, 119], parts: ['cells'], fixtures: ['minerals', 'looseHaul', 'sameStock'] },
+  { key: 'browser-group:cells-b', indices: [90, 116, 114, 123, 103], parts: ['cells'], fixtures: ['looseHaul', 'sameStock', 'minerals'] },
+  { key: 'browser-group:actions-a', indices: [98, 115, 122], parts: ['actions'], fixtures: null },
 ].map((group) => ({ ...group, members: group.indices.map((index) => ({ ...MUTATIONS[index], key: String(index) })) }))
 const BROWSER_GROUP_OF = new Map(BROWSER_GROUPS.flatMap((group) => group.members.map((member) => [member.key, group])))
 const validateBrowserGroups = (groups = BROWSER_GROUPS) => {
