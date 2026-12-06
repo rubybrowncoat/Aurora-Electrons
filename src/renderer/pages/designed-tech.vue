@@ -205,7 +205,7 @@
               <class-summary v-guide-anchor="'designed-tech.class.summary'" class="mt-4" :class-id="activeClass.ShipClassID" />
               <class-ships v-if="shipsReady" v-guide-anchor="'designed-tech.class.ships'" class="mt-4" :ships="classShipRows" />
             </template>
-            <div v-else-if="!activeClass" class="body-2 text--secondary mt-3">{{ shipClasses.length ? 'Pick a class to list its components.' : 'The race has no class.' }}</div>
+            <div v-else-if="loadErrors.shipClasses === null && !activeClass" class="body-2 text--secondary mt-3">{{ classOptions.length ? 'Pick a class to list its components.' : 'The race has no class.' }}</div>
           </div>
         </v-card>
 
@@ -370,7 +370,11 @@ export default {
 
     // Keep the stored name and ID; the label is only for the picker and its panel heading.
     classOptions() {
-      return this.shipClasses.map((shipClass) => ({ ...shipClass, label: this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID, { abbreviation: shipClass.HullAbbr }) }))
+      const { shipClasses, GameID, RaceID } = this
+
+      if (!shipClasses || shipClasses.GameID !== GameID || shipClasses.RaceID !== RaceID) return []
+
+      return shipClasses.items.map((shipClass) => ({ ...shipClass, label: this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID, { abbreviation: shipClass.HullAbbr }) }))
     },
 
     // The class the panel shows: the one picked, while the race still has it.
@@ -902,18 +906,20 @@ export default {
       }),
       default: [],
     },
-    // The classes of the race, obsolete ones included, with the hull abbreviation, the stored crew design factor and the ships still in service.
+    // The async read can hold the preceding race's result while the new picker loads.
     shipClasses: {
       get: tracked('shipClasses', async function () {
-        if (!this.database || !this.GameID || !this.RaceID) {
-          return []
+        const { database, GameID, RaceID } = this
+
+        if (!database || !GameID || !RaceID) {
+          return null
         }
 
         const [items] = await this.database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Obsolete, FCT_ShipClass.CrewDesignEfficiency, FCT_HullDescription.HullAbbr, coalesce(Fleet.Ships, 0) as Ships from FCT_ShipClass left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID left join (select ShipClassID, count(*) as Ships from FCT_Ship where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Destroyed = 0 group by ShipClassID) as Fleet on Fleet.ShipClassID = FCT_ShipClass.ShipClassID where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID} order by FCT_ShipClass.ClassName`)
 
-        return Object.freeze(items)
+        return Object.freeze({ GameID, RaceID, items })
       }),
-      default: [],
+      default: null,
     },
     // The Crew Quarter Design techs the race holds, with the development cost that ranks them and the crew design factor each gives.
     crewDesignTechs: {
