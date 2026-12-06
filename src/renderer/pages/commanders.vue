@@ -275,7 +275,6 @@
           <div class="panel-head">
             <span>Command structure</span>
             <span v-guide-anchor="'commanders.structure.controls'" class="d-flex align-center flex-wrap controls">
-              <v-chip x-small label color="warning" class="mr-2" data-wip-chip>WIP</v-chip>
               <v-switch v-if="structureView === 'naval'" v-model="shippingLines" label="Shipping lines" dense hide-details class="mt-0 mr-4" data-structure-shipping-lines />
               <v-btn-toggle v-model="structureView" mandatory dense>
                 <v-btn v-for="view in structureViews" :key="view.value" :value="view.value" small :data-structure-view="view.value">{{ view.text }}</v-btn>
@@ -285,7 +284,6 @@
             </span>
           </div>
           <section-guide topic="commanders.structure" />
-          <wip-notice title="The command structure" panel />
           <load-state :failed="structureState.failed" :error="structureState.error" :loading="structureState.loading" class="px-6" @retry="retryStructure" />
           <template v-if="structureExportable">
             <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex align-center pt-0 branch-export">
@@ -331,7 +329,6 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
-import WipNotice from '../components/page/WipNotice.vue'
 import PageSection from '../components/page/PageSection.vue'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -401,7 +398,7 @@ const validBound = (value) => value === null || (typeof value === 'number' && Nu
 
 export default {
   name: 'CommandersPage',
-  components: { HelpTooltip, LoadState, NavalReview, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse, WipNotice },
+  components: { HelpTooltip, LoadState, NavalReview, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, StructureTree, UiProse },
   mixins: [
     classLabels,
     deepLink,
