@@ -379,19 +379,15 @@ const sqlStatements = (m) => [
 // The seven columns of the 3.2 line's signature (written here from the shipped databases, as scripts/check-capabilities.js does): a fake save that has them all is of the line, whose formula version the app states.
 const LINE_COLUMNS = [['FCT_Game', 'LostColonies'], ['FCT_Game', 'GenerateNonOxygenRaces'], ['FCT_Game', 'NoShieldTechnology'], ['FCT_Game', 'OrbitalMovementInSubPulse'], ['FCT_Ship', 'ShipSeniorCO'], ['FCT_Race', 'NoResearchProjects'], ['FCT_Population', 'AlienArtifacts']].map(([tbl, name]) => ({ tbl, name }))
 
-const fakeDatabase = ({ colonies, mines, fleets, speeds, formula = true, speedColumn = true }) => ({
+const fakeDatabase = ({ colonies, mines, fleets, speeds, formula = true, speedError = null }) => ({
   query: async (sql) => {
     if (sql.includes('pragma_table_xinfo(\'FCT_Game\')')) {
       return [formula ? LINE_COLUMNS : []]
-    } else if (sql.includes('pragma_table_info(\'FCT_Fleet\')')) {
-      return [[{ name: 'FleetID' }, { name: 'RaceID' }, { name: 'Xcor' }, { name: 'Ycor' }, ...(speedColumn ? [{ name: 'Speed' }] : [])]]
-    } else if (sql.includes("pragma_table_info('FCT_SystemBody')")) {
-      return [[{ name: 'SystemBodyID' }, { name: 'Xcor' }, { name: 'Ycor' }]]
     } else if (sql.includes('as MannedMines')) {
       return [mines]
     } else if (sql.includes('FCT_Fleet.Speed from FCT_Fleet where')) {
-      if (!speedColumn) {
-        throw new Error('SQLITE_ERROR: no such column: FCT_Fleet.Speed')
+      if (speedError) {
+        throw speedError
       }
 
       return [speeds]
@@ -455,22 +451,15 @@ const warningStatements = (m) => {
 
       assert.deepEqual(ids(rows.filter((row) => !row.unevaluated)).filter((id) => id.startsWith('fleet')), ['fleet:110', 'fleet:103', 'fleet:100'])
     }],
-    ['warning: a save without the fleet speed column keeps the other mining warnings, lists the ground recommendation and names the speed as unknown travel', async () => {
-      const world = { ...fixtureWorld(), speedColumn: false }
-      const context = { ...contextOf(m, fakeDatabase(world)), count: assetCount }
+    ['warning: an unreadable speed read fails only the redeployment warning', async () => {
+      const failure = new Error('SQLITE_BUSY: database is locked')
+      const context = contextOf(m, fakeDatabase({ ...fixtureWorld(), speedError: failure }))
 
       for (const key of ['wasted-mining-capacity', 'mass-driver-orphans', 'stranded-miners']) {
         await m.index.checkByKey[key].read(context)
       }
 
-      const rows = await m.index.checkByKey[KEY].read(context)
-      const ground = rows.find((row) => row.id === 'colony:1')
-      const orbital = rows.find((row) => row.id === 'fleet:100')
-
-      assert.ok(ground && !ground.unevaluated, 'the ground recommendation is gone')
-      assert.ok(orbital && !orbital.unevaluated, 'the orbital recommendation is gone')
-      assert.ok(MISSING(orbital.cells.unknown.result).includes('[SPEED_INPUT]'))
-      assert.ok(!textOf(orbital.cells.assets).includes(assetCount(187)))
+      await assert.rejects(() => m.index.checkByKey[KEY].read(context), (error) => error === failure)
     }],
     ['warning: a mixed fleet with a ship whose crew is not stored names the crew beside a crewed ship, for crew aboard and for class crew', async () => {
       for (const crewed of [{ CurrentCrew: null }, { ClassCrew: null }]) {

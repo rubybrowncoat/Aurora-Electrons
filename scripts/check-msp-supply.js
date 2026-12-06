@@ -202,7 +202,7 @@ const memoryDatabase = async (names, tables) => {
 
   await run(`create table FCT_Population (PopulationID integer, PopName text, SystemID integer, SystemBodyID integer, GameID integer, RaceID integer, MassDriverDest integer, ${names.flatMap((name) => [`${name} real`, `Reserve${name} real`]).join(', ')})`)
   await run('create table FCT_SystemBody (SystemBodyID integer, Xcor real, Ycor real)')
-  await run('create table DIM_PlanetaryInstallation (PlanetaryInstallationID integer, MassDriverValue real)')
+  await run('create table DIM_PlanetaryInstallation (PlanetaryInstallationID integer, MassDriverValue real, CargoShuttleValue real default 0, Name text)')
   await run('create table FCT_PopulationInstallations (GameID integer, PopID integer, PlanetaryInstallationID integer, Amount real)')
   await run(`create table FCT_MassDriverPackets (PacketID integer, GameID integer, RaceID integer, DestID integer, Speed real, Xcor real, Ycor real, ${count})`)
   await run(`create table FCT_IndustrialProjects (PopulationID integer, GameID integer, RaceID integer, Amount real, ${count})`)
@@ -1352,12 +1352,6 @@ const optional = (ctx) => {
 
     return read.problems.length >= 5 && read.problems.every((problem) => problem.retry === true) && page.ready === true && page.failedInputs.length === 0 && page.mspSupplyState.loading === false && page.mspSupplyState.error === '' && view.tags.includes('v-data-table') && !view.tags.includes('load-state') && button && same(updates, [OWN]) === true ? true : short([read.problems.length, page.ready, page.mspSupplyState, view.tags, Boolean(button), updates])
   })
-  add('optional: a source the save lacks, as against one that failed to read, is listed with no Retry', async () => {
-    const problem = { source: 'freight', text: 'fixture:missing-column' }
-    const view = rendered(componentText, instantiate(options, { $store: STORE, data: { rows: [], state: { loading: false, failed: '', error: '' }, problems: [problem], years: 1, horizons: ctx.m.ms.MSP_HORIZONS } }))
-
-    return view.tags.includes('v-data-table') && !treeOf(view.tree).some((node) => node.data && node.data.attrs && 'data-msp-retry' in node.data.attrs) && view.texts.some((text) => text.includes(problem.text)) ? true : short([view.tags, view.texts])
-  })
   add('optional: the panel renders the failure or the progress and no table while the read is out, and the table once it is in', () => {
     const failed = rendered(componentText, mountPanel({ failed: 'the incoming minerals', error: 'boom' })).tags
     const loading = rendered(componentText, mountPanel({ loading: true })).tags
@@ -1506,7 +1500,7 @@ const MUTATIONS = [
   { name: 'the label of the read under another key than its read', file: P, find: '\n  mspSupply:', replace: '\n  mspSupplies:', fails: ['page'] },
   { name: 'the mark of the stock-only figure removed', file: V, at: /<provenance-mark\s+:result\s*=\s*"item\.stockOnly\.result"\s*\/>/, to: () => '', fails: ['marks'] },
   { name: 'a packet in another system than its destination held back', file: U, find: '} else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', replace: '} else if (packet.SysID !== packet.DestSystemID) {\n    return { days: null, why: \'other system\' }\n  } else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', fails: ['unknown'] },
-  { name: 'the drivers counted as the fractional installations', file: U, find: 'Drivers: driven ? wholeCapacity(row.Drivers ?? 0, row.DriverTerms) : null', replace: 'Drivers: driven ? row.Drivers ?? 0 : null', fails: ['export'] },
+  { name: 'the drivers counted as the fractional installations', file: U, find: 'Drivers: wholeCapacity(row.Drivers ?? 0, row.DriverTerms)', replace: 'Drivers: row.Drivers ?? 0', fails: ['export'] },
   { name: 'the packets of the race read by the race that launched them', file: U, find: '(FCT_MassDriverPackets.RaceID = ${RaceID} or FCT_Population.RaceID = ${RaceID})', replace: 'FCT_MassDriverPackets.RaceID = ${RaceID}', fails: ['once'] },
   { name: 'the packets in flight read by the race that launched them', file: M, find: '(FCT_MassDriverPackets.RaceID = ${RaceID} or VIR_Destination.RaceID = ${RaceID})', replace: 'FCT_MassDriverPackets.RaceID = ${RaceID}', fails: ['once'] },
   { name: 'the other minerals of an outgoing haul left out of the export\'s stock', file: U, find: 'aboard.forEach((mineral) => outflows.push({ group, mineral: mineral.name, tonnes: mineral.tonnes }))', replace: 'void aboard', fails: ['export'] },

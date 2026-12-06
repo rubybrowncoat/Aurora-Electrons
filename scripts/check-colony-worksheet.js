@@ -260,7 +260,7 @@ const rowsOfOwnColony = () => {
 const ownSources = (installations = 1) => ({
   raceRate: 1,
   speed: 100,
-  colonies: Object.fromEntries(Object.entries(OWN_COLONIES).map(([body, colony]) => [colony.id, { PopulationID: colony.id, PopName: colony.name, SystemID: 1, SystemBodyID: Number(body), RaceID: RACE, radius: 6371, modifier: { governor: 1, sector: 1, efficiency: 1, radiation: 0, unrest: 0, status: 1 }, installations, ships: [], shipsKnown: true }])),
+  colonies: Object.fromEntries(Object.entries(OWN_COLONIES).map(([body, colony]) => [colony.id, { PopulationID: colony.id, PopName: colony.name, SystemID: 1, SystemBodyID: Number(body), RaceID: RACE, radius: 6371, modifier: { governor: 1, sector: 1, efficiency: 1, radiation: 0, unrest: 0, status: 1 }, installations, ships: [] }])),
 })
 
 const exec = (db, sql, params = []) => new Promise((resolve, reject) => db.run(sql, params, (error) => (error ? reject(error) : resolve())))

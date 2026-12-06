@@ -260,7 +260,7 @@ import { UNKNOWN_TEXT, isKnownNumber, rangeFigure, rangeText as measureRange } f
 import { MINERALS } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { GFCC_INSTALLATION, boxLineShown, boxLines, categoryOf, completionBins, componentCredit, creditLines, finishDays, flagOf, freeCapacity, idleFacilities, industryFigures, industryUsage, jobStatus, prepareForecast, queuedRemaining, queuedResearch, researchRate, shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, shortageOf, sortNullLast, taskUseComponents, terraformFinish, totalOf, trainingCapacity, trainingRate, trainingUsage, undecidedStarts, unknownKindCapacity } from '../utilities/production'
-import { DEVELOPMENT_ITEMS, PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, isDevelopmentType, loadedProject } from '../utilities/production-types'
+import { PRODUCTION_TYPE, PRODUCTION_TYPE_NAMES, isDevelopmentType, loadedProject } from '../utilities/production-types'
 import { describeResultRuns, describeRuleRuns, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
 import { REFIT_TASK_TYPES } from '../utilities/refits'
 import { fieldBonuses, loadResearchConstructs } from '../utilities/research'
@@ -994,13 +994,8 @@ export default {
       }
     },
 
-    // The line under a development project: its item, cost and minerals, or that the save's tables for the item were not read.
     developmentLine(project) {
-      if (this.developments.unread.includes(project.ProductionType)) {
-        return `Develops a ${DEVELOPMENT_ITEMS[project.ProductionType]}: the item and its development cost are not in the save's tables`
-      }
-
-      return developmentTerms(project, this.developments.items[project.ID], this.count)
+      return developmentTerms(project, this.developments[project.ID], this.count)
     },
 
     // The lines under a Light Naval or Space Station job: what the components in stock took off the project when it was made, told from its stored cost and minerals against its class (`componentCredit`) and worded by `creditLines`; none for another type. The box line carries the box rule's own result, which is unavailable: the stored cost never shows that the box was ticked.

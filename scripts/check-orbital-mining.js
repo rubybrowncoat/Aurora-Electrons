@@ -246,7 +246,6 @@ const runRace = async (app, database, save, label, increments) => {
   const ids = { GameID: save.game, RaceID: save.race }
   const [race] = await rowsOf(database, `select NPR, MineProduction, MaximumOrbitalMiningDiameter from FCT_Race where RaceID = ${save.race}`)
   const [game] = await rowsOf(database, `select GameTime from FCT_Game where GameID = ${save.game}`)
-  const [{ Present: ledgerTable }] = await rowsOf(database, "select count(*) as Present from sqlite_master where type = 'table' and name = 'FCT_RaceMineralData'")
 
   if (!race || !game) {
     console.log(`SKIP  ${label}: game ${save.game} race ${save.race} is not in ${database.file}`)
@@ -281,11 +280,6 @@ const runRace = async (app, database, save, label, increments) => {
 
   if (race.NPR) {
     console.log(`UNSUPPORTED  ${label}: the race is an NPR; the game keeps no mineral ledger for an NPR race, so its ${orbitalShips.size} orbital miners have no observed quantity (not agreement, not 0)`)
-    return
-  }
-
-  if (!ledgerTable) {
-    console.log(`UNSUPPORTED  ${label}: the save has no mineral ledger table (FCT_RaceMineralData)`)
     return
   }
 

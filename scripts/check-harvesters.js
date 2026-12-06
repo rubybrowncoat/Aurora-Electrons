@@ -784,9 +784,9 @@ const fixtureCopy = () => {
 // The copy as the sqlite3 handle the rule's readers above take (`all(database, sql, parameters, callback)`).
 const sqlite3Like = (database) => ({ all: (sql, parameters, callback) => { try { callback(null, database.query(sql).all(...(Array.isArray(parameters) ? parameters : [parameters]))) } catch (error) { callback(error) } } })
 
-// The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued, a standing and a conditional order; a Sorium amount of the body in tonnes; a column of FCT_Ship dropped.
+// The planted fleet, with `changes` to the default (the player's case): the harvester's refuel status, harvester modules, tank component value and count, fuel aboard, class rate and minimum, subfleet; the store's tank value and count, fuel, designation, refuel status and subfleet; a queued, a standing and a conditional order; a Sorium amount of the body in tonnes.
 const plantDrain = (database, changes = {}) => {
-  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, drop: null, ...changes }
+  const plan = { status: 1, modules: 1, tankValue: 250000, tankCount: 1, fuel: 100000, rate: 30000, minimum: 0, subfleet: 0, storeTankValue: 10000000, storeTankCount: 3, storeFuel: 5000000, storeTanker: 0, storeStatus: 0, storeSubfleet: 0, order: false, standing: false, conditional: false, sorium: null, ...changes }
   const one = (sql) => {
     const row = database.query(sql).get()
 
@@ -844,10 +844,6 @@ const plantDrain = (database, changes = {}) => {
 
   if (plan.sorium !== null) {
     run(`update FCT_MineralDeposit set Amount = ${plan.sorium} where SystemBodyID = ${body.SystemBodyID} and MaterialID = ${SORIUM}`)
-  }
-
-  if (plan.drop) {
-    run(`alter table FCT_Ship drop column ${plan.drop}`)
   }
 
   // The planted fleet's queued, standing and conditional orders as the copy holds them.
@@ -1172,19 +1168,15 @@ const PLANTED_CHECKS = [
     assert.ok(expected.full > expected.made, 'the oracle: the full rate is more than the fuel that fits')
     assert.ok(seen.totals.production !== null && close(seen.totals.production, seen.totals.refineries + expected.made), `the Made total is ${seen.totals.production}, expected the refineries ${seen.totals.refineries} and the fuel that fits ${expected.made}`)
   }],
-  ['missing-column', 'a save without FCT_Ship.RefuelStatus leaves every drain unknown, the harvester held to its own tanks, its drain marked, the Made total a minimum and the harvesters of unknown drain counted on the Fuel per year tile', async ({ texts, app, assert }) => {
-    const seen = await plantedCase(texts, app, { drop: 'RefuelStatus' })
-    const known = seen.rows.filter((row) => row.obtainableLitres !== null)
-    const tile = seen.vm.tiles.find((entry) => entry.hook === 'fuelPerYear')
-    const numbers = (String(tile && tile.note).match(/\d+(?:['’,]\d{3})*(?:\.\d+)?/g) || []).map((token) => Number(token.replace(/['’,]/g, '')))
+  ['unknown-status', 'an unmapped refuel status holds the harvester to its own tanks and makes the Made total a minimum', async ({ texts, app, assert }) => {
+    const seen = await plantedCase(texts, app, { status: 99 })
 
-    assert.ok(seen.rows.every((row) => row.drain && row.drain.state === 'unknown'), 'every drain is unknown')
+    assert.equal(seen.row.drain.state, 'unknown')
     assert.ok(close(seen.row.obtainableLitres, ownTanksYear(seen.oracle)), `the year's fuel is ${seen.row.obtainableLitres}, expected ${ownTanksYear(seen.oracle)}`)
-    assert.equal(seen.totals.harvestersDrainUnknown, known.length, 'the balance counts every harvester with a figure as of unknown drain')
-    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'missing-column')
+    assert.equal(seen.totals.harvestersDrainUnknown, 1, 'the balance counts the harvester with an unmapped status')
+    assertBalance(assert, seen, ownTanksYear(seen.oracle), 'unknown-status')
     assert.equal(seen.totals.productionAtLeast, true, 'the fuel made is a minimum')
     assert.equal(seen.balance[0].atLeast, true, 'the Made total is marked a minimum')
-    assert.ok(known.length > 1 && numbers.includes(known.length), `the tile's Made text gives the ${known.length} harvesters of unknown drain: ${numbers.join(' ')}`)
 
     const cell = drainCell(texts, seen)
 
@@ -1420,8 +1412,7 @@ const PLANTED_FAULTS = [
   { name: 'a fleet of tankers with a status transfers too', target: 'donors', from: "holders.includes(null) ? unknown('fleet', 'fleet-unknown') : fail('fleet', 'only-tankers')", to: "holders.includes(null) ? unknown('fleet', 'fleet-unknown') : pass('fleet')", fails: ['only-tankers'] },
   { name: 'the Subfleet status serves every ship of the fleet', target: 'donors', from: 'allOf([!tanker, sameSubfleet])', to: 'allOf([!tanker])', fails: ['subfleet'] },
   { name: 'a low rate serves recipients of any size', target: 'donors', from: 'isNumber(ship.Size) ? ship.Size <= LOW_RATE_RECIPIENT_HS : null', to: 'true', fails: ['low-rate'] },
-  { name: 'a missing column is read as 0', target: 'donors', from: "(columns.has(name) ? `${table}.${name}` : 'null')", to: "(columns.has(name) ? `${table}.${name}` : '0')", fails: ['missing-column'] },
-  { name: 'a drain that cannot be decided counts as drained', target: 'donors', from: "const state = failed ? 'not' : undecidedGate ? 'unknown' : 'drained'", to: "const state = failed ? 'not' : 'drained'", fails: ['missing-column'] },
+  { name: 'a drain that cannot be decided counts as drained', target: 'donors', from: "const state = failed ? 'not' : undecidedGate ? 'unknown' : 'drained'", to: "const state = failed ? 'not' : 'drained'", fails: ['unknown-status'] },
   { name: 'a recipient\'s room is its whole tank', target: 'donors', from: 'Math.max(0, ship.FuelCapacity - ship.Fuel) : null', to: 'ship.FuelCapacity : null', fails: ['full-recipient'] },
   { name: 'the store\'s room is not counted', target: 'donors', from: '.reduce((sum, recipient) => sum + recipient.room, 0) : null', to: '.reduce((sum) => sum, 0) : null', fails: ['drained'] },
   { name: 'a drained harvester is held to its own room', target: 'util', from: "'transfer rate', basis.room + transfer]", to: "'transfer rate', basis.room]", fails: ['drained'] },
@@ -1432,11 +1423,10 @@ const PLANTED_FAULTS = [
   { name: 'the full rate is not held to the deposit', target: 'util', from: 'body.fullLitres = body.depositLitres === null ? body.full : Math.min(body.full, body.depositLitres)', to: 'body.fullLitres = body.full', fails: ['deposit'] },
   { name: 'the Made total adds the full rate', target: 'page', from: 'production: refineries === null || harvesters === null ? null : refineries + harvesters,', to: 'production: refineries === null || harvesters === null ? null : refineries + harvesters + this.harvesterYear.fullRate.knownLitres,', fails: ['full-rate'] },
   { name: 'the balance reads the harvesters as never drained', target: 'page', from: 'horizon: 1, version: this.formulaVersion, drains: this.harvesterDrainMap })', to: 'horizon: 1, version: this.formulaVersion, drains: null })', fails: ['drained'] },
-  { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['missing-column'] },
-  { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['missing-column'] },
-  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['missing-column'] },
-  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['missing-column'] },
-  { name: 'the tile does not count the harvesters of unknown drain', target: 'page', from: "${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}", to: '', fails: ['missing-column'] },
+  { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['unknown-status'] },
+  { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['unknown-status'] },
+  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['unknown-status'] },
+  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['unknown-status'] },
   { name: 'a working harvester with no deposit is held to 0', target: 'util', from: '  if (basis.depositLitres === null) {\n    return noDeposit()\n  }\n\n  const litres', to: '  const litres', fails: ['null-deposit'] },
   { name: 'a drained harvester with no deposit is held to 0', target: 'util', from: '    if (basis.depositLitres === null || basis.perYear === null) {\n      return noDeposit()\n    }\n\n    const transfer', to: '    const transfer', fails: ['null-deposit'] },
   { name: 'a rate of exactly 20,000 LPH is a low rate', target: 'donors', from: 'isNumber(rate) && rate > 0 && rate < LOW_RATE_LPH', to: 'isNumber(rate) && rate > 0 && rate <= LOW_RATE_LPH', fails: ['played-drain'] },

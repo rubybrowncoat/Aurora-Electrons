@@ -179,10 +179,9 @@ const worked = (refits, provenance) => {
   check('worked: a class that is obsolete, a shipping line\'s or has prototype components cannot be taken or retooled for, and another race\'s class needs a retool', stateOf(tooledA, make('Old', 11, 1, {}, { obsolete: true })) === 'ineligible' && stateOf(tooledA, make('Line', 11, 1, {}, { shippingLine: true })) === 'ineligible' && stateOf(tooledA, make('Proto', 11, 1, {}, { prototype: true })) === 'ineligible' && stateOf(tooledA, make('Other', 11, 1, { 1: 2, 2: 1 }, { otherRace: true })) === 'retool')
 
   const busy = yardEligibility({ ...tooledB, tasks: 2 }, B, 'build', contextOf())
-  const noTasks = yardEligibility({ ...tooledB, tasks: null }, B, 'build', contextOf())
 
   check('worked: a yard whose slipways all hold tasks is busy, with a free slipway it is capable, and the free count is slipways less tasks', busy.state === 'busy' && busy.slipways.free === 0 && stateOf({ ...tooledB, tasks: 1 }, B) === 'capable' && yardEligibility({ ...tooledB, tasks: 1 }, B, 'build', contextOf()).slipways.free === 1)
-  check('worked: a task count or slipway count the save lacks leaves a capable yard unknown, not busy and not capable', noTasks.state === 'unknown' && noTasks.slipways.tasks === null && stateOf({ ...tooledB, slipways: null }, B) === 'unknown' && yardEligibility({ ...tooledB, slipways: null }, B, 'build', contextOf()).slipways.total === null)
+  check('worked: a slipway count the save lacks leaves a capable yard unknown, not busy and not capable', stateOf({ ...tooledB, slipways: null }, B) === 'unknown' && yardEligibility({ ...tooledB, slipways: null }, B, 'build', contextOf()).slipways.total === null)
   check('worked: a retool verdict stands with every slipway working', yardEligibility({ ...tooledA, tasks: 2 }, B, 'build', contextOf()).state === 'retool')
   check('worked: a retool in progress does not change the current eligibility', stateOf({ ...tooledB, taskType: 7, retoolId: 'A' }, B) === 'capable')
 
@@ -244,7 +243,7 @@ const worked = (refits, provenance) => {
   check('worked: a light yard ignores the class it is said to be tooled for: a tooled class, a class the save lacks and an unread one all list the 900 t class, where a naval yard with the class missing is unknown', ['A', 'Gone', undefined].every((tooledId) => lightIn({ ...light, tooledId }, nineHundred).state === 'capable' && lightIn({ ...light, tooledId }, nineHundred).tooling.kind === 'listed') && stateOf({ ...naval, tooledId: 'Gone' }, A) === 'unknown')
   check('worked: a light yard does not list an obsolete class, a shipping line\'s, one with prototype components or another race\'s', ['obsolete', 'shippingLine', 'prototype', 'otherRace'].every((flag) => lightIn(light, make('F', 18, 1, {}, { [flag]: true })).state === 'ineligible' && lightIn(light, make('F', 18, 1, {}, { [flag]: true })).tooling === null) && stateOf(tooledA, make('Other', 11, 1, { 1: 2, 2: 1 }, { otherRace: true })) === 'retool')
   check('worked: a light yard\'s class flag that is not known leaves it unknown, and a known blocker still decides it', ['shippingLine', 'otherRace', 'obsolete'].every((flag) => lightIn(light, make('F', 18, 1, {}, { [flag]: null })).state === 'unknown') && lightIn(light, make('F', 22, 1, {}, { otherRace: null })).state === 'ineligible' && lightIn({ ...light, capacity: null }, nineHundred).state === 'unknown')
-  check('worked: a light yard is busy when every slipway holds a task and capable with one free, and a task count the save lacks leaves it unknown', lightIn({ ...light, tasks: 5 }, nineHundred).state === 'busy' && lightIn({ ...light, tasks: 4 }, nineHundred).state === 'capable' && lightIn({ ...light, tasks: 4 }, nineHundred).slipways.free === 1 && lightIn({ ...light, tasks: null }, nineHundred).state === 'unknown')
+  check('worked: a light yard is busy when every slipway holds a task and capable with one free', lightIn({ ...light, tasks: 5 }, nineHundred).state === 'busy' && lightIn({ ...light, tasks: 4 }, nineHundred).state === 'capable' && lightIn({ ...light, tasks: 4 }, nineHundred).slipways.free === 1)
 
   const tiny = make('Tiny', 5, 100, { 1: 2 })
   const huge = make('Huge', 22, 100, { 1: 2 })
@@ -293,7 +292,7 @@ const loaderChecks = async (refits) => {
   const classRows = [{ ShipClassID: 1, ClassName: 'P', Size: 10, Cost: 100, Commercial: 0, Obsolete: 0, ClassShippingLineID: 0, OtherRaceClassID: 0 }, { ShipClassID: 2, ClassName: 'Q', Size: 10, Cost: 100, Commercial: 0, Obsolete: 0, ClassShippingLineID: 0, OtherRaceClassID: 0 }, { ShipClassID: 3, ClassName: 'R', Size: 10, Cost: 100, Commercial: 0, Obsolete: 0, ClassShippingLineID: 0, OtherRaceClassID: 0 }]
   const part = (ClassID, ComponentID, NumComponent, Prototype) => ({ ClassID, ComponentID, NumComponent, Name: `part ${ComponentID}`, ComponentTypeID: 1, Cost: 10, Prototype })
   const partRows = [part(1, 7, 2, 0), part(1, 7, null, 0), part(1, 8, 1, 0), part(2, 7, 1, null), part(3, 7, 1, 1), part(3, 8, 1, null)]
-  const database = { query: async (sql) => (sql.includes('pragma_table_info') ? [[{ name: 'Prototype' }]] : sql.includes('FCT_ClassComponent') ? [partRows] : [classRows]) }
+  const database = { query: async (sql) => (sql.includes('FCT_ClassComponent') ? [partRows] : [classRows]) }
   const { classes } = await refits.loadRefitClasses(database, { GameID: 1, RaceID: 1 })
   const [p, q, r] = classes
 
@@ -371,16 +370,16 @@ const runSave = async (utilities, save, label) => {
       check(`${tag}: RequiredBP`, result.matches, `stored ${result.stored}, rule ${result.expected}, ${provenance.valueOrNull(result.refit.total) >= result.target.cost ? 'priced by the target\'s cost (the refit is not below it)' : 'priced by the refit'}`)
     }
 
-    const [construction] = await database.query('select FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.ClassID from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.TaskTypeID = 0', { replacements: scope }).catch(() => [[]])
+    const [construction] = await database.query('select FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.ClassID from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.TaskTypeID = 0', { replacements: scope })
     const yardsById = Object.fromEntries(yards.map((yard) => [yard.id, yard]))
-    const [taskCounts] = await database.query('select FCT_ShipyardTask.ShipyardID, count(*) as Tasks from FCT_ShipyardTask group by FCT_ShipyardTask.ShipyardID').catch(() => [[]])
+    const [taskCounts] = await database.query('select FCT_ShipyardTask.ShipyardID, count(*) as Tasks from FCT_ShipyardTask group by FCT_ShipyardTask.ShipyardID')
     const tasksOf = Object.fromEntries(taskCounts.map((row) => [row.ShipyardID, row.Tasks]))
     const wrongTasks = yards.filter((yard) => yard.tasks !== (tasksOf[yard.id] || 0))
 
     check(`${label}: every yard carries the count of its stored tasks (0 for none)`, wrongTasks.length === 0, wrongTasks.slice(0, 3).map((yard) => `yard ${yard.id}: ${yard.tasks} against ${tasksOf[yard.id] || 0}`).join('; '))
 
-    const [taskRowsStored] = await database.query('select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID', { replacements: scope }).catch(() => [[]])
-    const rowsOf = yards.flatMap((yard) => (yard.taskRows || []).map((row) => ({ yardId: yard.id, row })))
+    const [taskRowsStored] = await database.query('select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID', { replacements: scope })
+    const rowsOf = yards.flatMap((yard) => yard.taskRows.map((row) => ({ yardId: yard.id, row })))
     const storedById = Object.fromEntries(taskRowsStored.map((row) => [row.TaskID, row]))
     const wrongRows = rowsOf.filter(({ yardId, row }) => { const stored = storedById[row.id]; return !stored || stored.ShipyardID !== yardId || stored.TaskTypeID !== row.taskType || stored.TotalBP !== row.totalBP || stored.CompletedBP !== row.completedBP || row.remaining !== row.totalBP - row.completedBP })
     const inconsistent = yards.filter((yard) => !Array.isArray(yard.taskRows) || yard.taskRows.length !== yard.tasks)
@@ -388,11 +387,11 @@ const runSave = async (utilities, save, label) => {
     check(`${label}: every stored task of the race is one task row of its yard, with its type, build points and what is left`, rowsOf.length === taskRowsStored.length && wrongRows.length === 0, `${rowsOf.length} rows against ${taskRowsStored.length} stored; ${wrongRows.slice(0, 3).map(({ row }) => row.id).join(', ')}`)
     check(`${label}: every yard's task rows are as many as its task count`, inconsistent.length === 0, inconsistent.slice(0, 3).map((yard) => `yard ${yard.id}`).join(', '))
 
-    const [storedHulls] = await database.query('select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.NumShips from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID', { replacements: scope }).catch(() => [null])
-    const hullsById = storedHulls ? Object.fromEntries(storedHulls.map((row) => [row.TaskID, typeof row.NumShips === 'number' ? row.NumShips : null])) : {}
+    const [storedHulls] = await database.query('select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.NumShips from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID', { replacements: scope })
+    const hullsById = Object.fromEntries(storedHulls.map((row) => [row.TaskID, typeof row.NumShips === 'number' ? row.NumShips : null]))
     const wrongHulls = [...rowsOf.map(({ row }) => ({ id: row.id, hulls: row.hulls })), ...tasks.map((task) => ({ id: task.ID, hulls: task.Hulls }))].filter(({ id, hulls }) => hulls !== (id in hullsById ? hullsById[id] : null))
 
-    check(`${label}: every task row and refit task carries the count of ships its stored task makes (${storedHulls ? `${storedHulls.filter((row) => row.NumShips > 1).length} of ${storedHulls.length} repeat` : 'the save stores none, so unknown'})`, wrongHulls.length === 0, wrongHulls.slice(0, 3).map(({ id, hulls }) => `task ${id}: ${hulls}`).join('; '))
+    check(`${label}: every task row and refit task carries the count of ships its stored task makes (${storedHulls.filter((row) => row.NumShips > 1).length} of ${storedHulls.length} repeat)`, wrongHulls.length === 0, wrongHulls.slice(0, 3).map(({ id, hulls }) => `task ${id}: ${hulls}`).join('; '))
 
     const context = { classesById, components, version, cache: new Map() }
     const tally = Object.fromEntries(['build', 'repair'].map((operation) => [operation, Object.fromEntries(refits.YARD_STATES.map((state) => [state, 0]))]))
@@ -577,8 +576,8 @@ const repairSelection = async ({ loadRepairSites, loadRepairStocks, loadRepairWo
   const raw = new sqlite3.Database(':memory:')
   const metals = MINERALS.join(', ')
   const schema = `
-    create table FCT_Shipyard (GameID, RaceID, ShipyardID, ShipyardName, ParentShipID, PopulationID, SYType, Slipways, Capacity, BuildClassID, TaskType);
-    create table FCT_ShipyardTask (GameID, RaceID, TaskID, ShipyardID, ShipID, PopulationID, TaskTypeID, ClassID, RefitID, UnitName, TotalBP, CompletedBP, Paused);
+    create table FCT_Shipyard (GameID, RaceID, ShipyardID, ShipyardName, ParentShipID, PopulationID, SYType, Slipways, Capacity, BuildClassID, TaskType, RetoolClassID, RequiredBP, CompletedBP, PauseActivity, CapacityTarget);
+    create table FCT_ShipyardTask (GameID, RaceID, TaskID, ShipyardID, ShipID, PopulationID, TaskTypeID, ClassID, RefitID, UnitName, TotalBP, CompletedBP, Paused, NumShips);
     create table FCT_Population (GameID, RaceID, PopulationID, PopName, ${metals});
     create table FCT_Ship (GameID, RaceID, ShipID, ShipName, ShipClassID, FleetID, Destroyed, MothershipID, TractorParentShipID);
     create table FCT_Fleet (GameID, RaceID, FleetID, FleetName, SystemID, Xcor, Ycor, ShippingLine, AvoidDanger, AvoidAlienSystems, AssignedPopulationID);

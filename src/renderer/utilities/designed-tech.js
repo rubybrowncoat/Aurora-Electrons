@@ -1172,11 +1172,9 @@ export const shipDisplayName = (ship) => {
 
 const MOTHERSHIP = 'designedTech.mothership'
 
-// A ship's assigned mothership as a result: the value { id, name, fleetName } (the name as the game displays it), or false for a ship assigned to none (a stored id of 0 or less; a result needs a value). Unavailable, naming why, where the save has no assigned mothership column (`AssignedStored` 0), the cell is empty, or the stored id matches no ship of the race (the ship is gone or another race's) or a ship the save marks destroyed: the save holds an assignment the panel cannot name, so it is unknown, never none.
+// A ship's assigned mothership as a result: the value { id, name, fleetName } (the name as the game displays it), or false for a ship assigned to none (a stored id of 0 or less; a result needs a value). Unavailable, naming why, where the cell is empty, or the stored id matches no ship of the race (the ship is gone or another race's) or a ship the save marks destroyed: the save holds an assignment the panel cannot name, so it is unknown, never none.
 export const assignedMothership = (row) => {
-  if (!row.AssignedStored) {
-    return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership column'] })
-  } else if (!isKnownNumber(row.AssignedMSID)) {
+  if (!isKnownNumber(row.AssignedMSID)) {
     return unavailable({ rule: MOTHERSHIP, missing: ['the assigned mothership of the ship'] })
   } else if (Number(row.AssignedMSID) <= 0) {
     return ofRule({ rule: MOTHERSHIP, value: false })

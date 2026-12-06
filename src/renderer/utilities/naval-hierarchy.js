@@ -5,25 +5,14 @@
 // - A parent link (a command's parent command, a fleet's command, a ship's fleet) that names nothing of the race is an orphan (`orphan-parent`), one that names a row of another race or game is `foreign-parent`, and one that is not stored is `parent-unknown`. The entry stays unresolved: it is a top-level entry whose `anchor` says so and so is everything below it.
 // - A loop in the commands' parent links ends visibly: each loop is one entry of `cycles` naming its members, the member with the lowest id is where it is cut and shown as a top-level entry, and every member carries `parent-cycle`.
 // - A fleet of a shipping line and a ship of a shipping line (or in such a fleet) are civilian, not the navy. They are left out and counted in `summary.civilian`, unless the model is built `shippingLines`: then they are entries like the others, each marked `shippingLine` and counted in `summary.civilian` as well. A flag that is not stored leaves the entry in the tree with `shipping-line-unknown`, with or without the shipping lines.
-// - The ship's Senior CO flag is an option, not structure: a save without the column keeps the whole tree, every ship's flag reads as unknown (null, never no) and the model's `seniorCO` says the column is not there, so only the mark is lost. The captain's rank of a ship whose flag is not in the save falls back to the rank the class requires.
 // - A fleet is not a post. A command's post is the admin commander (CommandType 12) and a ship's the captain (CommandType 1).
 
-import { findCycles, missingColumns } from './ground-formations'
-import { HOLDER_COLUMNS, holderIndex, holderSql, notAPost, postCounts, postOf, postProblems, strayHolders } from './post-holders'
+import { findCycles } from './ground-formations'
+import { holderIndex, holderSql, notAPost, postCounts, postOf, postProblems, strayHolders } from './post-holders'
 
 // The post types of the commanders who serve in an admin command and as the captain of a ship (FCT_Commander.CommandType).
 const COMMAND_POST = 12
 const SHIP_POST = 1
-
-// The columns each table must have for the model to be read from a save; a save that lacks one is unsupported and the loader says which.
-export const NAVAL_HIERARCHY_COLUMNS = {
-  FCT_NavalAdminCommand: ['NavalAdminCommandID', 'AdminCommandName', 'ParentAdminCommandID', 'GameID', 'RaceID'],
-  FCT_Fleet: ['FleetID', 'FleetName', 'ParentCommandID', 'ShippingLine', 'GameID', 'RaceID'],
-  FCT_Ship: ['ShipID', 'ShipName', 'FleetID', 'ShippingLineID', 'GameID', 'RaceID'],
-}
-
-// The columns a save may lack without losing the model, each read as null when it is not there: the ship's Senior CO flag, which only marks a ship and asks its captain for one rank above the class's. A save without it keeps its commands, fleets and ships, every ship's flag reads as unknown (null, never no) and `seniorCO.read` says the column was not read.
-const NAVAL_HIERARCHY_OPTIONAL = { FCT_Ship: ['ShipSeniorCO'] }
 
 // The order of the kinds among the children of one entry.
 const NAVAL_KINDS = ['command', 'fleet', 'ship']
@@ -37,21 +26,20 @@ const requireIds = ({ GameID, RaceID }) => {
   }
 }
 
-// The statements that read the model for a game and a race, each a SELECT, by name. `outsideCommands` and `outsideFleets` are the rows the race's rows name as parents that are not the race's own, so a link to another race or game can be told from a link to nothing. `seniorCO` (true by default) selects the ship's Senior CO flag; false reads it as null for a save without the column.
-export const navalHierarchySql = ({ GameID, RaceID }, { seniorCO = true } = {}) => {
+// The outside rows distinguish a parent of another game or race from a parent that no longer exists.
+export const navalHierarchySql = ({ GameID, RaceID }) => {
   requireIds({ GameID, RaceID })
 
   const own = (table) => `${table}.GameID = ${GameID} and ${table}.RaceID = ${RaceID}`
   const foreign = (table) => `not (${own(table)})`
   const commandParents = `select FCT_NavalAdminCommand.ParentAdminCommandID from FCT_NavalAdminCommand where ${own('FCT_NavalAdminCommand')} union select FCT_Fleet.ParentCommandID from FCT_Fleet where ${own('FCT_Fleet')}`
-  const seniorColumn = seniorCO ? 'FCT_Ship.ShipSeniorCO' : 'null as ShipSeniorCO'
 
   return {
     commands: `select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.AdminCommandName, FCT_NavalAdminCommand.ParentAdminCommandID, FCT_NavalAdminCommand.GameID, FCT_NavalAdminCommand.RaceID from FCT_NavalAdminCommand where ${own('FCT_NavalAdminCommand')} order by FCT_NavalAdminCommand.NavalAdminCommandID`,
     outsideCommands: `select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.GameID, FCT_NavalAdminCommand.RaceID from FCT_NavalAdminCommand where FCT_NavalAdminCommand.NavalAdminCommandID in (${commandParents}) and ${foreign('FCT_NavalAdminCommand')} order by FCT_NavalAdminCommand.NavalAdminCommandID`,
     fleets: `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID, FCT_Fleet.ShippingLine, FCT_Fleet.GameID, FCT_Fleet.RaceID from FCT_Fleet where ${own('FCT_Fleet')} order by FCT_Fleet.FleetID`,
     outsideFleets: `select FCT_Fleet.FleetID, FCT_Fleet.GameID, FCT_Fleet.RaceID from FCT_Fleet where FCT_Fleet.FleetID in (select FCT_Ship.FleetID from FCT_Ship where ${own('FCT_Ship')}) and ${foreign('FCT_Fleet')} order by FCT_Fleet.FleetID`,
-    ships: `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShippingLineID, ${seniorColumn}, FCT_Ship.GameID, FCT_Ship.RaceID from FCT_Ship where ${own('FCT_Ship')} order by FCT_Ship.ShipID`,
+    ships: `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShippingLineID, FCT_Ship.ShipSeniorCO, FCT_Ship.GameID, FCT_Ship.RaceID from FCT_Ship where ${own('FCT_Ship')} order by FCT_Ship.ShipID`,
   }
 }
 
@@ -235,32 +223,18 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
     strayHolders: { command: strayHolders(commandHolders, commandSet.ids), ship: strayHolders(shipHolders, shipSet.ids) },
   }
 
-  return { GameID, RaceID, shippingLines, nodes: order, byKey: nodes, roots: topLevel.map((node) => node.key), cycles, problems, summary, holders: { read: commandHolders !== null, missing: [] } }
+  return { GameID, RaceID, shippingLines, nodes: order, byKey: nodes, roots: topLevel.map((node) => node.key), cycles, problems, summary, holders: { read: commandHolders !== null } }
 }
 
-// Reads the model for a game and a race from the open save, with SELECT statements only; `shippingLines` (false by default) keeps the shipping lines' fleets and ships. A save that lacks a table or column of NAVAL_HIERARCHY_COLUMNS gives { supported: false, missing } and no figures; otherwise { supported: true, ...model } (see `buildNavalHierarchy`). A save without a column of NAVAL_HIERARCHY_OPTIONAL still gives the whole model, with that column read as null: `seniorCO` is { read, missing } for the ship's Senior CO flag, which is unknown on every ship when it is not read. The commanders are read when the save has the columns of HOLDER_COLUMNS; without them every post is `unread` and `holders` says what the save lacks.
+// Read the race's commands, fleets, ships and serving commanders. Shipping-line fleets and ships are included only on request.
 export const loadNavalHierarchy = async (database, { GameID, RaceID, shippingLines = false }) => {
-  requireIds({ GameID, RaceID })
-
-  const missing = await missingColumns(database, NAVAL_HIERARCHY_COLUMNS)
-
-  if (missing.length) {
-    return { supported: false, missing, GameID, RaceID }
-  }
-
-  const seniorGaps = await missingColumns(database, NAVAL_HIERARCHY_OPTIONAL)
-  const seniorCO = seniorGaps.length === 0
   const rows = {}
 
-  for (const [name, sql] of Object.entries(navalHierarchySql({ GameID, RaceID }, { seniorCO }))) {
+  for (const [name, sql] of Object.entries(navalHierarchySql({ GameID, RaceID }))) {
     ;[rows[name]] = await database.query(sql)
   }
 
-  const holderGaps = await missingColumns(database, HOLDER_COLUMNS)
+  ;[rows.commanders] = await database.query(holderSql({ GameID, RaceID }, [COMMAND_POST, SHIP_POST]))
 
-  if (!holderGaps.length) {
-    ;[rows.commanders] = await database.query(holderSql({ GameID, RaceID }, [COMMAND_POST, SHIP_POST]))
-  }
-
-  return { supported: true, ...buildNavalHierarchy(rows, { GameID, RaceID }, { shippingLines }), holders: { read: !holderGaps.length, missing: holderGaps }, seniorCO: { read: seniorCO, missing: seniorGaps } }
+  return buildNavalHierarchy(rows, { GameID, RaceID }, { shippingLines })
 }

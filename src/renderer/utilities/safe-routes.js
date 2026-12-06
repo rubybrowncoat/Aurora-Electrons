@@ -1,6 +1,5 @@
 // Danger and control preferences on the routes Transport and Hauling plan: the Route Finder's entry predicate (route-plan.js `avoidance`, with the danger and control the race knows) applied to the same search (jump-graph.js `searchRoutes`), so a run's distance, fuel, time and annual capacity come from one allowed path. The origin's own system is always left freely; every other system a run enters, the destination's too, is tested. Evidence: docs/plans/backlog/evidence/AE-084-01.md.
 
-import { columnsOf } from './mine-bootstrap-data'
 import { routeLegs, routeResults, searchRoutes } from './jump-graph'
 import { avoidance } from './route-plan'
 import { ofRule, registerRule, unavailable } from './provenance'
@@ -31,35 +30,9 @@ registerRule({
   assumptions: ['a system whose rating, holder or flag the save does not hold is avoided, since a fleet entering it unchecked could be unsafe', 'a system with no ships of the race has a protection value of 0'],
 })
 
-// The systems the race knows with what the avoid preferences read, from a save that has every column: the Route Finder's own read. The danger rating is read against the protection value of the race's own ships there (the game counts every fleet present, which fog of war hides), the controlling race with the race's trade treaty, if any, and the flags the player set. Frozen rows.
+// The systems the race knows with what the avoid preferences read. The danger rating is read against the protection value of the race's own ships there (the game counts every fleet present, which fog of war hides), the controlling race with the race's trade treaty, if any, and the flags the player set. Frozen rows.
 export const loadAvoidSystems = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(`select FCT_RaceSysSurvey.SystemID, FCT_RaceSysSurvey.Name, FCT_RaceSysSurvey.Xcor, FCT_RaceSysSurvey.Ycor, FCT_RaceSysSurvey.DangerRating, FCT_RaceSysSurvey.NoAutoRoute, FCT_RaceSysSurvey.MilitaryRestrictedSystem, FCT_RaceSysSurvey.ControlRaceID is not null as ControlKnown, case when FCT_RaceSysSurvey.ControlRaceID is null or FCT_RaceSysSurvey.ControlRaceID in (0, ${RaceID}) then null else coalesce((select FCT_AlienRace.AlienRaceName from FCT_AlienRace where FCT_AlienRace.AlienRaceID = FCT_RaceSysSurvey.ControlRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} and FCT_AlienRace.GameID = ${GameID}), 'an unknown race') end as Controller, case when exists (select 1 from FCT_AlienRace where FCT_AlienRace.AlienRaceID = FCT_RaceSysSurvey.ControlRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} and FCT_AlienRace.GameID = ${GameID}) then (select FCT_AlienRace.TradeTreaty from FCT_AlienRace where FCT_AlienRace.AlienRaceID = FCT_RaceSysSurvey.ControlRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} and FCT_AlienRace.GameID = ${GameID}) else 0 end as TradeTreaty, VIR_Protection.Protection, coalesce(VIR_Protection.ProtectionShips, 0) as ProtectionShips, coalesce(VIR_Protection.ProtectionKnown, 0) as ProtectionKnown from FCT_RaceSysSurvey left join (select FCT_Fleet.SystemID, sum(FCT_ShipClass.ProtectionValue) as Protection, count(FCT_Ship.ShipID) as ProtectionShips, count(FCT_ShipClass.ProtectionValue) as ProtectionKnown from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.GameID = ${GameID} group by FCT_Fleet.SystemID) as VIR_Protection on VIR_Protection.SystemID = FCT_RaceSysSurvey.SystemID where FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}`)
-
-  return Object.freeze(rows)
-}
-
-const PROTECTION_TABLES = { FCT_Fleet: ['FleetID', 'GameID', 'RaceID', 'SystemID'], FCT_Ship: ['FleetID', 'ShipClassID', 'ShipID'], FCT_ShipClass: ['ProtectionValue', 'ShipClassID'] }
-const ALIEN_KEYS = ['AlienRaceID', 'ViewRaceID', 'GameID']
-
-// The same rows for a page that plans runs, read from the columns the save has: a danger rating, flag, owner, trade treaty or protection value the save lacks reads as unknown (null, or an owner not recorded), and what is present keeps working, so a save that lacks one column does not take the other settings down. Frozen rows, shaped as `loadAvoidSystems` gives them.
-export const loadPlannedAvoidSystems = async (database, { GameID, RaceID }) => {
-  const tables = ['FCT_RaceSysSurvey', 'FCT_AlienRace', ...Object.keys(PROTECTION_TABLES)]
-  const columns = Object.fromEntries(await Promise.all(tables.map(async (table) => [table, await columnsOf(database, table)])))
-  const survey = columns.FCT_RaceSysSurvey
-  const alien = columns.FCT_AlienRace
-  const surveyColumn = (name) => (survey.has(name) ? `FCT_RaceSysSurvey.${name}` : 'null')
-  const hasControl = survey.has('ControlRaceID')
-  const alienRow = `FCT_AlienRace.AlienRaceID = FCT_RaceSysSurvey.ControlRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} and FCT_AlienRace.GameID = ${GameID}`
-  const alienKnown = ALIEN_KEYS.every((name) => alien.has(name))
-  const holderName = alienKnown && alien.has('AlienRaceName') ? `coalesce((select FCT_AlienRace.AlienRaceName from FCT_AlienRace where ${alienRow}), 'an unknown race')` : "'an unknown race'"
-  const controller = hasControl ? `case when FCT_RaceSysSurvey.ControlRaceID is null or FCT_RaceSysSurvey.ControlRaceID in (0, ${RaceID}) then null else ${holderName} end` : 'null'
-  const contactKnown = hasControl && alienKnown
-  const treatyValue = alien.has('TradeTreaty') ? `(select FCT_AlienRace.TradeTreaty from FCT_AlienRace where ${alienRow})` : 'null'
-  const treaty = contactKnown ? `case when exists (select 1 from FCT_AlienRace where ${alienRow}) then ${treatyValue} else 0 end` : 'null'
-  const hasProtection = Object.entries(PROTECTION_TABLES).every(([table, wanted]) => wanted.every((name) => columns[table].has(name)))
-  const protection = hasProtection ? 'VIR_Protection.Protection, coalesce(VIR_Protection.ProtectionShips, 0) as ProtectionShips, coalesce(VIR_Protection.ProtectionKnown, 0) as ProtectionKnown' : 'null as Protection, null as ProtectionShips, null as ProtectionKnown'
-  const protectionJoin = hasProtection ? `left join (select FCT_Fleet.SystemID, sum(FCT_ShipClass.ProtectionValue) as Protection, count(FCT_Ship.ShipID) as ProtectionShips, count(FCT_ShipClass.ProtectionValue) as ProtectionKnown from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.GameID = ${GameID} group by FCT_Fleet.SystemID) as VIR_Protection on VIR_Protection.SystemID = FCT_RaceSysSurvey.SystemID` : ''
-  const [rows] = await database.query(`select FCT_RaceSysSurvey.SystemID, FCT_RaceSysSurvey.Name, FCT_RaceSysSurvey.Xcor, FCT_RaceSysSurvey.Ycor, ${surveyColumn('DangerRating')} as DangerRating, ${surveyColumn('NoAutoRoute')} as NoAutoRoute, ${surveyColumn('MilitaryRestrictedSystem')} as MilitaryRestrictedSystem, ${hasControl ? 'FCT_RaceSysSurvey.ControlRaceID is not null' : '0'} as ControlKnown, ${controller} as Controller, ${treaty} as TradeTreaty, ${protection} from FCT_RaceSysSurvey ${protectionJoin} where FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}`)
 
   return Object.freeze(rows)
 }

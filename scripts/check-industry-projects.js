@@ -17,8 +17,7 @@
   - `manifest-read`: the procurement loader gives each component and development project its production type and leaves out the other types;
   - `manifest`: the manifest counts a component project and an Engineering Project as queued component supply and an Ordnance or Ground Unit Project never, an id that the component of another type shares included, and says how many of each it read, in the page's component, its CSV and its text;
   - `loader`: every planted row has the shape the game writes and loads, each planted design is the race's own with no FCT_RaceTech row, and the Production page's industry, development and procurement reads hold exactly the rows the loader loads (species 0, a species or colony the game does not hold and a wealth use DIM_WealthUse does not hold are skipped);
-  - `no-research`: the warnings of idle research labs and of dead research projects are silent for a race with the setting on, unevaluated for a race whose setting is not stored (a missing column or a NULL) and as before for one with it off; the Research page switches the idle-lab flag off and the Commanders page skips suggestions for a race with the setting on;
-  - `registry`: the capability registry no longer declares the column as unread, and the new reads are optional inputs that name their columns;
+  - `no-research`: a race with the setting on does not get the idle-labs or dead-project warnings and the Commanders page skips suggestions. A stored unknown setting leaves the two warnings unevaluated.
   Where the game gives no rule the check does not guess it: the game's own NoShieldTechnology filter of the research list, an NPR's treatment of an Ordnance Project's minerals and what a played 3.1 save holds are not modelled and are not asserted.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -298,14 +297,6 @@ const PLANTS = {
   full: (database) => ({ planted: plantAll(database, FULL) }),
   paused: (database) => ({ planted: plantAll(database, SPECS, { 9001: { pause: 1 }, 9002: { pause: 1 }, 9003: { pause: 1 } }) }),
   skewed: (database) => ({ planted: plantAll(database, SPECS, { 9001: { perUnit: 800, minerals: { Duranium: 17.5 } } }) }),
-  unread: (database) => {
-    const planted = plantAll(database, SPECS)
-
-    database.run('drop table FCT_MissileType')
-    database.run('drop table FCT_GroundUnitClass')
-
-    return { planted }
-  },
   absent: (database) => {
     const planted = plantAll(database, SPECS)
     const itemOf = (type) => planted.find((fact) => fact.type === type).item
@@ -335,7 +326,6 @@ const PLANTS = {
   settingOff: (database) => { plantLabs(database); plantDeadProject(database) },
   settingNull: (database) => { plantLabs(database); plantDeadProject(database); setFlag(database, 'null') },
   settingText: (database) => { plantLabs(database); plantDeadProject(database); setFlag(database, '\'maybe\'') },
-  settingAbsent: (database) => { plantLabs(database); plantDeadProject(database); database.run('alter table FCT_Race drop column NoResearchProjects') },
   noShield: (database) => { forgetShields(database); specimenStatements('no-shield-technology').forEach((statement) => database.run(statement)) },
   shieldOff: (database) => { forgetShields(database) },
   ruleOn: (database) => { const facts = plantRuleCase(database); specimenStatements('no-research').forEach((statement) => database.run(statement)); return facts },
@@ -523,11 +513,10 @@ check('jobs', 'the Industry jobs use the type and capacity of each project and d
     }
   }
 
-  assert.deepEqual(read.unread, [], 'every table of the three kinds is read')
-  assert.deepEqual(Object.keys(read.items).map(Number).sort(), [9001, 9002, 9003], 'an entry for each project')
+  assert.deepEqual(Object.keys(read).map(Number).sort(), [9001, 9002, 9003], 'an entry for each project')
 
   for (const fact of facts.planted) {
-    const entry = read.items[fact.id]
+    const entry = read[fact.id]
     const project = vm.industry.find((row) => row.ID === fact.id)
 
     assert.deepEqual([entry.type, entry.itemId, entry.name, entry.developCost], [fact.type, fact.item, fact.name, fact.develop], `the item of project ${fact.id}`)
@@ -559,15 +548,6 @@ check('jobs', 'the Industry jobs use the type and capacity of each project and d
   assertCosts(termsOf(skewed, 9001), 800, engineering.develop)
   assertMinerals(termsOf(skewed, 9001), engineering.minerals, 9001)
   assertCosts(termsOf(skewed, 9002), missile.perUnit, missile.develop)
-
-  const unread = await productionOn(w, copyOf('unread').database)
-  const unreadEngineering = plantedOf('unread', 5)
-
-  assert.deepEqual([...unread.developments.unread].sort(), [6, 7], 'a save without the missile and ground unit class tables leaves their kinds unread')
-  assertCosts(termsOf(unread, 9002))
-  assertCosts(termsOf(unread, 9003))
-  assert.ok(termsOf(unread, 9001).includes(unreadEngineering.name))
-  assertCosts(termsOf(unread, 9001), unreadEngineering.perUnit, unreadEngineering.develop)
 
   const absent = await productionOn(w, copyOf('absent').database)
   const absentOf = (type) => plantedOf('absent', type)
@@ -713,12 +693,12 @@ check('loader', 'every planted project row is a row of the shape the game writes
 
   assert.deepEqual(vm.industry.map((row) => row.ID).sort(byNumber), loaded, 'the industry read holds the rows the loader loads and none it skips')
   assert.deepEqual(vm.industryJobs.filter((job) => job.key.startsWith('industry-')).map((job) => Number(job.key.slice('industry-'.length))).sort(byNumber), loaded, 'every loaded project is a job and no skipped row is')
-  assert.deepEqual(Object.keys(vm.developments.items).map(Number).sort(byNumber), developments(loaded), 'the development items are those of the loaded development projects')
+  assert.deepEqual(Object.keys(vm.developments).map(Number).sort(byNumber), developments(loaded), 'the development items are those of the loaded development projects')
   assert.equal(read.projects, true, 'the procurement loader reads the projects')
   assert.deepEqual(projects.map((project) => project.id).sort(byNumber), queued(loaded), 'the procurement loader holds the loaded queued component and development projects')
 
   for (const id of skipped) {
-    assert.ok(!vm.industry.some((row) => row.ID === id) && !(id in vm.developments.items) && !projects.some((project) => project.id === id), `no read counts the skipped row ${id}`)
+    assert.ok(!vm.industry.some((row) => row.ID === id) && !(id in vm.developments) && !projects.some((project) => project.id === id), `no read counts the skipped row ${id}`)
   }
 })
 
@@ -784,11 +764,11 @@ check('manifest-view', 'the manifest component draws the development project cou
   assert.deepEqual(figures([]), [], 'no project draws no development numbers')
 })
 
-check('no-research', 'the idle research labs and dead research projects checks give no rows for a race whose No Research Projects setting is on, rows as before when it is off, rows listed apart as not evaluated when it is not stored (a NULL, a value that is no flag, no column), and the loader reads each as true, false or unknown', async (w) => {
+check('no-research', 'the idle research labs and dead project checks omit a race whose No Research Projects setting is on, and cannot evaluate a race with an unknown stored setting', async (w) => {
   const { 'research-data': data } = await w.modules()
   const rowsOf = (copy, key) => readWarning(w, 'research', key, copyOf(copy).database)
 
-  const expected = { settingOff: { read: true, value: false }, setting: { read: true, value: true }, settingNull: { read: false, value: null }, settingText: { read: false, value: null }, settingAbsent: { read: false, value: null } }
+  const expected = { settingOff: { read: true, value: false }, setting: { read: true, value: true }, settingNull: { read: false, value: null }, settingText: { read: false, value: null } }
 
   for (const [copy, value] of Object.entries(expected)) {
     assert.deepEqual(await data.loadNoResearchProjects(adapterOf(copyOf(copy).database), { GameID: GAME, RaceID: RACE }), value, `the setting of ${copy}`)
@@ -814,7 +794,7 @@ check('no-research', 'the idle research labs and dead research projects checks g
   assert.deepEqual(await rowsOf('setting', 'idle-research-labs'), [], 'a race with the setting on has no idle labs to report')
   assert.deepEqual(await rowsOf('setting', 'dead-research-projects'), [], 'and no dead project')
 
-  for (const copy of ['settingNull', 'settingText', 'settingAbsent']) {
+  for (const copy of ['settingNull', 'settingText']) {
     for (const [key, id] of [['idle-research-labs', `colony:${LAB_COLONY}`], ['dead-research-projects', 'project:9101']]) {
       const rows = await rowsOf(copy, key)
 
@@ -840,7 +820,7 @@ check('no-research-pages', 'the Research page gates the idle-lab count and alert
 
   const output = (vm) => vm.tiles.find((tile) => tile.result?.rule?.id === 'research.output')
 
-  for (const [copy, value, idle] of [['settingOff', false, true], ['setting', true, false], ['settingNull', null, true], ['settingAbsent', null, true]]) {
+  for (const [copy, value, idle] of [['settingOff', false, true], ['setting', true, false], ['settingNull', null, true]]) {
     const vm = await pageOn(copy)
 
     assert.equal(vm.noResearch.value, value, `${copy}: the page's setting`)
@@ -887,7 +867,7 @@ check('no-research-pages', 'the Research page gates the idle-lab count and alert
   assert.deepEqual(exempt.setting, { read: true, value: true }, 'the Commanders page reads the setting')
   assert.equal(exempt.assessment.rows.length, 0, 'and skips the suggestions')
 
-  for (const copy of ['settingOff', 'settingNull', 'settingAbsent']) {
+  for (const copy of ['settingOff', 'settingNull']) {
     const other = await assessed(copy)
 
     assert.equal(other.assessment.rows.length, 1, `${copy}: the page still suggests the scientist`)
@@ -1026,8 +1006,7 @@ const FAULTS = [
   { name: 'the line swaps the mineral tonnages without moving their names', target: 'development', from: 'figure(project[mineral.name])', to: 'figure(project[mineral.name === \'Duranium\' && project.Gallicite > 0 ? \'Gallicite\' : mineral.name === \'Gallicite\' && project.Duranium > 0 ? \'Duranium\' : mineral.name])', fails: ['jobs'] },
   { name: 'the page words no line for a development job', target: 'productionPage', from: TERMS_LINE, to: 'terms: \'\',', fails: ['jobs', 'render'] },
   { name: 'the page words a line for every job', target: 'productionPage', from: TERMS_LINE, to: 'terms: this.developmentLine(project),', fails: ['jobs', 'render'] },
-  { name: 'the page looks the item up by the project\'s ProductionID', target: 'productionPage', from: 'this.developments.items[project.ID]', to: 'this.developments.items[project.ProductionID]', fails: ['jobs'] },
-  { name: 'the page never says a table is unread', target: 'productionPage', from: 'if (this.developments.unread.includes(project.ProductionType)) {', to: 'if (false) {', fails: ['jobs'] },
+  { name: 'the page looks the item up by the project\'s ProductionID', target: 'productionPage', from: 'this.developments[project.ID]', to: 'this.developments[project.ProductionID]', fails: ['jobs'] },
   { name: 'the page names a development job by the Industry label', target: 'productionPage', from: 'detail: PRODUCTION_TYPE_NAMES[project.ProductionType],', to: 'detail: \'Industry\',', fails: ['jobs'] },
   { name: 'the page reads the development items of no race', target: 'productionPage', from: 'return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: this.RaceID })', to: 'return await loadDevelopmentItems(this.database, { GameID: this.GameID, RaceID: 0 })', fails: ['jobs'] },
   { name: 'the element of the line is not marked', target: 'productionPage', from: TERMS_ELEMENT, to: '<div v-if="item.terms" class="caption text--secondary">{{ item.terms }}</div>', fails: ['render'] },

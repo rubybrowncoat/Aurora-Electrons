@@ -176,7 +176,7 @@ const stocks = (spare) => [
 const loadErrorsOf = (overrides = {}) => new Proxy({}, { get: (_target, key) => (key in overrides ? overrides[key] : null), has: () => true })
 const entered = (m, route) => m.graph.routeLegs(route).filter((leg) => leg.kind === 'jump').map((leg) => leg.to.SystemID)
 
-// A save in memory with the tables the planner's read looks at. `lacking` names the columns a table does not have, or a table that is not there at all (true).
+// A save in memory with the tables the planner's read looks at.
 const SAVE_COLUMNS = {
   FCT_RaceSysSurvey: ['GameID', 'RaceID', 'SystemID', 'Name', 'Xcor', 'Ycor', 'DangerRating', 'NoAutoRoute', 'MilitaryRestrictedSystem', 'ControlRaceID'],
   FCT_AlienRace: ['GameID', 'ViewRaceID', 'AlienRaceID', 'AlienRaceName', 'TradeTreaty'],
@@ -194,20 +194,16 @@ const SAVE_ROWS = {
   FCT_ShipClass: [{ ShipClassID: 1, ProtectionValue: 9 }],
 }
 
-const memoryDatabase = async (lacking = {}, more = {}) => {
+const memoryDatabase = async (more = {}) => {
   const raw = new sqlite3.Database(':memory:')
   const run = (sql) => new Promise((resolve, reject) => raw.run(sql, (error) => (error ? reject(error) : resolve())))
   const literal = (value) => (value === null ? 'null' : typeof value === 'string' ? `'${value}'` : String(value))
 
   for (const [table, columns] of Object.entries(SAVE_COLUMNS)) {
-    if (lacking[table] !== true) {
-      const kept = columns.filter((column) => !(lacking[table] || []).includes(column))
+    await run(`create table ${table} (${columns.join(', ')})`)
 
-      await run(`create table ${table} (${kept.join(', ')})`)
-
-      for (const row of [...SAVE_ROWS[table], ...(more[table] || [])]) {
-        await run(`insert into ${table} (${kept.join(', ')}) values (${kept.map((column) => literal(row[column])).join(', ')})`)
-      }
+    for (const row of [...SAVE_ROWS[table], ...(more[table] || [])]) {
+      await run(`insert into ${table} (${columns.join(', ')}) values (${columns.map((column) => literal(row[column])).join(', ')})`)
     }
   }
 
@@ -675,7 +671,7 @@ const fixtures = (world) => {
     assert.ok(slow.travelSeconds > fast.travelSeconds && slow.fuelPerShip > fast.fuelPerShip, 'the way round takes longer and burns more')
   })
 
-  add('reads: each page tracks the read under the key it labels, reads the rows through the schema-aware loader of the planner, so a column the save lacks leaves the other settings working, and the loader sends the race and game', async () => {
+  add('reads: each page tracks the system read for the selected race and game and reports query failures', async () => {
     for (const page of [world.transportPage, world.haulingPage]) {
       const full = await memoryDatabase()
       const queries = []
@@ -690,21 +686,10 @@ const fixtures = (world) => {
         const select = queries[queries.length - 1]
 
         assert.ok(/GameID = 1\b/.test(select) && /RaceID = 2\b/.test(select), 'the query is for the race')
-        assert.deepEqual([...vm.avoidSystems], [...(await m.safe.loadPlannedAvoidSystems(full, { GameID: 1, RaceID: 2 }))])
+        assert.deepEqual(vm.avoidSystems.map((row) => row.SystemID).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7])
         assert.ok(Object.isFrozen(vm.avoidSystems))
       } finally {
         full.close()
-      }
-
-      const partial = await memoryDatabase({ FCT_RaceSysSurvey: ['NoAutoRoute'], FCT_AlienRace: true })
-      const lacking = instantiate(page, { $store: STORE, database: partial, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
-
-      try {
-        await lacking.runAsync('avoidSystems')
-        assert.equal(lacking.loadErrors.avoidSystems, null, 'a column the save lacks does not fail the read')
-        assert.ok(lacking.avoidSystems.length > 0 && lacking.avoidSystems.every((row) => row.NoAutoRoute === null), 'the flag reads as unknown')
-      } finally {
-        partial.close()
       }
 
       const broken = instantiate(page, { $store: STORE, database: { query: async () => { throw new Error('no such column') } }, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
@@ -763,8 +748,8 @@ const fixtures = (world) => {
     const importsOf = (text) => acorn.parse(script(text), { ecmaVersion: 'latest', sourceType: 'module' }).body.filter((node) => node.type === 'ImportDeclaration' && /safe-routes$/.test(node.source.value)).flatMap((node) => node.specifiers.map((specifier) => specifier.imported.name))
 
     assert.ok(['AVOID_OPTIONS', 'loadAvoidSystems'].every((name) => importsOf(world.text.routes).includes(name)), 'the Route Finder')
-    assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'unreadResult'].every((name) => importsOf(world.text.hauling).includes(name)), 'Hauling')
-    assert.ok(['avoidFields', 'loadPlannedAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'planRun', 'unreadResult'].every((name) => importsOf(world.text.information).includes(name)), 'Transport')
+    assert.ok(['avoidFields', 'loadAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'unreadResult'].every((name) => importsOf(world.text.hauling).includes(name)), 'Hauling')
+    assert.ok(['avoidFields', 'loadAvoidSystems', 'detourRuns', 'cutOffRuns', 'pathResult', 'planRun', 'unreadResult'].every((name) => importsOf(world.text.information).includes(name)), 'Transport')
     assert.ok(!world.text.routes.includes('FCT_RaceSysSurvey.DangerRating'), 'the Route Finder keeps no query of its own')
     assert.ok(Array.isArray(safe.AVOID_OPTIONS) && safe.AVOID_OPTIONS.map((option) => option.key).join() === KEYS.join())
   })
@@ -816,13 +801,13 @@ const fixtures = (world) => {
     assert.equal(leaving.hauls[0].jumps, 1)
   })
 
-  add('schema: the planner\'s read gives the Route Finder\'s rows on a save with every column, and a column or table the save lacks reads as unknown for what needs it while the other settings keep working', async () => {
+  add('systems: the entry rules use the recorded danger, flags, controllers and protection of known systems', async () => {
     const ids = { GameID: 1, RaceID: 2 }
-    const read = async (lacking, loader = safe.loadPlannedAvoidSystems, more = {}) => {
-      const database = await memoryDatabase(lacking, more)
+    const read = async (more) => {
+      const database = await memoryDatabase(more)
 
       try {
-        return await loader(database, ids)
+        return await safe.loadAvoidSystems(database, ids)
       } finally {
         database.close()
       }
@@ -830,78 +815,18 @@ const fixtures = (world) => {
     const everyId = [1, 2, 3, 4, 5, 6, 7]
     const barredIds = (rows, key) => Object.keys(rules(ON(key), rows).details).map(Number).sort((a, b) => a - b)
     const detailsOf = (rows, key) => rules(ON(key), rows).details
-    const same = (rows, key) => assert.deepEqual(detailsOf(rows, key), detailsOf(full, key), `${key} is unchanged`)
-    const byId = (rows) => [...rows].sort((a, b) => a.SystemID - b.SystemID)
     const full = await read({})
-    const finder = await read({}, safe.loadAvoidSystems)
-
-    assert.deepEqual(byId(full), byId(finder), 'the Route Finder\'s own rows')
     assert.equal(full.length, everyId.length)
     assert.ok(Object.isFrozen(full))
     assert.deepEqual(barredIds(full, 'avoidDanger'), [2])
     assert.deepEqual(barredIds(full, 'avoidAlien'), [4, 7])
     assert.deepEqual(barredIds(full, 'skipNoAutoRoute'), [3])
 
-    const cases = [
-      ['NoAutoRoute', { FCT_RaceSysSurvey: ['NoAutoRoute'] }],
-      ['DangerRating', { FCT_RaceSysSurvey: ['DangerRating'] }],
-      ['MilitaryRestrictedSystem', { FCT_RaceSysSurvey: ['MilitaryRestrictedSystem'] }],
-      ['ControlRaceID', { FCT_RaceSysSurvey: ['ControlRaceID'] }],
-      ['the alien races', { FCT_AlienRace: true }],
-      ['AlienRaceName', { FCT_AlienRace: ['AlienRaceName'] }],
-      ['TradeTreaty', { FCT_AlienRace: ['TradeTreaty'] }],
-      ['ProtectionValue', { FCT_ShipClass: ['ProtectionValue'] }],
-      ['the fleets', { FCT_Fleet: true }],
-    ]
-    const rows = Object.fromEntries(await Promise.all(cases.map(async ([name, lacking]) => [name, await read(lacking)])))
-
-    cases.forEach(([name]) => {
-      assert.deepEqual(Object.keys(rows[name][0]).sort(), Object.keys(full[0]).sort(), `${name}: the rows keep their shape`)
-      assert.equal(rows[name].length, everyId.length, `${name}: one row for each system`)
-    })
-    rows.NoAutoRoute.forEach((row) => assert.equal(row.NoAutoRoute, null))
-    ;['avoidDanger', 'avoidAlien'].forEach((key) => same(rows.NoAutoRoute, key))
-    assert.deepEqual(barredIds(rows.NoAutoRoute, 'skipNoAutoRoute'), everyId)
-    assert.ok(Object.values(detailsOf(rows.NoAutoRoute, 'skipNoAutoRoute')).every((found) => found.basis === 'unknown'))
-    rows.DangerRating.forEach((row) => assert.equal(row.DangerRating, null))
-    ;['avoidAlien', 'skipNoAutoRoute'].forEach((key) => same(rows.DangerRating, key))
-    assert.deepEqual(barredIds(rows.DangerRating, 'avoidDanger'), everyId)
-    assert.ok(Object.values(detailsOf(rows.DangerRating, 'avoidDanger')).every((found) => found.basis === 'unknown'))
-    rows.MilitaryRestrictedSystem.forEach((row) => assert.equal(row.MilitaryRestrictedSystem, null))
-    KEYS.forEach((key) => same(rows.MilitaryRestrictedSystem, key))
-    ;['avoidDanger', 'skipNoAutoRoute'].forEach((key) => same(rows.ControlRaceID, key))
-    assert.deepEqual(barredIds(rows.ControlRaceID, 'avoidAlien'), everyId)
-    assert.ok(Object.values(detailsOf(rows.ControlRaceID, 'avoidAlien')).every((found) => found.basis === 'unknown'))
-    ;['avoidDanger', 'skipNoAutoRoute'].forEach((key) => same(rows['the alien races'], key))
-    assert.deepEqual(barredIds(rows['the alien races'], 'avoidAlien'), [4, 5, 7], 'a holder with no alien race row is avoided')
-    assert.ok(detailsOf(rows['the alien races'], 'avoidAlien')[5].assumed && detailsOf(rows['the alien races'], 'avoidAlien')[4].basis === 'unknown')
-    ;['avoidDanger', 'skipNoAutoRoute'].forEach((key) => same(rows.AlienRaceName, key))
-    assert.deepEqual(barredIds(rows.AlienRaceName, 'avoidAlien'), [4, 7], 'the treaty is still read')
-    assert.equal(detailsOf(rows.AlienRaceName, 'avoidAlien')[4].assumed, false)
-    assert.ok(rows.AlienRaceName.find((row) => row.SystemID === 4).Controller !== 'Zeta', 'the holder\'s name is not known')
-    ;['avoidDanger', 'skipNoAutoRoute'].forEach((key) => same(rows.TradeTreaty, key))
-    assert.deepEqual(barredIds(rows.TradeTreaty, 'avoidAlien'), [4, 5, 7], 'a holder whose treaty is not known is avoided')
-    assert.ok(detailsOf(rows.TradeTreaty, 'avoidAlien')[5].assumed)
-    assert.ok(rows.TradeTreaty.filter((row) => [4, 5].includes(row.SystemID)).every((row) => row.TradeTreaty === null), 'a contact whose treaty column is missing has an unknown treaty')
-    assert.ok(rows.TradeTreaty.filter((row) => ![4, 5].includes(row.SystemID)).every((row) => row.TradeTreaty === full.find((found) => found.SystemID === row.SystemID).TradeTreaty), 'a system with no contact keeps the neutral treaty value')
-    assert.ok(rows['the alien races'].every((row) => row.TradeTreaty === null), 'with no table to look the contact up in the treaty is unknown')
-    assert.ok(rows.ControlRaceID.every((row) => row.TradeTreaty === null), 'with no owner column the treaty is unknown')
-
     const stranger = { FCT_RaceSysSurvey: [survey(9, 'Stranger', { ControlRaceID: 99 })] }
-    const withStranger = await read({ FCT_AlienRace: ['TradeTreaty'] }, safe.loadPlannedAvoidSystems, stranger)
-    const fullStranger = await read({}, safe.loadPlannedAvoidSystems, stranger)
+    const withStranger = await read(stranger)
 
-    assert.equal(withStranger.find((row) => row.SystemID === 9).TradeTreaty, 0, 'an owner with no contact row has the neutral treaty value though the column is missing')
-    assert.equal(withStranger.find((row) => row.SystemID === 9).TradeTreaty, fullStranger.find((row) => row.SystemID === 9).TradeTreaty)
-    assert.equal(withStranger.find((row) => row.SystemID === 4).TradeTreaty, null, 'a contact row present has an unknown treaty')
-    assert.equal(detailsOf(withStranger, 'avoidAlien')[9].assumed, false, 'an owner with no contact row is judged as the full schema judges it')
-    assert.equal(detailsOf(withStranger, 'avoidAlien')[4].assumed, true)
-    ;['ProtectionValue', 'the fleets'].forEach((name) => {
-      ;['avoidAlien', 'skipNoAutoRoute'].forEach((key) => same(rows[name], key))
-      assert.deepEqual(barredIds(rows[name], 'avoidDanger'), [2, 6], `${name}: a danger the protection cannot be set against is avoided`)
-      assert.ok(Object.values(detailsOf(rows[name], 'avoidDanger')).every((found) => found.assumed))
-    })
-    assert.ok(rows.ProtectionValue.every((row) => row.Protection === null && row.ProtectionShips === null), 'the protection is unknown, not 0')
+    assert.equal(withStranger.find((row) => row.SystemID === 9).TradeTreaty, 0)
+    assert.equal(detailsOf(withStranger, 'avoidAlien')[9].assumed, false)
   })
 
   add('summary: the haul tile of the Hauling page is unavailable while a setting is on and the systems it reads are not in or the read failed, and shows the plan once they are in and when the settings are cleared', () => {
@@ -1016,21 +941,6 @@ const saveStatements = (world, held) => {
   SAVES.forEach((save) => {
     const add = (name, run) => all.push([`save: ${save.label}: ${name}`, run])
 
-    add('the planner\'s schema-aware read gives the Route Finder\'s rows on the save', async () => {
-      const data = await loaded(save)
-
-      if (!data) {
-        return skip(`${save.file} is not there`)
-      }
-
-      const planned = await m.safe.loadPlannedAvoidSystems(data.database, data.ids)
-      const byId = (list) => [...list].sort((a, b) => a.SystemID - b.SystemID)
-
-      assert.deepEqual(byId(planned), byId(data.rows))
-
-      return [true, `${planned.length} systems`]
-    })
-
     add('the loader gives one row for each system the race knows, with the ids the settings read', async () => {
       const data = await loaded(save)
 
@@ -1141,11 +1051,7 @@ const MUTATIONS = [
   { name: 'Hauling plans while the systems are not read', target: 'hauling', find: 'this.avoidPending ? { hauls: [], unmet: [] } : planHauls(', replace: 'planHauls(', fails: ['pending'] },
   { name: 'Hauling leaves the cut-off systems out of the unmet rows', target: 'hauling', at: /cuts\.forEach\(\(source\) => row\.cuts\.set\(source\.colony\.PopulationID, [^\n]*\)\)(?=\n)/, to: () => 'cuts.forEach(() => {})', fails: ['hauling'] },
   { name: 'a haul is searched from the colony that is short', target: 'haul-plan', at: /(route: )searchFrom\(other\.colony, true\)\.toPlace\(placeOf\(colony\)\)/, to: (match) => `${match[1]}searchFrom(colony, true).toPlace(placeOf(other.colony))`, fails: ['direction'] },
-  { name: 'a column the save lacks fails the planner\'s read', target: 'safe-routes', at: /survey\.has\(name\) \? (`FCT_RaceSysSurvey\.\$\{name\}`) : 'null'/, to: (match) => match[1], fails: ['schema'] },
-  { name: 'a column the save lacks reads as known and clear', target: 'safe-routes', at: /survey\.has\(name\) \? (`FCT_RaceSysSurvey\.\$\{name\}`) : 'null'/, to: (match) => `survey.has(name) ? ${match[1]} : '0'`, fails: ['schema'] },
-  { name: 'a missing treaty column makes the treaty of an owner with no contact row unknown', target: 'safe-routes', at: /const treaty = contactKnown \?/, to: () => "const treaty = contactKnown && alien.has('TradeTreaty') ?", fails: ['schema'] },
-  { name: 'an owner with no contact row has an unknown treaty', target: 'safe-routes', at: /(then \$\{treatyValue\} else )0( end)/, to: (match) => `${match[1]}null${match[2]}`, fails: ['schema'] },
-  { name: 'the pages read the systems with the Route Finder\'s fixed query', target: 'hauling', at: /(import \{[^}]*?)\bloadPlannedAvoidSystems\b([^}]*\} from '\.\.\/utilities\/safe-routes')/, to: (match) => `${match[1]}loadAvoidSystems as loadPlannedAvoidSystems${match[2]}`, fails: ['reads'] },
+  { name: 'an owner with no contact row has an unknown treaty', target: 'safe-routes', find: 'else 0 end as TradeTreaty', replace: 'else null end as TradeTreaty', fails: ['systems'] },
   { name: 'the haul tile shows an empty plan while the systems are not read', target: 'hauling', at: /this\.avoidPending \? '[^']*' : (this\.tons\(planned\))/, to: (match) => match[1], fails: ['summary'] },
   { name: 'the haul tile drops its unavailable mark while the systems are not read', target: 'hauling', at: /\.\.\.\(this\.avoidPending \? \{ result: unreadResult\(\) \} : \{\}\),\n/, to: () => '', fails: ['summary'] },
   { name: 'the alerts leave out the shipping line fleets', target: 'information', at: /this\.runs(\.filter\(\(row\) => row\.status === 'noroute'\))/, to: (match) => `this.rows${match[1]}`, fails: ['civilian'] },

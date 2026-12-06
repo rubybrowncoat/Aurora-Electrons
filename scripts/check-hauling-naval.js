@@ -11,7 +11,7 @@
   - contract-listed: the panel lists exactly the race's fleets with a standing order that are not shipping lines, each marked Civilian Contract exactly when the fleet holds order 57;
   - contract-filter: the switch leaves exactly the fleets on order 57;
   - contract-status: a fleet set to ignore standing orders reads as ignoring them, one with queued installation loads and unloads reads their count, one with none reads as waiting, and one on other orders as other;
-  - contract-unknowns: with the flag that says a fleet ignores its standing orders absent a contract fleet reads as unknown and not as waiting, and with the shipping-line flag absent its payment reads as unknown; a contract fleet with no ships shows no ships and 0 L, not unknown fuel;
+  - contract-unknowns: with the flag that says a fleet ignores its standing orders set to NULL a contract fleet reads as unknown and not as waiting; a contract fleet with no ships shows no ships and 0 L, not unknown fuel;
   - contract-fuel-payment: a fleet on the order shows the fuel its ships hold (the sum of FCT_Ship.Fuel) and whether a refuel from the colony is queued, and shows no payment; a fleet on other orders shows no payment.
   Planted faults are served in place of a module and must each fail the check they name by a value.
 
@@ -207,17 +207,15 @@ const checks = (truth, standing) => [
   },
   {
     id: 'contract-unknowns',
-    name: 'absent flags read as unknown, and a fleet without ships has no fuel rather than unknown fuel',
+    name: 'a NULL ignore flag reads as unknown, and a fleet without ships has no fuel rather than unknown fuel',
     run: async ({ page, rowsOf }) => {
       const contract = { orders: [{ id: 57, name: 'x', priority: 1 }], jobs: { load: 0, unload: 0, refuel: 0 }, fuel: 10 }
       const [absent] = await rowsOf([{ ...contract, FleetID: 1, IgnoreStanding: null }])
       const [present] = await rowsOf([{ ...contract, FleetID: 2, IgnoreStanding: false }])
-      const [unlined] = await rowsOf([{ ...contract, FleetID: 3, IgnoreStanding: false }], { lineFiltered: false })
 
       assert.equal(absent.status, 'unknown')
       assert.equal(present.status, 'waiting')
       assert.equal(present.payment, 'none')
-      assert.equal(unlined.payment, 'unknown')
       assert.equal(await fleetRow(page, '[data-standing-fleets]', 'data-standing-fleet', truth.ignoring).locator('[data-standing-fuel]').innerText(), 'No ships, 0 L on board')
     },
   },
@@ -246,9 +244,8 @@ const FAULTS = [
   { name: 'the body is shown whatever the stored body', file: 'src/renderer/utilities/order-bodies.js', from: '(order.DestinationType === SYSTEM_BODY_DESTINATION && order.DestinationID !== body.SystemBodyID)', to: 'false', fails: ['stop-body-none'] },
   { name: 'the colony is shown in place of its body', file: 'src/renderer/utilities/order-bodies.js', from: 'return body.name\n', to: 'return String(order.PopulationID)\n', fails: ['stop-body-shown'] },
   { name: 'every standing fleet is on the contract', file: 'src/renderer/utilities/civilian-contract.js', from: 'order.id === CIVILIAN_CONTRACT_ORDER', to: 'order.id > 0', fails: ['contract-listed', 'contract-filter'] },
-  { name: 'payment is shown for every fleet', file: 'src/renderer/utilities/civilian-contract.js', from: "payment: contract ? (lineFiltered ? 'none' : 'unknown') : null", to: "payment: 'none'", fails: ['contract-fuel-payment'] },
+  { name: 'payment is shown for every fleet', file: 'src/renderer/utilities/civilian-contract.js', from: "payment: contract ? 'none' : null", to: "payment: 'none'", fails: ['contract-fuel-payment'] },
   { name: 'an absent ignore flag reads as waiting', file: 'src/renderer/utilities/civilian-contract.js', from: ": fleet.IgnoreStanding === null ? 'unknown' : queued", to: ': queued', fails: ['contract-unknowns'] },
-  { name: 'payment is none without the shipping-line flag', file: 'src/renderer/utilities/civilian-contract.js', from: "(lineFiltered ? 'none' : 'unknown')", to: "'none'", fails: ['contract-unknowns'] },
   { name: 'a fleet without ships has unknown fuel', file: 'src/renderer/utilities/civilian-contract.js', from: 'case when count(*) = 0 then 0 when', to: 'case when', fails: ['contract-unknowns'] },
   { name: 'ignoring is not read', file: 'src/renderer/utilities/civilian-contract.js', from: "fleet.IgnoreStanding === true ? 'ignored'", to: "false ? 'ignored'", fails: ['contract-status'] },
 ]
@@ -259,7 +256,7 @@ const main = async () => {
   const standing = await standingTruth(copy.file)
   // The module's row logic is run from the same text the page is served, so a planted fault reaches it.
   let served = {}
-  const rowsOf = async (fleets, options) => (await loadUtilities(['civilian-contract'], { sources: served }))['civilian-contract'].standingRows(fleets, options)
+  const rowsOf = async (fleets) => (await loadUtilities(['civilian-contract'], { sources: served }))['civilian-contract'].standingRows(fleets)
   const server = await startPageServer({ save: copy.file })
   const chrome = await require('playwright').chromium.launch()
   let total = 0

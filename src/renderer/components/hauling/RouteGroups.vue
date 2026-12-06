@@ -8,10 +8,9 @@
       </span>
     </div>
     <section-guide topic="hauling.coverage" />
-    <div v-if="state.loading || state.failed" class="px-4 py-2" data-route-state>
-      <load-state :failed="state.failed" :error="state.error" :loading="state.loading" @retry="$emit('retry')" />
+    <div v-if="!ready" class="px-4 py-2" data-route-state>
+      <load-state :failed="state.failed" :error="state.error" :loading="!state.failed" @retry="$emit('retry')" />
     </div>
-    <div v-else-if="!audit.supported" class="px-4 py-3 caption text--secondary" data-route-unsupported>{{ unsupportedText }}</div>
     <template v-else>
       <v-data-table v-guide-anchor="'hauling.coverage.table'" :headers="headers" :items="items" item-key="id" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routeGroupsTable.sortBy" :sort-desc.sync="routeGroupsTable.sortDesc" :items-per-page.sync="routeGroupsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No fleet repeats a route." class="route-groups__table" data-route-table>
         <template #[`item.nameText`]="{ item }">
@@ -120,7 +119,7 @@ export default {
   props: {
     audit: {
       type: Object,
-      required: true,
+      default: null,
     },
     state: {
       type: Object,
@@ -149,11 +148,7 @@ export default {
   },
   computed: {
     ready() {
-      return !this.state.loading && !this.state.failed && this.audit.supported
-    },
-
-    unsupportedText() {
-      return this.audit.reason || 'Route signatures are not supported for this save.'
+      return !this.state.loading && !this.state.failed && Boolean(this.audit)
     },
 
     headers() {

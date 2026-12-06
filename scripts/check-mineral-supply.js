@@ -1061,10 +1061,9 @@ const readSave = async (m, db, save) => {
   const [surface, orbital, routes, packets] = await Promise.all([m.mining.loadSurfaceMining(db, ids), m.mining.loadOrbitalMining(db, ids), m.ms.loadSiteRoutes(db, ids), m.colony.loadPacketsInFlight(db, ids)])
   const cargoRows = await rowsOf(db, `select FCT_ShipCargo.CargoID as MaterialID, case when count(FCT_ShipCargo.Amount) = count(*) then sum(FCT_ShipCargo.Amount) end as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID where FCT_ShipCargo.GameID = ${save.game} and FCT_Ship.RaceID = ${save.race} and FCT_ShipCargo.CargoTypeID = 3 group by FCT_ShipCargo.CargoID`)
   const cargo = Object.fromEntries(cargoRows.map((row) => [row.MaterialID, row.Amount]))
-  const [{ Present: ledgerTable }] = await rowsOf(db, "select count(*) as Present from sqlite_master where type = 'table' and name = 'FCT_RaceMineralData'")
   const transfers = await m.ms.loadTransfers(db, { ...ids, windowDays: 365 })
 
-  return { surface, orbital, routes, packets, cargo, transfers, ledgerTable }
+  return { surface, orbital, routes, packets, cargo, transfers }
 }
 
 // A colony's row of the save, and the mining production of its installations as the save stores them: `Civilian` (the complexes), `Manned` (the mines that need workers) and `Total` (every installation that mines).
@@ -1502,47 +1501,45 @@ const saveStatements = async (ctx, save) => {
     })
   }
 
-  if (data.ledgerTable) {
-    const types = [7, 8, 12, 13]
-    const grouped = async (days) => rowsOf(database, `select MineralDataType, MineralID, PopulationID, sum(Amount) as Amount from FCT_RaceMineralData inner join FCT_Game on FCT_Game.GameID = FCT_RaceMineralData.GameID where FCT_RaceMineralData.GameID = ${save.game} and RaceID = ${save.race} and MineralDataType in (${types.join(', ')}) and Time > FCT_Game.GameTime - ${days * 86400} group by PopulationID, MineralID, MineralDataType`)
-    const rawRows = await grouped(365)
-    const total = (rows, type) => rows.filter((row) => row.MineralDataType === type).reduce((sum, row) => sum + row.Amount, 0)
+  const types = [7, 8, 12, 13]
+  const grouped = async (days) => rowsOf(database, `select MineralDataType, MineralID, PopulationID, sum(Amount) as Amount from FCT_RaceMineralData inner join FCT_Game on FCT_Game.GameID = FCT_RaceMineralData.GameID where FCT_RaceMineralData.GameID = ${save.game} and RaceID = ${save.race} and MineralDataType in (${types.join(', ')}) and Time > FCT_Game.GameTime - ${days * 86400} group by PopulationID, MineralID, MineralDataType`)
+  const rawRows = await grouped(365)
+  const total = (rows, type) => rows.filter((row) => row.MineralDataType === type).reduce((sum, row) => sum + row.Amount, 0)
 
-    addSave('save-ledger: the transfers read is the raw sum of the four entry types by colony, mineral and type over the window', () => {
-      const bad = types.filter((type) => !near(total(data.transfers, type), total(rawRows, type)))
+  addSave('save-ledger: the transfers read is the raw sum of the four entry types by colony, mineral and type over the window', () => {
+    const bad = types.filter((type) => !near(total(data.transfers, type), total(rawRows, type)))
 
-      return data.transfers.length === rawRows.length && !bad.length && data.transfers.every((row) => types.includes(row.MineralDataType)) ? true : short([data.transfers.length, rawRows.length, bad])
+    return data.transfers.length === rawRows.length && !bad.length && data.transfers.every((row) => types.includes(row.MineralDataType)) ? true : short([data.transfers.length, rawRows.length, bad])
+  })
+  addSave('save-ledger: a shorter window reads fewer or the same moves, as the raw read does', async () => {
+    const month = await ms.loadTransfers(database, { ...ids, windowDays: 30 })
+    const rawMonth = await grouped(30)
+    const bad = types.filter((type) => !near(total(month, type), total(rawMonth, type)) || total(month, type) > total(data.transfers, type) + 1e-6)
+
+    return bad.length ? short(bad) : true
+  })
+  addSave('save-ledger: the observed loads and unloads are the ledger\'s tonnes times the factor, summed over the sites and the destinations', () => {
+    const raws = (id, type, who) => rawRows.filter((row) => row.MineralID === id && row.MineralDataType === type && who.some((entry) => entry.populationId === row.PopulationID)).reduce((sum, row) => sum + row.Amount, 0) * 2
+    const bad = names.filter(({ id }) => {
+      const { sites, destinations } = supplies[id]
+      const total = (list, key) => list.reduce((sum, entry) => sum + (value(entry[key]) || 0), 0)
+
+      return !near(total(sites, 'loaded'), raws(id, 8, sites)) || !near(total(destinations, 'unloaded'), raws(id, 7, destinations))
     })
-    addSave('save-ledger: a shorter window reads fewer or the same moves, as the raw read does', async () => {
-      const month = await ms.loadTransfers(database, { ...ids, windowDays: 30 })
-      const rawMonth = await grouped(30)
-      const bad = types.filter((type) => !near(total(month, type), total(rawMonth, type)) || total(month, type) > total(data.transfers, type) + 1e-6)
 
-      return bad.length ? short(bad) : true
+    return bad.length ? short(bad.map(({ name }) => name)) : true
+  })
+  addPacketSave('save-sends: the observed sends and receipts are the ledger\'s tonnes times the factor, summed over the sites and the destinations', () => {
+    const raws = (id, type, who) => rawRows.filter((row) => row.MineralID === id && row.MineralDataType === type && who.some((entry) => entry.populationId === row.PopulationID)).reduce((sum, row) => sum + row.Amount, 0) * 2
+    const bad = names.filter(({ id }) => {
+      const { sites, destinations } = supplies[id]
+      const total = (list, key) => list.reduce((sum, entry) => sum + (value(entry[key]) || 0), 0)
+
+      return !near(total(sites, 'sent'), raws(id, 12, sites)) || !near(total(destinations, 'received'), raws(id, 13, destinations))
     })
-    addSave('save-ledger: the observed loads and unloads are the ledger\'s tonnes times the factor, summed over the sites and the destinations', () => {
-      const raws = (id, type, who) => rawRows.filter((row) => row.MineralID === id && row.MineralDataType === type && who.some((entry) => entry.populationId === row.PopulationID)).reduce((sum, row) => sum + row.Amount, 0) * 2
-      const bad = names.filter(({ id }) => {
-        const { sites, destinations } = supplies[id]
-        const total = (list, key) => list.reduce((sum, entry) => sum + (value(entry[key]) || 0), 0)
 
-        return !near(total(sites, 'loaded'), raws(id, 8, sites)) || !near(total(destinations, 'unloaded'), raws(id, 7, destinations))
-      })
-
-      return bad.length ? short(bad.map(({ name }) => name)) : true
-    })
-    addPacketSave('save-sends: the observed sends and receipts are the ledger\'s tonnes times the factor, summed over the sites and the destinations', () => {
-      const raws = (id, type, who) => rawRows.filter((row) => row.MineralID === id && row.MineralDataType === type && who.some((entry) => entry.populationId === row.PopulationID)).reduce((sum, row) => sum + row.Amount, 0) * 2
-      const bad = names.filter(({ id }) => {
-        const { sites, destinations } = supplies[id]
-        const total = (list, key) => list.reduce((sum, entry) => sum + (value(entry[key]) || 0), 0)
-
-        return !near(total(sites, 'sent'), raws(id, 12, sites)) || !near(total(destinations, 'received'), raws(id, 13, destinations))
-      })
-
-      return bad.length ? short(bad.map(({ name }) => name)) : true
-    })
-  }
+    return bad.length ? short(bad.map(({ name }) => name)) : true
+  })
 
   let close = async () => {
     await database.close()

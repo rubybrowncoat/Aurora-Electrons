@@ -369,7 +369,7 @@ import { createMinimap, wheelZoom } from '../utilities/map-minimap'
 import { placeUnplaced } from '../utilities/map-placement'
 import { positionsSql, savePositions } from '../utilities/map-positions'
 import { jumpPointPlaces } from '../utilities/places'
-import { failureWords, fieldList, isAvailable, valueOrNull } from '../utilities/provenance'
+import { failureWords, isAvailable, valueOrNull } from '../utilities/provenance'
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE } from '../utilities/recovery-ledger'
 import { REMOTE_LEGEND, remoteSystems, ROLE_OPTIONS, rolesView, systemText } from '../utilities/remote-formations'
 import { ALL_TAGS } from '../utilities/world-tags'
@@ -1286,9 +1286,9 @@ export default {
       }
     },
 
-    // The race's ground formations as one model while the map marks them, else null (also null for a save without what the model reads: `groundFormations.supported` is then false).
+    // Show formations only after the current read succeeds.
     remoteModel() {
-      return this.groundFormations && this.groundFormations.supported ? this.groundFormations : null
+      return this.loadErrors.groundFormations === null ? this.groundFormations : null
     },
 
     // The systems that hold remote formations of the selected roles, and the ones with no known system (`remoteSystems`).
@@ -1389,7 +1389,9 @@ export default {
         } else if (mark.value === 'discovered' && !isAvailable(this.gameStart)) {
           items.push({ kind: 'note', label: `${mark.text}: unknown, the game's start year is not read`, result: this.gameStart })
         } else if (mark.value === 'remote' && !this.remoteModel) {
-          items.push({ kind: 'note', label: this.groundFormations ? `${mark.text}: unknown, the save lacks ${fieldList(this.groundFormations.missing)}` : `${mark.text}: reading the ground formations` })
+          if (!this.loadErrors.groundFormations) {
+            items.push({ kind: 'note', label: `${mark.text}: reading the ground formations` })
+          }
         } else if (mark.value === 'buoys' && (!this.buoys || this.buoys.shown !== true)) {
           items.push({ kind: 'note', label: !this.buoys ? `${mark.text}: reading the buoys` : this.buoys.shown === null ? `${mark.text}: unknown, the save lacks the game's option for them` : `${mark.text}: none shown, the game's map option for them is off` })
         } else if (mark.place === 'glyph') {
@@ -3685,7 +3687,7 @@ export default {
       }),
       default: {},
     },
-    // The race's ground formations, read only while the map marks the remote ones (`loadGroundFormations`): the model, or { supported: false, missing } for a save without what it reads.
+    // Read the race's formations only while the map marks remote formations.
     groundFormations: {
       get: tracked('groundFormations', async function () {
         if (!this.database || !this.GameID || !this.RaceID || !this.marksSet.has('remote')) {

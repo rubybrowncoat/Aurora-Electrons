@@ -7,7 +7,6 @@ import { crewFraction } from './crew'
 import { loadFleetShips } from './fleet-profile'
 import { loadFormulaVersion } from './capabilities'
 import { NO_OVERHAULS, loadGameOption } from './game-options'
-import { columnsOf } from './mine-bootstrap-data'
 import { combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 import { SECONDS_PER_YEAR } from './transport'
 
@@ -229,7 +228,7 @@ const supportOf = (ship, context) => {
   const hangared = known(ship.MothershipID) ? ship.MothershipID > 0 : null
   const towed = known(ship.TractorParentShipID) ? ship.TractorParentShipID > 0 : null
   const conditions = []
-  const task = context.yardTasks ? context.yardTasks.get(ship.ShipID) || 'none' : null
+  const task = context.yardTasks.get(ship.ShipID) || 'none'
   const yardTask = task === 'unknown' ? null : task
   let supportCase
   let reason = ''
@@ -346,7 +345,7 @@ const deploymentOf = (ship, support, crew, context) => {
 
 // ---- The records ---------------------------------------------------------------------------------------------------------
 
-// The frozen per-ship records of `rows` (the ships `loadFleetShips` gives), by ShipID, from `context`: { revision, gameTime (null when unread), npr, noOverhauls (true, false or null when the save does not say), yardTasks (a Map of ShipID to 'active', 'paused' or 'unknown' for the ships the shipyard tasks name, or null when the save does not show the tasks: a ship in an active task is out of maintenance and failure testing, and with no tasks shown no ship's clock mode is known), classes ({ [ShipClassID]: the class's damage allocation components as { chanceToHit, cost, noMaintFailure }, for the race's own classes }), scenario: { elapsedYears, uncoveredFraction, engineeringBonus, training } (what the caller assumes for the failure chance of one increment, null where it assumes nothing) }. Each record has the ship's identity, `revision`, `class`, `support`, the clocks and stocks the save stores (`clocks`, `stocks`), `crew`, `maintenance` and `deployment`. The same rows and context give the same records.
+// The frozen per-ship records of `rows` (the ships `loadFleetShips` gives), by ShipID, from `context`: { revision, gameTime (null when unread), npr, noOverhauls (true, false or null when the save does not say), yardTasks (a Map of ShipID to 'active', 'paused' or 'unknown' for the ships the shipyard tasks name: a ship in an active task is out of maintenance and failure testing), classes ({ [ShipClassID]: the class's damage allocation components as { chanceToHit, cost, noMaintFailure }, for the race's own classes }), scenario: { elapsedYears, uncoveredFraction, engineeringBonus, training } (what the caller assumes for the failure chance of one increment, null where it assumes nothing) }. Each record has the ship's identity, `revision`, `class`, `support`, the clocks and stocks the save stores (`clocks`, `stocks`), `crew`, `maintenance` and `deployment`. The same rows and context give the same records.
 export const buildShipRuntime = (rows, context) => {
   const classes = new Map()
   const classOfRow = (row) => {
@@ -403,11 +402,7 @@ const classComponents = async (database, { GameID, RaceID, ids }) => {
     return {}
   }
 
-  const components = await columnsOf(database, 'FCT_ClassComponent')
-  const hit = components.size === 0 || components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : 'null'
-  const designs = await columnsOf(database, 'FCT_ShipDesignComponents')
-  const immunity = designs.has('NoMaintFailure') ? 'FCT_ShipDesignComponents.NoMaintFailure' : 'null'
-  const [rows] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ClassComponent.ComponentID, ${hit} as ChanceToHit, FCT_ShipDesignComponents.Cost, ${immunity} as NoMaintFailure from FCT_ShipClass left join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID}${ids ? ` and FCT_ShipClass.ShipClassID in (${ids.join(', ')})` : ''} order by ShipClassID, ChanceToHit, ComponentID`)
+  const [rows] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.ChanceToHit, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.NoMaintFailure from FCT_ShipClass left join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID}${ids ? ` and FCT_ShipClass.ShipClassID in (${ids.join(', ')})` : ''} order by ShipClassID, ChanceToHit, ComponentID`)
   const byClass = {}
 
   rows.forEach((row) => {
@@ -421,27 +416,15 @@ const classComponents = async (database, { GameID, RaceID, ids }) => {
   return byClass
 }
 
-// A column's value for one row of a table, null when the table has no such column or row.
+// The stored value, or null when the row is absent.
 const optionalValue = async (database, table, column, where) => {
-  const columns = await columnsOf(database, table)
-
-  if (!columns.has(column)) {
-    return null
-  }
-
   const [[row]] = await database.query(`select ${column} as value from ${table} where ${where}`)
 
   return row && row.value !== undefined ? row.value : null
 }
 
-// The ships the game's shipyard tasks name, as a Map of ShipID to 'active' (a task that is not paused: the game takes the ship out of maintenance and failure testing), 'paused' or 'unknown' (every task of the ship has an empty pause flag). Null when the save has no task table or lacks a column it is read by, so no ship's task is known.
+// The ships the game's shipyard tasks name, as a Map of ShipID to 'active' (a task that is not paused: the game takes the ship out of maintenance and failure testing), 'paused' or 'unknown' (every task of the ship has an empty pause flag).
 const shipyardTasks = async (database, { GameID }) => {
-  const columns = await columnsOf(database, 'FCT_ShipyardTask')
-
-  if (!['GameID', 'ShipID', 'Paused'].every((name) => columns.has(name))) {
-    return null
-  }
-
   const [rows] = await database.query(`select ShipID, Paused from FCT_ShipyardTask where GameID = ${GameID} and ShipID > 0`)
   const tasks = new Map()
 

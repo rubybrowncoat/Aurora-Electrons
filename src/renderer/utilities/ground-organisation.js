@@ -7,7 +7,7 @@
 // - Echelon: the original template's echelon when it is not Auto, otherwise the formation's required rank taken as a place among the race's ground ranks from the lowest: company, battalion, regiment, brigade, division, corps, army, and army for any place above. The stored rank may be any rank of the race: the game takes its priority and the ground rank of that priority, so a naval rank draws the ground rank of its priority and not none. A priority no ground rank of the race holds gives no echelon. The rank is the stored required rank; the game works one out from the size and the commanders below when none is set, and that case is left unknown here.
 // - Naming: a template whose naming theme is the class name only or the name plus a number numbers its formations; any other theme names them from its list, shuffled when the template asks for random names, and the first name not in use wins. A theme the catalogue does not hold is read as the name plus a number.
 
-import { fieldWords, ofRule, registerRule, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable } from './provenance'
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 const isCount = (value) => isNumber(value) && value >= 0
@@ -539,20 +539,8 @@ const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
   return ofRule({ rule, value: { id: found.id, label: ECHELONS[found.id], source: 'rank', place: found.place < 0 ? null : found.place + 1 }, inputs: { present: ['the required rank of the formation', 'the ranks of the race'] } })
 }
 
-const settingsGaps = (gaps) => gaps.map(fieldWords)
-
-// Sets `node.organisation` on every node of `order` (parents before their children): { role, symbol, echelon, template: { state, settings } }, the first three results of their rules. `rowOf(id)` is the stored formation row (its required rank and colony), `classes` and `figures` are the model's, `ranks` the race's ranks `{ RankID, Priority, RankType }` and `ranksRead` whether they were read. `gaps` names, as 'Table.Column' fields, the columns the rules start from that the save lacks: every result is then unavailable and says so.
-export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead, gaps }) => {
-  if (gaps.length) {
-    const missing = settingsGaps(gaps)
-
-    order.forEach((node) => {
-      node.organisation = { role: unavailable({ rule: 'groundOrganisation.role', missing }), symbol: unavailable({ rule: 'groundOrganisation.symbol', missing }), echelon: unavailable({ rule: 'groundOrganisation.echelon', missing }), template: { state: node.templates.original.state, settings: null } }
-    })
-
-    return
-  }
-
+// Sets `node.organisation` on every node of `order` (parents before their children): { role, symbol, echelon, template: { state, settings } }, the first three results of their rules. `rowOf(id)` is the stored formation row (its required rank and colony), `classes` and `figures` are the model's, `ranks` the race's ranks `{ RankID, Priority, RankType }` and `ranksRead` whether they were read.
+export const organise = ({ order, rowOf, classes, figures, ranks, ranksRead }) => {
   const entries = order.map((node) => {
     const row = rowOf(node.id)
     const hqs = node.elements.map((item) => (classes.has(item.classId) && figures.get(item.classId).traits.hq !== null ? figures.get(item.classId).traits.hq : null))

@@ -4,7 +4,7 @@ import { flagOf } from './production'
 import { valueOrNull } from './provenance'
 import { loadYards, yardEligibility } from './refits'
 import { positionRecord } from './route-position'
-import { avoidRules, loadPlannedAvoidSystems } from './safe-routes'
+import { avoidRules, loadAvoidSystems } from './safe-routes'
 import { JUMP_DRIVE_COLUMNS, fleetCanTransit } from './transport'
 
 const rows = async (database, replacements, sql) => (await database.query(sql, { replacements }))[0]
@@ -60,7 +60,7 @@ export const repairWork = (parts, armour, cells) => {
 export const loadRepairRoutes = async (database, ids, ship) => {
   const [points, systems, members] = await Promise.all([
     loadJumpPoints(database, ids),
-    loadPlannedAvoidSystems(database, ids),
+    loadAvoidSystems(database, ids),
     rows(database, { ...ids, FleetID: ship.FleetID }, `select FCT_Ship.MothershipID, FCT_ShipClass.Size, FCT_ShipClass.MilitaryEngines, ${JUMP_DRIVE_COLUMNS} from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID and FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID where ${inGame} and FCT_Ship.FleetID = :FleetID`),
   ])
   const profileKnown = members.length && members.every((member) => known(member.MothershipID) && (member.MothershipID > 0 || (known(member.Size) && known(member.MilitaryEngines)))) && [ship.ShippingLine, ship.AvoidDanger, ship.AvoidAlienSystems].every(known)

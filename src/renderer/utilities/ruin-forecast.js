@@ -6,7 +6,6 @@
 
 import { systemBodyName } from './aurora'
 import { equal, floor, fromDouble, fromString, less, multiply, toNumber } from './decimal'
-import { columnsOf, gaps } from './mine-bootstrap-data'
 import { ofRule, registerRule, unavailable } from './provenance'
 import { XENOARCHAEOLOGY_BONUS } from './xenoarchaeology'
 
@@ -133,36 +132,15 @@ export const oddsOf = (chance, cycleYears, missing = []) => {
   }
 }
 
-// The columns the recovery read needs; a save that lacks one has no dig forecast, and the read says which.
-const COLUMNS = {
-  FCT_GroundUnitFormation: ['FormationID', 'Name', 'PopulationID', 'GameID', 'RaceID', 'DoNotRecover'],
-  FCT_GroundUnitFormationElement: ['FormationID', 'ClassID', 'Units', 'Morale'],
-  FCT_GroundUnitClass: ['GroundUnitClassID', 'ConstructionRating'],
-  FCT_Commander: ['CommanderID', 'CommandID', 'CommandType', 'GameID', 'RaceID'],
-  FCT_CommanderBonuses: ['CommanderID', 'BonusID', 'BonusValue'],
-  FCT_Population: ['PopulationID', 'GameID', 'RaceID', 'NoRuinRecovery'],
-  FCT_Game: ['GameID', 'MinConstructionPeriod'],
-}
-
-// The construction elements of the race's formations at colonies (a class with a construction rating above 0, or none stored), each with its formation's Do not recover, its morale and its commander's Xenoarchaeology and Production bonuses; the race's colonies with their No ruin recovery; and the game's construction period in seconds: { supported: true, elements, colonies, cycleSeconds } or { supported: false, missing }.
+// The construction elements of the race's formations at colonies (a class with a construction rating above 0, or none stored), each with its formation's Do not recover, its morale and its commander's Xenoarchaeology and Production bonuses; the race's colonies with their No ruin recovery; and the game's construction period in seconds.
 export const loadRecoveryElements = async (database, { GameID, RaceID }) => {
-  const missing = []
-
-  for (const [table, wanted] of Object.entries(COLUMNS)) {
-    missing.push(...gaps(table, await columnsOf(database, table), wanted))
-  }
-
-  if (missing.length) {
-    return { supported: false, missing }
-  }
-
   const bonus = (id, name) => `(select case when count(*) = 0 then 1 else max(FCT_CommanderBonuses.BonusValue) end from FCT_CommanderBonuses where FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${id}) as ${name}`
   const [elements] = await database.query(`select FCT_GroundUnitFormationElement.rowid as RowID, FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name as FormationName, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitFormation.DoNotRecover, FCT_GroundUnitFormationElement.Units, FCT_GroundUnitFormationElement.Morale, FCT_GroundUnitClass.ConstructionRating, ${bonus(XENOARCHAEOLOGY_BONUS, 'XenoBonus')}, ${bonus(PRODUCTION_BONUS, 'ProductionBonus')} from FCT_GroundUnitFormation inner join FCT_GroundUnitFormationElement on FCT_GroundUnitFormationElement.FormationID = FCT_GroundUnitFormation.FormationID left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID left join FCT_Commander on FCT_Commander.CommandID = FCT_GroundUnitFormation.FormationID and FCT_Commander.CommandType = ${GROUND_POST} and FCT_Commander.GameID = FCT_GroundUnitFormation.GameID and FCT_Commander.RaceID = FCT_GroundUnitFormation.RaceID where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID} and FCT_GroundUnitFormation.PopulationID > 0 and (FCT_GroundUnitClass.ConstructionRating > 0 or FCT_GroundUnitClass.ConstructionRating is null) order by FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormationElement.rowid`)
   const [colonies] = await database.query(`select FCT_Population.PopulationID, FCT_Population.NoRuinRecovery from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`)
   const [game] = await database.query(`select FCT_Game.MinConstructionPeriod from FCT_Game where FCT_Game.GameID = ${GameID}`)
   const period = game.length ? game[0].MinConstructionPeriod : null
 
-  return { supported: true, elements, colonies: new Map(colonies.map((row) => [row.PopulationID, row.NoRuinRecovery === null || row.NoRuinRecovery === undefined ? null : Number(row.NoRuinRecovery) !== 0])), cycleSeconds: isNumber(period) && period > 0 ? period : null }
+  return { elements, colonies: new Map(colonies.map((row) => [row.PopulationID, row.NoRuinRecovery === null || row.NoRuinRecovery === undefined ? null : Number(row.NoRuinRecovery) !== 0])), cycleSeconds: isNumber(period) && period > 0 ? period : null }
 }
 
 // The chance per cycle for each construction element of a colony. An element whose formation does not recover adds nothing; unknown morale, rating or commander bonus leaves the colony's figure unknown.
@@ -202,18 +180,17 @@ const sum = (values) => (values.includes(null) ? null : values.reduce((total, va
 
 // One row per surveyed ruin in a known system and per ancient construct on a body with a colony. A missing ledger or formation read leaves the corresponding part of the forecast unknown.
 export const forecastRows = ({ ruins, ledger, teams, recovery }) => {
-  const supported = recovery && recovery.supported
-  const cycleYears = supported && recovery.cycleSeconds ? recovery.cycleSeconds / SECONDS_PER_YEAR : null
-  const cycleMissing = supported ? (cycleYears === null ? ['the game\'s construction period'] : []) : ['the construction elements and the construction period']
+  const cycleYears = recovery && recovery.cycleSeconds ? recovery.cycleSeconds / SECONDS_PER_YEAR : null
+  const cycleMissing = recovery ? (cycleYears === null ? ['the game\'s construction period'] : []) : ['the construction elements and the construction period']
   const ratingOf = (id) => (teams === null ? null : teams.has(id) ? teams.get(id).rating : 0)
   const byColony = new Map()
 
-  if (supported) {
+  if (recovery) {
     recovery.elements.forEach((row) => byColony.set(row.PopulationID, [...(byColony.get(row.PopulationID) || []), row]))
   }
 
-  const digOf = (id) => (supported && cycleYears !== null ? colonyDig(byColony.get(id) || [], cycleYears) : null)
-  const recoversOf = (id) => (supported ? (recovery.colonies.has(id) ? (recovery.colonies.get(id) === null ? null : !recovery.colonies.get(id)) : null) : null)
+  const digOf = (id) => (recovery && cycleYears !== null ? colonyDig(byColony.get(id) || [], cycleYears) : null)
+  const recoversOf = (id) => (recovery ? (recovery.colonies.has(id) ? (recovery.colonies.get(id) === null ? null : !recovery.colonies.get(id)) : null) : null)
   const colonyOf = (id, name) => {
     const dig = digOf(id)
 
@@ -256,10 +233,10 @@ export const forecastRows = ({ ruins, ledger, teams, recovery }) => {
       dig = { left: 0, nothing: true }
     } else if (state === 'identified') {
       const counted = colonies.filter((colony) => colony.recovers !== false)
-      const unknown = !supported || cycleYears === null || counted.some((colony) => colony.recovers === null || colony.dig === null || colony.dig.unknown)
+      const unknown = !recovery || cycleYears === null || counted.some((colony) => colony.recovers === null || colony.dig === null || colony.dig.unknown)
       const elements = counted.flatMap((colony) => (colony.dig ? colony.dig.elements : []))
       const perCycle = unknown ? null : elements.reduce((total, element) => total + element.chance, 0)
-      const missing = unknown ? (supported ? ['the morale, construction rating or commander bonus of an element, or a colony\'s No ruin recovery'] : cycleMissing) : []
+      const missing = unknown ? (recovery ? ['the morale, construction rating or commander bonus of an element, or a colony\'s No ruin recovery'] : cycleMissing) : []
       const present = { present: ['the construction elements', 'the construction period', 'the installations left'] }
       const perYear = perCycle === null ? unavailable({ rule: 'ruinForecast.digRate', missing }) : ofRule({ rule: 'ruinForecast.digRate', value: perCycle / cycleYears, inputs: present })
       const time = perCycle === null ? unavailable({ rule: 'ruinForecast.digTime', missing }) : perCycle > 0 ? ofRule({ rule: 'ruinForecast.digTime', value: left / (perCycle / cycleYears), inputs: present }) : null

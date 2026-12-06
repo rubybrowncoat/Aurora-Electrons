@@ -114,7 +114,7 @@ import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
 import { derive } from '../../utilities/query-cache'
 import { CONDITIONS, SERVICES, SOURCE_KINDS, SOURCE_REASONS, loadReplenishmentSources, loadResupplyPriorities, rankSources } from '../../utilities/replenishment-sources'
 import { colonyPlaceEndpoint } from '../../utilities/route-position'
-import { avoidFields, loadPlannedAvoidSystems } from '../../utilities/safe-routes'
+import { avoidFields, loadAvoidSystems } from '../../utilities/safe-routes'
 import { loadShipRuntime } from '../../utilities/ship-runtime'
 
 // The reads of the panel and the words that name each when it fails.
@@ -327,7 +327,7 @@ export default {
           return []
         }
 
-        return await loadPlannedAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        return await loadAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },

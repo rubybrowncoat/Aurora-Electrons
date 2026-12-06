@@ -1842,6 +1842,7 @@ const defineSuite = (m, fixtures, base) => {
 
   test('a recording pass whose copy was replaced while its capability check was pending claims no recording lock, though the copy that replaced it is refused', async () => {
     const held = installLocks()
+    const empireReads = []
     let phase = 'normal'
     let release = null
     const gate = new Promise((resolve) => { release = resolve })
@@ -1854,6 +1855,7 @@ const defineSuite = (m, fixtures, base) => {
         // The schema of the copy opened in the gated phase is answered only once the gate opens; that of the copy opened in the refused phase is a save of another line.
         database.query = async (sql, options) => {
           const schema = /pragma_table_xinfo/.test(sql)
+          if (sql.includes('VIR_Capital.PopName')) empireReads.push(mode)
 
           if (schema && mode === 'gated') {
             await gate
@@ -1861,11 +1863,12 @@ const defineSuite = (m, fixtures, base) => {
 
           const answer = await query(sql, options)
 
-          return schema && mode === 'refused' ? withoutLine(answer) : answer
+          return schema && mode === 'refused' && phase === 'refused' ? withoutLine(answer) : answer
         }
       },
     })
 
+    const names = w.names()
     phase = 'gated'
     await w.store.dispatch('saves/select', b)
     phase = 'refused'
@@ -1876,10 +1879,16 @@ const defineSuite = (m, fixtures, base) => {
 
     assert.deepEqual([...held], [], 'a pass of a copy that was replaced claimed a recording lock')
     assert.ok(w.store.getters['capabilities/refused'], 'the replacement is no longer refused')
+    assert.deepEqual(empireReads.filter((mode) => mode !== 'normal'), [], 'neither the overtaken nor the refused copy may start an empire read')
+
+    phase = 'normal'
+    await w.store.dispatch('capabilities/retry')
+    assert.deepEqual(w.names(), names, 'accepting the replacement on retry reads its games')
   })
 
   test('a recording pass of a copy that is refused as a save of another Aurora line records nothing, claims no recording lock and settles no campaign', async () => {
     const held = installLocks()
+    let anotherLine = false
     // The schema the copy answers for is the save's with the seven columns Aurora 3.0 added left out: the check of the capabilities refuses it, as it does a real older save.
     const w = await world({
       recording: true,
@@ -1889,11 +1898,13 @@ const defineSuite = (m, fixtures, base) => {
         database.query = async (sql, options) => {
           const answer = await query(sql, options)
 
-          return /pragma_table_xinfo/.test(sql) ? withoutLine(answer) : answer
+          return anotherLine && /pragma_table_xinfo/.test(sql) ? withoutLine(answer) : answer
         }
       },
     })
 
+    anotherLine = true
+    await w.store.dispatch('saves/select', b)
     await until(() => w.store.getters['capabilities/refused'], 'the copy to be refused')
     await until(() => w.store.state.history.ended !== null, 'the pass of the refused copy to end')
     await sleep(500)
@@ -1951,6 +1962,7 @@ const defineSuite = (m, fixtures, base) => {
       await entered
       assert.equal(w.store.getters['capabilities/status'], 'failed', 'the first check did not fail')
       assert.equal(w.store.getters['capabilities/refused'], false, 'a failed check refused the copy')
+      assert.ok(w.names().length > 0, 'a failed check without a verdict left the valid empire list unread')
       await w.store.dispatch('capabilities/retry')
       assert.ok(w.store.getters['capabilities/refused'], 'the retry did not refuse the copy')
       before = kept()

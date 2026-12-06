@@ -343,7 +343,7 @@ check('danger', 'the protection of a system adds a planted class\'s stored prote
   const base = Database.deserialize(fs.readFileSync(path.join(root, SAVE)))
   const planted = copyOf('classes')
   const system = base.query(`select FCT_Fleet.SystemID from FCT_Fleet where FleetID = ${FLEET_TEMPLATE}`).get().SystemID
-  const protection = async (database) => (await routes.loadPlannedAvoidSystems(adapterOf(database), { GameID: GAME, RaceID: RACE })).find((row) => row.SystemID === system)
+  const protection = async (database) => (await routes.loadAvoidSystems(adapterOf(database), { GameID: GAME, RaceID: RACE })).find((row) => row.SystemID === system)
 
   try {
     const before = await protection(base)
@@ -581,12 +581,12 @@ const FAULTS = [
   { name: 'the mixin reads no naval admin chain', target: 'mixin', from: 'const admins = Object.keys(source.colonies).length ?', to: 'const admins = false ?', fails: ['mixin'] },
   { name: 'the Pod size column is back', target: 'designed', from: '  34: [...passiveSensorColumns, ...sizeCostCrewHTK],', to: "  49: [plain('Pod size', 'ComponentValue'), ...reloadColumns, ...sizeCostCrewHTK],\n  34: [...passiveSensorColumns, ...sizeCostCrewHTK],", fails: ['pods'] },
   { name: 'the pod reload is back', target: 'designed', from: 'if (categoryId === 51 || categoryId === 3) {', to: 'if (categoryId === 51 || categoryId === 49 || categoryId === 3) {', fails: ['pods'] },
-  { name: 'the danger rating names the pod bay', target: 'safeRoutes', from: 'const ALIEN_KEYS', to: "const POD_BAY = 'FighterPodBay'\nconst ALIEN_KEYS", fails: ['pods'] },
+  { name: 'the danger rating names the pod bay', target: 'safeRoutes', from: 'export const loadAvoidSystems', to: "const POD_BAY = 'FighterPodBay'\nexport const loadAvoidSystems", fails: ['pods'] },
   { name: 'the class usage drops the stored count', target: 'designed', from: '{ stored: isKnownNumber(row.OrdnanceModules) ? row.OrdnanceModules : null,', to: '{ stored: null,', fails: ['class-detail'] },
   { name: 'the class usage counts every component as a module', target: 'designed', from: '(row.ComponentTypeID === ORDNANCE_FACTORY_MODULE ? row.NumComponent : 0)', to: 'row.NumComponent', fails: ['class-detail'] },
   { name: 'the page shows the figures for every design', target: 'designedPage', from: 'return item.ComponentTypeID === ORDNANCE_FACTORY_MODULE', to: 'return true', fails: ['class-detail'] },
   { name: 'the page reads the class count of another column', target: 'designedPage', from: 'FCT_ShipClass.OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID', to: 'FCT_ShipClass.MiningModules as OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID', fails: ['class-detail'] },
-  { name: 'the danger rating reads the class size as its protection', target: 'safeRoutes', from: 'sum(FCT_ShipClass.ProtectionValue) as Protection, count(FCT_Ship.ShipID) as ProtectionShips, count(FCT_ShipClass.ProtectionValue) as ProtectionKnown from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.GameID = ${GameID} group by FCT_Fleet.SystemID) as VIR_Protection on VIR_Protection.SystemID = FCT_RaceSysSurvey.SystemID` : \'\'', to: 'sum(FCT_ShipClass.Size) as Protection, count(FCT_Ship.ShipID) as ProtectionShips, count(FCT_ShipClass.ProtectionValue) as ProtectionKnown from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.GameID = ${GameID} group by FCT_Fleet.SystemID) as VIR_Protection on VIR_Protection.SystemID = FCT_RaceSysSurvey.SystemID` : \'\'', fails: ['danger'] },
+  { name: 'the danger rating reads the class size as its protection', target: 'safeRoutes', from: 'sum(FCT_ShipClass.ProtectionValue) as Protection', to: 'sum(FCT_ShipClass.Size) as Protection', fails: ['danger'] },
 ]
 
 // Rewrites that say the same thing: the clamp of the damaged modules written as a ternary, the unclaimed-fleet clause with the other comparison.

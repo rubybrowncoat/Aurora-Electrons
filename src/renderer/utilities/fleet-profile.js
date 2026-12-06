@@ -2,7 +2,6 @@
 
 import { burnPerHour, classSpeed } from './design-rules'
 import { bonusProvenance } from './handling-bonuses'
-import { columnsOf } from './mine-bootstrap-data'
 import { joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 import { RETRY_ASSUMPTION } from './route-time'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, UNVERIFIED_VERSION, missingInputsOf, roundTrip } from './transport'
@@ -62,15 +61,6 @@ registerRule({
   assumptions: ['one speed all the way and both ways', 'full holds', 'no refuelling or overhaul stops'],
 })
 
-// The columns of FCT_Ship the profile reads that the save may lack: a column the save lacks reads as null (not known), never as 0.
-const OPTIONAL_SHIP_COLUMNS = ['Fuel', 'RefuelPriority', 'RefuelStatus', 'SubFleetID', 'OverhaulFactor', 'MaintenanceState', 'MothershipID', 'TractorTargetShipID', 'TractorParentShipID', 'TractorTargetShipyardID', 'LastOverhaul', 'LastShoreLeave', 'GradePoints', 'CrewMorale', 'CurrentMaintSupplies', 'SensorDelay']
-
-// The columns of FCT_ShipClass the ship's runtime state reads that the save may lack: the planned deployment, the stored maintenance supplies and failure rate, and the flags that decide how a ship's clocks run. Each reads as null (not known) when the save lacks it.
-const OPTIONAL_CLASS_COLUMNS = ['PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip', 'ArmourThickness', 'FuelTanker', 'MinimumFuel', 'CargoShuttleStrength']
-
-// The class column that tells a commercial hangar from a military one. It is named through this constant so the page scan sees a column built by name (a bare marker, not a required column): a save without it still loads every ship, the carrier's hangar kind reading null.
-const CARRIER_CLASS_COLUMN = 'CommercialHangar'
-
 // A ship's engines as the game counts them, an undamaged engine power: each engine component the class has (DIM_ComponentType Engine) less the ship's damaged ones, times the engine's power. The class's `EnginePower` is the same sum with none damaged. A component row with no count or no power, or a damaged-component row with no number, leaves the sum unknown (null); only a ship with no damage row for a component has none of it damaged.
 const ENGINE_ROWS = `from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${ENGINE}`
 const DAMAGE_ROWS = 'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID'
@@ -91,27 +81,17 @@ const ENGINEERING_DAMAGE_SQL = `case when exists (select 1 ${ENGINEERING_DAMAGE_
 // The size of the class of the ship `idColumn` points at, and what that ship itself points at, in the fleet and the carrier or tug it names.
 const otherShip = (idColumn, what) => `(select ${what} from FCT_Ship as OTHER inner join FCT_ShipClass as OTHER_CLASS on OTHER_CLASS.ShipClassID = OTHER.ShipClassID where OTHER.ShipID = ${idColumn} and OTHER.GameID = FCT_Ship.GameID and OTHER.RaceID = FCT_Ship.RaceID)`
 
-// What a profile needs of every ship of the fleets it is read for: the ship and its class (speed, fuel, holds and the loading strength `stopHandling` reads), the engines it has undamaged, how it is carried or towed and by what, and the clocks, stocks, crew state and class flags the ship's runtime state (utilities/ship-runtime.js) is worked out from. `fleetWhere` selects the fleets and ships (a condition over FCT_Fleet and the joined FCT_ShipClass). A column an old save lacks reads as null, so the ship is not known to be free or carried rather than assumed free. The race's own ships only.
+// What a profile needs of every ship of the fleets it is read for: the ship and its class (speed, fuel, holds and the loading strength `stopHandling` reads), the engines it has undamaged, how it is carried or towed and by what, and the clocks, stocks, crew state and class flags the ship's runtime state (utilities/ship-runtime.js) is worked out from. `fleetWhere` selects the fleets and ships (a condition over FCT_Fleet and the joined FCT_ShipClass). The race's own ships only.
 export const loadFleetShips = async (database, { GameID, RaceID, fleetWhere = '1 = 1' }) => {
-  const [shipColumns, fleetColumns, classColumns, raceColumns, yardColumns] = await Promise.all([columnsOf(database, 'FCT_Ship'), columnsOf(database, 'FCT_Fleet'), columnsOf(database, 'FCT_ShipClass'), columnsOf(database, 'FCT_Race'), columnsOf(database, 'FCT_Shipyard')])
-  const hasShipColumn = (name) => shipColumns.size === 0 || shipColumns.has(name)
-  const hasClassColumn = (name) => classColumns.size === 0 || classColumns.has(name)
-  const optional = OPTIONAL_SHIP_COLUMNS.map((name) => (hasShipColumn(name) ? `FCT_Ship.${name}` : `null as ${name}`))
-  const yardKnown = hasShipColumn('TractorTargetShipyardID') && ['ShipyardID', 'GameID', 'RaceID', 'TractorParentShipID', 'Capacity', 'Slipways'].every((name) => yardColumns.has(name))
-  const yardMass = yardKnown ? '(case when FCT_Ship.TractorTargetShipyardID > 0 then (select FCT_Shipyard.Capacity / 25.0 * FCT_Shipyard.Slipways from FCT_Shipyard where FCT_Shipyard.ShipyardID = FCT_Ship.TractorTargetShipyardID and FCT_Shipyard.GameID = FCT_Ship.GameID and FCT_Shipyard.RaceID = FCT_Ship.RaceID and FCT_Shipyard.TractorParentShipID = FCT_Ship.ShipID) end)' : 'null'
-  const classOptional = [...OPTIONAL_CLASS_COLUMNS.map((name) => (hasClassColumn(name) ? `FCT_ShipClass.${name}` : `null as ${name}`)), `${hasClassColumn('RefuelPriority') ? 'FCT_ShipClass.RefuelPriority' : 'null'} as ClassRefuelPriority`]
-  const fleetColumn = (name) => (fleetColumns.size === 0 || fleetColumns.has(name) ? `FCT_Fleet.${name}` : 'null')
-  const through = (column, what) => (hasShipColumn(column) ? otherShip(`FCT_Ship.${column}`, what) : 'null')
-  const counterpartFleet = hasShipColumn('TractorParentShipID') && hasShipColumn('TractorTargetShipID') ? '(case when FCT_Ship.TractorParentShipID > 0 or FCT_Ship.TractorTargetShipID > 0 then (select OTHER.FleetID from FCT_Ship as OTHER where OTHER.GameID = FCT_Ship.GameID and OTHER.RaceID = FCT_Ship.RaceID and OTHER.ShipID = case when FCT_Ship.TractorParentShipID > 0 then FCT_Ship.TractorParentShipID else FCT_Ship.TractorTargetShipID end) end)' : 'null'
+  const yardMass = '(case when FCT_Ship.TractorTargetShipyardID > 0 then (select FCT_Shipyard.Capacity / 25.0 * FCT_Shipyard.Slipways from FCT_Shipyard where FCT_Shipyard.ShipyardID = FCT_Ship.TractorTargetShipyardID and FCT_Shipyard.GameID = FCT_Ship.GameID and FCT_Shipyard.RaceID = FCT_Ship.RaceID and FCT_Shipyard.TractorParentShipID = FCT_Ship.ShipID) end)'
+  const counterpartFleet = '(case when FCT_Ship.TractorParentShipID > 0 or FCT_Ship.TractorTargetShipID > 0 then (select OTHER.FleetID from FCT_Ship as OTHER where OTHER.GameID = FCT_Ship.GameID and OTHER.RaceID = FCT_Ship.RaceID and OTHER.ShipID = case when FCT_Ship.TractorParentShipID > 0 then FCT_Ship.TractorParentShipID else FCT_Ship.TractorTargetShipID end) end)'
 
-  optional.push(`${yardMass} as TowedYardSize`, `${counterpartFleet} as TowFleetID`)
-  const mass = through('TractorTargetShipID', 'OTHER_CLASS.Size')
-  const towedTarget = through('TractorTargetShipID', 'OTHER.TractorTargetShipID')
-  const carrierOfCarrier = through('MothershipID', 'OTHER.MothershipID')
-  const carrierFleet = through('MothershipID', 'OTHER.FleetID')
-  const carrierHangar = hasClassColumn(CARRIER_CLASS_COLUMN) ? through('MothershipID', `OTHER_CLASS.${CARRIER_CLASS_COLUMN}`) : 'null'
-  const raceNPR = raceColumns.size === 0 || raceColumns.has('NPR') ? 'FCT_Race.NPR' : 'null'
-  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShipClassID, FCT_Ship.CurrentCrew, ${optional.join(', ')}, FCT_Fleet.FleetName, ${fleetColumn('Speed')} as FleetSpeed, ${fleetColumn('UseMaximumSpeed')} as UseMaximumSpeed, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_ShipClass.ClassName, ${classOptional.join(', ')}, ${STORAGE_SQL}, FCT_ShipClass.Size, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.MilitaryEngines, ${raceNPR} as RaceNPR, FCT_Race.CargoShuttleLoadModifier as ShuttleTechnology, ${SHUTTLE_STRENGTH_COLUMNS}, ${JUMP_DRIVE_COLUMNS}, ${ENGINE_SQL} as UndamagedEnginePower, ${ENGINEERING_DAMAGE_SQL} as DamagedEngineering, ${mass} as TowedSize, ${towedTarget} as TowedTargetShipID, ${carrierOfCarrier} as CarrierMothershipID, ${carrierFleet} as CarrierFleetID, ${carrierHangar} as CarrierCommercialHangar from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and (${fleetWhere}) order by FCT_Fleet.FleetName, FCT_ShipClass.ClassName, FCT_Ship.ShipName`
+  const mass = otherShip('FCT_Ship.TractorTargetShipID', 'OTHER_CLASS.Size')
+  const towedTarget = otherShip('FCT_Ship.TractorTargetShipID', 'OTHER.TractorTargetShipID')
+  const carrierOfCarrier = otherShip('FCT_Ship.MothershipID', 'OTHER.MothershipID')
+  const carrierFleet = otherShip('FCT_Ship.MothershipID', 'OTHER.FleetID')
+  const carrierHangar = otherShip('FCT_Ship.MothershipID', 'OTHER_CLASS.CommercialHangar')
+  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShipClassID, FCT_Ship.CurrentCrew, FCT_Ship.Fuel, FCT_Ship.RefuelPriority, FCT_Ship.RefuelStatus, FCT_Ship.SubFleetID, FCT_Ship.OverhaulFactor, FCT_Ship.MaintenanceState, FCT_Ship.MothershipID, FCT_Ship.TractorTargetShipID, FCT_Ship.TractorParentShipID, FCT_Ship.TractorTargetShipyardID, FCT_Ship.LastOverhaul, FCT_Ship.LastShoreLeave, FCT_Ship.GradePoints, FCT_Ship.CrewMorale, FCT_Ship.CurrentMaintSupplies, FCT_Ship.SensorDelay, ${yardMass} as TowedYardSize, ${counterpartFleet} as TowFleetID, FCT_Fleet.FleetName, FCT_Fleet.Speed as FleetSpeed, FCT_Fleet.UseMaximumSpeed, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_ShipClass.ClassName, FCT_ShipClass.PlannedDeployment, FCT_ShipClass.MaintSupplies, FCT_ShipClass.BaseFailureChance, FCT_ShipClass.MaxDACRoll, FCT_ShipClass.Commercial, FCT_ShipClass.MoraleCheckRequired, FCT_ShipClass.CommercialHangar, FCT_ShipClass.SupplyShip, FCT_ShipClass.ArmourThickness, FCT_ShipClass.FuelTanker, FCT_ShipClass.MinimumFuel, FCT_ShipClass.CargoShuttleStrength, FCT_ShipClass.RefuelPriority as ClassRefuelPriority, ${STORAGE_SQL}, FCT_ShipClass.Size, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.MilitaryEngines, FCT_Race.NPR as RaceNPR, FCT_Race.CargoShuttleLoadModifier as ShuttleTechnology, ${SHUTTLE_STRENGTH_COLUMNS}, ${JUMP_DRIVE_COLUMNS}, ${ENGINE_SQL} as UndamagedEnginePower, ${ENGINEERING_DAMAGE_SQL} as DamagedEngineering, ${mass} as TowedSize, ${towedTarget} as TowedTargetShipID, ${carrierOfCarrier} as CarrierMothershipID, ${carrierFleet} as CarrierFleetID, ${carrierHangar} as CarrierCommercialHangar from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and (${fleetWhere}) order by FCT_Fleet.FleetName, FCT_ShipClass.ClassName, FCT_Ship.ShipName`
   const [rows] = await database.query(sql)
 
   return Object.freeze(rows)

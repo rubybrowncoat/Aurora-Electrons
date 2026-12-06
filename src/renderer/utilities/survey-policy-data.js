@@ -3,10 +3,9 @@ import { loadLagrangePoints } from './colonization-data'
 import { fleetProfile, loadFleetShips } from './fleet-profile'
 import { loadJumpPoints } from './jump-graph'
 import { undamagedCount } from './maintenance-pools'
-import { columnsOf, selectedColumns } from './mine-bootstrap-data'
 import { decodeOrderPolicy, loadOrderContacts, loadOrderShips, loadOrderYards } from './order-explainer'
 import { FUEL_PERCENT } from './order-fuel'
-import { loadPlannedAvoidSystems } from './safe-routes'
+import { loadAvoidSystems } from './safe-routes'
 import { colonyEligible, endurance, groupBy, mobileEligible, serviceRoute, surveyDecision, transitCoverage } from './survey-policy'
 
 const rows = async (database, sql, scope) => (await database.query(sql, { replacements: scope }))[0]
@@ -14,13 +13,12 @@ const inputNames = ['ship stocks and clocks', 'contacts', 'shipyard tasks', 'sai
 
 export const loadSurveyContext = async (database, scope, policy, queueLength, version) => {
   const { FleetID } = scope
-  const fleetColumns = await columnsOf(database, 'FCT_Fleet')
   const reads = await Promise.allSettled([
     loadOrderShips(database, scope),
     loadOrderContacts(database, scope),
     loadOrderYards(database, scope),
     loadFleetShips(database, { ...scope, fleetWhere: `FCT_Fleet.FleetID = ${Number(FleetID)}` }),
-    rows(database, `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, ${selectedColumns('FCT_Fleet', fleetColumns, ['MaxStandingOrderDistance', 'AvoidDanger', 'AvoidAlienSystems', 'AssumeJumpCapable', 'ShippingLine'])}, FCT_Race.NPR from FCT_Fleet left join FCT_Race on FCT_Race.GameID = FCT_Fleet.GameID and FCT_Race.RaceID = FCT_Fleet.RaceID where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and FCT_Fleet.FleetID = :FleetID`, scope),
+    rows(database, 'select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.MaxStandingOrderDistance, FCT_Fleet.AvoidDanger, FCT_Fleet.AvoidAlienSystems, FCT_Fleet.AssumeJumpCapable, FCT_Fleet.ShippingLine, FCT_Race.NPR from FCT_Fleet left join FCT_Race on FCT_Race.GameID = FCT_Fleet.GameID and FCT_Race.RaceID = FCT_Fleet.RaceID where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and FCT_Fleet.FleetID = :FleetID', scope),
   ])
   const [ships, contacts, yards, hulls, fleets] = reads.map((r) => r.status === 'fulfilled' ? r.value : null)
   const missing = inputNames.filter((_, i) => reads[i].status === 'rejected')
@@ -34,8 +32,7 @@ export const loadSurveyContext = async (database, scope, policy, queueLength, ve
 const installSum = (field) => `case when count(FCT_PopulationInstallations.PopID) <> count(FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.${field}) then null else coalesce(sum(FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.${field}), 0) end`
 
 export const loadSurveyColonies = async (database, scope) => {
-  const cols = await columnsOf(database, 'FCT_Population')
-  return rows(database, `select FCT_Population.PopulationID, FCT_Population.PopName as Name, FCT_Population.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_Population.FuelStockpile, FCT_Population.MaintenanceStockpile, ${selectedColumns('FCT_Population', cols, ['AutoRefuel'])}, ${installSum('MassRefuelling')} as Refuel, ${installSum('CargoShuttleValue')} as Shuttles, ${installSum('MaintenanceValue')} as Maintenance, (${installSum('MaintenanceValue')}) * FCT_Race.MaintenanceCapacity * FCT_Population.Efficiency * max(0, 1 - FCT_SystemBody.RadiationLevel / 10000.0) * (1 - FCT_Population.UnrestPoints / 100.0) * DIM_PopPoliticalStatus.ProductionMod * FCT_Race.EconomicProdModifier as OverhaulCapacity from FCT_Population left join FCT_SystemBody on FCT_SystemBody.GameID = FCT_Population.GameID and FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID left join FCT_Race on FCT_Race.GameID = FCT_Population.GameID and FCT_Race.RaceID = FCT_Population.RaceID left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus left join FCT_PopulationInstallations on FCT_PopulationInstallations.GameID = FCT_Population.GameID and FCT_PopulationInstallations.PopID = FCT_Population.PopulationID left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID group by FCT_Population.PopulationID`, scope)
+  return rows(database, `select FCT_Population.PopulationID, FCT_Population.PopName as Name, FCT_Population.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_Population.FuelStockpile, FCT_Population.MaintenanceStockpile, FCT_Population.AutoRefuel, ${installSum('MassRefuelling')} as Refuel, ${installSum('CargoShuttleValue')} as Shuttles, ${installSum('MaintenanceValue')} as Maintenance, (${installSum('MaintenanceValue')}) * FCT_Race.MaintenanceCapacity * FCT_Population.Efficiency * max(0, 1 - FCT_SystemBody.RadiationLevel / 10000.0) * (1 - FCT_Population.UnrestPoints / 100.0) * DIM_PopPoliticalStatus.ProductionMod * FCT_Race.EconomicProdModifier as OverhaulCapacity from FCT_Population left join FCT_SystemBody on FCT_SystemBody.GameID = FCT_Population.GameID and FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID left join FCT_Race on FCT_Race.GameID = FCT_Population.GameID and FCT_Race.RaceID = FCT_Population.RaceID left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus left join FCT_PopulationInstallations on FCT_PopulationInstallations.GameID = FCT_Population.GameID and FCT_PopulationInstallations.PopID = FCT_Population.PopulationID left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID group by FCT_Population.PopulationID`, scope)
 }
 
 const designed = (type) => `(select sum(FCT_ClassComponent.NumComponent) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.GameID = FCT_Ship.GameID and FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${type})`
@@ -60,7 +57,7 @@ export const loadSurveyReturn = async (database, scope, context, version) => {
   if (!fleet) { return { status: 'review', reason: 'The fleet’s position and route settings are unknown.' } }
   if (!hulls || hulls.length !== ships.length) { return { status: 'review', reason: 'A ship or class is missing from the sailing profile.' } }
   const mobile = action === 55 || action === 56
-  const [sites, systems, jumps, lagrange, drives, classGaps] = await Promise.all([mobile ? loadSurveyMobile(database, scope) : loadSurveyColonies(database, scope), loadPlannedAvoidSystems(database, scope), loadJumpPoints(database, scope), loadLagrangePoints(database, scope), fleet.AssumeJumpCapable === 1 ? null : loadDrives(database, scope), mobile || fleet.AvoidDanger === 1 ? unreadClasses(database, scope) : null])
+  const [sites, systems, jumps, lagrange, drives, classGaps] = await Promise.all([mobile ? loadSurveyMobile(database, scope) : loadSurveyColonies(database, scope), loadAvoidSystems(database, scope), loadJumpPoints(database, scope), loadLagrangePoints(database, scope), fleet.AssumeJumpCapable === 1 ? null : loadDrives(database, scope), mobile || fleet.AvoidDanger === 1 ? unreadClasses(database, scope) : null])
   const coverage = fleet.AssumeJumpCapable === 1 || transitCoverage(hulls, drives)
   const transit = coverage === true || fleet.AssumeJumpCapable === 0 ? coverage : null
   const hullTons = hulls.every((s) => s.Commercial === 1 || (s.Commercial === 0 && Number.isFinite(s.Size))) ? hulls.reduce((sum, s) => sum + (s.Commercial ? 0 : s.Size), 0) * 50 : null

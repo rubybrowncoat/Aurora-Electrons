@@ -134,7 +134,7 @@ export const coveringCapacity = (jumps, radius) => {
   return 2 ** (base - 1)
 }
 
-// The review of a race's naval administration from its reads: `model` is the naval hierarchy (utilities/naval-hierarchy.js, supported, its posts read or not), the other members the rows of `navalReviewSql` by name and `links` the race's jump links ({ SystemID, DestinationID }). Gives { supported: true, ladder, commands, fleets, findings, notEvaluated, summary }; see the comments of each part.
+// Review the race's hierarchy against the rows of `navalReviewSql` and its jump links ({ SystemID, DestinationID }).
 export const navalReview = (model, rows, links) => {
   const ladder = rows.ladder.filter((rank) => known(rank.Priority)).map((rank) => ({ priority: rank.Priority, name: rank.RankName ?? `rank ${rank.Priority}` }))
   const rankNames = new Map(ladder.map((rank) => [rank.priority, rank.name]))
@@ -541,7 +541,6 @@ export const navalReview = (model, rows, links) => {
   const counts = Object.fromEntries(FINDING_KINDS.map((item) => [item.kind, findings.filter((finding) => finding.kind === item.kind).length]))
 
   return {
-    supported: true,
     ladder,
     commands,
     fleets: navy,
@@ -564,13 +563,9 @@ export const navalReview = (model, rows, links) => {
   }
 }
 
-// Reads and reviews a race's naval administration from the open save, with SELECT statements only. `model` is the race's naval hierarchy (`loadNavalHierarchy`); a model that is not supported gives { supported: false, missing } and no figures.
+// Read the review inputs for the race whose naval hierarchy is passed in.
 export const loadNavalReview = async (database, { GameID, RaceID }, model) => {
   requireIds({ GameID, RaceID })
-
-  if (!model || !model.supported) {
-    return { supported: false, missing: (model && model.missing) || [] }
-  }
 
   const rows = {}
 

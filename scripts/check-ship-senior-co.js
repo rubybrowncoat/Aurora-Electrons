@@ -8,7 +8,7 @@
   - `suggestions`: the candidates the specialist ship suggestions list for a ship with a captain and for a vacant one, at the captain's rank, the other ranks counted beside them, a flagged ship at the highest rank left unrated, and a ship whose save does not hold the flag left unrated rather than given the class rank;
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the rank level of each of the 1,100 serving captains equals the module's for its ship (1,074 unflagged, 26 flagged ships, all of classes with the Senior CO option, so a class-level option still has one more on top), and the executive, engineering, science, tactical and air group officers hold the class rank less their modifier whether the ship is flagged or not;
   - `page`: the page's own ships read and roster read, taken from its source and run on the fixture and on planted copies (the harvester class flagged, the survey class flagged, a class at the highest and next-to-highest rank flagged, the flag not stored) deliver the flag, the rank count, the post's level and the mark of the roster for each officer on a flagged ship, equal to the figures worked out here;
-  - `export`: the command structure model marks the 26 flagged ships, the CSV holds a `Senior CO` column (yes, no, empty where it is not stored or not a ship) and the Markdown follows the flag, on the fixture and on a copy with a flag of 2 and one not stored, and a copy without the column still gives the same tree and both exports, with every ship's flag unknown;
+  - `export`: the command structure marks the 26 flagged ships, the CSV holds a `Senior CO` column (yes, no, empty where it is not stored or not a ship) and the Markdown follows the flag, on the fixture and on a copy with a flag of 2 and one not stored;
   The fixture holds no flagged terraformer, miner, harvester or survey ship, a ship at the highest rank or a ship with no flag stored, so those cases are planted into in-memory copies (the precedent of scripts/check-light-naval.js); a saved case needs a game played under 3.1.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -91,7 +91,6 @@ const PLANTS = {
   nextToHighest: [`update FCT_ShipClass set RankRequired = ${NAVAL_RANKS - 1} where ShipClassID = ${HARVESTER_CLASS}`, `update FCT_Ship set ShipSeniorCO = 1 where ShipClassID = ${HARVESTER_CLASS}`],
   unstored: [`update FCT_Ship set ShipSeniorCO = null where ShipClassID = ${HARVESTER_CLASS}`],
   odd: [`update FCT_Ship set ShipSeniorCO = 2 where ShipID = (select min(ShipID) from FCT_Ship where ShipClassID = ${HARVESTER_CLASS})`, `update FCT_Ship set ShipSeniorCO = null where ShipID = (select max(ShipID) from FCT_Ship where ShipClassID = ${HARVESTER_CLASS})`],
-  dropped: ['alter table FCT_Ship drop column ShipSeniorCO'],
 }
 let BYTES = null
 const COPIES = new Map()
@@ -452,13 +451,12 @@ check('rendered-bindings', 'the Senior CO ship, post and roster slots draw the s
   assert.ok(draw('assignment', assigned).includes(saved.ShipName), 'the roster cell binds the captain’s saved assignment')
 })
 
-check('export', 'the command structure, CSV and Markdown follow the saved Senior CO flag, and a save without the column keeps the tree and exports with unknown flags', async (w) => {
+check('export', 'the command structure, CSV and Markdown follow the saved Senior CO flag', async (w) => {
   const { navalHierarchy: n, hierarchyExport: h } = await w.modules()
   const database = copyOf('intact')
   const flagged = database.query(`select ShipID from FCT_Ship where GameID = ${GAME} and RaceID = ${RACE} and ShipSeniorCO = 1 and coalesce(ShippingLineID, 0) <= 0 order by ShipID`).all().map((row) => row.ShipID)
   const model = await n.loadNavalHierarchy(loaderOf(database), IDS)
 
-  assert.equal(model.supported, true, 'the save holds the columns of the structure')
   assert.equal(flagged.length, 26, 'the fixture has 26 flagged ships, none a shipping line\'s')
 
   const ships = model.nodes.filter((node) => node.kind === 'ship')
@@ -500,21 +498,6 @@ check('export', 'the command structure, CSV and Markdown follow the saved Senior
 
   assert.equal(cell(first), 'no', 'the CSV says no for the flag of 2')
   assert.equal(cell(last), '', 'and leaves the cell empty for the flag not stored')
-
-  const dropped = await n.loadNavalHierarchy(loaderOf(copyOf('dropped')), IDS)
-
-  assert.equal(dropped.supported, true, 'a save without the column still gives the structure')
-  assert.deepEqual(dropped.seniorCO, { read: false, missing: ['FCT_Ship.ShipSeniorCO'] }, 'and says the flag was not read')
-  assert.deepEqual(dropped.nodes.map((node) => node.key), model.nodes.map((node) => node.key), 'the same tree of commands, fleets and ships')
-  assert.ok(dropped.nodes.filter((node) => node.kind === 'ship').every((node) => node.seniorCO === null), 'with every ship\'s flag unknown, never no')
-
-  const droppedRecords = strictRecords(h.hierarchyCsv(dropped, 'naval'))
-  const droppedColumn = droppedRecords[0].indexOf('Senior CO')
-
-  assert.deepEqual(droppedRecords[0], records[0], 'the CSV keeps its columns')
-  assert.ok(droppedRecords.slice(1).every((record) => record[droppedColumn] === ''), 'and leaves every Senior CO cell empty')
-  assert.equal(h.hierarchyMarkdown(dropped, 'naval', 'Empire'), markdown.replaceAll(SENIOR_MARK, ''), 'the Markdown is the same outline without the marks')
-  assert.ok(h.hierarchyExport(dropped, 'naval', 'csv') && h.hierarchyExport(dropped, 'naval', 'markdown'), 'both exports still come out of the save without the column')
 })
 
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
@@ -538,9 +521,7 @@ const FAULTS = [
   { name: 'the Senior CO ship cell drops the fleet name', target: 'commandersPage', from: '{{ item.ship.FleetName }}', to: '{{ item.ship.ShipName }}', fails: ['rendered-bindings'] },
   { name: 'the Senior CO post cell shows the unraised class rank', target: 'commandersPage', from: 'rankName(item.post.level)', to: 'rankName(item.ship.RankRequired)', fails: ['rendered-bindings'] },
   { name: 'the Senior CO roster cell drops the saved assignment name', target: 'commandersPage', from: '{{ item.AssignmentName }}', to: '{{ item.CommandID }}', fails: ['rendered-bindings'] },
-  { name: 'the hierarchy read requires the flag column again', target: 'navalHierarchy', from: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'GameID\', \'RaceID\'],', to: 'FCT_Ship: [\'ShipID\', \'ShipName\', \'FleetID\', \'ShippingLineID\', \'ShipSeniorCO\', \'GameID\', \'RaceID\'],', fails: ['export'] },
-  { name: 'the hierarchy reads the flag as absent though the save stores it', target: 'navalHierarchy', from: 'const seniorCO = seniorGaps.length === 0', to: 'const seniorCO = false', fails: ['export'] },
-  { name: 'the structure read leaves the flag out', target: 'navalHierarchy', from: 'const seniorColumn = seniorCO ? \'FCT_Ship.ShipSeniorCO\' : \'null as ShipSeniorCO\'', to: 'const seniorColumn = \'null as ShipSeniorCO\'', fails: ['export'] },
+  { name: 'the structure read leaves the flag out', target: 'navalHierarchy', from: 'FCT_Ship.ShippingLineID, FCT_Ship.ShipSeniorCO,', to: 'FCT_Ship.ShippingLineID, null as ShipSeniorCO,', fails: ['export'] },
   { name: 'a flag that is not stored reads as not flagged', target: 'navalHierarchy', from: '? value === 1 : null)', to: '? value === 1 : false)', fails: ['export'] },
   { name: 'a flag of 2 reads as flagged in the structure', target: 'navalHierarchy', from: '? value === 1 : null)', to: '? value > 0 : null)', fails: ['export'] },
   { name: 'the CSV leaves the Senior CO cell empty', target: 'hierarchyExport', from: '\'Senior CO\': entry.seniorCO === true ? \'yes\' : entry.seniorCO === false ? \'no\' : \'\',', to: '\'Senior CO\': \'\',', fails: ['export'] },

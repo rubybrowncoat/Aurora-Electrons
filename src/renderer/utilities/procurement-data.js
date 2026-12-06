@@ -1,4 +1,4 @@
-// The reads behind the component procurement manifest (utilities/procurement-manifest.js): the colonies with their shipyards, the shipyard tasks, the queued component projects and the tons each component weighs. The class parts and the component stock are not read here: the Component calculator's read (`componentSources`) already holds them, and the manifest uses that same read so the two cannot disagree. Each read works out which columns the save has and says whether it could be read; a column the save lacks reads as null (unknown), never as 0.
+// The reads behind the component procurement manifest (utilities/procurement-manifest.js): the colonies with their shipyards, the shipyard tasks, the queued component projects and the tons each component weighs. The class parts and the component stock are not read here: the Component calculator's read (`componentSources`) already holds them, and the manifest uses that same read so the two cannot disagree.
 
 import { loadOwnComponents, quantityOf } from './design-data'
 import { PRODUCTION_TYPE, loadedProject } from './production-types'
@@ -11,61 +11,27 @@ const PROJECT_TYPES = [COMPONENT_PROJECT, PRODUCTION_TYPE.ENGINEERING_PROJECTS, 
 
 export const NO_PROCUREMENT_SOURCES = Object.freeze({ colonies: Object.freeze({}), tasks: Object.freeze([]), projects: Object.freeze([]), components: Object.freeze({}), read: Object.freeze({ colonies: false, tasks: false, projects: false, components: false }) })
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-// The select list of `names` from a table aliased `alias`: a column the save lacks reads as null.
-const selectedColumns = (alias, columns, names) => names.map((name) => (columns.has(name) ? `${alias}.${name} as ${name}` : `null as ${name}`)).join(', ')
-
-const hasAll = (columns, names) => names.every((name) => columns.has(name))
-
 const numberOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
-// The race's colonies: { [populationId]: { id, name, systemId, systemName, yards } }. `yards` counts the colony's shipyards (null when the save has no shipyard table).
+// The race's colonies: { [populationId]: { id, name, systemId, systemName, yards } }. `yards` counts the colony's shipyards.
 const loadColonies = async (database, { GameID, RaceID }) => {
-  const [population, survey, yard] = await Promise.all(['FCT_Population', 'FCT_RaceSysSurvey', 'FCT_Shipyard'].map((table) => columnsOf(database, table)))
+  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_RaceSysSurvey.Name as SystemName, (select count(*) from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.GameID = FCT_Population.GameID) as Yards from FCT_Population left join FCT_RaceSysSurvey on FCT_Population.SystemID = FCT_RaceSysSurvey.SystemID and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopulationID`)
 
-  if (!hasAll(population, ['PopulationID', 'PopName', 'GameID', 'RaceID'])) {
-    return { colonies: {}, read: false }
-  }
-
-  const name = hasAll(survey, ['SystemID', 'RaceID', 'Name']) && population.has('SystemID') ? 'FCT_RaceSysSurvey.Name' : 'null'
-  const join = name === 'null' ? '' : 'left join FCT_RaceSysSurvey on FCT_Population.SystemID = FCT_RaceSysSurvey.SystemID and FCT_Population.RaceID = FCT_RaceSysSurvey.RaceID'
-  const yards = hasAll(yard, ['PopulationID', 'GameID']) ? '(select count(*) from FCT_Shipyard where FCT_Shipyard.PopulationID = FCT_Population.PopulationID and FCT_Shipyard.GameID = FCT_Population.GameID)' : 'null'
-  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, ${selectedColumns('FCT_Population', population, ['SystemID'])}, ${name} as SystemName, ${yards} as Yards from FCT_Population ${join} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopulationID`)
-
-  return { colonies: Object.fromEntries(rows.map((row) => [row.PopulationID, { id: row.PopulationID, name: row.PopName, systemId: numberOrNull(row.SystemID), systemName: row.SystemName === undefined ? null : row.SystemName, yards: numberOrNull(row.Yards) }])), read: true }
+  return Object.fromEntries(rows.map((row) => [row.PopulationID, { id: row.PopulationID, name: row.PopName, systemId: numberOrNull(row.SystemID), systemName: row.SystemName === undefined ? null : row.SystemName, yards: numberOrNull(row.Yards) }]))
 }
 
 // The race's shipyard tasks, one row each as stored with the class cost: [{ id, populationId, typeId, classId, refitId, paused, useComponents, totalBP, completedBP, hulls (NumShips, the ships the task still makes, null where the save stores none), classCost }]. The cost is what the ship costs without any component credit; a task of a lower total was made with stock credited against it.
 const loadTasks = async (database, { GameID, RaceID }) => {
-  const [task, shipClass] = await Promise.all([columnsOf(database, 'FCT_ShipyardTask'), columnsOf(database, 'FCT_ShipClass')])
+  const [rows] = await database.query(`select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.ClassID, FCT_ShipyardTask.RefitID, FCT_ShipyardTask.Paused, FCT_ShipyardTask.UseComponents, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.NumShips, FCT_ShipClass.Cost as ClassCost from FCT_ShipyardTask left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ShipyardTask.ClassID where FCT_ShipyardTask.GameID = ${GameID} and FCT_ShipyardTask.RaceID = ${RaceID} order by FCT_ShipyardTask.TaskID`)
 
-  if (!hasAll(task, ['TaskID', 'GameID', 'RaceID', 'PopulationID', 'TaskTypeID'])) {
-    return { tasks: [], read: false }
-  }
-
-  const cost = shipClass.has('Cost') && shipClass.has('ShipClassID') && task.has('ClassID') ? 'FCT_ShipClass.Cost' : 'null'
-  const join = cost === 'null' ? '' : 'left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ShipyardTask.ClassID'
-  const [rows] = await database.query(`select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.TaskTypeID, ${selectedColumns('FCT_ShipyardTask', task, ['ClassID', 'RefitID', 'Paused', 'UseComponents', 'TotalBP', 'CompletedBP', 'NumShips'])}, ${cost} as ClassCost from FCT_ShipyardTask ${join} where FCT_ShipyardTask.GameID = ${GameID} and FCT_ShipyardTask.RaceID = ${RaceID} order by FCT_ShipyardTask.TaskID`)
-
-  return { tasks: rows.map((row) => ({ id: row.TaskID, populationId: row.PopulationID, typeId: numberOrNull(row.TaskTypeID), classId: numberOrNull(row.ClassID), refitId: numberOrNull(row.RefitID), paused: numberOrNull(row.Paused), useComponents: numberOrNull(row.UseComponents), totalBP: numberOrNull(row.TotalBP), completedBP: numberOrNull(row.CompletedBP), hulls: numberOrNull(row.NumShips), classCost: numberOrNull(row.ClassCost) })), read: true }
+  return rows.map((row) => ({ id: row.TaskID, populationId: row.PopulationID, typeId: numberOrNull(row.TaskTypeID), classId: numberOrNull(row.ClassID), refitId: numberOrNull(row.RefitID), paused: numberOrNull(row.Paused), useComponents: numberOrNull(row.UseComponents), totalBP: numberOrNull(row.TotalBP), completedBP: numberOrNull(row.CompletedBP), hulls: numberOrNull(row.NumShips), classCost: numberOrNull(row.ClassCost) }))
 }
 
 // The race's queued component projects and development projects the game loads (utilities/production-types.js `loadedProject`): [{ id, productionType, populationId, componentId, amount, partial, percentage, queue, paused, name }]. `componentId` is the project's `ProductionID`: the component of a component or Engineering Project, the missile of an Ordnance Project, the ground unit class of a Ground Unit Project. `amount` and `partial` are the stored remaining amount and part-built unit (null when the save lacks them); `paused` is the pause flag as stored (null when the save lacks it).
 const loadProjects = async (database, { GameID, RaceID }) => {
-  const [projects, race, colony, species, wealth] = await Promise.all(['FCT_IndustrialProjects', 'FCT_Race', 'FCT_Population', 'FCT_Species', 'DIM_WealthUse'].map((table) => columnsOf(database, table)))
+  const [rows] = await database.query(`select FCT_IndustrialProjects.ProjectID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.ProductionID, FCT_IndustrialProjects.Amount, FCT_IndustrialProjects.PartialCompletion, FCT_IndustrialProjects.Percentage, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Description, FCT_IndustrialProjects.Pause as Paused from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = ${GameID} and FCT_IndustrialProjects.RaceID = ${RaceID} and FCT_IndustrialProjects.ProductionType in (${PROJECT_TYPES.join(', ')}) and ${loadedProject()} order by FCT_IndustrialProjects.ProjectID`)
 
-  if (!hasAll(projects, ['ProjectID', 'GameID', 'RaceID', 'PopulationID', 'ProductionType', 'ProductionID', 'SpeciesID', 'WealthUse']) || !hasAll(race, ['RaceID', 'GameID']) || !hasAll(colony, ['PopulationID', 'GameID']) || !hasAll(species, ['SpeciesID', 'GameID']) || !hasAll(wealth, ['WealthUseID'])) {
-    return { projects: [], read: false }
-  }
-
-  const [rows] = await database.query(`select FCT_IndustrialProjects.ProjectID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.ProductionID, ${selectedColumns('FCT_IndustrialProjects', projects, ['Amount', 'PartialCompletion', 'Percentage', 'Queue', 'Description'])}, ${projects.has('Pause') ? 'FCT_IndustrialProjects.Pause' : 'null'} as Paused from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = ${GameID} and FCT_IndustrialProjects.RaceID = ${RaceID} and FCT_IndustrialProjects.ProductionType in (${PROJECT_TYPES.join(', ')}) and ${loadedProject()} order by FCT_IndustrialProjects.ProjectID`)
-
-  return { projects: rows.map((row) => ({ id: row.ProjectID, productionType: numberOrNull(row.ProductionType), populationId: row.PopulationID, componentId: row.ProductionID, amount: numberOrNull(row.Amount), partial: numberOrNull(row.PartialCompletion), percentage: numberOrNull(row.Percentage), queue: numberOrNull(row.Queue), paused: numberOrNull(row.Paused), name: row.Description || null })), read: true }
+  return rows.map((row) => ({ id: row.ProjectID, productionType: numberOrNull(row.ProductionType), populationId: row.PopulationID, componentId: row.ProductionID, amount: numberOrNull(row.Amount), partial: numberOrNull(row.PartialCompletion), percentage: numberOrNull(row.Percentage), queue: numberOrNull(row.Queue), paused: numberOrNull(row.Paused), name: row.Description || null }))
 }
 
 // What the race has researched of each component the shared design data holds: { [componentId]: { id, name, typeId, cost, tons } }, with cost (build points a unit) and tons (what a unit weighs in cargo) null where not known.
@@ -79,5 +45,5 @@ const loadSharedComponents = async (database, { GameID, RaceID }) => {
 export const loadProcurementSources = async (database, { GameID, RaceID }) => {
   const [colonies, tasks, projects, components] = await Promise.all([loadColonies(database, { GameID, RaceID }), loadTasks(database, { GameID, RaceID }), loadProjects(database, { GameID, RaceID }), loadSharedComponents(database, { GameID, RaceID })])
 
-  return { colonies: colonies.colonies, tasks: tasks.tasks, projects: projects.projects, components, read: { colonies: colonies.read, tasks: tasks.read, projects: projects.read, components: Object.keys(components).length > 0 } }
+  return { colonies, tasks, projects, components, read: { colonies: true, tasks: true, projects: true, components: Object.keys(components).length > 0 } }
 }

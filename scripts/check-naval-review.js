@@ -585,7 +585,7 @@ const FAULTS = [
   ['a fleet with no command is left out of the root in the shared loader', 'naval-admins', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : rootId', 'const id = byId[row.NavalAdminCommandID] ? row.NavalAdminCommandID : undefined', ['root-fleets']],
   ['the warning lists the vacant commands instead of the junior ones', 'warnings/administration', ".filter((finding) => finding.kind === 'junior')", ".filter((finding) => finding.kind === 'vacant')", ['warning']],
   ['the warning names no fleet that loses the chain', 'warnings/administration', 'fleets: fleetsCell(finding.data.lostFleets)', 'fleets: fleetsCell([])', ['warning']],
-  ['a race with no naval ladder reads its holders as not eligible', 'naval-admins', 'Eligible: ranks && ladder.length ?', 'Eligible: ranks ?', ['ladder-unknown']],
+  ['a race with no naval ladder reads its holders as not eligible', 'naval-admins', 'Eligible: ladder.length ?', 'Eligible: true ?', ['ladder-unknown']],
   ['a command that is its own parent is not the root in the shared loader', 'naval-admins', 'admin.ParentCommandID === admin.NavalAdminCommandID || !byId', '!byId', ['self-parent']],
 ]
 

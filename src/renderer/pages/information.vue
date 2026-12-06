@@ -378,7 +378,7 @@ import { loadFormulaVersion } from '../utilities/capabilities'
 import { amountText, describeTariffVersion, payoutRows } from '../utilities/civilian-tariff'
 import { loadShippingTax } from '../utilities/shipping-runway'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, bareEndpoint, colonyEndpoint, describeFormulaVersion, fleetCanTransit, freightRunProblem, handlingRows, loadingRulesHold, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
-import { avoidFields, cutOffRuns, detourRuns, loadPlannedAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
+import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
 import { fleetProfile, fleetTrip, fleetTripResult, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, ledgerNote, ledgerRows, loadFuelSites, netLedgers, serviceSeconds, timingKnown } from '../utilities/fuel-ledger'
 import { distanceResult, simulateCycles } from '../utilities/route-plan'
@@ -1841,14 +1841,14 @@ export default {
       }),
       default: null,
     },
-    // The known systems with the danger and control the avoid settings read (`loadPlannedAvoidSystems`): optional, so the page renders at once and plans under a setting only once it is in.
+    // The known systems with the danger and control the avoid settings read (`loadAvoidSystems`): optional, so the page renders at once and plans under a setting only once it is in.
     avoidSystems: {
       get: tracked('avoidSystems', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
-        return await loadPlannedAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        return await loadAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },

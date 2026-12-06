@@ -8,7 +8,7 @@
   - one gate states the mode: a family takes the propagated basis only with an adapter that gives a position, an adapter that cannot falls back to the saved position and says so, and the route's mode counts only the endpoints that move;
   - every dependent output states the same positions: the plan's legs, its totals and its running distances, a Transport run, a Hauling plan and a repeating route all take the records of the same endpoints from the same gate, so their mode and unknown conditions agree;
   - a result that rests on positions is an estimate that names what is held and unknown, an unavailable one stays so, and a route of fixed places is left as it was;
-  - the read is schema-aware: a missing column or table reads as unknown, a fleet follows a body only at its exact position, and the read keeps to the race;
+  - the read keeps to the race, and a fleet follows a body only at its exact position;
   - the kind of the body a place stands on (a body, a colony, a Lagrange point, an order's destination, a waypoint, a fleet orbiting a body or riding a Lagrange point) is read from the saved fields as the game moves it, every body that moves, an independent asteroid and a trojan included, following the one planet and moon switch whatever the asteroid switch the save stores says, a fixed body with no parent never moving, and is unknown where the fields were not read, driven from the real loaders over saves of every kind of body;
   - a fleet at a Lagrange point (`OrbitLagrangeID`) follows it only while it stands at the point's position, a waypoint carried by one moves with it, the mode of a fleet is `LagrangeStatus` (never the `AutoLP` text) and says whether an order takes Lagrange jumps, and the clock reads the cadence of the update (`OrbitalMovementInSubPulse`, `SubPulseLength` and the length of the latest increment);
   - each page tracks the read as an optional input under the key its label has, never holds the page back, shows the strip in its loading, failed and ready states and has a summary on every panel;
@@ -117,22 +117,30 @@ const asJson = (value) => JSON.parse(JSON.stringify(value))
 const canonical = (positions) => ({ ...asJson(positions), records: asJson(positions.records).sort((a, b) => (a.identity.key < b.identity.key ? -1 : 1)), assumptions: [...positions.assumptions].sort() })
 
 // ---- A SQLite database that answers the loader's queries --------------------------------------------------------------
+const RIDER_TABLES = `
+  create table FCT_Wrecks (WreckID, GameID, SystemID, OrbitLagrangeID, Xcor, Ycor);
+  create table FCT_Lifepods (LifepodID, GameID, SystemID, OrbitLagrangeID, Xcor, Ycor);
+  create table FCT_MissileSalvo (MissileSalvoID, GameID, SystemID, OrbitLagrangeID, Xcor, Ycor, RaceID);
+`
+
 const SCHEMA = `
+  ${RIDER_TABLES}
+  create table FCT_RaceSysSurvey (GameID, RaceID, SystemID);
   create table FCT_Game (GameID integer, GameTime real, LastGrowthTime real, OrbitalMotion integer, OrbitalMotionAst integer, OrbitalMovementInSubPulse integer, SubPulseLength integer);
   create table FCT_Increments (IncrementID integer, GameID integer, GameTime real, Length integer);
   create table FCT_Fleet (FleetID integer, GameID integer, RaceID integer, LastMoveTime real, OrbitBodyID integer, Xcor real, Ycor real, AnchorFleetID integer, OrbitLagrangeID integer, LagrangeStatus integer, AutoLP text, SystemID integer default 1);
   create table FCT_MoveOrders (FleetID integer, GameID integer, MoveOrder integer);
-  create table FCT_SystemBody (SystemBodyID integer, Xcor real, Ycor real, BodyClass integer, TrojanAsteroid integer, ParentBodyID integer, FixedBody integer);
+  create table FCT_SystemBody (SystemBodyID integer, Xcor real, Ycor real, BodyClass integer, TrojanAsteroid integer, ParentBodyID integer, FixedBody integer, FixedBodyParentID integer, GameID integer);
   create table FCT_LagrangePoint (LagrangePointID integer, GameID integer, PlanetID integer, Xcor real, Ycor real, SystemID integer default 1);
-  create table FCT_Waypoint (WaypointID integer, GameID integer, RaceID integer, OrbitBodyID integer, OrbitLagrangeID integer);
+  create table FCT_Waypoint (WaypointID integer, GameID integer, RaceID integer, OrbitBodyID integer, OrbitLagrangeID integer, SystemID integer default 1, Xcor real, Ycor real);
 `
 
 // Every fleet stores the legacy `AutoLP` text 'TRUE' as the saves of the line do, whatever its mode: the mode is `LagrangeStatus` (0 Manual, 1 Plotted, 2 Dynamic, as listed below), so a read that took the text for the mode would give every fleet the same one.
 const ROWS = `
   insert into FCT_Game values (1, 1000000, 900000, 1, 0, 1, 7200);
   insert into FCT_Increments values (1, 1, 100000, 5000), (2, 1, 990000, 10000), (3, 2, 999999, 777);
-  insert into FCT_SystemBody values (3, 10, 5, 1, 0, 0, 0);
-  insert into FCT_SystemBody values (4, null, 5, 3, 0, 0, 0);
+  insert into FCT_SystemBody values (3, 10, 5, 1, 0, 0, 0, 0, 1);
+  insert into FCT_SystemBody values (4, null, 5, 3, 0, 0, 0, 0, 1);
   insert into FCT_LagrangePoint (LagrangePointID, GameID, PlanetID, Xcor, Ycor) values (91, 1, 3, 20, 20), (92, 1, 4, 30, 30), (93, 1, 3, null, null);
   insert into FCT_Fleet values (5, 1, 2, 950000, 0, 1, 1, 0, 0, 0, 'TRUE', 1);
   insert into FCT_Fleet values (6, 1, 2, 100, 3, 10, 5, 0, 0, 2, 'TRUE', 1);
@@ -141,7 +149,7 @@ const ROWS = `
   insert into FCT_Fleet values (9, 1, 2, null, 3, null, null, 0, 0, 2, 'TRUE', 1);
   insert into FCT_Fleet values (10, 1, 2, 960000, 4, 10, 5, 0, 0, 0, 'TRUE', 1);
   insert into FCT_Fleet values (11, 1, 2, 960000, 0, 5, 5, 5, 0, 2, 'TRUE', 1);
-  insert into FCT_Fleet values (12, 1, 2, 960000, 0, 6, 6, null, 0, 2, 'TRUE', 1);
+  insert into FCT_Fleet values (12, 1, 2, 960000, 0, 6, 6, null, 0, null, 'TRUE', 1);
   insert into FCT_Fleet values (13, 1, 2, 960000, 0, 20, 20, 0, 91, 1, 'TRUE', 1);
   insert into FCT_Fleet values (14, 1, 2, 960000, 0, 30, 30, 0, 92, 0, 'TRUE', 1);
   insert into FCT_Fleet values (15, 1, 2, 960000, 0, 21, 20, 0, 91, 2, 'TRUE', 1);
@@ -149,19 +157,7 @@ const ROWS = `
   insert into FCT_Fleet values (20, 1, 3, 960000, 0, 4, 4, 0, 0, 0, 'TRUE', 1);
   insert into FCT_Fleet values (21, 2, 2, 960000, 0, 4, 4, 0, 0, 0, 'TRUE', 1);
   insert into FCT_MoveOrders values (7, 1, 1), (7, 1, 2), (7, 2, 1), (21, 2, 1);
-  insert into FCT_Waypoint values (31, 1, 2, 0, 0), (32, 1, 2, 3, 0), (33, 1, 2, 4, 0), (34, 1, 2, null, 0), (35, 1, 2, 99, 0), (36, 1, 3, 3, 0), (37, 2, 2, 3, 0), (38, 1, 2, 0, 91), (39, 1, 2, 0, 92), (40, 1, 2, 0, null);
-`
-
-// A save of an older schema: no motion switches, no last move or orbit and no orders table.
-const OLD_SCHEMA = `
-  create table FCT_Game (GameID integer, GameTime real, LastGrowthTime real);
-  create table FCT_Fleet (FleetID integer, GameID integer, RaceID integer, Xcor real, Ycor real);
-  create table FCT_SystemBody (SystemBodyID integer, Xcor real, Ycor real);
-`
-
-const OLD_ROWS = `
-  insert into FCT_Game values (1, 1000000, 900000);
-  insert into FCT_Fleet values (5, 1, 2, 1, 1);
+  insert into FCT_Waypoint (WaypointID, GameID, RaceID, OrbitBodyID, OrbitLagrangeID, Xcor, Ycor) values (31, 1, 2, 0, 0, 7, 7), (32, 1, 2, 3, 0, 7, 7), (33, 1, 2, 4, 0, 7, 7), (34, 1, 2, null, 0, 7, 7), (35, 1, 2, 99, 0, 7, 7), (36, 1, 3, 3, 0, 7, 7), (37, 2, 2, 3, 0, 7, 7), (38, 1, 2, 0, 91, 20, 20), (39, 1, 2, 0, 92, 20, 20), (40, 1, 2, 0, null, 20, 20);
 `
 
 // The loaders' `database.query(sql, { replacements })` over a node-sqlite3 handle.
@@ -342,7 +338,7 @@ check('motion-switch', 'whether a body moves follows the game\'s one orbital mot
 
   const rock = { ...BODY, key: 'body:4', id: 4, group: 'asteroid' }
   const bodyFields = { id: 4, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance: 2, bearing: 90, year: 8760, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: 1, ycor: 1 }
-  const readOf = (fields) => ({ bodies: { 4: { ...bodyFields, ...fields } }, stars: {}, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] })
+  const readOf = (fields) => ({ bodies: { 4: { ...bodyFields, ...fields } }, stars: {}, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} })
   const held = readOf({})
   const clockOf = (planets, asteroids) => ({ ...CLOCK, orbitalMotion: planets, orbitalMotionAst: asteroids })
   const pickedOnly = await positionsOf(w, [rock], { facts: { ...FACTS, clock: clockOf(1, 0) } })
@@ -429,7 +425,7 @@ check('motion-matrix', 'whether an endpoint moves follows the one motion switch 
   const rp = (await w.modules())['route-position']
   const rock = (id, extra = {}) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance: 2, bearing: 90, year: 8760, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: 1, ycor: 1, ...extra })
   const bodies = { 1: rock(1, { bodyClass: 1, eccentricity: 0.1 }), 2: rock(2, { bodyClass: 2, parentId: 1 }), 3: rock(3, { trojan: 60, parentId: 1 }), 4: rock(4), 5: rock(5, { bodyClass: 5, eccentricity: 0.5 }), 6: rock(6, { eccentricity: 0.3 }), 7: rock(7, { fixed: 1, fixedParentId: 0 }), 8: rock(8, { fixed: 1, fixedParentId: 1 }), 9: rock(9, { fixed: 1, fixedParentId: 4 }), 10: rock(10, { fixed: 1, fixedParentId: null }) }
-  const orbits = { bodies, stars: {}, points: { 91: { id: 91, planetId: 1 }, 92: { id: 92, planetId: 4 } }, hidden: {}, hiddenPoints: {}, bodyOf: { 71: 1, 72: 4 }, problems: [] }
+  const orbits = { bodies, stars: {}, points: { 91: { id: 91, planetId: 1 }, 92: { id: 92, planetId: 4 } }, hidden: {}, hiddenPoints: {}, bodyOf: { 71: 1, 72: 4 } }
   const at = { SystemID: 1, Xcor: 1, Ycor: 1 }
   const body = (id, group) => ({ family: 'body', key: 'body:' + id, id, ...at, ...(group ? { group } : {}) })
   const waypoint = (id) => ({ family: 'waypoint', key: 'waypoint:' + id, id, ...at })
@@ -761,7 +757,7 @@ checkFine('timed-clock', 'a plan or a cycle whose elapsed time is a range stays 
   const AU = 149600000
   const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
   const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] }
+  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
   const toRock = (id) => ({ PopulationID: 0, DestinationType: 2, DestinationID: id, SystemID: 1, Jumps: 0, label: `Rock ${id}`, Description: `Rock ${id}`, X: rocks[id - 1].xcor, Y: rocks[id - 1].ycor, ExitX: rocks[id - 1].xcor, ExitY: rocks[id - 1].ycor, ExitSystemID: 1 })
   const [one, two] = [1, 2].map((id) => [rp.orderEndpoint(toRock(id)), rp.orderExitEndpoint(toRock(id))])
   const hop = (from, to, extra) => ({ steps: [{ kind: 'fly', SystemID: 1, from, to, via: null }], from, to, leave: to, wait: 0, ...extra })
@@ -1089,7 +1085,7 @@ check('order-identity', 'an order\'s destination is keyed as every page names th
 })
 
 // ---- The read ----------------------------------------------------------------------------------------------------------
-check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoints, a missing column or table reads as unknown, a fleet follows a body only at its exact position and the read keeps to the race and game', async (w) => {
+check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoints, a fleet follows a body only at its exact position and the read keeps to the race and game', async (w) => {
   const rp = (await w.shippedModules())['route-position']
   const database = await databaseOf(SCHEMA, ROWS)
   const facts = await rp.loadPositionFacts(database, { GameID: 1, RaceID: 2 })
@@ -1106,8 +1102,8 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.deepEqual({ ...facts.waypoints[33] }, { orbit: 4, point: 0, group: 'moving' }, 'an independent asteroid moves like any body')
   assert.deepEqual({ ...facts.waypoints[34] }, { orbit: null, point: 0, group: null }, 'an association stored as null is unknown, not none')
   assert.deepEqual({ ...facts.waypoints[35] }, { orbit: 99, point: 0, group: 'unknown' }, 'a body the read does not hold leaves its kind unknown')
-  assert.deepEqual({ ...facts.waypoints[38] }, { orbit: 0, point: 91, group: 'moving' }, 'a waypoint anchored to the Lagrange point of a planet')
-  assert.deepEqual({ ...facts.waypoints[39] }, { orbit: 0, point: 92, group: 'static' }, 'and one at a point of a body the game never moves a point for')
+  assert.deepEqual({ ...facts.waypoints[38] }, { orbit: 0, point: 91, group: 'moving', riding: true }, 'a waypoint anchored to the Lagrange point of a planet')
+  assert.deepEqual({ ...facts.waypoints[39] }, { orbit: 0, point: 92, group: 'static', riding: true }, 'and one at a point of a body the game never moves a point for')
   assert.deepEqual({ ...facts.waypoints[40] }, { orbit: 0, point: null, group: null }, 'a point stored as null is unknown, not none')
   assert.equal(facts.fleets[6].following, true, 'a fleet at its body\'s exact position follows it')
   assert.equal(facts.fleets[8].following, false, 'a fleet beside its body does not')
@@ -1119,7 +1115,7 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.equal(facts.fleets[9].lastMoveTime, null)
   assert.equal(facts.fleets[7].orders, 2, 'queued orders are counted for the game')
   assert.equal(facts.fleets[5].orders, 0)
-  assert.deepEqual(Object.fromEntries([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((id) => [id, facts.fleets[id].mode])), { 5: 'manual', 6: 'dynamic', 7: 'plotted', 8: 'dynamic', 9: 'dynamic', 10: 'manual', 11: 'dynamic', 12: 'dynamic', 13: 'plotted', 14: 'manual', 15: 'dynamic', 16: 'dynamic' }, 'the mode of a fleet is its LagrangeStatus (0 Manual, 1 Plotted, 2 Dynamic) and never the AutoLP text every row stores')
+  assert.deepEqual(Object.fromEntries([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((id) => [id, facts.fleets[id].mode])), { 5: 'manual', 6: 'dynamic', 7: 'plotted', 8: 'dynamic', 9: 'dynamic', 10: 'manual', 11: 'dynamic', 12: null, 13: 'plotted', 14: 'manual', 15: 'dynamic', 16: 'dynamic' }, 'the mode of a fleet is its LagrangeStatus (0 Manual, 1 Plotted, 2 Dynamic) and never the AutoLP text every row stores')
   assert.deepEqual({ ...facts.fleets[13] }, { lastMoveTime: 960000, following: true, group: 'moving', point: 91, mode: 'plotted', orders: 0, anchor: 0, riding: true }, 'a fleet at exactly its Lagrange point\'s position rides it, the point of a planet moving')
   assert.deepEqual({ ...facts.fleets[14] }, { lastMoveTime: 960000, following: true, group: 'static', point: 92, mode: 'manual', orders: 0, anchor: 0, riding: true }, 'at a point the game never moves, it rides a point that stays')
   assert.equal(facts.fleets[15].following, false, 'a fleet that has left its point does not ride it')
@@ -1139,33 +1135,6 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.deepEqual(Object.keys((await rp.loadPositionFacts(database, { GameID: 2, RaceID: 2 })).waypoints), ['37'])
   assert.equal((await rp.loadPositionFacts(database, { GameID: 2, RaceID: 2 })).clock.gameTime, null, 'a game with no row has no clock')
   database.close()
-
-  const old = await databaseOf(OLD_SCHEMA, OLD_ROWS)
-  const read = await rp.loadPositionFacts(old, { GameID: 1, RaceID: 2 })
-
-  assert.equal(read.clock.gameTime, GAME_TIME)
-  assert.equal(read.clock.orbitalMotion, null, 'a switch the save lacks is unknown, not off')
-  assert.equal(read.clock.orbitalMovementInSubPulse, null, 'an update order the save lacks is unknown, not off')
-  assert.ok(!('subPulseLength' in read.clock) && !('incrementLength' in read.clock), 'the saved lengths the app does not use are not read at all')
-  assert.equal(read.fleets[5].lastMoveTime, null, 'a missing last move is null, not 0')
-  assert.equal(read.fleets[5].following, null, 'a missing orbit is unknown')
-  assert.equal(read.fleets[5].orders, null, 'a missing orders table is unknown, not none')
-  assert.equal(read.fleets[5].anchor, null, 'a missing anchor column is unknown, not none')
-  assert.equal(read.fleets[5].point, null, 'a missing Lagrange point column is unknown, not none')
-  assert.equal(read.fleets[5].mode, null, 'a missing mode column is unknown, not manual')
-  assert.deepEqual(read.waypoints, {}, 'a missing waypoint table reads no waypoints')
-  assert.equal(rp.routePositions([WAYPOINTS[31]], { facts: read }).records[0].unknown, true, 'a waypoint of such a save is not said to stay')
-  assert.equal(rp.routePositions([IDLE], { facts: read }).records[0].age, null)
-  old.close()
-
-  const bare = await databaseOf('create table FCT_Game (GameID integer);', 'insert into FCT_Game values (1);')
-  const empty = await rp.loadPositionFacts(bare, { GameID: 1, RaceID: 2 })
-
-  assert.equal(empty.clock.gameTime, null)
-  assert.deepEqual(empty.fleets, {})
-  assert.deepEqual(empty.waypoints, {})
-  assert.ok(empty.problems.length >= 3, 'what the save lacks is named')
-  bare.close()
 })
 
 // ---- The saves of the line ---------------------------------------------------------------------------------------------
@@ -1324,9 +1293,6 @@ check('planted-sub-pulse', 'on the planted sub-pulse-motion-on specimen (the fre
 // ---- A save of every kind of body, read by the real loaders -----------------------------------------------------------
 const OWNER_COLUMNS = ['SystemBodyID', 'GameID', 'SystemID', 'StarID', 'BodyClass', 'TrojanAsteroid', 'OrbitalDistance', 'Bearing', 'Year', 'Eccentricity', 'EccentricityDirection', 'ParentBodyID', 'ParentBodyType', 'FixedBody', 'FixedBodyParentID', 'Xcor', 'Ycor']
 
-// The columns the orbit read needs whole (a save lacking one has no orbit read at all); `FixedBodyParentID` is read when the save has it.
-const ORBIT_REQUIRED = ['BodyClass', 'TrojanAsteroid', 'ParentBodyID', 'FixedBody']
-
 // Each body as the save stores it. 1 a planet, 2 its moon, 3 its trojan, 4 an independent asteroid, 5 a comet, 6 an eccentric independent asteroid, 7 the trojan and 8 the moon of the asteroid, 9 a trojan held fixed with no fixed parent, 10 the body of a deep-space population created at the gas giant 12 (class 3, fixed, its fixed parent the gas giant), 11 an asteroid with no trojan angle stored, 13 a deep-space location (fixed, no parent), 14 a fixed body whose fixed parent is the independent asteroid, 15 a trojan whose fixed parent is the planet, 16 a deep-space population at a gas giant that no place stands on and 17 a trojan of an asteroid that no place stands on (their parents are read only by following them).
 const OWNERS = [
   { id: 1, name: 'planet', row: { BodyClass: 1, OrbitalDistance: 1, Bearing: 90, Year: 8760, Eccentricity: 0.1 } },
@@ -1392,55 +1358,49 @@ const ownerRows = () => {
 
 const OWNER_ROWS = ownerRows()
 
-// A database of the loaders' tables with those bodies, a colony, a waypoint and a fleet on each and a Lagrange point on each of `pointOwners`, the motion switches given (null stores none), and the body table without one column (a save of another schema) when `without` names it.
-const ownerDatabase = (switches, without = null, pointOwners = POINT_OWNERS) => {
-  const columns = OWNER_COLUMNS.filter((name) => name !== without)
+// A database of the loaders' tables with those bodies, a colony, a waypoint and a fleet on each and a Lagrange point on each of `pointOwners`, the motion switches given (null stores none).
+const ownerDatabase = (switches, pointOwners = POINT_OWNERS) => {
   const sql = (value) => (value === null || value === undefined ? 'null' : value)
-  const bodyRow = (owner) => `insert into FCT_SystemBody (${columns.join(', ')}) values (${columns.map((name) => sql(OWNER_ROWS[owner.id][name])).join(', ')});`
+  const bodyRow = (owner) => `insert into FCT_SystemBody (${OWNER_COLUMNS.join(', ')}) values (${OWNER_COLUMNS.map((name) => sql(OWNER_ROWS[owner.id][name])).join(', ')});`
 
   return databaseOf(`
+    ${RIDER_TABLES}
     create table FCT_Game (GameID, GameTime, LastGrowthTime, OrbitalMotion, OrbitalMotionAst, OrbitalMovementInSubPulse, SubPulseLength);
-    create table FCT_Fleet (FleetID, GameID, RaceID, LastMoveTime, OrbitBodyID, Xcor, Ycor, AnchorFleetID);
+    create table FCT_Fleet (FleetID, GameID, RaceID, LastMoveTime, OrbitBodyID, Xcor, Ycor, AnchorFleetID, SystemID, OrbitLagrangeID, LagrangeStatus);
     create table FCT_MoveOrders (FleetID, GameID);
-    create table FCT_SystemBody (${columns.join(', ')});
+    create table FCT_SystemBody (${OWNER_COLUMNS.join(', ')});
     create table FCT_Star (StarID, GameID, ComponentNumber, Xcor, Ycor);
     create table FCT_LagrangePoint (LagrangePointID, GameID, SystemID, PlanetID, Distance, Bearing, Xcor, Ycor);
     create table FCT_Population (PopulationID, GameID, SystemBodyID);
     create table FCT_RaceSysSurvey (GameID, RaceID, SystemID);
-    create table FCT_Waypoint (WaypointID, GameID, RaceID, OrbitBodyID, OrbitLagrangeID);
+    create table FCT_Waypoint (WaypointID, GameID, RaceID, OrbitBodyID, OrbitLagrangeID, SystemID, Xcor, Ycor);
   `, `
     insert into FCT_Game values (1, 1000000, 900000, ${sql(switches[0])}, ${sql(switches[1])}, 1, 7200);
     insert into FCT_Star values (1, 1, 1, 0, 0);
     insert into FCT_RaceSysSurvey values (1, 2, 1);
     ${[...OWNERS, ...PARENT_ONLY].map(bodyRow).join('\n    ')}
-    ${OWNERS.map((owner) => `insert into FCT_Population values (${70 + owner.id}, 1, ${owner.id}); insert into FCT_Waypoint values (${100 + owner.id}, 1, 2, ${owner.id}, 0); insert into FCT_Fleet values (${300 + owner.id}, 1, 2, 950000, ${owner.id}, ${OWNER_ROWS[owner.id].Xcor}, ${OWNER_ROWS[owner.id].Ycor}, 0);`).join('\n    ')}
+    ${OWNERS.map((owner) => `insert into FCT_Population values (${70 + owner.id}, 1, ${owner.id}); insert into FCT_Waypoint values (${100 + owner.id}, 1, 2, ${owner.id}, 0, 1, 0, 0); insert into FCT_Fleet values (${300 + owner.id}, 1, 2, 950000, ${owner.id}, ${OWNER_ROWS[owner.id].Xcor}, ${OWNER_ROWS[owner.id].Ycor}, 0, 1, 0, 0);`).join('\n    ')}
     ${pointOwners.map((owner) => `insert into FCT_LagrangePoint values (${90 + owner.id}, 1, 1, ${owner.id}, 0.1, 30, 1, 1);`).join('\n    ')}
-    insert into FCT_Waypoint values (201, 1, 2, 0, 0), (202, 1, 2, 99, 0);
+    insert into FCT_Waypoint values (201, 1, 2, 0, 0, 1, 0, 0), (202, 1, 2, 99, 0, 1, 0, 0);
   `)
 }
 
 // ---- The oracle: the game's own position update, transcribed ---------------------------------------------------------
 // Whether a body's saved position goes stale in one orbital update of the game, as the game orders the work, and the saved columns that answer reads. Nothing is updated with the planet and moon switch off. With it on, in this order: the primary list (planets, comets and asteroids that are no trojan, none of them a fixed body) turns each body on its own orbit, whatever the asteroid switch stored says, which gates nothing; every moon turns; every trojan takes its parent's bearing; every Lagrange point takes its planet's; every fixed body that has a fixed parent takes the parent's position; and the fleets and waypoints tied to a body take the body's. The game sets the fixed flag only on a class 3 body (the only writer is the creation of a deep-space population or location), so that flag is read for class 3 only.
 const gameUpdate = (rows, id, planets) => {
-  const reads = new Set()
-  const read = (row, column) => {
-    reads.add(column)
-
-    return row[column]
-  }
   const moved = (target) => {
     const row = rows[target]
-    const bodyClass = read(row, 'BodyClass')
-    const fixed = read(row, 'FixedBody') > 0
+    const bodyClass = row.BodyClass
+    const fixed = row.FixedBody > 0
 
-    if (fixed && read(row, 'FixedBodyParentID') > 0) {
+    if (fixed && row.FixedBodyParentID > 0) {
       return moved(row.FixedBodyParentID)
     } else if (bodyClass === 2) {
       return true
-    } else if (bodyClass === 3 && read(row, 'TrojanAsteroid') === null) {
+    } else if (bodyClass === 3 && row.TrojanAsteroid === null) {
       return null
     } else if (bodyClass === 3 && row.TrojanAsteroid !== 0) {
-      return moved(read(row, 'ParentBodyID'))
+      return moved(row.ParentBodyID)
     } else if (bodyClass === 1 || bodyClass === 5) {
       return !fixed
     }
@@ -1453,91 +1413,68 @@ const gameUpdate = (rows, id, planets) => {
     outcomes.add(planetSwitch === 0 ? false : moved(id))
   })
 
-  return { value: outcomes.size === 1 ? [...outcomes][0] : null, reads }
+  return outcomes.size === 1 ? [...outcomes][0] : null
 }
 
 // What the update does to a Lagrange point: the coordinate update sets a position only for a planet or a moon, so a point owned by anything else is never moved, whatever the switches say, and reads nothing of its owner but the class.
-const pointUpdate = (rows, id, planets) => (LAGRANGE_OWNER_CLASSES.includes(rows[id].BodyClass) ? gameUpdate(rows, id, planets) : { value: false, reads: new Set(['BodyClass']) })
+const pointUpdate = (rows, id, planets) => (LAGRANGE_OWNER_CLASSES.includes(rows[id].BodyClass) ? gameUpdate(rows, id, planets) : false)
 
-check('loader-motion-matrix', 'whether a place moves with the bodies follows the game\'s own position update for every place that derives a motion group from saved fields (a body, an order\'s destination of type 2 or, on a fixed body, type 15, a colony, a Lagrange point of a planet or a moon, a waypoint, a fleet orbiting a body) on every kind of body (planet, moon, comet, trojan, independent asteroid, a deep-space population at a gas giant, a deep-space location, fixed bodies of other parents), read by the real loaders from a save with every field and from saves lacking each of the fields the update reads, with each switch read on, read off or never read, against an oracle that transcribes the update', async (w) => {
+check('loader-motion-matrix', 'whether a place moves with the bodies follows the game\'s own position update for every place that derives a motion group from saved fields (a body, an order\'s destination of type 2 or, on a fixed body, type 15, a colony, a Lagrange point of a planet or a moon, a waypoint, a fleet orbiting a body) on every kind of body (planet, moon, comet, trojan, independent asteroid, a deep-space population at a gas giant, a deep-space location, fixed bodies of other parents), read by the real loaders from stored orbital fields, with each switch read on, read off or never read, against an oracle that transcribes the update', async (w) => {
   const m = await w.modules()
   const rp = m['route-position']
   const orbit = m['orbit-propagation']
   const at = { SystemID: 1, Xcor: 1, Ycor: 1 }
-  const VARIANTS = [
-    { name: 'a save with every field', without: null },
-    { name: 'a save with no trojan field', without: 'TrojanAsteroid' },
-    { name: 'a save with no parent field', without: 'ParentBodyID' },
-    { name: 'a save with no fixed field', without: 'FixedBody' },
-    { name: 'a save with no fixed parent field', without: 'FixedBodyParentID' },
-    { name: 'a save with no body class', without: 'BodyClass' },
-  ]
   const SWITCHES = [1, 0, null]
   let cells = 0
 
-  // An unread field needed by classification leaves motion unknown, even with the switch on. Off always settles it as static.
-  const expectedOf = (variant, place, planets) => {
-    const update = (place.point ? pointUpdate : gameUpdate)(OWNER_ROWS, place.owner.id, planets)
-    const orbitRead = !ORBIT_REQUIRED.includes(variant.without)
-    const unknown = planets === 0 ? false : null
+  for (const planets of SWITCHES) {
+    for (const rocks of SWITCHES) {
+      const database = await ownerDatabase([planets, rocks])
+      const places = [
+        ...OWNERS.flatMap((owner) => [
+          { label: owner.name + ', picked', owner, endpoint: { family: 'body', key: 'body:' + owner.id, id: owner.id, ...at, group: PICKER_GROUPS[owner.row.BodyClass] } },
+          { label: owner.name + ', an order\'s destination', owner, endpoint: rp.orderEndpoint({ DestinationType: 2, DestinationID: owner.id, SystemID: 1, X: 1, Y: 1 }) },
+          { label: 'a colony on the ' + owner.name, owner, endpoint: rp.orderEndpoint({ PopulationID: 70 + owner.id, SystemID: 1, X: 1, Y: 1 }) },
+          { label: 'a waypoint on the ' + owner.name, owner, endpoint: rp.orderEndpoint({ DestinationType: 5, DestinationID: 100 + owner.id, SystemID: 1, X: 1, Y: 1 }) },
+          { label: 'a fleet orbiting the ' + owner.name, owner, endpoint: { family: 'fleet', key: 'fleet:' + (300 + owner.id), id: 300 + owner.id, ...at } },
+        ]),
+        ...FIXED_OWNERS.map((owner) => ({ label: 'a type 15 order on the ' + owner.name, owner, endpoint: rp.orderEndpoint({ DestinationType: 15, DestinationID: owner.id, SystemID: 1, X: 1, Y: 1 }) })),
+        ...POINT_OWNERS.map((owner) => ({ label: 'a Lagrange point of the ' + owner.name, owner, point: true, endpoint: rp.orderEndpoint({ DestinationType: 12, DestinationID: 90 + owner.id, SystemID: 1, X: 1, Y: 1 }) })),
+      ]
+      const read = await rp.loadPositionFacts(database, { GameID: 1, RaceID: 2 })
+      const orbits = await orbit.loadOrbitFacts(database, { GameID: 1, RaceID: 2 }, places.map((place) => place.endpoint))
+      const facts = { ...read, orbits }
 
-    if ((place.source === 'picker' || place.source === 'orbit') && !orbitRead) {
-      return unknown
-    }
+      assert.deepEqual({ orbitalMotion: read.clock.orbitalMotion }, { orbitalMotion: storedSwitch(planets) }, 'the loader read the switch the save stores')
+      assert.ok(!('orbitalMotionAst' in read.clock), 'and not the asteroid switch it also stores')
+      OWNERS.forEach((owner) => {
+        const update = gameUpdate(OWNER_ROWS, owner.id, 1)
+        const group = update === null ? 'unknown' : update ? 'moving' : 'static'
 
-    return variant.without !== null && update.reads.has(variant.without) ? unknown : update.value
-  }
+        assert.equal(read.waypoints[100 + owner.id].group, group, 'the body of a waypoint on the ' + owner.name + ': the position read makes out its motion group as the update moves it, and not at all where a field it rests on was not read')
+      })
+      places.forEach((place) => {
+        const [record] = rp.routePositions([place.endpoint], { facts }).records
+        const expected = (place.point ? pointUpdate : gameUpdate)(OWNER_ROWS, place.owner.id, planets)
+        const label = place.label + ', planets ' + planets + ', asteroids ' + rocks + ' stored'
 
-  for (const variant of VARIANTS) {
-    for (const planets of SWITCHES) {
-      for (const rocks of SWITCHES) {
-        const database = await ownerDatabase([planets, rocks], variant.without)
-        const places = [
-          ...OWNERS.flatMap((owner) => [
-            { label: owner.name + ', picked', owner, source: 'picker', endpoint: { family: 'body', key: 'body:' + owner.id, id: owner.id, ...at, group: PICKER_GROUPS[owner.row.BodyClass] } },
-            { label: owner.name + ', an order\'s destination', owner, source: 'orbit', endpoint: rp.orderEndpoint({ DestinationType: 2, DestinationID: owner.id, SystemID: 1, X: 1, Y: 1 }) },
-            { label: 'a colony on the ' + owner.name, owner, source: 'orbit', endpoint: rp.orderEndpoint({ PopulationID: 70 + owner.id, SystemID: 1, X: 1, Y: 1 }) },
-            { label: 'a waypoint on the ' + owner.name, owner, source: 'position', endpoint: rp.orderEndpoint({ DestinationType: 5, DestinationID: 100 + owner.id, SystemID: 1, X: 1, Y: 1 }) },
-            { label: 'a fleet orbiting the ' + owner.name, owner, source: 'position', endpoint: { family: 'fleet', key: 'fleet:' + (300 + owner.id), id: 300 + owner.id, ...at } },
-          ]),
-          ...FIXED_OWNERS.map((owner) => ({ label: 'a type 15 order on the ' + owner.name, owner, source: 'orbit', endpoint: rp.orderEndpoint({ DestinationType: 15, DestinationID: owner.id, SystemID: 1, X: 1, Y: 1 }) })),
-          ...POINT_OWNERS.map((owner) => ({ label: 'a Lagrange point of the ' + owner.name, owner, point: true, source: 'orbit', endpoint: rp.orderEndpoint({ DestinationType: 12, DestinationID: 90 + owner.id, SystemID: 1, X: 1, Y: 1 }) })),
-        ]
-        const read = await rp.loadPositionFacts(database, { GameID: 1, RaceID: 2 })
-        const orbits = await orbit.loadOrbitFacts(database, { GameID: 1, RaceID: 2 }, places.map((place) => place.endpoint))
-        const facts = { ...read, orbits }
+        cells += 1
+        assert.equal(record.moves, expected, label + ': moves ' + expected)
+        assert.equal(record.supported, true, label + ': the contract supports the place')
+        assert.equal(record.conditions.includes('motion-switch'), expected === null && planets === null, label + ': names an unread switch')
+        assert.equal(record.conditions.includes('motion-classification'), expected === null && planets === 1, label + ': names unread classification')
+      })
 
-        assert.deepEqual({ orbitalMotion: read.clock.orbitalMotion }, { orbitalMotion: storedSwitch(planets) }, 'the loader read the switch the save stores')
-        assert.ok(!('orbitalMotionAst' in read.clock), 'and not the asteroid switch it also stores')
-        OWNERS.forEach((owner) => {
-          const update = gameUpdate(OWNER_ROWS, owner.id, 1)
-          const group = (variant.without !== null && update.reads.has(variant.without)) || update.value === null ? 'unknown' : update.value ? 'moving' : 'static'
+      const none = rp.routePositions([rp.orderEndpoint({ DestinationType: 5, DestinationID: 201, SystemID: 1, X: 1, Y: 1 })], { facts }).records[0]
+      const missing = rp.routePositions([rp.orderEndpoint({ DestinationType: 5, DestinationID: 202, SystemID: 1, X: 1, Y: 1 })], { facts }).records[0]
 
-          assert.equal(read.waypoints[100 + owner.id].group, group, variant.name + ', the body of a waypoint on the ' + owner.name + ': the position read makes out its motion group as the update moves it, and not at all where a field it rests on was not read')
-        })
-        places.forEach((place) => {
-          const [record] = rp.routePositions([place.endpoint], { facts }).records
-          const expected = expectedOf(variant, place, planets)
-          const label = variant.name + ', ' + place.label + ', planets ' + planets + ', asteroids ' + rocks + ' stored'
-
-          cells += 1
-          assert.equal(record.moves, expected, label + ': moves ' + expected)
-          assert.equal(record.supported, true, label + ': the contract supports the place')
-          assert.equal(record.conditions.includes('motion-switch'), expected === null && planets === null, label + ': names an unread switch')
-          assert.equal(record.conditions.includes('motion-classification'), expected === null && planets === 1, label + ': names unread classification')
-        })
-
-        const none = rp.routePositions([rp.orderEndpoint({ DestinationType: 5, DestinationID: 201, SystemID: 1, X: 1, Y: 1 })], { facts }).records[0]
-        const missing = rp.routePositions([rp.orderEndpoint({ DestinationType: 5, DestinationID: 202, SystemID: 1, X: 1, Y: 1 })], { facts }).records[0]
-
-        assert.equal(none.moves, false, variant.name + ': a waypoint on no body stays')
-        assert.equal(missing.moves, planets === 0 ? false : null, variant.name + ': an unread owner classification cannot assert motion')
-        database.close()
-      }
+      assert.equal(none.moves, false, 'a waypoint on no body stays')
+      assert.equal(missing.moves, planets === 0 ? false : null, 'an unread owner classification cannot assert motion')
+      database.close()
     }
   }
 
-  assert.equal(cells, VARIANTS.length * SWITCHES.length * SWITCHES.length * (OWNERS.length * 5 + FIXED_OWNERS.length + POINT_OWNERS.length))
+  assert.equal(cells, SWITCHES.length * SWITCHES.length * (OWNERS.length * 5 + FIXED_OWNERS.length + POINT_OWNERS.length))
 
   // The motion group is the same wherever it is read: the position read's group of a waypoint and of a fleet and the orbit read's group of the body agree for every body, and are the group the update gives it.
   const database = await ownerDatabase([1, 0])
@@ -1545,7 +1482,7 @@ check('loader-motion-matrix', 'whether a place moves with the bodies follows the
   const orbits = await orbit.loadOrbitFacts(database, { GameID: 1, RaceID: 2 }, OWNERS.map((owner) => ({ family: 'body', id: owner.id })))
 
   OWNERS.forEach((owner) => {
-    const value = gameUpdate(OWNER_ROWS, owner.id, 1).value
+    const value = gameUpdate(OWNER_ROWS, owner.id, 1)
     const groupOfUpdate = value === null ? 'unknown' : value ? 'moving' : 'static'
 
     assert.equal(read.waypoints[100 + owner.id].group, groupOfUpdate, owner.name + ': the position read groups the owner of a waypoint as the update moves it')
@@ -1577,7 +1514,7 @@ check('fixed-body-order', 'a type 15 order (a deep space population, reached as 
       const facts = { ...read, orbits }
 
       FIXED_OWNERS.forEach((owner, index) => {
-        const expected = gameUpdate(OWNER_ROWS, owner.id, planets).value
+        const expected = gameUpdate(OWNER_ROWS, owner.id, planets)
 
         ;[['saved positions', rp.NO_ADAPTERS], ['propagation offered', rp.ADAPTERS]].forEach(([basis, adapters]) => {
           const positions = rp.routePositions([endpoints[index]], { facts, adapters })
@@ -1605,68 +1542,60 @@ check('fixed-body-order', 'a type 15 order (a deep space population, reached as 
 
   const location = FIXED_OWNERS.find((owner) => owner.row.FixedBodyParentID === undefined && !owner.row.TrojanAsteroid)
 
-  SWITCHES.forEach((planets) => assert.equal(gameUpdate(OWNER_ROWS, location.id, planets).value, false, 'the oracle: a fixed body with no parent never moves, whatever the switch says'))
+  SWITCHES.forEach((planets) => assert.equal(gameUpdate(OWNER_ROWS, location.id, planets), false, 'the oracle: a fixed body with no parent never moves, whatever the switch says'))
 })
 
-check('lagrange-owner-class', 'a Lagrange point whose owner is neither a planet nor a moon (a trojan, an independent asteroid, a comet, a fixed body) is never moved by the game\'s coordinate update, so read by the real loaders it stays where it is saved for every pair of switches, whatever its owner\'s other fields say, and is unknown only where the class itself was not read', async (w) => {
+check('lagrange-owner-class', 'a Lagrange point whose owner is neither a planet nor a moon (a trojan, an independent asteroid, a comet, a fixed body) is never moved by the game\'s coordinate update, so read by the real loaders it stays where it is saved for every pair of switches, whatever its owner\'s other fields say', async (w) => {
   const m = await w.modules()
   const rp = m['route-position']
   const orbit = m['orbit-propagation']
-  const VARIANTS = [
-    { name: 'a save with every field', without: null },
-    { name: 'a save with no fixed parent field', without: 'FixedBodyParentID' },
-    { name: 'a save with no trojan field', without: 'TrojanAsteroid' },
-    { name: 'a save with no body class', without: 'BodyClass' },
-  ]
   const SWITCHES = [1, 0, null]
   let cells = 0
 
   assert.ok(MALFORMED_POINT_OWNERS.length > 0 && MALFORMED_POINT_OWNERS.every((owner) => !POINT_OWNERS.includes(owner)), 'the owners that are neither a planet nor a moon are the ones the matrix leaves out')
-  for (const variant of VARIANTS) {
-    for (const planets of SWITCHES) {
-      for (const rocks of SWITCHES) {
-        const database = await ownerDatabase([planets, rocks], variant.without, MALFORMED_POINT_OWNERS)
-        const points = MALFORMED_POINT_OWNERS.map((owner) => ({ owner, endpoint: rp.orderEndpoint({ DestinationType: 12, DestinationID: 90 + owner.id, SystemID: 1, X: 1, Y: 1 }) }))
-        const read = await rp.loadPositionFacts(database, { GameID: 1, RaceID: 2 })
-        const orbits = await orbit.loadOrbitFacts(database, { GameID: 1, RaceID: 2 }, points.map((point) => point.endpoint))
+  for (const planets of SWITCHES) {
+    for (const rocks of SWITCHES) {
+      const database = await ownerDatabase([planets, rocks], MALFORMED_POINT_OWNERS)
+      const points = MALFORMED_POINT_OWNERS.map((owner) => ({ owner, endpoint: rp.orderEndpoint({ DestinationType: 12, DestinationID: 90 + owner.id, SystemID: 1, X: 1, Y: 1 }) }))
+      const read = await rp.loadPositionFacts(database, { GameID: 1, RaceID: 2 })
+      const orbits = await orbit.loadOrbitFacts(database, { GameID: 1, RaceID: 2 }, points.map((point) => point.endpoint))
 
-        points.forEach(({ owner, endpoint }) => {
-          const facts = { ...read, orbits }
-          const [record] = rp.routePositions([endpoint], { facts }).records
-          const [offered] = rp.routePositions([endpoint], { facts, adapters: rp.ADAPTERS }).records
-          const expected = ORBIT_REQUIRED.includes(variant.without) ? (planets === 0 ? false : null) : pointUpdate(OWNER_ROWS, owner.id, planets).value
-          const label = variant.name + ', a Lagrange point of the ' + owner.name + ', planets ' + planets + ', asteroids ' + rocks + ' stored'
-          const saved = { SystemID: endpoint.SystemID, Xcor: endpoint.Xcor, Ycor: endpoint.Ycor }
+      points.forEach(({ owner, endpoint }) => {
+        const facts = { ...read, orbits }
+        const [record] = rp.routePositions([endpoint], { facts }).records
+        const [offered] = rp.routePositions([endpoint], { facts, adapters: rp.ADAPTERS }).records
+        const expected = pointUpdate(OWNER_ROWS, owner.id, planets)
+        const label = 'a Lagrange point of the ' + owner.name + ', planets ' + planets + ', asteroids ' + rocks + ' stored'
+        const saved = { SystemID: endpoint.SystemID, Xcor: endpoint.Xcor, Ycor: endpoint.Ycor }
 
-          cells += 1
-          assert.equal(record.moves, expected, label + ': moves ' + expected)
-          assert.equal(record.conditions.includes('motion-switch'), expected === null && planets === null, label + ': names an unread switch')
-          assert.equal(record.conditions.includes('motion-classification'), expected === null && planets === 1, label + ': names unread classification')
-          ;[[record, 'on saved positions'], [offered, 'with propagation offered']].forEach(([one, basis]) => {
-            assert.equal(one.supported, true, label + ', ' + basis + ': supported')
-            assert.equal(one.basis, 'static', label + ', ' + basis + ': stands on the saved position')
-            assert.deepEqual(one.position, saved, label + ', ' + basis + ': at the saved coordinates')
-            assert.equal(one.moves, expected, label + ', ' + basis + ': moves ' + expected)
+        cells += 1
+        assert.equal(record.moves, expected, label + ': moves ' + expected)
+        assert.equal(record.conditions.includes('motion-switch'), expected === null && planets === null, label + ': names an unread switch')
+        assert.equal(record.conditions.includes('motion-classification'), expected === null && planets === 1, label + ': names unread classification')
+        ;[[record, 'on saved positions'], [offered, 'with propagation offered']].forEach(([one, basis]) => {
+          assert.equal(one.supported, true, label + ', ' + basis + ': supported')
+          assert.equal(one.basis, 'static', label + ', ' + basis + ': stands on the saved position')
+          assert.deepEqual(one.position, saved, label + ', ' + basis + ': at the saved coordinates')
+          assert.equal(one.moves, expected, label + ', ' + basis + ': moves ' + expected)
 
-            if (expected === false) {
-              assert.deepEqual(one.conditions, [], label + ', ' + basis + ': a point that stays states nothing')
-              assert.equal(one.assumption, 'fixed', label + ', ' + basis + ': and is held as fixed')
-            }
-          })
-          const adapted = rp.ADAPTERS['lagrange-point'](endpoint, { facts, at: read.clock.gameTime + orbit.STEP_SECONDS })
-
-          if (ORBIT_REQUIRED.includes(variant.without) || planets === null) {
-            assert.deepEqual(adapted.reasons, [ORBIT_REQUIRED.includes(variant.without) ? 'orbit-missing' : 'motion-switch'], label + ': an unread point or update switch is explicitly refused')
-          } else {
-            assert.ok(adapted.position, label + ': a readable static point has a resolved position')
-            assert.deepEqual(asJson(adapted.position), { SystemID: endpoint.SystemID, Xcor: orbits.points[endpoint.id].xcor, Ycor: orbits.points[endpoint.id].ycor }, label + ': a static point uses its own readable saved coordinates, not its owner orbit')
+          if (expected === false) {
+            assert.deepEqual(one.conditions, [], label + ', ' + basis + ': a point that stays states nothing')
+            assert.equal(one.assumption, 'fixed', label + ', ' + basis + ': and is held as fixed')
           }
         })
-        database.close()
-      }
+        const adapted = rp.ADAPTERS['lagrange-point'](endpoint, { facts, at: read.clock.gameTime + orbit.STEP_SECONDS })
+
+        if (planets === null) {
+          assert.deepEqual(adapted.reasons, ['motion-switch'], label + ': an unread point or update switch is explicitly refused')
+        } else {
+          assert.ok(adapted.position, label + ': a readable static point has a resolved position')
+          assert.deepEqual(asJson(adapted.position), { SystemID: endpoint.SystemID, Xcor: orbits.points[endpoint.id].xcor, Ycor: orbits.points[endpoint.id].ycor }, label + ': a static point uses its own readable saved coordinates, not its owner orbit')
+        }
+      })
+      database.close()
     }
   }
-  assert.equal(cells, VARIANTS.length * SWITCHES.length * SWITCHES.length * MALFORMED_POINT_OWNERS.length)
+  assert.equal(cells, SWITCHES.length * SWITCHES.length * MALFORMED_POINT_OWNERS.length)
 })
 
 check('fixed-proxy-results', 'a deep-space population at a gas giant and a fixed body of an independent asteroid (fixed class 3 bodies that take their parent\'s position, whatever the asteroid switch the save stores says), their colonies, waypoints on them and fleets orbiting them move with the one planet switch: with it on a saved distance to each is an estimate, the body and the colony are refused for the family they are with their reason, and a Route Finder plan from each to a propagated comet is mixed; a deep-space location, with no parent, stays where it is saved and states nothing', async (w) => {
@@ -1698,7 +1627,7 @@ check('fixed-proxy-results', 'a deep-space population at a gas giant and a fixed
       return instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: read, orbitFacts: orbits, plannedStops: stops, stopKeys: stops.map((one) => one.key), placeByKey: Object.fromEntries(stops.map((one) => [one.key, one])), extra: {}, lazyState: {}, legNotes: {}, systemNameOf: (id) => 'System ' + id, pointName: () => 'a point', lagrangeName: () => 'a Lagrange point', jumpPoints: [], lagrangePoints: [], cycle: false, searchOptions, speedResult: { ...SPEED, value: 1500 }, origin: stops[0], routes: found, openRoutes: found, avoidDetails: {}, systems: [{ SystemID: 1, Name: 'One' }] } })
     }
     const planetsOn = switches[0] === 1
-    const exact = (id) => gameUpdate(OWNER_ROWS, id, switches[0]).value
+    const exact = (id) => gameUpdate(OWNER_ROWS, id, switches[0])
 
     for (const [id, name] of [[10, 'a deep-space population at a gas giant'], [13, 'a deep-space location'], [14, 'a fixed body of an independent asteroid']]) {
       Object.values(stopsOf(id)).forEach((stop) => {
@@ -2071,7 +2000,7 @@ check('pages-routes-mixed', 'Route Finder states what every leg states: a return
   const rp = modules['route-position']
   const AU = 149600000
   const rock = (id, distance, bearing, year, extra = {}) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180), ...extra })
-  const factsOf = (rocks) => ({ bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] })
+  const factsOf = (rocks) => ({ bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} })
   const stopOf = (one) => stop('body', one.id, { Xcor: one.xcor, Ycor: one.ycor })
   const searchOptions = { order: 'jumps' }
   const make = (rocks, { links, cycle }) => {
@@ -2156,7 +2085,7 @@ check('pages-routes-matrix', 'Every distance, time, caption and strip of Route F
   const AU = 149600000
   const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
   const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbits = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] }
+  const orbits = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
   const stops = rocks.map((one) => stop('body', one.id, { Xcor: one.xcor, Ycor: one.ycor }))
   const claims = (result) => Boolean(result) && result.assumptions.includes(rp.ASSUMPTIONS.propagated)
   const groupsOf = (positions) => [...new Set(instantiate(component, { $store: STORE, data: { positions, state: { loading: false, failed: '', error: '' } } }).groups.map((group) => group.assumption))].sort()
@@ -2204,7 +2133,7 @@ check('pages-fixed-bodies', 'a fixed body with no parent (a deep-space location,
   const AU = 149600000
   const asteroid = Object.freeze({ id: 1, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance: 1.8, bearing: 38, year: 22000, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 1, fixedParentId: 0, xcor: 1.8 * AU * Math.cos(((38 - 90) * Math.PI) / 180), ycor: 1.8 * AU * Math.sin(((38 - 90) * Math.PI) / 180) })
   const planet = Object.freeze({ id: 2, systemId: 1, starId: 1, bodyClass: 1, trojan: 0, distance: 3.1, bearing: 90, year: 400000, eccentricity: 0.1, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: 3.1 * 1.1 * AU, ycor: 0 })
-  const orbitsOf = (bodies) => ({ bodies: Object.fromEntries(bodies.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 }, problems: [] })
+  const orbitsOf = (bodies) => ({ bodies: Object.fromEntries(bodies.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 } })
   const place = (id, body) => ({ kind: 'colony', key: 'colony:' + id, name: 'Colony ' + id, colony: COLONY({ PopulationID: id, Xcor: body.xcor, Ycor: body.ycor }), SystemID: 1, Xcor: body.xcor, Ycor: body.ycor })
   const facts = { ...FACTS, clock: { ...CLOCK, orbitalMotion: 1 } }
 
@@ -2408,7 +2337,7 @@ checkFine('pages-hauling-mixed', 'Hauling states what every independent simulati
   const AU = 149600000
   const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
   const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 }, problems: [] }
+  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 } }
   const colony = (id, rockIndex) => COLONY({ PopulationID: id, PopName: `Colony ${id}`, Xcor: rocks[rockIndex].xcor, Ycor: rocks[rockIndex].ycor })
   const order = (fleet, id, extra) => ({ FleetID: fleet, OrderDelay: 0, ActionName: 'Load', Jumps: 0, MinDistance: 0, ExitSystemID: 1, SystemID: 1, DestinationType: 2, DestinationID: 3, MoveActionID: 62, Description: 'Load', PopName: 'Mars', PopulationID: 7, ShuttleCapacity: 1, ServiceNames: 'Spaceport', X: rocks[0].xcor, Y: rocks[0].ycor, ExitX: rocks[0].xcor, ExitY: rocks[0].ycor, ...extra, MoveOrder: id })
   const unload = { ActionName: 'Unload', MoveActionID: 63, Description: 'Unload', PopName: 'Venus', PopulationID: 8, ShuttleCapacity: 0, X: rocks[1].xcor, Y: rocks[1].ycor, ExitX: rocks[1].xcor, ExitY: rocks[1].ycor }
@@ -2458,7 +2387,7 @@ check('pages-transport-mixed', 'Transport states what every independent run stat
   const AU = 149600000
   const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
   const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 }, problems: [] }
+  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 } }
   const place = (id, rockIndex) => ({ kind: 'colony', key: 'colony:' + id, name: 'Colony ' + id, colony: COLONY({ PopulationID: id, Xcor: rocks[rockIndex].xcor, Ycor: rocks[rockIndex].ycor }), SystemID: 1, Xcor: rocks[rockIndex].xcor, Ycor: rocks[rockIndex].ycor })
   const here = place(7, 0)
   const there = place(8, 1)
@@ -2490,7 +2419,7 @@ checkFine('pages-saved-distance', 'Hauling and Transport state each figure with 
   const AU = 149600000
   const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
   const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 }, problems: [] }
+  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 1, 8: 2 } }
   const claims = (result) => result.assumptions.includes(rp.ASSUMPTIONS.propagated)
   const SPEED_KM = 1500
 
@@ -2871,7 +2800,7 @@ checkFine('pages-hauling', 'Hauling states a repeating route and a planned haul 
   const AU = 149600000
   const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
   const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] }
+  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
   const flying = make(FACTS, { orbitFacts })
   const toRock = (id, extra = {}) => ({ PopulationID: 0, DestinationType: 2, DestinationID: id, PopName: null, Description: `Rock ${id}`, ActionName: 'Move', MoveActionID: 2, X: rocks[id - 1].xcor, Y: rocks[id - 1].ycor, ExitX: rocks[id - 1].xcor, ExitY: rocks[id - 1].ycor, ...extra })
   const bodies = (delay) => [order(5, 1, toRock(1)), order(5, 2, toRock(2, { OrderDelay: delay }))]
@@ -3200,7 +3129,6 @@ check('anchor-planted-saves', 'on a copy of each save of the line with objects p
       const pointPlace = { family: 'lagrange-point', key: `lagrange:${point.id}`, id: point.id, name: null, SystemID: point.SystemID, Xcor: point.Xcor, Ycor: point.Ycor }
 
       assert.deepEqual(asJson(read.problems), [], `${label}: the planted save reads whole`)
-      assert.deepEqual(asJson(orbits.problems), [], `${label}: and so do its orbits`)
 
       // What carries what, by the one rule.
       assert.deepEqual([read.fleets[fleets.park], read.fleets[fleets.ordered]].map((one) => [one.riding === true, one.point]), [[true, point.id], [true, point.id]], `${label}: the fleets at the point ride it`)
@@ -3534,9 +3462,6 @@ const FAULTS = [
   ['what is missing is not named', 'position', 'inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...positions.missing] }', 'inputs: { present: result.inputs.present, missing: result.inputs.missing }', ['result-caveat', 'same-gate']],
   ['a fleet is found by the wrong key', 'position', 'facts.fleets ? facts.fleets[endpoint.id] : null', 'facts.fleets ? facts.fleets[endpoint.key] : null', ['legs-own-age']],
   ['a fleet beside its body follows it', 'position', ' and FCT_SystemBody.Ycor = FCT_Fleet.Ycor', '', ['loader-schema']],
-  ['a missing last move reads as 0', 'position', 'fleet.has(\'LastMoveTime\') ? \'FCT_Fleet.LastMoveTime\' : \'null\'', 'fleet.has(\'LastMoveTime\') ? \'FCT_Fleet.LastMoveTime\' : \'0\'', ['loader-schema']],
-  ['a missing orders table reads as no orders', 'position', 'FCT_MoveOrders.GameID = FCT_Fleet.GameID)\' : \'null\'', 'FCT_MoveOrders.GameID = FCT_Fleet.GameID)\' : \'0\'', ['loader-schema']],
-  ['a missing motion switch reads as off', 'position', 'game.has(name) ? `FCT_Game.${name}` : \'null\'', 'game.has(name) ? `FCT_Game.${name}` : \'0\'', ['loader-schema']],
   ['the fleets of every race are read', 'position', ' and FCT_Fleet.RaceID = :RaceID', '', ['loader-schema']],
   ['the orders of every game are counted', 'position', ' and FCT_MoveOrders.GameID = FCT_Fleet.GameID)', ')', ['loader-schema']],
   ['the plan ignores the positions in its distance', 'plan', 'km: withPositions(made(\'route.distanceKm\', plan.km), plan.positions)', 'km: made(\'route.distanceKm\', plan.km)', ['same-gate', 'result-caveat', 'pages-routes']],
@@ -3609,8 +3534,7 @@ const FAULTS = [
   ['the orbit read leaves out the fixed parent of a body', 'orbit', 'fixedParentId: numberOrNull(row.FixedBodyParentID)', 'fixedParentId: 0', ['loader-motion-matrix', 'fixed-proxy-results']],
   ['the orbit read does not follow the fixed parent of a body', 'orbit', ';[row.ParentBodyID, row.FixedBodyParentID].filter', ';[row.ParentBodyID].filter', ['loader-motion-matrix']],
   ['the position read does not follow the fixed parent of a body', 'position', 'pending.push(...[known[row.SystemBodyID].parentId, known[row.SystemBodyID].fixedParentId])', 'pending.push(...[known[row.SystemBodyID].parentId])', ['loader-motion-matrix']],
-  ['the position read leaves out the fixed parent column', 'position', '${body.has(\'FixedBodyParentID\') ? \'FCT_SystemBody.FixedBodyParentID\' : \'null\'} as FixedParent', 'null as FixedParent', ['loader-motion-matrix', 'fixed-proxy-results']],
-  ['a column the save lacks reads as 0 in the position read', 'position', 'const stored = (name, value) => (body.has(name) && value !== null && value !== undefined ? Number(value) : null)', 'const stored = (name, value) => (body.has(name) ? Number(value || 0) : 0)', ['loader-motion-matrix']],
+  ['the position read leaves out the fixed parent', 'position', 'FCT_SystemBody.FixedBodyParentID as FixedParent', 'null as FixedParent', ['loader-motion-matrix', 'fixed-proxy-results']],
   ['a body that stays moves with the planet switch', 'position', 'planets === false || group === \'static\' ? false', 'planets === false ? false', ['loader-motion-matrix', 'motion-matrix', 'fixed-proxy-results', 'pages-fixed-bodies']],
   ['a waypoint on a body that stays is taken for one that moves', 'position', "const moves = orbitMotion({ group: point !== null && found.group === 'static' ? 'moving' : kindGroup(found.group) }, facts, conditions)", "const moves = orbitMotion({ group: 'moving' }, facts, conditions)", ['waypoint-carried', 'loader-motion-matrix']],
   ['Hauling does not label the read', 'haulingPage', '  ...POSITION_LABELS,\n', '', ['optional-read']],
@@ -3707,7 +3631,6 @@ const FAULTS = [
   ['an anchored fleet with no orders is idle', 'position', 'const mayMove = found.orders > 0 || found.anchor > 0', 'const mayMove = found.orders > 0', ['fleet-anchored', 'loader-schema']],
   ['an anchor is not said', 'position', 'if (found.anchor > 0) {', 'if (false) {', ['fleet-anchored']],
   ['an anchor that is not read is taken as none', 'position', ' || found.anchor === null || found.anchor === undefined) {', ') {', ['fleet-anchored']],
-  ['a save with no anchor column reads as no anchors', 'position', 'fleet.has(\'AnchorFleetID\') ? \'FCT_Fleet.AnchorFleetID\' : \'null\'', 'fleet.has(\'AnchorFleetID\') ? \'FCT_Fleet.AnchorFleetID\' : \'0\'', ['loader-schema']],
   ['an anchor stored as null reads as none', 'position', 'anchor: unread(row.Anchor) ? null : Number(row.Anchor)', 'anchor: Number(row.Anchor)', ['loader-schema']],
   ['an unread position is not said', 'position', 'if (!isPosition(endpoint)) {', 'if (false) {', ['unread-position']],
   ['an unread position is said only of a place that moves', 'position', 'if (!isPosition(endpoint)) {', 'if (!isPosition(endpoint) && state.moves !== false) {', ['unread-position']],
@@ -3747,11 +3670,11 @@ const FAULTS = [
   ['Hauling does not keep the choice of the plan strip', 'haulingPage', /(<route-positions(?=[^>]*:positions="planPositions")[^>]*?) :collapsed\.sync="positionsCollapsed"/, (m) => m[1], ['strip-collapse']],
   ['Hauling does not keep the choice of the routes strip', 'haulingPage', /(<route-positions(?=[^>]*:positions="fleetPositions")[^>]*?) :collapsed\.sync="positionsCollapsed"/, (m) => m[1], ['strip-collapse']],
   ['Hauling starts with its groups showing', 'haulingPage', "positionsCollapsed: { key: 'haulingPositionsCollapsed', default: true,", "positionsCollapsed: { key: 'haulingPositionsCollapsed', default: false,", ['strip-collapse']],
-  ['the mode of a fleet is read from AutoLP', 'position', '${fleet.has(\'LagrangeStatus\') ? \'FCT_Fleet.LagrangeStatus\' : \'null\'} as LagrangeStatus', '${fleet.has(\'AutoLP\') ? \'FCT_Fleet.AutoLP\' : \'null\'} as LagrangeStatus', ['loader-schema', 'real-saves']],
-  ['a mode the save lacks reads as manual', 'position', 'mode: lagrangeModeOf(row.LagrangeStatus)', 'mode: lagrangeModeOf(row.LagrangeStatus || 0)', ['loader-schema']],
-  ['the Lagrange point of a fleet is not read', 'position', '${fleet.has(\'OrbitLagrangeID\') ? \'FCT_Fleet.OrbitLagrangeID\' : \'null\'} as OrbitPoint', '0 as OrbitPoint', ['loader-schema']],
+  ['the mode of a fleet is read from AutoLP', 'position', 'FCT_Fleet.LagrangeStatus as LagrangeStatus', 'FCT_Fleet.AutoLP as LagrangeStatus', ['loader-schema', 'real-saves']],
+  ['a NULL fleet mode reads as manual', 'position', 'mode: lagrangeModeOf(row.LagrangeStatus)', 'mode: lagrangeModeOf(row.LagrangeStatus || 0)', ['loader-schema']],
+  ['the Lagrange point of a fleet is not read', 'position', 'FCT_Fleet.OrbitLagrangeID as OrbitPoint', '0 as OrbitPoint', ['loader-schema']],
   ['a fleet whose point moved on without it still rides it', 'position', ' and FCT_LagrangePoint.Xcor = FCT_Fleet.Xcor and FCT_LagrangePoint.Ycor = FCT_Fleet.Ycor) then 1', ') then 1', ['loader-schema']],
-  ['a fleet at a Lagrange point is not said to ride it', 'position', 'const followingPoint = anchored ? ', 'const followingPoint = false ? ', ['loader-schema']],
+  ['a fleet at a Lagrange point is not said to ride it', 'position', '${followingPoint} as FollowingPoint', '0 as FollowingPoint', ['loader-schema']],
   ['a point of a body that is no planet or moon is taken to move', 'position', 'points[row.LagrangePointID] = Number.isFinite(classes[owner]) && !POINT_OWNER_CLASSES.includes(classes[owner]) ? \'static\' : groups[owner] || \'unknown\'', 'points[row.LagrangePointID] = groups[owner] || \'unknown\'', ['loader-schema']],
   ['a Dynamic fleet takes Lagrange jumps with an order queued', 'jumpGraph', 'mode === \'dynamic\' && Number.isInteger(queued) ? queued === 0 : null', 'mode === \'dynamic\' ? true : null', ['lagrange-anchor']],
   ['a Manual fleet takes Lagrange jumps', 'jumpGraph', 'mode === \'manual\' ? false :', 'mode === \'manual\' ? true :', ['lagrange-anchor']],

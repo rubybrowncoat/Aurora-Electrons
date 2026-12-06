@@ -48,7 +48,6 @@ const copies = () => {
 
   const intactFile = path.join(FOLDER, 'intact.db')
   const nullFile = path.join(FOLDER, 'null-minimum.db')
-  const missingFile = path.join(FOLDER, 'missing-minimum.db')
 
   fs.copyFileSync(path.join(root, SAVE), intactFile)
 
@@ -66,15 +65,11 @@ const copies = () => {
   edit.run(`insert into FCT_MoveOrders (MoveOrderID, GameID, RaceID, FleetID, MoveActionID, MoveOrder, StartSystemID, DestinationType, DestinationID, NewWarpPointID, MinDistance) values (${ADDED_ORDER}, ${GAME}, ${RACE}, ${fleet.FleetID}, 1, ${fleet.Last + 1}, ${gate.SystemID}, 14, ${gate.AetherGateID}, 0, 12345)`)
   edit.close()
   fs.copyFileSync(intactFile, nullFile)
-  fs.copyFileSync(intactFile, missingFile)
   const nullEdit = new Database(nullFile)
-  const missingEdit = new Database(missingFile)
 
   nullEdit.run(`update FCT_MoveOrders set MinDistance = null where MoveOrderID = ${ADDED_ORDER}`)
-  missingEdit.run('alter table FCT_MoveOrders drop column MinDistance')
   nullEdit.close()
-  missingEdit.close()
-  COPIES = { intact: new Database(intactFile, { readonly: true }), nullMinimum: new Database(nullFile, { readonly: true }), missingMinimum: new Database(missingFile, { readonly: true }), gate, fleet }
+  COPIES = { intact: new Database(intactFile, { readonly: true }), nullMinimum: new Database(nullFile, { readonly: true }), closed: nullEdit, gate, fleet }
 
   return COPIES
 }
@@ -83,7 +78,6 @@ const closeCopies = () => {
   if (COPIES) {
     COPIES.intact.close()
     COPIES.nullMinimum.close()
-    COPIES.missingMinimum.close()
     COPIES = null
   }
 
@@ -92,8 +86,6 @@ const closeCopies = () => {
     FOLDER = null
   }
 }
-
-const hasGateTable = (db) => db.query("select count(*) as Count from sqlite_master where type = 'table' and name = 'FCT_AetherGates'").get().Count === 1
 
 // ---------- what the page does with a copy ----------
 
@@ -197,15 +189,15 @@ const intactChecks = {
 
 const unknownChecks = {
   id: 'unknown-minimum',
-  name: 'the real page read keeps a NULL minimum unknown and reports a read failure for a missing minimum column',
+  name: 'the real page read keeps a NULL minimum unknown and reports a read failure for a closed database',
   run: async ({ read }) => {
     const nullable = read.nullMinimum
-    const missing = read.missingMinimum
+    const closed = read.closed
 
     assert.equal(nullable.loadError, null, 'a NULL cell is a successful read, not zero')
     assert.equal(nullable.rows.find((row) => row.DestinationType === 14).MinDistance, null)
-    assert.ok(missing.loadError, 'the tracked read reports the missing required column')
-    assert.equal(missing.rows, null, 'no false offset-free queue is read')
+    assert.ok(closed.loadError, 'the tracked read reports the database error')
+    assert.equal(closed.rows, null, 'a failed read gives no queue')
   },
 }
 
@@ -245,11 +237,7 @@ const results = async (variant, ids) => {
   const page = await loadPage('pages/hauling', { sources: { 'pages/hauling': variant ? variant.change(source) : source }, modules: { 'mixins/load-state': LOAD_STATE } })
   const db = copies()
 
-  if (!hasGateTable(db.intact)) {
-    throw new HarnessError('the copy has no aether gates table')
-  }
-
-  const read = { intact: await readOf(page, db.intact), nullMinimum: await readOf(page, db.nullMinimum), missingMinimum: await readOf(page, db.missingMinimum) }
+  const read = { intact: await readOf(page, db.intact), nullMinimum: await readOf(page, db.nullMinimum), closed: await readOf(page, db.closed) }
 
   return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { read, db })
 }

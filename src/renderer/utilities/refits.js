@@ -125,18 +125,11 @@ const classOf = (row, counts, prototype) => Object.freeze({
 
 const CLASS_SQL = 'select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName'
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-const componentSql = (columns) => `select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Cost, ${columns.has('Prototype') ? 'FCT_ShipDesignComponents.Prototype' : 'null as Prototype'}, ${MINERALS.map(({ name }) => (columns.has(name) ? `FCT_ShipDesignComponents.${name}` : `null as ${name}`)).join(', ')} from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID`
+const COMPONENT_SQL = `select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.Prototype, ${MINERALS.map(({ name }) => `FCT_ShipDesignComponents.${name}`).join(', ')} from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID`
 
 // The race's ship classes with the components each mounts, and the catalogue of those components: { classes, components }. `components` is by component id, each { id, name, typeId, cost, minerals }, a figure the save lacks null. A class's `counts` hold a number for each component it mounts, null for one whose count the save does not give, and no entry for one it does not mount; its `prototype` is true, false or null when a component's prototype flag is not in the save.
 export const loadRefitClasses = async (database, { GameID, RaceID }) => {
-  const [classRows, componentColumns] = await Promise.all([database.query(CLASS_SQL, { replacements: { GameID, RaceID } }), columnsOf(database, 'FCT_ShipDesignComponents')])
-  const [partRows] = await database.query(componentSql(componentColumns), { replacements: { GameID, RaceID } })
+  const [[classRows], [partRows]] = await Promise.all([database.query(CLASS_SQL, { replacements: { GameID, RaceID } }), database.query(COMPONENT_SQL, { replacements: { GameID, RaceID } })])
   const counts = {}
   const prototypes = {}
   const components = {}
@@ -161,7 +154,7 @@ export const loadRefitClasses = async (database, { GameID, RaceID }) => {
   })
 
   return Object.freeze({
-    classes: Object.freeze(classRows[0].map((row) => classOf(row, counts[row.ShipClassID] || {}, row.ShipClassID in prototypes ? prototypes[row.ShipClassID] : false))),
+    classes: Object.freeze(classRows.map((row) => classOf(row, counts[row.ShipClassID] || {}, row.ShipClassID in prototypes ? prototypes[row.ShipClassID] : false))),
     components: Object.freeze(components),
   })
 }
@@ -173,7 +166,7 @@ export const loadShipCounts = async (database, { GameID, RaceID }) => {
   return Object.freeze(Object.fromEntries(rows.map((row) => [row.ShipClassID, row.Ships])))
 }
 
-const taskSql = (columns) => `select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.ClassID, FCT_ShipyardTask.RefitID, FCT_ShipyardTask.UnitName, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.Paused, ${columns.has('NumShips') ? 'FCT_ShipyardTask.NumShips' : 'null as NumShips'}, TaskClass.ClassName, TaskClass.Size, TaskClass.Commercial, TargetClass.Size as TargetSize, TargetClass.Commercial as TargetCommercial from FCT_ShipyardTask left join FCT_ShipClass TaskClass on TaskClass.ShipClassID = FCT_ShipyardTask.ClassID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID order by FCT_ShipyardTask.TaskID`
+const TASK_SQL = 'select FCT_ShipyardTask.TaskID, FCT_ShipyardTask.ShipyardID, FCT_ShipyardTask.TaskTypeID, FCT_ShipyardTask.ClassID, FCT_ShipyardTask.RefitID, FCT_ShipyardTask.UnitName, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.Paused, FCT_ShipyardTask.NumShips, TaskClass.ClassName, TaskClass.Size, TaskClass.Commercial, TargetClass.Size as TargetSize, TargetClass.Commercial as TargetCommercial from FCT_ShipyardTask left join FCT_ShipClass TaskClass on TaskClass.ShipClassID = FCT_ShipyardTask.ClassID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID order by FCT_ShipyardTask.TaskID'
 
 const taskOf = (row) => Object.freeze({
   id: row.TaskID,
@@ -193,20 +186,14 @@ const taskOf = (row) => Object.freeze({
   targetCommercial: flagOf(row.TargetCommercial),
 })
 
-// The race's shipyards as { id, populationId, colony, name, type, slipways, capacity, tooledId (the class it is tooled for, null for none, undefined when the save does not say), retoolId (the class a retool in progress is for, null for none), taskType (what the yard is modifying, 0 for nothing), requiredBP, completedBP, paused (true, false or null) and capacityTarget (the yard's own activity, null where the save has no figure), tasks (the tasks at the yard, a real 0 for none, null when the save has no task table), taskRows (those tasks as the Production Recap reads one: { id, taskType, classId, className, refitId, name, totalBP (the current hull's), completedBP, remaining (the current hull's balance), hulls (the ships the task still builds, the current one and the later ones; null where the save does not say), paused, size and commercial (the class the task builds), targetSize and targetCommercial (the class a refit is to; null for a task that is not a refit) }, a real [] for none and null when the save has no task table), shipBased }.
+// The race's shipyards as { id, populationId, colony, name, type, slipways, capacity, tooledId (the class it is tooled for, null for none, undefined when the save does not say), retoolId (the class a retool in progress is for, null for none), taskType (what the yard is modifying, 0 for nothing), requiredBP, completedBP, paused (true, false or null) and capacityTarget (the yard's own activity, null where the save has no figure), tasks (the tasks at the yard, a real 0 for none), taskRows (those tasks as the Production Recap reads one: { id, taskType, classId, className, refitId, name, totalBP (the current hull's), completedBP, remaining (the current hull's balance), hulls (the ships the task still builds, the current one and the later ones; null where the save does not say), paused, size and commercial (the class the task builds), targetSize and targetCommercial (the class a refit is to; null for a task that is not a refit) }, a real [] for none), shipBased }.
 export const loadYards = async (database, { GameID, RaceID }) => {
-  const [columns, taskColumns] = await Promise.all([columnsOf(database, 'FCT_Shipyard'), columnsOf(database, 'FCT_ShipyardTask')])
-  const hasTasks = taskColumns.has('ShipyardID')
-  const tasks = hasTasks ? '(select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID)' : 'null'
-  const own = (name, alias = name) => (columns.has(name) ? `FCT_Shipyard.${name} as ${alias}` : `null as ${alias}`)
-  const [rows] = await database.query(`select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Population.PopName, FCT_Shipyard.ShipyardName, FCT_Shipyard.SYType, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.BuildClassID, ${own('RetoolClassID')}, FCT_Shipyard.TaskType, ${own('RequiredBP')}, ${own('CompletedBP')}, ${own('PauseActivity')}, ${own('CapacityTarget')}, ${tasks} as Tasks, ${own('ParentShipID')} from FCT_Shipyard left join FCT_Population on FCT_Population.PopulationID = FCT_Shipyard.PopulationID where FCT_Shipyard.GameID = :GameID and FCT_Shipyard.RaceID = :RaceID order by FCT_Shipyard.ShipyardName`, { replacements: { GameID, RaceID } })
+  const [rows] = await database.query('select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Population.PopName, FCT_Shipyard.ShipyardName, FCT_Shipyard.SYType, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.BuildClassID, FCT_Shipyard.RetoolClassID, FCT_Shipyard.TaskType, FCT_Shipyard.RequiredBP, FCT_Shipyard.CompletedBP, FCT_Shipyard.PauseActivity, FCT_Shipyard.CapacityTarget, (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID) as Tasks, FCT_Shipyard.ParentShipID from FCT_Shipyard left join FCT_Population on FCT_Population.PopulationID = FCT_Shipyard.PopulationID where FCT_Shipyard.GameID = :GameID and FCT_Shipyard.RaceID = :RaceID order by FCT_Shipyard.ShipyardName', { replacements: { GameID, RaceID } })
   const taskRows = {}
 
-  if (hasTasks) {
-    const [stored] = await database.query(taskSql(taskColumns), { replacements: { GameID, RaceID } })
+  const [stored] = await database.query(TASK_SQL, { replacements: { GameID, RaceID } })
 
-    stored.forEach((row) => (taskRows[row.ShipyardID] = taskRows[row.ShipyardID] || []).push(taskOf(row)))
-  }
+  stored.forEach((row) => (taskRows[row.ShipyardID] = taskRows[row.ShipyardID] || []).push(taskOf(row)))
 
   return Object.freeze(rows.map((row) => Object.freeze({
     id: row.ShipyardID,
@@ -223,8 +210,8 @@ export const loadYards = async (database, { GameID, RaceID }) => {
     completedBP: numberOf(row.CompletedBP),
     paused: flagOf(row.PauseActivity),
     capacityTarget: numberOf(row.CapacityTarget),
-    tasks: numberOf(row.Tasks),
-    taskRows: hasTasks ? Object.freeze(taskRows[row.ShipyardID] || []) : null,
+    tasks: row.Tasks,
+    taskRows: Object.freeze(taskRows[row.ShipyardID] || []),
     shipBased: isNumber(row.ParentShipID) ? row.ParentShipID > 0 : null,
   })))
 }
@@ -233,9 +220,7 @@ const MINERAL_COLUMNS = MINERALS.map(({ name }) => `FCT_ShipyardTask.${name}`).j
 
 // The running refits (refit and automatic refit tasks) of the race, one row each as stored: { ID, ShipyardTaskType, PopulationID, Name, ShipyardName, SourceClassID, TargetClassID, TotalBP (the current hull's), CompletedBP, RemainingProduction (the current hull's balance), Hulls (the ships the task still builds, the current one and the later ones; null where the save does not say), Paused, Size, CommercialModifier, ...the minerals }. `RemainingProduction`, `Hulls`, `Paused`, `Size` and `CommercialModifier` are what the Production Recap reads for any shipyard task, so a refit's time left is the same figure there; `Size` and `CommercialModifier` are the target class's, its size and the factor of its `Commercial` flag, as the game dates a refit task (by the class a refit is to).
 export const loadRefitTasks = async (database, { GameID, RaceID }) => {
-  const taskColumns = await columnsOf(database, 'FCT_ShipyardTask')
-  const hulls = taskColumns.has('NumShips') ? 'FCT_ShipyardTask.NumShips' : 'null'
-  const [rows] = await database.query(`select FCT_ShipyardTask.TaskID as ID, FCT_ShipyardTask.TaskTypeID as ShipyardTaskType, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.UnitName as Name, FCT_ShipyardTask.ShipyardID, FCT_Shipyard.ShipyardName, FCT_ShipyardTask.ClassID as SourceClassID, FCT_ShipyardTask.RefitID as TargetClassID, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP as RemainingProduction, ${hulls} as Hulls, FCT_ShipyardTask.Paused, TargetClass.Size, (case when TargetClass.Commercial = 0 then 1.0 when TargetClass.Commercial is null then null else 0.25 end) as CommercialModifier, ${MINERAL_COLUMNS} from FCT_ShipyardTask left join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) order by FCT_ShipyardTask.TaskID`, { replacements: { GameID, RaceID } })
+  const [rows] = await database.query(`select FCT_ShipyardTask.TaskID as ID, FCT_ShipyardTask.TaskTypeID as ShipyardTaskType, FCT_ShipyardTask.PopulationID, FCT_ShipyardTask.UnitName as Name, FCT_ShipyardTask.ShipyardID, FCT_Shipyard.ShipyardName, FCT_ShipyardTask.ClassID as SourceClassID, FCT_ShipyardTask.RefitID as TargetClassID, FCT_ShipyardTask.TotalBP, FCT_ShipyardTask.CompletedBP, FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP as RemainingProduction, FCT_ShipyardTask.NumShips as Hulls, FCT_ShipyardTask.Paused, TargetClass.Size, (case when TargetClass.Commercial = 0 then 1.0 when TargetClass.Commercial is null then null else 0.25 end) as CommercialModifier, ${MINERAL_COLUMNS} from FCT_ShipyardTask left join FCT_Shipyard on FCT_Shipyard.ShipyardID = FCT_ShipyardTask.ShipyardID left join FCT_ShipClass TargetClass on TargetClass.ShipClassID = FCT_ShipyardTask.RefitID where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.TaskTypeID in (${REFIT_TASK_TYPES.join(', ')}) order by FCT_ShipyardTask.TaskID`, { replacements: { GameID, RaceID } })
 
   return Object.freeze(rows.map((row) => Object.freeze(row)))
 }
@@ -654,8 +639,8 @@ export const yardEligibility = (yard, target, operation, context, source = null)
   const rule = 'refit.yardEligibility'
   const { classesById = {}, version = null } = context
   const total = numberOf(yard.slipways)
-  const tasks = numberOf(yard.tasks)
-  const slipways = { total, tasks, free: total !== null && tasks !== null ? total - tasks : null }
+  const tasks = yard.tasks
+  const slipways = { total, tasks, free: total !== null ? total - tasks : null }
   const assessment = { blockers: [], missing: [], info: [], notes: [], tooling: null, state: 'capable' }
   const { blockers, missing, info, notes } = assessment
 
@@ -707,7 +692,7 @@ export const yardEligibility = (yard, target, operation, context, source = null)
 
   if (final === 'capable') {
     if (slipways.free === null) {
-      missing.push(...(total === null ? ['the yard\'s slipways'] : []), ...(tasks === null ? ['the tasks at the yard'] : []))
+      missing.push('the yard\'s slipways')
       final = 'unknown'
     } else if (slipways.free <= 0) {
       final = 'busy'

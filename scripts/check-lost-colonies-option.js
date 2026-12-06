@@ -3,10 +3,10 @@
 
   bun scripts/check-lost-colonies-option.js [--no-mutations]
 
-  - read: the option is on for a stored 1, off for a stored 0, and not stored for a save without the column, a game without a row and a value that is neither; every game of every 3.x save in saves/ stores 0 and reads off;
-  - statement: a copy of the interim fixture (saves/AuroraDB-310-spookyerol-migrated.db, game 141) with the option set to 1 states it on the page, the fixture with 0 states nothing, and a copy without the column states that the option is not stored, never that it is on or off;
+  - read: 1 is on, 0 off, a missing game or unreadable value unknown; every game of the supported fixture saves stores 0 and reads off;
+  - statement: the controlled flag-on specimen draws a statement, 0 draws none, and a stored NULL does not appear as on;
   - populations: the colonies the page reads of the alien races are the same rows with the option 1 as with 0, and the page's template and script bind no population field to the option, so no population is labelled as founded by it.
-  A planted copy is made in a temporary folder, never in saves/; the option is planted on through the shared specimen `lost-colonies-on` of scripts/lib/option-specimens.js. Every planted fault (the stored value read as on for any number, a save without the column read as off, the statement drawn while the option is off) is credited only when the check named for it fails by a value.
+  A planted copy is made in a temporary folder, never in saves/. The shared specimen in scripts/lib/option-specimens.js sets Lost Colonies on.
   Prints `N of N checks passed`; any failed check sets exit code 1.
 */
 const fs = require('fs')
@@ -94,7 +94,6 @@ const CHECKS = [
       assert.equal(await read(copyOf('two', [`update FCT_Game set LostColonies = 2 where GameID = ${FIXTURE.gameId}`])), null, 'stored 2')
       assert.equal(await read(copyOf('blank', [`update FCT_Game set LostColonies = null where GameID = ${FIXTURE.gameId}`])), null, 'stored null')
       assert.equal(await read(copyOf('nogame', [`update FCT_Game set GameID = 9999 where GameID = ${FIXTURE.gameId}`])), null, 'no row for the game')
-      assert.equal(await read(copyOf('nocolumn', ['alter table FCT_Game drop column LostColonies'])), null, 'no column')
     },
   },
   {
@@ -125,15 +124,15 @@ const CHECKS = [
     },
   },
   {
-    name: 'statement: option 1 states it, the fixture with 0 states nothing, a save without the column states it is not stored',
+    name: 'statement: option 1 states it, the fixture with 0 states nothing, and a stored NULL is not known',
     run: async (world) => {
       const on = statementOf(await pageOf(world, copyOf('stated', specimenStatements('lost-colonies-on'))))
       const off = statementOf(await pageOf(world, copyOf('plain')))
-      const unknown = statementOf(await pageOf(world, copyOf('dropped', ['alter table FCT_Game drop column LostColonies'])))
+      const unknown = statementOf(await pageOf(world, copyOf('unknown', [`update FCT_Game set LostColonies = null where GameID = ${FIXTURE.gameId}`])))
 
       assert.ok(on.length > 0, 'the option on draws a statement')
       assert.equal(off, '', 'the option off draws none')
-      assert.ok(unknown.length > 0, 'a save without the column draws a statement')
+      assert.ok(unknown.length > 0, 'the unknown flag still draws a statement')
       assert.notEqual(unknown, on, 'not stored is not stated as on')
       assert.equal(world.options.lostColoniesStatement(false), null, 'the text of the option off')
     },
@@ -156,7 +155,6 @@ const CHECKS = [
 
 const MUTANTS = [
   { name: 'any stored number read as on', from: 'typeof raw === \'number\' && (raw === 0 || raw === 1) ? raw === 1', to: 'typeof raw === \'number\' ? raw >= 0', fails: ['read: stored 1', 'statement'] },
-  { name: 'a save without the column read as off', from: 'const values = Object.fromEntries(fields.map((field) => [field, null]))', to: 'const values = Object.fromEntries(fields.map((field) => [field, false]))', fails: ['read: stored 1', 'statement'] },
   { name: 'the statement drawn while the option is off', from: 'if (option === false) {\n    return null', to: 'if (option === 7) {\n    return null', fails: ['statement'] },
 ]
 

@@ -341,7 +341,7 @@ const assertTab = (found, tab, label) => {
 
 // A colony's rate on a body (a result of 'production.terraformRate') of a chosen size: one installation worth `yearly` atm on a body with the Earth's surface at the game's speed 100 and no modifier, so that the rate is `yearly` to the last digit but one; null `yearly` is a race with no terraforming rate, so the result is unavailable.
 const NEUTRAL_MODIFIER = Object.freeze({ governor: 1, sector: 1, efficiency: 1, radiation: 0, unrest: 0, status: 1 })
-const rateOf = (modules, yearly) => modules['terraform-capacity'].terraformBreakdown({ raceRate: yearly, speed: 100, source: { installations: 1, radius: Math.sqrt(EARTH_ATMOSPHERE_UNITS / (4 * PI)), modifier: NEUTRAL_MODIFIER, ships: [], shipsKnown: true }, admins: {} }).rate
+const rateOf = (modules, yearly) => modules['terraform-capacity'].terraformBreakdown({ raceRate: yearly, speed: 100, source: { installations: 1, radius: Math.sqrt(EARTH_ATMOSPHERE_UNITS / (4 * PI)), modifier: NEUTRAL_MODIFIER, ships: [] }, admins: {} }).rate
 
 const insertGas = (game, body, gas, atm, frozen) => `insert into FCT_AtmosphericGas (GameID, SystemBodyID, AtmosGasID, AtmosGasPercentage, GasAtm, FrozenOut) values (${game}, ${body}, ${gas}, 0, ${atm}, ${frozen})`
 
@@ -375,7 +375,6 @@ const BREAKDOWN_CHECKS = {
       unavailable(at({ ships: [ship({ modules: null })] }), 'orbital', 'unknown modules')
       unavailable(at({ ships: [ship({ captain: null, captained: false })] }), 'orbital', 'unknown captain bonus')
       unavailable(at({}, { admins: { 1: adminOf({ BonusValue: null, Unknown: 'FCT_Commander.RankID' }) } }), 'orbital', 'unknown admin chain')
-      unavailable(at({ shipsKnown: false, ships: [] }), 'orbital', 'unknown fleet assignment')
       unavailable(at({ installations: null }), 'installations', 'unknown installations')
       unavailable(at({ modifier: { ...handSource().modifier, governor: null } }), 'installations', 'unknown governor')
       unavailable(at({ modifier: { ...handSource().modifier, efficiency: null } }), 'installations', 'unknown efficiency')
@@ -454,11 +453,6 @@ const BREAKDOWN_CHECKS = {
 
       assert.equal(none.colonies[target.PopulationID].modifier.sector, 1)
       assert.equal(rateOf(none, target).status, 'estimated', missingOf(rateOf(none, target)))
-
-      const dropped = await run(['alter table FCT_RaceSysSurvey drop column SectorID'])
-
-      assert.ok(Object.values(dropped.colonies).every((colony) => colony.modifier.sector === null), 'every colony has an unknown sector without the column')
-      assert.equal(rateOf(dropped, target).status, 'unavailable')
     },
   },
   'admin bonus missing: terraforming': {
@@ -819,12 +813,11 @@ const BREAKDOWN_FAULTS = [
   { label: 'crew share ignored', from: 'modules === null || known(ship.crew) === null ? null : modules * ship.crew', to: 'modules === null ? null : modules', fails: ['arith', 'unknown'] },
   { label: 'unknown crew read as 1', from: 'modules === null || known(ship.crew) === null ? null : modules * ship.crew', to: 'modules === null ? null : modules * (known(ship.crew) ?? 1)', fails: ['unknown'] },
   { label: 'unknown captain bonus read as 1', from: 'staffed === null || known(ship.captain) === null ? null : staffed * ship.captain', to: 'staffed === null ? null : staffed * (known(ship.captain) ?? 1)', fails: ['unknown'] },
-  { label: 'unknown fleet assignment read as no ships', from: 'const shipsMissing = source.shipsKnown === false ?', to: 'const shipsMissing = false ?', fails: ['unknown'] },
   { label: 'the sector bonus counted in full', from: '1 + (modifier.sector - 1) / 4', to: 'modifier.sector', fails: ['arith'] },
   { label: 'a missing captain read as 0', from: ': null) : 1)', to: ': null) : 0)', fails: ['shared rule: fixture'] },
-  { label: 'a present bonus row without a value read as 1 (governor)', from: 'governor: row.BonusUnknown ? null : bonusOf(row.GovernorBonus, row.GovernorRows, row.GovernorKnown)', to: 'governor: row.BonusUnknown ? null : row.GovernorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
-  { label: 'a present bonus row without a value read as 1 (sector)', from: 'sector: row.BonusUnknown || !isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(row.SectorBonus, row.SectorRows, row.SectorKnown)', to: 'sector: row.BonusUnknown ? null : row.SectorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
-  { label: 'an unknown sector association read as no sector', from: 'row.BonusUnknown || !isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(', to: 'row.BonusUnknown ? null : bonusOf(', fails: ['sector association missing'] },
+  { label: 'a present bonus row without a value read as 1 (governor)', from: 'governor: bonusOf(row.GovernorBonus, row.GovernorRows, row.GovernorKnown)', to: 'governor: row.GovernorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
+  { label: 'a present bonus row without a value read as 1 (sector)', from: 'sector: !isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(row.SectorBonus, row.SectorRows, row.SectorKnown)', to: 'sector: row.SectorBonus ?? 1', fails: ['bonus value missing: governor and sector'] },
+  { label: 'an unknown sector association read as no sector', from: '!isNumber(row.SectorID) ? null : row.SectorID === 0 ? 1 : bonusOf(', to: 'bonusOf(', fails: ['sector association missing'] },
   { label: 'an explicit no-sector read as unknown', from: 'row.SectorID === 0 ? 1 : bonusOf(', to: 'row.SectorID === 0 ? null : bonusOf(', fails: ['sector association missing'] },
   { module: 'naval-admins', label: 'a naval admin bonus row without a value read as neutral', from: 'admin.BonusRow && !(Number.isFinite(admin.BonusValue) && Number.isFinite(admin.Share)) ? BONUS_UNKNOWN : null', to: 'null', fails: ['admin bonus missing: terraforming', 'admin bonus missing: another consumer'] },
   { module: 'naval-admins', label: 'a naval admin map of valueless bonuses returned empty', from: '(admin.BonusValue && admin.Share) || admin.BonusRow', to: 'admin.BonusValue && admin.Share', fails: ['admin bonus missing: terraforming', 'admin bonus missing: another consumer'] },

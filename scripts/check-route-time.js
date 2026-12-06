@@ -223,17 +223,17 @@ const worldOf = async (edits = [], { withPage = true } = {}) => {
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))
 
-const memoryDatabase = async (withColumn = true) => {
+const memoryDatabase = async () => {
   const raw = new sqlite3.Database(':memory:')
   const run = (sql) => new Promise((resolve, reject) => raw.run(sql, (error) => (error ? reject(error) : resolve())))
 
-  await run(`create table FCT_System (SystemID, GameID${withColumn ? ', DustDensity' : ''})`)
+  await run('create table FCT_System (SystemID, GameID, DustDensity)')
   await run('create table FCT_RaceSysSurvey (SystemID, GameID, RaceID)')
 
   const systems = [[1, 1, 0], [5, 1, 500], [6, 1, 100], [7, 1, 200], [8, 2, 300]]
 
   for (const [id, game, density] of systems) {
-    await run(`insert into FCT_System (SystemID, GameID${withColumn ? ', DustDensity' : ''}) values (${id}, ${game}${withColumn ? `, ${density}` : ''})`)
+    await run(`insert into FCT_System values (${id}, ${game}, ${density})`)
   }
 
   for (const [system, game, race] of [[1, 1, 2], [5, 1, 2], [6, 1, 3], [7, 1, 2], [8, 2, 2]]) {
@@ -636,14 +636,6 @@ const fixtures = (world) => {
       assert.deepEqual({ ...await time.loadSystemDust(database, { GameID: 2, RaceID: 2 }) }, { 8: 300 })
     } finally {
       database.close()
-    }
-
-    const bare = await memoryDatabase(false)
-
-    try {
-      assert.deepEqual({ ...await time.loadSystemDust(bare, { GameID: 1, RaceID: 2 }) }, {}, 'a save without the column has no dust')
-    } finally {
-      bare.close()
     }
   })
 

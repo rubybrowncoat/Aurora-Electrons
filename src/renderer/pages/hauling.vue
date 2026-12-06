@@ -184,7 +184,7 @@
 
         <standing-fleets :read="standingFleets" :state="standingFleetsState" :separator="separator" :fleet-link="fleetPlace" @retry="retryStandingFleets" />
 
-        <route-desires :state="desireState" :read="desireRead" :covers="routeAudit.desires" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />
+        <route-desires :state="desireState" :read="desireRead" :covers="routeAudit ? routeAudit.desires : []" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />
 
         <v-row>
           <v-col cols="12" xl="6">
@@ -261,7 +261,7 @@ import { JUMP_SHOCK_MARK, fleetJumpShock } from '../utilities/jump-shock'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, routeResults as routeFigures, searchRoutes } from '../utilities/jump-graph'
 import { loadHandlingSupport } from '../utilities/handling-support'
 import { timeHauls } from '../utilities/msp-supply'
-import { avoidFields, cutOffRuns, detourRuns, loadPlannedAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
+import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
 import { ofRule, unavailable } from '../utilities/provenance'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
@@ -1049,14 +1049,14 @@ export default {
       }),
       default: null,
     },
-    // The known systems with the danger and control the avoid settings read (`loadPlannedAvoidSystems`): optional, so the page renders at once and plans under a setting only once it is in.
+    // The known systems with the danger and control the avoid settings read (`loadAvoidSystems`): optional, so the page renders at once and plans under a setting only once it is in.
     avoidSystems: {
       get: tracked('avoidSystems', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
-        return await loadPlannedAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        return await loadAvoidSystems(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },

@@ -663,25 +663,11 @@ const memoryDatabase = (statements) => new Promise((resolve, reject) => {
   })
 })
 
-check('reduction (missing column): a save without the development cost or the obsolete flag gives the levels with an unknown cost', async (m) => {
+check('reduction: the levels come cheapest first, ties by id, and each level keeps its obsolete flag', async (m) => {
   const memory = await memoryDatabase([
-    'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer, Name text, AdditionalInfo real, AdditionalInfo2 real)',
-    'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer)',
-    "insert into FCT_TechSystem values (30, 127, 'Second', 0.5, 1.5), (20, 127, 'First', 0.75, 1.25), (40, 65, 'Fuel', 0.2, null)",
-    'insert into FCT_RaceTech values (1, 2, 30), (1, 2, 20), (1, 2, 40), (1, 3, 30)',
-  ])
-
-  try {
-    const read = await m.dd.loadThermalReduction(memory.database, { GameID: 1, RaceID: 2 })
-
-    assert.deepEqual(read.levels.map((level) => [level.id, level.name, level.multiplier, level.costFactor, level.cost, level.obsolete]), [[20, 'First', 0.75, 1.25, null, false], [30, 'Second', 0.5, 1.5, null, false]])
-  } finally {
-    memory.close()
-  }
-})
-
-check('reduction (missing column): the levels come cheapest first, ties by id, and the flag is read when the save has it', async (m) => {
-  const memory = await memoryDatabase([
+    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer)',
+    'create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer, NumComponent integer)',
+    'create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, BGTech1 integer, BGTech2 integer, BGTech3 integer, BGTech4 integer, BGTech5 integer, BGTech6 integer, BGTech7 integer)',
     'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer, Name text, AdditionalInfo real, AdditionalInfo2 real, DevelopCost real)',
     'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer, Obsolete integer)',
     "insert into FCT_TechSystem values (30, 127, 'Dear', 0.5, 1.5, 900), (25, 127, 'Cheap too', 0.7, 1.3, 100), (20, 127, 'Cheap', 0.75, 1.25, 100)",
@@ -697,43 +683,18 @@ check('reduction (missing column): the levels come cheapest first, ties by id, a
   }
 })
 
-check('reduction (missing column): a class read from a save with only the columns it cannot do without has every other figure unknown, not 0', async (m) => {
+check('loaders: the page reads the race\'s signature classes, researched reduction levels and passive sensors', async (m) => {
   const memory = await memoryDatabase([
-    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer)',
+    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, Size real, Obsolete integer, Commercial integer, ClassCrossSection real, SensorReduction real, ClassThermal real, EnginePower real, MaxSpeed real, ShieldStrength real)',
     'create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer, NumComponent integer)',
-    'create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer)',
-    'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer)',
-    "insert into FCT_ShipClass values (7, 'Bare', 1, 2)",
-    'insert into FCT_ClassComponent values (1, 7, 100, 3)',
-    'insert into FCT_ShipDesignComponents values (100, 1)',
-  ])
-
-  try {
-    const [cls] = await m.dd.loadSignatureClasses(memory.database, { GameID: 1, RaceID: 2 })
-
-    assert.equal(cls.name, 'Bare')
-    assert.equal(cls.stored.thermal, null)
-    assert.equal(cls.stored.crossSection, null)
-    assert.equal(cls.engines.length, 1)
-    assert.equal(cls.engines[0].count, 3)
-    assert.equal(cls.engines[0].power, null)
-  } finally {
-    memory.close()
-  }
-})
-
-check('loaders: the three reads of the page succeed on a schema without the sensor design columns the page does not use, with the passive sensors as stored', async (m) => {
-  const memory = await memoryDatabase([
-    'create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, Size real)',
-    'create table FCT_ClassComponent (GameID integer, ClassID integer, ComponentID integer, NumComponent integer)',
-    'create table FCT_ShipDesignComponents (SDComponentID integer, GameID integer, Name text, ComponentTypeID integer, ComponentValue real, Size real, StealthRating real)',
+    'create table FCT_ShipDesignComponents (SDComponentID integer, GameID integer, Name text, ComponentTypeID integer, ComponentValue real, Size real, StealthRating real, CloakRating real, Resolution real, EnginePowerMod real, BGTech1 integer, BGTech2 integer, BGTech3 integer, BGTech4 integer, BGTech5 integer, BGTech6 integer, BGTech7 integer)',
     'create table FCT_TechSystem (TechSystemID integer, TechTypeID integer, Name text, AdditionalInfo real, AdditionalInfo2 real, DevelopCost real)',
-    'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer)',
-    "insert into FCT_ShipClass values (7, 'Sensing', 1, 2, 40)",
+    'create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer, Obsolete integer)',
+    "insert into FCT_ShipClass (ShipClassID, ClassName, GameID, RaceID, Size) values (7, 'Sensing', 1, 2, 40)",
     'insert into FCT_ClassComponent values (1, 7, 100, 2), (1, 7, 101, 1)',
-    "insert into FCT_ShipDesignComponents values (100, 1, 'Engine', 1, 50, 10, 0.5), (101, 1, 'Thermal 25', 8, 25, 1, null), (102, 1, 'EM 10', 41, 10, 1, null), (103, 0, 'Active', 24, 40, 1, null), (104, 1, 'Thermal other race', 8, 99, 1, null)",
+    "insert into FCT_ShipDesignComponents (SDComponentID, GameID, Name, ComponentTypeID, ComponentValue, Size, StealthRating) values (100, 1, 'Engine', 1, 50, 10, 0.5), (101, 1, 'Thermal 25', 8, 25, 1, null), (102, 1, 'EM 10', 41, 10, 1, null), (103, 0, 'Active', 24, 40, 1, null), (104, 1, 'Thermal other race', 8, 99, 1, null)",
     "insert into FCT_TechSystem values (5, 127, 'Reduction', 0.5, 1.5, 100)",
-    'insert into FCT_RaceTech values (1, 2, 101), (1, 2, 102), (1, 2, 103), (1, 3, 104), (1, 2, 5)',
+    'insert into FCT_RaceTech (GameID, RaceID, TechID) values (1, 2, 101), (1, 2, 102), (1, 2, 103), (1, 3, 104), (1, 2, 5)',
   ])
 
   try {
@@ -1004,12 +965,7 @@ const MUTATIONS = [
   { name: 'the largest ship of a cloak read from its size', file: 'design-data.js', find: 'maxShipHS: part.ComponentValue', replace: 'maxShipHS: part.Size', fails: ['saves: ClassThermal'] },
   { name: 'the classes of every race read', file: 'design-data.js', find: 'where sc.GameID = :GameID and sc.RaceID = :RaceID order by sc.ClassName', replace: 'where sc.GameID = :GameID order by sc.ClassName', fails: ['saves: ClassThermal'] },
   { name: 'the engine and fuel tech types swapped', file: 'design-data.js', find: 'engine: techIdOfType(part, techTypes, ENGINE_TECH_TYPE), fuel: techIdOfType(part, techTypes, FUEL_TECH_TYPE)', replace: 'engine: techIdOfType(part, techTypes, FUEL_TECH_TYPE), fuel: techIdOfType(part, techTypes, ENGINE_TECH_TYPE)', fails: ['reduction (save): an engine'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the missing development cost of a level becomes 0', file: 'design-data.js', find: "${selectedColumns('t', levelColumns, ['Name', 'AdditionalInfo', 'AdditionalInfo2', 'DevelopCost'])}", replace: "${selectedColumns('t', levelColumns, ['Name', 'AdditionalInfo', 'AdditionalInfo2', 'DevelopCost']).replace('null as DevelopCost', '0 as DevelopCost')}", fails: ['reduction (missing column): a save without'] },
-  { name: 'the levels not ordered by id on a tie', file: 'design-data.js', find: 'order by DevelopCost, t.TechSystemID', replace: 'order by DevelopCost', fails: ['reduction (missing column): the levels come'] },
-  // eslint-disable-next-line no-template-curly-in-string
-  { name: 'the absent obsolete flag of a level is set', file: 'design-data.js', find: "${selectedColumns('r', raceTechColumns, ['Obsolete'])}", replace: "${selectedColumns('r', raceTechColumns, ['Obsolete']).replace('null as Obsolete', '1 as Obsolete')}", fails: ['reduction (missing column): a save without'] },
-  { name: 'the passive sensors\' figure is discarded without a fire control column', file: 'design-data.js', find: 'FCT_ShipDesignComponents.ComponentValue from FCT_ShipDesignComponents inner join', replace: "case when exists (select 1 from pragma_table_info('FCT_ShipDesignComponents') where name = 'FCRangeModifier') then FCT_ShipDesignComponents.ComponentValue else 0 end as ComponentValue from FCT_ShipDesignComponents inner join", fails: ['loaders: the three reads'] },
+  { name: 'the levels not ordered by id on a tie', file: 'design-data.js', find: 'order by DevelopCost, t.TechSystemID', replace: 'order by DevelopCost', fails: ['reduction: the levels come'] },
   { name: 'the passive sensors read with the active sensors', file: 'design-data.js', find: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em])', replace: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em, SENSOR_COMPONENT_TYPES.active])', fails: ['loaders: the three reads'] },
   { name: 'the passive sensors of every race read', file: 'design-data.js', find: 'and FCT_RaceTech.GameID = :game and FCT_RaceTech.RaceID = :race order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game, race } })\n\n  return rows\n}\n\nconst wholeIds', replace: 'and FCT_RaceTech.GameID = :game order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game } })\n\n  return rows\n}\n\nconst wholeIds', fails: ['loaders: the three reads'] },
 ]

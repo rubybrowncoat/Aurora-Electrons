@@ -5,7 +5,7 @@ const { colonyEligible, distanceLimit, endurance, mobileEligible, serviceRoute, 
 const { loadSurveyColonies, loadSurveyContext, loadSurveyMobile, loadSurveyReturn } = require('../src/renderer/utilities/survey-policy-data')
 const { decodeOrderPolicy, loadOrderPolicy } = require('../src/renderer/utilities/order-explainer')
 const { loadJumpPoints } = require('../src/renderer/utilities/jump-graph')
-const { loadPlannedAvoidSystems } = require('../src/renderer/utilities/safe-routes')
+const { loadAvoidSystems } = require('../src/renderer/utilities/safe-routes')
 const { loadLagrangePoints } = require('../src/renderer/utilities/colonization-data')
 const { loadFormulaVersion } = require('../src/renderer/utilities/capabilities')
 const assert = require('./lib/bounded-assert')
@@ -141,7 +141,7 @@ async function main () {
       assert.equal(decisions.filter((d) => d.refuel === 'stored').length, 19)
       assert.equal(decisions.filter((d) => d.shadows.some(({ row, earlier }) => row.ConditionalOrderID === 33 && earlier.ConditionalOrderID === 55)).length, 9)
     })
-    const [systems, jumps, lagrange, colonies, mobile] = await Promise.all([loadPlannedAvoidSystems(db, scope), loadJumpPoints(db, scope), loadLagrangePoints(db, scope), loadSurveyColonies(db, scope), loadSurveyMobile(db, scope)])
+    const [systems, jumps, lagrange, colonies, mobile] = await Promise.all([loadAvoidSystems(db, scope), loadJumpPoints(db, scope), loadLagrangePoints(db, scope), loadSurveyColonies(db, scope), loadSurveyMobile(db, scope)])
     for (const [id, action, siteId, depth] of [[461212, 33, 49061, 8], [461366, 55, 472422, 2]]) {
       await check(`historical fleet ${id}: stored priority and snapshot selection with the current selector`, async () => {
         const ctx = await loadSurveyContext(db, { ...scope, FleetID: id }, policy, 2, null)

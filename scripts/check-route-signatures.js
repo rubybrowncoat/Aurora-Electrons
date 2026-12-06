@@ -769,7 +769,7 @@ const QUEUES = (extra = {}) => {
   put(9, MINERALS(), { name: 'Conditional' })
   conditionals.push({ FleetID: 9, ...CONDITION })
 
-  return { supported: true, reason: '', fleets, orders, actions: ACTIONS, conditionals, standing: { 1: 2 }, templates: [], ...extra }
+  return { fleets, orders, actions: ACTIONS, conditionals, standing: { 1: 2 }, templates: [], ...extra }
 }
 
 add('audit', 'the audit puts the groups, the queues that do not repeat and the ones that are broken apart, sums a group once and lists only the relations that say something', ({ m }) => {
@@ -778,7 +778,6 @@ add('audit', 'the audit puts the groups, the queues that do not repeat and the o
   const audit = m.audit.auditOf({ queues: QUEUES(), raceId: RACE, ships: { 1: hold, 2: hold, 3: hold, 8: hold, 9: hold }, rows, colonyNames: { 'colony:101': 'Alpha', 'colony:102': 'Beta' } })
   const byFleet = Object.fromEntries(audit.groups.flatMap((group) => group.fleets.map((record) => [record.FleetID, group])))
 
-  assert.equal(audit.supported, true, 'a save with the conditional orders is supported')
   assert.deepEqual(audit.groups.map((group) => group.fleets.map((record) => record.FleetID)).sort((a, b) => a[0] - b[0]), [[1, 2], [3], [8], [9]], 'the groups: the two identical cycles once, the reversed flow, the hub, the conditional route alone')
   assert.equal(byFleet[1], byFleet[2], 'the two fleets are in one group')
   assert.deepEqual(byFleet[1].capacity, yearOf(160, 0, 0, 5), 'their capacity is summed once')
@@ -796,10 +795,7 @@ add('audit', 'the audit puts the groups, the queues that do not repeat and the o
   assert.deepEqual([byFleet[1].name.source, byFleet[1].name.name.includes('Alpha'), byFleet[1].name.name.includes('Beta')], ['generated', true, true], 'the name of a group of two fleets of two names is generated from them')
   assert.equal(byFleet[1].labels['colony:101'], 'Alpha', 'the places of a group are named by the colonies')
 
-  const old = m.audit.auditOf({ queues: { ...QUEUES(), supported: false, reason: 'no conditional table' }, raceId: RACE })
-
-  assert.deepEqual([old.supported, old.reason, old.groups, old.closed, old.broken, old.counts.groups], [false, 'no conditional table', [], [], [], 0], 'a save that cannot be read says why and lists nothing')
-  assert.equal(m.audit.auditOf({ queues: null, raceId: RACE }).supported, false, 'no read is not supported')
+  assert.equal(m.audit.auditOf({ queues: null, raceId: RACE }), null, 'no read gives no audit')
 
   const delivering = { cargo: { deliveries: [{ PopulationID: 102, kind: 'minerals', amount: 10, sources: [{ from: 101, amount: 10 }] }] } }
   const desired = m.audit.auditOf({ queues: QUEUES(), raceId: RACE, ships: { 1: hold, 2: hold, 3: hold, 8: hold, 9: hold }, rows: { ...rows, 1: { ...rows[1], ...delivering }, 2: { ...rows[2], ...delivering } }, desires: [{ id: 'd1', name: 'Wanted', cargo: 'minerals', from: 101, to: 102, yearly: 50, stale: false }, { id: 'd2', name: 'Missing', cargo: 'minerals', from: 104, to: 102, yearly: null, stale: false }] })
@@ -833,10 +829,9 @@ const database = (db) => ({
   },
 })
 
-const ORDER_COLUMNS = 'MoveOrderID integer, GameID integer, RaceID integer, FleetID integer, MoveActionID integer, MoveOrder integer, StartSystemID integer, DestinationType integer, DestinationID integer, PopulationID integer, DestinationItemType integer, DestinationItemID integer, MaxItems integer, MinQuantity real, OrderDelay integer, OrderDelayRemaining integer, Arrived integer, NewSystemID integer, NewWarpPointID integer, Description text'
+const ORDER_COLUMNS = 'MoveOrderID integer, GameID integer, RaceID integer, FleetID integer, MoveActionID integer, MoveOrder integer, StartSystemID integer, DestinationType integer, DestinationID integer, PopulationID integer, DestinationItemType integer, DestinationItemID integer, MaxItems integer, MinQuantity real, OrderDelay integer, OrderDelayRemaining integer, Arrived integer, NewSystemID integer, NewWarpPointID integer, Description text, MinDistance real'
 
-// A database with the tables the loader reads. `old` leaves out the conditional table, as a save that predates 2.6 does.
-const queueDatabase = ({ old = false } = {}) => {
+const queueDatabase = () => {
   const db = new Database(':memory:')
 
   db.run('create table FCT_Fleet (FleetID integer, GameID integer, RaceID integer, FleetName text, CycleMoves integer, ShippingLine integer, Speed integer, IgnoreConditional integer, IgnoreStanding integer)')
@@ -844,13 +839,11 @@ const queueDatabase = ({ old = false } = {}) => {
   db.run('create table FCT_Population (PopulationID integer, RaceID integer)')
   db.run('create table DIM_MoveAction (MoveActionID integer, Description text, DestinationItemType integer, SpecifyQuanitity integer, MinQuantity integer, TransitOrder integer)')
   db.run('create table FCT_OrderTemplate (OrderTemplateID integer, TemplateName text, StartSystemID integer, GameID integer, RaceID integer)')
-  db.run('create table FCT_MoveOrderTemplate (OrderTemplateID integer, GameID integer, MoveIndex integer, MoveActionID integer, StartSystemID integer, DestinationType integer, DestinationID integer, PopulationID integer, DestinationItemType integer, DestinationItemID integer, MaxItems integer, MinQuantity real, OrderDelay integer, NewSystemID integer, NewJumpPointID integer)')
+  db.run('create table FCT_MoveOrderTemplate (OrderTemplateID integer, GameID integer, MoveIndex integer, MoveActionID integer, StartSystemID integer, DestinationType integer, DestinationID integer, PopulationID integer, DestinationItemType integer, DestinationItemID integer, MaxItems integer, MinQuantity real, OrderDelay integer, NewSystemID integer, NewJumpPointID integer, MinDistance real)')
 
-  if (!old) {
-    db.run('create table FCT_FleetConditionalOrder (FleetID integer, GameID integer, ConditionalOrderID integer, ConditionID integer, Priority integer, CreateFWP integer)')
-    db.run('create table FCT_FleetStandingOrder (FleetID integer, StandingOrderID integer, Priority integer, GameID integer)')
-    db.run('create table DIM_Condition (ConditionID integer, Description text, DisplayOrder integer)')
-  }
+  db.run('create table FCT_FleetConditionalOrder (FleetID integer, GameID integer, ConditionalOrderID integer, ConditionID integer, Priority integer, CreateFWP integer)')
+  db.run('create table FCT_FleetStandingOrder (FleetID integer, StandingOrderID integer, Priority integer, GameID integer)')
+  db.run('create table DIM_Condition (ConditionID integer, Description text, DisplayOrder integer)')
 
   return db
 }
@@ -860,7 +853,7 @@ const fill = (db, { game = 1, race = RACE } = {}) => {
   const order = db.prepare(`insert into FCT_MoveOrders values (${ORDER_COLUMNS.split(',').map(() => '?').join(', ')})`)
   const add = (id, name, cycle, parts, { shipping = 0, owner = race, gameId = game, rotate = 0 } = {}) => {
     fleet.run(id, gameId, owner, name, cycle, shipping, 1000, 0, 0)
-    storedOf(id, parts, { rotate }).forEach((row) => order.run(row.MoveOrderID, gameId, owner, row.FleetID, row.MoveActionID, row.MoveOrder, row.StartSystemID, row.DestinationType, row.DestinationID, row.PopulationID, row.DestinationItemType, row.DestinationItemID, row.MaxItems, row.MinQuantity, row.OrderDelay, row.OrderDelayRemaining, row.Arrived, row.NewSystemID, row.NewWarpPointID, row.Description))
+    storedOf(id, parts, { rotate }).forEach((row) => order.run(row.MoveOrderID, gameId, owner, row.FleetID, row.MoveActionID, row.MoveOrder, row.StartSystemID, row.DestinationType, row.DestinationID, row.PopulationID, row.DestinationItemType, row.DestinationItemID, row.MaxItems, row.MinQuantity, row.OrderDelay, row.OrderDelayRemaining, row.Arrived, row.NewSystemID, row.NewWarpPointID, row.Description, row.MinDistance))
   }
 
   add(1, 'Repeats', 1, MINERALS())
@@ -888,8 +881,6 @@ add('distance-offset', 'minimum-distance settings distinguish route service and 
 
   try {
     fill(db)
-    db.run('alter table FCT_MoveOrders add column MinDistance real')
-    db.run('alter table FCT_MoveOrderTemplate add column MinDistance real')
     db.run('update FCT_MoveOrders set MinDistance = 2.5 where FleetID = 1')
     db.run("insert into FCT_OrderTemplate values (50, 'Offset', 1, 1, 7)")
     db.run('insert into FCT_MoveOrderTemplate (OrderTemplateID, GameID, MoveIndex, MoveActionID, StartSystemID, DestinationType, DestinationID, MinDistance) values (50, 1, 1, 1, 1, 1, 1002, 3.5)')
@@ -927,11 +918,9 @@ add('distance-offset-unknown', 'missing and NULL minimum distances never identif
     fill(db)
     db.run("insert into FCT_OrderTemplate values (50, 'Read template', 1, 1, 7)")
     storedOf(1, MINERALS()).forEach((order, at) => db.run('insert into FCT_MoveOrderTemplate (OrderTemplateID, GameID, MoveIndex, MoveActionID, StartSystemID, DestinationType, DestinationID, PopulationID, NewSystemID, NewJumpPointID) values (50, 1, ?, ?, ?, ?, ?, ?, ?, ?)', [at + 1, order.MoveActionID, order.StartSystemID, order.DestinationType, order.DestinationID, order.PopulationID, order.NewSystemID, order.NewWarpPointID]))
-    for (const state of ['missing column', 'NULL cell', 'known zero']) {
-      if (state === 'NULL cell') {
-        db.run('alter table FCT_MoveOrders add column MinDistance real')
-        db.run('alter table FCT_MoveOrderTemplate add column MinDistance real')
-      } else if (state === 'known zero') {
+    db.run('update FCT_MoveOrders set MinDistance = null')
+    for (const state of ['NULL cell', 'known zero']) {
+      if (state === 'known zero') {
         db.run('update FCT_MoveOrders set MinDistance = 0')
         db.run('update FCT_MoveOrderTemplate set MinDistance = 0')
       }
@@ -957,7 +946,7 @@ add('distance-offset-unknown', 'missing and NULL minimum distances never identif
   }
 })
 
-add('loader', 'the loader reads the queues of the race in the game from a save, the flags of the actions, the conditional and standing orders and the templates, and says why it reads none from a save without the conditional orders table', async ({ m }) => {
+add('loader', 'the loader reads the queues of the race in the game from a save, the flags of the actions, the conditional and standing orders and the templates', async ({ m }) => {
   const db = queueDatabase()
 
   fill(db)
@@ -965,13 +954,11 @@ add('loader', 'the loader reads the queues of the race in the game from a save, 
   db.run('insert into DIM_Condition values (10, \'Fuel at or below 30%\', 1)')
   db.run('insert into FCT_FleetStandingOrder values (1, 5, 1, 1), (1, 6, 2, 1), (2, 5, 1, 1), (6, 5, 1, 1)')
   db.run('insert into FCT_OrderTemplate values (50, \'Mineral run\', 1, 1, 7), (51, \'Of another race\', 1, 1, 8), (52, \'Of another game\', 1, 2, 7)')
-  db.run('insert into FCT_MoveOrderTemplate values (50, 1, 1, 223, 1, 2, 1001, 101, 0, 0, 0, 0, 30, 0, 0), (50, 1, 2, 1, 1, 1, 1002, 0, 0, 0, 0, 0, 0, 2, 2001), (51, 1, 1, 223, 1, 2, 1001, 101, 0, 0, 0, 0, 0, 0, 0)')
-  db.run('alter table FCT_MoveOrders add column MinDistance real default 0')
-  db.run('alter table FCT_MoveOrderTemplate add column MinDistance real default 0')
+  db.run('insert into FCT_MoveOrderTemplate (OrderTemplateID, GameID, MoveIndex, MoveActionID, StartSystemID, DestinationType, DestinationID, PopulationID, DestinationItemType, DestinationItemID, MaxItems, MinQuantity, OrderDelay, NewSystemID, NewJumpPointID) values (50, 1, 1, 223, 1, 2, 1001, 101, 0, 0, 0, 0, 30, 0, 0), (50, 1, 2, 1, 1, 1, 1002, 0, 0, 0, 0, 0, 0, 2, 2001), (51, 1, 1, 223, 1, 2, 1001, 101, 0, 0, 0, 0, 0, 0, 0)')
+  db.run('update FCT_MoveOrderTemplate set MinDistance = 0')
 
   const queues = await m.queues.loadRouteQueues(database(db), { GameID: 1, RaceID: RACE })
 
-  assert.equal(queues.supported, true, 'a save with the conditional orders is supported')
   assert.deepEqual(queues.fleets.map((fleet) => fleet.FleetID), [1, 2, 3, 8], 'the fleets: repeating or holding two orders or more, of the race, the game and no shipping line')
   assert.deepEqual(queues.orders.filter((order) => order.FleetID === 2).map((order) => order.MoveOrderID), storedOf(2, MINERALS(), { rotate: 1 }).map((row) => row.MoveOrderID), 'a fleet\'s orders in their order')
   assert.deepEqual([...new Set(queues.orders.map((order) => order.FleetID))], [1, 2, 3], 'the orders of those fleets only')
@@ -987,24 +974,6 @@ add('loader', 'the loader reads the queues of the race in the game from a save, 
   assert.deepEqual(audit.groups.map((group) => group.fleets.map((record) => record.FleetID)), [[1, 2]], 'the two rows of one cycle, read from the database, are one group')
   assert.deepEqual(audit.closed.map((record) => record.FleetID), [3], 'the closed queue is listed apart')
   assert.deepEqual(audit.broken.map((record) => [record.FleetID, record.shape]), [[8, 'empty']], 'the empty repeat is named')
-
-  const older = queueDatabase({ old: true })
-
-  fill(older)
-
-  const unsupported = await m.queues.loadRouteQueues(database(older), { GameID: 1, RaceID: RACE })
-
-  assert.deepEqual([unsupported.supported, unsupported.fleets, unsupported.orders, unsupported.templates], [false, [], [], []], 'a save that predates the conditional orders is not supported and reads nothing')
-
-  const bare = new Database(':memory:')
-
-  bare.run('create table FCT_FleetConditionalOrder (FleetID integer)')
-  bare.run('create table FCT_Fleet (FleetID integer)')
-  bare.run('create table FCT_MoveOrders (FleetID integer)')
-
-  const missing = await m.queues.loadRouteQueues(database(bare), { GameID: 1, RaceID: RACE })
-
-  assert.equal(missing.supported, false, 'a save without the columns the orders are read from is not supported')
 })
 
 // ---- The desired routes as records --------------------------------------------------------------------------------------
@@ -1137,11 +1106,9 @@ const H = 'history'
 const MUTATIONS = [
   { name: 'the minimum-distance offset is not part of route service', file: S, find: 'const offset = order.MinDistance > 0 ?', to: 'const offset = false ?', fails: ['distance-offset'] },
   { name: 'the saved queues do not read minimum distance', file: Q, find: "'MaxItems', 'MinDistance', 'MinQuantity'", to: "'MaxItems', 'MinQuantity'", fails: ['distance-offset'] },
-  { name: 'the templates do not read minimum distance', file: Q, find: "${own('MinDistance')}, ", to: '', fails: ['distance-offset'] },
+  { name: 'the templates do not read minimum distance', file: Q, find: 'FCT_MoveOrderTemplate.MinDistance, ', to: '', fails: ['distance-offset'] },
   { name: 'an unknown order minimum silently defaults to zero in service identity', file: S, find: 'Number.isFinite(order.MinDistance) ? `${present(order.MoveActionID)}${item}${quantity}${minimum}${offset}` : null', to: '`${present(order.MoveActionID)}${item}${quantity}${minimum}${offset}`', fails: ['distance-offset-unknown'] },
   { name: 'an unknown order minimum is traceable', file: S, find: 'queue.some((order) => !Number.isFinite(order.MinDistance))', to: 'false', fails: ['distance-offset-unknown'] },
-  { name: 'a missing saved minimum column silently defaults to zero', file: Q, find: 'order.has(name) ? `FCT_MoveOrders.${name}` : `null as ${name}`', to: 'order.has(name) ? `FCT_MoveOrders.${name}` : `0 as ${name}`', fails: ['distance-offset-unknown'] },
-  { name: 'a missing template minimum column silently defaults to zero', file: Q, find: 'order.has(name) ? `FCT_MoveOrderTemplate.${name}` : `null as ${name}`', to: 'order.has(name) ? `FCT_MoveOrderTemplate.${name}` : `0 as ${name}`', fails: ['distance-offset-unknown'] },
   { name: 'a queue is keyed as saved, not at its least rotation', file: S, find: 'const { offset, rotated, delays } = leastRotation(keys, parts.map((part) => part.pacing))', to: 'const offset = 0\n  const rotated = keys\n  const delays = parts.map((part) => part.pacing)', fails: ['rotation', 'period', 'links'] },
   { name: 'the head position does not follow the rotation', file: S, find: 'headPosition: ((length - offset) % length) % period,', to: 'headPosition: 0,', fails: ['rotation'] },
   { name: 'the key is not reduced to its period', file: S, find: 'const period = periodOf(rotated)\n', to: 'const period = length\n', fails: ['period'] },
@@ -1214,13 +1181,11 @@ const MUTATIONS = [
   { name: 'a closed queue is a group of the audit', file: A, find: 'const covered = coverGroups(groupRoutes(records), figures)', to: 'const covered = coverGroups(groupRoutes(records.map((record) => (record.shape === \'closed\' ? { ...record, shape: \'route\' } : record))), figures)', fails: ['audit'] },
   { name: 'every relation is listed', file: A, find: "const LISTED_RELATIONS = new Set(['same-route-conditions', 'same-flows-path', 'same-flows-service', 'reversed', 'same-pair', 'partial'])", to: "const LISTED_RELATIONS = new Set(['same-route-conditions', 'same-flows-path', 'same-flows-service', 'reversed', 'same-pair', 'partial', 'endpoint'])", fails: ['audit'] },
   { name: 'the closed queues are counted as fleets of a route', file: A, find: 'counts: { cycling: records.filter((record) => record.shape === \'route\').length,', to: 'counts: { cycling: records.filter((record) => record.shape !== \'empty\').length,', fails: ['audit'] },
-  { name: 'an unsupported save lists its queues anyway', file: A, find: 'if (!queues || !queues.supported) {', to: 'if (!queues) {', fails: ['audit'] },
   { name: 'a desired route is added to the groups', file: A, find: 'desires: coverDesires(desires, groups, deliveries),', to: 'desires: coverDesires(desires, groups, deliveries), groups: groups.concat(desires.map((desire) => ({ id: desire.id, fleets: [{ FleetID: 0 }], related: [], members: [], flows: [], labels: {}, name: { name: desire.name, source: \'generated\', others: [] } }))),', fails: ['audit', 'desire-records'] },
   { name: 'the colonies are listed in the order they were read', file: A, find: '.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)', to: '', fails: ['colony-choices'] },
-  { name: 'the fleets of a shipping line are read', file: Q, find: "const shipping = fleet.has('ShippingLine') ? 'and FCT_Fleet.ShippingLine = 0' : ''", to: "const shipping = ''", fails: ['loader'] },
-  { name: 'the fleets of every race are read', file: Q, find: 'FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID ${shipping} and (FCT_Fleet.CycleMoves = 1', to: 'FCT_Fleet.GameID = :GameID ${shipping} and (FCT_Fleet.CycleMoves = 1', fails: ['loader'] },
+  { name: 'the fleets of a shipping line are read', file: Q, find: ' and FCT_Fleet.ShippingLine = 0', to: '', fails: ['loader'] },
+  { name: 'the fleets of every race are read', file: Q, find: 'FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and FCT_Fleet.ShippingLine = 0 and (FCT_Fleet.CycleMoves = 1', to: 'FCT_Fleet.GameID = :GameID and FCT_Fleet.ShippingLine = 0 and (FCT_Fleet.CycleMoves = 1', fails: ['loader'] },
   { name: 'a fleet that does not repeat is read', file: Q, find: 'and (FCT_Fleet.CycleMoves = 1 or (select count(*) from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID) >= 2)', to: '', fails: ['loader'] },
-  { name: 'a save without conditional orders is called supported', file: Q, find: "if (!conditional.has('FleetID')) {\n    return { ...NOTHING,", to: "if (!conditional.has('FleetID')) {\n    return { ...NOTHING, supported: true,", fails: ['loader'] },
   { name: 'the flags of the actions are not read', file: Q, find: 'item: row.Item || 0, quantity: row.Quantity > 0, minimum: row.Minimum > 0, transit: row.Transit > 0', to: 'item: 0, quantity: false, minimum: false, transit: false', fails: ['loader', 'key-fields'] },
   { name: 'the standing orders are not counted', file: Q, find: 'rows.forEach((row) => { counts[row.FleetID] = row.Orders })', to: '', fails: ['loader'] },
   { name: 'the templates of every race are read', file: Q, find: "from FCT_OrderTemplate where FCT_OrderTemplate.GameID = :GameID and FCT_OrderTemplate.RaceID = :RaceID', { replacements: { GameID, RaceID } })\n  const [rows]", to: "from FCT_OrderTemplate where FCT_OrderTemplate.GameID = :GameID', { replacements: { GameID, RaceID } })\n  const [rows]", fails: ['loader'] },
@@ -1310,7 +1275,6 @@ const BENIGN = [
   { name: 'the comparison of two conditional sets written the other way round', family: 'condition turned round', file: S, find: 'return left.conditionalKey !== right.conditionalKey', to: 'return right.conditionalKey !== left.conditionalKey' },
   { name: 'the halves of an even number written the other way', family: 'condition turned round', file: S, find: 'floor % 2 === 0 ? floor : floor + 1', to: '(floor % 2 !== 0) ? floor + 1 : floor' },
   { name: 'the empty year written as a function result', family: 'rewrite', file: A, find: 'const NO_YEAR = null', to: 'const NO_YEAR = (() => null)()' },
-  { name: 'the loader\'s required columns listed in another order', family: 'list order', file: Q, find: "const REQUIRED_ORDER_COLUMNS = ['MoveOrderID', 'FleetID', 'MoveOrder', 'MoveActionID', 'StartSystemID', 'DestinationType', 'DestinationID']", to: "const REQUIRED_ORDER_COLUMNS = ['DestinationID', 'DestinationType', 'StartSystemID', 'MoveActionID', 'MoveOrder', 'FleetID', 'MoveOrderID']" },
   { name: 'the check for capacities not in the save written the other way round', family: 'condition turned round', file: S, find: '} else if (figure.holds === null) {', to: '} else if (null === figure.holds) {' },
   { name: 'the limit of an unload written with its terms swapped', family: 'condition turned round', file: S, find: 'limited: QUANTITY_UNLOADS.has(order.MoveActionID) && action.quantity && integer(order.MaxItems) > 0', to: 'limited: integer(order.MaxItems) > 0 && action.quantity && QUANTITY_UNLOADS.has(order.MoveActionID)' },
   { name: 'the sum of the held cargo written the other way round', family: 'condition turned round', file: C, find: '.reduce((total, entry) => total + entry.amount, 0)', to: '.reduce((total, entry) => entry.amount + total, 0)' },
@@ -2624,7 +2588,7 @@ const BROWSER_MUTATIONS = [
   { name: 'a desired route deleted is not deleted', file: 'desireView', find: 'const result = await deleteDesire(this.repository, this.scope, entry)', to: 'const result = { ok: true }', group: 'desires-3', fails: ['desire-deleted', 'desire-count', 'desire-stored'] },
   { name: 'the first desired route is deleted for any', file: 'desireView', find: '@click="remove(item.entry)"', to: '@click="remove(rows[0].entry)"', group: 'desires-5', fails: ['desire-deleted', 'desire-stored'] },
   { name: 'the panel of the desired routes is hidden', file: 'desireView', find: 'elevation="1" data-route-desires>', to: 'elevation="1" v-show="false" data-route-desires>', fails: ['desire-panel', 'desire-created', 'desire-edited', 'desire-reloaded', 'desire-deleted', 'desire-columns', 'desire-name', 'desire-colonies', 'desire-cargo', 'desire-coverage', 'desire-delivered', 'desire-delivered-unit', 'desire-demand', 'desire-demand-unit', 'desire-gap', 'desire-gap-unit', 'desire-count', 'desire-stored'] },
-  { name: 'the panel of the desired routes sits in a hidden ancestor', file: 'page', find: '<route-desires :state="desireState" :read="desireRead" :covers="routeAudit.desires" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />', to: '<div style="display: none"><route-desires :state="desireState" :read="desireRead" :covers="routeAudit.desires" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" /></div>', fails: ['desire-panel', 'desire-created', 'desire-edited', 'desire-reloaded', 'desire-deleted', 'desire-columns', 'desire-name', 'desire-colonies', 'desire-cargo', 'desire-coverage', 'desire-delivered', 'desire-delivered-unit', 'desire-demand', 'desire-demand-unit', 'desire-gap', 'desire-gap-unit', 'desire-count', 'desire-stored'] },
+  { name: 'the panel of the desired routes sits in a hidden ancestor', file: 'page', find: '<route-desires :state="desireState" :read="desireRead" :covers="routeAudit ? routeAudit.desires : []" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" />', to: '<div style="display: none"><route-desires :state="desireState" :read="desireRead" :covers="routeAudit ? routeAudit.desires : []" :repository="desireRepository" :repository-error="desireRepositoryError" :scope="desireScope" :context="desireContext" :choices="desireChoices" :separator="separator" @retry="retryDesires" @changed="desiresChanged" /></div>', fails: ['desire-panel', 'desire-created', 'desire-edited', 'desire-reloaded', 'desire-deleted', 'desire-columns', 'desire-name', 'desire-colonies', 'desire-cargo', 'desire-coverage', 'desire-delivered', 'desire-delivered-unit', 'desire-demand', 'desire-demand-unit', 'desire-gap', 'desire-gap-unit', 'desire-count', 'desire-stored'] },
   { name: 'the actions of a desired route are put in a slot the table does not have', file: 'desireView', find: '<template #[`item.actions`]="{ item }">', to: '<template #[`item.rowActions`]="{ item }">', group: 'desires-1', fails: ['desire-edited', 'desire-reloaded', 'desire-deleted', 'desire-columns'] },
   { name: 'the desired routes kept are not read when the page opens', file: 'desireMixin', find: 'return this.desireRecords && this.desireRecords.desires ? this.desireRecords.desires.readDesires(', to: 'return this.desireRecords && this.desireRecords.desires && this.desireRevision ? this.desireRecords.desires.readDesires(', group: 'desires-2', fails: ['desire-reloaded', 'desire-deleted', 'desire-columns'] },
   { name: 'the desired routes are covered from the saved orders of the read before', file: 'page', find: 'queues: this.loadErrors.routeQueues === null ? this.routeQueues : null,', to: 'queues: this.routeQueues,', fails: ['desire-refreshed'] },

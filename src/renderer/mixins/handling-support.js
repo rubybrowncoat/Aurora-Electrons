@@ -17,7 +17,7 @@ export default {
 
     // What to say about how far the officers were read, { tone, text } or null.
     handlingSupportNote() {
-      return supportNote(this.handlingSupportState, this.officerSupport)
+      return supportNote(this.handlingSupportState)
     },
   },
   methods: {

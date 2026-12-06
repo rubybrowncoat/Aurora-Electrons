@@ -4,9 +4,9 @@
 
   bun scripts/check-mine-bootstrap.js [--no-mutations] [--no-saves]
 
-  The utilities are run on synthetic colonies, freighters and ground formations worked by hand: what a number of mines costs, weighs and needs in workers; the local build of a colony that is fully staffed, understaffed (it cannot receive its full capacity), at an efficiency of 0, fully held by running projects, short of minerals or short of workers once the manned mines stand; the import of mines built at another colony and carried in (the tonnage, the lift of the class, the trips, the freight deficit and the labour deficit of manned and automated mines, no freighter, no route, no builder); and the engineers' route (the commander multiplier, the capacity modifier of a headquarters, the chain of parents at the same colony, the formations aboard ships, the engineers already at the colony) with its unavailable cases (a version the rules are not mapped for, a missing column, a null rating, size, headquarters capacity or commander bonus, a lookup the save does not confirm).
+  The utilities are run on synthetic colonies, freighters and ground formations worked by hand: what a number of mines costs, weighs and needs in workers; the local build of a colony that is fully staffed, understaffed (it cannot receive its full capacity), at an efficiency of 0, fully held by running projects, short of minerals or short of workers once the manned mines stand; the import of mines built at another colony and carried in (the tonnage, the lift of the class, the trips, the freight deficit and the labour deficit of manned and automated mines, no freighter, no route, no builder); and the engineers' route (the commander multiplier, the capacity modifier of a headquarters, the chain of parents at the same colony, the formations aboard ships, the engineers already at the colony) with its unavailable cases (a version the rules are not mapped for, a failed formation read, a null rating, size, headquarters capacity or commander bonus, a lookup the save does not confirm).
 
-  The reads run on a small in-memory database of their own: which installation types the race can build, the colonies' places, stock and cargo handling, the projects, the freighters and troop ships, and the formations with their commanders; the reads that meet a column the save lacks or a null value say unknown, never 0. The page is run as a pseudo instance on rows given as data, with its real load state, and its template is read as text: a pick of a colony starts the panel's reads once, which leave the page shown and out of its loading state while the panel shows their progress or failure, and a source that failed to read inside the sources is offered for a retry that reads them again and recovers its rows, where a column the save lacks is not.
+  The reads run on a small in-memory database of their own: which installation types the race can build, the colonies' places, stock and cargo handling, the projects, the freighters and troop ships, and the formations with their commanders; the reads that meet a null value say unknown, never 0. The page is run as a pseudo instance on rows given as data, with its real load state, and its template is read as text: a pick of a colony starts the panel's reads once, which leave the page shown and out of its loading state while the panel shows their progress or failure, and a source that failed to read inside the sources is offered for a retry that reads them again and recovers its rows.
 
   The fixture save (scripts/lib/fixtures.js, read-only; a save that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, which are compared with raw counts, the engineers' rating at each colony compared with the figure the Production page's modifiers hold, the routes of real colonies, and copies of the save in memory (temporary tables over the read-only save) with a colony short of workers, a null rating, a null commander bonus, a dropped column and an unconfirmed commander bonus lookup. The engineers' route rests on the ground assistance rule, which lists the line the save's schema states, so the checks that plant a fault into that route run on the fixture; a save whose version no rule maps leaves them printed as needs tier b.
 
@@ -637,8 +637,8 @@ const pure = (ctx) => {
 
     return true
   })
-  add('ground-unavailable: a save without the formation columns or the race rate makes the route unavailable and names them', () => {
-    const gap = runGround({ ground: { gaps: ['FCT_GroundUnitClass.ConstructionRating'], formations: [] } })
+  add('ground-unavailable: a failed formation read or an unknown race rate makes the route unavailable and names them', () => {
+    const gap = runGround({ ground: { gaps: ['the ground formations'], formations: [] } })
     const noFactor = runGround({ factor: { ConstructionProduction: null } })
 
     assert.equal(gap.status, 'unavailable')
@@ -782,12 +782,12 @@ const pure = (ctx) => {
 
     return true
   })
-  add('ground-mapped: an unmapped version, a save lacking a formation column or a figure of the colony\'s engineers not known leaves the Production page\'s figure standing (null)', () => {
+  add('ground-mapped: an unmapped version, a failed formation read or a figure of the colony\'s engineers not known leaves the Production page\'s figure standing (null)', () => {
     const ground = { gaps: [], formations: groundFormations() }
 
     assert.equal(mb.withMappedEngineers(MAPPING, ground, '2.6.5', 1), null)
     assert.equal(mb.withMappedEngineers(MAPPING, ground, null, 1), null)
-    assert.equal(mb.withMappedEngineers(MAPPING, { gaps: ['FCT_GroundUnitClass.HQCapacity'], formations: [] }, '3.3.x', 1), null)
+    assert.equal(mb.withMappedEngineers(MAPPING, { gaps: ['the ground formations'], formations: [] }, '3.3.x', 1), null)
     assert.equal(mb.withMappedEngineers(undefined, ground, '3.3.x', 1), null)
     assert.equal(mb.withMappedEngineers(MAPPING, { gaps: [], formations: [form(8, { PopulationID: 1, rating: null })] }, '3.3.x', 1), null)
 
@@ -1166,18 +1166,13 @@ const FIXTURE_ROWS = {
   ],
 }
 
-// An in-memory database with the tables above (those named in `without` as 'Table' or 'Table.Column' left out): `query(sql)` resolves [rows] as the app's database does.
-const fixtureDatabase = (without = [], after = []) => new Promise((resolve, reject) => {
+// An in-memory database with the tables above: `query(sql)` resolves [rows] as the app's database does.
+const fixtureDatabase = (after = []) => new Promise((resolve, reject) => {
   const raw = new sqlite3.Database(':memory:')
-  const columnsOf = (table) => TABLES[table].filter((column) => !without.includes(`${table}.${column}`))
-  const tables = Object.keys(TABLES).filter((table) => !without.includes(table))
-
   raw.serialize(() => {
-    tables.forEach((table) => {
-      raw.run(`create table ${table} (${columnsOf(table).join(', ')})`)
+    Object.entries(TABLES).forEach(([table, columns]) => {
+      raw.run(`create table ${table} (${columns.join(', ')})`)
       ;(FIXTURE_ROWS[table] || []).forEach((row) => {
-        const columns = columnsOf(table)
-
         raw.run(`insert into ${table} (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`, columns.map((column) => row[column] === undefined ? null : row[column]))
       })
     })
@@ -1217,10 +1212,9 @@ const loaders = (ctx) => {
 
     return true
   })
-  add('loaders: the colonies are the race\'s with a body, with their place, cargo handling and stock; a column the save lacks is a null stock', async () => {
+  add('loaders: the colonies are the race\'s with a body, with their place, cargo handling and stock', async () => {
     const db = await fixtureDatabase()
     const colonies = await data.loadBootstrapColonies(db, scope)
-    const bare = await fixtureDatabase(['FCT_Population.Corundium', 'FCT_Population.Duranium', 'FCT_Population.Neutronium', 'FCT_Population.Corbomite', 'FCT_Population.Tritanium', 'FCT_Population.Boronide', 'FCT_Population.Mercassium', 'FCT_Population.Vendarite', 'FCT_Population.Sorium', 'FCT_Population.Uridium', 'FCT_Population.Gallicite'])
 
     assert.deepEqual(colonies.map((colony) => colony.PopName), ['Alpha', 'Beta'])
     assert.deepEqual([colonies[0].Xcor, colonies[0].Ycor, colonies[0].SystemID], [5, 6, 10])
@@ -1230,7 +1224,6 @@ const loaders = (ctx) => {
     assert.equal(colonies[0].stock[10], 2000)
     assert.equal(colonies[0].stock[2], 0)
     assert.equal(colonies[1].stock[10], 0)
-    assert.equal((await data.loadBootstrapColonies(bare, scope))[0].stock, null)
 
     return true
   })
@@ -1254,16 +1247,8 @@ const loaders = (ctx) => {
 
     return true
   })
-  add('loaders: a save without a troop capacity column has no troop lift (unknown, not 0)', async () => {
-    const db = await fixtureDatabase(['FCT_ShipClass.TroopCapacity'])
-    const { troops } = await data.loadBootstrapFreight(db, scope)
-
-    assert.equal(troops, null)
-
-    return true
-  })
   add('loaders: a formation keeps the fraction of its saved tonnage, which decides if a troop bay holds it', async () => {
-    const { formations } = await loadConstructionFormations(await fixtureDatabase(), scope)
+    const formations = await loadConstructionFormations(await fixtureDatabase(), scope)
     const half = { formation: formations.find((formation) => formation.FormationID === 2), bp: 1 }
     const carry = (bay) => m['mine-bootstrap'].carryFormations([half], { classes: [{ TroopCapacity: bay, Ships: 1 }] })
 
@@ -1274,10 +1259,10 @@ const loaders = (ctx) => {
     return true
   })
   add('loaders: a cargo shuttle bay or service installation with a null count, strength or amount leaves the handling unknown (null), and one with no row zero', async () => {
-    const strength = async (after) => (await data.loadBootstrapFreight(await fixtureDatabase([], after), scope)).freighters[0].ShuttleStrength
-    const capacity = async (after) => (await data.loadBootstrapColonies(await fixtureDatabase([], after), scope)).map((colony) => colony.ShuttleCapacity)
+    const strength = async (after) => (await data.loadBootstrapFreight(await fixtureDatabase(after), scope)).freighters[0].ShuttleStrength
+    const capacity = async (after) => (await data.loadBootstrapColonies(await fixtureDatabase(after), scope)).map((colony) => colony.ShuttleCapacity)
     const { runImport, MINE, req } = fixtures(m)
-    const freight = await data.loadBootstrapFreight(await fixtureDatabase([], ['update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 500']), scope)
+    const freight = await data.loadBootstrapFreight(await fixtureDatabase(['update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 500']), scope)
     const route = runImport({ freighters: freight.freighters }, req(MINE, 1))
 
     near(await strength([]), 3)
@@ -1305,7 +1290,7 @@ const loaders = (ctx) => {
   })
   add('loaders: the formations of the race carry their own size (whole), headquarters capacity (the largest), rating (null while a class has none), place and parent', async () => {
     const db = await fixtureDatabase()
-    const { formations } = await loadConstructionFormations(db, scope)
+    const formations = await loadConstructionFormations(db, scope)
     const byId = Object.fromEntries(formations.map((formation) => [formation.FormationID, formation]))
 
     assert.deepEqual(formations.map((formation) => formation.FormationID), [1, 2, 3, 4, 5, 6, 8])
@@ -1323,7 +1308,7 @@ const loaders = (ctx) => {
   })
   add('loaders: a commander counts for a ground formation of its own race only, of a ground type; its Production bonus is 1 with no bonus row and unknown with a null value', async () => {
     const db = await fixtureDatabase()
-    const { formations } = await loadConstructionFormations(db, scope)
+    const formations = await loadConstructionFormations(db, scope)
     const byId = Object.fromEntries(formations.map((formation) => [formation.FormationID, formation]))
 
     assert.deepEqual(byId[1].commander, { bonus: 1.2 })
@@ -1332,28 +1317,6 @@ const loaders = (ctx) => {
     assert.equal(byId[4].commander, null)
     assert.equal(byId[5].commander, null)
     assert.equal(byId[6].commander, null)
-
-    return true
-  })
-  add('loaders: a missing table or column leaves the engineers unavailable, without formation data', async () => {
-    const column = await loadConstructionFormations(await fixtureDatabase(['FCT_GroundUnitClass.ConstructionRating']), scope)
-    const table = await loadConstructionFormations(await fixtureDatabase(['FCT_CommanderBonuses']), scope)
-
-    const { runGround } = fixtures(m)
-
-    for (const ground of [column, table]) {
-      assert.deepEqual(ground.formations, [])
-      assert.equal(runGround({ ground }).status, 'unavailable')
-    }
-
-    return true
-  })
-  add('loaders: a loader reading a save of an unexpected shape reads null for a column it lacks (a missing cost or worker count is unknown)', async () => {
-    const db = await fixtureDatabase(['DIM_PlanetaryInstallation.Workers', 'DIM_PlanetaryInstallation.Cost'])
-    const types = await data.loadMineTypes(db, scope)
-
-    assert.ok(types.length > 0)
-    types.forEach((type) => assert.deepEqual([type.Workers, type.Cost], [null, null]))
 
     return true
   })
@@ -1371,46 +1334,11 @@ const loaders = (ctx) => {
     return true
   })
 
-  add('loaders: a column the save lacks (the fuel capacity, the military engines flag, the size, the jump drive function, the shuttle value or modifier) is read as unknown and no read fails', async () => {
-    const db = await fixtureDatabase(['FCT_ShipClass.FuelCapacity', 'FCT_ShipClass.MilitaryEngines', 'FCT_ShipClass.Size', 'FCT_ShipDesignComponents.SpecialFunction', 'DIM_PlanetaryInstallation.CargoShuttleValue', 'FCT_Race.CargoShuttleLoadModifier'])
-    const sources = await data.loadBootstrapSources(db, scope)
-    const [hauler] = sources.freighters
-
-    assert.deepEqual(sources.problems, [])
-    assert.equal(sources.freighters.length, 1)
-    assert.deepEqual([hauler.FuelCapacity, hauler.MilitaryEngines, hauler.Size, hauler.Drive, hauler.AnyDrive], [null, null, null, null, null])
-    assert.equal(sources.shuttleTechnology, null)
-    sources.colonies.forEach((colony) => assert.equal(colony.ShuttleCapacity, null))
-    assert.equal(sources.types.length, 3)
-
-    return true
-  })
-  add('loaders: a fuel column the save lacks reaches the import as an unavailable route naming it', async () => {
-    const { runImport, MINE, req } = fixtures(m)
-    for (const column of ['EnginePower', 'FuelEfficiency', 'FuelCapacity']) {
-      const sources = await data.loadBootstrapSources(await fixtureDatabase([`FCT_ShipClass.${column}`]), scope)
-      const route = runImport({ freighters: sources.freighters }, req(MINE, 1))
-
-      assert.deepEqual(sources.problems, [], column)
-      assert.equal(sources.freighters[0][column], null, column)
-      assert.equal(route.status, 'unavailable', column)
-    }
-
-    return true
-  })
-  add('loaders: a table the cargo handling or the shuttle technology reads lacking leaves the handling unknown (null), never 0', async () => {
-    const colonies = await data.loadBootstrapColonies(await fixtureDatabase(['FCT_PopulationInstallations']), scope)
-    const bays = await data.loadBootstrapFreight(await fixtureDatabase(['FCT_ClassComponent']), scope)
-
-    colonies.forEach((colony) => assert.deepEqual([colony.ShuttleCapacity, colony.ServiceNames], [null, null]))
-    assert.equal(bays.freighters[0].ShuttleStrength, null)
-    assert.equal(bays.freighters[0].Drive, null)
-
-    return true
-  })
-  add('loaders: a source that fails to read is named in the problems and left empty while the others stand; a read that failed is offered for a retry and a column the save lacks is not', async () => {
-    const jumps = await data.loadBootstrapSources(await fixtureDatabase(['FCT_JumpPoint']), scope)
-    const freight = await data.loadBootstrapSources(await fixtureDatabase(['FCT_ShipClass.CargoCapacity']), scope)
+  add('loaders: a source that fails to read is named in the problems and left empty while the others stand; a read that failed is offered for a retry', async () => {
+    const db = await fixtureDatabase()
+    const failing = (table) => ({ query: (sql) => sql.includes(table) ? Promise.reject(new Error('SQLITE_BUSY')) : db.query(sql) })
+    const jumps = await data.loadBootstrapSources(failing('FCT_JumpPoint'), scope)
+    const freight = await data.loadBootstrapSources(failing('FCT_ShipClass'), scope)
 
     assert.deepEqual(jumps.problems.map((problem) => problem.source), ['jumps'])
     assert.deepEqual(jumps.jumpPoints, [])
@@ -1418,29 +1346,20 @@ const loaders = (ctx) => {
     assert.equal(jumps.colonies.length, 2)
     assert.equal(jumps.freighters.length, 1)
     assert.deepEqual(freight.problems.map((problem) => problem.source), ['freight'])
-    assert.deepEqual([...jumps.problems, ...freight.problems].map((problem) => problem.retry === true), [true, false])
+    assert.deepEqual([...jumps.problems, ...freight.problems].map((problem) => problem.retry === true), [true, true])
     assert.deepEqual(freight.freighters, [])
     assert.equal(freight.types.length, 3)
 
     return true
   })
-  add('loaders: a null flag or a missing flag column does not make a type buildable: it stays listed with what is unknown, and every figure of it is unavailable', async () => {
+  add('loaders: a null flag does not make a type buildable: it stays listed with what is unknown, and every figure of it is unavailable', async () => {
     const mb = m['mine-bootstrap']
     const named = (types, name) => types.find((type) => type.Name === name)
-    const flags = await data.loadMineTypes(await fixtureDatabase([], ['update DIM_PlanetaryInstallation set NoBuild = null where PlanetaryInstallationID = 7', 'update DIM_PlanetaryInstallation set CivilianInstallation = null where PlanetaryInstallationID = 12', 'update DIM_PlanetaryInstallation set RequiredTechID = null where PlanetaryInstallationID = 61']), scope)
-    const noColumn = await data.loadMineTypes(await fixtureDatabase(['DIM_PlanetaryInstallation.NoBuild']), scope)
-    const noTechColumn = await data.loadMineTypes(await fixtureDatabase(['DIM_PlanetaryInstallation.RequiredTechID']), scope)
-    const noTechTable = await data.loadMineTypes(await fixtureDatabase(['FCT_RaceTech']), scope)
+    const flags = await data.loadMineTypes(await fixtureDatabase(['update DIM_PlanetaryInstallation set NoBuild = null where PlanetaryInstallationID = 7', 'update DIM_PlanetaryInstallation set CivilianInstallation = null where PlanetaryInstallationID = 12', 'update DIM_PlanetaryInstallation set RequiredTechID = null where PlanetaryInstallationID = 61']), scope)
 
     assert.ok(['Mine', 'Automated Mine', 'Unknown Recipe Mine'].every((name) => named(flags, name).eligibility.length === 1))
     assert.deepEqual(flags.map((type) => type.Name), ['Automated Mine', 'Mine', 'Unknown Recipe Mine'])
     assert.equal(mb.mineRequirements(named(flags, 'Mine'), 10).bp.status, 'unavailable')
-    assert.ok(noColumn.length >= 3 && noColumn.every((type) => type.eligibility.length > 0))
-    assert.ok(noColumn.some((type) => type.Name === 'Conventional Industry'))
-    assert.ok(noTechColumn.every((type) => type.eligibility.length > 0))
-    assert.deepEqual(named(noTechTable, 'Mine').eligibility, [])
-    assert.ok(named(noTechTable, 'Automated Mine').eligibility.length > 0)
-    assert.ok(named(noTechTable, 'Locked Mine').eligibility.length > 0)
 
     return true
   })
@@ -1530,7 +1449,7 @@ const pageStatements = (ctx) => {
 
     return true
   })
-  add('page: a source that failed to read for a moment (a read that timed out) leaves the read settled with the source named and a Retry offered, and the panel\'s Retry reads the sources again and brings their data back; a column the save lacks offers no Retry', async () => {
+  add('page: a source that failed to read for a moment (a read that timed out) leaves the read settled with the source named and a Retry offered, and the panel\'s Retry reads the sources again and brings their data back', async () => {
     const db = await fixtureDatabase()
     let down = true
     const vm = instantiate(pageOptions, { ...store, database: { query: (sql) => (down ? Promise.reject(new Error('the read timed out')) : db.query(sql)) }, GameID: 1, RaceID: 1, data: { loadErrors: settledInputs() } })
@@ -1551,13 +1470,6 @@ const pageStatements = (ctx) => {
     } finally {
       db.close()
     }
-
-    const lacking = mount({ bootstrapSources: sources({ problems: [{ source: 'freight', text: 'the save lacks the cargo capacity of ship class' }] }) })
-    const updates = []
-
-    lacking.$asyncComputed = { bootstrapSources: { update: () => updates.push('bootstrapSources') }, bootstrapVersion: { update: () => updates.push('bootstrapVersion') } }
-    lacking.retryBootstrapSources()
-    assert.deepEqual([lacking.bootstrapRetryable, updates], [false, []])
 
     return true
   })
@@ -2159,25 +2071,6 @@ const saveStatements = async (ctx, save) => {
 
     return true
   })
-  addGround('save-faults: a dropped rating column makes the engineers\' route unavailable and names the column; the other routes stay', async () => {
-    const reference = await pageOf()
-    const row = await pick(reference)
-
-    assert.ok(row)
-    await database.overlay(['create temp table FCT_GroundUnitClass as select * from main.FCT_GroundUnitClass', 'alter table FCT_GroundUnitClass drop column ConstructionRating'])
-
-    try {
-      const vm = await withTarget(reference, row.PopulationID)
-      const routes = routesOf(vm)
-
-      assert.equal(routes.ground.status, 'unavailable')
-      assert.notEqual(routes.local.status, 'unavailable')
-    } finally {
-      await database.overlay(['drop table temp.FCT_GroundUnitClass'])
-    }
-
-    return true
-  })
   addGround('save-faults: a save that does not state the game rules it was played under (a dropped signature column) makes the engineers\' route unavailable for its version', async () => {
     const reference = await pageOf()
     const row = await pick(reference)
@@ -2234,7 +2127,7 @@ const MUTATIONS = [
   { name: 'an unmapped version taken as mapped', file: U, find: 'if (ruleSupports(\'mineBootstrap.groundAssistance\', version) !== true) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
   { name: 'an unknown version taken as mapped', file: U, find: 'if (ruleSupports(\'mineBootstrap.groundAssistance\', version) !== true) {', replace: 'if (ruleSupports(\'mineBootstrap.groundAssistance\', version) === false) {', fails: ['ground-unavailable'] },
   { name: 'the ground rule kept on the earlier line', file: U, find: 'versions: GROUND_VERSIONS', replace: 'versions: [\'2.7.x\']', fails: ['rules'] },
-  { name: 'a column the save lacks not named', file: U, find: 'if (ground.gaps.length) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
+  { name: 'a failed ground read ignored', file: U, find: 'if (ground.gaps.length) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
   { name: 'a null rating or bonus given a figure', file: U, find: 'if (unknown.length || atTarget.unknown.length) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
   { name: 'the capacity of a headquarters ignored', file: U, find: 'total === null || !isNumber(formation.hq) ? null : total > formation.hq ? 0 : 1', replace: 'total === null || !isNumber(formation.hq) ? null : 1', fails: ['ground-command'] },
   { name: 'the subordinates left out of the tonnage of a headquarters', file: U, find: 'const parts = (children[formation.FormationID] || []).map((child) => treeSize(child, children, seen))', replace: 'const parts = []', fails: ['ground-command'] },
@@ -2260,21 +2153,19 @@ const MUTATIONS = [
   { name: 'another race\'s commander counted', file: G, find: ' and FCT_Commander.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
   { name: 'the headquarters capacity summed, not the largest', file: G, find: 'Math.max(formation.hq, row.HQCapacity)', replace: 'formation.hq + row.HQCapacity', fails: ['loaders'] },
   { name: 'a null rating taken as 0', file: G, find: 'rating === null || formation.rating === null ? null : formation.rating + rating', replace: 'formation.rating + rating', fails: ['loaders'] },
-  { name: 'a missing ground table or column taken as a complete read', file: G, find: 'return { gaps: missing.map(fieldWords), formations: [] }', replace: 'return { gaps: [], formations: [] }', fails: ['loaders'] },
   { name: 'a technology of another race counted', file: D, find: ' and FCT_RaceTech.RaceID = ${RaceID}', replace: '', fails: ['loaders'] },
   { name: 'a civilian installation offered', file: D, find: 'blocks: isSet(row.CivilianInstallation)', replace: 'blocks: false', fails: ['loaders'] },
   { name: 'an installation that cannot be built offered', file: D, find: 'blocks: isSet(row.NoBuild)', replace: 'blocks: false', fails: ['loaders'] },
   { name: 'an installation that does not mine offered', file: D, find: 'where DIM_PlanetaryInstallation.MiningProductionValue > 0 order by', replace: 'where DIM_PlanetaryInstallation.MiningProductionValue >= 0 order by', fails: ['loaders'] },
   { name: 'a recipe with a null mineral given', file: D, find: 'recipe: MINERALS.some((mineral) => row[`Recipe${mineral.id}`] === null || row[`Recipe${mineral.id}`] === undefined) ? null :', replace: 'recipe: false ? null :', fails: ['loaders'] },
-  { name: 'a colony without a body offered', file: D, find: 'inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID ${served', replace: 'left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID ${served', fails: ['loaders'] },
+  { name: 'a colony without a body offered', file: D, find: 'inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID', replace: 'left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID', fails: ['loaders'] },
   { name: 'the stock of every mineral read as the first', file: D, find: 'FCT_Population.${mineral.name} as Stock${mineral.id}', replace: 'FCT_Population.Duranium as Stock${mineral.id}', fails: ['loaders'] },
   { name: 'another race\'s projects counted', file: D, find: 'FCT_IndustrialProjects.PopulationID in (select FCT_Population.PopulationID from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID})', replace: '1 = 1', fails: ['loaders'] },
-  { name: 'the pause flag not read', file: D, find: '${projects.has(\'Pause\') ? \'FCT_IndustrialProjects.Pause\' : \'null\'} as Paused', replace: 'null as Paused', fails: ['loaders'] },
+  { name: 'the pause flag not read', file: D, find: 'FCT_IndustrialProjects.Pause as Paused', replace: 'null as Paused', fails: ['loaders'] },
   { name: 'a class that cannot move counted as a freighter', file: D, find: 'and FCT_ShipClass.MaxSpeed > 1 group by', replace: 'and FCT_ShipClass.MaxSpeed >= 0 group by', fails: ['loaders'] },
   { name: 'a class with no cargo space counted as a freighter', file: D, find: 'and FCT_ShipClass.CargoCapacity > 0 and', replace: 'and FCT_ShipClass.CargoCapacity >= 0 and', fails: ['loaders'] },
   { name: 'the troop lift taken as the largest class', file: G, find: 'lift += item.TroopCapacity * item.Ships', replace: 'lift = Math.max(lift, item.TroopCapacity)', fails: ['loaders'] },
   { name: 'a race with no shuttle technology given one', file: D, find: 'row && row.CargoShuttleLoadModifier > 0 ? row.CargoShuttleLoadModifier : null', replace: 'row ? row.CargoShuttleLoadModifier : null', fails: ['loaders'] },
-  { name: 'a ground read of a save without a troop column given a lift', file: G, find: 'return null\n  }\n\n  const [classes]', replace: 'return { lift: 0, ships: 0, classes: [] }\n  }\n\n  const [classes]', fails: ['loaders'] },
   { name: 'every read made before a colony is picked', file: P, find: 'if (!this.bootstrapPicked || !this.database || !this.GameID || !this.RaceID) {\n          return NO_BOOTSTRAP_SOURCES', replace: 'if (!this.database || !this.GameID || !this.RaceID) {\n          return NO_BOOTSTRAP_SOURCES', fails: ['page'] },
   { name: 'the formula version read before a colony is picked', file: P, find: 'if (!this.bootstrapPicked || !this.database) {\n          return null', replace: 'if (!this.database) {\n          return null', fails: ['page'] },
   { name: 'the reads made again for every colony picked', file: P, find: 'if (!this.bootstrapPicked || !this.database || !this.GameID || !this.RaceID) {', replace: 'if (!this.bootstrapColonyId || !this.database || !this.GameID || !this.RaceID) {', fails: ['page'] },
@@ -2284,7 +2175,6 @@ const MUTATIONS = [
   { name: 'the panel\'s reads in flight not shown as loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, keys)', replace: 'loading: false', fails: ['page'] },
   { name: 'the panel\'s Retry reading again every optional read', file: P, find: 'BOOTSTRAP_INPUTS.filter((key) =>', replace: 'OPTIONAL_INPUTS.filter((key) =>', fails: ['page'] },
   { name: 'the panel\'s Retry leaving the sources with a source that failed to read as they are', file: P, find: ' || (key === \'bootstrapSources\' && this.bootstrapRetryable)', replace: '', fails: ['page'] },
-  { name: 'a column the save lacks offered for a retry', file: P, find: 'return this.bootstrapSources.problems.some((problem) => problem.retry)', replace: 'return this.bootstrapSources.problems.length > 0', fails: ['page'] },
   { name: 'a source that failed to read not offered for a retry', file: D, find: 'problems.push({ source, retry: true, text:', replace: 'problems.push({ source, text:', fails: ['loaders', 'page'] },
   { name: 'the line of the sources not read without its Retry', file: P, find: ' @click="retryBootstrapSources"', replace: '', fails: ['template'] },
   { name: 'the panel\'s progress not shown', file: P, find: ':error="bootstrapState.error" :loading="bootstrapState.loading"', replace: ':error="bootstrapState.error"', fails: ['template'] },
@@ -2335,16 +2225,10 @@ const MUTATIONS = [
   { name: 'the freight figure not a result', file: U, find: 'results.freight = derived(rule, lifted ? lifted.trips : null,', replace: 'results.freightText = derived(rule, lifted ? lifted.trips : null,', fails: ['results'] },
   { name: 'the troop capacity result with no figure', file: U, find: 'troop: derived(rule, troopNeeded,', replace: 'troop: derived(rule, null,', fails: ['results'] },
   { name: 'the shortage at the colony given no result', file: U, find: 'existingNow: derived(rule, labour.existingNow,', replace: 'existingNow: derived(rule, null,', fails: ['results'] },
-  { name: 'a column of the classes read whether the save has it or not', file: D, find: 'const optional = selectedColumns(\'FCT_ShipClass\', shipClass, [\'ColonistCapacity\', \'Size\', \'EnginePower\', \'FuelEfficiency\', \'FuelCapacity\', \'MilitaryEngines\'])', replace: 'const optional = [\'ColonistCapacity\', \'Size\', \'EnginePower\', \'FuelEfficiency\', \'FuelCapacity\', \'MilitaryEngines\'].map((name) => `FCT_ShipClass.${name} as ${name}`).join(\', \')', fails: ['loaders'] },
-  { name: 'the cargo handling read whether the save has it or not', file: D, find: 'const served = hasAll(installation, [\'PlanetaryInstallationID\', \'Name\', \'CargoShuttleValue\']) && hasAll(built, [\'GameID\', \'PopID\', \'PlanetaryInstallationID\', \'Amount\'])', replace: 'const served = true', fails: ['loaders'] },
-  { name: 'the shuttle technology read whether the save has it or not', file: D, find: 'if (![\'RaceID\', \'CargoShuttleLoadModifier\'].every((name) => race.has(name))) {', replace: 'if (false) {', fails: ['loaders'] },
-  { name: 'the jump drives read whether the save has the function or not', file: D, find: 'const drives = bays && designComponent.has(\'SpecialFunction\')', replace: 'const drives = bays', fails: ['loaders'] },
   { name: 'a read that fails failing every read', file: D, find: '      return fallback', replace: '      throw error', fails: ['loaders'] },
-  { name: 'the classes the save cannot list not reported', file: D, find: 'if (freight.gaps.length) {', replace: 'if (false) {', fails: ['loaders'] },
   { name: 'a null flag taken as not set', file: D, find: 'const isSet = (value) => (value === null || value === undefined ? null : Number(value) !== 0)', replace: 'const isSet = (value) => (value === null || value === undefined ? false : Number(value) !== 0)', fails: ['loaders'] },
   { name: 'what the save does not say about a type not recorded', file: D, find: 'eligibility: verdicts.filter((verdict) => verdict.blocks === null).map(', replace: 'eligibility: [].map(', fails: ['loaders'] },
   { name: 'a null required technology taken as none', file: D, find: 'RequiredTechID is null then null when', replace: 'RequiredTechID is null then 1 when', fails: ['loaders'] },
-  { name: 'a save without the technology table taken as having no technology', file: D, find: ': \'else null\'} end', replace: ': \'else 0\'} end', fails: ['loaders'] },
   { name: 'a technology the race lacks offered', file: D, find: ': Number(row.Researched) === 0 }', replace: ': false }', fails: ['loaders'] },
   { name: 'the page\'s number format not used for figures', file: U, find: 'figure: (value, decimals = 0) => format(value, decimals),', replace: 'figure: (value, decimals = 0) => plainNumber(value, decimals),', fails: ['text'] },
   { name: 'the page\'s number format not used for tonnes', file: U, find: 'tonnes: (value) => `${format(value, 0)} t`,', replace: 'tonnes: (value) => `${plainNumber(value, 0)} t`,', fails: ['text'] },

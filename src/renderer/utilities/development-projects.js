@@ -3,15 +3,7 @@
 import { MINERALS } from './minerals'
 import { DEVELOPMENT_ITEMS, PRODUCTION_TYPE, loadedProject } from './production-types'
 
-export const NO_DEVELOPMENT_ITEMS = Object.freeze({ items: Object.freeze({}), unread: Object.freeze([]) })
-
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-const hasAll = (columns, names) => names.every((name) => columns.has(name))
+export const NO_DEVELOPMENT_ITEMS = Object.freeze({})
 
 const numberOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
@@ -22,27 +14,17 @@ const ORDNANCE_SQL = ({ GameID, RaceID }) => `select FCT_IndustrialProjects.Proj
 
 const GROUND_UNIT_SQL = ({ GameID, RaceID }) => `select FCT_IndustrialProjects.ProjectID as ID, FCT_IndustrialProjects.ProductionID as ItemID, FCT_GroundUnitClass.ClassName as ItemName, FCT_TechSystem.DevelopCost as DevelopCost from FCT_IndustrialProjects left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_IndustrialProjects.ProductionID and FCT_GroundUnitClass.GameID = FCT_IndustrialProjects.GameID left join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_GroundUnitClass.TechSystemID and FCT_TechSystem.GameID = FCT_IndustrialProjects.GameID where FCT_IndustrialProjects.GameID = ${GameID} and FCT_IndustrialProjects.RaceID = ${RaceID} and FCT_IndustrialProjects.ProductionType = ${PRODUCTION_TYPE.GROUND_UNIT_PROJECTS} and ${loadedProject()}`
 
-// Each kind: its production type, the table of its item and the columns the query needs of it, and the query.
 const KINDS = [
-  { type: PRODUCTION_TYPE.ENGINEERING_PROJECTS, table: 'FCT_ShipDesignComponents', columns: ['GameID', 'SDComponentID', 'Name'], sql: ENGINEERING_SQL },
-  { type: PRODUCTION_TYPE.ORDNANCE_PROJECTS, table: 'FCT_MissileType', columns: ['GameID', 'MissileID', 'Name'], sql: ORDNANCE_SQL },
-  { type: PRODUCTION_TYPE.GROUND_UNIT_PROJECTS, table: 'FCT_GroundUnitClass', columns: ['GameID', 'GroundUnitClassID', 'ClassName', 'TechSystemID'], sql: GROUND_UNIT_SQL },
+  { type: PRODUCTION_TYPE.ENGINEERING_PROJECTS, sql: ENGINEERING_SQL },
+  { type: PRODUCTION_TYPE.ORDNANCE_PROJECTS, sql: ORDNANCE_SQL },
+  { type: PRODUCTION_TYPE.GROUND_UNIT_PROJECTS, sql: GROUND_UNIT_SQL },
 ]
 
-// The race's development projects with their items: `items` is { [projectId]: { type, itemId, name, developCost } }, each of name and developCost null where the save does not hold the item or its tech; `unread` lists the production types whose tables or columns the save lacks, whose projects have no entry.
+// Development items by project ID; an unresolved item or tech leaves its name or cost unknown.
 export const loadDevelopmentItems = async (database, { GameID, RaceID }) => {
-  const [projects, techs, race, colony, species, wealth, ...tables] = await Promise.all([columnsOf(database, 'FCT_IndustrialProjects'), columnsOf(database, 'FCT_TechSystem'), columnsOf(database, 'FCT_Race'), columnsOf(database, 'FCT_Population'), columnsOf(database, 'FCT_Species'), columnsOf(database, 'DIM_WealthUse'), ...KINDS.map((kind) => columnsOf(database, kind.table))])
   const items = {}
-  const unread = []
-  const shared = hasAll(projects, ['ProjectID', 'GameID', 'RaceID', 'PopulationID', 'ProductionType', 'ProductionID', 'SpeciesID', 'WealthUse']) && hasAll(techs, ['TechSystemID', 'GameID', 'DevelopCost']) && hasAll(race, ['RaceID', 'GameID']) && hasAll(colony, ['PopulationID', 'GameID']) && hasAll(species, ['SpeciesID', 'GameID']) && hasAll(wealth, ['WealthUseID'])
 
-  for (const [index, kind] of KINDS.entries()) {
-    if (!shared || !hasAll(tables[index], kind.columns)) {
-      unread.push(kind.type)
-
-      continue
-    }
-
+  for (const kind of KINDS) {
     const [rows] = await database.query(kind.sql({ GameID, RaceID }))
 
     rows.forEach((row) => {
@@ -50,7 +32,7 @@ export const loadDevelopmentItems = async (database, { GameID, RaceID }) => {
     })
   }
 
-  return { items, unread }
+  return items
 }
 
 // The stored cost of a development project is twice the item's development cost; a stored cost that is not is stated as stored, with the development cost beside it, and never called twice.

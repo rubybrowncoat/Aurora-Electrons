@@ -7,7 +7,6 @@
 
 import { systemBodyName } from './aurora'
 import { floor, fromDouble, fromString, multiply, subtract, toNumber } from './decimal'
-import { columnsOf, gaps } from './mine-bootstrap-data'
 import { ofRule, registerRule, unavailable } from './provenance'
 
 const VERSIONS = ['3.3.x']
@@ -63,35 +62,11 @@ registerRule({
   note: 'The artifacts held over the artifacts studied a year, at today\'s formations, commanders and construct.',
 })
 
-// The columns the colony read needs; a save that lacks one has no xenoarchaeology research ledger, and the read says which.
-const COLUMNS = {
-  FCT_Population: ['PopulationID', 'PopName', 'RaceID', 'GameID', 'SystemID', 'SystemBodyID', 'AlienArtifacts', 'AccruedArtifactPoints', 'AccruedConstructPoints', 'ConstructPriority'],
-  FCT_SystemBody: ['SystemBodyID', 'StarID', 'BodyClass', 'PlanetNumber', 'OrbitNumber', 'RadiationLevel'],
-  FCT_Star: ['StarID', 'ComponentNumber'],
-  FCT_SystemBodyName: ['SystemBodyID', 'RaceID', 'Name'],
-  FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'GameID', 'Name'],
-  FCT_AncientConstruct: ['SystemBodyID', 'GameID', 'Active', 'ResearchField', 'ResearchBonus'],
-  DIM_ResearchField: ['ResearchFieldID', 'FieldName'],
-  FCT_Race: ['RaceID', 'GameID', 'Research'],
-  FCT_Game: ['GameID', 'ResearchSpeed'],
-  FCT_GroundUnitFormation: ['PopulationID', 'GameID', 'RaceID'],
-}
-
-// The colonies of the race that hold artifacts, research points accrued from artifacts or a construct, a construct on their body or a ground formation, one row each: { supported: true, rows } or { supported: false, missing }. A row holds the colony and its body, the artifact columns, the construct (null columns when there is none), the body's radiation and the race's research rate and the game's research speed. The artifact reserve and the ruin level the game keeps on a body are hidden from the race and are not read.
+// The colonies of the race that hold artifacts, research points accrued from artifacts or a construct, a construct on their body or a ground formation, one row each. A row holds the colony and its body, the artifact columns, the construct (null columns when there is none), the body's radiation and the race's research rate and the game's research speed. The artifact reserve and the ruin level the game keeps on a body are hidden from the race and are not read.
 export const loadXenoColonies = async (database, { GameID, RaceID }) => {
-  const missing = []
-
-  for (const [table, wanted] of Object.entries(COLUMNS)) {
-    missing.push(...gaps(table, await columnsOf(database, table), wanted))
-  }
-
-  if (missing.length) {
-    return { supported: false, missing }
-  }
-
   const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemBodyID, FCT_Population.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, FCT_Population.AlienArtifacts, FCT_Population.AccruedArtifactPoints, FCT_Population.AccruedConstructPoints, FCT_Population.ConstructPriority, FCT_SystemBody.RadiationLevel, FCT_AncientConstruct.SystemBodyID as ConstructBodyID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField, DIM_ResearchField.FieldName, FCT_AncientConstruct.ResearchBonus, FCT_Race.Research, FCT_Game.ResearchSpeed from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} left join FCT_AncientConstruct on FCT_AncientConstruct.SystemBodyID = FCT_Population.SystemBodyID and FCT_AncientConstruct.GameID = ${GameID} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_AncientConstruct.ResearchField left join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID and FCT_Race.GameID = ${GameID} left join FCT_Game on FCT_Game.GameID = ${GameID} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_Population.AlienArtifacts > 0 or FCT_Population.AccruedArtifactPoints > 0 or FCT_Population.AccruedConstructPoints > 0 or FCT_AncientConstruct.SystemBodyID is not null or FCT_Population.PopulationID in (select FCT_GroundUnitFormation.PopulationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID})) order by FCT_Population.PopulationID`)
 
-  return { supported: true, rows }
+  return rows
 }
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)

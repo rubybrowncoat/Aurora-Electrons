@@ -49,6 +49,18 @@ const personal = (key, map, id, noun, scale = (value) => value) => {
   return known(key, scale(map[id]), `${noun}'s bonus ${multiplier(map[id])}`)
 }
 
+const adminFactor = (ship, endpoint, support) => {
+  if (!endpoint || !Number.isFinite(endpoint.systemId)) {
+    return unknown('admin', 'the system where the ship loads is not known')
+  } else if (ship.NavalAdminCommandID === undefined) {
+    return unknown('admin', 'the fleet\'s command is not read')
+  }
+
+  const chain = fleetCommandChain(support.admins || {}, endpoint.systemId, ship.NavalAdminCommandID)
+
+  return chain.bonus === null ? unknown('admin', chain.unknown) : chain.bonus === 1 ? none('admin', 'no command in range with a Logistics bonus') : known('admin', chain.bonus, `the chain's bonus ${multiplier(chain.bonus)}`)
+}
+
 // The four officer factors one ship earns at one stop, each { key, label, state: 'applies' | 'none' | 'unknown', value (1 unless it applies), text }. `ship`: { ShipID, NavalAdminCommandID }; `endpoint`: { populationId, systemId } as `colonyEndpoint` gives them (a place with no colony has no governor or sector); `support`: what the loader read, `CLASS_ONLY` for a class plan, or null when nothing was read (every factor is then unknown, never 1).
 export const officerFactors = (ship, endpoint, support) => {
   if (support === CLASS_ONLY) {
@@ -57,25 +69,13 @@ export const officerFactors = (ship, endpoint, support) => {
     return OFFICER_KEYS.map((key) => unknown(key, 'the Logistics bonuses are not read'))
   }
 
-  const gap = (key) => (support.gaps && support.gaps[key]) || null
-  const given = (key, build) => (gap(key) ? unknown(key, gap(key)) : build())
   const colony = endpoint && Number.isFinite(endpoint.populationId)
 
   return [
-    given('commander', () => personal('commander', support.commanders, ship.ShipID, 'commander')),
-    given('admin', () => {
-      if (!endpoint || !Number.isFinite(endpoint.systemId)) {
-        return unknown('admin', 'the system where the ship loads is not known')
-      } else if (ship.NavalAdminCommandID === undefined) {
-        return unknown('admin', 'the fleet\'s command is not read')
-      }
-
-      const chain = fleetCommandChain(support.admins || {}, endpoint.systemId, ship.NavalAdminCommandID)
-
-      return chain.bonus === null ? unknown('admin', chain.unknown) : chain.bonus === 1 ? none('admin', 'no command in range with a Logistics bonus') : known('admin', chain.bonus, `the chain's bonus ${multiplier(chain.bonus)}`)
-    }),
-    colony ? given('governor', () => personal('governor', support.governors, endpoint.populationId, 'governor')) : none('governor', 'the stop has no colony'),
-    colony ? given('sector', () => (Number.isFinite(endpoint.systemId) ? personal('sector', support.sectors, endpoint.systemId, 'sector commander', (value) => 1 + (value - 1) * SECTOR_SHARE) : unknown('sector', 'the system where the ship loads is not known'))) : none('sector', 'the stop has no colony'),
+    personal('commander', support.commanders, ship.ShipID, 'commander'),
+    adminFactor(ship, endpoint, support),
+    colony ? personal('governor', support.governors, endpoint.populationId, 'governor') : none('governor', 'the stop has no colony'),
+    colony ? (Number.isFinite(endpoint.systemId) ? personal('sector', support.sectors, endpoint.systemId, 'sector commander', (value) => 1 + (value - 1) * SECTOR_SHARE) : unknown('sector', 'the system where the ship loads is not known')) : none('sector', 'the stop has no colony'),
   ]
 }
 
@@ -116,15 +116,13 @@ export const OFFICERS = OFFICER_KEYS.map((key) => ({ key, label: LABELS[key] }))
 // A factor as a table cell: its multiplier where it applies, a dash where the officer has no bonus, the word where the save cannot say.
 export const factorCell = (factor) => (factor.state === 'applies' ? multiplier(factor.value) : factor.state === 'none' ? '—' : 'Unknown')
 
-// What the page says about how far the officers' bonuses were read, as { tone, text } or null when all were read: `state` is { loading, failed, error } (the optional read's own state) and `support` what the loader returned. A bonus that was not read counts as 1, so the loading times err long.
-export const supportNote = (state, support) => {
+// What the page says about how far the officers' bonuses were read, as { tone, text } or null when all were read: `state` is { loading, failed, error } (the optional read's own state). A bonus that was not read counts as 1, so the loading times err long.
+export const supportNote = (state) => {
   if (state.loading) {
     return { tone: 'text--secondary', text: 'The officers\' Logistics bonuses are being read. Until they are in, each counts as 1 and the loading times err long.' }
   } else if (state.failed) {
     return { tone: 'warning--text', text: `The officers' Logistics bonuses could not be read${state.error ? ` (${state.error})` : ''}. Each counts as 1, so the loading times err long.` }
   }
 
-  const lacking = OFFICER_KEYS.filter((key) => support && support.gaps && support.gaps[key])
-
-  return lacking.length ? { tone: 'warning--text', text: `Not read from the save: ${lacking.map((key) => `${LABELS[key].toLowerCase()} (${support.gaps[key]})`).join('; ')}. Each counts as 1, so the loading times err long.` } : null
+  return null
 }

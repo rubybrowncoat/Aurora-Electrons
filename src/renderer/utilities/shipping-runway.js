@@ -172,27 +172,18 @@ const raceKindOf = (stored) => {
   return null
 }
 
-const RACE_COLUMNS = ['ShippingLineTax', 'NPR']
-
-// The race's shipping-line tax rate and kind as the save stores them: { rate, missing, npr }. `rate` is null (and `missing` names why) for a save without the column, without the race or with no value stored; `npr` is null for a save without the column, without the race or with no value stored. Never a default.
+// The race's shipping-line tax rate and kind as the save stores them: { rate, missing, npr }. `rate` is null (and `missing` names why) for a missing race or a stored NULL; `npr` is null for a missing race or a stored NULL. Never a default.
 export const loadShippingTax = async (database, { GameID, RaceID }) => {
-  const [columns] = await database.query('select name from pragma_table_info(\'FCT_Race\')')
-  const stored = RACE_COLUMNS.filter((name) => columns.some((column) => column.name === name))
-
-  if (!stored.length) {
-    return { rate: null, missing: 'the race\'s shipping line tax', npr: null }
-  }
-
-  const [rows] = await database.query(`select ${stored.join(', ')} from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`)
+  const [rows] = await database.query(`select ShippingLineTax, NPR from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`)
 
   if (!rows.length) {
     return { rate: null, missing: 'the race', npr: null }
   }
 
   const { ShippingLineTax: rate, NPR: kind } = rows[0]
-  const tax = !stored.includes('ShippingLineTax') ? { rate: null, missing: 'the race\'s shipping line tax' } : rate === null || rate === undefined ? { rate: null, missing: 'a stored shipping line tax of the race' } : { rate: Number(rate), missing: '' }
+  const tax = rate === null || rate === undefined ? { rate: null, missing: 'a stored shipping line tax of the race' } : { rate: Number(rate), missing: '' }
 
-  return { ...tax, npr: stored.includes('NPR') ? raceKindOf(kind) : null }
+  return { ...tax, npr: raceKindOf(kind) }
 }
 
 // The tax rate set now as a result; unavailable while the read is not in or has no value (`tax` is the object of `loadShippingTax`).

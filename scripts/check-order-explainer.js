@@ -19,7 +19,7 @@ const fleet = { FleetID: 1, Speed: 24, SystemID: 3, GameTime: 25920000, IgnoreSt
 const ship = { FleetID: 1, ShipID: 10, MaintenanceState: 0, MothershipID: 0, Fuel: 10, FuelCapacity: 100, CurrentMaintSupplies: 10, MaintSupplies: 100, PlannedDeployment: 9, LastShoreLeave: 2592000 }
 const rule = (Priority, ConditionID, ConditionalOrderID = 33) => ({ Priority, ConditionID, ConditionalOrderID, CreateFWP: 0 })
 const action = { Conditional: 1, Standing: 1, NPROnly: 0, Description: 'LG: Refuel at Colony' }
-const policy = (rows, extra = {}) => ({ shape: 'rules', fleets: new Map([[1, fleet]]), conditions: labels, orders: new Map([[33, action], [5, { Conditional: 0, Standing: 1, Description: 'SV: Survey Location' }]]), conditionals: new Map([[1, rows]]), standing: new Map([[1, [{ StandingOrderID: 5, Priority: 4 }]]]), ...extra })
+const policy = (rows, extra = {}) => ({ fleets: new Map([[1, fleet]]), conditions: labels, orders: new Map([[33, action], [5, { Conditional: 0, Standing: 1, Description: 'SV: Survey Location' }]]), conditionals: new Map([[1, rows]]), standing: new Map([[1, [{ StandingOrderID: 5, Priority: 4 }]]]), ...extra })
 const decide = (rows, opts = {}, extra = {}) => decodeOrderPolicy(policy(rows, extra), 1, { ships: [ship], yards: new Set(), queueLength: 0, ...opts })
 const state = (id, opts = {}) => decide([rule(1, id)], opts).conditional[0].state
 const sqlAdapter = (db) => ({ query: async (sql, { replacements = {} } = {}) => [db.query(sql).all(Object.fromEntries(Object.entries(replacements).filter(([name]) => sql.includes(`:${name}`)).map(([name, value]) => [`:${name}`, value])))] })
@@ -120,9 +120,6 @@ const run = async () => {
       const contacts = await loadOrderContacts(db, scope)
       assert.deepEqual(contacts.map((row) => [row.ContactID, row.ContactStatus]).sort((a, b) => a[0] - b[0]), [[10, 1], [40, null]])
       assert.deepEqual([...await loadOrderYards(db, scope)], [10])
-      assert.equal((await loadOrderPolicy(db, scope)).shape, 'unavailable')
-      raw.exec('create table FCT_Fleet (GameID, RaceID, FleetID, ConditionOne); create table FCT_FleetStandingOrder (GameID, FleetID, Priority, StandingOrderID)')
-      assert.equal((await loadOrderPolicy(db, scope)).shape, 'unavailable', 'one rule table is not a legacy slot save')
     } finally { raw.close() }
   })
   await fixture('AuroraDB_260_1.db', 'fleet 460123: three true alternatives but only priority one ends the scan', async (db) => {
@@ -131,13 +128,6 @@ const run = async () => {
     const v = decodeOrderPolicy(saved, scope.FleetID, { ships, contacts, yards, queueLength: 1 })
     assert.deepEqual(v.conditional.map((r) => [r.Priority, r.ConditionalOrderID, r.state, r.path]), [[1, 33, 'true', 'ends-scan'], [2, 51, 'true', 'not-reached'], [4, 43, 'true', 'not-reached']])
     assert.equal(v.firstTrue.Priority, 1)
-  })
-  await fixture('AuroraDB_OfflineElminster.db', 'older slot pair retains its own removed hub action, without precedence', async (db) => {
-    const scope = { GameID: 43, RaceID: 259, FleetID: 22823 }
-    const v = decodeOrderPolicy(await loadOrderPolicy(db, scope), scope.FleetID)
-    assert.equal(v.shape, 'legacy')
-    assert.equal(v.slots.find((slot) => slot.hub && slot.orderId === 40).conditionId, 12)
-    assert.equal(v.firstTrue, undefined)
   })
   console.log(`${passed} of ${total} checks passed`)
   process.exitCode = passed === total ? 0 : 1

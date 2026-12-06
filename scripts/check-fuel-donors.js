@@ -332,10 +332,10 @@ const SQL_EXPECTED = {
   117: { TransferSystems: 0, UndamagedTransfer: 0, Harvester: 1 },
 }
 
-// A constructed save with the tables the loader reads; `without` drops a class column a damaged save lacks, `fuelless` leaves the fuel aboard of every ship unstated, `undesignated` makes no class a tanker.
-const constructedSave = async ({ without = null, fuelless = false, undesignated = false } = {}) => {
+// A constructed save with the tables the loader reads; `fuelless` leaves the fuel aboard of every ship unstated, `undesignated` makes no class a tanker.
+const constructedSave = async ({ fuelless = false, undesignated = false } = {}) => {
   const raw = await open(':memory:')
-  const classColumns = ['ShipClassID integer', 'ClassName text', 'GameID integer', 'RaceID integer', 'FuelTanker integer', 'RefuellingRate integer', 'MinimumFuel real', 'FuelCapacity real', 'EnginePower real', 'Harvesters integer', 'Size real'].filter((column) => !without || column.split(' ')[0] !== without)
+  const classColumns = ['ShipClassID integer', 'ClassName text', 'GameID integer', 'RaceID integer', 'FuelTanker integer', 'RefuellingRate integer', 'MinimumFuel real', 'FuelCapacity real', 'EnginePower real', 'Harvesters integer', 'Size real']
 
   await run(raw, `create table FCT_ShipClass (${classColumns.join(', ')})`)
   await run(raw, 'create table FCT_Ship (ShipID integer, ShipName text, FleetID integer, ShipClassID integer, GameID integer, RaceID integer, ShippingLineID integer, Fuel real)')
@@ -350,7 +350,7 @@ const constructedSave = async ({ without = null, fuelless = false, undesignated 
 
   for (const [id, name, tanker, rate, minimum, capacity, engines, harvesters, components] of SQL_CLASSES) {
     const values = { ShipClassID: id, ClassName: `'${name}'`, GameID: 1, RaceID: 1, FuelTanker: undesignated ? 0 : tanker, RefuellingRate: rate, MinimumFuel: minimum, FuelCapacity: capacity, EnginePower: engines, Harvesters: harvesters, Size: 10 }
-    const names = Object.keys(values).filter((column) => column !== without)
+    const names = Object.keys(values)
 
     await run(raw, `insert into FCT_ShipClass (${names.join(', ')}) values (${names.map((column) => values[column]).join(', ')})`)
 
@@ -446,21 +446,7 @@ const sqlChecks = {
   },
 }
 
-const columnChecks = {
-  id: 'columns',
-  name: 'a save without a class column reads the column as not known and never as 0',
-  run: async ({ mod }) => {
-    const old = await loadedFrom(mod, { without: 'MinimumFuel' })
-    const unread = old.find((row) => row.ShipID === 101)
-
-    assert.equal(unread.MinimumFuel, null, 'a class minimum the save lacks is not known')
-    assert.equal(mod.fuelDonor(unread).permission, 'unknown', 'a ship whose minimum is not in the save is not decided')
-    assert.equal(mod.fuelDonor(unread).eligibleSurplus, null, 'and offers no figure')
-    assert.equal(mod.fuelDonor(unread).stored, 500, 'the fuel it holds is still read')
-  },
-}
-
-const PURE_CHECKS = [gateChecks, recipientChecks, figureChecks, reasonChecks, reportChecks, sqlChecks, columnChecks]
+const PURE_CHECKS = [gateChecks, recipientChecks, figureChecks, reasonChecks, reportChecks, sqlChecks]
 
 /* eslint-disable no-template-curly-in-string */
 const PURE_FAULTS = [
@@ -477,11 +463,10 @@ const PURE_FAULTS = [
   { name: 'the stored total counts only the tankers that have a surplus', change: swap('const stored = columnTotal(\'logistics.fuelStock\', counted, ', 'const stored = columnTotal(\'logistics.fuelStock\', counted.filter((row) => row.donor.eligibleSurplus > 0), '), fails: ['report'] },
   { name: 'the damage read ignores the damage rows', change: swap('coalesce((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0)', '0'), fails: ['sql'] },
   { name: 'the transfer system is read as another component type', change: swap('const TRANSFER_FUEL = 61', 'const TRANSFER_FUEL = 60'), fails: ['sql'] },
-  { name: 'a class column the save lacks is read as 0', change: swap('(hasClass(name) ? `FCT_ShipClass.${name}` : \'null\')', '(hasClass(name) ? `FCT_ShipClass.${name}` : \'0\')'), fails: ['columns'] },
   { name: 'the surplus of a blocked ship is drawn as 0 litres', change: swap(/donor\.permission === 'blocked' && donor\.gate !== 'litres' \? '(?:\\.|[^'\\])*' : /, ''), fails: ['reasons'] },
   { name: 'a blocked ship has no reason', change: swap('reason: donor.reason ? REASONS[donor.reason] : null,', 'reason: null,'), fails: ['reasons'] },
   { name: 'a low rate names no recipient limit', change: swap('recipientLimit: isLowRate(ship.RefuellingRate) ? LOW_RATE_RECIPIENT_HS : null,', 'recipientLimit: null,'), fails: ['recipient'] },
-  { name: 'the loader leaves out the ships of a class with no tanks', change: swap('FCT_Ship.ShippingLineID = 0 and (${ofClass(\'FuelTanker\')}', 'FCT_Ship.ShippingLineID = 0 and ${ofClass(\'FuelCapacity\')} > 0 and (${ofClass(\'FuelTanker\')}'), fails: ['sql'] },
+  { name: 'the loader leaves out the ships of a class with no tanks', change: swap('FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.FuelTanker', 'FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.FuelCapacity > 0 and (FCT_ShipClass.FuelTanker'), fails: ['sql'] },
   { name: 'the sort value of a report row reads an unknown surplus as 0', change: swap('eligibleSurplus: donor.eligibleSurplus, role', 'eligibleSurplus: donor.eligibleSurplus === null ? 0 : donor.eligibleSurplus, role'), fails: ['report'] },
   { name: 'a player reserve of 0 litres is taken for no reserve in the donor result', change: swap('isNumber(playerReserve) && playerReserve >= 0 ? playerReserve : null', 'isNumber(playerReserve) && playerReserve > 0 ? playerReserve : null'), fails: ['report'] },
   { name: 'the stored total of tankers that state no fuel is 0', change: swap(/const stored = (columnTotal\([^\r\n]*\))/, (_match, call) => `const total = ${call}; const stored = { ...total, value: total.value === null ? 0 : total.value }`), fails: ['sql'] },

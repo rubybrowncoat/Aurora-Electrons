@@ -112,7 +112,16 @@ export const actions = {
     return run(context, { force: false })
   },
   // Check the copy now open again, after a failed check or to see a save altered since. Runs on the current generation, whatever the earlier check was on.
-  retry (context) {
-    return run(context, { force: true })
+  async retry (context) {
+    const { dispatch, getters, rootState } = context
+    const { database } = rootState
+    const refused = getters.refused
+    const result = await run(context, { force: true })
+
+    if (refused && rootState.database === database && result?.status === 'accepted' && getters.line === result) {
+      await dispatch('empires/load', null, { root: true })
+    }
+
+    return result
   },
 }

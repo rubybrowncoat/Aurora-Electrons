@@ -54,8 +54,7 @@
                 </span>
               </template>
               <template #[`item.taskCount`]="{ item }">
-                <span v-if="item.taskCount === null" class="text-no-wrap">—<provenance-mark :result="item.taskGap" /></span>
-                <span v-else-if="!item.taskCount" class="text--secondary">None</span>
+                <span v-if="!item.taskCount" class="text--secondary">None</span>
                 <div v-else class="py-1">
                   <div class="font-weight-medium">{{ count(item.taskCount) }}</div>
                   <div v-for="line in item.taskLines.slice(0, 3)" :key="line.id" class="caption text--secondary">{{ line.label }}<span v-if="line.hullsText"> ({{ line.hullsText }})<help-marker subject="Remaining ships" :prose="line.hullsNote" /></span> · {{ line.subject }} · <span class="text-no-wrap">{{ taskTime(line) }}<provenance-mark :result="line.result" /></span></div>
@@ -79,8 +78,7 @@
                   <v-row dense>
                     <v-col cols="12" md="6">
                       <div class="font-weight-medium mb-1">Tasks</div>
-                      <div v-if="item.taskLines === null" class="caption text--secondary">The save does not list the tasks at the yard.</div>
-                      <div v-else-if="!item.taskLines.length" class="caption text--secondary">No task at the yard.</div>
+                      <div v-if="!item.taskLines.length" class="caption text--secondary">No task at the yard.</div>
                       <v-simple-table v-else dense>
                         <thead>
                           <tr>
@@ -879,10 +877,9 @@ export default {
         const timed = operation === 'refit' && refit !== null && ['capable', 'busy', 'retool'].includes(result.state)
         const rate = timed ? refitRate(modifiers, target) : null
         const refitTimeResult = rate ? refitTime(refit, rate) : null
-        const { free, total, tasks } = result.slipways
+        const { free, total } = result.slipways
         const retool = operation === 'repair' ? null : this.retoolOf(yard, result, target, modifiers, formulaVersion)
         const tooled = tooledClassOf(yard, classById)
-        const slipwayGaps = [...(total === null ? ['the yard\'s slipways'] : []), ...(tasks === null ? ['the tasks at the yard'] : [])]
 
         return {
           id: yard.id,
@@ -901,7 +898,7 @@ export default {
           result: result.result,
           freeSlipways: free,
           slipwaysText: free === null ? '' : `${this.count(free)} of ${this.count(total)}`,
-          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: slipwayGaps, units: '' }),
+          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: ['the yard\'s slipways'], units: '' }),
           timed,
           refitDays: valueOrNull(refitTimeResult),
           refitTime: refitTimeResult,
@@ -1035,14 +1032,14 @@ export default {
       const { yards, classById, modifiersOf, colonyId, idleOnly, linkedYardId, operations, formulaVersion } = this
       const search = (this.yardSearch || '').trim().toLowerCase()
       const matches = (yard) => (colonyId === null || yard.populationId === colonyId) && (yard.id === linkedYardId || !search || yard.name.toLowerCase().includes(search) || (yard.colony || '').toLowerCase().includes(search))
-      const full = (yard) => isNumber(yard.slipways) && isNumber(yard.tasks) && yard.slipways - yard.tasks <= 0
+      const full = (yard) => isNumber(yard.slipways) && yard.slipways - yard.tasks <= 0
 
       return yards.filter((yard) => matches(yard) && !(idleOnly && yard.id !== linkedYardId && full(yard))).map((yard) => {
         const modifiers = modifiersOf[yard.populationId]
         const slipwayResult = slipwayPrice({ yard, operations, version: formulaVersion })
         const tooled = tooledClassOf(yard, classById)
-        const taskLines = yard.taskRows === null ? null : yard.taskRows.map((task) => this.taskLineOf(task, modifiers))
-        const free = isNumber(yard.slipways) && isNumber(yard.tasks) ? yard.slipways - yard.tasks : null
+        const taskLines = yard.taskRows.map((task) => this.taskLineOf(task, modifiers))
+        const free = isNumber(yard.slipways) ? yard.slipways - yard.tasks : null
         const activity = isNumber(yard.taskType) && yard.taskType > 0 ? this.activityOf(yard, modifiers) : null
 
         return {
@@ -1056,15 +1053,14 @@ export default {
           capacity: yard.capacity,
           freeSlipways: free,
           slipwaysText: free === null ? '' : `${this.count(free)} of ${this.count(yard.slipways)}`,
-          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: [...(isNumber(yard.slipways) ? [] : ['the yard\'s slipways']), ...(isNumber(yard.tasks) ? [] : ['the tasks at the yard'])], units: '' }),
+          slipwaysGap: unavailable({ rule: 'refit.yardEligibility', missing: ['the yard\'s slipways'], units: '' }),
           retooling: yard.taskType === RETOOL_ACTIVITY,
           tooled,
           untooled: yard.type === SHIPYARD_TYPE.LIGHT,
           tooledName: tooled ? tooled.name : null,
           tooledGap: unavailable({ rule: 'refit.yardEligibility', missing: ['the class the yard is tooled for'], units: '' }),
-          taskCount: isNumber(yard.tasks) ? yard.tasks : null,
+          taskCount: yard.tasks,
           taskLines,
-          taskGap: unavailable({ rule: 'production.shipFinish', missing: ['the tasks at the yard'], units: '' }),
           activity,
           activitySort: activity ? activity.days : null,
           slipwayResult,
@@ -1090,16 +1086,16 @@ export default {
       const { yards, operations } = this
       const typed = (type) => yards.filter((yard) => yard.type === type).length
       const others = yards.filter((yard) => !isNumber(yard.type) || ![SHIPYARD_TYPE.NAVAL, SHIPYARD_TYPE.COMMERCIAL, SHIPYARD_TYPE.REPAIR, SHIPYARD_TYPE.LIGHT].includes(yard.type)).length
-      const known = yards.filter((yard) => isNumber(yard.slipways) && isNumber(yard.tasks))
+      const known = yards.filter((yard) => isNumber(yard.slipways))
       const slipways = known.reduce((total, yard) => total + yard.slipways, 0)
       const free = known.reduce((total, yard) => total + yard.slipways - yard.tasks, 0)
-      const tasks = yards.reduce((total, yard) => total + (isNumber(yard.tasks) ? yard.tasks : 0), 0)
+      const tasks = yards.reduce((total, yard) => total + yard.tasks, 0)
       const activities = yards.filter((yard) => isNumber(yard.taskType) && yard.taskType > 0).length
       const operationsValue = valueOrNull(operations)
 
       return [
         { label: 'Shipyards', hook: 'shipyards', value: this.count(yards.length), title: 'The number of the race\'s shipyards in the save. The note splits them by their stored type.', note: `${this.count(typed(SHIPYARD_TYPE.NAVAL))} naval, ${this.count(typed(SHIPYARD_TYPE.LIGHT))} light, ${this.count(typed(SHIPYARD_TYPE.COMMERCIAL))} commercial, ${this.count(typed(SHIPYARD_TYPE.REPAIR))} repair${others ? `, ${this.count(others)} of no type the rules cover` : ''}` },
-        { label: 'Free slipways', hook: 'free-slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them. A yard whose slipways or tasks are not known is left out.', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway or task count not known, not counted` : 'Slipways with no task working' },
+        { label: 'Free slipways', hook: 'free-slipways', value: `${this.count(free)} of ${this.count(slipways)}`, title: 'The slipways of the race\'s yards less the tasks at them. A yard whose slipway count is not known is left out.', note: known.length < yards.length ? `${this.count(yards.length - known.length)} ${yards.length - known.length === 1 ? 'yard' : 'yards'} with a slipway count not known, not counted` : 'Slipways with no task working' },
         { label: 'Work running', hook: 'work-running', value: `${this.count(tasks)} ${tasks === 1 ? 'task' : 'tasks'}`, title: 'The number of tasks at the race\'s shipyards. The note counts the yards with an upgrade or a retool under way.', note: `${this.count(activities)} yard ${activities === 1 ? 'activity' : 'activities'} (upgrades and retools)` },
         { label: 'Shipyard operations', hook: 'operations', value: operationsValue === null ? UNKNOWN_TEXT : this.count(operationsValue, 2), rule: 'shipyardGrowth.operations', result: operations, note: 'Multiplier on the price of every upgrade and retool' },
       ]
@@ -1498,12 +1494,12 @@ export default {
     platformSources: {
       get: tracked('platformSources', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
-          return { extras: {}, colonies: {}, researched: null, stockRead: false }
+          return { extras: {}, colonies: {}, researched: null }
         }
 
         return await loadPlatformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
-      default: { extras: {}, colonies: {}, researched: null, stockRead: false },
+      default: { extras: {}, colonies: {}, researched: null },
     },
     // The race's ships, not destroyed, by class: the own-ship count the other pages use.
     shipCounts: {

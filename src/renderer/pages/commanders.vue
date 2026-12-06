@@ -291,7 +291,6 @@
           <section-guide topic="commanders.structure" />
           <wip-notice title="The command structure" panel />
           <load-state :failed="structureState.failed" :error="structureState.error" :loading="structureState.loading" class="px-6" @retry="retryStructure" />
-          <div v-if="structureNotice" class="panel-body caption text--secondary" data-structure-notice>{{ structureNotice }}</div>
           <template v-if="structureExportable">
             <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex align-center pt-0 branch-export">
               <v-autocomplete v-model="structureBranch" :items="structureBranches" label="Branch" placeholder="Any command or formation" dense hide-details clearable class="branch-picker mt-0 pt-0" aria-label="Branch to show and export on its own" data-structure-branch @change="revealBranch" />
@@ -315,7 +314,6 @@
           </div>
           <section-guide topic="commanders.review" />
           <load-state :failed="reviewState.failed" :error="reviewState.error" :loading="reviewState.loading" class="px-6" @retry="retryReview" />
-          <div v-if="reviewNotice" class="panel-body caption text--secondary" data-review-notice>{{ reviewNotice }}</div>
           <naval-review v-if="reviewReady" :review="navalReview" :separator="separator" @reveal="revealCommand" />
           <div class="panel-body caption text--secondary" data-guide-notice>The game marks a holder effective at its strategic update by the strict rule used here; the Naval Organization window may show a junior holder as effective until then. Promotions the game's auto-assign makes are not modelled.</div>
         </v-card>
@@ -347,12 +345,12 @@ import { COLONY_ADMINISTRATION, COMMANDER_TYPES, POSTS, RESEARCH_ADMINISTRATION,
 import { linkTo, queryId } from '../utilities/deep-links'
 import { loadGroundFormationPosts } from '../utilities/ground-formations'
 import { COMMANDER_TOPICS } from '../utilities/guide/commanders'
-import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyNotice, hierarchyRows, hierarchySummary } from '../utilities/hierarchy-export'
+import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyRows, hierarchySummary } from '../utilities/hierarchy-export'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { loadNavalHierarchy } from '../utilities/naval-hierarchy'
 import { loadNavalReview, reviewExport } from '../utilities/naval-review'
-import { describeResultsRuns, fieldList, isAvailable, valueOrNull } from '../utilities/provenance'
+import { describeResultsRuns, isAvailable, valueOrNull } from '../utilities/provenance'
 import { NO_RESEARCH_UNREAD, loadNoResearchProjects } from '../utilities/research-data'
 import { placeRows } from '../utilities/structure-tree'
 
@@ -710,14 +708,9 @@ export default {
       return { loading: failed.length === 0 && !allLoaded(this.loadErrors, REVIEW_INPUTS), failed: joinLabels(failed.map((key) => INPUT_LABELS[key])), error: failed.length ? this.loadErrors[failed[0]] : '' }
     },
 
-    // Whether the review is in and can be shown: its latest read succeeded and the save holds what it reads.
+    // Show only the latest successful review.
     reviewReady() {
-      return this.loadErrors.navalReview === null && Boolean(this.navalReview && this.navalReview.supported)
-    },
-
-    // What the review panel says in place of the review when the save lacks what it reads.
-    reviewNotice() {
-      return this.loadErrors.navalReview === null && this.navalReview && !this.navalReview.supported ? `The save lacks ${fieldList(this.navalReview.missing)}, so the naval command review cannot be made.` : null
+      return this.loadErrors.navalReview === null && Boolean(this.navalReview)
     },
 
     // The model of the chosen structure, null until its read is in, while it is read again for changed inputs (the plugin keeps the earlier value until then) and after it failed.
@@ -728,12 +721,7 @@ export default {
     },
 
     structureExportable() {
-      return Boolean(this.structureModel && this.structureModel.supported)
-    },
-
-    // What the panel says instead of, or beside, the table: the save lacks what the structure reads, or the serving commanders.
-    structureNotice() {
-      return this.structureModel ? hierarchyNotice(this.structureModel, this.structureView) : null
+      return Boolean(this.structureModel)
     },
 
     structureSummary() {
@@ -1395,7 +1383,7 @@ export default {
       }),
       default: 0,
     },
-    // The race's naval administration as one model (`loadNavalHierarchy`), or { supported: false, missing } for a save without what it reads. Read for the command structure panel alone: the roster never waits for it.
+    // The roster does not wait for the command structure reads.
     navalTree: {
       get: tracked('navalTree', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1406,7 +1394,7 @@ export default {
       }),
       default: null,
     },
-    // The race's ground formations as one model (`loadGroundFormationPosts`), with the commander of each formation, or { supported: false, missing } for a save without what it reads. Read for the command structure panel alone.
+    // Ground formations with the commander of each formation.
     groundTree: {
       get: tracked('groundTree', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1417,7 +1405,7 @@ export default {
       }),
       default: null,
     },
-    // The race's naval administration reviewed against the game's rules (`loadNavalReview`), over its own read of the naval hierarchy without the shipping lines, so the Shipping lines switch of the structure panel does not read it again; { supported: false, missing } for a save without what it reads.
+    // Read the hierarchy without shipping lines for the review, independently of the structure panel's switch.
     navalReview: {
       get: tracked('navalReview', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1431,7 +1419,7 @@ export default {
       default: null,
     },
 
-    // Whether the race starts no research projects (`FCT_Race.NoResearchProjects`), for the research suggestions: no scientist is suggested for a project of a race that starts none. The read guards its own column, so a save without it leaves the setting unknown and the suggestions as they are.
+    // Do not suggest scientists for a race that starts no research projects.
     noResearch: {
       get: tracked('noResearch', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {

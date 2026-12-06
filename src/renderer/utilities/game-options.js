@@ -23,8 +23,6 @@ export const flagOfStored = (raw) => (typeof raw === 'boolean' ? raw : typeof ra
 
 const idOf = (value) => ((typeof value === 'number' || typeof value === 'string') && Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : null)
 
-const columnsOf = async (database, table) => new Set((await database.query(`select name from pragma_table_xinfo('${table}')`))[0].map((row) => row.name))
-
 // The game's row (FCT_Game) or the race's (FCT_Race) with `columns`, null when the save holds no such row.
 const rowOf = async (database, table, columns, { GameID, RaceID }) => {
   const list = columns.map((column) => `${table}.${column}`).join(', ')
@@ -33,7 +31,7 @@ const rowOf = async (database, table, columns, { GameID, RaceID }) => {
   return rows.length ? rows[0] : null
 }
 
-// The switches `fields` ('Table.Column', of FCT_Game or FCT_Race) of the game `GameID` and, for a race's switch, the race `RaceID`, as { [field]: true | false | null }: true is on (1 stored), false off (0 stored), null not known. The read names each table's columns first, so a save without a switch's column, without the row, or with a value that is no flag gives null for it, never on or off.
+// Switches on the selected game or race: true for on, false for off, null if no row or no stored flag. Read only the columns the caller asks for.
 export const loadGameOptions = async (database, { GameID, RaceID = null }, fields) => {
   const scope = { GameID: idOf(GameID), RaceID: idOf(RaceID) }
   const values = Object.fromEntries(fields.map((field) => [field, null]))
@@ -42,11 +40,15 @@ export const loadGameOptions = async (database, { GameID, RaceID = null }, field
   fields.forEach((field) => {
     const [table, column] = field.split('.')
 
-    if (!SCOPE_COLUMNS[table] || !column) {
+    if (!OPTION_SWITCHES.includes(field)) {
       throw new Error(`${field} is no game option the reader knows`)
     }
 
-    byTable.set(table, [...(byTable.get(table) || []), column])
+    if (!byTable.has(table)) {
+      byTable.set(table, [])
+    }
+
+    byTable.get(table).push(column)
   })
 
   await Promise.all([...byTable].map(async ([table, wanted]) => {
@@ -54,16 +56,9 @@ export const loadGameOptions = async (database, { GameID, RaceID = null }, field
       return
     }
 
-    const columns = await columnsOf(database, table)
-    const present = [...new Set(wanted)].filter((column) => columns.has(column))
+    const row = await rowOf(database, table, wanted, scope)
 
-    if (!present.length || !SCOPE_COLUMNS[table].every((column) => columns.has(column))) {
-      return
-    }
-
-    const row = await rowOf(database, table, present, scope)
-
-    present.forEach((column) => {
+    wanted.forEach((column) => {
       values[`${table}.${column}`] = row ? flagOfStored(row[column]) : null
     })
   }))

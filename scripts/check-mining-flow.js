@@ -250,18 +250,14 @@ const define = (m, pageOf) => {
   const unknownWorlds = async (run) => {
     for (const table of ['FCT_Fleet', 'FCT_SystemBody']) {
       for (const axis of ['Xcor', 'Ycor']) {
-        for (const absent of [false, true]) {
-          const rows = world()
-          rows[table][0][axis] = null
-          await withWorld(rows, async (db) => {
-            if (absent) db.raw.exec(`alter table ${table} drop column ${axis}`)
-            await run(db, `${table}.${axis}`)
-          })
-        }
+        const rows = world()
+
+        rows[table][0][axis] = null
+        await withWorld(rows, (db) => run(db, `${table}.${axis}`))
       }
     }
   }
-  test('unknown numeric: absent and NULL coordinates preserve potential production and name the input', async () => {
+  test('unknown numeric: NULL coordinates preserve potential production and name the input', async () => {
     await unknownWorlds(async ({ database }, input) => {
       const production = await m['mining-data'].loadOrbitalMining(database, { GameID: 1, RaceID: 7 })
       assert.equal(production.length, 1, input)
@@ -271,7 +267,7 @@ const define = (m, pageOf) => {
       assert.equal(m.minerals.orbitalMinerRate(production[0], {}), null)
     })
   })
-  test('unknown CMC: absent and NULL coordinates cannot turn an unknown reserve contribution into 20 shipped tonnes', async () => {
+  test('unknown CMC: NULL coordinates cannot turn an unknown reserve contribution into 20 shipped tonnes', async () => {
     await unknownWorlds(async ({ database }, input) => {
       const loaded = await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 })
       const result = policy.cmcPolicyRows(loaded, options).rows[0].throughput.result
@@ -279,7 +275,7 @@ const define = (m, pageOf) => {
       assert.ok(result.inputs.missing.includes(input), input)
     })
   })
-  test('unknown warnings: absent and NULL coordinates reach orphan, stranded and redeployment consumers', async () => {
+  test('unknown warnings: NULL coordinates reach orphan, stranded and redeployment consumers', async () => {
     await unknownWorlds(async ({ database }, input) => {
       const ctx = ctxOf(common, database)
       const sites = await common.readMiningSites(ctx)

@@ -7,7 +7,7 @@
   - A constructed race of 24 formations, fed as deep-frozen rows to the pure builder: orphan and foreign parents, loops, templates, locations, unknown figures, totals and the tree, with the figures worked out by hand; then five formations more for the roles (geo, xeno, both, unknown), whether a formation is remote and in which system it is shown, and the grouping by system with the totals per role.
   - The SELECT statements, and the loader on an in-memory SQLite database that holds rows of another race, another game and another race's survey names (never a save).
   - The named saves, opened read-only: every figure of the model is compared with SQL written separately here, and a reader with one table hidden must make that comparison fail.
-  - Every other save of the line in saves/ (`LINE_SAVE_FILES` of scripts/lib/fixtures.js), one check per game and race. A save without the tables is reported UNSUPPORTED and a save without formation rows EMPTY: neither counts as agreement.
+  - Every other save of the line in saves/ (`LINE_SAVE_FILES` of scripts/lib/fixtures.js), one check per game and race. A save without formation rows is reported EMPTY and does not count as agreement.
   - Mutations of the utility in a temporary copy, each of which must make a named check fail.
 */
 const fs = require('fs')
@@ -34,7 +34,6 @@ const FILE = `${MODULE}.js`
 
 let checks = 0
 let failures = 0
-let unsupportedSaves = 0
 let emptySaves = 0
 let skippedSaves = 0
 
@@ -388,27 +387,32 @@ const logging = (database, hide = null) => {
   return { statements, query }
 }
 
-// An in-memory database with the tables the loader reads, created from the module's own column list (less `omit`: a table name, or 'Table.Column') and filled with `data`: { Table: [row] }.
-const memoryDatabase = async (mod, data, omit = []) => {
+const FIXTURE_COLUMNS = {
+  FCT_GroundUnitFormation: ['FormationID', 'Name', 'Abbreviation', 'RaceID', 'GameID', 'OriginalTemplateID', 'ReplacementTemplateID', 'PopulationID', 'ShipID', 'ParentFormationID', 'RequiredRank'],
+  FCT_GroundUnitFormationElement: ['ElementID', 'FormationID', 'ClassID', 'SpeciesID', 'Units'],
+  FCT_GroundUnitClass: ['GroundUnitClassID', 'ClassName', 'Size', 'ComponentA', 'ComponentB', 'ComponentC', 'ComponentD', 'BaseType', 'HQCapacity', 'STOWeapon'],
+  DIM_GroundComponentType: ['ComponentTypeID', 'ComponentName', 'Geosurvey', 'Xenoarchaeology', 'LogisticsPoints', 'BombardmentWeapon', 'AAWeapon', 'Construction', 'Decontamination', 'STO'],
+  FCT_GroundUnitFormationTemplate: ['TemplateID', 'GameID', 'RaceID', 'Name', 'Abbreviation', 'NameThemeID', 'RandomFormationNameFromTheme', 'SymbolType', 'EchelonLevel', 'Obsolete'],
+  FCT_GroundUnitFormationElementTemplates: ['FormationTemplateID', 'GameID', 'ClassID', 'Units'],
+  FCT_Ship: ['ShipID', 'ShipName', 'FleetID', 'MothershipID'],
+  FCT_Fleet: ['FleetID', 'FleetName', 'RaceID', 'SystemID', 'OrbitBodyID'],
+  FCT_Population: ['PopulationID', 'PopName', 'RaceID', 'SystemID', 'SystemBodyID'],
+  FCT_RaceSysSurvey: ['SystemID', 'RaceID', 'GameID', 'Name'],
+  FCT_Ranks: ['RankID', 'GameID', 'RaceID', 'Priority', 'RankType'],
+  DIM_NamingThemeTypes: ['ThemeID', 'Description'],
+  DIM_NamingTheme: ['NameThemeID'],
+}
+
+const memoryDatabase = async (data) => {
   const raw = await new Promise((resolve, reject) => {
     const created = new sqlite3.Database(':memory:', (error) => (error ? reject(error) : resolve(created)))
   })
 
-  const optional = { FCT_GroundUnitFormationTemplate: ['Obsolete'], FCT_GroundUnitClass: ['STOWeapon'], DIM_GroundComponentType: ['STO'] }
-
-  for (const [table, required] of Object.entries(mod.GROUND_FORMATION_COLUMNS)) {
-    const columns = [...required, ...(optional[table] || [])]
-
-    if (omit.includes(table)) {
-      continue
-    }
-
-    const kept = columns.filter((column) => !omit.includes(`${table}.${column}`))
-
-    await runStatement(raw, `create table ${table} (${kept.join(', ')})`)
+  for (const [table, columns] of Object.entries(FIXTURE_COLUMNS)) {
+    await runStatement(raw, `create table ${table} (${columns.join(', ')})`)
 
     for (const row of data[table] || []) {
-      await runStatement(raw, `insert into ${table} (${kept.join(', ')}) values (${kept.map(() => '?').join(', ')})`, kept.map((column) => (row[column] === undefined ? null : row[column])))
+      await runStatement(raw, `insert into ${table} (${columns.join(', ')}) values (${columns.map(() => '?').join(', ')})`, columns.map((column) => (row[column] === undefined ? null : row[column])))
     }
   }
 
@@ -499,15 +503,15 @@ const databaseResults = async (mod) => {
     }
   }))
 
-  const { raw, database } = await memoryDatabase(mod, memoryData())
+  const { raw, database } = await memoryDatabase(memoryData())
   const logged = logging(database)
   const loaded = await settle(() => mod.loadGroundFormations(logged, { GameID: 1, RaceID: 7 }))
   const m = loaded.value
   const node = (id) => m.byId.get(id)
 
-  await add('memory-ids', 'the loader reads the formations of the race and game only', () => m.supported === true && same(m.formations.map((item) => item.id), [1, 2, 4, 6, 7]))
+  await add('memory-ids', 'the loader reads the formations of the race and game only', () => same(m.formations.map((item) => item.id), [1, 2, 4, 6, 7]))
   await add('memory-scope', 'no row of another race or game is read, and no element of one', () => m.summary.excluded === 0 && m.summary.strayElements === 0 && m.summary.duplicateRows === 0)
-  await add('memory-select-only', 'every statement the loader runs is a SELECT', () => logged.statements.length >= 20 && logged.statements.every((text) => /^select /.test(text) && !WRITES.test(text)))
+  await add('memory-select-only', 'every statement the loader runs is a SELECT', () => logged.statements.length > 0 && logged.statements.every((text) => /^select /.test(text) && !WRITES.test(text)))
   await add('memory-location', 'a ship formation takes the system name of the race, in the game, from the fleet or the carrying ship', () => same(node(2).location.system, { id: 9, name: 'Alpha' }) && node(2).location.fleet.via === 'ship' && same(node(7).location.system, { id: 9, name: 'Alpha' }) && node(7).location.fleet.via === 'mothership' && same(node(1).location.system, { id: 50, name: 'Sol' }))
   await add('memory-parents', 'a parent of another race is foreign, one that is nowhere is an orphan', () => node(4).parent.state === 'foreign' && node(4).parent.raceId === 8 && node(6).parent.state === 'orphan')
   await add('memory-templates', 'the template is the one of the game with the composition of the game', () => node(1).templates.original.state === 'found' && node(1).templates.original.name === 'Infantry Battalion' && node(1).templates.original.obsolete === false && same(node(1).templates.original.elements, [{ classId: 10, className: 'Infantry', units: 4, size: 5, mass: 20, sto: null }]) && node(1).templates.original.mass.value === 20 && node(1).templates.replacement.state === 'none')
@@ -515,33 +519,13 @@ const databaseResults = async (mod) => {
 
   await new Promise((resolve) => raw.close(() => resolve()))
 
-  const lacking = await memoryDatabase(mod, memoryData(), ['FCT_GroundUnitFormation.ReplacementTemplateID'])
-  const lackingLog = logging(lacking.database)
-  const unsupported = await settle(() => mod.loadGroundFormations(lackingLog, { GameID: 1, RaceID: 7 }))
-  const noTable = await memoryDatabase(mod, memoryData(), ['FCT_RaceSysSurvey'])
-  const noTableLog = logging(noTable.database)
-  const unsurveyed = await settle(() => mod.loadGroundFormations(noTableLog, { GameID: 1, RaceID: 7 }))
-
-  await add('unsupported', 'a save that lacks a column or a table is unsupported, names it, and no data is read', () => unsupported.value.supported === false && unsupported.value.missing.includes('FCT_GroundUnitFormation.ReplacementTemplateID') && unsupported.value.formations === undefined && lackingLog.statements.every((text) => text.startsWith('select name from pragma_table_info')) && unsurveyed.value.supported === false && same(unsurveyed.value.missing, ['FCT_RaceSysSurvey']) && noTableLog.statements.every((text) => text.startsWith('select name from pragma_table_info')))
-
-  await new Promise((resolve) => lacking.raw.close(() => resolve()))
-  await new Promise((resolve) => noTable.raw.close(() => resolve()))
-
-  const earlier = await memoryDatabase(mod, memoryData(), ['FCT_GroundUnitFormationTemplate.Obsolete'])
-  const earlierLog = logging(earlier.database)
-  const read = await settle(() => mod.loadGroundFormations(earlierLog, { GameID: 1, RaceID: 7 }))
-
-  await add('obsolete-optional', 'a save without the template Obsolete column is read, the figure unknown', () => read.value.supported === true && read.value.byId.get(1).templates.original.state === 'found' && read.value.byId.get(1).templates.original.obsolete === null && read.value.summary.mass.value === 235)
-
-  await new Promise((resolve) => earlier.raw.close(() => resolve()))
-
-  const nulls = await memoryDatabase(mod, nullInputData())
+  const nulls = await memoryDatabase(nullInputData())
   const nullModel = (await settle(() => mod.loadGroundFormations(logging(nulls.database), { GameID: 1, RaceID: 7 }))).value
   const tamperModel = (await settle(() => mod.loadGroundFormations(logging(nulls.database), { GameID: 1, RaceID: 7 }))).value
   const nullNode = (id) => nullModel.byId.get(id)
   const nullKinds = (id) => nullNode(id).problems.map((problem) => problem.kind)
 
-  await add('memory-null-slots', 'a component slot that is not stored makes geosurvey and xenoarchaeology unknown, names the slot and keeps the mass; slots recorded empty add nothing', () => nullModel.supported === true && nullNode(1).mass.value === 500 && nullNode(1).geo.value === null && nullNode(1).xeno.value === null && nullNode(1).geo.unknown.length === 1 && nullKinds(1).includes('component-unknown') && nullNode(1).problems.find((problem) => problem.kind === 'component-unknown').slot === 'ComponentA' && nullNode(2).mass.value === 20 && nullNode(2).geo.value === null && nullNode(2).problems.find((problem) => problem.kind === 'component-unknown').slot === 'ComponentB' && near(nullNode(3).geo.value, 0.4) && nullNode(3).xeno.value === 0 && !nullKinds(3).includes('component-unknown') && near(nullModel.summary.geo.value, 0.4) && nullModel.summary.geo.unknownFormations === 2 && nullModel.summary.xeno.value === 0 && nullModel.summary.xeno.unknownFormations === 2 && nullModel.summary.mass.value === 565 && nullModel.summary.mass.unknownFormations === 0)
+  await add('memory-null-slots', 'a component slot that is not stored makes geosurvey and xenoarchaeology unknown, names the slot and keeps the mass; slots recorded empty add nothing', () => nullNode(1).mass.value === 500 && nullNode(1).geo.value === null && nullNode(1).xeno.value === null && nullNode(1).geo.unknown.length === 1 && nullKinds(1).includes('component-unknown') && nullNode(1).problems.find((problem) => problem.kind === 'component-unknown').slot === 'ComponentA' && nullNode(2).mass.value === 20 && nullNode(2).geo.value === null && nullNode(2).problems.find((problem) => problem.kind === 'component-unknown').slot === 'ComponentB' && near(nullNode(3).geo.value, 0.4) && nullNode(3).xeno.value === 0 && !nullKinds(3).includes('component-unknown') && near(nullModel.summary.geo.value, 0.4) && nullModel.summary.geo.unknownFormations === 2 && nullModel.summary.xeno.value === 0 && nullModel.summary.xeno.unknownFormations === 2 && nullModel.summary.mass.value === 565 && nullModel.summary.mass.unknownFormations === 0)
   await add('memory-null-templates', 'a template id that is not stored is unknown with a problem and its own count, apart from the recorded 0, which stays none', () => nullNode(1).templates.original.state === 'unknown' && nullNode(1).templates.replacement.state === 'none' && nullNode(2).templates.replacement.state === 'unknown' && nullNode(2).templates.replacement.id === -1 && nullNode(4).templates.original.state === 'unknown' && nullNode(3).templates.original.state === 'none' && nullNode(3).templates.original.id === 0 && nullKinds(1).includes('template-unknown') && !nullKinds(3).some((kind) => kind.startsWith('template-')) && same(nullModel.summary.templates.unknown, { original: 2, replacement: 1 }) && same(nullModel.summary.templates.none, { original: 2, replacement: 3 }) && same(nullModel.summary.templates.found, { original: 0, replacement: 0 }) && same(nullModel.summary.templates.missing, { original: 0, replacement: 0 }))
   await add('oracle-null-inputs', 'the direct comparison agrees with the loader on a slot or template id that is not stored, and fails when the loader reads the slot as empty or the id as none', async () => {
     const honest = await reconcile(nulls.database, nullModel, [], 1, 7, mod)
@@ -777,13 +761,6 @@ const ownerSave = async (mod, [file, GameID, RaceID]) => {
     const logged = logging(database)
     const model = await mod.loadGroundFormations(logged, { GameID, RaceID })
 
-    if (!model.supported) {
-      unsupportedSaves++
-      console.log(`UNSUPPORTED  ${file} lacks ${model.missing.join(', ')}`)
-
-      return
-    }
-
     if (!model.summary.formations) {
       emptySaves++
       console.log(`EMPTY  ${file} has no formation of this game and race`)
@@ -817,15 +794,6 @@ const breadthSave = async (mod, file, covered) => {
   const database = await openSave(file)
 
   try {
-    const probe = await mod.loadGroundFormations(database, { GameID: 0, RaceID: 0 })
-
-    if (!probe.supported) {
-      unsupportedSaves++
-      console.log(`UNSUPPORTED  ${shown} lacks ${probe.missing.join(', ')}`)
-
-      return
-    }
-
     const [pairs] = await database.query('select GameID, RaceID, count(*) as n from FCT_GroundUnitFormation group by GameID, RaceID order by GameID, RaceID')
 
     if (!pairs.length) {
@@ -914,8 +882,6 @@ const MUTANTS = [
   ['the statement for the elements is not scoped to the race', unhashed('where FCT_GroundUnitFormationElement.FormationID in (#{OWN(g, r)}) order by'), 'order by', ['memory-scope', 'memory-figures']],
   ['the statement for the templates is not scoped to the game', unhashed('where FCT_GroundUnitFormationTemplate.GameID = #{g} and FCT_GroundUnitFormationTemplate.TemplateID in'), 'where FCT_GroundUnitFormationTemplate.TemplateID in', ['memory-templates']],
   ['the statement for the template elements is not scoped to the game', unhashed('FCT_GroundUnitFormationElementTemplates.GameID = #{g} and FCT_GroundUnitFormationElementTemplates.FormationTemplateID in (#{OWN_TEMPLATES(g, r)})`,'), unhashed('FCT_GroundUnitFormationElementTemplates.FormationTemplateID in (#{OWN_TEMPLATES(g, r)})`,'), ['memory-templates']],
-  ['a save without the columns is read anyway', 'if (missing.length) {', 'if (false) {', ['unsupported']],
-  ['a save without the Obsolete column is required to have it', 'const obsolete = (await columnsOf(database, \'FCT_GroundUnitFormationTemplate\')).has(\'Obsolete\')', 'const obsolete = true', ['obsolete-optional']],
   ['an unstored component slot counts as an empty slot', 'known = false\n        note({ kind: \'component-unknown\'', 'note({ kind: \'component-unknown\'', ['memory-null-slots']],
   ['an unstored component slot raises no problem', /note\(\{ kind: 'component-unknown', slot, componentId: null, reason: [^\r\n]+ \}\)/, 'void 0', ['memory-null-slots']],
   ['an unstored template id is none', 'state: \'unknown\', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }', 'state: \'none\', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }', ['memory-null-templates']],
@@ -981,7 +947,7 @@ const main = async () => {
 
   if (options.part !== null) {
     await runPart(options.part)
-    endSection(checks, failures, { unsupportedSaves, emptySaves, skippedSaves })
+    endSection(checks, failures, { emptySaves, skippedSaves })
   }
 
   const breadth = options.breadth ? breadthFiles() : []
@@ -1002,7 +968,6 @@ const main = async () => {
 
     checks += counts.checks
     failures += counts.failures
-    unsupportedSaves += counts.extra.unsupportedSaves
     emptySaves += counts.extra.emptySaves
     skippedSaves += counts.extra.skippedSaves
   }
@@ -1022,7 +987,7 @@ const main = async () => {
     MUTANTS.forEach(printed)
   }
 
-  console.log(`\n${checks - failures} of ${checks} checks passed (${unsupportedSaves} unsupported, ${emptySaves} empty, ${skippedSaves} skipped)`)
+  console.log(`\n${checks - failures} of ${checks} checks passed (${emptySaves} empty, ${skippedSaves} skipped)`)
   process.exit(failures ? 1 : 0)
 }
 

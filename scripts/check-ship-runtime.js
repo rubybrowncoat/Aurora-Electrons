@@ -6,7 +6,7 @@
   - two callers that ask for the same classes get identical records, whatever the order of the class ids and of the rows;
   - a read that finishes after the game, race, save copy or database changed, after a later read or after `cancel()` is stale and carries no ship;
   - another race's ship is never read, whether it sits in the selected class or in a class of its own, and a class that is not the race's own is rejected;
-  - a column the save lacks reads as unknown, never 0, so no rate is given for it;
+  - empty clock, grade and morale values stay unknown, never 0;
   - observed figures, calculated rates and the class's planning estimate of its life sit in separate provenance envelopes;
   - a ship in a hangar keeps the age the save gives it, which the hangar's rule moves four years a year toward 0, and a ship at a shore-leave location recovers at the location rate whether or not it is docked; a ship under tow, in no known case or without cover is left unknown, with its reason.
 
@@ -43,17 +43,18 @@ const FOE = 7
 
 const near = (actual, expected, message = '') => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${message} ${actual} is not ${expected}`.trim())
 
-const SCHEMA = ({ old = false, v26 = false, noHit = false } = {}) => `
-  create table FCT_Game (GameID integer, GameTime real${old ? '' : ', NoOverhauls integer'}${old || v26 ? '' : ', LostColonies integer, GenerateNonOxygenRaces integer, NoShieldTechnology integer, OrbitalMovementInSubPulse integer'});
-  create table FCT_Race (RaceID integer, ${old ? '' : 'GameID integer, NPR integer, NoResearchProjects integer, '}CargoShuttleLoadModifier real);
+const SCHEMA = ({ v26 = false } = {}) => `
+  create table FCT_Game (GameID integer, GameTime real, NoOverhauls integer${v26 ? '' : ', LostColonies integer, GenerateNonOxygenRaces integer, NoShieldTechnology integer, OrbitalMovementInSubPulse integer'});
+  create table FCT_Race (RaceID integer, GameID integer, NPR integer, NoResearchProjects integer, CargoShuttleLoadModifier real);
   create table FCT_Fleet (FleetID integer, FleetName text, Speed integer, UseMaximumSpeed integer, ParentCommandID integer, ShippingLine integer, CycleMoves integer);
-  create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer${old ? '' : ', PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer'});
-  create table FCT_Ship (ShipID integer, GameID integer, RaceID integer, ShipName text, FleetID integer, ShipClassID integer, CurrentCrew integer, Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer${old ? '' : ', ShipSeniorCO integer, LastOverhaul real, LastShoreLeave real, GradePoints real, CrewMorale real, CurrentMaintSupplies real'});
-  create table FCT_ClassComponent (ClassID integer, ComponentID integer, NumComponent integer${old || noHit ? '' : ', ChanceToHit integer'});
+  create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
+  create table FCT_Ship (ShipID integer, GameID integer, RaceID integer, ShipName text, FleetID integer, ShipClassID integer, CurrentCrew integer, Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer, ShipSeniorCO integer, LastOverhaul real, LastShoreLeave real, GradePoints real, CrewMorale real, CurrentMaintSupplies real, RefuelPriority integer, RefuelStatus integer, SubFleetID integer, SensorDelay integer);
+  create table FCT_ClassComponent (ClassID integer, ComponentID integer, NumComponent integer, ChanceToHit integer);
   create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, ComponentValue real, SpecialFunction integer, Cost real, NoMaintFailure integer);
   create table FCT_DamagedComponent (ShipID integer, GameID integer, ComponentID integer, Number integer);
   create table FCT_ShipyardTask (TaskID integer, GameID integer, RaceID integer, ShipID integer, Paused integer);
-  create table FCT_Population (PopulationID integer${old ? '' : ', AlienArtifacts integer'});
+  create table FCT_Population (PopulationID integer, AlienArtifacts integer);
+  create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, Capacity real, Slipways integer, TractorParentShipID integer);
 `
 
 const insert = (table, rows) => rows.map((row) => `insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.values(row).map((value) => (typeof value === 'string' ? `'${value}'` : value === null ? 'null' : value)).join(', ')});`).join('\n')
@@ -97,13 +98,13 @@ const SHIPS = [
 ]
 
 // Warship parts: two failure-eligible parts, thresholds 4 and 10, costing 10 and 20, so a failure costs 10 x 0.4 + 20 x 0.6 = 16 MSP. Ship 9 has engineering damaged (component 200, DIM_ComponentType 31).
-const world = ({ old = false, v26 = false, noHit = false, edits = '' } = {}) => `${insert('FCT_Game', [{ GameID: GAME, GameTime: NOW, ...(old ? {} : { NoOverhauls: 0 }), ...(old || v26 ? {} : { LostColonies: 0, GenerateNonOxygenRaces: 0, NoShieldTechnology: 0, OrbitalMovementInSubPulse: 0 }) }, { GameID: 2, GameTime: 5, ...(old ? {} : { NoOverhauls: 0 }), ...(old || v26 ? {} : { LostColonies: 0, GenerateNonOxygenRaces: 0, NoShieldTechnology: 0, OrbitalMovementInSubPulse: 0 }) }])}
-  ${insert('FCT_Race', [{ RaceID: RACE, ...(old ? {} : { GameID: GAME, NPR: 0 }), CargoShuttleLoadModifier: 1.5 }, { RaceID: FOE, ...(old ? {} : { GameID: GAME, NPR: 0 }), CargoShuttleLoadModifier: 1.5 }])}
+const world = ({ v26 = false, edits = '' } = {}) => `${insert('FCT_Game', [{ GameID: GAME, GameTime: NOW, NoOverhauls: 0, ...(v26 ? {} : { LostColonies: 0, GenerateNonOxygenRaces: 0, NoShieldTechnology: 0, OrbitalMovementInSubPulse: 0 }) }, { GameID: 2, GameTime: 5, NoOverhauls: 0, ...(v26 ? {} : { LostColonies: 0, GenerateNonOxygenRaces: 0, NoShieldTechnology: 0, OrbitalMovementInSubPulse: 0 }) }])}
+  ${insert('FCT_Race', [{ RaceID: RACE, GameID: GAME, NPR: 0, CargoShuttleLoadModifier: 1.5 }, { RaceID: FOE, GameID: GAME, NPR: 0, CargoShuttleLoadModifier: 1.5 }])}
   ${insert('FCT_Fleet', [{ FleetID: 5, FleetName: 'Fleet', Speed: 500, UseMaximumSpeed: 1, ParentCommandID: 10, ShippingLine: 0, CycleMoves: 1 }, { FleetID: 6, FleetName: 'Raiders', Speed: 500, UseMaximumSpeed: 1, ParentCommandID: 11, ShippingLine: 0, CycleMoves: 1 }])}
-  ${insert('FCT_ShipClass', CLASSES.map((row) => (old ? Object.fromEntries(Object.entries(row).filter(([key]) => !['PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip'].includes(key))) : row)))}
-  ${insert('FCT_Ship', SHIPS.map((row) => (old ? Object.fromEntries(Object.entries(row).filter(([key]) => !['LastOverhaul', 'LastShoreLeave', 'GradePoints', 'CrewMorale', 'CurrentMaintSupplies'].includes(key))) : row)))}
+  ${insert('FCT_ShipClass', CLASSES)}
+  ${insert('FCT_Ship', SHIPS)}
   ${insert('FCT_ShipDesignComponents', [{ SDComponentID: 300, ComponentTypeID: 5, ComponentValue: 1, SpecialFunction: 0, Cost: 10, NoMaintFailure: 0 }, { SDComponentID: 301, ComponentTypeID: 5, ComponentValue: 1, SpecialFunction: 0, Cost: 20, NoMaintFailure: 0 }, { SDComponentID: 200, ComponentTypeID: 31, ComponentValue: 1, SpecialFunction: 0, Cost: 5, NoMaintFailure: 0 }])}
-  ${insert('FCT_ClassComponent', [{ ClassID: 10, ComponentID: 300, NumComponent: 1, ChanceToHit: 4 }, { ClassID: 10, ComponentID: 301, NumComponent: 1, ChanceToHit: 10 }, { ClassID: 20, ComponentID: 300, NumComponent: 1, ChanceToHit: 5 }].map((row) => (old || noHit ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'ChanceToHit')) : row)))}
+  ${insert('FCT_ClassComponent', [{ ClassID: 10, ComponentID: 300, NumComponent: 1, ChanceToHit: 4 }, { ClassID: 10, ComponentID: 301, NumComponent: 1, ChanceToHit: 10 }, { ClassID: 20, ComponentID: 300, NumComponent: 1, ChanceToHit: 5 }])}
   ${insert('FCT_DamagedComponent', [{ ShipID: 9, GameID: GAME, ComponentID: 200, Number: 1 }])}
   ${edits}
 `
@@ -123,14 +124,8 @@ const databaseOf = async (sql, { schema = SCHEMA() } = {}) => {
 
 const newDatabase = (edits = '') => databaseOf(world({ edits }))
 
-// The same save before ships had clocks, grade and morale, and classes a plan, a failure rate and the flags that decide how a clock runs: none of these columns is there at all.
-const oldDatabase = () => databaseOf(world({ old: true }), { schema: SCHEMA({ old: true }) })
-
 // The current save with the stamp of a game version other than the stated one (FCT_Game lacks the columns the line's shape has).
 const oldVersionDatabase = () => databaseOf(world({ v26: true }), { schema: SCHEMA({ v26: true }) })
-
-// The current save whose class components have no chance-to-hit column.
-const noThresholdDatabase = () => databaseOf(world({ noHit: true }), { schema: SCHEMA({ noHit: true }) })
 
 // A database whose queries wait for `release()`, to hold a read in flight while the scope changes.
 const gated = async () => {
@@ -309,16 +304,14 @@ check('eligible-runtime-draw', 'the real class query carries maintenance immunit
   assert.equal(allImmune.maintenance.supplyDraw.value, 0)
   assert.equal(allImmune.class.life.status, 'unavailable', 'no finite life when there is no eligible cost')
 
-  for (const sql of ['update FCT_ShipDesignComponents set NoMaintFailure = null where SDComponentID = 300;', 'alter table FCT_ShipDesignComponents drop column NoMaintFailure;']) {
-    const unread = byId(await read(w, await newDatabase(sql)))[1]
+  const unread = byId(await read(w, await newDatabase('update FCT_ShipDesignComponents set NoMaintFailure = null where SDComponentID = 300;')))[1]
 
-    for (const result of [unread.class.repairCost, unread.class.life, unread.maintenance.supplyDraw]) {
-      assert.equal(result.status, 'unavailable')
-      assert.equal(result.value, null)
-    }
-
-    assert.equal(unread.maintenance.failureNow.status, 'estimated', 'the independent failure rate remains available')
+  for (const result of [unread.class.repairCost, unread.class.life, unread.maintenance.supplyDraw]) {
+    assert.equal(result.status, 'unavailable')
+    assert.equal(result.value, null)
   }
+
+  assert.equal(unread.maintenance.failureNow.status, 'estimated', 'the independent failure rate remains available')
 })
 
 check('rates', 'the clocks, the age, the failure rate at the present clock, the supply draw and the crew performance are the ones AE-106-01 works out from what the save holds', async (w) => {
@@ -394,7 +387,7 @@ check('two-callers', 'two callers asking for the same classes get identical reco
   one.ships.forEach((ship) => assert.deepEqual(JSON.parse(JSON.stringify(ship)), JSON.parse(JSON.stringify(all[ship.ShipID]))))
 
   // The same rows give the same records in any order.
-  const context = { revision: first.revision, gameTime: NOW, npr: false, noOverhauls: false, classes: {}, scenario: {} }
+  const context = { revision: first.revision, gameTime: NOW, npr: false, noOverhauls: false, yardTasks: new Map(), classes: {}, scenario: {} }
   const rows = first.ships.map((ship) => ({ ShipID: ship.ShipID, ShipName: ship.ShipName, ShipClassID: ship.ShipClassID, ClassName: ship.ClassName, FleetID: ship.FleetID, FleetName: ship.FleetName, CurrentCrew: 100, ClassCrew: 100 }))
 
   assert.deepEqual(sr.buildShipRuntime(rows, context).map((ship) => ship.ShipID), sr.buildShipRuntime([...rows].reverse(), context).map((ship) => ship.ShipID))
@@ -519,52 +512,6 @@ check('carrier-links', 'a carried ship keeps its carrier\'s id, the carrier\'s h
   assert.deepEqual([unread[3].support.mothershipId, unread[3].support.carrierCommercialHangar], [null, null])
   assert.deepEqual([unread[6].support.mothershipId, unread[6].support.carrierCommercialHangar, unread[6].support.carrierFleetId], [7, null, 5], 'a hangar kind the carrier\'s class leaves empty is not a military hangar')
   assert.deepEqual([unread[11].support.mothershipId, unread[11].support.carrierCommercialHangar], [5, false], 'the other carrier keeps its own kind')
-
-  const without = await read(w, await newDatabase('alter table FCT_Ship drop column MothershipID; alter table FCT_Ship drop column TractorTargetShipID;'))
-
-  assert.equal(without.ships.length, 16, 'a save without the link columns still gives every ship')
-  assert.ok(without.ships.every((ship) => ship.support.mothershipId === null && ship.support.carrierCommercialHangar === null && ship.support.carrierFleetId === null && ship.support.tractorTargetShipId === null), 'no link is made up for a column the save lacks')
-  assert.ok(without.ships.every((ship) => ship.support.case === 'unknown'), 'a ship whose hangar link is not in the save is of unknown support')
-})
-
-check('old-schema', 'a save that lacks the clocks, grade, morale and class flags reads each as unknown, so no rate is given and nothing is 0', async (w) => {
-  const projection = await read(w, await oldDatabase())
-  const ships = byId(projection)
-
-  assert.equal(projection.status, 'ok')
-  assert.ok(projection.ships.length > 0)
-  assert.equal(projection.revision.gameTime, NOW, 'the game time is there')
-
-  projection.ships.forEach((ship) => {
-    ;[ship.clocks.lastOverhaul, ship.clocks.lastShoreLeave, ship.stocks.maintSupplies, ship.crew.morale, ship.crew.grade, ship.crew.performance, ship.maintenance.age, ship.maintenance.failureRate, ship.maintenance.failureNow, ship.maintenance.supplyDraw, ship.deployment.age, ship.deployment.margin, ship.deployment.recovery, ship.class.plannedMonths, ship.class.failureRate, ship.class.maintSupplies].forEach((result, index) => {
-      assert.equal(result.status, 'unavailable', `ship ${ship.ShipID} figure ${index}`)
-      assert.equal(result.value, null, `ship ${ship.ShipID} figure ${index}`)
-    })
-
-    assert.equal(ship.maintenance.clockMode, 'unknown', `ship ${ship.ShipID}: the game and the race do not say how clocks run`)
-    assert.equal(ship.deployment.mode, 'unknown')
-    assert.equal(ship.maintenance.ageRate.status, 'unavailable')
-    assert.equal(ship.deployment.overdue, null)
-  })
-
-  assert.equal(ships[1].stocks.fuel.value, 1001, 'what the old save has is still read')
-  assert.equal(ships[1].class.commercial, null, 'a class flag the save lacks is unknown')
-  assert.equal(ships[1].class.life.status, 'unavailable')
-})
-
-check('old-schema-thresholds', 'a save whose class components have no chance-to-hit column still loads, with the repair cost and the class life unavailable and every other figure as read', async (w) => {
-  const projection = await read(w, await noThresholdDatabase())
-  const ships = byId(projection)
-
-  assert.equal(projection.status, 'ok')
-  assert.equal(projection.ships.length, 16, 'every ship of the race is read')
-  assert.equal(ships[1].class.repairCost.status, 'unavailable')
-  assert.equal(ships[1].class.repairCost.value, null)
-  assert.equal(ships[1].class.life.status, 'unavailable')
-  assert.equal(ships[1].maintenance.supplyDraw.status, 'unavailable')
-  assert.equal(ships[1].maintenance.failureNow.status, 'estimated', 'the rate that needs no cost is still worked out')
-  assert.equal(ships[1].class.failureRate.value, 2)
-  assert.equal(ships[1].clocks.lastOverhaul.value, NOW - 1.5 * YEAR)
 })
 
 check('support-cases', 'the support case is normal, overhaul, hangared or towed from the links and the state, and anything the save or the rules do not settle is unknown with a reason', async (w) => {
@@ -737,7 +684,7 @@ check('version', 'the hangar clock and the shore-leave recovery are given for a 
   assert.ok(byId(await read(w, await newDatabase(), { scenario }))[6].maintenance.incrementChance.value > 0, 'the commercial hangar case of the stated version is kept')
 })
 
-check('shipyard-tasks', 'a ship in a shipyard task that is not paused is out of maintenance and failure testing (it has no increment failure chance and says why), a paused task or none leaves it ordinary, and a task the save does not show leaves the ship unknown, never ordinary', async (w) => {
+check('shipyard-tasks', 'a ship in a shipyard task that is not paused is out of maintenance and failure testing (it has no increment failure chance and says why), a paused task or none leaves it ordinary, and a task with an empty pause flag leaves the ship unknown, never ordinary', async (w) => {
   const scenario = { elapsedYears: 0.01, uncoveredFraction: 1, engineeringBonus: 1, training: false }
   const expected = 0.01 * (2 * 1.5) * 1 * (2 - 1.02 * 0.9) * (2 - 1)
   const tasks = 'insert into FCT_ShipyardTask (TaskID, GameID, RaceID, ShipID, Paused) values (1, 1, 2, 1, 0), (2, 1, 2, 2, 1), (3, 1, 2, 12, 0), (4, 1, 2, 12, 1), (5, 1, 2, 13, 1), (6, 1, 2, 13, 0), (7, 2, 2, 14, 0), (8, 1, 2, 0, 0), (9, 1, 2, 15, null), (10, 1, 2, 6, 0);'
@@ -776,15 +723,6 @@ check('shipyard-tasks', 'a ship in a shipyard task that is not paused is out of 
 
   assert.equal(npr[1].maintenance.clockMode, 'yard', 'the task is taken before the race that is not played')
   assert.equal(npr[5].maintenance.clockMode, 'reset')
-
-  for (const edit of ['drop table FCT_ShipyardTask;', 'alter table FCT_ShipyardTask drop column Paused;', 'alter table FCT_ShipyardTask drop column ShipID;']) {
-    const unread = await read(w, await newDatabase(edit), { scenario })
-
-    assert.equal(unread.ships.length, 16, `${edit}: every ship is still given`)
-    assert.ok(unread.ships.every((ship) => ship.support.yardTask === null && ship.maintenance.clockMode === 'unknown' && ship.maintenance.incrementChance.status === 'unavailable'), `${edit}: no ship is taken as outside the tasks`)
-    assert.ok(unread.ships.every((ship) => ship.maintenance.ageRate.status === 'unavailable'), `${edit}: no age rate is given for a ship whose task is not known`)
-    assert.equal(unread.ships[0].clocks.lastOverhaul.status, 'confirmed', `${edit}: the stored clocks are as read`)
-  }
 })
 
 check('deployment-modes', 'a class with no deployment check or a plan of 0, and a race that is not played, have no margin, no overdue and no recovery; a figure the save leaves out is unknown', async (w) => {
@@ -848,7 +786,6 @@ const FAULTS = [
   ['a missing immunity flag is accepted', 'rules', 'rows.every((row) => KIND_FLAGS.includes(row.noMaintFailure))', 'true', ['eligible-repair-cost']],
   ['an empty eligible roll has a made-up positive cost', 'rules', 'eligible > 0 ? weighted / eligible : 0', 'eligible > 0 ? weighted / eligible : 1', ['eligible-repair-cost', 'eligible-runtime-draw']],
   ['the runtime loader drops the immunity flag', 'runtime', 'noMaintFailure: row.NoMaintFailure', 'noMaintFailure: 0', ['eligible-runtime-draw']],
-  ['the missing immunity column is read as eligible', 'runtime', "designs.has('NoMaintFailure') ? 'FCT_ShipDesignComponents.NoMaintFailure' : 'null'", "designs.has('NoMaintFailure') ? 'FCT_ShipDesignComponents.NoMaintFailure' : '0'", ['eligible-runtime-draw']],
   ['the supply draw drops its percent conversion', 'runtime', 'values.repairCost * values.failureNow / 100', 'values.repairCost * values.failureNow', ['eligible-runtime-draw']],
   ['an unread repair cost is taken as a zero supply draw', 'runtime', 'combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })', 'repairCost.value === null ? ofRule({ rule: SUPPLY_DRAW, value: 0 }) : combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })', ['eligible-runtime-draw']],
   ['the clock runs the wrong way', 'runtime', 'context.gameTime - value : null', 'value - context.gameTime : null', ['rates', 'docked']],
@@ -864,7 +801,7 @@ const FAULTS = [
   ['an age that does not fall has an ETA', 'runtime', 'recovery.value <= 0 ? lacks(RECOVERY_ETA', 'recovery.value < 0 ? lacks(RECOVERY_ETA', ['recovery']],
   ['a plan of 0 is checked', 'runtime', '} else if (!check || ship.PlannedDeployment === 0) {', '} else if (!check) {', ['deployment-modes']],
   ['the margin has the wrong sign', 'runtime', 'value: ship.PlannedDeployment - age.value', 'value: age.value - ship.PlannedDeployment', ['rates', 'docked']],
-  ['a flag the save leaves out is taken as off', 'runtime', 'value === 0 || value === false ? false : null', 'value === 0 || value === false ? false : false', ['old-schema', 'clock-modes', 'deployment-modes']],
+  ['a flag the save leaves out is taken as off', 'runtime', 'value === 0 || value === false ? false : null', 'value === 0 || value === false ? false : false', ['clock-modes', 'deployment-modes']],
   ['morale is left out of the crew performance', 'runtime', '* ship.CrewMorale * ship.OverhaulFactor', '* ship.OverhaulFactor', ['rates']],
   ['the grade bonus rounds half up', 'runtime', 'roundHalfEven(Math.sqrt(grade) - 10)', 'Math.round(Math.sqrt(grade) - 10)', ['rates']],
   ['damaged engineering keeps the class\'s failure rate', 'runtime', 'damaged > 0 ? lacks(FAILURE_RATE', 'damaged > 99 ? lacks(FAILURE_RATE', ['engineering']],
@@ -886,7 +823,6 @@ const FAULTS = [
   ['a carried ship is given its clock whatever the version', 'runtime', '} else if (hangared && ruleSupports(AGE_RATE, context.version) !== true) {', '} else if (false) {', ['version']],
   ['a ship in an active yard task is taken as outside the tasks', 'runtime', 'yardTask === \'active\') {', 'yardTask === \'never\') {', ['shipyard-tasks']],
   ['a paused yard task takes the ship out of maintenance', 'runtime', 'paused === true ? \'paused\'', 'paused === true ? \'active\'', ['shipyard-tasks']],
-  ['a task table the save lacks is taken as no task', 'runtime', 'context.yardTasks ? context.yardTasks.get(ship.ShipID) || \'none\' : null', 'context.yardTasks ? context.yardTasks.get(ship.ShipID) || \'none\' : \'none\'', ['shipyard-tasks']],
   ['a pause flag the save leaves empty is taken as no task', 'runtime', 'const yardTask = task === \'unknown\' ? null : task', 'const yardTask = task === \'unknown\' ? \'none\' : task', ['shipyard-tasks']],
   ['a paused task after an active one of the same ship hides it', 'runtime', 'before === \'active\' || state === \'active\' ? \'active\'', 'state === \'active\' ? \'active\'', ['shipyard-tasks']],
   // eslint-disable-next-line no-template-curly-in-string
@@ -898,7 +834,6 @@ const FAULTS = [
   ['the yard age rate is given under the ordinary age rule', 'runtime', 'ofRule({ rule: YARD_AGE_RATE,', 'ofRule({ rule: AGE_RATE,', ['shipyard-tasks']],
   ['a task state the save does not show is taken as an ordinary ship', 'runtime', 'yardTask === null) {', 'yardTask === null && false) {', ['shipyard-tasks']],
   ['the version is taken as the stated one without asking the save', 'runtime', 'version: formulaVersion, npr', 'version: \'3.3.x\', npr', ['version']],
-  ['a missing hit threshold is read as 1', 'runtime', "components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : 'null'", "components.has('ChanceToHit') ? 'FCT_ClassComponent.ChanceToHit' : '1'", ['old-schema-thresholds']],
   ['an empty list of classes reads every class', 'runtime', 'classIds === null || classIds === undefined', 'classIds === null || classIds === undefined || classIds.length === 0', ['class-selection']],
   ['an id that is not a whole number is dropped without a word', 'runtime', '...asked.invalid, ', '', ['class-selection']],
   ['a state the rules do not settle is normal', 'runtime', "supportCase = 'normal'\n  } else {\n    supportCase = 'unknown'", "supportCase = 'normal'\n  } else {\n    supportCase = 'normal'", ['support-cases']],

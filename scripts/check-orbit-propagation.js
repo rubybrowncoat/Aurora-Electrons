@@ -206,7 +206,7 @@ const GAME = 1
 const RACE = 2
 
 const SCHEMA = `
-  create table FCT_SystemBody (SystemBodyID integer, GameID integer, SystemID integer, StarID integer, BodyClass integer, TrojanAsteroid integer, OrbitalDistance real, Bearing real, Year real, Eccentricity real, EccentricityDirection real, ParentBodyID integer, ParentBodyType integer, FixedBody integer, Xcor real, Ycor real);
+  create table FCT_SystemBody (SystemBodyID integer, GameID integer, SystemID integer, StarID integer, BodyClass integer, TrojanAsteroid integer, OrbitalDistance real, Bearing real, Year real, Eccentricity real, EccentricityDirection real, ParentBodyID integer, ParentBodyType integer, FixedBody integer, FixedBodyParentID integer, Xcor real, Ycor real);
   create table FCT_Star (StarID integer, GameID integer, ComponentNumber integer, Xcor real, Ycor real);
   create table FCT_LagrangePoint (LagrangePointID integer, GameID integer, SystemID integer, PlanetID integer, Distance real, Bearing real, Xcor real, Ycor real);
   create table FCT_Population (PopulationID integer, GameID integer, SystemBodyID integer);
@@ -220,7 +220,7 @@ const rowsOf = () => {
     const saved = bodyAt(Number(id), 0)
     const x = saved.Xcor + (body.off || 0)
 
-    return `insert into FCT_SystemBody values (${id}, ${GAME}, ${body.system}, ${body.star}, ${body.cls}, ${body.trojan || 0}, ${sqlNumber(body.a)}, ${sqlNumber(body.B)}, ${body.year}, ${body.e}, ${sqlNumber(body.dir || 0)}, ${body.parent || 0}, ${body.parent ? 1 : 0}, 0, ${x}, ${saved.Ycor});`
+    return `insert into FCT_SystemBody values (${id}, ${GAME}, ${body.system}, ${body.star}, ${body.cls}, ${body.trojan || 0}, ${sqlNumber(body.a)}, ${sqlNumber(body.B)}, ${body.year}, ${body.e}, ${sqlNumber(body.dir || 0)}, ${body.parent || 0}, ${body.parent ? 1 : 0}, 0, 0, ${x}, ${saved.Ycor});`
   })
   const points = Object.entries(POINTS).map(([id, point]) => {
     const saved = pointAt(Number(id), 0)
@@ -234,7 +234,7 @@ const rowsOf = () => {
     ...points,
     ...stars,
     // The same body ids in another game, with other orbits: the read keeps to its game.
-    'insert into FCT_SystemBody values (10, 2, 1, 1, 3, 0, 9.99, 5, 100, 0, 0, 0, 0, 0, 1, 1);',
+    'insert into FCT_SystemBody values (10, 2, 1, 1, 3, 0, 9.99, 5, 100, 0, 0, 0, 0, 0, 0, 1, 1);',
     `insert into FCT_Population values (701, ${GAME}, 10);`,
     `insert into FCT_Population values (702, ${GAME}, 16);`,
     // The race has surveyed system 1; another race has surveyed system 2, and the same race has in another game.
@@ -336,7 +336,6 @@ const PROPAGATED = [['b10', (t) => bodyAt(10, t)], ['b11', (t) => bodyAt(11, t)]
 check('rebuild', 'a position is rebuilt from the orbit fields only when it lands within a kilometre of the saved one, for a circular body, a moon, a trojan, an eccentric body, a colony and a Lagrange point, and the others keep the saved position with their reason', async (w) => {
   const scene = await w.scene()
 
-  assert.deepEqual(asJson(scene.orbits.problems), [], 'the loader reads the fixture whole')
   assert.equal(scene.orbits.bodies[10].distance, 2, 'the read keeps to its game')
 
   PROPAGATED.forEach(([key, positionAt]) => {
@@ -1045,9 +1044,8 @@ check('plan-gate', 'a plan takes the adapted positions: each leg leaves when the
   assert.ok(unfast.positions.records.some((record) => record.conditions.includes('speed-unknown')))
 })
 
-check('unsurveyed-read', 'orbit fields are read only for systems the race has surveyed, of its own game, and a save that lacks a table reads as unknown', async (w) => {
+check('unsurveyed-read', 'orbit fields are read only for systems the race has surveyed, of its own game', async (w) => {
   const scene = await w.scene()
-  const m = scene.m['orbit-propagation']
 
   assert.equal(scene.orbits.hidden[16], 2, 'the body of the unsurveyed system is named, no more')
   assert.equal(scene.orbits.bodies[16], undefined)
@@ -1064,22 +1062,6 @@ check('unsurveyed-read', 'orbit fields are read only for systems the race has su
     assert.ok(!ids.split(',').includes('16'), 'no read of orbit fields names the unsurveyed body')
   })
   assert.ok(scene.log.some((sql) => /FCT_RaceSysSurvey/.test(sql) && /RaceID = 2/.test(sql)), 'the race is the one asked for')
-
-  const bare = await databaseOf('create table FCT_Game (GameID integer);', '')
-  const none = await m.loadOrbitFacts(bare, { GameID: GAME, RaceID: RACE }, [ENDPOINTS.b10])
-
-  assert.ok(none.problems.length > 0, 'a save without the tables says what it lacks')
-
-  const noneOf = await m.loadOrbitFacts(bare, { GameID: GAME, RaceID: RACE }, [ENDPOINTS.b10, ENDPOINTS.c701, ENDPOINTS.p31])
-
-  assert.equal(noneOf.problems.length, 3, 'a body, a star and a survey table without their columns each say so')
-
-  const narrow = await databaseOf(SCHEMA.replace('create table FCT_Population (PopulationID integer, GameID integer, SystemBodyID integer);', 'create table FCT_Population (GameID integer);').replace(/create table FCT_LagrangePoint \([^)]*\);/, 'create table FCT_LagrangePoint (LagrangePointID integer);'), '')
-  const narrowFacts = await m.loadOrbitFacts(narrow, { GameID: GAME, RaceID: RACE }, [ENDPOINTS.c701, ENDPOINTS.p31])
-
-  assert.equal(narrowFacts.problems.length, 2, 'a colony and a Lagrange point without their columns each say so')
-  assert.deepEqual(none.bodies, {})
-  assert.deepEqual(m.orbitAdapter(ENDPOINTS.b10, { facts: { clock: CLOCK, orbits: none }, at: GAME_TIME + 1 }).reasons, ['orbit-missing'])
 })
 
 check('cache', 'a propagated result is kept per save, profile and scenario, and goes with the orbit read or a write to the save', async (w) => {
@@ -1273,11 +1255,10 @@ const UNANCHORED_TREATMENT = ['wreck-orbit-tie', 'drift-unobserved', 'salvo-unan
 const withClock = (facts, clock) => ({ ...facts, clock: { ...facts.clock, ...clock } })
 const coordinatesOf = (position) => ({ Xcor: position.Xcor, Ycor: position.Ycor })
 
-check('anchor-read', 'the loaders select non-fleet followers by same-game/system point reference and fleets by exact coincidence, read each point orbit, keep race and survey scope, and disclose missing fields', async (w) => {
-  const { m, orbits, positions } = await anchorScene(w)
+check('anchor-read', 'the loaders select non-fleet followers by same-game/system point reference and fleets by exact coincidence, read each point orbit, keep race and survey scope', async (w) => {
+  const { orbits, positions } = await anchorScene(w)
 
   assert.deepEqual(asJson(positions.problems), [], 'the planted save reads whole')
-  assert.deepEqual(asJson(orbits.problems), [])
   assert.deepEqual(asJson(positions.clock), asJson({ ...CLOCK, orbitalMotion: CLOCK.orbitalMotion === 1, orbitalMovementInSubPulse: CLOCK.orbitalMovementInSubPulse === 1 }), 'the planted clock is the one of the other cases, its switches read on as stored')
   assert.equal(OBJECTS.length, 28)
 
@@ -1299,24 +1280,6 @@ check('anchor-read', 'the loaders select non-fleet followers by same-game/system
   })
 
   assert.deepEqual(Object.keys(orbits.points).map(Number).sort(), [31, 32, 33], 'the orbit of every point an object references is read, and no more, the point of another game among them')
-
-  // A table that holds the objects without the point they reference says so, in words, in both reads; a save with no such table has no such objects.
-  const rowsWithout = (pattern) => anchorRows().split('\n').filter((line) => !pattern.test(line)).join('\n')
-  const lacking = await anchorDatabaseOf(ANCHOR_SCHEMA.replace('create table FCT_Wrecks (WreckID integer, GameID integer, SystemID integer, OrbitLagrangeID integer, Xcor real, Ycor real);', 'create table FCT_Wrecks (WreckID integer, GameID integer, SystemID integer, Xcor real, Ycor real);'), rowsWithout(/FCT_Wrecks/))
-  const lackingOrbits = await m['orbit-propagation'].loadOrbitFacts(lacking, IDS, OBJECTS.filter((object) => object.family === 'wreck').map(anchorEndpoint))
-  const lackingPositions = await m['route-position'].loadPositionFacts(lacking, IDS)
-
-  assert.equal(lackingOrbits.problems.length, 1)
-  assert.equal(lackingPositions.problems.length, 1)
-  assert.deepEqual(asJson(lackingPositions.wrecks), {})
-
-  const bare = await anchorDatabaseOf(ANCHOR_SCHEMA.replace(/create table FCT_(Wrecks|Lifepods|MissileSalvo) \([^)]*\);/g, ''), rowsWithout(/FCT_(Wrecks|Lifepods|MissileSalvo)/))
-  const bareOrbits = await m['orbit-propagation'].loadOrbitFacts(bare, IDS, OBJECTS.map(anchorEndpoint))
-  const barePositions = await m['route-position'].loadPositionFacts(bare, IDS)
-
-  assert.deepEqual(asJson(bareOrbits.problems), [], 'a save without the tables of wrecks, life pods and salvos has none, and says nothing')
-  assert.deepEqual(asJson(barePositions.problems), [])
-  assert.deepEqual({ wrecks: asJson(barePositions.wrecks), lifepods: asJson(barePositions.lifepods), salvos: asJson(barePositions.salvos) }, { wrecks: {}, lifepods: {}, salvos: {} })
 })
 
 check('anchor-rides', 'an object a Lagrange point carries is at the point\'s saved position at the saved epoch and at the point\'s own position after every whole step, in either saved update order, whatever its kind: fleets, waypoints, wrecks, life pods and missile salvos ride, and an unadapted record stays at the saved position', async (w) => {
@@ -1699,7 +1662,7 @@ check('review-round-1', 'a fixed body with no parent is never moved, no asteroid
   const body = (id, fields) => ({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance: 1, bearing: 90, year: 8760, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: K, ycor: 0, ...fields })
   const ask = (bodies, id, extra, options) => {
     const saved = bodies.find((one) => one.id === id)
-    const orbits = { bodies: Object.fromEntries(bodies.map((one) => [one.id, Object.freeze(one)])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] }
+    const orbits = { bodies: Object.fromEntries(bodies.map((one) => [one.id, Object.freeze(one)])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
 
     return m.orbitAdapter({ family: 'body', key: `body:${id}`, id, SystemID: 1, Xcor: saved.xcor, Ycor: saved.ycor }, { facts: { clock: { gameTime: 86400, lastGrowthTime: 0, orbitalMotion: 1, orbitalMovementInSubPulse: 1, ...SAVED, ...extra }, orbits }, ...options })
   }
@@ -1800,7 +1763,7 @@ check('review-round-2', 'a body with a negative eccentricity is as fast as its o
 
   // The speed bound of an eccentric orbit uses the size of the eccentricity.
   const body = { id: 1, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance: 1, bearing: 90, year: 8760, eccentricity: -0.35, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: 0.65 * K, ycor: 0 }
-  const orbits = { bodies: { 1: Object.freeze(body) }, stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] }
+  const orbits = { bodies: { 1: Object.freeze(body) }, stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
   const ask = (speed, offset) => fine.m['orbit-propagation'].orbitAdapter({ family: 'body', key: 'body:1', id: 1, SystemID: 1, Xcor: body.xcor, Ycor: body.ycor }, { facts: { clock: { gameTime: 0, lastGrowthTime: 0, orbitalMotion: 1, orbitalMovementInSubPulse: 1, ...SAVED }, orbits }, at: 0, from: { Xcor: body.xcor, Ycor: body.ycor + offset }, speed })
 
   assert.deepEqual(ask(30, 1).reasons, ['fleet-slower'], 'a fleet slower than a body at 43 km/s does not intercept it, whatever the sign of the eccentricity')
@@ -1863,7 +1826,7 @@ check('review-round-6', 'a leg that leaves a body and arrives at it again states
   const adapters = m['route-position'].ADAPTERS
   const K = 149600000
   const rock = { id: 1, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance: 0.01, bearing: 90, year: 24, eccentricity: 0.2, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: 1.2 * 0.01 * K, ycor: 0 }
-  const orbits = { bodies: { 1: Object.freeze(rock) }, stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {}, problems: [] }
+  const orbits = { bodies: { 1: Object.freeze(rock) }, stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
   const again = { key: 'body:1', kind: 'body', name: 'body:1', SystemID: 1, Xcor: rock.xcor, Ycor: rock.ycor }
   const planAt = (offset) => plan.planRoute([again, { key: 'jump:1', kind: 'jump', name: 'fixed turn', SystemID: 1, Xcor: rock.xcor + offset, Ycor: rock.ycor }, again], { cycle: false, jumpPoints: [], facts: { clock: { gameTime: 0, lastGrowthTime: -73800, orbitalMotion: 1, orbitalMovementInSubPulse: 1, ...SAVED }, orbits }, adapters, speed: 1500 })
   const codes = (positions) => positions.conditions.map((one) => one.code)
@@ -2002,7 +1965,6 @@ check('review-round-1-read', 'a Lagrange point of an unsurveyed system has none 
 // Each plants one change in one source, and the checks named must fail on it. [label, target, text, replacement, the checks that must fail]
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
-  ['the empty read loses the later problems', 'orbit', 'hiddenPoints: Object.freeze(hiddenPoints), problems: Object.freeze(problems)', 'hiddenPoints: Object.freeze(hiddenPoints), problems: none.problems', ['unsurveyed-read']],
   ['an arrival is solved only to a minute', 'orbit', 'export const ARRIVAL_TOLERANCE_SECONDS = 1', 'export const ARRIVAL_TOLERANCE_SECONDS = 60', ['circular-arrival', 'registration']],
   ['an arrival is searched for eighty times', 'orbit', 'export const ARRIVAL_MAX_EVALUATIONS = 8', 'export const ARRIVAL_MAX_EVALUATIONS = 80', ['solver-bounds', 'registration']],
   ['a rebuild is trusted a kilometre in a thousand', 'orbit', 'export const REBUILD_TOLERANCE_KM = 1', 'export const REBUILD_TOLERANCE_KM = 1000', ['rebuild', 'registration']],
@@ -2090,9 +2052,7 @@ const FAULTS = [
   ['an anchored object is held at the saved position', 'orbit', 'position: { ...found.position, SystemID: endpoint.SystemID }', 'position: { SystemID: endpoint.SystemID, Xcor: endpoint.Xcor, Ycor: endpoint.Ycor }', ['anchor-rides', 'anchor-arrival', 'anchor-plan']],
   ['an anchored object goes half the way with its point', 'orbit', 'position: { ...found.position, SystemID: endpoint.SystemID }', 'position: { SystemID: endpoint.SystemID, Xcor: (found.position.Xcor + endpoint.Xcor) / 2, Ycor: (found.position.Ycor + endpoint.Ycor) / 2 }', ['anchor-rides', 'anchor-arrival']],
   ['the anchor adapter serves every object', 'orbit', 'anchorAdapter.serves = (state) => Boolean(state && state.anchor)', 'anchorAdapter.serves = () => true', ['anchor-rides', 'anchor-unanchored']],
-  ['the orbit read leaves out the points of anchored objects', 'orbit', ', ...anchored.flatMap((entry) => entry.points)', '', ['anchor-read', 'anchor-rides']],
-  ['a table with objects and no point column reads as none and says nothing', 'orbit', 'return { family, lacking: true, points: [] }', 'return { family, lacking: false, points: [] }', ['anchor-read']],
-  ['a save with no table of an object is said to lack it', 'orbit', 'if (columns.size === 0) {\n      return { family, lacking: false, points: [] }', 'if (false) {\n      return { family, lacking: false, points: [] }', ['anchor-read']],
+  ['the orbit read leaves out the points of anchored objects', 'orbit', ', ...anchored.flat()', '', ['anchor-read', 'anchor-rides']],
   ['the points of the objects of another game are read', 'orbit', 'where ${table}.GameID = ${game} and ${table}.OrbitLagrangeID > 0 and ${table}.${key}', 'where ${table}.OrbitLagrangeID > 0 and ${table}.${key}', ['anchor-read']],
   ['non-fleet followers again require coincidence', 'position', 'FCT_LagrangePoint.Xcor is not null and FCT_LagrangePoint.Ycor is not null', 'FCT_LagrangePoint.Xcor = ${table}.Xcor and FCT_LagrangePoint.Ycor = ${table}.Ycor', ['anchor-read', 'anchor-displaced']],
   ['an object is taken to ride a point of another system', 'position', 'FCT_LagrangePoint.GameID = ${table}.GameID and FCT_LagrangePoint.SystemID = ${table}.SystemID', 'FCT_LagrangePoint.GameID = ${table}.GameID', ['anchor-read']],

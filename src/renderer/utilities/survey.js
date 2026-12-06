@@ -1,7 +1,6 @@
 // How fast a survey fleet works and how many points a body takes: the rules behind the Survey Progress page. A fleet's points a day are its undamaged sensors' rating, times the officer factor, the crew morale and the crew aboard, times the naval admin Survey share in range and the game's survey speed. A colony's ground survey is its geosurvey formations' rating times the square of their commanders' effective Survey multiplier, times the survey speed. Evidence and checks against saved progress: docs/plans/backlog/evidence/AE-110-01.md (AE-110-02).
 
 import { crewFraction } from './crew'
-import { columnsOf, gaps } from './mine-bootstrap-data'
 import { UNVERIFIED_SAVE, envelope, getRule, registerRule, ruleSupports, unavailable } from './provenance'
 
 const HOURS_PER_DAY = 24
@@ -249,30 +248,11 @@ export const groundSurveyRate = (formations, speed) => {
 // The share of a superior formation commander's bonus that reaches each formation beneath it.
 const SUPERIOR_SHARE = 0.25
 
-// The columns the ground command read needs; a save that lacks one has no ground survey rate, and the read says which.
-const GROUND_COMMAND_COLUMNS = {
-  FCT_GroundUnitFormation: ['FormationID', 'ParentFormationID', 'PopulationID', 'GameID', 'RaceID'],
-  FCT_GroundUnitFormationElement: ['FormationID', 'ClassID', 'Units'],
-  FCT_GroundUnitClass: ['GroundUnitClassID', 'Size', 'HQCapacity'],
-  FCT_Commander: ['CommanderID', 'CommandID', 'CommandType', 'GameID', 'RaceID'],
-  FCT_CommanderBonuses: ['CommanderID', 'BonusID', 'BonusValue'],
-}
-
-// The race's ground formations with what the multiplier of a commander rests on, the rows `groundCommandMultipliers` takes: { supported: true, rows } or { supported: false, missing } for a save without a column the read needs. A row is a formation (id, parent, colony), whether a commander serves it (`HasCommander`) and that commander's bonus of the kind `bonus` names (FCT_CommanderBonuses.BonusID, the Survey bonus unless another is given), the size of the formation's own elements (`Size`), how many elements there are (`Elements`), how many of them give a class size and a unit count (`Known`) and how many give a headquarters capacity (`Capable`), and the largest headquarters capacity of their classes.
+// The race's ground formations with what the multiplier of a commander rests on, the rows `groundCommandMultipliers` takes. A row is a formation (id, parent, colony), whether a commander serves it (`HasCommander`) and that commander's bonus of the kind `bonus` names (FCT_CommanderBonuses.BonusID, the Survey bonus unless another is given), the size of the formation's own elements (`Size`), how many elements there are (`Elements`), how many of them give a class size and a unit count (`Known`) and how many give a headquarters capacity (`Capable`), and the largest headquarters capacity of their classes.
 export const loadGroundCommand = async (database, { GameID, RaceID }, bonus = SURVEY_BONUS) => {
-  const missing = []
-
-  for (const [table, wanted] of Object.entries(GROUND_COMMAND_COLUMNS)) {
-    missing.push(...gaps(table, await columnsOf(database, table), wanted))
-  }
-
-  if (missing.length) {
-    return { supported: false, missing }
-  }
-
   const [rows] = await database.query(`select FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.ParentFormationID, FCT_GroundUnitFormation.PopulationID, case when FCT_Commander.CommanderID is null then 0 else 1 end as HasCommander, FCT_CommanderBonuses.BonusValue, VIR_Elements.Size, VIR_Elements.Elements, VIR_Elements.Known, VIR_Elements.Capable, VIR_Elements.HQCapacity from FCT_GroundUnitFormation left join FCT_Commander on FCT_Commander.CommandID = FCT_GroundUnitFormation.FormationID and FCT_Commander.CommandType = ${GROUND_POST} and FCT_Commander.GameID = FCT_GroundUnitFormation.GameID and FCT_Commander.RaceID = FCT_GroundUnitFormation.RaceID left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${bonus} left join (select FCT_GroundUnitFormationElement.FormationID, count(*) as Elements, sum(case when FCT_GroundUnitClass.Size is not null and FCT_GroundUnitFormationElement.Units is not null then 1 else 0 end) as Known, sum(case when FCT_GroundUnitClass.HQCapacity is not null then 1 else 0 end) as Capable, sum(FCT_GroundUnitClass.Size * FCT_GroundUnitFormationElement.Units) as Size, max(FCT_GroundUnitClass.HQCapacity) as HQCapacity from FCT_GroundUnitFormationElement left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID where FCT_GroundUnitFormationElement.FormationID in (select FCT_GroundUnitFormation.FormationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID}) group by FCT_GroundUnitFormationElement.FormationID) VIR_Elements on VIR_Elements.FormationID = FCT_GroundUnitFormation.FormationID where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID}`)
 
-  return { supported: true, rows }
+  return rows
 }
 
 // The effective Survey multiplier of each formation that has a commander, as a map from the formation's id to a number, or to null when a figure it rests on is missing. `rows`: one per formation of the race { FormationID, ParentFormationID, PopulationID, HasCommander, BonusValue (null when the commander has no Survey bonus, which counts as 1), Size (the sum of the class size times the units), Elements (the formation's element rows), Known (those whose class gives a size and whose units are stored), Capable (those whose class gives a headquarters capacity) and HQCapacity (the largest of the elements' classes) }. A formation with no commander is not in the map and counts as 1.

@@ -212,7 +212,7 @@ const scenarioOf = (built, id) => built.scenarios.find((scenario) => scenario.id
 const value = (result) => (result && result.value !== undefined ? result.value : null)
 
 // A database that answers the schema question with `columns` and every other query with `rows`, keeping the queries it was asked.
-const fakeDatabase = (columns, rows, sqls = []) => ({ query: async (sql) => { sqls.push(sql); return [/pragma_table_info/.test(sql) ? columns.map((name) => ({ name })) : rows] } })
+const fakeDatabase = (rows, sqls = []) => ({ query: async (sql) => { sqls.push(sql); return [rows] } })
 
 const line = (category, quantity, distance, perYear) => ({ category, quantity: String(quantity), distance: String(distance), perYear: String(perYear) })
 
@@ -630,39 +630,27 @@ const runs = (m) => {
   const fake = fakeDatabase
   add('load: a stored rate is read for the game and race, and a stored 0 is a rate of 0', async () => {
     const sqls = []
-    const read = await sr.loadShippingTax(fake(['RaceID', 'ShippingLineTax'], [{ ShippingLineTax: 0.2 }], sqls), { GameID: 7, RaceID: 9 })
-    const zero = await sr.loadShippingTax(fake(['ShippingLineTax'], [{ ShippingLineTax: 0 }]), { GameID: 7, RaceID: 9 })
+    const read = await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2 }], sqls), { GameID: 7, RaceID: 9 })
+    const zero = await sr.loadShippingTax(fake([{ ShippingLineTax: 0 }]), { GameID: 7, RaceID: 9 })
 
     return same([read.rate, zero.rate, /GameID = 7/.test(sqls.join()) && /RaceID = 9/.test(sqls.join())], [0.2, 0, true])
   })
-  add('load: a save without the column, a race without a row and a null value give no rate, never 0', async () => {
-    const noColumn = await sr.loadShippingTax(fake(['RaceID'], [{ ShippingLineTax: 0.5 }]), { GameID: 1, RaceID: 1 })
-    const noRow = await sr.loadShippingTax(fake(['ShippingLineTax'], []), { GameID: 1, RaceID: 1 })
-    const nulled = await sr.loadShippingTax(fake(['ShippingLineTax'], [{ ShippingLineTax: null }]), { GameID: 1, RaceID: 1 })
+  add('load: a race without a row and a null value give no rate, never 0', async () => {
+    const noRow = await sr.loadShippingTax(fake([]), { GameID: 1, RaceID: 1 })
+    const nulled = await sr.loadShippingTax(fake([{ ShippingLineTax: null }]), { GameID: 1, RaceID: 1 })
 
-    return [noColumn, noRow, nulled].every((read) => read.rate === null && gap(sr.taxRateResult(read)) === true) ? true : short([noColumn, noRow, nulled])
+    return [noRow, nulled].every((read) => read.rate === null && gap(sr.taxRateResult(read)) === true) ? true : short([noRow, nulled])
   })
-  add('load: the race kind is the stored NPR, read only where the save has the column: 1 is computer-run, 0 a player\'s, NULL, a value that is no number, no row and no column are unknown, never a player\'s', async () => {
-    const withSqls = []
-    const withoutSqls = []
+  add('load: the race kind distinguishes a computer-run race, a player race and an unknown kind', async () => {
     const kinds = []
 
     for (const stored of [1, 0, null, 'x']) {
-      kinds.push((await sr.loadShippingTax(fake(['ShippingLineTax', 'NPR'], [{ ShippingLineTax: 0.2, NPR: stored }], withSqls), { GameID: 1, RaceID: 1 })).npr)
+      kinds.push((await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2, NPR: stored }]), { GameID: 1, RaceID: 1 })).npr)
     }
 
-    const without = await sr.loadShippingTax(fake(['ShippingLineTax'], [{ ShippingLineTax: 0.2, NPR: 1 }], withoutSqls), { GameID: 1, RaceID: 1 })
-    const noRow = await sr.loadShippingTax(fake(['ShippingLineTax', 'NPR'], []), { GameID: 1, RaceID: 1 })
-    const kindOnly = await sr.loadShippingTax(fake(['NPR'], [{ NPR: 1 }]), { GameID: 1, RaceID: 1 })
+    const noRow = await sr.loadShippingTax(fake([]), { GameID: 1, RaceID: 1 })
 
-    return same([kinds, without.npr, noRow.npr, kindOnly.npr, kindOnly.rate, /NPR/.test(withSqls[1]), /NPR/.test(withoutSqls[1])], [[true, false, null, null], null, null, true, null, true, false])
-  })
-  add('load: the column is looked for in the save\'s schema before it is selected', async () => {
-    const sqls = []
-
-    await sr.loadShippingTax(fake([], [], sqls), { GameID: 1, RaceID: 1 })
-
-    return sqls.length === 1 && /pragma_table_info/.test(sqls[0]) ? true : sqls.join(' | ')
+    return same([kinds, noRow.npr], [[true, false, null, null], null])
   })
 
   // ----- actual and estimated, assumptions and uncertainty -----
@@ -985,7 +973,7 @@ const componentChecks = (ctx) => {
     const bound = String(attributesOf(mountTag)[':npr'])
     const names = bound.match(/[A-Za-z_$][\w$]*/g) || []
     const given = async (stored, flag) => {
-      const vm = mountPage({ database: fake(['ShippingLineTax', 'NPR'], [{ ShippingLineTax: 0.2, NPR: stored }]), GameID: 7, RaceID: 9, RaceNPR: flag })
+      const vm = mountPage({ database: fake([{ ShippingLineTax: 0.2, NPR: stored }]), GameID: 7, RaceID: 9, RaceNPR: flag })
 
       await vm.runAsync(READ)
 
@@ -1019,10 +1007,10 @@ const componentChecks = (ctx) => {
   add('page: the read is of the race and game selected, waits for a database, a game and a race, and keeps the saved tax rate or its absence', async () => {
     const empty = mountPage({ database: null, GameID: 1, RaceID: 2 })
     const none = await empty.runAsync(READ)
-    const noRace = await mountPage({ database: fake([], []), GameID: 1, RaceID: null }).runAsync(READ)
-    const noGame = await mountPage({ database: fake([], []), GameID: null, RaceID: 2 }).runAsync(READ)
+    const noRace = await mountPage({ database: fake([]), GameID: 1, RaceID: null }).runAsync(READ)
+    const noGame = await mountPage({ database: fake([]), GameID: null, RaceID: 2 }).runAsync(READ)
     const sqls = []
-    const database = fake(['ShippingLineTax'], [{ ShippingLineTax: 0.3 }], sqls)
+    const database = fake([{ ShippingLineTax: 0.3 }], sqls)
     const full = mountPage({ database, GameID: 7, RaceID: 9 })
     const read = await full.runAsync(READ)
 
@@ -1192,9 +1180,7 @@ const MUTATIONS = [
   { name: 'an unknown race kind is a player\'s', file: U, find: 'typeof npr === \'boolean\' ? ofRule', replace: 'true ? ofRule', fails: ['inputs'] },
   { name: 'an absent saved tax rate is 0', file: U, at: /rate === null \|\| rate === undefined/, to: () => 'false', fails: ['load'] },
   { name: 'a race with no row has a tax rate of 0', file: U, at: /(if \(!rows\.length\) \{\s*return )\{[^}]*\}/, to: (m) => `${m[1]}{ rate: 0, missing: '' }`, fails: ['load'] },
-  { name: 'a save without the column has a tax rate of 0', file: U, at: /(if \(!stored\.length\) \{\s*return )\{[^}]*\}/, to: (m) => `${m[1]}{ rate: 0, missing: '' }`, fails: ['load'] },
-  { name: 'the columns are selected without looking at the schema', file: U, at: /const stored = RACE_COLUMNS\.filter\([^\n]*\)/, to: () => 'const stored = RACE_COLUMNS', fails: ['load'] },
-  { name: 'the race kind is not read', file: U, at: /const RACE_COLUMNS = \[[^\]]*\]/, to: () => 'const RACE_COLUMNS = [\'ShippingLineTax\']', fails: ['load', 'page', 'save-kind'] },
+  { name: 'the stored race kind is ignored', file: U, find: 'npr: raceKindOf(kind)', replace: 'npr: null', fails: ['load', 'page', 'save-kind'] },
   { name: 'a race kind stored as NULL is a player\'s', file: U, at: /(const raceKindOf = [\s\S]*?)return null/, to: (m) => `${m[1]}return false`, fails: ['load', 'page'] },
   { name: 'the tax rate is read for any race', file: U, at: / and RaceID = \$\{Number\(RaceID\)\}/, to: () => '', fails: ['load'] },
   { name: 'installation cargo costs the line nothing', file: U, find: 'receiptOf(gross, { taxRate: values.futureTax, modifier: values.kind })', replace: '0', fails: ['plan'] },

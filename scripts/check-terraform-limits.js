@@ -1631,7 +1631,7 @@ check('drain time', 'the body detail uses the lower-bound time basis for the ste
   const body = earthlike({ BaseTemp: 255, SurfaceTemp: 280.5, Atmosphere: [gas(4, 'Ammonia', 0.2, 20), gas(7, 'Nitrogen', 0.8, 80)], OwnPopulations: [{ PopulationID: 7 }] })
   const assessment = terraforming.assessTerraforming(body, species, 1, gasInfo)
   const options = await w.component()
-  const source = { PopName: 'Colony', installations: 100, ships: [], shipsKnown: true, radius: 6371, modifier: { governor: 1, sector: 1, efficiency: 1, radiation: 0, unrest: 0, status: 1 } }
+  const source = { PopName: 'Colony', installations: 100, ships: [], radius: 6371, modifier: { governor: 1, sector: 1, efficiency: 1, radiation: 0, unrest: 0, status: 1 } }
   const viewOf = (shown, item, capacity) => instantiate(options, { $store: { getters: {}, state: {} }, data: { item, shown, rules: { ColonizationSkill: 1, TerraformingRate: 1, TerraformingSpeed: 100 }, gases: GAS_LIST, separator: ',', terraformCapacity: capacity, terraformSources: { raceRate: 1, speed: 100, colonies: { 7: source } } } })
   const vm = viewOf({ species, assessment, years: terraforming.planYears(assessment.work, 100), yearsBasis: assessment.timeBasis, strategy: 'terraform', value: 1 }, { body }, 100)
   const [water] = assessment.plan.steps

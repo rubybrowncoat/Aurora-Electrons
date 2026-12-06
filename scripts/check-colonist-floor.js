@@ -146,7 +146,7 @@ const world = (m) => {
   const results = (c) => { const cost = col.colonyCostResult(c); return { cost, workers: col.workerSplitResult(c, cost) } }
   const split = (population, required, cost = 0) => col.workerSplit({}, population, cost, required)
   const source = (over = {}) => ({ PopulationID: 1, ColonistDestination: 1, PoliticalStatus: 1, MilitaryRestrictedColony: 0, AvailableColonists: 4, ColonizationPressure: 2, ...over })
-  const sources = (...rows) => ({ rows, problems: [], read: true })
+  const sources = (...rows) => ({ rows })
   const queue = (supported, possible) => provenance.ofRule({ rule: 'colonies.committedWorkers', value: { required: { low: [20, supported], high: [20, possible] } }, inputs: { present: ['the queue'] }, units: 'M workers' })
   const assess = (c, over = {}) => { const { cost, workers } = results(c); return cf.assessColony({ populationId: c.PopulationID, workers, cost, sources: sources(source()), floor: '', batch: '', ...over }) }
   const plain = (result) => (result ? { value: result.value, status: result.status, missing: result.inputs.missing } : null)
@@ -410,11 +410,10 @@ const pure = (ctx) => {
 
     return a.source.status !== 'unavailable' && a.source.value.eligible === false && a.civilian.status !== 'unavailable' && a.civilian.value.takes === 0 ? true : short(plain(a.source))
   })
-  add('null: a colony the read has no row for has no role and no pool, and says which read is missing', () => {
+  add('null: a colony the read has no row for has no role and no pool', () => {
     const none = assess(A, { sources: sources() })
-    const unread = assess(A, { sources: { rows: [], problems: ['x'], read: false } })
 
-    return none.source.status === 'unavailable' && none.pool.status === 'unavailable' && none.civilian.status === 'unavailable' && unread.source.inputs.missing.join() !== none.source.inputs.missing.join() && none.removable.status !== 'unavailable' ? true : short([plain(none.source), plain(unread.source)])
+    return none.source.status === 'unavailable' && none.pool.status === 'unavailable' && none.civilian.status === 'unavailable' && none.removable.status !== 'unavailable' ? true : short(plain(none.source))
   })
   add('null: the current figures do not wait for the colonist source read', () => {
     const a = cf.assessColony({ populationId: 1, workers: w.results(A).workers, cost: w.results(A).cost, floor: '5', batch: '10' })
@@ -534,27 +533,7 @@ const pure = (ctx) => {
 
     const byId = Object.fromEntries(loaded.rows.map((entry) => [entry.PopulationID, entry]))
 
-    return loaded.read === true && same(loaded.rows.map((entry) => entry.PopulationID), [1, 2, 3]) === true && same(byId[1], { PopulationID: 1, ColonistDestination: 1, PoliticalStatus: 1, MilitaryRestrictedColony: 0, AvailableColonists: 4.5, ColonizationPressure: 2 }) === true && byId[2].AvailableColonists === null && byId[2].ColonizationPressure === null && byId[3].MilitaryRestrictedColony === null && loaded.problems.length === 0 ? true : short(loaded)
-  })
-  add('loader: a column the save lacks reads as null (not 0) and is told apart from another missing column, the rest is read', async () => {
-    const db = await memorySources({ without: 'AvailableColonists' })
-    const other = await memorySources({ without: 'ColonizationPressure' })
-    const loaded = await cf.loadColonistSources(db, { GameID: GAME, RaceID: RACE })
-    const loadedOther = await cf.loadColonistSources(other, { GameID: GAME, RaceID: RACE })
-
-    await db.close()
-    await other.close()
-
-    return loaded.rows.length === 3 && loaded.rows.every((entry) => entry.AvailableColonists === null) && loaded.rows[0].ColonizationPressure === 2 && loadedOther.rows.every((entry) => entry.ColonizationPressure === null) && loadedOther.rows[0].AvailableColonists === 4.5 ? true : short([loaded, loadedOther])
-  })
-  add('loader: a save without the population table\'s keys reads no row, and a missing table never throws', async () => {
-    const db = await memorySources({ without: 'GameID' })
-    const loaded = await cf.loadColonistSources(db, { GameID: GAME, RaceID: RACE })
-    const empty = await cf.loadColonistSources({ query: async () => [[]] }, { GameID: GAME, RaceID: RACE })
-
-    await db.close()
-
-    return loaded.read === false && loaded.rows.length === 0 && empty.read === false && empty.rows.length === 0 ? true : short([loaded, empty])
+    return same(loaded.rows.map((entry) => entry.PopulationID), [1, 2, 3]) === true && same(byId[1], { PopulationID: 1, ColonistDestination: 1, PoliticalStatus: 1, MilitaryRestrictedColony: 0, AvailableColonists: 4.5, ColonizationPressure: 2 }) === true && byId[2].AvailableColonists === null && byId[2].ColonizationPressure === null && byId[3].MilitaryRestrictedColony === null ? true : short(loaded)
   })
   add('loader: the rows read give the colonies\' roles and pools to the assessment, and a colony the read lacks stays unknown', async () => {
     const db = await memorySources()
@@ -829,7 +808,7 @@ const page = (ctx) => {
   add('page: the panel is mounted once with the page\'s own rows, colonist sources, queue flag and read state, and its retry reads the colonist source again: each bound value is evaluated against the page', () => {
     const { props, events } = mounted.length ? bindingsOf(mounted[0]) : { props: {}, events: {} }
     const colonies = [{ ...w.colony(), ...pageColony() }]
-    const sentinel = { rows: [], problems: [], held: 'the read the page holds' }
+    const sentinel = { rows: [], held: 'the read the page holds' }
     const at = (loadErrors, workerBasis = 'current', more = {}) => liveMount({ colonies, inbound: [], workerBasis, colonistSources: sentinel, loadErrors, ...more })
     const valueOf = (name, vm) => (props[name] === undefined ? undefined : evaluate(props[name], vm))
     const states = [{}, { colonistSources: 'down' }, { colonistSources: null }].map((loadErrors) => at(loadErrors))
@@ -992,10 +971,10 @@ const allRows = (raw, sql) => new Promise((resolve, reject) => raw.all(sql, (err
 const execSql = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (error) => (error ? reject(error) : resolve())))
 const closeRaw = (raw) => new Promise((resolve) => raw.close(resolve))
 
-// Colonies 1 to 3 of race 5 (colony 2 has null fields, colony 3 a flag of 7), a colony of race 6 and one of another game. `without` drops a column.
-const memorySources = async ({ without = null } = {}) => {
+// Colonies 1 to 3 of race 5 (colony 2 has null fields, colony 3 a flag of 7), a colony of race 6 and one of another game.
+const memorySources = async () => {
   const raw = new sqlite3.Database(':memory:')
-  const columns = ['PopulationID int', 'GameID int', 'RaceID int', 'ColonistDestination int', 'PoliticalStatus int', 'MilitaryRestrictedColony int', 'AvailableColonists real', 'ColonizationPressure real'].filter((column) => column.split(' ')[0] !== without)
+  const columns = ['PopulationID int', 'GameID int', 'RaceID int', 'ColonistDestination int', 'PoliticalStatus int', 'MilitaryRestrictedColony int', 'AvailableColonists real', 'ColonizationPressure real']
   const values = [
     [1, GAME, RACE, 1, 1, 0, 4.5, 2],
     [2, GAME, RACE, 0, 2, 1, null, null],
@@ -1003,9 +982,7 @@ const memorySources = async ({ without = null } = {}) => {
     [4, GAME, 6, 1, 1, 0, 9, 9],
     [5, 2, RACE, 1, 1, 0, 9, 9],
   ]
-  const names = columns.map((column) => column.split(' ')[0])
-  const all = ['PopulationID', 'GameID', 'RaceID', 'ColonistDestination', 'PoliticalStatus', 'MilitaryRestrictedColony', 'AvailableColonists', 'ColonizationPressure']
-  const inserts = values.map((entry) => `insert into FCT_Population (${names.join(', ')}) values (${names.map((name) => (entry[all.indexOf(name)] === null ? 'null' : entry[all.indexOf(name)])).join(', ')})`)
+  const inserts = values.map((entry) => `insert into FCT_Population values (${entry.map((value) => value === null ? 'null' : value).join(', ')})`)
 
   await execSql(raw, `create table FCT_Population (${columns.join(', ')});\n${inserts.join(';\n')};`)
 
@@ -1045,7 +1022,7 @@ const saveStatements = async (ctx, save) => {
     const loaded = await cf.loadColonistSources(database, { GameID: save.game, RaceID: save.race })
     const raw = await rowsOf(database, `select PopulationID, ColonistDestination, PoliticalStatus, MilitaryRestrictedColony, AvailableColonists, ColonizationPressure from FCT_Population where ${where} order by PopulationID`)
 
-    return loaded.read === true && loaded.rows.length === raw.length && raw.length > 0 && loaded.rows.every((entry, at) => ['ColonistDestination', 'PoliticalStatus', 'MilitaryRestrictedColony', 'AvailableColonists', 'ColonizationPressure'].every((key) => entry[key] === raw[at][key]) && entry.PopulationID === raw[at].PopulationID) ? true : short([loaded.rows.length, raw.length, loaded.problems])
+    return loaded.rows.length === raw.length && raw.length > 0 && loaded.rows.every((entry, at) => ['ColonistDestination', 'PoliticalStatus', 'MilitaryRestrictedColony', 'AvailableColonists', 'ColonizationPressure'].every((key) => entry[key] === raw[at][key]) && entry.PopulationID === raw[at].PopulationID) ? true : short([loaded.rows.length, raw.length])
   })
   add('the colonies marked a source, imperial and unrestricted are the ones shipping lines may load from, counted against the raw rows', async () => {
     const loaded = await cf.loadColonistSources(database, { GameID: save.game, RaceID: save.race })

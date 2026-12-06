@@ -297,7 +297,7 @@ const pure = (ctx) => {
     const ids = loaded.deposits.map((row) => row.SystemBodyID).sort()
     const row = (id) => loaded.deposits.find((item) => item.SystemBodyID === id)
 
-    return same([ids, loaded.problems, loaded.deposits.every((item) => item.Surveyed === 1), [row(1), row(4), row(5)].map((item) => [item.AlienColonies, item.OwnColonies]), row(1).SystemName, row(1).SystemBodyName, row(5).Xcor], [[1, 4, 5], [], true, [[0, 0], [1, 0], [0, 1]], 'Sol', 'Alpha I', 50])
+    return same([ids, loaded.deposits.every((item) => item.Surveyed === 1), [row(1), row(4), row(5)].map((item) => [item.AlienColonies, item.OwnColonies]), row(1).SystemName, row(1).SystemBodyName, row(5).Xcor], [[1, 4, 5], true, [[0, 0], [1, 0], [0, 1]], 'Sol', 'Alpha I', 50])
   })
   add('hidden: a shortlist built from the loader lists only surveyed bodies, and the alien-held one never ranks', async () => {
     const db = await memoryDeposits()
@@ -309,22 +309,6 @@ const pure = (ctx) => {
     const rows = rank(found.sites)
 
     return same([order(rows).sort(), found.excluded.alienHeld], [[1, 5], 1])
-  })
-  add('hidden: a save without the survey table reads no deposit', async () => {
-    const db = await memoryDeposits({ without: 'FCT_SystemBodySurveys' })
-    const loaded = await ds.loadSiteDeposits(db, { GameID: GAME, RaceID: RACE })
-
-    await db.close()
-
-    return loaded.deposits.length === 0 ? true : short(loaded)
-  })
-  add('hidden: a column or table the save lacks reads as unknown, never 0 or none', async () => {
-    const db = await memoryDeposits({ without: ['FCT_AlienPopulation', 'FCT_Population'], dropRadiation: true })
-    const loaded = await ds.loadSiteDeposits(db, { GameID: GAME, RaceID: RACE })
-
-    await db.close()
-
-    return loaded.deposits.length === 3 && loaded.deposits.every((row) => row.AlienColonies === null && row.OwnColonies === null && row.RadiationLevel === null && row.Surveyed === 1) ? true : short(loaded.deposits)
   })
 
   // ----- what is unknown -----
@@ -506,7 +490,7 @@ const pure = (ctx) => {
   // ----- the panel -----
   const { componentText, options } = ctx
   const deposits = [P1, Q(50), sitePlaced(90, 0, { Amount: 0 }), sitePlaced(91, 1, { AlienColonies: 2 })]
-  const mount = (data = {}) => instantiate(options, { $store: STORE, data: { mineral: { id: 1, name: 'Duranium' }, supply: null, deposits: { deposits, problems: [] }, sources: SOURCES, builders: [{ colony: HOME, rate: rate(365) }], runway: null, destinationId: 1, speed: 1000, cargo: 100, drive: 'drive', mineCount: '10', lagrange: false, ...data } })
+  const mount = (data = {}) => instantiate(options, { $store: STORE, data: { mineral: { id: 1, name: 'Duranium' }, supply: null, deposits: { deposits }, sources: SOURCES, builders: [{ colony: HOME, rate: rate(365) }], runway: null, destinationId: 1, speed: 1000, cargo: 100, drive: 'drive', mineCount: '10', lagrange: false, ...data } })
   const supplied = () => supply({ surface: [surface(2, 'Mine', 20)], routes: [colony(1, 'Home'), colony(2, 'Mine')] })
   const keysOf = (vm) => vm.items.map((item) => item.key)
 
@@ -609,9 +593,9 @@ const pure = (ctx) => {
     return vm.items.every((item) => columns.every((column) => item[`${column}Result`] && item[`${column}Result`].rule) && item.distanceResult.rule && item.rankResult.rule) ? true : short(vm.items[0])
   })
   add('panel: the deposits left out are counted and the read problems are shown', () => {
-    const vm = mount({ deposits: { deposits, problems: ['a table is lacking'] }, sources: { ...SOURCES, problems: [{ source: 'jumps', text: 'the jump points could not be read' }] } })
+    const vm = mount({ deposits: { deposits }, sources: { ...SOURCES, problems: [{ source: 'jumps', text: 'the jump points could not be read' }] } })
 
-    return same([vm.candidates.excluded.exhausted, vm.candidates.excluded.alienHeld, vm.problemTexts.length], [1, 1, 2])
+    return same([vm.candidates.excluded.exhausted, vm.candidates.excluded.alienHeld, vm.problemTexts.length], [1, 1, 1])
   })
   add('panel: the unknown sorts last whichever way the table sorts, and the default sort is the rank', () => {
     const vm = mount({ supply: supplied(), mineCount: '' })
@@ -806,13 +790,12 @@ const execSql = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (er
 const closeRaw = (raw) => new Promise((resolve) => raw.close(resolve))
 
 // A small save of the tables the loader reads, worked by hand: bodies 1, 4 and 5 are surveyed by race 5 (4 has a known alien colony, 5 a colony of the race), body 2 only by race 6, body 3 by nobody, and body 6 by race 5 in a system it has no survey of. `without` drops tables, `dropRadiation` the radiation column.
-const memoryDeposits = async ({ without = [], dropRadiation = false } = {}) => {
+const memoryDeposits = async () => {
   const raw = new sqlite3.Database(':memory:')
-  const dropped = new Set([].concat(without))
   const tables = {
     FCT_MineralDeposit: 'create table FCT_MineralDeposit (GameID int, SystemBodyID int, MaterialID int, Amount real, Accessibility real, HalfOriginalAmount real, OriginalAcc real)',
     FCT_SystemBodySurveys: 'create table FCT_SystemBodySurveys (GameID int, SystemBodyID int, RaceID int)',
-    FCT_SystemBody: `create table FCT_SystemBody (GameID int, SystemBodyID int, SystemID int, StarID int, ${dropRadiation ? '' : 'RadiationLevel real, '}Xcor real, Ycor real, BodyClass int, PlanetNumber int, OrbitNumber int)`,
+    FCT_SystemBody: 'create table FCT_SystemBody (GameID int, SystemBodyID int, SystemID int, StarID int, RadiationLevel real, Xcor real, Ycor real, BodyClass int, PlanetNumber int, OrbitNumber int)',
     FCT_RaceSysSurvey: 'create table FCT_RaceSysSurvey (GameID int, SystemID int, RaceID int, Name text)',
     FCT_Star: 'create table FCT_Star (StarID int, ComponentNumber int)',
     FCT_SystemBodyName: 'create table FCT_SystemBodyName (SystemBodyID int, RaceID int, Name text)',
@@ -821,11 +804,11 @@ const memoryDeposits = async ({ without = [], dropRadiation = false } = {}) => {
   }
   const bodies = [1, 2, 3, 4, 5, 6]
   const rows = [
-    ...Object.entries(tables).filter(([table]) => !dropped.has(table)).map(([, sql]) => sql),
+    ...Object.values(tables),
     ...bodies.map((id) => `insert into FCT_MineralDeposit values (${GAME}, ${id}, 1, 1000, 1, 500, 1)`),
     ...[1, 4, 5, 6].map((id) => `insert into FCT_SystemBodySurveys values (${GAME}, ${id}, ${RACE})`),
     `insert into FCT_SystemBodySurveys values (${GAME}, 2, 6)`,
-    ...bodies.map((id) => `insert into FCT_SystemBody (GameID, SystemBodyID, SystemID, StarID, ${dropRadiation ? '' : 'RadiationLevel, '}Xcor, Ycor) values (${GAME}, ${id}, ${id === 6 ? 2 : 1}, 1, ${dropRadiation ? '' : '0, '}${id * 10}, 0)`),
+    ...bodies.map((id) => `insert into FCT_SystemBody (GameID, SystemBodyID, SystemID, StarID, RadiationLevel, Xcor, Ycor) values (${GAME}, ${id}, ${id === 6 ? 2 : 1}, 1, 0, ${id * 10}, 0)`),
     `insert into FCT_RaceSysSurvey values (${GAME}, 1, ${RACE}, 'Sol')`,
     'insert into FCT_Star values (1, 1)',
     `insert into FCT_SystemBodyName values (1, ${RACE}, 'Alpha I')`,
@@ -834,9 +817,8 @@ const memoryDeposits = async ({ without = [], dropRadiation = false } = {}) => {
     `insert into FCT_AlienPopulation values (${GAME}, 40, ${RACE})`,
     `insert into FCT_AlienPopulation values (${GAME}, 40, 6)`,
   ]
-  const statements = rows.filter((sql) => !/^insert into (\w+)/.test(sql) || !dropped.has(sql.match(/^insert into (\w+)/)[1]))
 
-  await execSql(raw, `${statements.join(';\n')};`)
+  await execSql(raw, `${rows.join(';\n')};`)
 
   return { query: (sql) => allRows(raw, sql), close: () => closeRaw(raw) }
 }
@@ -904,7 +886,7 @@ const saveStatements = async (ctx, save) => {
   add('save-loader: the deposits read are those on the bodies the race has surveyed in the systems it knows, and nothing is left unsaid', async () => {
     const [{ Total: total }] = await rowsOf(database, `select count(*) as Total from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID where FCT_MineralDeposit.GameID = ${save.game} and FCT_MineralDeposit.SystemBodyID in (select SystemBodyID from FCT_SystemBodySurveys where RaceID = ${save.race}) and FCT_SystemBody.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${save.game} and RaceID = ${save.race})`)
 
-    return loaded.deposits.length === total && loaded.problems.length === 0 && sources.problems.length === 0 && total > 0 ? true : `${loaded.deposits.length} rows of ${total}: ${short([loaded.problems, sources.problems])}`
+    return loaded.deposits.length === total && sources.problems.length === 0 && total > 0 ? true : `${loaded.deposits.length} rows of ${total}: ${short(sources.problems)}`
   })
   add('save-hidden: no deposit is read of a body the race has not surveyed, whatever the mineral, and the shortlist never holds more than the save does', async () => {
     const [{ Total: every }] = await rowsOf(database, `select count(*) as Total from FCT_MineralDeposit where GameID = ${save.game}`)

@@ -7,9 +7,9 @@
 
   The groups, each check a PASS or FAIL line:
   - The pure builders on constructed rows worked out by hand: the naval tree (11 commands, 8 fleets and 8 ships of the race, and the rows that must not enter it; with the shipping lines listed, 9 fleets and 10 ships), the posts and their holders, the ground formations with their commanders, the CSV and Markdown of both (the Markdown's title and file name by the empire, its list nested as a CommonMark reader and a reader that needs four spaces a level read it, and its Mermaid diagram of the organisation read back as Mermaid reads it), and the roster filters on a roster of people whose post, rank and age are stored, unknown or on the edge of a bound.
-  - The SELECT statements and the loaders on an in-memory SQLite database that holds rows of another race and another game, and a save without the columns the posts need (never a save of the user).
+  - The SELECT statements and the loaders on an in-memory SQLite database that holds rows of another race and another game (never a save of the user).
   - The Commanders page itself, its compiled template rendered by Vue: the controls are found by driving them and seeing the roster change, the downloads by clicking the buttons and reading what they save. The shipping-line switch is driven the same way against the page's own read of the naval tree on an in-memory database, re-run as the app re-runs a read whose inputs changed, and across a reload of the saved view.
-  - In full mode every AuroraDB*.db that can be found, in quick mode the migrated Galactic Shogunate save (scripts/lib/fixtures.js, also used by the elapsed-time page checks), one check per game and race: the models (with the shipping lines left out and listed), the posts and the roster filters compared with SQL written separately here. A save without the tables or columns is reported UNSUPPORTED and a save with nothing to compare EMPTY: neither counts as agreement.
+  - In full mode every AuroraDB*.db that can be found, in quick mode the migrated Galactic Shogunate save (scripts/lib/fixtures.js, also used by the elapsed-time page checks), one check per game and race: the models (with the shipping lines left out and listed), the posts and the roster filters compared with SQL written separately here. A save with nothing to compare is reported EMPTY and does not count as agreement.
   - Planted faults in the utilities and the page, each of which must make every check it names fail.
 
   The checks read behaviour: the rows a control leaves in the roster, the cells a parsed CSV holds, the text a Markdown reader would show. None reads the source or the template text, the wording of a sentence or the position of an element.
@@ -58,7 +58,6 @@ const PERSISTED = `
 
 let checks = 0
 let failures = 0
-let unsupportedSaves = 0
 let emptySaves = 0
 let skippedSaves = 0
 
@@ -172,9 +171,6 @@ const unavailable = (error) => {
 }
 
 const modelOf = (outcome) => (outcome.error === undefined ? outcome.value : unavailable(outcome.error))
-
-// The model as the page and the exports are given it: the model with `supported: true`, or the stand-in as it is.
-const supporting = (model) => (standIns.has(model) ? model : { supported: true, ...model })
 
 // The entries of a model as the checks look them up: an entry that is not there fails the check, by an assertion, where `get` would give undefined. What the code under test is given stays the model it built.
 class StrictEntries extends Map {
@@ -530,15 +526,14 @@ const pureSuite = async (mods, into) => {
   const { ageBound, rosterChoices, rosterFilter } = mods.commanders
 
   const built = await settle(() => buildNavalHierarchy(frozen(navalRows()), IDS))
-  const raw = modelOf(built)
+  const naval = modelOf(built)
   const unreadBuilt = await settle(() => buildNavalHierarchy((({ commanders: _commanders, ...rest }) => frozen(rest))(navalRows()), IDS))
   const unread = modelOf(unreadBuilt)
   const groundBuilt = await settle(() => buildGroundFormations(frozen(groundRows()), IDS))
   const ground = modelOf(groundBuilt)
   const groundUnread = modelOf(await settle(() => buildGroundFormations((({ commanders: _commanders, ...rest }) => frozen(rest))(groundRows()), IDS)))
-  const naval = supporting(raw)
-  const groundModel = supporting(ground)
-  const model = strictEntries(raw)
+  const groundModel = ground
+  const model = strictEntries(naval)
   const node = (key) => model.byKey.get(key)
   const anchorOf = (key) => needed(node(key).anchor, `the anchor of ${key}`)
   const post = (key) => node(key).post
@@ -584,7 +579,7 @@ const pureSuite = async (mods, into) => {
   const paired = pairedBy('the CSV of the naval tree', table.rows, NAVAL_ORDER, pairingIdentity(keyOfRow), (key) => key)
   const byKey = Object.fromEntries(paired.pairs)
   const rowOf = (key) => needed(byKey[key], `row ${key}`)
-  const unreadTable = tableOf(hierarchyCsv({ supported: true, ...unread }, 'naval'))
+  const unreadTable = tableOf(hierarchyCsv(unread, 'naval'))
 
   await add('csv-columns', 'the file has the columns that say what an entry is, where it hangs and who holds its post, and every row is as wide as the header', () => ['Tree', 'Game ID', 'Race ID', 'Kind', 'ID', 'Name', 'Depth', 'Path', 'Parent state', 'Post', 'Holder ID', 'Holder', 'Vacancy', 'Note'].every((name) => table.header.includes(name)) && same(table.header, HIERARCHY_COLUMNS) && table.widths.every((width) => width === table.header.length) && csv.endsWith('\n') && !csv.endsWith('\n\n'))
   await add('csv-rows', 'there is one row for each entry of the model, in tree order, whose name is the entry\'s name or an empty cell', () => (paired.problems.length === 0 && same(table.rows.map(keyOfRow), NAVAL_ORDER) && paired.pairs.every(([key, row]) => { const name = model.byKey.get(key).name ?? ''; return row.Name.includes(name) && row.Name.length <= name.length + 1 }) && rowOf('command:11').Name === '' && same(hierarchyRows(naval, 'naval').map(keyOfRow), NAVAL_ORDER)) || `problems ${JSON.stringify(paired.problems).slice(0, 300)}`)
@@ -700,7 +695,7 @@ const pureSuite = async (mods, into) => {
   })
   await add('md-diagram-ground', 'the ground diagram draws the formations that head other formations, each once with its commander, and an arrow from each to each such formation under it', () => {
     const deeper = buildGroundFormations(frozen({ formations: [formation(1), formation(2, { ParentFormationID: 1 }), formation(3, { ParentFormationID: 2 }), formation(4, { ParentFormationID: 1 }), formation(5)] }), IDS)
-    const charts = [flowchartOf(hierarchyMarkdown(groundModel, 'ground', EMPIRE)), flowchartOf(hierarchyMarkdown({ supported: true, ...deeper }, 'ground', EMPIRE))]
+    const charts = [flowchartOf(hierarchyMarkdown(groundModel, 'ground', EMPIRE)), flowchartOf(hierarchyMarkdown(deeper, 'ground', EMPIRE))]
     const broken = charts.find((chart) => !chart || chart.invalid !== undefined)
 
     if (broken !== undefined) {
@@ -712,7 +707,7 @@ const pureSuite = async (mods, into) => {
     return (shownAs(charts[0], ['formation:1', 'formation:6'], nameOf) && charts[0].arrows.length === 0 && charts[0].nodes[0].lines[1].includes('Ground One') && shownAs(charts[1], ['formation:1', 'formation:2'], nameOf) && same(arrowsOf(charts[1], ['formation:1', 'formation:2']), ['formation:1>formation:2'])) || JSON.stringify(charts).slice(0, 400)
   })
   await add('md-diagram-limit', 'an organisation of as many units as the diagram limit (a whole number that keeps the arrows within the 500 Mermaid draws) is drawn whole; one more is not drawn, and the section of the diagram gives the number of units', () => {
-    const flat = (count) => supporting(buildNavalHierarchy(frozen({ commands: Array.from({ length: count }, (_item, index) => cmd(index + 1, `Unit ${index + 1}`, index === 0 ? 0 : 1)) }), IDS))
+    const flat = (count) => buildNavalHierarchy(frozen({ commands: Array.from({ length: count }, (_item, index) => cmd(index + 1, `Unit ${index + 1}`, index === 0 ? 0 : 1)) }), IDS)
     const atLimit = flowchartOf(hierarchyMarkdown(flat(DIAGRAM_LIMIT), 'naval', EMPIRE))
     const past = hierarchyMarkdown(flat(DIAGRAM_LIMIT + 1), 'naval', EMPIRE)
     const between = past.split('\n## ').slice(1, -1).join('\n')
@@ -742,7 +737,7 @@ const pureSuite = async (mods, into) => {
   })
   await add('branch-list', 'the branches offered are every admin command, or every formation that heads others, in tree order, each with its path from the top, the entries of its branch and the units its diagram draws', () => {
     const navalBranches = hierarchyBranches(naval, 'naval')
-    const deeper = { supported: true, ...buildGroundFormations(frozen({ formations: [formation(1), formation(2, { ParentFormationID: 1 }), formation(3, { ParentFormationID: 2 }), formation(4, { ParentFormationID: 1 }), formation(5)] }), IDS) }
+    const deeper = buildGroundFormations(frozen({ formations: [formation(1), formation(2, { ParentFormationID: 1 }), formation(3, { ParentFormationID: 2 }), formation(4, { ParentFormationID: 1 }), formation(5)] }), IDS)
     const groundBranches = hierarchyBranches(deeper, 'ground')
     const groundKeys = (key) => [key, ...deeper.formations.find((item) => `formation:${item.id}` === key).children.flatMap((id) => groundKeys(`formation:${id}`))]
     const groundUnits = (key) => groundKeys(key).filter((item) => deeper.formations.find((entry) => `formation:${entry.id}` === item).children.length > 0)
@@ -753,7 +748,7 @@ const pureSuite = async (mods, into) => {
     return (navalFine && groundFine && second && second.path === 'Root Admin / Second, Fleet' && second.above === 'Root Admin' && navalBranches[0].above === '' && second.entries === 6 && second.units === 2) || JSON.stringify({ naval: navalBranches.map(({ key, entries, units, path, above }) => ({ key, entries, units, path, above })), ground: groundBranches.map(({ key, entries, units }) => ({ key, entries, units })) })
   })
   await add('md-branch-limit', 'an organisation too large for one diagram is listed without one and says a branch can be exported; a branch of it within the limit is drawn whole, and the limit holds for a branch as well', () => {
-    const big = supporting(buildNavalHierarchy(frozen({ commands: [cmd(1, 'Top', 0), cmd(2, 'Large', 1), ...Array.from({ length: DIAGRAM_LIMIT - 30 }, (_item, index) => cmd(index + 10, `Small ${index + 10}`, 2)), ...Array.from({ length: 80 }, (_item, index) => cmd(index + 1000, `Other ${index + 1000}`, 1)), cmd(3, 'Huge', 1), ...Array.from({ length: DIAGRAM_LIMIT + 1 }, (_item, index) => cmd(index + 5000, `Huge ${index + 5000}`, 3))] }), IDS))
+    const big = buildNavalHierarchy(frozen({ commands: [cmd(1, 'Top', 0), cmd(2, 'Large', 1), ...Array.from({ length: DIAGRAM_LIMIT - 30 }, (_item, index) => cmd(index + 10, `Small ${index + 10}`, 2)), ...Array.from({ length: 80 }, (_item, index) => cmd(index + 1000, `Other ${index + 1000}`, 1)), cmd(3, 'Huge', 1), ...Array.from({ length: DIAGRAM_LIMIT + 1 }, (_item, index) => cmd(index + 5000, `Huge ${index + 5000}`, 3))] }), IDS)
     const whole = hierarchyMarkdown(big, 'naval', EMPIRE)
     const large = flowchartOf(needed(hierarchyMarkdown(big, 'naval', EMPIRE, 'command:2'), 'the large branch'))
     const huge = needed(hierarchyMarkdown(big, 'naval', EMPIRE, 'command:3'), 'the huge branch')
@@ -763,9 +758,8 @@ const pureSuite = async (mods, into) => {
   })
 
   // The shipping lines' fleets and ships, listed when the model is built with them.
-  const shippingRaw = modelOf(await settle(() => buildNavalHierarchy(frozen(navalRows()), IDS, { shippingLines: true })))
-  const shipping = supporting(shippingRaw)
-  const shippingModel = strictEntries(shippingRaw)
+  const shipping = modelOf(await settle(() => buildNavalHierarchy(frozen(navalRows()), IDS, { shippingLines: true })))
+  const shippingModel = strictEntries(shipping)
   const shippingTable = tableOf(hierarchyCsv(shipping, 'naval'))
   const LINE_KEYS = ['fleet:22', 'ship:43', 'ship:44']
   const markedKeys = (source) => source.nodes.filter((item) => item.shippingLine).map((item) => item.key).sort()
@@ -870,35 +864,47 @@ const openSave = (file) => new Promise((resolve, reject) => {
   const raw = new sqlite3.Database(resolved, sqlite3.OPEN_READONLY, (error) => (error ? reject(error) : resolve(standIn(raw))))
 })
 
-// A reader that records every statement, and answers no rows to those that match `hide`.
-const logging = (database, hide = null) => {
+const logging = (database) => {
   const statements = []
   const query = (sql) => {
     statements.push(sql)
 
-    return hide && hide.test(sql) ? Promise.resolve([[]]) : database.query(sql)
+    return database.query(sql)
   }
 
   return { statements, query }
 }
 
-// An in-memory database with the given tables, `columns` { Table: [column] } less `omit` (a table name, or 'Table.Column'), filled with `data` { Table: [row] }.
-const memoryDatabase = async (columns, data, omit = []) => {
+const HIERARCHY_SCHEMA = {
+  FCT_NavalAdminCommand: 'NavalAdminCommandID, AdminCommandName, ParentAdminCommandID, GameID, RaceID',
+  FCT_Fleet: 'FleetID, FleetName, ParentCommandID, ShippingLine, GameID, RaceID, SystemID, OrbitBodyID',
+  FCT_Ship: 'ShipID, ShipName, FleetID, MothershipID, ShippingLineID, ShipSeniorCO, GameID, RaceID',
+  FCT_Commander: 'CommanderID, Name, CommandType, CommandID, RetireStatus, Prisoner, GameID, RaceID',
+  FCT_GroundUnitFormation: 'FormationID, Name, Abbreviation, RaceID, GameID, OriginalTemplateID, ReplacementTemplateID, PopulationID, ShipID, ParentFormationID, RequiredRank',
+  FCT_GroundUnitFormationElement: 'ElementID, FormationID, ClassID, SpeciesID, Units',
+  FCT_GroundUnitClass: 'GroundUnitClassID, ClassName, Size, ComponentA, ComponentB, ComponentC, ComponentD, STOWeapon, BaseType, HQCapacity',
+  DIM_GroundComponentType: 'ComponentTypeID, ComponentName, Geosurvey, Xenoarchaeology, STO, LogisticsPoints, BombardmentWeapon, AAWeapon, Construction, Decontamination',
+  FCT_GroundUnitFormationTemplate: 'TemplateID, GameID, RaceID, Name, Abbreviation, Obsolete, NameThemeID, RandomFormationNameFromTheme, SymbolType, EchelonLevel',
+  FCT_GroundUnitFormationElementTemplates: 'FormationTemplateID, GameID, ClassID, Units',
+  FCT_Population: 'PopulationID, PopName, RaceID, SystemID, SystemBodyID',
+  FCT_RaceSysSurvey: 'SystemID, RaceID, GameID, Name',
+  FCT_Ranks: 'RankID, GameID, RaceID, Priority, RankType',
+  DIM_NamingThemeTypes: 'ThemeID, Description',
+  DIM_NamingTheme: 'NameThemeID',
+}
+
+const memoryDatabase = async (data) => {
   const raw = await new Promise((resolve, reject) => {
     const created = new sqlite3.Database(':memory:', (error) => (error ? reject(error) : resolve(created)))
   })
 
-  for (const [table, required] of Object.entries(columns)) {
-    if (omit.includes(table)) {
-      continue
-    }
-
-    const kept = required.filter((column) => !omit.includes(`${table}.${column}`))
-
-    await runStatement(raw, `create table ${table} (${kept.join(', ')})`)
+  for (const [table, columns] of Object.entries(HIERARCHY_SCHEMA)) {
+    await runStatement(raw, `create table ${table} (${columns})`)
 
     for (const row of data[table] || []) {
-      await runStatement(raw, `insert into ${table} (${kept.join(', ')}) values (${kept.map(() => '?').join(', ')})`, kept.map((column) => (row[column] === undefined ? null : row[column])))
+      const fields = Object.keys(row)
+
+      await runStatement(raw, `insert into ${table} (${fields.join(', ')}) values (${fields.map(() => '?').join(', ')})`, Object.values(row))
     }
   }
 
@@ -923,8 +929,8 @@ const memoryNaval = () => ({
     { FleetID: 13, FleetName: 'M Foreign Parent', ParentCommandID: 500, ShippingLine: 0, GameID: 1, RaceID: 7 },
   ],
   FCT_Ship: [
-    { ShipID: 20, ShipName: 'M Ship', FleetID: 10, ShippingLineID: 0, GameID: 1, RaceID: 7 },
-    { ShipID: 21, ShipName: 'M Foreign Fleet', FleetID: 12, ShippingLineID: 0, GameID: 1, RaceID: 7 },
+    { ShipID: 20, ShipName: 'M Ship', FleetID: 10, ShippingLineID: 0, ShipSeniorCO: 1, GameID: 1, RaceID: 7 },
+    { ShipID: 21, ShipName: 'M Foreign Fleet', FleetID: 12, ShippingLineID: 0, ShipSeniorCO: 0, GameID: 1, RaceID: 7 },
     { ShipID: 22, ShipName: 'M Merchant', FleetID: 11, ShippingLineID: 0, GameID: 1, RaceID: 7 },
     { ShipID: 23, ShipName: 'Other Ship', FleetID: 10, ShippingLineID: 0, GameID: 1, RaceID: 8 },
     { ShipID: 24, ShipName: 'M Chartered', FleetID: 10, ShippingLineID: 4, GameID: 1, RaceID: 7 },
@@ -946,28 +952,27 @@ const WRITES = /\b(insert|update|delete|drop|create|alter|replace|attach|vacuum)
 
 const loaderSuite = async (mods, into) => {
   const { results, add } = collector(into)
-  const { loadNavalHierarchy, navalHierarchySql, NAVAL_HIERARCHY_COLUMNS } = mods['naval-hierarchy']
-  const { loadGroundFormations, loadGroundFormationPosts, GROUND_FORMATION_COLUMNS } = mods['ground-formations']
-  const { holderSql, HOLDER_COLUMNS } = mods['post-holders']
-  const columns = { ...NAVAL_HIERARCHY_COLUMNS, ...HOLDER_COLUMNS }
+  const { loadNavalHierarchy, navalHierarchySql } = mods['naval-hierarchy']
+  const { loadGroundFormations, loadGroundFormationPosts } = mods['ground-formations']
+  const { holderSql } = mods['post-holders']
   const keyed = (model) => new Proxy(Object.fromEntries(model.nodes.map((item) => [item.key, item])), { get: (target, key) => (typeof key === 'string' && /^(command|fleet|ship):/.test(key) ? needed(target[key], `entry ${key}`) : target[key]) })
 
-  const full = await memoryDatabase(columns, memoryNaval())
+  const full = await memoryDatabase(memoryNaval())
   const logged = logging(full.database)
   const loaded = await settle(() => loadNavalHierarchy(logged, IDS))
   const model = modelOf(loaded)
-  const nodes = loaded.error !== undefined ? model : model && model.supported ? keyed(model) : unavailable(failure('the loader gave no supported model'))
+  const nodes = loaded.error !== undefined ? model : keyed(model)
 
-  await add('loader-naval', 'the loader reads the race\'s tree from the database: parents, flags, rows of another race or game left out', () => model.supported === true && model.GameID === 1 && model.RaceID === 7 && same(model.nodes.map((item) => item.key).sort(), ['command:1', 'command:2', 'command:3', 'command:4', 'command:5', 'fleet:10', 'fleet:13', 'ship:20', 'ship:21']) && same(model.summary.civilian, { fleets: 1, ships: 2 }) && same(model.summary.excluded, { commands: 0, fleets: 0, ships: 0 }) && same(['command:3', 'command:4', 'command:5', 'fleet:13', 'ship:21', 'ship:20'].map((key) => nodes[key].parent.state), ['foreign', 'orphan', 'foreign', 'foreign', 'foreign', 'resolved']) && nodes['command:1'].parent.state === 'none')
+  await add('loader-naval', 'the loader reads the race\'s tree from the database: parents, flags, rows of another race or game left out', () => nodes['ship:20'].seniorCO === true && nodes['ship:21'].seniorCO === false && model.GameID === 1 && model.RaceID === 7 && same(model.nodes.map((item) => item.key).sort(), ['command:1', 'command:2', 'command:3', 'command:4', 'command:5', 'fleet:10', 'fleet:13', 'ship:20', 'ship:21']) && same(model.summary.civilian, { fleets: 1, ships: 2 }) && same(model.summary.excluded, { commands: 0, fleets: 0, ships: 0 }) && same(['command:3', 'command:4', 'command:5', 'fleet:13', 'ship:21', 'ship:20'].map((key) => nodes[key].parent.state), ['foreign', 'orphan', 'foreign', 'foreign', 'foreign', 'resolved']) && nodes['command:1'].parent.state === 'none')
 
   const loggedOn = logging(full.database)
   const loadedOn = await settle(() => loadNavalHierarchy(loggedOn, { ...IDS, shippingLines: true }))
   const modelOn = modelOf(loadedOn)
 
-  await add('loader-shipping-lines', 'with the shipping lines on the loader lists their fleets and ships, marked, under their parents and with SELECT statements only, and with them off it lists none', () => modelOn.supported === true && modelOn.shippingLines === true && model.shippingLines === false && same(modelOn.nodes.map((item) => item.key).sort(), ['command:1', 'command:2', 'command:3', 'command:4', 'command:5', 'fleet:10', 'fleet:11', 'fleet:13', 'ship:20', 'ship:21', 'ship:22', 'ship:24']) && same(modelOn.nodes.filter((item) => item.shippingLine).map((item) => item.key).sort(), ['fleet:11', 'ship:22', 'ship:24']) && model.nodes.every((item) => !item.shippingLine) && same(['fleet:11', 'ship:22', 'ship:24'].map((key) => modelOn.byKey.get(key).parent.key), ['command:2', 'fleet:11', 'fleet:10']) && loggedOn.statements.length > 0 && loggedOn.statements.every((sql) => READS.test(sql) && !WRITES.test(sql)))
+  await add('loader-shipping-lines', 'with the shipping lines on the loader lists their fleets and ships, marked, under their parents and with SELECT statements only, and with them off it lists none', () => modelOn.shippingLines === true && model.shippingLines === false && same(modelOn.nodes.map((item) => item.key).sort(), ['command:1', 'command:2', 'command:3', 'command:4', 'command:5', 'fleet:10', 'fleet:11', 'fleet:13', 'ship:20', 'ship:21', 'ship:22', 'ship:24']) && same(modelOn.nodes.filter((item) => item.shippingLine).map((item) => item.key).sort(), ['fleet:11', 'ship:22', 'ship:24']) && model.nodes.every((item) => !item.shippingLine) && same(['fleet:11', 'ship:22', 'ship:24'].map((key) => modelOn.byKey.get(key).parent.key), ['command:2', 'fleet:11', 'fleet:10']) && loggedOn.statements.length > 0 && loggedOn.statements.every((sql) => READS.test(sql) && !WRITES.test(sql)))
   await add('loader-holders', 'the loader reads the serving commanders of the race: a retired or captured one holds nothing, one whose status is not stored is unsettled, and another race\'s, another game\'s or another type is not read', () => nodes['command:1'].post.state === 'held' && same(nodes['command:1'].post.holders.map((item) => item.id), [901]) && nodes['command:2'].post.state === 'vacant' && nodes['command:3'].post.state === 'vacant' && nodes['command:4'].post.state === 'unknown' && same(nodes['command:4'].post.unsettled.map((item) => item.id), [904]) && nodes['ship:20'].post.state === 'held' && same(nodes['ship:20'].post.holders.map((item) => item.id), [907]) && nodes['ship:21'].post.state === 'vacant' && model.holders.read === true && model.summary.strayHolders.command === 0)
   await add('loader-select-only', 'every statement of the loader is a SELECT, and nothing writes', () => logged.statements.length > 0 && logged.statements.every((sql) => READS.test(sql) && !WRITES.test(sql)))
-  await add('loader-scope', 'every statement that reads a row of the game names the game and the race', () => logged.statements.filter((sql) => /\bFCT_(Fleet|Ship|NavalAdminCommand|Commander)\b/.test(sql) && !/pragma_table_info/.test(sql)).every((sql) => /GameID = 1\b/.test(sql) && /RaceID = 7\b/.test(sql)) && logged.statements.filter((sql) => /\bFCT_Commander\b/.test(sql) && !/pragma_table_info/.test(sql)).length === 1)
+  await add('loader-scope', 'every statement that reads a row of the game names the game and the race', () => logged.statements.filter((sql) => /\bFCT_(Fleet|Ship|NavalAdminCommand|Commander)\b/.test(sql)).every((sql) => /GameID = 1\b/.test(sql) && /RaceID = 7\b/.test(sql)) && logged.statements.filter((sql) => /\bFCT_Commander\b/.test(sql)).length === 1)
   await add('loader-integers', 'the statements are built only from whole numbers', async () => {
     const refused = async (fn) => ((await settle(fn)).error || {}).original instanceof TypeError
     const names = await refused(() => navalHierarchySql({ GameID: '1 or 1=1', RaceID: 7 }))
@@ -978,19 +983,6 @@ const loaderSuite = async (mods, into) => {
     return names && holders && types && loads
   })
 
-  const noShipLine = await memoryDatabase(columns, memoryNaval(), ['FCT_Ship.ShippingLineID'])
-  const unsupportedLog = logging(noShipLine.database)
-  const unsupported = await settle(() => loadNavalHierarchy(unsupportedLog, IDS))
-
-  await add('loader-unsupported', 'a save without a column the tree needs is unsupported, names the column and reads no row', () => unsupported.value && unsupported.value.supported === false && unsupported.value.missing.includes('FCT_Ship.ShippingLineID') && unsupportedLog.statements.every((sql) => /pragma_table_info/.test(sql)))
-
-  const noPrisoner = await memoryDatabase(columns, memoryNaval(), ['FCT_Commander.Prisoner'])
-  const unreadLog = logging(noPrisoner.database)
-  const unreadHolders = await settle(() => loadNavalHierarchy(unreadLog, IDS))
-
-  await add('loader-holders-optional', 'a save without the columns of the commanders still gives the tree, with every post unread and the missing column named', () => unreadHolders.value && unreadHolders.value.supported === true && unreadHolders.value.holders.read === false && unreadHolders.value.holders.missing.includes('FCT_Commander.Prisoner') && unreadHolders.value.nodes.filter((item) => item.kind !== 'fleet').every((item) => item.post.state === 'unread') && unreadLog.statements.filter((sql) => /\bFCT_Commander\b/.test(sql) && !/pragma_table_info/.test(sql)).length === 0)
-
-  const groundColumns = { ...GROUND_FORMATION_COLUMNS, ...HOLDER_COLUMNS }
   const groundData = {
     FCT_GroundUnitFormation: [formation(1), formation(2, { ParentFormationID: 1 }), formation(50, { RaceID: 8 })],
     FCT_Commander: memoryNaval().FCT_Commander.concat([
@@ -998,23 +990,18 @@ const loaderSuite = async (mods, into) => {
       { CommanderID: 910, Name: 'Ground Retired', CommandType: 5, CommandID: 2, RetireStatus: 2, Prisoner: 0, GameID: 1, RaceID: 7 },
     ]),
   }
-  const groundMemory = await memoryDatabase(groundColumns, groundData)
+  const groundMemory = await memoryDatabase(groundData)
   const groundLog = logging(groundMemory.database)
   const groundLoaded = await settle(() => loadGroundFormationPosts(groundLog, IDS))
 
-  await add('loader-ground', 'the ground loader joins the serving ground commanders of the race to their formations, and no other post, race or retired commander', () => groundLoaded.value && groundLoaded.value.supported === true && groundLoaded.value.byId.get(1).post.state === 'held' && same(groundLoaded.value.byId.get(1).post.holders.map((item) => item.id), [908]) && groundLoaded.value.byId.get(2).post.state === 'vacant' && groundLoaded.value.holders.read === true && groundLoaded.value.summary.strayHolders === 0 && groundLog.statements.every((sql) => READS.test(sql) && !WRITES.test(sql)) && groundLog.statements.filter((sql) => /\bFCT_Commander\b/.test(sql) && !/pragma_table_info/.test(sql)).every((sql) => /GameID = 1\b/.test(sql) && /RaceID = 7\b/.test(sql)))
-
-  const groundNoCommanders = await memoryDatabase(groundColumns, groundData, ['FCT_Commander'])
-  const groundUnread = await settle(() => loadGroundFormationPosts(groundNoCommanders.database, IDS))
-
-  await add('loader-ground-unread', 'a save without the commanders table still gives the formations, with every post unread', () => groundUnread.value && groundUnread.value.supported === true && groundUnread.value.holders.read === false && groundUnread.value.holders.missing.includes('FCT_Commander') && groundUnread.value.formations.every((item) => item.post.state === 'unread'))
+  await add('loader-ground', 'the ground loader joins the serving ground commanders of the race to their formations, and no other post, race or retired commander', () => groundLoaded.value && groundLoaded.value.byId.get(1).post.state === 'held' && same(groundLoaded.value.byId.get(1).post.holders.map((item) => item.id), [908]) && groundLoaded.value.byId.get(2).post.state === 'vacant' && groundLoaded.value.holders.read === true && groundLoaded.value.summary.strayHolders === 0 && groundLog.statements.every((sql) => READS.test(sql) && !WRITES.test(sql)) && groundLog.statements.filter((sql) => /\bFCT_Commander\b/.test(sql)).every((sql) => /GameID = 1\b/.test(sql) && /RaceID = 7\b/.test(sql)))
 
   const plainLog = logging(groundMemory.database)
   const groundPlainLogged = await settle(() => loadGroundFormations(plainLog, IDS))
 
-  await add('loader-ground-default', 'the ground loader reads no commander unless asked to, so the pages that only draw the formations neither read nor require the commanders', () => groundPlainLogged.value && groundPlainLogged.value.supported === true && plainLog.statements.every((sql) => !/\bFCT_Commander\b/.test(sql)) && groundPlainLogged.value.holders.read === false && groundPlainLogged.value.formations.every((item) => item.post.state === 'unread'))
+  await add('loader-ground-default', 'the ground loader reads no commander unless asked to, so the pages that only draw the formations neither read nor require the commanders', () => groundPlainLogged.value && plainLog.statements.every((sql) => !/\bFCT_Commander\b/.test(sql)) && groundPlainLogged.value.holders.read === false && groundPlainLogged.value.formations.every((item) => item.post.state === 'unread'))
 
-  await Promise.all([full, noShipLine, noPrisoner, groundMemory, groundNoCommanders].map((entry) => entry.database.close()))
+  await Promise.all([full, groundMemory].map((entry) => entry.database.close()))
 
   return results
 }
@@ -1146,9 +1133,9 @@ const pageSuite = async (variant, mods, into) => {
       return unavailable(error)
     }
   }
-  const naval = built(() => supporting(buildNavalHierarchy(frozen(navalRows()), IDS)))
-  const ground = built(() => supporting(buildGroundFormations(frozen(groundRows()), IDS)))
-  const unread = built(() => ({ ...supporting(buildNavalHierarchy((({ commanders: _commanders, ...rest }) => frozen(rest))(navalRows()), IDS)), holders: { read: false, missing: ['FCT_Commander.Prisoner'] } }))
+  const naval = built(() => buildNavalHierarchy(frozen(navalRows()), IDS))
+  const ground = built(() => buildGroundFormations(frozen(groundRows()), IDS))
+  const unread = built(() => buildNavalHierarchy((({ commanders: _commanders, ...rest }) => frozen(rest))(navalRows()), IDS))
 
   const mount = (data = {}, errors = loadedKeys) => {
     const vm = new Component()
@@ -1434,15 +1421,7 @@ const pageSuite = async (variant, mods, into) => {
 
     return (same(offered.map((item) => item.value), NAVAL_ORDER.filter((key) => key.startsWith('command:'))) && secondText.includes('Second, Fleet') && secondText.includes('Root Admin') && saved.length === 3 && branch !== undefined && branch.text === expected.text && branch.type === 'text/markdown' && moved.persisted.length === 0) || `offered ${JSON.stringify(offered.slice(0, 3))}, saved ${JSON.stringify(saved.map((item) => item.file))}, stored ${JSON.stringify(moved.persisted)}`
   })
-  await add('page-structure-unsupported', 'a save without what the structure reads shows no table and no download, and the page says which tables or columns are missing', async () => {
-    const missing = { supported: false, missing: ['FCT_Ship.ShippingLineID', 'FCT_Fleet'], GameID: GAME, RaceID: RACE }
-    const vm = withPeople({ navalTree: missing, groundTree: ground })
-    const saved = await clickAll(vm)
-    const enabled = buttons(vm).filter((node) => !attr(node, 'disabled'))
-
-    return structureTable(vm) === null && saved.length === 0 && enabled.length === 0 && rosterIds(vm) !== null
-  })
-  await add('page-structure-unread', 'a save whose commanders cannot be read still lists and exports the structure, with its posts shown as not read, and the page names the missing column', async () => {
+  await add('page-structure-unread', 'a structure built without commanders lists and exports its posts as unread', async () => {
     const vm = withPeople({ navalTree: unread, groundTree: ground })
     const saved = await clickAll(vm)
     const items = needed(structureItems(vm), 'structure table')
@@ -1481,7 +1460,7 @@ const pageSuite = async (variant, mods, into) => {
   })
 
   // The shipping lines' switch: the page's own read of the naval tree runs against a database that holds a shipping line, and is re-run the way the app re-runs a read whose inputs changed (a computed that returns the read's promise, watched).
-  const lineDatabase = await memoryDatabase({ ...mods['naval-hierarchy'].NAVAL_HIERARCHY_COLUMNS, ...mods['post-holders'].HOLDER_COLUMNS }, memoryNaval())
+  const lineDatabase = await memoryDatabase(memoryNaval())
   const scenes = []
   const readers = []
   const OFF_ORDER = ['command:1', 'command:2', 'fleet:10', 'ship:20', 'command:4', 'command:3', 'command:5', 'fleet:13', 'ship:21']
@@ -1751,10 +1730,7 @@ const SUITE_CHECKS = {
     'loader-select-only',
     'loader-scope',
     'loader-integers',
-    'loader-unsupported',
-    'loader-holders-optional',
     'loader-ground',
-    'loader-ground-unread',
     'loader-ground-default',
   ],
   page: [
@@ -1775,7 +1751,6 @@ const SUITE_CHECKS = {
     'page-download',
     'page-download-ground',
     'page-download-branch',
-    'page-structure-unsupported',
     'page-structure-unread',
     'page-structure-failed-read',
     'page-structure-loading',
@@ -1852,7 +1827,7 @@ const MUTANTS = [
   ['a post is held by any commander whose id matches', U('post-holders'), 'rows.filter((row) => row.CommandType === commandType).forEach', 'rows.forEach', ['naval-post-type', 'naval-posts', 'ground-posts']],
   ['a post nobody serves is vacant even when a holder\'s status is not stored', U('post-holders'), 'holders.length ? \'held\' : unsettled.length ? \'unknown\' : \'vacant\'', 'holders.length ? \'held\' : \'vacant\'', ['naval-posts', 'ground-posts', 'loader-holders']],
   ['a post with several holders is held', U('post-holders'), 'holders.length > 1 ? \'shared\' : holders.length ? \'held\'', 'holders.length ? \'held\'', ['naval-posts', 'ground-posts']],
-  ['a post whose commanders were not read is vacant', U('post-holders'), 'if (index === null) {\n    return { state: \'unread\'', 'if (index === null) {\n    return { state: \'vacant\'', ['naval-unread', 'ground-unread', 'csv-vacancy', 'loader-holders-optional']],
+  ['a post whose commanders were not read is vacant', U('post-holders'), 'if (index === null) {\n    return { state: \'unread\'', 'if (index === null) {\n    return { state: \'vacant\'', ['naval-unread', 'ground-unread', 'csv-vacancy', 'loader-ground-default']],
   ['the commanders of the statement are not limited to the race', U('post-holders'), 'FCT_Commander.RaceID = ${RaceID} and ', '', ['loader-scope', 'loader-holders']],
   ['a commander whose status is not stored is not read', U('post-holders'), '(${SERVING_COMMANDER}) is not 0', '(${SERVING_COMMANDER}) = 1', ['loader-holders']],
   ['a serving commander whose post is not listed is not a stray', U('post-holders'), '!ids.has(id)', 'ids.has(id)', ['naval-strays', 'ground-posts']],
@@ -1871,8 +1846,6 @@ const MUTANTS = [
   ['the depth stops at one', U('naval-hierarchy'), 'child.depth = node.depth + 1', 'child.depth = 1', ['naval-orphans']],
   ['everything below an unresolved entry is resolved', U('naval-hierarchy'), 'child.resolved = node.resolved', 'child.resolved = true', ['naval-orphans']],
   ['the fleets are not limited to the race', U('naval-hierarchy'), 'where ${own(\'FCT_Fleet\')} order by FCT_Fleet.FleetID', 'order by FCT_Fleet.FleetID', ['loader-scope', 'loader-naval']],
-  ['a save without a column is read anyway', U('naval-hierarchy'), 'if (missing.length) {\n    return { supported: false', 'if (false) {\n    return { supported: false', ['loader-unsupported']],
-  ['a save without the commanders\' columns reads them', U('naval-hierarchy'), 'if (!holderGaps.length) {', 'if (true) {', ['loader-holders-optional']],
   ['a ground formation\'s post is that of its parent', U('ground-formations'), 'const post = postOf(holders, row.FormationID)', 'const post = postOf(holders, row.ParentFormationID)', ['ground-posts', 'loader-ground', 'ground-csv']],
   ['a ground formation is held by an admin commander', U('ground-formations'), 'const holders = holderIndex(commanderRows, GROUND_POST)', 'const holders = holderIndex(commanderRows, 12)', ['ground-posts', 'loader-ground']],
   ['the formula guard is off', U('hierarchy-export'), 'csvCell(row[column], { guard: !NUMBER_COLUMNS.has(column) })', 'csvCell(row[column], { guard: false })', ['csv-formula']],
@@ -1954,14 +1927,13 @@ const MUTANTS = [
   ['the outline does not name the holders', U('hierarchy-export'), '${row.Vacancy}${holder}', '${row.Vacancy}', ['md-posts']],
   ['an unset post filter drops a commander with no post', U('commanders'), 'post: post === null ? true :', 'post: post === null ? (isKnownNumber(person.CommandType) ? true : null) :', ['filter-off']],
   ['the unassigned-only switch is ignored', U('commanders'), '(unassignedOnly && person.CommandType !== 0) || ', '', ['filter-inputs']],
-  ['the loader writes to the save', U('naval-hierarchy'), 'const holderGaps = await missingColumns(database, HOLDER_COLUMNS)', 'await database.query(\'update FCT_Fleet set FleetName = FleetName\')\n\n  const holderGaps = await missingColumns(database, HOLDER_COLUMNS)', ['loader-select-only']],
+  ['the loader writes to the save', U('naval-hierarchy'), ';[rows.commanders] = await database.query(holderSql', 'await database.query(\'update FCT_Fleet set FleetName = FleetName\')\n\n  ;[rows.commanders] = await database.query(holderSql', ['loader-select-only']],
   ['the naval statements take any text for the game and the race', U('naval-hierarchy'), 'if (!Number.isInteger(GameID) || !Number.isInteger(RaceID)) {', 'if (false) {', ['loader-integers']],
   ['the holder statement takes any text for a post type', U('post-holders'), '|| !commandTypes.every(Number.isInteger)) {', '|| false) {', ['loader-integers']],
-  ['a ground read without the commanders\' columns reads them anyway', U('ground-formations'), 'if (!holderGaps.length) {', 'if (true) {', ['loader-ground-unread']],
-  ['the plain ground read also reads the commanders', U('ground-formations'), 'return { supported: true, ...buildGroundFormations(rows, { GameID, RaceID }) }', ';[rows.commanders] = await database.query(holderSql({ GameID, RaceID }, [GROUND_POST]))\n\n  return { supported: true, ...buildGroundFormations(rows, { GameID, RaceID }) }', ['loader-ground-default']],
+  ['the plain ground read also reads the commanders', U('ground-formations'), 'const rows = await readRows(database, { GameID, RaceID })\n\n  return buildGroundFormations(rows, { GameID, RaceID })', 'const rows = await readRows(database, { GameID, RaceID })\n\n  ;[rows.commanders] = await database.query(holderSql({ GameID, RaceID }, [GROUND_POST]))\n\n  return buildGroundFormations(rows, { GameID, RaceID })', ['loader-ground-default']],
   ['the rank control is hidden', PAGE, '<v-col v-if="rankItems.length" cols="12" sm="3">', '<v-col v-if="false" cols="12" sm="3">', ['page-controls']],
   ['the page passes no rank to the roster', PAGE, 'rank: this.rankItems.length ? this.rankFilter : null', 'rank: null', ['page-rank-filter']],
-  ['a structure whose commanders were not read is not exported', PAGE, 'return Boolean(this.structureModel && this.structureModel.supported)', 'return Boolean(this.structureModel && this.structureModel.supported && this.structureModel.holders.read !== false)', ['page-structure-unread']],
+  ['a structure whose commanders were not read is not exported', PAGE, 'return Boolean(this.structureModel)', 'return Boolean(this.structureModel && this.structureModel.holders.read !== false)', ['page-structure-unread']],
   ['the shipping lines are never added', U('naval-hierarchy'), 'const shippingLines = options.shippingLines === true', 'const shippingLines = false', ['shipping-lines-listed', 'csv-shipping-line', 'loader-shipping-lines', 'page-shipping-lines', 'page-shipping-lines-download', 'page-shipping-lines-reload']],
   ['the shipping lines are listed whatever the setting', U('naval-hierarchy'), 'const shippingLines = options.shippingLines === true', 'const shippingLines = true', ['naval-civilian', 'naval-counts', 'loader-naval', 'page-shipping-lines', 'page-shipping-lines-download', 'page-shipping-lines-reload']],
   ['the page reads the naval tree without the setting', PAGE, 'RaceID: this.RaceID, shippingLines: this.shippingLines }', 'RaceID: this.RaceID, shippingLines: false }', ['page-shipping-lines', 'page-shipping-lines-download', 'page-shipping-lines-reload']],
@@ -2035,10 +2007,6 @@ const navalSave = async (mods, database, GameID, RaceID, shippingLines) => {
   const problems = []
   const model = await loadNavalHierarchy(database, { GameID, RaceID, shippingLines })
 
-  if (!model.supported) {
-    return { unsupported: model.missing }
-  }
-
   const commands = await q(`select NavalAdminCommandID as id, AdminCommandName as name, ParentAdminCommandID as parent from FCT_NavalAdminCommand where ${own}`)
   const otherCommands = new Set((await q(`select NavalAdminCommandID as id from FCT_NavalAdminCommand where not (${own})`)).map((row) => row.id))
   const fleets = await q(`select FleetID as id, FleetName as name, ParentCommandID as parent, ShippingLine as line from FCT_Fleet where ${own}`)
@@ -2097,25 +2065,21 @@ const navalSave = async (mods, database, GameID, RaceID, shippingLines) => {
     problems.push(`${seen.size} of ${model.nodes.length} entries are reached from the top`)
   }
 
-  if (model.holders.read) {
-    const holders = await independentHolders(database, GameID, RaceID, [12, 1])
-    const differing = model.nodes.filter((item) => item.kind !== 'fleet').filter((item) => {
-      const entry = holders.get(`${item.kind === 'command' ? 12 : 1}:${item.id}`)
+  const holders = await independentHolders(database, GameID, RaceID, [12, 1])
+  const differing = model.nodes.filter((item) => item.kind !== 'fleet').filter((item) => {
+    const entry = holders.get(`${item.kind === 'command' ? 12 : 1}:${item.id}`)
 
-      return item.post.state !== expectedState(entry) || !same(item.post.holders.map((holderRow) => holderRow.id).sort((a, b) => a - b), (entry ? entry.serving : []).sort((a, b) => a - b))
-    })
-    const known = (type) => (type === 12 ? commandIds : new Set(ships.map((row) => row.id)))
-    const strays = Array.from(holders.entries()).filter(([key]) => !known(Number(key.split(':')[0])).has(Number(key.split(':')[1]))).reduce((sum, [, entry]) => sum + entry.serving.length, 0)
+    return item.post.state !== expectedState(entry) || !same(item.post.holders.map((holderRow) => holderRow.id).sort((a, b) => a - b), (entry ? entry.serving : []).sort((a, b) => a - b))
+  })
+  const known = (type) => (type === 12 ? commandIds : new Set(ships.map((row) => row.id)))
+  const strays = Array.from(holders.entries()).filter(([key]) => !known(Number(key.split(':')[0])).has(Number(key.split(':')[1]))).reduce((sum, [, entry]) => sum + entry.serving.length, 0)
 
-    if (differing.length) {
-      problems.push(`${differing.length} posts differ (first ${differing[0].key}: ${differing[0].post.state} holding ${differing[0].post.holders.map((holderRow) => holderRow.id).join(',')})`)
-    }
+  if (differing.length) {
+    problems.push(`${differing.length} posts differ (first ${differing[0].key}: ${differing[0].post.state} holding ${differing[0].post.holders.map((holderRow) => holderRow.id).join(',')})`)
+  }
 
-    if (strays !== model.summary.strayHolders.command + model.summary.strayHolders.ship) {
-      problems.push(`${model.summary.strayHolders.command + model.summary.strayHolders.ship} serving commanders hold no listed post against ${strays}`)
-    }
-  } else if (!(model.holders.missing.length > 0 && model.nodes.filter((item) => item.kind !== 'fleet').every((item) => item.post.state === 'unread'))) {
-    problems.push('the commanders were not read, yet no missing table or column is named or a post is not shown as unread')
+  if (strays !== model.summary.strayHolders.command + model.summary.strayHolders.ship) {
+    problems.push(`${model.summary.strayHolders.command + model.summary.strayHolders.ship} serving commanders hold no listed post against ${strays}`)
   }
 
   const csvRows = tableOf(hierarchyCsv(model, 'naval')).rows
@@ -2131,7 +2095,7 @@ const navalSave = async (mods, database, GameID, RaceID, shippingLines) => {
     problems.push(`the exports hold ${rowsCsv} rows and ${bullets} bullets for ${model.nodes.length} entries`)
   }
 
-  return { problems, model, entries: model.nodes.length, posts: model.holders.read ? model.summary.posts : null }
+  return { problems, model, entries: model.nodes.length, posts: model.summary.posts }
 }
 
 const groundSave = async (mods, database, GameID, RaceID) => {
@@ -2139,32 +2103,24 @@ const groundSave = async (mods, database, GameID, RaceID) => {
   const { hierarchyCsv } = mods['hierarchy-export']
   const model = await loadGroundFormationPosts(database, { GameID, RaceID })
 
-  if (!model.supported) {
-    return { unsupported: model.missing }
-  }
-
   const [formations] = await database.query(`select FormationID from FCT_GroundUnitFormation where GameID = ${GameID} and RaceID = ${RaceID}`)
   const problems = []
   const ids = new Set(formations.map((row) => row.FormationID))
 
-  if (model.holders.read) {
-    const holders = await independentHolders(database, GameID, RaceID, [5])
-    const differing = model.formations.filter((item) => {
-      const entry = holders.get(`5:${item.id}`)
+  const holders = await independentHolders(database, GameID, RaceID, [5])
+  const differing = model.formations.filter((item) => {
+    const entry = holders.get(`5:${item.id}`)
 
-      return item.post.state !== expectedState(entry) || !same(item.post.holders.map((holderRow) => holderRow.id).sort((a, b) => a - b), (entry ? entry.serving : []).sort((a, b) => a - b))
-    })
-    const strays = Array.from(holders.entries()).filter(([key]) => !ids.has(Number(key.split(':')[1]))).reduce((sum, [, entry]) => sum + entry.serving.length, 0)
+    return item.post.state !== expectedState(entry) || !same(item.post.holders.map((holderRow) => holderRow.id).sort((a, b) => a - b), (entry ? entry.serving : []).sort((a, b) => a - b))
+  })
+  const strays = Array.from(holders.entries()).filter(([key]) => !ids.has(Number(key.split(':')[1]))).reduce((sum, [, entry]) => sum + entry.serving.length, 0)
 
-    if (differing.length) {
-      problems.push(`${differing.length} formation posts differ (first ${differing[0].id}: ${differing[0].post.state})`)
-    }
+  if (differing.length) {
+    problems.push(`${differing.length} formation posts differ (first ${differing[0].id}: ${differing[0].post.state})`)
+  }
 
-    if (strays !== model.summary.strayHolders) {
-      problems.push(`${model.summary.strayHolders} serving commanders hold no formation against ${strays}`)
-    }
-  } else if (!(model.holders.missing.length > 0 && model.formations.every((item) => item.post.state === 'unread'))) {
-    problems.push('the commanders were not read, yet no missing table or column is named or a post is not shown as unread')
+  if (strays !== model.summary.strayHolders) {
+    problems.push(`${model.summary.strayHolders} serving commanders hold no formation against ${strays}`)
   }
 
   const rowsCsv = parseCsv(hierarchyCsv(model, 'ground')).length - 1
@@ -2173,7 +2129,7 @@ const groundSave = async (mods, database, GameID, RaceID) => {
     problems.push(`${model.formations.length} formations and ${rowsCsv} rows against ${ids.size}`)
   }
 
-  return { problems, entries: model.formations.length, posts: model.holders.read ? model.summary.posts : null }
+  return { problems, entries: model.formations.length, posts: model.summary.posts }
 }
 
 // The roster of the game and race through the page's own read, filtered the way the page filters it, against the people worked out from SQL written here: each distinct post, rank and age bound, alone and together. Commanders whose age sits on a rounding tie are left out of the comparison and counted.
@@ -2250,7 +2206,7 @@ const savePairs = async (database, tables) => {
 
 const saveFiles = () => breadthFiles()
 
-// Keep the full matrix's indices: a focused save:N always means the same file, including with --no-mutations. The quick head uses the fixture save exercised by the elapsed-time page suite; malformed structures, cross-race rows and missing columns remain covered by the constructed rows and loaders. An explicit save selection can still audit any member of the full matrix.
+// Keep the full matrix's indices: a focused save:N always means the same file, including with --no-mutations. The quick head uses the fixture save exercised by the elapsed-time page suite; malformed structures and cross-race rows remain covered by the constructed rows and loaders. An explicit save selection can still audit any member of the full matrix.
 const selectedSaves = (options) => {
   const files = saveFiles().map((file, index) => ({ file, index }))
 
@@ -2275,15 +2231,6 @@ const saveSection = async (index) => {
   const mods = await modulesOf(UNMODIFIED)
 
   try {
-    const probe = await mods['naval-hierarchy'].loadNavalHierarchy(database, { GameID: 0, RaceID: 0 })
-
-    if (!probe.supported) {
-      unsupportedSaves++
-      console.log(`UNSUPPORTED  ${shown} lacks ${probe.missing.join(', ')}`)
-
-      return
-    }
-
     const pairs = await savePairs(database, ['FCT_NavalAdminCommand', 'FCT_Fleet', 'FCT_Ship'])
 
     if (!pairs.length) {
@@ -2306,35 +2253,22 @@ const saveSection = async (index) => {
       const groundResult = await groundSave(mods, database, GameID, RaceID)
       const label = `${shown}: game ${GameID} race ${RaceID}`
 
-      if (naval.unsupported) {
-        unsupportedSaves++
-        console.log(`UNSUPPORTED  ${label} lacks ${naval.unsupported.join(', ')}`)
-      } else {
-        console.log(`INFO  ${label}: ${naval.entries} naval entries${naval.posts ? `, posts ${JSON.stringify(naval.posts)}` : ', commanders not read'}`)
-        check(`${label}: the naval tree and its posts agree with the save`, naval.problems.length === 0, naval.problems.join('; '))
-        check(`${label}: the naval tree with the shipping lines listed agrees with the save`, withLines.problems.length === 0, withLines.problems.join('; '))
-      }
+      console.log(`INFO  ${label}: ${naval.entries} naval entries, posts ${JSON.stringify(naval.posts)}`)
+      check(`${label}: the naval tree and its posts agree with the save`, naval.problems.length === 0, naval.problems.join('; '))
+      check(`${label}: the naval tree with the shipping lines listed agrees with the save`, withLines.problems.length === 0, withLines.problems.join('; '))
 
-      if (groundResult.unsupported) {
-        unsupportedSaves++
-        console.log(`UNSUPPORTED  ${label} lacks ${groundResult.unsupported.join(', ')} for the ground formations`)
-      } else if (groundResult.entries === 0) {
+      if (groundResult.entries === 0) {
         emptySaves++
         console.log(`EMPTY  ${label} has no ground formation`)
       } else {
-        console.log(`INFO  ${label}: ${groundResult.entries} formations${groundResult.posts ? `, posts ${JSON.stringify(groundResult.posts)}` : ', commanders not read'}`)
+        console.log(`INFO  ${label}: ${groundResult.entries} formations, posts ${JSON.stringify(groundResult.posts)}`)
         check(`${label}: the ground formations and their posts agree with the save`, groundResult.problems.length === 0, groundResult.problems.join('; '))
       }
 
       const rosterOutcome = await settle(() => rosterSave(database, GameID, RaceID))
 
       if (rosterOutcome.error) {
-        if (/no such (column|table)/i.test(rosterOutcome.error.message)) {
-          unsupportedSaves++
-          console.log(`UNSUPPORTED  ${label} cannot be read by the roster: ${rosterOutcome.error.message}`)
-        } else {
-          check(`${label}: the roster filters read the save`, false, rosterOutcome.error.message)
-        }
+        check(`${label}: the roster filters read the save`, false, rosterOutcome.error.message)
       } else if (rosterOutcome.value.people === 0) {
         emptySaves++
         console.log(`EMPTY  ${label} has no serving commander`)
@@ -2482,7 +2416,7 @@ const creditControls = async () => {
   const built = unavailable(failure('the build threw'))
   const reading = await run([['reads', () => built.nodes.length]])
 
-  check('control: a model the code under test could not build fails each check that reads it, by an assertion, and stays that stand-in where the page and the exports are given it', reading[0].kind === 'assertion' && /the build threw/.test(reading[0].detail) && supporting(built) === built, JSON.stringify(reading))
+  check('control: a model the code under test could not build fails each check that reads it, by an assertion, and stays that stand-in where the page and the exports are given it', reading[0].kind === 'assertion' && /the build threw/.test(reading[0].detail) && strictEntries(built) === built, JSON.stringify(reading))
   check('control: a build that failed otherwise than by a marked failure of a call is the harness\'s, and is not turned into a stand-in', (await stopped(() => unavailable(new Error('the harness broke')))) instanceof Error)
 }
 
@@ -2551,11 +2485,11 @@ const main = async () => {
         refuseMutantPoolResidue()
       }
     },
-    counts: () => ({ checks, failures, extra: { unsupportedSaves, emptySaves, skippedSaves } }),
+    counts: () => ({ checks, failures, extra: { emptySaves, skippedSaves } }),
   })
-  const { unsupportedSaves: unsupported = 0, emptySaves: empty = 0, skippedSaves: skipped = 0 } = totals.extra
+  const { emptySaves: empty = 0, skippedSaves: skipped = 0 } = totals.extra
 
-  console.log(`\n${totals.checks - totals.failures} of ${totals.checks} checks passed (${unsupported} unsupported, ${empty} empty, ${skipped} skipped)`)
+  console.log(`\n${totals.checks - totals.failures} of ${totals.checks} checks passed (${empty} empty, ${skipped} skipped)`)
   process.exit(totals.harness.length ? 2 : totals.failures ? 1 : 0)
 }
 

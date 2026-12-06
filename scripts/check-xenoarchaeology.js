@@ -8,7 +8,7 @@
   - study-unknown: a rating, research rate, speed, radiation, bonus or priority the save does not give leaves the figures resting on it unknown, never 0;
   - ledger-played: on the played save, each listed colony of races 915, 919 and 917 has the rating, the construct research a year, the threshold and the artifact study a year that SQL and the game's rules give, and the colony of race 910 on an exhausted ruin is listed for the artifacts it holds with no mark or figure of the hidden reserve;
   - ledger-planted: on copies with race 909 rows planted, a commanded formation's Xenoarchaeology bonus counts, an active construct leaves part of the formations' time to the artifacts above the threshold, priority off studies only the artifacts, an inactive construct leaves none, and the ledger is the same whether an exhausted ruin keeps a hidden reserve or none and whatever the hidden level of a ruin on a colony's body;
-  - ledger-missing: a save without the construct priority column has no ledger and names the column, and a formation whose equipment is not in the catalogue leaves its colony's figures unknown.
+  - ledger-missing: a formation whose equipment is not in the catalogue leaves its colony's figures unknown.
 
   Each planted fault (a copy of a module, loaded in place of it) must fail the checks it names by an assertion. Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2.
 */
@@ -119,9 +119,9 @@ const ledgerOf = async (modules, raw, race) => {
   const model = await modules['ground-formations'].loadGroundFormations(adapter(raw), ids)
   const command = await modules.survey.loadGroundCommand(adapter(raw), ids, modules.xenoarchaeology.XENOARCHAEOLOGY_BONUS)
   const colonies = await modules.xenoarchaeology.loadXenoColonies(adapter(raw), ids)
-  const teams = modules['specialist-deployments'].colonyXenoTeams(model, modules.survey.groundCommandMultipliers(command.rows))
+  const teams = modules['specialist-deployments'].colonyXenoTeams(model, modules.survey.groundCommandMultipliers(command))
 
-  return { colonies, rows: colonies.supported ? modules.xenoarchaeology.xenoLedgerRows(colonies.rows, teams) : null }
+  return { rows: modules.xenoarchaeology.xenoLedgerRows(colonies, teams) }
 }
 
 const compared = (rows, truth) => Object.entries(truth).flatMap(([pop, expected]) => {
@@ -328,13 +328,7 @@ check('ledger-planted', 'planted race 909 rows: the commander\'s bonus counts, t
   assert.equal(levels[0], levels[1], 'the ledger is the same whatever the hidden level of the ruin on the colony\'s body')
 })
 
-check('ledger-missing', 'a missing column or an unknown rating leaves the ledger or its figures unknown', async (modules) => {
-  const dropped = await planted(['alter table FCT_Population drop column ConstructPriority'])
-  const { colonies } = await ledgerOf(modules, dropped, 915)
-
-  assert.equal(colonies.supported, false, 'a save without the construct priority column has no ledger')
-  assert.ok(colonies.missing.some((field) => /ConstructPriority|construct priority/i.test(field)), 'and names the column')
-
+check('ledger-missing', 'an unresolved component leaves the rating and research figures unknown', async (modules) => {
   const unknown = await planted(PLANT({ component: 99999 }))
   const { pop } = await plantBase(unknown)
   const { rows } = await ledgerOf(modules, unknown, PLAYER)

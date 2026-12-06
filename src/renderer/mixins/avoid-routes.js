@@ -2,7 +2,7 @@ import { AVOID_OPTIONS, avoidRules } from '../utilities/safe-routes'
 
 const NO_SYSTEMS = Object.freeze([])
 
-// The avoid preferences of a page that plans runs (Transport, Hauling): the page keeps the three fields of `avoidFields` (persisted per race), tracks the read as `avoidSystems` (an async computed over `loadPlannedAvoidSystems`), labels it in `INPUT_LABELS` and leaves it out of the reads that hold the page back. While the read is in flight or failed and a preference is on, nothing is planned over a guess: `avoidPending` is true and the page gives no route and says why, instead of the baseline route as if the preferences were met.
+// The avoid preferences of a page that plans runs (Transport, Hauling): the page keeps the three fields of `avoidFields` (persisted per race), tracks the read as `avoidSystems` (an async computed over `loadAvoidSystems`), labels it in `INPUT_LABELS` and leaves it out of the reads that hold the page back. While the read is in flight or failed and a preference is on, nothing is planned over a guess: `avoidPending` is true and the page gives no route and says why, instead of the baseline route as if the preferences were met.
 export default {
   data() {
     return { avoidOptionList: AVOID_OPTIONS }

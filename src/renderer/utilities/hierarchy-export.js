@@ -5,7 +5,6 @@
 import { csvCell } from './csv-cell'
 import { fileSlug } from './file-slug'
 import { POSTS } from './commanders'
-import { fieldList } from './provenance'
 
 export const HIERARCHY_TREES = ['naval', 'ground']
 
@@ -276,23 +275,4 @@ export const hierarchyExport = (model, tree, format, empire = '', branch = null)
   }
 
   return { text, fileName: `${prefix}${part === null ? '' : `-${part.replace(':', '-')}`}.${csv ? 'csv' : 'md'}`, type: csv ? 'text/csv' : 'text/markdown' }
-}
-
-// What the page says in place of the export, or null when the model can be exported: the model is not supported (the save lacks tables or columns), the serving commanders could not be read (the posts then are not listed), or the ships' Senior CO flag could not be read (the mark is not shown, and the rank each ship's captain requires is unknown, since the game would have raised it by one had the flag been set).
-export const hierarchyNotice = (model, tree) => {
-  if (!model.supported) {
-    return `The save lacks ${fieldList(model.missing)}, so the ${TREE_NOUNS[tree]} cannot be listed.`
-  }
-
-  const notes = []
-
-  if (!model.holders.read) {
-    notes.push(`The save lacks ${fieldList(model.holders.missing)}, so the serving commanders are not listed.`)
-  }
-
-  if (model.seniorCO && !model.seniorCO.read) {
-    notes.push(`The save lacks ${fieldList(model.seniorCO.missing)}, so the Senior CO mark is not shown and the rank each ship's captain requires is unknown.`)
-  }
-
-  return notes.length ? notes.join(' ') : null
 }

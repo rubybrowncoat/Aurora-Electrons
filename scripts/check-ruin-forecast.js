@@ -9,7 +9,7 @@
   - compounding: two colonies on one construct compound as 1 - Π(1 - p), a year of cycles as 1 - (1 - p)^cycles, the mean wait as the cycle over p;
   - forecast-played: the played sites have the identification, activation and dig figures SQL and the rules give, an unidentified ruin's dig draws no figure and an identified ruin's expected time is the installations left over the installations a year;
   - forecast-planted: formations of two colonies on one ruin sum for identification and stay separate for the dig, two colonies on one construct compound, a formation with Do not recover on or a colony with No ruin recovery adds nothing to the dig, an identified ruin with none left shows nothing left, an unidentified ruin reads the same whatever its hidden count of installations (none, a few, not stored), and a ruin of the race 909 with a planted xenoarchaeology formation has its odds;
-  - forecast-unknown: a morale, a construction period or a column the save lacks leaves that figure unknown, never 0;
+  - forecast-unknown: an unstored morale or construction period leaves that figure unknown, never 0;
   - hidden-elsewhere: the Galaxy Map's ruins (utilities/map-features.js `loadMapFeatures` and `ruinState`) and the survey targets (utilities/specialist-deployments.js `ruinTargets`) read race 914's unidentified ruin the same whatever its hidden count of installations (none, a few, not stored): found, with no count, and the identified dig ruin of race 917 with none left reads used.
 
   Each planted fault must fail the checks it names by an assertion. Prints `N of N checks passed`; a failed check sets exit code 1, a defect of the harness 2.
@@ -121,12 +121,12 @@ const forecastOf = async (modules, raw, race) => {
   const ids = { GameID: G, RaceID: race }
   const model = await modules['ground-formations'].loadGroundFormations(adapter(raw), ids)
   const command = await modules.survey.loadGroundCommand(adapter(raw), ids, modules.xenoarchaeology.XENOARCHAEOLOGY_BONUS)
-  const teams = modules['specialist-deployments'].colonyXenoTeams(model, modules.survey.groundCommandMultipliers(command.rows))
+  const teams = modules['specialist-deployments'].colonyXenoTeams(model, modules.survey.groundCommandMultipliers(command))
   const colonies = await modules.xenoarchaeology.loadXenoColonies(adapter(raw), ids)
   const ruins = await modules['specialist-deployments'].loadRuinSites(adapter(raw), ids)
   const recovery = await modules['ruin-forecast'].loadRecoveryElements(adapter(raw), ids)
 
-  return modules['ruin-forecast'].forecastRows({ ruins: ruins.supported ? ruins.rows : null, ledger: colonies.supported ? modules.xenoarchaeology.xenoLedgerRows(colonies.rows, teams) : null, teams, recovery })
+  return modules['ruin-forecast'].forecastRows({ ruins, ledger: modules.xenoarchaeology.xenoLedgerRows(colonies, teams), teams, recovery })
 }
 
 const site = (rows, kind, body) => rows.find((row) => row.kind === kind && row.bodyId === body)
@@ -314,14 +314,6 @@ check('forecast-unknown', 'a figure whose input the save lacks is unknown, never
   const rows = await forecastOf(modules, period, 914)
 
   assert.deepEqual([valueOf(site(rows, 'ruin', RUIN_BODY).identify.cycle), valueOf(site(rows, 'construct', RUIN_BODY).activate.cycle)], ['unknown', 'unknown'], 'no construction period leaves the odds unknown')
-
-  const dropped = await planted(['alter table FCT_Population drop column NoRuinRecovery'])
-  const recovery = await modules['ruin-forecast'].loadRecoveryElements(adapter(dropped), { GameID: G, RaceID: 917 })
-  const kept917 = site(await forecastOf(modules, dropped, 917), 'ruin', DIG_BODY)
-
-  assert.equal(recovery.supported, false, 'a save without No ruin recovery has no dig read')
-  assert.ok(recovery.missing.some((field) => /NoRuinRecovery|no ruin recovery/i.test(field)), 'and names the column')
-  assert.deepEqual([kept917.state, valueOf(kept917.dig.perYear)], ['identified', 'unknown'], 'the ruin stays listed with its dig unknown')
 })
 
 // The ruins of one body as the map and the survey targets read them for `race`: the map's ruin entries of its system with their states, and the race's ruin targets and counts.
@@ -331,7 +323,7 @@ const elsewhereOf = async (modules, raw, race, body) => {
   const features = await modules['map-features'].loadMapFeatures(adapter(raw), ids)
   const ruins = (features[String(system)] || { ruins: [] }).ruins.map((ruin) => ({ ...ruin, state: valueOf(modules['map-features'].ruinState(ruin)) }))
   const sites = await modules['specialist-deployments'].loadRuinSites(adapter(raw), ids)
-  const { targets, states } = modules['specialist-deployments'].ruinTargets(sites.rows)
+  const { targets, states } = modules['specialist-deployments'].ruinTargets(sites)
 
   return { ruins, targets: targets.filter((target) => target.bodyId === body), states }
 }

@@ -614,18 +614,12 @@ export const describePositions = (positions) => {
 }
 
 // ---- The read ---------------------------------------------------------------------------------------------------------
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
 const timeOrNull = (value) => (isTime(value) ? value : null)
 
-// The motion group (`motionOf` of utilities/orbit-propagation.js) of each body the IDs name, from the saved fields of the body and of the bodies the game's position update follows from it (a trojan's parent, a fixed body's fixed parent): 'moving', 'static', or 'unknown' for a body the save does not hold and for one whose class, trojan angle, fixed flag or parent association was not read. A column the save lacks reads as not read, never as 0. `classes` holds the body class of each, null when it is not read.
+// The motion group (`motionOf` of utilities/orbit-propagation.js) of each body the IDs name, from the saved fields of the body and of the bodies the game's position update follows from it (a trojan's parent, a fixed body's fixed parent): 'moving', 'static', or 'unknown' for a body the save does not hold and for one whose class, trojan angle, fixed flag or parent association was not read. `classes` holds the body class of each, null when it is not read.
 const BODY_MOTION_ROUNDS = 5
 
-const loadBodyGroups = async (database, body, GameID, ids) => {
+const loadBodyGroups = async (database, GameID, ids) => {
   const wanted = [...new Set(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
   const groups = {}
   const classes = {}
@@ -635,16 +629,15 @@ const loadBodyGroups = async (database, body, GameID, ids) => {
   }
 
   const known = {}
-  const stored = (name, value) => (body.has(name) && value !== null && value !== undefined ? Number(value) : null)
-  const readable = ['SystemBodyID', 'BodyClass'].every((name) => body.has(name))
-  let pending = readable ? wanted : []
+  const stored = (value) => (value !== null && value !== undefined ? Number(value) : null)
+  let pending = wanted
 
   for (let round = 0; pending.length && round <= BODY_MOTION_ROUNDS; round += 1) {
-    const rows = (await Promise.all(Array.from({ length: Math.ceil(pending.length / 400) }, (_empty, index) => pending.slice(index * 400, (index + 1) * 400)).map(async (part) => (await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, ${body.has('TrojanAsteroid') ? 'FCT_SystemBody.TrojanAsteroid' : 'null'} as Trojan, ${body.has('ParentBodyID') ? 'FCT_SystemBody.ParentBodyID' : 'null'} as Parent, ${body.has('FixedBody') ? 'FCT_SystemBody.FixedBody' : 'null'} as Fixed, ${body.has('FixedBodyParentID') ? 'FCT_SystemBody.FixedBodyParentID' : 'null'} as FixedParent from FCT_SystemBody where FCT_SystemBody.SystemBodyID in (${part.join(',')})${body.has('GameID') ? ` and FCT_SystemBody.GameID = ${Number(GameID)}` : ''}`))[0]))).flat()
+    const rows = (await Promise.all(Array.from({ length: Math.ceil(pending.length / 400) }, (_empty, index) => pending.slice(index * 400, (index + 1) * 400)).map(async (part) => (await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, FCT_SystemBody.TrojanAsteroid as Trojan, FCT_SystemBody.ParentBodyID as Parent, FCT_SystemBody.FixedBody as Fixed, FCT_SystemBody.FixedBodyParentID as FixedParent from FCT_SystemBody where FCT_SystemBody.SystemBodyID in (${part.join(',')}) and FCT_SystemBody.GameID = ${Number(GameID)}`))[0]))).flat()
 
     pending = []
     rows.forEach((row) => {
-      known[row.SystemBodyID] = { bodyClass: row.BodyClass === null || row.BodyClass === undefined ? null : Number(row.BodyClass), trojan: stored('TrojanAsteroid', row.Trojan), parentId: stored('ParentBodyID', row.Parent), fixed: stored('FixedBody', row.Fixed), fixedParentId: stored('FixedBodyParentID', row.FixedParent) }
+      known[row.SystemBodyID] = { bodyClass: stored(row.BodyClass), trojan: stored(row.Trojan), parentId: stored(row.Parent), fixed: stored(row.Fixed), fixedParentId: stored(row.FixedParent) }
       pending.push(...[known[row.SystemBodyID].parentId, known[row.SystemBodyID].fixedParentId])
     })
     pending = [...new Set(pending.filter((id) => id > 0 && !known[id]))]
@@ -659,16 +652,16 @@ const loadBodyGroups = async (database, body, GameID, ids) => {
 }
 
 // The motion group of the body each Lagrange point the IDs name rides, by the point's ID: the game moves a point only with a planet (1) or a moon (2), so a point whose owner is another class is 'static', and otherwise the point moves as its owner does. A point the save does not hold, or whose owner it does not hold, is 'unknown'.
-const loadPointGroups = async (database, body, lagrange, GameID, ids) => {
+const loadPointGroups = async (database, GameID, ids) => {
   const wanted = [...new Set(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))]
   const points = {}
 
-  if (!wanted.length || !['LagrangePointID', 'PlanetID'].every((name) => lagrange.has(name))) {
+  if (!wanted.length) {
     return points
   }
 
-  const rows = (await Promise.all(Array.from({ length: Math.ceil(wanted.length / 400) }, (_empty, index) => wanted.slice(index * 400, (index + 1) * 400)).map(async (part) => (await database.query(`select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.PlanetID from FCT_LagrangePoint where FCT_LagrangePoint.LagrangePointID in (${part.join(',')})${lagrange.has('GameID') ? ` and FCT_LagrangePoint.GameID = ${Number(GameID)}` : ''}`))[0]))).flat()
-  const { groups, classes } = await loadBodyGroups(database, body, GameID, rows.map((row) => row.PlanetID))
+  const rows = (await Promise.all(Array.from({ length: Math.ceil(wanted.length / 400) }, (_empty, index) => wanted.slice(index * 400, (index + 1) * 400)).map(async (part) => (await database.query(`select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.PlanetID from FCT_LagrangePoint where FCT_LagrangePoint.LagrangePointID in (${part.join(',')}) and FCT_LagrangePoint.GameID = ${Number(GameID)}`))[0]))).flat()
+  const { groups, classes } = await loadBodyGroups(database, GameID, rows.map((row) => row.PlanetID))
 
   rows.forEach((row) => {
     const owner = Number(row.PlanetID)
@@ -679,12 +672,6 @@ const loadPointGroups = async (database, body, lagrange, GameID, ids) => {
   return points
 }
 
-// The columns a table needs for the identity rule that finds the objects riding a Lagrange point, and the ones of the point table: the object's game, system, point reference and position, and the point's identity, game, system and position.
-const ANCHOR_COLUMNS = ['GameID', 'SystemID', 'OrbitLagrangeID', 'Xcor', 'Ycor']
-const LAGRANGE_COLUMNS = ['LagrangePointID', 'GameID', 'SystemID', 'Xcor', 'Ycor']
-
-const canRide = (columns, lagrange) => ANCHOR_COLUMNS.every((name) => columns.has(name)) && LAGRANGE_COLUMNS.every((name) => lagrange.has(name))
-
 // Non-fleet followers are selected by point reference, not saved coincidence. -1 means a point outside the object's game/system, null an unread position, 1 a valid reference, 0 no point. The fleet read below retains its exact-X/Y test.
 const ridingSql = (table) => {
   const identity = `FCT_LagrangePoint.LagrangePointID = ${table}.OrbitLagrangeID and FCT_LagrangePoint.GameID = ${table}.GameID and FCT_LagrangePoint.SystemID = ${table}.SystemID`
@@ -692,19 +679,15 @@ const ridingSql = (table) => {
   return `case when ${table}.OrbitLagrangeID is null or ${table}.Xcor is null or ${table}.Ycor is null then null when ${table}.OrbitLagrangeID > 0 and not exists (select 1 from FCT_LagrangePoint where ${identity}) then -1 when ${table}.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${identity} and FCT_LagrangePoint.Xcor is not null and FCT_LagrangePoint.Ycor is not null) then 1 when ${table}.OrbitLagrangeID > 0 then null else 0 end`
 }
 
-// The facts positions rest on: `clock` { gameTime, lastGrowthTime, orbitalMotion, orbitalMovementInSubPulse } of the game (a column the save lacks is null, never 0; the saved sub-pulse and increment lengths are not read, the app's fixed step not resting on them), `fleets`, by FleetID, of the race's own fleets: { lastMoveTime, following (orbiting a body, or anchored to a Lagrange point, at exactly the body's or the point's coordinates: true, false, or null when the save does not say), group (the motion group of the body or of the point's owner it follows), point (the Lagrange point it is anchored to, `OrbitLagrangeID`, 0 for none, null when the save does not say), riding (true when the fleet stands at the point it references, in its own game and system, at its exact saved position: the identity rule that makes it a follower), mode (`LagrangeStatus`: 'manual', 'plotted' or 'dynamic', null when it is not read; the legacy `AutoLP` is read by nothing), orders (queued move orders, null when the save does not say), anchor (the fleet it is anchored to, 0 for none, null when the save does not say) } and `waypoints`, by WaypointID, of the race's own waypoints: { orbit (the body that carries it, 0 for none, null when the save does not say), point (the Lagrange point that carries it, 0 for none, null when the save does not say), group (the motion group of that body, or of that point's owner), riding (the same identity rule) }. `wrecks` (by WreckID), `lifepods` (by LifepodID) and `salvos` (by MissileSalvoID) hold the ones a Lagrange point carries, as { point, group, riding } with `pointInconsistent` for a point reference the rule refuses. `pointInconsistent` is on every kind that names a point outside its game or system, or one it does not stand at. `problems` names what the save lacks.
+// The facts positions rest on: `clock` { gameTime, lastGrowthTime, orbitalMotion, orbitalMovementInSubPulse } of the game (the saved sub-pulse and increment lengths are not read, the app's fixed step not resting on them), `fleets`, by FleetID, of the race's own fleets: { lastMoveTime, following (orbiting a body, or anchored to a Lagrange point, at exactly the body's or the point's coordinates: true, false, or null when the save does not say), group (the motion group of the body or of the point's owner it follows), point (the Lagrange point it is anchored to, `OrbitLagrangeID`, 0 for none, null when the save does not say), riding (true when the fleet stands at the point it references, in its own game and system, at its exact saved position: the identity rule that makes it a follower), mode (`LagrangeStatus`: 'manual', 'plotted' or 'dynamic', null when it is not read; the legacy `AutoLP` is read by nothing), orders (queued move orders, null when the save does not say), anchor (the fleet it is anchored to, 0 for none, null when the save does not say) } and `waypoints`, by WaypointID, of the race's own waypoints: { orbit (the body that carries it, 0 for none, null when the save does not say), point (the Lagrange point that carries it, 0 for none, null when the save does not say), group (the motion group of that body, or of that point's owner), riding (the same identity rule) }. `wrecks` (by WreckID), `lifepods` (by LifepodID) and `salvos` (by MissileSalvoID) hold the ones a Lagrange point carries, as { point, group, riding } with `pointInconsistent` for a point reference the rule refuses. `pointInconsistent` is on every kind that names a point outside its game or system, or one it does not stand at. `problems` reports a missing game time.
 export const loadPositionFacts = async (database, { GameID, RaceID }) => {
-  const [game, fleet, orders, body, waypoint, lagrange, wreck, lifepod, salvo, survey] = await Promise.all(['FCT_Game', 'FCT_Fleet', 'FCT_MoveOrders', 'FCT_SystemBody', 'FCT_Waypoint', 'FCT_LagrangePoint', 'FCT_Wrecks', 'FCT_Lifepods', 'FCT_MissileSalvo', 'FCT_RaceSysSurvey'].map((table) => columnsOf(database, table)))
   const problems = []
-  const gameColumn = (name) => (game.has(name) ? `FCT_Game.${name}` : 'null')
   let clock = { gameTime: null, lastGrowthTime: null, orbitalMotion: null, orbitalMovementInSubPulse: null }
 
-  if (game.has('GameID')) {
-    const [[[row]], motion] = await Promise.all([database.query(`select ${gameColumn('GameTime')} as GameTime, ${gameColumn('LastGrowthTime')} as LastGrowthTime from FCT_Game where FCT_Game.GameID = :GameID`, { replacements: { GameID } }), loadGameOptions(database, { GameID }, [ORBITAL_MOTION, SUB_PULSE_MOTION])])
+  const [[[row]], motion] = await Promise.all([database.query('select FCT_Game.GameTime, FCT_Game.LastGrowthTime from FCT_Game where FCT_Game.GameID = :GameID', { replacements: { GameID } }), loadGameOptions(database, { GameID }, [ORBITAL_MOTION, SUB_PULSE_MOTION])])
 
-    if (row) {
-      clock = { gameTime: timeOrNull(row.GameTime), lastGrowthTime: timeOrNull(row.LastGrowthTime), orbitalMotion: motion[ORBITAL_MOTION], orbitalMovementInSubPulse: motion[SUB_PULSE_MOTION] }
-    }
+  if (row) {
+    clock = { gameTime: timeOrNull(row.GameTime), lastGrowthTime: timeOrNull(row.LastGrowthTime), orbitalMotion: motion[ORBITAL_MOTION], orbitalMovementInSubPulse: motion[SUB_PULSE_MOTION] }
   }
 
   if (clock.gameTime === null) {
@@ -713,65 +696,47 @@ export const loadPositionFacts = async (database, { GameID, RaceID }) => {
 
   const fleets = {}
 
-  if (['FleetID', 'GameID', 'RaceID'].every((name) => fleet.has(name))) {
-    const orbits = ['OrbitBodyID', 'Xcor', 'Ycor'].every((name) => fleet.has(name)) && ['SystemBodyID', 'Xcor', 'Ycor'].every((name) => body.has(name))
-    const following = orbits ? 'case when FCT_Fleet.OrbitBodyID is null or FCT_Fleet.Xcor is null or FCT_Fleet.Ycor is null then null when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and FCT_SystemBody.Xcor = FCT_Fleet.Xcor and FCT_SystemBody.Ycor = FCT_Fleet.Ycor) then 1 when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and (FCT_SystemBody.Xcor is null or FCT_SystemBody.Ycor is null)) then null else 0 end' : 'null'
-    const anchored = ['OrbitLagrangeID', 'SystemID', 'Xcor', 'Ycor'].every((name) => fleet.has(name)) && ['LagrangePointID', 'GameID', 'SystemID', 'Xcor', 'Ycor'].every((name) => lagrange.has(name))
-    const pointIdentity = 'FCT_LagrangePoint.LagrangePointID = FCT_Fleet.OrbitLagrangeID and FCT_LagrangePoint.GameID = FCT_Fleet.GameID and FCT_LagrangePoint.SystemID = FCT_Fleet.SystemID'
-    const followingPoint = anchored ? `case when FCT_Fleet.OrbitLagrangeID is null or FCT_Fleet.Xcor is null or FCT_Fleet.Ycor is null then null when FCT_Fleet.OrbitLagrangeID > 0 and not exists (select 1 from FCT_LagrangePoint where ${pointIdentity}) then -1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and FCT_LagrangePoint.Xcor = FCT_Fleet.Xcor and FCT_LagrangePoint.Ycor = FCT_Fleet.Ycor) then 1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and (FCT_LagrangePoint.Xcor is null or FCT_LagrangePoint.Ycor is null)) then null else 0 end` : 'null'
-    const queued = ['FleetID', 'GameID'].every((name) => orders.has(name)) ? '(select count(*) from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = FCT_Fleet.GameID)' : 'null'
-    const [rows] = await database.query(`select FCT_Fleet.FleetID, ${fleet.has('LastMoveTime') ? 'FCT_Fleet.LastMoveTime' : 'null'} as LastMoveTime, ${following} as Following, ${followingPoint} as FollowingPoint, ${fleet.has('OrbitBodyID') ? 'FCT_Fleet.OrbitBodyID' : 'null'} as OrbitBody, ${fleet.has('OrbitLagrangeID') ? 'FCT_Fleet.OrbitLagrangeID' : 'null'} as OrbitPoint, ${fleet.has('LagrangeStatus') ? 'FCT_Fleet.LagrangeStatus' : 'null'} as LagrangeStatus, ${queued} as Orders, ${fleet.has('AnchorFleetID') ? 'FCT_Fleet.AnchorFleetID' : 'null'} as Anchor from FCT_Fleet where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID`, { replacements: { GameID, RaceID } })
+  const following = 'case when FCT_Fleet.OrbitBodyID is null or FCT_Fleet.Xcor is null or FCT_Fleet.Ycor is null then null when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and FCT_SystemBody.Xcor = FCT_Fleet.Xcor and FCT_SystemBody.Ycor = FCT_Fleet.Ycor) then 1 when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and (FCT_SystemBody.Xcor is null or FCT_SystemBody.Ycor is null)) then null else 0 end'
+  const pointIdentity = 'FCT_LagrangePoint.LagrangePointID = FCT_Fleet.OrbitLagrangeID and FCT_LagrangePoint.GameID = FCT_Fleet.GameID and FCT_LagrangePoint.SystemID = FCT_Fleet.SystemID'
+  const followingPoint = `case when FCT_Fleet.OrbitLagrangeID is null or FCT_Fleet.Xcor is null or FCT_Fleet.Ycor is null then null when FCT_Fleet.OrbitLagrangeID > 0 and not exists (select 1 from FCT_LagrangePoint where ${pointIdentity}) then -1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and FCT_LagrangePoint.Xcor = FCT_Fleet.Xcor and FCT_LagrangePoint.Ycor = FCT_Fleet.Ycor) then 1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and (FCT_LagrangePoint.Xcor is null or FCT_LagrangePoint.Ycor is null)) then null else 0 end`
+  const queued = '(select count(*) from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = FCT_Fleet.GameID)'
+  const [fleetRows] = await database.query(`select FCT_Fleet.FleetID, FCT_Fleet.LastMoveTime as LastMoveTime, ${following} as Following, ${followingPoint} as FollowingPoint, FCT_Fleet.OrbitBodyID as OrbitBody, FCT_Fleet.OrbitLagrangeID as OrbitPoint, FCT_Fleet.LagrangeStatus as LagrangeStatus, ${queued} as Orders, FCT_Fleet.AnchorFleetID as Anchor from FCT_Fleet where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID`, { replacements: { GameID, RaceID } })
 
-    const { groups: fleetGroups } = await loadBodyGroups(database, body, GameID, rows.map((row) => row.OrbitBody))
-    const pointGroups = await loadPointGroups(database, body, lagrange, GameID, rows.map((row) => row.OrbitPoint))
-    const unread = (value) => value === null || value === undefined
+  const { groups: fleetGroups } = await loadBodyGroups(database, GameID, fleetRows.map((row) => row.OrbitBody))
+  const pointGroups = await loadPointGroups(database, GameID, fleetRows.map((row) => row.OrbitPoint))
+  const unread = (value) => value === null || value === undefined
 
-    rows.forEach((row) => {
-      const either = unread(row.Following) || unread(row.FollowingPoint) ? (Number(row.Following) === 1 || Number(row.FollowingPoint) === 1 ? true : null) : Number(row.Following) === 1 || Number(row.FollowingPoint) === 1
-      const onPoint = Number(row.FollowingPoint) === 1
+  fleetRows.forEach((row) => {
+    const either = unread(row.Following) || unread(row.FollowingPoint) ? (Number(row.Following) === 1 || Number(row.FollowingPoint) === 1 ? true : null) : Number(row.Following) === 1 || Number(row.FollowingPoint) === 1
+    const onPoint = Number(row.FollowingPoint) === 1
 
-      fleets[row.FleetID] = Object.freeze({ lastMoveTime: timeOrNull(row.LastMoveTime), following: either, group: (onPoint ? pointGroups[row.OrbitPoint] : fleetGroups[row.OrbitBody]) || null, point: unread(row.OrbitPoint) ? null : Number(row.OrbitPoint), mode: lagrangeModeOf(row.LagrangeStatus), orders: unread(row.Orders) ? null : Number(row.Orders), anchor: unread(row.Anchor) ? null : Number(row.Anchor), ...(onPoint ? { riding: true } : {}), ...(Number(row.FollowingPoint) === -1 || (!anchored && Number(row.OrbitPoint) > 0) ? { pointInconsistent: true } : {}) })
-    })
-  } else {
-    problems.push('the save has no fleet, game or race identifier on fleets, so no fleet position could be read')
-  }
+    fleets[row.FleetID] = Object.freeze({ lastMoveTime: timeOrNull(row.LastMoveTime), following: either, group: (onPoint ? pointGroups[row.OrbitPoint] : fleetGroups[row.OrbitBody]) || null, point: unread(row.OrbitPoint) ? null : Number(row.OrbitPoint), mode: lagrangeModeOf(row.LagrangeStatus), orders: unread(row.Orders) ? null : Number(row.Orders), anchor: unread(row.Anchor) ? null : Number(row.Anchor), ...(onPoint ? { riding: true } : {}), ...(Number(row.FollowingPoint) === -1 ? { pointInconsistent: true } : {}) })
+  })
 
   const waypoints = {}
 
-  if (['WaypointID', 'GameID', 'RaceID', 'OrbitBodyID'].every((name) => waypoint.has(name))) {
-    const [rows] = await database.query(`select FCT_Waypoint.WaypointID, FCT_Waypoint.OrbitBodyID as Orbit, ${waypoint.has('OrbitLagrangeID') ? 'FCT_Waypoint.OrbitLagrangeID' : 'null'} as Point, ${canRide(waypoint, lagrange) ? ridingSql('FCT_Waypoint') : 'null'} as Riding from FCT_Waypoint where FCT_Waypoint.GameID = :GameID and FCT_Waypoint.RaceID = :RaceID`, { replacements: { GameID, RaceID } })
+  const [waypointRows] = await database.query(`select FCT_Waypoint.WaypointID, FCT_Waypoint.OrbitBodyID as Orbit, FCT_Waypoint.OrbitLagrangeID as Point, ${ridingSql('FCT_Waypoint')} as Riding from FCT_Waypoint where FCT_Waypoint.GameID = :GameID and FCT_Waypoint.RaceID = :RaceID`, { replacements: { GameID, RaceID } })
 
-    const { groups: owners } = await loadBodyGroups(database, body, GameID, rows.map((row) => row.Orbit))
-    const pointOwners = await loadPointGroups(database, body, lagrange, GameID, rows.map((row) => row.Point))
+  const { groups: owners } = await loadBodyGroups(database, GameID, waypointRows.map((row) => row.Orbit))
+  const pointOwners = await loadPointGroups(database, GameID, waypointRows.map((row) => row.Point))
 
-    rows.forEach((row) => {
-      const point = row.Point === null || row.Point === undefined ? null : Number(row.Point)
+  waypointRows.forEach((row) => {
+    const point = row.Point === null || row.Point === undefined ? null : Number(row.Point)
 
-      waypoints[row.WaypointID] = Object.freeze({ orbit: row.Orbit === null || row.Orbit === undefined ? null : Number(row.Orbit), point, group: (Number(row.Orbit) > 0 ? owners[row.Orbit] : pointOwners[row.Point]) || null, ...(Number(row.Riding) === 1 ? { riding: true } : {}), ...(Number(row.Riding) === -1 ? { pointInconsistent: true } : {}) })
-    })
-  } else {
-    problems.push('the save has no waypoint, game, race or orbit body identifier on waypoints, so whether a body or a Lagrange point carries a waypoint could not be read')
-  }
+    waypoints[row.WaypointID] = Object.freeze({ orbit: row.Orbit === null || row.Orbit === undefined ? null : Number(row.Orbit), point, group: (Number(row.Orbit) > 0 ? owners[row.Orbit] : pointOwners[row.Point]) || null, ...(Number(row.Riding) === 1 ? { riding: true } : {}), ...(Number(row.Riding) === -1 ? { pointInconsistent: true } : {}) })
+  })
 
-  // The wrecks, life pods and missile salvos that a Lagrange point carries (`OrbitLagrangeID` above 0), by ID, as { point, group, riding, pointInconsistent }: the wrecks and life pods of the systems the race has surveyed, whoever's they were, and the race's own salvos. A save that lacks a table reads none of its kind, and one that holds the table without the columns the identity rule needs says so.
-  const anchoredKind = async (table, key, columns, scope, noun) => {
-    if (columns.size === 0) {
-      return {}
-    } else if (scope === null || ![key, ...ANCHOR_COLUMNS].every((name) => columns.has(name)) || !LAGRANGE_COLUMNS.every((name) => lagrange.has(name))) {
-      problems.push(`the save has no key, game, system, position, race or Lagrange point on ${noun}, so the objects a Lagrange point carries could not be read`)
-
-      return {}
-    }
-
+  // The wrecks, life pods and missile salvos that a Lagrange point carries (`OrbitLagrangeID` above 0), by ID, as { point, group, riding, pointInconsistent }: the wrecks and life pods of the systems the race has surveyed, whoever's they were, and the race's own salvos.
+  const anchoredKind = async (table, key, scope) => {
     const [rows] = await database.query(`select ${table}.${key} as ID, ${table}.OrbitLagrangeID as Point, ${ridingSql(table)} as Riding from ${table} where ${table}.GameID = :GameID and ${table}.OrbitLagrangeID > 0 and ${scope}`, { replacements: { GameID, RaceID } })
-    const groups = await loadPointGroups(database, body, lagrange, GameID, rows.map((row) => row.Point))
+    const groups = await loadPointGroups(database, GameID, rows.map((row) => row.Point))
 
     return Object.fromEntries(rows.map((row) => [row.ID, Object.freeze({ point: Number(row.Point), group: groups[row.Point] || null, riding: Number(row.Riding) === 1, ...(Number(row.Riding) === -1 ? { pointInconsistent: true } : {}) })]))
   }
-  const surveyed = (table) => (['SystemID', 'GameID', 'RaceID'].every((name) => survey.has(name)) ? `${table}.SystemID in (select FCT_RaceSysSurvey.SystemID from FCT_RaceSysSurvey where FCT_RaceSysSurvey.GameID = :GameID and FCT_RaceSysSurvey.RaceID = :RaceID)` : null)
-  const wrecks = await anchoredKind('FCT_Wrecks', 'WreckID', wreck, surveyed('FCT_Wrecks'), 'wrecks')
-  const lifepods = await anchoredKind('FCT_Lifepods', 'LifepodID', lifepod, surveyed('FCT_Lifepods'), 'life pods')
-  const salvos = await anchoredKind('FCT_MissileSalvo', 'MissileSalvoID', salvo, salvo.has('RaceID') ? 'FCT_MissileSalvo.RaceID = :RaceID' : null, 'missile salvos')
+  const surveyed = (table) => `${table}.SystemID in (select FCT_RaceSysSurvey.SystemID from FCT_RaceSysSurvey where FCT_RaceSysSurvey.GameID = :GameID and FCT_RaceSysSurvey.RaceID = :RaceID)`
+  const wrecks = await anchoredKind('FCT_Wrecks', 'WreckID', surveyed('FCT_Wrecks'))
+  const lifepods = await anchoredKind('FCT_Lifepods', 'LifepodID', surveyed('FCT_Lifepods'))
+  const salvos = await anchoredKind('FCT_MissileSalvo', 'MissileSalvoID', 'FCT_MissileSalvo.RaceID = :RaceID')
 
   return Object.freeze({ clock: Object.freeze(clock), fleets: Object.freeze(fleets), waypoints: Object.freeze(waypoints), wrecks: Object.freeze(wrecks), lifepods: Object.freeze(lifepods), salvos: Object.freeze(salvos), problems: Object.freeze(problems) })
 }

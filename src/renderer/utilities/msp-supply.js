@@ -5,7 +5,7 @@ import { haulByClass, planHauls } from './haul-plan'
 import { loadJumpPoints } from './jump-graph'
 import { MSP_MINERALS, mspActiveProduction, mspProduction, mspStockGaps } from './logistics'
 import { MASS_DRIVER_TONS, MINERALS, SECONDS_PER_DAY, wholeCapacity } from './minerals'
-import { KNOWN_SERVICE_COLUMNS, columnsOf, gaps, hasAll, knownServiceJoin, loadBootstrapFreight, loadShuttleTechnology, selectedColumns } from './mine-bootstrap-data'
+import { KNOWN_SERVICE_COLUMNS, knownServiceJoin, loadBootstrapFreight, loadShuttleTechnology } from './mine-bootstrap-data'
 import { miningSum, orbitalRateResult, surfaceRateResult } from './mineral-outlook'
 import { routeResult, siteSupply } from './mineral-supply'
 import { capacityTerms, loadOrbitalMining, loadSurfaceMining } from './mining-data'
@@ -265,37 +265,21 @@ const SOURCE_NAMES = {
   plan: 'the haul plan',
 }
 
-const MINERAL_COLUMNS = MINERALS.flatMap((mineral) => [mineral.name, `Reserve${mineral.name}`])
+const MINERAL_COLUMNS = MINERALS.flatMap((mineral) => [`FCT_Population.${mineral.name}`, `FCT_Population.Reserve${mineral.name}`]).join(', ')
 
 // Preserve the amounts of mass driver installations for the shared decimal whole-count primitive; fractional inventory is not productive capacity. One row per PopID, with gaps for an unread amount or driver value.
 const DRIVER_COUNT = (GameID) => `select FCT_PopulationInstallations.PopID, sum(case when DIM_PlanetaryInstallation.MassDriverValue > 0 then FCT_PopulationInstallations.Amount else 0 end) as Drivers, ${capacityTerms('1', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as DriverTerms, sum(case when FCT_PopulationInstallations.Amount is not 0 and DIM_PlanetaryInstallation.MassDriverValue is not 0 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.MassDriverValue is null) then 1 else 0 end) as Gaps from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} group by FCT_PopulationInstallations.PopID`
 
 // The race's colonies with place, stock and reserve of every mineral, the mass driver destination (with that colony's race and system) and the drivers, and what serves their cargo handling. A figure the save does not hold reads as null.
 export const loadMspColonies = async (database, { GameID, RaceID }) => {
-  const [population, body, installation, built] = await Promise.all(['FCT_Population', 'FCT_SystemBody', 'DIM_PlanetaryInstallation', 'FCT_PopulationInstallations'].map((table) => columnsOf(database, table)))
-  const lacking = [...gaps('FCT_Population', population, ['PopulationID', 'PopName', 'SystemID', 'SystemBodyID', 'GameID', 'RaceID']), ...gaps('FCT_SystemBody', body, ['SystemBodyID', 'Xcor', 'Ycor'])]
+  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.MassDriverDest, ${MINERAL_COLUMNS}, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, ${KNOWN_SERVICE_COLUMNS}, VIR_Drivers.Drivers as Drivers, VIR_Drivers.DriverTerms, VIR_Drivers.Gaps as DriverGaps, VIR_Destination.PopulationID as DestinationID, VIR_Destination.PopName as DestinationName, VIR_Destination.RaceID as DestinationRaceID, VIR_Destination.SystemID as DestinationSystemID from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID ${knownServiceJoin(GameID, 'FCT_Population.PopulationID')} left join (${DRIVER_COUNT(GameID)}) as VIR_Drivers on VIR_Drivers.PopID = FCT_Population.PopulationID left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_Population.MassDriverDest and VIR_Destination.GameID = FCT_Population.GameID and FCT_Population.MassDriverDest > 0 where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`)
 
-  if (lacking.length) {
-    throw new Error(`the save lacks ${lacking.join(', ')}`)
-  }
-
-  const served = hasAll(installation, ['PlanetaryInstallationID', 'Name', 'CargoShuttleValue']) && hasAll(built, ['GameID', 'PopID', 'PlanetaryInstallationID', 'Amount'])
-  const driven = hasAll(installation, ['PlanetaryInstallationID', 'MassDriverValue']) && hasAll(built, ['GameID', 'PopID', 'PlanetaryInstallationID', 'Amount'])
-  const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, ${population.has('MassDriverDest') ? 'FCT_Population.MassDriverDest' : 'null as MassDriverDest'}, ${selectedColumns('FCT_Population', population, MINERAL_COLUMNS)}, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, ${served ? KNOWN_SERVICE_COLUMNS : 'null as ShuttleCapacity, null as ServiceNames'}, ${driven ? 'VIR_Drivers.Drivers as Drivers, VIR_Drivers.DriverTerms, VIR_Drivers.Gaps as DriverGaps' : 'null as Drivers, 1 as DriverGaps'}, VIR_Destination.PopulationID as DestinationID, VIR_Destination.PopName as DestinationName, VIR_Destination.RaceID as DestinationRaceID, VIR_Destination.SystemID as DestinationSystemID from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID ${served ? knownServiceJoin(GameID, 'FCT_Population.PopulationID') : ''} ${driven ? `left join (${DRIVER_COUNT(GameID)}) as VIR_Drivers on VIR_Drivers.PopID = FCT_Population.PopulationID` : ''} left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = ${population.has('MassDriverDest') ? 'FCT_Population.MassDriverDest' : '0'} and VIR_Destination.GameID = FCT_Population.GameID and ${population.has('MassDriverDest') ? 'FCT_Population.MassDriverDest' : '0'} > 0 where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`)
-
-  return Object.freeze(rows.map((row) => Object.freeze({ ...row, Drivers: driven ? wholeCapacity(row.Drivers ?? 0, row.DriverTerms) : null, DriverGaps: driven ? row.DriverGaps ?? 0 : 1 })))
+  return Object.freeze(rows.map((row) => Object.freeze({ ...row, Drivers: wholeCapacity(row.Drivers ?? 0, row.DriverTerms), DriverGaps: row.DriverGaps ?? 0 })))
 }
 
-// The packets bound for the race's colonies in flight: the input minerals each carries (null where the save does not hold the column), its speed and position, and the position of the colony it is bound for (null when that colony is not there). A packet keeps the race that launched it when its destination changes hands, and still lands there, so a packet is the race's when its destination is the race's colony, or the race launched it.
+// The packets bound for the race's colonies in flight: the input minerals each carries, its speed and position, and the position of the colony it is bound for (null when that colony is not there). A packet keeps the race that launched it when its destination changes hands, and still lands there, so a packet is the race's when its destination is the race's colony, or the race launched it.
 export const loadPacketRows = async (database, { GameID, RaceID }) => {
-  const [packet, population, body] = await Promise.all(['FCT_MassDriverPackets', 'FCT_Population', 'FCT_SystemBody'].map((table) => columnsOf(database, table)))
-  const lacking = [...gaps('FCT_MassDriverPackets', packet, ['PacketID', 'GameID', 'RaceID', 'DestID', 'Speed', 'Xcor', 'Ycor']), ...gaps('FCT_Population', population, ['PopulationID', 'GameID', 'RaceID', 'SystemBodyID']), ...gaps('FCT_SystemBody', body, ['SystemBodyID', 'Xcor', 'Ycor'])]
-
-  if (lacking.length) {
-    throw new Error(`the save lacks ${lacking.join(', ')}`)
-  }
-
-  const [rows] = await database.query(`select FCT_MassDriverPackets.PacketID, FCT_MassDriverPackets.DestID, FCT_MassDriverPackets.Speed, FCT_MassDriverPackets.Xcor, FCT_MassDriverPackets.Ycor, ${selectedColumns('FCT_MassDriverPackets', packet, NAMES)}, FCT_SystemBody.Xcor as DestXcor, FCT_SystemBody.Ycor as DestYcor from FCT_MassDriverPackets left join FCT_Population on FCT_Population.PopulationID = FCT_MassDriverPackets.DestID and FCT_Population.GameID = FCT_MassDriverPackets.GameID left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID where FCT_MassDriverPackets.GameID = ${GameID} and (FCT_MassDriverPackets.RaceID = ${RaceID} or FCT_Population.RaceID = ${RaceID})`)
+  const [rows] = await database.query(`select FCT_MassDriverPackets.PacketID, FCT_MassDriverPackets.DestID, FCT_MassDriverPackets.Speed, FCT_MassDriverPackets.Xcor, FCT_MassDriverPackets.Ycor, ${NAMES.map((name) => `FCT_MassDriverPackets.${name}`).join(', ')}, FCT_SystemBody.Xcor as DestXcor, FCT_SystemBody.Ycor as DestYcor from FCT_MassDriverPackets left join FCT_Population on FCT_Population.PopulationID = FCT_MassDriverPackets.DestID and FCT_Population.GameID = FCT_MassDriverPackets.GameID left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID where FCT_MassDriverPackets.GameID = ${GameID} and (FCT_MassDriverPackets.RaceID = ${RaceID} or FCT_Population.RaceID = ${RaceID})`)
 
   return Object.freeze(rows)
 }
@@ -336,10 +320,6 @@ export const loadMspSupply = async (database, { GameID, RaceID }) => {
     attempt('handling', () => loadShuttleTechnology(database, { RaceID })),
   ])
 
-  if (freight && freight.gaps.length) {
-    problems.push({ source: 'freight', text: `the save lacks ${freight.gaps.join(', ')}` })
-  }
-
   const planned = colonies && needs && packets && jumpPoints ? await attempt('plan', async () => planColonyHauls({ colonies, needs: needs.combined, packets, jumpPoints })) : null
 
   return {
@@ -351,7 +331,7 @@ export const loadMspSupply = async (database, { GameID, RaceID }) => {
     surface,
     orbital,
     plan: planned,
-    freighters: freight && !freight.gaps.length ? freight.freighters : null,
+    freighters: freight ? freight.freighters : null,
     shuttleTechnology,
     problems,
   }

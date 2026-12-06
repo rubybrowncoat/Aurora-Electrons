@@ -4,13 +4,10 @@
 // - `held`: one or more serving commanders. More than one is `shared`, which the game never makes and the save can still hold.
 // - `vacant`: no serving commander and none whose status is not stored.
 // - `unknown`: no serving commander, and at least one whose status is not stored.
-// - `unread`: the commanders were not read (the save lacks what they need), so nothing is said of the post.
+// - `unread`: the caller did not request commanders, so nothing is said of the post.
 // - `none`: the thing is not a post (a fleet).
 
 import { SERVING_COMMANDER } from './commanders'
-
-// The columns the holders are read from; a save that lacks one leaves every post unread.
-export const HOLDER_COLUMNS = { FCT_Commander: ['CommanderID', 'Name', 'CommandType', 'CommandID', 'RetireStatus', 'Prisoner', 'GameID', 'RaceID'] }
 
 // The commanders of the race, in the game, holding a post of one of `commandTypes` (FCT_Commander.CommandType) who serve or whose status is not stored: `Serving` is 1 for the first and null for the second. A retired, dead or captured commander is not read.
 export const holderSql = ({ GameID, RaceID }, commandTypes) => {

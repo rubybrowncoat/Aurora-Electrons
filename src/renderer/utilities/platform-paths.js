@@ -94,7 +94,7 @@ export const stationEligibility = (shipClass, noArmour) => {
   return { state: blockers.length ? 'ineligible' : missing.length ? 'unknown' : 'capable', blockers, missing }
 }
 
-// What a colony's stock must hold before a class can be made there, for `hulls` hulls: components the race has not researched (alien ones) must be in the colony's own stock, whatever the way of making. `researched`: { [componentId]: 1, 0 or null } as loadPlatformSources reads it, null when not read; `stock`: { [componentId]: units held } or null when the save has no stock table. Returns { blockers, missing }.
+// What a colony's stock must hold before a class can be made there, for `hulls` hulls: components the race has not researched (alien ones) must be in the colony's own stock, whatever the way of making. `researched`: { [componentId]: 1, 0 or null } as loadPlatformSources reads it, null when not read; `stock`: { [componentId]: units held } or null when the colony is absent from the read. Returns { blockers, missing }.
 const admissionOf = ({ shipClass, components, researched, stock, hulls, wording }) => {
   const blockers = []
   const missing = []
@@ -488,41 +488,30 @@ export const comparePaths = ({ shipClass, noArmour, components, researched = nul
   return { invalid: null, recipe, station, rows: [...yardRows, ...industryRows], comparison }
 }
 
-const columnsOf = async (database, table) => {
-  const [rows] = await database.query(`select name from pragma_table_info('${table}')`)
-
-  return new Set(rows.map((row) => row.name))
-}
-
-// What the comparison reads beside the shipyards and the classes of utilities/refits.js: { extras ({ [ShipClassID]: { noArmour (true, false or null when the save has no such setting), miningModules } }), colonies ({ [PopulationID]: { stock ({ [ComponentID]: units held }), minerals, projects, spaceports (null when the save has no installation table or a spaceport's amount is not stored), factories ({ workers } in millions, null when it has none or an amount or worker figure is not stored), installationUnknown (an installation row of the colony lacks a stored figure) } }), researched ({ [ComponentID]: 1 for a component of the race's classes the race has researched, 0 for one it has not, null when the save cannot say }), stockRead }. A colony's component stock is a row only while it holds some, so no row is none held.
+// What the comparison reads beside the shipyards and the classes of utilities/refits.js: { extras ({ [ShipClassID]: { noArmour (true, false or null when the save has no such setting), miningModules } }), colonies ({ [PopulationID]: { stock ({ [ComponentID]: units held }), minerals, projects, spaceports (null when a spaceport's amount or an installation's identity is unknown), factories ({ workers } in millions, null when it has none or an amount or worker figure is not stored), installationUnknown (an installation row of the colony lacks a stored figure) } }), researched ({ [ComponentID]: 1 for a component of the race's classes the race has researched, 0 for one it has not, null when the save cannot say }) }. A colony's component stock is a row only while it holds some, so no row is none held.
 export const loadPlatformSources = async (database, { GameID, RaceID }) => {
-  const [classColumns, projectColumns, installationColumns, definitionColumns, stockColumns, populationColumns] = await Promise.all(['FCT_ShipClass', 'FCT_IndustrialProjects', 'FCT_PopulationInstallations', 'DIM_PlanetaryInstallation', 'FCT_PopComponent', 'FCT_Population'].map((table) => columnsOf(database, table)))
   const replacements = { GameID, RaceID }
-  const flag = (column) => (classColumns.has(column) ? `FCT_ShipClass.${column}` : `null as ${column}`)
-  const [classes] = await database.query(`select FCT_ShipClass.ShipClassID, ${flag('NoArmour')}, ${flag('MiningModules')} from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID`, { replacements })
-  const minerals = MINERALS.map(({ name }) => (populationColumns.has(name) ? `FCT_Population.${name}` : `null as ${name}`)).join(', ')
+  const [classes] = await database.query('select FCT_ShipClass.ShipClassID, FCT_ShipClass.NoArmour, FCT_ShipClass.MiningModules from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID', { replacements })
+  const minerals = MINERALS.map(({ name }) => `FCT_Population.${name}`).join(', ')
   const [populations] = await database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, ${minerals} from FCT_Population where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID`, { replacements })
-  const [stock] = stockColumns.has('PopulationID') ? await database.query('select FCT_PopComponent.PopulationID, FCT_PopComponent.ComponentID, FCT_PopComponent.Amount from FCT_PopComponent inner join FCT_Population on FCT_Population.PopulationID = FCT_PopComponent.PopulationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID', { replacements }) : [null]
-  const [projects] = ['PopulationID', 'ProductionType', 'Queue', 'Percentage'].every((column) => projectColumns.has(column)) ? await database.query('select FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Percentage from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID', { replacements }) : [null]
-  const installationsRead = ['PopID', 'PlanetaryInstallationID', 'Amount'].every((column) => installationColumns.has(column)) && ['PlanetaryInstallationID', 'Name', 'Workers', 'ConstructionValue'].every((column) => definitionColumns.has(column))
-  const [installations] = installationsRead ? await database.query('select FCT_PopulationInstallations.PopID as PopulationID, sum(case when DIM_PlanetaryInstallation.Name = \'Spaceport\' then FCT_PopulationInstallations.Amount else 0 end) as Spaceports, sum(case when (DIM_PlanetaryInstallation.Name = \'Spaceport\' and FCT_PopulationInstallations.Amount is null) or (DIM_PlanetaryInstallation.Name is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as SpaceportUnknown, sum(case when DIM_PlanetaryInstallation.ConstructionValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.Workers else 0 end) as FactoryWorkers, sum(case when (DIM_PlanetaryInstallation.ConstructionValue > 0 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.Workers is null)) or (DIM_PlanetaryInstallation.ConstructionValue is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as FactoryUnknown from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID group by FCT_PopulationInstallations.PopID', { replacements }) : [null]
-  const techColumns = await columnsOf(database, 'FCT_RaceTech')
-  const techKnown = techColumns.has('TechID') && techColumns.has('RaceID') ? (await database.query('select count(*) as TechRows from FCT_RaceTech where FCT_RaceTech.RaceID = :RaceID', { replacements }))[0][0].TechRows > 0 : false
-  const [classComponents] = await database.query(`select FCT_ClassComponent.ComponentID, ${techKnown ? 'max(case when FCT_RaceTech.TechID is null then 0 else 1 end)' : 'null'} as Researched from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID ${techKnown ? 'left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ClassComponent.ComponentID and FCT_RaceTech.RaceID = :RaceID' : ''} where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID group by FCT_ClassComponent.ComponentID`, { replacements })
+  const [stock] = await database.query('select FCT_PopComponent.PopulationID, FCT_PopComponent.ComponentID, FCT_PopComponent.Amount from FCT_PopComponent inner join FCT_Population on FCT_Population.PopulationID = FCT_PopComponent.PopulationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID', { replacements })
+  const [projects] = await database.query('select FCT_IndustrialProjects.PopulationID, FCT_IndustrialProjects.ProductionType, FCT_IndustrialProjects.Queue, FCT_IndustrialProjects.Percentage from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID', { replacements })
+  const [installations] = await database.query('select FCT_PopulationInstallations.PopID as PopulationID, sum(case when DIM_PlanetaryInstallation.Name = \'Spaceport\' then FCT_PopulationInstallations.Amount else 0 end) as Spaceports, sum(case when (DIM_PlanetaryInstallation.Name = \'Spaceport\' and FCT_PopulationInstallations.Amount is null) or (DIM_PlanetaryInstallation.Name is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as SpaceportUnknown, sum(case when DIM_PlanetaryInstallation.ConstructionValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.Workers else 0 end) as FactoryWorkers, sum(case when (DIM_PlanetaryInstallation.ConstructionValue > 0 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.Workers is null)) or (DIM_PlanetaryInstallation.ConstructionValue is null and FCT_PopulationInstallations.Amount is not 0) then 1 else 0 end) as FactoryUnknown from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID group by FCT_PopulationInstallations.PopID', { replacements })
+  const [classComponents] = await database.query('select FCT_ClassComponent.ComponentID, case when exists (select 1 from FCT_RaceTech where RaceID = :RaceID) then max(FCT_RaceTech.TechID is not null) end as Researched from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_RaceTech on FCT_RaceTech.TechID = FCT_ClassComponent.ComponentID and FCT_RaceTech.RaceID = :RaceID where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID group by FCT_ClassComponent.ComponentID', { replacements })
   const byColony = {}
-  const entry = (id) => (byColony[id] = byColony[id] || { name: null, stock: stock === null ? null : {}, minerals: null, projects: projects === null ? null : [], spaceports: installations === null ? null : 0, factories: installations === null ? null : { workers: 0 }, installationUnknown: installations === null })
+  const entry = (id) => (byColony[id] = byColony[id] || { name: null, stock: {}, minerals: null, projects: [], spaceports: 0, factories: { workers: 0 }, installationUnknown: false })
 
   populations.forEach((row) => {
     entry(row.PopulationID).name = row.PopName
     entry(row.PopulationID).minerals = Object.fromEntries(MINERALS.map(({ name }) => [name, isNumber(row[name]) ? row[name] : null]))
   })
-  ;(stock || []).forEach((row) => {
+  stock.forEach((row) => {
     entry(row.PopulationID).stock[row.ComponentID] = isNumber(row.Amount) ? row.Amount : null
   })
-  ;(projects || []).forEach((row) => {
+  projects.forEach((row) => {
     entry(row.PopulationID).projects.push(row)
   })
-  ;(installations || []).forEach((row) => {
+  installations.forEach((row) => {
     const colony = entry(row.PopulationID)
     const spaceports = isNumber(row.Spaceports) ? row.Spaceports : 0
 
@@ -535,6 +524,5 @@ export const loadPlatformSources = async (database, { GameID, RaceID }) => {
     extras: Object.fromEntries(classes.map((row) => [row.ShipClassID, { noArmour: row.NoArmour === 1 ? true : row.NoArmour === 0 ? false : null, miningModules: isNumber(row.MiningModules) ? row.MiningModules : null }])),
     colonies: byColony,
     researched: Object.fromEntries(classComponents.map((row) => [row.ComponentID, row.Researched === 1 ? 1 : row.Researched === 0 ? 0 : null])),
-    stockRead: stock !== null,
   }
 }

@@ -766,27 +766,27 @@ const rawQuery = (raw) => (sql, { replacements = {} } = {}) => new Promise((reso
 
 const execOf = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (error) => (error ? reject(error) : resolve())))
 
-// Race 1 of game 1: yard 1 (naval) with three tasks (a construction of class 10, a refit of class 10 to 11 that is paused and a construction of class 11 whose pause flag is not stored), an activity of 800 BP with 200 done, and yard 2 (repair) with nothing; yard 3 belongs to race 2. The race holds Shipyard Operations levels 1 (1.0) and 2 (0.8) and another tech type; race 2 holds level 3. The task table, the activity columns and the levels come whole or are left out.
-const loaderSql = (shape) => `
+// Race 1 of game 1: yard 1 (naval) with three tasks (a construction of class 10, a refit of class 10 to 11 that is paused and a construction of class 11 whose pause flag is not stored), an activity of 800 BP with 200 done, and yard 2 (repair) with nothing; yard 3 belongs to race 2. The race holds Shipyard Operations levels 1 (1.0) and 2 (0.8) and another tech type; race 2 holds level 3.
+const LOADER_SQL = `
 create table FCT_Population (PopulationID integer, PopName text);
 insert into FCT_Population values (7, 'Alpha'), (8, 'Beta');
 create table FCT_ShipClass (ShipClassID integer, ClassName text, Size real, Commercial integer);
 insert into FCT_ShipClass values (10, 'Ten', 2000, 0), (11, 'Eleven', 3000, 0);
-create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, PopulationID integer, ShipyardName text, SYType integer, Slipways integer, Capacity real, BuildClassID integer, TaskType integer${shape === 'plain' ? '' : ', RetoolClassID integer, RequiredBP real, CompletedBP real, PauseActivity integer, CapacityTarget real, ParentShipID integer'});
-${shape === 'plain' ? 'insert into FCT_Shipyard values (1, 1, 1, 7, \'Yard 1\', 1, 4, 5000, 10, 3), (2, 1, 1, 8, \'Yard 2\', 3, 1, 1000, 0, 0), (3, 1, 2, 8, \'Yard 3\', 1, 1, 100, 0, 0);' : 'insert into FCT_Shipyard values (1, 1, 1, 7, \'Yard 1\', 1, 4, 5000, 10, 3, 0, 800, 200, 0, 0, 0), (2, 1, 1, 8, \'Yard 2\', 3, 1, 1000, 0, 0, 0, 0, 0, null, 0, 5), (3, 1, 2, 8, \'Yard 3\', 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0);'}
-${shape === 'notasks' ? '' : `create table FCT_ShipyardTask (TaskID integer, GameID integer, RaceID integer, ShipyardID integer, TaskTypeID integer, ClassID integer, RefitID integer, UnitName text, TotalBP real, CompletedBP real, Paused integer${shape === 'norepeat' ? '' : ', NumShips integer'});`}
-${shape === 'notasks' ? '' : `insert into FCT_ShipyardTask values (101, 1, 1, 1, 0, 10, 0, 'First', 6000, 750, 0${shape === 'norepeat' ? '' : ', 3'}), (102, 1, 1, 1, 2, 10, 11, null, 10500, 500, 1${shape === 'norepeat' ? '' : ', 1'}), (103, 1, 2, 3, 0, 11, 0, 'Other race', 100, 0, 0${shape === 'norepeat' ? '' : ', 1'}), (104, 1, 1, 1, 0, 11, 0, 'Third', 300, 0, null${shape === 'norepeat' ? '' : ', null'});`}
+create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, PopulationID integer, ShipyardName text, SYType integer, Slipways integer, Capacity real, BuildClassID integer, TaskType integer, RetoolClassID integer, RequiredBP real, CompletedBP real, PauseActivity integer, CapacityTarget real, ParentShipID integer);
+insert into FCT_Shipyard values (1, 1, 1, 7, 'Yard 1', 1, 4, 5000, 10, 3, 0, 800, 200, 0, 0, 0), (2, 1, 1, 8, 'Yard 2', 3, 1, 1000, 0, 0, 0, 0, 0, null, 0, 5), (3, 1, 2, 8, 'Yard 3', 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0);
+create table FCT_ShipyardTask (TaskID integer, GameID integer, RaceID integer, ShipyardID integer, TaskTypeID integer, ClassID integer, RefitID integer, UnitName text, TotalBP real, CompletedBP real, Paused integer, NumShips integer);
+insert into FCT_ShipyardTask values (101, 1, 1, 1, 0, 10, 0, 'First', 6000, 750, 0, 3), (102, 1, 1, 1, 2, 10, 11, null, 10500, 500, 1, 1), (103, 1, 2, 3, 0, 11, 0, 'Other race', 100, 0, 0, 1), (104, 1, 1, 1, 0, 11, 0, 'Third', 300, 0, null, null);
 create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer);
 insert into FCT_RaceTech values (1, 1, 1), (1, 1, 2), (1, 1, 3), (1, 1, 4), (1, 2, 5), (2, 1, 6);
 create table FCT_TechSystem (TechSystemID integer, Name text, TechTypeID integer, AdditionalInfo real);
 insert into FCT_TechSystem values (1, 'Operations A', 158, 1.0), (2, 'Operations B', 158, 0.8), (3, 'Operations C', 158, null), (4, 'Build rate', 30, 2.0), (5, 'Operations D', 158, 0.5), (6, 'Operations E', 158, 0.1);
 `
 
-const loadedYards = async (m, shape) => {
+const loadedYards = async (m) => {
   const raw = new sqlite3.Database(':memory:')
 
   try {
-    await execOf(raw, loaderSql(shape))
+    await execOf(raw, LOADER_SQL)
 
     return { yards: await m.refits.loadYards({ query: rawQuery(raw) }, { GameID: 1, RaceID: 1 }), levels: await m.g.loadShipyardOperations({ query: rawQuery(raw) }, { GameID: 1, RaceID: 1 }) }
   } finally {
@@ -797,8 +797,8 @@ const loadedYards = async (m, shape) => {
 const loader = (ctx) => {
   const { m } = ctx
   const statements = []
-  const reads = {}
-  const read = (shape = 'full') => (reads[shape] = reads[shape] || loadedYards(m, shape))
+  let yards
+  const read = () => (yards = yards || loadedYards(m))
   const add = (name, test) => statements.push([name, test])
 
   add('loader: the levels the race holds are its Shipyard Operations techs only (not another type, race or game), cheapest multiplier first, a multiplier the save leaves out as null', async () => same((await read()).levels, [{ id: 3, name: 'Operations C', multiplier: null }, { id: 2, name: 'Operations B', multiplier: 0.8 }, { id: 1, name: 'Operations A', multiplier: 1 }]))
@@ -812,7 +812,6 @@ const loader = (ctx) => {
 
     return same(yards[0].taskRows.map((row) => [row.id, row.taskType, row.classId, row.className, row.refitId, row.name, row.totalBP, row.completedBP, row.remaining, row.paused, row.hulls, row.size, row.commercial, row.targetSize, row.targetCommercial]), [[101, 0, 10, 'Ten', null, 'First', 6000, 750, 5250, false, 3, 2000, false, null, null], [102, 2, 10, 'Ten', 11, null, 10500, 500, 10000, true, 1, 2000, false, 3000, false], [104, 0, 11, 'Eleven', null, 'Third', 300, 0, 300, null, null, 3000, false, null, null]])
   })
-  add('loader: a save whose task table has no count of ships gives null for it on every task, never 1', async () => same((await read('norepeat')).yards[0].taskRows.map((row) => row.hulls), [null, null, null]))
   add('loader: the activity is read with the yard: its type, the build points and what is done, the pause flag (0 and 1 as false and true) and the capacity target', async () => {
     const { yards } = await read()
 
@@ -822,16 +821,6 @@ const loader = (ctx) => {
     const { yards } = await read()
 
     return Object.isFrozen(yards) && Object.isFrozen(yards[0]) && Object.isFrozen(yards[0].taskRows) && Object.isFrozen(yards[0].taskRows[0]) ? true : 'a row or the list can be changed'
-  })
-  add('loader: a save with no task table gives no task rows (null, not an empty list) and no count', async () => {
-    const { yards } = await read('notasks')
-
-    return same([yards.map((yard) => yard.taskRows), yards.map((yard) => yard.tasks)], [[null, null], [null, null]])
-  })
-  add('loader: a save whose yards lack the activity columns gives null for each, never 0, and still lists the tasks', async () => {
-    const { yards } = await read('plain')
-
-    return same([yards[0].requiredBP, yards[0].completedBP, yards[0].paused, yards[0].capacityTarget, yards[0].taskRows.length, yards[0].taskType], [null, null, null, null, 3, 3])
   })
 
   return statements
@@ -888,11 +877,6 @@ const page = (ctx) => {
     const rows = make({ yards: [yardA, yardB, { ...yardC, tooledId: undefined }] }).inventoryRows
 
     return same([rows[0].tooledName, rows[0].tooled.obsolete, rows[1].tooled, rows[2].tooled], ['Alpha class', true, null, undefined])
-  })
-  add('page-rows: a yard with no task table shows the tasks as not known, with a result naming what is missing, not as none', () => {
-    const row = make({ yards: [{ ...yardA, tasks: null, taskRows: null }] }).inventoryRows[0]
-
-    return same([row.taskCount, row.taskLines, figuresOf(row.slipwaysText), row.taskGap.status, row.slipwaysGap.status], [null, null, [], 'unavailable', 'unavailable'])
   })
   add('page-rows: the free-slipway filter leaves out only the yards with every slipway working, not the yards with no task', () => same(make({ idleOnly: true }).inventoryRows.map((row) => row.id), [1, 2, 3]))
   add('page-rows: the colony filter and the search limit the rows (colony 8 gives yards C and D; "beta" the same; "yard b" one)', () => same([make({ colonyId: 8 }).inventoryRows.map((row) => row.id), make({ yardSearch: 'beta' }).inventoryRows.map((row) => row.id), make({ yardSearch: ' yard b ' }).inventoryRows.map((row) => row.id)], [[3, 4], [3, 4], [2]]))
@@ -992,8 +976,8 @@ const page = (ctx) => {
 
     return same([figuresOf(tiles[3].value), tiles[3].result.status, vm.tiles.map((tile) => tile.value)], [[], 'unavailable', vm.yardTiles.map((tile) => tile.value)])
   })
-  add('tiles: a yard whose slipway or task count is not known is not counted in the free slipways, and the note says how many', () => {
-    const tile = make({ yards: [yardA, { ...yardB, tasks: null, taskRows: null }] }).yardTiles[1]
+  add('tiles: a yard whose slipway count is not known is not counted in the free slipways, and the note says how many', () => {
+    const tile = make({ yards: [yardA, { ...yardB, slipways: null }] }).yardTiles[1]
 
     return same([hasFigures(tile.value, [2, 4]), hasFigures(tile.note, [1])], [true, true])
   })
@@ -1588,7 +1572,6 @@ const MUTATIONS = [
   { name: 'the tech lines swapped between the views', file: G, find: '{ 30: \'yards\', [OPERATIONS_TECH_TYPE]: \'growth\' }', replace: '{ 30: \'growth\', [OPERATIONS_TECH_TYPE]: \'yards\' }', fails: ['techtree'] },
   { name: 'a task\'s balance taken the wrong way round', file: R, find: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.TotalBP - row.CompletedBP : null', replace: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.CompletedBP - row.TotalBP : null', fails: ['loader'] },
   { name: 'a task\'s pause flag not stored taken as running', file: R, find: 'paused: flagOf(row.Paused),\n  size: numberOf(row.Size),', replace: 'paused: Boolean(row.Paused),\n  size: numberOf(row.Size),', fails: ['loader'] },
-  { name: 'a save with no task table given an empty list of tasks', file: R, find: 'taskRows: hasTasks ? Object.freeze(taskRows[row.ShipyardID] || []) : null', replace: 'taskRows: Object.freeze(taskRows[row.ShipyardID] || [])', fails: ['loader'] },
   { name: 'a stored pause flag of an activity taken as 0 when it is not there', file: R, find: 'paused: flagOf(row.PauseActivity),', replace: 'paused: Boolean(row.PauseActivity),', fails: ['loader'] },
   { name: 'a class link that opens Refits', file: D, find: 'classId ? { view: \'classes\', operation, from, to: classId }', replace: 'classId ? { view: \'refits\', operation, from, to: classId }', fails: ['links'] },
   { name: 'the yard key left out of the link', file: D, find: '{ view, yard, colony, operation, from, to }', replace: '{ view, colony, operation, from, to }', fails: ['links'] },
@@ -1597,7 +1580,7 @@ const MUTATIONS = [
   { name: 'a colony link that keeps the stored colony', file: P, find: 'this.colonyId = queryId(query.colony)', replace: 'this.colonyId = this.colonyId', fails: ['links'] },
   { name: 'the free-slipway filter leaving out yards with no task', file: P, find: '!(idleOnly && yard.id !== linkedYardId && full(yard))', replace: '!(idleOnly && yard.tasks === 0)', fails: ['page-rows'] },
   { name: 'the yards with no task left out of the list', file: P, find: 'matches(yard) && !(idleOnly && yard.id !== linkedYardId && full(yard))', replace: 'matches(yard) && yard.tasks > 0 && !(idleOnly && yard.id !== linkedYardId && full(yard))', fails: ['page-rows'] },
-  { name: 'a retool holding a slipway', file: P, find: 'const free = isNumber(yard.slipways) && isNumber(yard.tasks) ? yard.slipways - yard.tasks : null', replace: 'const free = isNumber(yard.slipways) && isNumber(yard.tasks) ? yard.slipways - yard.tasks - (yard.taskType === RETOOL_ACTIVITY ? 1 : 0) : null', fails: ['page-rows'] },
+  { name: 'a retool holding a slipway', file: P, find: 'const free = isNumber(yard.slipways) ? yard.slipways - yard.tasks : null', replace: 'const free = isNumber(yard.slipways) ? yard.slipways - yard.tasks - (yard.taskType === RETOOL_ACTIVITY ? 1 : 0) : null', fails: ['page-rows'] },
   { name: 'the default target 1,000 t above the capacity', file: P, find: 'const DEFAULT_GROWTH_TONS = 10000', replace: 'const DEFAULT_GROWTH_TONS = 1000', fails: ['growth'] },
   { name: 'a target of 0 accepted', file: P, find: 'Number.isFinite(number) && number > 0 ? number : null\n    },', replace: 'Number.isFinite(number) && number >= 0 ? number : null\n    },', fails: ['growth'] },
   { name: 'the last yard shown while none is picked', file: P, find: 'return pickedYard || (yardId === null && yards.length ? yards[0] : null)', replace: 'return pickedYard || (yardId === null && yards.length ? yards[yards.length - 1] : null)', fails: ['growth'] },
