@@ -5,7 +5,7 @@
       <v-col cols="12" sm="4"><v-autocomplete :value="bargeIds" :items="barges" :item-text="classLabel" :search-input.sync="bargeSearch" item-value="ShipClassID" label="Barges" no-data-text="No class has a cargo hold" multiple dense outlined hide-details clearable @change="pickBarges" /></v-col>
       <v-col cols="12" sm="4"><v-autocomplete :value="freighterId" :items="freighters" :item-text="classLabel" item-value="ShipClassID" label="Conventional freighter" no-data-text="No powered class has a cargo hold" dense outlined hide-details clearable @change="$emit('update:freighterId', $event)" /></v-col>
     </v-row>
-    <div class="px-4 py-2 caption text--secondary">Design estimates use the saved route positions in both directions. Each hull starts undamaged with full tanks and a full crew at standard readiness. No officer bonuses or refuelling stops are counted.</div>
+    <div class="px-4 py-2 caption text--secondary">Both legs use saved route positions. Each hull starts undamaged with full tanks and a full crew at standard readiness. Estimates exclude officer bonuses and refuelling stops.</div>
     <v-simple-table v-if="rows.length" dense class="package-table">
       <thead><tr><th scope="col">Designs</th><th scope="col">Hold (cargo points)</th><th scope="col">Speed (km/s)</th><th scope="col">Handling</th><th scope="col">Round trip</th><th scope="col">Cargo points/yr</th><th scope="col">Build (BP)</th><th scope="col">Fuel</th><th scope="col">Status</th></tr></thead>
       <tbody>

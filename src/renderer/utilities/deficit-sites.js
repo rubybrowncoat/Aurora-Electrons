@@ -40,7 +40,7 @@ registerRule({
   units: 't',
   verification: 'assumed',
   structure: ['FCT_ShipClass.CargoCapacity'],
-  note: 'Mineral tonnage one trip of the representative carrier holds: the cargo hold\'s capacity divided by 2, since each tonne of mineral takes 2 t of hold. Leave blank to skip load sizing and arrival times.',
+  note: 'Each tonne of mineral takes 2 cargo points. Leave the hold capacity blank to omit the load size and arrival times.',
   assumptions: ['one carrier, full on every trip', 'the whole hold is free for the mineral'],
 })
 

@@ -139,12 +139,12 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Admission and repair work',
         body: 'Open a row in [[ui:Maintenance locations]] and select a [[ui:Damaged ship]]. Ships in the open maintenance group are listed first. Each yard has its own displacement limit; maintenance capacity does not repair damage.',
-        detail: 'A ship at the limit fits. Admission needs a free slipway and a damaged ship with no yard task. Paused tasks still occupy slipways. Work requires surface or orbital population. A mobile yard is placed at its fleet, not at the assigned colony. As a precaution, the finder requires the ship and colony to be in the same system as well as less than one coordinate unit apart on each axis.',
+        detail: 'A ship at the displacement limit fits. Admission requires a free slipway and a damaged ship with no yard task. Paused tasks still occupy slipways. Repairs require a surface or orbital population. A mobile yard is at its fleet’s position, which can differ from its assigned colony’s position. The finder counts the ship as at the colony only if both are in the same system and less than one coordinate unit apart on each axis.',
       },
       {
         title: 'Routes and mineral stocks',
         body: '[[ui:Route from ship]] follows charted links from the saved fleet position. It considers jump drives, gates, civilian restrictions and the fleet’s danger and alien-system settings. It does not establish propulsion, fuel range or travel time.',
-        detail: 'Open [[ui:Repair minerals]] to compare the full repair bill with the assigned colony’s stock. Active construction, repairs and refits draw from the same stock; scrap and paused tasks do not. A shortfall against the full bill does not establish that work has stopped. No repair start or finish is predicted.',
+        detail: 'Open [[ui:Repair minerals]] to compare the cost of the full repair with the assigned colony’s stock. Active construction, repairs and refits draw from that stock; scrap and paused tasks do not. A colony may lack enough minerals to finish a repair without work having stopped. The finder does not predict when repairs will start or finish.',
       },
     ],
   },

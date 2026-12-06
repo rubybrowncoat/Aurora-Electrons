@@ -55,9 +55,9 @@ export const INFORMATION_TOPICS = admitTopics('information', [
     subtitle: 'Compare designs on the selected run without changing a fleet.',
     cards: [
       {
-        title: 'Tow a different load on the same run',
-        body: 'Pick a [[ui:Tug]], one or more [[ui:Barges]], and a [[ui:Conventional freighter]]. Each package pairs one tug with one barge. An engine-less barge also appears on its own with no delivery estimate.',
-        detail: 'Each estimate uses undamaged designs, full crews at standard readiness, full tanks and saved route positions. It includes loading and unloading and the waits between jumps, but no officer bonuses, refuelling or shared stock draws. The tug burns the fuel; the barge adds mass and uses its own loading strength. Without a spaceport or cargo shuttle station, loading requires a qualifying hull, and a fleet made entirely of light hulls can unload even when it cannot load.',
+        title: 'Towed and self-powered designs',
+        body: 'Select a [[ui:Tug]] and one or more [[ui:Barges]]. Each barge makes a separate pair with the tug. A barge without engines also appears on its own, without a delivery estimate. Select a [[ui:Conventional freighter]] to time it on its own.',
+        detail: 'The round trip includes loading, unloading and waits between jumps. Only the tug burns fuel; the barge adds mass and uses its own loading strength. Without a spaceport or cargo shuttle station, at least one hull must qualify to load cargo. A fleet of light hulls can still unload. The estimates exclude draws on shared stock.',
         anchor: 'information.tug-packages.comparison',
       },
     ],
@@ -70,14 +70,14 @@ export const INFORMATION_TOPICS = admitTopics('information', [
     cards: [
       {
         title: 'Hold packages and saved-hull delivery',
-        body: 'List the installations and minerals in loading order. One tonne of minerals takes two cargo points. The cargo points of each installation come from the save. Each hold package fits repeats of one researched component on the same hull; the cost covers the holds alone.',
-        detail: 'The whole-installation plan leaves any fraction uncarried. Fractional loading can split one installation across trips. The saved hull uses the selected route with a return on every trip, starting each trip with full tanks. Handling includes an order for each load and separate unloading for installations and minerals. Estimates ignore officers and time to refuel. Ordinary manifests assume the requested cargo is available.',
+        body: 'List installations and minerals in loading order. One tonne of minerals takes two cargo points. Each installation uses its cargo points from the save. For a one-trip package, all holds on the hull are of the same researched type.',
+        detail: '[[ui:Whole installations only]] leaves fractions at the origin. [[ui:Fractional installations (game rule)]] can split an installation across trips. Each load needs a separate order; installations and minerals unload separately. Route estimates exclude officer bonuses. Unless [[ui:Mine outpost kit]] is on, the estimate assumes all requested cargo is available.',
         anchor: 'information.cargo-manifest.calculator',
       },
       {
         title: 'Mine outpost kit',
-        body: 'Set the numbers of automated mines and mass drivers, and include a cargo shuttle station if needed. The origin’s saved inventory is compared with the kit. Pick a surveyed site to check a first delivery before a colony stands there, or use the colony in [[ui:To]].',
-        detail: 'Cargo cannot be unloaded until a colony exists. At a colony, the shipment still needs cargo handling support before it unloads. A station in the hold does not serve the shipment carrying it. A kit uses one hull of the saved class, regardless of the fleets selected above.',
+        body: 'Enter the numbers of automated mines and mass drivers. To add a station, select [[ui:Include one cargo shuttle station]]. Compare the request with the stock at the origin. For a site without a colony, choose a [[ui:Surveyed outpost site]]; otherwise the destination is the colony in [[ui:To]].',
+        detail: 'Unloading requires a colony with cargo handling support. A cargo shuttle station cannot help unload the shipment carrying it. The kit travels on one hull of the saved class, regardless of the selection in [[ui:Fleets]].',
         anchor: 'information.cargo-manifest.outpost',
       },
     ],

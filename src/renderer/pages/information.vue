@@ -279,13 +279,13 @@
           </div>
         </v-card>
 
-        <v-card is="page-section" section="information.cargo-manifest" class="panel" data-summary="Size cargo holds and compare how a saved hull can deliver a manifest of minerals and installations." elevation="1">
+        <v-card is="page-section" section="information.cargo-manifest" class="panel" data-summary="Size cargo holds for minerals and installations, or compare load plans for a saved hull." elevation="1">
           <div class="panel-head"><span>Cargo manifest</span></div>
           <section-guide topic="information.cargo-manifest" />
           <div v-if="loadErrors.manifestInputs === undefined" class="panel-body py-2 caption text--secondary">Reading installations and researched holds.</div>
           <div v-else-if="loadErrors.manifestInputs !== null" class="panel-body py-2 caption warning--text">The cargo catalogue could not be read: {{ loadErrors.manifestInputs }}<v-btn x-small text class="ml-2" @click="retryManifestInputs">Retry</v-btn></div>
           <div v-else v-guide-anchor="'information.cargo-manifest.calculator'">
-            <div v-if="loadErrors.tugClasses === undefined" class="panel-body py-2 caption text--secondary">Reading saved ship classes for the delivery comparison.</div>
+            <div v-if="loadErrors.tugClasses === undefined" class="panel-body py-2 caption text--secondary">Reading saved ship classes.</div>
             <div v-else-if="loadErrors.tugClasses !== null" class="panel-body py-2 caption warning--text">Saved ship classes could not be read: {{ loadErrors.tugClasses }}<v-btn x-small text class="ml-2" @click="retryTugClasses">Retry</v-btn></div>
             <cargo-manifest :entries.sync="manifestEntries" :installations="manifestInputs.installations" :manifest="manifest" :packages="manifestPackages" :classes="manifestClasses" :class-id.sync="manifestClassId" :plans="manifestPlans" :runs="manifestRouteRuns" :outpost.sync="manifestOutpost" :kit.sync="outpostKit" :site-id.sync="outpostSiteId" :outpost-sites="outpostSites" :stock="outpostInventory" :destination-name="outpostDestinationName" :sites-loading="loadErrors.manifestSites === undefined" :sites-error="loadErrors.manifestSites" :stock-loading="loadErrors.manifestStock === undefined" :stock-error="loadErrors.manifestStock" @retry-sites="retryManifestSites" @retry-stock="retryManifestStock" />
           </div>

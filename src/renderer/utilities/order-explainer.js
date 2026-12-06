@@ -56,12 +56,12 @@ const runGate = (flag, ships, yards, standing, queueLength) => {
   if (!ships || ships.some((ship) => !Number.isFinite(ship.MaintenanceState))) { return gate('unknown', 'Ship maintenance state is unavailable.') }
   if (!yards) { return gate('unknown', 'Shipyard tasks are unavailable.') }
   if (standing && !Number.isFinite(queueLength)) { return gate('unknown', 'The move queue is unavailable.') }
-  return gate('open', 'No stored fleet gate blocks the list.')
+  return gate('open', 'Nothing in the saved fleet data blocks this list.')
 }
 const result = (state, reason, estimated = false) => ({ state, reason, estimated })
 const known = Number.isFinite
 const predicate = (id, fleet, { ships, contacts, profile, gameTime }) => {
-  if (id === 0) { return result('false', 'No condition never triggers.') }
+  if (id === 0) { return result('false', 'A rule set to “No Condition” never triggers.') }
   if (id === 6) {
     return profile && profile.status === 'ok' && known(fleet.Speed) && known(profile.effectiveMax) ? result(String(fleet.Speed < profile.effectiveMax), `Saved speed ${fleet.Speed} km/s; fleet profile maximum ${profile.effectiveMax} km/s.`, true) : result('unknown', 'The saved speed or the fleet profile maximum is unavailable.')
   }

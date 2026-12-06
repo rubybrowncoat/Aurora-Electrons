@@ -113,12 +113,12 @@ export const loadCrewRecovery = async (database, { GameID, RaceID, ShipID }, arc
   }
   candidates.sort((a, b) => Number(b.eligible === true) - Number(a.eligible === true) || Number(b.route.status === 'reachable') - Number(a.route.status === 'reachable') || (a.route.seconds ?? Infinity) - (b.route.seconds ?? Infinity) || a.name.localeCompare(b.name) || a.id - b.id)
   const notes = []
-  if (capture.status === 'evidenced') notes.push('The surrender was matched by name; the event has no ship ID. Renamed ships may not match.')
+  if (capture.status === 'evidenced') notes.push('The surrender event has no ship ID. A renamed ship may not match.')
   else if (ship.NameCount > 1) notes.push('More than one ship has this name. A surrender event cannot identify this hull.')
-  notes.push('Replace the missing crew at a colony with more than one million surface and orbital residents. Academy crew availability affects grade, not the number of replacements.')
-  if (ship.Training === 1) notes.push('The fleet is under a Training command. It cannot take shore leave there while that assignment holds.')
+  notes.push('Academy crew availability affects the grade of replacements, not their number.')
+  if (ship.Training === 1) notes.push('The fleet cannot take shore leave while assigned to a Training command.')
   else if (ship.MoraleCheckRequired === 0 || ship.RaceNPR === 1 || ship.SpecialNPRID > 0 || ship.PlannedDeployment === 0) notes.push('Deployment morale recovery does not apply to this ship.')
-  else notes.push('After replacement, a full crew takes shore leave at the full rate. A colony of at least 50,000 residents or a fleet with a working recreational module can provide leave, not replacement crew on that basis alone.')
+  else notes.push('After replacement, a full crew recovers at the full shore leave rate. A colony with at least 50,000 residents or a fleet with a working recreational module can provide leave.')
   if (!positioned(ship)) notes.push('The ship has no known starting position.')
   if (!independent) notes.push('Carrier and tow movements are not estimated.')
   else if (ship.MaintenanceState !== 0) notes.push('Departure depends on the ship being out of maintenance.')

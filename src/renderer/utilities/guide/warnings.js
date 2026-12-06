@@ -20,8 +20,8 @@ export const WARNING_TOPICS = admitTopics('warnings', [
       },
       {
         title: 'Crew recovery',
-        body: 'Open the recovery detail of a ship short of crew to compare the replacement colonies it can reach. Replace crew before counting on full-rate shore leave.',
-        detail: 'A surrender event can identify a ship by name, not by ship ID. The crew, overhaul and deployment reset can suggest a capture. Without either kind of evidence, capture is unknown.',
+        body: 'Expand a ship that is short of crew to compare possible replacement colonies, routes and fuel needs. Replace the missing crew before taking shore leave at the full rate.',
+        detail: 'Surrender events record the ship name but not its ID. Without a matching event, the crew, overhaul and deployment reset can suggest a capture. Without either, capture is unknown.',
         anchor: 'warnings.group.recovery',
       },
     ],

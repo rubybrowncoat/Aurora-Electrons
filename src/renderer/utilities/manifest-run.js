@@ -75,7 +75,7 @@ export const outpostRuns = (cls, plans, options, stock) => {
   const { endpoints } = options
   const run = (plan) => {
     if (plan.status === 'empty') return timeManifest(plan, null, cls.Cost)
-    if (endpoints.destination?.colony === false) return empty('blocked', `${endpoints.destination.place} has no colony. Cargo cannot found a colony; a shuttle station in the hold does not serve the first delivery.`)
+    if (endpoints.destination?.colony === false) return empty('blocked', `${endpoints.destination.place} has no colony. Cargo cannot found one, and a cargo shuttle station cannot help unload the shipment carrying it.`)
     if (!plan.groups.length) return empty(plan.status)
     if (!endpoints.origin || !endpoints.destination) return empty('unknown', 'Select a colony at each end of the run.')
 
@@ -83,7 +83,7 @@ export const outpostRuns = (cls, plans, options, stock) => {
     const stages = outpostStages(plan, stock)
     const current = { origin: endpoints.origin && { ...endpoints.origin, service: stages[0].origin }, destination: endpoints.destination && { ...endpoints.destination, service: stages[0].destination } }
     const initial = freightRunProblem([ship], current)
-    if (initial?.status === 'blocked') return empty('blocked', `Trip 1: ${initial.note} Service in the hold cannot serve that trip.`)
+    if (initial?.status === 'blocked') return empty('blocked', `Trip 1: ${initial.note} A cargo shuttle station in the hold cannot provide service on this trip.`)
     if (inventory.some(({ short }) => short > 0)) return empty('blocked', 'The origin has fewer installations than the kit requests.')
     if (inventory.some(({ available }) => !Number.isFinite(available))) return empty('unknown', 'The origin’s installation stock is not known.')
     if (plan.status !== 'ok') return empty(plan.status)
@@ -94,7 +94,7 @@ export const outpostRuns = (cls, plans, options, stock) => {
 
     let trip = 1
     for (const stage of stages) {
-      if (stage.destination === true) return { ...result, note: `The destination’s new shuttle service first assists trip ${trip}.` }
+      if (stage.destination === true) return { ...result, note: `Shuttle service at the destination starts on trip ${trip}.` }
       trip += stage.count
     }
 

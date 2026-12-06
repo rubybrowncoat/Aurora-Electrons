@@ -190,11 +190,11 @@ export const endurance = (km, profile, orderShips, pct = null) => {
   for (const p of profile.participants) {
     if (p.role !== 'independent' || p.burn === 0) { continue }
     const s = orderShips.find((s) => s.ShipID === p.ship.ShipID)
-    if (!s || !known(s.Fuel) || !known(s.FuelCapacity) || !known(p.burn)) { return review('A burning ship’s fuel, design capacity or hourly burn is unknown.') }
+    if (!s || !known(s.Fuel) || !known(s.FuelCapacity) || !known(p.burn)) { return review('An independently moving ship lacks a saved fuel amount, design fuel capacity or known hourly burn rate.') }
     if (pct !== null && s.FuelCapacity > 0) { triggerHours = Math.min(triggerHours, Math.max(0, (s.Fuel - s.FuelCapacity * pct / 100) / p.burn)) }
     burners.push({ ship: s, name: p.name, burn: p.burn })
   }
-  if (!known(triggerHours) || !burners.length) { return review('No known burning participant reaches the fuel threshold or supplies a range estimate.') }
+  if (!known(triggerHours) || !burners.length) { return review('No ship with a known fuel burn can provide a range estimate or a time to the fuel threshold.') }
   const rows = burners.map(({ ship, name, burn }) => {
     const required = hours * burn
     const atTrigger = ship.Fuel - triggerHours * burn

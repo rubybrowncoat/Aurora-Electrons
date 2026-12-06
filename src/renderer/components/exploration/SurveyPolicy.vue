@@ -7,7 +7,7 @@
       <div>{{ context.decoded.standingGate.reason }} Future survey targets are not stored.</div>
       <div v-for="(row, index) in context.decoded.standing" :key="`s${index}`">{{ row.Priority }}. {{ row.orderLabel || `Order #${row.StandingOrderID}` }}</div>
       <div v-if="!context.decoded.standing.length">No standing orders.</div>
-      <div>Geological body search: {{ quantity(rawLimit, 'km') }} stored; strictly below {{ quantity(limit, 'km') }} effective. The limit does not apply to survey locations or service routes.</div>
+      <div>Geological body search: saved limit {{ quantity(rawLimit, 'km') }}. Effective limit (distance must be less): {{ quantity(limit, 'km') }}. This limit does not apply to survey locations or service routes.</div>
       <div class="subtitle-2 mt-3">Conditional orders · {{ decision.gate }}</div>
       <div>{{ context.decoded.conditionalGate.reason }} An active diversion is not saved.</div>
       <div v-for="(row, index) in context.decoded.conditional" :key="`c${index}`" class="mt-1">
@@ -19,17 +19,17 @@
       <div v-if="context.decoded.ambiguous">The saved priorities do not establish a scan order.</div>
       <div v-for="({ row, earlier }) in decision.shadows" :key="row.Priority" class="font-weight-medium mt-1">Rule {{ row.Priority }} never runs: rule {{ earlier.Priority }} ({{ earlier.orderLabel }}) tests a wider or equal threshold first. An unsuccessful search still ends the scan.</div>
       <div v-if="decision.action" class="mt-3">
-        <div class="subtitle-2">If the scan runs · static snapshot estimate</div>
-        <div>Rule {{ decision.action.Priority }}: {{ decision.action.orderLabel }}. {{ decision.future ? 'No rule is known to fire now. This scenario uses the next falling fuel threshold, with other predicates held at their saved values.' : 'This is the first true predicate on the stored inputs.' }}</div>
+        <div class="subtitle-2">Estimated return if the scan runs</div>
+        <div>Rule {{ decision.action.Priority }}: {{ decision.action.orderLabel }}. {{ decision.future ? 'No rule is known to trigger now. The estimate uses the next threshold reached as fuel falls and keeps all other conditions at their saved values.' : 'This is the first condition that is true in the save.' }}</div>
         <template v-if="loadErrors.route === null && route">
-          <div v-if="route.status !== 'found'">Review only: {{ route.reason }}</div>
+          <div v-if="route.status !== 'found'">No return estimate: {{ route.reason }}</div>
           <template v-else>
             <div>{{ route.site.Name || `Site #${route.site.PopulationID || route.site.FleetID}` }}{{ route.site.FleetID === fleetId ? ' (self-service)' : '' }} · {{ route.systems.join(' → ') }} · {{ route.jumps }} jumps <page-link :to="siteLink" name="Service route" /></div>
-            <div v-if="route.site.FleetID === fleetId">The fleet selects itself. No external fuel source is established.</div>
+            <div v-if="route.site.FleetID === fleetId">The fleet selects itself, so this route identifies no external fuel source.</div>
             <div>{{ quantity(route.km, 'km') }} · {{ quantity(route.budget.hours / 24, 'days') }} · {{ quantity(route.budget.totalFuel, 'L') }} total fleet fuel</div>
             <div>{{ route.budget.limiting.name }} limits the return: {{ quantity(route.budget.limiting.required, 'L') }} needed; margin {{ quantity(route.budget.limiting.currentMargin, 'L') }} at saved fuel<span v-if="decision.future">, {{ quantity(route.budget.limiting.margin, 'L') }} at the trigger</span>.</div>
-            <div>{{ route.budget.status === 'may-fall-short' ? 'The estimate exceeds this ship’s fuel budget. Review its return threshold and servicing options.' : 'Sufficient under the stated assumptions.' }}</div>
-            <div class="caption text--secondary">The route starts at the saved position, not a future trigger position. Each leg is straight; Lagrange jumps can shorten it. Moving endpoints stay at their saved positions. Speed and each ship’s burn are held constant.</div>
+            <div>{{ route.budget.status === 'may-fall-short' ? 'The estimate exceeds this ship’s fuel budget. Review its return threshold and servicing options.' : 'The estimated return is within this ship’s fuel budget.' }}</div>
+            <div class="caption text--secondary">The estimate uses saved positions, even for moving endpoints or a future fuel trigger. It assumes straight legs, constant speed and constant fuel burn for each ship. Lagrange jumps can shorten a leg.</div>
           </template>
         </template>
         <div v-else-if="!loadErrors.route">Reading the return route…</div>

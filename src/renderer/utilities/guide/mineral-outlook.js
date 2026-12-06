@@ -88,13 +88,13 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
     cards: [
       {
         title: 'Delivery and carrier inputs',
-        body: 'Pick [[ui:Deliver to colony]], [[ui:Build new mines at]], [[ui:Mine type]], and [[ui:Number of mines]], then enter [[ui:Speed (km/s)]] and [[ui:Cargo hold (points)]] directly or fill them with [[ui:Take from a ship class]], and set the carrier\'s jump drive and [[ui:Lagrange jumps]].',
+        body: 'Choose the destination in [[ui:Deliver to colony]]. For new mines, set [[ui:Build new mines at]], [[ui:Mine type]] and [[ui:Number of mines]]. Enter [[ui:Speed (km/s)]] and [[ui:Cargo hold (points)]] or use [[ui:Take from a ship class]]. Set the jump drive and [[ui:Lagrange jumps]].',
         anchor: 'mineral-outlook.sites.setup',
       },
       {
         title: 'Site ranking and estimates',
         body: 'Surveyed deposits (excluding exhausted sites and known alien colonies) rank by earliest [[ui:First delivery]], then larger yearly delivery, then larger deposit. Unranked rows either hold less than one carrier load or lack a required input.',
-        detail: 'A site that no mine works yet waits for its mines to be built at the colony picked under [[ui:Build new mines at]] and carried to the site. The [[ui:First load]] time allows for accessibility falling once the deposit is past half mined. The carrier flies out empty and comes back loaded through explored jump points. Each tonne of mineral takes two cargo points. A site whose mass driver already supplies the colony delivers at once. The estimates assume the carrier is free and at the destination colony, and count no time for loading, refuelling, accelerating or founding a colony.',
+        detail: 'For an unworked site, the estimate includes time to build the mines at the selected colony and carry them to the site. [[ui:First load]] accounts for falling accessibility after half the deposit has been mined. The carrier starts free at the destination colony, flies out empty and returns loaded through explored jump points. If a mass driver already supplies the colony from the site, delivery is immediate. The estimate excludes loading, refuelling, acceleration and time to found a colony.',
         anchor: 'mineral-outlook.sites.table',
       },
     ],

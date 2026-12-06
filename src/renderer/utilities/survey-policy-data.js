@@ -67,7 +67,7 @@ export const loadSurveyReturn = async (database, scope, context, version) => {
   const eligible = mobile ? (s) => mobileEligible(s, action, fleet.FleetID, decision.future) : (s) => colonyEligible(s, action, hullTons)
   const route = serviceRoute({ fleet, action, sites, eligible, systems, jumps, lagrange, transit, classGaps })
   if (route.status !== 'found') { return route }
-  if (route.needsDrive && fleet.AssumeJumpCapable === 1 && transitCoverage(hulls, await loadDrives(database, scope)) !== true) { return { status: 'review', reason: 'The fleet assumes jump capability. Its selected route needs an unstabilised transit that the saved drives do not establish. Review transit support.' } }
+  if (route.needsDrive && fleet.AssumeJumpCapable === 1 && transitCoverage(hulls, await loadDrives(database, scope)) !== true) { return { status: 'review', reason: 'The fleet assumes jump capability, but its saved drives do not confirm it can make the unstabilised transit on this route.' } }
   const budget = endurance(route.km, profile, ships, decision.future ? FUEL_PERCENT[decision.action.ConditionID] : null)
   return budget.status === 'review' ? budget : { ...route, budget }
 }

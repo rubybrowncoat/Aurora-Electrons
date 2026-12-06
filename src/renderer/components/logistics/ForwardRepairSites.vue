@@ -19,7 +19,7 @@
             <div class="caption">{{ item.gap === null ? 'Size fit not known' : item.gap > 0 ? `${item.gap < 0.001 ? '<0.001' : count(item.gap, 3)} t over limit` : 'Within size limit' }}</div>
             <div class="caption">Free slipways: {{ count(item.fit.slipways.free) }}</div>
           </template>
-          <template #[`item.route`]="{ item }">{{ item.unassigned ? 'No assigned site' : item.atSite ? 'At site' : item.route ? `${item.route.jumps} ${item.route.jumps === 1 ? 'jump' : 'jumps'} · ${count(item.route.km)} km` : item.routeKnown ? 'No known route' : 'Not known' }}</template>
+          <template #[`item.route`]="{ item }">{{ item.unassigned ? 'No assigned site' : item.atSite ? 'At site' : item.route ? `${item.route.jumps} ${item.route.jumps === 1 ? 'jump' : 'jumps'} · ${count(item.route.km)} km` : item.routeKnown ? 'No permitted route on charted links' : 'Route unknown' }}</template>
           <template #[`item.status`]="{ item }">
             <div class="font-weight-medium">{{ statusText[item.status] }}</div>
             <div v-for="reason in item.reasons" :key="reason" class="caption">{{ reason }}</div>

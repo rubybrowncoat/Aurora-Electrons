@@ -53,7 +53,7 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
       {
         title: 'Return rules and ship limits',
         body: 'Expand a fleet to inspect [[ui:Conditional orders]] beside its fuel, maintenance supplies and planned deployment. The first true condition ends the scan, even if its action finds no destination.',
-        detail: 'A standing order chooses survey targets only when the queue is empty. The geological distance limit applies to bodies, not survey locations, system moves or return routes. Copy-on-detach settings do not enable or disable either scan. A return estimate assumes no active diversion; the save does not record one. The route link opens the endpoints for comparison, not a queued order.',
+        detail: 'A standing order chooses survey targets only when the move queue is empty. The geological distance limit applies to bodies, not survey locations, system moves or return routes. Copy-on-detach settings do not turn either scan on or off. The return estimate assumes no active diversion because the save does not record whether one is in progress. The route link shows the endpoints for comparison, not a queued order.',
         anchor: 'survey-progress.fleets.table',
       },
     ],

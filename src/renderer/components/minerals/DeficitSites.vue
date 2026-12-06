@@ -214,7 +214,7 @@ export default {
       return { speed: this.speed, drive: this.drive, lagrange: this.lagrange, cargo: this.cargo }
     },
     cargoHint() {
-      return this.cargo === null ? 'Blank: no first load' : `A trip takes ${this.count(this.cargo / CARGO_PER_MINERAL, 1)} t of mineral: ${CARGO_PER_MINERAL} cargo points per tonne`
+      return this.cargo === null ? 'Blank: first load unknown' : `${this.count(this.cargo / CARGO_PER_MINERAL, 1)} t of mineral per trip at ${CARGO_PER_MINERAL} cargo points per tonne`
     },
     classItems() {
       const drives = { drive: 'its own jump drive carries it', gates: 'no jump drive that carries it' }

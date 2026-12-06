@@ -90,8 +90,10 @@
         <v-card is="page-section" section="hauling.repeating-routes" class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
           <div class="panel-head">
             <span>Repeating routes<provenance-mark rule="hauling.cycleTime" label /></span>
+            <v-chip x-small label color="warning" data-wip-chip>WIP</v-chip>
           </div>
           <section-guide topic="hauling.routes" />
+          <wip-notice title="The repeating routes section" panel />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
           <route-positions v-if="fleetPositions.records.length" :positions="fleetPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="panel-body py-2" @retry="retryPosition" />
           <v-data-table v-guide-anchor="'hauling.routes.table'" data-hauling-fleets :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
@@ -234,6 +236,7 @@ import AvoidOptions from '../components/page/AvoidOptions.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
+import WipNotice from '../components/page/WipNotice.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import RouteDesires from '../components/hauling/RouteDesires.vue'
@@ -342,7 +345,7 @@ const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !or
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
+  components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse, WipNotice },
   mixins: [
     classLabels,
     avoidRoutes,

@@ -115,7 +115,7 @@ export const repairSite = ({ yard, parent, occupiedFleets, ship, colony, version
   else if (populated !== true) note('unknown', 'Effective population not known')
   if (!positioned(ship)) note('unknown', 'Ship position not known')
   else if (positioned(colony) && !local(ship, colony)) note('conditional', 'Ship must reach the colony')
-  if (routeKnown && !route) note('blocked', 'No known route')
-  else if (!unassigned && !routeKnown && !local(ship, position)) note('unknown', 'Route not known')
+  if (routeKnown && !route) note('blocked', 'No permitted route on charted links')
+  else if (!unassigned && !routeKnown && !local(ship, position)) note('unknown', 'Route unknown')
   return { yard, fit, gap, site: position, route, routeKnown, unassigned, atSite: !unassigned && Boolean(local(ship, position)), populated, status, reasons }
 }

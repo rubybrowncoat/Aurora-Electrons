@@ -8,7 +8,7 @@
       <div v-if="crewRecovery.captureResetSeconds !== null" class="caption">At surrender, the deployment clock is set to twice the class plan ({{ duration(crewRecovery.captureResetSeconds) }}).</div>
       <div v-if="archive && archive.status === 'unavailable'" class="caption warning--text mt-2">Event archive unavailable: {{ archive.reason }}</div>
       <ol class="mt-3 mb-2">
-        <li>Replace crew at a colony with more than one million surface and orbital residents.</li>
+        <li>Replace the missing crew at a colony with more than one million residents, counting those on the surface and in orbit together.</li>
         <li>Take shore leave after replacing the crew; a recreation site alone cannot provide replacements.</li>
       </ol>
       <v-simple-table v-if="crewRecovery.candidates.length" dense>
@@ -39,7 +39,7 @@ import { readArchiveFile } from '../../utilities/log-archive-view'
 import LoadState from './LoadState.vue'
 import PageLink from './PageLink.vue'
 
-const CAPTURE_LABELS = { log: 'Evidenced by a retained surrender event matched by name', archive: 'Evidenced by an archived surrender event matched by name', reset: 'Inferred from the crew, overhaul and deployment reset' }
+const CAPTURE_LABELS = { log: 'Ship name matches a retained surrender event', archive: 'Ship name matches an archived surrender event', reset: 'Inferred from the crew, overhaul and deployment reset' }
 const ROUTE_LABELS = { reachable: 'Reachable on current fuel', 'out-of-fuel': 'Not enough fuel', blocked: 'No usable route', unknown: 'Route not known' }
 
 export default {

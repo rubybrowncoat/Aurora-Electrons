@@ -948,7 +948,7 @@ export default {
 
         return [
           { label: 'Built at', text: `${figures.builder.name}, ${Number.isFinite(figures.builder.jumps) ? counted(figures.builder.jumps, 'jump') : 'no route'}, ${daysOf(figures.builder.buildDays)}`, result: results.buildDays },
-          { label: 'Freight', text: Number.isFinite(figures.freightDeficit) ? `${this.count(valueOrNull(figures.cargoPoints))} cargo points in ${Number.isFinite(figures.trips) ? counted(figures.trips, 'trip') : '—'}, ${this.count(figures.freightDeficit)} points beyond one lift` : '—', result: results.freight || figures.cargoPoints },
+          { label: 'Freight', text: Number.isFinite(figures.freightDeficit) ? `${this.count(valueOrNull(figures.cargoPoints))} cargo points in ${Number.isFinite(figures.trips) ? counted(figures.trips, 'trip') : '—'}; ${this.count(figures.freightDeficit)} points beyond the first lift` : '—', result: results.freight || figures.cargoPoints },
           { label: 'Hauling time', text: daysOf(figures.haulDays), result: results.haulDays },
           { label: 'Hauling and build time', text: daysOf(figures.totalDays), result: results.totalDays },
           { label: 'Workers the mines need', text: this.people(figures.labour.needed), result: labour.needed },

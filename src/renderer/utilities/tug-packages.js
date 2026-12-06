@@ -141,20 +141,20 @@ export const tugPackageRows = ({ classes, tugId, bargeIds, freighterId, ...route
 
     if (tugId != null) {
       if (!tug || !barge || !tugChoice(tug) || !bargeChoice(barge)) {
-        rows.push({ ...base, note: 'A powered tug with a tractor and a barge with a cargo hold are required.' })
+        rows.push({ ...base, note: 'Select a powered tug with a tractor beam and a barge with a cargo hold.' })
       } else {
         rows.push(compare(base, [{ ...fresh(tug, 1), TractorTargetShipID: 2, TowedSize: barge.Size }, { ...fresh(barge, 2), TractorParentShipID: 1 }], route))
       }
     }
     if (barge && barge.UndamagedEnginePower === 0 && bargeChoice(barge)) {
-      rows.push({ ...emptyRow('stationary', `alone:${id}`, label(barge)), status: 'stationary', cargo: barge.CargoCapacity, cost: barge.Cost ?? null, note: 'No engines; a tug is required to move this design.' })
+      rows.push({ ...emptyRow('stationary', `alone:${id}`, label(barge)), status: 'stationary', cargo: barge.CargoCapacity, cost: barge.Cost ?? null, note: 'The barge has no engines and needs a tug to move.' })
     }
   }
   if (freighterId != null) {
     const cls = byId.get(freighterId)
     const row = emptyRow('freighter', `freighter:${freighterId}`, label(cls))
 
-    rows.push(cls && freighterChoice(cls) ? compare(row, [fresh(cls, 1)], route) : { ...row, note: 'A freighter with engines and a cargo hold is required.' })
+    rows.push(cls && freighterChoice(cls) ? compare(row, [fresh(cls, 1)], route) : { ...row, note: 'Select a freighter with engines and a cargo hold.' })
   }
 
   return rows

@@ -8,7 +8,7 @@
         <v-checkbox :input-value="kit.station" label="Include one cargo shuttle station" dense hide-details class="mt-0" @change="changeKit('station', Boolean($event))" />
       </div>
       <div class="manifest-controls mt-2">
-        <v-autocomplete :value="siteId" :items="outpostSites" item-text="name" item-value="id" label="Surveyed outpost site" placeholder="Use the To colony" no-data-text="No matching site without a colony" :loading="sitesLoading" dense outlined hide-details clearable @change="$emit('update:siteId', $event == null ? null : $event)" />
+        <v-autocomplete :value="siteId" :items="outpostSites" item-text="name" item-value="id" label="Surveyed outpost site" placeholder="Use the destination colony" no-data-text="No matching site without a colony" :loading="sitesLoading" dense outlined hide-details clearable @change="$emit('update:siteId', $event == null ? null : $event)" />
         <span class="caption text--secondary">Destination: {{ destinationName || 'Select a colony or an outpost site' }}</span>
       </div>
       <div v-if="sitesError" class="caption warning--text mt-2">Surveyed sites could not be read: {{ sitesError }} <v-btn x-small text @click="$emit('retry-sites')">Retry</v-btn></div>
@@ -48,7 +48,7 @@
     <div class="body-2 mt-3" aria-live="polite"><span class="font-weight-medium">Requested payload:</span> {{ figure(manifest.points) }} cargo points.<span v-if="manifest.status === 'empty'"> No holds required.</span><span v-else-if="manifest.status === 'unknown'"> The cargo type, quantity or unit points are unknown.</span></div>
 
     <h3 class="subtitle-1 mt-5">Holds for one trip</h3>
-    <div class="caption text--secondary mb-2">Each package uses one researched hold type and fits the entire request, including fractional installations. Size and build cost cover the holds alone.</div>
+    <div class="caption text--secondary mb-2">A one-trip package uses one researched hold type and fits the full request, including any fractional installations. Size and build cost cover only the holds.</div>
     <v-simple-table v-if="packages.length" dense class="manifest-table">
       <thead><tr><th scope="col">Hold</th><th scope="col">Points per hold</th><th scope="col">Holds</th><th scope="col">Capacity (points)</th><th scope="col">Unused points</th><th scope="col">Size (HS)</th><th scope="col">Build (BP)</th></tr></thead>
       <tbody><tr v-for="row in packages" :key="row.id"><th scope="row" class="text-start">{{ row.name }}<div v-if="row.status === 'blocked'" class="caption text--secondary">No one-trip package within the capacity limit.</div></th><td>{{ figure(row.points) }}</td><td>{{ figure(row.count) }}</td><td>{{ figure(row.capacity) }}</td><td>{{ figure(row.unused) }}</td><td>{{ count(row.totalHS, 2) }}</td><td>{{ count(row.totalBP, 2) }}</td></tr></tbody>
@@ -59,7 +59,7 @@
     <div class="manifest-controls my-2"><v-autocomplete :value="classId" :items="classes" :item-text="classChoice" item-value="ShipClassID" label="Saved class" no-data-text="No matching class with cargo capacity" dense outlined hide-details clearable @change="$emit('update:classId', $event == null ? null : $event)" /><page-link v-if="selected" :to="classLink" :name="classLabel(selected)" /></div>
     <template v-if="selected">
       <div class="body-2 mb-2">Hold capacity: {{ figure(selected.CargoHoldPoints) }} cargo points per trip. Full hull build cost: {{ count(selected.Cost, 2) }} BP.</div>
-      <div v-if="outpost" class="caption text--secondary mb-2">Loads below show what one hull can carry, before checking colony service and current stock. They do not reserve installations.</div>
+      <div v-if="outpost" class="caption text--secondary mb-2">The load plan uses one hull. It does not check colony service or stock, or reserve installations.</div>
       <v-simple-table dense class="comparison">
         <thead><tr><th scope="col">Shipment</th><th v-for="policy in policies" :key="policy.key" scope="col">{{ policy.label }}</th></tr></thead>
         <tbody>
@@ -84,7 +84,7 @@
           <tr v-for="metric in runMetrics" :key="metric.key"><th scope="row">{{ metric.label }}</th><td v-for="p in policies" :key="p.key">{{ runFigure(p, metric.key) }}</td></tr>
         </tbody>
       </v-simple-table>
-      <div class="caption text--secondary mt-2">Route totals include the return leg of each trip. Each trip starts with full tanks; refuelling time and fuel availability are excluded.</div>
+      <div class="caption text--secondary mt-2">Each trip starts with full tanks and includes the return leg. Route totals exclude refuelling time and fuel availability.</div>
     </template>
     <div v-else class="body-2">Select a class to compare the two installation policies on this run.</div>
   </div>
