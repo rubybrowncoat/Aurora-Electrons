@@ -209,7 +209,7 @@
           </div>
         </v-card>
 
-        <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" :version="formulaVersion" />
+        <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" />
       </template>
     </v-container>
   </div>
@@ -239,7 +239,6 @@ import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import classLabels from '../mixins/ship-class-label'
 import { activeAppearance } from '../utilities/appearance'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
 import { DESIGNED_TECH_TOPICS } from '../utilities/guide/designed-tech'
 import { STANDING, beginRead, isCurrentRead, loadComponentStanding, loadMissileStanding } from '../utilities/planner-links'
@@ -256,7 +255,6 @@ const INPUT_LABELS = {
   missiles: 'the missile designs',
   species: 'the species',
   classUsage: 'the classes that mount them',
-  formulaVersion: 'the save\'s schema',
   shipClasses: 'the classes of the race',
   crewDesignTechs: 'the race\'s crew quarters technology',
   classLines: 'the components of the class',
@@ -946,17 +944,6 @@ export default {
         return Object.freeze(items)
       }),
       default: [],
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them. The missile hit chance rules are read for that version.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     // The ships of the picked class still in service, with what their displayed name takes (hull abbreviation, hull number, the race's and the class's hull number settings, a shipping line), their fleet and its system, whether they are docked, and their assigned mothership with what its name takes and its fleet. `AssignedMSID` is the stored id and `AssignedDestroyed` the matched ship's flag, so an id that matches no ship of the race, or a destroyed one, reads as unknown, not none (`assignedMothership`). A ship's links resolve within its game, as the game resolves them on load.
     classShips: {

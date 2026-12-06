@@ -347,7 +347,7 @@ import { industryUsage, prepareForecast } from '../utilities/production'
 import { describeResultsRuns, valueOrNull } from '../utilities/provenance'
 import { FULL_CAPACITY_YARD_SQL } from '../utilities/shipyard-types'
 import { committedSplitResult, committedWorkforce, workforceNeeds } from '../utilities/workforce-demand'
-import { loadFormulaVersion } from '../utilities/capabilities'
+import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 import { ROUTE_STATUS, builderOptions, compareRoutes, engineerCapacityGap, fullStaffModifiers, idleConstruction, mineRequirements, plural, withMappedEngineers } from '../utilities/mine-bootstrap'
 import { NO_BOOTSTRAP_SOURCES, loadBootstrapSources } from '../utilities/mine-bootstrap-data'
 import { NO_COLONIST_SOURCES, loadColonistSources } from '../utilities/colonist-floor'
@@ -377,12 +377,11 @@ const INPUT_LABELS = {
   yardActivities: 'the shipyard activities',
   installationTypes: 'the installation types',
   bootstrapSources: 'the mine bootstrap reads',
-  bootstrapVersion: 'the formula version',
   colonistSources: 'the colonist source fields',
 }
 // The reads of single panels: the rest of the page never waits for them, so a colony picked in the mine bootstrap panel never takes the page back to its loading state, and a failure of one is shown on its panel with the panel's own Retry.
 const COLONIST_INPUTS = ['colonistSources']
-const BOOTSTRAP_INPUTS = ['bootstrapSources', 'bootstrapVersion']
+const BOOTSTRAP_INPUTS = ['bootstrapSources']
 const OPTIONAL_INPUTS = [...COLONIST_INPUTS, ...BOOTSTRAP_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 
@@ -856,7 +855,7 @@ export default {
 
       const { freighters, troops, ground, shuttleTechnology, problems } = this.bootstrapSources
       const modifiers = this.populationProductionModifiers[target.PopulationID]
-      const mapped = withMappedEngineers(modifiers, ground, this.bootstrapVersion, target.PopulationID)
+      const mapped = withMappedEngineers(modifiers, ground, STATED_FORMULA_VERSION, target.PopulationID)
       const full = fullStaffModifiers(mapped || modifiers, target.Efficiency)
       const capacityNow = this.mappedConstruction(target)
       const usage = this.bootstrapUsage[`${target.PopulationID}-construction`]
@@ -869,8 +868,8 @@ export default {
         requirement,
         target: place,
         local: { capacity: { now: capacityNow, full: full ? capacityResult(full, 'construction') : null }, usage, colony: target, workers, stock, gaps: failed(['projects']) },
-        importing: { classLabel: this.shipClassLabel, builder, freighters, shuttleTechnology, version: this.bootstrapVersion, workers, gaps: failed(['freight', 'jumps', 'colonies', 'handling', 'projects']) },
-        ground: { ground, factor: modifiers, capacity: capacityNow, usage, version: this.bootstrapVersion, troopCapacity: troops, workers, stock, gaps: failed(['freight', 'projects']) },
+        importing: { classLabel: this.shipClassLabel, builder, freighters, shuttleTechnology, workers, gaps: failed(['freight', 'jumps', 'colonies', 'handling', 'projects']) },
+        ground: { ground, factor: modifiers, capacity: capacityNow, usage, version: STATED_FORMULA_VERSION, troopCapacity: troops, workers, stock, gaps: failed(['freight', 'projects']) },
         format: (value, decimals) => this.bootstrapNumber(value, decimals),
       })
     },
@@ -908,7 +907,9 @@ export default {
 
     // Reads again the reads of the mine bootstrap panel that failed, and the sources when one of them could not be read: the panel reads them once and a later pick does not read them again.
     retryBootstrapSources() {
-      BOOTSTRAP_INPUTS.filter((key) => this.loadErrors[key] || (key === 'bootstrapSources' && this.bootstrapRetryable)).forEach((key) => this.$asyncComputed[key].update())
+      if (this.loadErrors.bootstrapSources || this.bootstrapRetryable) {
+        this.$asyncComputed.bootstrapSources.update()
+      }
     },
 
     applyLink(query) {
@@ -976,8 +977,8 @@ export default {
     mappedConstruction(row) {
       const modifiers = this.populationProductionModifiers[row.PopulationID]
       const { ground } = this.bootstrapSources
-      const gap = engineerCapacityGap(modifiers, ground, this.bootstrapVersion, row.PopulationID)
-      const mapped = withMappedEngineers(modifiers, ground, this.bootstrapVersion, row.PopulationID)
+      const gap = engineerCapacityGap(modifiers, ground, STATED_FORMULA_VERSION, row.PopulationID)
+      const mapped = withMappedEngineers(modifiers, ground, STATED_FORMULA_VERSION, row.PopulationID)
 
       return gap || (mapped ? capacityResult(mapped, 'construction') : row.r.construction)
     },
@@ -1356,17 +1357,6 @@ export default {
         return await loadBootstrapSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_BOOTSTRAP_SOURCES,
-    },
-    // The formula version the save's schema stands for, read with the mine bootstrap sources: null for a save without the formula columns.
-    bootstrapVersion: {
-      get: tracked('bootstrapVersion', async function () {
-        if (!this.bootstrapPicked || !this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     // The colonist source fields of the race's colonies (role, status, emigrant pool and pressure), read for the colonist floor panel.
     colonistSources: {

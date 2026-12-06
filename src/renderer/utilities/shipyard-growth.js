@@ -107,7 +107,7 @@ registerRule({
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 // The race's shipyard operations from the levels it holds (`loadShipyardOperations`'s rows, [] for none, null when the read is not there): a result of 'shipyardGrowth.operations', the lowest multiplier held; unavailable, naming what is missing, when none is held or a held level has no multiplier.
-export const shipyardOperations = (held, version = null) => {
+export const shipyardOperations = (held) => {
   const rule = 'shipyardGrowth.operations'
 
   if (!Array.isArray(held)) {
@@ -122,7 +122,7 @@ export const shipyardOperations = (held, version = null) => {
     return unavailable({ rule, missing: unknown.map((level) => `the multiplier of ${level.name || `Shipyard Operations level ${level.id}`}`), units: '' })
   }
 
-  return figure({ rule, value: Math.min(...held.map((level) => level.multiplier)), present: ['the Shipyard Operations levels the race holds'], units: '', version })
+  return figure({ rule, value: Math.min(...held.map((level) => level.multiplier)), present: ['the Shipyard Operations levels the race holds'], units: '' })
 }
 
 // What a price lacks at a yard that belongs to a ship: the game does not let a ship-based yard be modified.
@@ -132,7 +132,7 @@ export const SHIP_BASED_GAP = 'a yard that belongs to no ship (a ship-based yard
 const factorOf = (type) => (isFullCapacityYard(type) ? 1 : type === SHIPYARD_TYPE.COMMERCIAL || type === SHIPYARD_TYPE.REPAIR ? COMMERCIAL_UPGRADE_FACTOR : null)
 
 // A price of `rule`: unavailable, naming each input the yard or the operations factor lacks, else `compute(factor, operations)` as a figure of the rule. A yard that belongs to a ship cannot be modified, so it has no price, and one whose ship link is not stored names that. `uses` is which of the yard's capacity and slipways the price reads; `capacityGrowth` marks a price of growing the capacity, which a light yard is not offered.
-const priced = ({ rule, yard, operations, version, uses, compute, present, assumptions = [], capacityGrowth = false }) => {
+const priced = ({ rule, yard, operations, uses, compute, present, assumptions = [], capacityGrowth = false }) => {
   const missing = []
 
   if (yard.shipBased === true) {
@@ -165,26 +165,24 @@ const priced = ({ rule, yard, operations, version, uses, compute, present, assum
     return unavailable({ rule, missing: [...new Set(missing)], units: 'BP' })
   }
 
-  return figure({ rule, value: compute(factorOf(yard.type), operations.value), present, units: 'BP', assumptions, version })
+  return figure({ rule, value: compute(factorOf(yard.type), operations.value), present, units: 'BP', assumptions })
 }
 
 // The build points to add a slipway to `yard`: a result of 'shipyardGrowth.slipwayPrice'. `operations` is `shipyardOperations`'s result.
-export const slipwayPrice = ({ yard, operations, version = null }) => priced({
+export const slipwayPrice = ({ yard, operations }) => priced({
   rule: 'shipyardGrowth.slipwayPrice',
   yard,
   operations,
-  version,
   uses: ['capacity'],
   present: ['the yard\'s capacity and type', 'the race\'s shipyard operations'],
   compute: (factor, factorOps) => (yard.capacity / UPGRADE_UNIT_TONS) * UPGRADE_UNIT_COST * factorOps * factor,
 })
 
 // The build points to add the capacity of one of CAPACITY_STEPS to `yard`: a result of 'shipyardGrowth.capacityStep', or of 'shipyardGrowth.capacityStepPattern' for a step no save stores.
-export const capacityStepPrice = ({ yard, step, operations, version = null }) => priced({
+export const capacityStepPrice = ({ yard, step, operations }) => priced({
   rule: step.pattern ? 'shipyardGrowth.capacityStepPattern' : 'shipyardGrowth.capacityStep',
   yard,
   operations,
-  version,
   uses: ['slipways'],
   capacityGrowth: true,
   present: ['the yard\'s slipways and type', 'the race\'s shipyard operations'],
@@ -193,13 +191,12 @@ export const capacityStepPrice = ({ yard, step, operations, version = null }) =>
 })
 
 // The build points of a continual upgrade of `yard` to `target` tons: a result of 'shipyardGrowth.continualPrice', unavailable until the target is a capacity above the yard's.
-export const continualPrice = ({ yard, target, operations, version = null }) => {
+export const continualPrice = ({ yard, target, operations }) => {
   const rule = 'shipyardGrowth.continualPrice'
   const price = priced({
     rule,
     yard,
     operations,
-    version,
     uses: ['capacity', 'slipways'],
     capacityGrowth: true,
     present: ['the yard\'s capacity, slipways and type', 'the target capacity', 'the race\'s shipyard operations'],
@@ -217,9 +214,9 @@ export const continualPrice = ({ yard, target, operations, version = null }) => 
 }
 
 // The rows of the fixed upgrades of `yard`, the slipway first and the capacity steps after it (a light yard is offered the slipway alone): [{ key, taskType, label, tons (null for the slipway), price }].
-export const upgradePrices = ({ yard, operations, version = null }) => [
-  { key: 'slipway', taskType: SLIPWAY_ACTIVITY, label: SHIPYARD_UPGRADE_TYPES[SLIPWAY_ACTIVITY], tons: null, price: slipwayPrice({ yard, operations, version }) },
-  ...(yard.type === SHIPYARD_TYPE.LIGHT ? [] : CAPACITY_STEPS.map((step) => ({ key: `step-${step.tons}`, taskType: step.taskType, label: SHIPYARD_UPGRADE_TYPES[step.taskType], tons: step.tons, price: capacityStepPrice({ yard, step, operations, version }) }))),
+export const upgradePrices = ({ yard, operations }) => [
+  { key: 'slipway', taskType: SLIPWAY_ACTIVITY, label: SHIPYARD_UPGRADE_TYPES[SLIPWAY_ACTIVITY], tons: null, price: slipwayPrice({ yard, operations }) },
+  ...(yard.type === SHIPYARD_TYPE.LIGHT ? [] : CAPACITY_STEPS.map((step) => ({ key: `step-${step.tons}`, taskType: step.taskType, label: SHIPYARD_UPGRADE_TYPES[step.taskType], tons: step.tons, price: capacityStepPrice({ yard, step, operations }) }))),
 ]
 
 // The shape of a yard that the Production Recap's shipyard functions read: its type, capacity, slipways and the activity (a type, the build points left, whether it is paused and the capacity target).

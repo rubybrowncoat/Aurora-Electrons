@@ -43,7 +43,6 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import { linkTo, place } from '../../utilities/deep-links'
 import { decodeOrderPolicy, loadOrderContacts, loadOrderPolicy, loadOrderShips, loadOrderYards } from '../../utilities/order-explainer'
 import { fleetProfile, loadFleetShips } from '../../utilities/fleet-profile'
-import { loadFormulaVersion } from '../../utilities/capabilities'
 import { tracked } from '../../utilities/load-tracking'
 
 const INPUT_LABELS = { orderPolicy: 'Saved order lists', orderShips: 'Ship inputs', orderContacts: 'Contact standing', orderYards: 'Shipyard tasks', orderProfile: 'Fleet speed profile' }
@@ -101,8 +100,8 @@ export default {
     orderContacts: input('orderContacts', loadOrderContacts),
     orderYards: input('orderYards', loadOrderYards),
     orderProfile: input('orderProfile', async (database, { GameID, RaceID, FleetID }) => {
-      const [ships, version] = await Promise.all([loadFleetShips(database, { GameID, RaceID, fleetWhere: `FCT_Fleet.FleetID = ${Number(FleetID)}` }), loadFormulaVersion(database)])
-      return fleetProfile(ships, null, { version })
+      const ships = await loadFleetShips(database, { GameID, RaceID, fleetWhere: `FCT_Fleet.FleetID = ${Number(FleetID)}` })
+      return fleetProfile(ships)
     }),
   },
   methods: {

@@ -730,7 +730,7 @@ const componentChecks = (ctx) => {
   const w = world(m)
   const fake = fakeDatabase
   const date = (seconds) => String(Math.round(seconds)).replace(/\d/g, (digit) => 'abcdefghij'[digit])
-  const props = (over = {}) => ({ ledger: w.ledger, treasury: w.treasury, wealth: w.wealth, windowDays: 365, windowOptions: [30, 90, 180, 365], formulaVersion: '3.3.x', npr: false, tax: SAVED_TAX, taxState: { loading: false, failed: '', error: '' }, date, separator: '', historyRecorded: true, ...over })
+  const props = (over = {}) => ({ ledger: w.ledger, treasury: w.treasury, wealth: w.wealth, windowDays: 365, windowOptions: [30, 90, 180, 365], npr: false, tax: SAVED_TAX, taxState: { loading: false, failed: '', error: '' }, date, separator: '', historyRecorded: true, ...over })
   // Every input of the panel at a value of its own, so that no check rests on the default the panel starts with.
   const INPUT_DATA = { horizon: 25, futureTax: null, pauseYears: '2', governmentCost: '', planStart: '0', view: 'chart' }
   const mount = (over = {}, data = {}) => instantiate(componentOptions, { boundary, $store: STORE, data: { ...props(over), ...INPUT_DATA, ...data } })
@@ -886,7 +886,7 @@ const componentChecks = (ctx) => {
       () => [{ taxState: failed }, {}],
       () => [{ tax: null }, {}],
       (fresh) => [{ ledger: m.finances.buildLedger({ treasury: fresh.treasury, wealth: [], windowDays: 365 }), wealth: [] }, {}],
-      () => [{ npr: true, formulaVersion: null }, { horizon: 100, view: 'table', governmentCost: '9', lines: [{ id: 1, ...line('tradeGood', 100, 4, 10) }] }],
+      () => [{ npr: true }, { horizon: 100, view: 'table', governmentCost: '9', lines: [{ id: 1, ...line('tradeGood', 100, 4, 10) }] }],
     ]
     const seen = states.map((state) => rendered(state))
 
@@ -960,12 +960,12 @@ const componentChecks = (ctx) => {
   const mountTag = (pageText.match(/<shipping-runway\b[^>]*>/) || [''])[0]
   const READ = 'shippingTax'
   const mountPage = (data = {}) => instantiate(pageOptions, { boundary, $store: STORE, data: { loadErrors: {}, ...data } })
-  const mountReal = (data = {}) => instantiate({ mixins: [pageReal], methods: { inputSettled() {} } }, { boundary, $store: STORE, data: { loadErrors: {}, treasury: w.treasury, wealth: w.wealth, formulaVersion: { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } }, ...data } })
+  const mountReal = (data = {}) => instantiate({ mixins: [pageReal], methods: { inputSettled() {} } }, { boundary, $store: STORE, data: { loadErrors: {}, treasury: w.treasury, wealth: w.wealth, ...data } })
   const coreSettled = () => Object.assign({}, ...labelKeys.filter((key) => key !== READ).map((key) => ({ [key]: null })))
 
-  add('page: the panel is mounted once with the ledger, the treasury row, the wealth rows, the window, the version, the race kind, the tax read and its state, and registered', () => {
+  add('page: the panel is mounted once with the ledger, the treasury row, the wealth rows, the window, the race kind, the tax read and its state, and registered', () => {
     const bound = attributesOf(mountTag)
-    const wanted = { ':ledger': 'ledger', ':treasury': 'treasury', ':wealth': 'wealth', ':window-days': 'windowDays', ':window-options': 'windowOptions', ':formula-version': 'saveRules', ':tax': 'shippingTaxState.value', ':tax-state': 'shippingTaxState', ':date': 'date', ':separator': 'separator', '@retry': 'retryShippingTax' }
+    const wanted = { ':ledger': 'ledger', ':treasury': 'treasury', ':wealth': 'wealth', ':window-days': 'windowDays', ':window-options': 'windowOptions', ':tax': 'shippingTaxState.value', ':tax-state': 'shippingTaxState', ':date': 'date', ':separator': 'separator', '@retry': 'retryShippingTax' }
 
     return Object.entries(wanted).every(([name, expression]) => bound[name] === expression) && isText(bound[':npr']) && !/RaceNPR/.test(bound[':npr']) && (pageText.match(/<shipping-runway\b/g) || []).length === 1 && 'ShippingRunway' in pageOptions.components ? true : `${mountTag} ${Object.keys(pageOptions.components)}`
   })
@@ -1095,7 +1095,7 @@ const saveStatements = async (ctx, save) => {
   const { m, pageOptions } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  const vm = instantiate(pageOptions, { boundary, $store: STORE, database, GameID: save.game, RaceID: save.race, data: { loadErrors: {}, formulaVersion: { value: '3.3.x', status: 'assumed', inputs: { present: [], missing: [] } } } })
+  const vm = instantiate(pageOptions, { boundary, $store: STORE, database, GameID: save.game, RaceID: save.race, data: { loadErrors: {} } })
 
   await Promise.all(['treasury', 'wealth', 'shippingTax'].map((key) => vm.runAsync(key)))
 

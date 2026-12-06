@@ -768,7 +768,7 @@ const vm0 = (item) => item.removableData && item.removableData.alreadyShort === 
 // The reads of the page that are tracked (their loadErrors entry is written when each settles), found by running each async read of the page and of its mixins against a database that fails: what the page declares, not what its text says.
 const asyncNamesOf = (options) => [...(options.mixins || []).flatMap(asyncNamesOf), ...Object.keys(options.asyncComputed || {})]
 // The tracked reads that belong to one panel, which the page does not wait for: the colonist read, and the mine bootstrap panel's reads (scripts/check-mine-bootstrap.js). The others are the page's own.
-const PANEL_READS = ['colonistSources', 'bootstrapSources', 'bootstrapVersion']
+const PANEL_READS = ['colonistSources', 'bootstrapSources']
 const READS = new WeakMap()
 const readsOf = async (ctx) => {
   if (!READS.has(ctx)) {

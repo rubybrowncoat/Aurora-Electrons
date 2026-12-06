@@ -4,7 +4,7 @@ import { bonusProvenance, mergeFactors } from './handling-bonuses'
 import { ofRule, registerRule, unavailable } from './provenance'
 import { offsetOrderPosition } from './route-plan'
 import { RETRY_ASSUMPTION, SQUADRON_ASSUMPTION, flyEvent, handleEvent, heldSpeedIn, nebulaGapOf, speedIn, timingGaps, transitModeOf, unsupportedGaps, waitResult, walkEvents } from './route-time'
-import { LOADS, SECONDS_PER_YEAR, UNLOADS, UNVERIFIED_VERSION, loadingRulesHold, missingInputsOf, stopHandling } from './transport'
+import { LOADS, SECONDS_PER_YEAR, UNLOADS, missingInputsOf, stopHandling } from './transport'
 import { ITEM_LOADS, ITEM_UNLOADS } from './cargo-actions'
 
 // Orders that move up to MaxItems tonnes of one mineral (Load Mineral Type, Unload Mineral Type, Load Mineral when X available); "Load All Minerals" (62) and "...Until Full" (223) take whatever the colony has, up to a full hold.
@@ -127,8 +127,7 @@ registerRule({
 
 // How far a repeating route's figures can be trusted, as provenance results { cycle, freight, colonists, fuel }: the rules' own status when the route has a year, unavailable naming what is missing when a ship's eligibility or a timing input isn't known (`handling.unknown`), and null otherwise (a route that can't be traced, can't load or isn't moving says why in its own note).
 export const routeResults = (route, year, handling, walk = null) => {
-  const { inputs, assumptions: bonusAssumptions } = bonusProvenance({ known: handling.known || [], unknown: handling.unsettled || [] })
-  const assumptions = [...(handling.versionSupported ? [] : [UNVERIFIED_VERSION]), ...bonusAssumptions]
+  const { inputs, assumptions } = bonusProvenance({ known: handling.known || [], unknown: handling.unsettled || [] })
   const unknown = (missing) => ({
     cycle: unavailable({ rule: 'hauling.cycleTime', missing }),
     freight: unavailable({ rule: 'hauling.freightMoved', missing }),
@@ -307,12 +306,12 @@ export const cycleCargo = (orders, fleet) => {
   return { moves, perTrip, deliveries, holdShare, settled }
 }
 
-// Handling over one cycle: each stop is charged for the cargo its own order moves (`cargo.moves`), as that part of every ship's capacity, counting the cargo points a tonne of mineral takes, and takes the slowest ship's time (`stopHandling`). An order's `endpoint` (`colonyEndpoint` or `bareEndpoint`) is where it loads or unloads; `version` the formula version (`loadFormulaVersion`) and `support` the officers' Logistics bonuses (`loadHandlingSupport`, null when not read, so every officer is unknown). Returns the total `seconds` (null when a stop can't be timed), the `stops` (each with the `limiting` ship that sets its time, that ship's `strength`, its `breakdown` and its `eligibility`), `limiting` (the longest stop's { place, ship, strength, breakdown }, null when nothing is moved), the places where a ship can't load, `blocked`: [{ place, status, code, text }] with the responsible ship or colony named in `text`, the places where it isn't known whether one can (a missing input, or a landing size not verified for the version), `unknown`, in the same form, and the officers whose Logistics bonus `known` applies and is `unsettled` (`estimate`: the time counts an unsettled bonus as 1 and errs long). Only cargo orders count: loading troops is no cargo rule's business.
-export const cycleHandling = (orders, cargo, fleet, ships, { version = null, support = null } = {}) => {
+// Handling over one cycle: each stop is charged for the cargo its own order moves (`cargo.moves`), as that part of every ship's capacity, counting the cargo points a tonne of mineral takes, and takes the slowest ship's time (`stopHandling`). An order's `endpoint` (`colonyEndpoint` or `bareEndpoint`) is where it loads or unloads; `support` the officers' Logistics bonuses (`loadHandlingSupport`, null when not read, so every officer is unknown). Returns the total `seconds` (null when a stop can't be timed), the `stops` (each with the `limiting` ship that sets its time, that ship's `strength`, its `breakdown` and its `eligibility`), `limiting` (the longest stop's { place, ship, strength, breakdown }, null when nothing is moved), the places where a ship can't load, `blocked`: [{ place, status, code, text }] with the responsible ship or colony named in `text`, the places where it isn't known whether one can (a missing input), `unknown`, in the same form, and the officers whose Logistics bonus `known` applies and is `unsettled` (`estimate`: the time counts an unsettled bonus as 1 and errs long). Only cargo orders count: loading troops is no cargo rule's business.
+export const cycleHandling = (orders, cargo, fleet, ships, { support = null } = {}) => {
   const stops = orders.map((order, index) => {
     const move = cargo.moves[index]
     const capacity = move ? (move.kind === 'colonists' ? fleet.ColonistCapacity : fleet.CargoCapacity) : 0
-    const handled = stopHandling(order, ships, fleet.ShuttleTechnology, capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version, support })
+    const handled = stopHandling(order, ships, fleet.ShuttleTechnology, capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { support })
 
     if (cargo.settled === false) {
       const gap = { status: 'unsupported', code: 'cargo-composition', text: cargo.unmodelled || CARGO_UNSETTLED, ship: fleet.FleetName, endpoint: order.label }
@@ -341,7 +340,6 @@ export const cycleHandling = (orders, cargo, fleet, ships, { version = null, sup
     estimate: merged.some((factor) => factor.state === 'unknown'),
     known: merged.filter((factor) => factor.state === 'applies'),
     unsettled: merged.filter((factor) => factor.state === 'unknown'),
-    versionSupported: loadingRulesHold(version),
   }
 }
 

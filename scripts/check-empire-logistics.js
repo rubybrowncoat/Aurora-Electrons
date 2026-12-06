@@ -153,7 +153,7 @@ const S4 = [
 ]
 
 // ---- The page and the component on a database ----------------------------------------------------------------------------
-const CORE = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'formulaVersion', 'noOverhauls']
+const CORE = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'noOverhauls']
 
 // The page of the Logistics view mounted on `database` with the reads the summary rests on run, and its summary rows in `order`.
 const pageOn = async (world, database, order = 'capacity') => {

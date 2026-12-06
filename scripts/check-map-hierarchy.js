@@ -219,7 +219,7 @@ SYSTEMS.forEach((system, index) => {
 const NONE = { ruins: [], constructs: [], rifts: 0, wrecks: 0, protection: { m: 0n, s: 0 }, military: 0, ships: 0, shipyards: 0, waypoints: 0, contacts: [] }
 const FEATURES = Object.fromEntries(SYSTEMS.map((system, index) => [String(system.SystemID), { ...NONE, contacts: index % 6 === 2 ? [{ status: 'hostile' }] : [], rifts: index % 10 === 4 ? 1 : 0, ships: index % 8 === 1 ? 2 : 0, military: index % 8 === 1 ? 1 : 0 }]))
 
-const sceneData = (level, extra = {}) => ({ systems: SYSTEMS, jumpPoints: JUMP_POINTS, sectors: [], aliens: [], features: FEATURES, habitability: null, formulaVersion: null, marks: ['contacts', 'rifts', 'danger', 'ships', 'flags'], hierarchy: level, layer: 'geological', borders: 'none', activateSnackbar: () => {}, ...extra })
+const sceneData = (level, extra = {}) => ({ systems: SYSTEMS, jumpPoints: JUMP_POINTS, sectors: [], aliens: [], features: FEATURES, habitability: null, marks: ['contacts', 'rifts', 'danger', 'ships', 'flags'], hierarchy: level, layer: 'geological', borders: 'none', activateSnackbar: () => {}, ...extra })
 
 const storeOf = () => ({ getters: { StartYear: 2050, GameTime: 12345, racePrefix: null, config: { get: (_key, fallback) => fallback } }, state: { history: { revision: 0 } } })
 

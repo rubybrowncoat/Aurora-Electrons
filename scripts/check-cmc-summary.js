@@ -207,7 +207,7 @@ const pure = (ctx) => {
 const page = (ctx) => {
   const statements = []
   const add = (name, test) => statements.push([name, test])
-  const vm = instantiate(ctx.pageOptions, { $store: STORE, data: { bodies: BODIES, colonies: COLONIES, systems: SYSTEMS, formulaVersion: '3.3.x', cmcReach: {} } })
+  const vm = instantiate(ctx.pageOptions, { $store: STORE, data: { bodies: BODIES, colonies: COLONIES, systems: SYSTEMS, cmcReach: {} } })
   const direct = summaryOf(ctx)
 
   add('page: the summary the page shows is the utility\'s, for the bodies, colonies and systems the page holds', () => same(vm.summary, direct))
@@ -738,7 +738,7 @@ const MUTATIONS = [
   { name: 'the table not bound to the summary rows', file: 'page', find: ':items="summary.rows"', replace: ':items="summary.possible"', fails: ['panel'] },
   { name: 'the table not keeping the tab\'s sort', file: 'page', find: ' :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc"', replace: '', fails: ['panel'] },
   { name: 'a column without its rule mark', file: 'page', find: "income: 'cmcSummary.wealth', expenditure: 'cmcSummary.wealth' },", replace: 'expenditure: \'cmcSummary.wealth\' },', fails: ['page'] },
-  { name: 'the page summary without the colonies', file: 'page', find: 'return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: this.formulaVersion })', replace: 'return cmcSummary({ bodies: this.bodies, colonies: [], systems: this.systems, version: this.formulaVersion })', fails: ['page'] },
+  { name: 'the page summary without the colonies', file: 'page', find: 'return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: STATED_FORMULA_VERSION })', replace: 'return cmcSummary({ bodies: this.bodies, colonies: [], systems: this.systems, version: STATED_FORMULA_VERSION })', fails: ['page'] },
 ]
 /* eslint-enable no-template-curly-in-string */
 

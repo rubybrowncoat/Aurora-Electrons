@@ -101,7 +101,7 @@ const fixtures = (m) => {
   const cls = (id, over = {}) => ({ id, name: `Class ${id}`, sizeHS: 10, cost: 52, commercial: false, obsolete: false, shippingLine: false, otherRace: false, prototype: false, counts: { 1: 1, 2: 2, 3: 1 }, ...over })
   const PLAT = cls(100, { name: 'Platform' })
   const FAR = cls(101, { name: 'Far', sizeHS: 20, cost: 100, counts: { 1: 2, 2: 4 } })
-  const context = { classesById: { 100: PLAT, 101: FAR }, components, version: '3.3.0', cache: new Map() }
+  const context = { classesById: { 100: PLAT, 101: FAR }, components, cache: new Map() }
   const capacity = (value) => m.provenance.ofRule({ rule: 'platformPaths.industry', value, inputs: { present: ['capacity'] }, units: 'BP/yr' })
   const unknownCapacity = m.provenance.unavailable({ rule: 'platformPaths.industry', missing: ['the colony\'s production modifiers'], units: 'BP/yr' })
   const MODIFIERS = { ShipyardBuildRate: 1000, ShipyardOperations: 1 }
@@ -110,7 +110,7 @@ const fixtures = (m) => {
   // The rate of a platform at a colony of build rate 1000: 1000 x (1 + (10 / 100 x 10 - 1) / 2)... the factor of a class of 10 size units is 0.55.
   const RATE = 550
   const RESEARCHED = { 1: 1, 2: 1, 3: 1 }
-  const run = (over = {}) => m.pp.comparePaths({ shipClass: PLAT, noArmour: true, components, researched: RESEARCHED, quantity: 2, yards: [yard()], colonies: { 7: colony() }, context, version: '2.7.1', ...over })
+  const run = (over = {}) => m.pp.comparePaths({ shipClass: PLAT, noArmour: true, components, researched: RESEARCHED, quantity: 2, yards: [yard()], colonies: { 7: colony() }, context, ...over })
   const rowOf = (result, path, populationId = 7) => result.rows.find((row) => row.path === path && row.populationId === populationId)
 
   return { MINERAL_NAMES, mins, stock, components, cls, PLAT, FAR, context, capacity, unknownCapacity, MODIFIERS, colony, yard, RATE, RESEARCHED, run, rowOf }
@@ -311,7 +311,7 @@ const pure = (ctx) => {
   })
   add('retool: a yard tooled for another class adds its retool days to the time, and the first platform comes after them too', () => {
     const row = yardRow({}, {}, 2, { tooledId: 101 })
-    const priced = m.refits.retoolCost({ tooling: f.FAR, target: PLAT, refit: m.refits.yardEligibility(yard({ tooledId: 101 }), PLAT, 'build', f.context).tooling.refit, slipways: 2, operations: 1, version: '2.7.1' })
+    const priced = m.refits.retoolCost({ tooling: f.FAR, target: PLAT, refit: m.refits.yardEligibility(yard({ tooledId: 101 }), PLAT, 'build', f.context).tooling.refit, slipways: 2, operations: 1 })
     const days = priced.kind === 'immediate' ? 0 : m.provenance.valueOrNull(m.refits.retoolTime(f.MODIFIERS, yard({ tooledId: 101 }), priced.cost))
 
     return row.state === 'retool' && days > 0 && near(row.retoolDays, days) && near(row.days, days + 52 / RATE * DAY) && near(row.firstDays, days + 52 / RATE * DAY) ? true : short([row.state, row.retoolDays, row.days, days])
@@ -613,7 +613,7 @@ const saveStatements = async (ctx, save) => {
   const [{ n: componentCount }] = await rowsOf(database, `select count(distinct ComponentID) as n from FCT_ClassComponent where ClassID in (select ShipClassID from FCT_ShipClass where ${where})`, scope)
   const stations = await rowsOf(database, `select ShipClassID, Cost from FCT_ShipClass where ${where} and NoArmour = 1 and MiningModules > 0 and Obsolete = 0 order by Size desc`, scope)
   const classById = Object.fromEntries(classes.map((shipClass) => [shipClass.id, shipClass]))
-  const context = { classesById: classById, components, version: '3.3.0', cache: new Map() }
+  const context = { classesById: classById, components, cache: new Map() }
   const modifiers = { ShipyardBuildRate: 1000, ShipyardOperations: 1 }
   const capacity = m.provenance.ofRule({ rule: 'platformPaths.industry', value: 1000, inputs: { present: ['capacity'] }, units: 'BP/yr' })
   const colonies = Object.fromEntries(Object.entries(read.colonies).map(([id, colony]) => [id, { ...colony, modifiers, capacity }]))
@@ -641,7 +641,7 @@ const saveStatements = async (ctx, save) => {
     return recipe.minerals !== null && Math.abs(recipe.bp - row.ProdPerUnit) < 1e-6 && m.minerals.MINERALS.every(({ name }) => Math.abs(recipe.minerals[name] - row[name]) < 1e-6)
   })
   const target = stations.length ? classById[stations[0].ShipClassID] : null
-  const run = (shipClass, quantity) => m.pp.comparePaths({ shipClass, noArmour: read.extras[shipClass.id].noArmour, components, researched: read.researched, quantity, yards, colonies, context, version: '2.7.1' })
+  const run = (shipClass, quantity) => m.pp.comparePaths({ shipClass, noArmour: read.extras[shipClass.id].noArmour, components, researched: read.researched, quantity, yards, colonies, context })
 
   add(`save-extras: ${label}: every class of the race has its armour setting and mining modules read, as the raw rows count`, () => same([Object.keys(read.extras).length, Object.values(read.extras).filter((extra) => extra.miningModules > 0).length, Object.values(read.extras).filter((extra) => extra.noArmour === true).length], [classCount, miningCount, noArmourCount]))
   add(`save-spaceports: ${label}: the colonies with a spaceport are those the raw installations name, with their count`, () => {
@@ -818,7 +818,7 @@ const loader = (ctx) => {
     const f = fixtures(m)
     const { colonies } = await read('rows', 'empty')
     const merged = Object.fromEntries(Object.entries(colonies).map(([id, colony]) => [id, { ...colony, modifiers: f.MODIFIERS, capacity: f.capacity(1000), stock: {} }]))
-    const rows = m.pp.comparePaths({ shipClass: f.PLAT, noArmour: true, components: f.components, researched: f.RESEARCHED, quantity: 1, yards: [], colonies: merged, context: f.context, version: '2.7.1' }).rows
+    const rows = m.pp.comparePaths({ shipClass: f.PLAT, noArmour: true, components: f.components, researched: f.RESEARCHED, quantity: 1, yards: [], colonies: merged, context: f.context }).rows
 
     return rows.length === 0 ? true : short(rows)
   })
@@ -828,7 +828,7 @@ const loader = (ctx) => {
 
 // ---------- the panel and the page ----------
 
-const BASE = { classes: [], extras: {}, components: {}, yards: [], colonies: {}, context: {}, version: null }
+const BASE = { classes: [], extras: {}, components: {}, yards: [], colonies: {}, context: {} }
 const LABOUR_FIGURE = /<span v-if="item\.labourMillions !== null"[^>]*>[\s\S]*?<\/span>/g
 const LABOUR_MARK = '<provenance-mark :result="item.labour.result" />'
 
@@ -839,7 +839,7 @@ const panel = (ctx) => {
   const mount = (data = {}) => instantiate(ctx.options, { $store: { getters: {}, state: {} }, data: { ...BASE, ...data } })
   const mining = cls(100, { name: 'Platform' })
   const plain = cls(102, { name: 'Alpha ship' })
-  const props = (over = {}) => ({ classes: [plain, mining, FAR], extras: { 100: { noArmour: true, miningModules: 2 }, 101: { noArmour: false, miningModules: 0 }, 102: { noArmour: false, miningModules: null } }, components, yards: [yard()], colonies: { 7: colony() }, context: { ...context, classesById: { 100: PLAT, 101: FAR, 102: plain } }, version: '2.7.1', researched: f.RESEARCHED, classId: 100, quantity: '2', ...over })
+  const props = (over = {}) => ({ classes: [plain, mining, FAR], extras: { 100: { noArmour: true, miningModules: 2 }, 101: { noArmour: false, miningModules: 0 }, 102: { noArmour: false, miningModules: null } }, components, yards: [yard()], colonies: { 7: colony() }, context: { ...context, classesById: { 100: PLAT, 101: FAR, 102: plain } }, researched: f.RESEARCHED, classId: 100, quantity: '2', ...over })
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const tag = (text, name) => (text.match(new RegExp(`<${name}\\b[^>]*>`)) || [''])[0]
@@ -854,7 +854,7 @@ const panel = (ctx) => {
   })
   add('panel: the class and the quantity chosen give the comparison of the utility, the quantity read as a whole number', () => {
     const vm = mount(props())
-    const expected = m.pp.comparePaths({ shipClass: PLAT, noArmour: true, components, researched: f.RESEARCHED, quantity: 2, yards: [yard()], colonies: { 7: colony() }, context: vm.context, version: '2.7.1' })
+    const expected = m.pp.comparePaths({ shipClass: PLAT, noArmour: true, components, researched: f.RESEARCHED, quantity: 2, yards: [yard()], colonies: { 7: colony() }, context: vm.context })
 
     return same(vm.paths.rows.map((row) => [row.key, row.days, row.bp]), expected.rows.map((row) => [row.key, row.days, row.bp])) === true && vm.platforms === 2 && vm.rows.length === 2 ? true : short([vm.platforms, vm.rows.length])
   })
@@ -1004,7 +1004,7 @@ const page = (ctx) => {
 
     return same([...names].sort(), [...propNames].sort())
   })
-  add('page: the panel gets the page\'s own classes, components, yards, eligibility context and formula version, and the platform reads', () => same(Object.fromEntries(bound.filter(([name]) => name !== 'v-if')), { classes: 'classes', extras: 'platformSources.extras', components: 'components', yards: 'yards', colonies: 'platformColonies', context: 'eligibilityContext', version: 'formulaVersion', researched: 'platformSources.researched' }))
+  add('page: the panel gets the page\'s own classes, components, yards, eligibility context, and the platform reads', () => same(Object.fromEntries(bound.filter(([name]) => name !== 'v-if')), { classes: 'classes', extras: 'platformSources.extras', components: 'components', yards: 'yards', colonies: 'platformColonies', context: 'eligibilityContext', researched: 'platformSources.researched' }))
   add('page: the platform read has one name as a tracked key, an asyncComputed and an INPUT_LABELS key, with its default', () => {
     const asyncKeys = Object.keys(pageOptions.asyncComputed)
 
@@ -1073,7 +1073,7 @@ const MUTATIONS = [
   { name: 'factories not read taken as none', file: U, find: 'isNumber(colony.factories.workers) ? colony.factories.workers : null', replace: 'isNumber(colony.factories.workers) ? colony.factories.workers : 0', fails: ['labour'] },
   { name: 'a quantity with a fraction accepted', file: U, find: 'if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_PLATFORMS) {', replace: 'if (quantity < 1 || quantity > MAX_PLATFORMS) {', fails: ['invalid'] },
   { name: 'a colony with factories and no spaceport left out', file: U, find: 'colonies[id].spaceports > 0 || (colonies[id].factories && colonies[id].factories.workers > 0)', replace: 'colonies[id].spaceports > 0', fails: ['rows'] },
-  { name: 'the yard\'s time under the industry\'s rule', file: U, find: 'export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context, version = null }) => {\n  const rule = \'platformPaths.yard\'', replace: 'export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context, version = null }) => {\n  const rule = \'platformPaths.industry\'', fails: ['provenance'] },
+  { name: 'the yard\'s time under the industry\'s rule', file: U, find: 'export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context }) => {\n  const rule = \'platformPaths.yard\'', replace: 'export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context }) => {\n  const rule = \'platformPaths.industry\'', fails: ['provenance'] },
   { name: 'the minerals short not named', file: U, find: 'short[name] = needed[name] - stock[name]', replace: 'short[name] = needed[name]', fails: ['industry', 'stock'] },
   { name: 'the spaceport read under another name', file: U, find: 'sum(case when DIM_PlanetaryInstallation.Name = \\\'Spaceport\\\' then FCT_PopulationInstallations.Amount else 0 end) as Spaceports', replace: 'sum(case when DIM_PlanetaryInstallation.Name = \\\'Spaceports\\\' then FCT_PopulationInstallations.Amount else 0 end) as Spaceports', fails: ['loader'] },
   { name: 'the armour setting read the wrong way', file: U, find: 'row.NoArmour === 1 ? true : row.NoArmour === 0 ? false : null', replace: 'row.NoArmour === 0 ? true : row.NoArmour === 1 ? false : null', fails: ['loader'] },

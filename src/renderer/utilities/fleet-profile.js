@@ -2,9 +2,9 @@
 
 import { burnPerHour, classSpeed } from './design-rules'
 import { bonusProvenance } from './handling-bonuses'
-import { joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 import { RETRY_ASSUMPTION } from './route-time'
-import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, UNVERIFIED_VERSION, missingInputsOf, roundTrip } from './transport'
+import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, missingInputsOf, roundTrip } from './transport'
 
 const SECONDS_PER_DAY = 86400
 // DIM_ComponentType: Engine, FuelStorage, CargoHold, ColonistTransport and PassengerModule.
@@ -176,39 +176,37 @@ const participantOf = (ship, fleetId, members) => {
     }
   }
 
-  if (members) {
-    if (ship.FleetID !== fleetId || !known(fleetId)) {
-      issue('unsupported', 'fleet-member', `${name} does not belong to this fleet`)
+  if (ship.FleetID !== fleetId || !known(fleetId)) {
+    issue('unsupported', 'fleet-member', `${name} does not belong to this fleet`)
+  }
+
+  if (hangared) {
+    const carrier = members.get(ship.MothershipID)
+
+    if (!carrier || carrier.FleetID !== fleetId) {
+      issue('unsupported', 'carrier-missing', `the carrier of ${name} is not among this fleet's ships`)
+    } else if (carrier.MothershipID > 0 || carrier.TractorParentShipID > 0) {
+      issue('unsupported', 'nested-hangar', `the carrier of ${name} is itself carried or under tow`)
     }
 
-    if (hangared) {
-      const carrier = members.get(ship.MothershipID)
-
-      if (!carrier || carrier.FleetID !== fleetId) {
-        issue('unsupported', 'carrier-missing', `the carrier of ${name} is not among this fleet's ships`)
-      } else if (carrier.MothershipID > 0 || carrier.TractorParentShipID > 0) {
-        issue('unsupported', 'nested-hangar', `the carrier of ${name} is itself carried or under tow`)
-      }
-
-      if (towing || shipyard) {
-        issue('unsupported', 'hangared-tug', `${name} is in a hangar but has a tow target`)
-      }
+    if (towing || shipyard) {
+      issue('unsupported', 'hangared-tug', `${name} is in a hangar but has a tow target`)
     }
+  }
 
-    if (towed || towing) {
-      const other = members.get(towed ? ship.TractorParentShipID : ship.TractorTargetShipID)
+  if (towed || towing) {
+    const other = members.get(towed ? ship.TractorParentShipID : ship.TractorTargetShipID)
 
-      if ((other && other.FleetID !== fleetId) || (known(ship.TowFleetID) && ship.TowFleetID !== fleetId)) {
-        issue('unsupported', 'tow-elsewhere', `${name}'s ${towed ? 'tug' : 'tow target'} belongs to another fleet`)
-      } else if (!other) {
-        issue('unsupported', 'tow-member', `${name}'s ${towed ? 'tug' : 'tow target'} is missing from this fleet`)
-      } else if (!known(towed ? other.TractorTargetShipID : other.TractorParentShipID)) {
-        issue('unknown', 'links', `the return tow link for ${name} is not in the save`)
-      } else if ((towed ? other.TractorTargetShipID : other.TractorParentShipID) !== ship.ShipID) {
-        issue('unsupported', 'tow-mismatch', `${name}'s ${towed ? 'tug' : 'tow target'} does not name it in return`)
-      } else if (towing && ship.TowedSize !== other.Size) {
-        issue('unknown', 'tow-mass', `${name}'s tow mass does not match the size of ${nameOf(other)}`)
-      }
+    if ((other && other.FleetID !== fleetId) || (known(ship.TowFleetID) && ship.TowFleetID !== fleetId)) {
+      issue('unsupported', 'tow-elsewhere', `${name}'s ${towed ? 'tug' : 'tow target'} belongs to another fleet`)
+    } else if (!other) {
+      issue('unsupported', 'tow-member', `${name}'s ${towed ? 'tug' : 'tow target'} is missing from this fleet`)
+    } else if (!known(towed ? other.TractorTargetShipID : other.TractorParentShipID)) {
+      issue('unknown', 'links', `the return tow link for ${name} is not in the save`)
+    } else if ((towed ? other.TractorTargetShipID : other.TractorParentShipID) !== ship.ShipID) {
+      issue('unsupported', 'tow-mismatch', `${name}'s ${towed ? 'tug' : 'tow target'} does not name it in return`)
+    } else if (towing && ship.TowedSize !== other.Size) {
+      issue('unknown', 'tow-mass', `${name}'s tow mass does not match the size of ${nameOf(other)}`)
     }
   }
 
@@ -220,9 +218,7 @@ const participantOf = (ship, fleetId, members) => {
     issue('unknown', 'links', `whether the ship ${name} tows tows another is not in the save`)
   }
 
-  if (shipyard && !members) {
-    issue('unsupported', 'tows-shipyard', `${name} tows a shipyard whose mass rule is not verified for this game version`)
-  } else if (shipyard && (towing || towed)) {
+  if (shipyard && (towing || towed)) {
     issue('unsupported', 'yard-and-tow', `${name} tows a shipyard and also has a ship tow link`)
   } else if (shipyard && !known(ship.TowedYardSize)) {
     issue('unknown', 'yard-mass', `no owned shipyard with a known capacity and slipway count names ${name} as its tug at the target ID`)
@@ -257,14 +253,10 @@ const participantOf = (ship, fleetId, members) => {
   }
 
   const holdsUnknown = !known(ship.CargoCapacity) || !known(ship.ColonistCapacity)
-  const cargoStatus = holdsUnknown ? 'unknown' : !hasHolds(ship) ? 'none' : role === 'independent' || (members && !issues.length) ? 'counted' : 'unsupported'
+  const cargoStatus = holdsUnknown ? 'unknown' : !hasHolds(ship) ? 'none' : role === 'independent' || !issues.length ? 'counted' : 'unsupported'
 
   if (holdsUnknown) {
     issue('unknown', 'holds', `the holds of ${name} are not in the save`)
-  }
-
-  if (cargoStatus === 'unsupported' && !members) {
-    conditions.push({ code: role === 'hangared' ? 'cargo-in-hangar' : 'cargo-in-tow', text: `${name}'s holds are not counted: loading and unloading by a craft ${role === 'hangared' ? 'in a hangar' : 'under tow'} is not validated for this game version` })
   }
 
   return { ship, name, role, roleText: ROLE_TEXT[role], issues, conditions, cargoStatus, engine }
@@ -273,24 +265,21 @@ const participantOf = (ship, fleetId, members) => {
 const sum = (list, field) => list.reduce((total, item) => total + (known(item[field]) ? item[field] : 0), 0)
 
 // The fleet as it sails together. `ships`: the fleet's ship rows as `loadFleetShips` gives them, `fleet`: { FleetID, FleetName } (read from the first ship's row when absent). `basis` is the speed it sails at: 'maximum' (the recomputed effective maximum: what the fleet could do) or 'saved' (the fleet's set speed, taken at its maximum when the fleet is set to it and otherwise held to it).
-// A verified version counts the accessible holds of carried and towed members and the mass of a linked shipyard. Otherwise only independent holds are counted. The reasons and notes distinguish an invalid fleet from cargo excluded by the version rule.
-export const fleetProfile = (ships, fleet = null, { basis = 'maximum', version = null } = {}) => {
+export const fleetProfile = (ships, fleet = null, { basis = 'maximum' } = {}) => {
   const [first] = ships
   const FleetID = fleet ? fleet.FleetID : first ? first.FleetID : null
   const FleetName = fleet && fleet.FleetName ? fleet.FleetName : first ? first.FleetName : ''
   const savedSpeed = known(fleet && fleet.Speed) ? fleet.Speed : first && known(first.FleetSpeed) ? first.FleetSpeed : null
   const useMaximumSpeed = fleet && fleet.UseMaximumSpeed !== undefined ? linked(fleet.UseMaximumSpeed) : first ? linked(first.UseMaximumSpeed) : null
-  const members = ruleSupports('transport.fleetCargo', version) ? new Map() : null
+  const members = new Map()
 
-  if (members) {
-    ships.forEach((ship) => members.set(ship.ShipID, ship))
-  }
+  ships.forEach((ship) => members.set(ship.ShipID, ship))
 
   const participants = ships.map((ship) => participantOf(ship, FleetID, members))
   const independent = participants.filter((participant) => participant.role === 'independent')
   const reasons = participants.flatMap((participant) => participant.issues)
   const notes = participants.flatMap((participant) => participant.conditions)
-  const result = { FleetID, FleetName, savedSpeed, useMaximumSpeed, effectiveMax: null, designMax: null, limiting: null, cruise: null, cruiseSource: null, fuelPerHour: null, participants, reasons, notes, cargo: { ships: [], counted: { cargo: 0, colonists: 0 }, left: { cargo: 0, colonists: 0, ships: [] } }, basis }
+  const result = { FleetID, FleetName, savedSpeed, useMaximumSpeed, effectiveMax: null, designMax: null, limiting: null, cruise: null, cruiseSource: null, fuelPerHour: null, participants, reasons, notes, cargo: { ships: [], counted: { cargo: 0, colonists: 0 } }, basis }
 
   if (!ships.length) {
     return { ...result, status: 'none' }
@@ -333,20 +322,15 @@ export const fleetProfile = (ships, fleet = null, { basis = 'maximum', version =
     return { ...participant, fraction, burn: burnPerHour({ enginePower: participant.ship.UndamagedEnginePower, fuelPerEph: participant.ship.FuelEfficiency, fraction }) }
   })
   const loaders = participants.filter((participant) => participant.cargoStatus === 'counted').map((participant) => participant.ship)
-  const left = participants.filter((participant) => participant.cargoStatus === 'unsupported').map((participant) => participant.ship)
-  const cargo = { ships: loaders, counted: { cargo: sum(loaders, 'CargoCapacity'), colonists: sum(loaders, 'ColonistCapacity') }, left: { cargo: sum(left, 'CargoCapacity'), colonists: sum(left, 'ColonistCapacity'), ships: left } }
+  const cargo = { ships: loaders, counted: { cargo: sum(loaders, 'CargoCapacity'), colonists: sum(loaders, 'ColonistCapacity') } }
   const sailing = { ...result, participants: burning, effectiveMax, designMax, limiting, cruise, cruiseSource, fuelPerHour: sum(burning, 'burn'), cargo }
-
-  if (!loaders.length && left.length) {
-    return { ...sailing, status: 'unsupported', reasons: [{ status: 'unsupported', code: 'cargo-left', text: 'every hold of the fleet is in a hangar or under tow, whose loading is not validated for this game version', ship: '' }] }
-  }
 
   return { ...sailing, status: 'ok' }
 }
 
-// What one round trip of the fleet takes: the shared travel cycle, the stops and the fuel of each burning ship. `profile` as `fleetProfile` gives it, `km` the route one way, `endpoints` { origin, destination } as roundTrip takes them; `colonists: false` times the cargo alone; `version` and `support` as roundTrip. Returns roundTrip's `status` and fields (the fleet's one speed is the travel speed, so `travelSeconds` is shared by every ship) with the profile's own status where it can't run (`unsupported`, `immobile`, `unknown`, `none`), `fuel` [{ ship, burn, perTrip, share }] for the ships that burn, `fuelPerTrip` (all of them), `fuelShare` (the highest, of the tank of `fuelLimiting`), the round trip's `cargo` and `colonists` per trip and `tonsYear`/`colonistsYear` (null unless the trip runs). A trip whose longest-range ship needs more fuel than its tank holds is 'range'.
-export const fleetTrip = (profile, km, endpoints, { colonists = true, version = null, support = null, timing = null, service = null, freightOrders = null } = {}) => {
-  const empty = { problems: [], stops: [], limiting: null, estimate: false, known: [], unknown: [], versionSupported: false, travelSeconds: null, handlingSeconds: null, waitSeconds: null, transitSeconds: null, cycle: null, tripSecondsLow: null, tripSeconds: null, trips: null, fuel: [], fuelPerTrip: null, fuelShare: null, fuelLimiting: null, cargo: 0, colonists: 0, tonsYear: null, colonistsYear: null }
+// What one round trip of the fleet takes: the shared travel cycle, the stops and the fuel of each burning ship. `profile` as `fleetProfile` gives it, `km` the route one way, `endpoints` { origin, destination } as roundTrip takes them; `colonists: false` times the cargo alone; `support` as roundTrip. Returns roundTrip's `status` and fields (the fleet's one speed is the travel speed, so `travelSeconds` is shared by every ship) with the profile's own status where it can't run (`unsupported`, `immobile`, `unknown`, `none`), `fuel` [{ ship, burn, perTrip, share }] for the ships that burn, `fuelPerTrip` (all of them), `fuelShare` (the highest, of the tank of `fuelLimiting`), the round trip's `cargo` and `colonists` per trip and `tonsYear`/`colonistsYear` (null unless the trip runs). A trip whose longest-range ship needs more fuel than its tank holds is 'range'.
+export const fleetTrip = (profile, km, endpoints, { colonists = true, support = null, timing = null, service = null, freightOrders = null } = {}) => {
+  const empty = { problems: [], stops: [], limiting: null, estimate: false, known: [], unknown: [], travelSeconds: null, handlingSeconds: null, waitSeconds: null, transitSeconds: null, cycle: null, tripSecondsLow: null, tripSeconds: null, trips: null, fuel: [], fuelPerTrip: null, fuelShare: null, fuelLimiting: null, cargo: 0, colonists: 0, tonsYear: null, colonistsYear: null }
 
   if (profile.status !== 'ok') {
     return { ...empty, status: profile.status, problems: profile.reasons.map((reason) => ({ where: 'fleet', status: reason.status, code: reason.code, text: reason.text })) }
@@ -359,7 +343,7 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
   }
 
   const [head, ...rest] = loaders
-  const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest], km, endpoints, head.ShuttleTechnology, { colonists, version, support, timing, freightOrders, ...(service ? { service } : {}) })
+  const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest], km, endpoints, head.ShuttleTechnology, { colonists, support, timing, freightOrders, ...(service ? { service } : {}) })
   const hours = known(trip.tripSeconds) && known(trip.fuelSeconds) ? trip.fuelSeconds / 3600 : null
   const fuel = profile.participants.filter((participant) => participant.role === 'independent').map((participant) => {
     const perTrip = hours === null ? null : participant.burn * hours
@@ -390,13 +374,13 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
   }
 }
 
-// The cycle's days as a provenance result: the rule's own status when the fleet can run, unavailable naming what is missing or why when it is 'unknown', 'immobile' or 'unsupported', and null for a trip that is blocked or has nothing to time (its status says why). The speed the profile took and the cargo it left out are assumptions.
-export const fleetTripResult = (trip, profile) => {
+// The cycle's days as a provenance result. Unresolved trips name the missing inputs; a blocked or empty trip has no time to mark.
+export const fleetTripResult = (trip) => {
   if (trip.status === 'ok' || trip.status === 'range') {
     const { inputs, assumptions } = bonusProvenance(trip)
-    const notes = [...(profile.cargo.left.ships.length ? ['the holds of carried or towed craft are not counted'] : []), ...(trip.waitSeconds && trip.waitSeconds.hi > 0 ? [RETRY_ASSUMPTION] : [])]
+    const notes = trip.waitSeconds && trip.waitSeconds.hi > 0 ? [RETRY_ASSUMPTION] : []
 
-    return ofRule({ rule: 'transport.fleetTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs, assumptions: joinAssumptions(trip.versionSupported ? [] : UNVERIFIED_VERSION, assumptions, notes) })
+    return ofRule({ rule: 'transport.fleetTrip', value: trip.tripSeconds / SECONDS_PER_DAY, inputs, assumptions: joinAssumptions(assumptions, notes) })
   } else if (trip.status === 'unknown' || trip.status === 'unsupported' || trip.status === 'immobile') {
     const stopProblems = trip.problems.filter((problem) => problem.where !== 'fleet')
     const missing = [...new Set([...stopProblems.length ? missingInputsOf(stopProblems) : [], ...trip.problems.filter((problem) => problem.where === 'fleet').map((problem) => problem.text)])]

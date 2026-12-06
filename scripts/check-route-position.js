@@ -2145,7 +2145,7 @@ check('pages-fixed-bodies', 'a fixed body with no parent (a deep-space location,
     const destination = place(8, other)
     const reach = { route: graph.searchRoutes([], [origin]).toPlace(destination), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
     const ship = HAULER({ MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })
-    const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts: orbitsOf([asteroid, other]), handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin, destination, reachOf: () => reach, fleetShips: [ship] } })
+    const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts: orbitsOf([asteroid, other]), handlingSupport: FULL_OFFICERS, origin, destination, reachOf: () => reach, fleetShips: [ship] } })
 
     assert.equal(vm.fleetRuns.length, 1, speed + ' km/s: the fleet is timed')
     vm.fleetRuns.forEach((run) => {
@@ -2162,7 +2162,7 @@ check('pages-fixed-bodies', 'a fixed body with no parent (a deep-space location,
   const destination = place(8, planet)
   const reach = { route: graph.searchRoutes([], [origin]).toPlace(destination), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
   const ship = HAULER({ MaxSpeed: 20, FleetSpeed: 20, EnginePower: 0.4, UndamagedEnginePower: 0.4, UseMaximumSpeed: 0 })
-  const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts: orbitsOf([asteroid, planet]), handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin, destination, reachOf: () => reach, fleetShips: [ship] } })
+  const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts: orbitsOf([asteroid, planet]), handlingSupport: FULL_OFFICERS, origin, destination, reachOf: () => reach, fleetShips: [ship] } })
   const moved = rp.positionRecord(rp.placeEndpoint(destination), { facts: { ...facts, orbits: orbitsOf([asteroid, planet]) }, adapters: rp.ADAPTERS, from: rp.placeEndpoint(origin), speed: 20 })
 
   assert.equal(moved.basis, 'propagated', 'the planet is worked out on its own')
@@ -2190,7 +2190,7 @@ check('pages-transport', 'Transport states a run\'s time and distance with the s
   const there = place('fleet', 7, { SystemID: 2, Xcor: 5, Ycor: 5 })
   const route = modules['jump-graph'].searchRoutes(LINKS, [{ SystemID: 1, Xcor: 10, Ycor: 5 }], { order: 'jumps', lagrangePoints: LAGRANGE }).toPlace(there)
   const reach = { route, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
-  const make = (facts, data = {}, database = null) => instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(facts ? null : undefined), positionFacts: facts, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin: here, destination: there, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })], ...data } })
+  const make = (facts, data = {}, database = null) => instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(facts ? null : undefined), positionFacts: facts, handlingSupport: FULL_OFFICERS, origin: here, destination: there, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })], ...data } })
   const group = { FleetID: 5, FleetName: 'Convoy', civilian: false }
   const shipClass = { ShipClassID: 1, ClassName: 'Freighter', ships: [HAULER()] }
   const ends = { origin: transport.colonyEndpoint(COLONY()), destination: transport.colonyEndpoint(COLONY({ PopulationID: 8, ShuttleCapacity: 0 })) }
@@ -2347,7 +2347,7 @@ checkFine('pages-hauling-mixed', 'Hauling states what every independent simulati
   const classOf = (name, speed) => HAULER({ Ships: 2, ClassName: name, ShipClassID: speed, MaxSpeed: speed })
   const FAST = 1500
   const SLOW = 10
-  const make = (classes, speeds) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, fleets: speeds.map((speed, index) => fleetOf(5 + index, speed)), orders: speeds.flatMap((_speed, index) => [order(5 + index, 1), order(5 + index, 2, unload)]), fleetShips: speeds.map((speed, index) => HAULER({ FleetID: 5 + index, FleetName: `Convoy ${5 + index}`, ShipID: 1 + index, MaxSpeed: speed, FleetSpeed: speed, UseMaximumSpeed: 0 })), formulaVersion: '3.3.x', plan: { hauls: [haul], unmet: [] }, freighters: classes.map(([name, speed]) => classOf(name, speed)), shuttleTechnology: 1.5, mineralDeliveries: {} } })
+  const make = (classes, speeds) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, fleets: speeds.map((speed, index) => fleetOf(5 + index, speed)), orders: speeds.flatMap((_speed, index) => [order(5 + index, 1), order(5 + index, 2, unload)]), fleetShips: speeds.map((speed, index) => HAULER({ FleetID: 5 + index, FleetName: `Convoy ${5 + index}`, ShipID: 1 + index, MaxSpeed: speed, FleetSpeed: speed, UseMaximumSpeed: 0 })), plan: { hauls: [haul], unmet: [] }, freighters: classes.map(([name, speed]) => classOf(name, speed)), shuttleTechnology: 1.5, mineralDeliveries: {} } })
   const codesOf = (positions) => positions.conditions.map((one) => one.code)
 
   ;[[['Fast', FAST], ['Slow', SLOW]], [['Slow', SLOW], ['Fast', FAST]]].forEach((classes) => {
@@ -2393,7 +2393,7 @@ check('pages-transport-mixed', 'Transport states what every independent run stat
   const there = place(8, 1)
   const km = Math.hypot(rocks[0].xcor - rocks[1].xcor, rocks[0].ycor - rocks[1].ycor)
   const reach = { route: { km, jumps: 0, end: { kind: 'fly', at: there, previous: null, origin: { SystemID: 1, Xcor: here.Xcor, Ycor: here.Ycor }, legKm: km, via: null } }, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
-  const make = (speeds) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin: here, destination: there, reachOf: () => reach, fleetShips: speeds.map((speed, index) => HAULER({ FleetID: 5 + index, FleetName: 'Convoy ' + (5 + index), ShipID: 1 + index, FleetSpeed: speed, MaxSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })) } })
+  const make = (speeds) => instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, origin: here, destination: there, reachOf: () => reach, fleetShips: speeds.map((speed, index) => HAULER({ FleetID: 5 + index, FleetName: 'Convoy ' + (5 + index), ShipID: 1 + index, FleetSpeed: speed, MaxSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })) } })
 
   ;[[10, 100000], [100000, 10]].forEach((speeds) => {
     const order = speeds.join(' then ')
@@ -2429,7 +2429,7 @@ checkFine('pages-saved-distance', 'Hauling and Transport state each figure with 
   const unload = { ActionName: 'Unload', MoveActionID: 63, Description: 'Unload', PopName: 'Venus', PopulationID: 8, ShuttleCapacity: 0, X: rocks[1].xcor, Y: rocks[1].ycor, ExitX: rocks[1].xcor, ExitY: rocks[1].ycor }
   const km = Math.hypot(rocks[0].xcor - rocks[1].xcor, rocks[0].ycor - rocks[1].ycor)
   const haul = { from: colony(7, 0), to: colony(8, 1), km, jumps: 0, tonnes: 1100, queue: 100, minerals: [], detour: null }
-  const vm = instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, fleets: [{ FleetID: 5, FleetName: 'Convoy 5', Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: SPEED_KM, FuelPerHour: 99 }], orders: [order(1), order(2, unload)], fleetShips: [HAULER({ FleetID: 5, FleetName: 'Convoy 5', MaxSpeed: SPEED_KM, FleetSpeed: SPEED_KM, UseMaximumSpeed: 0 })], formulaVersion: '3.3.x', plan: { hauls: [haul], unmet: [] }, freighters: [HAULER({ Ships: 2, ClassName: 'Fast', ShipClassID: 1, MaxSpeed: SPEED_KM })], shuttleTechnology: 1.5, mineralDeliveries: {} } })
+  const vm = instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, fleets: [{ FleetID: 5, FleetName: 'Convoy 5', Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: SPEED_KM, FuelPerHour: 99 }], orders: [order(1), order(2, unload)], fleetShips: [HAULER({ FleetID: 5, FleetName: 'Convoy 5', MaxSpeed: SPEED_KM, FleetSpeed: SPEED_KM, UseMaximumSpeed: 0 })], plan: { hauls: [haul], unmet: [] }, freighters: [HAULER({ Ships: 2, ClassName: 'Fast', ShipClassID: 1, MaxSpeed: SPEED_KM })], shuttleTechnology: 1.5, mineralDeliveries: {} } })
   const [planned] = vm.planRows
   const flownClass = planned.estimates.find((estimate) => estimate.flown)
   const [fleet] = vm.routeRows
@@ -2460,7 +2460,7 @@ checkFine('pages-saved-distance', 'Hauling and Transport state each figure with 
   const there = place(8, 1)
   const reach = { route: { km, jumps: 0, end: { kind: 'fly', at: there, previous: null, origin: { SystemID: 1, Xcor: here.Xcor, Ycor: here.Ycor }, legKm: km, via: null } }, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
   const ship = (extra) => HAULER({ MaxSpeed: SPEED_KM, FleetSpeed: SPEED_KM, EnginePower: SPEED_KM / 50, UndamagedEnginePower: SPEED_KM / 50, UseMaximumSpeed: 0, ...extra })
-  const run = instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin: here, destination: there, reachOf: () => reach, fleetShips: [ship()] } })
+  const run = instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts, handlingSupport: FULL_OFFICERS, origin: here, destination: there, reachOf: () => reach, fleetShips: [ship()] } })
   const [flownFleet] = run.fleetRuns
   const ends = { origin: modules.transport.colonyEndpoint(COLONY()), destination: modules.transport.colonyEndpoint(COLONY({ PopulationID: 8, ShuttleCapacity: 0 })) }
   const classRun = { ...run.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: [ship()] }, reach, ends), ...run.safeFields(reach) }
@@ -2513,7 +2513,7 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
     const there = place(8, 1)
     const reach = { route: { km: distance, jumps: 0, end: { kind: 'fly', at: there, previous: null, origin: { SystemID: 1, Xcor: here.Xcor, Ycor: here.Ycor }, legKm: distance, via: null } }, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
     const ship = speed === null ? null : HAULER({ MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0, ...(scenario.tank || {}) })
-    const vm = instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts: orbitsOf(rocks, scenario.bodyOf || { 7: 1, 8: 2 }), handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin: here, destination: there, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: ship ? [ship] : [] } })
+    const vm = instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts: orbitsOf(rocks, scenario.bodyOf || { 7: 1, 8: 2 }), handlingSupport: FULL_OFFICERS, origin: here, destination: there, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: ship ? [ship] : [] } })
     const classRows = ship ? [{ ...vm.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: [ship] }, reach, vm.endpoints), ...vm.safeFields(reach) }] : []
     const rows = [...classRows, ...vm.fleetRuns]
     const label = 'Transport, ' + scenario.name
@@ -2561,7 +2561,7 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
     const route = modules['jump-graph'].searchRoutes(LINKS, [{ SystemID: 1, Xcor: 10, Ycor: 5 }], { order: 'jumps', lagrangePoints: LAGRANGE }).toPlace(there)
     const reach = { route, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
 
-    return instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: UNSURE, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin: here, destination: there, reachOf: () => reach, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })] } })
+    return instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: UNSURE, handlingSupport: FULL_OFFICERS, origin: here, destination: there, reachOf: () => reach, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })] } })
   })()
 
   assert.ok(crossing.endpointPositions.records.some((record) => record.identity.family === 'lagrange-point'), 'the strip lists the Lagrange points the saved distance rests on')
@@ -2574,7 +2574,7 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
     const unload = { ActionName: 'Unload', MoveActionID: 63, Description: 'Unload', PopName: 'Venus', PopulationID: 8, ShuttleCapacity: 0, X: rocks[1].xcor, Y: rocks[1].ycor, ExitX: rocks[1].xcor, ExitY: rocks[1].ycor }
     const haul = { from: colony(7, 0), to: colony(8, 1), km: km(rocks), jumps: 0, tonnes: 1100, queue: 100, minerals: [], detour: null }
     const some = speed !== null
-    const data = { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts: orbitsOf(rocks, scenario.bodyOf || { 7: 1, 8: 2 }), handlingSupport: FULL_OFFICERS, fleets: some ? [{ FleetID: 5, FleetName: 'Convoy 5', Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: speed, FuelPerHour: 99 }] : [], orders: some ? [order(1), order(2, unload)] : [], fleetShips: some ? [HAULER({ FleetID: 5, FleetName: 'Convoy 5', MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })] : [], formulaVersion: '3.3.x', plan: { hauls: [haul], unmet: [] }, freighters: some ? [HAULER({ Ships: 2, ClassName: 'Class', ShipClassID: 1, MaxSpeed: speed, ...(scenario.tank || {}) })] : [], shuttleTechnology: 1.5, mineralDeliveries: {} }
+    const data = { loadErrors: loadErrorsOf(null), positionFacts: FACTS, orbitFacts: orbitsOf(rocks, scenario.bodyOf || { 7: 1, 8: 2 }), handlingSupport: FULL_OFFICERS, fleets: some ? [{ FleetID: 5, FleetName: 'Convoy 5', Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: speed, FuelPerHour: 99 }] : [], orders: some ? [order(1), order(2, unload)] : [], fleetShips: some ? [HAULER({ FleetID: 5, FleetName: 'Convoy 5', MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })] : [], plan: { hauls: [haul], unmet: [] }, freighters: some ? [HAULER({ Ships: 2, ClassName: 'Class', ShipClassID: 1, MaxSpeed: speed, ...(scenario.tank || {}) })] : [], shuttleTechnology: 1.5, mineralDeliveries: {} }
     const vm = instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data })
     const label = 'Hauling, ' + scenario.name
     const [planned] = vm.planRows
@@ -2592,7 +2592,7 @@ check('pages-position-matrix', 'Every displayed time, distance, caption and stri
 
         if (scenario.operational) {
           const { shipClass, trips } = estimate
-          const held = modules['haul-plan'].haulByClass(haul, shipClass, vm.shuttleTechnology, vm.formulaVersion)
+          const held = modules['haul-plan'].haulByClass(haul, shipClass, vm.shuttleTechnology)
           const tonnes = (trips - held.trips) * shipClass.CargoCapacity / 2
 
           figures.push(signed(trips - held.trips, (value) => vm.fixed(value, 2)), signed(tonnes, (value) => vm.tons(value)))
@@ -2699,7 +2699,7 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
 
     // Transport: the class row, the fleet row and the strip.
     const ship = HAULER({ MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })
-    const run = instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin: kind.origin, destination: kind.destination, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [ship] } })
+    const run = instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts, handlingSupport: FULL_OFFICERS, origin: kind.origin, destination: kind.destination, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [ship] } })
     const classRow = { ...run.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: [ship] }, reach, run.endpoints), ...run.safeFields(reach) }
 
     ;[classRow, ...run.fleetRuns].forEach((row) => {
@@ -2750,7 +2750,7 @@ checkFine('pages-endpoint-matrix', 'Every distance, time, caption and strip of R
       const order = (id, extra) => ({ FleetID: 5, OrderDelay: 0, ActionName: 'Load', Jumps: 0, MinDistance: 0, ExitSystemID: 1, SystemID: 1, DestinationType: 2, DestinationID: id, MoveActionID: 62, Description: 'Load', PopName: 'Mars', PopulationID: 7, ShuttleCapacity: 1, ServiceNames: 'Spaceport', X: rocks[0].xcor, Y: rocks[0].ycor, ExitX: rocks[0].xcor, ExitY: rocks[0].ycor, ...extra, MoveOrder: id })
       const unload = { ActionName: 'Unload', MoveActionID: 63, Description: 'Unload', PopName: 'Venus', PopulationID: 8, ShuttleCapacity: 0, X: rocks[1].xcor, Y: rocks[1].ycor, ExitX: rocks[1].xcor, ExitY: rocks[1].ycor }
       const haul = { from: colony(7, 0), to: colony(8, 1), km: Math.hypot(rocks[0].xcor - rocks[1].xcor, rocks[0].ycor - rocks[1].ycor), jumps: 0, tonnes: 1100, queue: 100, minerals: [], detour: null }
-      const data = { loadErrors: loadErrorsOf(null), positionFacts: factsOf(colonies, motion), orbitFacts: orbitsOf(rocks), handlingSupport: FULL_OFFICERS, fleets: [{ FleetID: 5, FleetName: 'Convoy 5', Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: speed, FuelPerHour: 99 }], orders: [order(1), order(2, unload)], fleetShips: [HAULER({ FleetID: 5, FleetName: 'Convoy 5', MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })], formulaVersion: '3.3.x', plan: { hauls: [haul], unmet: [] }, freighters: [HAULER({ Ships: 2, ClassName: 'Class', ShipClassID: 1, MaxSpeed: speed })], shuttleTechnology: 1.5, mineralDeliveries: {} }
+      const data = { loadErrors: loadErrorsOf(null), positionFacts: factsOf(colonies, motion), orbitFacts: orbitsOf(rocks), handlingSupport: FULL_OFFICERS, fleets: [{ FleetID: 5, FleetName: 'Convoy 5', Ships: 1, CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: speed, FuelPerHour: 99 }], orders: [order(1), order(2, unload)], fleetShips: [HAULER({ FleetID: 5, FleetName: 'Convoy 5', MaxSpeed: speed, FleetSpeed: speed, EnginePower: speed / 50, UndamagedEnginePower: speed / 50, UseMaximumSpeed: 0 })], plan: { hauls: [haul], unmet: [] }, freighters: [HAULER({ Ships: 2, ClassName: 'Class', ShipClassID: 1, MaxSpeed: speed })], shuttleTechnology: 1.5, mineralDeliveries: {} }
       const vm = instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data })
       const [planned] = vm.planRows
       const [fleet] = vm.routeRows
@@ -2778,7 +2778,7 @@ checkFine('pages-hauling', 'Hauling states a repeating route and a planned haul 
   const haul = (from, to) => ({ from: COLONY({ PopulationID: from, PopName: `Colony ${from}` }), to: COLONY({ PopulationID: to, PopName: `Colony ${to}`, Xcor: 3 * KM }), km: 3 * KM, jumps: 1, tonnes: 1100, queue: 100, minerals: [], detour: null })
   const hauls = [haul(7, 8), haul(7, 9)]
 
-  const make = (facts, extra = {}, database = null) => instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(facts ? null : undefined), positionFacts: facts, handlingSupport: FULL_OFFICERS, fleets: [fleet(5), fleet(6)], orders, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })], formulaVersion: '3.3.x', plan: { hauls, unmet: [] }, freighters: [HAULER({ Ships: 2 })], shuttleTechnology: 1.5, mineralDeliveries: {}, ...extra } })
+  const make = (facts, extra = {}, database = null) => instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(facts ? null : undefined), positionFacts: facts, handlingSupport: FULL_OFFICERS, fleets: [fleet(5), fleet(6)], orders, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })], plan: { hauls, unmet: [] }, freighters: [HAULER({ Ships: 2 })], shuttleTechnology: 1.5, mineralDeliveries: {}, ...extra } })
   const vm = make(UNSURE)
 
   // A route simulation is kept under the delay of its orders and a haul simulation under the path it flies: the same again is the one kept, a change of either is worked out afresh and equals what it is with nothing kept.
@@ -3227,7 +3227,7 @@ check('anchor-planted-saves', 'on a copy of each save of the line with objects p
       const run = (destination) => {
         const origin = placeOf('body', places[0].id, { Xcor: places[0].Xcor, Ycor: places[0].Ycor })
         const reach = { route: graph.searchRoutes([], [{ SystemID: point.SystemID, Xcor: origin.Xcor, Ycor: origin.Ycor }], { order: 'jumps' }).toPlace(destination), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
-        const vm = instantiate(transport, { $store: STORE, database: null, GameID: save.gameId, RaceID: save.raceId, data: { loadErrors: loadErrorsOf(null), positionFacts: read, orbitFacts: orbits, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin, destination, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })] } })
+        const vm = instantiate(transport, { $store: STORE, database: null, GameID: save.gameId, RaceID: save.raceId, data: { loadErrors: loadErrorsOf(null), positionFacts: read, orbitFacts: orbits, handlingSupport: FULL_OFFICERS, origin, destination, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })] } })
 
         return { vm, reach, simulated: vm.simulate(reach, speed, trip) }
       }
@@ -3244,7 +3244,7 @@ check('anchor-planted-saves', 'on a copy of each save of the line with objects p
       const order = (index, kind, destination) => ({ FleetID: 5, OrderDelay: 0, ActionName: 'Move', Jumps: 0, MinDistance: 0, X: destination.Xcor, Y: destination.Ycor, ExitX: destination.Xcor, ExitY: destination.Ycor, ExitSystemID: point.SystemID, SystemID: point.SystemID, DestinationType: kind.type, DestinationID: kind.id, MoveActionID: 2, Description: kind.name, PopName: null, PopulationID: 0, ShuttleCapacity: 0, ServiceNames: null, MoveOrder: index })
       const sailing = { Speed: 1000 }
       const handling = { stops: [{ seconds: 0 }, { seconds: 0 }] }
-      const cycleOf = (kind) => instantiate(hauling, { $store: STORE, database: null, GameID: save.gameId, RaceID: save.raceId, data: { loadErrors: loadErrorsOf(null), positionFacts: read, orbitFacts: orbits, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })], formulaVersion: '3.3.x', plan: { hauls: [], unmet: [] }, freighters: [HAULER({ Ships: 2 })], shuttleTechnology: 1.5, mineralDeliveries: {} } }).simulateRoute([order(1, kind, kind.at), order(2, { type: 2, id: places[0].id, name: 'body' }, places[0])], sailing, handling, {})
+      const cycleOf = (kind) => instantiate(hauling, { $store: STORE, database: null, GameID: save.gameId, RaceID: save.raceId, data: { loadErrors: loadErrorsOf(null), positionFacts: read, orbitFacts: orbits, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [HAULER({ FleetSpeed: 300, UseMaximumSpeed: 0 })], plan: { hauls: [], unmet: [] }, freighters: [HAULER({ Ships: 2 })], shuttleTechnology: 1.5, mineralDeliveries: {} } }).simulateRoute([order(1, kind, kind.at), order(2, { type: 2, id: places[0].id, name: 'body' }, places[0])], sailing, handling, {})
       const pointCycle = cycleOf({ type: 12, id: point.id, name: 'point', at })
 
       assert.ok(pointCycle && pointCycle.first.km.every(Number.isFinite), `${label}, Hauling: the route to the point is flown`)
@@ -3288,7 +3288,7 @@ check('anchor-waited-visitors', 'real Hauling cycles on both planted copies leav
         const length = 1800
         const clock = { ...read.clock, orbitalMotion: 1, orbitalMovementInSubPulse: mode }
         const positionFacts = { ...read, clock, waypoints: { ...read.waypoints, [fixed.id]: { orbit: 0, point: 0 } } }
-        const vm = instantiate(hauling, { $store: STORE, database, GameID: save.gameId, RaceID: save.raceId, data: { loadErrors: loadErrorsOf(null), positionFacts, orbitFacts: orbits, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [HAULER()], formulaVersion: '3.3.x', plan: { hauls: [], unmet: [] }, freighters: [HAULER()], shuttleTechnology: 1.5, mineralDeliveries: {} } })
+        const vm = instantiate(hauling, { $store: STORE, database, GameID: save.gameId, RaceID: save.raceId, data: { loadErrors: loadErrorsOf(null), positionFacts, orbitFacts: orbits, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [HAULER()], plan: { hauls: [], unmet: [] }, freighters: [HAULER()], shuttleTechnology: 1.5, mineralDeliveries: {} } })
 
         // The harness reevaluates computed getters on every read; retain the same position-read identity that Vue caches until its inputs change.
         const positionRead = vm.positionRead
@@ -3348,7 +3348,7 @@ check('anchor-pages', 'each page asks for the orbit of what a Lagrange point may
   // Transport
   const transport = await w.transport()
   const place = (kind, id) => ({ kind, key: `${kind}:${id}`, name: `${kind} ${id}`, colony: COLONY(), SystemID: 1, Xcor: 10, Ycor: 5 })
-  const viewOf = (origin, destination) => instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, handlingSupport: FULL_OFFICERS, formulaVersion: '3.3.x', origin, destination, reachOf: () => ({ route: null }), fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [HAULER()] } })
+  const viewOf = (origin, destination) => instantiate(transport, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, handlingSupport: FULL_OFFICERS, origin, destination, reachOf: () => ({ route: null }), fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: [HAULER()] } })
 
   ;['fleet', 'waypoint', 'wreck', 'lifepod'].forEach((kind) => {
     assert.deepEqual(viewOf(place('colony', 7), place(kind, 13)).orbitEndpoints.map((one) => one.family).sort(), ['colony', kind].sort(), `Transport asks for the orbit of a ${kind} destination`)
@@ -3358,7 +3358,7 @@ check('anchor-pages', 'each page asks for the orbit of what a Lagrange point may
   // Hauling
   const hauling = await w.hauling()
   const order = (type, id, extra = {}) => ({ FleetID: 5, OrderDelay: 0, ActionName: 'Move', Jumps: 0, MinDistance: 0, X: 1, Y: 1, ExitX: 1, ExitY: 1, ExitSystemID: 1, SystemID: 1, DestinationType: type, DestinationID: id, MoveActionID: 2, Description: `order ${type}`, PopName: null, PopulationID: 0, ShuttleCapacity: 0, ServiceNames: null, MoveOrder: id, ...extra })
-  const hauler = instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, handlingSupport: FULL_OFFICERS, fleets: [], orders: [order(5, 38), order(8, 61), order(7, 62), order(10, 13), order(6, 9)], fleetShips: [HAULER()], formulaVersion: '3.3.x', plan: { hauls: [], unmet: [] }, freighters: [HAULER()], shuttleTechnology: 1.5, mineralDeliveries: {} } })
+  const hauler = instantiate(hauling, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: FACTS, handlingSupport: FULL_OFFICERS, fleets: [], orders: [order(5, 38), order(8, 61), order(7, 62), order(10, 13), order(6, 9)], fleetShips: [HAULER()], plan: { hauls: [], unmet: [] }, freighters: [HAULER()], shuttleTechnology: 1.5, mineralDeliveries: {} } })
 
   assert.deepEqual([...new Set(hauler.orbitEndpoints.map((one) => one.key))].sort(), ['fleet:13', 'lifepod:62', 'waypoint:38', 'wreck:61'], 'Hauling asks for the orbit of an order\'s destination that a point may carry, and not of a contact')
 })
@@ -3549,7 +3549,7 @@ const FAULTS = [
   ['Route Finder leaves the positions out of a travel result', 'routesPage', 'travelTime(distanceResult(km, undefined, positions), this.speedResult)', 'travelTime(distanceResult(km), this.speedResult)', ['pages-routes']],
   ['Route Finder does not show the strip', 'routesPage', / (?:@retry|v-on:retry)="retryPosition"/, () => '', ['strip-bound']],
   ['Transport leaves a class\'s time as it was', 'transportPage', 'provenance: withPositions(tripResult(trip), positions)', 'provenance: tripResult(trip)', ['pages-transport']],
-  ['Transport leaves a fleet\'s time as it was', 'transportPage', 'provenance: withPositions(fleetTripResult(trip, profile), positions)', 'provenance: fleetTripResult(trip, profile)', ['pages-transport']],
+  ['Transport leaves a fleet\'s time as it was', 'transportPage', 'provenance: withPositions(fleetTripResult(trip), positions)', 'provenance: fleetTripResult(trip)', ['pages-transport']],
   ['Transport leaves a run\'s distance as it was', 'transportPage', 'return withPositions(this.avoid.active ? pathResult(reach.route, this.avoid) : distanceResult(reach.route.km), positions)', 'return this.avoid.active ? pathResult(reach.route, this.avoid) : distanceResult(reach.route.km)', ['pages-transport']],
   ['Transport states a class\'s distance only with an avoid setting', 'transportPage', 'if (!this.avoid.active && !positions.caveat) {', 'if (!this.avoid.active) {', ['pages-transport']],
   ['Transport leaves out the Lagrange points of the route', 'transportPage', ', ...viaEndpoints(reach.route)]', ']', ['pages-transport']],
@@ -3583,7 +3583,7 @@ const FAULTS = [
   ['Transport states a yearly figure in days', 'transportPage', '\'transport.freightPerYear\', tonsYear, \'t/yr\'', '\'transport.freightPerYear\', tonsYear, \'days\'', ['pages-transport']],
   ...[['rows', 'class'], ['fleetRuns', 'fleet']].flatMap(([items, table]) => ['trips', 'tonsYear', 'colonistsYear', 'fuel', 'fuelShare'].map((field) => [`Transport marks a ${table} table's ${field} with the rule alone`, 'transportPage', new RegExp(`(:items="${items}"[^]*?)<provenance-mark :result="item\\.results\\.${field}" />`), (m) => `${m[1]}<provenance-mark rule="transport.fleetTrip" />`, ['pages-transport']])),
   ['Transport states a class\'s figures without the positions', 'transportPage', 'results: [run.provenance], value, units })\n        const results = { trips: figure(\'transport.freightPerYear\'', 'results: [tripResult(trip)], value, units })\n        const results = { trips: figure(\'transport.freightPerYear\'', ['pages-transport']],
-  ['Transport states a fleet\'s figures without the positions', 'transportPage', 'results: [run.provenance], value, units })\n        const results = { trips: figure(\'transport.fleetTrip\'', 'results: [fleetTripResult(trip, profile)], value, units })\n        const results = { trips: figure(\'transport.fleetTrip\'', ['pages-transport']],
+  ['Transport states a fleet\'s figures without the positions', 'transportPage', 'results: [run.provenance], value, units })\n        const results = { trips: figure(\'transport.fleetTrip\'', 'results: [fleetTripResult(trip)], value, units })\n        const results = { trips: figure(\'transport.fleetTrip\'', ['pages-transport']],
   ['Transport rules a fleet\'s fuel as its trip', 'transportPage', 'figure(\'transport.fleetBurn\', trip.fuelPerTrip, \'L\')', 'figure(\'transport.fleetTrip\', trip.fuelPerTrip, \'L\')', ['pages-transport']],
   ['Transport rules a fleet\'s share of a tank as its trip', 'transportPage', 'figure(\'transport.fleetBurn\', trip.fuelShare * 100, \'%\')', 'figure(\'transport.fleetTrip\', trip.fuelShare * 100, \'%\')', ['pages-transport']],
   ['Transport rules a class\'s fuel as its freight', 'transportPage', 'figure(\'transport.fuelPerTrip\', trip.fuelPerShip * count, \'L\')', 'figure(\'transport.freightPerYear\', trip.fuelPerShip * count, \'L\')', ['pages-transport']],

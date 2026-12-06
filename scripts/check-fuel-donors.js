@@ -217,7 +217,7 @@ const reportChecks = {
   id: 'report',
   name: 'the tanker totals are the fuel aboard of the counted tankers even when no surplus exists, and the ships that cannot serve are listed and not dropped',
   run: ({ mod }) => {
-    const report = mod.tankerReport(REPORT_SHIPS, { version: '3.3.x' })
+    const report = mod.tankerReport(REPORT_SHIPS)
     const counted = report.rows.filter((row) => row.counted).map((row) => row.ShipID)
     const listed = report.rows.filter((row) => row.listed).map((row) => row.ShipID)
 
@@ -386,10 +386,9 @@ const loadedFrom = async (mod, options) => {
 // The reconciliation of scripts/check-harvesters.js (`checkFuelService`, the one run over the saves, with the independent reading of scripts/lib/fuel-service-oracle.js) over a constructed save, with the module under test as the page's own: its report of mismatches, and the independent reading itself.
 const reconciledFrom = async (mod, options) => {
   const raw = await constructedSave(options)
-  const { capabilities } = await loadUtilities(['capabilities'])
 
   try {
-    const report = await through('checkFuelService', () => checkFuelService(raw, { race: { GameID: 1, RaceID: 1 }, ships: [], formulaVersion: capabilities.STATED_FORMULA_VERSION }, { fuelDonors: mod }))
+    const report = await through('checkFuelService', () => checkFuelService(raw, { race: { GameID: 1, RaceID: 1 }, ships: [] }, { fuelDonors: mod }))
 
     return { report, truth: await fuelServiceTruth((sql) => all(raw, sql), { GameID: 1, RaceID: 1 }) }
   } finally {
@@ -473,10 +472,10 @@ const PURE_FAULTS = [
   { name: 'a reserve that is not read is taken for none set in the donor result', change: swap('const unread = reserveRead === false', 'const unread = false'), fails: ['report'] },
   { name: 'the surplus above the floors is worked out while the reserve is not read', change: swap('gameAvailable === null || unread ? null : Math.max(0, Math.floor(stored)', 'gameAvailable === null ? null : Math.max(0, Math.floor(stored)'), fails: ['report'] },
   { name: 'the eligible total is summed whether or not the reserve is read', change: swap('known.length && reserveRead !== false ?', 'known.length ?'), fails: ['report'] },
-  { name: 'the tanker report does not hand on whether the reserve is read', change: swap('reserveOf(ship), reserveRead, version', 'reserveOf(ship), version'), fails: ['report'] },
+  { name: 'the tanker report does not hand on whether the reserve is read', change: swap('reserveOf(ship), reserveRead', 'reserveOf(ship)'), fails: ['report'] },
   { name: 'the surplus of a ship that may serve is worded as 0 litres while the reserve is not read', change: swap('donor.eligibleSurplus === null ? NOT_READ_TEXT : litres(donor.eligibleSurplus)', 'litres(donor.eligibleSurplus === null ? 0 : donor.eligibleSurplus)'), fails: ['report'] },
   { name: 'the sort value of the surplus is the fuel aboard', change: swap('eligibleSurplus: donor.eligibleSurplus, role', 'eligibleSurplus: ship.Fuel, role'), fails: ['report'] },
-  { name: 'the reserve of a ship is not given to the donor result', change: swap('fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead, version })', 'fuelDonor(ship, { reserveRead, version })'), fails: ['report'] },
+  { name: 'the reserve of a ship is not given to the donor result', change: swap('fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead })', 'fuelDonor(ship, { reserveRead })'), fails: ['report'] },
   { name: 'the surplus above the floors leaves out the reserve', change: swap('Math.max(minimum, reserve === null ? 0 : reserve)', 'minimum'), fails: ['figures', 'report'] },
 ]
 /* eslint-enable no-template-curly-in-string */
@@ -1158,7 +1157,7 @@ const CHECKS = [
 /* eslint-disable no-template-curly-in-string */
 const PAGE = PAGE_FILE
 const FIGURES = FIGURES_FILE
-const REPORT_CALL = 'return tankerReport(this.fuelDonors, { version: this.formulaVersion, reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready), reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount })'
+const REPORT_CALL = 'return tankerReport(this.fuelDonors, { reserveRead: Boolean(this.fuelReserves && this.fuelReserves.ready), reserveOf: (ship) => (this.reserveByShip.get(ship.ShipID) || { amount: null }).amount })'
 
 // A planted fault or a rewrite changes one file of the page: `file` and `change` (the text of the file to the text served in its place).
 const PAGE_FAULTS = [

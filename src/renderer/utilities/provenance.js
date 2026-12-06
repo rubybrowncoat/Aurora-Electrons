@@ -318,9 +318,6 @@ export const failureWords = (error) => {
   return raw
 }
 
-// The assumption of a figure whose rule cannot be matched to the save: a save normally states the game rules it was played under, but a damaged one can lack the columns that tell.
-export const UNVERIFIED_SAVE = 'The save does not state which game rules it was played under, so the rule is not checked against the save'
-
 // One entry of an assumption list or a list of missing inputs as runs: from its registered text when the list lends it a label, otherwise as literal text.
 const entryRuns = (text, lent) => {
   const source = lent && lent.get(text)

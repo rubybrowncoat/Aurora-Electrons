@@ -1,4 +1,3 @@
-import { STATED_FORMULA_VERSION } from './capabilities'
 import { loadLagrangePoints } from './colonization-data'
 import { fleetProfile, loadFleetShips } from './fleet-profile'
 import { loadJumpPoints } from './jump-graph'
@@ -11,7 +10,7 @@ import { colonyEligible, endurance, groupBy, mobileEligible, serviceRoute, surve
 const rows = async (database, sql, scope) => (await database.query(sql, { replacements: scope }))[0]
 const inputNames = ['ship stocks and clocks', 'contacts', 'shipyard tasks', 'sailing profile', 'fleet position and route settings']
 
-export const loadSurveyContext = async (database, scope, policy, queueLength, version) => {
+export const loadSurveyContext = async (database, scope, policy, queueLength) => {
   const { FleetID } = scope
   const reads = await Promise.allSettled([
     loadOrderShips(database, scope),
@@ -23,7 +22,7 @@ export const loadSurveyContext = async (database, scope, policy, queueLength, ve
   const [ships, contacts, yards, hulls, fleets] = reads.map((r) => r.status === 'fulfilled' ? r.value : null)
   const missing = inputNames.filter((_, i) => reads[i].status === 'rejected')
   const fleet = fleets?.[0]
-  const profile = hulls ? fleetProfile(hulls, null, { basis: 'saved', version }) : null
+  const profile = hulls ? fleetProfile(hulls, null, { basis: 'saved' }) : null
   const decoded = decodeOrderPolicy(policy, FleetID, { ships, contacts, yards, profile, queueLength })
   if (decoded.shape !== 'rules') { return { decoded, missing } }
   return { decoded, fleet, ships, profile, hulls, missing, decision: surveyDecision(decoded) }
@@ -48,12 +47,11 @@ const loadDrives = (database, scope) => rows(database, 'select FCT_Ship.ShipID, 
 // The general protection read sums ships with a class. A ship whose class is missing cannot count as zero protection or be ruled out as a mobile source.
 const unreadClasses = async (database, scope) => new Set((await rows(database, 'select distinct FCT_Fleet.SystemID from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID and FCT_ShipClass.GameID = FCT_Ship.GameID where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and (FCT_Ship.GameID <> FCT_Fleet.GameID or FCT_Ship.RaceID <> FCT_Fleet.RaceID or FCT_ShipClass.ShipClassID is null)', scope)).map((r) => r.SystemID))
 
-export const loadSurveyReturn = async (database, scope, context, version) => {
+export const loadSurveyReturn = async (database, scope, context) => {
   const { decision, fleet, hulls, profile, ships } = context
   if (!decision?.action) { return null }
   const action = decision.action.ConditionalOrderID
   if (![33, 41, 43, 51, 53, 55, 56].includes(action)) { return { status: 'review', reason: 'The winning rule does not select a supported servicing site.' } }
-  if (version !== STATED_FORMULA_VERSION) { return { status: 'review', reason: 'The save’s formula version is not supported for this estimate.' } }
   if (!fleet) { return { status: 'review', reason: 'The fleet’s position and route settings are unknown.' } }
   if (!hulls || hulls.length !== ships.length) { return { status: 'review', reason: 'A ship or class is missing from the sailing profile.' } }
   const mobile = action === 55 || action === 56

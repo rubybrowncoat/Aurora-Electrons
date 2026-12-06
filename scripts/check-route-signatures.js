@@ -2707,19 +2707,8 @@ const runBenignTogether = async () => {
   check('benign rewrites together: no check fails', failed.length === 0, detail(failed))
 }
 
-// The checks that need the freight figures the Hauling table draws for a fleet. The figures rest on the loading strength rule (utilities/transport.js), and while that rule does not hold for the version of the save a fleet has no figure to compare: those checks, and the planted faults that only they judge, are printed as needs tier b (owner AE-302-08) and run again once the rule holds.
-const FIGURE_CHECKS = new Set(['screen-filter', 'screen-capacity', 'screen-state', 'desire-created', 'desire-coverage', 'desire-delivered', 'desire-delivered-unit', 'desire-gap', 'desire-gap-unit', 'desire-refreshed'])
-const FIGURES_NOTE = 'needs tier b: the fleets have no freight figure in the table until the loading strength rule holds for the version of the save (owner AE-302-08)'
-
-const figuresHold = async () => {
-  const { provenance } = await loadUtilities(['provenance', 'transport'], { stubs: STUBS })
-
-  return provenance.ruleSupports('transport.handlingStrength', '3.3.x') === true
-}
-
 // The page server, the browser and the world the page variants of a worker share, started by `prepare`.
-const PAGE = { world: null, labels: null, sources: null, server: null, chrome: null, figures: false }
-const neededOf = (fails) => fails.filter((id) => PAGE.figures || !FIGURE_CHECKS.has(id))
+const PAGE = { world: null, labels: null, sources: null, server: null, chrome: null }
 
 const startPage = async () => {
   const { startPageServer } = require('./lib/page-server')
@@ -2727,7 +2716,6 @@ const startPage = async () => {
   PAGE.world = constructedWorld()
   PAGE.sources = sourcesOf()
   PAGE.labels = await wordsOf(PAGE.sources.signatures)
-  PAGE.figures = await figuresHold()
   PAGE.server = await startPageServer({ save: PAGE.world.file })
   PAGE.chrome = await require('playwright').chromium.launch()
 
@@ -2789,18 +2777,12 @@ const pageSeen = async (reads, given, what) => {
   }
 }
 
-const pageChecksOf = (reads) => (reads === 'desires' ? desireChecks : reads === 'refresh' ? refreshChecks : browserChecks).filter((item) => PAGE.figures || !FIGURE_CHECKS.has(item.id))
+const pageChecksOf = (reads) => (reads === 'desires' ? desireChecks : reads === 'refresh' ? refreshChecks : browserChecks)
 
 const judgePage = (reads, seen) => runChecks(pageChecksOf(reads), { seen: seen.value, world: PAGE.world, labels: PAGE.labels })
 
 const runPage = async (reads) => {
   const seen = await pageSeen(reads, PAGE.sources, 'the sources as they are')
-  const waiting = (reads === 'desires' ? desireChecks : reads === 'refresh' ? refreshChecks : browserChecks).filter((item) => !PAGE.figures && FIGURE_CHECKS.has(item.id)).map((item) => item.id)
-
-  if (waiting.length) {
-    console.log(`SKIP  ${waiting.join(', ')}: ${FIGURES_NOTE}`)
-  }
-
   for (const result of await judgePage(reads, seen)) {
     check(`${result.id}: ${result.name}`, result.ok, `${result.kind}: ${result.detail}`)
   }
@@ -2812,13 +2794,7 @@ const pageLabel = (key) => path.basename(FILES[key])
 
 const runPageFault = async (index) => {
   const mutation = BROWSER_MUTATIONS[index]
-  const fails = neededOf(mutation.fails)
-
-  if (!fails.length) {
-    console.log(`SKIP  planted fault of the page: ${mutation.name}: only checks that need the freight figures judge it: ${FIGURES_NOTE}`)
-
-    return
-  }
+  const fails = mutation.fails
 
   const reads = readsOfFault(mutation)
   const failed = failedOf(await judgePage(reads, await pageSeen(reads, planted(PAGE.sources, mutation), `the fault "${mutation.name}"`)))
@@ -2827,20 +2803,12 @@ const runPageFault = async (index) => {
   check(`mutation caught: ${mutation.name}: credited by ${credited.map((result) => result.id).join(', ') || 'nothing'}`, caughtBy(failed, fails, { name: mutation.name }), failed.map((result) => `${result.id}: ${result.kind}: ${String(result.detail).split('\n')[0]}`).join('; '))
 }
 
-// The faults of a group planted together in the sources, the page opened once over them, and each member credited by its own checks alone (`judgedGroup`): a check no member names that fails stops the run as a defect of the harness in the group. `--solo` hands one member. A member that only checks needing the freight figures judge is left out of the group and printed as needs tier b.
-const runPageGroup = async (group, handed) => {
-  const members = handed.filter((member) => neededOf(member.fails).length)
-
-  handed.filter((member) => !members.includes(member)).forEach((member) => console.log(`SKIP  planted fault of the page: ${member.name}: only checks that need the freight figures judge it: ${FIGURES_NOTE}`))
-
-  if (!members.length) {
-    return
-  }
-
+// The faults of a group planted together in the sources, the page opened once over them, and each member credited by its own checks alone (`judgedGroup`): a check no member names that fails stops the run as a defect of the harness in the group. `--solo` hands one member.
+const runPageGroup = async (group, members) => {
   const reads = readsOfFault(members[0])
   const results = await judgePage(reads, await pageSeen(reads, plantedGroup(PAGE.sources, members, pageLabel), members.length === 1 ? `the fault "${members[0].name}"` : `the faults of the group ${group}`))
 
-  for (const { member, caught, failed } of judgedGroup(results, members.map((entry) => ({ ...entry, fails: neededOf(entry.fails) })), { what: `the faults of the group ${group}`, alone: members.length === 1 })) {
+  for (const { member, caught, failed } of judgedGroup(results, members, { what: `the faults of the group ${group}`, alone: members.length === 1 })) {
     const credited = failed.filter((result) => result.kind === 'assertion')
 
     check(`mutation caught: ${member.name}: credited by ${credited.map((result) => result.id).join(', ') || 'nothing'}`, caught, `expected a value of ${member.fails.join(', ')}; ${failed.length ? detail(failed) : 'every check it names held'}`)

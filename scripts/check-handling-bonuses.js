@@ -62,7 +62,6 @@ const memo = (make) => {
 }
 
 // ---- Fixtures ------------------------------------------------------------------------------------------------------
-const VERSION = '3.3.x'
 // The race's cargo shuttle technology (the load modifier): every strength below is worked from it by hand.
 const TECH = 1.5
 const IDS = { GameID: 1, RaceID: 2 }
@@ -195,7 +194,7 @@ const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 check('ship-term', 'the officers\' bonuses multiply the base strength (the ship\'s own term and the colony\'s addition) and the ship\'s own term and the colony\'s addition stay what the bays and the race\'s technology give', async (w) => {
   const { transport } = await w.modules()
-  const at = (sup, shipExtra = {}, row = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, VERSION, sup)
+  const at = (sup, shipExtra = {}, row = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, sup)
   const bare = at(support())
 
   near(bare.own, 2)
@@ -256,7 +255,7 @@ check('ship-term', 'the officers\' bonuses multiply the base strength (the ship\
 
 check('additive', 'what a spaceport or cargo shuttle station adds is the race\'s technology once, however many stations, and it joins the base the officers multiply', async (w) => {
   const { transport } = await w.modules()
-  const at = (sup, row = {}, shipExtra = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, VERSION, sup)
+  const at = (sup, row = {}, shipExtra = {}) => transport.handlingBreakdown(ship(shipExtra), transport.colonyEndpoint(colony(row)), TECH, sup)
 
   for (const sup of [support(), FULL(), null]) {
     for (const stations of [1, 2, 7]) {
@@ -282,7 +281,7 @@ check('additive', 'what a spaceport or cargo shuttle station adds is the race\'s
 check('crew', 'a crew deficit applies once, an over-crewed ship is no faster and a ship with no crew aboard cannot load', async (w) => {
   const { transport } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
-  const run = (extra) => transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(extra)], TECH, 1, { version: VERSION, support: FULL() })
+  const run = (extra) => transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(extra)], TECH, 1, { support: FULL() })
   const full = run({})
   const strength = (2 * TECH + TECH) * FULL_PRODUCT
 
@@ -313,7 +312,7 @@ check('crew', 'a crew deficit applies once, an over-crewed ship is no faster and
   assert.equal(unread.eligibility.status, 'unsupported')
 
   // The same deficit in a group of ships: the slowest sets the stop and a full crew beside it changes nothing.
-  const group = transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(), ship({ CurrentCrew: 50 })], TECH, 1, { version: VERSION, support: FULL() })
+  const group = transport.stopHandling({ MoveActionID: 62, endpoint }, [ship(), ship({ CurrentCrew: 50 })], TECH, 1, { support: FULL() })
 
   near(group.seconds, full.seconds * 2)
 })
@@ -323,7 +322,7 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
   const origin = transport.colonyEndpoint(colony())
   const destination = transport.colonyEndpoint(colony({ PopName: 'Venus', PopulationID: 8, SystemID: 4, ShuttleCapacity: 0 }))
   const sup = support({ commanders: { 1: 1.2 }, governors: { 7: 1.1, 8: 1.3 }, sectors: { 3: 1.4, 4: 2 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3, 4]) } })
-  const direct = (kind, where) => transport.stopHandling({ MoveActionID: kind, endpoint: where }, [ship()], TECH, 1, { version: VERSION, support: sup })
+  const direct = (kind, where) => transport.stopHandling({ MoveActionID: kind, endpoint: where }, [ship()], TECH, 1, { support: sup })
   const loading = direct(62, origin)
   const unloading = direct(63, destination)
 
@@ -332,19 +331,19 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
 
   const orders = [{ MoveActionID: 62, endpoint: origin, label: 'Mars' }, { MoveActionID: 63, endpoint: destination, label: 'Venus' }]
   const fleet = { FleetName: 'Cycle', CargoCapacity: 1000, ColonistCapacity: 200, ShuttleTechnology: TECH }
-  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { version: VERSION, support: sup })
+  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { support: sup })
 
   assert.deepEqual(cycle.stops.map((stop) => terms(stop.breakdown)), [terms(loading.breakdown), terms(unloading.breakdown)], 'the cycle')
   near(cycle.seconds, loading.seconds + unloading.seconds)
 
-  const trip = transport.roundTrip([ship()], 1e6, { origin, destination }, TECH, { colonists: true, version: VERSION, support: sup })
+  const trip = transport.roundTrip([ship()], 1e6, { origin, destination }, TECH, { colonists: true, support: sup })
   const cargo = trip.stops.filter((stop) => stop.kind === 'cargo')
 
   assert.deepEqual(cargo.map((stop) => terms(stop.breakdown)), [terms(loading.breakdown), terms(unloading.breakdown)], 'the round trip')
   assert.ok(trip.stops.some((stop) => stop.kind === 'colonists'))
   assert.deepEqual(trip.stops.filter((stop) => stop.kind === 'colonists').map((stop) => terms(stop.breakdown).factors), [terms(loading.breakdown).factors, terms(unloading.breakdown).factors].slice(0, 1).concat(trip.stops.filter((stop) => stop.kind === 'colonists').slice(1).map(() => terms(unloading.breakdown).factors)), 'the colonist stops carry the same factors as the cargo stops at the same end')
 
-  const classPlan = plan.haulByClass({ tonnes: 1000, km: 1e6, from: colony(), to: colony({ PopName: 'Venus', PopulationID: 8, SystemID: 4 }) }, { ShipClassID: 1, ClassName: 'Freighter', CargoCapacity: 1000, ColonistCapacity: 0, MaxSpeed: 1000, Size: 20, ShuttleStrength: 2, ClassCrew: 10, EnginePower: 10, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 1 }, TECH, VERSION)
+  const classPlan = plan.haulByClass({ tonnes: 1000, km: 1e6, from: colony(), to: colony({ PopName: 'Venus', PopulationID: 8, SystemID: 4 }) }, { ShipClassID: 1, ClassName: 'Freighter', CargoCapacity: 1000, ColonistCapacity: 0, MaxSpeed: 1000, Size: 20, ShuttleStrength: 2, ClassCrew: 10, EnginePower: 10, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 1 }, TECH)
 
   assert.equal(classPlan.status, 'ok')
 
@@ -354,7 +353,7 @@ check('shared', 'Transport, Hauling and the class plans give a ship the same bre
     assert.equal(stop.breakdown.estimate, false, 'a class plan is not an estimate for want of officers')
   }
 
-  const plain = transport.stopHandling({ MoveActionID: 62, endpoint: origin }, [ship({ ShipID: 99 })], TECH, 1, { version: VERSION, support: support() })
+  const plain = transport.stopHandling({ MoveActionID: 62, endpoint: origin }, [ship({ ShipID: 99 })], TECH, 1, { support: support() })
 
   assert.deepEqual(terms(classPlan.stops[0].breakdown).factors, terms(plain.breakdown).factors, 'a class plan counts as a save with no officer bonus')
 })
@@ -363,7 +362,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   const { transport, hauling } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const partial = PARTIAL()
-  const stop = (sup, ships = [ship()]) => transport.stopHandling({ MoveActionID: 62, endpoint }, ships, TECH, 1, { version: VERSION, support: sup })
+  const stop = (sup, ships = [ship()]) => transport.stopHandling({ MoveActionID: 62, endpoint }, ships, TECH, 1, { support: sup })
   const found = stop(partial)
 
   assert.equal(found.estimate, true)
@@ -388,7 +387,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(mixed.known, [])
 
   // The round trip and the cycle use the same officer classifications.
-  const trip = transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, version: VERSION, support: partial })
+  const trip = transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, support: partial })
 
   assert.equal(trip.estimate, true)
   assert.deepEqual(trip.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
@@ -396,7 +395,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
 
   const orders = [{ MoveActionID: 62, endpoint, label: 'Mars' }, { MoveActionID: 63, endpoint, label: 'Mars' }]
   const fleet = { FleetName: 'Cycle', CargoCapacity: 1000, ColonistCapacity: 0, ShuttleTechnology: TECH }
-  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { version: VERSION, support: partial })
+  const cycle = hauling.cycleHandling(orders, hauling.cycleCargo(orders, fleet), fleet, [ship()], { support: partial })
 
   assert.equal(cycle.estimate, true)
   assert.deepEqual(cycle.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
@@ -541,7 +540,7 @@ check('sector-assignment', 'a system whose sector is not recorded makes the sect
   for (const [label, rows, expected, state] of cases) {
     const database = sqliteOf({ rows })
     const read = await loader.loadHandlingSupport(database, IDS)
-    const found = transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, read)
+    const found = transport.handlingBreakdown(ship(), endpoint, TECH, read)
 
     database.close()
     assert.deepEqual(read.sectors, expected, `${label}: what is read`)
@@ -556,7 +555,7 @@ check('sector-assignment', 'a system whose sector is not recorded makes the sect
 
     database.close()
 
-    return transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, read)
+    return transport.handlingBreakdown(ship(), endpoint, TECH, read)
   }))
 
   near(lost.strength, none.strength, 'an unknown sector counts as 1, as no sector does')
@@ -587,7 +586,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
 
   for (const [label, rows, state] of cases) {
     const read = await adminOf(rows)()
-    const found = transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, read)
+    const found = transport.handlingBreakdown(ship(), endpoint, TECH, read)
 
     assert.equal(states(found.factors).admin, state, `${label}: the factor`)
     assert.equal(found.estimate, state === 'unknown', `${label}: the estimate`)
@@ -655,7 +654,7 @@ check('captain-rank', 'a ship commander of a directly attached fleet whose rank 
 
   for (const [label, change, state] of cases) {
     const found = await read(change)
-    const breakdown = transport.handlingBreakdown(ship(), endpoint, TECH, VERSION, found)
+    const breakdown = transport.handlingBreakdown(ship(), endpoint, TECH, found)
 
     assert.equal(states(breakdown.factors).admin, state, `${label}: the factor`)
     assert.equal(breakdown.estimate, state === 'unknown', `${label}: the estimate`)
@@ -759,7 +758,7 @@ check('race-switch', 'the officers\' read starts again when the race the page sh
 
 check('rows', 'the breakdown rows carry each term of the strength, a cell that tells a bonus from none and from unknown, and a provenance result for every figure that names what it read', async (w) => {
   const { transport } = await w.modules()
-  const stop = (sup, row = {}) => transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: 50 })], TECH, 1, { version: VERSION, support: sup })
+  const stop = (sup, row = {}) => transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: 50 })], TECH, 1, { support: sup })
   const rowsOf = (sup, row) => transport.handlingRows([{ key: 'a', label: 'Loading', breakdown: stop(sup, row).breakdown }, { key: 'b', label: 'Nothing moves', breakdown: null }])
   const rows = rowsOf(support({ commanders: { 1: 1.2 }, governors: { 7: null } }))
 
@@ -853,10 +852,10 @@ const CYCLE = { FleetID: 5, FleetName: 'Cycle', CargoCapacity: 1000, ColonistCap
 const REACH = { route: { km: 1e6, jumps: 0 }, open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
 
 // A Hauling page instance: one fleet that repeats a cycle from colony 7 to colony 8, with the officers read in `state`.
-const haulingVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), fleets: [CYCLE], orders: ORDERS, fleetShips: [ship()], formulaVersion: VERSION, ...data } })
+const haulingVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), fleets: [CYCLE], orders: ORDERS, fleetShips: [ship()], ...data } })
 
 // A Transport page instance: a run from colony 7 to a colony site, with the fleet's ship, the officers read in `state`.
-const transportVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), formulaVersion: VERSION, origin: { kind: 'colony', name: 'Mars', colony: colony() }, destination: { kind: 'system', name: 'Site', SystemID: 3 }, reachOf: () => REACH, fleetShips: [ship()], ...data } })
+const transportVmOf = (page) => (state, data = {}) => instantiate(page, { $store: STORE, database: recorder(), GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(state), handlingSupport: FULL(), origin: { kind: 'colony', name: 'Mars', colony: colony() }, destination: { kind: 'system', name: 'Site', SystemID: 3 }, reachOf: () => REACH, fleetShips: [ship()], ...data } })
 
 check('pages', 'the Hauling and Transport pages hand the officers they read to the shared handling maths (the class runs and the fleets sailing together each), hold off no panel for them and track the read under the key the page labels it with', async (w) => {
   const hauling = await w.hauling()
@@ -1048,7 +1047,7 @@ check('template', 'every breakdown host of both pages is bound to the rows of it
   ]
 
   for (const [label, sup, row, crew] of cases) {
-    const stop = transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: crew })], TECH, 1, { version: VERSION, support: sup })
+    const stop = transport.stopHandling({ MoveActionID: 62, endpoint: transport.colonyEndpoint(colony(row)) }, [ship({ CurrentCrew: crew })], TECH, 1, { support: sup })
     const rows = transport.handlingRows([{ key: 'a', label: 'Loading', breakdown: stop.breakdown }])
     const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { rows } })
     const scopeOf = (extra) => Object.assign(Object.create(vm), extra)
@@ -1197,8 +1196,8 @@ const FAULTS = [
   swap('a missing row counts as unknown', 'bonuses', '} else if (!has(map, id)) {', '} else if (false) {', ['absent-vs-null', 'ship-term']),
   edit('officers not read count as no bonus', 'bonuses', /(return OFFICER_KEYS\.map\(\(key\) => )unknown(\(key, [^\n]*\)\)\n\s*\}\n\n\s*const colony = )/, (m) => `${m[1]}none${m[2]}`, ['absent-vs-null', 'pages']),
   swap('a class plan reads officers', 'plan', 'support: CLASS_ONLY', 'support: null', ['shared']),
-  swap('the cycle ignores the officers', 'hauling', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version, support })', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { version })', ['shared', 'estimate']),
-  swap('the round trip ignores the officers', 'transport', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { version, support })', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { version })', ['shared', 'estimate']),
+  swap('the cycle ignores the officers', 'hauling', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, { support })', 'capacity > 0 ? (move.amount * (CARGO_POINTS[move.kind] || 1)) / capacity : 0, {})', ['shared', 'estimate']),
+  swap('the round trip ignores the officers', 'transport', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, { support })', 'endpoints[stop.where] }, ships, shuttleTechnology, 1, {})', ['shared', 'estimate']),
   edit('the loader turns a bonus with no value into 1', 'support', /(const byId = [^\n]*\? row\.BonusValue : )null/, (m) => `${m[1]}1`, ['loader', 'absent-vs-null']),
   edit('the loader reads the other race\'s officers', 'support', /\sand FCT_Commander\.RaceID = \$\{RaceID\}(?= and FCT_Commander\.CommandType = \$\{type\})/, () => '', ['loader']),
   swap('a command with no headquarters capacity covers nothing', 'admins', 'Systems: admin.SystemID == null ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius)', 'Systems: admin.SystemID == null || radius < 1 ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius)', ['zero-hq']),
@@ -1236,9 +1235,9 @@ const FAULTS = [
   edit('the technology cell carries the result of the own strength', 'component', /(data-technology>[^<]*(?:\{\{[^}]*\}\}[^<]*)?<provenance-mark :result=")row\.results\.technology/, (m) => `${m[1]}row.results.own`, ['template']),
   edit('the time cell carries the result of the crew share', 'component', /(data-time>[^<]*(?:\{\{[^}]*\}\}[^<]*)?<provenance-mark\s+:result\s*=\s*")row\.results\.seconds/, (m) => `${m[1]}row.results.crew`, ['template']),
   edit('the strength cell carries the result of the own strength', 'component', /(data-strength>[^<]*(?:\{\{[^}]*\}\}[^<]*)?<provenance-mark\s+:result\s*=\s*")row\.result(?=")/, (m) => `${m[1]}row.results.own`, ['template']),
-  edit('the Hauling page does not hand the officers over', 'haulingPage', /(cycleHandling\([^)]*\{ version: this\.formulaVersion, support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
+  edit('the Hauling page does not hand the officers over', 'haulingPage', /(cycleHandling\([^)]*\{ support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
   edit('the Transport page does not hand the officers to the class runs', 'transportPage', CLASS_SUPPORT, (m) => `${m[1]}null`, ['pages']),
-  fleetEdit('the Transport page does not hand the officers to the fleets', 'transportPage', /(fleetTrip\(profile, reach\.route\.km, endpoints, \{ colonists: true, version: this\.formulaVersion, support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
+  fleetEdit('the Transport page does not hand the officers to the fleets', 'transportPage', /(fleetTrip\(profile, reach\.route\.km, endpoints, \{ colonists: true, support: )this\.officerSupport/, (m) => `${m[1]}null`, ['pages']),
   edit('the Hauling page waits for the officers', 'haulingPage', /const CORE_INPUTS = Object\.keys\(INPUT_LABELS\)\.filter\(\(key\) => !OPTIONAL_INPUTS\.includes\(key\)\)/, () => 'const CORE_INPUTS = Object.keys(INPUT_LABELS)', ['pages']),
   edit('the Transport page waits for the officers', 'transportPage', /const CORE_INPUTS = Object\.keys\(INPUT_LABELS\)\.filter\(\(key\) => !OPTIONAL_INPUTS\.includes\(key\)\)/, () => 'const CORE_INPUTS = Object.keys(INPUT_LABELS)', ['pages']),
   edit('the Hauling page tracks the read under another key', 'haulingPage', /tracked\('handlingSupport'(?=, async function)/, () => 'tracked(\'officers\'', ['pages']),

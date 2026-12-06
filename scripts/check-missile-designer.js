@@ -129,7 +129,7 @@ const hypothetical = (typeId, info) => ({ typeId, level: { id: 9000000 + typeId,
 const contextOf = (m, { label, race }, overrides = {}, fixture = null) => {
   const fx = fixture || fixtureOf({ label, race })
 
-  return m.md.designerContext({ fixture: fx, resolution: resolutionOf(m, fx, race, overrides), version: null })
+  return m.md.designerContext({ fixture: fx, resolution: resolutionOf(m, fx, race, overrides) })
 }
 
 const STOCK_CONTEXT = (m, overrides) => contextOf(m, STOCK, overrides)
@@ -154,7 +154,7 @@ const figureOf = (column, id) => column.figures[id]
 const valueOf = (column, id) => column.figures[id].value
 
 // The hit chance the shared module gives for a missile of the figures given, as a percent.
-const hitOf = (m, { speed, atg = 1, eccm = 0, warheads = 1 }, scenario = {}) => m.hit.hitScenario({ missile: { key: 'x', name: 'x', kind: 'candidate', speed, atg, eccm, warheads, shipDecoy: false, obsolete: false, secondStageId: 0, secondStages: 0 }, targetSpeed: scenario.targetSpeed || '10000', jammer: scenario.jammer || '0', modifier: scenario.modifier || '1', version: null }).capped.value
+const hitOf = (m, { speed, atg = 1, eccm = 0, warheads = 1 }, scenario = {}) => m.hit.hitScenario({ missile: { key: 'x', name: 'x', kind: 'candidate', speed, atg, eccm, warheads, shipDecoy: false, obsolete: false, secondStageId: 0, secondStages: 0 }, targetSpeed: scenario.targetSpeed || '10000', jammer: scenario.jammer || '0', modifier: scenario.modifier || '1' }).capped.value
 
 // ---------- the records ----------
 
@@ -272,7 +272,7 @@ const reconcileChecks = (m) => {
     for (const design of fixture.designs.filter((entry) => !entry.stageOnly)) {
       designs++
 
-      const context = m.md.designerContext({ fixture, resolution: {}, version: null })
+      const context = m.md.designerContext({ fixture, resolution: {} })
       const column = columnOf(m, context, design.id)
       const expected = reconcileVerdicts(m, fixture, design)
       const ids = { Size: 'size', Speed: 'speed', MaxRange: 'maxRange', Endurance: 'endurance', FuelRequired: 'fuelRequired', Damage: 'damage', SensorRange: 'sensorRange', Cost: 'cost' }
@@ -341,7 +341,7 @@ const reconcileChecks = (m) => {
     ['reconcile: a design capped at its size limit is explained, not a difference', () => {
       const fixture = FIXTURES.find((entry) => entry.label === 'v270-kristover-g139')
       const target = fixture.designs.find((design) => design.id === 153793)
-      const column = columnOf(m, m.md.designerContext({ fixture, resolution: {}, version: null }), target.id)
+      const column = columnOf(m, m.md.designerContext({ fixture, resolution: {} }), target.id)
 
       return column.limited === true && column.inputs.sizeLimit.value === target.row.Size && column.figures.size.verdict !== 'agree' ? true : short([column.limited, column.figures.size.verdict])
     }],
@@ -475,7 +475,7 @@ const engineChecks = (m) => [
     return component && column.inputs.maxThrust.value === null && column.inputs.overboost.value === null ? true : short([column.inputs.maxThrust.value, column.inputs.overboost.value, column.inputs.overboost.note])
   }],
   ['engine: an overboost with a tech level that is not known is unknown, never 1', () => {
-    const context = m.md.designerContext({ fixture: fixtureOf(STOCK), resolution: resolutionOf(m, fixtureOf(STOCK), STOCK.race, { 130: { typeId: 130, level: null, kind: 'none', hypothetical: false, candidate: null } }), version: null })
+    const context = m.md.designerContext({ fixture: fixtureOf(STOCK), resolution: resolutionOf(m, fixtureOf(STOCK), STOCK.race, { 130: { typeId: 130, level: null, kind: 'none', hypothetical: false, candidate: null } }) })
     const draft = draftOf(m, context, ORDINARY)
     const column = compareOf(m, context, ORDINARY, [draft]).columns[1]
 
@@ -1138,8 +1138,8 @@ const pageStatements = async (mutate, m) => {
   const fields = globalThis.__missileDesignerFields
   const designs = designsOf(m)
   const tech = (overrides) => resolutionOf(m, designs.fixture, STOCK.race, overrides)
-  const page = (data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 138, RaceID: STOCK.race, data: { designs, techResolution: tech(), formulaVersion: null, ...data } })
-  const pageOver = (techOver, data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 138, RaceID: STOCK.race, data: { designs, tech: techOver, formulaVersion: null, ...data } })
+  const page = (data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 138, RaceID: STOCK.race, data: { designs, techResolution: tech(), ...data } })
+  const pageOver = (techOver, data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 138, RaceID: STOCK.race, data: { designs, tech: techOver, ...data } })
   const WARHEAD = m.md.DESIGN_LINES.warhead
   const held = m.dd.heldMissileLevels(designs.fixture, STOCK.race)[WARHEAD].sort((a, b) => b.cost - a.cost || b.id - a.id)
   const PICK_WARHEAD = held[0].id

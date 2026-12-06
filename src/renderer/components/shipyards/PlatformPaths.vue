@@ -156,9 +156,8 @@ export default {
     yards: { type: Array, required: true },
     // The colonies: { [PopulationID]: { name, modifiers, capacity, projects, stock, minerals, spaceports, factories, installationUnknown } }.
     colonies: { type: Object, required: true },
-    // The eligibility context the Shipyards page builds, and the save's formula version.
+    // The eligibility context the Shipyards page builds.
     context: { type: Object, required: true },
-    version: { type: String, default: null },
     // Which components of the race's classes the race has researched: { [ComponentID]: 1, 0 or null }, null when not read.
     researched: { type: Object, default: null },
   },
@@ -194,7 +193,7 @@ export default {
       const extra = this.extras[chosen.id] || {}
       const noArmour = typeof extra.noArmour === 'boolean' ? extra.noArmour : null
 
-      return comparePaths({ shipClass: chosen, noArmour, components: this.components, researched: this.researched, quantity: this.platforms, yards: this.yards, colonies: this.colonies, context: this.context, version: this.version })
+      return comparePaths({ shipClass: chosen, noArmour, components: this.components, researched: this.researched, quantity: this.platforms, yards: this.yards, colonies: this.colonies, context: this.context })
     },
     recipe() {
       return this.paths.recipe

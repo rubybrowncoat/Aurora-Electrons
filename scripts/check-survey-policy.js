@@ -1,4 +1,4 @@
-// Survey return selection: hand-worked boundaries and read-only witnesses. The historical fleet records supply stored rules and geometry, not a supported formula version.
+// Survey return selection: hand-worked boundaries and read-only witnesses. The historical fleet records supply stored rules and geometry.
 const { existsSync } = require('fs')
 const { Database } = require('bun:sqlite')
 const { colonyEligible, distanceLimit, endurance, mobileEligible, serviceRoute, surveyDecision, transitCoverage } = require('../src/renderer/utilities/survey-policy')
@@ -7,7 +7,6 @@ const { decodeOrderPolicy, loadOrderPolicy } = require('../src/renderer/utilitie
 const { loadJumpPoints } = require('../src/renderer/utilities/jump-graph')
 const { loadAvoidSystems } = require('../src/renderer/utilities/safe-routes')
 const { loadLagrangePoints } = require('../src/renderer/utilities/colonization-data')
-const { loadFormulaVersion } = require('../src/renderer/utilities/capabilities')
 const assert = require('./lib/bounded-assert')
 
 let passed = 0
@@ -117,16 +116,15 @@ async function main () {
   await witness('saves/AuroraDB-331-watem-harvestbalance.db', async (db) => {
     const scope = { GameID: 163, RaceID: 909 }
     const policy = await loadOrderPolicy(db, scope)
-    const version = await loadFormulaVersion(db)
     await check('a yard task suppresses the entire return hypothetical despite a valid refuel rule', async () => {
-      const ctx = await loadSurveyContext(db, { ...scope, FleetID: 623915 }, policy, 0, version)
+      const ctx = await loadSurveyContext(db, { ...scope, FleetID: 623915 }, policy, 0)
       assert.equal(ctx.decision.refuel, 'stored'); assert.equal(ctx.decision.gate, 'closed'); assert.equal(ctx.decision.action, null)
     })
     await check('a second survey fleet can return to the AutoRefuel colony in its own system', async () => {
       const pick = { ...scope, FleetID: 624043 }
-      const ctx = await loadSurveyContext(db, pick, policy, 0, version)
+      const ctx = await loadSurveyContext(db, pick, policy, 0)
       assert.equal(ctx.decision.gate, 'unknown'); assert.equal(ctx.decision.future, true); assert.equal(ctx.decision.action.ConditionalOrderID, 33)
-      const result = await loadSurveyReturn(db, pick, ctx, version)
+      const result = await loadSurveyReturn(db, pick, ctx)
       assert.equal(result.status, 'found'); assert.equal(result.site.PopulationID, 52443); assert.equal(result.jumps, 0)
       assert.equal(Math.round(result.budget.limiting.atTrigger), 80000)
     })
@@ -144,7 +142,7 @@ async function main () {
     const [systems, jumps, lagrange, colonies, mobile] = await Promise.all([loadAvoidSystems(db, scope), loadJumpPoints(db, scope), loadLagrangePoints(db, scope), loadSurveyColonies(db, scope), loadSurveyMobile(db, scope)])
     for (const [id, action, siteId, depth] of [[461212, 33, 49061, 8], [461366, 55, 472422, 2]]) {
       await check(`historical fleet ${id}: stored priority and snapshot selection with the current selector`, async () => {
-        const ctx = await loadSurveyContext(db, { ...scope, FleetID: id }, policy, 2, null)
+        const ctx = await loadSurveyContext(db, { ...scope, FleetID: id }, policy, 2)
         assert.equal(ctx.decision.refuel, 'stored'); assert.equal(ctx.decision.action.ConditionalOrderID, action); assert.equal(ctx.decision.shadows.length, id === 461366 ? 1 : 0)
         // Hold drive coverage fixed to exercise the stored geometry, without claiming support for the historical save.
         const src = action === 33 ? colonies : mobile

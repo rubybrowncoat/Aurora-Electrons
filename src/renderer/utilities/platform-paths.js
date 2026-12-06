@@ -312,7 +312,7 @@ const daysResult = (rule, days, present, missing) => (missing.length ? unavailab
 const empty = (base, state, extra = {}) => ({ ...base, state, bp: null, minerals: null, short: null, days: null, firstDays: null, retoolDays: null, startsLater: false, ...extra })
 
 // One shipyard as a path for `quantity` platforms: { path: 'yard', state (a state of `yardEligibility`, or 'stalled' where a task could never finish: its build points are 0 after the stored components, or the colony's shipbuilding output is 0), reasons, missing, notes, bp (the tasks' build points after the stored components, null where the state gives none), minerals, short, days, firstDays, retoolDays, startsLater (a yard with no free slipway), credit, labour, timeResult }. `yard`: a row of loadYards; `colony`: { name, modifiers, stock, minerals }; `researched`: { [componentId]: 1, 0 or null } of loadPlatformSources.
-export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context, version = null }) => {
+export const yardPath = ({ shipClass, components, researched = null, recipe, quantity, yard, colony, context }) => {
   const rule = 'platformPaths.yard'
   const eligibility = yardEligibility(yard, shipClass, 'build', context)
   const planetary = yard.shipBased === false && isNumber(yard.type) && isNumber(yard.capacity) && isNumber(yard.slipways)
@@ -354,7 +354,7 @@ export const yardPath = ({ shipClass, components, researched = null, recipe, qua
 
   if (eligibility.state === 'retool' && eligibility.tooling.kind === 'retool') {
     const operations = colony.modifiers && isNumber(colony.modifiers.ShipyardOperations) ? colony.modifiers.ShipyardOperations : null
-    const priced = retoolCost({ tooling: eligibility.tooling.tooled, target: shipClass, refit: eligibility.tooling.refit, slipways: yard.slipways, operations, version })
+    const priced = retoolCost({ tooling: eligibility.tooling.tooled, target: shipClass, refit: eligibility.tooling.refit, slipways: yard.slipways, operations })
 
     if (priced.kind === 'immediate') {
       retoolDays = 0
@@ -458,7 +458,7 @@ const industryPath = ({ shipClass, components, researched = null, recipe, quanti
 const hasShortfall = (short) => short !== null && Object.keys(short).length > 0
 
 // Every path for `quantity` platforms of `shipClass`, and what each colony gives of both: { recipe, station, rows (a row for every yard, for every colony with a spaceport, construction factories or installations not known, and for every colony with a yard), comparison (a row for every colony with both: `yards` every yard row of the colony, `yard` the quickest timed one, `industry`, `supply` 'covered' when both timed routes hold every mineral, 'short' when either lacks some, 'unknown' otherwise, `quicker` 'yard', 'industry', 'same' or null: a verdict only where both times are known and `supply` is 'covered', `rateQuicker` the same verdict on the rates alone, whatever the stock) }. `colonies`: { [populationId]: { name, modifiers, capacity, projects, stock (component stock), minerals, spaceports, factories, installationUnknown } }; `noArmour`: the class's No Armour setting; `researched`: { [componentId]: 1, 0 or null } of loadPlatformSources, null when not read.
-export const comparePaths = ({ shipClass, noArmour, components, researched = null, quantity, yards, colonies, context, version = null }) => {
+export const comparePaths = ({ shipClass, noArmour, components, researched = null, quantity, yards, colonies, context }) => {
   const recipe = recipeOf(shipClass, components)
   const station = stationEligibility(shipClass, noArmour)
 
@@ -467,7 +467,7 @@ export const comparePaths = ({ shipClass, noArmour, components, researched = nul
   }
 
   const colonyOf = (id) => colonies[id] || { name: null, modifiers: undefined, capacity: unavailable({ rule: 'platformPaths.industry', missing: ['the colony\'s production modifiers'], units: 'BP/yr' }), projects: null, stock: null, minerals: null, spaceports: null, factories: null }
-  const yardRows = yards.map((yard) => yardPath({ shipClass, components, researched, recipe, quantity, yard, colony: colonyOf(yard.populationId), context, version }))
+  const yardRows = yards.map((yard) => yardPath({ shipClass, components, researched, recipe, quantity, yard, colony: colonyOf(yard.populationId), context }))
   const industryIds = [...new Set([...Object.keys(colonies).map(Number).filter((id) => colonies[id].spaceports > 0 || (colonies[id].factories && colonies[id].factories.workers > 0) || colonies[id].installationUnknown === true), ...yards.map((yard) => yard.populationId)])]
   const industryRows = industryIds.map((id) => industryPath({ shipClass, components, researched, recipe, quantity, colony: { ...colonyOf(id), populationId: id }, station }))
   const comparison = industryRows.flatMap((industry) => {

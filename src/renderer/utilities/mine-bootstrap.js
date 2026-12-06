@@ -225,7 +225,7 @@ const FUEL_INPUTS = { EnginePower: 'the engine power', FuelEfficiency: 'the fuel
 const fuelGaps = (shipClass, name) => Object.entries(FUEL_INPUTS).filter(([key]) => !isNumber(shipClass[key])).map(([, label]) => `${label} of ${name}`)
 
 // What a haul of the mines takes by each freighter class: `freighters` is [{ ClassName, CargoCapacity, MaxSpeed, Ships, Size, MilitaryEngines, Drive, AnyDrive, ... }] as the Hauling Planner reads them, `route` the route as `builderOptions` gives it ({ jumps, km, ungated }) and `gatedRoute` the route over stabilised jump points only (or null). A class whose jump drives cover its size crosses unstabilised jump points on its own; any other class takes the stabilised route when there is one, and otherwise needs a jump-capable tender (`transit.tender` 'required', or 'unknown' when the save does not say what drives the class has). Returns the classes timed ({ shipClass, estimate, lift, deficit, trips, transit }) with the quickest that can run without a tender first.
-export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, freighters, shuttleTechnology, version, classLabel = (name) => name }) => freighters.filter((shipClass) => shipClass.CargoCapacity > 0).map((shipClass) => {
+export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, freighters, shuttleTechnology, classLabel = (name) => name }) => freighters.filter((shipClass) => shipClass.CargoCapacity > 0).map((shipClass) => {
   const driveKnown = [shipClass.Drive, shipClass.AnyDrive, shipClass.MilitaryEngines, shipClass.Size].every(isNumber)
   const covered = route.ungated === 0 ? true : driveKnown ? fleetCanTransit([{ Size: shipClass.Size, MilitaryEngines: shipClass.MilitaryEngines, Drive: shipClass.Drive, AnyDrive: shipClass.AnyDrive }]) : null
   const detour = covered !== true && gatedRoute
@@ -233,7 +233,7 @@ export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, fr
   const tender = covered === true || detour ? 'none' : covered === false ? 'required' : 'unknown'
   const name = classLabel(shipClass.ClassName, shipClass.ShipClassID)
   const fuel = fuelGaps(shipClass, name)
-  const timed = haulByClass({ tonnes: weight, km: leg.km, from, to }, shipClass, shuttleTechnology, version, 'installations', name)
+  const timed = haulByClass({ tonnes: weight, km: leg.km, from, to }, shipClass, shuttleTechnology, 'installations', name)
   const estimate = fuel.length && (timed.status === 'ok' || timed.status === 'range') ? { ...timed, status: 'unknown', problems: [{ where: 'route', status: 'unsupported', code: 'fuel', text: `${fuel.join(', ')} not known` }], tripSeconds: null, trips: null, tripDays: null, oneShipDays: null, classDays: null, fuelPerShip: null, fuelShare: null } : timed
   const lift = Math.max(1, shipClass.Ships) * shipClass.CargoCapacity
 
@@ -261,8 +261,8 @@ export const builderOptions = ({ requirement, target, builders, jumpPoints }) =>
   }).sort((a, b) => Number(b.route !== null && b.buildDays !== null) - Number(a.route !== null && a.buildDays !== null) || (a.buildDays ?? Infinity) - (b.buildDays ?? Infinity) || (a.route ? a.route.km : Infinity) - (b.route ? b.route.km : Infinity))
 }
 
-// Route 1: the mines built at `builder` ({ colony, rate, stock, route, gatedRoute, buildDays } of `builderOptions`, null when no colony is a candidate) and carried to `target`. `freighters`, `shuttleTechnology` and `version` as `freightOptions` takes them; `workers` and `format` as `localRoute` takes them (the target's workers); `gaps` the reads that failed, which leave the route unavailable.
-export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, version, workers, gaps: readGaps = [], format = plainNumber, classLabel = (name) => name }) => {
+// Route 1: the mines built at `builder` ({ colony, rate, stock, route, gatedRoute, buildDays } of `builderOptions`, null when no colony is a candidate) and carried to `target`. `freighters` and `shuttleTechnology` as `freightOptions` takes them; `workers` and `format` as `localRoute` takes them (the target's workers); `gaps` the reads that failed, which leave the route unavailable.
+export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, workers, gaps: readGaps = [], format = plainNumber, classLabel = (name) => name }) => {
   const t = texts(format)
   const route = routeBase('import', 'Import')
   const missing = [...new Set([requirement.bp, requirement.cargoPoints, requirement.workers].filter((result) => !isAvailable(result)).flatMap((result) => result.inputs.missing))]
@@ -313,7 +313,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
     return { ...route, status: 'blocked', figures: { ...figures, results: untimed(`the idle construction capacity of ${builder.colony.PopName}`) }, limits: [`${builder.colony.PopName} has no idle construction capacity.`], missing: [...unread, ...gaps.missing] }
   }
 
-  const options = freightOptions({ tonnes: weight, route: builder.route, gatedRoute: builder.gatedRoute, from: builder.colony, to: target, freighters, shuttleTechnology, version, classLabel })
+  const options = freightOptions({ tonnes: weight, route: builder.route, gatedRoute: builder.gatedRoute, from: builder.colony, to: target, freighters, shuttleTechnology, classLabel })
   const unaided = options.find((option) => option.estimate.status === 'ok' && option.transit.tender === 'none') || null
   const tendered = unaided ? null : options.find((option) => option.estimate.status === 'ok') || null
   const best = unaided || tendered
@@ -538,7 +538,7 @@ export const groundRoute = ({ requirement, target, ground, factor, capacity, usa
   const reasons = []
 
   if (ruleSupports('mineBootstrap.groundAssistance', version) !== true) {
-    reasons.push('the construction rating and command rules are mapped only for a save that states the game rules it was played under')
+    reasons.push('the construction rating and command rules do not cover the requested version')
   }
 
   if (ground.gaps.length) {

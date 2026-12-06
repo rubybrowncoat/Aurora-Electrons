@@ -608,8 +608,8 @@ import { roundToDecimal } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { ACCESSIBILITY_FLOOR, CMC_MINERAL_IDS, MASS_DRIVER_TONS, MINERALS, bestSiteResult, betterSite, bodyPotentialResult, compact, compactYears, depositPotential, depositPotentialResult, depositReadable, massDriverRateResult, miningDistanceResult, pastHalf, perMineResult, qualifiesForCmc, withinOrbitalReach } from '../utilities/minerals'
 import { normaliseRequired, passesPair, requiredDeposits, requiredIds } from '../utilities/mineral-require'
-import { describeResultRuns, isAvailable, ruleSupports, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
+import { describeResultRuns, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
   race: "the race's mining tech",
@@ -624,7 +624,6 @@ const INPUT_LABELS = {
   cmcBlocks: 'the colonies that keep a civilian mining complex off a body',
   cmcReach: 'the stars in reach of a civilian mining complex',
   policy: 'the civilian mining policy',
-  formulaVersion: "the save's game version",
 }
 
 const SHORT_NAMES = { 1: 'Du', 2: 'Ne', 3: 'Co', 4: 'Tr', 5: 'Bo', 6: 'Me', 7: 'Ve', 8: 'So', 9: 'Ur', 10: 'Cr', 11: 'Ga' }
@@ -1386,7 +1385,7 @@ export default {
 
     // The civilian mining policy (utilities/cmc-policy.js) of every colony of the race whose complexes produce, in every system whatever the view.
     policyAudit() {
-      return cmcPolicyRows(this.policy, { RaceID: this.RaceID, version: this.formulaVersion, acknowledged: this.cmcAcknowledged })
+      return cmcPolicyRows(this.policy, { RaceID: this.RaceID, version: STATED_FORMULA_VERSION, acknowledged: this.cmcAcknowledged })
     },
 
     // The civilian mining candidates, ranked by the headline order or the longevity preference (utilities/cmc-candidates.js), in every system whatever the view.
@@ -1396,7 +1395,7 @@ export default {
 
     // The civilian mining summary by system (utilities/cmc-summary.js): the bodies of each system that could host a complex, split by whether a colony keeps one off, with the race's largest colony and the year's wealth.
     summary() {
-      return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: this.formulaVersion })
+      return cmcSummary({ bodies: this.bodies, colonies: this.colonies, systems: this.systems, version: STATED_FORMULA_VERSION })
     },
 
     summaryHeaders() {
@@ -1498,7 +1497,7 @@ export default {
 
     // The rates sentence of the policy panel's foot: the game's constants where they hold for the save, or why the wealth figures show a dash.
     policyRatesNote() {
-      return ruleSupports('cmcPolicy.rates', this.formulaVersion) === true ? `Buying a complex's output costs ${this.count(CMC_PURCHASE_COST)} wealth a year and taxing it brings in ${this.count(CMC_TAX_INCOME)}, the game's rates; the save stores neither.` : "No purchase or tax rate is verified for the save's game version, so the wealth figures and If switched show a dash."
+      return `Buying a complex's output costs ${this.count(CMC_PURCHASE_COST)} wealth a year and taxing it brings in ${this.count(CMC_TAX_INCOME)}, the game's rates; the save stores neither.`
     },
 
     mapLinks() {
@@ -2048,17 +2047,6 @@ export default {
       default: NO_CMC_POLICY,
     },
 
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them. The civilian mining rates hold for that version only.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
-    },
   },
 }
 </script>

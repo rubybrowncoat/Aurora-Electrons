@@ -2,7 +2,6 @@ import { CREW_MODULE_TYPES, crewEffects, crewFraction, crewFractionSql } from '.
 import { linkTo, place } from '../deep-links'
 import { roundHalfEven } from '../design-rules'
 import { isKnownNumber, roundToDecimal } from '../math'
-import { loadFormulaVersion } from '../capabilities'
 import { compare, fromString, toNumber } from '../decimal'
 import { loadOrbitalCensus } from '../orbital-census'
 import { shortClassLabel } from '../ship-class-label'
@@ -139,10 +138,9 @@ export const checks = checksOf([
         return []
       }
 
-      const [lines, colonies, version, census] = await Promise.all([
+      const [lines, colonies, census] = await Promise.all([
         rowsOf(ctx, `select FCT_Ship.ShipID, FCT_ShipDesignComponents.ComponentTypeID as TypeID, sum(FCT_ClassComponent.NumComponent) as Designed, sum(max(FCT_ClassComponent.NumComponent - coalesce((select FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID), 0), 0)) as Working from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID in (${CREW_MODULE_TYPES.join(', ')}) where ${short} group by FCT_Ship.ShipID, FCT_ShipDesignComponents.ComponentTypeID`),
         rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, ${COLONY_COLUMNS} from FCT_Population ${COLONY_JOINS} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
-        loadFormulaVersion(ctx.database),
         loadOrbitalCensus(ctx.database, { GameID, RaceID }),
       ])
 
@@ -160,7 +158,7 @@ export const checks = checksOf([
         missing: (ship) => lacking(ship, { CurrentCrew: CREW_ABOARD, ClassCrew: CLASS_CREW }),
         build: (ship) => {
           const level = crewFraction(ship)
-          const effects = crewEffects(ship, { modules: ship.ClassLines > 0 ? modulesOf(linesByShip[ship.ShipID] || []) : null, holds: holdsOf(ship), version })
+          const effects = crewEffects(ship, { modules: ship.ClassLines > 0 ? modulesOf(linesByShip[ship.ShipID] || []) : null, holds: holdsOf(ship) })
           const stopped = effects.some((effect) => effect.state === 'blocked' || effect.state === 'stopped')
 
           return shipRow(ship, {

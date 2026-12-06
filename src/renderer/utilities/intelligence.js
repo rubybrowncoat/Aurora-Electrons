@@ -1,7 +1,7 @@
 // Intelligence: what one race knows about the others, decoded through the viewing race's own intelligence tables.
 // Every read goes through the viewing race's own intelligence tables. The `Actual*` columns (and alien ship or population IDs) point at the real objects, so they're never joined.
 
-import { STATUS, UNVERIFIED_SAVE, envelope, getRule, isAvailable, ofRule, registerRule, ruleSupports, unavailable, valueOrNull, weakestStatus } from './provenance'
+import { STATUS, envelope, getRule, isAvailable, ofRule, registerRule, unavailable, valueOrNull, weakestStatus } from './provenance'
 
 const INTELLIGENCE_VERSIONS = ['3.3.x']
 const START_YEAR = 'the game\'s start year'
@@ -217,13 +217,6 @@ const withInputs = (rule, pairs, compute) => {
   const missing = pairs.filter(([value]) => !isNumber(value)).map(([, name]) => name)
 
   return missing.length ? unavailable({ rule, missing, present }) : ofRule({ rule, value: compute(), inputs: { present } })
-}
-
-// A result of a rule that rests on the reference's thresholds: the rule's own verification where it holds for the save's formula version (`loadFormulaVersion`), else an estimate.
-const versioned = ({ rule, value, inputs, version }) => {
-  const supported = ruleSupports(rule, version) === true
-
-  return envelope({ value, status: supported ? getRule(rule).verification : STATUS.ESTIMATED, rule, inputs, assumptions: supported ? [] : [UNVERIFIED_SAVE] })
 }
 
 // A figure of one alien race's record, or of the save, that shows as it is: unavailable (a dash on screen) when missing.
@@ -530,8 +523,8 @@ export const DIPLOMACY_LINES = [
 // The game's own wording for a relationship's points (the bands its intelligence reports use).
 const standingLabel = (points) => (points < -100 ? 'At war' : points < 0 ? 'Negative' : points < 200 ? 'Neutral' : points < 800 ? 'Positive' : points < 4000 ? 'Friendly' : 'Allied')
 
-// A race's standing from its diplomatic points, as a result of 'intelligence.standing': unavailable without the points, so a missing value is never Neutral. `version`: the formula version of the save (`loadFormulaVersion`).
-export const standing = (points, version = null) => (isNumber(points) ? versioned({ rule: 'intelligence.standing', value: standingLabel(points), inputs: { present: ['the diplomatic points'] }, version }) : unavailable({ rule: 'intelligence.standing', missing: ['the diplomatic points'] }))
+// A race's standing from its diplomatic points, as a result of 'intelligence.standing': unavailable without the points, so a missing value is never Neutral.
+export const standing = (points) => (isNumber(points) ? ofRule({ rule: 'intelligence.standing', value: standingLabel(points), inputs: { present: ['the diplomatic points'] } }) : unavailable({ rule: 'intelligence.standing', missing: ['the diplomatic points'] }))
 
 // Race intelligence points buy one random discovery each time they pass this.
 export const REWARD_COST = 100
@@ -545,10 +538,10 @@ export const POPULATION_LEVELS = [
 ]
 
 // The highest level a colony's intelligence has unlocked (0 when none), as a result of 'intelligence.populationLevel': unavailable without the colony's peak intelligence.
-export const populationLevel = (population, version = null) => (isNumber(population.MaxIntelligence) ? versioned({ rule: 'intelligence.populationLevel', value: POPULATION_LEVELS.filter((level) => population.MaxIntelligence > level.threshold).length, inputs: { present: ['the peak intelligence of the colony'] }, version }) : unavailable({ rule: 'intelligence.populationLevel', missing: ['the peak intelligence of the colony'] }))
+export const populationLevel = (population) => (isNumber(population.MaxIntelligence) ? ofRule({ rule: 'intelligence.populationLevel', value: POPULATION_LEVELS.filter((level) => population.MaxIntelligence > level.threshold).length, inputs: { present: ['the peak intelligence of the colony'] } }) : unavailable({ rule: 'intelligence.populationLevel', missing: ['the peak intelligence of the colony'] }))
 
 // One field of a known colony: `known` once intelligence has ever been above its threshold (the value is then the last one seen), `current` while it still is (the game shows it green, else red). `known` and `current` are null when the intelligence they rest on is not saved, and `result` (of 'intelligence.populationLevel', its value `known`) is unavailable when `known` cannot be told or a known field's last value is not saved.
-export const populationField = (population, field, version = null) => {
+export const populationField = (population, field) => {
   const rule = 'intelligence.populationLevel'
   const level = POPULATION_LEVELS.find((entry) => entry.fields.includes(field))
   const peak = population.MaxIntelligence
@@ -565,13 +558,13 @@ export const populationField = (population, field, version = null) => {
     return { value: null, known, current, result: unavailable({ rule, missing: ['the last seen value of the field'], present: ['the peak intelligence of the colony'] }) }
   }
 
-  return { value: known ? population[field] : null, known, current, result: versioned({ rule, value: known, inputs: { present: ['the peak intelligence of the colony'] }, version }) }
+  return { value: known ? population[field] : null, known, current, result: ofRule({ rule, value: known, inputs: { present: ['the peak intelligence of the colony'] } }) }
 }
 
 // The colonies counted, and those whose peak intelligence is above the population threshold, as results of 'intelligence.coloniesObserved'; the second is unavailable while a colony's peak intelligence is not saved.
 export const coloniesObserved = (populations) => ofRule({ rule: 'intelligence.coloniesObserved', value: populations.length, inputs: { present: ['the colony records'] } })
 
-export const sizedColonies = (populations, version = null) => {
+export const sizedColonies = (populations) => {
   const rule = 'intelligence.coloniesObserved'
   const unknown = populations.filter((population) => !isNumber(population.MaxIntelligence)).length
 
@@ -579,13 +572,13 @@ export const sizedColonies = (populations, version = null) => {
     return unavailable({ rule, missing: [`the peak intelligence of ${plural(unknown, 'colony', 'colonies')}`], present: ['the colony records'] })
   }
 
-  return versioned({ rule, value: populations.filter((population) => population.MaxIntelligence > POPULATION_SIZE_THRESHOLD).length, inputs: { present: ['the peak intelligence of the colonies'] }, version })
+  return ofRule({ rule, value: populations.filter((population) => population.MaxIntelligence > POPULATION_SIZE_THRESHOLD).length, inputs: { present: ['the peak intelligence of the colonies'] } })
 }
 
 // Whether a sensor's range and resolution are known (above the threshold), and whether a ground unit counter has revealed what it is about (at the threshold), as results of 'intelligence.sensorReveal' and 'intelligence.groundReveal' whose value is true or false; unavailable without the points.
-export const sensorReveal = (points, version = null) => (isNumber(points) ? versioned({ rule: 'intelligence.sensorReveal', value: points > SENSOR_THRESHOLD, inputs: { present: ['the sensor\'s intelligence points'] }, version }) : unavailable({ rule: 'intelligence.sensorReveal', missing: ['the sensor\'s intelligence points'] }))
+export const sensorReveal = (points) => (isNumber(points) ? ofRule({ rule: 'intelligence.sensorReveal', value: points > SENSOR_THRESHOLD, inputs: { present: ['the sensor\'s intelligence points'] } }) : unavailable({ rule: 'intelligence.sensorReveal', missing: ['the sensor\'s intelligence points'] }))
 
-export const groundReveal = (points, version = null) => (isNumber(points) ? versioned({ rule: 'intelligence.groundReveal', value: points >= GROUND_THRESHOLD, inputs: { present: ['the counter'] }, version }) : unavailable({ rule: 'intelligence.groundReveal', missing: ['the counter'] }))
+export const groundReveal = (points) => (isNumber(points) ? ofRule({ rule: 'intelligence.groundReveal', value: points >= GROUND_THRESHOLD, inputs: { present: ['the counter'] } }) : unavailable({ rule: 'intelligence.groundReveal', missing: ['the counter'] }))
 
 const isUndecided = (ship) => ship.Destroyed === null || ship.Destroyed === undefined
 
@@ -669,7 +662,7 @@ export const rebuildFleet = (ships, now, startYear) => {
 }
 
 // Times where race intelligence fell between two recorded points, each one a discovery the points were spent on, as a result of 'intelligence.rewardAttempts' whose value is the times. Two points are compared only when both are recorded; unavailable when none is, and without the game's start year, which places the marks on the year axis.
-export const rewardAttempts = (snapshots, version, startYear) => {
+export const rewardAttempts = (snapshots, startYear) => {
   const rule = 'intelligence.rewardAttempts'
   const unknown = snapshots.filter((snapshot) => !isNumber(snapshot.intel)).length
   const missing = [...(snapshots.length && unknown === snapshots.length ? ['the recorded race intelligence'] : []), ...(isNumber(startYear) ? [] : [START_YEAR])]
@@ -680,7 +673,7 @@ export const rewardAttempts = (snapshots, version, startYear) => {
 
   const times = snapshots.filter((snapshot, index) => index > 0 && isNumber(snapshot.intel) && isNumber(snapshots[index - 1].intel) && snapshot.intel < snapshots[index - 1].intel).map((snapshot) => snapshot.t)
 
-  return versioned({ rule, value: times, inputs: { present: ['the recorded race intelligence'], missing: unknown ? [`${plural(unknown, 'recorded point', 'recorded points')} without race intelligence`] : [] }, version })
+  return ofRule({ rule, value: times, inputs: { present: ['the recorded race intelligence'], missing: unknown ? [`${plural(unknown, 'recorded point', 'recorded points')} without race intelligence`] : [] } })
 }
 
 // A recorded figure over time as a result of `rule` (named `name` in the missing list): the value is [{ x: game year, y }] with `y` null where a point has none, which a chart draws as a gap, never 0. A point without a time is left out; unavailable without the start year or when no point has the figure.

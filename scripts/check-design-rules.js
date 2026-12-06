@@ -1385,12 +1385,12 @@ const evaluatorChecks = (library, data) => {
     }],
     [N.efficacy, () => {
       const candidate = { ...arrow(), warheads: 2, options: { ...arrow().options, retarget: 1 } }
-      const scenario = { targetSpeed: 3000, jammer: 2, modifier: 1, version: '3.3.x' }
+      const scenario = { targetSpeed: 3000, jammer: 2, modifier: 1 }
       const evaluation = evaluate(candidate, { budget: { maxMsp: 1000, maxBp: 1000000 }, scenario })
       const plain = evaluate(candidate)
       const speed = valueOrNull(evaluation.figures.speed)
       const hitRules = [['eccmHit', library.hit.HIT_RULES.jammer], ['terminalHit', library.hit.HIT_RULES.raw], ['warheadHits', library.hit.HIT_RULES.hits]]
-      const raw = valueOrNull(library.hit.rawHitChance({ missileSpeed: speed, targetSpeed: scenario.targetSpeed, atg: candidate.options.terminal, modifier: scenario.modifier, jammer: scenario.jammer, eccm: candidate.options.eccm, version: scenario.version }))
+      const raw = valueOrNull(library.hit.rawHitChance({ missileSpeed: speed, targetSpeed: scenario.targetSpeed, atg: candidate.options.terminal, modifier: scenario.modifier, jammer: scenario.jammer, eccm: candidate.options.eccm }))
       const hitProblems = hitRules.map(([id, rule]) => {
         const effect = effectOf(evaluation, id)
         const confirmed = getRule(rule).verification === 'confirmed'

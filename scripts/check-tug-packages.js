@@ -18,7 +18,7 @@ const near = (actual, expected) => assert.ok(Number.isFinite(actual) && Math.abs
 
 const main = async () => {
   const { 'tug-packages': { loadTugClasses, tugPackageRows }, 'hold-packages': { cargoManifest, planManifestTrips }, 'manifest-run': { manifestRuns, outpostRuns } } = await loadUtilities(['tug-packages', 'hold-packages', 'manifest-run'])
-  const args = { classes: [tug, light, heavy, freighter], tugId: 1, bargeIds: [2, 3], freighterId: 4, version: '3.3.x', endpoints, systemDust: {}, reachOf: () => ({ route, pending: false, blockers: [] }) }
+  const args = { classes: [tug, light, heavy, freighter], tugId: 1, bargeIds: [2, 3], freighterId: 4, endpoints, systemDust: {}, reachOf: () => ({ route, pending: false, blockers: [] }) }
   const first = (overrides = {}) => tugPackageRows({ ...args, ...overrides })[0]
   const checks = {
     'Saved hull timing charges the free capacity at each typed load and the actual payload at unload'() {
@@ -152,7 +152,7 @@ const main = async () => {
       assert.deepEqual([detour.canTransit, detour.status, detour.tripSecondsLow, detour.tripSeconds], [null, 'ok', 18996 + 242, 4 * 43380])
     },
     'Out-of-range, missing tanks, unknown rules, incomplete routes and a missing tractor give no yearly figure'() {
-      for (const [changes, status] of [[{ classes: [{ ...tug, FuelCapacity: 1 }, light] }, 'range'], [{ classes: [{ ...tug, FuelCapacity: null }, light] }, 'unknown'], [{ version: null }, 'unknown'], [{ reachOf: () => ({ route: { km: 234, jumps: 0 } }) }, 'unknown'], [{ classes: [{ ...tug, TractorCapacity: null }, light] }, 'unknown'], [{ classes: [light] }, 'unknown']]) {
+      for (const [changes, status] of [[{ classes: [{ ...tug, FuelCapacity: 1 }, light] }, 'range'], [{ classes: [{ ...tug, FuelCapacity: null }, light] }, 'unknown'], [{ reachOf: () => ({ route: { km: 234, jumps: 0 } }) }, 'unknown'], [{ classes: [{ ...tug, TractorCapacity: null }, light] }, 'unknown'], [{ classes: [light] }, 'unknown']]) {
         const row = first(changes)
 
         assert.deepEqual([row.status, row.tonsYear], [status, null])

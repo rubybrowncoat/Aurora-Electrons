@@ -69,7 +69,6 @@ const near = (actual, expected, epsilon = 1e-9) => assert.ok(typeof actual === '
 // ---------- the fixture ----------
 
 const M = 1e6
-const VERSION = '3.3.x'
 const TECH = 1.5
 const jp = (id, system, link, x, y, explored = 1) => ({ WarpPointID: id, SystemID: system, WPLink: link, Distance: 0, Xcor: x * M, Ycor: y * M, JumpGateStrength: 0, Explored: explored, MilitaryRestricted: 0, IgnoreForDistance: 0 })
 
@@ -558,8 +557,8 @@ const fixtures = (world) => {
     assert.equal(safe.avoidFields('x').avoidDanger.key, 'xAvoidDanger')
   })
 
-  const transportVm = (settings, over = {}) => instantiate(world.transportPage, { $store: over.store || STORE, database: over.database || null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(over.errors), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, systems: [], lagrangePoints: [], origin: PLACE(1, 'Harbour'), destination: { ...PLACE(over.destination || 6, 'Far'), Xcor: M }, groups: [GROUP()], formulaVersion: VERSION, handlingSupport: null, ...settings, ...over.data } })
-  const tripAt = (vm, km) => m.transport.roundTrip([SHIP()], km, vm.endpoints, TECH, { colonists: true, version: VERSION, support: vm.officerSupport })
+  const transportVm = (settings, over = {}) => instantiate(world.transportPage, { $store: over.store || STORE, database: over.database || null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(over.errors), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, systems: [], lagrangePoints: [], origin: PLACE(1, 'Harbour'), destination: { ...PLACE(over.destination || 6, 'Far'), Xcor: M }, groups: [GROUP()], handlingSupport: null, ...settings, ...over.data } })
+  const tripAt = (vm, km) => m.transport.roundTrip([SHIP()], km, vm.endpoints, TECH, { colonists: true, support: vm.officerSupport })
 
   add('figures: on Transport a detour takes distance, time, fuel and yearly capacity from the same allowed path, a cut-off run names its systems, and clearing the settings restores the baseline row', () => {
     const base = transportVm(ON()).rows[0]
@@ -631,13 +630,13 @@ const fixtures = (world) => {
     assert.equal(failed.failedInputs.length, 0)
     assert.equal(failed.inputsLoaded, true)
 
-    const hauling = instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf({ avoidSystems: undefined }), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks('Beta'), classes: [], mineralDeliveries: {}, formulaVersion: VERSION, avoidDanger: true } })
+    const hauling = instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf({ avoidSystems: undefined }), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks('Beta'), classes: [], mineralDeliveries: {}, avoidDanger: true } })
 
     assert.deepEqual({ hauls: hauling.plan.hauls, unmet: hauling.plan.unmet }, { hauls: [], unmet: [] })
   })
 
   add('hauling: the Hauling page plans under its own settings, shows the detour and the cut-off systems, and clearing them restores the baseline plan', () => {
-    const vm = (settings, spare, extra = {}) => instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks(spare), classes: [], mineralDeliveries: {}, formulaVersion: VERSION, shuttleTechnology: TECH, ...settings, ...extra } })
+    const vm = (settings, spare, extra = {}) => instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks(spare), classes: [], mineralDeliveries: {}, shuttleTechnology: TECH, ...settings, ...extra } })
     const baseline = vm(ON(), 'Beta')
     const safer = vm(ON('avoidDanger'), 'Beta')
     const cut = vm(ON('avoidAlien'), 'Gamma')
@@ -664,7 +663,7 @@ const fixtures = (world) => {
     near(cleared.planRows[0].km, pathKm([1, 2, 6]))
 
     const freight = { ...SHIP(), ClassName: 'Freighter' }
-    const timed = (km) => m.haul.haulByClass({ ...baseline.plan.hauls[0], km }, freight, TECH, VERSION)
+    const timed = (km) => m.haul.haulByClass({ ...baseline.plan.hauls[0], km }, freight, TECH)
     const slow = timed(pathKm([1, 4, 5, 6]))
     const fast = timed(pathKm([1, 2, 6]))
 
@@ -830,7 +829,7 @@ const fixtures = (world) => {
   })
 
   add('summary: the haul tile of the Hauling page is unavailable while a setting is on and the systems it reads are not in or the read failed, and shows the plan once they are in and when the settings are cleared', () => {
-    const vm = (settings, spare, errors) => instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(errors), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks(spare), classes: [], mineralDeliveries: {}, formulaVersion: VERSION, shuttleTechnology: TECH, ...settings } })
+    const vm = (settings, spare, errors) => instantiate(world.haulingPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(errors), avoidSystems: ROWS, jumpPoints: JUMP_POINTS, colonyStocks: stocks(spare), classes: [], mineralDeliveries: {}, shuttleTechnology: TECH, ...settings } })
     const none = vm(ON(), 'Nobody')
     const ready = vm(ON('avoidDanger'), 'Beta')
     const index = ready.tiles.findIndex((tile, at) => tile.value !== none.tiles[at].value)

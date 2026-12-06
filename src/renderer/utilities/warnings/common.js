@@ -2,7 +2,6 @@ import { populationName, systemBodyName } from '../aurora'
 import { UNKNOWN_TEXT, countText, isKnownNumber } from '../math'
 import { HAUL_ORDER_ACTIONS, ORBITAL_MINING_MODULE, assessMiningSites, missingNeeds, unknownNeeds } from '../mining-sites'
 import { registerRule, unavailable } from '../provenance'
-import { loadFormulaVersion } from '../capabilities'
 import { capacityTerms, miningLocationsQuery } from '../mining-data'
 
 // Shared by the check modules of the Warnings page. A check is
@@ -228,10 +227,10 @@ export const fleetSpeedQuery = ({ GameID, RaceID }) => `select FCT_Fleet.FleetID
 
 // The race's mining sites (mining-sites.js `assessMiningSites`): its colonies with mines or assigned orbital miners and its orbital mining fleets without orders, each with the prerequisites it lacks. The mining checks read the same sites; the colony rows carry the mine counts (`MannedMines`, `AutomatedMines`).
 export const readMiningSites = async (ctx) => {
-  const [colonies, fleets, mines, version] = await Promise.all([rowsOf(ctx, miningColoniesQuery(ctx)), rowsOf(ctx, miningFleetsQuery(ctx)), rowsOf(ctx, mineCountsQuery(ctx)), loadFormulaVersion(ctx.database)])
+  const [colonies, fleets, mines] = await Promise.all([rowsOf(ctx, miningColoniesQuery(ctx)), rowsOf(ctx, miningFleetsQuery(ctx)), rowsOf(ctx, mineCountsQuery(ctx))])
   const minesOf = new Map(mines.map((row) => [row.PopulationID, row]))
 
-  return assessMiningSites({ colonies: colonies.map((row) => ({ ...row, MannedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).MannedMines : 0, AutomatedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).AutomatedMines : 0 })), fleets }, { RaceID: ctx.RaceID, version, count: ctx.count })
+  return assessMiningSites({ colonies: colonies.map((row) => ({ ...row, MannedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).MannedMines : 0, AutomatedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).AutomatedMines : 0 })), fleets }, { RaceID: ctx.RaceID, count: ctx.count })
 }
 
 // The redeployment queue also reads each mining fleet's stored speed.

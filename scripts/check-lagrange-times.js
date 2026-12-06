@@ -62,9 +62,9 @@ const zeroCrew = (overrides = {}) => ship({ CurrentCrew: 0, ...overrides })
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(a), Math.abs(b))
 const value = (result) => (result && result.status !== 'unavailable' ? result.value : null)
 
-const multiplierOf = (l, row, version = '3.3.x') => l.stabilisationMultiplier(row, version)
+const multiplierOf = (l, row) => l.stabilisationMultiplier(row)
 const bestOf = (l, rows) => l.bestStabilisation(rows.map((row) => multiplierOf(l, row)))
-const daysOf = (l, mass, row, version = '3.3.x') => l.stabilisationDays(mass, multiplierOf(l, row, version).result)
+const daysOf = (l, mass, row) => l.stabilisationDays(mass, multiplierOf(l, row).result)
 
 // ---- The fixture, read by SQL, and the copies with a crew planted -------------------------------------------------
 const shipSql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, Captain.Name as CaptainName, Captain.ProductionBonus, exists (select 1 from FCT_DamagedComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_DamagedComponent.ComponentID where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_ShipDesignComponents.ComponentTypeID = ${COMPONENT}) as Damaged
@@ -230,13 +230,13 @@ check('crew', 'the stabilisation activity of a ship with no crew aboard is block
   const { crew: c, provenance: p } = await w.modules()
   const modules = { [COMPONENT]: { designed: 1, working: 1 } }
   const row = (crew) => ({ CurrentCrew: crew, ClassCrew: 100, CargoCapacity: 0, ColonistCapacity: 0, TroopCapacity: 0, CrewMorale: 1, GradePoints: 0 })
-  const of = (ship) => c.crewEffects(ship, { modules, holds: false, version: '3.3.x' }).find((effect) => effect.key === 'stabilisation')
+  const of = (ship) => c.crewEffects(ship, { modules, holds: false }).find((effect) => effect.key === 'stabilisation')
   const stopped = of(row(0))
   const short = of(row(50))
   const classZero = of({ ...row(0), ClassCrew: 0 })
   const classZeroCrewed = of({ ...row(50), ClassCrew: 0 })
   const classZeroMissing = of({ ...row(null), ClassCrew: 0 })
-  const classZeroMissingHandling = c.crewEffects({ ...row(null), ClassCrew: 0 }, { modules, holds: true, version: '3.3.x' }).find((effect) => effect.key === 'handling')
+  const classZeroMissingHandling = c.crewEffects({ ...row(null), ClassCrew: 0 }, { modules, holds: true }).find((effect) => effect.key === 'handling')
 
   assert.ok(stopped, 'the ship with a stabilisation module has the stabilisation activity')
   assert.equal(stopped.state, 'blocked', `a zero-crew ship stabilises nothing, not ${stopped.state}`)

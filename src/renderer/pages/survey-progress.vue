@@ -82,10 +82,7 @@
         <v-card is="page-section" section="survey-progress.fleets" class="panel" data-summary="Compare survey fleets by location, current activity and survey rate." elevation="1">
           <div class="panel-head">
             <span>Survey fleets</span>
-            <span class="d-flex align-center">
-              <v-chip small class="mr-2">Survey speed {{ surveySpeed }}%</v-chip>
-              <v-chip small>{{ formulaVersion ? 'Rates follow the game\'s rules' : 'Rates are estimates' }}</v-chip>
-            </span>
+            <v-chip small>Survey speed {{ surveySpeed }}%</v-chip>
           </div>
           <section-guide topic="survey-progress.fleets" />
           <v-data-table v-guide-anchor="'survey-progress.fleets.table'" :headers="fleetHeaders" :items="fleetRows" item-key="FleetID" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" show-expand single-expand disable-pagination hide-default-footer>
@@ -122,7 +119,7 @@
             </template>
             <template #expanded-item="{ headers, item }">
               <td :colspan="headers.length">
-                <survey-policy v-if="policy" :key="`${GameID}:${RaceID}:${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="item.queueLength" :version="formulaVersion" :policy="policy" />
+                <survey-policy v-if="policy" :key="`${GameID}:${RaceID}:${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="item.queueLength" :policy="policy" />
                 <div v-else class="py-2">The saved order lists are unavailable.</div>
               </td>
             </template>
@@ -471,7 +468,6 @@ import { observationEstimate, observedKinds, readObservations, readOpenSave, sav
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE, observationRows, observationText, readObservationRecord, recordNote } from '../utilities/observation-view'
 import { BASES, basisView, carryParts, compareFormation, gapOf, identityText, noComparisonText, obsolescenceText, templateParts } from '../utilities/formation-composition'
 import { candidatesOf, candidateText, colonyGeoTeams, colonyXenoTeams, constructBodies, deploymentTotals, liftText, loadConstructSites, loadRuinSites, rolesView as deployRolesView, ROLE_CHOICES, ruinTargets, selectDeployments, specialistRows, STATE_CHOICES, statesView as deployStatesView, targetRows, geoTargets } from '../utilities/specialist-deployments'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { constructBonus } from '../utilities/map-features'
 import { loadXenoColonies, xenoLedgerRows, XENOARCHAEOLOGY_BONUS } from '../utilities/xenoarchaeology'
 import { forecastRows, loadRecoveryElements } from '../utilities/ruin-forecast'
@@ -492,7 +488,6 @@ const INPUT_LABELS = {
   troopBays: 'the troop ships',
   navalAdmins: 'naval admin commands',
   observationRead: 'the formations observed',
-  formulaVersion: 'the save\'s schema',
   xenoCommanders: 'the xenoarchaeology commanders',
   xenoColonies: 'the artifacts and xenoarchaeology research of the colonies',
   recoveryElements: 'the construction formations at the ruins',
@@ -592,7 +587,7 @@ export default {
 
     // One row per survey fleet with its geological and gravitational points a day: `geo` and `grav` are provenance results (utilities/provenance.js) and `geoRate` and `gravRate` their values, null when unavailable.
     fleetRows() {
-      const { surveySpeed: speed, formulaVersion: version, navalAdmins } = this
+      const { surveySpeed: speed, navalAdmins } = this
       const fleets = {}
 
       this.ships.forEach((ship) => {
@@ -604,8 +599,8 @@ export default {
       return Object.values(fleets).map((fleet) => {
         const ships = fleet.ships.slice().sort((a, b) => a.ShipID - b.ShipID)
         const { bonus: admin, unknown: adminGap } = navalAdminChain(navalAdmins, fleet.SystemID, fleet.NavalAdminCommandID)
-        const geo = fleetSurveyRate(ships, 'geo', { speed, admin, adminGap, version })
-        const grav = fleetSurveyRate(ships, 'grav', { speed, admin, adminGap, version })
+        const geo = fleetSurveyRate(ships, 'geo', { speed, admin, adminGap })
+        const grav = fleetSurveyRate(ships, 'grav', { speed, admin, adminGap })
         const orders = this.orders.filter((order) => order.FleetID === fleet.FleetID)
         const decoded = decodeOrderPolicy(this.policy, fleet.FleetID, { queueLength: orders.length })
 
@@ -1622,17 +1617,6 @@ export default {
         return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 2, share: 'Survey' })
       }),
       default: {},
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
   },
 }

@@ -1,7 +1,7 @@
 // What stabilising a Lagrange point takes and which figures of the Lagrange page are counted or drawn: the multiplier a ship's captain and crew put on the time, the days a body needs with the quickest ship, the counts the tiles show, the time an order has left and the display scale of the map. Every figure travels as a result of a registered rule (utilities/provenance.js), so an input the save lacks gives an unavailable result that names it, never a time of 0 days.
 
 import { crewFraction } from './crew'
-import { UNVERIFIED_SAVE, combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { combine, ofRule, registerRule, unavailable } from './provenance'
 
 const LAGRANGE_VERSIONS = ['3.3.x']
 // Timing rules skip uncrewed ships and cap durations at 2,147,483,647 seconds (signed 32-bit integer maximum) before rounding.
@@ -61,8 +61,8 @@ registerRule({
 
 const inputsOf = (present) => ({ present })
 
-// What a ship's captain, crew and damage make of a stabilisation: { state, result }. `state` is 'ready' (it can stabilise: `result` is the multiplier on the time), 'damaged' (a stabilisation module is damaged), 'no-crew' (no crew aboard, whatever its class needs, so the 3.1 game skips the ship and it contributes nothing to the time), 'bonus' (the captain's Production bonus is 2 or more, which the rule gives no time for) or 'unknown' (the crew or the class crew is not in the save, whether the class needs a crew or not: a class with no crew whose current crew is missing does not say there is none). `ship`: { Damaged, CurrentCrew, ClassCrew, ProductionBonus, CaptainName }, `ProductionBonus` being null when the captain has none recorded. `version`: the formula version of the save (`loadFormulaVersion`).
-export const stabilisationMultiplier = (ship, version = null) => {
+// What a ship's captain, crew and damage make of a stabilisation: { state, result }. `state` is 'ready' (it can stabilise: `result` is the multiplier on the time), 'damaged' (a stabilisation module is damaged), 'no-crew' (no crew aboard, whatever its class needs, so the 3.1 game skips the ship and it contributes nothing to the time), 'bonus' (the captain's Production bonus is 2 or more, which the rule gives no time for) or 'unknown' (the crew or the class crew is not in the save, whether the class needs a crew or not: a class with no crew whose current crew is missing does not say there is none). `ship`: { Damaged, CurrentCrew, ClassCrew, ProductionBonus, CaptainName }, `ProductionBonus` being null when the captain has none recorded.
+export const stabilisationMultiplier = (ship) => {
   const rule = 'lagrange.stabilisationMultiplier'
 
   if (ship.Damaged) {
@@ -85,10 +85,6 @@ export const stabilisationMultiplier = (ship, version = null) => {
   }
 
   const assumptions = []
-
-  if (ruleSupports(rule, version) !== true) {
-    assumptions.push(UNVERIFIED_SAVE)
-  }
 
   if (!ship.CaptainName) {
     assumptions.push('no captain aboard, so no Production bonus')

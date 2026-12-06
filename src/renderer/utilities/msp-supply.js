@@ -353,14 +353,14 @@ export const packetArrival = (packet) => {
 }
 
 // Each haul of the plan with the freighters that carry it, in the plan's order, each ship given to one haul only: { haul, best, days, ships, why }. A haul takes the class that finishes it soonest from the ships still free (up to one ship for every hold it fills), and `days` is the days those ships need for all its trips; `days` is null with no class that can carry it, or none of whose ships are still free (`why` says so). A ship is taken to start at the haul's source colony, and the order of the plan is the planner's choice, not a game rule.
-export const timeHauls = ({ plan, freighters, shuttleTechnology, formulaVersion }) => {
+export const timeHauls = ({ plan, freighters, shuttleTechnology }) => {
   const free = freighters.map((shipClass) => Math.max(1, shipClass.Ships))
 
   return plan.hauls.map((haul) => {
     let estimates = []
 
     try {
-      estimates = freighters.map((shipClass, index) => ({ index, estimate: haulByClass(haul, shipClass, shuttleTechnology, formulaVersion) })).filter(({ estimate }) => estimate.status === 'ok' && isNumber(estimate.holds) && estimate.holds > 0 && isNumber(estimate.tripDays))
+      estimates = freighters.map((shipClass, index) => ({ index, estimate: haulByClass(haul, shipClass, shuttleTechnology) })).filter(({ estimate }) => estimate.status === 'ok' && isNumber(estimate.holds) && estimate.holds > 0 && isNumber(estimate.tripDays))
     } catch (error) {
       return { haul, best: null, days: null, ships: 0, why: `its timing could not be worked out (${failureWords(error)})` }
     }
@@ -430,14 +430,14 @@ const scaleDonorHauls = (timed, producing, sourceBy, modifierOf, days) => {
   return scaled
 }
 
-// The ledger of every colony that makes maintenance supplies. `colonies`: the Logistics page's rows; `sources`: `loadMspSupply`'s; `modifierOf(PopulationID)`: the colony's production modifier or null; `navalAdmins`: the mining admins for orbital miners; `formulaVersion`: the save's formula version; `RaceID`; `years`: the period. A colony whose production, stock or modifier is not known has unavailable figures.
-export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, formulaVersion, RaceID, years }) => {
+// The ledger of every colony that makes maintenance supplies. `colonies`: the Logistics page's rows; `sources`: `loadMspSupply`'s; `modifierOf(PopulationID)`: the colony's production modifier or null; `navalAdmins`: the mining admins for orbital miners; `RaceID`; `years`: the period. A colony whose production, stock or modifier is not known has unavailable figures.
+export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, RaceID, years }) => {
   const days = Math.max(1, Math.round(years * DAYS_PER_YEAR))
   const failed = new Set(sources.problems.map((problem) => problem.source))
   const problemText = (source) => (sources.problems.find((problem) => problem.source === source) || { text: SOURCE_NAMES[source] }).text
   const sourceBy = Object.fromEntries((sources.colonies || []).map((colony) => [colony.PopulationID, colony]))
   const sites = sources.colonies && sources.surface && sources.orbital ? Object.fromEntries(NAMES.map((name) => [name, new Map(siteSupply({ surface: sources.surface, orbital: sources.orbital, navalAdmins, routes: sources.colonies, packets: null, RaceID, materialId: MATERIAL[name], flows: null }).map((site) => [site.populationId, site]))])) : null
-  const timed = sources.plan && sources.freighters ? timeHauls({ plan: sources.plan, freighters: sources.freighters, shuttleTechnology: sources.shuttleTechnology, formulaVersion }) : null
+  const timed = sources.plan && sources.freighters ? timeHauls({ plan: sources.plan, freighters: sources.freighters, shuttleTechnology: sources.shuttleTechnology }) : null
   const inPlan = (id) => sources.plan && !sources.plan.left.includes(id)
   const producing = new Map(colonies.map((colony) => [colony.PopulationID, colony]))
   const deposits = sources.surface && sources.orbital ? depositsOf({ surface: sources.surface, orbital: sources.orbital, navalAdmins, days }) : null

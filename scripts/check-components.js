@@ -3,7 +3,7 @@
 
   node scripts/check-components.js [--stock <save.db> <GameID> <RaceID>] [--modded <save.db> <GameID> <RaceID>] [--pair <save.db> <GameID> <RaceID>]
 
-  With no options it runs on the fixture of scripts/lib/fixtures.js (the migrated Galactic Shogunate save, game 141, race 784, standing for the modded save), a copy of the fixture read with one anchor system altered, which shares its game and race but is another campaign, another copy read without FCT_Game.LostColonies (a column of the line's signature, so the formula version is not stated), two temporary copies of the fixture made here for the same campaign in other files (one byte-identical, one with its last increments removed), and the shipped 3.1 save in saves/ (AuroraDB_310_shipped.db, game 160, race 903) for the template game; a stock save is read only when --stock names one; a save that is not there is reported as not run.
+  With no options it runs on the fixture of scripts/lib/fixtures.js (the migrated Galactic Shogunate save, game 141, race 784, standing for the modded save), a copy of the fixture read with one anchor system altered, which shares its game and race but is another campaign, two temporary copies of the fixture made here for the same campaign in other files (one byte-identical, one with its last increments removed), and the shipped 3.1 save in saves/ (AuroraDB_310_shipped.db, game 160, race 903) for the template game; a stock save is read only when --stock names one; a save that is not there is reported as not run.
 
   It proves, on real rows and on synthetic manual components: the fixed-part and own-component loaders return the rows an independent query gives (the race's research through FCT_RaceTech TechID = SDComponentID, stock rows of game 0 included, fixed parts not researched left out) with every stored figure carried over, and loadStockTanks still returns what the old tank query returned; imported and manual additive components give equal basic totals and keep different provenance; a figure the save lacks stays unknown and cannot satisfy a constraint; components of other races, saves or revisions are not combined silently; and a size converts between HS and MSP only for the family the component declares. Any failed check sets exit code 1.
 */
@@ -119,10 +119,10 @@ const resultStatuses = (totals) => Object.fromEntries(Object.entries(totals.resu
 
 const run = async () => {
   const options = parseArguments(process.argv.slice(2))
-  const utilities = await loadUtilities(['capabilities', 'design-data', 'design-rules', 'hold-packages', 'provenance'])
+  const utilities = await loadUtilities(['design-data', 'design-rules', 'hold-packages', 'provenance'])
   const data = utilities['design-data']
   const { packTanks } = utilities['design-rules']
-  const { STATUS, exportFields, isAvailable, passes, ruleSupports } = utilities.provenance
+  const { STATUS, exportFields, isAvailable, passes } = utilities.provenance
 
   const checkSave = async (label, { file, game, race }) => {
     const database = await openSave(file)
@@ -138,13 +138,8 @@ const run = async () => {
     const [[gameRow]] = await database.query('select GameTime from FCT_Game where GameID = :GameID', { replacements: { GameID: game } })
     const [ledger] = (await database.query('select count(*) as n, max(IncrementID) as tip from FCT_Increments where GameID = :GameID', { replacements: { GameID: game } }))[0]
     const [tip] = (await database.query('select GameTime from FCT_Increments where IncrementID = :Tip', { replacements: { Tip: ledger.tip } }))[0]
-    const shaped = (await Promise.all(utilities.capabilities.LINE_SIGNATURE.map(async (field) => {
-      const [table, column] = field.split('.')
 
-      return (await database.query(`select count(*) as n from pragma_table_info('${table}') where name = '${column}'`))[0][0].n > 0
-    }))).every(Boolean)
-
-    check('source: ids, formula version and revision match independent queries', source.gameId === game && source.raceId === race && (source.formulaVersion === '3.3.x') === shaped && source.revision.gameTime === gameRow.GameTime && source.revision.increments === ledger.n && source.revision.tipIncrementId === ledger.tip && source.revision.tipGameTime === tip.GameTime && /^[0-9a-f]{32,}$/.test(source.revision.ledgerDigest) && /^[0-9a-f]{32,}$/.test(source.componentState), `formula ${source.formulaVersion}, ${source.revision.increments} increments, ${source.fingerprint ? source.fingerprint.length : 0} anchor systems, ledger ${source.revision.ledgerDigest.slice(0, 8)}, components ${source.componentState.slice(0, 8)}`)
+    check('source: stated formula line, with ids and revision matching the save', source.gameId === game && source.raceId === race && source.formulaVersion === '3.3.x' && source.revision.gameTime === gameRow.GameTime && source.revision.increments === ledger.n && source.revision.tipIncrementId === ledger.tip && source.revision.tipGameTime === tip.GameTime && /^[0-9a-f]{32,}$/.test(source.revision.ledgerDigest) && /^[0-9a-f]{32,}$/.test(source.componentState), `formula ${source.formulaVersion}, ${source.revision.increments} increments, ${source.fingerprint ? source.fingerprint.length : 0} anchor systems, ledger ${source.revision.ledgerDigest.slice(0, 8)}, components ${source.componentState.slice(0, 8)}`)
 
     const eligibleSql = (types, scope) => `select SDComponentID from FCT_ShipDesignComponents where ${scope === 'stock' ? 'GameID = 0' : 'GameID in (0, :GameID)'}${types ? ` and ComponentTypeID in (${types.join(', ')})` : ''} and SDComponentID in (select TechID from FCT_RaceTech where GameID = :GameID and RaceID = :RaceID) order by SDComponentID`
     const idsOf = async (sql) => (await database.query(sql, { replacements: { GameID: game, RaceID: race } }))[0].map((row) => row.SDComponentID)
@@ -212,9 +207,7 @@ const run = async () => {
       return component.type.key === 'cargoHold' && capacity.value === row.points && capacity.units === 'cargo points'
     }), `${holdRows.length} holds`)
 
-    const expectedStatus = ruleSupports('component.imported', source.formulaVersion) === true ? STATUS.CONFIRMED : STATUS.ESTIMATED
-
-    check('an imported figure is confirmed where the formula version is stated and estimated otherwise', own.every((c) => data.quantityOf(c, 'cost').status === expectedStatus && data.quantityOf(c, 'sizeHS').status === expectedStatus), expectedStatus)
+    check('imported cost and size are confirmed', own.every((c) => data.quantityOf(c, 'cost').status === STATUS.CONFIRMED && data.quantityOf(c, 'sizeHS').status === STATUS.CONFIRMED))
 
     const narrowed = await data.loadFixedParts(database, context, { types: [2], source })
 
@@ -269,7 +262,7 @@ const run = async () => {
 
     console.log(`\n== ${label}: imported ${imported.name} (${imported.id}) against a manual twin ==`)
     check('equal basic totals for the imported and the manual component', sameValues(resultValues(importedTotals), resultValues(twinTotals)) && Object.values(importedTotals.results).every((result) => isAvailable(result)), `3 x ${imported.size.value} HS = ${importedTotals.results.sizeHS.value} HS, ${importedTotals.results.tons.value} t, ${importedTotals.results.cost.value} BP`)
-    check('their provenance differs: origin on the terms and status on the totals', importedTotals.components[0].origin === 'imported' && twinTotals.components[0].origin === 'manual' && Object.values(resultStatuses(importedTotals)).every((status) => status === (source.formulaVersion ? STATUS.CONFIRMED : STATUS.ESTIMATED)) && Object.values(resultStatuses(twinTotals)).every((status) => status === STATUS.ASSUMED), `${importedTotals.results.cost.status} against ${twinTotals.results.cost.status}`)
+    check('their provenance differs: origin on the terms and status on the totals', importedTotals.components[0].origin === 'imported' && twinTotals.components[0].origin === 'manual' && twinTotals.components[0].formulaVersion === null && Object.values(resultStatuses(importedTotals)).every((status) => status === STATUS.CONFIRMED) && Object.values(resultStatuses(twinTotals)).every((status) => status === STATUS.ASSUMED), `${importedTotals.results.cost.status} against ${twinTotals.results.cost.status}`)
     check('imported and manual figures differ in provenance on one component record too', imported.source.origin === 'imported' && twin.source.origin === 'manual' && twin.source.pinned === false && imported.source.pinned === true && imported.stock === true && twin.stock === null && twin.tech === null && imported.tech.id === imported.id)
     check('a set of both sums the same figures and takes the weakest status (assumed)', mixed.results.sizeHS.value === 3 * imported.size.value && mixed.results.cost.value === importedTotals.results.cost.value && mixed.results.cost.status === STATUS.ASSUMED && mixed.components.map((term) => term.origin).join() === 'imported,manual' && mixed.conflicts.length === 0)
     check('a manual part pinned to the same save and race combines; its provenance still reads manual', pinned.conflicts.length === 0 && pinned.results.sizeHS.value === 3 * imported.size.value && pinned.components[1].origin === 'manual' && pinned.components[1].raceId === imported.source.raceId)
@@ -532,7 +525,6 @@ const run = async () => {
   const checkPair = async ({ file, game, race }) => {
     const first = await openSave(file)
     const second = await openSave(file, (sql, rows) => (sql.includes('from FCT_System') && sql.includes('limit 16') ? rows.map((row, index) => (index === 3 ? { ...row, Stars: row.Stars + 1 } : row)) : rows))
-    const lacking = await openSave(file, (sql, rows) => (sql.includes("pragma_table_xinfo('FCT_Game')") ? rows.filter((row) => row.name !== 'LostColonies') : rows))
 
     console.log('\n== the same GameID and RaceID in a copy whose anchor systems differ: another campaign ==')
 
@@ -548,12 +540,8 @@ const run = async () => {
 
     check(`${first.file} and a copy of it with one anchor system altered, both game ${game} race ${race}, give component ${a.id} twice that is not combined`, a.id === b.id && a.source.gameId === b.source.gameId && a.source.raceId === b.source.raceId && data.compareSources(a.source, b.source) === 'other-save' && crossed.results.sizeHS.status === STATUS.UNAVAILABLE && crossed.results.sizeHS.value === null && crossed.conflicts.length === 1, `${data.relateFingerprints(a.source.fingerprint, b.source.fingerprint)} by fingerprint: ${crossed.results.sizeHS.inputs.missing[0]}`)
 
-    const c = (await data.loadFixedParts(lacking, context, { types: [3] }))[0]
-
-    check('a save without FCT_Game.LostColonies reads as estimated, not confirmed, while the save with it is confirmed', c.source.formulaVersion === null && a.source.formulaVersion !== null && data.quantityOf(c, 'cost').status === STATUS.ESTIMATED && data.quantityOf(a, 'cost').status === STATUS.CONFIRMED)
     first.close()
     second.close()
-    lacking.close()
   }
 
   const modded = await checkSave('modded save', options.modded)

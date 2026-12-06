@@ -1,4 +1,5 @@
-// Save-line admission and formula identification are different decisions: one signature column admits a game, but only all seven identify its formula version.
+// Save-line admission reads the marker tables only and uses the stated line for every admitted copy.
+
 const fs = require('fs')
 const path = require('path')
 const { Database } = require('bun:sqlite')
@@ -40,7 +41,7 @@ const withSchema = async (hasGame, markers, test) => {
   }
 }
 
-const checkLine = async (module, db, expected, present) => {
+const checkLine = async (module, db, expected) => {
   const queries = []
   const database = {
     query: async (sql) => {
@@ -60,15 +61,6 @@ const checkLine = async (module, db, expected, present) => {
   assert.match(sql, /\bunion\b/i)
   assert.ok([...sql.matchAll(/\b(?:from|join)\s+([\w]+)/gi)].every((match) => match[1].toLowerCase() === 'pragma_table_xinfo'), 'admission never selects game or lookup rows')
   assert.deepEqual([...sql.matchAll(/\bpragma_table_xinfo\s*\(\s*['"](\w+)['"]\s*\)/gi)].map((match) => match[1].toLowerCase()).sort(), TABLES.map((name) => name.toLowerCase()).sort(), 'only the four signature tables are inspected')
-
-  const formula = await module.loadFormulaResult(database)
-  const complete = present.length === SIGNATURE.length
-
-  assert.equal(formula.status, complete ? 'assumed' : 'unavailable', 'formula confidence')
-  assert.equal(formula.value, complete ? '3.3.x' : null, 'formula version')
-  assert.deepEqual([...formula.inputs.present].sort(), [...present].sort(), 'signature columns supporting the formula')
-  assert.equal(formula.inputs.missing.length, SIGNATURE.length - present.length, 'absent formula inputs')
-  assert.equal(await module.loadFormulaVersion(database), complete ? '3.3.x' : null, 'direct formula loader')
 }
 
 // Delay the actual SQLite reads until the test lets each one finish, independently of dispatch order.
@@ -155,15 +147,14 @@ const main = async () => {
       console.error(`FAIL ${name}: ${error.stack || error}`)
     }
   }
-  const schema = (label, game, fields, verdict) => check(label, () => withSchema(game, fields, (db) => checkLine(capabilities, db, verdict, fields)))
+  const schema = (label, game, fields, verdict) => check(label, () => withSchema(game, fields, (db) => checkLine(capabilities, db, verdict)))
 
   await check('signature matches the seven shipped markers', () => assert.deepEqual([...capabilities.LINE_SIGNATURE].sort(), [...SIGNATURE].sort()))
   await schema('game without markers predates the supported line', true, [], older)
   await schema('non-game file despite surviving markers', false, SIGNATURE.filter((field) => !field.startsWith('FCT_Game.')), notAurora)
-  await schema('all markers identify both line and formula', true, SIGNATURE, accepted)
+  await schema('a complete signature admits the stated line', true, SIGNATURE, accepted)
   for (const field of SIGNATURE) {
-    await schema(`only ${field} admits a game but cannot identify its formula`, true, [field], accepted)
-    await schema(`without ${field} the formula is unknown`, true, SIGNATURE.filter((marker) => marker !== field), accepted)
+    await schema(`only ${field} admits the stated line`, true, [field], accepted)
   }
   await check('generation-bound line, status and shared retries', () => withSchema(true, [], (oldDb) => withSchema(true, SIGNATURE, (newDb) => storeLifecycle(store, oldDb, newDb))))
 
@@ -177,11 +168,11 @@ const main = async () => {
       continue
     }
 
-    await check(`${file}: line and formula`, async () => {
+    await check(`${file}: save line`, async () => {
       const db = new Database(source, { readonly: true })
 
       try {
-        await checkLine(capabilities, db, verdict, verdict === accepted ? SIGNATURE : [])
+        await checkLine(capabilities, db, verdict)
       } finally {
         db.close()
       }

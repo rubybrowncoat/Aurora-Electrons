@@ -132,7 +132,7 @@
             <v-row>
               <v-col cols="12" lg="6">
                 <div class="subtitle-2 mb-1">Rate by category, per unit carried and per billion km travelled</div>
-                <v-simple-table v-if="!tariffGap" dense class="tariff-table">
+                <v-simple-table dense class="tariff-table">
                   <thead>
                     <tr>
                       <th>Category</th>
@@ -148,7 +148,6 @@
                     </tr>
                   </tbody>
                 </v-simple-table>
-                <div v-else class="caption text--secondary">{{ tariffGap }}</div>
               </v-col>
               <v-col v-guide-anchor="'finances.payouts.estimate'" cols="12" lg="6">
                 <div class="subtitle-2 mb-1">Worked estimate of a payout</div>
@@ -163,8 +162,8 @@
                     <v-text-field v-model="tariffDistance" type="number" min="0" label="One-way loaded distance, billion km" aria-label="One-way loaded distance in billion km" dense outlined hide-details />
                   </v-col>
                 </v-row>
-                <div class="mt-3">Fare at the published rates, before the race's shipping-line tax: <span class="font-weight-medium">{{ amountText(fare.value) }}</span><provenance-mark :result="fare" label /></div>
-                <div class="mt-1">Paid to the line: <span class="font-weight-medium">{{ amountText(estimate.value) }}</span><provenance-mark :result="estimate" label /></div>
+                <div class="mt-3">Fare at the published rates, before the race's shipping-line tax: <span class="font-weight-medium" data-civilian-fare>{{ amountText(fare.value) }}</span><provenance-mark :result="fare" label /></div>
+                <div class="mt-1">Paid to the line: <span class="font-weight-medium" data-civilian-receipt>{{ amountText(estimate.value) }}</span><provenance-mark :result="estimate" label /></div>
                 <div class="caption text--secondary" :data-guide-notice="estimate.value !== null ? '' : null">{{ estimate.value === null ? estimateLimitation : estimateBasis }}</div>
               </v-col>
             </v-row>
@@ -195,7 +194,7 @@
           </div>
         </v-card>
 
-        <shipping-runway :ledger="ledger" :treasury="treasury" :wealth="wealth" :window-days="windowDays" :window-options="windowOptions" :formula-version="saveRules" :npr="shippingTaxState.value ? shippingTaxState.value.npr : null" :tax="shippingTaxState.value" :tax-state="shippingTaxState" :date="date" :separator="separator" :history-recorded="historyRecorded" :lines-off="shippingLinesOff" @retry="retryShippingTax" />
+        <shipping-runway :ledger="ledger" :treasury="treasury" :wealth="wealth" :window-days="windowDays" :window-options="windowOptions" :npr="shippingTaxState.value ? shippingTaxState.value.npr : null" :tax="shippingTaxState.value" :tax-state="shippingTaxState" :date="date" :separator="separator" :history-recorded="historyRecorded" :lines-off="shippingLinesOff" @retry="retryShippingTax" />
       </template>
     </v-container>
   </div>
@@ -220,7 +219,7 @@ import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
 import { gameTime } from '../utilities/aurora'
 import { ledgerSql } from '../utilities/campaign'
-import { loadFormulaResult } from '../utilities/capabilities'
+import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 import { CATEGORIES, amountText, civilianCategories, describeTariffVersion, netCostResult, payoutEstimate, rateOf, receiptEstimate, treasuryMapping } from '../utilities/civilian-tariff'
 import { HISTORY_DAYS, SECONDS_PER_DAY, buildLedger, reasonText, statusText } from '../utilities/finances'
 import { FINANCE_NOTICES, FINANCE_TOPICS } from '../utilities/guide/finances'
@@ -228,7 +227,7 @@ import { branchStore } from '../utilities/history'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { chartGridColor, hierarchyView } from '../utilities/map-hierarchy'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
-import { ruleSupports, valueOrNull } from '../utilities/provenance'
+import { valueOrNull } from '../utilities/provenance'
 import { loadShippingTax } from '../utilities/shipping-runway'
 import { ledgerEvidence, recordedAnchors, reconcileTreasury, residualLabel, wealthLogSql } from '../utilities/treasury-anchors'
 
@@ -240,7 +239,6 @@ const ANCHOR_PAGE_SIZES = [10, 25, 50, -1]
 const INPUT_LABELS = {
   treasury: 'the treasury',
   wealth: 'the wealth history',
-  formulaVersion: 'the save\'s schema',
   treasuryLog: 'the treasury log',
   treasuryLedger: 'the ledger of the save',
   shippingTax: 'the shipping-line tax rate and the race kind',
@@ -464,46 +462,30 @@ export default {
       ]
     },
 
-    // The save's formula version as text (`formulaVersion` is its result), null while the save states none.
-    saveRules() {
-      return valueOrNull(this.formulaVersion)
-    },
-
     // Civilian shipping lines are off in this game: the store's switch is three-valued, and only a known off says so.
     shippingLinesOff() {
       return this.CivilianShippingLinesActive === false
     },
 
     tariffVersionText() {
-      return describeTariffVersion(this.saveRules)
-    },
-
-    // Where the rate table is unavailable: null while the published rates hold for the save's game rules, else the read that is missing, in words. A save of the line that lacks a column the rules rest on states no game version, so no rate is listed and the table gives way to this.
-    tariffGap() {
-      if (ruleSupports('civilianTariff.rates', this.saveRules) === true) {
-        return null
-      }
-
-      const missing = this.formulaVersion && this.formulaVersion.inputs ? this.formulaVersion.inputs.missing : []
-
-      return missing.length ? `No payout rates are listed: the save's schema does not state the game rules it was played under, and ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not in it.` : 'No payout rates are listed: the save\'s schema does not state the game rules it was played under.'
+      return describeTariffVersion(STATED_FORMULA_VERSION)
     },
 
     // Each category's published rate for the save's game version.
     tariffRows() {
-      return CATEGORIES.map((category) => ({ category, rate: rateOf(this.saveRules, category.id) }))
+      return CATEGORIES.map((category) => ({ category, rate: rateOf(STATED_FORMULA_VERSION, category.id) }))
     },
 
     // The fare the worked estimate's fields stand for at the published rates, before the race's shipping-line tax.
     fare() {
-      return payoutEstimate({ version: this.saveRules, category: this.tariffCategory, quantity: typed(this.tariffQuantity), billionKm: typed(this.tariffDistance) })
+      return payoutEstimate({ version: STATED_FORMULA_VERSION, category: this.tariffCategory, quantity: typed(this.tariffQuantity), billionKm: typed(this.tariffDistance) })
     },
 
     // What the line is paid: the fare less the race's shipping-line tax read from the save, halved for a computer-run empire. The rate and the kind come only from `shippingTaxState`, so a read in flight, a failed read or a save without them gives no figure, never the previous race's rate or kind.
     estimate() {
       const shippingTax = this.shippingTaxState.value
 
-      return receiptEstimate({ version: this.saveRules, category: this.tariffCategory, quantity: typed(this.tariffQuantity), billionKm: typed(this.tariffDistance), taxRate: shippingTax ? shippingTax.rate : null, npr: shippingTax ? shippingTax.npr : null })
+      return receiptEstimate({ version: STATED_FORMULA_VERSION, category: this.tariffCategory, quantity: typed(this.tariffQuantity), billionKm: typed(this.tariffDistance), taxRate: shippingTax ? shippingTax.rate : null, npr: shippingTax ? shippingTax.npr : null })
     },
 
     // How the fare and the receipt are worked out, said beside them: the fare's arithmetic, then the race's tax out of the whole fare and the computer-run halving, which is never applied twice.
@@ -549,7 +531,7 @@ export default {
 
     // No source places the civilian uses against a shipping-line payout, so this stays unavailable.
     netCost() {
-      return netCostResult({ version: this.saveRules, mapping: TARIFF_MAPPING, totals: Object.fromEntries(this.ledger.categories.map((category) => [category.id, category.total])) })
+      return netCostResult({ version: STATED_FORMULA_VERSION, mapping: TARIFF_MAPPING, totals: Object.fromEntries(this.ledger.categories.map((category) => [category.id, category.total])) })
     },
 
     tiles() {
@@ -817,17 +799,6 @@ export default {
         }
 
         return await this.database.query(`select FCT_Race.WealthPoints, FCT_Race.AnnualWealth, FCT_Game.GameTime, FCT_Game.StartYear from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.GameID = ${this.GameID} and FCT_Race.RaceID = ${this.RaceID}`).then(([items]) => items[0] || null)
-      }),
-      default: null,
-    },
-    // The formula version the save's schema stands for, as its result (`loadFormulaResult`, utilities/capabilities.js): the stated one for a save that has the formula columns, unavailable (naming the columns that are not there) for a save without them. The civilian payout rates hold for that version only.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaResult(this.database)
       }),
       default: null,
     },

@@ -6,7 +6,6 @@ import { loadSpecies } from './colonization-data'
 import { HELD_CONTACT } from './contacts'
 import { add, fromDouble, less, ZERO } from './decimal'
 import { BODY_CLASS, BODY_TYPE, costFactors, speciesLimits } from './habitability'
-import { versionAssumptions } from './map-figures'
 import { isKnownNumber, separatedNumber, UNKNOWN_TEXT } from './math'
 import { ofRule, registerRule, unavailable } from './provenance'
 
@@ -358,16 +357,15 @@ const COSTS_READ = ['the species\' colony costs']
 const BODY_GAP = 'a stored value a body\'s colony cost needs (temperature, pressure, gravity, water, tidal lock or a gas\'s amounts)'
 
 // A system's bodies by colony cost as a result of 'map.bodiesByCost': the value is the text, '' where no body falls in a band, and the result is unavailable while the costs are not read or for a system with a body whose cost can't be told. Each band counts the bodies not already in a lower one, by the Galaxy Map's options for the band: a band that counts the bodies at normal gravity only says so, and one that counts every body gives the count at normal gravity after it when that is fewer.
-export const bodiesByCost = (habitability, systemId, { reason = null, version = null } = {}) => {
+export const bodiesByCost = (habitability, systemId, { reason = null } = {}) => {
   const gap = costGap(habitability, reason)
-  const assumptions = versionAssumptions('map.bodiesByCost', version)
 
   if (gap) {
-    return unavailable({ rule: 'map.bodiesByCost', missing: [gap], assumptions })
+    return unavailable({ rule: 'map.bodiesByCost', missing: [gap] })
   }
 
   if (habitability.gaps[systemId]) {
-    return unavailable({ rule: 'map.bodiesByCost', missing: [BODY_GAP], present: COSTS_READ, assumptions })
+    return unavailable({ rule: 'map.bodiesByCost', missing: [BODY_GAP], present: COSTS_READ })
   }
 
   const counts = habitability.systems[systemId]
@@ -380,16 +378,15 @@ export const bodiesByCost = (habitability, systemId, { reason = null, version = 
   }).filter((part) => part.bodies)
   const text = parts.map((part, index) => `${part.bodies} ${index ? 'more ' : ''}under ${part.limit}${part.suffix}`).join(', ')
 
-  return ofRule({ rule: 'map.bodiesByCost', value: text, inputs: { present: COSTS_READ }, assumptions })
+  return ofRule({ rule: 'map.bodiesByCost', value: text, inputs: { present: COSTS_READ } })
 }
 
 // How many of `rows` (the map's systems, each with an `id`) have each band as their best, as a result of 'map.legendCounts' with the value { bands, none, unknown }: `unknown` counts the systems whose best band can't be told (`bestBandIndex`), which are in none of the others. Unavailable while the costs are not read.
-export const legendCounts = (habitability, rows, { reason = null, version = null } = {}) => {
+export const legendCounts = (habitability, rows, { reason = null } = {}) => {
   const gap = costGap(habitability, reason)
-  const assumptions = versionAssumptions('map.legendCounts', version)
 
   if (gap) {
-    return unavailable({ rule: 'map.legendCounts', missing: [gap], assumptions })
+    return unavailable({ rule: 'map.legendCounts', missing: [gap] })
   }
 
   const bands = COLONY_COST_BANDS.map(() => 0)
@@ -408,5 +405,5 @@ export const legendCounts = (habitability, rows, { reason = null, version = null
     }
   })
 
-  return ofRule({ rule: 'map.legendCounts', value: { bands, none, unknown }, inputs: unknown ? { present: COSTS_READ, missing: [BODY_GAP] } : { present: COSTS_READ }, assumptions })
+  return ofRule({ rule: 'map.legendCounts', value: { bands, none, unknown }, inputs: unknown ? { present: COSTS_READ, missing: [BODY_GAP] } : { present: COSTS_READ } })
 }

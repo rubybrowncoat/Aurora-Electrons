@@ -8,7 +8,7 @@
 
   The reads run on a small in-memory database of their own: which installation types the race can build, the colonies' places, stock and cargo handling, the projects, the freighters and troop ships, and the formations with their commanders; the reads that meet a null value say unknown, never 0. The page is run as a pseudo instance on rows given as data, with its real load state, and its template is read as text: a pick of a colony starts the panel's reads once, which leave the page shown and out of its loading state while the panel shows their progress or failure, and a source that failed to read inside the sources is offered for a retry that reads them again and recovers its rows.
 
-  The fixture save (scripts/lib/fixtures.js, read-only; a save that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, which are compared with raw counts, the engineers' rating at each colony compared with the figure the Production page's modifiers hold, the routes of real colonies, and copies of the save in memory (temporary tables over the read-only save) with a colony short of workers, a null rating, a null commander bonus, a dropped column and an unconfirmed commander bonus lookup. The engineers' route rests on the ground assistance rule, which lists the line the save's schema states, so the checks that plant a fault into that route run on the fixture; a save whose version no rule maps leaves them printed as needs tier b.
+  The fixture save (scripts/lib/fixtures.js, read-only; a save that is not there is skipped and counts as neither a pass nor a failure) gives the real reads, which are compared with raw counts, the engineers' rating at each colony compared with the figure the Production page's modifiers hold, the routes of real colonies, and copies of the save in memory (temporary tables over the read-only save) with a colony short of workers, a null rating, a null commander bonus and an unconfirmed commander bonus lookup.
 
   Each mutation of a utility, the page or the haul module must fail the checks it names. A mutation's run calls only the functions that make the checks it names and loads the page only for the page's checks or the saves'; the head fails when a check a run names reads the page that run leaves out. Exit code 1 when a check fails.
 */
@@ -32,7 +32,7 @@ const H = 'src/renderer/utilities/haul-plan.js'
 const P = 'src/renderer/pages/colony-outlook.vue'
 const M = 'src/renderer/mixins/production-modifiers.js'
 const FILES = { [U]: 'mine-bootstrap', [D]: 'mine-bootstrap-data', [G]: 'ground-formations', [H]: 'haul-plan' }
-const NAMES = [...Object.values(FILES), 'colonies', 'production', 'provenance', 'minerals']
+const NAMES = [...Object.values(FILES), 'colonies', 'production', 'provenance', 'minerals', 'capabilities']
 const SAVES = [fixtureSave()]
 const STUBS = {
   dayjs: 'const dayjs = () => ({}); dayjs.extend = () => {}; export default dayjs',
@@ -82,7 +82,7 @@ const fixtures = (m) => {
   const B3 = { colony: { PopulationID: 4, PopName: 'Idle', SystemID: 10, Xcor: 1e6, Ycor: 0, ShuttleCapacity: 1, ServiceNames: 'Spaceport' }, rate: cap(0), stock: { 10: 5000 } }
   const FREIGHTER = { ShipClassID: 1, ClassName: 'Hauler', CargoCapacity: 100000, ColonistCapacity: 0, MaxSpeed: 1000, FuelPerHour: 100, Size: 20, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, ShuttleStrength: 1, ClassCrew: 10, EnginePower: 100, FuelEfficiency: 1, FuelCapacity: 1e12, Ships: 2 }
   const options = (requirement = req()) => m['mine-bootstrap'].builderOptions({ requirement, target: T, builders: [B3, B2, B1], jumpPoints: [] })
-  const importing = (over = {}) => ({ builder: options()[0], freighters: [FREIGHTER], shuttleTechnology: 1, version: '3.3.x', workers: { now: split(249.9), later: split(249.9), cost: 0 }, ...over })
+  const importing = (over = {}) => ({ builder: options()[0], freighters: [FREIGHTER], shuttleTechnology: 1, workers: { now: split(249.9), later: split(249.9), cost: 0 }, ...over })
   const runImport = (over = {}, requirement = req()) => m['mine-bootstrap'].importRoute({ requirement, target: T, ...importing(over) })
   const form = (id, over = {}) => ({ FormationID: id, Name: `F${id}`, PopulationID: 1, ShipID: 0, ParentFormationID: 0, ownSize: 5000, hq: 6000, rating: 0, commander: null, ...over })
   const power = (formations, population = 1) => m['mine-bootstrap'].engineerPower(formations, population)
@@ -445,7 +445,7 @@ const pure = (ctx) => {
 
     return true
   })
-  add('import: a bayless large ship at a colony without a spaceport still loads, at the technology alone, so the route is timed and names no unverified landing size', () => {
+  add('import: a bayless large ship at a colony without a spaceport still loads, at the technology alone, so the route is timed', () => {
     const bare = runImport({ builder: { ...f.options()[0], colony: { ...B1.colony, ShuttleCapacity: 0 } }, freighters: [{ ...FREIGHTER, ShuttleStrength: 0 }] })
     const bayed = runImport({ builder: { ...f.options()[0], colony: { ...B1.colony, ShuttleCapacity: 0 } } })
 
@@ -472,9 +472,9 @@ const pure = (ctx) => {
   })
   add('haul: a haul of installations counts one cargo point to the tonne and a haul of minerals two, and the default is minerals', () => {
     const haul = { tonnes: 100000, km: 1e6, from: B1.colony, to: T }
-    const installations = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.3.x', 'installations')
-    const minerals = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.3.x', 'minerals')
-    const byDefault = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, '3.3.x')
+    const installations = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, 'installations')
+    const minerals = m['haul-plan'].haulByClass(haul, FREIGHTER, 1, 'minerals')
+    const byDefault = m['haul-plan'].haulByClass(haul, FREIGHTER, 1)
 
     assert.equal(installations.holds, 1)
     assert.equal(minerals.holds, 2)
@@ -627,12 +627,10 @@ const pure = (ctx) => {
 
     return true
   })
-  add('ground-unavailable: a version the rules are not mapped for, or not known, makes the route unavailable with the reason', () => {
+  add('ground-unavailable: a version the rules are not mapped for makes the route unavailable with the reason', () => {
     const old = runGround({ version: '2.6.5' })
-    const unknown = runGround({ version: null })
 
     assert.equal(old.status, 'unavailable')
-    assert.equal(unknown.status, 'unavailable')
     assert.deepEqual(old.figures, {})
 
     return true
@@ -786,7 +784,6 @@ const pure = (ctx) => {
     const ground = { gaps: [], formations: groundFormations() }
 
     assert.equal(mb.withMappedEngineers(MAPPING, ground, '2.6.5', 1), null)
-    assert.equal(mb.withMappedEngineers(MAPPING, ground, null, 1), null)
     assert.equal(mb.withMappedEngineers(MAPPING, { gaps: ['the ground formations'], formations: [] }, '3.3.x', 1), null)
     assert.equal(mb.withMappedEngineers(undefined, ground, '3.3.x', 1), null)
     assert.equal(mb.withMappedEngineers(MAPPING, { gaps: [], formations: [form(8, { PopulationID: 1, rating: null })] }, '3.3.x', 1), null)
@@ -947,7 +944,6 @@ const pure = (ctx) => {
     const absent = runImport({ builder: { ...builder, rate: undefined, buildDays: null } })
     const zero = runImport({ builder: { ...builder, rate: cap(0), buildDays: null } })
 
-    assert.equal(unknown.status, 'unavailable')
     assert.ok(unknown.missing.includes('fixture:production') && unknown.missing.includes('fixture:project-share'))
     ;['buildDays', 'haulDays', 'totalDays'].forEach((figure) => assert.ok(!provenance.isAvailable(unknown.figures.results[figure]), figure))
     assert.ok(unknown.figures.results.buildDays.inputs.missing.includes('fixture:production'))
@@ -1038,7 +1034,7 @@ const pure = (ctx) => {
     return true
   })
   add('compare: a route with an input missing says what is missing, and unmapped ground assistance is unavailable with a reason', () => {
-    const routes = mb.compareRoutes({ requirement: req({ ...MINE, Cost: null }), target: T, local: local({ requirement: req({ ...MINE, Cost: null }) }), importing: f.importing(), ground: f.ground({ version: null }) })
+    const routes = mb.compareRoutes({ requirement: req({ ...MINE, Cost: null }), target: T, local: local({ requirement: req({ ...MINE, Cost: null }) }), importing: f.importing(), ground: f.ground({ version: '2.6.5' }) })
     const byId = Object.fromEntries(routes.map((route) => [route.id, route]))
 
     assert.equal(byId.local.status, 'unavailable')
@@ -1397,7 +1393,7 @@ const pageStatements = (ctx) => {
     { PopulationID: 2, name: 'Builder', Efficiency: 1, workersNow: split(100), workersLater: split(100), r: { construction: cap(600), cost: cap(0) } },
   ]
   const sources = (over = {}) => ({ types: [MINE, AUTO], colonies: [T, { ...B1.colony, stock: { 10: 5000 } }].map((colony) => ({ stock: { 10: 5000 }, ...colony })), projects: [], freighters: [FREIGHTER], troops: { lift: 16000, ships: 2, classes: [{ TroopCapacity: 8000, Ships: 2 }] }, ground: { gaps: [], formations: [f.form(1, { PopulationID: 5, rating: 10, commander: { bonus: 1.2 } })] }, jumpPoints: [], shuttleTechnology: 1, problems: [], ...over })
-  const mount = (data = {}, database = null) => instantiate(pageOptions, { ...store, database, GameID: 1, RaceID: 1, data: { rows: rows(), bootstrapSources: sources(), bootstrapVersion: '3.3.x', bootstrapColonyId: 1, populationProductionModifiers: { 1: MODIFIERS }, ...data } })
+  const mount = (data = {}, database = null) => instantiate(pageOptions, { ...store, database, GameID: 1, RaceID: 1, data: { rows: rows(), bootstrapSources: sources(), bootstrapColonyId: 1, populationProductionModifiers: { 1: MODIFIERS }, ...data } })
   const stubDatabase = () => ({ queries: [], query(sql) { this.queries.push(sql); return Promise.resolve([[]]) } })
   // Every read the page labels settled, as when the page is shown with no colony picked.
   const settledInputs = () => Object.fromEntries([...(((pageText.match(/const INPUT_LABELS = \{([\s\S]*?)\n\}/) || [])[1] || '').matchAll(/^ {2}(\w+):/gm))].map((match) => [match[1], null]))
@@ -1407,10 +1403,8 @@ const pageStatements = (ctx) => {
     const idle = instantiate(pageOptions, { ...store, database: before, GameID: 1, RaceID: 1 })
 
     await idle.runAsync('bootstrapSources')
-    await idle.runAsync('bootstrapVersion')
     assert.equal(before.queries.length, 0)
     assert.equal(idle.bootstrapSources.types.length, 0)
-    assert.equal(idle.bootstrapVersion, null)
 
     const after = stubDatabase()
     const picked = instantiate(pageOptions, { ...store, database: after, GameID: 1, RaceID: 1 })
@@ -1429,14 +1423,13 @@ const pageStatements = (ctx) => {
     gate.catch(() => {})
     pickColony(pageOptions, vm, 1)
 
-    const reads = ['bootstrapSources', 'bootstrapVersion'].map((name) => vm.runAsync(name).catch(() => {}))
+    const read = vm.runAsync('bootstrapSources').catch(() => {})
 
     await new Promise((resolve) => setImmediate(resolve))
     assert.deepEqual([vm.ready, vm.failedInputs, vm.bootstrapState], [true, [], { loading: true, failed: '', error: '' }])
     refuse(new Error('boom'))
-    await Promise.all(reads)
-    assert.deepEqual([vm.ready, vm.failedInputs, vm.bootstrapState.loading, vm.bootstrapState.error], [true, [], false, 'boom'])
-    assert.equal(vm.loadErrors.bootstrapVersion, 'boom')
+    await read
+    assert.deepEqual([vm.ready, vm.failedInputs, vm.bootstrapState.loading, vm.bootstrapState.error], [true, [], false, ''])
 
     const updates = []
 
@@ -1445,7 +1438,7 @@ const pageStatements = (ctx) => {
     vm.loadErrors = { ...vm.loadErrors, colonies: 'down', colonistSources: 'down' }
     vm.$asyncComputed = Object.fromEntries(Object.keys(settledInputs()).map((key) => [key, { update: () => updates.push(key) }]))
     vm.retryBootstrapSources()
-    assert.deepEqual(updates, ['bootstrapSources', 'bootstrapVersion'])
+    assert.deepEqual(updates, ['bootstrapSources'])
 
     return true
   })
@@ -1456,7 +1449,7 @@ const pageStatements = (ctx) => {
     const reads = []
 
     try {
-      vm.$asyncComputed = Object.fromEntries(['bootstrapSources', 'bootstrapVersion'].map((key) => [key, { update: () => reads.push(vm.runAsync(key).catch(() => {})) }]))
+      vm.$asyncComputed = { bootstrapSources: { update: () => reads.push(vm.runAsync('bootstrapSources').catch(() => {})) } }
       pickColony(pageOptions, vm, 1)
       await vm.runAsync('bootstrapSources')
       assert.deepEqual([vm.loadErrors.bootstrapSources, vm.bootstrapState.loading, vm.bootstrapState.failed, vm.bootstrapRetryable], [null, false, '', true])
@@ -1480,7 +1473,6 @@ const pageStatements = (ctx) => {
 
     pickColony(pageOptions, vm, 1)
     await pageOptions.asyncComputed.bootstrapSources.get.call(watched)
-    await pageOptions.asyncComputed.bootstrapVersion.get.call(watched)
     assert.ok(!asked.has('bootstrapColonyId'), [...asked].join())
     pickColony(pageOptions, vm, 2)
     pickColony(pageOptions, vm, null)
@@ -1493,12 +1485,9 @@ const pageStatements = (ctx) => {
     const labelKeys = [...labels.matchAll(/^ {2}(\w+):/gm)].map((match) => match[1])
     const trackedKeys = [...pageText.matchAll(/tracked\('(\w+)'/g)].map((match) => match[1])
 
-    ;['bootstrapSources', 'bootstrapVersion'].forEach((name) => {
-      assert.ok(labelKeys.includes(name), `INPUT_LABELS ${name}`)
-      assert.ok(trackedKeys.includes(name), `tracked ${name}`)
-      assert.ok(name in pageOptions.asyncComputed, `asyncComputed ${name}`)
-      assert.ok('default' in pageOptions.asyncComputed[name])
-    })
+    assert.ok(labelKeys.includes('bootstrapSources'))
+    assert.ok(trackedKeys.includes('bootstrapSources'))
+    assert.ok('default' in pageOptions.asyncComputed.bootstrapSources)
 
     return true
   })
@@ -1555,13 +1544,11 @@ const pageStatements = (ctx) => {
 
     return true
   })
-  add('page: the engineers\' route gets the formula version of the save and the troop lift', () => {
+  add('page: the engineers\' route uses the mapped rates and the troop lift', () => {
     const mapped = mount().bootstrapRoutes.find((route) => route.id === 'ground')
-    const unknown = mount({ bootstrapVersion: null }).bootstrapRoutes.find((route) => route.id === 'ground')
     const lifted = mount({ bootstrapSources: sources({ troops: { lift: 0, ships: 0, classes: [] } }) }).bootstrapRoutes.find((route) => route.id === 'ground')
 
     assert.equal(mapped.status, 'limited')
-    assert.equal(unknown.status, 'unavailable')
     assert.equal(lifted.status, 'blocked')
 
     return true
@@ -1628,18 +1615,15 @@ const pageStatements = (ctx) => {
   const BUILDER_MODIFIERS = { ConstructionProduction: 1, OverallProductionModifier: 100, ConstructionPower: 6, GroundConstructionPower: 0 }
   const routesOf = (vm) => Object.fromEntries(vm.bootstrapRoutes.map((route) => [route.id, route]))
 
-  add('page: the engineers at the colony are counted in its capacity by the mapped command rule: the build now, the full capacity and the engineers\' route agree, and an unmapped save keeps the Production page\'s figure', () => {
+  add('page: the engineers at the colony are counted in its capacity by the mapped command rule: the build now, the full capacity and the engineers\' route agree', () => {
     const formations = [f.form(7, { PopulationID: 1, rating: 10, commander: { bonus: 1.2 }, ownSize: 7000 })]
     const modifiers = { 1: { ...MODIFIERS, GroundConstructionPower: 12 } }
     const mapped = routesOf(mount({ bootstrapSources: withGround(formations), populationProductionModifiers: modifiers }))
-    const unmapped = routesOf(mount({ bootstrapSources: withGround(formations), bootstrapVersion: null, populationProductionModifiers: modifiers }))
 
     near(mapped.local.figures.rate.value, 2100)
     near(mapped.local.figures.full.value, 4100)
     near(mapped.ground.figures.present, 100)
     near(mapped.ground.figures.rateNow, 2100)
-    near(unmapped.local.figures.rate.value, 2000)
-    near(unmapped.local.figures.full.value, 4120)
 
     return true
   })
@@ -1674,7 +1658,7 @@ const pageStatements = (ctx) => {
     return true
   })
   add('page: a freighter class with a fuel input the save leaves null leaves the import unavailable, naming it, and the local route as it was', () => {
-    const routes = routesOf(mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapVersion: '3.3.x' }))
+    const routes = routesOf(mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }) }))
 
     assert.equal(routes.import.status, 'unavailable')
     assert.equal(routes.local.status, 'limited')
@@ -1684,7 +1668,7 @@ const pageStatements = (ctx) => {
   })
   add('page: an import that stops before the haul is timed binds unavailable results and no figures to its hauling and total time rows', () => {
     const dayMarker = '[[fixture:day='
-    const vm = mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapVersion: '3.3.x', bootstrapNumber: (value) => `${dayMarker}${value}]]` })
+    const vm = mount({ bootstrapSources: sources({ freighters: [{ ...FREIGHTER, EnginePower: null }] }), bootstrapNumber: (value) => `${dayMarker}${value}]]` })
     const route = routesOf(vm).import
     const rows = vm.routeFigures(route)
 
@@ -1807,7 +1791,6 @@ const saveStatements = async (ctx, save) => {
   const provenance = m.provenance
   const label = (text) => `${text} (${save.file})`
   const statements = []
-  const tierB = []
   const add = (name, test) => statements.push([label(name), test])
   const pageOf = async (db = database) => {
     const vm = instantiate(pageOptions, { $store: { getters: {}, state: { RaceNPR: false }, dispatch: async () => {} }, database: db, GameID: save.game, RaceID: save.race })
@@ -1822,7 +1805,6 @@ const saveStatements = async (ctx, save) => {
     pickColony(pageOptions, vm, id)
     vm.bootstrapQuantity = quantity
     await vm.runAsync('bootstrapSources')
-    await vm.runAsync('bootstrapVersion')
 
     return vm
   }
@@ -1849,14 +1831,6 @@ const saveStatements = async (ctx, save) => {
 
     return fallback
   }
-
-  // The engineers' route is available only for a version a rule maps. The ground assistance rule lists the line the fixture's schema states, so the checks that plant a fault into the route run on it; a save whose version no rule maps leaves them without a case (needs tier b, printed by the head).
-  const first = await pageOf()
-
-  await withTarget(first, first.rows[0].PopulationID)
-
-  const groundMapped = m.provenance.ruleSupports('mineBootstrap.groundAssistance', first.bootstrapVersion) === true
-  const addGround = (name, test) => (groundMapped ? add(name, test) : tierB.push(label(name)))
 
   add('save-sources: the reads are checked against raw counts: types, colonies, formations, commanders and the units x rating total', async () => {
     const sources = await data.loadBootstrapSources(database, scope)
@@ -1903,7 +1877,7 @@ const saveStatements = async (ctx, save) => {
 
     return true
   })
-  addGround('save-ground-factor: a colony whose economic and radiation factor is half counts its engineers at the race rate alone: the baseline agrees with the same working, and the two rates and build times follow it', async () => {
+  add('save-ground-factor: a colony whose economic and radiation factor is half counts its engineers at the race rate alone: the baseline agrees with the same working, and the two rates and build times follow it', async () => {
     const reference = await pageOf()
 
     await withTarget(reference, reference.rows[0].PopulationID)
@@ -1939,7 +1913,7 @@ const saveStatements = async (ctx, save) => {
       const vm = await withTarget(await pageOf(), target.PopulationID)
       const routes = routesOf(vm)
       const modifiers = vm.populationProductionModifiers[target.PopulationID]
-      const mapped = mb.withMappedEngineers(modifiers, vm.bootstrapSources.ground, vm.bootstrapVersion, target.PopulationID)
+      const mapped = mb.withMappedEngineers(modifiers, vm.bootstrapSources.ground, m.capabilities.STATED_FORMULA_VERSION, target.PopulationID)
       const [[radiation]] = await database.query(`select FCT_SystemBody.RadiationLevel as value from FCT_SystemBody where FCT_SystemBody.SystemBodyID = ${body}`)
       const factor = economic.value * (1 - radiation.value / 10000)
       const rate = mapped.ConstructionProduction
@@ -2027,7 +2001,7 @@ const saveStatements = async (ctx, save) => {
 
     return true
   })
-  addGround('save-faults: a null construction rating at a candidate makes the engineers\' route unavailable, naming the formation', async () => {
+  add('save-faults: a null construction rating at a candidate makes the engineers\' route unavailable, naming the formation', async () => {
     const reference = await pageOf()
     const row = await pick(reference)
 
@@ -2049,7 +2023,7 @@ const saveStatements = async (ctx, save) => {
 
     return true
   })
-  addGround('save-faults: a null commander bonus value makes the engineers\' route unavailable', async () => {
+  add('save-faults: a null commander bonus value makes the engineers\' route unavailable', async () => {
     const reference = await pageOf()
     const row = await pick(reference)
 
@@ -2071,26 +2045,8 @@ const saveStatements = async (ctx, save) => {
 
     return true
   })
-  addGround('save-faults: a save that does not state the game rules it was played under (a dropped signature column) makes the engineers\' route unavailable for its version', async () => {
-    const reference = await pageOf()
-    const row = await pick(reference)
 
-    assert.ok(row)
-    await database.overlay(['create temp table FCT_Game as select * from main.FCT_Game', 'alter table FCT_Game drop column LostColonies'])
-
-    try {
-      const vm = await withTarget(await pageOf(), row.PopulationID)
-
-      assert.equal(vm.bootstrapVersion, null)
-      assert.equal(routesOf(vm).ground.status, 'unavailable')
-    } finally {
-      await database.overlay(['drop table temp.FCT_Game'])
-    }
-
-    return true
-  })
-
-  return { skipped: false, statements, database, tierB }
+  return { skipped: false, statements, database }
 }
 
 // ---------- the mutations: each must fail the checks it names ----------
@@ -2112,7 +2068,7 @@ const MUTATIONS = [
   { name: 'the build cost not times the number', file: U, find: 'isNumber(value) && isNumber(quantity) ? ofRule({ rule, value: value * quantity,', replace: 'isNumber(value) && isNumber(quantity) ? ofRule({ rule, value,', fails: ['requirements', 'local'] },
   { name: 'the freight deficit not worked out', file: U, find: 'deficit: Math.max(0, weight - lift)', replace: 'deficit: 0', fails: ['import'] },
   { name: 'the trips not shared among the ships', file: U, find: 'trips: Math.ceil(estimate.holds / Math.max(1, shipClass.Ships))', replace: 'trips: estimate.holds', fails: ['import'] },
-  { name: 'the mines carried as minerals', file: U, find: 'shuttleTechnology, version, \'installations\')', replace: 'shuttleTechnology, version, \'minerals\')', fails: ['import'] },
+  { name: 'the mines carried as minerals', file: U, find: 'shuttleTechnology, \'installations\', name)', replace: 'shuttleTechnology, \'minerals\', name)', fails: ['import'] },
   { name: 'the cargo kind of the haul ignored', file: H, find: 'CARGO_POINTS[cargo]', replace: 'CARGO_POINTS.minerals', fails: ['haul', 'import'] },
   { name: 'the labour deficit not worked out', file: U, find: 'const shortNow = shortOf(afterNow)', replace: 'const shortNow = 0', fails: ['import', 'local'] },
   { name: 'the labour deficit at the horizon not worked out', file: U, find: 'const shortLater = shortOf(afterLater)', replace: 'const shortLater = 0', fails: ['import'] },
@@ -2125,7 +2081,6 @@ const MUTATIONS = [
   { name: 'a mineral short at the stock not noticed', file: U, find: 'isNumber(stock[item.id]) && stock[item.id] < item.tonnes', replace: 'isNumber(stock[item.id]) && false', fails: ['local', 'import'] },
   { name: 'the routes in another order', file: U, find: '  importRoute({ requirement, target, ...importing, format }),\n  localRoute({ requirement, ...local, format }),', replace: '  localRoute({ requirement, ...local, format }),\n  importRoute({ requirement, target, ...importing, format }),', fails: ['compare'] },
   { name: 'an unmapped version taken as mapped', file: U, find: 'if (ruleSupports(\'mineBootstrap.groundAssistance\', version) !== true) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
-  { name: 'an unknown version taken as mapped', file: U, find: 'if (ruleSupports(\'mineBootstrap.groundAssistance\', version) !== true) {', replace: 'if (ruleSupports(\'mineBootstrap.groundAssistance\', version) === false) {', fails: ['ground-unavailable'] },
   { name: 'the ground rule kept on the earlier line', file: U, find: 'versions: GROUND_VERSIONS', replace: 'versions: [\'2.7.x\']', fails: ['rules'] },
   { name: 'a failed ground read ignored', file: U, find: 'if (ground.gaps.length) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
   { name: 'a null rating or bonus given a figure', file: U, find: 'if (unknown.length || atTarget.unknown.length) {', replace: 'if (false) {', fails: ['ground-unavailable'] },
@@ -2167,14 +2122,12 @@ const MUTATIONS = [
   { name: 'the troop lift taken as the largest class', file: G, find: 'lift += item.TroopCapacity * item.Ships', replace: 'lift = Math.max(lift, item.TroopCapacity)', fails: ['loaders'] },
   { name: 'a race with no shuttle technology given one', file: D, find: 'row && row.CargoShuttleLoadModifier > 0 ? row.CargoShuttleLoadModifier : null', replace: 'row ? row.CargoShuttleLoadModifier : null', fails: ['loaders'] },
   { name: 'every read made before a colony is picked', file: P, find: 'if (!this.bootstrapPicked || !this.database || !this.GameID || !this.RaceID) {\n          return NO_BOOTSTRAP_SOURCES', replace: 'if (!this.database || !this.GameID || !this.RaceID) {\n          return NO_BOOTSTRAP_SOURCES', fails: ['page'] },
-  { name: 'the formula version read before a colony is picked', file: P, find: 'if (!this.bootstrapPicked || !this.database) {\n          return null', replace: 'if (!this.database) {\n          return null', fails: ['page'] },
   { name: 'the reads made again for every colony picked', file: P, find: 'if (!this.bootstrapPicked || !this.database || !this.GameID || !this.RaceID) {', replace: 'if (!this.bootstrapColonyId || !this.database || !this.GameID || !this.RaceID) {', fails: ['page'] },
-  { name: 'the formula version read again for every colony picked', file: P, find: 'if (!this.bootstrapPicked || !this.database) {', replace: 'if (!this.bootstrapColonyId || !this.database) {', fails: ['page'] },
   { name: 'a pick that starts no read', file: P, find: '      if (id) {\n        this.bootstrapPicked = true\n      }', replace: '      if (id) {\n        this.bootstrapPicked = false\n      }', fails: ['page'] },
   { name: 'the page waiting on the panel\'s reads as on its own', file: P, find: 'const OPTIONAL_INPUTS = [...COLONIST_INPUTS, ...BOOTSTRAP_INPUTS]', replace: 'const OPTIONAL_INPUTS = [...COLONIST_INPUTS]', fails: ['page'] },
   { name: 'the panel\'s reads in flight not shown as loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, keys)', replace: 'loading: false', fails: ['page'] },
-  { name: 'the panel\'s Retry reading again every optional read', file: P, find: 'BOOTSTRAP_INPUTS.filter((key) =>', replace: 'OPTIONAL_INPUTS.filter((key) =>', fails: ['page'] },
-  { name: 'the panel\'s Retry leaving the sources with a source that failed to read as they are', file: P, find: ' || (key === \'bootstrapSources\' && this.bootstrapRetryable)', replace: '', fails: ['page'] },
+  { name: 'the panel\'s Retry reading again every optional read', file: P, find: 'this.$asyncComputed.bootstrapSources.update()', replace: 'OPTIONAL_INPUTS.forEach((key) => this.$asyncComputed[key].update())', fails: ['page'] },
+  { name: 'the panel\'s Retry leaving the sources with a source that failed to read as they are', file: P, find: ' || this.bootstrapRetryable', replace: '', fails: ['page'] },
   { name: 'a source that failed to read not offered for a retry', file: D, find: 'problems.push({ source, retry: true, text:', replace: 'problems.push({ source, text:', fails: ['loaders', 'page'] },
   { name: 'the line of the sources not read without its Retry', file: P, find: ' @click="retryBootstrapSources"', replace: '', fails: ['template'] },
   { name: 'the panel\'s progress not shown', file: P, find: ':error="bootstrapState.error" :loading="bootstrapState.loading"', replace: ':error="bootstrapState.error"', fails: ['template'] },
@@ -2185,7 +2138,7 @@ const MUTATIONS = [
   { name: 'the colony\'s workers not passed', file: P, find: 'const workers = { now: target.workersNow, later: target.workersLater, cost: valueOrNull(target.r.cost) }', replace: 'const workers = { now: null, later: null, cost: valueOrNull(target.r.cost) }', fails: ['page'] },
   { name: 'the number of mines ignored', file: P, find: 'mineRequirements(this.bootstrapType, this.bootstrapCount)', replace: 'mineRequirements(this.bootstrapType, 1)', fails: ['page'] },
   { name: 'the troop lift not passed', file: P, find: 'troopCapacity: troops, workers, stock,', replace: 'troopCapacity: null, workers, stock,', fails: ['page'] },
-  { name: 'the formula version not passed to the engineers', file: P, find: 'usage, version: this.bootstrapVersion, troopCapacity: troops', replace: 'usage, version: \'3.0.x\', troopCapacity: troops', fails: ['page'] },
+  { name: 'the formula version not passed to the engineers', file: P, find: 'usage, version: STATED_FORMULA_VERSION, troopCapacity: troops', replace: 'usage, version: \'3.0.x\', troopCapacity: troops', fails: ['page'] },
   { name: 'the chosen builder ignored', file: P, find: 'this.bootstrapBuilders.find((option) => option.colony.PopulationID === this.bootstrapBuilderId) || this.bootstrapBuilders[0]', replace: 'this.bootstrapBuilders[0]', fails: ['page'] },
   { name: 'the read\'s label under another name', file: P, find: '\n  bootstrapSources:', replace: '\n  bootstrapSource:', fails: ['page'] },
   { name: 'the read tracked under another name', file: P, find: 'tracked(\'bootstrapSources\'', replace: 'tracked(\'bootstrapSource\'', fails: ['page'] },
@@ -2370,7 +2323,6 @@ const statementsOf = async (ctx, withSaves, keys = null, names = BUILDER_NAMES) 
   const misplaced = [...new Set(built.flatMap(([name, list]) => list.map(([title]) => keyOf(title)).filter((key) => builderOf(key) !== name).map((key) => `${key} made by ${name}`)))]
   const opened = []
   const skipped = []
-  const tierB = []
 
   if (withSaves) {
     ctx.reader = 'make saves'
@@ -2382,27 +2334,22 @@ const statementsOf = async (ctx, withSaves, keys = null, names = BUILDER_NAMES) 
         skipped.push(save.file)
       } else {
         statements.push(...result.statements)
-        tierB.push(...result.tierB)
         opened.push(result.database)
       }
     }
   }
 
-  return { statements: statements.filter(([name]) => !keys || keys.includes(keyOf(name))), opened, skipped, misplaced, tierB }
+  return { statements: statements.filter(([name]) => !keys || keys.includes(keyOf(name))), opened, skipped, misplaced }
 }
 
 const checkHead = async (withSaves) => {
   const { ctx, reads } = traced(await contextOf(sourcesOf(null)))
-  const { statements, opened, skipped, misplaced, tierB } = await statementsOf(ctx, withSaves)
+  const { statements, opened, skipped, misplaced } = await statementsOf(ctx, withSaves)
 
   console.log('\nThe routes to mining capacity at a colony, on colonies, freighters and formations worked by hand, on a database of its own, on the page and on the saves')
 
   for (const file of skipped) {
     console.log(`SKIP  ${file} is not there`)
-  }
-
-  for (const name of tierB) {
-    console.log(`SKIP  ${name}: no case in the save: the engineers' route is unavailable for a save whose version no rule maps, so a fault planted in it has no case`)
   }
 
   check('mutations: the checks of each key are all made by the function a mutation\'s run calls for that key, so the run judges every check of the keys it names', misplaced.length ? misplaced.join('; ') : true)

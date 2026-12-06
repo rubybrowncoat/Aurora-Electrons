@@ -254,7 +254,7 @@ const pageStatements = async ({ utilities = {}, sensors = null, missile = null, 
   const context = contextOf(m)
   const designerContext = (overrides) => contextOf(m, overrides)
   const designs = { fixture: fixtureOf(STOCK), obsolete: {}, excluded: 0 }
-  const designerPage = (data = {}, { database = null, getters = MISSILE_STORE.getters } = {}) => instantiate(missileOptions, { $store: { getters, state: MISSILE_STORE.state }, database, GameID: 138, RaceID: STOCK.race, data: { designs, techResolution: context.resolution, formulaVersion: null, ready: true, loadErrors: {}, ...data } })
+  const designerPage = (data = {}, { database = null, getters = MISSILE_STORE.getters } = {}) => instantiate(missileOptions, { $store: { getters, state: MISSILE_STORE.state }, database, GameID: 138, RaceID: STOCK.race, data: { designs, techResolution: context.resolution, ready: true, loadErrors: {}, ...data } })
   const tableOf = (data = {}, { database = null, getters = store.getters } = {}) => instantiate(designedOptions, { $store: { getters, state: store.state }, database, GameID: 138, RaceID: SENSOR_RACE, data: { components: [{ SDComponentID: 9, Name: 'Search 20', CategoryID: 5, Obsolete: false, ComponentTypeID: 24 }], missiles: [{ SDComponentID: 'missile-7', MissileID: 7, Name: 'Hawk', CategoryID: 4, Obsolete: false }], species: [], ready: true, loadErrors: {}, compareByCategory: {}, categories: [{ CategoryID: 5, Name: 'Sensors' }, { CategoryID: 4, Name: 'Missiles' }], hideObsolete: true, ...data } })
   const savedColumn = compareOf(m, context, ORDINARY).columns[0]
   const reoptimised = compareOf(m, context, ORDINARY, keyed([draftOf(m, context, ORDINARY)])).columns[1]

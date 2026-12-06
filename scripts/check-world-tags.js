@@ -1550,7 +1550,7 @@ const pageSuite = async (m, { target = null, find = null, replace = null } = {})
 
     const database = fakeSave(save)
     const store = { getters: { StartYear: 2050, GameTime: 100000, racePrefix: null, config, database, 'history/campaign': CAMPAIGN }, state: { history: { revision: 0 } } }
-    const vm = instantiate(options, { $store: store, database, GameID: 1, RaceID: RACE_SHOWN, data: { loadErrors: {}, systems: MAP_SYSTEMS, jumpPoints: [], sectors: [], aliens: [], features: Object.fromEntries(MAP_SYSTEMS.map((one) => [String(one.SystemID), NO_FEATURES])), habitability: null, formulaVersion: null, hierarchy: 'restrained', layer: 'geological', borders: 'none', activateSnackbar: () => {}, marks, selectedIds: selected, tagRecords: { repository: w.repo, error: null }, tagBranches: TREE, ...data } })
+    const vm = instantiate(options, { $store: store, database, GameID: 1, RaceID: RACE_SHOWN, data: { loadErrors: {}, systems: MAP_SYSTEMS, jumpPoints: [], sectors: [], aliens: [], features: Object.fromEntries(MAP_SYSTEMS.map((one) => [String(one.SystemID), NO_FEATURES])), habitability: null, hierarchy: 'restrained', layer: 'geological', borders: 'none', activateSnackbar: () => {}, marks, selectedIds: selected, tagRecords: { repository: w.repo, error: null }, tagBranches: TREE, ...data } })
 
     await vm.runAsync('tagBodiesRead')
     await vm.runAsync('tagBodiesRead')

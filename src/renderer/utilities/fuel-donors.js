@@ -2,7 +2,7 @@
 
 import { columnTotal } from './logistics'
 import { UNKNOWN_TEXT } from './math'
-import { UNVERIFIED_SAVE, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable } from './provenance'
 
 // DIM_ComponentType: Transfer - Fuel, Harvester and Fuel Storage.
 const TRANSFER_FUEL = 61
@@ -159,9 +159,9 @@ export const takesFrom = (donor, status, ship) => {
 
 const roomOf = (ship) => (isNumber(ship.FuelCapacity) && isNumber(ship.Fuel) ? Math.max(0, ship.FuelCapacity - ship.Fuel) : null)
 
-// Whether the game empties one harvester's tanks by itself between harvests, and into what. `ship` and `fleet` (every ship of its fleet, itself included) are rows of `loadHarvesterFleets`; `version` the save's formula version.
+// Whether the game empties one harvester's tanks by itself between harvests, and into what. `ship` and `fleet` (every ship of its fleet, itself included) are rows of `loadHarvesterFleets`.
 // The result: `state` ('drained', 'not' or 'unknown'), `gate` and `reason` (the first gate that fails, or for an unknown state the first that cannot be decided, else null; the reason's words are in REASONS or DRAIN_REASONS), `gates`, `recipients` (the ships the status serves: { ShipID, ShipName, room, harvester }), `pool` (the free room of the recipients that are not harvesters, null unless drained), the class `rate` (L/h) and `minimum`, `cycleSeconds` (the construction cycle) and `result` (the state as a provenance result). A failing gate wins over one that cannot be decided.
-export const harvesterDrain = (ship, fleet, version = null) => {
+export const harvesterDrain = (ship, fleet) => {
   const status = isNumber(ship.RefuelStatus) ? ship.RefuelStatus : null
   const mapped = Object.values(REFUEL_STATUS).includes(status)
   const statusGate = status === null ? unknown('status', 'status-unknown') : status === REFUEL_STATUS.none ? fail('status', 'no-status') : mapped ? pass('status') : unknown('status', 'status-unmapped')
@@ -177,7 +177,6 @@ export const harvesterDrain = (ship, fleet, version = null) => {
   const undecidedGate = gates.find((gate) => gate.status === 'unknown')
   const state = failed ? 'not' : undecidedGate ? 'unknown' : 'drained'
   const decisive = failed || undecidedGate || null
-  const assumptions = ruleSupports('fuelService.harvesterDrain', version) === true ? [] : [UNVERIFIED_SAVE]
   const words = decisive ? REASONS[decisive.reason] || DRAIN_REASONS[decisive.reason] : null
   const present = ['the designation', 'the transfer systems', 'the class rate', 'the refuel status', 'the fleet\'s ships']
 
@@ -193,17 +192,17 @@ export const harvesterDrain = (ship, fleet, version = null) => {
     cycleSeconds: isNumber(ship.CycleSeconds) ? ship.CycleSeconds : null,
     FleetID: ship.FleetID,
     FleetName: ship.FleetName,
-    result: state === 'unknown' ? unavailable({ rule: 'fuelService.harvesterDrain', missing: [words], present, assumptions }) : ofRule({ rule: 'fuelService.harvesterDrain', value: state, inputs: { present }, assumptions }),
+    result: state === 'unknown' ? unavailable({ rule: 'fuelService.harvesterDrain', missing: [words], present }) : ofRule({ rule: 'fuelService.harvesterDrain', value: state, inputs: { present } }),
   }
 }
 
 // The drain of every harvester among the rows of `loadHarvesterFleets`, by its ShipID.
-export const harvesterDrains = (ships, { version = null } = {}) => {
+export const harvesterDrains = (ships) => {
   const fleets = new Map()
 
   ships.forEach((ship) => fleets.set(ship.FleetID, [...(fleets.get(ship.FleetID) || []), ship]))
 
-  return new Map(ships.filter((ship) => ship.Harvester === 1).map((ship) => [ship.ShipID, harvesterDrain(ship, fleets.get(ship.FleetID), version)]))
+  return new Map(ships.filter((ship) => ship.Harvester === 1).map((ship) => [ship.ShipID, harvesterDrain(ship, fleets.get(ship.FleetID))]))
 }
 
 // The words a screen shows for a drain: its state, why it is not drained or not known (null when drained), and the ships it empties into.
@@ -213,9 +212,9 @@ export const drainTexts = (drain) => ({
   into: drain.state === 'drained' ? drain.recipients.map((recipient) => recipient.ShipName) : [],
 })
 
-// The donor side of one fuel service. `ship` is a row of `loadFuelDonors` (or the same fields); `recipient` is { size } of the recipient in hull spaces, left out when the result is for the donor alone; `playerReserve` the litres the player keeps aboard (a number of 0 or more, null when none is set); `version` the save's formula version (`loadFormulaVersion`, null when not stated).
+// The donor side of one fuel service. `ship` is a row of `loadFuelDonors` (or the same fields); `recipient` is { size } of the recipient in hull spaces, left out when the result is for the donor alone; `playerReserve` the litres the player keeps aboard (a number of 0 or more, null when none is set).
 // The result: `permission` ('allowed', 'blocked' or 'unknown'), `gate` (the first gate that fails, or for an unknown permission the first that cannot be decided, else null), `reason` (its code in REASONS, else null), `gates` (every gate with its status), the four figures (`stored`, `minimum`, `playerReserve`, `eligibleSurplus`) and `aboveFloors` (the whole litres above the larger of the minimum and the reserve, whatever the permission), `heldByReserve` (what the player's reserve holds back above the class minimum), `recipientLimit` (the largest recipient in hull spaces a low-rate class serves, null otherwise) and `results` (the figures as provenance results). `eligibleSurplus` is `aboveFloors` when allowed, 0 when blocked and null when unknown. The stored fuel is never changed by any gate.
-export const fuelDonor = (ship, { recipient, playerReserve = null, reserveRead = true, version = null } = {}) => {
+export const fuelDonor = (ship, { recipient, playerReserve = null, reserveRead = true } = {}) => {
   const gates = gatesOf(ship, recipient)
   const failed = gates.find((gate) => gate.status === 'fail')
   const undecided = gates.find((gate) => gate.status === 'unknown')
@@ -225,8 +224,6 @@ export const fuelDonor = (ship, { recipient, playerReserve = null, reserveRead =
   const minimum = isNumber(ship.MinimumFuel) ? ship.MinimumFuel : null
   const unread = reserveRead === false
   const reserve = !unread && isNumber(playerReserve) && playerReserve >= 0 ? playerReserve : null
-  const supported = ruleSupports('fuelService.eligibleSurplus', version) === true
-  const assumptions = supported ? [] : [UNVERIFIED_SAVE]
   const gameAvailable = stored === null || minimum === null ? null : Math.max(0, Math.floor(stored) - minimum)
   const aboveFloors = gameAvailable === null || unread ? null : Math.max(0, Math.floor(stored) - Math.max(minimum, reserve === null ? 0 : reserve))
   const heldByReserve = gameAvailable === null || unread ? null : gameAvailable - aboveFloors
@@ -235,8 +232,8 @@ export const fuelDonor = (ship, { recipient, playerReserve = null, reserveRead =
     stored: stored === null ? unavailable({ rule: 'fuelService.stored', missing: ['the fuel aboard'] }) : ofRule({ rule: 'fuelService.stored', value: stored, inputs: { present: ['the fuel aboard'] } }),
     minimum: minimum === null ? unavailable({ rule: 'fuelService.gameMinimum', missing: ['the class minimum fuel'] }) : ofRule({ rule: 'fuelService.gameMinimum', value: minimum, inputs: { present: ['the class minimum fuel'] } }),
     playerReserve: reserve === null ? null : ofRule({ rule: 'fuelService.playerReserve', value: reserve, inputs: { present: ['the player\'s reserve record'] } }),
-    eligibleSurplus: eligibleSurplus === null ? unavailable({ rule: 'fuelService.eligibleSurplus', missing: [decisive ? REASONS[decisive.reason] : 'the player\'s reserve record'], present: ['the fuel aboard', 'the class minimum fuel'], assumptions }) : ofRule({ rule: 'fuelService.eligibleSurplus', value: eligibleSurplus, inputs: { present: ['the fuel aboard', 'the class minimum fuel', 'the designation', 'the transfer systems', 'the class rate'] }, assumptions }),
-    permission: permission === 'unknown' ? unavailable({ rule: 'fuelService.donor', missing: [REASONS[decisive.reason]], assumptions }) : ofRule({ rule: 'fuelService.donor', value: permission, inputs: { present: ['the designation', 'the transfer systems', 'the class rate', 'the fuel aboard', 'the class minimum fuel'] }, assumptions }),
+    eligibleSurplus: eligibleSurplus === null ? unavailable({ rule: 'fuelService.eligibleSurplus', missing: [decisive ? REASONS[decisive.reason] : 'the player\'s reserve record'], present: ['the fuel aboard', 'the class minimum fuel'] }) : ofRule({ rule: 'fuelService.eligibleSurplus', value: eligibleSurplus, inputs: { present: ['the fuel aboard', 'the class minimum fuel', 'the designation', 'the transfer systems', 'the class rate'] } }),
+    permission: permission === 'unknown' ? unavailable({ rule: 'fuelService.donor', missing: [REASONS[decisive.reason]] }) : ofRule({ rule: 'fuelService.donor', value: permission, inputs: { present: ['the designation', 'the transfer systems', 'the class rate', 'the fuel aboard', 'the class minimum fuel'] } }),
   }
 
   return {
@@ -275,9 +272,9 @@ export const countsAsTanker = (ship) => Boolean(ship.FuelTanker) && ship.FuelCap
 export const isServiceShip = (ship) => Boolean(ship.FuelTanker) || ship.RefuellingRate > 0 || ship.TransferSystems > 0
 
 // The ships of `loadFuelDonors` with their donor result: one row per ship, `donor` its `fuelDonor`, `eligibleSurplus` its surplus as a top-level value for a table sort (null when not known), `role` its words, `counted` whether its fuel is in the tanker total, and `site` for an engine-less provider. `reserveOf(ship)` is the player's reserve for it in litres, null when none is set. `totals`: the stored fuel of the counted ships (a `columnTotal` of the same rule the Fuel stock figure sums by, so the two are one number), the counted ships with no fuel aboard, the surplus that can be served and the permissions among them.
-export const tankerReport = (ships, { version = null, reserveOf = () => null, reserveRead = true } = {}) => {
+export const tankerReport = (ships, { reserveOf = () => null, reserveRead = true } = {}) => {
   const rows = ships.map((ship) => {
-    const donor = fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead, version })
+    const donor = fuelDonor(ship, { playerReserve: reserveOf(ship), reserveRead })
 
     return { ...ship, donor, eligibleSurplus: donor.eligibleSurplus, role: roleText(ship), counted: countsAsTanker(ship), listed: isServiceShip(ship), site: ship.EnginePower === 0 }
   })

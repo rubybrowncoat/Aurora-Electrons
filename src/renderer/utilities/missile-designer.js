@@ -8,7 +8,7 @@
 
 import { MIN_SENSOR_MSP, MSP_PER_HS, SENSOR_RULES, TONS_PER_HS, VALIDATED_RETARGETING, agrees, evaluateMissile, missileEngineDesign, missileSignature, roundHalfEven, sensorEffectiveRange, thrustOfMissileEngine } from './design-rules'
 import { LINE_STATE, MISSILE_TECH, heldMissileLevels, loadMissileFixture, matchLevels, missileEngineOf, missileLevelRecord, missileStageOf, ownedMissiles, resolveMissileLevels, savedMissileCandidate } from './design-data'
-import { entered, hitScenario, versionLimit } from './missile-hit'
+import { entered, hitScenario } from './missile-hit'
 import { STATUS, combine, failureWords, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { hypotheticalOf, markHypothetical } from './tech-scenarios'
 
@@ -530,7 +530,7 @@ const countVerdicts = (cells) => Object.fromEntries(COUNTED.map((verdict) => [ve
 const BASELINE = 'baseline'
 
 // The hit chance of a missile figure set and the rest of the derived figures every column has: the missile's signature, its sensor's reach against the target and its hit chance, from the evaluation and the scenario.
-const derived = ({ evaluation, candidate, scenario, version }) => {
+const derived = ({ evaluation, candidate, scenario }) => {
   const speed = evaluation.figures.speed
   const size = evaluation.totals.size
   const signature = isAvailable(size) ? ofRule({ rule: SENSOR_RULES.detection, value: missileSignature({ sizeMsp: size.value }), units: 'HS', inputs: { present: ['missile size'] } }) : NO_FIGURE(SENSOR_RULES.detection, 'the missile size is not known', 'HS')
@@ -539,7 +539,7 @@ const derived = ({ evaluation, candidate, scenario, version }) => {
   const resolution = candidate.sensor.resolution
   const reach = !isAvailable(range) ? NO_FIGURE(SENSOR_RULES.detection, `the missile's own sensor range: ${reasonOf(range)}`, 'km') : target === null || target < 0 ? NO_FIGURE(SENSOR_RULES.detection, 'a target signature of 0 or more HS (entered above)', 'km') : sensorEffectiveRange({ rangeKm: range.value, signature: target, resolution })
   const missile = { key: 'candidate', name: 'Candidate', kind: 'candidate', speed: valueOrNull(speed), atg: candidate.options.terminal, eccm: candidate.options.eccm, warheads: candidate.warheads, shipDecoy: candidate.shipDecoy, obsolete: false, secondStageId: candidate.stages > 0 ? 1 : 0, secondStages: candidate.stages }
-  const hit = hitScenario({ missile, targetSpeed: scenario.targetSpeed, jammer: scenario.jammer, modifier: scenario.modifier, version })
+  const hit = hitScenario({ missile, targetSpeed: scenario.targetSpeed, jammer: scenario.jammer, modifier: scenario.modifier })
 
   return { signature, reach, hit: hit.capped }
 }
@@ -568,10 +568,10 @@ const withOverboost = (cells, engineFigures, basis) => {
 }
 
 // A saved design as a column: the figures the save stored and the figures the rules rebuild, each judged.
-const savedColumn = ({ role, key, saved, scenario, version, obsolete = false, name = null }) => {
+const savedColumn = ({ role, key, saved, scenario, obsolete = false, name = null }) => {
   const { row, built, free, limited, excess } = saved
   const evaluation = built
-  const extras = derived({ evaluation, candidate: evaluation.candidate, scenario, version })
+  const extras = derived({ evaluation, candidate: evaluation.candidate, scenario })
   const { figures, planner } = figureResults(evaluation, extras, scenario)
   const ground = row.GroundShots > 0
   const warheadUnsupported = saved.lines.warhead.state === LINE_STATE.UNSUPPORTED
@@ -648,7 +648,7 @@ const savedColumn = ({ role, key, saved, scenario, version, obsolete = false, na
 const MANUAL_ASSUMPTION = 'Manual tech figures typed here: the race\'s own levels are not read, so nothing built on them is confirmed'
 
 // A design made here as a column. A draft with a field error has no figures: each is unavailable with the field's message.
-const designedColumn = ({ role, key, draft, context, scenario, version, name }) => {
+const designedColumn = ({ role, key, draft, context, scenario, name }) => {
   const { values, errors } = readDraft(draft)
   const manual = draft.techMode === 'manual'
   const used = usedLines(values, draft)
@@ -681,7 +681,7 @@ const designedColumn = ({ role, key, draft, context, scenario, version, name }) 
   const stage = stageRow ? (context.fixture ? missileStageOf(context.fixture, stageRow) : { missing: true }) : null
   const { candidate, blocked } = candidateOf(draft, values, tech, stage)
   const evaluation = evaluateMissile(candidate)
-  const extras = derived({ evaluation, candidate, scenario, version })
+  const extras = derived({ evaluation, candidate, scenario })
   const { figures, planner } = figureResults(evaluation, extras, scenario)
   const marks = manual ? [MANUAL_ASSUMPTION] : hypothetical.assumptions
   const mark = (result) => (marks.length ? markHypothetical(result, marks) : result)
@@ -729,8 +729,8 @@ const designedColumn = ({ role, key, draft, context, scenario, version, name }) 
 
 // ---- Comparing -----------------------------------------------------------------------------------------------------
 
-// What the columns are worked out from: `fixture` the race's own saved designs (design-data.js `loadMissileFixture`, null while they are not read) and the tech lines' `resolution` (tech-scenarios.js `resolveChoices`), with `version` the save's formula version.
-export const designerContext = ({ fixture, resolution, version = null, obsolete = {} }) => ({ fixture, resolution, levels: levelsOf(resolution), version, obsolete, saved: new Map() })
+// The comparison holds the race's saved designs (null until read) and its resolved tech choices.
+export const designerContext = ({ fixture, resolution, obsolete = {} }) => ({ fixture, resolution, levels: levelsOf(resolution), obsolete, saved: new Map() })
 
 const savedOf = (context, id) => {
   if (!context.fixture) {
@@ -760,7 +760,7 @@ const savedColumnOf = (context, spec, scenario) => {
   }
 
   try {
-    return savedColumn({ role: spec.role, key: spec.key, saved, scenario, version: context.version, obsolete: Boolean(context.obsolete[spec.savedId]), name: spec.name || null })
+    return savedColumn({ role: spec.role, key: spec.key, saved, scenario, obsolete: Boolean(context.obsolete[spec.savedId]), name: spec.name || null })
   } catch (error) {
     return missingColumn(spec, `The saved design cannot be rebuilt: ${failureWords(error)}`)
   }
@@ -786,7 +786,7 @@ export const compareDesigns = (context, spec) => {
     if (entry.kind === 'saved') {
       columns.push(savedColumnOf(context, { role, key, savedId: entry.savedId, name: entry.name && entry.name.trim() ? entry.name.trim() : null }, scenario))
     } else {
-      columns.push(designedColumn({ role, key, draft: entry, context, scenario, version: context.version, name: labelOf(entry, index) }))
+      columns.push(designedColumn({ role, key, draft: entry, context, scenario, name: labelOf(entry, index) }))
     }
   })
 
@@ -856,9 +856,7 @@ export const summaryText = (comparison, scenario) => {
     lines.push('', ...comparison.refused.map((entry) => `Not compared: ${entry.name}. ${entry.reason}`))
   }
 
-  const limit = versionLimit(null)
-
-  return `${lines.join('\n')}${limit ? `\n\n${limit}.` : ''}`
+  return lines.join('\n')
 }
 
 // ---- Loading -------------------------------------------------------------------------------------------------------

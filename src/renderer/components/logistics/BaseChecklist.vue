@@ -108,7 +108,6 @@ import classLabels from '../../mixins/ship-class-label'
 import { readRegistry } from '../../utilities/campaign'
 import { campaignStorage } from '../../utilities/history'
 import { branchLineage } from '../../utilities/history-milestones'
-import { loadFormulaVersion } from '../../utilities/capabilities'
 import { allLoaded, joinLabels, tracked } from '../../utilities/load-tracking'
 import { compact } from '../../utilities/logistics'
 import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
@@ -122,7 +121,6 @@ const LABELS = {
   checklistClasses: 'the ship classes',
   checklistSystems: 'the systems with their danger and protection',
   checklistYards: 'the shipyards',
-  checklistVersion: 'the save\'s schema',
 }
 const READ_KEYS = Object.keys(LABELS)
 const SITE_LABELS = { checklistBodies: 'the bodies', checklistSite: 'the installations, deposits and recreational modules at the base' }
@@ -324,7 +322,7 @@ export default {
       const reserves = this.reserveRead && this.reserveRead.ready ? this.reserveRead.reader : null
       const economicModifier = this.colonies.length ? this.colonies[0].EconomicProdModifier : null
 
-      return baseChecklist({ body: this.body, roster: this.roster, thresholds: this.thresholds, planned: this.draft.planned, colonies: this.colonies, locations: this.locations, ships: this.ships, noOverhauls: this.noOverhauls, economicModifier, supplied: this.supplied, years: this.years, reserves, site: this.checklistSite.site, yards: this.checklistYards, system: (this.checklistSystems || []).find((system) => system.SystemID === this.body.systemId) || null, version: this.checklistVersion })
+      return baseChecklist({ body: this.body, roster: this.roster, thresholds: this.thresholds, planned: this.draft.planned, colonies: this.colonies, locations: this.locations, ships: this.ships, noOverhauls: this.noOverhauls, economicModifier, supplied: this.supplied, years: this.years, reserves, site: this.checklistSite.site, yards: this.checklistYards, system: (this.checklistSystems || []).find((system) => system.SystemID === this.body.systemId) || null })
     },
 
     links() {
@@ -512,16 +510,6 @@ export default {
         return await loadYards(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
-    },
-    checklistVersion: {
-      get: tracked('checklistVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     // The bodies of the picked system and those the kept checklists name.
     checklistBodies: {

@@ -42,7 +42,6 @@ const swap = (from, to) => (text) => {
 // A leg of 3.6 M km takes an hour at 1,000 km/s, and a ship of the base burns 10 L on it.
 const KM = 3.6e6
 const GAME_TIME = 1000
-const VERSION = '2.7.1'
 
 const BASE_SHIP = { ShipID: 1, ShipName: 'Hauler', FleetID: 5, FleetName: 'Convoy', ClassName: 'Freighter', Size: 20, ShuttleStrength: 2, DesignedShuttleStrength: 2, CurrentCrew: 100, ClassCrew: 100, CargoCapacity: 1000, ColonistCapacity: 200, NavalAdminCommandID: 10, MaxSpeed: 1000, EnginePower: 20, UndamagedEnginePower: 20, OverhaulFactor: 1, GradePoints: 100, CrewMorale: 1, SensorDelay: 0, FuelEfficiency: 0.5, FuelCapacity: 100, Fuel: 50, MaintenanceState: 0, MothershipID: 0, TractorTargetShipID: 0, TractorParentShipID: 0, TractorTargetShipyardID: 0, TowedSize: null, TowedTargetShipID: null, CarrierMothershipID: null, CarrierFleetID: null, ShuttleTechnology: 1.5, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, FleetSpeed: 1000, UseMaximumSpeed: 1, RefuelPriority: 5, ClassRefuelPriority: 5, FuelTanker: 0, MinimumFuel: 0, RefuelStatus: 0, SubFleetID: 0 }
 const hauler = (id, fuel, changes = {}) => ({ ...BASE_SHIP, ShipID: id, ShipName: `Ship ${id}`, Fuel: fuel, ...changes })
@@ -65,7 +64,7 @@ const HERE = { name: 'Fleet', PopulationID: null, SystemID: 1, Xcor: 0, Ycor: 0,
 const FAR = { name: 'Far', PopulationID: null, SystemID: 1, Xcor: 9, Ycor: 9, service: false }
 const READ = { ship: () => null, colony: () => null }
 
-const ledgerOf = ({ mod, fp }, { ships, legs, stops, sites = sitesOf(), reserves = READ, target, cycle = false }) => mod.fuelLedger({ profile: fp.fleetProfile(ships, { FleetID: 5, FleetName: 'Convoy' }, { basis: 'maximum' }), legs, stops, sites, reserves, version: VERSION, target, cycle })
+const ledgerOf = ({ mod, fp }, { ships, legs, stops, sites = sitesOf(), reserves = READ, target, cycle = false }) => mod.fuelLedger({ profile: fp.fleetProfile(ships, { FleetID: 5, FleetName: 'Convoy' }, { basis: 'maximum' }), legs, stops, sites, reserves, target, cycle })
 
 const close = (a, b) => typeof a === 'number' && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b))
 const near = (a, b, what) => assert.equal(close(a, b), true, `${what}: ${a} is not ${b}`)
@@ -123,7 +122,7 @@ const fleetStopChecks = {
 // The sites of the dry leg: a ship of 25 L that burns 10 L each 3.6 M km reaches 9 M km. Colonies 1 to 7 and tanker fleets 900 and 901 stand at the kilometres given from the leg's start.
 const CANDIDATE_KM = { 'colony:1': 2 * KM, 'colony:2': KM, 'colony:3': 0.5 * KM, 'colony:4': 3 * KM, 'colony:5': 1.5 * KM, 'colony:6': 0.2 * KM, 'colony:7': 2.5 * KM, 'tankers:900': 2 * KM, 'tankers:901': 0.3 * KM }
 const CANDIDATE_SITES = sitesOf([colonyRow(1), colonyRow(2), colonyRow(3, { FuelStockpile: 0 }), colonyRow(4), colonyRow(5, { RefuellingPoints: 0 }), colonyRow(6, { SystemID: 2 }), colonyRow(7)], [depotFleet(900, [tanker(501)]), depotFleet(901, [tanker(502)], { LastMoveTime: GAME_TIME })])
-const candidatesOf = (ctx, ledger) => ctx.mod.fuelSiteCandidates(ledger, { sites: CANDIDATE_SITES, reserves: READ, version: VERSION, systems: [1], distanceOf: (site) => CANDIDATE_KM[`${site.kind}:${site.id}`] ?? null })
+const candidatesOf = (ctx, ledger) => ctx.mod.fuelSiteCandidates(ledger, { sites: CANDIDATE_SITES, reserves: READ, systems: [1], distanceOf: (site) => CANDIDATE_KM[`${site.kind}:${site.id}`] ?? null })
 
 const candidateChecks = {
   id: 'candidates',
@@ -362,7 +361,7 @@ const cleanUp = () => {
 const PAGE_FILES = { routes: 'src/renderer/pages/routes.vue', panel: 'src/renderer/components/routes/RouteFuel.vue', ledger: 'src/renderer/utilities/fuel-ledger.js', profile: 'src/renderer/utilities/fleet-profile.js' }
 const LOAD_STATE = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
 const STORE = { getters: {}, state: {}, dispatch: async () => {} }
-const READS = ['systems', 'jumpPoints', 'colonies', 'fleets', 'classes', 'lagrangePoints', 'systemDust', 'formulaVersion']
+const READS = ['systems', 'jumpPoints', 'colonies', 'fleets', 'classes', 'lagrangePoints', 'systemDust']
 // The reserve reader's report once the records are read and hold no reserve.
 const NO_RESERVES = { ready: true, loading: false, failed: false, error: '', retry: () => {}, reader: { colony: () => null, ship: () => null } }
 

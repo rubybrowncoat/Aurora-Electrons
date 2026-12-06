@@ -4,7 +4,7 @@
 
   bun scripts/check-mining-redeployment.js [--no-mutations] [--save <save.db> <GameID> <RaceID>]...
 
-  Fixtures: mines at a body whose deposit rows are all at 0 t (exhausted), at a surveyed body with no row (empty), with a deposit left, automated only, civilian only; orbital miners at an exhausted, empty, oversized or colony-less body, those reasons together on one site, a ship with one module (assessed), a diameter limit or diameter that is not stored (unknown, never "fits" and never oversized), a body the race has not surveyed, a save without the formula columns, counts of ships and modules and of mines, the destination requirements and the inputs a relocation lacks (travel, production, stored). The mine counts and the fleet speed queries run against an in-memory SQLite, and the warning's rows, cells, links and signatures against a fake database of fixture rows.
+  Fixtures: mines at a body whose deposit rows are all at 0 t (exhausted), at a surveyed body with no row (empty), with a deposit left, automated only, civilian only; orbital miners at an exhausted, empty, oversized or colony-less body, those reasons together on one site, a ship with one module (assessed), a diameter limit or diameter that is not stored (unknown, never "fits" and never oversized), a body the race has not surveyed, an unsupported mining rule version, counts of ships and modules and of mines, the destination requirements and the inputs a relocation lacks (travel, production, stored). The mine counts and the fleet speed queries run against an in-memory SQLite, and the warning's rows, cells, links and signatures against a fake database of fixture rows.
 
   Saves: with no recommendation to be had in a real save (the fixture holds no exhausted mine and no miner out of its limits), the queue is compared with queries written another way on each save as it stands, then with the rows the app's own loaders read from the save changed in memory (deposit rows at 0 t, a body wider than the limit, a missing limit, a ship with one module, a body with no colony, modules all damaged), the saves never written to. With no --save the default fixture is read (scripts/lib/fixtures.js: game 141, race 784 of the interim 3.1 fixture). A save that is not there is reported as skipped and never counted as passed.
 
@@ -304,17 +304,17 @@ const fixtures = (m) => {
       assert.deepEqual(item.constraints.map((need) => [need.key, need.state]), [['colony', 'known'], ['deposit', 'known'], ['workforce', 'known'], ['radiation', 'known'], ['export', 'known']])
       assert.deepEqual(ground({ ...exhausted, MannedMines: 0, AutomatedMines: 4 }).constraints.map((need) => need.key), ['colony', 'deposit', 'radiation', 'export'])
     }],
-    ['version: on a save without the formula columns the colony reason and the game rules of a destination are unknown', () => {
-      const item = orbital({ ColonyID: null, ColonyName: null }, null)
+    ['version: under an unsupported rule version the colony reason and the game rules of a destination are unknown', () => {
+      const item = orbital({ ColonyID: null, ColonyName: null }, '2.6.4')
 
       assert.equal(item.verdict, null)
       assert.deepEqual(reasons(item), [])
       assert.deepEqual(item.constraints.filter((need) => need.state === 'unknown').map((need) => need.key), ['colony', 'assignment'])
       assert.deepEqual(only(assess(m, [colony({ ...exhausted })], [], '2.6.4').ground).constraints.filter((need) => need.state === 'unknown').map((need) => need.key), ['workforce', 'radiation', 'export'])
     }],
-    ['version: the stored facts still decide on a save without the formula columns', () => {
-      assert.deepEqual(reasons(orbital({ ...exhausted, Diameter: 5000, ColonyID: null, ColonyName: null }, null)), ['exhausted', 'oversized'])
-      assert.deepEqual(reasons(only(assess(m, [colony({ ...exhausted })], [], null).ground)), ['exhausted'])
+    ['version: the stored facts still decide under an unsupported rule version', () => {
+      assert.deepEqual(reasons(orbital({ ...exhausted, Diameter: 5000, ColonyID: null, ColonyName: null }, '2.6.4')), ['exhausted', 'oversized'])
+      assert.deepEqual(reasons(only(assess(m, [colony({ ...exhausted })], [], '2.6.4').ground)), ['exhausted'])
     }],
   ]
 }
@@ -376,14 +376,9 @@ const sqlStatements = (m) => [
 
 // ---------- the warning on a fake database of fixture rows ----------
 
-// The seven columns of the 3.2 line's signature (written here from the shipped databases, as scripts/check-capabilities.js does): a fake save that has them all is of the line, whose formula version the app states.
-const LINE_COLUMNS = [['FCT_Game', 'LostColonies'], ['FCT_Game', 'GenerateNonOxygenRaces'], ['FCT_Game', 'NoShieldTechnology'], ['FCT_Game', 'OrbitalMovementInSubPulse'], ['FCT_Ship', 'ShipSeniorCO'], ['FCT_Race', 'NoResearchProjects'], ['FCT_Population', 'AlienArtifacts']].map(([tbl, name]) => ({ tbl, name }))
-
-const fakeDatabase = ({ colonies, mines, fleets, speeds, formula = true, speedError = null }) => ({
+const fakeDatabase = ({ colonies, mines, fleets, speeds, speedError = null }) => ({
   query: async (sql) => {
-    if (sql.includes('pragma_table_xinfo(\'FCT_Game\')')) {
-      return [formula ? LINE_COLUMNS : []]
-    } else if (sql.includes('as MannedMines')) {
+    if (sql.includes('as MannedMines')) {
       return [mines]
     } else if (sql.includes('FCT_Fleet.Speed from FCT_Fleet where')) {
       if (speedError) {
@@ -529,12 +524,6 @@ const warningStatements = (m) => {
       const changed = await read({ ...world, fleets: world.fleets.map((row) => (row.FleetID === 100 ? { ...row, Diameter: 1000 } : row)) })
 
       assert.equal(changed.find((row) => row.id === 'fleet:100').signature, 'fleet:deposit')
-    }],
-    ['warning: a save without the formula columns lists no colony-less miner as a warning and says the game version is unknown', async () => {
-      const rows = await read({ ...fixtureWorld(), formula: false })
-      const row = rows.find((item) => item.id === 'fleet:103')
-
-      assert.equal(row.unevaluated?.status, 'unavailable')
     }],
     ['warning: the page lists it among the colonies checks as a needs-attention check with a rule behind it', () => {
       const entry = m.index.checkByKey[KEY]
@@ -883,7 +872,7 @@ const MUTATIONS = [
   { name: 'the fleet speeds require a saved orbit body', file: C, find: 'FCT_Fleet.RaceID = ${RaceID}`', replace: 'FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.OrbitBodyID > 0`', fails: ['sql'] },
   { name: 'the fleet speed never merged', file: C, find: 'Speed: speedOf.has(site.id) ? speedOf.get(site.id) : null', replace: 'Speed: null', fails: ['warning'] },
   { name: 'the fleet speed read without asking the save for the column', file: C, find: 'columns.some((column) => column.name === \'Speed\') ? rowsOf(ctx, fleetSpeedQuery(ctx)) : []', replace: 'rowsOf(ctx, fleetSpeedQuery(ctx))', fails: ['warning'] },
-  { name: 'the fleet speed read by the shared mining loader', file: C, find: 'loadFormulaVersion(ctx.database)])\n  const minesOf', replace: 'loadFormulaVersion(ctx.database), rowsOf(ctx, fleetSpeedQuery(ctx))])\n  const minesOf', fails: ['warning'] },
+  { name: 'the fleet speed read by the shared mining loader', file: C, find: 'rowsOf(ctx, mineCountsQuery(ctx))])\n  const minesOf', replace: 'rowsOf(ctx, mineCountsQuery(ctx)), rowsOf(ctx, fleetSpeedQuery(ctx))])\n  const minesOf', fails: ['warning'] },
   { name: 'a colony with no mine row read as not counted', file: C, find: 'MannedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).MannedMines : 0', replace: 'MannedMines: minesOf.has(row.PopulationID) ? 0 : 0', fails: ['warning'], real: ['real'] },
   { name: 'every queued row a warning', file: W, find: 'verdict: (item) => item.verdict,', replace: 'verdict: (item) => (item.verdict === null ? 1 : item.verdict),', fails: ['warning'] },
   { name: 'a fleet linked to the minerals', file: W, find: ': linkTo.routes({ from: place.fleet(item.id) }),\n            signature:', replace: ': linkTo.minerals({ bodies: [item.row] }),\n            signature:', fails: ['warning'] },

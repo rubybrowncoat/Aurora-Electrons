@@ -43,8 +43,8 @@ const FOE = 7
 
 const near = (actual, expected, message = '') => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${message} ${actual} is not ${expected}`.trim())
 
-const SCHEMA = ({ v26 = false } = {}) => `
-  create table FCT_Game (GameID integer, GameTime real, NoOverhauls integer${v26 ? '' : ', LostColonies integer, GenerateNonOxygenRaces integer, NoShieldTechnology integer, OrbitalMovementInSubPulse integer'});
+const SCHEMA = `
+  create table FCT_Game (GameID integer, GameTime real, NoOverhauls integer);
   create table FCT_Race (RaceID integer, GameID integer, NPR integer, NoResearchProjects integer, CargoShuttleLoadModifier real);
   create table FCT_Fleet (FleetID integer, FleetName text, Speed integer, UseMaximumSpeed integer, ParentCommandID integer, ShippingLine integer, CycleMoves integer);
   create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
@@ -98,7 +98,7 @@ const SHIPS = [
 ]
 
 // Warship parts: two failure-eligible parts, thresholds 4 and 10, costing 10 and 20, so a failure costs 10 x 0.4 + 20 x 0.6 = 16 MSP. Ship 9 has engineering damaged (component 200, DIM_ComponentType 31).
-const world = ({ v26 = false, edits = '' } = {}) => `${insert('FCT_Game', [{ GameID: GAME, GameTime: NOW, NoOverhauls: 0, ...(v26 ? {} : { LostColonies: 0, GenerateNonOxygenRaces: 0, NoShieldTechnology: 0, OrbitalMovementInSubPulse: 0 }) }, { GameID: 2, GameTime: 5, NoOverhauls: 0, ...(v26 ? {} : { LostColonies: 0, GenerateNonOxygenRaces: 0, NoShieldTechnology: 0, OrbitalMovementInSubPulse: 0 }) }])}
+const world = (edits) => `${insert('FCT_Game', [{ GameID: GAME, GameTime: NOW, NoOverhauls: 0 }, { GameID: 2, GameTime: 5, NoOverhauls: 0 }])}
   ${insert('FCT_Race', [{ RaceID: RACE, GameID: GAME, NPR: 0, CargoShuttleLoadModifier: 1.5 }, { RaceID: FOE, GameID: GAME, NPR: 0, CargoShuttleLoadModifier: 1.5 }])}
   ${insert('FCT_Fleet', [{ FleetID: 5, FleetName: 'Fleet', Speed: 500, UseMaximumSpeed: 1, ParentCommandID: 10, ShippingLine: 0, CycleMoves: 1 }, { FleetID: 6, FleetName: 'Raiders', Speed: 500, UseMaximumSpeed: 1, ParentCommandID: 11, ShippingLine: 0, CycleMoves: 1 }])}
   ${insert('FCT_ShipClass', CLASSES)}
@@ -109,11 +109,11 @@ const world = ({ v26 = false, edits = '' } = {}) => `${insert('FCT_Game', [{ Gam
   ${edits}
 `
 
-const databaseOf = async (sql, { schema = SCHEMA() } = {}) => {
+const databaseOf = async (sql) => {
   const raw = new sqlite3.Database(':memory:')
   const exec = (text) => new Promise((resolve, reject) => raw.exec(text, (error) => (error ? reject(error) : resolve())))
 
-  await exec(schema)
+  await exec(SCHEMA)
   await exec(sql)
 
   return {
@@ -122,10 +122,7 @@ const databaseOf = async (sql, { schema = SCHEMA() } = {}) => {
   }
 }
 
-const newDatabase = (edits = '') => databaseOf(world({ edits }))
-
-// The current save with the stamp of a game version other than the stated one (FCT_Game lacks the columns the line's shape has).
-const oldVersionDatabase = () => databaseOf(world({ v26: true }), { schema: SCHEMA({ v26: true }) })
+const newDatabase = (edits = '') => databaseOf(world(edits))
 
 // A database whose queries wait for `release()`, to hold a read in flight while the scope changes.
 const gated = async () => {
@@ -428,6 +425,7 @@ check('stale', 'a read that finishes after the game, race, save copy or database
     })
 
     assert.equal(result.status, 'stale', what)
+    assert.equal(result.formulaVersion, null, what)
     assert.deepEqual(result.ships, [], `${what}: no ship`)
     assert.equal(result.revision, null, `${what}: no revision`)
   }
@@ -456,7 +454,10 @@ check('stale', 'a read that finishes after the game, race, save copy or database
 
   // No scope gives no projection.
   scope.database = null
-  assert.equal((await reader.read()).status, 'none')
+  const closed = await reader.read()
+
+  assert.equal(closed.status, 'none')
+  assert.equal(closed.formulaVersion, null)
   scope.database = await newDatabase()
   scope.RaceID = 0
   assert.equal((await reader.read()).status, 'none')
@@ -630,7 +631,8 @@ check('class-selection', 'no class ids means every class of the race, an empty l
   assert.deepEqual(none.classes, {})
   assert.deepEqual(none.rejected, [])
   assert.deepEqual(none.revision, all.revision, 'the empty projection is tagged with the same revision')
-  assert.deepEqual(none.formulaVersion, all.formulaVersion)
+  assert.equal(all.formulaVersion, '3.3.x')
+  assert.equal(none.formulaVersion, all.formulaVersion)
   assert.ok(mixed.ships.length > 0 && mixed.ships.every((ship) => ship.ShipClassID === 10), 'the whole-number id is read')
   assert.deepEqual(mixed.rejected, ['x', 1.5])
   await assert.rejects(() => read(w, null, { classIds: 10 }), TypeError)
@@ -641,47 +643,6 @@ check('class-selection', 'no class ids means every class of the race, an empty l
 
   assert.deepEqual((await reader.read({ classIds: [] })).ships, [], 'the reader passes an empty list through')
   assert.ok((await reader.read()).ships.length > 10)
-})
-
-check('version', 'the hangar clock and the shore-leave recovery are given for a save with the formula columns only, while the observed clocks and stocks and the other rates stay', async (w) => {
-  const current = await read(w, await newDatabase())
-  const old = await read(w, await oldVersionDatabase())
-  const ships = byId(old)
-  const now = byId(current)
-
-  assert.equal(current.formulaVersion, '3.3.x')
-  assert.equal(old.formulaVersion, null, 'a save without the columns of the line has no version')
-  assert.equal(now[1].deployment.recovery.status, 'estimated')
-  assert.equal(now[3].maintenance.clockMode, 'advanced')
-
-  ;[1, 3, 13].forEach((id) => {
-    assert.equal(ships[id].deployment.recovery.status, 'unavailable', `ship ${id}: no recovery`)
-    assert.equal(ships[id].deployment.eta.status, 'unavailable', `ship ${id}: no ETA`)
-  })
-
-  assert.equal(ships[3].maintenance.clockMode, 'unknown', 'the hangar clock of a carried ship')
-  assert.equal(ships[3].maintenance.ageRate.status, 'unavailable')
-  assert.equal(ships[3].maintenance.incrementChance.status, 'unavailable')
-
-  // What the save states stays as read, and what does not depend on the version is still worked out.
-  assert.deepEqual(ships[3].clocks.lastOverhaul, now[3].clocks.lastOverhaul)
-  assert.deepEqual(ships[3].clocks.lastShoreLeave, now[3].clocks.lastShoreLeave)
-  assert.deepEqual(ships[3].stocks, now[3].stocks)
-  assert.deepEqual(ships[1].crew, now[1].crew)
-  assert.deepEqual(ships[1].maintenance.failureNow, now[1].maintenance.failureNow)
-  assert.deepEqual(ships[3].maintenance.age, now[3].maintenance.age)
-  assert.deepEqual(ships[1].deployment.margin, now[1].deployment.margin)
-  assert.equal(ships[1].maintenance.clockMode, 'support')
-
-  // A ship carried in a commercial hangar is given the ordinary path for a save of the stated version only, the same as one in a military hangar.
-  const scenario = { elapsedYears: 0.01, uncoveredFraction: 1, engineeringBonus: 1, training: false }
-  const carried = byId(await read(w, await oldVersionDatabase(), { scenario }))
-
-  assert.equal(carried[6].support.case, 'hangared')
-  assert.equal(carried[6].maintenance.clockMode, 'unknown', 'a commercial hangar of a save not shown to be of the stated version')
-  assert.equal(carried[6].maintenance.incrementChance.status, 'unavailable')
-  assert.equal(carried[1].maintenance.incrementChance.status, 'estimated', 'a ship outside a hangar does not depend on the hangar rules')
-  assert.ok(byId(await read(w, await newDatabase(), { scenario }))[6].maintenance.incrementChance.value > 0, 'the commercial hangar case of the stated version is kept')
 })
 
 check('shipyard-tasks', 'a ship in a shipyard task that is not paused is out of maintenance and failure testing (it has no increment failure chance and says why), a paused task or none leaves it ordinary, and a task with an empty pause flag leaves the ship unknown, never ordinary', async (w) => {
@@ -818,9 +779,6 @@ const FAULTS = [
   ['a ship in a hangar and under tow is taken as hangared', 'runtime', '} else if (hangared && towed) {', '} else if (false) {', ['support-cases']],
   ['a hangar link the save leaves out is no hangar', 'runtime', 'if (hangared === null || towed === null) {', 'if (false) {', ['support-cases']],
   ['a hangar link the save leaves out is taken as none for the recovery', 'runtime', 'support.hangared === null ? lacks(RECOVERY,', 'false ? lacks(RECOVERY,', ['unread-hangar']],
-  ['the recovery is given for a save that is not shown to be of the stated version', 'runtime', 'ruleSupports(RECOVERY, context.version) !== true', 'false', ['version']],
-  ['the carried ship is given its clock for a save that is not shown to be of the stated version', 'runtime', '} else if (hangared && ruleSupports(AGE_RATE, context.version) !== true) {', '} else if (hangared && !carrierCommercial && ruleSupports(AGE_RATE, context.version) !== true) {', ['version']],
-  ['a carried ship is given its clock whatever the version', 'runtime', '} else if (hangared && ruleSupports(AGE_RATE, context.version) !== true) {', '} else if (false) {', ['version']],
   ['a ship in an active yard task is taken as outside the tasks', 'runtime', 'yardTask === \'active\') {', 'yardTask === \'never\') {', ['shipyard-tasks']],
   ['a paused yard task takes the ship out of maintenance', 'runtime', 'paused === true ? \'paused\'', 'paused === true ? \'active\'', ['shipyard-tasks']],
   ['a pause flag the save leaves empty is taken as no task', 'runtime', 'const yardTask = task === \'unknown\' ? null : task', 'const yardTask = task === \'unknown\' ? \'none\' : task', ['shipyard-tasks']],
@@ -833,7 +791,6 @@ const FAULTS = [
   ['the age of a ship in an active yard task is taken to move', 'runtime', 'ofRule({ rule: YARD_AGE_RATE, value: 0,', 'ofRule({ rule: YARD_AGE_RATE, value: 1,', ['shipyard-tasks']],
   ['the yard age rate is given under the ordinary age rule', 'runtime', 'ofRule({ rule: YARD_AGE_RATE,', 'ofRule({ rule: AGE_RATE,', ['shipyard-tasks']],
   ['a task state the save does not show is taken as an ordinary ship', 'runtime', 'yardTask === null) {', 'yardTask === null && false) {', ['shipyard-tasks']],
-  ['the version is taken as the stated one without asking the save', 'runtime', 'version: formulaVersion, npr', 'version: \'3.3.x\', npr', ['version']],
   ['an empty list of classes reads every class', 'runtime', 'classIds === null || classIds === undefined', 'classIds === null || classIds === undefined || classIds.length === 0', ['class-selection']],
   ['an id that is not a whole number is dropped without a word', 'runtime', '...asked.invalid, ', '', ['class-selection']],
   ['a state the rules do not settle is normal', 'runtime', "supportCase = 'normal'\n  } else {\n    supportCase = 'unknown'", "supportCase = 'normal'\n  } else {\n    supportCase = 'normal'", ['support-cases']],
@@ -883,27 +840,12 @@ const run = async (checks, w) => {
 
 const describeFailure = ({ name, error }) => `${name}: ${(error && error.message ? error.message : String(error)).split('\n').slice(0, 6).join('\n  ')}`
 
-// The checks whose cases need the module's rules to hold for the version a save states. They hold once the module's rules are verified for that version (owner AE-309-01, which holds the module's versions); until then every such case is a save the module leaves unavailable, so they are printed as needs tier b and not run.
-const VERSION_CHECKS = new Set(['provenance', 'increment', 'clock-modes', 'recovery', 'unread-hangar', 'version'])
-
-const rulesHold = async (w) => {
-  const { provenance } = await w.modules()
-
-  return ['shipRuntime.shoreLeaveRecovery', 'shipRuntime.maintenanceAgeRate'].every((rule) => provenance.ruleSupports(rule, '3.3.x') === true)
-}
-
 const main = async () => {
   const mutate = mutating()
   const world = worldOf()
-  const holds = await rulesHold(world)
-  const live = holds ? CHECKS : CHECKS.filter(({ name }) => !VERSION_CHECKS.has(name))
-  const failures = await run(live, world)
-  let passed = live.length - failures.length
-  let total = live.length
-
-  if (!holds) {
-    console.log(`SKIP  ${[...VERSION_CHECKS].sort().join(', ')}: needs tier b: the module's rules are not verified for the version the save states (owner AE-309-01), so their cases are unavailable in a save of it`)
-  }
+  const failures = await run(CHECKS, world)
+  let passed = CHECKS.length - failures.length
+  let total = CHECKS.length
 
   failures.forEach((failure) => console.log(`FAIL ${describeFailure(failure)}`))
 
@@ -913,8 +855,8 @@ const main = async () => {
     FAULTS.forEach(([label, , , , fails]) => fails.forEach((name) => assert.ok(known.has(name), `${label}: no check named ${name}`)))
 
     const stages = [
-      ...BENIGN.map((edit) => [`benign edit kept: ${edit.label}`, async () => (await run(live, worldOf([edit]))).map(describeFailure)]),
-      ['every benign edit applied: every check stays green', async () => (await run(live, worldOf(BENIGN))).map(describeFailure)],
+      ...BENIGN.map((edit) => [`benign edit kept: ${edit.label}`, async () => (await run(CHECKS, worldOf([edit]))).map(describeFailure)]),
+      ['every benign edit applied: every check stays green', async () => (await run(CHECKS, worldOf(BENIGN))).map(describeFailure)],
     ]
     const benign = await inParallel(stages, async ([, test]) => test())
 
@@ -932,15 +874,8 @@ const main = async () => {
 
     const attempts = FAULTS.flatMap(([label, target, from, to, fails]) => {
       const planted = from instanceof RegExp ? { target, at: from, to } : { target, from, to }
-      const needed = holds ? fails : fails.filter((name) => !VERSION_CHECKS.has(name))
 
-      if (!needed.length) {
-        console.log(`SKIP  planted fault ${label}: only checks that need the module's rules for the stated version judge it (owner AE-309-01)`)
-
-        return []
-      }
-
-      return [[label, [planted], needed], [`${label}, on the source with every benign edit`, [...BENIGN, planted], needed]]
+      return [[label, [planted], fails], [`${label}, on the source with every benign edit`, [...BENIGN, planted], fails]]
     })
     const outcomes = await inParallel(attempts, async ([label, edits, fails]) => {
       refusePlanting(label)

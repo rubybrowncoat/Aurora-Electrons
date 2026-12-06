@@ -994,7 +994,7 @@ const shipWorld = async (mutate = null) => {
   const make = (jumpOrders = SHIP_JUMP_ORDERS, lagrangeOrders = SHIP_LAGRANGE_ORDERS) => {
     const vm = instantiate(page, {
       $store: { getters: {} },
-      data: { ships: SHIP_ROWS, orders: lagrangeOrders, jumpInfrastructure: jumpOrders, jumpPoints: SHIP_POINTS, systems: SHIP_SYSTEMS, bodies: SHIP_BODIES, formulaVersion: null },
+      data: { ships: SHIP_ROWS, orders: lagrangeOrders, jumpInfrastructure: jumpOrders, jumpPoints: SHIP_POINTS, systems: SHIP_SYSTEMS, bodies: SHIP_BODIES },
     })
 
     vm.orderText = (order) => `{l:${order.SystemBodyID}:${order.Arrived ?? '?'}:${order.TimeRequired}}`

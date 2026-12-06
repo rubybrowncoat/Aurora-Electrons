@@ -291,7 +291,6 @@ import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IM
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal, separatedNumber } from '../utilities/math'
 import { describeResultRuns, describeResultsRuns, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
 import { LOST_COLONIES, loadGameOption, lostColoniesStatement } from '../utilities/game-options'
 
 const INPUT_LABELS = {
@@ -307,7 +306,6 @@ const INPUT_LABELS = {
   prisoners: 'the prisoners held',
   diplomacyShips: 'the ships with a Diplomacy Module',
   lostColonies: 'the Lost Colonies game option',
-  formulaVersion: 'the save\'s schema',
 }
 
 // Colony columns, each shown once intelligence has unlocked it.
@@ -434,7 +432,7 @@ export default {
         const lost = lostShips(race)
         const tonnage = trackedTons(race)
         const lastContact = lastShipContact(race, this.StartYear)
-        const standingResult = standing(race.DiplomaticPoints, this.formulaVersion)
+        const standingResult = standing(race.DiplomaticPoints)
         const colourResult = raceColour(this.colours[race.AlienRaceID])
         const prisonerResult = prisonerRating(this.prisonerByRace[race.AlienRaceID])
 
@@ -514,7 +512,7 @@ export default {
       const lost = sumResults({ rule: 'intelligence.shipsTracked', results: this.rows.map((row) => row.lostResult) })
       const tonnage = sumResults({ rule: 'intelligence.tonsTracked', results: this.rows.map((row) => row.tonsResult) })
       const colonies = coloniesObserved(this.populations)
-      const sized = sizedColonies(this.populations, this.formulaVersion)
+      const sized = sizedColonies(this.populations)
       const sizedFlagged = this.flagged(sized)
       const unknownRaces = this.rows.filter((row) => !isAvailable(row.aliveResult) || !isAvailable(row.lostResult) || !isAvailable(row.tonsResult)).length
       const unknownNote = unknownRaces ? `; ${unknownRaces} of ${this.rows.length} races unknown` : ''
@@ -597,7 +595,7 @@ export default {
       const diplomacy = series('points', 'intelligence.diplomaticPoints', 'the diplomatic points')
       const intelligence = series('intel', 'intelligence.observed', 'the race intelligence')
       const translation = translating ? series('translation', 'intelligence.translationProgress', 'the translation progress') : null
-      const rewards = rewardAttempts(timeline, this.formulaVersion, this.StartYear)
+      const rewards = rewardAttempts(timeline, this.StartYear)
       const intelDatasets = [line('Race intelligence', pointsOf(intelligence), 0)]
       // Diplomacy's axis reaches the nearest treaty or status line on each side, so where the race stands relative to them shows even with one point.
       const known = pointsOf(diplomacy).map((point) => point.y).filter((y) => y !== null)
@@ -704,24 +702,24 @@ export default {
 
     selectedPopulations() {
       return this.populations.filter((population) => population.AlienRaceID === this.selectedId).map((population) => {
-        const level = populationLevel(population, this.formulaVersion)
+        const level = populationLevel(population)
 
         return {
           ...population,
           intelligence: population.AlienPopulationIntelligencePoints,
           levelResult: level,
           levelText: !isAvailable(level) ? '—' : level.value ? `Known: ${POPULATION_LEVELS.slice(0, level.value).map((entry) => entry.label.toLowerCase()).join('; ')}` : 'Only its signatures are known',
-          fields: Object.fromEntries(POPULATION_FIELDS.map((field) => [field.value, populationField(population, field.value, this.formulaVersion)])),
+          fields: Object.fromEntries(POPULATION_FIELDS.map((field) => [field.value, populationField(population, field.value)])),
         }
       })
     },
 
     selectedSensors() {
-      return this.sensors.filter((sensor) => sensor.AlienRaceID === this.selectedId).sort((a, b) => (a.Name || '').localeCompare(b.Name || '', undefined, { numeric: true })).map((sensor) => ({ ...sensor, reveal: sensorReveal(sensor.IntelligencePoints, this.formulaVersion) }))
+      return this.sensors.filter((sensor) => sensor.AlienRaceID === this.selectedId).sort((a, b) => (a.Name || '').localeCompare(b.Name || '', undefined, { numeric: true })).map((sensor) => ({ ...sensor, reveal: sensorReveal(sensor.IntelligencePoints) }))
     },
 
     selectedGroundUnits() {
-      return this.groundUnits.filter((unit) => unit.AlienRaceID === this.selectedId).map((unit) => ({ ...unit, reveals: Object.fromEntries(GROUND_COUNTERS.map((counter) => [counter.value, groundReveal(unit[counter.value], this.formulaVersion)])) }))
+      return this.groundUnits.filter((unit) => unit.AlienRaceID === this.selectedId).map((unit) => ({ ...unit, reveals: Object.fromEntries(GROUND_COUNTERS.map((counter) => [counter.value, groundReveal(unit[counter.value])])) }))
     },
 
     selectedSystems() {
@@ -833,7 +831,7 @@ export default {
     unknown(result) {
       return result && (!isAvailable(result) || result.inputs.missing.length) ? result : null
     },
-    // The result when it is not whole or differs from its rule as registered (a weaker status, or assumptions beyond the rule's own, as an unverified save adds), so the figure's own mark stands where the panel's rule mark would say more than the figure can.
+    // The result when it is not whole or differs from its rule as registered (a weaker status, or assumptions beyond the rule's own), so the figure's own mark stands where the panel's rule mark would say more than the figure can.
     flagged(result) {
       const rule = result ? getRule(result.rule.id) : null
 
@@ -991,17 +989,6 @@ export default {
         return await loadGameOption(this.database, { GameID: this.GameID }, LOST_COLONIES)
       }),
       default: false,
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     races: {
       get: tracked('races', async function () {

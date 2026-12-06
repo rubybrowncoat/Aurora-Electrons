@@ -5,7 +5,7 @@
 
   With no options a run checks the default fixture (scripts/lib/fixtures.js: game 141, race 784 of the interim 3.1 fixture). Explicit --save arguments are always used as given.
 
-  The worked cases cover deposit states, the orbital diameter limit, crew and assignment, surface mine prerequisites, delivery paths and an unknown save version. The save checks compare the colony and fleet sites with a direct query and verify the warning rows' membership and links. Hiding every colony and fleet must make the membership comparison fail (left out by --no-mutations).
+  The worked cases cover deposit states, the orbital diameter limit, crew and assignment, surface mine prerequisites, delivery paths and an unsupported rule version. The save checks compare the colony and fleet sites with a direct query and verify the warning rows' membership and links. Hiding every colony and fleet must make the membership comparison fail (left out by --no-mutations).
 */
 const path = require('path')
 const fs = require('fs')
@@ -118,6 +118,7 @@ const worked = (model) => {
   check('worked: every missing prerequisite is listed apart, each owned by the colony', keys(missingNeeds(several)).join() === 'deposit,radiation,mineProduction,staffing' && missingNeeds(several).every((need) => need.owner === 'colony'))
 
   check('worked: manned mines with an efficiency of 0 have no workforce', only(colony({ Efficiency: 0 })).idle === 1 && keys(missingNeeds(only(colony({ Efficiency: 0 })))).join() === 'staffing')
+  check('worked: radiation stops automated mines too', only(colony({ Manned: 0, Automated: 3, RadiationLevel: 10000 })).idle === 1)
   check('worked: automated mines need no workforce and ask for none', only(colony({ Manned: 0, Automated: 3, Efficiency: 0, Population: 0 })).idle === 0 && !keys(only(colony({ Manned: 0, Automated: 3, Efficiency: 0 })).prerequisites).includes('staffing'))
   const mixed = only(colony({ Automated: 3, Efficiency: 0 }))
   check('worked: manned and automated mines at a colony with no workforce: the manned mines are idle, the automated still produce, so the site is not delivery-free', mixed.idle === 1 && mixed.output === 1 && mixed.delivery.state === 'blocked')
@@ -145,14 +146,8 @@ const worked = (model) => {
   check('worked: drivers that cannot be read leave delivery unknown (a verdict of null), not blocked', undecided.delivery.state === 'unknown' && deliveryVerdict(undecided) === null && unknownNeeds(undecided, { delivery: true }).some((need) => need.key === 'drivers'))
   check('worked: a site with no output has no delivery to judge', only(colony({ Efficiency: 0 })).delivery === null && deliveryVerdict(only(colony({ Efficiency: 0 }))) === 0)
 
-  const stale = only(colony({ Efficiency: 0, ...driver }), null)
-  check('worked: with no game version the rules read from the game are unknown, with no verdict', stale.idle === null && stale.delivery.state === 'unknown' && deliveryVerdict(stale) === null && unknownNeeds(stale, { delivery: true }).some((need) => need.key === 'drivers'))
-  check('worked: with no version the stored facts still decide: an empty body is idle', only(colony({ Deposits: 0 }), null).idle === 1)
   check('worked: an earlier version is not the rules of the line either', only(colony({ Efficiency: 0 }), '2.6.4').idle === null)
-  check('worked: with no version the radiation cut-off is unknown, the stored level stays readable and no output verdict is made from it', only(colony({ RadiationLevel: 10000 }), null).idle === null && only(colony({ RadiationLevel: 10000 }), null).row.RadiationLevel === 10000 && missingNeeds(only(colony({ RadiationLevel: 10000 }), null)).length === 0 && unknownNeeds(only(colony({ RadiationLevel: 10000 }), null)).some((need) => need.key === 'radiation'))
-  check('worked: an earlier version leaves the radiation cut-off unknown too, and the line applies it', only(colony({ RadiationLevel: 10000 }), '2.6.4').idle === null && only(colony({ RadiationLevel: 10000 }), '3.3.0').idle === 1)
-  check('worked: an automated-only site on a save with no version is not judged by the radiation rule, nor reported idle, nor given a verdict of 0', only(colony({ Manned: 0, Automated: 3, RadiationLevel: 10000 }), null).idle === null && only(colony({ Manned: 0, Automated: 3 }), null).idle === null && only(colony({ Manned: 0, Automated: 3, RadiationLevel: 10000 }), '3.3.0').idle === 1 && only(colony({ Manned: 0, Automated: 3 }), '3.3.0').idle === 0)
-  check('worked: with no version a missing deposit or no mine production still stops an automated-only site', only(colony({ Manned: 0, Automated: 3, Deposits: 0 }), null).idle === 1 && only(colony({ Manned: 0, Automated: 3, MineProduction: 0 }), null).idle === 1)
+  check('worked: an earlier version leaves the radiation cut-off unknown, and the line applies it', only(colony({ RadiationLevel: 10000 }), '2.6.4').idle === null && only(colony({ RadiationLevel: 10000 }), '3.3.0').idle === 1)
 
   const good = orbitalOnly({})
   const [site] = good.fleets
@@ -178,7 +173,6 @@ const worked = (model) => {
   check('worked: an orbital miner at an unsurveyed body is unknown, never reported as stranded for it', fresh.fleets[0].producing === null && missingNeeds(fresh.fleets[0]).length === 0 && unknownNeeds(fresh.fleets[0]).some((need) => need.key === 'deposit'))
   check('worked: a class crew that is not stored leaves the crew unknown, not met', orbitalOnly({ ClassCrew: null }).fleets[0].producing === null)
   check('worked: a class with no crew requirement is crewed (the game never scales it)', orbitalOnly({ ClassCrew: 0, CurrentCrew: 0 }).fleets[0].producing === 1)
-  check('worked: with no game version the colony and assignment of an orbital miner are unknown', orbitalOnly({}, null).fleets[0].producing === null && unknownNeeds(orbitalOnly({}, null).fleets[0]).some((need) => need.key === 'colony'))
   check('worked: an orbital miner that does not work gives its colony no output, and a colony with mines still counts', orbitalOnly({ Diameter: 5000 }).colonies.length === 1 && orbitalOnly({ Diameter: 5000 }).colonies[0].output === 0 && deliveryVerdict(orbitalOnly({ Diameter: 5000 }).colonies[0]) === 0)
   const two = assessMiningSites({ colonies: [colony({ Manned: 0, Automated: 0, Civilian: 0, Efficiency: 0 })], fleets: [fleet({ FleetID: 1, Diameter: 5000 }), fleet({ FleetID: 2, ShipID: 2 })] }, { RaceID: RACE, version: '3.3.0' })
   check('worked: a colony whose orbital miners include a working one has output', two.colonies[0].output === 1 && two.colonies[0].orbital.length === 2)
@@ -249,7 +243,7 @@ const modulesSql = async (common) => {
 }
 
 const runSave = async (utilities, save, label) => {
-  const { common, index, mining, capabilities } = utilities
+  const { common, index, mining } = utilities
   const database = await openSave(save.file)
 
   if (!database) {
@@ -259,13 +253,12 @@ const runSave = async (utilities, save, label) => {
 
   try {
     const ctx = { database, GameID: save.game, RaceID: save.race, RaceNPR: false, separator: ',', options: {}, count: common.counter(',') }
-    const version = await capabilities.loadFormulaVersion(database).catch(() => null)
     const model = await common.readMiningSites(ctx)
     const [[{ Fleets }]] = await database.query(`select count(distinct FCT_Fleet.FleetID) as Fleets from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Fleet.GameID = ${save.game} and FCT_Fleet.RaceID = ${save.race} and FCT_Ship.MothershipID = 0 and FCT_ShipClass.MiningModules > 0 and not exists (select 1 from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = FCT_Fleet.GameID)`)
     const [mineRows] = await database.query(`select FCT_Population.PopulationID from FCT_Population where FCT_Population.GameID = ${save.game} and FCT_Population.RaceID = ${save.race} and exists (select 1 from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID and FCT_PopulationInstallations.Amount > 0 and DIM_PlanetaryInstallation.MiningProductionValue > 0)`)
     const [unsurveyedOrEmpty] = await database.query(`select FCT_Population.PopulationID from FCT_Population where FCT_Population.GameID = ${save.game} and FCT_Population.RaceID = ${save.race} and exists (select 1 from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID and FCT_PopulationInstallations.Amount > 0 and DIM_PlanetaryInstallation.MiningProductionValue > 0) and not exists (select 1 from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = FCT_Population.SystemBodyID and FCT_MineralDeposit.GameID = FCT_Population.GameID and FCT_MineralDeposit.Amount > 0)`)
 
-    console.log(`INFO  ${label}: ${database.file} game ${save.game} race ${save.race}, version ${version || 'not shown'}, ${model.colonies.length} colony sites, ${model.fleets.length} fleet sites`)
+    console.log(`INFO  ${label}: ${database.file} game ${save.game} race ${save.race}, ${model.colonies.length} colony sites, ${model.fleets.length} fleet sites`)
     check(`${label}: every fleet at a body without orders that carries mining modules is a fleet site`, model.fleets.length === Fleets, `sites ${model.fleets.length}, query ${Fleets}`)
 
     check(`${label}: every colony with a mining installation is a site with its own mines assessed, and no other colony is`, new Set(mineRows.map((row) => row.PopulationID)).size === model.colonies.filter((site) => site.surface).length && mineRows.every((row) => model.colonies.some((site) => site.id === row.PopulationID && site.surface)), `query ${mineRows.length}, sites ${model.colonies.filter((site) => site.surface).length}`)
@@ -330,8 +323,8 @@ const runSave = async (utilities, save, label) => {
 
 const main = async () => {
   const saves = parseArguments(process.argv.slice(2))
-  const utilities = await loadUtilities(['mining-sites', 'provenance', 'capabilities', 'warnings/common', 'warnings/index'], { stubs: STUBS })
-  const named = { mining: utilities['mining-sites'], provenance: utilities.provenance, capabilities: utilities.capabilities, common: utilities['warnings/common'], index: utilities['warnings/index'] }
+  const utilities = await loadUtilities(['mining-sites', 'provenance', 'warnings/common', 'warnings/index'], { stubs: STUBS })
+  const named = { mining: utilities['mining-sites'], provenance: utilities.provenance, common: utilities['warnings/common'], index: utilities['warnings/index'] }
 
   rulesRegistered(named.provenance)
   worked(named.mining)

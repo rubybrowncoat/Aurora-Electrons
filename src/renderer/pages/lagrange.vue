@@ -238,7 +238,6 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { jumpPointLabel } from '../utilities/places'
 import { describeResultRuns, describeRuleRuns, valueOrNull } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
   systems: 'the known systems',
@@ -251,7 +250,6 @@ const INPUT_LABELS = {
   buoyRisk: 'the buoys in other races\' territory',
   aetherMonitoring: 'the Aether Gate monitoring',
   orders: 'stabilisation orders',
-  formulaVersion: 'the save\'s schema',
 }
 // DIM_ComponentType 'Jump Point Stabilisation', DIM_MoveAction 'Stabilise Lagrange Point', the Production bonus.
 const STABILISATION_COMPONENT = 29
@@ -341,10 +339,10 @@ export default {
 
     // Every ship that carries a stabilisation module: its multiplier on the time as a result, and the state that says why it has none (`stabilisationMultiplier`), beside what its fleet is doing at a Lagrange point or a jump point.
     shipRows() {
-      const { orders, formulaVersion, jumpOrdersByFleet } = this
+      const { orders, jumpOrdersByFleet } = this
 
       return this.ships.map((ship) => {
-        const { state, result } = stabilisationMultiplier(ship, formulaVersion)
+        const { state, result } = stabilisationMultiplier(ship)
         const multiplier = valueOrNull(result)
         const fleetOrders = orders.filter((candidate) => candidate.FleetID === ship.FleetID)
         const jumps = jumpOrdersByFleet === null ? [] : jumpOrdersByFleet[ship.FleetID] || []
@@ -898,17 +896,6 @@ export default {
         }
 
         return await loadAetherMonitoring(this.database, { GameID: this.GameID, RaceID: this.RaceID })
-      }),
-      default: null,
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
       }),
       default: null,
     },

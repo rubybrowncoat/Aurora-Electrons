@@ -373,7 +373,6 @@ import { failureWords, isAvailable, valueOrNull } from '../utilities/provenance'
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE } from '../utilities/recovery-ledger'
 import { REMOTE_LEGEND, remoteSystems, ROLE_OPTIONS, rolesView, systemText } from '../utilities/remote-formations'
 import { ALL_TAGS } from '../utilities/world-tags'
-import { loadFormulaVersion } from '../utilities/capabilities'
 
 cytoscape.use(cxtmenu)
 cytoscape.use(cola)
@@ -387,7 +386,6 @@ const INPUT_LABELS = {
   features: 'what the map can mark',
   groundFormations: 'the ground formations',
   buoys: 'the jump point buoys',
-  formulaVersion: 'the save\'s schema',
   ...RECOVERY_LABELS,
 }
 // The reads behind the recovery ledger feed the ledger alone.
@@ -1090,7 +1088,7 @@ export default {
 
     // How many systems have each colony cost band as their best: unavailable until the costs are worked out, when every system's band is unknown rather than none.
     habitabilityCounts() {
-      return legendCounts(this.currentHabitability, this.systemRows, { reason: this.habitabilityGap, version: this.formulaVersion })
+      return legendCounts(this.currentHabitability, this.systemRows, { reason: this.habitabilityGap })
     },
 
     // Each system's count of bodies per band of COLONY_COST_BANDS as the race's Galaxy Map options choose it, for systems with any.
@@ -1655,7 +1653,7 @@ export default {
       const geological = system.bodies ? surveyShare(system.surveyedBodies, system.bodies) : null
       const gravitational = system.locations ? surveyShare(system.surveyedLocations, system.locations) : null
       const discovered = discoveredDate(this.StartYear, system.DiscoveredTime)
-      const costs = bodiesByCost(this.currentHabitability, system.id, { reason: this.habitabilityGap, version: this.formulaVersion })
+      const costs = bodiesByCost(this.currentHabitability, system.id, { reason: this.habitabilityGap })
       const ruins = features.ruins.map((ruin) => ({ ruin, state: ruinState(ruin) }))
       const constructs = features.constructs.map((construct) => ({ construct, bonus: construct.active ? constructBonus(construct) : null }))
       const bonuses = constructs.map((entry) => entry.bonus).filter(Boolean)
@@ -3706,17 +3704,6 @@ export default {
         }
 
         return Object.freeze(await loadOwnBuoys(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
-      }),
-      default: null,
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them. The colony costs are checked for that version only.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
       }),
       default: null,
     },

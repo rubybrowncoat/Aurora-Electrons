@@ -629,7 +629,7 @@ const pageStatements = async (mutates, stock) => {
       const vm = page({ ...SIZED, pairSearchId: 501, pairFcId: 502 })
       const own = views(vm.sizingScenarios)
       const alternative = views(vm.pairChecks[0].alternative)
-      const embedVm = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2', formulaVersion: null } })
+      const embedVm = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2' } })
       const embed = views(embedVm.embedScenarios)
       const bare = views([{ key: 'bare', label: 'Bare', sizing: { problems: [], rows: [] } }])
 
@@ -748,13 +748,13 @@ const pageStatements = async (mutates, stock) => {
 
     // ---------- embed ----------
     ['embed: the sizing panel of the Missile Designer starts from the scenario signature, the baseline range and the launcher jammer', () => {
-      const vm = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2', formulaVersion: null } })
+      const vm = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2' } })
       const request = vm.embedSizing.request
 
       return request.wantedRangeKm === 15000000 && request.jammer === 2 && request.signature.value === 25 && request.signature.status === 'assumed' && request.resolution === 'best' && vm.embedScenarios.length === 1 && known(vm.embedSizing.tiles.sizeNeeded) ? true : short([request.wantedRangeKm, request.jammer, request.signature.value, request.resolution])
     }],
     ['embed: a blank signature, baseline or range leaves the sizing unknown, never 0', () => {
-      const data = { tech, techResolution: m.ts.resolveChoices(tech), formulaVersion: null }
+      const data = { tech, techResolution: m.ts.resolveChoices(tech) }
       const blank = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...data, optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '' } })
       const zero = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...data, optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '0' } })
       const noBaseline = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...data, optimiserBaseline: null, targetSignature: '25' } })
@@ -762,7 +762,7 @@ const pageStatements = async (mutates, stock) => {
       return [blank, zero, noBaseline].every((vm) => !known(vm.embedSizing.tiles.sizeNeeded) && vm.embedSizing.rows.every((row) => !row.feasible)) && !known(blank.embedTarget.signature) && !known(zero.embedTarget.signature) && noBaseline.embedBaselineRange === null ? true : short([blank.embedSizing.tiles.sizeNeeded.status, zero.embedSizing.tiles.sizeNeeded.status, noBaseline.embedSizing.tiles.sizeNeeded.status])
     }],
     ['embed: a range, jammer or resolution typed in the panel stays in the panel and the scenario above is left as it is', () => {
-      const data = { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2', formulaVersion: null }
+      const data = { tech, techResolution: m.ts.resolveChoices(tech), optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', launcherJammer: '2' }
       const vm = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...data, embedRange: '9000000', embedJammer: '1', embedResolution: '20' } })
       const request = vm.embedSizing.request
 
@@ -770,7 +770,7 @@ const pageStatements = async (mutates, stock) => {
     }],
     ['embed: the panel sizes with the tech levels of the page, a hypothetical one marking the figures', () => {
       const choice = m.ts.resolveChoices(tech, { [STRENGTH]: { techId: 2003, source: 'scenario' } })
-      const base = { tech, optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25', formulaVersion: null }
+      const base = { tech, optimiserBaseline: { figures: { maxRange: { value: 15000000 } } }, targetSignature: '25' }
       const held = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...base, techResolution: choice } })
       const plain = instantiate(missileOptions, { $store: MISSILE_STORE, database: {}, GameID: 138, RaceID: RACE, data: { ...base, techResolution: m.ts.resolveChoices(tech) } })
 

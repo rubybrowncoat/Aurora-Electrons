@@ -46,7 +46,6 @@ const fixtureLedgerAmounts = swap(/(\bconst litres = \(value\) =>[^\n]*?)this\.c
 
 const KM = 3.6e6
 const GAME_TIME = 1000
-const VERSION = '2.7.1'
 
 // A ship as `loadFleetShips` gives it: it burns 10 L/h at its speed of 1,000 km/s, so a leg of 3.6 M km takes an hour and 10 L.
 const BASE_SHIP = { ShipID: 1, ShipName: 'Hauler', FleetID: 5, FleetName: 'Convoy', ClassName: 'Freighter', Size: 20, ShuttleStrength: 2, DesignedShuttleStrength: 2, CurrentCrew: 100, ClassCrew: 100, CargoCapacity: 1000, ColonistCapacity: 200, NavalAdminCommandID: 10, MaxSpeed: 1000, EnginePower: 20, UndamagedEnginePower: 20, OverhaulFactor: 1, GradePoints: 100, CrewMorale: 1, SensorDelay: 0, FuelEfficiency: 0.5, FuelCapacity: 100, Fuel: 50, MaintenanceState: 0, MothershipID: 0, TractorTargetShipID: 0, TractorParentShipID: 0, TractorTargetShipyardID: 0, TowedSize: null, TowedTargetShipID: null, CarrierMothershipID: null, CarrierFleetID: null, ShuttleTechnology: 1.5, MilitaryEngines: 0, Drive: 0, AnyDrive: 0, FleetSpeed: 1000, UseMaximumSpeed: 1, RefuelPriority: 5, ClassRefuelPriority: 5, FuelTanker: 0 }
@@ -67,9 +66,9 @@ const close = (a, b) => typeof a === 'number' && Math.abs(a - b) <= 1e-6 * Math.
 const near = (a, b, what) => assert.equal(close(a, b), true, `${what}: ${a} is not ${b}`)
 
 // The ledger of one fleet of `ships`; `fp` is the fleet profile module, which is not under test.
-const ledgerOf = ({ mod, fp }, { ships, legs = [KM], stops, sites = sitesOf(), reserves = READ, target, stocks, cycle = false, fleetId = 5, fleetName = 'Convoy' }) => mod.fuelLedger({ profile: fp.fleetProfile(ships, { FleetID: fleetId, FleetName: fleetName }, { basis: 'maximum' }), legs, stops, sites, reserves, version: VERSION, target, stocks, cycle })
+const ledgerOf = ({ mod, fp }, { ships, legs = [KM], stops, sites = sitesOf(), reserves = READ, target, stocks, cycle = false, fleetId = 5, fleetName = 'Convoy' }) => mod.fuelLedger({ profile: fp.fleetProfile(ships, { FleetID: fleetId, FleetName: fleetName }, { basis: 'maximum' }), legs, stops, sites, reserves, target, stocks, cycle })
 
-const fleetOf = ({ fp }, name, id, ships, legs, stops, cycle = false) => ({ name, profile: fp.fleetProfile(ships, { FleetID: id, FleetName: name }, { basis: 'maximum' }), legs, stops, cycle })
+const fleetOf = ({ fp }, name, id, ships, legs, stops, cycle = false) => ({ name, profile: fp.fleetProfile(ships.map((ship) => ({ ...ship, FleetID: id })), { FleetID: id, FleetName: name }, { basis: 'maximum' }), legs, stops, cycle })
 
 // The first service of the first stop of a ledger.
 const firstService = (ledger) => ledger.stops[0].service.services[0]
@@ -399,7 +398,7 @@ const unknownChecks = {
 
     const far = { name: 'Far', PopulationID: null, SystemID: 2, Xcor: 5, Ycor: 5 }
     const lone = (name, id, shipId) => fleetOf(ctx, name, id, [hauler(shipId, 40)], [KM * 8], [DEPOT, far])
-    const followed = ctx.mod.netLedgers([lone('Alpha', 5, 11), lone('Bravo', 6, 21)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100060 }), tanker(502, { Fuel: null })])]), reserves: READ, version: VERSION })
+    const followed = ctx.mod.netLedgers([lone('Alpha', 5, 11), lone('Bravo', 6, 21)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100060 }), tanker(502, { Fuel: null })])]), reserves: READ })
 
     assert.deepEqual(statusesOf(followed), [['Ship 11', 'unknown'], ['Ship 21', 'unknown']], 'the first fleet is not known from the stop with the tanker not decided; the second draws on a tanker that run touched, so it is not known either, not out of range')
     assert.equal(followed.stocks.get('tanker:502'), null, 'the stock of the tanker not decided is not known after the second fleet')
@@ -428,7 +427,7 @@ const unknownChecks = {
     assert.deepEqual([stages.legs.map((leg) => leg.status), stages.legs[1].ships[0].arrival, stages.status, stages.returnFuel, stages.limiting, stages.rejected.map((entry) => entry.reason), stages.required.map((need) => need.litres), stages.stocksAfter.get('colony:1'), stages.stocksAfter.get('colony:2'), stages.stocksAfter.get('colony:3'), [...stages.tainted].sort()], [['ok', 'unknown', 'unknown'], null, 'unknown', null, null, ['stock-unknown'], [null, null, null], 920, null, null, ['colony:2', 'colony:3']], 'from the first doubted stop the legs, the return, the limiting ship and the litres a run needs are not known, the cause is listed once, and the sources that stop and the stops after it touch are not known')
     assert.deepEqual(ctx.mod.ledgerRows(stages).map((row) => [row.received, row.legs.map((leg) => leg.departure), row.returned]), [[[80, null, null, null], [100, null, null], null]], 'the rows read the receipts and the leg fuel of the stops before the first doubt, and not known after it')
 
-    const touched = ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [hauler(11, 20)], [KM, KM, KM], [at(1, 'A'), at(2, 'B'), at(3, 'C'), at(null, 'D')]), fleetOf(ctx, 'Bravo', 6, [hauler(21, 40)], [KM], [at(3, 'C'), far]), fleetOf(ctx, 'Carol', 7, [hauler(31, 40)], [KM], [at(1, 'A'), far])], { sites: sitesOf([colonyRow(1), colonyRow(2, { FuelStockpile: null }), colonyRow(3)]), reserves: READ, version: VERSION })
+    const touched = ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [hauler(11, 20)], [KM, KM, KM], [at(1, 'A'), at(2, 'B'), at(3, 'C'), at(null, 'D')]), fleetOf(ctx, 'Bravo', 6, [hauler(21, 40)], [KM], [at(3, 'C'), far]), fleetOf(ctx, 'Carol', 7, [hauler(31, 40)], [KM], [at(1, 'A'), far])], { sites: sitesOf([colonyRow(1), colonyRow(2, { FuelStockpile: null }), colonyRow(3)]), reserves: READ })
 
     assert.deepEqual([statusesOf(touched), touched.ledgers[1].stops[0].service.services[0].reason, touched.ledgers[2].stops[0].service.services[0].reason], [[['Ship 11', 'unknown'], ['Ship 21', 'unknown'], ['Ship 31', 'ok']], 'draw-ahead-unknown', null], 'a fleet behind draws on a source that a doubted run touched after its first doubt: not known there, while a source that run drew before it is known')
 
@@ -444,7 +443,7 @@ const unknownChecks = {
 
     assert.deepEqual([slowBehind.unknownAt, slowBehind.stops[1].service.services.map((part) => part.reason), [...slowBehind.tainted].sort()], [0, ['earlier-doubt', 'earlier-doubt'], ['colony:1', 'tanker:501', 'tanker:601']], 'a source blocked at a stop after the first doubt because the recipient left to it is too large was blocked on the demand the run had when it was doubted, which the unknown input may have changed (the small ship may need more of the fast tanker and so draw on the slow one): it is touched all the same, and not known to the fleets behind')
 
-    const shaken = ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [hauler(11, 40)], [KM * 3, KM * 3], [DEPOT, at(1, 'Dest'), DEPOT], true), oneShip(ctx, 'Bravo', 6, 21, 40, KM * 8)], { sites: sitesOf([colonyRow(1, { FuelStockpile: 100 })], [depotFleet([tanker(501)], { LastMoveTime: null })]), reserves: READ, version: VERSION })
+    const shaken = ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [hauler(11, 40)], [KM * 3, KM * 3], [DEPOT, at(1, 'Dest'), DEPOT], true), oneShip(ctx, 'Bravo', 6, 21, 40, KM * 8)], { sites: sitesOf([colonyRow(1, { FuelStockpile: 100 })], [depotFleet([tanker(501)], { LastMoveTime: null })]), reserves: READ })
 
     assert.equal(shaken.ledgers[0].stocksAfter.get('colony:1'), null, 'a visit that cannot be decided may give the fleet litres, so what it then takes at the next stop, and the stock there, are not known')
     assert.deepEqual(statusesOf(shaken), [['Ship 11', 'unknown'], ['Ship 21', 'unknown']], 'the fleet behind finds that stock not known, not short')
@@ -467,7 +466,7 @@ const unknownChecks = {
     assert.deepEqual([rowsOf(known).map((row) => row.received[0]), rowsOf(known).map((row) => row.legs[0].departure)], [[60, 0], [100, 40]], 'with both priorities in the save the one tanker fills the first ship and leaves the second what it has')
     assert.deepEqual([rowsOf(unread).map((row) => row.received[0]), rowsOf(unread).map((row) => row.legs[0].departure), unread.limiting, firstService(unread).received, firstService(unread).residual, firstService(unread).limiting, firstService(unread).tankers[0].residual, unread.status], [[null, null], [null, null], null, null, null, null, null, 'unknown'], 'a ship whose priority is not in the save could be served first, so what each ship receives, the fuel it leaves with and the figures of the service are not known, though the fuel of the baseline order would be a definite number')
 
-    const cyclic = (leader, follower) => ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [hauler(11, leader.fuel, { Size: leader.size })], [KM * 2, KM * 2], [DEPOT, at(2, 'Dest'), DEPOT], true), fleetOf(ctx, 'Bravo', 6, [hauler(21, follower.fuel, { Size: follower.size })], [KM * 2, KM * 2], [DEPOT, at(2, 'Dest'), DEPOT], true)], { sites: sitesOf([colonyRow(2, { FuelStockpile: leader.stock })], [depotFleet([tanker(501, { Fuel: 100060, RefuellingRate: 15000 })], { LastMoveTime: leader.moved })]), reserves: READ, version: VERSION })
+    const cyclic = (leader, follower) => ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [hauler(11, leader.fuel, { Size: leader.size })], [KM * 2, KM * 2], [DEPOT, at(2, 'Dest'), DEPOT], true), fleetOf(ctx, 'Bravo', 6, [hauler(21, follower.fuel, { Size: follower.size })], [KM * 2, KM * 2], [DEPOT, at(2, 'Dest'), DEPOT], true)], { sites: sitesOf([colonyRow(2, { FuelStockpile: leader.stock })], [depotFleet([tanker(501, { Fuel: 100060, RefuellingRate: 15000 })], { LastMoveTime: leader.moved })]), reserves: READ })
     const afterUnknown = cyclic({ fuel: 40, size: 20, stock: 100, moved: null }, { fuel: 40, size: 40 })
     const destination = afterUnknown.ledgers[0].stops[1].service.services[0]
 
@@ -477,7 +476,7 @@ const unknownChecks = {
 
     assert.deepEqual([statusesOf(driedUp), driedUp.ledgers[0].tainted.includes('colony:2')], [[['Ship 11', 'unknown'], ['Ship 21', 'unknown']], true], 'a fleet that runs dry on the baseline before a visit only because an origin fill cannot be decided could reach that visit and draw there, so the stock is not known for the fleet behind')
 
-    const slow = (tankers) => ctx.mod.tankerService(depotFleet(tankers), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, version: VERSION })
+    const slow = (tankers) => ctx.mod.tankerService(depotFleet(tankers), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ })
     const alone = slow([K()])
     const beside = slow([K(), U()])
 
@@ -499,7 +498,7 @@ const unknownChecks = {
 
     assert.deepEqual([drawnAhead(null), drawnAhead(0)], [[['Alpha', 'object']], [['Alpha', 'number']]], 'what a fleet ahead took of a stock is not known where the fill that fed that draw could not be decided: the fleet behind reads it as not known, not as the baseline litres')
 
-    const behind = (...taken) => ctx.mod.tankerService(depotFleet([K()]), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, version: VERSION, ahead: { taken: new Map([['tanker:501', taken]]), unknown: new Map() } }).takenAhead
+    const behind = (...taken) => ctx.mod.tankerService(depotFleet([K()]), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, ahead: { taken: new Map([['tanker:501', taken]]), unknown: new Map() } }).takenAhead
 
     assert.deepEqual([behind({ fleet: 'Alpha', litres: 5 }, { fleet: 'Alpha', litres: 7 }), behind({ fleet: 'Alpha', litres: null }, { fleet: 'Alpha', litres: 7 }), behind({ fleet: 'Alpha', litres: 5 }, { fleet: 'Bravo', litres: null })], [[{ fleet: 'Alpha', litres: 12 }], [{ fleet: 'Alpha', litres: null }], [{ fleet: 'Alpha', litres: 5 }, { fleet: 'Bravo', litres: null }]], 'what the fleets ahead took of a tanker is summed per fleet where every draw is known and is not known for the fleet where any is')
 
@@ -525,7 +524,7 @@ const unknownChecks = {
 
     const noteWith = (low) => {
       const sized = (name, id, shipId, size) => fleetOf(ctx, name, id, [hauler(shipId, 40, { Size: size })], [KM, KM], [far, DEPOT, far], true)
-      const net = ctx.mod.netLedgers([sized('Alpha', 5, 11, 40), sized('Bravo', 6, 21, 20)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100400 }), tanker(502, { RefuellingRate: 15000, Fuel: low })])]), reserves: READ, version: VERSION })
+      const net = ctx.mod.netLedgers([sized('Alpha', 5, 11, 40), sized('Bravo', 6, 21, 20)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100400 }), tanker(502, { RefuellingRate: 15000, Fuel: low })])]), reserves: READ })
 
       const text = ctx.mod.ledgerNote(net.ledgers[1], { litres: (value) => `{fixture-litres:${value}}` }) || ''
 
@@ -549,7 +548,7 @@ const unknownChecks = {
 
     const behindSmall = (moved) => {
       const sized = (name, id, shipId, size, fuel) => fleetOf(ctx, name, id, [hauler(shipId, fuel, { Size: size })], [KM, KM], [far, DEPOT, far], true)
-      const net = ctx.mod.netLedgers([sized('Alpha', 5, 11, 20, 40), sized('Bravo', 6, 21, 40, 25)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100060, RefuellingRate: 15000 })], { LastMoveTime: moved })]), reserves: READ, version: VERSION })
+      const net = ctx.mod.netLedgers([sized('Alpha', 5, 11, 20, 40), sized('Bravo', 6, 21, 40, 25)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100060, RefuellingRate: 15000 })], { LastMoveTime: moved })]), reserves: READ })
 
       return [net.ledgers[1].status, net.ledgers[1].rejected.filter((entry) => entry.stop === 1).map((entry) => entry.reason)]
     }
@@ -604,7 +603,7 @@ const motionOf = async (ctx) => {
     const endpoints = { origin: loaded.transport.colonyEndpoint(columns[0]), destination: loaded.transport.colonyEndpoint(columns[1]) }
     const setup = { fleet: { FleetID: 5, FleetName: 'Moving timing' }, profile, reach: { pending: false, route }, ledgerable: true }
     const depot = closing ? depotFleet([tanker(601, { Fuel: 1100000, RefuellingRate: 450000 })], { OrbitBodyID: 10 }) : depotFleet([tanker(501, { Fuel: 5000000, RefuellingRate: 15000 }), tanker(502, { Fuel: 5000000, RefuellingRate: 450000, TransferSystems: systems })], { OrbitBodyID: 20 })
-    const vm = { ...methods, ...counts, separator: '\'', origin: places[0], destination: places[1], avoid: { active: false }, positionRead: facts, useLagrange: false, database: null, officerSupport: null, systemDust: {}, formulaVersion: '3.3.x', fuelSites: sitesOf(columns, [depot]), fuelReserveReader: { ship: () => 5, colony: () => 0 }, fillRequired: required, loadErrors: { fuelSites: null } }
+    const vm = { ...methods, ...counts, separator: '\'', origin: places[0], destination: places[1], avoid: { active: false }, positionRead: facts, useLagrange: false, database: null, officerSupport: null, systemDust: {}, fuelSites: sitesOf(columns, [depot]), fuelReserveReader: { ship: () => 5, colony: () => 0 }, fillRequired: required, loadErrors: { fuelSites: null } }
     vm.cycleRows = (...args) => methods.cycleRows.call({ ...vm, span: (seconds) => `{fixture-time:${seconds}}`, spanRange: (low, high) => `{fixture-time:${low},${high}}`, count: (value) => `{fixture-time:${value}}` }, ...args)
     const held = vm.fleetLedgers([setup], (entry) => [entry.reach.route.km, entry.reach.route.km]).get(5)
     const stage = vm.fleetStageOf(setup, endpoints, held)
@@ -729,7 +728,7 @@ const nettingChecks = {
     const a = oneShip(ctx, 'Alpha', 5, 11, 40, KM * 8)
     const b = oneShip(ctx, 'Bravo', 6, 21, 40, KM * 8)
     const c = oneShip(ctx, 'Charlie', 7, 31, 40, KM * 8)
-    const net = (fleets, options = {}) => ctx.mod.netLedgers(fleets, { sites, reserves: READ, version: VERSION, ...options })
+    const net = (fleets, options = {}) => ctx.mod.netLedgers(fleets, { sites, reserves: READ, ...options })
     const ab = net([a, b])
 
     assert.deepEqual(statusesOf(ab), [['Ship 11', 'ok'], ['Ship 21', 'range']], 'Alpha is served and Bravo runs short')
@@ -744,7 +743,7 @@ const nettingChecks = {
     assert.deepEqual(statusesOf(ba), [['Ship 21', 'ok'], ['Ship 11', 'range']], 'the order turned about turns the verdicts about')
     assert.equal(ba.stocks.get('colony:1'), 0, 'the stock after the last fleet under the other order')
 
-    const plenty = ctx.mod.netLedgers([a, b], { sites: sitesOf([colonyRow(1, { FuelStockpile: 200 })]), reserves: READ, version: VERSION })
+    const plenty = ctx.mod.netLedgers([a, b], { sites: sitesOf([colonyRow(1, { FuelStockpile: 200 })]), reserves: READ })
 
     assert.deepEqual(statusesOf(plenty), [['Ship 11', 'ok'], ['Ship 21', 'ok']], 'a stock for both serves both')
     assert.equal(plenty.stocks.get('colony:1'), 80, 'the stock after both is 200 less 120')
@@ -756,7 +755,7 @@ const nettingChecks = {
     assert.deepEqual({ permission: third.rejected[0].permission, reason: third.rejected[0].reason, ahead: third.rejected[0].ahead.map((item) => item.fleet) }, { permission: 'blocked', reason: 'taken-ahead', ahead: ['Alpha', 'Bravo'] }, 'the stock is taken by the two fleets ahead, which is not the stock being empty')
     assert.equal(third.draw.of, 3, 'the draw is of three fleets')
 
-    const required = ctx.mod.netLedgers([oneShip(ctx, 'Alpha', 5, 11, 40, KM * 6.4), oneShip(ctx, 'Bravo', 6, 21, 40, KM * 6.4)], { sites: sitesOf([colonyRow(1, { FuelStockpile: 40 })]), reserves: READ, version: VERSION, target: 'required' })
+    const required = ctx.mod.netLedgers([oneShip(ctx, 'Alpha', 5, 11, 40, KM * 6.4), oneShip(ctx, 'Bravo', 6, 21, 40, KM * 6.4)], { sites: sitesOf([colonyRow(1, { FuelStockpile: 40 })]), reserves: READ, target: 'required' })
 
     assert.deepEqual(required.ledgers.map((ledger) => ledger.stops[0].receivedTotal), [24, 16], 'with the switch on the first fleet takes the 24 L its run needs, and the second the 16 L left')
     assert.deepEqual(statusesOf(required), [['Ship 11', 'ok'], ['Ship 21', 'range']], 'the second fleet is short')
@@ -771,7 +770,7 @@ const nettingUnknownChecks = {
     const a = fleetOf(ctx, 'Alpha', 5, [hauler(11, null)], [KM], [at(1, 'Origin'), at(null, 'Far')])
     const b = fleetOf(ctx, 'Bravo', 6, [hauler(21, 5)], [KM], [at(1, 'Origin'), at(null, 'Far')])
     const c = fleetOf(ctx, 'Charlie', 7, [hauler(31, 40)], [KM], [at(2, 'Other'), at(null, 'Far')])
-    const net = ctx.mod.netLedgers([a, b, c], { sites, reserves: READ, version: VERSION })
+    const net = ctx.mod.netLedgers([a, b, c], { sites, reserves: READ })
     const [first, second, third] = net.ledgers
 
     assert.deepEqual([...first.stocksAfter.keys()], ['colony:1'], 'the fleet ahead taints the one stock it may draw on')
@@ -791,7 +790,7 @@ const nettingCycleChecks = {
     const sites = sitesOf([colonyRow(1, { FuelStockpile: 120 })])
     const a = oneShip(ctx, 'Alpha', 5, 11, 40, KM * 3, true)
     const b = oneShip(ctx, 'Bravo', 6, 21, 40, KM * 3, true)
-    const net = (fleets) => ctx.mod.netLedgers(fleets, { sites, reserves: READ, version: VERSION })
+    const net = (fleets) => ctx.mod.netLedgers(fleets, { sites, reserves: READ })
     const ab = net([a, b])
 
     assert.deepEqual(statusesOf(ab), [['Ship 11', 'ok'], ['Ship 21', 'range']], 'Alpha has both fills, Bravo finds nothing at its departure')
@@ -871,7 +870,7 @@ const tankerGateChecks = {
   name: 'every gate of a stationary tanker stop by the state of its input (known pass, known fail, not in the save), for one tanker and for a known tanker beside one not decided: a known failure wins, and an input that is not in the save, or a tanker that cannot be decided, leaves the service not known with no litre counted as received',
   run: (ctx) => {
     const wrong = GATE_ROWS.map((entry) => {
-      const service = ctx.mod.tankerService(depotFleet(entry.ships, entry.fleet || {}), entry.recipients || [R(1, entry.size === undefined ? 20 : entry.size)], { gameTime: GAME_TIME, reserves: READ, version: VERSION, ...(entry.options || {}) })
+      const service = ctx.mod.tankerService(depotFleet(entry.ships, entry.fleet || {}), entry.recipients || [R(1, entry.size === undefined ? 20 : entry.size)], { gameTime: GAME_TIME, reserves: READ, ...(entry.options || {}) })
       const got = [service.permission, service.gate, service.reason, ...(entry.fill ? [service.received] : [])]
       const want = [...entry.expect, ...(entry.fill || [])]
 
@@ -956,7 +955,7 @@ const poolChecks = {
     assert.deepEqual(figuresOf(firstService(stopOf(K()))), NUMBERS(60), 'a known tanker of 60 L gives the 60 L wanted from a surplus of 60 L')
     assert.deepEqual(figuresOf(firstService(stopOf(K(), undecided()))), { received: null, stock: null, saved: null, entry: null, available: null }, 'beside a tanker not decided the receipt, the surplus of the fleet and the pool it is given are not known')
 
-    const blockedFigures = (ships, recipients) => ctx.mod.tankerService(depotFleet(ships, { LastMoveTime: GAME_TIME }), recipients, { gameTime: GAME_TIME, reserves: READ, version: VERSION })
+    const blockedFigures = (ships, recipients) => ctx.mod.tankerService(depotFleet(ships, { LastMoveTime: GAME_TIME }), recipients, { gameTime: GAME_TIME, reserves: READ })
     const beside = blockedFigures([K(), undecided()], [R(1, 20, 60)])
     const sizeless = blockedFigures([K15()], [R(1, null, 60)])
 
@@ -970,13 +969,13 @@ const poolChecks = {
     assert.deepEqual([asLitres(unread.stock), asLitres(unread.available), unread.received], [null, null, undefined], 'no visible surplus, available stock or receipt')
     assert.deepEqual([asLitres(readOf.stock), asLitres(readOf.available)], [60, 60], 'each figure reads 60 L when no tanker is undecided')
 
-    const behind = (tankers, taken) => ctx.mod.tankerService(depotFleet(tankers), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, version: VERSION, ahead: { taken: new Map([['tanker:502', taken]]), unknown: new Map() } }).takenAhead
+    const behind = (tankers, taken) => ctx.mod.tankerService(depotFleet(tankers), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, ahead: { taken: new Map([['tanker:502', taken]]), unknown: new Map() } }).takenAhead
 
     assert.deepEqual(behind([K(), undecided()], [{ fleet: 'Alpha', litres: null }]), [{ fleet: 'Alpha', litres: null }], 'a fleet ahead that may have drawn from the tanker not decided is listed with a draw that is not known, not as none')
 
     const alpha = fleetOf(ctx, 'Alpha', 5, [hauler(11, 40)], [KM * 8], [DEPOT, FAR])
     const bravo = fleetOf(ctx, 'Bravo', 6, [hauler(21, 15, { Size: 40 })], [KM * 8], [DEPOT, FAR])
-    const smallFirst = ctx.mod.netLedgers([alpha, bravo], { sites: sitesOf([], [depotFleet([tanker(502, { Fuel: 100060, RefuellingRate: 15000, TransferSystems: null })])]), reserves: READ, version: VERSION })
+    const smallFirst = ctx.mod.netLedgers([alpha, bravo], { sites: sitesOf([], [depotFleet([tanker(502, { Fuel: 100060, RefuellingRate: 15000, TransferSystems: null })])]), reserves: READ })
 
     assert.deepEqual([smallFirst.ledgers[1].status, firstService(smallFirst.ledgers[1]).takenAhead], ['unknown', [{ fleet: 'Alpha', litres: null }]], 'a ship of 20 HS ahead may have drawn the 60 L of a tanker of 15,000 L/h whose transfer systems are not in the save, so the fleet behind, for which that tanker is the only one, is not known and the draw ahead is listed with litres not known, not as none')
     const smallDraw = printedPart(viewOf(smallFirst.ledgers[1]), 'origin')
@@ -986,7 +985,7 @@ const poolChecks = {
 
     const sizedShip = (id, size, changes = {}) => hauler(id, 40, { Size: size, EnginePower: size === null ? 20 : size, UndamagedEnginePower: size === null ? 20 : size, FuelEfficiency: size === null ? 0.5 : 10 / size, MinimumFuel: 0, ...changes })
     const fuller = (changes = {}) => tanker(502, { Fuel: 100060, RefuellingRate: 15000, FuelCapacity: 100100, TransferSystems: null, UndamagedTransfer: null, ...changes })
-    const shared = (...tankers) => ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [sizedShip(11, 20), sizedShip(12, 40)], [KM * 8], [DEPOT, FAR])], { sites: sitesOf([], [depotFleet(tankers)]), reserves: READ, version: VERSION }).ledgers[0]
+    const shared = (...tankers) => ctx.mod.netLedgers([fleetOf(ctx, 'Alpha', 5, [sizedShip(11, 20), sizedShip(12, 40)], [KM * 8], [DEPOT, FAR])], { sites: sitesOf([], [depotFleet(tankers)]), reserves: READ }).ledgers[0]
     const receivedOf = (ledger) => [firstService(ledger).received, firstService(ledger).reason]
 
     assert.deepEqual(receivedOf(shared(K(), fuller())), [null, 'donors-partial'], 'a tanker of 15,000 L/h with the same litres and transfer systems not in the save leaves the service not known: the receipt is neither the 60 L of the known tanker alone nor the 120 L with it')
@@ -1001,7 +1000,7 @@ const poolChecks = {
 
     const carriedOf = (size) => fleetOf(ctx, 'Alpha', 5, [sizedShip(11, 40), sizedShip(12, size, { MothershipID: 11, CarrierMothershipID: 0, CarrierFleetID: 5, CargoCapacity: 0, ColonistCapacity: 0 })], [KM * 8], [DEPOT, FAR])
     const bravoOf = () => fleetOf(ctx, 'Bravo', 6, [sizedShip(21, 40, { FleetID: 6 })], [KM * 8], [DEPOT, FAR])
-    const membership = (size, ahead) => ctx.mod.netLedgers(ahead ? [bravoOf(), carriedOf(size)] : [carriedOf(size)], { sites: sitesOf([], [depotFleet([K(), fuller({ TransferSystems: 1, UndamagedTransfer: 1, FuelCapacity: 200000 })])]), reserves: READ, version: VERSION }).ledgers[ahead ? 1 : 0]
+    const membership = (size, ahead) => ctx.mod.netLedgers(ahead ? [bravoOf(), carriedOf(size)] : [carriedOf(size)], { sites: sitesOf([], [depotFleet([K(), fuller({ TransferSystems: 1, UndamagedTransfer: 1, FuelCapacity: 200000 })])]), reserves: READ }).ledgers[ahead ? 1 : 0]
     const entryOf = (ledger) => asLitres(printedPart(viewOf(ledger), 'origin').available)
 
     assert.deepEqual([null, 20, 40].map((size) => entryOf(membership(size, false))), [null, 120, 60], 'with the carried ship size unknown, the 120 L and 60 L possibilities leave no known figure')
@@ -1009,7 +1008,7 @@ const poolChecks = {
     assert.deepEqual([null, 20, 40].map((size) => entryOf(membership(size, true))), [null, 60, 0], 'the entry figure also depends on the carried ship size')
     assert.equal(firstService(membership(null, true)).reason, 'recipient-unknown', 'the service is undecided because a recipient size is unread')
 
-    const leftOf = (size) => ctx.mod.tankerService(depotFleet([tanker(501, { Fuel: 100160 }), tanker(502, { Fuel: 100060, RefuellingRate: 15000, FuelCapacity: 5000000 })]), [R(1, 40, 60), R(2, size, 60)], { gameTime: GAME_TIME, reserves: READ, version: VERSION })
+    const leftOf = (size) => ctx.mod.tankerService(depotFleet([tanker(501, { Fuel: 100160 }), tanker(502, { Fuel: 100060, RefuellingRate: 15000, FuelCapacity: 5000000 })]), [R(1, 40, 60), R(2, size, 60)], { gameTime: GAME_TIME, reserves: READ })
 
     assert.deepEqual([null, 20, 40].map((size) => leftOf(size).residual), [null, 100, 40], 'the litres left after the fast tanker gives both recipients 60 L are 100 L if the slow tanker serves a recipient of 20 HS and 40 L if it serves none: a size that is not in the save leaves them not known')
 
@@ -1017,7 +1016,7 @@ const poolChecks = {
 
     assert.deepEqual([slowFleet.stock, slowFleet.entry, slowFleet.available], [160, 60, 60], 'a tanker of 15,000 L/h cannot serve a ship of 40 HS: the surplus of the fleet counts its 100 L, the pool the ship is given does not')
 
-    const serviceOf = (fleet, recipients = [R(1, 20, 60)], options = {}) => ctx.mod.tankerService(depotFleet([K(), tanker(502, { Fuel: 100060 })], fleet), recipients, { gameTime: GAME_TIME, reserves: READ, version: VERSION, ...options })
+    const serviceOf = (fleet, recipients = [R(1, 20, 60)], options = {}) => ctx.mod.tankerService(depotFleet([K(), tanker(502, { Fuel: 100060 })], fleet), recipients, { gameTime: GAME_TIME, reserves: READ, ...options })
     const knownOf = (service) => service.tankers.map((item) => [item.key, item.known, item.residual])
 
     assert.deepEqual(knownOf(serviceOf({})), [['tanker:501', true, 0], ['tanker:502', true, 60]], 'a fleet that serves and draws known litres knows what each tanker gives and has left')
@@ -2862,16 +2861,6 @@ const CONTROL_FAULT = 'a tanker that cannot serve is drawn as giving'
 // The gate's grouped pass: the declared groups run, and no solo fault or rewrite does (owner, 2026-11-01, D1 option B).
 const GROUPS_ONLY = process.argv.includes('--groups')
 
-// The page reads the fixture as a save of the line, and its verdicts rest on the loading strength rule (`transport.handlingStrength`): a rule not verified for the line leaves every verdict not known, so the page's groups are not run, and the skip is printed with the real head, never counted, until the rule holds for the line.
-const LINE_VERSION = '3.3.x'
-let PAGE_VERIFIED = true
-
-const pageVerified = async () => {
-  const loaded = await loadUtilities(['provenance', 'transport'])
-
-  return loaded.provenance.ruleSupports('transport.handlingStrength', LINE_VERSION) === true
-}
-
 const variantsOf = (mutating) => {
   validatePageGroups()
   const plants = mutating && !GROUPS_ONLY
@@ -2879,19 +2868,11 @@ const variantsOf = (mutating) => {
   const requested = new Set([...(args.variants || []), ...(args.worker || [])])
   const aliases = plants ? [...PAGE_GROUP_OF].filter(([index]) => requested.has('page-fault:' + index)).map(([index, group]) => ({ key: 'page-fault:' + index, name: 'fault caught: ' + PAGE_FAULTS[Number(index)].name, pool: 'suite', needs: sessionsOf(group.keys), deadline: DEADLINES.page, run: () => pageGroup(group, [group.members.find((member) => member.key === index)]) })) : []
 
-  const realHead = async () => {
-    await headOf(REAL_CHECKS, 'the saves')()
-
-    if (!PAGE_VERIFIED) {
-      console.log(`SKIP  page: needs tier b: the loading strength rule is not verified for the ${LINE_VERSION} line (owner AE-302-08), so the Fleets sailing together panel gives no verdict on any save the app accepts and its groups are not run (not run)`)
-    }
-  }
-
   const variants = [
     { key: 'pure', name: 'the head: the ledger over constructed ships and sites', head: true, heading: 'The fuel ledger (utilities/fuel-ledger.js)', deadline: DEADLINES.pure, run: headOf(PURE_CHECKS, 'the module') },
     ...(mutating ? PURE_FAULTS.map((fault, index) => ({ key: `pure-fault:${index}`, name: `fault caught: ${fault.name}`, heading: '\nplanted faults of the ledger', deadline: DEADLINES.pure, run: faultOf(fault) })) : []),
     ...(mutating ? PURE_BENIGN.map((rewrite, index) => ({ key: `pure-benign:${index}`, name: `variant passes: ${rewrite.name}`, heading: '\nrewrites of the ledger that say the same thing', deadline: DEADLINES.pure, run: rewriteOf(rewrite) })) : []),
-    { key: 'real', name: 'the head: the ledger over the saves', head: true, heading: '\nThe ledger over the saves, read-only', deadline: DEADLINES.real, run: realHead },
+    { key: 'real', name: 'the head: the ledger over the saves', head: true, heading: '\nThe ledger over the saves, read-only', deadline: DEADLINES.real, run: headOf(REAL_CHECKS, 'the saves') },
     { key: 'page', name: 'the head: the Fleets sailing together panel as it is', head: true, heading: '\nThe Fleets sailing together panel of /information (scripts/lib/page-server.js over a planted copy of a save)', pool: 'suite', needs: VARIANTS, deadline: DEADLINES.pageHead, run: pageHeadOf(null, 'the page') },
     ...(plants ? [{ key: 'page-warm', name: 'the head: the Fleets sailing together panel as it is, in the session of the tankers', head: true, heading: '\nthe page again in one session, for the control of the warm page server', pool: 'suite', needs: sessionsOf(neededBy(WARM_CHECKS)), deadline: DEADLINES.page, run: pageHeadOf(WARM_CHECKS, 'the page in the session of the tankers') }] : []),
     ...(plants ? PAGE_FAULTS.flatMap((fault, index) => PAGE_GROUP_OF.has(String(index)) ? [] : [{ key: 'page-fault:' + index, name: 'fault caught: ' + fault.name, heading: '\nplanted faults of the page', pool: 'suite', needs: sessionsOf(neededBy(fault.fails, { least: true })), deadline: DEADLINES.page, run: pageFault(fault) }]) : []),
@@ -2900,12 +2881,10 @@ const variantsOf = (mutating) => {
     ...aliases,
   ]
 
-  return PAGE_VERIFIED ? variants : variants.filter(({ key }) => !key.startsWith('page'))
+  return variants
 }
 
 const main = async () => {
-  PAGE_VERIFIED = await pageVerified()
-
   const mutating = mayMutate() || GROUPS_ONLY
   const totals = await runSuite({
     script: __filename,
@@ -2936,7 +2915,7 @@ const main = async () => {
         throw new Error(`cleanups failed: ${problems.join(' | ')}`)
       }
     },
-    control: mutating && !GROUPS_ONLY && PAGE_VERIFIED ? { fault: `page-fault:${PAGE_FAULTS.findIndex((fault) => fault.name === CONTROL_FAULT)}`, head: 'page-warm', heading: '\nthe control of the warm page server' } : null,
+    control: mutating && !GROUPS_ONLY ? { fault: `page-fault:${PAGE_FAULTS.findIndex((fault) => fault.name === CONTROL_FAULT)}`, head: 'page-warm', heading: '\nthe control of the warm page server' } : null,
     setup: DEADLINES.setup,
   })
 

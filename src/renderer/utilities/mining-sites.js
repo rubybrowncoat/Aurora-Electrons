@@ -1,5 +1,6 @@
 // The readiness of the race's mining sites: a colony with mines (and the orbital miners assigned to it) and a fleet with orbital mining modules, each joined to its actual body, the race's own colony there and the deposits the race has surveyed. A site lists every prerequisite it lacks, separately, and the asset that owns it, so the Warnings page can link the colony or fleet to fix. A site that mines but has no export set up in the save is delivery-blocked, which is not the same as one that does not mine (a freighter can still collect minerals without a stored order). A prerequisite the save cannot decide (an unsurveyed body, an amount not stored) is unknown, never missing. Evidence: docs/plans/backlog/evidence/AE-053-01.md.
 
+import { STATED_FORMULA_VERSION } from './capabilities'
 import { TARGET_STATES, targetOf } from './cmc-policy'
 import { crewFraction } from './crew'
 import { countText } from './math'
@@ -56,7 +57,7 @@ export const ORBITAL_MINING_MODULE = 38
 // Radiation at which the colony's mine output modifier reaches 0.
 export const RADIATION_LIMIT = 10000
 
-export const VERSION_INPUT = 'the game version the save was played under, which the mining rules are verified for'
+export const VERSION_INPUT = 'a game version supported by the mining rules'
 
 export const known = (value) => typeof value === 'number' && Number.isFinite(value)
 
@@ -75,7 +76,7 @@ export const positive = (sum, gaps) => (known(sum) && sum > 0 ? 1 : known(sum) &
 // Each mining category and driver total is cut to whole capacity before its productive presence is tested.
 const productive = (sum, gaps, terms) => positive(known(sum) ? wholeCapacity(sum, terms) : sum, gaps)
 
-// A prerequisite: `verdict` 1 (met), 0 (missing) or null (not known). One that rests on a rule tied to the formula version is `supported` only on a save that has one, and unknown on any other; `missing` is the text when it is lacking, `unknown` the text when not known and `inputs` the stored values that decide it.
+// A prerequisite: `verdict` 1 (met), 0 (missing) or null (not known). A versioned prerequisite is unknown when its rule does not support the requested version; `missing` is the text when it is lacking, `unknown` the text when not known and `inputs` the stored values that decide it.
 const prerequisite = (key, owner, verdict, { missing, unknown, inputs, supported = true }) => {
   if (!supported) {
     return { key, owner, state: 'unknown', text: unknown, inputs: [VERSION_INPUT] }
@@ -292,8 +293,8 @@ const fleetSites = (rows, { supported, count }) => {
   })
 }
 
-// The sites of a race's mining from the rows `readMiningSites` (warnings/common.js) loads. `RaceID` the race; `version` the save's formula version (capabilities.js `loadFormulaVersion`), without which the rules read from the game are not applied and their prerequisites are unknown; `count` formats a figure in a text. `supported` says which of the rules read from the game apply to the save (`surface`, `orbital`, `delivery`).
-export const assessMiningSites = ({ colonies, fleets }, { RaceID, version = null, count = (value) => countText(value) } = {}) => {
+// The sites of a race's mining from the rows `readMiningSites` (warnings/common.js) loads. `RaceID` the race; `version` the mining rules to model, defaulting to the stated line; `count` formats a figure in a text. `supported` says which of the rules read from the game apply to the save (`surface`, `orbital`, `delivery`).
+export const assessMiningSites = ({ colonies, fleets }, { RaceID, version = STATED_FORMULA_VERSION, count = (value) => countText(value) } = {}) => {
   const supported = { surface: ruleSupports('miningSites.surface', version) === true, orbital: ruleSupports('miningSites.orbital', version) === true, delivery: ruleSupports('miningSites.delivery', version) === true }
   const fleetList = fleetSites(fleets, { supported, count })
 

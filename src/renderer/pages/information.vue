@@ -146,7 +146,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice><template v-if="versionNote">{{ versionNote }} </template>A class that cannot load has no times, trips or fuel. The waits for jump shock and the nebula speed limits are left out of a class timed alone.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>A class that cannot load has no times, trips or fuel. The waits for jump shock and the nebula speed limits are left out of a class timed alone.</div>
           <div v-if="payoutNote" v-guide-anchor="'information.classes.payout'" class="panel-body caption text--secondary"><span class="font-weight-medium">Shipping-line payout</span><provenance-mark :result="payoutNote.result" label /> {{ payoutNote.text }}</div>
         </v-card>
 
@@ -266,7 +266,7 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><ui-prose text="A fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
         </v-card>
 
         <v-card is="page-section" section="information.tug-packages" class="panel" data-summary="Compare a tug and barge with a conventional freighter over the selected run." elevation="1">
@@ -374,10 +374,10 @@ import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText } from '../utilities/math'
 import { colonyPlaces, filterPlace, searchable, systemPlaces } from '../utilities/places'
 import { isAvailable } from '../utilities/provenance'
-import { loadFormulaVersion } from '../utilities/capabilities'
+import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 import { amountText, describeTariffVersion, payoutRows } from '../utilities/civilian-tariff'
 import { loadShippingTax } from '../utilities/shipping-runway'
-import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, bareEndpoint, colonyEndpoint, describeFormulaVersion, fleetCanTransit, freightRunProblem, handlingRows, loadingRulesHold, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
+import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, bareEndpoint, colonyEndpoint, fleetCanTransit, freightRunProblem, handlingRows, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
 import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
 import { fleetProfile, fleetTrip, fleetTripResult, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, ledgerNote, ledgerRows, loadFuelSites, netLedgers, serviceSeconds, timingKnown } from '../utilities/fuel-ledger'
@@ -398,7 +398,6 @@ const INPUT_LABELS = {
   ships: 'the ships',
   requests: 'the installation requests',
   shipments: 'the installations in transit',
-  formulaVersion: 'the save\'s schema',
   shippingTax: 'the race\'s shipping-line tax',
   handlingSupport: 'the officers\' Logistics bonuses',
   avoidSystems: 'the danger and control of the systems',
@@ -692,11 +691,6 @@ export default {
       }
     },
 
-    // The formula version the save's schema stands for, in words for a panel foot.
-    versionNote() {
-      return describeFormulaVersion(this.formulaVersion)
-    },
-
     // The two ends of the run as places a ship loads or unloads: a colony with the spaceports and cargo shuttle stations it has, and a system as a colony site with none.
     endpoints() {
       const endpointOf = (place) => (place ? colonyEndpoint(place.kind === 'colony' ? place.colony : { ShuttleCapacity: 0, SystemID: place.SystemID }, place.name) : null)
@@ -711,7 +705,7 @@ export default {
     designRouteOptions() {
       const endpoint = (place) => !place ? null : place.kind === 'colony' ? colonyEndpoint(place.colony, place.name) : bareEndpoint(place.name)
 
-      return { version: this.formulaVersion, endpoints: { origin: endpoint(this.origin), destination: endpoint(this.destination) }, systemDust: this.systemDust, reachOf: this.reachOf }
+      return { endpoints: { origin: endpoint(this.origin), destination: endpoint(this.destination) }, systemDust: this.systemDust, reachOf: this.reachOf }
     },
 
     tugRows() {
@@ -926,7 +920,7 @@ export default {
 
     // What the shipping line is paid over the run, at the rates of the save's game version: one unit of each category over the measured route in billion km, the fare less the race's shipping-line tax and halved for a computer-run empire, with the result the figures rest on, or why no figure is given. Null while shipping lines are off or no destination is picked.
     payoutNote() {
-      const { destination, formulaVersion: version, shippingTaxState } = this
+      const { destination, shippingTaxState } = this
 
       if (!destination || this.CivilianShippingLinesActive === false) {
         return null
@@ -936,12 +930,10 @@ export default {
       const shippingTax = shippingTaxState.value
       const taxRate = shippingTax ? shippingTax.rate : null
       const npr = shippingTax ? shippingTax.npr : null
-      const rowsAt = (km) => payoutRows({ version, km, taxRate, npr })
+      const rowsAt = (km) => payoutRows({ version: STATED_FORMULA_VERSION, km, taxRate, npr })
       const unknown = rowsAt(null)
 
-      if (!unknown.some((row) => isAvailable(row.rate))) {
-        return { text: 'No payout is estimated: the save\'s game version has no published payout rates.', result: unknown[0].receipt }
-      } else if (!kms.length) {
+      if (!kms.length) {
         return { text: 'No payout is estimated: no shipping line ship has a route to the destination, so no distance is measured.', result: unknown[0].receipt }
       }
 
@@ -969,7 +961,7 @@ export default {
       })
       const tax = taxRate > 0 ? `, with the race's shipping-line tax of ${this.amountText(taxRate * 100)} % taken out of the fare` : ', with no shipping-line tax set'
 
-      return { text: `${describeTariffVersion(version)}${tax}${npr ? ' and a computer-run empire\'s line paid half of what is left' : ''}, over the measured route of ${this.distanceRange(shortest, longest)} one way: ${parts.join('; ')}. A payout goes to the shipping line as ${taxRate > 0 ? 'the fare less that tax' : 'the whole fare'}${npr ? ', halved' : ''}, and no stored link ties the receipt to a treasury use, so no cost to the race is claimed.`, result: near[0].receipt }
+      return { text: `${describeTariffVersion(STATED_FORMULA_VERSION)}${tax}${npr ? ' and a computer-run empire\'s line paid half of what is left' : ''}, over the measured route of ${this.distanceRange(shortest, longest)} one way: ${parts.join('; ')}. A payout goes to the shipping line as ${taxRate > 0 ? 'the fare less that tax' : 'the whole fare'}${npr ? ', halved' : ''}, and no stored link ties the receipt to a treasury use, so no cost to the race is claimed.`, result: near[0].receipt }
     },
 
     // What keeps fleets from the destination, said once for the fleets it stops: the military fleets and, while shipping lines are on, the shipping line fleets too.
@@ -1229,9 +1221,9 @@ export default {
         return { ...base, note: this.reachNote(group, reach) }
       }
 
-      const heldTrip = roundTrip(shipClass.ships, reach.route.km, endpoints, first.ShuttleTechnology, { colonists: true, version: this.formulaVersion, support: this.officerSupport, jumps: reach.route.jumps })
+      const heldTrip = roundTrip(shipClass.ships, reach.route.km, endpoints, first.ShuttleTechnology, { colonists: true, support: this.officerSupport, jumps: reach.route.jumps })
       const simulation = this.simulate(reach, first.MaxSpeed, heldTrip)
-      const trip = simulation && simulation.annual.status === 'propagated' ? roundTrip(shipClass.ships, simulation.annual.meanKm, endpoints, first.ShuttleTechnology, { colonists: true, version: this.formulaVersion, support: this.officerSupport, jumps: reach.route.jumps }) : heldTrip
+      const trip = simulation && simulation.annual.status === 'propagated' ? roundTrip(shipClass.ships, simulation.annual.meanKm, endpoints, first.ShuttleTechnology, { colonists: true, support: this.officerSupport, jumps: reach.route.jumps }) : heldTrip
       // Shipping line ships are timed without the fuel limit.
       const status = group.civilian && trip.status === 'range' ? 'ok' : trip.status
       const works = status === 'ok'
@@ -1328,9 +1320,9 @@ export default {
 
     // What a fleet needs to be planned on the run: its profile, the reach of its ships, and whether a ledger can be worked out for it (its profile runs and a route exists).
     fleetSetupOf(fleet) {
-      const profile = fleetProfile(fleet.ships, fleet, { basis: 'maximum', version: this.formulaVersion })
+      const profile = fleetProfile(fleet.ships, fleet, { basis: 'maximum' })
       const reach = this.reachOf({ FleetID: fleet.FleetID, FleetName: fleet.FleetName, canTransit: fleet.canTransit, civilian: false })
-      const orderProblem = profile.status === 'ok' && profile.cargo.counted.cargo > 0 && loadingRulesHold(this.formulaVersion) ? freightRunProblem(fleet.ships, this.endpoints) : null
+      const orderProblem = profile.status === 'ok' && profile.cargo.counted.cargo > 0 ? freightRunProblem(fleet.ships, this.endpoints) : null
 
       return { fleet, profile, reach, orderProblem, ledgerable: profile.status === 'ok' && !orderProblem && !reach.pending && Boolean(reach.route) }
     },
@@ -1339,7 +1331,7 @@ export default {
     fleetLedgers(setups, legsOf) {
       const members = setups.filter((setup) => setup.ledgerable)
       const stops = [stopOf(this.origin), stopOf(this.destination), stopOf(this.origin)]
-      const { ledgers } = netLedgers(members.map((setup) => ({ name: setup.fleet.FleetName, profile: setup.profile, legs: legsOf(setup), stops, cycle: true })), { sites: this.loadErrors.fuelSites === null ? this.fuelSites || null : null, reserves: this.fuelReserveReader || null, version: this.formulaVersion, target: this.fillRequired ? 'required' : 'full' })
+      const { ledgers } = netLedgers(members.map((setup) => ({ name: setup.fleet.FleetName, profile: setup.profile, legs: legsOf(setup), stops, cycle: true })), { sites: this.loadErrors.fuelSites === null ? this.fuelSites || null : null, reserves: this.fuelReserveReader || null, target: this.fillRequired ? 'required' : 'full' })
 
       return new Map(members.map((setup, index) => [setup.fleet.FleetID, ledgers[index]]))
     },
@@ -1348,7 +1340,7 @@ export default {
     fleetStageOf(setup, endpoints, ledger) {
       const { profile, reach } = setup
       const timing = { ...fleetTimingOf(profile.participants, this.systemDust), steps: routeLegs(reach.route) }
-      const heldTrip = fleetTrip(profile, reach.route.km, endpoints, { colonists: true, version: this.formulaVersion, support: this.officerSupport, timing, service: serviceOf(ledger) })
+      const heldTrip = fleetTrip(profile, reach.route.km, endpoints, { colonists: true, support: this.officerSupport, timing, service: serviceOf(ledger) })
       const first = this.simulate(reach, profile.cruise, heldTrip)
       const stage = { timing, heldTrip, first, moved: false }
       const flown = this.flownTripOf(setup, endpoints, stage, ledger)
@@ -1362,7 +1354,7 @@ export default {
     flownTripOf(setup, endpoints, stage, ledger) {
       const { first, timing } = stage
 
-      return first && first.annual.status === 'propagated' ? fleetTrip(setup.profile, first.annual.meanKm, endpoints, { colonists: true, version: this.formulaVersion, support: this.officerSupport, timing: { ...timing, flights: { out: first.annual.flights[0], back: first.annual.flights[1] } }, service: serviceOf(ledger) }) : null
+      return first && first.annual.status === 'propagated' ? fleetTrip(setup.profile, first.annual.meanKm, endpoints, { colonists: true, support: this.officerSupport, timing: { ...timing, flights: { out: first.annual.flights[0], back: first.annual.flights[1] } }, service: serviceOf(ledger) }) : null
     },
 
     // The kilometres of the way out and of the way back a fleet's ledger runs on: those of the year's first cycle where the round trip is timed on them, the route's own otherwise, and not known where the bodies move on a refuelling clock that is not known.
@@ -1422,7 +1414,7 @@ export default {
       }
 
       if (!ok) {
-        return { ...base, status: profile.status, statusSort: 1, provenance: fleetTripResult(fleetTrip(profile, 0, endpoints), profile), note: base.reasons.join('; ') }
+        return { ...base, status: profile.status, statusSort: 1, provenance: fleetTripResult(fleetTrip(profile, 0, endpoints)), note: base.reasons.join('; ') }
       } else if (reach.pending) {
         return { ...base, status: 'unknown', statusSort: 1, pending: true, provenance: unreadResult(), note: this.avoidNote.text }
       } else if (!reach.route) {
@@ -1443,9 +1435,8 @@ export default {
       const status = runs ? ledger.status : trip.status
       const works = status === 'ok'
       const timed = runs
-      const left = profile.cargo.left.ships.length
       const known = timingKnown(ledger)
-      const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger), status, timingKnown: known, jumps: reach.route.jumps, km: reach.route.km, tripSeconds: trip.tripSeconds, travelSeconds: trip.travelSeconds, handlingSeconds: trip.handlingSeconds, serviceSeconds: trip.serviceSeconds, waitSeconds: trip.waitSeconds, limiting: trip.limiting, cycleRows: timed ? this.cycleRows(trip, ledger, known) : [], provenance: withPositions(fleetTripResult(trip, profile), positions), estimate: trip.estimate, handlingRows: handlingRows(trip.stops.map((stop, index) => ({ key: `${base.key}-${index}`, label: `${stop.where === 'origin' ? 'Loading' : 'Unloading'} ${stop.kind} at ${endpoints[stop.where].place}`, breakdown: stop.breakdown }))), participantRows: participantRows(profile, known ? trip : null), statusSort: works ? 0 : 1, simulation, propagation: timed && known && simulation && simulation.annual.compared ? this.propagationOf(simulation, yearly(heldTrip), yearly(trip), works) : null }
+      const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger), status, timingKnown: known, jumps: reach.route.jumps, km: reach.route.km, tripSeconds: trip.tripSeconds, travelSeconds: trip.travelSeconds, handlingSeconds: trip.handlingSeconds, serviceSeconds: trip.serviceSeconds, waitSeconds: trip.waitSeconds, limiting: trip.limiting, cycleRows: timed ? this.cycleRows(trip, ledger, known) : [], provenance: withPositions(fleetTripResult(trip), positions), estimate: trip.estimate, handlingRows: handlingRows(trip.stops.map((stop, index) => ({ key: `${base.key}-${index}`, label: `${stop.where === 'origin' ? 'Loading' : 'Unloading'} ${stop.kind} at ${endpoints[stop.where].place}`, breakdown: stop.breakdown }))), participantRows: participantRows(profile, known ? trip : null), statusSort: works ? 0 : 1, simulation, propagation: timed && known && simulation && simulation.annual.compared ? this.propagationOf(simulation, yearly(heldTrip), yearly(trip), works) : null }
       const problems = trip.problems.map((problem) => capital(problem.text)).join('; ')
       const ledgerWords = runs ? ledgerNote(ledger, { litres: (value) => `${this.count(value)} L`, hours: (value) => this.span(value * 3600) }) : null
 
@@ -1453,7 +1444,7 @@ export default {
         const figure = (rule, value, units) => figureOf({ rule, results: [run.provenance], value, units })
         const results = { trips: figure('transport.fleetTrip', trip.trips, 'trips/yr'), tonsYear: figure('transport.fleetTrip', trip.tonsYear, 't/yr'), colonistsYear: figure('transport.fleetTrip', trip.colonistsYear, 'colonists/yr'), fuel: figure('transport.fleetBurn', trip.fuelPerTrip, 'L'), fuelShare: figure('transport.fleetBurn', trip.fuelShare * 100, '%'), fuelReturn: figureOf({ rule: 'fuelService.ledger', results: [run.provenance, ledger.results.ledger], value: run.returnShare === null ? null : run.returnShare * 100, units: '%' }) }
 
-        return { ...run, results, tripDays: known ? trip.tripSeconds / SECONDS_PER_DAY : null, trips: known ? trip.trips : null, tonsYear: known ? trip.tonsYear : null, colonistsYear: known ? trip.colonistsYear : null, fuel: trip.fuelPerTrip, fuelShare: trip.fuelShare, fuelLimiting: trip.fuelLimiting ? trip.fuelLimiting.ShipName : '', note: [ledgerWords, left ? `The holds of ${left} carried or towed craft are not counted.` : ''].filter(Boolean).join('. ') }
+        return { ...run, results, tripDays: known ? trip.tripSeconds / SECONDS_PER_DAY : null, trips: known ? trip.trips : null, tonsYear: known ? trip.tonsYear : null, colonistsYear: known ? trip.colonistsYear : null, fuel: trip.fuelPerTrip, fuelShare: trip.fuelShare, fuelLimiting: trip.fuelLimiting ? trip.fuelLimiting.ShipName : '', note: ledgerWords }
       } else if (runs) {
         return { ...run, note: [ledgerWords, stage.clockUnknown ? 'The legs are not known: the bodies move while the stops last, and the hours of a refuelling are not known.' : ''].filter(Boolean).join('. ') }
       } else if (trip.status === 'unknown') {
@@ -1802,17 +1793,6 @@ export default {
         return await this.database.query(`select FCT_ShipCargo.CargoID as InstallationID, DIM_PlanetaryInstallation.Name as InstallationName, FCT_ShipCargo.StartingPop as OriginPopulationID, orders.PopulationID as DestinationPopulationID, sum(FCT_ShipCargo.Amount) as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_ShipCargo.CargoID left join (select FleetID, DestinationItemID, min(PopulationID) as PopulationID from FCT_MoveOrders where GameID = ${this.GameID} and MoveActionID = 177 and DestinationItemType = 19 group by FleetID, DestinationItemID) as orders on orders.FleetID = FCT_Ship.FleetID and orders.DestinationItemID = FCT_ShipCargo.CargoID where FCT_ShipCargo.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_ShipCargo.CargoTypeID = 2 and FCT_Ship.ShippingLineID != 0 group by FCT_ShipCargo.CargoID, FCT_ShipCargo.StartingPop, orders.PopulationID`).then(([items]) => Object.freeze(items))
       }),
       default: [],
-    },
-    // The formula version the save's schema stands for (`loadFormulaVersion`, utilities/capabilities.js): the stated one for a save that has the formula columns, null for a save without them.
-    formulaVersion: {
-      get: tracked('formulaVersion', async function () {
-        if (!this.database) {
-          return null
-        }
-
-        return await loadFormulaVersion(this.database)
-      }),
-      default: null,
     },
     // The race's shipping-line tax rate and kind (`loadShippingTax`, utilities/shipping-runway.js), read for the payout note, which takes the tax out of the fare: a save without the column or with no value stored gives no rate and no kind, never 0% nor a player's race. Tagged with the race, the game and the copy of the save it was read for, because the plugin keeps the previous value until a reread settles and that value is never the one shown (`shippingTaxState`). Optional, so the page renders without it and the note names the missing read.
     shippingTax: {

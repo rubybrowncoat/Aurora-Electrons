@@ -1,8 +1,8 @@
 // The race's ship classes and the parts the propulsion planner starts from: the classes with the engines, fuel tanks and jump drives they mount, the stock fuel tanks the race may fit, and the race's own engine designs; then the shared component contract every planner builds on (a component record with its quantities, flags and provenance, the loaders that read the race's own components, and additive totals that refuse to mix saves or races). Sizes are in hull spaces (HS), power in engine power (EP), fuel in litres, as in design-rules.js.
 
 import { MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
-import { STATUS, combine, envelope, getRule, joinAssumptions, registerRule, ruleSupports, satisfies, unavailable } from './provenance'
-import { loadFormulaVersion } from './capabilities'
+import { combine, getRule, ofRule, registerRule, satisfies, unavailable } from './provenance'
+import { STATED_FORMULA_VERSION } from './capabilities'
 
 const ENGINE_TECH_TYPE = 40
 const FUEL_TECH_TYPE = 65
@@ -222,21 +222,7 @@ const stated = (component, label, value, units, assumptions = []) => {
     return unavailable({ rule, missing: [input], units })
   }
 
-  const extra = []
-  let status = STATUS.ASSUMED
-
-  if (source.origin === COMPONENT_ORIGIN.RECOMPUTED) {
-    status = getRule(source.rule).verification
-    extra.push('Worked out by a design rule, not read from the save')
-  } else if (source.origin === COMPONENT_ORIGIN.IMPORTED) {
-    status = ruleSupports(rule, source.formulaVersion) === true ? STATUS.CONFIRMED : STATUS.ESTIMATED
-
-    if (status === STATUS.ESTIMATED) {
-      extra.push('The save does not state which game rules it was played under, so the meaning of the stored figures is not verified')
-    }
-  }
-
-  return envelope({ value, status, rule, inputs: { present: [input] }, units, assumptions: joinAssumptions(assumptions, extra) })
+  return ofRule({ value, rule, inputs: { present: [input] }, units, assumptions: source.origin === COMPONENT_ORIGIN.RECOMPUTED ? [...assumptions, 'Worked out by a design rule, not read from the save'] : assumptions })
 }
 
 const unsupported = (component, label, reason) => unavailable({ rule: ruleOf(component), missing: [`${label} of ${component.name} (${reason})`] })
@@ -484,11 +470,11 @@ const loadRevision = async (database, GameID) => {
   return Object.freeze({ gameTime, increments, tipIncrementId, tipGameTime, ledgerDigest })
 }
 
-// What a component read from an opened save is tied to, so components of different saves, races or revisions are never combined without notice: `gameId`, `raceId`, the `formulaVersion` the save's schema stands for (`loadFormulaVersion`, null when the save lacks the formula columns), `openId` (the opened copy of the save, which lasts as long as the database object), the `fingerprint` that tells campaigns apart without any app state (the lowest-numbered systems other than the home system, as the campaign-identity evidence describes), the `revision` of the save (game time, the number of increments in the game's ledger, its last one and a digest of the whole ledger, `ledgerDigest`) and `componentState`, a digest of every component row the race holds (all columns, with its research flags), which tells two opens at one point of the ledger apart when a component was edited without the game time moving. `campaignId` and `branchId` stay null until the campaign store supplies them. A part the save cannot give is null.
+// What a component read from an opened save is tied to, so components of different saves, races or revisions are never combined without notice: `gameId`, `raceId`, the stated `formulaVersion`, `openId` (the opened copy of the save, which lasts as long as the database object), the `fingerprint` that tells campaigns apart without any app state (the lowest-numbered systems other than the home system, as the campaign-identity evidence describes), the `revision` of the save (game time, the number of increments in the game's ledger, its last one and a digest of the whole ledger, `ledgerDigest`) and `componentState`, a digest of every component row the race holds (all columns, with its research flags), which tells two opens at one point of the ledger apart when a component was edited without the game time moving. `campaignId` and `branchId` stay null until the campaign store supplies them. A part the save cannot give is null.
 export const loadComponentSource = async (database, { GameID, RaceID }, { campaignId = null, branchId = null } = {}) => {
-  const [formulaVersion, fingerprint, revision, componentState] = await Promise.all([loadFormulaVersion(database), loadFingerprint(database, GameID), loadRevision(database, GameID), loadComponentState(database, GameID, RaceID)])
+  const [fingerprint, revision, componentState] = await Promise.all([loadFingerprint(database, GameID), loadRevision(database, GameID), loadComponentState(database, GameID, RaceID)])
 
-  return Object.freeze({ gameId: GameID, raceId: RaceID, campaignId, branchId, formulaVersion, openId: openIdOf(database), fingerprint, revision, componentState })
+  return Object.freeze({ gameId: GameID, raceId: RaceID, campaignId, branchId, formulaVersion: STATED_FORMULA_VERSION, openId: openIdOf(database), fingerprint, revision, componentState })
 }
 
 // Whether two fingerprints are of one campaign: 'same' (every system they share agrees, and they share at least as many as it takes to tell), 'different' (a shared system disagrees) or 'insufficient' (too few shared systems, as in a template or a new game, or a fingerprint the save could not give).
@@ -595,7 +581,7 @@ const readComponents = async (database, { GameID, RaceID }, { types = null, scop
     throw new Error('The source was read from another opened copy of the save, so it does not describe this one; load a new one with loadComponentSource')
   }
 
-  const saveSource = source || (identify ? loadComponentSource(database, { GameID, RaceID }) : { ...PORTABLE_SOURCE, gameId: GameID, raceId: RaceID })
+  const saveSource = source || (identify ? loadComponentSource(database, { GameID, RaceID }) : { ...PORTABLE_SOURCE, gameId: GameID, raceId: RaceID, formulaVersion: STATED_FORMULA_VERSION })
   const [resolvedSource, [rows]] = await Promise.all([saveSource, database.query(componentsSql(types, scope), { replacements: { GameID, RaceID } })])
 
   return Object.freeze(rows.map((row) => importedComponent(row, resolvedSource)))

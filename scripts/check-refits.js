@@ -107,42 +107,42 @@ const worked = (refits, provenance) => {
   const make = (name, sizeHS, cost, counts, extra = {}) => ({ id: name, name, sizeHS, cost, commercial: false, obsolete: false, shippingLine: false, otherRace: false, prototype: false, counts, ...extra })
   const A = make('A', 10, 100, { 1: 2, 2: 1 })
   const B = make('B', 12, 500, { 1: 3, 3: 1 })
-  const ab = refitCost(A, B, components, '3.3.0')
-  const ba = refitCost(B, A, components, '3.3.0')
+  const ab = refitCost(A, B, components)
+  const ba = refitCost(B, A, components)
 
   Object.values(ab).forEach((value) => value && value.rule && note(value))
   check('worked: A to B adds one part 1 (10) and one part 3 (20); the lost part 2 earns no credit', near(valueOrNull(ab.added), 30) && ab.changes.filter((change) => change.added > 0).length === 2 && ab.changes.find((change) => change.id === 2).removed === 1)
   check('worked: A to B adds 20% overhead and 2/10 for the size change: 30 x 1.4 = 42', near(valueOrNull(ab.overhead), 6) && near(valueOrNull(ab.surcharge), 6) && near(valueOrNull(ab.total), 42))
   check('worked: B to A is a different figure, 30 x (1.2 + 2/12) = 41', near(valueOrNull(ba.total), 41) && !near(valueOrNull(ba.total), valueOrNull(ab.total)))
   check('worked: the minerals of A to B are the added parts\' (2 Duranium, 1 Uridium)', near(valueOrNull(ab.minerals).Duranium, 2) && near(valueOrNull(ab.minerals).Uridium, 1) && near(valueOrNull(ab.minerals).Corbomite, 0))
-  check('worked: a refit of a class to itself costs 0, not unknown', near(valueOrNull(refitCost(A, A, components, '3.3.0').total), 0) && classChanges(A, A, components).length === 0)
+  check('worked: a refit of a class to itself costs 0, not unknown', near(valueOrNull(refitCost(A, A, components).total), 0) && classChanges(A, A, components).length === 0)
 
   const armourA = make('X', 10, 100, { 4: 10 })
   const armourB = make('Y', 10, 100, { 4: 10.25 })
-  check('worked: a refit\'s minerals use each added count at one decimal, 0.25 to 0.2 (midpoint to even): 0.2 x 10 = 2 Duranium', near(valueOrNull(refitCost(armourA, armourB, components, '3.3.0').minerals).Duranium, 2))
-  check('worked: its cost uses the unrounded 0.25: 0.25 x 4 x 1.2 = 1.2', near(valueOrNull(refitCost(armourA, armourB, components, '3.3.0').total), 1.2))
+  check('worked: a refit\'s minerals use each added count at one decimal, 0.25 to 0.2 (midpoint to even): 0.2 x 10 = 2 Duranium', near(valueOrNull(refitCost(armourA, armourB, components).minerals).Duranium, 2))
+  check('worked: its cost uses the unrounded 0.25: 0.25 x 4 x 1.2 = 1.2', near(valueOrNull(refitCost(armourA, armourB, components).total), 1.2))
 
-  const unknownCost = refitCost(A, make('Z', 10, 100, { 1: 2, 2: 1, 5: 1 }), components, '3.3.0')
+  const unknownCost = refitCost(A, make('Z', 10, 100, { 1: 2, 2: 1, 5: 1 }), components)
   check('worked: an added part with no known cost makes the refit unavailable', !isAvailable(unknownCost.total) && unknownCost.changes.some((change) => change.id === 5 && change.added === 1 && change.addedBP === null))
-  check('worked: an unknown class size makes the refit unavailable, never 0', !isAvailable(refitCost(A, make('S', null, 100, { 1: 2 }), components, '3.3.0').total) && valueOrNull(refitCost(A, make('S', null, 100, { 1: 2 }), components, '3.3.0').total) === null)
-  check('worked: a save with no version label gives an estimate', refitCost(A, B, components, null).total.status === STATUS.ESTIMATED && refitCost(A, B, components, '3.3.0').total.status === STATUS.CONFIRMED)
+  check('worked: an unknown class size makes the refit unavailable, never 0', !isAvailable(refitCost(A, make('S', null, 100, { 1: 2 }), components).total) && valueOrNull(refitCost(A, make('S', null, 100, { 1: 2 }), components).total) === null)
+  check('worked: the refit cost is confirmed', ab.total.status === STATUS.CONFIRMED)
 
   const share = costShare(ab.total, { name: 'A', cost: 100 })
   check('worked: the share of the source class\'s cost is 42%, of the target\'s 8.4%', near(valueOrNull(share), 42) && near(valueOrNull(costShare(ab.total, { name: 'B', cost: 500 })), 8.4) && !isAvailable(costShare(ab.total, { name: 'N', cost: null })) && !isAvailable(costShare(ab.total, { name: 'Z', cost: 0 })))
   note(share)
 
-  const noRetool = noRetoolCheck(A, B, '3.3.0')
+  const noRetool = noRetoolCheck(A, B)
   const cheap = make('C', 11, 500, { 1: 2, 2: 1, 3: 0.5 })
-  const cheapRefit = refitCost(A, cheap, components, '3.3.0')
+  const cheapRefit = refitCost(A, cheap, components)
   const W = make('W', 12.5, 500, { 1: 2, 2: 1 })
   note(noRetool.result)
-  check('worked: only the class a yard is tooled for needs no retool: a yard tooled for A takes A and needs a retool for B, whatever the refit\'s cost', noRetoolCheck(A, A, '3.3.0').ok === true && noRetool.ok === false)
-  check('worked: a class within 80% to 120% of the tooled class\'s size (11 against 10, a refit of 13, under a fifth of the cost) is not admitted, and neither is one at 12.5: the window and the cost share are no test the game makes', near(valueOrNull(cheapRefit.total), 13) && noRetoolCheck(A, cheap, '3.3.0').ok === false && noRetoolCheck(A, W, '3.3.0').ok === false)
-  check('worked: the no-retool check\'s size window and cost share are null, never a figure the game does not test', [noRetool, noRetoolCheck(A, cheap, '3.3.0')].every((test) => test.withinSize === null && test.affordable === null && test.limit === null))
-  check('worked: a class with no id leaves the no-retool test unknown (null, not a pass)', noRetoolCheck({ ...A, id: null }, B, '3.3.0').ok === null && !isAvailable(noRetoolCheck({ ...A, id: null }, B, '3.3.0').result))
+  check('worked: only the class a yard is tooled for needs no retool: a yard tooled for A takes A and needs a retool for B, whatever the refit\'s cost', noRetoolCheck(A, A).ok === true && noRetool.ok === false)
+  check('worked: a class within 80% to 120% of the tooled class\'s size (11 against 10, a refit of 13, under a fifth of the cost) is not admitted, and neither is one at 12.5: the window and the cost share are no test the game makes', near(valueOrNull(cheapRefit.total), 13) && noRetoolCheck(A, cheap).ok === false && noRetoolCheck(A, W).ok === false)
+  check('worked: the no-retool check\'s size window and cost share are null, never a figure the game does not test', [noRetool, noRetoolCheck(A, cheap)].every((test) => test.withinSize === null && test.affordable === null && test.limit === null))
+  check('worked: a class with no id leaves the no-retool test unknown (null, not a pass)', noRetoolCheck({ ...A, id: null }, B).ok === null && !isAvailable(noRetoolCheck({ ...A, id: null }, B).result))
 
-  const priced = retoolCost({ tooling: A, target: B, refit: ab.total, slipways: 2, operations: 0.5, version: '3.3.0' })
-  const capped = retoolCost({ tooling: A, target: make('T', 12, 30, {}), refit: ab.total, slipways: 2, operations: 0.5, version: '3.3.0' })
+  const priced = retoolCost({ tooling: A, target: B, refit: ab.total, slipways: 2, operations: 0.5 })
+  const capped = retoolCost({ tooling: A, target: make('T', 12, 30, {}), refit: ab.total, slipways: 2, operations: 0.5 })
   note(priced.cost)
   check('worked: a retool costs the lesser of the refit and the target\'s cost x (0.5 + 0.25 x slipways) x operations: 42 x 1.0 x 0.5 = 21', priced.kind === 'priced' && near(valueOrNull(priced.cost), 21))
   check('worked: when the target costs less than the refit, its cost is the base: 30 x 1.0 x 0.5 = 15', near(valueOrNull(capped.cost), 15))
@@ -151,7 +151,7 @@ const worked = (refits, provenance) => {
 
   const naval = { type: 1, capacity: 600, slipways: 2, tasks: 0 }
   const commercial = { type: 2, capacity: 600, slipways: 2, tasks: 0 }
-  const contextOf = (...shipClasses) => ({ classesById: Object.fromEntries([A, B, ...shipClasses].map((shipClass) => [shipClass.id, shipClass])), components, version: '3.3.0', cache: new Map() })
+  const contextOf = (...shipClasses) => ({ classesById: Object.fromEntries([A, B, ...shipClasses].map((shipClass) => [shipClass.id, shipClass])), components, cache: new Map() })
   const stateOf = (yard, target, operation = 'build', source = null, context = contextOf(target, ...(source ? [source] : []))) => yardEligibility(yard, target, operation, context, source).state
   const merchant = make('Merchant', 12, 1, {}, { commercial: true })
   const tooledB = { ...naval, tooledId: 'B' }
@@ -232,12 +232,11 @@ const worked = (refits, provenance) => {
   const lightIn = (yard, target, operation = 'build', source = null, context = contextOf(target, ...(source ? [source] : []))) => yardEligibility(yard, target, operation, context, source)
   const lightNine = lightIn(light, nineHundred)
   const lightEleven = lightIn(light, elevenHundred)
-  const lightFormula = contextOf(nineHundred)
-  const listed = listedNoRetool('3.3.0')
+  const listed = listedNoRetool()
 
   note(lightNine.tooling.check.result)
   check('worked: a light yard of 1000 t lists a class of 900 t without tooling: capable, listed, with a no-retool verdict that holds and asks neither a size window nor a cost limit', lightNine.state === 'capable' && lightNine.tooling.kind === 'listed' && lightNine.tooling.tooled === null && lightNine.tooling.refit === null && lightNine.tooling.check.ok === true && lightNine.tooling.check.withinSize === null && lightNine.tooling.check.affordable === null && lightNine.tooling.check.limit === null && isAvailable(lightNine.tooling.check.result) && lightNine.tooling.check.result.rule.id === 'refit.noRetool' && isAvailable(lightNine.result))
-  check('worked: the listed no-retool verdict is true under the rule\'s own identity', listed.ok === true && listed.result.rule.id === 'refit.noRetool' && listedNoRetool(null).ok === true && listedNoRetool('3.0.0').ok === true)
+  check('worked: the listed no-retool verdict is true under the rule\'s own identity', listed.ok === true && listed.result.rule.id === 'refit.noRetool')
   check('worked: a class of 1100 t is over the 1000 t capacity of a light yard and ineligible without tooling', lightEleven.state === 'ineligible' && lightEleven.tooling === null)
   check('worked: the capacity limit is 20 hull spaces (1000 t) with the limit itself listed: 20 is capable, 20.5 ineligible', lightIn(light, make('Edge', 20, 1, {})).state === 'capable' && lightIn(light, make('Over', 20.5, 1, {})).state === 'ineligible' && lightIn({ ...light, capacity: 1100 }, elevenHundred).state === 'capable')
   check('worked: a light yard ignores the class it is said to be tooled for: a tooled class, a class the save lacks and an unread one all list the 900 t class, where a naval yard with the class missing is unknown', ['A', 'Gone', undefined].every((tooledId) => lightIn({ ...light, tooledId }, nineHundred).state === 'capable' && lightIn({ ...light, tooledId }, nineHundred).tooling.kind === 'listed') && stateOf({ ...naval, tooledId: 'Gone' }, A) === 'unknown')
@@ -251,13 +250,11 @@ const worked = (refits, provenance) => {
   check('worked: a refit at a light yard needs no tooling and no size band: a source of 5 hull spaces for a target of 18 is capable, where the same refit at a naval yard tooled for the target is refused, and a light yard of 6,000 t takes the 50 hull space source its tooled counterpart refuses', lightIn(light, nineHundred, 'refit', tiny).state === 'capable' && lightIn(light, nineHundred, 'refit', tiny).tooling.kind === 'listed' && refitFrom({ ...naval, capacity: 1000, tooledId: 'Nine' }, tiny, nineHundred, contextOf(tiny, nineHundred)).state === 'ineligible' && lightIn({ ...light, capacity: 6000 }, hundred, 'refit', fifty).state === 'capable' && lightIn({ ...light, capacity: 6000 }, hundred, 'refit', fifty).tooling.kind === 'listed' && refitFrom(bandYard, fifty, hundred, contextOf(hundred, fifty)).state === 'ineligible')
   check('worked: a refit at a light yard needs both classes within its capacity and a different source', lightIn(light, nineHundred, 'refit', huge).state === 'ineligible' && lightIn(light, elevenHundred, 'refit', tiny).state === 'ineligible' && lightIn(light, nineHundred, 'refit', nineHundred).state === 'ineligible')
   check('worked: a repair at a light yard needs no tooling and a ship within its capacity, the 900 t class is repaired and the 1100 t one is not', lightIn(light, nineHundred, 'repair').state === 'capable' && lightIn(light, nineHundred, 'repair').tooling === null && lightIn(light, elevenHundred, 'repair').state === 'ineligible')
-  check('worked: a light yard is decided on the supported line and unknown for a line the rule does not cover', yardEligibility(light, nineHundred, 'build', lightFormula).state === 'capable' && yardEligibility(light, nineHundred, 'build', { ...lightFormula, version: '3.0.0' }).state === 'unknown')
   check('worked: a light yard asks no retool of a naval class its capacity fits, so the retool the naval yard needs for the 600 t class B (tooled for A, a refit that costs 42 against 20) is not asked of it', lightIn(light, B).state === 'capable' && yardEligibility(tooledA, B, 'build', contextOf()).state === 'retool')
-  check('worked: a game version the rule does not cover is unknown; a save with no version label is decided as an estimate', stateOf(tooledB, B, 'build', null, { ...contextOf(), version: '3.0.0' }) === 'unknown' && yardEligibility(tooledB, B, 'build', contextOf()).result.status === STATUS.ESTIMATED)
   check('worked: an operation the rule does not know is an error', (() => { try { yardEligibility(tooledB, B, 'scrap', contextOf()) } catch (error) { return error instanceof Error } return false })())
   note({ rule: 'refit.yardEligibility' })
   note(yardEligibility(tooledA, A, 'build', contextOf()).result)
-  check('worked: refitTotal agrees with refitCost without the minerals', near(valueOrNull(refitTotal(A, B, components, '3.3.0').total), valueOrNull(ab.total)) && refitTotal(A, B, components, '3.3.0').minerals === undefined)
+  check('worked: refitTotal agrees with refitCost without the minerals', near(valueOrNull(refitTotal(A, B, components).total), valueOrNull(ab.total)) && refitTotal(A, B, components).minerals === undefined)
   const rate = refitRate({ ShipyardBuildRate: 1000, ShipyardOperations: 1 }, B)
   const time = refitTime(ab.total, rate)
   check('worked: a refit\'s time is its cost over the rate (a yard that is not read gives no time)', isAvailable(time) && rate.value > 0 && near(time.value, 42 / rate.value * 365) && !isAvailable(refitTime(ab.total, refitRate(undefined, B))))
@@ -272,8 +269,8 @@ const worked = (refits, provenance) => {
 
   const unknownTarget = make('U', 10, 100, { 1: null, 2: 1 })
   const unknownSource = make('V', 10, 100, { 1: 2, 2: null })
-  const toUnknown = refitCost(A, unknownTarget, components, '3.3.0')
-  const fromUnknown = refitCost(unknownSource, B, components, '3.3.0')
+  const toUnknown = refitCost(A, unknownTarget, components)
+  const fromUnknown = refitCost(unknownSource, B, components)
   check('worked: a component whose count on the target class is not known leaves the refit total and minerals unavailable', !isAvailable(toUnknown.total) && !isAvailable(toUnknown.minerals) && toUnknown.changes.some((change) => change.id === 1 && change.to === null && change.from === 2))
   check('worked: a component whose count on the source class is not known leaves the refit total and minerals unavailable', !isAvailable(fromUnknown.total) && !isAvailable(fromUnknown.minerals) && fromUnknown.changes.some((change) => change.id === 2 && change.from === null && change.to === 0))
   check('worked: that change row has no added or removed figure, and the unknown count is not 0', toUnknown.changes.some((change) => change.id === 1 && change.added === null && change.removed === null))
@@ -313,7 +310,7 @@ const raceOperations = async (database, race) => {
 }
 
 const runSave = async (utilities, save, label) => {
-  const { refits, provenance, capabilities } = utilities
+  const { refits, provenance } = utilities
   const database = await openSave(save.file)
 
   if (!database) {
@@ -323,7 +320,6 @@ const runSave = async (utilities, save, label) => {
 
   try {
     const scope = { GameID: save.game, RaceID: save.race }
-    const version = await capabilities.loadFormulaVersion(database).catch(() => null)
     const operations = await raceOperations(database, save.race)
     const { classes, components } = await refits.loadRefitClasses(database, scope)
     const classesById = Object.fromEntries(classes.map((shipClass) => [shipClass.id, shipClass]))
@@ -331,14 +327,14 @@ const runSave = async (utilities, save, label) => {
     const retools = await refits.loadRetoolTasks(database, scope).catch((error) => { check(`${label}: retool activities load`, false, error.message); return [] })
     const yards = await refits.loadYards(database, scope).catch((error) => { check(`${label}: yards load`, false, error.message); return [] })
 
-    console.log(`INFO  ${label}: ${database.file} game ${save.game} race ${save.race}, version ${version || 'not shown'}, shipyard operations ${operations}, ${classes.length} classes, ${yards.length} yards, ${tasks.length} refit tasks, ${retools.length} retool activities`)
+    console.log(`INFO  ${label}: ${database.file} game ${save.game} race ${save.race}, shipyard operations ${operations}, ${classes.length} classes, ${yards.length} yards, ${tasks.length} refit tasks, ${retools.length} retool activities`)
 
     if (!tasks.length && !retools.length) {
       console.log(`INFO  ${label}: the save holds no refit task and no retool activity: nothing to compare with the rules`)
     }
 
     for (const task of tasks) {
-      const result = refits.checkRefitTask(task, classesById, components, version)
+      const result = refits.checkRefitTask(task, classesById, components)
       const tag = `${label}: refit task ${task.ID} (${result.source ? result.source.name : task.SourceClassID} to ${result.target ? result.target.name : task.TargetClassID})`
 
       if (result.matches === null) {
@@ -358,7 +354,7 @@ const runSave = async (utilities, save, label) => {
     }
 
     for (const task of retools) {
-      const result = refits.checkRetoolTask(task, classesById, components, operations, version)
+      const result = refits.checkRetoolTask(task, classesById, components, operations)
       const tag = `${label}: retool of yard ${task.ID} (${result.source ? result.source.name : task.SourceClassID} to ${result.target ? result.target.name : task.TargetClassID}, ${task.Slipways} slipways)`
 
       if (result.matches === null) {
@@ -393,7 +389,7 @@ const runSave = async (utilities, save, label) => {
 
     check(`${label}: every task row and refit task carries the count of ships its stored task makes (${storedHulls.filter((row) => row.NumShips > 1).length} of ${storedHulls.length} repeat)`, wrongHulls.length === 0, wrongHulls.slice(0, 3).map(({ id, hulls }) => `task ${id}: ${hulls}`).join('; '))
 
-    const context = { classesById, components, version, cache: new Map() }
+    const context = { classesById, components, cache: new Map() }
     const tally = Object.fromEntries(['build', 'repair'].map((operation) => [operation, Object.fromEntries(refits.YARD_STATES.map((state) => [state, 0]))]))
     const odd = []
 
@@ -502,7 +498,7 @@ const runSave = async (utilities, save, label) => {
 // The faults planted in refits.js, each caught by the worked statement it names: the source is patched in memory and the utilities load from it, so no copy of the folder is made. `fails` is text the failing statement's name holds, and it must match exactly one statement that fails.
 const MUTANTS = [
   { name: 'the 80% to 120% window restored in place of the class a yard is tooled for', find: 'const ok = known ? tooling.id === target.id : null', replace: 'const ok = known ? inBand(tooling, target) === true : null', fails: 'a class within 80% to 120% of the tooled class' },
-  { name: 'a Light yard made to ask the no-retool test', find: 'return { ok: true, withinSize: null, affordable: null, limit: null, result: envelope({ value: true,', replace: 'return { ok: false, withinSize: null, affordable: null, limit: null, result: envelope({ value: true,', fails: 'lists a class of 900 t without tooling' },
+  { name: 'a Light yard made to ask the no-retool test', find: 'return { ok: true, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true,', replace: 'return { ok: false, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true,', fails: 'lists a class of 900 t without tooling' },
   { name: 'a commercial target weighted in full in the refit\'s rate', find: 'CommercialModifier: commercialSizeFactor(target.commercial)', replace: 'CommercialModifier: 1', fails: 'a refit\'s rate counts a commercial target class' },
   { name: 'the refit source\'s size band dropped', find: 'const within = sourceWithinBand(tooled, source)', replace: 'const within = true', fails: 'refuses a 50 hull space source for the tooled class' },
   { name: 'the band asked of a light yard', find: 'if (yard.type !== null && yard.type !== SHIPYARD_TYPE.LIGHT) {', replace: 'if (yard.type !== null) {', fails: 'a refit at a light yard needs no tooling and no size band' },
@@ -527,7 +523,7 @@ const mutationChecks = async () => {
       continue
     }
 
-    const utilities = await loadUtilities(['refits', 'provenance', 'capabilities'], { sources: { refits: mutated } })
+    const utilities = await loadUtilities(['refits', 'provenance'], { sources: { refits: mutated } })
     const results = []
 
     sink = results
@@ -556,7 +552,7 @@ const forwardRepair = ({ repairWork, repairSite }) => {
   const colony = { ...place, Xcor: 202.5, Population: 0, MspPopulated: { value: true } }
   const fleet = { following: false, orders: 0, anchor: 0, lastMoveTime: 10 }
   const facts = { clock: { gameTime: 10 }, fleets: { 9: fleet } }
-  const site = (overrides = {}) => repairSite({ yard, parent, ship, facts, occupiedFleets: new Set(), colony, routes: null, version: '3.3.x', ...overrides })
+  const site = (overrides = {}) => repairSite({ yard, parent, ship, facts, occupiedFleets: new Set(), colony, routes: null, ...overrides })
   const exact = site()
   check('repair: a 1,000 t ship fits at its mobile yard and the Ark-inclusive gate, not the zero surface population, admits work', exact.status === 'confirmed' && exact.gap === 0 && exact.site.Xcor === 202 && exact.site.Ycor === -5)
   check('repair: two 1,000 t yards cannot take a 1,001 t ship, even together', [yard, { ...yard, id: 10 }].every((y) => { const row = site({ yard: y, ship: { ...ship, Size: 20.02 } }); return row.status === 'blocked' && near(row.gap, 1) }))
@@ -613,7 +609,7 @@ const repairSelection = async ({ loadRepairSites, loadRepairStocks, loadRepairWo
 
 const main = async () => {
   const saves = parseArguments(process.argv.slice(2))
-  const utilities = await loadUtilities(['refits', 'provenance', 'capabilities', 'forward-repair'])
+  const utilities = await loadUtilities(['refits', 'provenance', 'forward-repair'])
 
   worked(utilities.refits, utilities.provenance)
   forwardRepair(utilities['forward-repair'])

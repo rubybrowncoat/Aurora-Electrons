@@ -225,7 +225,7 @@ const fuelItem = ({ located, threshold, reserves }) => {
 }
 
 // Repair: whether a yard at the base takes the largest ship of the roster, by size alone (`yardEligibility` 'repair'). A busy yard fits but has no free slipway now.
-const repairItem = ({ roster, yards, version }) => {
+const repairItem = ({ roster, yards }) => {
   const known = roster.filter((line) => line.cls && isNumber(line.cls.sizeHS))
   const largest = roster.length && known.length === roster.length ? known.slice().sort((a, b) => b.cls.sizeHS - a.cls.sizeHS)[0].cls : null
 
@@ -237,7 +237,7 @@ const repairItem = ({ roster, yards, version }) => {
     return { key: 'repair', state: 'unknown', largest: null, yards: [] }
   }
 
-  const checked = yards.map((yard) => ({ yard, eligibility: yardEligibility(yard, largest, 'repair', { version }) }))
+  const checked = yards.map((yard) => ({ yard, eligibility: yardEligibility(yard, largest, 'repair') }))
   const states = checked.map((entry) => entry.eligibility.state)
   const state = !yards.length ? 'none' : states.includes('capable') ? 'fits' : states.includes('busy') ? 'busy' : states.some((value) => value === 'unknown' || value === 'unsupported') ? 'unknown' : 'no-fit'
 
@@ -306,8 +306,8 @@ const dependenciesOf = ({ minerals, located, pool }) => {
   ]
 }
 
-// The checklist of a base. `body`: the body as `loadStationBodies` gives it ({ id, name, systemId, x, y }), null for none picked; `roster`: [{ classId, name, count, cls }] with `cls` the class row (`loadChecklistClasses`) or null where the line's class is not known; `thresholds`, `planned` as the record keeps them; `colonies`, `locations` and `ships`: the Logistics page's colonies, maintenance locations and maintenance ships; `noOverhauls`; `economicModifier`; `supplied` and `years`: the page's supplied output of the colonies under incoming minerals and its period (null while it is not in); `reserves`: the reserve reader of utilities/resource-reserves.js records (null while not read); `site`: `loadBaseSite`; `yards`: the race's yards (`loadYards`); `system`: the system's row of `loadAvoidSystems`, null when not read; `version`: the save's formula version.
-export const baseChecklist = ({ body, roster, thresholds, planned = [], colonies, locations, ships, noOverhauls, economicModifier, supplied = null, years = 1, reserves = null, site, yards, system, version = null }) => {
+// The checklist of a base. `body`: the body as `loadStationBodies` gives it ({ id, name, systemId, x, y }), null for none picked; `roster`: [{ classId, name, count, cls }] with `cls` the class row (`loadChecklistClasses`) or null where the line's class is not known; `thresholds`, `planned` as the record keeps them; `colonies`, `locations` and `ships`: the Logistics page's colonies, maintenance locations and maintenance ships; `noOverhauls`; `economicModifier`; `supplied` and `years`: the page's supplied output of the colonies under incoming minerals and its period (null while it is not in); `reserves`: the reserve reader of utilities/resource-reserves.js records (null while not read); `site`: `loadBaseSite`; `yards`: the race's yards (`loadYards`); `system`: the system's row of `loadAvoidSystems`, null when not read.
+export const baseChecklist = ({ body, roster, thresholds, planned = [], colonies, locations, ships, noOverhauls, economicModifier, supplied = null, years = 1, reserves = null, site, yards, system }) => {
   const located = baseColonies(body, colonies)
   const ids = new Set(located.map((colony) => colony.PopulationID))
   const pool = poolAt(body, locations)
@@ -318,7 +318,7 @@ export const baseChecklist = ({ body, roster, thresholds, planned = [], colonies
   const baseYards = yards.filter((yard) => ids.has(yard.populationId))
   const supplies = supplyItem({ pool, located, roster: figures, coverage: maintenance.coverage, threshold: limits.runwayYears, noOverhauls, supplied, years, reserves })
   const fuel = fuelItem({ located, threshold: limits.fuel, reserves })
-  const repair = repairItem({ roster, yards: baseYards, version })
+  const repair = repairItem({ roster, yards: baseYards })
   const recreation = recreationItem({ body, located, fleets: site.recreation, roster, planned })
   const protection = protectionItem({ system, roster })
   const services = [...servicesItem({ pool, located, site, yards: baseYards, planned }), { key: 'recreation', state: recreation.state }]

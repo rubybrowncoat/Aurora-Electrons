@@ -1,7 +1,7 @@
 // How fast a survey fleet works and how many points a body takes: the rules behind the Survey Progress page. A fleet's points a day are its undamaged sensors' rating, times the officer factor, the crew morale and the crew aboard, times the naval admin Survey share in range and the game's survey speed. A colony's ground survey is its geosurvey formations' rating times the square of their commanders' effective Survey multiplier, times the survey speed. Evidence and checks against saved progress: docs/plans/backlog/evidence/AE-110-01.md (AE-110-02).
 
 import { crewFraction } from './crew'
-import { UNVERIFIED_SAVE, envelope, getRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { envelope, getRule, registerRule, unavailable } from './provenance'
 
 const HOURS_PER_DAY = 24
 // DIM_ComponentType: Gravitational Survey Sensors, Geological Survey Sensors, Bridge and the other control components.
@@ -143,8 +143,8 @@ const KINDS = {
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 
-// The points a day of a fleet's `kind` ('geo' or 'grav') sensors, as a provenance result of 'survey.geoRate' or 'survey.gravRate' (utilities/provenance.js). `ships`: the fleet's rows from `loadSurveyShips`, embarked ones included. `options`: `speed`, the game's survey speed in percent (FCT_Game.SurveySpeed), `admin`, the naval admin Survey bonus in range (1 for none) and `version`, the formula version of the save (`loadFormulaVersion`, null when the save lacks the formula columns). A result is confirmed only when its rule is, the save has a formula version, and none of its inputs is one the rule has not been checked on; otherwise it is an estimate, with what makes it one in its assumptions. A missing input gives an unavailable result, never 0.
-export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null, version = null }) => {
+// The points a day of a fleet's `kind` ('geo' or 'grav') sensors, as a provenance result of 'survey.geoRate' or 'survey.gravRate' (utilities/provenance.js). `ships`: the fleet's rows from `loadSurveyShips`, embarked ones included. `options`: `speed`, the game's survey speed in percent (FCT_Game.SurveySpeed) and `admin`, the naval admin Survey bonus in range (1 for none). A result is confirmed only when its rule is and none of its inputs is one the rule has not been checked on; otherwise it is an estimate, with what makes it one in its assumptions. A missing input gives an unavailable result, never 0.
+export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null }) => {
   const { value, designed, rule, unit } = KINDS[kind]
   const missing = []
 
@@ -174,10 +174,6 @@ export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null
   const perDay = (total) => total * admin * (speed / 100) * HOURS_PER_DAY
   const embarked = sensors.filter((ship) => ship.MothershipID).length
   const short = sensors.filter(isShort)
-
-  if (!ruleSupports(rule, version)) {
-    assumptions.push(UNVERIFIED_SAVE)
-  }
 
   if (kind === 'grav') {
     assumptions.push('Estimated: the game keeps its gravitational rate until the save reloads.')

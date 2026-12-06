@@ -5,13 +5,12 @@
 import { averageRepairCost, incrementFailureChance, maintenanceLifeSeries, roundHalfEven } from './design-rules'
 import { crewFraction } from './crew'
 import { loadFleetShips } from './fleet-profile'
-import { loadFormulaVersion } from './capabilities'
+import { STATED_FORMULA_VERSION } from './capabilities'
 import { NO_OVERHAULS, loadGameOption } from './game-options'
-import { combine, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
+import { combine, ofRule, registerRule, unavailable } from './provenance'
 import { SECONDS_PER_YEAR } from './transport'
 
 const SECONDS_PER_MONTH = 2592000
-const UNSUPPORTED_VERSION = 'the game version the save was played under, which the hangar and shore-leave rates are read for'
 const RUNTIME_VERSIONS = ['3.3.x']
 // DIM_MaintenanceState: operational and under maintenance (an overhaul).
 const OPERATIONAL = 0
@@ -185,7 +184,7 @@ const classOf = (row, components) => {
 
 const CASE_TEXT = { normal: 'Outside a hangar, not under tow and not overhauling', overhaul: 'Under overhaul', hangared: 'Carried in a hangar', towed: 'Under tow', unknown: 'Support not known' }
 
-// How a ship's maintenance clock runs, in the order the game takes its cases: a ship in a shipyard task that is not paused is out of maintenance and failure testing ('yard'), a race that is not played or a commercial class has its clock set to now ('reset'), a supply ship follows the maintenance cluster it is assigned to ('supply'), a ship that is not commercial in a military hangar has its clock advanced by the hangar ('advanced'), and any other ship's age follows the maintenance support at its location ('support'). A carried ship's cases are given only for a version their rules hold for. A setting the game has for overhauls being off, an input the save lacks or a version the hangar rules are not read for leaves it 'unknown'. Returns { mode, reason } with a reason for every mode but 'support' and 'advanced'.
+// How a ship's maintenance clock runs, in the order the game takes its cases: a ship in a shipyard task that is not paused is out of maintenance and failure testing ('yard'), a race that is not played or a commercial class has its clock set to now ('reset'), a supply ship follows the maintenance cluster it is assigned to ('supply'), a ship that is not commercial in a military hangar has its clock advanced by the hangar ('advanced'), and any other ship's age follows the maintenance support at its location ('support'). A missing input can leave the mode 'unknown'. Returns { mode, reason } with a reason for every mode but 'support' and 'advanced'.
 const clockModeOf = (ship, hangared, yardTask, context) => {
   const commercial = flag(ship.Commercial)
   const supply = flag(ship.SupplyShip)
@@ -211,8 +210,6 @@ const clockModeOf = (ship, hangared, yardTask, context) => {
     return { mode: 'reset', reason: 'a commercial class has its clock set to now' }
   } else if (hangared && carrierCommercial === null) {
     return { mode: 'unknown', reason: 'whether the carrier has a commercial hangar is not in the save' }
-  } else if (hangared && ruleSupports(AGE_RATE, context.version) !== true) {
-    return { mode: 'unknown', reason: UNSUPPORTED_VERSION }
   } else if (hangared && !carrierCommercial) {
     return { mode: 'advanced', reason: `a military hangar moves the clock of a carried ship ${HANGAR_CLOCK_MULTIPLIER} times as fast as time` }
   }
@@ -336,8 +333,7 @@ const deploymentOf = (ship, support, crew, context) => {
   const margin = !checked ? lacks(DEPLOYMENT_MARGIN, reason || 'a class with a deployment check') : age.value === null ? lacks(DEPLOYMENT_MARGIN, 'the deployment age') : ofRule({ rule: DEPLOYMENT_MARGIN, value: ship.PlannedDeployment - age.value, inputs: { present: ['the deployment age', 'the class\'s planned deployment'] } })
   const overdue = margin.value === null ? null : margin.value < 0
   const gain = crew.fraction.value === null ? null : SHORE_LEAVE_MULTIPLIER * crew.fraction.value + (support.hangared === true ? 1 : 0)
-  const unsupported = ruleSupports(RECOVERY, context.version) !== true
-  const recovery = !checked ? lacks(RECOVERY, reason || 'a class with a deployment check') : unsupported ? lacks(RECOVERY, UNSUPPORTED_VERSION) : support.hangared === null ? lacks(RECOVERY, 'the ship\'s hangar link: whether the ship is docked is not in the save') : gain === null ? lacks(RECOVERY, 'the ship\'s crew share') : ofRule({ rule: RECOVERY, value: gain - 1, inputs: { present: ['the crew share', 'the ship\'s hangar link', 'the class\'s deployment check'] } })
+  const recovery = !checked ? lacks(RECOVERY, reason || 'a class with a deployment check') : support.hangared === null ? lacks(RECOVERY, 'the ship\'s hangar link: whether the ship is docked is not in the save') : gain === null ? lacks(RECOVERY, 'the ship\'s crew share') : ofRule({ rule: RECOVERY, value: gain - 1, inputs: { present: ['the crew share', 'the ship\'s hangar link', 'the class\'s deployment check'] } })
   const eta = recovery.value === null ? lacks(RECOVERY_ETA, recovery.inputs.missing.length ? recovery.inputs.missing : 'the recovery') : recovery.value <= 0 ? lacks(RECOVERY_ETA, 'a recovery above 0: the age does not fall at this crew share') : age.value === null ? lacks(RECOVERY_ETA, 'the deployment age') : combine({ rule: RECOVERY_ETA, parts: { age, recovery }, compute: (values) => Math.max(0, values.age) / values.recovery })
 
   return { lastShoreLeave: observed('LastShoreLeave', ship.LastShoreLeave, 's'), mode, reason, age, planned, margin, overdue, recovery, eta, carried: support.hangared === true }
@@ -439,24 +435,24 @@ const shipyardTasks = async (database, { GameID }) => {
   return tasks
 }
 
-// The race's ships of `classIds` (all its classes when null, none when an empty list), read once and worked out as `buildShipRuntime` does, for `GameID` and `RaceID` of the database at `generation` (the store's freshness generation, null when the caller has none). Only the race's own classes are read: an id that is not one of them is listed in `rejected` and no ship is read for it, and every ship read is the race's own, so no other race's ship is joined through a class. `scenario` as `buildShipRuntime` takes it. Returns { status: 'ok', revision, formulaVersion, ships, classes, rejected, problems }; `revision` is { key, generation, GameID, RaceID, gameTime } and `formulaVersion` the game version the save's schema stands for (null when it is not shown to be a version the rules hold for): the hangar and shore-leave rates are given only for such a version.
+// The race's ships of `classIds` (all its classes when null, none when an empty list), read once and worked out as `buildShipRuntime` does, for `GameID` and `RaceID` of the database at `generation` (the store's freshness generation, null when the caller has none). Only the race's own classes are read: an id that is not one of them is listed in `rejected` and no ship is read for it, and every ship read is the race's own, so no other race's ship is joined through a class. `scenario` as `buildShipRuntime` takes it. Returns { status: 'ok', revision, formulaVersion, ships, classes, rejected, problems }; `revision` is { key, generation, GameID, RaceID, gameTime } and `formulaVersion` the stated formula version.
 export const loadShipRuntime = async (database, { GameID, RaceID, classIds = null, generation = null, scenario = {} }) => {
   const asked = requested(classIds)
   const wanted = asked && asked.ids
-  const [gameTimeRead, byClass, noOverhauls, npr, formulaVersion, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), loadGameOption(database, { GameID }, NO_OVERHAULS), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), loadFormulaVersion(database), shipyardTasks(database, { GameID })])
+  const [gameTimeRead, byClass, noOverhauls, npr, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), loadGameOption(database, { GameID }, NO_OVERHAULS), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), shipyardTasks(database, { GameID })])
   const owned = Object.keys(byClass).map(Number)
   const rejected = asked ? [...asked.invalid, ...wanted.filter((id) => !owned.includes(id))] : []
   const gameTime = known(gameTimeRead) ? gameTimeRead : null
   const revision = deepFreeze({ key: `${known(generation) ? generation : 'unread'}:${GameID}:${RaceID}:${gameTime === null ? 'unread' : gameTime}`, generation: known(generation) ? generation : null, GameID, RaceID, gameTime })
   const rows = wanted && !owned.length ? [] : await loadFleetShips(database, { GameID, RaceID, fleetWhere: wanted ? `FCT_ShipClass.ShipClassID in (${owned.join(', ')})` : '1 = 1' })
-  const ships = buildShipRuntime(rows, { revision, gameTime, version: formulaVersion, npr: flag(npr), noOverhauls, yardTasks, classes: byClass, scenario })
+  const ships = buildShipRuntime(rows, { revision, gameTime, npr: flag(npr), noOverhauls, yardTasks, classes: byClass, scenario })
   const classes = {}
 
   ships.forEach((ship) => {
     classes[ship.ShipClassID] = ship.class
   })
 
-  return deepFreeze({ status: 'ok', revision, formulaVersion, ships, classes, rejected, problems: gameTime === null ? ['The save lacks the game time'] : [] })
+  return deepFreeze({ status: 'ok', revision, formulaVersion: STATED_FORMULA_VERSION, ships, classes, rejected, problems: gameTime === null ? ['The save lacks the game time'] : [] })
 }
 
 // Whether a projection is of the scope now open: the same game, race and save copy (the freshness generation). A projection of an earlier scope is stale and must not be shown.

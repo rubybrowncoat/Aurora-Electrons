@@ -66,8 +66,8 @@ const recordsOf = (tag) => ({ 'utilities/scenario-records': `${fs.readFileSync(p
 // The persisted view stood in by a module that records the fields a page declares, for a check of the view the page keeps.
 const RECORDER = 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults, table: true }); export default (fields) => { globalThis.__persistedFields = fields; return { data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) } }'
 const LOAD_STATE_STUB = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
-// The planner of the hauls stood in by one that times a trip from the three things the Hauling page hands it, so the days it returns say which of them were passed: a trip takes the class's days, the shuttle technology's extra days and the formula version, one hold at a time.
-const HAUL_PLAN_STUB = "export const HAUL_REASONS = {}; export const planHauls = () => ({ hauls: [], unmet: [] }); export const haulByClass = (haul, shipClass, shuttleTechnology, version) => ({ status: 'ok', holds: 2, tripDays: shipClass.days + shuttleTechnology.extra + version })"
+// The planner of the hauls stood in by one that times a trip from the inputs the Hauling page hands it, so the days it returns say which of them were passed: a trip takes the class's days and the shuttle technology's extra days, one hold at a time.
+const HAUL_PLAN_STUB = "export const HAUL_REASONS = {}; export const planHauls = () => ({ hauls: [], unmet: [] }); export const haulByClass = (haul, shipClass, shuttleTechnology) => ({ status: 'ok', holds: 2, tripDays: shipClass.days + shuttleTechnology.extra })"
 const CAMPAIGN = { campaignId: 'c1', branchId: 'b1' }
 const STORE = { getters: { 'history/campaign': CAMPAIGN, GameTime: 100000 }, state: { history: { revision: 0 } }, dispatch: async () => {} }
 // The store the page is given is the harness's: a read of it or a call into it that fails stops the run, where the page's own code runs behind the boundary of scripts/lib/fault-credit.js and what it throws is a failure of the check.
@@ -2380,13 +2380,13 @@ const pages = (ctx) => {
 
     return reads.length === 0 ? true : short(reads)
   })
-  add('page: Hauling works out the days of the plan\'s hauls from the freighters, the shuttle technology and the formula version the page read', () => {
+  add('page: Hauling works out the days of the plan\'s hauls from the freighters and shuttle technology', () => {
     const options = ctx.pageOptions.hauling
-    const days = (plan, freighters, shuttleTechnology, formulaVersion) => instantiate(options, { boundary, $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: {}, plan, freighters, shuttleTechnology, formulaVersion } }).plannedDays
+    const days = (plan, freighters, shuttleTechnology) => instantiate(options, { boundary, $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: {}, plan, freighters, shuttleTechnology } }).plannedDays
     const hauls = { hauls: [{ key: 'h1' }, { key: 'h2' }], unmet: [] }
-    const timed = days(hauls, [{ Ships: 1, days: 10 }, { Ships: 1, days: 30 }], { extra: 100 }, 1000)
+    const timed = days(hauls, [{ Ships: 1, days: 10 }, { Ships: 1, days: 30 }], { extra: 100 })
 
-    return timed.length === 2 && timed[0].haul === hauls.hauls[0] && timed[0].days === 2220 && timed[1].days === 2260 && same(days({ hauls: [], unmet: [] }, [{ Ships: 1, days: 10 }], { extra: 100 }, 1000), []) === true ? true : short(timed.map((entry) => entry.days))
+    return timed.length === 2 && timed[0].haul === hauls.hauls[0] && timed[0].days === 220 && timed[1].days === 260 && same(days({ hauls: [], unmet: [] }, [{ Ships: 1, days: 10 }], { extra: 100 }), []) === true ? true : short(timed.map((entry) => entry.days))
   })
 
   add('history: the backup registers the reserve adapter, so a restore in a session that never opened the Logistics page keeps the records', async () => {
@@ -2656,7 +2656,7 @@ const MUTATIONS = [
   { name: 'a panel that leaves out what a haul delivered less than planned', file: 'component', find: "...(item.cut.length ? [{ key: 'cut',", replace: "...(false ? [{ key: 'cut',", fails: ['component'] },
   { name: 'a backup that leaves the adapters unregistered', file: 'history', find: '        adapters.registerScenarioAdapters(records.registerAdapter)\n', replace: '', fails: ['history'] },
   { name: 'a row with an untimed flow that reads as covered', file: 'component', find: 'item.active && item.run.untimed.length', replace: 'false', fails: ['browser-status'], parts: ['cells'], fixtures: ['looseHaul'] },
-  { name: 'a Hauling page that times the hauls without the shuttle technology', file: 'hauling', find: 'timeHauls({ plan, freighters, shuttleTechnology, formulaVersion })', replace: 'timeHauls({ plan, freighters, shuttleTechnology: { extra: 0 }, formulaVersion })', fails: ['page'] },
+  { name: 'a Hauling page that times the hauls without the shuttle technology', file: 'hauling', find: 'timeHauls({ plan, freighters, shuttleTechnology })', replace: 'timeHauls({ plan, freighters, shuttleTechnology: { extra: 0 } })', fails: ['page'] },
   { name: 'a Logistics page that shows the panel in the wrong view', file: 'logistics', find: '<template v-else-if="view === \'reserves\'">', replace: '<template v-else-if="view === \'stations\'">', fails: ['browser-logistics-mount'] },
   { name: 'a backup that registers the adapters through a wrapper', file: 'history', find: 'adapters.registerScenarioAdapters(records.registerAdapter)', replace: 'adapters.registerScenarioAdapters((adapter) => records.registerAdapter(adapter))', fails: ['history'], benign: true },
   { name: 'a fuel output held to the Sorium the colony has now, so a refinery that starts empty never refines', file: 'feeds', find: 'const fuel = isNumber(colony.Sorium) ? capacity : refineryYield(colony, modifier)', replace: 'const fuel = refineryYield(colony, modifier)', fails: ['feeds', 'combined'] },
