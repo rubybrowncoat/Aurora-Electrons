@@ -2174,8 +2174,6 @@ const openDesires = async (browser, url, world, refresh = false) => {
 
   return observe(browser, async ({ page, step }) => {
     effectBound.ms = EFFECT_WAIT
-    // The reads of the stored orders wait here while `holding.on` is set, until the check lets them go; only the refresh flow intercepts the database calls.
-    const holding = { on: false, routes: [], arrived: null, resolve: null }
     await arrive(page, step, url)
     step('waiting for the desired routes')
     await page.waitForSelector('[data-route-desires] [data-desire-new]', { state: 'attached', timeout: TIMEOUT })
@@ -2218,34 +2216,43 @@ const openDesires = async (browser, url, world, refresh = false) => {
 
     stages.created = await stageOf(page, step, 'the kept routes', { named: wanted[wanted.length - 1].name })
 
-    // The save renewed with the read of its stored orders held back, as when the save is read again (the new copy has no kept reads): the page keeps the orders of the read before while it waits, and what the panel draws meanwhile is judged.
+    // Keep the new order read in flight until the other reads and the campaign of the renewed copy are ready. The recorder settles independently of the orders.
     if (refresh) {
-      step('renewing the save, the read of the stored orders held back')
+      const isOrders = (request) => request.url().endsWith('/__aurora-db/query') && request.postDataJSON()?.sql.includes('DIM_Condition.Description as ConditionName')
+      let releaseOrders
+      const released = new Promise((resolve) => { releaseOrders = resolve })
+
       await page.route('**/__aurora-db/query', async (route) => {
-        if (holding.on && /ConditionName/.test(route.request().postData() || '')) {
-          holding.routes.push(route)
-          holding.resolve()
-        } else {
-          await route.continue()
+        if (isOrders(route.request())) {
+          await released
         }
-      })
-      holding.arrived = new Promise((resolve) => { holding.resolve = resolve })
-      holding.on = true
-      await page.evaluate(() => { window.$app.$store.dispatch('renew', { storagePath: window.$app.$store.state.databasePath }) })
 
-      let timer = null
-      const asked = await Promise.race([holding.arrived.then(() => true), new Promise((resolve) => { timer = setTimeout(() => resolve(false), EFFECT_WAIT) })])
-
-      clearTimeout(timer)
-
-      const drawn = await effectDone(page, step, 'the panel to draw the routes while the saved orders are read', `(() => { const vm = window.$app.$route.matched[0].instances.default; return vm.loadErrors.routeQueues === undefined && vm.loadErrors.desireObjects === null && document.querySelectorAll('[data-route-desires] [data-desire-row]').length === ${wanted.length} })()`)
-
-      stages.refreshing = { ...(await page.evaluate(readDesires)), asked, pending: drawn && await page.evaluate(() => window.$app.$route.matched[0].instances.default.loadErrors.routeQueues === undefined) }
-      holding.on = false
-
-      for (const route of holding.routes.splice(0)) {
         await route.continue()
+      })
+
+      try {
+        step('renewing the save, the read of the stored orders held back')
+        await Promise.all([
+          page.waitForRequest(isOrders, { timeout: TIMEOUT }),
+          page.evaluate(() => { window.$app.$store.dispatch('renew', { storagePath: window.$app.$store.state.databasePath }) }),
+        ])
+
+        step('waiting for the campaign, colonies and Hauling inputs without the stored orders')
+        await page.waitForFunction(() => {
+          const vm = window.$app.$route.matched[0]?.instances.default
+
+          return vm?.ready && vm.desireContext !== null && !vm.desireState.loading
+        }, null, { timeout: TIMEOUT })
+
+        stages.refreshing = await page.evaluate(`(() => {
+          const vm = window.$app.$route.matched[0].instances.default
+          return { ...(${readDesires})(), pending: vm.loadErrors.routeQueues === undefined }
+        })()`)
+      } finally {
+        releaseOrders()
       }
+
+      await readsDone(page, step, 'the renewed page after releasing the stored orders')
 
       stages.refreshed = await stageOf(page, step, 'the panel once the saved orders are read again')
 
@@ -2565,7 +2572,7 @@ addRefresh('desire-refreshed', 'while the saved orders are read again the desire
   const stage = seen.stages.refreshing
 
   rowsAreRight(seen.stages.created, seen, world, labels, REFRESHED, 'before the save is renewed')
-  assert.ok(stage.asked === true && stage.pending === true, `the read of the saved orders is out and the page waits for it: asked ${stage.asked}, pending ${stage.pending}`)
+  assert.equal(stage.pending, true, 'the page is still waiting for the held saved orders')
   assert.deepEqual([stage.waiting, stage.errors, stage.newButton, stage.form], [0, 0, 1, 0], 'the panel is ready with no form open')
   assert.equal(countOf(stage, 'while the saved orders are read'), REFRESHED.length, 'the number of routes counted')
   assert.deepEqual(stage.rows.map((row) => row.name[0]), byName(REFRESHED).map((want) => want.name), 'the routes drawn while the saved orders are read, in the order of their names')
