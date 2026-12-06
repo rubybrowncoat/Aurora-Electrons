@@ -12,9 +12,6 @@ import { branchLineage } from '../utilities/history-milestones'
 import { failureWords } from '../utilities/provenance'
 import { ALL_TAGS, bodyIdsOf, clearTag, expectedOf, filterByTag, loadBodies, readTags, registerWorldTags, saveTag, scopeOf, tagChoices, tagOptions, tagSuggestions, tagsBySystem } from '../utilities/world-tags'
 
-// The reads of the tags (the bodies they link to) fail into `tagBodiesRead.error`, which the form and the list show, and the page goes on without them: capability preflight (scripts/lib/capability-scan.js) does not count them among the reads of the page that mixes this in.
-export const GUARDED_READS = true
-
 // The persisted view field of the tag the list and the map are filtered to: a choice of `tagOptions`. A host declares it as `tagFilter: tagFilterView('<key>')` in its `persistedView({...})`.
 export const tagFilterView = (key) => ({ key, default: ALL_TAGS, scope: 'race' })
 

@@ -344,7 +344,6 @@ import BodyDetail from '../components/planner/BodyDetail.vue'
 import ColonyWorksheet from '../components/planner/ColonyWorksheet.vue'
 import SystemSelect from '../components/planner/SystemSelect.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -433,7 +432,6 @@ export default {
   components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SystemSelect, UiProse },
   mixins: [
     classLabels,
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -1125,9 +1123,7 @@ export default {
           return NO_OUTLOOK
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/habitability')
-
-        return kept(this, 'outlook', [this.GameID, this.RaceID, ranks, [...blocked].sort().join()], () => loadMineralOutlook(this.database, { GameID: this.GameID, RaceID: this.RaceID, ranks, blocked }).then(Object.freeze))
+        return kept(this, 'outlook', [this.GameID, this.RaceID], () => loadMineralOutlook(this.database, { GameID: this.GameID, RaceID: this.RaceID }).then(Object.freeze))
       }),
       default: NO_OUTLOOK,
     },
@@ -1137,9 +1133,7 @@ export default {
           return NO_TERRAFORM_SOURCES
         }
 
-        const { blocked } = await this.capabilityGates('/habitability')
-
-        return kept(this, 'terraformSources', [this.GameID, this.RaceID, [...blocked].sort().join()], () => loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID, blocked }))
+        return kept(this, 'terraformSources', [this.GameID, this.RaceID], () => loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: NO_TERRAFORM_SOURCES,
     },
@@ -1149,9 +1143,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/habitability')
-
-        return kept(this, 'navalAdmins', [this.GameID, this.RaceID, ranks, [...blocked].sort().join()], () => loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial', ranks, blocked }))
+        return kept(this, 'navalAdmins', [this.GameID, this.RaceID], () => loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial' }))
       }),
       default: {},
     },

@@ -154,7 +154,7 @@ const appOutputs = async (modules, fixtures, only = null) => {
 // The shared breakdown (utilities/terraform-capacity.js) against the rule oracle above. Each entry is a check of its own, `needs` the saves it reads (missing: SKIP), and `run(modules)` throws when the breakdown disagrees; the planted faults below are loaded from a patched source and must fail the checks they name.
 const adminOf = (overrides) => ({ NavalAdminCommandID: 1, SystemID: 5, ParentCommandID: 0, BonusValue: 1.2, Share: 0.05, Eligible: true, Unknown: null, Systems: new Set([5]), ...overrides })
 
-const sourcesOf = (modules, file, game, race, blocked) => modules['terraform-capacity'].loadTerraformSources(databaseOf(file), { GameID: game, RaceID: race, blocked })
+const sourcesOf = (modules, file, game, race) => modules['terraform-capacity'].loadTerraformSources(databaseOf(file), { GameID: game, RaceID: race })
 const adminsOf = (modules, file, game, race) => modules['naval-admins'].loadNavalAdmins(databaseOf(file), { GameID: game, RaceID: race, bonusId: 9, share: 'Industrial' })
 const missingOf = (result) => (result.inputs ? result.inputs.missing.join('; ') : '')
 

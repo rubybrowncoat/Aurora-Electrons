@@ -25,9 +25,8 @@ const U = 'src/renderer/utilities/procurement-manifest.js'
 const D = 'src/renderer/utilities/procurement-data.js'
 const C = 'src/renderer/components/production/ProcurementManifest.vue'
 const P = 'src/renderer/pages/production.vue'
-const K = 'src/renderer/utilities/capabilities.js'
-const FILES = { [U]: 'procurement-manifest', [D]: 'procurement-data', [K]: 'capabilities' }
-const NAMES = ['csv-cell', 'procurement-manifest', 'procurement-data', 'component-calc', 'design-data', 'provenance', 'production', 'minerals', 'capabilities']
+const FILES = { [U]: 'procurement-manifest', [D]: 'procurement-data' }
+const NAMES = ['csv-cell', 'procurement-manifest', 'procurement-data', 'component-calc', 'design-data', 'provenance', 'production', 'minerals']
 const NO_SAVES = process.argv.includes('--no-saves')
 const SAVES = [fixtureSave()]
 const STUBS = {
@@ -1128,18 +1127,6 @@ const loaders = (ctx) => {
     return true
   })
 
-  add('registry: the reads of the page declare the size and the cost of the components, so that a save without them is unsupported and the page is held back, not shown with the tons of every unit unknown', () => {
-    const entry = m.capabilities.INPUTS['/production'].find((input) => input.key === 'procurementSources')
-
-    assert.ok(entry, 'the read is not an input of the page')
-    assert.ok(entry.reads.FCT_ShipDesignComponents, 'the components are not read')
-    assert.ok(entry.reads.FCT_ShipDesignComponents.includes('Size'), 'no Size')
-    assert.ok(entry.reads.FCT_ShipDesignComponents.includes('Cost'), 'no Cost')
-    assert.equal(entry.optional, false)
-
-    return true
-  })
-
   add('loaders: the default says nothing was read', () => {
     assert.deepEqual(data.NO_PROCUREMENT_SOURCES.read, { colonies: false, tasks: false, projects: false, components: false })
     assert.equal(data.COMPONENT_PROJECT, 3)
@@ -1154,7 +1141,7 @@ const loaders = (ctx) => {
 
 const COMPONENT_NAME = 'components/production/ProcurementManifest'
 
-const STORE = { $store: { getters: { 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} } }
+const STORE = { $store: { getters: {}, state: {}, dispatch: async () => {} } }
 
 const SOURCES = { classes: [{ id: 1, name: 'Alpha', obsolete: false }, { id: 2, name: 'Beta', obsolete: false }], parts: PARTS, stock: STOCK, minerals: {} }
 
@@ -1818,7 +1805,6 @@ const MUTATIONS = [
   { name: 'the colony of a manufacturing record lost', file: U, find: 'Colony: entry.colonyName, System: entry.systemName', replace: 'Colony: entry.componentName, System: entry.systemName', fails: ['manufacture'] },
   { name: 'the panel keys a manufacturing location without its state', file: C, find: '`${entry.componentId}-${entry.populationId}-${entry.state}`', replace: '`${entry.componentId}-${entry.populationId}`', fails: ['manufacture'] },
   { name: 'the panel shows the unknown stock here as its known rows', file: C, find: 'figure(item.stock.known.local)', replace: 'figure(item.stock.local)', fails: ['template'] },
-  { name: 'the size of a component not declared among the reads of the page', file: K, find: 'procurementSources: \'FCT_ShipDesignComponents(Size Cost)\'', replace: 'procurementSources: \'FCT_ShipDesignComponents(Cost)\'', fails: ['registry'] },
 
   // the projects whose units or pause flag are not known
   { name: 'a project of units not known dropped with its colony', file: U, find: 'project.uncertain.forEach((entry) => keep(entry.populationId, entry.state, entry.units))', replace: 'void project.uncertain', fails: ['queueunknown'] },
@@ -1856,7 +1842,7 @@ const TEXTS = {}
 const textOf = (file) => (TEXTS[file] = TEXTS[file] || fs.readFileSync(path.join(root, file), 'utf8'))
 
 const sourcesOf = (mutant) => {
-  const sources = Object.fromEntries([U, D, C, P, K].map((file) => [file, textOf(file)]))
+  const sources = Object.fromEntries([U, D, C, P].map((file) => [file, textOf(file)]))
 
   if (mutant) {
     sources[mutant.file] = patched(mutant.file, sources[mutant.file], mutant.find, mutant.replace)
@@ -1866,7 +1852,7 @@ const sourcesOf = (mutant) => {
 }
 
 const contextOf = async (sources) => {
-  const utilitySources = Object.fromEntries([U, D, K].filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
+  const utilitySources = Object.fromEntries([U, D].filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
   const m = await loadUtilities(NAMES, { stubs: STUBS, sources: utilitySources })
   const moduleSources = Object.fromEntries(Object.entries(utilitySources).map(([name, text]) => [`utilities/${name}`, text]))
   const componentOptions = await loadPage(COMPONENT_NAME, { stubs: STUBS, sources: { [COMPONENT_NAME]: sources[C], ...moduleSources } })

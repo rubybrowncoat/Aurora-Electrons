@@ -273,7 +273,7 @@ import { idleConstruction } from '../utilities/mine-bootstrap'
 import { chartGridColor, hierarchyView } from '../utilities/map-hierarchy'
 import { COMPACT_YEARS, CRITICAL_RUNWAY_YEARS, FLOW_GROUPS, MINERALS, PRODUCTION_TYPES, SECONDS_PER_DAY, TRANSFER_TYPES, annualQueueDemand, compact, compactYears, depositStateAt, flowGroupOf, ledgerCoverageDays, yearSteps } from '../utilities/minerals'
 import { categoryRows, categoryUses, depositForecastResult, flowResults, holdingsResult, miningSum, orbitalRateResult, projectionResult, queueDemandResult, runwayResult, runwayStateResult, surfaceRateResult } from '../utilities/mineral-outlook'
-import { gateMiningRows, loadOrbitalMining, loadSurfaceMining } from '../utilities/mining-data'
+import { loadOrbitalMining, loadSurfaceMining } from '../utilities/mining-data'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { loadTransfers, loadSiteRoutes, mineralSupply, scenarioEntries, transferFlows } from '../utilities/mineral-supply'
 import { industryUsage } from '../utilities/production'
@@ -1351,25 +1351,21 @@ export default {
     },
     surfaceMining: {
       get: tracked('surfaceMining', async function () {
-        const blocked = this.blockedBonuses
-
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
-        return Object.freeze(gateMiningRows(await loadSurfaceMining(this.database, { GameID: this.GameID, RaceID: this.RaceID }), blocked))
+        return Object.freeze(await loadSurfaceMining(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: [],
     },
     orbitalMining: {
       get: tracked('orbitalMining', async function () {
-        const blocked = this.blockedBonuses
-
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
-        return Object.freeze(gateMiningRows(await loadOrbitalMining(this.database, { GameID: this.GameID, RaceID: this.RaceID }), blocked))
+        return Object.freeze(await loadOrbitalMining(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: [],
     },
@@ -1380,9 +1376,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/mineral-outlook')
-
-        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 6, share: 'Industrial', ranks, blocked })
+        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 6, share: 'Industrial' })
       }),
       default: {},
     },

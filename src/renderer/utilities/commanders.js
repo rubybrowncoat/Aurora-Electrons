@@ -29,16 +29,8 @@ export const POSTS = {
   17: 'Academy commandant',
 }
 
-// The notes of the roster's age range, by what each says.
-export const AGE_NOTES = {
-  unavailable: 'This save lacks the species data the ages rest on, so the age range is off and any stored bound is kept for a save that has it.',
-}
-
 // Bonuses stored as ratings, not multipliers.
 const RATINGS = new Set([25, 27])
-
-// The bonus IDs the save's lookup rows do not confirm (`blockedBonuses` of utilities/capabilities.js, from the capability check): none unless a caller passes some. A figure that rests on the meaning of one of them is not given.
-const NONE = new Set()
 
 export const COLONY_ADMINISTRATION = 25
 export const RESEARCH_ADMINISTRATION = 27
@@ -81,25 +73,18 @@ export const RETIRE_STATUSES = {
 // SQL condition for the commanders still serving. The game saves a retired or dead commander only when the player keeps them (`RetainRetired`) or they are a prisoner; `RetireStatus` is 0 while they serve, and a captured one keeps 0 with `Prisoner` set.
 export const SERVING_COMMANDER = 'FCT_Commander.RetireStatus = 0 and FCT_Commander.Prisoner = 0'
 
-// The SQL the roster's queries take for the columns the save has: `groups` is { rank, age, seniorCO } from the capability check of /commanders (utilities/capabilities.js `SOFT`), null while it has not answered, which reads as a save that has everything. A group the save lacks is selected as nulls (never 0, so the figures built on it are unavailable) and its joins are left out: `rankColumns`, `rankLevel`, `classRank` and `shipFlag` for the ranks, `ageColumn` for the species' graduation age; the ship's Senior CO flag and the count of naval ranks that a flagged ship's captain rank needs are nulls without the `seniorCO` group.
-// `classRank` is the rank the class requires beside the ship's Senior CO flag and the number of naval ranks the race holds, which `captainRank` needs to tell whether a rank above the class's exists; `shipFlag` is the same flag of the ship an assigned officer serves on, null for a post that is not on a ship. A save without the flag selects it as null, and `captainRank` holds a null flag to be unknown, never no flag: its captain's rank is then unavailable rather than the class's. `namedFunctions` lists the codes of the main functions the game names (`MAIN_FUNCTIONS`), for the read of the classes whose function is not stored or is not one of them, which may be light naval ones.
-export const rosterParts = (groups, { GameID, RaceID }) => {
-  const ranked = !groups || groups.rank !== false
-  const aged = !groups || groups.age !== false
-  const flagged = !groups || groups.seniorCO !== false
-
-  return {
-    rankColumns: ranked ? 'FCT_Ranks.RankName, FCT_Ranks.RankAbbrev' : 'null as RankName, null as RankAbbrev',
-    rankLevel: ranked ? 'VIR_Levels.Lowest - FCT_Ranks.Priority + 1 as RankLevel' : 'null as RankLevel',
-    classRank: ranked ? `FCT_ShipClass.RankRequired, ${flagged ? `FCT_Ship.ShipSeniorCO, (select count(*) from FCT_Ranks where FCT_Ranks.GameID = ${GameID} and FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = ${NAVAL_RANK_TYPE}) as NavalRanks` : 'null as ShipSeniorCO, null as NavalRanks'}` : 'null as RankRequired, null as ShipSeniorCO, null as NavalRanks',
-    shipFlag: flagged ? 'VIR_Ship.ShipSeniorCO as AssignmentSeniorCO' : 'null as AssignmentSeniorCO',
-    ageColumn: aged ? 'FCT_Species.GraduationAge' : 'null as GraduationAge',
-    ageJoin: aged ? 'left join FCT_Species on FCT_Species.SpeciesID = FCT_Commander.SpeciesID' : '',
-    rankJoin: ranked ? 'left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID' : '',
-    levelJoin: ranked ? `left join (select FCT_Ranks.RankType, max(FCT_Ranks.Priority) as Lowest from FCT_Ranks where FCT_Ranks.GameID = ${GameID} and FCT_Ranks.RaceID = ${RaceID} group by FCT_Ranks.RankType) as VIR_Levels on VIR_Levels.RankType = FCT_Ranks.RankType` : '',
-    namedFunctions: Object.keys(MAIN_FUNCTIONS).join(', '),
-  }
-}
+// The roster joins preserve officers without a matching rank or species. The count of naval ranks tells captainRank whether a flagged ship can require a rank above its class's.
+export const rosterParts = ({ GameID, RaceID }) => ({
+  rankColumns: 'FCT_Ranks.RankName, FCT_Ranks.RankAbbrev',
+  rankLevel: 'VIR_Levels.Lowest - FCT_Ranks.Priority + 1 as RankLevel',
+  classRank: `FCT_ShipClass.RankRequired, FCT_Ship.ShipSeniorCO, (select count(*) from FCT_Ranks where FCT_Ranks.GameID = ${GameID} and FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = ${NAVAL_RANK_TYPE}) as NavalRanks`,
+  shipFlag: 'VIR_Ship.ShipSeniorCO as AssignmentSeniorCO',
+  ageColumn: 'FCT_Species.GraduationAge',
+  ageJoin: 'left join FCT_Species on FCT_Species.SpeciesID = FCT_Commander.SpeciesID',
+  rankJoin: 'left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID',
+  levelJoin: `left join (select FCT_Ranks.RankType, max(FCT_Ranks.Priority) as Lowest from FCT_Ranks where FCT_Ranks.GameID = ${GameID} and FCT_Ranks.RaceID = ${RaceID} group by FCT_Ranks.RankType) as VIR_Levels on VIR_Levels.RankType = FCT_Ranks.RankType`,
+  namedFunctions: Object.keys(MAIN_FUNCTIONS).join(', '),
+})
 
 // 'prisoner', 'dead' or 'retired' for an FCT_Commander row. A prisoner who is discharged or executed in captivity keeps the flag, so the status decides first.
 export const formerKind = ({ RetireStatus, Prisoner }) => (RETIRE_STATUSES[RetireStatus] || {}).kind || (Prisoner ? 'prisoner' : 'retired')
@@ -274,14 +259,14 @@ registerRule({
   note: 'The calendar date of a career record: the game\'s start year plus the stored time in seconds. A record with no stored time, or a save with no start year, has no date.',
 })
 
-// "6:1.15,25:6" -> { 6: 1.15, 25: 6 }. An entry with no value ("9:") is a stored bonus with no value: null. So is the entry of a bonus in `blocked`, whose stored value the save's lookup row does not let the page read as that bonus, so that every figure built on the value is unknown.
-export const parseBonuses = (text, blocked = NONE) => Object.fromEntries((text || '').split(',').filter(Boolean).map((pair) => {
+// "6:1.15,25:6" -> { 6: 1.15, 25: 6 }. An entry with no value ("9:") is a stored bonus with no value: null.
+export const parseBonuses = (text) => Object.fromEntries((text || '').split(',').filter(Boolean).map((pair) => {
   const [id, value] = pair.split(':')
 
-  return [Number(id), blocked.has(Number(id)) || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)]
+  return [Number(id), value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)]
 }))
 
-export const formatBonus = (bonusId, value, blocked = NONE) => (!isKnownNumber(value) || blocked.has(bonusId) ? UNKNOWN_TEXT : RATINGS.has(bonusId) ? `${Math.round(value)}` : `${value >= 1 ? '+' : '−'}${Math.round(Math.abs(value - 1) * 100)}%`)
+export const formatBonus = (bonusId, value) => (!isKnownNumber(value) ? UNKNOWN_TEXT : RATINGS.has(bonusId) ? `${Math.round(value)}` : `${value >= 1 ? '+' : '−'}${Math.round(Math.abs(value - 1) * 100)}%`)
 
 // The commander's career tag for a roster: the abbreviation of the rank, the field of a scientist, 'Administrator' for an administrator and a dash for an officer whose rank is not stored.
 export const rankLabel = (person) => person.RankAbbrev || (person.CommanderType === 3 ? person.FieldName || 'Scientist' : person.CommanderType === 2 ? 'Administrator' : UNKNOWN_TEXT)
@@ -583,7 +568,7 @@ const lightNavalGaps = (ship, where) => [
   ...(flagOf(ship.UserDefinedFunction) === null && isKnownNumber(ship.ClassSize) && ship.ClassSize > LIGHT_NAVAL_SIZE ? [`whether the function of the class of ${where} was declared`] : []),
 ]
 
-// The rank a ship's captain must hold, as { level, flagged, missing } (the game asks the ship for it): the rank the class requires as a level (1 is the lowest naval rank; the stored requirement already carries the class's own Senior CO option, so it is not added again) and one level higher for a ship that is flagged Senior CO itself (`FCT_Ship.ShipSeniorCO` is 1). The game finds no rank for a flagged ship whose class already holds the highest naval rank: `ship.NavalRanks` is the number of the race's naval ranks. `missing` names what is not stored or not there, and `level` is then null. A flag the save does not hold — a save without the column, whose read selects it as null, or a null under it — is not read as an unflagged ship: the game adds one rank to the class's when the flag is 1, so either could have been 1, and the rank is unknown with `flagged` null and the setting named in `missing`. The ranks of the other posts stay relative to the class.
+// The captain needs the class's rank, raised by one for the ship's own Senior CO flag. A null flag, a missing class rank or a flagged ship already at the top of the race's naval ladder leaves the required level unknown. The ranks of the other posts stay relative to the class.
 export const captainRank = (ship, className = ship.ClassName) => {
   const where = className || `class of ship ${ship.ShipID}`
   const known = isKnownNumber(ship.ShipSeniorCO)
@@ -607,14 +592,14 @@ export const captainRank = (ship, className = ship.ClassName) => {
   return { level: ship.RankRequired + 1, flagged, missing }
 }
 
-// The officer post and bonus that matter on a ship, as a result of 'commanders.specialistPost' with the value { post, bonusId, label, level, share, seniorCO } (and `combat` for a ship over the limit). A light naval ship (`isLightNavalPost`) has its captain ranked by Light Tactical, the bonus of the game's assignment order for that function: `share` is the part of it that counts in the ship's own tactical multiplier, 1 for a class of `LIGHT_NAVAL_SIZE` hull spaces or fewer, 0 for a larger one, which only a declared class is, and null where the size is not stored, with `combat` { bonusId, label, share } naming the bonus that counts there instead (Tactical, half). Terraformers and miners use their captain's full bonus. Survey ships use their science officer's full Survey bonus when the class has a Science Department, else their captain's: in full for a class of `LIGHT_NAVAL_SIZE` hull spaces or less (`ship.ClassSize`), half for a larger one. The captain's `level` is `captainRank`'s, `seniorCO` whether the ship's own flag raised it; a secondary officer ranks one below the rank the class requires, the flag leaving it alone. A class whose module counts, size or required rank are not stored has no post, nor has a captain's post of a ship whose Senior CO setting the save does not hold, or that has no rank above its class's, nor a class that may be Light Naval and whose main function, officers, size or declaration are not stored. `blocked` are the bonus IDs the save's lookup rows do not confirm: a post that rests on one is unavailable, naming it.
-export const specialistPost = (ship, blocked = NONE, className = ship.ClassName) => {
+// The specialist post's bonus, required rank and share. Light Naval captains are ranked by Light Tactical even above the size limit, where combat takes half of Tactical instead. Miners and terraformers take the captain's full bonus. Survey uses the science officer's full bonus where there is a Science Department, otherwise the captain's bonus, halved above the size limit.
+export const specialistPost = (ship, className = ship.ClassName) => {
   const where = className || `class of ship ${ship.ShipID}`
   const lacking = (columns) => columns.filter((column) => !isKnownNumber(ship[column])).map((column) => `${SHIP_INPUTS[column] || column} of ${where}`)
   const post = (value, notes = []) => {
     const science = value.post === 'science'
     const rank = science ? null : captainRank(ship, className)
-    const missing = [...(science ? lacking(['RankRequired']) : rank.missing), ...(blocked.has(value.bonusId) ? [`the save's row for bonus ${value.bonusId}, ${value.label}`] : [])]
+    const missing = science ? lacking(['RankRequired']) : rank.missing
 
     return missing.length ? unavailable({ rule: POST, missing }) : ofRule({ rule: POST, value: { ...value, level: science ? Math.max(1, ship.RankRequired - 1) : rank.level, seniorCO: science ? false : rank.flagged }, inputs: { present: science ? ['class modules', 'RankRequired'] : ['class modules', 'RankRequired', 'Senior CO setting'], missing: notes } })
   }
@@ -660,8 +645,8 @@ export const specialistPost = (ship, blocked = NONE, className = ship.ClassName)
   return ship.ClassSize <= LIGHT_NAVAL_SIZE ? post({ post: 'captain', bonusId: SURVEY, label: 'Survey', share: 1 }) : post({ post: 'captain', bonusId: SURVEY, label: 'Survey (half for a captain)', share: 0.5 })
 }
 
-// Ships where an unassigned naval officer of the post's rank has a better bonus than the officer in it (or the post is empty): the specialist ships, or the light naval ones. `officers`: naval officers with `bonuses` and `RankLevel`. Returns { rows, unrated }: `rows` are the posts to improve or vacant, each with a result of 'commanders.shipBonus' that names a candidate left out for a missing bonus or rank (`unknownCandidates` counts them), and `unrated` the ships that cannot be rated, each { ship, result } with the result unavailable. A row is the best unassigned officer for its post taken alone: one officer can be the candidate of many rows, `alsoBestFor` counts the other rows that name the same officer, and those rows are alternatives, not a simultaneous allocation. A row of a post that carries `combat` (a light naval ship over the limit) holds the holder's and the candidate's bonus of that kind beside the ranking's, as `combat` { bonusId, label, share, current, candidate }. A vacant post stays a row whether or not an officer is better. A post holder not among the officers, or whose bonus has no value, cannot be rated. `blocked` as for `specialistPost`.
-export const shipSuggestions = (ships, officers, names = {}, blocked = NONE, classLabel = (name) => name) => {
+// Each vacant or improvable post gets its best available officer at the required rank. An officer can be best for several posts; alsoBestFor counts the alternatives, not simultaneous assignments. Unresolved holders, bonuses and ranks are reported separately from vacancies and neutral bonuses.
+export const shipSuggestions = (ships, officers, names = {}, classLabel = (name) => name) => {
   const idle = idleOf(officers)
   const byId = Object.fromEntries(officers.map((officer) => [officer.CommanderID, officer]))
   const ranking = new Map()
@@ -680,7 +665,7 @@ export const shipSuggestions = (ships, officers, names = {}, blocked = NONE, cla
   }
 
   ships.forEach((ship) => {
-    const postResult = specialistPost(ship, blocked, classLabel(ship.ClassName, ship.ShipClassID))
+    const postResult = specialistPost(ship, classLabel(ship.ClassName, ship.ShipClassID))
 
     if (!isAvailable(postResult)) {
       unrated.push({ ship, result: postResult })
@@ -728,8 +713,8 @@ export const shipSuggestions = (ships, officers, names = {}, blocked = NONE, cla
       return
     }
 
-    // What counts in combat where it is not the ranking's bonus (a light naval ship over the limit): the holder's and the candidate's bonus of that kind, none where the save's row for it is not confirmed.
-    const combat = post.combat ? { ...post.combat, current: holder && !blocked.has(post.combat.bonusId) ? heldBonus(holder, post.combat.bonusId) : null, candidate: best && !blocked.has(post.combat.bonusId) ? heldBonus(best.officer, post.combat.bonusId) : null } : null
+    // Above the light naval size limit combat uses Tactical, even though the officers are ranked by Light Tactical.
+    const combat = post.combat ? { ...post.combat, current: holder ? heldBonus(holder, post.combat.bonusId) : null, candidate: best ? heldBonus(best.officer, post.combat.bonusId) : null } : null
 
     rows.push({
       ship,
@@ -765,16 +750,10 @@ export const researchMultiplier = (scientist, inField) => {
   return missing.length ? unavailable({ rule: MULTIPLIER, missing }) : ofRule({ rule: MULTIPLIER, value: inField ? 4 * bonus - 3 : bonus, inputs: { present: ['Research bonus', 'research field'] } })
 }
 
-// Research projects where an unassigned scientist of the project's field, able to run its labs (Research Administration >= labs), would research faster than the scientist on it. Returns { rows, unrated, skipped }: `rows` carry the multipliers as results, `candidateLabs` and a result of 'commanders.researchSuggestion', and `unrated` the projects that cannot be rated, each { project, result } with the result unavailable. A project with no scientist researches at ×1. A project whose labs or field, a holder who is not among the scientists, or a scientist whose Research bonus, Research Administration or field is not stored cannot be rated unless no unassigned scientist could be its candidate. With a `blocked` Research or Research Administration bonus no project can be rated. `noResearch`: the race starts no research projects (`FCT_Race.NoResearchProjects`), so no scientist is suggested for a project and `skipped` gives the reason (`NO_RESEARCH_WORDS`); it is null otherwise.
-export const researchSuggestions = (projects, scientists, blocked = NONE, { noResearch = false } = {}) => {
+// Research projects where an unassigned scientist of the project's field, able to run its labs, would research faster than the holder. A project with no scientist researches at ×1. Projects that cannot be rated go in unrated; a race that starts no research projects gets no suggestions and a reason in skipped.
+export const researchSuggestions = (projects, scientists, { noResearch = false } = {}) => {
   if (noResearch === true) {
     return { rows: [], unrated: [], skipped: NO_RESEARCH_WORDS }
-  }
-
-  const unconfirmed = [RESEARCH, RESEARCH_ADMINISTRATION].filter((bonusId) => blocked.has(bonusId))
-
-  if (unconfirmed.length) {
-    return { rows: [], unrated: projects.map((project) => ({ project, result: unavailable({ rule: PROJECT, missing: unconfirmed.map((bonusId) => `the save's row for bonus ${bonusId}`) }) })), skipped: null }
   }
 
   const idle = idleOf(scientists)

@@ -329,7 +329,7 @@ check('save', 'on the fixture the two survey ships of the class Intrepid rate by
 
 check('page', 'the Commanders page\'s own ships read delivers the class size, and with it a survey ship without a Science Department is rated at the full share at 20 hull spaces and half above, on the fixture and on the copies', async (w) => {
   const { commanders: c } = await w.modules()
-  const sql = pageShipsSql(w.texts.commandersPage, c.rosterParts(null, { GameID: GAME, RaceID: RACE }).classRank)
+  const sql = pageShipsSql(w.texts.commandersPage, c.rosterParts({ GameID: GAME, RaceID: RACE }).classRank)
   const copies = clones()
   const rowsOf = (database) => database.query(sql).all().filter((row) => row.ClassName === 'Intrepid')
   const unstaffed = (row) => ({ ...row, SciencePosts: 0 })

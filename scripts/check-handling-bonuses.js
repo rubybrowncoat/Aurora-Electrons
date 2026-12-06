@@ -76,7 +76,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 // A naval admin command as `loadNavalAdmins` gives it: its commander's bonus, the command type's share, the systems in its radius.
 const command = (id, system, parent, bonus, share, systems) => ({ NavalAdminCommandID: id, SystemID: system, ParentCommandID: parent, BonusValue: bonus, Share: share, Eligible: true, Unknown: null, BonusUnknown: null, Systems: new Set(systems) })
 
-const support = (extra = {}) => ({ mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {}, ...extra })
+const support = (extra = {}) => ({ mode: 'loaded', gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {}, ...extra })
 
 // Every officer applies: the ship's commander 1.2, the admin chain 1 + 0.2 x 0.25 = 1.05, the governor 1.1 and the sector commander's quarter, 1 + 0.4 x 0.25 = 1.1.
 const FULL = () => support({ commanders: { 1: 1.2 }, governors: { 7: 1.1 }, sectors: { 3: 1.4 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3]) } })
@@ -222,7 +222,7 @@ const worldOf = (text) => {
 const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 check('ship-term', 'the officers\' bonuses multiply the base strength (the ship\'s own term and the colony\'s addition) and the ship\'s own term and the colony\'s addition stay what the bays and the race\'s technology give', async (w) => {
   const { transport } = await w.modules()
@@ -435,7 +435,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(cycle.unknown, [], 'an officer the save cannot settle is no problem with the cycle')
 })
 
-check('absent-vs-null', 'an officer with no row has no bonus, one with a row that holds no value is unknown, and nothing read, a bonus withheld or a column the save lacks leaves every officer unknown', async (w) => {
+check('absent-vs-null', 'an officer with no row has no bonus, one with a row that holds no value is unknown, and an unread source leaves its officers unknown', async (w) => {
   const { 'handling-bonuses': bonuses, 'handling-support': loader } = await w.modules()
   const endpoint = { populationId: 7, systemId: 3 }
   const factors = (sup, extra = {}) => bonuses.officerFactors({ ShipID: 1, NavalAdminCommandID: 10, ...extra }, endpoint, sup)
@@ -456,12 +456,6 @@ check('absent-vs-null', 'an officer with no row has no bonus, one with a row tha
   for (const factor of factors(null)) {
     assert.equal(factor.value, 1, 'an unknown officer counts as 1')
   }
-
-  const withheld = sqliteOf()
-  const blocked = await loader.loadHandlingSupport(withheld, { ...IDS, blocked: new Set([24]) })
-
-  assert.equal(withheld.queries.length, 0, 'a withheld bonus reads nothing')
-  assert.deepEqual(states(factors(blocked)), { commander: 'unknown', admin: 'unknown', governor: 'unknown', sector: 'unknown' })
 
   const read = await loader.loadHandlingSupport(sqliteOf(), IDS)
 
@@ -507,7 +501,6 @@ check('loader', 'the loader reads the race\'s officers\' Logistics bonuses from 
   const read = await loader.loadHandlingSupport(sqliteOf(), IDS)
 
   assert.equal(read.mode, 'loaded')
-  assert.equal(read.withheld, null)
   assert.deepEqual(read.gaps, { commander: null, admin: null, governor: null, sector: null })
   assert.deepEqual(read.commanders, { 1: 1.2, 2: null }, 'a row with no value is kept as null, the other race\'s and the other bonus are not read')
   assert.deepEqual(read.governors, { 7: 1.1 })
@@ -812,11 +805,7 @@ check('race-switch', 'the officers\' read starts again when the race the page sh
 
   for (const [name, load] of [['Hauling', w.hauling], ['Transport', w.transport]]) {
     const options = await load()
-    const gates = options.mixins.find((mixin) => mixin && mixin.methods && mixin.methods.capabilityGates)
     const read = options.asyncComputed.handlingSupport
-
-    assert.ok(gates, `${name}: the page reads the capability check`)
-    assert.ok(read && typeof read.get === 'function', `${name}: the page has the read`)
 
     const capturedDatabase = sqliteOf()
     const captured = instantiate(options, { $store: STORE, database: capturedDatabase, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
@@ -839,13 +828,9 @@ check('race-switch', 'the officers\' read starts again when the race the page sh
     const shown = Vue.observable({ race: 2 })
     const database = sqliteOf()
     const vm = new Vue({
-      mixins: [gates],
       data: () => ({ loadErrors: {} }),
       computed: { database: () => database, GameID: () => 1, RaceID: () => shown.race },
       asyncComputed: { handlingSupport: { get: read.get, default: null } },
-      beforeCreate() {
-        this.$store = STORE
-      },
     })
 
     try {
@@ -1333,12 +1318,11 @@ const FAULTS = [
   swap('the returned commander gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, commander: null } }', ['loader-schema']),
   swap('the returned admin gap hides missing save data', 'support', 'return support', 'return { ...support, gaps: { ...support.gaps, admin: null } }', ['loader-schema']),
   swap('a missing admin prerequisite marks all officer reads failed', 'support', 'return support', "return support.gaps.admin ? { ...support, mode: 'failed' } : support", ['loader-schema']),
-  swap('missing ranks certify admin commands as eligible', 'support', 'return support', 'return ranks && lacking(rankReads).length ? { ...support, admins: Object.fromEntries(Object.entries(support.admins).map(([id, admin]) => [id, { ...admin, Eligible: true, Unknown: null }])) } : support', ['loader-schema']),
+  swap('missing ranks certify admin commands as eligible', 'support', 'return support', 'return !ranked ? { ...support, admins: Object.fromEntries(Object.entries(support.admins).map(([id, admin]) => [id, { ...admin, Eligible: true, Unknown: null }])) } : support', ['loader-schema']),
   swap('the fleet\'s command column is not required', 'support', 'const FLEET_READS = { FCT_Fleet: [\'ParentCommandID\'] }', 'const FLEET_READS = { FCT_Fleet: [] }', ['loader-schema']),
   swap('the returned sector gap ignores missing officer data', 'support', 'return support', 'return officers.length && !lacking(SECTOR_READS).length ? { ...support, gaps: { ...support.gaps, sector: null } } : support', ['loader-schema']),
   edit('an undeclared admin column falls back to no commands', 'admins', /export const navalAdminReads = [\s\S]*/, (m) => m[0].replace("'CommandTypeID', 'Radius', share", "'CommandTypeID', share").replace('.then(([items]) => items)', '.then(([items]) => items, () => [])'), ['loader-schema']),
   edit('an undeclared admin population falls back to no commands', 'admins', /export const navalAdminReads = [\s\S]*/, (m) => m[0].replace("  FCT_Population: ['PopulationID', 'SystemID'],\n", '').replace('.then(([items]) => items)', '.then(([items]) => items, () => [])'), ['loader-schema']),
-  swap('the loader reads a bonus that is withheld', 'support', 'if (blocked.has(LOGISTICS_BONUS)) {', 'if (false) {', ['absent-vs-null']),
   edit('the loader turns a bonus with no value into 1', 'support', /(const byId = [^\n]*\? row\.BonusValue : )null/, (m) => `${m[1]}1`, ['loader', 'absent-vs-null']),
   edit('the loader reads the other race\'s officers', 'support', /\sand FCT_Commander\.RaceID = \$\{RaceID\}(?= and FCT_Commander\.CommandType = \$\{type\})/, () => '', ['loader']),
   swap('a command with no headquarters capacity covers nothing', 'admins', 'Systems: admin.SystemID == null ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius)', 'Systems: admin.SystemID == null || radius < 1 ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius)', ['zero-hq']),
@@ -1348,8 +1332,8 @@ const FAULTS = [
   edit('an explicit no sector reads as unknown', 'support', /(row\.SectorID === null \|\| row\.SectorID === undefined)( \? \[\[row\.SystemID, null\]\])/, (m) => `${m[1]} || row.SectorID === 0${m[2]}`, ['sector-assignment']),
   edit('a sector commander with no Logistics row reads as unknown', 'support', /row\.SectorID > 0 && row\.BonusRow/, () => 'row.SectorID > 0', ['sector-assignment']),
   edit('the sector read drops a system with no recorded sector in its join', 'support', /(from FCT_RaceSysSurvey )left join(?= FCT_Commander)/, (m) => `${m[1]}inner join`, ['sector-assignment']),
-  edit('a rank that cannot be evaluated does not make the command unknown', 'admins', /Unknown: withheld \|\| RANK_UNEVALUABLE/, () => 'Unknown: withheld', ['rank-unknown']),
-  edit('a rank that cannot be evaluated leaves the eligibility to its priority', 'admins', /\{ Eligible: null, Unknown: withheld/, () => '{ Unknown: withheld', ['rank-unknown']),
+  edit('a rank that cannot be evaluated does not make the command unknown', 'admins', /Unknown: RANK_UNEVALUABLE/, () => 'Unknown: null', ['rank-unknown']),
+  edit('a rank that cannot be evaluated leaves the eligibility to its priority', 'admins', /\{ Eligible: null, Unknown: RANK_UNEVALUABLE/, () => '{ Unknown: RANK_UNEVALUABLE', ['rank-unknown']),
   edit('a vacant command is unknown for want of a rank', 'admins', /admin\.Assigned && !Number\.isFinite/, () => '!Number.isFinite', ['rank-unknown']),
   edit('a vacant command above an unevaluable rank is unknown', 'admins', /\.filter\(\(id\) => byId\[id\]\.Assigned\)/, () => '', ['rank-unknown']),
   edit('the commands above an unevaluable rank are not unknown', 'admins', /(current && !reached\.has\(current\.NavalAdminCommandID\); current = )byId\[current\.ParentCommandID\]/, (m) => `${m[1]}null`, ['rank-unknown']),

@@ -33,7 +33,7 @@ const NAMES = ['route-time', 'jump-graph', 'route-plan', 'provenance', 'transpor
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(path.join(renderer, file), 'utf8').replace(/\r\n/g, '\n')]))
 const LABELS_STUB = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
 const RECORDER = 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults, table: true }); export default (fields) => { globalThis.__persistedFields = fields; return { data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) } }'
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 let failures = 0
 let checks = 0

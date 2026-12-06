@@ -8,7 +8,7 @@ import { MASS_DRIVER_TONS, MINERALS, SECONDS_PER_DAY, wholeCapacity } from './mi
 import { KNOWN_SERVICE_COLUMNS, columnsOf, gaps, hasAll, knownServiceJoin, loadBootstrapFreight, loadShuttleTechnology, selectedColumns } from './mine-bootstrap-data'
 import { miningSum, orbitalRateResult, surfaceRateResult } from './mineral-outlook'
 import { routeResult, siteSupply } from './mineral-supply'
-import { capacityTerms, gateMiningRows, loadOrbitalMining, loadSurfaceMining } from './mining-data'
+import { capacityTerms, loadOrbitalMining, loadSurfaceMining } from './mining-data'
 import { combine, failureWords, isAvailable, ofRule, registerRule, unavailable } from './provenance'
 
 export const DAYS_PER_YEAR = 365
@@ -312,8 +312,8 @@ const planColonyHauls = ({ colonies, needs, packets, jumpPoints }) => {
   return { ...plan, left: colonies.filter((colony) => !planned.includes(colony)).map((colony) => colony.PopulationID) }
 }
 
-// Every source the supply reads: { colonies, needs (combined), queuePhases ({ industrial, shipyard }), packets, packetRows, surface, orbital, plan, freighters, shuttleTechnology, problems }. A failed read is null, named in `problems`, and leaves its dependent figures unknown. `blocked` holds commander bonus IDs the save's lookup does not confirm.
-export const loadMspSupply = async (database, { GameID, RaceID, blocked = new Set() }) => {
+// Every source the supply reads: { colonies, needs (combined), queuePhases ({ industrial, shipyard }), packets, packetRows, surface, orbital, plan, freighters, shuttleTechnology, problems }. A failed read is null, named in `problems`, and leaves its dependent figures unknown.
+export const loadMspSupply = async (database, { GameID, RaceID }) => {
   const problems = []
   const attempt = async (source, read) => {
     try {
@@ -348,8 +348,8 @@ export const loadMspSupply = async (database, { GameID, RaceID, blocked = new Se
     queuePhases: needs ? { industrial: needs.industrial, shipyard: needs.shipyard } : null,
     packets,
     packetRows,
-    surface: surface && gateMiningRows(surface, blocked),
-    orbital: orbital && gateMiningRows(orbital, blocked),
+    surface,
+    orbital,
     plan: planned,
     freighters: freight && !freight.gaps.length ? freight.freighters : null,
     shuttleTechnology,

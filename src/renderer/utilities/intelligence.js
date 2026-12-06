@@ -313,17 +313,15 @@ const roundRating = (value) => Math.round(value * 1e6) / 1e6
 // The rating a contact brings (`base`) with what the prisoners add (`added`, 0 or 1): prisoners count only below 1, and the rating is held at 1 then.
 const withPrisoners = (base, added) => (base < 1 ? Math.min(1, roundRating(base + added)) : base)
 
-// The contact ratings an attempt runs at in each situation the game tells apart, as a result of 'intelligence.contactRating' whose value is { rows, working, crewed, unresolved }: `rows` are [{ key, label, base, rating, result }], `rating` being `base` with the prisoners' part added (`prisoners` is a result of `prisonerRating`), and `working` and `crewed` count the ships with a working module and those with a captain too. `base` is the captain's stored Communications bonus, 1 for a captain whose bonus row is not stored and null where a row is stored without a value: such a rating has no figure and its `result` names the value it lacks, the default 1 never standing for one the save leaves unknown. The prisoners count only below a base of 1, so while `prisoners` is unavailable a row of a base below 1 has no rating either: `rating` is null and `result` names what the prisoners' part lacks, while a row of a base of 1 or more keeps its rating and a null `result`. `unresolved` are the reasons a rating has no figure, in order, as [{ key, label, result }]: `prisoners` for the prisoners' count and `bonus` for a stored bonus without a value, which the page draws as the columns of the roll that rest on them. `ships` are the rows of `diplomacyShipsSql`; a ship whose working modules are not saved is left out and named, and one with none left is not a source. `blocked` are the bonus IDs the save's lookup rows do not confirm (utilities/capabilities.js `blockedBonuses`): with the Communications bonus among them the captains' ratings are left out and named.
-export const contactRatings = (ships, prisoners, blocked = new Set()) => {
+// Contact ratings by situation. A captain without a Communications row counts as 1; a stored row with no value leaves that captain's rating unresolved. Prisoners add to ratings below 1. Ships whose working modules are unknown are reported separately.
+export const contactRatings = (ships, prisoners) => {
   const rule = 'intelligence.contactRating'
   const known = isAvailable(prisoners)
   const added = known ? prisoners.value.added : 0
   const unsettled = known ? null : unavailable({ rule, missing: prisoners.inputs.missing, present: prisoners.inputs.present })
   const unsure = ships.filter((ship) => !isNumber(ship.Working))
   const working = ships.filter((ship) => isNumber(ship.Working) && ship.Working > 0)
-  const captained = working.filter((ship) => ship.CaptainID !== null && ship.CaptainID !== undefined)
-  const gated = blocked.has(COMMUNICATIONS) && captained.length > 0
-  const crewed = gated ? [] : captained
+  const crewed = working.filter((ship) => ship.CaptainID !== null && ship.CaptainID !== undefined)
   // The captain's Communications bonus: the value the save holds, 1 when the captain has no row for it at all, and null when a row is stored without a value (the migrated schema permits it), which is unknown and never the default.
   const bonusOf = (ship) => (isNumber(ship.Communications) ? ship.Communications : ship.CommunicationsStored === 1 ? null : 1)
   const bonusOwner = (ship) => (ship.CaptainName ? `captain ${ship.CaptainName}` : `commander ${ship.CaptainID}`)
@@ -346,7 +344,7 @@ export const contactRatings = (ships, prisoners, blocked = new Set()) => {
   const rows = [
     { key: 'none', label: 'The two races detect nothing of each other in a system in common', base: 0 },
     { key: 'bare', label: 'They do, and no ship with a working Diplomacy Module is there', base: 0.5 },
-    ...(working.length > captained.length ? [{ key: 'uncrewed', label: 'A ship with a working Diplomacy Module is there and has no captain', base: 0.5 }] : []),
+    ...(working.length > crewed.length ? [{ key: 'uncrewed', label: 'A ship with a working Diplomacy Module is there and has no captain', base: 0.5 }] : []),
     ...crewed.sort(byBonus).map((ship) => ({ key: `ship:${ship.ShipID}`, label: `${ship.ShipName}, captain ${ship.CaptainName || `of commander ${ship.CaptainID}`}`, base: bonusOf(ship), ship })),
   ].map((row) => {
     if (row.base === null) {
@@ -358,11 +356,10 @@ export const contactRatings = (ships, prisoners, blocked = new Set()) => {
   const missing = [
     ...(known ? [] : prisoners.inputs.missing),
     ...(unsure.length ? [`the working Diplomacy Modules of ${plural(unsure.length, 'ship', 'ships')}`] : []),
-    ...(gated ? [`the save's row for bonus ${COMMUNICATIONS}, Communications`] : []),
     ...(bonusUnknown.length ? [`the stored Communications bonus of ${plural(bonusUnknown.length, 'captain', 'captains')}`] : []),
   ]
 
-  return ofRule({ rule, value: { rows, working: working.length, crewed: captained.length, unresolved }, inputs: { present: ['the ships with a Diplomacy Module'], missing }, assumptions: crewed.some((ship) => !isNumber(ship.Communications) && ship.CommunicationsStored !== 1) ? ['a captain with no stored Communications row has the bonus 1'] : [] })
+  return ofRule({ rule, value: { rows, working: working.length, crewed: crewed.length, unresolved }, inputs: { present: ['the ships with a Diplomacy Module'], missing }, assumptions: crewed.some((ship) => !isNumber(ship.Communications) && ship.CommunicationsStored !== 1) ? ['a captain with no stored Communications row has the bonus 1'] : [] })
 }
 
 // The roll that establishes communication, and the bands below it: a roll above `roll` sets the change to the progress to `factor` times the rating (the lowest band, at -50 or less, to -500).

@@ -6,7 +6,6 @@ import { loadOrbitalCensus } from './orbital-census'
 import { maintenanceClusters, shipFigures } from './maintenance-pools'
 import { rangeFigure, roundToDecimal } from './math'
 import { fleetCommandChain, wholeCapacity } from './minerals'
-import { MINING_BONUS, MINING_WITHHELD } from './mining-data'
 import { UNVERIFIED_SAVE, combine, envelope, getRule, isAvailable, ofRule, registerRule, ruleSupports, unavailable, valueOrNull } from './provenance'
 import { totalOf } from './production'
 
@@ -370,16 +369,13 @@ export const maintenanceSupplyTotals = (locations, modifierOf) => {
 // Fuel a class burns per ship and year at full power: engine power x litres per EP-hour.
 export const fullPowerBurn = (shipClass) => shipClass.EnginePower * shipClass.FuelEfficiency * HOURS_PER_YEAR
 
-// The rows of the page's harvesters query with the commander's Mining bonus left unknown (and `BonusWithheld` set to why) when `blocked` holds the Mining bonus, so no fuel rate rests on a bonus the save does not name as the planners expect.
-export const gateHarvesterRows = (rows, blocked) => (blocked.has(MINING_BONUS) ? rows.map((row) => ({ ...row, MiningBonus: null, BonusWithheld: MINING_WITHHELD })) : rows)
-
 // The naval admin Mining multiplier a harvester earns: its fleet's command up the chain, and for a fleet with no command the race's root command. `admins`: as `loadNavalAdmins` gives them; `ship`: { SystemID, NavalAdminCommandID }.
 const harvesterChain = (admins, ship) => fleetCommandChain(admins, ship.SystemID, ship.NavalAdminCommandID)
 
 // The multiplier, null while the chain is not known (`harvesterAdminGap` says why).
 export const harvesterAdminBonus = (admins, ship) => harvesterChain(admins, ship).bonus
 
-// Why the naval admin chain of a harvester is not known (a rank or a lookup row the save does not settle), as text, null when it is.
+// Why the naval admin chain of a harvester is not known, as text, null when it is.
 export const harvesterAdminGap = (admins, ship) => harvesterChain(admins, ship).unknown
 
 // Reasons a harvester gives no fuel now, in the order the game tests them: no undamaged module, no room in the undamaged tanks (any room at all is filled), not at a gas giant or super-Jovian (found by the fleet's coordinates), no Sorium in the deposit. Null when it harvests.
@@ -423,8 +419,7 @@ const statusFor = (rule, version) => (ruleSupports(rule, version) === true ? get
 
 const assumptionsFor = (rule, version) => (ruleSupports(rule, version) === true ? [] : [UNVERIFIED_SAVE])
 
-// What the commander's Mining bonus and the naval admin chain lack: the commander's bonus left unknown while the save's lookup row for it is not confirmed (`BonusWithheld`), and the chain's reason (`adminGap`).
-const bonusGaps = (ship, adminGap) => [...(Number.isFinite(ship.MiningBonus) ? [] : [ship.BonusWithheld ? `the commander's Mining bonus (${ship.BonusWithheld})` : 'the commander\'s Mining bonus']), ...(adminGap ? [adminGap] : [])]
+const bonusGaps = (ship, adminGap) => [...(Number.isFinite(ship.MiningBonus) ? [] : ['the commander\'s Mining bonus']), ...(adminGap ? [adminGap] : [])]
 
 // The inputs of the unconstrained rate the save does not give.
 const rateMissing = (ship, gaps = []) => [
@@ -539,7 +534,7 @@ const fleetDrainCap = (entries, horizon) => {
   return entries.reduce((sum, { basis }) => sum + basis.room, 0) + Math.min(room, rate)
 }
 
-// A race's harvesters over `horizon` years, one row per ship: the row of the query with `basis` fields, `obtainable` (a result), `obtainableLitres`, `limit`, `depositYears` (how long the body's deposit lasts at the rate of the ships that can fill their tanks now, null when any ship there is unknown) and `ships` and `overDeposit` for bodies shared by several. Ships over one body take from one deposit: the report's `knownLitres` holds each body's total to the deposit, of the ships whose output is known only. `unknown` counts ships whose output is unknown and `gaps` names what they lack (a lookup row, a rank, a crew); `litres` is the total of every ship and is null while any ship's output is unknown, never the lower bound of the known ones. `admins`: as `loadNavalAdmins` gives them; `version`: the formula version (`loadFormulaVersion`).
+// A race's harvesters over `horizon` years, one row per ship: the row of the query with `basis` fields, `obtainable` (a result), `obtainableLitres`, `limit`, `depositYears` (how long the body's deposit lasts at the rate of the ships that can fill their tanks now, null when any ship there is unknown) and `ships` and `overDeposit` for bodies shared by several. Ships over one body take from one deposit: the report's `knownLitres` holds each body's total to the deposit, of the ships whose output is known only. `unknown` counts ships whose output is unknown and `gaps` names what they lack (a Mining bonus, a rank, a crew); `litres` is the total of every ship and is null while any ship's output is unknown, never the lower bound of the known ones. `admins`: as `loadNavalAdmins` gives them; `version`: the formula version (`loadFormulaVersion`).
 // `drains`: the drain of each harvester by ShipID (`harvesterDrains` of utilities/fuel-donors.js), null while it is not read. Each row has `drain` (null when not read or not given), `drained`, and for a drained ship `overFleet` when the drained ships of its fleet together would add more than the fleet's tanks take; their fleet's total is held to that. `drainUnknown` counts the harvesters whose drain is not known: they keep the figure held to their own tanks.
 // `fullRate`: the harvesters' rate over the horizon held only to the deposits (shared per body as above), with no tank held against it: { litres (null while any rate is unknown), knownLitres, unknown }.
 export const harvesterReport = (ships, { admins, horizon, version = null, drains = null }) => {

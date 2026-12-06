@@ -60,7 +60,7 @@ const sourceFiles = (directory) => fs.readdirSync(directory, { withFileTypes: tr
     return sourceFiles(file)
   }
 
-  return /\.(js|vue)$/.test(entry.name) && entry.name !== 'capability-reads.js' ? [file] : []
+  return /\.(js|vue)$/.test(entry.name) ? [file] : []
 })
 
 const SOURCES = () => Object.fromEntries(sourceFiles(rendererDirectory).map((file) => [path.relative(root, file).replace(/\\/g, '/'), fs.readFileSync(file, 'utf8')]))

@@ -12,8 +12,6 @@ import { combine, ofRule, registerRule, unavailable } from './provenance'
 const VERSIONS = ['3.3.x']
 const TERRAFORMER_COMPONENT_TYPE = 33
 const TERRAFORMING_BONUS = 9
-const NONE = new Set()
-
 // The labels of the two lines of the game's Environment tab that estimate a year of the colony's terraforming.
 const AESTUSIUM = 'Add Aestusium for one year'
 const FRIGUSIUM = 'Add Frigusium for one year'
@@ -89,11 +87,11 @@ const selectedColumns = (alias, columns, names) => names.map((name) => (columns.
 
 export const NO_TERRAFORM_SOURCES = Object.freeze({ raceRate: null, speed: null, colonies: Object.freeze({}) })
 
-// What the capacity of the race's colonies is made of, as `{ raceRate, speed, colonies: { [PopulationID]: source } }`: the race's terraforming rate and the game's terraforming speed (a percentage), and for each colony its modifier factors, installation sum and the terraformer ships the game counts at it. A value the save does not hold (a column it lacks, a commander bonus its lookup row does not confirm: `blocked` has the bonus ID) is null, never a default. A colony with neither an installation nor a ship is in the map with 0 installations and no ships. A ship is listed for every colony of the race whose fleet the game counts there (colonization.js `fleetCountsForColony`: the fleet's race, within one unit of the colony's body on both axes, assigned to the colony or to none), and its `unplaced` (the save gives no place for the fleet or the body) and `contested` (the game may give its unassigned fleet to more than one colony) say where the save cannot settle it.
-export const loadTerraformSources = async (database, { GameID, RaceID, blocked = NONE }) => {
+// What the capacity of the race's colonies is made of, as `{ raceRate, speed, colonies: { [PopulationID]: source } }`: the race's terraforming rate and the game's terraforming speed (a percentage), and for each colony its modifier factors, installation sum and the terraformer ships the game counts at it. A value the save does not hold is null, never a default. A colony with neither an installation nor a ship is in the map with 0 installations and no ships. A ship is listed for every colony of the race whose fleet the game counts there (colonization.js `fleetCountsForColony`: the fleet's race, within one unit of the colony's body on both axes, assigned to the colony or to none), and its `unplaced` (the save gives no place for the fleet or the body) and `contested` (the game may give its unassigned fleet to more than one colony) say where the save cannot settle it.
+export const loadTerraformSources = async (database, { GameID, RaceID }) => {
   const [population, body, survey, fleet, ship, shipClass, status, damaged, bonuses, commanders] = await Promise.all(['FCT_Population', 'FCT_SystemBody', 'FCT_RaceSysSurvey', 'FCT_Fleet', 'FCT_Ship', 'FCT_ShipClass', 'DIM_PopPoliticalStatus', 'FCT_DamagedComponent', 'FCT_CommanderBonuses', 'FCT_Commander'].map((table) => columnsOf(database, table)))
   const [[race]] = await database.query(`select FCT_Race.TerraformingRate, FCT_Game.TerraformingSpeed from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
-  const bonusUnknown = blocked.has(TERRAFORMING_BONUS) || !bonuses.has('BonusValue') || !commanders.has('CommandType')
+  const bonusUnknown = !bonuses.has('BonusValue') || !commanders.has('CommandType')
   const bonusTable = bonusUnknown ? 'select null as CommandType, null as CommandID, null as BonusValue, null as Rows, null as Known where 0' : `select FCT_Commander.CommandType, FCT_Commander.CommandID, max(FCT_CommanderBonuses.BonusValue) as BonusValue, count(*) as Rows, count(FCT_CommanderBonuses.BonusValue) as Known from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType in (1, 3, 4) and FCT_CommanderBonuses.BonusID = ${TERRAFORMING_BONUS} group by FCT_Commander.CommandType, FCT_Commander.CommandID`
   const sector = survey.has('SectorID')
   const [colonies, installations, lines] = await Promise.all([

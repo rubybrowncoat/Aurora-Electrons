@@ -338,12 +338,11 @@
               <v-btn-toggle v-model="formationBasis" mandatory dense class="mb-2" aria-label="Template compared with" data-compare="basis">
                 <v-btn v-for="basis in bases" :key="basis.value" :value="basis.value" small :data-compare-basis="basis.value">{{ basis.text }}</v-btn>
               </v-btn-toggle>
-              <div v-if="canObserve" class="d-flex align-center flex-wrap mb-2" data-observe="control">
+              <div v-if="observable" class="d-flex align-center flex-wrap mb-2" data-observe="control">
                 <v-switch :input-value="observeChoice" label="Observe formations" dense hide-details class="mt-0 mr-4" data-observe="switch" @change="setObserve" />
                 <span class="caption text--secondary" data-observe="purpose">{{ observationPurpose }} About {{ observationSize }} as stored for the formations now (an estimate).</span>
                 <div v-if="observeMessage" class="caption error--text" role="alert" data-observe="message">{{ observeMessage }}</div>
               </div>
-              <div v-else-if="observable" class="caption text--secondary mb-2" data-observe="unavailable">Observing the formations is unavailable: the save lacks {{ observationGaps.join(', ') }}.</div>
             </div>
             <v-data-table v-guide-anchor="'survey-progress.formations.table'" :headers="formationHeaders" :items="formationList" item-key="id" show-expand single-expand :expanded.sync="formationExpanded" :sort-by.sync="formationsTable.sortBy" :sort-desc.sync="formationsTable.sortDesc" :items-per-page.sync="formationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No formation matches the roles and the scope chosen" @click:row="toggleRow">
               <template #[`item.name`]="{ item }">
@@ -449,7 +448,6 @@ import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -463,7 +461,7 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { navalAdminChain } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
-import { failureWords, fieldList, fieldWords, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { failureWords, fieldList, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 import { bodyPointsSql, fleetSurveyRate, groundCommandMultipliers, groundSurveyRate, loadGroundCommand, loadSurveyShips, surveyShipSql } from '../utilities/survey'
 import { surveyDays } from '../utilities/survey-eta'
 import { decodeOrderPolicy, loadOrderPolicy } from '../utilities/order-explainer'
@@ -520,7 +518,6 @@ export default {
   name: 'SurveyProgressPage',
   components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SystemMap },
   mixins: [
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -569,11 +566,6 @@ export default {
   computed: {
     ...mapGetters(['config', 'database', 'GameID', 'RaceID', 'StartYear', 'racePrefix', 'campaignId']),
 
-    // The survey rates rest on the Survey bonus (2) of the officers and of the naval admin chain; they are not given while the save's lookup row for it is not confirmed.
-    surveyBlocked() {
-      return this.blockedBonuses.has(2)
-    },
-
     appearance() {
       return activeAppearance()
     },
@@ -616,8 +608,8 @@ export default {
       return Object.values(fleets).map((fleet) => {
         const ships = fleet.ships.slice().sort((a, b) => a.ShipID - b.ShipID)
         const { bonus: admin, unknown: adminGap } = navalAdminChain(navalAdmins, fleet.SystemID, fleet.NavalAdminCommandID)
-        const geo = this.surveyBlocked ? this.withheldRate('survey.geoRate') : fleetSurveyRate(ships, 'geo', { speed, admin, adminGap, version })
-        const grav = this.surveyBlocked ? this.withheldRate('survey.gravRate') : fleetSurveyRate(ships, 'grav', { speed, admin, adminGap, version })
+        const geo = fleetSurveyRate(ships, 'geo', { speed, admin, adminGap, version })
+        const grav = fleetSurveyRate(ships, 'grav', { speed, admin, adminGap, version })
         const orders = this.orders.filter((order) => order.FleetID === fleet.FleetID)
         const decoded = decodeOrderPolicy(this.policy, fleet.FleetID, { queueLength: orders.length })
 
@@ -709,9 +701,9 @@ export default {
       return this.formationModel ? colonyGeoTeams(this.formationModel, this.commanderMultipliers) : null
     },
 
-    // The effective Xenoarchaeology multiplier of each formation that has a commander, as `commanderMultipliers` gives the Survey one, over the commanders' Xenoarchaeology bonus (16); null while the save lacks what the read needs or its lookup row for the bonus is not confirmed, which leaves every rating with a commander unknown.
+    // The effective Xenoarchaeology multiplier of each formation that has a commander, as `commanderMultipliers` gives the Survey one, over the commanders' Xenoarchaeology bonus (16); null while the save lacks what the read needs, which leaves every rating with a commander unknown.
     xenoMultipliers() {
-      return !this.blockedBonuses.has(XENOARCHAEOLOGY_BONUS) && this.xenoCommanders && this.xenoCommanders.supported ? groundCommandMultipliers(this.xenoCommanders.rows) : null
+      return this.xenoCommanders && this.xenoCommanders.supported ? groundCommandMultipliers(this.xenoCommanders.rows) : null
     },
 
     // The xenoarchaeology rating and formations of each colony (`colonyXenoTeams`), the rating the research ledger and the ruin forecast read; null while the save lacks what the formation model reads.
@@ -736,7 +728,7 @@ export default {
         return null
       }
 
-      const rows = forecastRows({ ruins: this.ruinSites && this.ruinSites.supported ? this.ruinSites.rows : null, ledger: this.xenoRows, teams: this.colonyXeno, recovery: this.recoveryElements, blocked: this.blockedBonuses })
+      const rows = forecastRows({ ruins: this.ruinSites && this.ruinSites.supported ? this.ruinSites.rows : null, ledger: this.xenoRows, teams: this.colonyXeno, recovery: this.recoveryElements })
 
       return rows.map((row) => {
         const cells = this.forecastCells(row)
@@ -899,19 +891,6 @@ export default {
       return !!this.campaignId && !!this.branchId && !!this.RaceID && !this.$store.state.RaceNPR
     },
 
-    // The columns of the read for the observation that the save lacks (the capability report's optional input `observationRead`): the page and the recorder go on without the observation, so only the observation is left out.
-    observationGaps() {
-      const report = this.$store.getters['capabilities/report']('/survey-progress')
-      const entry = report && report.degraded.find((degraded) => degraded.key === 'observationRead')
-
-      return entry ? entry.fields.map(fieldWords) : []
-    },
-
-    // The observation can be chosen when it is offered and the save holds what its read takes.
-    canObserve() {
-      return this.observable && this.observationGaps.length === 0
-    },
-
     branchId() {
       const settled = this.$store.getters['history/campaign']
 
@@ -920,7 +899,7 @@ export default {
 
     // Whether the race is observed: a player race of a settled branch with the choice on.
     observing() {
-      return this.canObserve && !!this.observeChoice
+      return this.observable && !!this.observeChoice
     },
 
     // What changes the record the page reads: the choice, the branch, the race, and the recorder having written (its pass is asked for at the switch). Null while the race is not observed.
@@ -1130,10 +1109,6 @@ export default {
     },
   },
   methods: {
-    withheldRate(rule) {
-      return unavailable({ rule, missing: ['commander bonus 2, Survey (the save\'s lookup row is not confirmed)'] })
-    },
-
     applyLink(query) {
       this.selectedSystemId = queryId(query.system)
       this.formationSystem = queryId(query.formations)
@@ -1536,8 +1511,6 @@ export default {
     policy: {
       get: tracked('policy', async function () {
         if (!this.database || !this.GameID || !this.RaceID) { return null }
-        const report = this.$store.getters['capabilities/report']('/survey-progress')
-        if (report?.degraded.some((entry) => entry.key === 'policy')) { return null }
         return Object.freeze(await loadOrderPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
       }),
       default: null,
@@ -1663,9 +1636,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/survey-progress')
-
-        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 2, share: 'Survey', ranks, blocked })
+        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 2, share: 'Survey' })
       }),
       default: {},
     },

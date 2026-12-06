@@ -765,7 +765,7 @@ const PLANT_STUBS = {
   'lodash/partition': 'export default (list, test) => list.reduce((parts, item) => { parts[test(item) ? 0 : 1].push(item); return parts }, [[], []])',
 }
 const PLANT_THEME = 'export const chartTheme = () => ({ categorical: [], ink: "", inkMuted: "", primary: "" }); export const withAlpha = (color) => color; export const patternImage = () => null; export const seriesIdentity = () => null'
-const PLANT_STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null, 'capabilities/result': {}, config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
+const PLANT_STORE = { getters: { config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
 // The page's reads the harvester figures and the fuel balance rest on, and the inputs that are in.
 const PLANT_READS = ['formulaVersion', 'colonies', 'populationProductionModifiers', 'navalAdmins', 'harvesters', 'harvesterFleets']
 const PLANT_LOADED = ['colonies', 'maintenanceShips', 'harvesters', 'burn', 'shipFuel', 'navalAdmins', 'populationProductionModifiers', 'formulaVersion', 'harvesterFleets', 'noOverhauls']

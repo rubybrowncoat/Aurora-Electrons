@@ -1,5 +1,5 @@
 /*
-  Checks the shortlist of sites for a deficit mineral on the Mineral Outlook: the surveyed deposits ranked by how soon a first usable load reaches a chosen colony (src/renderer/utilities/deficit-sites.js, src/renderer/components/minerals/DeficitSites.vue, its mount in src/renderer/pages/mineral-outlook.vue and the optional reads in src/renderer/utilities/capabilities.js).
+  Checks the shortlist of sites for a deficit mineral on the Mineral Outlook: the surveyed deposits ranked by how soon a first usable load reaches a chosen colony (src/renderer/utilities/deficit-sites.js, src/renderer/components/minerals/DeficitSites.vue, its mount in src/renderer/pages/mineral-outlook.vue).
 
   bun scripts/check-deficit-sites.js [--no-mutations] [--no-saves]
 
@@ -7,7 +7,7 @@
 
   The save (the migrated 3.1 fixture of scripts/lib/fixtures.js, read-only; a save that is not there is skipped) gives the real loaders, compared with raw counts of the survey tables, and the ranking of real deposits: its order, its arrival times, the routes compared with an independent search of the explored jump points, and the sites the race already works.
 
-  Each mutation of the utility, the panel, the page or the capability table must fail the checks it names. Exit code 1 when a check fails.
+  Each mutation of the utility, the panel or the page must fail the checks it names. Exit code 1 when a check fails.
 */
 const fs = require('fs')
 const path = require('path')
@@ -23,13 +23,11 @@ const FILES = {
   utility: path.join(root, 'src', 'renderer', 'utilities', 'deficit-sites.js'),
   component: path.join(root, 'src', 'renderer', 'components', 'minerals', 'DeficitSites.vue'),
   page: path.join(root, 'src', 'renderer', 'pages', 'mineral-outlook.vue'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
 }
 const U = 'utility'
 const V = 'component'
 const P = 'page'
-const C = 'capabilities'
-const NAMES = ['deficit-sites', 'mineral-supply', 'mineral-outlook', 'minerals', 'colony-minerals', 'mining-data', 'provenance', 'jump-graph', 'colony-transit', 'production', 'capabilities']
+const NAMES = ['deficit-sites', 'mineral-supply', 'mineral-outlook', 'minerals', 'colony-minerals', 'mining-data', 'provenance', 'jump-graph', 'colony-transit', 'production']
 const SAVES = [fixtureSave()]
 
 const STUBS = {
@@ -706,7 +704,7 @@ const pure = (ctx) => {
 const page = (ctx) => {
   const w = world(ctx.m)
   const { ds, provenance, value, HOME } = w
-  const { pageText, pageOptions, pageReal, m } = ctx
+  const { pageText, pageOptions, pageReal } = ctx
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const mountTag = (pageText.match(/<deficit-sites\b[^>]*>/) || [''])[0]
@@ -796,11 +794,6 @@ const page = (ctx) => {
     const some = mount({ focusRow: { runway: 4.5, results: { runway: 'result' } } })
 
     return none.focusRunway === null && same(some.focusRunway, { years: 4.5, result: 'result' }) === true ? true : short([none.focusRunway, some.focusRunway])
-  })
-  add('page: the surveyed deposits and the routes for new sites are optional inputs of the Mineral Outlook: the page goes on without them', () => {
-    const optional = (key) => m.capabilities.isOptional('/mineral-outlook', key)
-
-    return optional('siteDeposits') && optional('deploymentSources') && !optional('surfaceMining') && !m.capabilities.isOptional('/habitability', 'siteDeposits') ? true : 'the optional reads changed'
   })
 
   return statements
@@ -1095,7 +1088,6 @@ const MUTATIONS = [
   { name: 'the forecasts waiting for the sites panel\'s reads', file: P, find: 'return allLoaded(this.loadErrors, CORE_INPUTS)', replace: 'return allLoaded(this.loadErrors, Object.keys(INPUT_LABELS))', fails: ['page'] },
   { name: 'a failure of the sites panel\'s reads counted with the forecasts\'', file: P, find: 'return CORE_INPUTS.filter((key) => this.loadErrors[key])', replace: 'return Object.keys(INPUT_LABELS).filter((key) => this.loadErrors[key])', fails: ['page'] },
   { name: 'the sites panel\'s reads in flight not shown as loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, OPTIONAL_INPUTS)', replace: 'loading: false', fails: ['page'] },
-  { name: 'the sources a required input of the page', file: C, find: 'key === \'siteDeposits\' || key === \'deploymentSources\'', replace: 'key === \'siteDeposits\'', fails: ['page'] },
   { name: 'the sites table drawn whole, with no pages', file: V, find: ':items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense', replace: 'dense disable-pagination hide-default-footer', fails: ['panel-template'] },
   { name: 'a page of every site offered', file: V, find: 'const PAGE_SIZES = [15, 30, 60]', replace: 'const PAGE_SIZES = [15, 30, 60, -1]', fails: ['panel-template'] },
 ]
@@ -1120,7 +1112,7 @@ const sourcesOf = (mutant) => {
 
 const contextOf = async (sources) => {
   const changed = (name) => sources[name] !== TEXTS[name]()
-  const utilitySources = { ...(changed(U) ? { 'utilities/deficit-sites': sources[U] } : {}), ...(changed(C) ? { 'utilities/capabilities': sources[C] } : {}) }
+  const utilitySources = changed(U) ? { 'utilities/deficit-sites': sources[U] } : {}
   const modules = { 'components/charts/theme': THEME_STUB, 'mixins/production-modifiers': MIXIN_STUB }
   const options = await loadPage('components/minerals/DeficitSites', { stubs: STUBS, sources: { 'components/minerals/DeficitSites': sources[V], ...utilitySources } })
   // Keep the page and the utilities it imports in one graph: the NO_* defaults are objects, not cross-session singletons.
@@ -1129,7 +1121,7 @@ const contextOf = async (sources) => {
   const pageOptions = pageModules['pages/mineral-outlook'].default
   const pageReal = await loadPage('pages/mineral-outlook', { stubs: STUBS, modules: { ...modules, 'mixins/load-state': null }, sources: { 'pages/mineral-outlook': sources[P], ...utilitySources } })
 
-  return { m: { ds: loaded['deficit-sites'], ms: loaded['mineral-supply'], outlook: loaded['mineral-outlook'], minerals: loaded.minerals, colony: loaded['colony-minerals'], mining: loaded['mining-data'], provenance: loaded.provenance, graph: loaded['jump-graph'], capabilities: loaded.capabilities }, options, pageOptions, pageReal, componentText: sources[V], pageText: sources[P] }
+  return { m: { ds: loaded['deficit-sites'], ms: loaded['mineral-supply'], outlook: loaded['mineral-outlook'], minerals: loaded.minerals, colony: loaded['colony-minerals'], mining: loaded['mining-data'], provenance: loaded.provenance, graph: loaded['jump-graph'] }, options, pageOptions, pageReal, componentText: sources[V], pageText: sources[P] }
 }
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))

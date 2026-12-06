@@ -117,8 +117,8 @@ export const NO_BOOTSTRAP_SOURCES = Object.freeze({ types: [], colonies: [], pro
 // The reads a route rests on, by source: what a failed read of the source leaves unknown.
 const SOURCE_NAMES = { types: 'the mine types', colonies: 'the colonies\' places and stock', projects: 'the running projects', freight: 'the freighter and troop ship classes', ground: 'the ground formations', jumps: 'the charted jump points', handling: 'the cargo shuttle technology' }
 
-// Everything the comparison reads, in one pass: { types, colonies, projects, freighters, troops, ground, jumpPoints, shuttleTechnology, problems }. `blocked` is the set of commander bonus IDs the save's lookup does not confirm. Each source is read on its own: a read that fails (a save of another shape, a read that timed out) leaves its own part empty and is named in `problems` ([{ source, retry, text }]) while the other sources stay, so a route that does not rest on it still stands. `retry` marks a read that failed, which a later read may make, as against a column the save lacks.
-export const loadBootstrapSources = async (database, { GameID, RaceID, blocked = new Set() }) => {
+// Everything the comparison reads, in one pass: { types, colonies, projects, freighters, troops, ground, jumpPoints, shuttleTechnology, problems }. Each source is read on its own: a read that fails (a save of another shape, a read that timed out) leaves its own part empty and is named in `problems` ([{ source, retry, text }]) while the other sources stay, so a route that does not rest on it still stands. `retry` marks a read that failed, which a later read may make, as against a column the save lacks.
+export const loadBootstrapSources = async (database, { GameID, RaceID }) => {
   const problems = []
   const attempt = async (source, read, fallback) => {
     try {
@@ -134,7 +134,7 @@ export const loadBootstrapSources = async (database, { GameID, RaceID, blocked =
     attempt('colonies', () => loadBootstrapColonies(database, { GameID, RaceID }), []),
     attempt('projects', () => loadBootstrapProjects(database, { GameID, RaceID }), []),
     attempt('freight', () => loadBootstrapFreight(database, { GameID, RaceID }), { freighters: [], troops: null, gaps: [] }),
-    attempt('ground', () => loadConstructionFormations(database, { GameID, RaceID, blocked }), { gaps: [SOURCE_NAMES.ground], formations: [] }),
+    attempt('ground', () => loadConstructionFormations(database, { GameID, RaceID }), { gaps: [SOURCE_NAMES.ground], formations: [] }),
     attempt('jumps', () => loadJumpPoints(database, { GameID, RaceID }), []),
     attempt('handling', () => loadShuttleTechnology(database, { RaceID }), null),
   ])

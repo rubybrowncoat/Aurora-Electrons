@@ -79,7 +79,7 @@
       </template>
 
       <div class="custom-page__mounts" aria-hidden="true" data-custom-mounts>
-        <hosted-page v-for="mount in liveMounts" :key="mount.id" :host="hosts[mount.id]" :component="componentOf(mount.page)" />
+        <hosted-page v-for="mount in mounts" :key="mount.id" :host="hosts[mount.id]" :component="componentOf(mount.page)" />
       </div>
     </v-container>
 
@@ -189,8 +189,6 @@ export default {
     customPage () { return this.$store.getters['sections/customPage'](this.pageId) },
     categories () { return categoryChoicesOf(this.$store.state.sections.custom) },
     mounts () { return mountsOf(this.customPage) },
-    // The mounts whose page the save can be read for: a page the capability check finds unsupported is not mounted, and its sections say so.
-    liveMounts () { return this.mounts.filter((mount) => !this.unsupported(mount.route)) },
     cells () { return cellsOf(this.customPage) },
     // The containers in their order, each named by its place among them.
     containers () { return this.customPage.entries.filter((entry) => entry.kind === 'container').map((entry, index) => ({ id: entry.id, title: `Container ${index + 1}` })) },
@@ -228,7 +226,7 @@ export default {
       return this.cells.map((cell) => (cell.kind === 'container' ? { key: cell.key, share: this.wide ? SHARE[cell.width] : 1, rootClass: '', draw: (h) => this.drawContainer(h, cell) } : this.layoutCellOf(cell, this.wide ? SHARE[cell.width] : 1)))
     },
     // The host of each live mount by its id: made once per mount, and kept while the mount stays.
-    hosts () { return Object.fromEntries(this.liveMounts.map((mount) => [mount.id, this.hostOf(mount)])) },
+    hosts () { return Object.fromEntries(this.mounts.map((mount) => [mount.id, this.hostOf(mount)])) },
     linkStep () { return { path: this.$route.fullPath, label: this.customPage ? this.customPage.name : null } },
   },
   watch: {
@@ -240,11 +238,6 @@ export default {
     this.routeUsers = {}
   },
   methods: {
-    unsupported (route) {
-      const report = this.$store.getters['capabilities/report'](route)
-
-      return Boolean(report) && report.status === 'unsupported'
-    },
     componentOf (name) { return factoryOf(name) },
     hostOf (mount) {
       if (!this.hostCache.has(mount.id)) {
@@ -295,7 +288,7 @@ export default {
     },
     // Whether any page the custom page draws from is still being made or reading (scripts/page-loading.js asks it).
     hostsLoading () {
-      return this.liveMounts.some((mount) => this.hostLoading(this.hosts[mount.id]))
+      return this.mounts.some((mount) => this.hostLoading(this.hosts[mount.id]))
     },
     // The tile lists of the rows a mount's page draws in its own template, not those of a component inside it.
     tileRowsOf (host) {
@@ -314,7 +307,7 @@ export default {
 
       return this.editing ? [h('v-card', { staticClass: 'custom-page__note', props: { outlined: true }, attrs: { 'data-custom-strip': strip.id, 'data-custom-cell-state': 'empty' } }, [h('div', { staticClass: 'text--secondary' }, [h(UiProse, { props: { text: 'The strip holds no tile yet. Add tiles under [[ui:Edit the page]] with [[ui:Edit the tiles]].' } })])])] : []
     },
-    // A tile of a strip: the tile object its page's own row holds, its label linking to the page under the view the tile is drawn in; else the stored title with why no figure is shown: removed from the page, the page cannot read the save, reading, or not drawn for the race and save open.
+    // A tile of a strip: the tile object its page's own row holds, its label linking to the page under the view the tile is drawn in; else the stored title with why no figure is shown.
     stripTileOf (tile) {
       const pageTitle = pageTitleOf(tile.page)
       const to = { path: routeOfPage(tile.page), query: { ...tile.pins } }
@@ -322,9 +315,7 @@ export default {
 
       if (!tile.mount) return stand('removed', '—', `No longer a tile of [[ui:${pageTitle}]]. Remove it under [[ui:Edit the page]].`)
 
-      const host = this.hosts[tile.mount] || null
-
-      if (!host) return stand('unsupported', '—', `[[ui:${pageTitle}]] cannot read this save.`)
+      const host = this.hosts[tile.mount]
 
       const live = liveTileOf(this.tileRowsOf(host), tile.entry)
 
@@ -352,7 +343,6 @@ export default {
       const note = (state, text) => h('v-card', { staticClass: 'custom-page__note', props: { outlined: true }, attrs: { 'data-custom-cell-state': state, 'data-custom-title': cell.title } }, [h('div', { staticClass: 'custom-page__note-title' }, cell.title), h('div', { staticClass: 'text--secondary' }, [h(UiProse, { props: { text } })])])
 
       if (!cell.mount) return [note('removed', `${cell.title} is no longer a section of [[ui:${pageTitle}]]. Remove it under [[ui:Edit the page]].`)]
-      if (!host) return [...source, note('unsupported', `[[ui:${pageTitle}]] cannot read this save, so the section is not drawn.`)]
       if (this.hostLoading(host)) return [...source, note('loading', 'Reading…')]
 
       return [...source, note('absent', `[[ui:${pageTitle}]] does not draw this section for the race and save open.`)]

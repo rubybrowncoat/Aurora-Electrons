@@ -40,7 +40,7 @@ const STUBS = {
   romanum: 'export default { toNumeral: String }',
   'lodash/partition': 'export default (list, test) => list.reduce((parts, item) => { parts[test(item) ? 0 : 1].push(item); return parts }, [[], []])',
 }
-const STORE = { $store: { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/result': { gates: { bonuses: {}, components: {} }, reports: {} }, 'capabilities/report': () => null, config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: async () => {} } }
+const STORE = { $store: { getters: { config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: async () => {} } }
 
 // The fixture's colonies the installations are planted at, the naval admin command on the first of them and the installation types of each family: the game's own (Terraforming Installation 6, Automated Terraformer 64, Naval Headquarters 44, Construction Factory 5, Ordnance Factory 34, Light Naval Factory 35, Conventional Industry 38, Spaceport 33, Refuelling Station 43, Ordnance Transfer Station 45, Cargo Shuttle Station 46, Starport 65) and, where the game has only two types of a category, a third planted as a copy of the first.
 const COLONY = { naval: 48979, terraform: 48980, construction: 48981, ordnance: 48982, fighter: 48983, refuel: 48984, transfer: 48985, shuttle: 48986 }

@@ -56,7 +56,7 @@ const PAGE_MODULES = {
   'components/research/status-style': 'export const statusStyle = () => ({})',
   'mixins/load-state': 'export default () => ({})',
 }
-const STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/result': { gates: { bonuses: {}, components: {} }, reports: {} }, 'capabilities/report': () => null, config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: async () => {} }
+const STORE = { getters: { config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: async () => {} }
 
 const memo = (make) => {
   let made = null

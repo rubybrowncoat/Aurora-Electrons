@@ -136,9 +136,7 @@ const LABELS = {
   OriginalAcc: 'original accessibility',
 }
 
-const BONUS_FIELDS = ['GovernorBonus', 'SectorBonus', 'CommanderBonus']
-
-const labelled = (fields, row) => fields.filter((field) => !finite(row[field])).map((field) => `${LABELS[field] || field}${row.BonusWithheld && BONUS_FIELDS.includes(field) ? ` (${row.BonusWithheld})` : ''}`)
+const labelled = (fields, row) => fields.filter((field) => !finite(row[field])).map((field) => LABELS[field] || field)
 
 const SURFACE_FIELDS = ['ManualMineCount', 'AutomatedMineCount', 'CivilianMineCount', 'MineProduction', 'Accessibility', 'GovernorBonus', 'SectorBonus', 'Efficiency', 'StabilityModifier', 'RadiationModifier', 'PoliticalModifier']
 

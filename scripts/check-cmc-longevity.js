@@ -63,7 +63,7 @@ const PLANNER_STUBS = {
   'dayjs/plugin/utc.js': 'export default {}',
   romanum: 'export default { toNumeral: String }',
 }
-const STORE = { getters: { config: { get: () => 'Tick' }, 'capabilities/result': {}, 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => ({ groups: { navalRank: true } }) }, state: {} }
+const STORE = { getters: { config: { get: () => 'Tick' } }, state: {} }
 
 let failures = 0
 let checks = 0

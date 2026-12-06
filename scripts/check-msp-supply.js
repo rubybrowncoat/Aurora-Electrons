@@ -49,7 +49,7 @@ const STUBS = {
 }
 const THEME_STUB = 'export const chartTheme = () => ({ categorical: [], ink: "", inkMuted: "", primary: "" }); export const withAlpha = (color) => color; export const patternImage = () => null; export const seriesIdentity = () => null'
 const STORE = { getters: { config: { get: () => 'Tick' } }, state: {} }
-const PAGE_STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null }, state: { RaceNPR: false }, dispatch: async () => {} }
+const PAGE_STORE = { getters: {}, state: { RaceNPR: false }, dispatch: async () => {} }
 
 let failures = 0
 let checks = 0
@@ -1248,16 +1248,16 @@ const page = (ctx) => {
 
     return empty === null && noGame === null && noRace === null ? true : short([empty, noGame, noRace])
   })
-  add('page: the read takes the database, the game, the race and the withheld bonuses before its first await, so that a race switch reloads it', async () => {
+  add('page: the read takes the database, the game and the race before its first await, so that a race switch reloads it', async () => {
     const log = []
     const failing = { query: async () => { throw new Error('boom') } }
-    const fake = new Proxy({ loadErrors: {}, $set: (target, key, next) => { target[key] = next }, inputSettled: () => {} }, { get: (target, key) => { log.push(String(key)); return key === 'database' ? failing : key === 'GameID' ? GAME : key === 'RaceID' ? RACE : key === 'blockedBonuses' ? new Set() : target[key] }, set: (target, key, next) => { target[key] = next; return true } })
+    const fake = new Proxy({ loadErrors: {}, $set: (target, key, next) => { target[key] = next }, inputSettled: () => {} }, { get: (target, key) => { log.push(String(key)); return key === 'database' ? failing : key === 'GameID' ? GAME : key === 'RaceID' ? RACE : target[key] }, set: (target, key, next) => { target[key] = next; return true } })
     const pending = pageOptions.asyncComputed[OWN].get.call(fake)
     const seen = [...log]
 
     await pending.catch(() => {})
 
-    const missing = ['database', 'GameID', 'RaceID', 'blockedBonuses'].filter((key) => !seen.includes(key))
+    const missing = ['database', 'GameID', 'RaceID'].filter((key) => !seen.includes(key))
 
     return missing.length === 0 ? true : `read only after the first await: ${missing.join(', ')}`
   })
@@ -1504,7 +1504,6 @@ const MUTATIONS = [
   { name: 'the panel never loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, keys)', replace: 'loading: false', fails: ['optional'] },
   { name: 'the rows shown while the read is failed or in flight', file: P, find: 'if (!this.mspSupply || this.mspSupplyState.loading || this.mspSupplyState.failed) {', replace: 'if (!this.mspSupply) {', fails: ['optional'] },
   { name: 'the label of the read under another key than its read', file: P, find: '\n  mspSupply:', replace: '\n  mspSupplies:', fails: ['page'] },
-  { name: 'the bonuses read after the first await', file: P, find: 'const blocked = this.blockedBonuses\n\n        if (!database || !GameID || !RaceID) {', replace: 'const blocked = await Promise.resolve().then(() => this.blockedBonuses)\n\n        if (!database || !GameID || !RaceID) {', fails: ['page'] },
   { name: 'the mark of the stock-only figure removed', file: V, at: /<provenance-mark\s+:result\s*=\s*"item\.stockOnly\.result"\s*\/>/, to: () => '', fails: ['marks'] },
   { name: 'a packet in another system than its destination held back', file: U, find: '} else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', replace: '} else if (packet.SysID !== packet.DestSystemID) {\n    return { days: null, why: \'other system\' }\n  } else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', fails: ['unknown'] },
   { name: 'the drivers counted as the fractional installations', file: U, find: 'Drivers: driven ? wholeCapacity(row.Drivers ?? 0, row.DriverTerms) : null', replace: 'Drivers: driven ? row.Drivers ?? 0 : null', fails: ['export'] },

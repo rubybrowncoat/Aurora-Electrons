@@ -355,7 +355,6 @@ import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import TugPackages from '../components/page/TugPackages.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import avoidRoutes from '../mixins/avoid-routes'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
@@ -473,7 +472,6 @@ export default {
   mixins: [
     classLabels,
     avoidRoutes,
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -1834,15 +1832,12 @@ export default {
     handlingSupport: {
       get: tracked('handlingSupport', async function () {
         const { database, GameID, RaceID } = this
-        const gates = this.capabilityGates('/information')
 
         if (!database || !GameID || !RaceID) {
           return null
         }
 
-        const { ranks, blocked } = await gates
-
-        return await loadHandlingSupport(database, { GameID, RaceID, ranks, blocked })
+        return await loadHandlingSupport(database, { GameID, RaceID })
       }),
       default: null,
     },

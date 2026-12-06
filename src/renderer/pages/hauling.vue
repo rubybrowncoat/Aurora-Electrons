@@ -245,7 +245,6 @@ import StandingFleets from '../components/hauling/StandingFleets.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
 import avoidRoutes from '../mixins/avoid-routes'
-import capabilityGates from '../mixins/capability-gates'
 import guideTopics from '../mixins/guide-topics'
 import handlingSupport from '../mixins/handling-support'
 import loadState from '../mixins/load-state'
@@ -349,7 +348,6 @@ export default {
   mixins: [
     classLabels,
     avoidRoutes,
-    capabilityGates,
     guideTopics,
     handlingSupport,
     routeDesires,
@@ -1042,15 +1040,12 @@ export default {
     handlingSupport: {
       get: tracked('handlingSupport', async function () {
         const { database, GameID, RaceID } = this
-        const gates = this.capabilityGates('/hauling')
 
         if (!database || !GameID || !RaceID) {
           return null
         }
 
-        const { ranks, blocked } = await gates
-
-        return await loadHandlingSupport(database, { GameID, RaceID, ranks, blocked })
+        return await loadHandlingSupport(database, { GameID, RaceID })
       }),
       default: null,
     },

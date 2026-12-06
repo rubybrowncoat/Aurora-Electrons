@@ -61,7 +61,7 @@ const worldOf = async (moduleText = textOf(MODULE)) => ({
 })
 
 const pageOf = async (world, database) => {
-  const page = instantiate(world.pageOptions, { $store: { getters: { StartYear: 2000, historyRecorded: true, config: { get: (_key, fallback) => fallback }, 'capabilities/blockedBonuses': new Set() }, state: { history: { revision: 0 } }, dispatch: () => Promise.resolve() }, database: loaderOf(database), GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId, data: { selectedId: null } })
+  const page = instantiate(world.pageOptions, { $store: { getters: { StartYear: 2000, historyRecorded: true, config: { get: (_key, fallback) => fallback } }, state: { history: { revision: 0 } }, dispatch: () => Promise.resolve() }, database: loaderOf(database), GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId, data: { selectedId: null } })
 
   for (const name of ['lostColonies', 'populations']) {
     await page.runAsync(name)

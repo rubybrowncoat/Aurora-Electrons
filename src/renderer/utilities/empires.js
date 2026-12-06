@@ -19,7 +19,7 @@ left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.GameID = FCT_Race.GameID and FC
 where (FCT_Race.NPR = 0 or :spyNPR = 1)
 order by FCT_Game.GameID, FCT_Race.NPR, FCT_Race.RaceID`
 
-// What the save holds of one game and one race, apart from the list above, which leaves out a game with no race to show and (without `spyNPR`) the NPRs: { game: { GameID, StartYear, GameTime, CivilianShippingLinesActive } | null, race: { RaceID, NPR, SpecialNPRID } | null }. `null` means the save has no such row, which is a different thing from the list not showing it. The shipping lines switch is true, false or null (utilities/game-options.js). Read from the copy it is given, past the query cache, so it is the save's answer now. It reads only columns the list reads (the empire list's capability entry stands for both).
+// Read the selected game and race from this copy past the query cache. A null game or race means its row is absent, not just hidden from the list above. The shipping lines switch is true, false or null (utilities/game-options.js).
 export const loadSelection = async (database, GameID, RaceID) => {
   const [[games], shippingLines] = await Promise.all([database.query('select GameID, StartYear, GameTime from FCT_Game where GameID = :GameID', { replacements: { GameID }, raw: true }), loadGameOption(database, { GameID }, SHIPPING_LINES)])
   const [races] = RaceID === null ? [[]] : await database.query('select RaceID, NPR, SpecialNPRID from FCT_Race where GameID = :GameID and RaceID = :RaceID', { replacements: { GameID, RaceID }, raw: true })

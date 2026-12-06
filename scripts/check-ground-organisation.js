@@ -12,7 +12,6 @@
   - `fixture`: every formation of every race of two saves (the interim 3.1 save, 5,337 formations of race 784, and the played 3.2 save, 1,236 formations of eleven races) agrees with the independent working, the stored symbol text is empty in all of them, and the template settings are the ones the saves hold.
   - `planted`: game-shaped template rows on copies of the interim save (every column the game's template loader reads is stored; the settings take values of the game's enumerations): a template that sets its symbol, echelon and naming, the seven naming themes of the 3.1 line with their name counts, a theme the catalogue lacks, required ranks of 0, of a naval rank, of a naval rank whose priority no ground rank holds and of another race's, and a save without a column the rules start from, which keeps the rest of the model and reads the organisation as unknown naming the field.
   - `rows`: Survey Progress's rows carry the organisation of each formation.
-  - `capability`: the registry no longer declares the template and symbol columns as read later by another item, the reports that read the formations name them, and a save without one of them degrades those reports and does not withhold the pages.
   - `text`: the expanded row of the formations table draws the organisation lines.
 
   A planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -43,10 +42,9 @@ const FILES = {
   groundOrganisation: path.join(root, 'src', 'renderer', 'utilities', 'ground-organisation.js'),
   groundFormations: path.join(root, 'src', 'renderer', 'utilities', 'ground-formations.js'),
   remoteFormations: path.join(root, 'src', 'renderer', 'utilities', 'remote-formations.js'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   surveyPage: path.join(root, 'src', 'renderer', 'pages', 'survey-progress.vue'),
 }
-const MODULES = { groundOrganisation: 'ground-organisation', groundFormations: 'ground-formations', remoteFormations: 'remote-formations', capabilities: 'capabilities' }
+const MODULES = { groundOrganisation: 'ground-organisation', groundFormations: 'ground-formations', remoteFormations: 'remote-formations' }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The packages the utilities import, as the least the checks need of them.
@@ -896,45 +894,6 @@ check('rows', 'Survey Progress\'s formation rows carry the organisation of each 
   rows.forEach((row) => assert.equal(row.organisation, loaded.byId.get(row.id).organisation, `formation ${row.id}: the row carries the organisation of the node`))
 })
 
-check('capability', 'the registry no longer declares the symbol and template columns as read later, the reports that read the formations name each column, and a save without one degrades those reports by their formation inputs and withholds no page', async (w) => {
-  const { capabilities: k } = await w.modules()
-  const declared = k.DECLARED.filter((entry) => ['FCT_GroundUnitFormation', 'FCT_GroundUnitFormationTemplate'].includes(entry.table))
-
-  assert.deepEqual(declared.map((entry) => `${entry.table} ${entry.columns.join()}`), [], 'the pages read the columns, so the registry does not declare them')
-
-  const wanted = { FCT_GroundUnitFormation: ['RequiredRank', 'FormationSymbol'], FCT_GroundUnitFormationTemplate: ['NameThemeID', 'RandomFormationNameFromTheme', 'SymbolType', 'EchelonLevel'], FCT_GroundUnitClass: ['BaseType', 'HQCapacity'], DIM_GroundComponentType: ['LogisticsPoints', 'BombardmentWeapon', 'AAWeapon', 'Construction', 'Decontamination'], FCT_Ranks: ['RankID', 'Priority', 'RankType'], DIM_NamingThemeTypes: ['ThemeID', 'Description'], DIM_NamingTheme: ['NameThemeID'] }
-
-  for (const [route, key] of [['/map', 'groundFormations'], ['/survey-progress', 'formations'], ['/commanders', 'groundTree']]) {
-    const input = k.INPUTS[route].find((one) => one.key === key)
-
-    assert.ok(input && input.optional === true, `${route} ${key}: an input the page goes on without`)
-
-    Object.entries(wanted).forEach(([table, columns]) => {
-      columns.forEach((column) => assert.ok(input.reads[table] && input.reads[table].includes(column), `${route} ${key}: reads ${table}.${column}`))
-    })
-  }
-
-  if (!present('migrated')) {
-    return
-  }
-
-  const whole = await k.preflight(loaderOf(copyOf('migrated')))
-
-  for (const route of ['/map', '/survey-progress', '/commanders']) {
-    assert.equal(whole.reports[route].status, 'supported', `${route}: whole on the interim save`)
-  }
-
-  const lacking = await k.preflight(loaderOf(planted('noSymbolType')))
-
-  for (const route of ['/map', '/survey-progress', '/commanders']) {
-    const report = lacking.reports[route]
-
-    assert.equal(report.status, 'degraded', `${route}: a save without the symbol type degrades the report and withholds no page, not ${report.status}`)
-    assert.deepEqual(report.missing, [], `${route}: nothing the page cannot do without`)
-    assert.ok(report.degraded.some((entry) => entry.fields.includes('FCT_GroundUnitFormationTemplate.SymbolType')), `${route}: the report names the column`)
-  }
-})
-
 // The text of the page's template from the element of the organisation lines to the cell that ends it, empty where the template has none.
 const organisationBlock = (text) => {
   const from = text.indexOf('<div v-if="item.organisation"')
@@ -1030,8 +989,6 @@ const FAULTS = [
   { name: 'a template carries no settings', target: 'groundFormations', from: 'settings: settingsOf(row, themes, counts) }', to: 'settings: null }', fails: ['fixture', 'planted'] },
   { name: 'the name counts of the themes are not passed on', target: 'groundFormations', from: 'counts: themeNameRows ? new Map(themeNameRows.map((row) => [row.NameThemeID, row.Names])) : null', to: 'counts: null', fails: ['planted'] },
   { name: 'the rows leave the organisation out', target: 'remoteFormations', from: 'mass: node.mass.value, organisation: node.organisation }', to: 'mass: node.mass.value }', fails: ['rows'] },
-  { name: 'the registry declares the symbol column as read later again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-05\', table: \'FCT_GroundUnitFormation\', columns: Object.freeze([\'FormationSymbol\']) }),', fails: ['capability'] },
-  { name: 'Survey Progress cannot do without the formations', target: 'capabilities', from: '[\'formations\', \'groundCommanders\', \'ruinSites\'', to: '[\'groundCommanders\', \'ruinSites\'', fails: ['capability'] },
   { name: 'the expanded row draws no organisation', target: 'surveyPage', from: '<div v-if="item.organisation" class="caption mt-2" data-organisation', to: '<div v-if="false" class="caption mt-2" data-organisation', fails: ['text'] },
   { name: 'the organisation lines are keyed by their text', target: 'surveyPage', from: ':data-organisation-line="line.key"', to: ':data-organisation-line="line.text"', fails: ['text'] },
   { name: 'the expanded row loops over no lines', target: 'surveyPage', from: 'v-for="line in organisationOf(item.organisation)"', to: 'v-for="line in []"', fails: ['text'] },

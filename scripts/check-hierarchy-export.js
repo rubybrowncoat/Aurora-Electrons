@@ -1058,14 +1058,14 @@ const OPTIONAL_KEYS = ['navalTree', 'groundTree']
 const EMPTY_READS = { commanders: [], bonusTypes: [], traits: [], colonies: [], ships: [], lightShips: [], projects: [], former: [], formerHistory: {}, held: [], unsettled: 0, navalTree: null, groundTree: null, noResearch: { read: false, value: null } }
 
 const STORE = {
-  getters: { config: { get: (_name, fallback) => fallback }, database: null, GameID: GAME, RaceID: RACE, StartYear: 2000, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() },
+  getters: { config: { get: (_name, fallback) => fallback }, database: null, GameID: GAME, RaceID: RACE, StartYear: 2000 },
   state: { freshness: { inputs: {} }, empires: { games: GAMES } },
   dispatch: async () => {},
   commit: () => {},
 }
 
 // The kinds the page reads each getter of the store as: a store that hands over another kind is the harness's mistake, not a failure of the page that reads it. The database is handed over as it is, its failures being data the page has to handle.
-const STORE_SHAPE = { config: ['object'], database: ['object', 'null'], GameID: ['number'], RaceID: ['number'], StartYear: ['number'], 'capabilities/report': ['function'], 'capabilities/blockedBonuses': ['object'] }
+const STORE_SHAPE = { config: ['object'], database: ['object', 'null'], GameID: ['number'], RaceID: ['number'], StartYear: ['number'] }
 const pageStore = harnessStore(STORE, STORE_SHAPE, { raw: ['database'] })
 
 // The persisted view is the harness's (a stand-in for the app's store): what its methods throw while the page calls them is not the page's failure.
@@ -2179,7 +2179,7 @@ const groundSave = async (mods, database, GameID, RaceID) => {
 // The roster of the game and race through the page's own read, filtered the way the page filters it, against the people worked out from SQL written here: each distinct post, rank and age bound, alone and together. Commanders whose age sits on a rounding tie are left out of the comparison and counted.
 const rosterSave = async (database, GameID, RaceID) => {
   const options = await loadPage(PAGE, { stubs: STUBS })
-  const vm = instantiate(options, { boundary, nested: true, $store: harnessStore({ getters: { 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: { freshness: { inputs: {} } }, dispatch: async () => {} }, STORE_SHAPE), database, GameID, RaceID })
+  const vm = instantiate(options, { boundary, nested: true, $store: pageStore, database, GameID, RaceID })
 
   await vm.runAsync('commanders')
 
@@ -2417,19 +2417,19 @@ const creditControls = async () => {
   check('control: a HarnessError that a check throws is not a result, and stops the run', (await stopped(() => run([['harness', () => { throw new HarnessError('the harness is not whole') }]]))) instanceof HarnessError)
 
   // What the harness hands the page (its store, a callback, a method of the persisted view) and what it does wrong is the harness's: it stops the run, where the same failure inside the page is a failure of the page. Each is paired with the whole piece.
-  const readsGroups = (store) => {
-    const options = subjectPage({ data: () => ({}), computed: { groups() { const report = this.$store.getters['capabilities/report']('/commanders'); return report ? report.groups : null } } })
-    const vm = new (constructorOf({ ...options, beforeCreate() { this.$store = harnessStore(store, STORE_SHAPE) }, render: (h) => h('div') }))()
+  const readGetter = (store) => {
+    const options = subjectPage({ data: () => ({}), computed: { result() { return this.$store.getters.checkedValue() } } })
+    const vm = new (constructorOf({ ...options, beforeCreate() { this.$store = harnessStore(store, { checkedValue: ['function'] }) }, render: (h) => h('div') }))()
 
-    return vm.groups
+    return vm.result
   }
-  const whole = (over = {}) => ({ getters: { ...STORE.getters, ...over }, state: {}, dispatch: async () => {} })
-  const brokenReport = await stopped(() => run([['report', () => readsGroups(whole({ 'capabilities/report': null }))]]))
-  const throwingReport = await stopped(() => run([['report', () => readsGroups(whole({ 'capabilities/report': () => { throw new Error('the harness getter') } }))]]))
-  const wholeReport = await run([['report', () => readsGroups(whole()) === null]])
-  const gettersGone = await stopped(() => run([['report', () => readsGroups({ getters: null, state: {} })]]))
+  const whole = (over = {}) => ({ getters: { checkedValue: () => 7, ...over }, state: {}, dispatch: async () => {} })
+  const wrongKind = await stopped(() => run([['getter', () => readGetter(whole({ checkedValue: null }))]]))
+  const throwingGetter = await stopped(() => run([['getter', () => readGetter(whole({ checkedValue: () => { throw new Error('the harness getter') } }))]]))
+  const wholeGetter = await run([['getter', () => readGetter(whole()) === 7]])
+  const gettersGone = await stopped(() => run([['getter', () => readGetter({ getters: null, state: {} })]]))
 
-  check('control: a store whose getter is not the kind the page reads it as, a getter of it that throws and a store with no getters stop the run, where the page that reads a store that is whole gets its value', brokenReport instanceof HarnessError && throwingReport instanceof HarnessError && gettersGone instanceof HarnessError && wholeReport[0].ok, `${brokenReport} ${throwingReport} ${gettersGone} ${JSON.stringify(wholeReport)}`)
+  check('control: a store whose getter is not the kind the page reads it as, a getter of it that throws and a store with no getters stop the run, where the page that reads a store that is whole gets its value', wrongKind instanceof HarnessError && throwingGetter instanceof HarnessError && gettersGone instanceof HarnessError && wholeGetter[0].ok, `${wrongKind} ${throwingGetter} ${gettersGone} ${JSON.stringify(wholeGetter)}`)
 
   const dispatching = (store) => {
     const options = subjectPage({ data: () => ({}), methods: { go() { return this.$store.dispatch('capabilities/preflight') } } })

@@ -14,11 +14,11 @@
   - the race's military and commercial tonnage (the History snapshot) is the hull spaces of its ships summed as the class sizes are stored, fractional, and converted once at 50 t: on the fixture and on the played save it equals a sum written apart from the module, while the earlier line's cut of the summed hull spaces and a rounding of each ship's tons each give another figure;
   - a carried ship counts under its own fleet row: the fixture and played save compare the profile's membership and counted holds against the fleet rows;
   - the fleet's speed follows the game's refresh after a transfer: a hand-set speed below the maximum is kept, one above it is held to the maximum, and a fleet set to its maximum takes it. Neither save states a hand-set speed, so these cases are planted on the real fleet rows, which only changes the two fleet values;
-  - no source reads a rearming figure: no file of the tree names one of the rule's tables or columns (the ordnance series, the class's and the ship's ordnance templates, the assignment, the stored missiles and the weapons, with the columns that name a stored load), apart from the catalogue's declaration of the two ordnance series tables, and the ordnance figures the app has are the stored production and capacity rows.
+  - no source reads a rearming figure: the class summary shows the stored loadout and the buoy risk counts missiles in a salvo, but neither computes rearming.
 
   Each planted fault (a copy of one source with one change, loaded in place of it) must fail the checks it names, both on the real sources and on the sources with every benign edit (wording, attribute order) applied. Each benign edit, and all of them together, must leave every check green. Prints `N of N checks passed`; a check that fails, a fault that no named check catches and a fault whose anchor does not match each set exit code 1. `--no-mutations` skips the faults and the benign edits. `--only=text|text` selects edits by name and always runs the head and complete benign composition; `--detail` prints the named check's failure for each caught fault.
 
-  The component and the pages are checked by what they do: the pages' computed rows and reads evaluated on a pseudo instance, and the compiled templates' elements and bound expressions. No statement matches source text or prose, except the rearming statement, which reads every source under the renderer to show that no table or column of that rule is named but the catalogue's declaration of the tables it knows before a page reads them: only a planted fault names a source anchor, and each is found by an identifier, a key or a code expression. A fault plants a read of one rearming table in a renderer module, so each name is shown to be one the statement finds.
+  The component and pages are checked on a pseudo instance and through the compiled templates. The rearming check searches renderer sources for the tables and columns of that rule; a fault plants a read of each table to exercise the search.
 */
 const fs = require('fs')
 const path = require('path')
@@ -133,7 +133,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 
 const FULL_OFFICERS = { mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {} }
 
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 const near = (actual, expected, message = '') => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${message} ${actual} is not ${expected}`.trim())
 
@@ -245,12 +245,11 @@ const worldOf = (edits = []) => {
   const labelsOf = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
   const modules = memo(() => loadUtilities(['fleet-profile', 'transport', 'hauling', 'provenance'], { sources: utilitySources }))
   const history = memo(() => loadUtilities(['history', 'provenance'], { stubs: HISTORY_STUBS, sources: { history: text.history } }))
-  const capabilities = memo(() => loadUtilities(['capabilities']))
   const component = memo(() => loadPage('components/page/FleetProfile', { sources: pageSources }))
   const hauling = memo(() => loadPage('pages/hauling', { sources: pageSources, modules: { 'mixins/load-state': labelsOf } }))
   const transport = memo(() => loadPage('pages/information', { sources: pageSources, modules: { 'mixins/load-state': labelsOf } }))
 
-  return { text, modules, history, capabilities, component, hauling, transport }
+  return { text, modules, history, component, hauling, transport }
 }
 
 // What a trip of the fleet takes from the origin colony to the destination colony, for the ships `ships` read as `basis` says.
@@ -1015,31 +1014,6 @@ check('loader-runtime', 'the loader reads the clocks, stocks, grade, morale, cla
   assert.equal(lacking[6].CarrierFleetID, rows[6].CarrierFleetID, 'the carrier\'s fleet is still read')
 })
 
-check('guarded-column', 'the carrier\'s hangar kind is a column built by name, so the page scan does not list it as one the reports require: a save without it leaves /hauling and /information as they are, while a class column they do read still fails them', async (w) => {
-  const capabilities = (await w.capabilities()).capabilities
-  const schemaRows = (without = []) => Object.values(capabilities.INPUTS).flat().flatMap((input) => Object.entries(input.reads).flatMap(([table, columns]) => [{ tbl: table, name: 'ROWID_' }, ...columns.filter((column) => !column.includes('*') && !without.includes(`${table}.${column}`)).map((column) => ({ tbl: table, name: column }))]))
-  const report = (route, without) => capabilities.evaluate(capabilities.schemaOf(schemaRows(without))).reports[route]
-
-  ;['/hauling', '/information'].forEach((route) => {
-    const input = capabilities.INPUTS[route].find((one) => one.key === 'fleetShips')
-
-    assert.ok(!input.reads.FCT_ShipClass.includes('CommercialHangar'), `${route} does not require the carrier's hangar column`)
-    assert.ok(input.markers.FCT_ShipClass.includes('*'), `${route} reads the class columns the loader builds by name`)
-    assert.ok(input.reads.FCT_ShipClass.includes('MaxSpeed'), `${route} still requires the class columns it reads by name`)
-
-    const full = report(route, [])
-    const lacking = report(route, ['FCT_ShipClass.CommercialHangar'])
-
-    assert.equal(lacking.status, full.status, `${route} is as supported as it was`)
-    assert.deepEqual(lacking.missing, full.missing)
-    assert.deepEqual(lacking.degraded, full.degraded)
-    assert.ok(!JSON.stringify(lacking).includes('CommercialHangar'), `${route} names no hangar column as missing`)
-    assert.ok([...report(route, ['FCT_ShipClass.MaxSpeed']).missing, ...report(route, ['FCT_ShipClass.MaxSpeed']).degraded].some((entry) => entry.key === 'fleetShips'), `${route} fails on a class column it requires`)
-  })
-
-  assert.ok(!/\b\w+\.CommercialHangar\b/.test(w.text.profile), 'the loader names no table\'s carrier column outright')
-})
-
 const loadErrorsOf = (state) => new Proxy({}, { get: (_target, key) => (key === 'fleetShips' ? state : null), has: () => true })
 
 // The Transport page on a run from a colony to a site over one route, with the fleets `fleetShips` (a mixed set by default) and each read in the state `state` gives the optional fleets read (null ready, undefined loading, a text failed).
@@ -1801,37 +1775,21 @@ const REARMING_COLUMNS = ['OrdnanceSeriesID', 'MissileTypeID', 'MissileNumber', 
 // The rearming names a text states. Each name counts as a whole word: `_` is a word character, so a bare `OrdnanceSeries` never stands for `FCT_OrdnanceSeries`, and only the full table and column names find a read.
 const rearmingNamesIn = (text) => [...REARMING_TABLES, ...REARMING_COLUMNS].filter((name) => new RegExp(`\\b${name}\\b`).test(text))
 
-// The catalogue's declaration of the tables it knows before a page reads them: a `DECLARED` entry is one frozen record naming its table in a `table` field beside the columns it declares, and it is no read. Only those entries are lifted, and only from the catalogue's own text, so a read written anywhere else in that file, or in any other file, is still named.
-const DECLARATION = /^\s*Object\.freeze\(\{ item: '[^']*', readBy: '[^']*', table: '[^']*', columns: Object\.freeze\(\[[^\]]*\]\)(?:, (?:retained: (?:true|false), )?note: '[^']*')? \}\),$/
-const withoutDeclarations = (text) => text.split('\n').filter((line) => !DECLARATION.test(line)).join('\n')
-
-check('rearming', 'the app reads no rearming figure: no source names a stored missile stock, a ship\'s or class\'s ordnance template, an assignment or a substitution list beyond the catalogue\'s declaration of the two ordnance series tables, and the ordnance figures the app has are the stored production and capacity rows', async (w) => {
-  const catalogue = inRenderer('utilities', 'capabilities.js')
+check('rearming', 'the app reads no stored missile stock, loadout or substitution list for rearming, and its ordnance figures come from the stored production and capacity rows', async (w) => {
   const edited = new Map(Object.entries(FILES).map(([name, file]) => [file, name]))
   const sources = filesUnder(inRenderer()).map((file) => {
     const name = edited.get(file)
     const text = name ? w.text[name] : fs.readFileSync(file, 'utf8')
 
-    return { where: path.relative(root, file), text: file === catalogue ? withoutDeclarations(text) : text }
+    return { where: path.relative(root, file), text }
   })
-  // The class summary text reproduces the game's own summary, which lists the class's ordnance template as the class design shows it: that one table, read by that module (and listed among the reads the capability scan generates), is a display of the stored loadout and no rearming figure.
-  const SUMMARY_READ = 'FCT_ClassOrdnanceTemplate'
-  const summaryFiles = [path.join('src', 'renderer', 'utilities', 'class-summary.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
-  // The buoy risk weighs a stationary salvo by its missiles, and the game saves one missile row for each: that one table, read by that module (and listed among the generated reads), is the count of a salvo's missiles and no stored load or rearming figure.
-  const BUOY_READ = 'FCT_Missile'
-  const buoyFiles = [path.join('src', 'renderer', 'utilities', 'buoy-risk.js'), path.join('src', 'renderer', 'utilities', 'capability-reads.js')]
-  const exempt = (name, where) => (name === SUMMARY_READ && summaryFiles.includes(where)) || (name === BUOY_READ && buoyFiles.includes(where))
+  // The class summary shows the stored loadout; buoy risk counts missiles in a salvo. Neither read computes rearming.
+  const summary = path.join('src', 'renderer', 'utilities', 'class-summary.js')
+  const buoy = path.join('src', 'renderer', 'utilities', 'buoy-risk.js')
+  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && where === buoy)
   const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')
-
-  // The catalogue declares the two ordnance series tables and their columns before a page reads them. Those entries are the only rearming names in the tree, and the exemption is the entry and not the file: an entry is lifted as one, while a query of the same table written beside it is named.
-  const declarations = fs.readFileSync(catalogue, 'utf8').split('\n').filter((line) => REARMING_TABLES.some((table) => line.includes(`table: '${table}'`)))
-  const declaredTables = declarations.map((line) => REARMING_TABLES.find((table) => line.includes(`table: '${table}'`)))
-
-  assert.deepEqual(declaredTables, ['FCT_OrdnanceSeries', 'FCT_OrdnanceSeriesMissileType'], 'the catalogue declares the two ordnance series tables and no other table of this rule')
-  assert.deepEqual(rearmingNamesIn(withoutDeclarations(declarations.join('\n'))), [], 'a declaration entry is no read')
-  assert.deepEqual(rearmingNamesIn(withoutDeclarations(`${declarations.join('\n')}\nconst sql = 'select FCT_OrdnanceSeries.OrdnanceSeriesID from FCT_OrdnanceSeries'`)), ['FCT_OrdnanceSeries', 'OrdnanceSeriesID'], 'a read of the same table written beside the declarations is named')
 
   // The ordnance figures the app has are the stored production and capacity rows, so the absence above is a fact about the app and not a missing page.
   const production = fs.readFileSync(inRenderer('mixins', 'production-modifiers.js'), 'utf8')
@@ -1944,8 +1902,6 @@ const FAULTS = [
   ['an engineering damage row with no number takes nothing', 'profile', 'Number is null) then null else coalesce(', 'Number is null) then 0 else coalesce(', ['loader-runtime']],
   // eslint-disable-next-line no-template-curly-in-string
   ['the carrier\'s hangar kind is left out', 'profile', 'through(\'MothershipID\', `OTHER_CLASS.${CARRIER_CLASS_COLUMN}`)', 'through(\'MothershipID\', \'0\')', ['loader-runtime']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['the carrier\'s hangar kind is read as a named column of the class table', 'profile', 'through(\'MothershipID\', `OTHER_CLASS.${CARRIER_CLASS_COLUMN}`)', 'through(\'MothershipID\', \'OTHER_CLASS.CommercialHangar\')', ['guarded-column']],
   ['a missing hangar column drops the carried ship rows', 'profile', 'return Object.freeze(rows)', 'return Object.freeze(hasClassColumn(CARRIER_CLASS_COLUMN) ? rows : rows.filter((row) => !row.MothershipID))', ['loader-runtime']],
   // eslint-disable-next-line no-template-curly-in-string
   ['a class column the save lacks reads as 0', 'profile', '(hasClassColumn(name) ? `FCT_ShipClass.${name}` : `null as ${name}`)', '(hasClassColumn(name) ? `FCT_ShipClass.${name}` : `0 as ${name}`)', ['loader']],

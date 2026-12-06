@@ -8,14 +8,13 @@
   - the effect on the ship: the ship's tactical multiplier takes the captain's Light Tactical in full for a ship of 20 hull spaces or fewer and half of the captain's Tactical above, so a declared Light Naval class over 20 hull spaces is ranked by Light Tactical and counts Tactical in combat;
   - the function names: the game's own, as `FCT_ShipClass.MainFunction` numbers them (the fixture holds 0, 1, 2, 3, 8, 9, 10, 11, 12, 14, 22, 23 and 27; 6 and 7 are both the survey ship).
 
-  - `rule`: whether a ship is a light naval one, as an if-chain written here from the rule reads it, over a grid of main functions (a function not stored and one the game does not name included), officer flags, declarations and sizes (a size of 20 included, 20.0001 not), a flag, function or size that is not stored leaving it unanswered and named where it decides; the post, its share (1 up to 20 hull spaces, 0 above with half of Tactical beside it, none where the size is not stored), the rank level with and without the Senior CO flag, the blocked bonus named, the posts of the other ships unmoved by the new columns; the names of the functions; the ranking of a light naval ship by Light Tactical and not by Survey; the count of better assignments with and without the light naval rows; the rows' combat values and the count of other posts one officer is the best candidate for (alternatives, not an allocation);
+  - `rule`: whether a ship is a light naval one, as an if-chain written here from the rule reads it, over a grid of main functions (a function not stored and one the game does not name included), officer flags, declarations and sizes (a size of 20 included, 20.0001 not), a flag, function or size that is not stored leaving it unanswered and named where it decides; the post, its share (1 up to 20 hull spaces, 0 above with half of Tactical beside it, none where the size is not stored), the rank level with and without the Senior CO flag, the posts of the other ships unmoved by the new columns; the names of the functions; the ranking of a light naval ship by Light Tactical and not by Survey; the count of better assignments with and without the light naval rows; the rows' combat values and the count of other posts one officer is the best candidate for (alternatives, not an allocation);
   - `fixture`: on the interim 3.1 fixture (saves/AuroraDB-310-spookyerol-migrated.db, game 141, race 784) the page's own script reads 627 light naval ships of three classes (386 Griffins, 211 Raiders, 30 Lookouts), the 12 specialist ships and their rows unchanged, and the rows of the light naval view are the ones a ranking written here from the saved rows gives: the vacant Griffin to the best idle officer of the first rank, the vacant Lookout (second rank) to none with the officers of other ranks counted, each occupied post to an idle officer who beats its captain; the tile counts them with the others; nothing is declared;
-  - `plants`: on planted copies, a class declared Warship leaves the view, a survey class declared Light Naval moves from the specialist ships to the light naval ones and is shown as declared, a survey class stored as Light Naval and not declared stays a survey ship, the limit of 20 hull spaces (included) with and without a declaration, a class with no officers leaving, one whose officers, size or declaration are not stored listed as one that cannot be rated and naming what is missing, no light naval class at all giving the page's empty text, an idle officer given a better Light Tactical becoming the candidate, and a blocked Light Tactical bonus rating no ship;
+  - `plants`: on planted copies, a class declared Warship leaves the view, a survey class declared Light Naval moves from the specialist ships to the light naval ones and is shown as declared, a survey class stored as Light Naval and not declared stays a survey ship, the limit of 20 hull spaces (included) with and without a declaration, a class with no officers leaving, one whose officers, size or declaration are not stored listed as one that cannot be rated and naming what is missing, no light naval class at all giving the page's empty text, an idle officer given a better Light Tactical becoming the candidate;
   - `unnamed`: classes whose main function is not stored or not one the game names, on planted copies, listed as ones that cannot be rated naming the function (the number where one is stored) and never offered a candidate, a class that no function makes light naval (no officers, not declared and over 20 hull spaces) left out of the light naval view and among the specialist ships, one that a function may make light naval (small, or declared) left out of the specialist ships;
-  - `combat`: declared classes over 20 hull spaces ranked by Light Tactical and carrying half of the captain's Tactical beside it (the holder's and the candidate's values read from the save, none where the save does not confirm Tactical), the cells saying what the ranking is, what counts in combat and that the rows that name one officer are alternatives, a declared class with no stored size carrying neither;
-  - `capability`: the page's reads name the three columns of the class as inputs of the route, a save without one of them cannot give the page (the report is unsupported, naming the input and the field), and Light Tactical is a gated bonus of the page;
+  - `combat`: declared classes over 20 hull spaces ranked by Light Tactical and carrying half of the captain's Tactical beside it (the holder's and the candidate's values read from the save), the cells saying what the ranking is, what counts in combat and that the rows that name one officer are alternatives, a declared class with no stored size carrying neither;
   - `text`: the light naval toggle is bound to its row count and its choice can be restored; the post rule carries its save line.
-  - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign whose classes are all stored with no declaration and none as Light Naval) is a real witness of the empty case: the page's own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, the Commanders report is whole, Light Tactical is not blocked and its officers hold it as a multiplier; skipped, and said so, where the file is not present;
+  - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign whose classes are all stored with no declaration and none as Light Naval) is a real witness of the empty case: the page's own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, and its officers hold it as a multiplier; skipped, and said so, where the file is not present;
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
 
@@ -59,7 +58,6 @@ const EPSILON = 1e-9
 
 const FILES = {
   commanders: path.join(root, 'src', 'renderer', 'utilities', 'commanders.js'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   page: path.join(root, 'src', 'renderer', 'pages', 'commanders.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -84,8 +82,8 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
-  modules: memo(() => loadUtilities(['commanders', 'capabilities'], { stubs: STUBS, sources: { commanders: texts.commanders, capabilities: texts.capabilities } })),
-  page: memo(() => loadPage('pages/commanders', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/commanders': texts.page, 'utilities/commanders': texts.commanders, 'utilities/capabilities': texts.capabilities } })),
+  modules: memo(() => loadUtilities(['commanders'], { stubs: STUBS, sources: { commanders: texts.commanders } })),
+  page: memo(() => loadPage('pages/commanders', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/commanders': texts.page, 'utilities/commanders': texts.commanders } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -136,11 +134,6 @@ const PLANTS = {
   none: () => [classOf(GRIFFIN, 'UserDefinedFunction = 1, MainFunction = 2'), classOf(RAIDER, 'UserDefinedFunction = 1, MainFunction = 2'), classOf(LOOKOUT, 'UserDefinedFunction = 1, MainFunction = 2')],
   // An idle officer of the first rank with a Light Tactical better than every other's.
   better: (h) => [`delete from FCT_CommanderBonuses where CommanderID = ${h.lifted.CommanderID} and BonusID = ${LIGHT_TACTICAL}`, `insert into FCT_CommanderBonuses (CommanderID, BonusID, BonusValue, GameID) values (${h.lifted.CommanderID}, ${LIGHT_TACTICAL}, ${h.liftedTo}, ${GAME})`],
-  droppedFunction: () => ['alter table FCT_ShipClass drop column UserDefinedFunction'],
-  droppedOfficers: () => ['alter table FCT_ShipClass drop column NoOfficers'],
-  droppedMain: () => ['alter table FCT_ShipClass drop column MainFunction'],
-  renamedBonus: () => [`update DIM_CommanderBonusType set Description = 'Light Tactical (renamed)' where BonusID = ${LIGHT_TACTICAL}`],
-  renamedTactical: () => [`update DIM_CommanderBonusType set Description = 'Tactical (renamed)' where BonusID = ${TACTICAL}`],
 }
 
 const INDEXES = [
@@ -290,9 +283,9 @@ const oracleLightRowsOf = (database) => {
 }
 
 // ---- The page, as its own script runs on a copy ---------------------------------------------------------------------------
-const pageOf = async (w, database, { blocked = [], view = 'governors', game = GAME, race = RACE } = {}) => {
+const pageOf = async (w, database, { view = 'governors', game = GAME, race = RACE } = {}) => {
   const options = await w.page()
-  const page = instantiate(options, { $store: { getters: { StartYear: 2000, 'capabilities/blockedBonuses': new Set(blocked), 'capabilities/report': () => null, config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: () => Promise.resolve() }, database: loaderOf(database), GameID: game, RaceID: race })
+  const page = instantiate(options, { $store: { getters: { StartYear: 2000, config: { get: (_key, fallback) => fallback } }, state: {}, dispatch: () => Promise.resolve() }, database: loaderOf(database), GameID: game, RaceID: race })
 
   for (const name of Object.keys(options.asyncComputed)) {
     await page.runAsync(name)
@@ -377,7 +370,7 @@ const combatOf = (combat) => combat && [combat.bonusId, combat.share]
 
 const SHIP = { ShipID: 1, ShipName: 'Test 001', ClassName: 'Test', MainFunction: 3, NoOfficers: 0, UserDefinedFunction: 0, ClassSize: 5, RankRequired: 2, ShipSeniorCO: 0, NavalRanks: 10 }
 
-check('rule', 'the recorded function, officers flag, declaration and hull size decide the post; rank, bonus and combat share follow that post, and a blocked bonus leaves it unavailable', async (w) => {
+check('rule', 'the recorded function, officers flag, declaration and hull size decide the post; rank, bonus and combat share follow that post', async (w) => {
   const { commanders: c } = await w.modules()
   const functions = [null, 0, 2, 3, 4, 6, 99]
   const officers = [null, 0, 1, true, false]
@@ -399,7 +392,7 @@ check('rule', 'the recorded function, officers flag, declaration and hull size d
 
   assert.equal(c.isLightNavalPost({ ShipID: 1, ClassSize: 5, Terraformers: 0 }), null, 'a row with no main function stored may be one')
 
-  const post = (changes, blocked) => c.specialistPost({ ...SHIP, ...changes }, blocked)
+  const post = (changes) => c.specialistPost({ ...SHIP, ...changes })
   const surveyModules = { Terraformers: 0, MiningModules: 0, Harvesters: 0, SciencePosts: 0, GeoSurvey: 1, GravSurvey: 0 }
   const rankOf = ({ value: rank }) => [rank?.post, rank?.bonusId, rank?.share, rank?.level, rank?.seniorCO]
   const plain = post({})
@@ -409,8 +402,6 @@ check('rule', 'the recorded function, officers flag, declaration and hull size d
   assert.deepEqual([value(post({ ShipSeniorCO: 1 })).level, value(post({ ShipSeniorCO: 1 })).seniorCO], [3, true], 'a ship flagged Senior CO needs one rank more')
   assert.equal(post({ ShipSeniorCO: 1, RankRequired: 10 }).status, 'unavailable', 'and none where the class already requires the highest rank')
   assert.equal(post({ ShipSeniorCO: null }).status, 'unavailable', 'a ship without a Senior CO flag has no rank')
-  assert.equal(post({}, new Set([LIGHT_TACTICAL])).status, 'unavailable', 'a blocked ranking bonus leaves the post unavailable')
-  assert.equal(post({}, new Set([2])).status, plain.status, 'another blocked bonus changes nothing')
   assert.equal(post({ NoOfficers: null }).status, 'unavailable', 'the officers flag is needed')
   assert.equal(post({ ClassSize: null }).status, 'unavailable', 'size decides the post')
   assert.equal(post({ ClassSize: null, UserDefinedFunction: 1 }).status, plain.status, 'and not where the declaration decides')
@@ -436,14 +427,12 @@ check('rule', 'the recorded function, officers flag, declaration and hull size d
   assert.equal(post({ MainFunction: 2, NoOfficers: null, ClassSize: null, UserDefinedFunction: null, Terraformers: 1, MiningModules: 0, Harvesters: 0 }).value.bonusId, 9, 'a known non-light function has the post of its modules')
 
   // What counts in combat: Light Tactical up to 20 hull spaces, half of Tactical above.
-  const over = (size, changes = {}, blocked) => post({ ClassSize: size, UserDefinedFunction: 1, ...changes }, blocked)
+  const over = (size, changes = {}) => post({ ClassSize: size, UserDefinedFunction: 1, ...changes })
 
   assert.deepEqual([5, 20, 20.0001, 21, 1220].map((size) => value(over(size)).share), [1, 1, 0, 0, 0], 'Light Tactical counts in full up to 20 hull spaces, the limit included, and for nothing above')
   assert.deepEqual([5, 20].map((size) => value(over(size)).combat), [undefined, undefined], 'a class of 20 hull spaces or fewer has no other bonus in combat')
   assert.deepEqual([20.0001, 21, 1220].map((size) => combatOf(value(over(size)).combat)), new Array(3).fill([TACTICAL, 0.5]), 'above the limit half of the captain\'s Tactical counts')
   assert.deepEqual([value(over(21)).bonusId, value(over(21)).level], [LIGHT_TACTICAL, 2], 'the post is still ranked by Light Tactical at the rank the class requires')
-  assert.equal(over(21, {}, new Set([TACTICAL])).status, over(21).status, 'a blocked Tactical does not block the post')
-  assert.equal(over(21, {}, new Set([LIGHT_TACTICAL])).status, 'unavailable', 'a blocked Light Tactical does')
   assert.deepEqual([value(over(null)).share, value(over(null)).combat], [null, undefined], 'a class with no stored size has no share and carries nothing beside Light Tactical')
 
   // The posts the other ships hold, with the new columns and without them.
@@ -519,10 +508,6 @@ check('rule', 'the recorded function, officers flag, declaration and hull size d
   assert.deepEqual(c.shipSuggestions(posts.slice(1, 2), holders.slice(1)).rows[0].combat.candidate, 1.3, 'the candidate\'s Tactical is the one held')
   assert.equal(c.shipSuggestions(posts.slice(1, 2), [holders[2]]).rows[0].combat.candidate, 1, 'and 1 where the officer holds none')
 
-  const gated = c.shipSuggestions(posts, holders, {}, new Set([TACTICAL]))
-
-  assert.deepEqual([gated.rows[0].combat.current, gated.rows[0].combat.candidate, gated.rows[0].current, gated.rows[0].candidate.CommanderID], [null, null, 1.1, 21], 'a Tactical the save does not confirm gives no value and leaves the ranking as it was')
-
   const rows = (count) => ({ rows: new Array(count).fill({}), unrated: [] })
   const counted = c.bonusSuggestionCount(rows(1), rows(2), rows(4))
   const withLight = c.bonusSuggestionCount(rows(1), rows(2), rows(4), { rows: rows(8).rows, unrated: [{}, {}, {}] })
@@ -531,7 +516,7 @@ check('rule', 'the recorded function, officers flag, declaration and hull size d
   assert.deepEqual([withLight.value, withLight.unknown], [15, 3], 'the light naval rows and the ships that cannot be rated are added')
 })
 
-check('fixture', 'on the fixture the page\'s own script reads 627 light naval ships of the three classes (386 Griffins, 211 Raiders, 30 Lookouts) beside the 12 specialist ships, whose rows are as before, and the rows of the light naval view are the ones a ranking written here from the saved rows gives (the vacant Griffin to the best idle officer of the first rank, the vacant Lookout of the second rank to none with the officers of other ranks counted, every occupied post to an idle officer who beats the captain), the tile counts them with the others, nothing is declared, and a blocked Light Tactical rates no ship', async (w) => {
+check('fixture', 'on the fixture the page\'s own script reads 627 light naval ships of the three classes (386 Griffins, 211 Raiders, 30 Lookouts) beside the 12 specialist ships, whose rows are as before, and the rows of the light naval view are the ones a ranking written here from the saved rows gives (the vacant Griffin to the best idle officer of the first rank, the vacant Lookout of the second rank to none with the officers of other ranks counted, every occupied post to an idle officer who beats the captain), the tile counts them with the others, nothing is declared', async (w) => {
   const { commanders: c } = await w.modules()
   const database = copyOf('intact')
   const page = await pageOf(w, database)
@@ -544,7 +529,7 @@ check('fixture', 'on the fixture the page\'s own script reads 627 light naval sh
   assert.equal(page.specialistShips.length, 12, 'and every one is a specialist ship')
 
   const stripped = page.ships.map((ship) => ({ ...ship, MainFunction: 2, UserDefinedFunction: 0, NoOfficers: 0 }))
-  const before = c.shipSuggestions(stripped, page.byType[0], page.bonusNames, page.blockedBonuses)
+  const before = c.shipSuggestions(stripped, page.byType[0], page.bonusNames)
   const after = page.shipAssessment
 
   const ranks = (rows) => rows.map((row) => [row.ship.ShipID, row.post.bonusId, row.post.level, row.candidate && row.candidate.CommanderID, row.current])
@@ -574,20 +559,11 @@ check('fixture', 'on the fixture the page\'s own script reads 627 light naval sh
   const light = await pageOf(w, database, { view: 'lightNaval' })
 
   const shipIds = (rows) => rows.map((row) => row.ship.ShipID)
-  const gated = await pageOf(w, database, { view: 'lightNaval', blocked: [LIGHT_TACTICAL] })
 
   assert.ok(light.visibleShipRows.length > 100, 'the view the toggle names has the light naval rows')
   assert.deepEqual(shipIds(light.visibleShipRows), shipIds(light.lightRows), 'and they are the light naval rows')
-  assert.equal(gated.visibleShipAssessment.unrated.length, 627, 'and the ships that cannot be rated are the light naval ones')
   assert.deepEqual(shipIds(page.visibleShipRows), shipIds(page.shipRows), 'the specialist view keeps its own rows')
   assert.notEqual(page.visibleShipRows.length, light.visibleShipRows.length, 'which are not the light naval ones')
-
-  const blocked = gated
-
-  assert.equal(blocked.lightRows.length, 0, 'with Light Tactical blocked no light naval ship is rated')
-  assert.equal(blocked.lightAssessment.unrated.length, 627, 'every one is listed as one that cannot be rated')
-  assert.equal(blocked.lightAssessment.unrated[0].result.status, 'unavailable')
-  assert.equal(blocked.shipRows.length, page.shipRows.length, 'and the specialist ships are rated as before')
 })
 
 check('plants', 'planted copies exercise the declared and stored functions, size and officers limits, unavailable rows and an improved candidate', async (w) => {
@@ -704,12 +680,12 @@ check('unnamed', 'an unstored or unrecognised function leaves a possible light n
   // A class whose main function is not stored, or is not one the game names: the Griffins with none, the Raiders with 99, the Lookouts with none at 21 hull spaces and not declared, the Intrepid with none at 1,220 hull spaces and not declared.
   const unnamedFor = (page, name) => page.lightAssessment.unrated.filter((entry) => entry.ship.ClassName === name)
   const unnamedCopy = copyOf('unnamed')
-  const unnamed = await pageOf(w, unnamedCopy)
+  const unnamed = await pageOf(w, unnamedCopy, { view: 'lightNaval' })
 
   assert.equal(unnamed.lightShips.length, 386 + 211 + 30 + 2, 'the read takes the ships of the four classes')
   assert.equal(unnamed.lightNavalShips.length, 386 + 211, 'the Griffins and the Raiders may be light naval ones, the Lookouts and the Intrepid, not declared and over 20 hull spaces, are not')
   assert.equal(unnamed.lightRows.length, 0, 'none is given a row')
-  assert.equal(unnamed.lightAssessment.unrated.length, 386 + 211, 'and every one is listed as a ship that cannot be rated')
+  assert.equal(unnamed.visibleShipAssessment.unrated.length, 386 + 211, 'the light naval view lists every ship that cannot be rated')
   assert.equal(unnamedFor(unnamed, 'J74 Griffin')[0].result.status, 'unavailable', 'no stored game function means no rating')
   assert.equal(unnamedFor(unnamed, 'B64-A Raider')[0].result.status, 'unavailable', 'an unrecognised game function means no rating')
   assert.equal(unnamedFor(unnamed, 'R115 Lookout').length + unnamedFor(unnamed, 'Intrepid').length, 0, 'a class not declared and over 20 hull spaces is not listed')
@@ -780,12 +756,6 @@ check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactica
   }
   assert.deepEqual(countsIn(alsoFor(null)), noAlternatives, 'zero and absent counts draw the same figures')
 
-  // A Tactical that the save does not confirm: no value of it, the ranking as it was.
-  const gatedT = await pageOf(w, copyOf('large', 'lifted'), { blocked: [TACTICAL] })
-
-  assert.deepEqual(gatedT.lightRows.map((row) => [row.ship.ShipID, row.candidate && row.candidate.CommanderID]), large.lightRows.map((row) => [row.ship.ShipID, row.candidate && row.candidate.CommanderID]), 'a blocked Tactical changes no ranking')
-  assert.ok(gatedT.lightRows.some((row) => row.combat) && gatedT.lightRows.filter((row) => row.combat).every((row) => row.combat.current === null && row.combat.candidate === null), 'and gives no value of it')
-
   // A declared class with no stored size: ranked, and neither counted in full nor given another bonus.
   const sizelessCopy = copyOf('sizeless')
   const sizeless = await pageOf(w, sizelessCopy)
@@ -793,49 +763,6 @@ check('combat', 'a declared class over 20 hull spaces is ranked by Light Tactica
 
   assertRows(sizeless, sizelessCopy, 'sizeless')
   assert.ok(sizelessRows.length > 0 && sizelessRows.every((row) => row.post.share === null && !row.post.combat && row.combat === null), 'missing size leaves no share or other bonus')
-})
-
-check('capability', 'the page\'s reads name the class\'s main function, declaration and officers flag as inputs of the route for both ship reads, a save without one of them cannot give the page (the report is unsupported, naming the input and the field), and Light Tactical and Tactical are gated bonuses of the page whose renamed rows block them', async (w) => {
-  const { capabilities: k } = await w.modules()
-  const inputs = k.INPUTS['/commanders']
-  const named = (key) => inputs.find((entry) => entry.key === key)
-
-  for (const key of ['ships', 'lightShips']) {
-    const reads = named(key).reads.FCT_ShipClass || []
-
-    assert.ok(named(key).optional !== true, `${key} is an ordinary input of the route`)
-    assert.ok(['MainFunction', 'UserDefinedFunction', 'NoOfficers', 'Size'].every((column) => reads.includes(column)), `${key} reads the columns of the class: ${reads.join(', ')}`)
-  }
-
-  assert.ok(!k.DECLARED.some((entry) => entry.table === 'FCT_ShipClass' && ['MainFunction', 'UserDefinedFunction', 'NoOfficers'].some((column) => entry.columns.includes(column))), 'the registry does not declare them as read later')
-
-  const whole = (await k.preflight(loaderOf(copyOf('intact')))).reports['/commanders']
-
-  assert.equal(whole.status, 'supported', `the fixture's Commanders report is whole, not ${whole.status}`)
-
-  for (const [name, field] of [['droppedFunction', 'FCT_ShipClass.UserDefinedFunction'], ['droppedOfficers', 'FCT_ShipClass.NoOfficers'], ['droppedMain', 'FCT_ShipClass.MainFunction']]) {
-    const report = (await k.preflight(loaderOf(copyOf(name)))).reports['/commanders']
-
-    assert.equal(report.status, 'unsupported', `a save without ${field} cannot give the page, not ${report.status}`)
-    assert.ok(report.missing.some((entry) => entry.key === 'lightShips' && entry.fields.includes(field)), `the report names the input lightShips and ${field}: ${JSON.stringify(report.missing.map((entry) => [entry.key, entry.fields]))}`)
-  }
-
-  assert.equal(k.BONUS_NAMES[LIGHT_TACTICAL].name, 'Light Tactical', 'the bonus the game ranks the captain of a light naval ship by')
-  assert.ok(k.BONUS_NAMES[LIGHT_TACTICAL].routes.includes('/commanders'), 'is a gated bonus of the Commanders page')
-  assert.equal(k.BONUS_NAMES[LIGHT_TACTICAL].percentage, true, 'a multiplier')
-
-  const renamed = await k.preflight(loaderOf(copyOf('renamedBonus')))
-
-  assert.ok(k.blockedBonuses(renamed.gates).has(LIGHT_TACTICAL), 'a save whose row for it is renamed blocks the bonus')
-  assert.notEqual(renamed.reports['/commanders'].status, 'supported', 'and no longer gives the page whole')
-  assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(copyOf('intact')))).gates).has(LIGHT_TACTICAL), 'a save that holds it as expected blocks nothing')
-  assert.equal(k.BONUS_NAMES[TACTICAL].name, 'Tactical', 'the bonus a declared light naval ship over 20 hull spaces takes half of in combat')
-  assert.ok(k.BONUS_NAMES[TACTICAL].routes.includes('/commanders') && k.BONUS_NAMES[TACTICAL].percentage === true, 'is a gated multiplier of the Commanders page')
-
-  const renamedTactical = await k.preflight(loaderOf(copyOf('renamedTactical')))
-
-  assert.ok(k.blockedBonuses(renamedTactical.gates).has(TACTICAL) && !k.blockedBonuses(renamedTactical.gates).has(LIGHT_TACTICAL), 'a save whose row for it is renamed blocks it and not Light Tactical')
-  assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(copyOf('intact')))).gates).has(TACTICAL), 'a save that holds it as expected blocks nothing')
 })
 
 check('text', 'the toggle shows its row count, the view is restorable, and the post rule carries its save line', async (w) => {
@@ -847,13 +774,12 @@ check('text', 'the toggle shows its row count, the view is restorable, and the p
   assert.deepEqual([...c.specialistPost({ ...SHIP }).rule.versions], ['3.3.x'], 'the rule is registered for the line it was read from')
 })
 
-check('played', 'on the played 3.2.0 save, where no class is stored as Light Naval and none is declared, the page\'s own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, the Commanders report is whole, Light Tactical is not blocked and the officers hold it as a multiplier', async (w) => {
+check('played', 'on the played 3.2.0 save, where no class is stored as Light Naval and none is declared, the page\'s own script reads no light naval ship, the specialist ships show no declared function, the light naval view says so, and the officers hold it as a multiplier', async (w) => {
   if (!PLAYED_PRESENT) {
     console.log(`SKIP  played: ${PLAYED} is not present`)
     return
   }
 
-  const { capabilities: k } = await w.modules()
   const database = playedCopy()
   const classes = database.query(`select MainFunction, UserDefinedFunction, NoOfficers, Size from FCT_ShipClass where GameID = ${PLAYED_GAME} and RaceID = ${PLAYED_RACE}`).all()
 
@@ -873,11 +799,6 @@ check('played', 'on the played 3.2.0 save, where no class is stored as Light Nav
   assert.ok(specialist.ships.length > 0, 'the save holds specialist ships')
   assert.equal(specialist.specialistShips.length, specialist.ships.length, 'every one stays in the specialist view')
   assert.ok(specialist.ships.every((ship) => specialist.declaredText(ship) === ''), 'none shows a declared function')
-
-  const report = (await k.preflight(loaderOf(database))).reports['/commanders']
-
-  assert.equal(report.status, 'supported', `the Commanders report of a played save is whole, not ${report.status}`)
-  assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(database))).gates).has(LIGHT_TACTICAL), 'Light Tactical is not blocked')
 
   const stored = database.query(`select count(*) as n, min(FCT_CommanderBonuses.BonusValue) as lowest from FCT_CommanderBonuses inner join FCT_Commander on FCT_Commander.CommanderID = FCT_CommanderBonuses.CommanderID where FCT_Commander.GameID = ${PLAYED_GAME} and FCT_Commander.RaceID = ${PLAYED_RACE} and FCT_CommanderBonuses.BonusID = ${LIGHT_TACTICAL}`).get()
 
@@ -901,7 +822,6 @@ const FAULTS = [
   { name: 'the captain of a light naval ship counts half', target: 'commanders', from: ': post({ ...base, share: 1 })', to: ': post({ ...base, share: 0.5 })', fails: ['rule', 'fixture'] },
   { name: 'a light naval ship is ranked as a survey ship', target: 'commanders', from: '  } else if (lightNaval) {\n    return lightNavalPost()', to: '  } else if (false) {\n    return lightNavalPost()', fails: ['rule', 'fixture', 'plants'] },
   { name: 'a light naval ship that cannot be told is ranked as another', target: 'commanders', from: '  if (lightNaval === null) {\n    return unavailable', to: '  if (false) {\n    return unavailable', fails: ['rule', 'plants'] },
-  { name: 'a blocked Light Tactical is not named', target: 'commanders', from: '...(blocked.has(value.bonusId) ?', to: '...(false ?', fails: ['rule', 'fixture'] },
   { name: 'a function is declared whatever the flag says', target: 'commanders', from: 'flagOf(ship.UserDefinedFunction) === true && isKnownNumber(ship.MainFunction) ?', to: 'isKnownNumber(ship.MainFunction) ?', fails: ['rule', 'fixture', 'plants'] },
   { name: 'the better assignments leave the light naval rows out', target: 'commanders', from: 'governors.rows.length + ships.rows.length + research.rows.length + light.rows.length', to: 'governors.rows.length + ships.rows.length + research.rows.length', fails: ['rule'] },
   { name: 'the ships that cannot be rated leave the light naval ones out', target: 'commanders', from: 'governors.unrated.length + ships.unrated.length + research.unrated.length + light.unrated.length', to: 'governors.unrated.length + ships.unrated.length + research.unrated.length', fails: ['rule'] },
@@ -909,10 +829,10 @@ const FAULTS = [
   { name: 'the specialist view leaves out the ships that may be light naval and cannot be told', target: 'page', from: 'return this.ships.filter((ship) => isLightNavalPost(ship) === false)', to: 'return this.ships.filter((ship) => isLightNavalPost(ship) !== true)', fails: ['plants'] },
   { name: 'the light naval view leaves out the ships that cannot be told', target: 'page', from: 'return this.lightShips.filter((ship) => isLightNavalPost(ship) !== false)', to: 'return this.lightShips.filter((ship) => isLightNavalPost(ship) === true)', fails: ['plants'] },
   { name: 'the light naval view takes every ship the read gives', target: 'page', from: 'return this.lightShips.filter((ship) => isLightNavalPost(ship) !== false)', to: 'return this.lightShips', fails: ['plants'] },
-  { name: 'the specialist ships are ranked from the whole read', target: 'page', from: 'return shipSuggestions(this.specialistShips, this.byType[0], this.bonusNames, this.blockedBonuses)', to: 'return shipSuggestions(this.ships, this.byType[0], this.bonusNames, this.blockedBonuses)', fails: ['plants'] },
-  { name: 'the light naval ships are ranked from the specialist ships', target: 'page', from: 'return shipSuggestions(this.lightNavalShips, this.byType[0], this.bonusNames, this.blockedBonuses)', to: 'return shipSuggestions(this.specialistShips, this.byType[0], this.bonusNames, this.blockedBonuses)', fails: ['fixture', 'plants'] },
+  { name: 'the specialist ships are ranked from the whole read', target: 'page', from: 'return shipSuggestions(this.specialistShips, this.byType[0], this.bonusNames, this.shipClassLabel)', to: 'return shipSuggestions(this.ships, this.byType[0], this.bonusNames, this.shipClassLabel)', fails: ['plants'] },
+  { name: 'the light naval ships are ranked from the specialist ships', target: 'page', from: 'return shipSuggestions(this.lightNavalShips, this.byType[0], this.bonusNames, this.shipClassLabel)', to: 'return shipSuggestions(this.specialistShips, this.byType[0], this.bonusNames, this.shipClassLabel)', fails: ['fixture', 'plants'] },
   { name: 'the light naval view shows the specialist rows', target: 'page', from: 'return this.suggestionView === \'lightNaval\' ? this.lightRows : this.shipRows', to: 'return this.shipRows', fails: ['fixture'] },
-  { name: 'the light naval view shows the specialist ships that cannot be rated', target: 'page', from: 'return this.suggestionView === \'lightNaval\' ? this.lightAssessment : this.shipAssessment', to: 'return this.shipAssessment', fails: ['fixture'] },
+  { name: 'the light naval view shows the specialist ships that cannot be rated', target: 'page', from: 'return this.suggestionView === \'lightNaval\' ? this.lightAssessment : this.shipAssessment', to: 'return this.shipAssessment', fails: ['unnamed'] },
   { name: 'the light naval read takes another function', target: 'page', from: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null', to: '(FCT_ShipClass.MainFunction = 2 or FCT_ShipClass.MainFunction is null', fails: ['fixture', 'plants', ...WITNESS] },
   { name: 'the light naval read leaves the officers flag out', target: 'page', from: 'FCT_ShipClass.NoOfficers, (select FCT_Commander.CommanderID from VIR_ShipCommanders', to: 'null as NoOfficers, (select FCT_Commander.CommanderID from VIR_ShipCommanders', fails: ['fixture', 'plants'] },
   { name: 'the light naval read leaves the size out', target: 'page', from: 'limit 1) as CaptainID, FCT_ShipClass.Size as ClassSize from FCT_Ship', to: 'limit 1) as CaptainID, null as ClassSize from FCT_Ship', fails: ['fixture', 'plants'] },
@@ -922,10 +842,6 @@ const FAULTS = [
   { name: 'the post cell does not show a declared function', target: 'page', from: '{{ declaredText(item.ship) }}', to: '{{ \'\' }}', fails: ['plants'] },
   { name: 'the post cell shows a declared function for every ship', target: 'page', from: 'v-if="declaredText(item.ship)"', to: 'v-if="true"', fails: ['plants'] },
   { name: 'the page does not restore the light naval view', target: 'page', from: 'valid: oneOf([\'governors\', \'ships\', \'lightNaval\', \'research\'])', to: 'valid: oneOf([\'governors\', \'ships\', \'research\'])', fails: ['text'] },
-  { name: 'Light Tactical is not a gated bonus of the page', target: 'capabilities', from: /(?<=^ {2})39(?=: Object\.freeze\()/m, to: '3900', fails: ['capability'] },
-  { name: 'the registry declares the declaration column as read by another item', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-304-02\', table: \'FCT_ShipClass\', columns: Object.freeze([\'UserDefinedFunction\']) }),', fails: ['capability'] },
-  { name: 'the light naval ships are an optional input of the page', target: 'capabilities', from: '(key) => key === \'navalTree\' || key === \'groundTree\'', to: '(key) => key === \'navalTree\' || key === \'groundTree\' || key === \'lightShips\'', fails: ['capability'] },
-  { name: 'Tactical is not a gated bonus of the page', target: 'capabilities', from: /(?<=^ {2})21(?=: Object\.freeze\()/m, to: '2100', fails: ['capability'] },
   { name: 'a class with no stored main function is a light naval one', target: 'commanders', from: '  return named || fit === false ? fit : null', to: '  return fit', fails: ['rule', 'unnamed'] },
   { name: 'a class with no stored main function is not a light naval one', target: 'commanders', from: '  return named || fit === false ? fit : null', to: '  return named ? fit : false', fails: ['rule', 'unnamed'] },
   { name: 'a function the game does not name is taken for one it names', target: 'commanders', from: 'isKnownNumber(ship.MainFunction) && MAIN_FUNCTIONS[ship.MainFunction] !== undefined', to: 'isKnownNumber(ship.MainFunction)', fails: ['rule', 'unnamed'] },
@@ -936,12 +852,9 @@ const FAULTS = [
   { name: 'a declared class over 20 hull spaces takes all of Tactical in combat', target: 'commanders', from: /(?<=combat: \{ bonusId: TACTICAL, label: [^,\n]+, share: )0\.5/, to: '1', fails: ['rule', 'combat'] },
   { name: 'a class of exactly 20 hull spaces carries Tactical in combat', target: 'commanders', from: 'const over = ship.ClassSize > LIGHT_NAVAL_SIZE', to: 'const over = ship.ClassSize >= LIGHT_NAVAL_SIZE', fails: ['rule', 'plants'] },
   { name: 'a class with no stored size counts Light Tactical in full', target: 'commanders', from: 'post({ ...base, share: null }, [', to: 'post({ ...base, share: 1 }, [', fails: ['rule', 'combat'] },
-  { name: 'a blocked Tactical blocks the post', target: 'commanders', from: '...(blocked.has(value.bonusId) ? [', to: '...(blocked.has(value.bonusId) || (value.combat && blocked.has(value.combat.bonusId)) ? [', fails: ['rule', 'combat'] },
   { name: 'the rows carry no combat values', target: 'commanders', from: '      combat,\n      alsoBestFor: 0,', to: '      combat: null,\n      alsoBestFor: 0,', fails: ['rule', 'combat'] },
-  { name: 'the holder\'s Tactical is read as the ranking\'s bonus', target: 'commanders', from: 'holder && !blocked.has(post.combat.bonusId) ? heldBonus(holder, post.combat.bonusId) : null', to: 'holder && !blocked.has(post.combat.bonusId) ? heldBonus(holder, post.bonusId) : null', fails: ['rule', 'combat'] },
-  { name: 'the candidate\'s Tactical is read as the ranking\'s bonus', target: 'commanders', from: 'best && !blocked.has(post.combat.bonusId) ? heldBonus(best.officer, post.combat.bonusId) : null', to: 'best && !blocked.has(post.combat.bonusId) ? heldBonus(best.officer, post.bonusId) : null', fails: ['rule', 'combat'] },
-  { name: 'the holder\'s Tactical is read whether the save confirms it or not', target: 'commanders', from: 'current: holder && !blocked.has(post.combat.bonusId) ?', to: 'current: holder ?', fails: ['rule', 'combat'] },
-  { name: 'the candidate\'s Tactical is read whether the save confirms it or not', target: 'commanders', from: 'candidate: best && !blocked.has(post.combat.bonusId) ?', to: 'candidate: best ?', fails: ['rule', 'combat'] },
+  { name: 'the holder\'s Tactical is read as the ranking\'s bonus', target: 'commanders', from: 'holder ? heldBonus(holder, post.combat.bonusId) : null', to: 'holder ? heldBonus(holder, post.bonusId) : null', fails: ['rule', 'combat'] },
+  { name: 'the candidate\'s Tactical is read as the ranking\'s bonus', target: 'commanders', from: 'best ? heldBonus(best.officer, post.combat.bonusId) : null', to: 'best ? heldBonus(best.officer, post.bonusId) : null', fails: ['rule', 'combat'] },
   { name: 'the rows name no other post for their candidate', target: 'commanders', from: 'row.alsoBestFor = row.candidate ? rowsOf.get(row.candidate) - 1 : 0', to: 'row.alsoBestFor = 0', fails: ['rule', 'combat'] },
   { name: 'the rows count their own post among the others', target: 'commanders', from: 'rowsOf.get(row.candidate) - 1 : 0', to: 'rowsOf.get(row.candidate) : 0', fails: ['rule', 'combat'] },
   { name: 'the light naval read leaves out the classes with no stored main function', target: 'page', from: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', to: '(FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction not in (${parts.namedFunctions}))', fails: ['unnamed'] },

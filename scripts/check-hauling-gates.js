@@ -1,9 +1,9 @@
 /*
-  Checks that the Hauling page reads the place of an order to an aether gate (src/renderer/pages/hauling.vue `orders`, `DESTINATIONS`, its join of FCT_AetherGates): every order of the repeating fleets is read at its destination's stored place, and an order to a gate at the gate's, both as the place of the order and as the place the fleet is after it. A save without FCT_AetherGates is unsupported for /hauling (check-capabilities.js).
+  Checks that the Hauling page reads the place of an order to an aether gate (src/renderer/pages/hauling.vue `orders`, `DESTINATIONS`, its join of FCT_AetherGates): every order of the repeating fleets is read at its destination's stored place, and an order to a gate at the gate's, both as the place of the order and as the place the fleet is after it.
 
   Run: bun scripts/check-hauling-gates.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
-  The saved game is the fixture (scripts/lib/fixtures.js, game 141, race 784 with 32 repeating fleets). The check copies it into a folder of its own, plants one aether gate (the save holds none) and adds one order of a repeating fleet to it. The page's script runs on the copy with the capability report that the real preflight gives for it (utilities/capabilities.js, run over the copy), and the expected figures come from SQL over the copy: the orders the repeating fleets have, and the gate's stored place.
+  The saved game is the fixture (scripts/lib/fixtures.js, game 141, race 784 with 32 repeating fleets). The check copies it into a folder of its own, plants one aether gate (the save holds none) and adds one order of a repeating fleet to it. The page's script runs on the copy, and the expected figures come from SQL over the copy: the orders the repeating fleets have, and the gate's stored place.
 
   Every planted fault must fail the checks it names by a wrong value or by the read error the page reports (`loadErrors.orders`), never because a call threw (scripts/lib/fault-credit.js), and each rewrite that says the same thing must leave every check passing.
 
@@ -15,8 +15,8 @@ const path = require('path')
 const { Database } = require('bun:sqlite')
 const { runSuite } = require('./lib/suite-runner')
 const { HarnessError } = require('./lib/browser-observe')
-const { assert, boundary, harnessOwn, subjectModule, isSubjectThrow, runChecks, judged, caughtAll, notCaught } = require('./lib/fault-credit')
-const { loadModule, loadPage, instantiate } = require('./lib/page-loader')
+const { assert, boundary, isSubjectThrow, runChecks, judged, caughtAll, notCaught } = require('./lib/fault-credit')
+const { loadPage, instantiate } = require('./lib/page-loader')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -28,12 +28,6 @@ const ADDED_GATE = 900000002
 // The stored place of the planted gate: a system the fleet's first order starts in and a place on no body.
 const GATE_PLACE = [1234567.5, -7654321.25]
 const DETAIL = process.argv.includes('--detail')
-const RENDERER = path.join(root, 'src', 'renderer')
-const FILES = {
-  hauling: path.join(RENDERER, 'pages', 'hauling.vue'),
-  gates: path.join(RENDERER, 'mixins', 'capability-gates.js'),
-  capabilities: path.join(RENDERER, 'utilities', 'capabilities.js'),
-}
 const LOAD_STATE = 'export default (labels) => ({ computed: { inputLabels: () => labels } })'
 // The columns of an order that rest on its destination's stored place.
 const PLACE = ['SystemID', 'X', 'Y', 'ExitSystemID', 'ExitX', 'ExitY']
@@ -103,13 +97,10 @@ const hasGateTable = (db) => db.query("select count(*) as Count from sqlite_mast
 
 // ---------- what the page does with a copy ----------
 
-// The capability report of a copy as the real preflight gives it, and the page's orders read over it: { report, rows, error, loadError }. `loadError` is what the page reports for the read (`loadErrors.orders`, null for a read that succeeded) and `error` the message of the read when the page's own read threw; the page's code runs through the boundary of scripts/lib/fault-credit.js, so a failure of the harness (the store, the adapter) stops the run and only a throw of the page's read is taken as its reported error.
-const readOf = async ({ caps, page }, db) => {
-  const result = await caps.preflight(adapter(db))
-  const store = { getters: { 'capabilities/result': result, 'capabilities/report': harnessOwn((route) => result.reports[route] || null), 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: harnessOwn(async () => {}) }
-  const vm = instantiate(page, { $store: store, database: adapter(db), GameID: GAME, RaceID: RACE, data: { loadErrors: {} }, boundary })
+// A read that fails must be reported through loadErrors.orders; a failure of the harness is not a page error.
+const readOf = async (page, db) => {
+  const vm = instantiate(page, { $store: { getters: {} }, database: adapter(db), GameID: GAME, RaceID: RACE, data: { loadErrors: {} }, boundary })
   let rows = null
-  let error = null
 
   try {
     rows = await vm.runAsync('orders')
@@ -117,11 +108,9 @@ const readOf = async ({ caps, page }, db) => {
     if (!isSubjectThrow(thrown)) {
       throw thrown
     }
-
-    error = thrown.message
   }
 
-  return { report: result.reports['/hauling'], rows, error, loadError: vm.loadErrors.orders }
+  return { rows, loadError: vm.loadErrors.orders }
 }
 
 const keyOf = (row) => `${row.FleetID}:${row.MoveOrder}`
@@ -188,13 +177,12 @@ const assertAgainstSave = (rows, oracle, label) => {
 
 const intactChecks = {
   id: 'intact',
-  name: 'every order is read at its destination\'s stored place, an order to a gate at the gate\'s, and Hauling stays in service',
+  name: 'every order is read at its destination\'s stored place, an order to a gate at the gate\'s',
   run: async ({ read, db }) => {
     const { intact, gate } = db
-    const { report, rows, loadError } = read.intact
+    const { rows, loadError } = read.intact
 
     assert.equal(loadError, null, `the read error the page reports for the intact copy: ${loadError}`)
-    assert.notEqual(report.status, 'unsupported', 'the report keeps Hauling in service')
     assertAgainstSave(rows, oracleOf(intact), 'the copy')
 
     const added = rows.filter((row) => row.DestinationType === 14)
@@ -209,14 +197,13 @@ const intactChecks = {
 
 const unknownChecks = {
   id: 'unknown-minimum',
-  name: 'the real page read keeps a NULL minimum unknown and the capability gate names a missing minimum column',
+  name: 'the real page read keeps a NULL minimum unknown and reports a read failure for a missing minimum column',
   run: async ({ read }) => {
     const nullable = read.nullMinimum
     const missing = read.missingMinimum
 
     assert.equal(nullable.loadError, null, 'a NULL cell is a successful read, not zero')
     assert.equal(nullable.rows.find((row) => row.DestinationType === 14).MinDistance, null)
-    assert.ok([...missing.report.missing, ...missing.report.degraded].some((input) => input.key === 'orders' && input.fields.includes('FCT_MoveOrders.MinDistance')), 'the capability report names the unread minimum-distance column')
     assert.ok(missing.loadError, 'the tracked read reports the missing required column')
     assert.equal(missing.rows, null, 'no false offset-free queue is read')
   },
@@ -236,41 +223,33 @@ const swap = (from, to) => (text) => {
 
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
-  { name: 'the hauling orders discard minimum distance', file: 'hauling', change: swap('FCT_MoveOrders.OrderDelay, FCT_MoveOrders.MinDistance, FCT_Population.PopName', 'FCT_MoveOrders.OrderDelay, FCT_Population.PopName'), fails: ['intact'] },
-  { name: 'the hauling read silently replaces NULL minimum distance with zero', file: 'hauling', change: swap('FCT_MoveOrders.OrderDelay, FCT_MoveOrders.MinDistance, FCT_Population.PopName', 'FCT_MoveOrders.OrderDelay, coalesce(FCT_MoveOrders.MinDistance, 0) as MinDistance, FCT_Population.PopName'), fails: ['unknown-minimum'] },
-  { name: 'the place of an order does not take the aether gate\'s', file: 'hauling', change: swap(", 'VIR_Destination', 'VIR_AetherGate']", ", 'VIR_Destination']"), fails: ['intact'] },
-  { name: 'the place of an order to a body is not read', file: 'hauling', change: swap("const DESTINATIONS = ['FCT_SystemBody', ", 'const DESTINATIONS = ['), fails: ['intact'] },
-  { name: 'the gate of an order is joined on the order\'s item, not its destination', file: 'hauling', change: swap('VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationID', 'VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationItemID'), fails: ['intact'] },
+  { name: 'the hauling orders discard minimum distance', change: swap('FCT_MoveOrders.OrderDelay, FCT_MoveOrders.MinDistance, FCT_Population.PopName', 'FCT_MoveOrders.OrderDelay, FCT_Population.PopName'), fails: ['intact'] },
+  { name: 'the hauling read silently replaces NULL minimum distance with zero', change: swap('FCT_MoveOrders.OrderDelay, FCT_MoveOrders.MinDistance, FCT_Population.PopName', 'FCT_MoveOrders.OrderDelay, coalesce(FCT_MoveOrders.MinDistance, 0) as MinDistance, FCT_Population.PopName'), fails: ['unknown-minimum'] },
+  { name: 'the place of an order does not take the aether gate\'s', change: swap(", 'VIR_Destination', 'VIR_AetherGate']", ", 'VIR_Destination']"), fails: ['intact'] },
+  { name: 'the place of an order to a body is not read', change: swap("const DESTINATIONS = ['FCT_SystemBody', ", 'const DESTINATIONS = ['), fails: ['intact'] },
+  { name: 'the gate of an order is joined on the order\'s item, not its destination', change: swap('VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationID', 'VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationItemID'), fails: ['intact'] },
 ]
 
 // Rewrites that say the same thing: the terms of the join turned about and the join condition parenthesised.
 const BENIGN = [
-  { name: 'the terms of the join turned about', file: 'hauling', change: swap('and VIR_AetherGate.GameID = FCT_MoveOrders.GameID and VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationID', 'and VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationID and (VIR_AetherGate.GameID = FCT_MoveOrders.GameID)') },
-  { name: 'the join condition parenthesised', file: 'hauling', change: swap('on FCT_MoveOrders.DestinationType = 14 and VIR_AetherGate.GameID', 'on (FCT_MoveOrders.DestinationType = 14) and VIR_AetherGate.GameID') },
+  { name: 'the terms of the join turned about', change: swap('and VIR_AetherGate.GameID = FCT_MoveOrders.GameID and VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationID', 'and VIR_AetherGate.AetherGateID = FCT_MoveOrders.DestinationID and (VIR_AetherGate.GameID = FCT_MoveOrders.GameID)') },
+  { name: 'the join condition parenthesised', change: swap('on FCT_MoveOrders.DestinationType = 14 and VIR_AetherGate.GameID', 'on (FCT_MoveOrders.DestinationType = 14) and VIR_AetherGate.GameID') },
 ]
 /* eslint-enable no-template-curly-in-string */
 
 // ---------- a run of the checks over the sources as they are, or with `change` made to one of them ----------
 
-const texts = Object.fromEntries(Object.entries(FILES).map(([key, file]) => [key, fs.readFileSync(file, 'utf8')]))
+const source = fs.readFileSync(path.join(root, 'src', 'renderer', 'pages', 'hauling.vue'), 'utf8')
 
 const results = async (variant, ids) => {
-  const given = { ...texts }
-
-  if (variant) {
-    given[variant.file] = variant.change(texts[variant.file])
-  }
-
-  const sources = { 'utilities/capabilities': given.capabilities, 'mixins/capability-gates': given.gates }
-  const caps = subjectModule(await loadModule('utilities/capabilities', { sources }), 'utility')
-  const page = await loadPage('pages/hauling', { sources: { ...sources, 'pages/hauling': given.hauling }, modules: { 'mixins/load-state': LOAD_STATE } })
+  const page = await loadPage('pages/hauling', { sources: { 'pages/hauling': variant ? variant.change(source) : source }, modules: { 'mixins/load-state': LOAD_STATE } })
   const db = copies()
 
   if (!hasGateTable(db.intact)) {
     throw new HarnessError('the copy has no aether gates table')
   }
 
-  const read = { intact: await readOf({ caps, page }, db.intact), nullMinimum: await readOf({ caps, page }, db.nullMinimum), missingMinimum: await readOf({ caps, page }, db.missingMinimum) }
+  const read = { intact: await readOf(page, db.intact), nullMinimum: await readOf(page, db.nullMinimum), missingMinimum: await readOf(page, db.missingMinimum) }
 
   return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { read, db })
 }
@@ -313,11 +292,11 @@ const checkRewrite = async (rewrite) => {
   report(`variant passes: ${rewrite.name}`, wrong.length === 0, wrong.join('; '))
 }
 
-// The deadline of a variant, in seconds: it loads the page and the registry, runs the real preflight over the copy and reads its orders (the copy is made once in a worker).
+// Each variant reads the orders over the copies prepared once per worker.
 const DEADLINE = 180
 
 const variantsOf = (mutating) => [
-  { key: 'head', name: 'the head: the orders read of Hauling over a save with an order to an aether gate', head: true, heading: 'The Hauling orders read (pages/hauling.vue, mixins/capability-gates.js, utilities/capabilities.js)', deadline: DEADLINE, run: checkHead },
+  { key: 'head', name: 'the head: the orders read of Hauling over a save with an order to an aether gate', head: true, heading: 'The Hauling orders read (pages/hauling.vue)', deadline: DEADLINE, run: checkHead },
   ...(mutating ? FAULTS.map((fault, index) => ({ key: `fault:${index}`, name: `fault caught: ${fault.name}`, heading: '\nplanted faults', deadline: DEADLINE, run: () => checkFault(fault) })) : []),
   ...(mutating ? BENIGN.map((rewrite, index) => ({ key: `benign:${index}`, name: `variant passes: ${rewrite.name}`, heading: '\nrewrites that say the same thing', deadline: DEADLINE, run: () => checkRewrite(rewrite) })) : []),
 ]

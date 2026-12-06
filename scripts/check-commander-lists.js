@@ -209,7 +209,7 @@ const HEADERS = {
   held: '    held: {\n      get: tracked(\'held\'',
 }
 
-const valuesOf = (c, ids) => Object.fromEntries([...Object.entries(c.rosterParts(null, ids)).map(([name, sql]) => [`parts.${name}`, sql]), ['this.GameID', ids.GameID], ['this.RaceID', ids.RaceID], ['SERVING_COMMANDER', c.SERVING_COMMANDER]])
+const valuesOf = (c, ids) => Object.fromEntries([...Object.entries(c.rosterParts(ids)).map(([name, sql]) => [`parts.${name}`, sql]), ['this.GameID', ids.GameID], ['this.RaceID', ids.RaceID], ['SERVING_COMMANDER', c.SERVING_COMMANDER]])
 
 const readOf = (text, c, database, ids, name) => database.query(queryOf(text, HEADERS[name], valuesOf(c, ids), name === 'history' ? '`)' : undefined)).all()
 

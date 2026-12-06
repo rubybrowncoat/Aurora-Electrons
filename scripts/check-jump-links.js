@@ -255,7 +255,7 @@ const surveyChecks = {
 }
 
 // The orders of a repeating fleet that cross each charted point of a race, read as the Hauling page reads them: the point an order comes out at is the far point of the link, and only where the link is known. The orders sit in temporary tables of a second connection, over the save as it is.
-const HAULING_STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const HAULING_STORE = { getters: {}, state: {}, dispatch: async () => {} }
 const HAULING_FLEET = 900000001
 
 const haulingChecks = {

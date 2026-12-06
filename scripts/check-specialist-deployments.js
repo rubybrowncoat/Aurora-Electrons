@@ -8,11 +8,11 @@
   - The view preferences, the page's lists, sort keys and load state, on the page's pseudo instance (the page's script without its template).
   - The named saves, opened read-only: the migrated Galactic Shogunate save and the four played saves (A, B and the two branches from B, C1 and C2, of scripts/lib/fixtures.js). The targets, the ruins, the states, the lifts and the ground survey rates (of every colony of the race, not only those with ground survey work) are compared with SQL written separately here, and with the counts the saves are known to hold. The played saves hold no specialist formation and no ruin found by the race, so there they witness the targets (bodies the race has surveyed, with ground survey work and without a colony) and the ruins it has not surveyed, and every state, lift and rate is the empty case.
   - The page in Chromium over a copy of the save: click the role chips, state chips and unstaffed switch, then leave and reopen the page. Match displayed rows to the SQL-backed oracle by their IDs, read state and chip roles from hooks, and read chip figures in the configured grouping.
-  - The page on copies of a save that lack what one optional read of the page needs (the ancient constructs without their Active column or table, the ruins without the known-ruin table, the troop ships without the capacity column), each in a process of its own: the real capability check leaves the page in service with that input degraded, the panels are drawn, and the formations whose work cannot be told read as unknown, never as idle. The planted fault serves the capability registry with that input required, which makes the page unsupported.
+  - Copies of the save lack the known-ruin table or the troop capacity column. These reads still have local schema probes. Both panels draw; a formation whose work cannot be settled reads unknown rather than idle.
   - Plant faults in the utility and page and serve template faults to the browser. A fault needs a named assertion that fails on the wrong value; an observed page error is credit only when explicitly declared (`throws: true`). Equivalent code rewrites leave every check passing.
-  - Controls of the harness, each paired with the case that is as it should be: the mark of an assertion and the adapters (a throw, a rejection and a getter that throws, with an AssertionError and with any other error), a lookup and a callback of the harness that go wrong and a malformed store (each stops the run), a normaliser of a view that throws, a crash of the harness itself in the context handed to a check (on healthy code, a benign rewrite and a fault), a fault that makes a computed value throw, a failure of the page on the first start only, a child that prints a result and then fails, hangs or closes with a cleanup that fails, a result that cannot be read and one that is not two whole observations, an error raised only in the half read with an input required, the records handed to a check with an input required, whole or not, the status of the process when a cleanup fails after a failure of its own, and `--only` selecting the fault of one input in a child of its own (which judges the records of the page this run made, `--records`, and starts no browser). What the page raises (a page error, or a console error, where Vue logs what it catches) fails the observation that saw it; a cleanup that fails ends the process with a status other than 0; a record that is not whole stops the run.
+  - Harness controls distinguish a subject assertion from a harness failure and exercise page errors, malformed observations, variant selection and cleanup failures.
 
-  Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. A save that is not there fails its checks: none is skipped. The head (`head`) and every fault, control and rewrite (`planted:N`, `required:<input>`, `controls`, `benign:N`) run through scripts/lib/suite-runner.js: one after another in a worker that opens the saves, makes the copies of the browser's save, starts one page server and one browser and warms them first, each with a deadline, with a record that --resume continues and the control `control:warm-reset`, which runs a planted fault and then the head on the same server. The cases of the optional reads keep a page server of their own each, warmed in their process before they are read. --only=<text> runs the head and the variants whose names hold the text (a focused run while working; the run that counts has none).
+  Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. A missing save fails its checks. The head, faults, controls and rewrites run through scripts/lib/suite-runner.js with per-variant deadlines. `--resume` continues from its record; `--only=<text>` selects the head and matching variants.
 */
 const fs = require('fs')
 const os = require('os')
@@ -1048,8 +1048,6 @@ const judge = async (ctx, list = results) => judged(await runChecks(list, ctx))
 
 // The save the browser opens and the game and race to pick on the Empires page: a race with formations in two states and a ruin worked by one of them, which tells every control apart. Each variant of the page gets a new browser context, so nothing it stores reaches another.
 const BROWSER_SAVE = 1
-const CAPABILITIES_FILE = path.join(utilitiesDirectory, 'capabilities.js')
-const WITHHELD_TIMEOUT = 15000
 // The bounds of the children the controls of the harness start (`checkControls`): a probe of `finish`, which prints and ends before it starts a page server (a second or two), and the run of this script on the records of the page (`--only`, 7 s measured), each over five times its measured time, a minute for the probes and two for the run.
 const QUICK_LIMIT = 60000
 const NESTED_LIMIT = 120000
@@ -1058,14 +1056,11 @@ const NESTED_LIMIT = 120000
 const MOVED_FORMATION = BROWSER_FORMATION
 const movedStatement = (fixture) => `update FCT_GroundUnitFormation set PopulationID = (select p.PopulationID from FCT_Population p where p.GameID = ${fixture.GameID} and p.RaceID = ${fixture.RaceID} and p.SystemBodyID not in (select SystemBodyID from FCT_SystemBody where GameID = ${fixture.GameID} and AbandonedFactories > 0) and p.SystemBodyID not in (select SystemBodyID from FCT_AncientConstruct where GameID = ${fixture.GameID}) order by p.PopulationID limit 1) where FormationID = ${MOVED_FORMATION}`
 
-// The optional reads of the page, each case with what is taken from a copy of the browser's save so that the read finds nothing, and the text of the capability registry that makes the input required (the planted fault).
+// Each copy lacks one input used by the page's optional reads.
 const UNREAD = [
-  { kind: 'construct-column', input: 'constructSites', also: ['xenoColonies'], statements: ['alter table FCT_AncientConstruct drop column Active'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
-  { kind: 'construct-table', input: 'constructSites', also: ['xenoColonies'], statements: ['drop table FCT_AncientConstruct'], from: "'ruinSites', 'constructSites', 'troopBays'", to: "'ruinSites', 'troopBays'" },
-  { kind: 'ruin-table', input: 'ruinSites', statements: ['drop table FCT_KnownRuinRace'], from: "'ruinSites', 'constructSites'", to: "'constructSites'" },
-  { kind: 'troop-column', input: 'troopBays', statements: ['alter table FCT_ShipClass drop column TroopCapacity'], from: "'constructSites', 'troopBays'", to: "'constructSites'" },
+  { kind: 'ruin-table', statements: ['drop table FCT_KnownRuinRace'] },
+  { kind: 'troop-column', statements: ['alter table FCT_ShipClass drop column TroopCapacity'] },
 ]
-const UNREAD_INPUTS = [...new Set(UNREAD.map((entry) => entry.input))]
 const EMPIRE_LIST_FILE = path.join(root, 'src', 'renderer', 'components', 'navigation', 'EmpireList.vue')
 const BROWSER_TIMEOUT = 120000
 
@@ -1086,8 +1081,8 @@ const readScreen = () => {
   return { panels, chips: { roles: chips('roles'), states: chips('states') }, formations, targets: hooked(document.body, 'data-target-key'), unstaffed: Boolean(input && input.checked), switchShown: control ? visible(control) : null, grouping: window.$app.$store.getters.config.get('selectedSeparator', 'Tick') }
 }
 
-// The page of the browser's save as a player uses it: the race is picked, the page opened, each role chip, each state chip and the switch are clicked (and clicked back) and the screen is read after each; then the two filters and the switch are left set, the page is left for another and opened again, and the screen is read once more. Resolves to the record of `observe` (scripts/lib/browser-observe.js: the page errors, the console errors, the failed requests and the phase are in it whether the page went through or not) with the value { initial, geoOff, ..., combined, restored }. With `unread` the page is read once, after the capability check has answered, and the value is { initial, capability }: the status of the page's report and the inputs it names as missing and degraded; a page that is not drawn is read as it is, after a short wait.
-const observePage = (browser, url, { unread = false, withheld = false, timeout = BROWSER_TIMEOUT, until = null } = {}) => observe(browser, async ({ page, step }) => {
+// Read the first screen on a save with an optional input missing; on the complete save, drive the filters and check that they survive reopening the page.
+const observePage = (browser, url, { unread = false, timeout = BROWSER_TIMEOUT, until = null } = {}) => observe(browser, async ({ page, step }) => {
   const settle = (loading = pageLoading) => {
     step('waiting for the page to settle')
 
@@ -1143,39 +1138,13 @@ const observePage = (browser, url, { unread = false, withheld = false, timeout =
   step('waiting for the race')
   await page.waitForFunction(() => Boolean(window.$app.$store.getters.RaceID) && Boolean(window.$app.$store.getters.racePrefix), null, { timeout })
 
-  if (unread) {
-    // A page may not be drawn at all (a save without a table makes the landing page unsupported, and the registry with the input required withholds this one), so the pages are never waited for as loading: only the database calls are, and the chips are waited for until they are drawn or the layout shows, in place of the page, the capability state of a page the report says is unsupported.
-    step('waiting for the capability report')
-    await page.waitForFunction(() => Boolean(window.$app.$store.getters['capabilities/report']('/survey-progress')), null, { timeout })
-    await settle(() => false)
-    step('opening /survey-progress')
-    await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), '/survey-progress')
-
-    await page.waitForFunction(() => {
-      const report = window.$app.$store.getters['capabilities/report']('/survey-progress')
-
-      return window.$app.$route.path === '/survey-progress' && (document.querySelector('[data-deploy="panel"] [data-deploy-chip]') !== null || (Boolean(report) && report.status === 'unsupported' && document.querySelector('[data-capability-state="unsupported"]') !== null))
-    }, null, { timeout: withheld ? WITHHELD_TIMEOUT : timeout }).catch(() => {})
-
-    const drawn = await page.evaluate(() => document.querySelector('[data-deploy="panel"] [data-deploy-chip]') !== null)
-
-    await settle(drawn ? pageLoading : () => false)
-
-    const capability = await page.evaluate(() => {
-      const report = window.$app.$store.getters['capabilities/report']('/survey-progress')
-
-      return report ? { status: report.status, missing: report.missing.map((entry) => entry.key), degraded: report.degraded.map((entry) => entry.key) } : null
-    })
-
-    return { initial: await read(), capability }
-  }
-
-  await settle()
+  // An unrelated read on the landing page may not finish on an incomplete save. Wait for its database calls, then for the survey page's own panels.
+  await settle(unread ? () => false : pageLoading)
   await go('/survey-progress')
 
   const seen = { initial: await read() }
 
-  if (until === 'initial') {
+  if (unread || until === 'initial') {
     return seen
   }
 
@@ -1292,14 +1261,6 @@ const observed = (ctx) => {
   return ctx.browser.value
 }
 
-// The two halves of the record of one case, each a whole record: the page as the registry has it (`real`) and with the input required (`fault`).
-const halvesOf = (seen, label) => {
-  if (!seen || typeof seen !== 'object') {
-    throw new HarnessError(`the record of ${label} is not a record of two observations`)
-  }
-
-  return [['real', validate(seen.real, `${label}: real`)], ['fault', validate(seen.fault, `${label}: fault`)]]
-}
 const differs = (a, b) => assert.notEqual(JSON.stringify(a), JSON.stringify(b), 'the control would change nothing the browser reads')
 
 add('browser-panels', 'the deployments and targets panels are each drawn once and visible', (ctx) => {
@@ -1380,31 +1341,28 @@ const unreadRows = (ctx, name) => {
   return ctx.unreadRows[name]
 }
 
-add('browser-unread', 'a save without what an optional read of the page needs leaves the page in service: the capability report is degraded by that input only, both panels are drawn, and a formation whose work cannot be told reads as unknown and not as idle', (ctx) => {
+add('browser-unread', 'both panels draw when an optional read is unavailable, and a formation whose work cannot be determined shows unknown rather than idle', (ctx) => {
   const moved = new Map(unreadRows(ctx, 'moved').map((row) => [row.id, row.state]))
 
   assert.equal(moved.get(MOVED_FORMATION), 'idle', 'the moved formation is idle when everything is read')
 
   for (const entry of UNREAD) {
-    const halves = halvesOf(ctx.unreadSeen[entry.kind], entry.kind)
+    const seen = validate(ctx.unreadSeen[entry.kind], entry.kind)
 
-    for (const [half, seen] of halves) {
-      if (seen.error) {
-        throw new Error(`the browser did not get through ${entry.kind} ${half} ${failureLine(seen)}`)
-      }
+    if (seen.error) {
+      throw new Error(`the browser did not get through ${entry.kind} ${failureLine(seen)}`)
     }
 
-    const { initial, capability } = halves[0][1].value
+    const { initial } = seen.value
     const expected = unreadRows(ctx, entry.kind)
 
-    assert.deepEqual({ ...capability, degraded: capability && [...capability.degraded].sort() }, { status: 'degraded', missing: [], degraded: [entry.input, ...(entry.also || [])].sort() }, `${entry.kind}: the capability report`)
     assert.deepEqual(initial.panels.filter((panel) => panel.kind !== 'other').map((panel) => `${panel.kind} ${panel.visible}`).sort(), ['deploy true', 'targets true'], entry.kind)
     assert.deepEqual(hiddenOf(initial), [], entry.kind)
     assert.deepEqual(formationProblems(initial, expected), [], entry.kind)
 
     const flipped = expected.filter((row) => row.state === 'unknown' && moved.get(row.id) === 'idle').map((row) => row.id)
 
-    if (entry.input === 'troopBays') {
+    if (entry.kind === 'troop-column') {
       assert.deepEqual(new Map(expected.map((row) => [row.id, row.state])), moved, `${entry.kind}: the troop ships do not change a state`)
     } else {
       assert.deepEqual(flipped, [MOVED_FORMATION], `${entry.kind}: the formation that was idle reads as unknown`)
@@ -1588,8 +1546,8 @@ const flagOf = (name) => {
   return given ? given.slice(name.length + 3) : null
 }
 
-// The page on the copy `file` of one case (`UNREAD`), read on the worker's own page server and browser: the page as the registry has it (`real`) and with that input made required (`fault`), each the whole record of an observation. The server is put back as it started afterwards (`reset`), the file of the registry and the copy of the save included. `control`, for the controls of the harness only: `page-failure` serves a renderer module that throws for the first start of the case only, the count of the starts being kept in `trial` outside the case so that a second start of the same case (a retry that hides the first failure) serves the healthy page and the control sees it; `fault-half:throw` serves one that raises an uncaught error for the second half after the page has been read as the registry has it.
-const readUnread = async (server, chrome, entry, file, { control = '', trial = { starts: 0 }, timeout = BROWSER_TIMEOUT } = {}) => {
+// Read the actual page once per damaged save. The failure control breaks its first start only, so a retry would be detectable.
+const readUnread = async (server, chrome, file, { control = '', trial = { starts: 0 }, timeout = BROWSER_TIMEOUT } = {}) => {
   const plant = (code) => server.replace(EMPIRE_LIST_FILE, patched(EMPIRE_LIST_FILE, fs.readFileSync(EMPIRE_LIST_FILE, 'utf8'), '<script>', `<script>\n${code}`))
 
   try {
@@ -1603,22 +1561,10 @@ const readUnread = async (server, chrome, entry, file, { control = '', trial = {
       }
     }
 
-    const real = await observePage(chrome, server.url, { unread: true, timeout })
-
-    server.replace(EMPIRE_LIST_FILE, null)
-    server.replace(CAPABILITIES_FILE, patched(CAPABILITIES_FILE, fs.readFileSync(CAPABILITIES_FILE, 'utf8'), entry.from, entry.to))
-
-    if (control.startsWith('fault-half:')) {
-      plant(`setTimeout(() => { ${control === 'fault-half:throw' ? "throw new Error('a failure planted for the second half only')" : 'void 0'} }, 0)`)
-    }
-
-    const fault = await observePage(chrome, server.url, { unread: true, withheld: true, timeout })
-
-    return { real, fault }
+    return await observePage(chrome, server.url, { unread: true, timeout })
   } finally {
     try {
       server.replace(EMPIRE_LIST_FILE, null)
-      server.replace(CAPABILITIES_FILE, null)
     } finally {
       await server.reset()
     }
@@ -1806,7 +1752,7 @@ const setUp = async () => {
     return ctx
   }
 
-  // The copies of the browser's save for the optional reads, and each case on the worker's own page server (`readUnread`): {real, fault}, the whole record of each observation (scripts/lib/browser-observe.js). A case is never run twice: a browser that did not get through, or that saw the page raise an error, is a failed case, with what it reported (`report`).
+  // Keep the full browser observation for each optional read, including a failed first attempt.
   for (const name of ['moved', ...UNREAD.map((entry) => entry.kind)]) {
     unreadFiles[name] = await unreadCopy(name)
     unreadDatabases[name] = await openSave(unreadFiles[name])
@@ -1820,27 +1766,23 @@ const setUp = async () => {
     if (records && !control) {
       seen = records.unread[entry.kind]
     } else if (startFailure) {
-      seen = { real: failedObservation(startFailure), fault: failedObservation(startFailure) }
+      seen = failedObservation(startFailure)
     } else {
       try {
         sayStep(`the case ${entry.kind} of the optional reads${control ? ` (${control})` : ''}`)
-        seen = await readUnread(server, chrome, entry, unreadFiles[entry.kind], { control, trial, timeout: control === 'page-failure' ? 10000 : BROWSER_TIMEOUT })
+        seen = await readUnread(server, chrome, unreadFiles[entry.kind], { control, trial, timeout: control === 'page-failure' ? 10000 : BROWSER_TIMEOUT })
       } catch (error) {
         const message = String(error.message).slice(0, 4000)
 
-        seen = { real: failedObservation(message, 'the case'), fault: failedObservation(message, 'the case') }
+        seen = failedObservation(message, 'the case')
       }
     }
 
     // A record that is not whole is a defect of the harness and stops the run.
-    const halves = halvesOf(seen, entry.kind)
+    validate(seen, entry.kind)
 
-    if (!quiet) {
-      for (const [half, observation] of halves) {
-        if (observation.error !== null && !(half === 'fault' && seen.fault.error === seen.real.error)) {
-          report(`case ${entry.kind} (${half})`, observation)
-        }
-      }
+    if (!quiet && seen.error !== null) {
+      report(`case ${entry.kind}`, seen)
     }
 
     return seen
@@ -1873,8 +1815,6 @@ const setUp = async () => {
   env.unreadCase = unreadCase
   // The outcome of browser-unread for the records given: the one result, or a HarnessError when a record is not whole.
   env.outcome = async (given) => (await runChecks(unreadChecks, await contextOf(sources, env.baselineSeen, given)))[0]
-  // The records with the cases of one input changed, the others as they are.
-  env.adapted = (input, change) => Object.fromEntries(UNREAD.map((entry) => [entry.kind, entry.input === input ? change(env.baselineUnread[entry.kind]) : env.baselineUnread[entry.kind]]))
   env.withCase = (kind, seen) => ({ ...env.baselineUnread, [kind]: seen })
   // The sources with the changes of a fault or a rewrite ([name, from, to, file, ...]; `from` and `to` are lists for the rewrites served as one, applied in turn); a fault is planted through `plantedPatch`, a rewrite of a head check's own through `patched`.
   env.variantOf = ([, from, to, file], patch = patched) => {
@@ -1927,19 +1867,10 @@ const checkPlanted = async ([name, from, to, file, caught, browser, { throws = f
   }
 }
 
-// An input of the page that is required makes the save without it unsupported: the page the browser saw for that input is the withheld one, in both halves of the record. What fails must be the capability report of browser-unread, not a record that is not whole.
-const requiredName = (input) => `${input} is required by the capability registry`
-
-const checkRequired = async (input) => {
-  const planted = await ENV.outcome(ENV.adapted(input, (seen) => ({ real: seen.fault, fault: seen.fault })))
-
-  check(`planted: ${requiredName(input)}: caught by the capability report; credited by browser-unread (${planted.threw ? 'throw' : 'value'})`, caughtBy([planted], ['browser-unread'], { name: requiredName(input) }) && /the capability report/.test(planted.detail), `${planted.kind}: ${planted.detail}`)
-}
-
 // The controls of the harness: a case that fails must fail the check, however it fails and whatever a later start would give. Each runs the case's own function (`unreadCase`) and judges browser-unread on what it returns, and each is paired with the case that is as it should be and must pass.
 const checkControls = async () => {
-  const { sources, contextOf, variantOf, outcome, adapted, withCase, unreadCase, baselineSeen, baselineUnread } = ENV
-  const construct = UNREAD.find((item) => item.kind === 'construct-table')
+  const { sources, contextOf, variantOf, outcome, withCase, unreadCase, baselineSeen, baselineUnread } = ENV
+  const fixtureCase = UNREAD[0]
   // The runs of this script in a child (the probes of `finish` and the run on the records of this one), each under the limit given to startChild.
   const childOf = (args, limit) => {
     sayStep(`a run of this script in a child (${args.join(' ')})`)
@@ -2050,18 +1981,12 @@ const checkControls = async () => {
   check('control: a fault that makes a computed value throw fails the reading check without stopping the run', Boolean(crash) && crash.kind === 'assertion' && crash.threw === true && !busy.some((result) => result.kind === 'error'), JSON.stringify(busy.map((result) => [result.id, result.kind, result.detail.slice(0, 80)])))
   check('control: the same fault is caught by the checks named for it', caughtBy(busy, ['states', 'state-details']), JSON.stringify(busy.map((result) => [result.id, result.kind])))
 
-  for (const input of UNREAD_INPUTS) {
-    const neutral = await outcome(adapted(input, (seen) => ({ real: seen.real, fault: seen.fault })))
-
-    check(`control: the substitution of the records of ${input} that keeps both halves leaves browser-unread passing`, neutral.ok, `${neutral.kind}: ${neutral.detail}`)
-  }
-
   const trial = { starts: 0 }
-  const once = await unreadCase(construct, { control: 'page-failure', quiet: true, trial })
-  const onceOutcome = await outcome(withCase(construct.kind, once))
+  const once = await unreadCase(fixtureCase, { control: 'page-failure', quiet: true, trial })
+  const onceOutcome = await outcome(withCase(fixtureCase.kind, once))
 
-  check('control: a page failure in the real half fails browser-unread without another attempt', trial.starts === 1 && !onceOutcome.ok && onceOutcome.detail.includes(construct.kind) && once.real.error !== null && once.fault.error === null, `${trial.starts} starts: ${onceOutcome.detail}`)
-  check('control: the failed observation of that first start keeps its phase, the whole message and what the page and the browser reported', Boolean(once.real.error) && once.real.phase === 'picking the race by ID' && once.real.errors.length + once.real.console.length + once.real.failed.length > 0, JSON.stringify(once.real).slice(0, 600))
+  check('control: a page failure fails browser-unread without another attempt', trial.starts === 1 && !onceOutcome.ok && onceOutcome.detail.includes(fixtureCase.kind) && once.error !== null, `${trial.starts} starts: ${onceOutcome.detail}`)
+  check('control: the failed observation keeps its phase and browser diagnostics', Boolean(once.error) && once.phase === 'picking the race by ID' && once.errors.length + once.console.length + once.failed.length > 0, JSON.stringify(once).slice(0, 600))
 
   for (const failing of [true, false]) {
     const result = await childOf(['--finish-probe', failing ? 'reject' : 'resolve'], QUICK_LIMIT)
@@ -2076,29 +2001,24 @@ const checkControls = async () => {
   check('control: a process that ends with a status of its own keeps it when a cleanup fails too, runs the cleanup after it and reports the planted failure', kept.code === 7 && kept.stdout.includes(CLEANUP_RAN) && kept.stderr.includes(CLEANUP_PLANTED), `${kept.code} ${kept.stderr.trim().slice(-300)}`)
   check('control: the same status with every cleanup resolved is kept without the planted failure', plain.code === 7 && plain.stdout.includes(CLEANUP_RAN) && !plain.stderr.includes(CLEANUP_PLANTED), `${plain.code} ${plain.stderr.trim().slice(-300)}`)
 
-  const raising = await unreadCase(construct, { control: 'fault-half:throw', quiet: true })
-  const raisingOutcome = await outcome(withCase(construct.kind, raising))
+  const whole = baselineUnread[fixtureCase.kind]
+  const complete = await outcome(withCase(fixtureCase.kind, whole))
 
-  check('control: an uncaught error raised only in the half read with the input required fails browser-unread, and the error is kept', raising.real.error === null && raising.fault.errors.some((text) => text.includes('second half')) && !raisingOutcome.ok && raisingOutcome.detail.includes(construct.kind), `${raising.real.error} ${raising.fault.errors} ${raisingOutcome.detail}`)
+  check('control: a whole observation passes browser-unread', complete.ok, `${complete.kind}: ${complete.detail}`)
 
-  const whole = baselineUnread[construct.kind]
-  const complete = await outcome(withCase(construct.kind, { real: whole.real, fault: whole.fault }))
-
-  check('control: a record with both observations whole passes browser-unread', complete.ok, `${complete.kind}: ${complete.detail}`)
-
-  for (const [what, record] of [['a record without the half read with the input required', { real: whole.real }], ['an observation whose lists are missing', { real: { ...whole.real, console: undefined }, fault: whole.fault }], ['an observation that is not a record', { real: 'seen', fault: whole.fault }], ['an observation that went through and holds no value', { real: { ...whole.real, value: null }, fault: whole.fault }], ['no record at all', undefined]]) {
-    const stopped = await outcome(withCase(construct.kind, record)).then(() => null, (error) => error)
+  for (const [what, record] of [['an observation whose lists are missing', { ...whole, console: undefined }], ['an observation that is not a record', 'seen'], ['an observation that went through and holds no value', { ...whole, value: null }], ['no record at all', undefined]]) {
+    const stopped = await outcome(withCase(fixtureCase.kind, record)).then(() => null, (error) => error)
 
     check(`control: ${what} stops the run as a defect of the harness, and is never a fault that was caught`, stopped instanceof HarnessError, String(stopped))
   }
 
-  // The names a run is told to select are the ones it runs, the required-input faults included: a child of its own (a run of scripts/lib/suite-runner.js, its record removed after it) runs the head, judging the records of the page this run made (`--records`), and the fault of one input, and passes.
+  // Check variant selection on the recorded page so the child does not start another browser.
   const recordsOut = path.join(os.tmpdir(), `ae-specialist-records-${process.pid}.json`)
 
   cleanups.push(async () => fs.rmSync(recordsOut, { force: true }))
   fs.writeFileSync(recordsOut, JSON.stringify({ seen: baselineSeen, unread: baselineUnread }))
 
-  const selected = await childOf(['--only=constructSites', `--records=${recordsOut}`], NESTED_LIMIT)
+  const selected = await childOf(['--only=the state filter is ignored', `--records=${recordsOut}`], NESTED_LIMIT)
   const childRecord = /^The record of this run: (.+?) \(--resume/m.exec(selected.stdout)
   const total = HEAD_CHECKS + 1
 
@@ -2106,7 +2026,7 @@ const checkControls = async () => {
     fs.rmSync(path.resolve(root, childRecord[1]), { force: true })
   }
 
-  check('control: a run told to select the fault of one input runs that one among the others and no other, and ends with every check passed', selected.code === 0 && selected.stdout.includes(`PASS  planted: ${requiredName('constructSites')}`) && !/planted: (ruinSites|troopBays)/.test(selected.stdout) && selected.stdout.includes(`${total} of ${total} checks passed`), `${selected.code} ${selected.stdout.trim().slice(-400)} ${selected.stderr.trim().slice(-300)}`)
+  check('control: selecting one fault runs only the head and that fault', selected.code === 0 && selected.stdout.includes('PASS  planted: the state filter is ignored') && selected.stdout.includes(`${total} of ${total} checks passed`), `${selected.code} ${selected.stdout.trim().slice(-400)} ${selected.stderr.trim().slice(-300)}`)
 
   const observeNavigation = async (options) => {
     const context = await pretendBrowser().newContext()
@@ -2123,7 +2043,7 @@ const checkControls = async () => {
   }
   const navigations = [await observeNavigation(), await observeNavigation({ unread: true })]
 
-  check('control: an observation whose navigation does not end, read whole or read once after the capability report, names the step of that navigation (a step is said before the call it names), so the deadline of the runner names it too', navigations.every((seen) => seen.error === NAVIGATION_FAILED && seen.phase === 'opening /survey-progress'), JSON.stringify(navigations.map((seen) => ({ error: seen.error, phase: seen.phase }))))
+  check('control: a failed navigation names the route for both the full drive and the first-screen observation', navigations.every((seen) => seen.error === NAVIGATION_FAILED && seen.phase === 'opening /survey-progress'), JSON.stringify(navigations.map((seen) => ({ error: seen.error, phase: seen.phase }))))
 }
 
 const checkBenign = async ([name, from, to, file, , browser]) => {
@@ -2142,7 +2062,6 @@ const CONTROL_FAULT = 'the figure of each role chip is drawn one higher, its cou
 const variantsOf = () => [
   { key: 'head', name: 'the head: the constructed race, the preferences, the page, the saves and the browser', head: true, pool: 'suite', deadline: DEADLINES.head, run: checkHead },
   ...(options.mutations ? MUTANTS.map((entry, index) => ({ key: `planted:${index}`, name: `planted: ${entry[0]}`, heading: '\nPlanted faults', pool: 'suite', deadline: entry[5] ? DEADLINES.browser : DEADLINES.memory, run: () => checkPlanted(entry) })) : []),
-  ...(options.mutations ? UNREAD_INPUTS.map((input) => ({ key: `required:${input}`, name: `planted: ${requiredName(input)}`, heading: '\nPlanted faults', pool: 'suite', deadline: DEADLINES.memory, run: () => checkRequired(input) })) : []),
   ...(options.mutations ? [{ key: 'controls', name: 'the controls of the harness', heading: '\nControls of the harness', pool: 'suite', deadline: DEADLINES.controls, run: checkControls }] : []),
   ...(options.mutations ? BENIGN.map((entry, index) => ({ key: `benign:${index}`, name: `benign: ${entry[0]}`, heading: '\nBenign rewrites', pool: 'suite', deadline: entry[5] ? DEADLINES.browser : DEADLINES.memory, run: () => checkBenign(entry) })) : []),
 ]

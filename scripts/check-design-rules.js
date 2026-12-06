@@ -2865,7 +2865,7 @@ const ALL_MUTANTS = [...MISSILE_MUTANTS, ...SENSOR_MUTANTS, ...PIN_MUTANTS, ...C
 
 // What a planted fault can change: the rules and the loaders of the utilities and the reconciliation of scripts/lib. `UTILITY_CLOSURE` is every utility the first two load, copied with them so the mutant loads on its own.
 const PLANTABLE = [{ name: 'design-rules', directory: UTILITIES }, { name: 'design-data', directory: UTILITIES }, { name: 'missile-reconcile', directory: MISSILE_LIBRARY }, { name: 'sensor-reconcile', directory: MISSILE_LIBRARY }]
-const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'capability-reads', 'decimal']
+const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'decimal']
 
 // Copies the utilities and the reconciliation into a temporary folder with `replace` in place of `find`, which must be found once in one of the files that can be planted. Returns the folder and the two folders to load from.
 const plantedFault = (find, replace) => {

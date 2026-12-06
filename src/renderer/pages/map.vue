@@ -317,7 +317,7 @@
           <v-toolbar-title data-recovery-title>Recovery ledger</v-toolbar-title>
         </v-toolbar>
         <v-card-text v-if="recoveryDialog">
-          <recovery-ledger :state="recoveryState" :view="recoveryView" :repository="recoveryRepository" :repository-error="recoveryRepositoryError" :scope="recoveryScope" :context="recoveryContext" :game-time="GameTime" :start-year="StartYear" :place.sync="recoveryPlace" :owner.sync="recoveryOwner" :status-filter.sync="recoveryStatusFilter" :observable="recoveryObservable" :can-observe="recoveryCanObserve" :observation-gaps="recoveryObservationGaps" :observe-choice="recoveryObserveChoice" :observe-message="recoveryObserveMessage" :observation-note="recoveryObservationNote" :purpose="recoveryPurpose" :observation-rule="recoveryRule" @retry="retryRecovery" @changed="recoveryChanged" @observe="setRecoveryObserve" @show-system="showRecoverySystem" />
+          <recovery-ledger :state="recoveryState" :view="recoveryView" :repository="recoveryRepository" :repository-error="recoveryRepositoryError" :scope="recoveryScope" :context="recoveryContext" :game-time="GameTime" :start-year="StartYear" :place.sync="recoveryPlace" :owner.sync="recoveryOwner" :status-filter.sync="recoveryStatusFilter" :observable="recoveryObservable" :observe-choice="recoveryObserveChoice" :observe-message="recoveryObserveMessage" :observation-note="recoveryObservationNote" :purpose="recoveryPurpose" :observation-rule="recoveryRule" @retry="retryRecovery" @changed="recoveryChanged" @observe="setRecoveryObserve" @show-system="showRecoverySystem" />
         </v-card-text>
       </v-card>
     </v-dialog>

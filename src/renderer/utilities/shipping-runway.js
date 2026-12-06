@@ -232,18 +232,14 @@ const flowOf = (ledger, id) => {
   return combine({ rule: 'shippingRunway.windowFlow', parts: { coverage: ledger.coverage }, compute: () => (category ? category.perYear : 0), inputs: { present: [category ? 'wealth history' : 'no amount of this use logged in the window'] } })
 }
 
-// The civilian uses of the window as yearly results: the contracts the race paid, the taxes it took, the race's share of civilian fuel sales (not a shipping tax), the uses no rule books (`legacy`), and their net (taxes and fuel income less the rest). Every one is unavailable, naming the use, when the wealth use table puts a civilian use on the other side from the one the rules assume.
+// The civilian uses of the window as yearly results: contracts, taxes, fuel sales, legacy uses and their net. A logged use with no wealth-use definition is unknown, not a confirmed receipt or expense.
 export const civilianFlows = (ledger) => {
-  const gaps = CIVILIAN_USES.filter((use) => {
-    const category = ledger.categories.find((item) => item.id === use.id)
-
-    return category && category.income !== (use.side === 'income')
-  }).map((use) => `${use.label} on the ${use.side} side of the wealth use table`)
+  const gaps = CIVILIAN_USES.filter((use) => ledger.categories.some((category) => category.id === use.id && category.unmatched)).map((use) => `the wealth-use definition for ${use.label}`)
 
   if (gaps.length) {
     const none = () => unavailable({ rule: 'shippingRunway.windowFlow', missing: gaps })
 
-    return { contracts: none(), taxes: none(), fuel: none(), contractTax: none(), legacy: none(), net: none(), gaps }
+    return { contracts: none(), taxes: none(), fuel: none(), contractTax: none(), legacy: none(), net: none() }
   }
 
   const total = (ids) => sumResults({ rule: 'shippingRunway.windowFlow', results: ids.map((id) => flowOf(ledger, id)) })
@@ -253,7 +249,7 @@ export const civilianFlows = (ledger) => {
   const legacy = total(LEGACY_USES)
   const net = combine({ rule: 'shippingRunway.windowFlow', parts: { taxes, fuel, contracts, legacy }, compute: (values) => values.taxes + values.fuel - values.contracts - values.legacy })
 
-  return { contracts, taxes, fuel, contractTax: flowOf(ledger, CONTRACT_TAX_USE), legacy, net, gaps }
+  return { contracts, taxes, fuel, contractTax: flowOf(ledger, CONTRACT_TAX_USE), legacy, net }
 }
 
 // What the window logged apart from civilian shipping: each other use as { id, label, income, yearly }, spending first and the larger first, with the net of all of them (the Finances net less the civilian net).

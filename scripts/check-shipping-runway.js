@@ -3,7 +3,7 @@
 
   bun scripts/check-shipping-runway.js [--no-mutations] [--no-saves]
 
-  The checks that need no save run the utility on wealth logs worked by hand: a year of 5-day cycles whose per-cycle amounts make every yearly figure a whole number, so each expected figure is written out below from the amounts, not read from the module. They prove: the logged civilian flows keep the fuel sale's income apart from the shipping taxes (a window of fuel income is not tax); the no-change scenario is the Finances runway itself (the same object of the ledger, and the same value as the treasury over the loss worked by hand, for every window and for a treasury that lasts, one that is never exhausted, a net of exactly 0 and a treasury that is empty); the exhaustion of piecewise nets (two stretches, the first with a surplus, an exhaustion inside the first stretch, one reached in the second) and the balance at a year; the verdict over a horizon (exhausted within it, past it, never, now, unknown) and the date of an exhaustion; contracts delayed, at the tax rate of now, at a rate of 0 and at a changed rate, for a player and for a computer-run empire (whose receipt is halved); government transports, which are never taken as free (a blank running cost gives no figure, a running cost of 0 is a figure) and whose break-even running cost leaves the net as it is; planned contracts of each category (installation cargo pays the line its receipt after the tax, the others carry the tax only), a blank line ignored, no line entered giving no figure, a start after the delay; every blank or unreadable field giving no figure; an unsupported game version, a tax rate that is not stored, a tax rate of 100 %, a logged tax below what the contracts imply and a civilian use on the wrong side of the wealth use table; the saved tax rate read from the save by a loader that checks the column; actual figures (logged, scaled) kept apart from estimates and assumptions; the spread across the windows; and the panel and the page (the optional read that never holds the page back, the summary, the marks, the table beside the chart, no first or second person, no source name of the game).
+  The hand-worked log is one year of 5-day cycles. Checks cover logged flows and the no-change runway, balance and exhaustion across changes of net, delayed and planned civilian contracts, government transport costs, tax and race-kind inputs, and a logged civilian use with no matching wealth-use definition. They distinguish actual flows from estimates and unknowns from zero.
 
   Each planted fault (a change of the utility, of the Finances utility, of the panel or of the page, made in an isolated copy by scripts/lib/mutant-source.js) must fail every group it declares, including each declared save witness. A save witness that did not run rejects the variant, even when its save-free group failed. Ordinary mutants retain their save mappings; composed replants declare only their save-free groups and deliberately do not read saves. Each fault is located by structure (the attribute, key or state it belongs to and its whole value), never by wording or a default. Benign edits must leave every save-free check green, one at a time and all together, and every planted fault must still apply exactly once and fail its declared checks on the source with every benign edit applied.
 
@@ -583,10 +583,10 @@ const runs = (m) => {
 
     return same([value(flows.contracts), value(flows.taxes), value(flows.net)], [0, 0, 0])
   })
-  add('flows: a civilian use on the other side of the wealth use table gives no flow', () => {
+  add('flows: a logged civilian contract with no matching wealth-use definition is unknown', () => {
     const w = world(m)
-    const wrong = w.wealth.map((row) => (row.UseID === 44 ? { ...row, Income: 1 } : row))
-    const ledger = m.finances.buildLedger({ treasury: w.treasury, wealth: wrong, windowDays: 365 })
+    const unmatched = w.wealth.map((row) => (row.UseID === 44 ? { ...row, Income: null } : row))
+    const ledger = m.finances.buildLedger({ treasury: w.treasury, wealth: unmatched, windowDays: 365 })
     const flows = sr.civilianFlows(ledger)
     const built = sr.buildScenarios({ ledger, version: '3.3.x', npr: false, tax: SAVED_TAX, inputs: inputsOf() })
 

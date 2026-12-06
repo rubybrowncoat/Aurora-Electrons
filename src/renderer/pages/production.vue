@@ -290,9 +290,6 @@ const INPUT_LABELS = {
 
 const SECONDS_PER_DAY = 86400
 
-// The commander bonus ID of the research rate: a figure that rests on it is not given when the save's lookup row for it is not confirmed (`blockedBonuses`). The terraforming bonus is gated inside `loadTerraformSources`.
-const RESEARCH_BONUS = 3
-
 // Kinds of work, each with a fixed slot of the chart palette; short of minerals has the last.
 const TYPES = [
   { id: 'research', label: 'Research', slot: 0 },
@@ -1172,8 +1169,6 @@ export default {
     },
     researches: {
       get: tracked('researches', async function () {
-        const blocked = this.blockedBonuses
-
         if (!this.database || !this.GameID || !this.RaceID) {
           return { projects: [], queues: [], bonuses: {} }
         }
@@ -1184,8 +1179,7 @@ export default {
         const [projects] = await this.database.query(`select FCT_ResearchProject.ProjectID as ID, FCT_Population.PopName, FCT_Population.PopulationID, FCT_ResearchProject.TechID as TechSystemID, FCT_TechSystem.Name, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResearchPointsRequired as RemainingProduction, FCT_ResearchProject.Pause as Paused, FCT_Species.ResearchRateModifier, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, case when VIR_ResearchBonus.CommandID is null then 1 else VIR_ResearchBonus.CommanderBonus end as CommanderBonus, VIR_ResearchBonus.CommanderField, VIR_ResearchBonus.CommandID as ScientistCommandID, FCT_ResearchProject.ResSpecID as ProjectField, FCT_AncientConstruct.AncientConstructID as AnomalyID, FCT_AncientConstruct.ResearchField as AnomalyField, FCT_AncientConstruct.ResearchBonus as AnomalyBonus, case when VIR_ResearchBonus.CommandID is null then 1 when VIR_ResearchBonus.CommanderField = FCT_ResearchProject.ResSpecID then VIR_ResearchBonus.CommanderBonus * 4 - 3 else VIR_ResearchBonus.CommanderBonus end as ActualCommanderResearchBonus, case when FCT_AncientConstruct.ResearchField = FCT_ResearchProject.ResSpecID then FCT_AncientConstruct.ResearchBonus else 1 end as ActualAnomalyBonus from FCT_ResearchProject left join FCT_Population on FCT_Population.PopulationID = FCT_ResearchProject.PopulationID left join FCT_TechSystem on FCT_ResearchProject.TechID = FCT_TechSystem.TechSystemID left join (select FCT_Commander.CommandID, case when FCT_CommanderBonuses.CommanderID is null then 1 else FCT_CommanderBonuses.BonusValue end as CommanderBonus, FCT_Commander.ResSpecID as CommanderField from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.BonusID = 3 and FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommanderType in (3,4) and FCT_Commander.CommandType = 7 and FCT_Commander.CommandID <> 0) as VIR_ResearchBonus on VIR_ResearchBonus.CommandID = FCT_ResearchProject.ProjectID left join FCT_SystemBody on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_AncientConstruct on FCT_SystemBody.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_AncientConstruct.GameID = FCT_ResearchProject.GameID left join FCT_Race on FCT_Race.RaceID = FCT_ResearchProject.RaceID left join FCT_Game on FCT_Game.GameID = FCT_ResearchProject.GameID left join FCT_Species on FCT_Species.SpeciesID = FCT_Population.SpeciesID left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus where FCT_ResearchProject.GameID = ${this.GameID} and FCT_ResearchProject.RaceID = ${this.RaceID}`)
         const bonuses = fieldBonuses(await loadResearchConstructs(this.database, { GameID: this.GameID, RaceID: this.RaceID }))
 
-        // A project with a scientist has the figure of the Research bonus the save's lookup row does not confirm left unknown, never read as no bonus.
-        return { projects: blocked.has(RESEARCH_BONUS) ? projects.map((project) => (project.ScientistCommandID === null ? project : { ...project, CommanderBonus: null, ActualCommanderResearchBonus: null })) : projects, queues, bonuses }
+        return { projects, queues, bonuses }
       }),
       default: { projects: [], queues: [], bonuses: {} },
     },
@@ -1248,9 +1242,7 @@ export default {
           return {}
         }
 
-        const { ranks, blocked } = await this.capabilityGates('/production')
-
-        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial', ranks, blocked })
+        return await loadNavalAdmins(this.database, { GameID: this.GameID, RaceID: this.RaceID, bonusId: 9, share: 'Industrial' })
       }),
       default: {},
     },
@@ -1294,7 +1286,7 @@ export default {
           return NO_TERRAFORM_SOURCES
         }
 
-        return await loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID, blocked: this.blockedBonuses })
+        return await loadTerraformSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_TERRAFORM_SOURCES,
     },

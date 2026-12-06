@@ -1,5 +1,5 @@
 /*
-  Checks the recovery reads the 3.1 rules ask for: a wreck that keeps components or minerals after an incomplete salvage stays a wreck of the ledger, a life pod with no crew and officers aboard is read as officer-only, a pod or a wreck tied to a body or a Lagrange point is the same object while its coordinates are rewritten, a status and an observation kept before that are carried to the new names where the object is the one kept and never guessed where it is not, no cargo row of 0 shows, and a ShipID given again is another ship in history and in the snooze records (src/renderer/utilities/recovery-ledger.js, utilities/observations.js, utilities/observation-view.js, utilities/warnings/space.js, utilities/place-data.js, utilities/arks.js, utilities/history-milestones.js, utilities/warnings/snoozes.js, utilities/capabilities.js; components/map/RecoveryLedger.vue; mixins/recovery-ledger.js).
+  Checks the recovery reads: a wreck with anything left after an incomplete salvage stays in the ledger, a pod with officers but no crew is officer-only, and objects tied to a body or Lagrange point keep their identity when their coordinates change. An old status or observation follows a renamed object only when its identity is known. Zero cargo adds no species, and a reused ship ID names a different ship in history and snoozes.
 
   Run: bun scripts/check-recovery-reads.js [--no-mutations]
 
@@ -17,7 +17,6 @@
   - `pod-place`: Route Finder's life pod place says `2 officers only` for a pod with officers and no crew and counts the survivors of any other as it did;
   - `cargo-zero`: a colonist cargo row of 0 is no species of an Ark ship, and no figure of the mineral outlook or of an Ark ship changes for a cargo row of 0, whatever it holds;
   - `ship-reuse`: a milestone linked to a ship stays linked while the ship is the one linked, is missing once it is gone, and is changed (never linked again) when the ID is given to another ship; an alien record of the same ID is no ship of the race; the snooze stamp of the ship changes with the construction time, and the ledger's own wreck, named by its WreckID, does not follow a ShipID given again;
-  - `registry`: the two columns the catalogue declared for this item are no longer declared and the generated reads of the ledger name them; the ledger's dialog words the survivors through the module;
   - `legacy-records`: a status kept under the name a foreign pod or a foreign wreck had before it was named by its point (a pod by its position, a wreck at a Lagrange point by an orbit body of 0), planted in a store made as the code before the change made it, is read as held where the object under its id has the old details and no other object of its kind has them, `migrateRecoveryRecords` stores the new name once (so the status stays held when the point moves its coordinates) and writes nothing at a second run, an object that moved or was replaced is mapped by nothing and reads as reused, and objects that share the old details leave the status unverified, with the ambiguity recorded in it once and the name never rewritten;
   - `legacy-observations`: a pod or a wreck tied to a point gives the text it was observed by before beside the text it is observed by now, the digest of each reaches the capture, a span kept under the old digest goes on under the new one (in the recorder, when the same save is read again and in what the page shows), and the span of an object that moved or changed starts again;
   - `legacy-readiness`: the real Vue watcher and computed inputs persist one old pod status in either readiness order, keep it held after its point moves, write nothing on a repeat and keep pending reads and results scoped to their save, race and branch.
@@ -62,10 +61,8 @@ const FILES = {
   space: renderer('utilities', 'warnings', 'space.js'),
   placeData: renderer('utilities', 'place-data.js'),
   arks: renderer('utilities', 'arks.js'),
-  capabilities: renderer('utilities', 'capabilities.js'),
   milestones: renderer('utilities', 'history-milestones.js'),
   snoozes: renderer('utilities', 'warnings', 'snoozes.js'),
-  view: renderer('components', 'map', 'RecoveryLedger.vue'),
   observations: renderer('utilities', 'observations.js'),
   observationView: renderer('utilities', 'observation-view.js'),
   mixin: renderer('mixins', 'recovery-ledger.js'),
@@ -73,8 +70,8 @@ const FILES = {
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The modules under the names the graph reaches them by, so that every module is one instance.
-const UTILITY_NAMES = { ledger: 'recovery-ledger', space: 'warnings/space', placeData: 'place-data', arks: 'arks', capabilities: 'capabilities', milestones: 'history-milestones', snoozes: 'warnings/snoozes', observations: 'observations', mixin: '../mixins/recovery-ledger' }
-const OTHER_NAMES = ['scenario-records', 'warnings/index', 'warnings/common', 'deep-links', 'colonization-data', 'capability-reads', 'campaign']
+const UTILITY_NAMES = { ledger: 'recovery-ledger', space: 'warnings/space', placeData: 'place-data', arks: 'arks', milestones: 'history-milestones', snoozes: 'warnings/snoozes', observations: 'observations', mixin: '../mixins/recovery-ledger' }
+const OTHER_NAMES = ['scenario-records', 'warnings/index', 'warnings/common', 'deep-links', 'colonization-data', 'campaign']
 
 const STUBS = {
   'electron-store': `
@@ -918,7 +915,7 @@ check('cargo-zero', 'a colonist cargo row of 0 is no species of an Ark ship and 
   assert.deepEqual(ship(zero).results.aboard.value, ship(base).results.aboard.value, 'the people aboard are as they were')
   assert.deepEqual(zero.layer.totals.aboardElsewhere.value, base.layer.totals.aboardElsewhere.value)
 
-  const outlook = async (copy) => JSON.parse(JSON.stringify(await data.loadMineralOutlook(adapterOf(copyOf(copy)), { GameID: GAME, RaceID: RACE, ranks: true, blocked: new Set() })))
+  const outlook = async (copy) => JSON.parse(JSON.stringify(await data.loadMineralOutlook(adapterOf(copyOf(copy)), { GameID: GAME, RaceID: RACE })))
 
   assert.deepEqual(await outlook('cargoZero'), await outlook('cargoBase'), 'the mineral outlook is as it was')
 })
@@ -1017,21 +1014,6 @@ check('played-save', 'a save played under the 3.2 line (8 wrecks of another race
   }
 })
 
-check('registry', 'the two columns the catalogue declared for this item are read and no longer declared, and the dialog words the survivors through the module', async (w) => {
-  const { capabilities, 'capability-reads': reads } = await w.modules()
-  const declared = capabilities.DECLARED
-
-  assert.ok(declared.length > 5, 'the registry is there')
-  assert.equal(declared.some((entry) => entry.table === 'FCT_Wrecks' || entry.table === 'FCT_Lifepods'), false, 'neither table is declared any more')
-
-  const text = Object.values(reads.READS).flatMap((group) => Object.entries(group)).filter(([key]) => key === 'recoveryObjects').map(([, value]) => value.reads).join(' ')
-
-  assert.ok(/FCT_Lifepods\([^)]*\bOrbitBodyID\b[^)]*\bOrbitLagrangeID\b/.test(text), 'the ledger reads the two columns of the pod')
-  assert.ok(/FCT_Wrecks\([^)]*\bOrbitLagrangeID\b/.test(text), 'and the Lagrange column of the wreck')
-  assert.ok(/FCT_Commander\([^)]*\bLifepodID\b[^)]*\bRetireStatus\b/.test(text), 'and the officers of an own pod')
-  assert.ok(/survivorsText\(object, this\.count\)/.test(w.texts.view), 'the dialog words the survivors through the module')
-})
-
 // ---- The faults and the rewrites ---------------------------------------------------------------------------------------------
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
@@ -1058,8 +1040,6 @@ const FAULTS = [
   { name: 'a colonist row of 0 is a species of the ship', target: 'arks', from: 'const held = cargoRows.filter((row) => row.Amount !== 0)', to: 'const held = cargoRows', fails: ['cargo-zero'] },
   { name: 'the construction time is no part of a ship\'s fingerprint', target: 'milestones', from: "fingerprint: (row) => ['ship', present(row.constructed)].join('|'),", to: "fingerprint: (row) => ['ship'].join('|'),", fails: ['ship-reuse'] },
   { name: 'the snooze stamp of a ship is its class alone', target: 'snoozes', from: "columns: Object.freeze(['ShipClassID', 'Constructed'])", to: "columns: Object.freeze(['ShipClassID'])", fails: ['ship-reuse'] },
-  { name: 'the catalogue declares the pod columns again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: "export const DECLARED = Object.freeze([Object.freeze({ item: 'AE-308-06', readBy: 'AE-309-04', table: 'FCT_Lifepods', columns: Object.freeze(['OrbitBodyID', 'OrbitLagrangeID']) }), ", fails: ['registry'] },
-  { name: 'the dialog counts the crew alone', target: 'view', from: 'survivorsText(object, this.count)', to: '`${this.count(object.crew)} crew`', fails: ['registry'] },
   { name: 'the migration stores no new name', target: 'ledger', from: 'repository.update(scope, item.record.uuid, item.record.revision, { links: [{ type: stored.type, id: stored.id, fingerprint: carried.fingerprint }] })', to: 'void carried', fails: ['legacy-records'] },
   { name: 'a status kept under an old name is never carried', target: 'ledger', from: "if (stored.status !== 'changed') {", to: "if (stored.status !== 'changed' || stored.status === 'changed') {", fails: ['legacy-records'] },
   { name: 'the old name is not compared with the object under the id', target: 'ledger', from: 'if (!row || legacyFingerprintOf(stored.type, row) !== stored.fingerprint) {', to: 'if (!row) {', fails: ['legacy-records'] },

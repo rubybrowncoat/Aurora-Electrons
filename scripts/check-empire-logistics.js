@@ -15,7 +15,7 @@
   - `rounding`: a figure is written as the game writes it, a half rounded away from zero, though a binary product lies a hair under it;
   - `component`: the cells, figures, colours, marks, and the empty and unread states;
   - `template`: the top-level panel and provenance mark, no legacy panel-foot, and template compilation;
-  - `page`: the toggle, the view, the optional read and its retry, the saved order and the capability registry carry the new view.
+  - `page`: the toggle, the view, the optional read and its retry, and the saved order carry the new view.
   What no check here can settle on the migrated fixture: the order of the rows of a save the 3.1 game itself wrote (the migrated save stores its populations in the order the game loaded them, which the capture's order equals), and a fleet with no assigned colony near two colonies (the fixture has none).
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -48,7 +48,6 @@ const FILES = {
   pools: path.join(root, 'src', 'renderer', 'utilities', 'maintenance-pools.js'),
   component: path.join(root, 'src', 'renderer', 'components', 'logistics', 'EmpireSummary.vue'),
   page: path.join(root, 'src', 'renderer', 'pages', 'logistics.vue'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
@@ -61,7 +60,7 @@ const STUBS = {
 }
 const THEME_STUB = 'export const chartTheme = () => ({ categorical: [], ink: "", inkMuted: "", primary: "" }); export const withAlpha = (color) => color; export const patternImage = () => null; export const seriesIdentity = () => null'
 const STORE = { getters: { config: { get: () => 'Tick' } }, state: {} }
-const PAGE_STORE = { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null, config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
+const PAGE_STORE = { getters: { config: { get: () => 'Tick' } }, state: { RaceNPR: false }, dispatch: async () => {} }
 const READY = { loading: false, failed: '', error: '' }
 
 const memo = (make) => {
@@ -75,13 +74,12 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => {
   const changed = (name) => texts[name] !== ORIGINALS[name]
-  const utilitySources = { ...(changed('util') ? { 'utilities/empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'utilities/maintenance-pools': texts.pools } : {}), ...(changed('capabilities') ? { 'utilities/capabilities': texts.capabilities } : {}) }
+  const utilitySources = { ...(changed('util') ? { 'utilities/empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'utilities/maintenance-pools': texts.pools } : {}) }
   const plainSources = { ...(changed('util') ? { 'empire-logistics': texts.util } : {}), ...(changed('pools') ? { 'maintenance-pools': texts.pools } : {}) }
 
   return {
     texts,
     modules: memo(() => loadUtilities(['empire-logistics', 'maintenance-pools', 'provenance'], { sources: plainSources })),
-    capabilities: memo(() => loadUtilities(['capabilities'], { sources: changed('capabilities') ? { capabilities: texts.capabilities } : {} })),
     page: memo(() => loadPage('pages/logistics', { stubs: STUBS, modules: { 'components/charts/theme': THEME_STUB, 'mixins/load-state': null }, sources: { 'pages/logistics': texts.page, ...utilitySources } })),
     component: memo(() => loadPage('components/logistics/EmpireSummary', { stubs: STUBS, sources: { 'components/logistics/EmpireSummary': texts.component, ...utilitySources } })),
   }
@@ -719,7 +717,6 @@ check('rule', 'the summary rule is registered for the 3.3 line alone and confirm
 
 check('page', 'the page has the summary view in its toggle, deep links and saved order, reads the summary apart from the core reads with its own state and retry, and hands the component the rows in the chosen order', async (w) => {
   const text = w.texts.page
-  const { capabilities } = await w.capabilities()
   const options = await w.page()
   const vm = instantiate(options, { $store: PAGE_STORE, database: null, GameID: GAME, RaceID: RACE, data: { loadErrors: Object.fromEntries(CORE.map((key) => [key, null])) } })
 
@@ -727,7 +724,6 @@ check('page', 'the page has the summary view in its toggle, deep links and saved
   assert.ok(/<template v-else-if="view === 'summary'">\s*<empire-summary [^>]*:rows="summaryTable" :state="summaryState" :order="summaryOrder" @order="summaryOrder = \$event" @retry="retrySummary" \/>/.test(text), 'the view hands the component its rows, state, order and retry')
   assert.ok(/summaryOrder: \{ key: 'logisticsSummaryOrder', default: 'capacity', valid: oneOf\(SUMMARY_COLUMNS\.map\(\(column\) => column\.key\)\) \}/.test(text), 'a saved order that must be one of the columns')
   assert.ok(/const SUMMARY_INPUTS = \['summarySources'\]/.test(text) && /const OPTIONAL_INPUTS = \[\.\.\.MSP_INPUTS, \.\.\.DONOR_INPUTS, \.\.\.SUMMARY_INPUTS\]/.test(text), 'the read is optional')
-  assert.equal(capabilities.isOptional('/logistics', 'summarySources'), true, 'the capability registry lets the page go on without the read')
   assert.equal(vm.ready, true, 'the page is ready without the summary read')
   assert.deepEqual(vm.summaryState, { loading: true, failed: '', error: '' }, 'the summary is loading until its read settles')
   assert.equal(vm.summaryTable, null, 'and has no rows')
@@ -926,7 +922,6 @@ const FAULTS = [
   { name: 'the page saves any order', target: 'page', from: "default: 'capacity', valid: oneOf(SUMMARY_COLUMNS.map((column) => column.key)) }", to: "default: 'capacity' }", fails: ['page'] },
   { name: 'the page gives the rows the colony\'s name of another', target: 'page', from: '.map((row) => ({ ...row, name: row.colony.PopName, place: this.place(row.colony) }))\n    },\n\n    // FUEL', to: '.map((row) => ({ ...row, name: row.colony.SystemName, place: this.place(row.colony) }))\n    },\n\n    // FUEL', fails: ['s4', 'page'] },
   { name: 'the page reads the summary of the colonies of the first race alone', target: 'page', from: 'return await loadSummarySources(database, { GameID, RaceID })', to: 'return await loadSummarySources(database, { GameID, RaceID: 1 })', fails: ['s4', 'oracle'] },
-  { name: 'the capability registry loses the optional read', target: 'capabilities', from: "key === 'fuelDonors' || key === 'summarySources' ||", to: "key === 'fuelDonors' ||", fails: ['page'] },
   { name: 'the fuel page drops a decimal-effective whole refinery using the binary sum', target: 'page', from: 'colony.FuelStockpile >= 1 || wholeCapacity(colony.Refineries, colony.RefineriesTerms) !== 0', to: 'colony.FuelStockpile >= 1 || colony.Refineries >= 1', fails: ['refineries'] },
   { name: 'the fuel page classifies idle decimal-effective refineries using the binary sum', target: 'page', from: 'idleReason: wholeCapacity(colony.Refineries, colony.RefineriesTerms) < 1', to: 'idleReason: colony.Refineries < 1', fails: ['refineries'] },
 ]

@@ -27,7 +27,7 @@ const { LINE_SAVE_FILES } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
 const savesDirectory = path.join(root, 'saves')
-const MODULES = ['signatures', 'design-data', 'design-rules', 'provenance', 'capabilities', 'capability-reads']
+const MODULES = ['signatures', 'design-data', 'design-rules', 'provenance']
 
 // ---------- the modules, as they ship or with one fault planted ----------
 
@@ -46,7 +46,7 @@ const loadAll = async (mutation = null) => {
 
   const loaded = await loadUtilities(MODULES, { sources, texts })
 
-  return { sig: loaded.signatures, dd: loaded['design-data'], dr: loaded['design-rules'], pv: loaded.provenance, cap: loaded.capabilities }
+  return { sig: loaded.signatures, dd: loaded['design-data'], dr: loaded['design-rules'], pv: loaded.provenance }
 }
 
 // ---------- fixtures ----------
@@ -750,41 +750,6 @@ check('loaders: the three reads of the page succeed on a schema without the sens
   }
 })
 
-// The capability registry as the app evaluates it (utilities/capabilities.js `schemaOf` and `evaluate` on the columns the registry lists for /sensors): a column a loader projects only when the save has it is no read of the registry, so a save without it keeps the page supported, and a column a query cannot do without is a read, so a save without it makes the page unsupported.
-const sensorSchema = (m, without = []) => {
-  const rows = []
-
-  for (const input of m.cap.INPUTS['/sensors']) {
-    for (const [tbl, columns] of Object.entries(input.reads)) {
-      columns.filter((name) => name !== '*' && !without.includes(`${tbl}.${name}`)).forEach((name) => rows.push({ tbl, name }))
-    }
-  }
-
-  if (!without.includes('FCT_RaceTech.Obsolete')) {
-    rows.push({ tbl: 'FCT_RaceTech', name: 'Obsolete' })
-  }
-
-  return m.cap.schemaOf(rows)
-}
-
-check('capability: /sensors is supported on a save with the whole schema and with FCT_RaceTech.Obsolete absent', (m) => {
-  const whole = m.cap.evaluate(sensorSchema(m)).reports['/sensors']
-  const absent = m.cap.evaluate(sensorSchema(m, ['FCT_RaceTech.Obsolete'])).reports['/sensors']
-
-  assert.equal(whole.status, 'supported', JSON.stringify(whole))
-  assert.equal(absent.status, 'supported', JSON.stringify(absent))
-  assert.ok(!Object.values(m.cap.INPUTS['/sensors']).some((input) => (input.reads.FCT_RaceTech || []).includes('Obsolete')), 'a loader that projects the flag only when the save has it lists it as a read')
-})
-
-check('capability: /sensors is unsupported on a save without a column a loader cannot do without, naming it', (m) => {
-  for (const field of ['FCT_RaceTech.TechID', 'FCT_TechSystem.TechTypeID', 'FCT_ShipClass.ClassName', 'FCT_ClassComponent.NumComponent']) {
-    const report = m.cap.evaluate(sensorSchema(m, [field])).reports['/sensors']
-
-    assert.equal(report.status, 'unsupported', `${field}: ${JSON.stringify(report)}`)
-    assert.ok(report.missing.some((entry) => entry.fields.includes(field)), `${field} is not named`)
-  }
-})
-
 check('reduction (save): an engine rebuilt at its own tech levels reproduces its stored power, but for the pinned engines', async (m) => {
   if (!SAVES.length) {
     return skipped('no save in saves/')
@@ -1044,8 +1009,6 @@ const MUTATIONS = [
   { name: 'the levels not ordered by id on a tie', file: 'design-data.js', find: 'order by DevelopCost, t.TechSystemID', replace: 'order by DevelopCost', fails: ['reduction (missing column): the levels come'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'the absent obsolete flag of a level is set', file: 'design-data.js', find: "${selectedColumns('r', raceTechColumns, ['Obsolete'])}", replace: "${selectedColumns('r', raceTechColumns, ['Obsolete']).replace('null as Obsolete', '1 as Obsolete')}", fails: ['reduction (missing column): a save without'] },
-  { name: 'the obsolete flag listed as a read of /sensors', file: 'capability-reads.js', find: 'FCT_RaceTech(GameID RaceID TechID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID Name SDComponentID Size TrackingSpeed)', replace: 'FCT_RaceTech(GameID Obsolete RaceID TechID) FCT_ShipDesignComponents(ComponentTypeID ComponentValue GameID Name SDComponentID Size TrackingSpeed)', fails: ['capability: /sensors is supported'] },
-  { name: 'the class name not listed as a read of /sensors', file: 'capability-reads.js', find: 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_ShipClass(ClassName GameID RaceID ShipClassID)', replace: 'FCT_ClassComponent(ClassID ComponentID GameID NumComponent) FCT_ShipClass(GameID RaceID ShipClassID)', fails: ['capability: /sensors is unsupported'] },
   { name: 'the passive sensors\' figure is discarded without a fire control column', file: 'design-data.js', find: 'FCT_ShipDesignComponents.ComponentValue from FCT_ShipDesignComponents inner join', replace: "case when exists (select 1 from pragma_table_info('FCT_ShipDesignComponents') where name = 'FCRangeModifier') then FCT_ShipDesignComponents.ComponentValue else 0 end as ComponentValue from FCT_ShipDesignComponents inner join", fails: ['loaders: the three reads'] },
   { name: 'the passive sensors read with the active sensors', file: 'design-data.js', find: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em])', replace: 'const PASSIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.thermal, SENSOR_COMPONENT_TYPES.em, SENSOR_COMPONENT_TYPES.active])', fails: ['loaders: the three reads'] },
   { name: 'the passive sensors of every race read', file: 'design-data.js', find: 'and FCT_RaceTech.GameID = :game and FCT_RaceTech.RaceID = :race order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game, race } })\n\n  return rows\n}\n\nconst wholeIds', replace: 'and FCT_RaceTech.GameID = :game order by FCT_ShipDesignComponents.SDComponentID`, { replacements: { game } })\n\n  return rows\n}\n\nconst wholeIds', fails: ['loaders: the three reads'] },

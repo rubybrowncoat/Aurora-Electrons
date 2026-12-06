@@ -422,11 +422,6 @@ export default {
       return Object.fromEntries(this.raceOptions.colours.map((row) => [row.AlienRaceID, row.AlienRaceColour]))
     },
 
-    // The bonus IDs the save's lookup rows do not confirm (utilities/capabilities.js `blockedBonuses`), none while the store has no answer.
-    blockedBonuses() {
-      return this.$store.getters['capabilities/blockedBonuses'] || new Set()
-    },
-
     // The prisoners the race holds of each alien race, by race id: its row of `prisonersSql`.
     prisonerByRace() {
       return Object.fromEntries(this.prisoners.map((row) => [row.AlienRaceID, row]))
@@ -689,7 +684,7 @@ export default {
         return { active, notice: this.inactiveText(race), facts: prisonerFacts, ratings: [], columns: [], bands: [] }
       }
 
-      const ratings = contactRatings(this.diplomacyShips, prisoners, this.blockedBonuses)
+      const ratings = contactRatings(this.diplomacyShips, prisoners)
       const progress = translationProgress(race.CommModifier)
       const rated = ratings.value.rows.map((row) => row.rating).filter((rating) => rating !== null && rating > 0)
       // The lowest and the highest rating an attempt can run at, so the bands show the spread between them, and a column with no figure for each reason a rating has none (`unresolved`): prisoners whose count is not saved, and a captain's Communications row stored without a value.

@@ -19,11 +19,10 @@
       <div v-for="problem in view.problems" :key="problem.key" class="px-4 caption warning--text" data-recovery-problem>Not read: {{ kindNames[problem.key] }} ({{ problem.message }}). A status naming one is not checked.<v-btn x-small text color="primary" class="ml-2" data-recovery-problem-retry @click="$emit('retry')">Retry</v-btn></div>
 
       <div v-if="observable" class="px-4 pt-2" data-observe="control">
-        <div v-if="canObserve" class="d-flex align-center flex-wrap">
+        <div class="d-flex align-center flex-wrap">
           <v-switch :input-value="observeChoice" label="Observe life pods and wrecks" dense hide-details class="mt-0 mr-4" data-observe="switch" @change="$emit('observe', $event)" />
           <span class="caption text--secondary" data-observe="purpose">{{ purpose }} About {{ observationSize }} as stored for the objects now (an estimate).</span>
         </div>
-        <div v-else class="caption text--secondary" data-observe="unavailable">Observing the life pods and wrecks is unavailable: the save lacks {{ observationGaps.join(', ') }}.</div>
         <div v-if="observeMessage" class="caption error--text" role="alert" data-observe="message">{{ observeMessage }}</div>
         <div v-if="observationNote" class="caption text--secondary" data-observe="record">{{ observationNote }}</div>
       </div>
@@ -163,18 +162,10 @@ export default {
       type: String,
       default: 'all',
     },
-    // The observation: whether it is offered at all, whether the save can give it, the columns it lacks, whether it is on, why a choice failed and the account of the records.
+    // Whether observations are offered and enabled, and what the observation record holds.
     observable: {
       type: Boolean,
       default: false,
-    },
-    canObserve: {
-      type: Boolean,
-      default: false,
-    },
-    observationGaps: {
-      type: Array,
-      default: () => [],
     },
     observeChoice: {
       type: Boolean,
@@ -226,7 +217,7 @@ export default {
 
     // Whether the rows carry an observation: the record's account of each object is shown only while the race is observed.
     observing() {
-      return this.canObserve && this.observeChoice
+      return this.observeChoice
     },
 
     presentRows() {

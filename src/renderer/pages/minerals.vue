@@ -585,7 +585,6 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
-import capabilityGates from '../mixins/capability-gates'
 import countFormat from '../mixins/count-format'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
@@ -673,7 +672,6 @@ export default {
   name: 'MineralsPage',
   components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RuleNotice, SectionGuide, StatTiles, SystemMap, UiProse },
   mixins: [
-    capabilityGates,
     countFormat,
     deepLink,
     guideTopics,
@@ -2045,9 +2043,7 @@ export default {
           return NO_CMC_POLICY
         }
 
-        const gates = await this.capabilityGates('/minerals')
-
-        return await loadCmcPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID, ...gates })
+        return await loadCmcPolicy(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: NO_CMC_POLICY,
     },

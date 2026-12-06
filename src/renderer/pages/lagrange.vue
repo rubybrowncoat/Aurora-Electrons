@@ -237,8 +237,8 @@ import { bestStabilisation, stabilisationDays, stabilisationMultiplier, timeLeft
 import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { jumpPointLabel } from '../utilities/places'
-import { describeResultRuns, describeRuleRuns, fieldWords, unavailable, valueOrNull } from '../utilities/provenance'
-import { gateGaps, loadFormulaVersion } from '../utilities/capabilities'
+import { describeResultRuns, describeRuleRuns, valueOrNull } from '../utilities/provenance'
+import { loadFormulaVersion } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
   systems: 'the known systems',
@@ -253,7 +253,7 @@ const INPUT_LABELS = {
   orders: 'stabilisation orders',
   formulaVersion: 'the save\'s schema',
 }
-// DIM_ComponentType 'Jump Point Stabilisation', DIM_MoveAction 'Stabilise Lagrange Point', the Production bonus. The capability check confirms that the save's component type 29 and bonus 5 are those (`unverified`).
+// DIM_ComponentType 'Jump Point Stabilisation', DIM_MoveAction 'Stabilise Lagrange Point', the Production bonus.
 const STABILISATION_COMPONENT = 29
 const STABILISE_ACTION = 217
 const PRODUCTION_BONUS = 5
@@ -393,27 +393,9 @@ export default {
       return byFleet
     },
 
-    // What the save's lookup rows leave unconfirmed of the two IDs this page reads (component type 29, Jump Point Stabilisation, and the Production bonus, 5), from the capability check (store/capabilities.js): [] when both read as expected, one text while the check has not answered for the copy now open.
-    unverified() {
-      return gateGaps(this.$store.getters['capabilities/gates'], { bonuses: [PRODUCTION_BONUS], components: [STABILISATION_COMPONENT] })
-    },
-
-    // The columns of the stabilisation ships' read the save lacks (the report's optional 'ships' input): the map and the saved points do not need them, so only the ships go without.
-    missingShipFields() {
-      const report = this.$store.getters['capabilities/report']('/lagrange')
-      const entry = report && report.degraded.find((degraded) => degraded.key === 'ships')
-
-      return entry ? entry.fields : []
-    },
-
-    // Why the stabilisation ships and every figure built on them are left out: the unconfirmed lookup rows and the missing columns of the ships' read.
-    withheld() {
-      return [...this.unverified, ...this.missingShipFields.map(fieldWords)]
-    },
-
     // The quickest usable ship (`ship`, a ship row) and the multiplier the times use (`result`, unavailable when no ship can time a stabilisation).
     best() {
-      return this.withheld.length ? { ship: null, result: unavailable({ rule: 'lagrange.stabilisationMultiplier', missing: this.withheld }) } : bestStabilisation(this.shipRows)
+      return bestStabilisation(this.shipRows)
     },
 
     bestShip() {
@@ -541,9 +523,9 @@ export default {
         {
           label: 'Stabilisation ships',
           hook: 'stabilisation-ships',
-          value: this.withheld.length ? '—' : usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
+          value: usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
           titleProse: describeResultRuns(this.best.result),
-          note: this.withheld.length ? `Not given: ${this.withheld.join('; ')}` : this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
+          note: this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
         },
       ]
     },
@@ -584,25 +566,6 @@ export default {
       ]
     },
 
-    // The columns of the infrastructure reads the save lacks (the report's optional 'jumpInfrastructure' and 'jumpBuilders' inputs): the jump points and the rest of the page do not need them.
-    missingInfrastructureFields() {
-      const report = this.$store.getters['capabilities/report']('/lagrange')
-      const entry = report && report.degraded.find((degraded) => degraded.key === 'jumpInfrastructure')
-
-      return entry ? entry.fields : []
-    },
-
-    missingBuilderFields() {
-      const report = this.$store.getters['capabilities/report']('/lagrange')
-      const entry = report && report.degraded.find((degraded) => degraded.key === 'jumpBuilders')
-
-      return entry ? entry.fields : []
-    },
-
-    infrastructureMissing() {
-      return this.missingInfrastructureFields.map((field) => `the save lacks ${fieldWords(field)}`)
-    },
-
     // The charted jump points with what the save says of each (utilities/jump-infrastructure.js) and the words of the table: a figure the save cannot give reads Unknown and sorts last.
     infrastructureRows() {
       const names = Object.fromEntries(this.systems.map((system) => [system.SystemID, system.Name]))
@@ -615,7 +578,7 @@ export default {
         return { value, text: value === null ? this.unknownText : known(value) }
       }
 
-      return readInfrastructure(this.jumpPoints, this.jumpInfrastructure, { RaceID: this.RaceID, missing: this.infrastructureMissing, builders: this.jumpBuilders }).map((row) => {
+      return readInfrastructure(this.jumpPoints, this.jumpInfrastructure, { RaceID: this.RaceID, builders: this.jumpBuilders }).map((row) => {
         const state = figure(row.stabilisation, (value) => STABILISATION_TEXT[value])
         const mines = figure(row.minefields, (value) => this.count(value))
         const buoys = figure(row.buoys, (value) => (value > 0 ? BUOY_TEXT : NO_BUOY_TEXT))
@@ -875,7 +838,7 @@ export default {
     // Ships with a jump point stabilisation module, their captain's (CommandType 1) Production bonus, and whether a module is damaged.
     ships: {
       get: tracked('ships', async function () {
-        if (!this.database || !this.GameID || !this.RaceID || this.withheld.length) {
+        if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
 
@@ -897,7 +860,7 @@ export default {
     // The builder of each gate (`loadJumpBuilders`): null while the save lacks the column, so every gate reads as built by an unrecorded race and the rest of the page stands.
     jumpBuilders: {
       get: tracked('jumpBuilders', async function () {
-        if (!this.database || !this.GameID || this.missingBuilderFields.length) {
+        if (!this.database || !this.GameID) {
           return null
         }
 
@@ -908,7 +871,7 @@ export default {
     // The race's own stabilisation orders of jump points, stationary salvos and contacts, and the game time (`loadJumpInfrastructure`): null while the save lacks a column of the read, so the figures that rest on it are unknown and the rest of the page stands.
     jumpInfrastructure: {
       get: tracked('jumpInfrastructure', async function () {
-        if (!this.database || !this.GameID || !this.RaceID || this.infrastructureMissing.length) {
+        if (!this.database || !this.GameID || !this.RaceID) {
           return null
         }
 

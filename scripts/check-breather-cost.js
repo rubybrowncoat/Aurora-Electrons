@@ -24,7 +24,7 @@ const { FIXTURE, PLAYED } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
 const UTILITIES = path.join(root, 'src/renderer/utilities')
-const MODULES = ['habitability', 'terraforming', 'terraform-limits', 'colonization-data', 'colonization', 'colonization-states', 'map-features', 'colonies', 'capabilities', 'provenance', 'decimal']
+const MODULES = ['habitability', 'terraforming', 'terraform-limits', 'colonization-data', 'colonization', 'colonization-states', 'map-features', 'colonies', 'provenance', 'decimal']
 const ORIGINALS = Object.fromEntries(MODULES.map((name) => [name, fs.readFileSync(path.join(UTILITIES, `${name}.js`), 'utf8').replace(/\r\n/g, '\n')]))
 const GROUP_BY = 'export default (list, key) => list.reduce((groups, item) => { (groups[item[key]] = groups[item[key]] || []).push(item); return groups }, {})'
 const BREATHERS = { oxygen: 10, methane: 3, ammonia: 4, 'sulphur dioxide': 15 }
@@ -1021,20 +1021,7 @@ check('danger', 'the map danger flag adds the protection of the race\'s ships th
   }
 })
 
-check('capability', 'the tactical colouring options stay declared as unread, the six Galaxy Map options are read by the layer and declared by no one, and the rules of the layer list the game version they were checked for', (m) => {
-  const declared = m.k.DECLARED.filter((entry) => entry.table === 'FCT_Race').flatMap((entry) => entry.columns)
-
-  TACTICAL_COLUMNS.forEach((column) => assert.ok(declared.includes(column), `${column} stays declared: no page reads it, as it only paints the body discs of the game's tactical map`))
-  GALAXY_COLUMNS.forEach((column) => assert.ok(!declared.includes(column), `${column} is read by the layer, so the registry does not declare it as unread`))
-
-  const reads = fs.readFileSync(path.join(UTILITIES, 'capability-reads.js'), 'utf8')
-  const habitability = /habitability: \{ label: 'the habitability', reads: '([^']*)'/.exec(reads)
-  const race = habitability ? /FCT_Race\(([^)]*)\)/.exec(habitability[1]) : null
-  const columns = race ? race[1].split(' ') : []
-
-  GALAXY_COLUMNS.forEach((column) => assert.ok(columns.includes(column), `${column} is in the read of the map's colony-cost layer`))
-  TACTICAL_COLUMNS.forEach((column) => assert.ok(!reads.includes(column), `${column} is in no page's read`))
-
+check('rule versions', 'the habitability, colony and map rules support the checked game version', (m) => {
   const holds = (rule) => m.p.ruleSupports(rule, '3.3.0')
 
   ;['habitability.colonyCost', 'habitability.infraPerMillion', 'habitability.terraformLimits', 'colonies.colonyCost', 'map.bestBand', 'map.bodiesByCost', 'map.legendCounts'].forEach((rule) => assert.equal(holds(rule), true, `${rule} lists 3.3.x`))
@@ -1116,14 +1103,13 @@ const faults = [
   { name: 'the danger flag compares the protection rounded', module: 'map-features', from: 'value: less(protection, fromDouble(danger))', to: 'value: less(fromDouble(Math.round(Number(`${protection.m}e-${protection.s}`))), fromDouble(danger))', fails: ['danger'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'the protection is summed as a binary floating-point number', module: 'map-features', from: 'total = add(total, fromDouble(protection))', to: 'total = (() => { const sum = Number(`${total.m}e-${total.s}`) + protection; const [whole, fraction = \'\'] = String(sum).split(\'.\'); return { m: BigInt(whole + fraction), s: fraction.length } })()', fails: ['danger'] },
-  { name: 'the registry drops the declared tactical options', module: 'capabilities', from: '  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\', columns: Object.freeze([\'chkShowBodyColours\', \'chkCCIncludeLowG\', \'chkGasGiantColour\']) }),\n', to: '', fails: ['capability'] },
 ]
 
 const loadAll = async (module = null, source = null) => {
   const loaded = await loadUtilities(MODULES, { stubs: { 'lodash/groupBy': GROUP_BY }, sources: module ? { [module]: source } : {} })
   const subject = (name) => subjectModule(loaded[name])
 
-  return { h: subject('habitability'), t: subject('terraforming'), l: subject('terraform-limits'), d: subject('colonization-data'), z: subject('colonization'), s: subject('colonization-states'), f: subject('map-features'), n: subject('decimal'), c: subject('colonies'), k: subject('capabilities'), p: subject('provenance') }
+  return { h: subject('habitability'), t: subject('terraforming'), l: subject('terraform-limits'), d: subject('colonization-data'), z: subject('colonization'), s: subject('colonization-states'), f: subject('map-features'), n: subject('decimal'), c: subject('colonies'), p: subject('provenance') }
 }
 
 const main = async () => {

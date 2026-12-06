@@ -60,7 +60,6 @@ const FILES = {
   researchData: renderer('utilities', 'research-data.js'),
   gameOptions: renderer('utilities', 'game-options.js'),
   commandersUtil: renderer('utilities', 'commanders.js'),
-  capabilities: renderer('utilities', 'capabilities.js'),
   productionPage: renderer('pages', 'production.vue'),
   technologiesPage: renderer('pages', 'technologies.vue'),
   commandersPage: renderer('pages', 'commanders.vue'),
@@ -70,7 +69,7 @@ const FILES = {
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
 
 // The utilities each text stands for, by the name `loadUtilities` loads them under, and the pages with the utilities they import, by the name `loadPage` loads them under.
-const UTILITY_NAMES = { types: 'production-types', production: 'production', minerals: 'minerals', legacy: 'legacy-consumption', industryWarn: 'warnings/industry', researchWarn: 'warnings/research', development: 'development-projects', procData: 'procurement-data', manifest: 'procurement-manifest', researchData: 'research-data', gameOptions: 'game-options', commandersUtil: 'commanders', capabilities: 'capabilities', research: 'research' }
+const UTILITY_NAMES = { types: 'production-types', production: 'production', minerals: 'minerals', legacy: 'legacy-consumption', industryWarn: 'warnings/industry', researchWarn: 'warnings/research', development: 'development-projects', procData: 'procurement-data', manifest: 'procurement-manifest', researchData: 'research-data', gameOptions: 'game-options', commandersUtil: 'commanders', research: 'research' }
 const PAGE_SOURCES = { productionPage: 'pages/production', technologiesPage: 'pages/technologies', commandersPage: 'pages/commanders', manifestView: 'components/production/ProcurementManifest' }
 
 // The packages the utilities and pages import, as the least the checks need of them: no date or numeral is formatted here. The store of a page is the one of its tests (the namespaced getters of the capability store included).
@@ -93,7 +92,7 @@ const PAGE_MODULES = {
   'mixins/persisted-view': 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults }); export default (fields) => ({ data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) })',
   'mixins/load-state': null,
 }
-const STORE = { $store: { getters: { 'capabilities/blockedBonuses': new Set() }, state: { empires: { games: [] } }, dispatch: async () => {} } }
+const STORE = { $store: { getters: {}, state: { empires: { games: [] } }, dispatch: async () => {} } }
 
 const memo = (make) => {
   let made = null
@@ -866,11 +865,11 @@ check('no-research-pages', 'the Research page gates the idle-lab count and alert
   const free = [scientist(1, { 3: 1.3, 27: 5 })]
 
   assert.equal(commanders.researchSuggestions([project], free).rows.length, 1, 'a faster scientist is suggested for a race that starts research')
-  assert.equal(commanders.researchSuggestions([project], free, new Set(), { noResearch: false }).rows.length, 1, 'also when the setting is known to be off')
-  assert.equal(commanders.researchSuggestions([project], free, new Set(), { noResearch: null }).rows.length, 1, 'and when it is not known')
+  assert.equal(commanders.researchSuggestions([project], free, { noResearch: false }).rows.length, 1, 'also when the setting is known to be off')
+  assert.equal(commanders.researchSuggestions([project], free, { noResearch: null }).rows.length, 1, 'and when it is not known')
   assert.equal(commanders.researchSuggestions([project], free).skipped, null, 'no reason is given then')
 
-  const skipped = commanders.researchSuggestions([project], free, new Set(), { noResearch: true })
+  const skipped = commanders.researchSuggestions([project], free, { noResearch: true })
 
   assert.deepEqual([skipped.rows, skipped.unrated], [[], []], 'a race that starts no research projects gets no suggestion and no unrated project')
 
@@ -1000,35 +999,6 @@ check('no-shield-technologies', 'on the planted no-shield-technology specimen th
   assert.equal(reachable(on.counts), reachable(off.counts) - [research.AVAILABLE, research.LOCKED].reduce((sum, status) => sum + visibleGated(status), 0), 'the reachable count leaves the gated techs out')
 })
 
-check('registry', 'the capability registry no longer declares the No Research column as unread, the reads of the setting (Research page, Commanders) and of the development items (Production) are optional inputs that name their columns, and the required reads stay required', async (w) => {
-  const { capabilities: c } = await w.modules()
-
-  assert.ok(!c.DECLARED.some((entry) => entry.table === 'FCT_Race' && entry.columns.includes('NoResearchProjects')), 'FCT_Race.NoResearchProjects is not declared as unread any more')
-  assert.ok(c.LINE_SIGNATURE.includes('FCT_Race.NoResearchProjects'), 'it is still a column of the 3.2 line signature')
-
-  const input = (route, key) => c.INPUTS[route].find((one) => one.key === key)
-
-  for (const route of ['/technologies', '/commanders']) {
-    const read = input(route, 'noResearch')
-
-    assert.ok(read && read.optional === true, `${route} reads the setting as an optional input`)
-    assert.deepEqual(read.reads.FCT_Race, ['GameID', 'NoResearchProjects', 'RaceID'], `${route}: the columns it reads`)
-  }
-
-  const developments = input('/production', 'developments')
-
-  assert.ok(developments && developments.optional === true, '/production reads the development items as an optional input')
-  assert.deepEqual(Object.keys(developments.reads).sort(), ['DIM_WealthUse', 'FCT_GroundUnitClass', 'FCT_IndustrialProjects', 'FCT_MissileType', 'FCT_Population', 'FCT_Race', 'FCT_ShipDesignComponents', 'FCT_Species', 'FCT_TechSystem'], 'the tables it reads, those that decide which project rows the game loads included')
-  assert.ok(['SpeciesID', 'WealthUse', 'PopulationID', 'RaceID'].every((column) => developments.reads.FCT_IndustrialProjects.includes(column)), 'it names the project columns the game\'s loader checks')
-
-  const industry = input('/production', 'industry')
-
-  assert.ok(['DIM_WealthUse', 'FCT_Population', 'FCT_Race', 'FCT_Species'].every((table) => industry.reads[table]), 'the industry read names the tables of the loader\'s checks')
-  assert.equal(industry.optional, false, 'the industry read stays required')
-  assert.equal(input('/technologies', 'catalogue').optional, false, 'so does the catalogue of the Research page')
-  assert.equal(input('/commanders', 'projects').optional, false, 'and the projects of the Commanders page')
-})
-
 // ---- The faults and the rewrites ------------------------------------------------------------------------------------
 const ORDNANCE_TYPES = 'const ORDNANCE_TYPES = Object.freeze([PRODUCTION_TYPE.ORDNANCE, PRODUCTION_TYPE.ORDNANCE_PROJECTS])'
 const FIGHTER_TYPES = 'const FIGHTER_TYPES = Object.freeze([PRODUCTION_TYPE.LIGHT_NAVAL])'
@@ -1093,9 +1063,6 @@ const FAULTS = [
   { name: 'the Research page offers free scientists to a race with the setting on', target: 'technologiesPage', from: 'exempt ? tile({ label: \'Available now\', value: \'Research off\'', to: 'false ? tile({ label: \'Available now\', value: \'Research off\'', fails: ['no-research-pages'] },
   { name: 'the shield tech types are researchable with shield technology off', target: 'research', from: 'if (noShieldTechnology && SHIELD_TECH_TYPES.includes(tech.typeId)) {', to: 'if (false) {', fails: ['no-shield-technologies'] },
   { name: 'the Research page passes no shield switch', target: 'technologiesPage', from: 'noShieldTechnology: this.noShield === true,', to: 'noShieldTechnology: false,', fails: ['no-shield-technologies'] },
-  { name: 'the Commanders read is not an optional input', target: 'capabilities', from: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'navalReview\' || key === \'noResearch\',', to: '\'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'navalReview\',', fails: ['registry'] },
-  { name: 'the column is declared unread again', target: 'capabilities', from: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', to: 'Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-09\', table: \'FCT_Race\', columns: Object.freeze([\'NoResearchProjects\']) }),\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-302-01\', table: \'FCT_Race\',', fails: ['registry'] },
-  { name: 'the development items are a required read of the Production page', target: 'capabilities', from: '\'/production\': (key) => key === \'developments\',', to: '\'/production\': (key) => key === \'none\',', fails: ['registry'] },
   { name: 'the Industry read keeps the rows the game\'s loader skips', target: 'productionPage', from: ' and ${loadedProject()}`)', to: '`)', fails: ['loader'] },
   { name: 'the Engineering items are read for the rows the loader skips', target: 'development', from: 'PRODUCTION_TYPE.ENGINEERING_PROJECTS} and ${loadedProject()}`', to: 'PRODUCTION_TYPE.ENGINEERING_PROJECTS}`', fails: ['loader'] },
   { name: 'the Ordnance items are read for the rows the loader skips', target: 'development', from: 'PRODUCTION_TYPE.ORDNANCE_PROJECTS} and ${loadedProject()}`', to: 'PRODUCTION_TYPE.ORDNANCE_PROJECTS}`', fails: ['loader'] },

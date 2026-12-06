@@ -13,12 +13,11 @@
   - `fixture`: on the interim 3.1 fixture (saves/AuroraDB-310-spookyerol-migrated.db, game 141, race 784) the 18 classes of the race sit one each under a branch (8 Military, 2 Commercial, 1 Light Naval, 7 Unknown), the branch of every one equal to the type the game saved for it, and the page's read names the saved type;
   - `page`: the page's own script groups the classes of each alien race by the branch and not by the saved type (a copy with every saved type 0, one with two swapped), at the limits of 20 and just above, a class with no saved size or engine is placed under Unknown and said not to be placed, and the table sorts the branches in the game's order, inside one by class name or the column picked;
   - `prisoners`: the groups the race holds of each alien race (the groups on colonies of another race, of another game, or of another race's prisoners never counted), the processed count over all the groups together, the rating one for each full 200, held at 1, a race with none held a real 0 and a group with no saved count unavailable;
-  - `rating`: the ships with a working Diplomacy Module read from planted ships (a damaged module, a module of unknown damage, a ship of another race, no captain, a captain who died, a captain with no Communications row at 1, a Communications row stored with no value unknown and never 1), the rating rows from them and what the prisoners add to a rating below 1, and a blocked Communications bonus leaving the captains' rows out and named;
+  - `rating`: the ships with a working Diplomacy Module read from planted ships (a damaged module, a module of unknown damage, a ship of another race, no captain, a captain who died, a captain with no Communications row at 1, a Communications row stored with no value unknown and never 1), the rating rows from them and what the prisoners add to a rating below 1;
   - `outcome`: what an attempt does at a roll and a rating, as the game's cascade reads it, over a grid of rolls and ratings with every edge;
   - `communication`: the page's own script shows the prisoners processed and the rating they add beside a race's communication while it is not established, the panel of the selected race with the prisoners, the rating rows and the bands, and no panel once communication is established;
-  - `capability`: the registry no longer declares the saved type as read by another item, the page's reads name it and the prisoners and the ships, a save without the saved type or the prisoners cannot give the page, and Communications is a gated bonus of the page;
   - `text`: the class table groups by branch, shows the class count and keys the reads; rule metadata identifies the supported save line.
-  - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign that has met no alien race and holds no prisoner) is a real witness of the empty case: the class, prisoner and diplomacy-ship reads run on a save the 3.x game wrote and give nothing, the page shows no race, class or communication panel, the Intelligence report is whole, Communications is named as the save names it and is not blocked, and the captains hold it as a multiplier; skipped, and said so, where the file is not present;
+  - `played`: where the file is present, the played 3.2.0 save (saves/AuroraDB-320-fetterkrolle-1.db, game 161, race 909, an owner-supplied campaign that has met no alien race and holds no prisoner) is a real witness of the empty case: the class, prisoner and diplomacy-ship reads run on a save the 3.x game wrote and give nothing, the page shows no race, class or communication panel and the captains hold it as a multiplier; skipped, and said so, where the file is not present;
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
 
@@ -44,7 +43,6 @@ const PLAYED = 'saves/AuroraDB-320-fetterkrolle-1.db'
 const PLAYED_GAME = 161
 const PLAYED_RACE = 909
 const PLAYED_PRESENT = fs.existsSync(path.join(root, PLAYED))
-const WITNESS = PLAYED_PRESENT ? ['played'] : []
 // The races the player has met: the Starfarers (communication attempted), the Karachi Federation (established) and the Precursors (attempted, a fixed relationship).
 const STARFARERS = 787
 const KARACHI = 789
@@ -54,7 +52,6 @@ const NOTED = new Set()
 
 const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -79,8 +76,8 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
-  modules: memo(() => loadUtilities(['intelligence', 'capabilities'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities } })),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide, 'utilities/capabilities': texts.capabilities } })),
+  modules: memo(() => loadUtilities(['intelligence'], { stubs: STUBS, sources: { intelligence: texts.intelligence } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/guide/intelligence': texts.intelligenceGuide } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -143,9 +140,6 @@ const PLANTS = {
     `insert into FCT_CommanderBonuses (CommanderID, BonusID, BonusValue, GameID) values (${h.captains[0]}, 22, null, ${GAME})`,
     `update FCT_Commander set CommandType = 0, CommandID = 0 where CommanderID = ${h.captains[2]}`,
   ],
-  droppedType: () => ['alter table FCT_AlienClass drop column AlienClassType'],
-  droppedPrisoners: () => ['drop table FCT_Prisoners'],
-  renamedBonus: () => ['update DIM_CommanderBonusType set Description = \'Communications (renamed)\' where BonusID = 22'],
 }
 
 // The statements of a plant, each on a fresh copy of the saved bytes (a plant that needs another's rows is a list of both).
@@ -298,9 +292,9 @@ const captainedKeys = (ships) => ships.filter((ship) => ship.Working > 0 && ship
 // ---- The page's own glue, from its source ---------------------------------------------------------------------------
 const INPUTS = ['races', 'ships', 'classes', 'systems', 'raceOptions', 'prisoners', 'diplomacyShips']
 
-const pageOf = async (w, database, selectedId = null, blocked = [], { game = GAME, race = RACE } = {}) => {
+const pageOf = async (w, database, selectedId = null, { game = GAME, race = RACE } = {}) => {
   const options = await w.page()
-  const page = instantiate(options, { $store: { getters: { StartYear: 2000, historyRecorded: true, config: { get: (_key, fallback) => fallback }, 'capabilities/blockedBonuses': new Set(blocked) }, state: { history: { revision: 0 } }, dispatch: () => Promise.resolve() }, database: loaderOf(database), GameID: game, RaceID: race, data: { selectedId } })
+  const page = instantiate(options, { $store: { getters: { StartYear: 2000, historyRecorded: true, config: { get: (_key, fallback) => fallback } }, state: { history: { revision: 0 } }, dispatch: () => Promise.resolve() }, database: loaderOf(database), GameID: game, RaceID: race, data: { selectedId } })
 
   for (const name of INPUTS) {
     await page.runAsync(name)
@@ -546,7 +540,7 @@ check('prisoners', 'the prisoners are read for the player\'s colonies only (a co
   }
 })
 
-check('rating', 'the ships with a working Diplomacy Module are read from planted ships as the rows say (a module wholly damaged not working, one of unknown damage unknown, a ship of another empire left out, a ship with no captain or a dead captain uncaptained, a captain with no Communications row at 1, a Communications row stored with no value unknown and never 1), the contact rating rows follow from them with the prisoners adding to a rating below 1 only, and a blocked Communications bonus leaves the captains\' rows out and names it', async (w) => {
+check('rating', 'the ships with a working Diplomacy Module are read from planted ships as the rows say (a module wholly damaged not working, one of unknown damage unknown, a ship of another empire left out, a ship with no captain or a dead captain uncaptained, a captain with no Communications row at 1, a Communications row stored with no value unknown and never 1), the contact rating rows follow from them with the prisoners adding to a rating below 1 only', async (w) => {
   const { intelligence: i } = await w.modules()
   const database = copyOf('ships')
   const read = database.query(i.diplomacyShipsSql(GAME, RACE)).all()
@@ -562,7 +556,7 @@ check('rating', 'the ships with a working Diplomacy Module are read from planted
   assert.equal(copyOf('intact').query(i.diplomacyShipsSql(GAME, RACE)).all().length, 1, 'the fixture has one ship with a Diplomacy Module')
 
   const none = i.prisonerRating(undefined)
-  const rated = (prisoner, blocked) => i.contactRatings(read, prisoner, blocked)
+  const rated = (prisoner) => i.contactRatings(read, prisoner)
   const rowsOf = (result) => Object.fromEntries(value(result).rows.map((row) => [row.key, row.rating]))
   const original = wanted.find((row) => row.ShipID === 196330)
   const plain = rated(none)
@@ -639,11 +633,6 @@ check('rating', 'the ships with a working Diplomacy Module are read from planted
 
   assert.deepEqual(value(unknownWithBlank).unresolved.map((column) => column.key), ['prisoners', 'bonus'], 'the prisoners of unknown count and the unknown bonus are told apart')
 
-  const gated = rated(none, new Set([22]))
-
-  assert.deepEqual(Object.keys(rowsOf(gated)), ['none', 'bare', 'uncrewed'], 'with the Communications bonus blocked no captain\'s row is given')
-  assert.equal(value(gated).crewed, 3, 'the ships with a captain are still counted')
-  assert.deepEqual(rowsOf(rated(none, new Set([39]))), rowsOf(plain), 'another blocked bonus changes no rating')
   assert.equal(Object.keys(rowsOf(i.contactRatings([], none))).join(), 'none,bare', 'with no ship there are the two rows')
 })
 
@@ -690,7 +679,7 @@ check('outcome', 'the roll and rating give the game\'s change, establishment and
   }
 })
 
-check('communication', 'the page\'s own script shows beside the communication of a race that is not established the prisoners processed and the rating they add (and nothing for a race with none held or one that is established), the panel of the selected race with the prisoners held and processed, the rows of the contact rating from the ships and the bands of the roll at the lowest and the highest rating, and no panel for a race in communication; a blocked Communications bonus leaves the captains\' rows out', async (w) => {
+check('communication', 'the page\'s own script shows beside the communication of a race that is not established the prisoners processed and the rating they add (and nothing for a race with none held or one that is established), the panel of the selected race with the prisoners held and processed, the rows of the contact rating from the ships and the bands of the roll at the lowest and the highest rating, and no panel for a race in communication', async (w) => {
   const rowOf = (page, id) => page.rows.find((row) => row.AlienRaceID === id)
   const held = await pageOf(w, copyOf('held'), STARFARERS)
 
@@ -733,10 +722,6 @@ check('communication', 'the page\'s own script shows beside the communication of
   assert.equal(ships.attempt.columns.length, 2, 'the lowest and the highest rating are two columns')
   assert.equal(ships.attempt.columns[1].rating, Math.max(1.4, ...crews.map((row) => row.rating)), 'the highest is the best captain\'s')
   assert.deepEqual(figuresIn(ships.attempt.facts[4].value), [5, 3], 'five ships have a working module, three have a captain')
-
-  const blocked = await pageOf(w, copyOf('ships'), STARFARERS, [22])
-
-  assert.deepEqual(blocked.attempt.ratings.map((row) => row.key), ['none', 'bare', 'uncrewed'], 'with the Communications bonus blocked the page gives no captain\'s row')
 
   const established = await pageOf(w, copyOf('held'), KARACHI)
 
@@ -829,40 +814,6 @@ check('communication', 'the page\'s own script shows beside the communication of
   assert.equal(cardTables(w.texts.intelligencePage, statesPage).length, 0, 'an inactive attempt draws neither table')
 })
 
-check('capability', 'the registry no longer declares the saved type as read by another item, the page\'s reads name it and the prisoners and the ships as inputs of the route, a save without the saved type or the prisoners cannot give the page (the report is unsupported, naming the input and the field), and Communications is a gated bonus of the Intelligence page', async (w) => {
-  const { capabilities: k } = await w.modules()
-  const inputs = k.INPUTS['/intelligence']
-  const named = (key) => inputs.find((entry) => entry.key === key)
-
-  assert.ok(!k.DECLARED.some((entry) => entry.table === 'FCT_AlienClass' && entry.columns.includes('AlienClassType')), 'the registry does not declare the saved type as read later')
-  assert.ok((named('classes').reads.FCT_AlienClass || []).includes('AlienClassType'), 'the classes read names FCT_AlienClass.AlienClassType')
-  assert.ok((named('prisoners').reads.FCT_Prisoners || []).includes('NumProcessed') && (named('prisoners').reads.FCT_Prisoners || []).includes('PrisonerRaceID'), 'the prisoners read names FCT_Prisoners')
-  assert.ok((named('diplomacyShips').reads.FCT_DamagedComponent || []).includes('Number') && (named('diplomacyShips').reads.FCT_CommanderBonuses || []).includes('BonusValue'), 'the ships read names the damage and the bonus')
-  assert.equal(named('prisoners').optional || false, false, 'an ordinary input, not an optional one')
-  assert.ok(!named('diplomacyShips').reads.FCT_Commander.includes('*'), 'the ships read names the columns of the commander it takes, none built by name')
-
-  const whole = (await k.preflight(loaderOf(copyOf('intact')))).reports['/intelligence']
-
-  assert.equal(whole.status, 'supported', `the fixture's Intelligence report is whole, not ${whole.status}`)
-
-  for (const [name, key, field] of [['droppedType', 'classes', 'FCT_AlienClass.AlienClassType'], ['droppedPrisoners', 'prisoners', 'FCT_Prisoners.NumProcessed']]) {
-    const report = (await k.preflight(loaderOf(copyOf(name)))).reports['/intelligence']
-
-    assert.equal(report.status, 'unsupported', `a save without ${field} cannot give the page, not ${report.status}`)
-    assert.ok(report.missing.some((entry) => entry.key === key && entry.fields.some((one) => one === field || one.startsWith(field.split('.')[0]))), `the report names the input ${key} and ${field}: ${JSON.stringify(report.missing.map((entry) => [entry.key, entry.fields]))}`)
-  }
-
-  assert.deepEqual(k.BONUS_NAMES[22].routes, ['/intelligence'], 'Communications is a bonus of the Intelligence page')
-  assert.equal(k.BONUS_NAMES[22].name, 'Communications', 'by the name the save holds')
-  assert.ok(k.BONUS_NAMES[39].routes.includes('/commanders') && k.BONUS_NAMES[39].name === 'Light Tactical', 'and Light Tactical of the Commanders page')
-
-  const renamed = await k.preflight(loaderOf(copyOf('renamedBonus')))
-
-  assert.notEqual(renamed.reports['/intelligence'].status, 'supported', 'a save whose Communications row is renamed no longer gives the page whole')
-  assert.ok(k.blockedBonuses(renamed.gates).has(22), 'and the bonus is blocked')
-  assert.ok(!k.blockedBonuses((await k.preflight(loaderOf(copyOf('intact')))).gates).has(22), 'a save that holds it as expected blocks nothing')
-})
-
 check('text', 'the classes table groups by branch and renders the branch and count, the input registry keys the reads, and the rules carry their save line', async (w) => {
   const text = w.texts.intelligencePage
   const { intelligence: i } = await w.modules()
@@ -884,13 +835,13 @@ check('text', 'the classes table groups by branch and renders the branch and cou
   assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.3.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.3.x', 'each rule is registered for the line it was read from')
 })
 
-check('played', 'on the played 3.2.0 save, which has met no alien race, the class, prisoner and diplomacy-ship reads run and give nothing, the page shows no race, class or communication panel, the Intelligence report is whole, Communications is named as the save names it and is not blocked, and the captains hold it as a multiplier', async (w) => {
+check('played', 'on the played 3.2.0 save, which has met no alien race, the class, prisoner and diplomacy-ship reads run and give nothing, the page shows no race, class or communication panel and the captains hold it as a multiplier', async (w) => {
   if (!PLAYED_PRESENT) {
     console.log(`SKIP  played: ${PLAYED} is not present`)
     return
   }
 
-  const { intelligence: i, capabilities: k } = await w.modules()
+  const { intelligence: i } = await w.modules()
   const database = playedCopy()
   const count = (table, where) => database.query(`select count(*) as n from ${table} where ${where}`).get().n
 
@@ -900,22 +851,11 @@ check('played', 'on the played 3.2.0 save, which has met no alien race, the clas
   assert.deepEqual(database.query(i.prisonersSql(PLAYED_GAME, PLAYED_RACE)).all(), [], 'the prisoner read runs and gives nothing')
   assert.deepEqual(database.query(i.diplomacyShipsSql(PLAYED_GAME, PLAYED_RACE)).all(), [], 'so does the read of the ships with a Diplomacy Module')
 
-  const page = await pageOf(w, database, null, [], { game: PLAYED_GAME, race: PLAYED_RACE })
+  const page = await pageOf(w, database, null, { game: PLAYED_GAME, race: PLAYED_RACE })
 
   assert.equal(page.rows.length, 0, 'the page lists no race')
   assert.equal(page.selectedClasses.length, 0, 'no class')
   assert.equal(page.attempt, null, 'and no communication panel')
-
-  const preflight = await k.preflight(loaderOf(database))
-
-  assert.equal(preflight.reports['/intelligence'].status, 'supported', `the Intelligence report of a played save is whole, not ${preflight.reports['/intelligence'].status}`)
-  assert.ok(!k.blockedBonuses(preflight.gates).has(22), 'Communications is not blocked')
-
-  const stored = database.query('select Description, Percentage from DIM_CommanderBonusType where BonusID = 22').get()
-
-  assert.ok(k.BONUS_NAMES[22], 'the registry names the bonus')
-  assert.equal(k.BONUS_NAMES[22].name, stored.Description, 'as the played save names it')
-  assert.equal(k.BONUS_NAMES[22].percentage, stored.Percentage === 1, 'a multiplier as the save says')
 
   const held = database.query(`select count(*) as n, min(FCT_CommanderBonuses.BonusValue) as lowest from FCT_CommanderBonuses inner join FCT_Commander on FCT_Commander.CommanderID = FCT_CommanderBonuses.CommanderID where FCT_Commander.GameID = ${PLAYED_GAME} and FCT_Commander.RaceID = ${PLAYED_RACE} and FCT_CommanderBonuses.BonusID = 22`).get()
 
@@ -954,8 +894,6 @@ const FAULTS = [
   { name: 'the prisoners add to every rating', target: 'intelligence', from: 'const withPrisoners = (base, added) => (base < 1 ? Math.min(1, roundRating(base + added)) : base)', to: 'const withPrisoners = (base, added) => base + added', fails: ['rating', 'communication'] },
   { name: 'a captain with no Communications row counts 0', target: 'intelligence', from: 'const bonusOf = (ship) => (isNumber(ship.Communications) ? ship.Communications : ship.CommunicationsStored === 1 ? null : 1)', to: 'const bonusOf = (ship) => (isNumber(ship.Communications) ? ship.Communications : 0)', fails: ['rating', 'communication'] },
   { name: 'a wholly damaged module still works', target: 'intelligence', from: 'isNumber(ship.Working) && ship.Working > 0)', to: 'isNumber(ship.Working))', fails: ['rating', 'communication'] },
-  { name: 'a blocked Communications bonus is read anyway', target: 'intelligence', from: 'const gated = blocked.has(COMMUNICATIONS) && captained.length > 0', to: 'const gated = false', fails: ['rating', 'communication'] },
-  { name: 'the page does not pass the blocked bonuses on', target: 'intelligencePage', from: 'contactRatings(this.diplomacyShips, prisoners, this.blockedBonuses)', to: 'contactRatings(this.diplomacyShips, prisoners)', fails: ['communication'] },
   { name: 'the damage of a module is not taken off', target: 'intelligence', from: 'max(FCT_ClassComponent.NumComponent - coalesce((select FCT_DamagedComponent.Number ${DIPLOMACY_DAMAGE}), 0), 0)', to: 'max(FCT_ClassComponent.NumComponent - 0, 0)', fails: ['rating', 'communication'] },
   { name: 'the ships of every empire count', target: 'intelligence', from: ' and FCT_Ship.RaceID = ${RaceID} and exists', to: ' and exists', fails: ['rating', 'communication'] },
   { name: 'a dead captain still commands', target: 'intelligence', from: ' and FCT_Commander.Deceased = 0 limit 1', to: ' limit 1', fails: ['rating', 'communication'] },
@@ -973,12 +911,9 @@ const FAULTS = [
   { name: 'the rating rows do not say what the prisoners add', target: 'intelligencePage', from: 'v-if="row.rating !== row.base"', to: 'v-if="false"', fails: ['communication'] },
   { name: 'the prisoners are looked up by the wrong key', target: 'intelligencePage', from: '[row.AlienRaceID, row]))', to: '[row.Groups, row]))', fails: ['communication'] },
   { name: 'the panel shows for a race in communication', target: 'intelligencePage', from: 'if (!race || race.CommStatus === COMMUNICATION_ESTABLISHED) {\n        return null', to: 'if (!race) {\n        return null', fails: ['communication'] },
-  { name: 'the panel does not read the ships', target: 'intelligencePage', from: 'const ratings = contactRatings(this.diplomacyShips, prisoners, this.blockedBonuses)', to: 'const ratings = contactRatings([], prisoners, this.blockedBonuses)', fails: ['communication'] },
+  { name: 'the panel does not read the ships', target: 'intelligencePage', from: 'const ratings = contactRatings(this.diplomacyShips, prisoners)', to: 'const ratings = contactRatings([], prisoners)', fails: ['communication'] },
   { name: 'the bands are shown at one rating only', target: 'intelligencePage', from: '[Math.min(...rated), Math.max(...rated)]', to: '[Math.min(...rated)]', fails: ['communication'] },
   { name: 'the page does not label the new reads', target: 'intelligencePage', from: '\n  diplomacyShips:', to: '\n  diplomacyShip:', fails: ['text'] },
-  { name: 'the registry declares the saved type as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-304-01\', table: \'FCT_AlienClass\', columns: Object.freeze([\'AlienClassType\']) }),', fails: ['capability'] },
-  { name: 'Communications is not a gated bonus', target: 'capabilities', from: '  22: Object.freeze({ name: \'Communications\', percentage: true, routes: Object.freeze([\'/intelligence\'])', to: '  2222: Object.freeze({ name: \'Communications\', percentage: true, routes: Object.freeze([\'/intelligence\'])', fails: ['capability', ...WITNESS] },
-  { name: 'the prisoners are an optional input of the Intelligence page', target: 'capabilities', from: '  \'/commanders\': (key) => key === \'navalTree\'', to: '  \'/intelligence\': (key) => key === \'prisoners\',\n  \'/commanders\': (key) => key === \'navalTree\'', fails: ['capability'] },
   { name: 'a rating below 1 with prisoners of unknown count is taken as the contact\'s part alone', target: 'intelligence', from: 'return known || row.base >= 1 ? {', to: 'return true ? {', fails: ['rating', 'communication'] },
   { name: 'a rating of 1 or more with prisoners of unknown count has no figure either', target: 'intelligence', from: 'return known || row.base >= 1 ?', to: 'return known ?', fails: ['rating', 'communication'] },
   { name: 'a rating with no figure names no input', target: 'intelligence', from: '{ ...row, rating: null, result: unsettled }', to: '{ ...row, rating: null, result: null }', fails: ['rating', 'communication'] },

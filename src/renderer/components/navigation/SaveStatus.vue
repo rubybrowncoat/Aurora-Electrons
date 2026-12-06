@@ -36,7 +36,7 @@ const ageLabel = (ms) => {
   return `${Math.floor(seconds / 86400)} d`
 }
 
-// What the shell says about how current its picture of the save is (store/freshness.js): when the last successful read happened by the wall clock, the game date that read returned for the selected game, and whether the latest refresh is still running or has failed (the read shown is then stale). A page whose inputs failed adds which ones, with the age of their last good read. The capability check of the copy (store/capabilities.js) adds a note only where the open page or the shell is not fully supported, and always a line to the hover text: the structure checked, apart from the formula version the schema stands for.
+// The last successful read, latest refresh, and any inputs whose last read failed.
 export default {
   name: 'SaveStatus',
   components: { HelpTooltip },
@@ -63,11 +63,9 @@ export default {
       capabilityMessage: 'message',
     }),
     ...mapGetters('capabilities', {
-      capabilities: 'result',
       capabilityStatus: 'status',
       capabilityLine: 'line',
       refused: 'refused',
-      reportOf: 'report',
     }),
     // The selected game's date at the last successful read, from its own StartYear and seconds, or null when no game is picked.
     gameDate () {
@@ -81,40 +79,19 @@ export default {
     failedInputs () {
       return this.pageRoutes.flatMap((route) => Object.values(this.inputs[route] || {})).filter(({ failedAt }) => failedAt !== null)
     },
-    // The open page's capability report, or null while the check has not answered; for a custom page, the first of its pages' that is not fully supported, else the first.
-    pageReport () {
-      const reports = this.pageRoutes.map((route) => this.reportOf(route)).filter(Boolean)
-
-      return reports.find((report) => report.status !== 'supported') || reports[0] || null
-    },
     // The words a refusal of the save is told in: null while the save is not refused.
     refusal () {
       return this.refused ? REFUSALS[this.capabilityLine.reason] : null
     },
-    // What the check found short for the open page or the shell: '' when both are fully supported; the refusal alone when the save is refused.
     capabilityText () {
       if (this.refusal) {
         return this.refusal.status
       }
 
-      const parts = []
-
-      if (this.capabilityStatus === 'failed') {
-        parts.push('the save could not be checked for what it holds')
-      }
-
-      if (this.pageReport && this.pageReport.status !== 'supported') {
-        parts.push(`this page is ${this.pageReport.status} by the save's structure`)
-      }
-
-      if (this.capabilities && this.capabilities.shell.status !== 'supported') {
-        parts.push('some of what the shell reads is not in the save')
-      }
-
-      return parts.join(', ')
+      return this.capabilityStatus === 'failed' ? 'the save line could not be checked' : null
     },
     tone () {
-      if (this.status === 'failed' || this.recovery.state === 'missing' || this.recovery.state === 'unreadable' || this.failedInputs.length || this.refused || (this.pageReport && this.pageReport.status === 'unsupported') || this.capabilityStatus === 'failed') {
+      if (this.status === 'failed' || this.recovery.state === 'missing' || this.recovery.state === 'unreadable' || this.failedInputs.length || this.refused || this.capabilityStatus === 'failed') {
         return 'bad'
       }
 
@@ -188,25 +165,11 @@ export default {
         lines.push(`Last file notification: ${this.file.kind}${this.file.message ? ` (${this.file.message})` : ''} at ${new Date(this.file.at).toLocaleString()}. A notification alone is not a read.`)
       }
 
-      lines.push(this.capabilityDetail)
-
-      return lines.join('\n')
-    },
-    // The capability check of the copy now open, on its own line: its database copy number, the reports it found fully supported, and the formula version, which the schema only suggests.
-    capabilityDetail () {
       if (this.capabilityStatus === 'failed') {
-        return `Capability check of database copy ${this.capabilityGeneration} failed (${this.capabilityMessage}); ${this.capabilities ? 'the result of an earlier check of this copy stands' : 'the figures that rest on a lookup row are left out until it succeeds'}.`
-      } else if (!this.capabilities) {
-        return 'Capability check of the save: not finished, so the figures that rest on a lookup row are left out until it is.'
+        lines.push(`Save line check of database copy ${this.capabilityGeneration} failed (${this.capabilityMessage}).`)
       }
 
-      const reports = Object.values(this.capabilities.reports)
-      const count = (status) => reports.filter((report) => report.status === status).length
-      const formula = this.refusal ? this.refusal.status : this.capabilities.formula.status === 'unavailable' ? `Formula version: not stated (missing ${this.capabilities.formula.inputs.missing.join(', ')})` : 'Formula version: assumed from the schema, not a verified version'
-      const gates = [...Object.values(this.capabilities.gates.bonuses), ...Object.values(this.capabilities.gates.components)]
-      const unmatched = gates.filter((gate) => gate.status === 'unavailable').length
-
-      return `Capability check of database copy ${this.capabilityGeneration}: ${count('supported')} of ${reports.length} pages supported, ${count('degraded')} degraded, ${count('unsupported')} unsupported; ${unmatched} of ${gates.length} lookup rows not as expected. ${formula}.`
+      return lines.join('\n')
     },
   },
   created () {

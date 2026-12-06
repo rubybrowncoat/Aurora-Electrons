@@ -30,7 +30,6 @@ const D = 'src/renderer/utilities/mine-bootstrap-data.js'
 const G = 'src/renderer/utilities/ground-formations.js'
 const H = 'src/renderer/utilities/haul-plan.js'
 const P = 'src/renderer/pages/colony-outlook.vue'
-const C = 'src/renderer/utilities/capabilities.js'
 const M = 'src/renderer/mixins/production-modifiers.js'
 const FILES = { [U]: 'mine-bootstrap', [D]: 'mine-bootstrap-data', [G]: 'ground-formations', [H]: 'haul-plan' }
 const NAMES = [...Object.values(FILES), 'colonies', 'production', 'provenance', 'minerals']
@@ -1336,14 +1335,6 @@ const loaders = (ctx) => {
 
     return true
   })
-  add('loaders: with the commander bonus lookup not confirmed every commander\'s bonus is unknown, never 1', async () => {
-    const db = await fixtureDatabase()
-    const { formations } = await loadConstructionFormations(db, { ...scope, blocked: new Set([5]) })
-
-    assert.deepEqual(formations.filter((formation) => formation.commander).map((formation) => formation.commander.bonus), [null, null, null])
-
-    return true
-  })
   add('loaders: a missing table or column leaves the engineers unavailable, without formation data', async () => {
     const column = await loadConstructionFormations(await fixtureDatabase(['FCT_GroundUnitClass.ConstructionRating']), scope)
     const table = await loadConstructionFormations(await fixtureDatabase(['FCT_CommanderBonuses']), scope)
@@ -1478,7 +1469,7 @@ const pageStatements = (ctx) => {
   const { provenance } = m
   const f = fixtures(m)
   const { cap, split, MINE, AUTO, T, B1, FREIGHTER } = f
-  const store = { $store: { getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/report': () => null }, state: { RaceNPR: false }, dispatch: async () => {} } }
+  const store = { $store: { getters: {}, state: { RaceNPR: false }, dispatch: async () => {} } }
   const statements = []
   const add = (name, test) => statements.push([name, test])
   const MODIFIERS = { ConstructionProduction: 10, OverallProductionModifier: 50, ConstructionPower: 4, GroundConstructionPower: 0 }
@@ -1859,14 +1850,6 @@ const pageStatements = (ctx) => {
 
     return true
   })
-  add('capabilities: the mine bootstrap reads are an optional input of the Colony Outlook page, which degrades without them, and every other route\'s inputs stay required', () => {
-    const optional = (ctx.capabilitiesText.match(/const OPTIONAL = Object\.freeze\(\{([\s\S]*?)\r?\n\}\)/) || [])[1] || ''
-
-    assert.ok(/'\/colony-outlook': \(key\) => key === 'bootstrapSources'( \|\| key === '\w+')*,?(\r?\n|$)/.test(optional), optional)
-    assert.ok(!/'\/colony-outlook'[^\n]*(bootstrapVersion|\|\| true|=> true)/.test(optional))
-
-    return true
-  })
 
   return statements
 }
@@ -1914,9 +1897,8 @@ const saveStatements = async (ctx, save) => {
   const statements = []
   const tierB = []
   const add = (name, test) => statements.push([label(name), test])
-  const store = (blocked = new Set()) => ({ $store: { getters: { 'capabilities/blockedBonuses': blocked, 'capabilities/report': () => null }, state: { RaceNPR: false }, dispatch: async () => {} } })
-  const pageOf = async (db = database, blocked = new Set()) => {
-    const vm = instantiate(pageOptions, { ...store(blocked), database: db, GameID: save.game, RaceID: save.race })
+  const pageOf = async (db = database) => {
+    const vm = instantiate(pageOptions, { $store: { getters: {}, state: { RaceNPR: false }, dispatch: async () => {} }, database: db, GameID: save.game, RaceID: save.race })
 
     for (const read of ['colonies', 'inbound', 'populationProductionModifiers', 'arks']) {
       await vm.runAsync(read)
@@ -2214,18 +2196,6 @@ const saveStatements = async (ctx, save) => {
 
     return true
   })
-  addGround('save-faults: with the commander bonus lookup not confirmed the engineers\' route is unavailable, not computed at a bonus of 1', async () => {
-    const reference = await pageOf()
-    const row = await pick(reference)
-
-    assert.ok(row)
-
-    const vm = await withTarget(await pageOf(database, new Set([5])), row.PopulationID)
-
-    assert.notEqual(routesOf(vm).ground.status, 'limited')
-
-    return true
-  })
 
   return { skipped: false, statements, database, tierB }
 }
@@ -2283,7 +2253,6 @@ const MUTATIONS = [
   { name: 'a route with no troop lift called open', file: U, find: 'if (!(troopCapacity.lift > 0)) {', replace: 'if (false) {', fails: ['ground'] },
   { name: 'a route with no idle capacity called open', file: U, find: 'if (rateWith !== null && isAvailable(rateWith) && !(rateWith.value > 0)) {', replace: 'if (false) {', fails: ['ground'] },
   { name: 'the ground route shows the wrong aboard count', file: U, find: '${aboard.length}', replace: '${aboard.length + 1}', fails: ['ground'] },
-  { name: 'the commander bonus lookup not honoured', file: G, find: 'bonus: blocked.has(PRODUCTION_BONUS) ? null : row.Rows === 0', replace: 'bonus: row.Rows === 0', fails: ['loaders'] },
   { name: 'a null bonus value taken as 1', file: G, find: 'row.Known === 0 ? null : row.BonusValue', replace: 'row.Known === 0 ? 1 : row.BonusValue', fails: ['loaders'] },
   { name: 'a commander with no bonus row taken as unknown', file: G, find: 'row.Rows === 0 ? 1 :', replace: 'row.Rows === 0 ? null :', fails: ['loaders'] },
   { name: 'a naval commander counted for a formation', file: G, find: ' and FCT_Commander.CommanderType in (${GROUND_COMMANDER_TYPES})', replace: '', fails: ['loaders'] },
@@ -2349,7 +2318,7 @@ const MUTATIONS = [
   { name: 'the colony\'s capacity taken from the Production page', file: P, find: 'const capacityNow = this.mappedConstruction(target)', replace: 'const capacityNow = target.r.construction', fails: ['page'] },
   { name: 'the full capacity worked out without the mapped engineers', file: P, find: 'fullStaffModifiers(mapped || modifiers, target.Efficiency)', replace: 'fullStaffModifiers(modifiers, target.Efficiency)', fails: ['page'] },
   { name: 'the builders\' capacity taken from the Production page', file: P, find: 'idleConstruction(this.mappedConstruction(row), ', replace: 'idleConstruction(row.r.construction, ', fails: ['page'] },
-  { name: 'the mapped capacity never used', file: P, find: 'return gap || (mapped ? capacityResult(mapped, \'construction\', this.blockedBonuses) : row.r.construction)', replace: 'return gap || row.r.construction', fails: ['page'] },
+  { name: 'the mapped capacity never used', file: P, find: 'return gap || (mapped ? capacityResult(mapped, \'construction\') : row.r.construction)', replace: 'return gap || row.r.construction', fails: ['page'] },
   { name: 'the mines\' own needs left out of the engineers\' limits', file: U, find: '  limits.push(...need.limits)\n\n  return { ...route, status: stuck', replace: '  return { ...route, status: stuck', fails: ['ground'] },
   { name: 'the colony\'s workers and stock not passed to the engineers\' route', file: P, find: 'troopCapacity: troops, workers, stock, gaps: failed([\'freight\', \'projects\']) }', replace: 'troopCapacity: troops, gaps: failed([\'freight\', \'projects\']) }', fails: ['page'] },
   { name: 'a formation carried by any ship whatever its size', file: U, find: 'const at = rooms.findIndex((room) => room >= candidate.formation.ownSize)', replace: 'const at = rooms.length ? 0 : -1', fails: ['ground-carriage'] },
@@ -2366,7 +2335,6 @@ const MUTATIONS = [
   { name: 'the freight figure not a result', file: U, find: 'results.freight = derived(rule, lifted ? lifted.trips : null,', replace: 'results.freightText = derived(rule, lifted ? lifted.trips : null,', fails: ['results'] },
   { name: 'the troop capacity result with no figure', file: U, find: 'troop: derived(rule, troopNeeded,', replace: 'troop: derived(rule, null,', fails: ['results'] },
   { name: 'the shortage at the colony given no result', file: U, find: 'existingNow: derived(rule, labour.existingNow,', replace: 'existingNow: derived(rule, null,', fails: ['results'] },
-  { name: 'the bootstrap reads required of the page', file: C, find: '\'/colony-outlook\': (key) => key === \'bootstrapSources\'', replace: '\'/colony-outlook\': (key) => false && key === \'bootstrapSources\'', fails: ['capabilities'] },
   { name: 'a column of the classes read whether the save has it or not', file: D, find: 'const optional = selectedColumns(\'FCT_ShipClass\', shipClass, [\'ColonistCapacity\', \'Size\', \'EnginePower\', \'FuelEfficiency\', \'FuelCapacity\', \'MilitaryEngines\'])', replace: 'const optional = [\'ColonistCapacity\', \'Size\', \'EnginePower\', \'FuelEfficiency\', \'FuelCapacity\', \'MilitaryEngines\'].map((name) => `FCT_ShipClass.${name} as ${name}`).join(\', \')', fails: ['loaders'] },
   { name: 'the cargo handling read whether the save has it or not', file: D, find: 'const served = hasAll(installation, [\'PlanetaryInstallationID\', \'Name\', \'CargoShuttleValue\']) && hasAll(built, [\'GameID\', \'PopID\', \'PlanetaryInstallationID\', \'Amount\'])', replace: 'const served = true', fails: ['loaders'] },
   { name: 'the shuttle technology read whether the save has it or not', file: D, find: 'if (![\'RaceID\', \'CargoShuttleLoadModifier\'].every((name) => race.has(name))) {', replace: 'if (false) {', fails: ['loaders'] },
@@ -2422,7 +2390,7 @@ const TEXTS = {}
 const textOf = (file) => (TEXTS[file] = TEXTS[file] || fs.readFileSync(path.join(root, file), 'utf8'))
 
 const sourcesOf = (mutant) => {
-  const sources = Object.fromEntries([...Object.keys(FILES), P, C, M].map((file) => [file, textOf(file)]))
+  const sources = Object.fromEntries([...Object.keys(FILES), P, M].map((file) => [file, textOf(file)]))
 
   if (mutant) {
     sources[mutant.file] = patched(mutant.file, sources[mutant.file], mutant.find, mutant.replace)
@@ -2434,7 +2402,7 @@ const sourcesOf = (mutant) => {
 // The functions that make the checks that need no save, in the order they run. Each key's checks are all made by one of them (checked by the head), so a mutation's run calls only theirs.
 const BUILDERS = { pure, loaders, page: pageStatements }
 const BUILDER_NAMES = Object.keys(BUILDERS)
-const builderOf = (key) => (key === 'loaders' ? 'loaders' : ['page', 'template', 'capabilities'].includes(key) ? 'page' : 'pure')
+const builderOf = (key) => (key === 'loaders' ? 'loaders' : ['page', 'template'].includes(key) ? 'page' : 'pure')
 const buildersOf = (keys) => BUILDER_NAMES.filter((name) => keys.some((key) => builderOf(key) === name))
 
 // Whether a run judging `keys` loads the page: for the page's checks and the saves'.
@@ -2443,7 +2411,7 @@ const loadsPage = (keys) => keys.some((key) => key.startsWith('save-')) || build
 const contextOf = async (sources, page = true, mutant = null) => {
   const utilitySources = Object.fromEntries(Object.keys(FILES).filter((file) => sources[file] !== textOf(file)).map((file) => [FILES[file], sources[file]]))
   const m = await loadUtilities(NAMES, { stubs: STUBS, sources: utilitySources })
-  const ctx = { m, pageText: sources[P], capabilitiesText: sources[C], mutant: mutant ? mutant.id : null }
+  const ctx = { m, pageText: sources[P], mutant: mutant ? mutant.id : null }
 
   if (page) {
     const pageSources = { 'pages/colony-outlook': sources[P], 'mixins/production-modifiers': sources[M], ...Object.fromEntries(Object.entries(utilitySources).map(([name, text]) => [`utilities/${name}`, text])) }

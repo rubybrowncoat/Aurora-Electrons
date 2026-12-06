@@ -8,7 +8,6 @@
   - `flag`: the setting of each system from the rows stored for the race and the systems it was seen in (a stored 1 silenced, a stored 0 not, the boolean, numeric and True/False forms of the stored flag, a flag that is not one unknown, a system with no row not silenced and said so, a system with a row that the race was not seen in listed, the names of the viewing race), and the summary of them in words;
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the page's reads give the three alien races with the colour the rows store and the settings the table stores, equal to SQL written here; the fixture stores no colour (every race holds 0) and no setting (the table is empty), so both are planted into in-memory copies and a saved case needs the specimen S18 of AE-310-03;
   - `page`: the page's own script, run over the fixture and the planted copies (scripts/lib/page-loader.js), reads the race options as an input of its own, shows each race's colour and its hostile contact settings system by system (a race of another viewing race never among them), with the facts of the selected race, and its rows carry the swatch only for a colour that is set;
-  - `capability`: the page's reads name the two columns as an ordinary input of its route, the registry no longer declares them, and a save without either column cannot give the page (the report is unsupported, naming the input and the field);
   - `text`: the page draws the swatch beside the race's name, the colour among the facts and one chip for each system saying silenced or not silenced; the rule notes explain the colour and what the setting silences.
 
   Every planted fault must fail the checks it names by a wrong value, never because a call threw. The rewrites that say the same thing must leave every check green.
@@ -42,7 +41,6 @@ const NOTED = new Set()
 
 const FILES = {
   intelligence: path.join(root, 'src', 'renderer', 'utilities', 'intelligence.js'),
-  capabilities: path.join(root, 'src', 'renderer', 'utilities', 'capabilities.js'),
   intelligencePage: path.join(root, 'src', 'renderer', 'pages', 'intelligence.vue'),
 }
 const ORIGINALS = Object.fromEntries(Object.entries(FILES).map(([name, file]) => [name, fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')]))
@@ -68,12 +66,8 @@ const textWith = (edits = []) => edits.reduce((text, edit) => ({ ...text, [edit.
 
 const worldOf = (texts = { ...ORIGINALS }) => ({
   texts,
-  modules: memo(async () => {
-    const loaded = await loadUtilities(['intelligence', 'capabilities'], { stubs: STUBS, sources: { intelligence: texts.intelligence, capabilities: texts.capabilities } })
-
-    return loaded
-  }),
-  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE, 'mixins/load-state': null }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence, 'utilities/capabilities': texts.capabilities } })),
+  modules: memo(() => loadUtilities(['intelligence'], { stubs: STUBS, sources: { intelligence: texts.intelligence } })),
+  page: memo(() => loadPage('pages/intelligence', { stubs: STUBS, modules: { 'utilities/appearance': APPEARANCE, 'mixins/load-state': null }, sources: { 'pages/intelligence': texts.intelligencePage, 'utilities/intelligence': texts.intelligence } })),
 })
 
 // ---- The fixture, as in-memory copies ------------------------------------------------------------------------------
@@ -99,8 +93,6 @@ const PLANTS = {
   intact: () => [],
   coloured: () => [`update FCT_AlienRace set AlienRaceColour = ${DODGER} where GameID = ${GAME} and ViewRaceID = ${RACE} and AlienRaceID = ${STARFARERS}`, `update FCT_AlienRace set AlienRaceColour = ${TRANSLUCENT} where GameID = ${GAME} and ViewRaceID = ${RACE} and AlienRaceID = ${KARACHI}`, `update FCT_AlienRace set AlienRaceColour = ${DODGER} where GameID = ${GAME} and ViewRaceID <> ${RACE} and AlienRaceID = ${STARFARERS}`],
   settings: ({ starfarers, karachi, unseen }) => [status(STARFARERS, starfarers[0], 0, RACE, 1), status(STARFARERS, unseen, 3, RACE, 0), status(KARACHI, karachi[0], 2, RACE, 1), status(PRECURSORS, starfarers[0], 1, OTHER_VIEWER, 1)],
-  droppedColour: () => ['alter table FCT_AlienRace drop column AlienRaceColour'],
-  droppedFlag: () => ['alter table FCT_AlienRaceSystemStatus drop column NoHostileInterrupt'],
 }
 let BYTES = null
 const COPIES = new Map()
@@ -398,28 +390,6 @@ check('page', 'the page\'s own script reads the race options as an input of its 
   assert.ok(precursors.selectedSettings.every((setting) => setting.silenced === false && setting.stored === false), 'the setting another viewing race stored never shows for this one')
 })
 
-check('capability', 'the page\'s reads name the colour and the setting as an ordinary input of its route, the registry no longer declares either column, and a save without one of them cannot give the page: the report is unsupported, naming the input and the field', async (w) => {
-  const { capabilities: k } = await w.modules()
-  const input = k.INPUTS['/intelligence'].find((entry) => entry.key === 'raceOptions')
-
-  assert.ok(input, 'the Intelligence page has the input raceOptions')
-  assert.equal(input.optional, false, 'an ordinary input, not an optional one')
-  assert.ok((input.reads.FCT_AlienRace || []).includes('AlienRaceColour'), 'it reads FCT_AlienRace.AlienRaceColour')
-  assert.ok((input.reads.FCT_AlienRaceSystemStatus || []).includes('NoHostileInterrupt'), 'and FCT_AlienRaceSystemStatus.NoHostileInterrupt')
-  assert.ok(!k.DECLARED.some((entry) => (entry.table === 'FCT_AlienRace' && entry.columns.includes('AlienRaceColour')) || (entry.table === 'FCT_AlienRaceSystemStatus' && entry.columns.includes('NoHostileInterrupt'))), 'the registry does not declare either as read later by another item')
-
-  const whole = (await k.preflight(loaderOf(copyOf('intact')))).reports['/intelligence']
-
-  assert.equal(whole.status, 'supported', `the fixture's Intelligence report is whole, not ${whole.status}`)
-
-  for (const [name, field] of [['droppedColour', 'FCT_AlienRace.AlienRaceColour'], ['droppedFlag', 'FCT_AlienRaceSystemStatus.NoHostileInterrupt']]) {
-    const report = (await k.preflight(loaderOf(copyOf(name)))).reports['/intelligence']
-
-    assert.equal(report.status, 'unsupported', `a save without ${field} cannot give the page, not ${report.status}`)
-    assert.ok(report.missing.some((entry) => entry.key === 'raceOptions' && entry.fields.includes(field)), `the report names the input and ${field}: ${JSON.stringify(report.missing.map((entry) => [entry.key, entry.fields]))}`)
-  }
-})
-
 check('text', 'the page draws the race name and colour swatch, renders the facts, and marks the silenced system chip', (w) => {
   const text = w.texts.intelligencePage
   const cell = rendered(`<v-data-table :items="rows">${templateBlock(text, '<template #[`item.AlienRaceName`]')}</v-data-table>`, { rows: [] })
@@ -480,9 +450,6 @@ const FAULTS = [
   { name: 'the races table draws no swatch', target: 'intelligencePage', from: '<help-tooltip v-if="item.colourSwatch"', to: '<help-tooltip v-if="false"', fails: ['text'] },
   { name: 'the facts draw no swatch', target: 'intelligencePage', from: '<span v-if="fact.swatch" class="race-colour" :style="{ background: fact.swatch }" />', to: '', fails: ['text'] },
   { name: 'a silenced system does not stand out', target: 'intelligencePage', from: ':color="setting.silenced ? \'warning\' : undefined"', to: '', fails: ['text'] },
-  { name: 'the registry declares the colour as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRace\', columns: Object.freeze([\'AlienRaceColour\']) }),', fails: ['capability'] },
-  { name: 'the registry declares the setting as read by another item again', target: 'capabilities', from: 'export const DECLARED = Object.freeze([', to: 'export const DECLARED = Object.freeze([\n  Object.freeze({ item: \'AE-308-07\', readBy: \'AE-309-07\', table: \'FCT_AlienRaceSystemStatus\', columns: Object.freeze([\'NoHostileInterrupt\']) }),', fails: ['capability'] },
-  { name: 'the race options are an optional input of the Intelligence page', target: 'capabilities', from: '  \'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',', to: '  \'/commanders\': (key) => key === \'navalTree\' || key === \'groundTree\' || key === \'noResearch\',\n  \'/intelligence\': (key) => key === \'raceOptions\',', fails: ['capability'] },
 ]
 
 // Rewrites that say the same thing: the alpha test written with a shift, the unsigned pattern written with a mask, a flag test with its operands swapped.

@@ -696,7 +696,7 @@ export const missingColumns = async (database, wanted = GROUND_FORMATION_COLUMNS
 }
 
 // Construction uses actual elements and ground or combined commanders, not templates or specialist equipment. An empty formation contributes zero to construction; the hierarchy separately flags its missing elements.
-export const loadConstructionFormations = async (database, { GameID, RaceID, blocked = new Set() }) => {
+export const loadConstructionFormations = async (database, { GameID, RaceID }) => {
   requireIds({ GameID, RaceID })
 
   const missing = await missingColumns(database, {
@@ -737,7 +737,7 @@ export const loadConstructionFormations = async (database, { GameID, RaceID, blo
     const formation = byId.get(row.FormationID)
 
     if (formation) {
-      formation.commander = { bonus: blocked.has(PRODUCTION_BONUS) ? null : row.Rows === 0 ? 1 : row.Known === 0 ? null : row.BonusValue }
+      formation.commander = { bonus: row.Rows === 0 ? 1 : row.Known === 0 ? null : row.BonusValue }
     }
   }
 

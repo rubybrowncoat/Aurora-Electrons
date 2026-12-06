@@ -76,7 +76,7 @@ const isSkip = (result) => Boolean(result) && typeof result === 'object' && type
 
 const measured = []
 
-const storeStub = () => ({ getters: { 'capabilities/blockedBonuses': new Set(), 'capabilities/result': {}, 'capabilities/report': () => null }, state: {}, dispatch: async () => {} })
+const storeStub = () => ({ getters: {}, state: {}, dispatch: async () => {} })
 
 // The ledger's own use of each mineral a year, worked out from the page's ledger rows (transfers aside), leaving out the flow groups named in `disabled`.
 const spentBy = (vm, minerals, disabled = []) => {

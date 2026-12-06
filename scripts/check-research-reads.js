@@ -77,7 +77,7 @@ const PAGE_MODULES = {
   'mixins/persisted-view': 'export const oneOf = (values) => (value) => values.includes(value); export const tableView = (key, defaults) => ({ key, default: defaults }); export default (fields) => ({ data: () => Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default])) })',
   'mixins/load-state': null,
 }
-const STORE = { $store: { getters: { 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} } }
+const STORE = { $store: { getters: {}, state: {}, dispatch: async () => {} } }
 
 const memo = (make) => {
   let made = null

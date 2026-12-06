@@ -180,7 +180,7 @@ const databaseOf = async (schema, rows) => {
   return wrapped(raw)
 }
 
-const STORE = { getters: { 'capabilities/result': {}, 'capabilities/report': () => null, 'capabilities/blockedBonuses': new Set() }, state: {}, dispatch: async () => {} }
+const STORE = { getters: {}, state: {}, dispatch: async () => {} }
 
 // ---- The world: the modules, the mixin, the component and the pages as shipped, or with edits planted -------------------
 const resolved = (edit, text) => {
