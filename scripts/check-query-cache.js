@@ -16,8 +16,11 @@ const REVISITED = 5
 const MIB = 1024 * 1024
 
 let failures = 0
+let checked = 0
 
 const check = (condition, message) => {
+  checked += 1
+
   if (!condition) {
     failures += 1
     console.error(`FAIL ${message}`)
@@ -485,7 +488,7 @@ const main = async () => {
     await routeCheck(utilities, save, options.laps)
   }
 
-  console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed')
+  console.log(`\n${checked - failures} of ${checked} checks passed${failures ? ` (${failures} failed)` : ''}`)
   process.exit(failures ? 1 : 0)
 }
 

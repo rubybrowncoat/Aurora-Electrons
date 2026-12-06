@@ -88,6 +88,7 @@
 
 <script>
 import countFormat from '../../mixins/count-format'
+import classLabels from '../../mixins/ship-class-label'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
@@ -112,7 +113,7 @@ const messageOf = (error) => (error && error.message ? error.message : String(er
 export default {
   name: 'RecoveryLedger',
   components: { HelpTooltip, LoadState, PageLink, SectionGuide, UiProse },
-  mixins: [countFormat],
+  mixins: [classLabels, countFormat],
   props: {
     // The read's state `{ loading, failed, error }`, and what it gave once in (null until then).
     state: {
@@ -275,17 +276,18 @@ export default {
     itemOf(row) {
       const object = row.object
       const age = ageOf(object, this.gameTime)
+      const classText = classTextOf(object, this)
 
       return {
         key: row.key,
         id: row.id,
         place: row.place,
         own: object.own,
-        label: labelOf(object, this.count),
+        label: labelOf(object, this.count, classText),
         systemId: object.systemId,
         systemName: object.systemName,
         routeLink: linkTo.routes({ to: placeKeyOf(object) }),
-        classText: classTextOf(object) || 'Unknown',
+        classText: classText || 'Unknown',
         size: object.place === 'wreck' ? (object.tons === null ? 'Unknown' : `${this.count(object.tons)} tons`) : object.own ? (object.crew === null ? 'Unknown' : survivorsText(object, this.count)) : 'Unknown',
         age: object.place === 'lifepod' ? (object.own ? (age === null ? 'Unknown' : this.span(age)) : 'Unknown') : '—',
         copies: object.copies,
@@ -312,7 +314,7 @@ export default {
         label: entry.ref.label,
         systemName: entry.ref.systemName,
         detail: detail === STATE_TEXT.reused ? parseLabelRefs(STATE_TEXT.reused) : detail,
-        holder: row.current ? labelOf(row.current, this.count) : '',
+        holder: row.current ? labelOf(row.current, this.count, classTextOf(row.current, this)) : '',
         entry,
       }
     },

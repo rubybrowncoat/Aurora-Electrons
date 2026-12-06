@@ -584,8 +584,8 @@ const lightNavalGaps = (ship, where) => [
 ]
 
 // The rank a ship's captain must hold, as { level, flagged, missing } (the game asks the ship for it): the rank the class requires as a level (1 is the lowest naval rank; the stored requirement already carries the class's own Senior CO option, so it is not added again) and one level higher for a ship that is flagged Senior CO itself (`FCT_Ship.ShipSeniorCO` is 1). The game finds no rank for a flagged ship whose class already holds the highest naval rank: `ship.NavalRanks` is the number of the race's naval ranks. `missing` names what is not stored or not there, and `level` is then null. A flag the save does not hold — a save without the column, whose read selects it as null, or a null under it — is not read as an unflagged ship: the game adds one rank to the class's when the flag is 1, so either could have been 1, and the rank is unknown with `flagged` null and the setting named in `missing`. The ranks of the other posts stay relative to the class.
-export const captainRank = (ship) => {
-  const where = ship.ClassName || `class of ship ${ship.ShipID}`
+export const captainRank = (ship, className = ship.ClassName) => {
+  const where = className || `class of ship ${ship.ShipID}`
   const known = isKnownNumber(ship.ShipSeniorCO)
   const ranked = isKnownNumber(ship.RankRequired)
   const missing = [...(ranked ? [] : [`${SHIP_INPUTS.RankRequired} of ${where}`]), ...(known ? [] : [`the Senior CO setting of ${ship.ShipName || `ship ${ship.ShipID}`}`])]
@@ -608,12 +608,12 @@ export const captainRank = (ship) => {
 }
 
 // The officer post and bonus that matter on a ship, as a result of 'commanders.specialistPost' with the value { post, bonusId, label, level, share, seniorCO } (and `combat` for a ship over the limit). A light naval ship (`isLightNavalPost`) has its captain ranked by Light Tactical, the bonus of the game's assignment order for that function: `share` is the part of it that counts in the ship's own tactical multiplier, 1 for a class of `LIGHT_NAVAL_SIZE` hull spaces or fewer, 0 for a larger one, which only a declared class is, and null where the size is not stored, with `combat` { bonusId, label, share } naming the bonus that counts there instead (Tactical, half). Terraformers and miners use their captain's full bonus. Survey ships use their science officer's full Survey bonus when the class has a Science Department, else their captain's: in full for a class of `LIGHT_NAVAL_SIZE` hull spaces or less (`ship.ClassSize`), half for a larger one. The captain's `level` is `captainRank`'s, `seniorCO` whether the ship's own flag raised it; a secondary officer ranks one below the rank the class requires, the flag leaving it alone. A class whose module counts, size or required rank are not stored has no post, nor has a captain's post of a ship whose Senior CO setting the save does not hold, or that has no rank above its class's, nor a class that may be Light Naval and whose main function, officers, size or declaration are not stored. `blocked` are the bonus IDs the save's lookup rows do not confirm: a post that rests on one is unavailable, naming it.
-export const specialistPost = (ship, blocked = NONE) => {
-  const where = ship.ClassName || `class of ship ${ship.ShipID}`
+export const specialistPost = (ship, blocked = NONE, className = ship.ClassName) => {
+  const where = className || `class of ship ${ship.ShipID}`
   const lacking = (columns) => columns.filter((column) => !isKnownNumber(ship[column])).map((column) => `${SHIP_INPUTS[column] || column} of ${where}`)
   const post = (value, notes = []) => {
     const science = value.post === 'science'
-    const rank = science ? null : captainRank(ship)
+    const rank = science ? null : captainRank(ship, className)
     const missing = [...(science ? lacking(['RankRequired']) : rank.missing), ...(blocked.has(value.bonusId) ? [`the save's row for bonus ${value.bonusId}, ${value.label}`] : [])]
 
     return missing.length ? unavailable({ rule: POST, missing }) : ofRule({ rule: POST, value: { ...value, level: science ? Math.max(1, ship.RankRequired - 1) : rank.level, seniorCO: science ? false : rank.flagged }, inputs: { present: science ? ['class modules', 'RankRequired'] : ['class modules', 'RankRequired', 'Senior CO setting'], missing: notes } })
@@ -661,7 +661,7 @@ export const specialistPost = (ship, blocked = NONE) => {
 }
 
 // Ships where an unassigned naval officer of the post's rank has a better bonus than the officer in it (or the post is empty): the specialist ships, or the light naval ones. `officers`: naval officers with `bonuses` and `RankLevel`. Returns { rows, unrated }: `rows` are the posts to improve or vacant, each with a result of 'commanders.shipBonus' that names a candidate left out for a missing bonus or rank (`unknownCandidates` counts them), and `unrated` the ships that cannot be rated, each { ship, result } with the result unavailable. A row is the best unassigned officer for its post taken alone: one officer can be the candidate of many rows, `alsoBestFor` counts the other rows that name the same officer, and those rows are alternatives, not a simultaneous allocation. A row of a post that carries `combat` (a light naval ship over the limit) holds the holder's and the candidate's bonus of that kind beside the ranking's, as `combat` { bonusId, label, share, current, candidate }. A vacant post stays a row whether or not an officer is better. A post holder not among the officers, or whose bonus has no value, cannot be rated. `blocked` as for `specialistPost`.
-export const shipSuggestions = (ships, officers, names = {}, blocked = NONE) => {
+export const shipSuggestions = (ships, officers, names = {}, blocked = NONE, classLabel = (name) => name) => {
   const idle = idleOf(officers)
   const byId = Object.fromEntries(officers.map((officer) => [officer.CommanderID, officer]))
   const ranking = new Map()
@@ -680,7 +680,7 @@ export const shipSuggestions = (ships, officers, names = {}, blocked = NONE) => 
   }
 
   ships.forEach((ship) => {
-    const postResult = specialistPost(ship, blocked)
+    const postResult = specialistPost(ship, blocked, classLabel(ship.ClassName, ship.ShipClassID))
 
     if (!isAvailable(postResult)) {
       unrated.push({ ship, result: postResult })

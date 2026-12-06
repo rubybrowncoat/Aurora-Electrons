@@ -475,6 +475,7 @@ import StatTiles from '../components/page/StatTiles.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
+import classLabels from '../mixins/ship-class-label'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -552,6 +553,7 @@ export default {
   name: 'ShipyardsPage',
   components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     guideTopics,
@@ -593,7 +595,11 @@ export default {
     ...mapGetters(['database', 'GameID', 'RaceID']),
 
     classes() {
-      return this.refitData.classes
+      return this.refitData.classes.map((cls) => {
+        const name = this.shipClassLabel(cls.name, cls.id)
+
+        return name === cls.name ? cls : { ...cls, name }
+      })
     },
 
     guideState() {
@@ -1315,7 +1321,7 @@ export default {
       const target = task.refitId && classById[task.refitId] ? ` to ${classById[task.refitId].name}` : ''
       const repeats = isNumber(task.hulls) && task.hulls > 1
 
-      return { id: task.id, label: SHIPYARD_TASK_TYPES[task.taskType] || `Task ${task.taskType}`, subject: `${task.className || task.name || '—'}${target}`, remaining: task.remaining, hulls: task.hulls, hullsText: repeats ? `1 of ${this.count(task.hulls)} left` : '', hullsNote: repeats ? `The count is the ${this.count(task.hulls)} ships the task still builds, this one included: the save does not store the total the task was given. The [[ui:Time left]] covers them all; [[ui:Left (BP)]] is this ship's.` : '', paused: task.paused === true, rate: valueOrNull(finish.rate), rateResult: finish.rate, days: valueOrNull(finish.result), result: finish.result, idle: finish.idle }
+      return { id: task.id, label: SHIPYARD_TASK_TYPES[task.taskType] || `Task ${task.taskType}`, subject: `${this.shipClassLabel(task.className, task.classId) || task.name || '—'}${target}`, remaining: task.remaining, hulls: task.hulls, hullsText: repeats ? `1 of ${this.count(task.hulls)} left` : '', hullsNote: repeats ? `The count is the ${this.count(task.hulls)} ships the task still builds, this one included: the save does not store the total the task was given. The [[ui:Time left]] covers them all; [[ui:Left (BP)]] is this ship's.` : '', paused: task.paused === true, rate: valueOrNull(finish.rate), rateResult: finish.rate, days: valueOrNull(finish.result), result: finish.result, idle: finish.idle }
     },
 
     // A yard's own activity as { label, detail, paused, approx, days, result, idle }: an upgrade or a retool, timed as the Production Recap times it.

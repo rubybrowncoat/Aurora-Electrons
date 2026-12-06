@@ -81,7 +81,7 @@
               <div class="py-2 d-flex align-center">
                 <div class="flex-grow-1">
                   <div class="font-weight-medium">{{ item.ShipName }}</div>
-                  <div class="caption text--secondary">{{ item.ClassName }} · {{ item.FleetName }}</div>
+                  <div class="caption text--secondary">{{ shipClassLabel(item.ClassName, item.ShipClassID) }} · {{ item.FleetName }}</div>
                 </div>
                 <page-link :to="linkTo.routes({ from: place.fleet(item.FleetID) })" :name="item.FleetName" />
               </div>
@@ -207,6 +207,7 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
@@ -273,6 +274,7 @@ export default {
   name: 'LagrangePage',
   components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     guideTopics,
@@ -877,7 +879,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_ShipClass.ClassName, FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, VIR_Captain.Name as CaptainName, VIR_Captain.BonusValue as ProductionBonus, exists (select 1 from FCT_DamagedComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_DamagedComponent.ComponentID where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_ShipDesignComponents.ComponentTypeID = ${STABILISATION_COMPONENT}) as Damaged from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join (select FCT_Commander.CommandID, FCT_Commander.Name, FCT_CommanderBonuses.BonusValue from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${PRODUCTION_BONUS} where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 1) as VIR_Captain on VIR_Captain.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShipClassID in (select FCT_ClassComponent.ClassID from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.GameID = ${this.GameID} and FCT_ShipDesignComponents.ComponentTypeID = ${STABILISATION_COMPONENT}) order by FCT_Ship.ShipName`).then(([items]) => items)
+        return await this.database.query(`select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, VIR_Captain.Name as CaptainName, VIR_Captain.BonusValue as ProductionBonus, exists (select 1 from FCT_DamagedComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_DamagedComponent.ComponentID where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_ShipDesignComponents.ComponentTypeID = ${STABILISATION_COMPONENT}) as Damaged from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join (select FCT_Commander.CommandID, FCT_Commander.Name, FCT_CommanderBonuses.BonusValue from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${PRODUCTION_BONUS} where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 1) as VIR_Captain on VIR_Captain.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShipClassID in (select FCT_ClassComponent.ClassID from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.GameID = ${this.GameID} and FCT_ShipDesignComponents.ComponentTypeID = ${STABILISATION_COMPONENT}) order by FCT_Ship.ShipName`).then(([items]) => items)
       }),
       default: [],
     },

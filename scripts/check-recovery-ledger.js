@@ -1439,8 +1439,8 @@ const checkBrowserHead = async () => {
 
 const BROWSER_FAULTS = [
   { name: 'a status pressed is kept as acknowledged', file: LEDGER_VUE, find: 'row: item.object, status, entry: item.entry', to: "row: item.object, status: 'acknowledged', entry: item.entry", fails: ['kept'], until: 'kept' },
-  { name: 'a row is labelled by its id', file: LEDGER_VUE, find: 'label: labelOf(object, this.count),', to: 'label: String(object.id),', fails: ['rows'], until: 'first' },
-  { name: 'every class is shown as a secret one with the hooks intact', file: LEDGER_VUE, find: 'classText: classTextOf(object) ||', to: "classText: 'SECRET-FOREIGN-CLASS' ||", fails: ['rows'], until: 'first' },
+  { name: 'a row is labelled by its id', file: LEDGER_VUE, find: 'label: labelOf(object, this.count, classText),', to: 'label: String(object.id),', fails: ['rows'], until: 'first' },
+  { name: 'every class is shown as a secret one with the hooks intact', file: LEDGER_VUE, find: 'classText: classText ||', to: "classText: 'SECRET-FOREIGN-CLASS' ||", fails: ['rows'], until: 'first' },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'a wreck is labelled without the tag of its race', file: RECOVERY_JS, find: '${row.raceTag ?', to: '${false ?', fails: ['rows'], until: 'first' },
   { name: 'the status buttons are all worded as pending while the hooks hold the status', file: LEDGER_VUE, find: 'kept: STATUS_ORDER.map((status) => ({ value: status, text: STATUS_TEXT[status], hint', to: 'kept: STATUS_ORDER.map((status) => ({ value: status, text: STATUS_TEXT.pending, hint', fails: ['kept'], until: 'kept' },

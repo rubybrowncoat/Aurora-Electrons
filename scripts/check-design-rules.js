@@ -3134,7 +3134,7 @@ const runFixtures = async () => {
   console.log(`sensor fixtures: ${sensorData.size}, ${sensorTotals.checked} compared, ${sensorTotals.mismatches} mismatches, ${sensorTotals.explained} explained, ${sensorTotals.unsupported} unsupported, ${sensorTotals.unknown} unknown; ${sensorTotals.resolved} of the compared resolved from the stored figure`)
   const held = witnessed.filter((entry) => !entry.skipped).length
 
-  console.log(`checks: ${checks.length + saved.results.length + held + 1 - failedChecks - (registrySame ? 0 : 1)} of ${checks.length + saved.results.length + held + 1} pass; pinned saves read: ${held} of ${witnessed.length} witnesses; planted saved copies: ${saved.skipped ? `not run, ${saved.skipped}` : pendingSaved ? `${saved.results.length}` : 'not run (--no-mutations)'}; mutants: ${pending ? `${mutants.caught} of ${ALL_MUTANTS.length} caught` : 'not run (--no-mutations)'}`)
+  console.log(`${checks.length + saved.results.length + held + 1 - failedChecks - (registrySame ? 0 : 1)} of ${checks.length + saved.results.length + held + 1} checks passed; pinned saves read: ${held} of ${witnessed.length} witnesses; planted saved copies: ${saved.skipped ? `not run, ${saved.skipped}` : pendingSaved ? `${saved.results.length}` : 'not run (--no-mutations)'}; mutants: ${pending ? `${mutants.caught} of ${ALL_MUTANTS.length} caught` : 'not run (--no-mutations)'}`)
 
   return totals.mismatches || sensorTotals.mismatches || failedChecks || !registrySame || mutants.missed ? 1 : 0
 }

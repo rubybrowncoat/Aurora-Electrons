@@ -10,6 +10,7 @@ import vuetify from './plugins/vuetify'
 import database from './plugins/database'
 import history from './plugins/history'
 import navigation from './plugins/navigation'
+import shipClassLabels from './plugins/ship-class-labels'
 import router from './app/router'
 import store from './app/store'
 import Layout from './layouts/default.vue'
@@ -42,7 +43,7 @@ if (import.meta.env.MODE === 'production') {
 }
 
 // Before the app mounts, so the race guard in plugins/navigation.js sees the first navigation too.
-;[database, history, navigation].forEach((plugin) => plugin({ router, store }))
+;[database, history, navigation, shipClassLabels].forEach((plugin) => plugin({ router, store }))
 
 // The root instance, which the smoke tests drive (`window.$app.$router`, `.$store`, `.$vuetify`).
 window.$app = new Vue({

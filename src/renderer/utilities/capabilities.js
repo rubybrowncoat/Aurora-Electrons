@@ -51,20 +51,20 @@ registerRule({
 
 // The inputs a page really goes on without, which only degrade its report when a table or column is missing: the checks of the Warnings page and its other reads (each check shows its own failure in place, the idle fleets check among them, whose key the scan cannot read, and a snooze stamp that cannot be read is left as no stamp), the ships, the jump point infrastructure and the gate builders of the Lagrange page (its map and saved points do not read them, and the infrastructure table marks the figures it cannot give as unknown), the mine bootstrap and colonist source reads of the Colony Outlook page (each panel names what it could not read; the outlook itself does not rest on them), the surveyed deposits and the routes for new sites of the Mineral Outlook (the sites panel names what it could not read; the runway and the supply do not rest on them), the shipping-line tax rate and race kind of the Finances page (the shipping scenarios name what they could not read; the treasury runway does not rest on them), the incoming minerals, the fleet stations' fleets, bodies and orders and the panel's own picker of bodies on the Logistics page (each panel names what it could not read, with its own Retry; the fuel and stock-only maintenance figures do not rest on them), the ships' fuel service of the Logistics page (the tanker panel and the harvesters' fuel service column name what they could not read, with a Retry; the stock figures do not rest on it), the resource reserves panel of Logistics and Hauling (every read of it names its failure in the panel, with its own Retry, and the rest of the page does not rest on it), the danger and control of the known systems on Transport and Hauling (read only for the avoid settings, which plan nothing while it is not in; the baseline routes do not rest on it), the officers' Logistics bonuses there (the handling times count an unread officer as unknown and say so), the ships of the participating fleets on Transport (the fleet profile names what it could not read; the class figures do not rest on them), the position facts and the orbit facts of Route Finder, Transport and Hauling (the position strip names what it could not read, and every route figure stays an estimate with its age unknown until it is in, and a save that lacks an orbit column keeps the saved positions with the reason stated), the colony costs of the Galaxy Map (the habitability layer and the habitable mark say that the costs could not be worked out; no other layer or figure of the map rests on them), the bodies the notes of the Notebook page link to (a failed read is kept as an error that the form names, and a link to a body then reads as not checked, never as gone; the notes do not rest on it), the ground formations of the Galaxy Map and Survey Progress (the loader checks its own columns and the remote formations mark and the formations table say what could not be read; the rest of either page does not rest on them, and the template Obsolete column is one the loader goes without) and the ruins, the ancient constructs and the troop ships of Survey Progress (a formation whose work cannot be told because its ruins or constructs are unread shows "Activity not known", and an unread troop ship read leaves the lifts unknown; the surveys do not rest on any of them). Every other input is required, as the page holds its content back while one fails.
 const OPTIONAL = Object.freeze({
-  '/warnings': (key) => key.startsWith('check:') || key === 'page',
+  '/warnings': (key) => key.startsWith('check:') || key === 'page' || key === 'CrewRecovery',
   '/notebook': (key) => key === 'page',
   '/lagrange': (key) => key === 'ships' || key === 'jumpInfrastructure' || key === 'jumpBuilders',
   '/colony-outlook': (key) => key === 'bootstrapSources' || key === 'colonistSources',
   '/mineral-outlook': (key) => key === 'siteDeposits' || key === 'deploymentSources',
   '/finances': (key) => key === 'shippingTax',
-  '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets' || key === 'noOverhauls' || key === 'ReplenishmentSources' || key === 'BaseChecklist',
+  '/logistics': (key) => key === 'mspSupply' || key === 'fuelDonors' || key === 'summarySources' || key === 'FleetStations' || key === 'stationObjects' || key === 'stationBodies' || key === 'stationOrders' || key === 'ResourceReserves' || key === 'FuelReserves' || key === 'harvesterFleets' || key === 'noOverhauls' || key === 'ReplenishmentSources' || key === 'BaseChecklist' || key === 'ForwardRepairSites',
   '/routes': (key) => key === 'positionFacts' || key === 'orbitFacts' || key === 'fuelSites' || key === 'FuelReserveReader',
-  '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
-  '/hauling': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'routeQueues' || key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves',
+  '/information': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'fleetShips' || key === 'tugClasses' || key === 'manifestInputs' || key === 'manifestSites' || key === 'manifestStock' || key === 'fuelSites' || key === 'shippingTax' || key === 'FuelReserveReader' || key === 'positionFacts' || key === 'orbitFacts',
+  '/hauling': (key) => key === 'avoidSystems' || key === 'handlingSupport' || key === 'routeQueues' || key === 'positionFacts' || key === 'orbitFacts' || key === 'ResourceReserves' || key === 'FleetOrderDecision',
   '/map': (key) => key === 'groundFormations' || key === 'habitability' || key === 'recoveryObjects' || key === 'observationRead',
   // The life pods and wrecks of the recovery ledger of the Galaxy Map (`recoveryObjects`) are read only when the ledger is opened: a save that lacks a table or column of them leaves the ledger without them, and the ledger says so in place. The formations read for an observation (`observationRead`) are reached through the choice of the ledger's observation, which names every observed kind; the map reads no formation for it.
   // The formations read for the observation (`observationRead`) are an opt-in feature of Survey Progress and of the recorder behind History: a save without a column of that read leaves the observation unavailable (Survey Progress says so in place of the switch, and the recorder notes the failed read in the record), and nothing else of either page.
-  '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'xenoCommanders', 'xenoColonies', 'recoveryElements', 'observationRead'].includes(key),
+  '/survey-progress': (key) => ['formations', 'groundCommanders', 'ruinSites', 'constructSites', 'troopBays', 'xenoCommanders', 'xenoColonies', 'recoveryElements', 'observationRead', 'policy', 'SurveyPolicy'].includes(key),
   '/history': (key) => key === 'observationRead',
   // The command structure panel of the Commanders page reads the naval admin commands, fleets and ships and the ground formations with their commanders, each loader checking its own columns; the roster does not rest on them, and the panel names what could not be read. The naval command review (`navalReview`) checks its own columns the same way and names what the save lacks in its panel.
   '/commanders': (key) => key === 'navalTree' || key === 'groundTree' || key === 'navalReview' || key === 'noResearch',
@@ -86,6 +86,8 @@ const navalRank = (affects) => Object.freeze({ key: 'navalRank', label: 'Naval a
 // The reads of the panels the Logistics page mounts beside its own, each with its own loading, failure and Retry: the fleet stations and their picker, the station objects and bodies, the resource reserves and the fuel reserves. The scan cannot tell a component's reads from the page's own, so these fields stay in its `page` input, which is required; the group takes them out of what the page cannot do without, so a save without one degrades the report and each panel names what it could not read instead of the page being withheld. The fields are the page's reads that an optional input of the page also names and no required input does: the six tables only these panels read, and the one column each of FCT_RaceSysSurvey and FCT_SystemBodyName that their queries add to the columns the page's own reads name.
 const STATION_PANEL_READS = Object.freeze({ key: 'stationPanels', label: 'The station and reserve panels', affects: 'the fleet stations, the station objects and bodies, the resource reserves and the fuel reserves, each of which names what it could not read in its own panel, with its own Retry', fields: Object.freeze(['DIM_TechType.*', 'FCT_FleetHistory.*', 'FCT_RaceSysSurvey.DiscoveredTime', 'FCT_RaceTech.*', 'FCT_System.*', 'FCT_SystemBodyName.GameID', 'FCT_TechSystem.*', 'FCT_Waypoint.*']) })
 
+const YARD_TOW = Object.freeze({ key: 'yardTow', label: 'Shipyard tow mass', affects: 'the speed of fleets towing a shipyard', fields: Object.freeze(['FCT_Shipyard.*']) })
+
 // The column groups a report can lose without the rest of it. `fields` are 'Table.Column', or 'Table.*' for a whole table that only the group reads. A group's columns still count as missing for the report's inputs, but degrade the report instead of making it unsupported, and the page leaves them out of its queries (`groupsOf`).
 export const SOFT = Object.freeze({
   '/commanders': Object.freeze([
@@ -99,8 +101,9 @@ export const SOFT = Object.freeze({
   '/habitability': Object.freeze([navalRank('the mining outlook of the mass-driver colonies, which rests on the ranks of the naval admin commanders')]),
   '/logistics': Object.freeze([navalRank('the fuel output of the Sorium harvesters, which rests on the ranks of the naval admin commanders'), STATION_PANEL_READS]),
   '/survey-progress': Object.freeze([navalRank('the survey rates of the fleets, which rest on the ranks of the naval admin commanders')]),
-  '/hauling': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
-  '/information': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders')]),
+  '/routes': Object.freeze([YARD_TOW]),
+  '/hauling': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders'), YARD_TOW]),
+  '/information': Object.freeze([navalRank('the naval admin term of the cargo handling rates, which rests on the ranks of the naval admin commanders'), YARD_TOW]),
   '/designed-tech': Object.freeze([Object.freeze({ key: 'assignedMothership', label: 'Assigned motherships', affects: 'the Assigned mothership column of the class\'s ship list, which shows unknown while the save does not store the column', fields: Object.freeze(['FCT_Ship.AssignedMSID']) })]),
 })
 
@@ -211,6 +214,10 @@ const ORBITAL_CENSUS_READS = 'FCT_ClassComponent(ClassID ComponentID GameID NumC
 // The installation amount the naval headquarters level and the factory categories are summed from: the shared helper that builds their decimal terms names the column through its table alias, where the scan does not see it.
 const INSTALLATION_AMOUNT_READS = 'FCT_PopulationInstallations(Amount)'
 
+// Order lists and ship predicates select fields by name after checking the save's shape.
+const ORDER_POLICY_READS = 'DIM_Condition(ConditionID Description) DIM_StandingOrders(OrderID Description Standing Conditional NPROnly) FCT_Fleet(GameID RaceID FleetID Speed SystemID IgnoreConditional IgnoreStanding ShippingLine DetachedStanding DetachedConditional IncludeSquadrons) FCT_Game(GameID GameTime) FCT_FleetConditionalOrder(GameID FleetID Priority ConditionID ConditionalOrderID CreateFWP) FCT_FleetStandingOrder(GameID FleetID Priority StandingOrderID)'
+const ORDER_PREDICATE_READS = 'FCT_Ship(GameID RaceID FleetID ShipID ShipClassID MothershipID Fuel CurrentMaintSupplies LastShoreLeave MaintenanceState) FCT_ShipClass(GameID ShipClassID FuelCapacity MaintSupplies PlannedDeployment) FCT_Contacts(GameID DetectRaceID ContactRaceID SystemID ContactID) FCT_AlienRace(GameID ViewRaceID AlienRaceID ContactStatus) FCT_ShipyardTask(GameID RaceID ShipID)'
+
 // Reads the scan of the pages cannot see, as 'Table(Column Column)', added to the generated ones: a query that names its columns without the table, a column built by name through a helper, a column named by a value (`DIM_PlanetaryInstallation.${value}`). An input whose scan finds a table and no column of it needs an entry here, or one in `TOLERATED`.
 const EXTRA_READS = Object.freeze({
   shell: Object.freeze({ probe: 'FCT_Game(GameID StartYear GameTime)' }),
@@ -223,6 +230,7 @@ const EXTRA_READS = Object.freeze({
     populationProductionModifiers: INSTALLATION_AMOUNT_READS,
   }),
   '/warnings': Object.freeze({
+    CrewRecovery: ORBITAL_CENSUS_READS,
     page: `DIM_PlanetaryInstallation(ConstructionValue OrdnanceProductionValue FighterProductionValue) ${STOCKPILES}`,
     'check:dangerous-rifts': STOCKPILES,
     'check:idle-research-labs': ORBITAL_CENSUS_READS,
@@ -238,12 +246,12 @@ const EXTRA_READS = Object.freeze({
     BodyDetail: FLEET_COMMAND_READS,
     navalAdmins: INSTALLATION_AMOUNT_READS,
   }),
-  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, harvesterFleets: HARVESTER_FLEET_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS, ReplenishmentSources: 'FCT_ShipyardTask(GameID ShipID Paused)' }),
+  '/logistics': Object.freeze({ page: START_DELAY_READS, colonies: `FCT_MineralDeposit(SystemBodyID MaterialID Amount GameID) ${ORBITAL_CENSUS_READS}`, fuelDonors: FUEL_DONOR_READS, harvesterFleets: HARVESTER_FLEET_READS, ResourceReserves: RESERVE_PANEL_READS, mspSupply: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS, ReplenishmentSources: 'FCT_ShipyardTask(GameID ShipID Paused)', FleetStations: `${ORDER_POLICY_READS} ${ORDER_PREDICATE_READS}`, ForwardRepairSites: `${ANCHORED_OBJECT_READS} FCT_Population(${MINERAL_LIST}) FCT_ShipDesignComponents(${MINERAL_LIST})` }),
   '/minerals': Object.freeze({ page: 'FCT_IndustrialProjects(* Amount GameID PopulationID RaceID) FCT_MassDriverPackets(* DestID GameID RaceID) FCT_Population(* Reserve* GameID PopulationID RaceID) FCT_ShipyardTask(* CompletedBP GameID PopulationID RaceID TaskTypeID TotalBP)' }),
   '/colony-outlook': Object.freeze({ bootstrapSources: BUILDABILITY_READS, page: START_DELAY_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
   '/routes': Object.freeze({ page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS, fuelSites: FUEL_SITE_READS }),
   '/mineral-outlook': Object.freeze({ DeficitSites: 'DIM_PlanetaryInstallation(MiningProductionValue Workers) FCT_MineralDeposit(Accessibility Amount) FCT_SystemBody(Xcor)', deploymentSources: BUILDABILITY_READS, page: MASS_DRIVER_READS, navalAdmins: INSTALLATION_AMOUNT_READS, populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
-  '/hauling': Object.freeze({ ResourceReserves: RESERVE_PANEL_READS, page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
+  '/hauling': Object.freeze({ FleetOrderDecision: `${ORDER_POLICY_READS} ${ORDER_PREDICATE_READS}`, ResourceReserves: RESERVE_PANEL_READS, page: START_DELAY_READS, positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
   '/information': Object.freeze({ page: START_DELAY_READS, shipments: 'FCT_MoveOrders(FleetID DestinationItemID DestinationItemType PopulationID GameID MoveActionID)', fuelSites: FUEL_SITE_READS, shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)', positionFacts: ANCHORED_OBJECT_READS, handlingSupport: INSTALLATION_AMOUNT_READS }),
   '/technologies': Object.freeze({ constructs: ORBITAL_CENSUS_READS }),
   '/designed-tech': Object.freeze({
@@ -252,19 +260,20 @@ const EXTRA_READS = Object.freeze({
     shipClasses: 'FCT_Ship(ShipClassID GameID RaceID Destroyed)',
   }),
   '/finances': Object.freeze({ shippingTax: 'FCT_Race(GameID RaceID ShippingLineTax NPR)' }),
-  '/survey-progress': Object.freeze({ navalAdmins: INSTALLATION_AMOUNT_READS }),
+  '/survey-progress': Object.freeze({ policy: ORDER_POLICY_READS, SurveyPolicy: `${ORDER_PREDICATE_READS} DIM_PlanetaryInstallation(MassRefuelling CargoShuttleValue MaintenanceValue) FCT_Population(AutoRefuel) FCT_Fleet(MaxStandingOrderDistance AvoidDanger AvoidAlienSystems AssumeJumpCapable ShippingLine) FCT_ShipyardTask(Paused)`, navalAdmins: INSTALLATION_AMOUNT_READS }),
   '/shipyards': Object.freeze({ populationProductionModifiers: INSTALLATION_AMOUNT_READS }),
+})
+
+const PLAIN_COMPONENT_READS = Object.freeze({
+  FCT_Game: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
+  FCT_Increments: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
+  FCT_System: 'the component read here skips the system fingerprint (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
 })
 
 // Reads of an input that guard themselves, so the preflight does not check their columns: { [route]: { [input]: { [table]: why } } }. The table still has to exist.
 const TOLERATED = Object.freeze({
-  '/production': Object.freeze({
-    procurementSources: Object.freeze({
-      FCT_Game: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
-      FCT_Increments: 'the component read here skips the save revision (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
-      FCT_System: 'the component read here skips the system fingerprint (identify: false), and the read that checks it names its columns first (utilities/design-data.js)',
-    }),
-  }),
+  '/production': Object.freeze({ procurementSources: PLAIN_COMPONENT_READS }),
+  '/information': Object.freeze({ manifestInputs: PLAIN_COMPONENT_READS }),
   '/warnings': Object.freeze({
     'check:mining-redeployment': Object.freeze({
       FCT_Fleet: 'the fleet speed is read only when the save has the column (warnings/common.js readRedeploymentSites) and is listed as an unknown travel input otherwise; the other columns of the table are read, and so checked, by the mining checks beside it',

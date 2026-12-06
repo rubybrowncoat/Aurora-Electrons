@@ -308,7 +308,7 @@ const shipTransferBreakdown = (ship, order, shuttleTechnology, support) => {
 // Seconds a group of ships spends loading or unloading at one stop: every ship works at once, each taking cargo x 20 s (colonists x 10 s) / (its `handlingBreakdown` strength x its crew fraction), so the stop takes the slowest ship's time. A ship short of crew takes Class Crew / Current Crew times as long, once; an over-crewed ship is no faster and a ship with no crew aboard cannot load (docs `crew-and-commanders`, v2.6).
 // `ships`: [{ ShipName, ClassName, ShipID, NavalAdminCommandID, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew }]; `order`: { MoveActionID, endpoint } (an endpoint as `colonyEndpoint` gives it); `share`: the part of a full load moved; `version`: the formula version for the landing size (`loadFormulaVersion`); `support`: the officers' Logistics bonuses (`loadHandlingSupport`), `CLASS_ONLY` for a class plan, null when not read.
 // Returns `seconds` (null when a ship at the stop can't load or its eligibility is not known), `limiting` (the ship that takes longest, null when none has anything to move), `strength` (its loading strength), `breakdown` (that ship's factors as `handlingBreakdown` gives them, with its `crew` share and `seconds`), `estimate` (an officer's bonus at the stop is not known, so the time is counted without it and errs long) with the officers whose bonus `known` applies and `unknown` is not settled, and `eligibility`: { status: 'permitted' | 'blocked' | 'unsupported', category, appliesCargoRules, via, reasons, checked, version }, `reasons` each { status, code, text, ship, endpoint } naming the responsible ship or endpoint and what is missing. An order that is not a cargo load or unload (`transferCategory`: troops, ship-to-ship transfers, anything else) isn't judged by the cargo rules: `appliesCargoRules` is false and nothing about it is rejected here.
-export const stopHandling = (order, ships, shuttleTechnology, share = 1, { version = null, support = null } = {}) => {
+export const stopHandling = (order, ships, shuttleTechnology, share = 1, { version = null, support = null, cargoPoints = null } = {}) => {
   const category = transferCategory(order.MoveActionID, order.DestinationType)
   const fleetComponents = category === 'ship-to-ship' && FLEET_UNLOADS.has(order.MoveActionID)
   const kind = category === 'cargo' || fleetComponents ? LOADS[order.MoveActionID] || UNLOADS[order.MoveActionID] : null
@@ -337,7 +337,7 @@ export const stopHandling = (order, ships, shuttleTechnology, share = 1, { versi
       return
     }
 
-    const amount = capacity * share
+    const amount = cargoPoints ?? capacity * share
 
     if (!(amount > 0)) {
       return
@@ -458,13 +458,43 @@ const NO_SERVICE = Object.freeze({ origin: 0, destination: 0 })
 
 const stopVerb = (where) => (where === 'origin' ? 'loading at the origin' : 'unloading at the destination')
 
+// The order menu's freight gate is a fleet-wide test, distinct from the strength each ship uses to execute a transfer. For unloading only, a fleet made entirely of hulls up to 20 HS also qualifies.
+export const freightRunProblem = (ships, { origin, destination }) => {
+  const selfShuttled = ships.some((ship) => Number.isFinite(ship.CargoCapacity) && ship.CargoCapacity >= 0 && (ship.CargoShuttleStrength > 0 || (ship.Size > 0 && ship.Size <= SMALL_CRAFT_SIZE)))
+  const allLight = ships.every((ship) => ship.Size > 0 && ship.Size <= 20)
+  const sizeUnknown = !ships.some((ship) => ship.Size > 20) && ships.some((ship) => !Number.isFinite(ship.Size))
+  const shuttleUnknown = ships.some((ship) => !Number.isFinite(ship.CargoCapacity) || !Number.isFinite(ship.CargoShuttleStrength) || !Number.isFinite(ship.Size))
+
+  const problemAt = (endpoint, unloading) => {
+    if (!endpoint) {
+      return { status: 'unknown', note: 'Select a colony at each end of the run.' }
+    } else if (!endpoint.colony) {
+      return { status: 'blocked', note: `${endpoint.place} has no colony.` }
+    } else if (endpoint.service || selfShuttled || (unloading && allLight)) {
+      return null
+    }
+
+    const action = unloading ? 'unload' : 'load'
+
+    return endpoint.service !== false || shuttleUnknown || (unloading && sizeUnknown) ? { status: 'unknown', note: `It is not known whether the fleet can ${action} freight at ${endpoint.place}.` } : { status: 'blocked', note: `No freight ${action} order is available at ${endpoint.place}: there is no colony shuttle service or qualifying ship support.` }
+  }
+
+  return problemAt(origin, false) || problemAt(destination, true)
+}
+
 // One group of ships (one class in one fleet) on a route of `km` one way: the round trip is 2 x km at top speed plus loading cargo and colonists at the origin and unloading them at the destination, each stop taking the slowest ship's time (`stopHandling`); `colonists: false` times the cargo alone. Ships are [{ ShipName, ClassName, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity }], the first one standing for the group's speed and fuel. `endpoints`: { origin, destination }, each a `colonyEndpoint` or `bareEndpoint`. `version`: the formula version (`loadFormulaVersion`), null when the save's is not known.
 // `timing` (`fleetTimingOf` of utilities/route-time.js with the route's `steps`): the fleet's crew, which adds the waits for the jump shock to the cycle; `jumps` is the transits one way of a class timed alone, which the result then names as left out.
 // `service` ({ origin, destination } in seconds, none by default): the time a refuelling at each end takes, which joins the stop's own handling in the cycle and in the trip's time; `serviceSeconds` and `service` are returned, and `handlingSeconds` stays the loading and unloading alone.
 // Returns `status`: 'ok', 'blocked' (a ship can't load or unload, `problems` says which ship and where), 'unknown' (a needed input is missing or the landing rule is not verified for the version: `problems` says which), 'immobile' (the class has no speed), 'range' (the round trip needs more fuel than the tank holds) or 'none' (nothing to time); `problems`, each { where, status: 'blocked' | 'unsupported', code, text }; `stops`, each stop's `where`, `seconds`, `limiting` ship, its `strength` and `via` (what lets the ships load there); `limiting`, the longest stop's { where, ship, strength } (null when nothing is moved); and the times and fuel, null where they cannot be given: a trip that cannot run has no time of its own.
-export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists = true, version = null, support = null, timing = null, jumps = 0, service = NO_SERVICE } = {}) => {
+export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists = true, version = null, support = null, timing = null, jumps = 0, service = NO_SERVICE, freightOrders = null } = {}) => {
   const [shipClass] = ships
-  const stops = STOPS.filter((stop) => colonists || !stop.colonists).map((stop) => ({ ...stop, ...stopHandling({ MoveActionID: stop.order, endpoint: endpoints[stop.where] }, ships, shuttleTechnology, 1, { version, support }) }))
+  // A single-hull manifest supplies the points each order times, with each timer truncated before the next order starts.
+  const orders = freightOrders ? [...freightOrders.load.map((points) => ({ where: 'origin', order: LOAD_CARGO, points })), ...freightOrders.unload.map((points) => ({ where: 'destination', order: UNLOAD_CARGO, points }))] : STOPS.filter((stop) => colonists || !stop.colonists)
+  const stops = orders.map((stop) => {
+    const result = stopHandling({ MoveActionID: stop.order, endpoint: endpoints[stop.where] }, ships, shuttleTechnology, 1, { version, support, cargoPoints: stop.points })
+
+    return { ...stop, ...result, seconds: freightOrders && result.seconds !== null ? Math.trunc(result.seconds) : result.seconds }
+  })
   const problems = stops.flatMap((stop) => stop.eligibility.reasons.map((reason) => ({ where: stop.where, status: reason.status, code: reason.code, text: `${stopVerb(stop.where)}: ${reason.text}` }))).filter((problem, index, all) => all.findIndex((other) => other.text === problem.text) === index)
   const blocked = problems.some((problem) => problem.status === 'blocked')
   const moves = shipClass.MaxSpeed > 0

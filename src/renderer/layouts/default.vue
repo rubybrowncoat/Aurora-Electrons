@@ -225,7 +225,7 @@ export default {
     page () {
       return (this.$route.path === '/custom' && this.customEntries.find(({ id }) => id === this.$route.query.page)) || pageByRoute[this.$route.path]
     },
-    // The router view is keyed by the page shown: each custom page is made anew.
+    // Each custom page is made anew; query-only navigation within it keeps its instance.
     routeKey () {
       return routeKeyOf(this.$route)
     },

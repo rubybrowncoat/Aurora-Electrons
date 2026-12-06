@@ -43,11 +43,45 @@ export const INFORMATION_TOPICS = admitTopics('information', [
       {
         title: 'Fleet travel, fuel draw order, and drill-down',
         body: 'Compare each fleet\'s speed, round trip with its jump shock waits, trips a year, fuel per trip and place in the draw order; expand a row for the parts of its round trip, the fuel taken on at each stop and the part each ship plays.',
-        detail: 'A fleet sails at the top speed of its slowest ship under its own power. Each ship burns fuel in proportion to the share of its own top speed it sails at, and a ship in a hangar or under tow burns none and adds no holds. After a jump the fleet takes the longest delay any of its ships draws, and it waits at the next jump point only if it gets there before the delay clears. The round trip counts that wait at its longest, with up to 12 hours more for a transit that has to be retried, and no round trip is given where a ship\'s crew data is missing. A colony with a spaceport or refuelling station gives the fuel it holds above its local reserve. A stationary tanker with an undamaged transfer system gives what it holds above its class minimum and its local reserve, the fullest tanker first, and a tanker rated under 20,000 litres an hour serves only ships of 20 hull spaces or less. Fleets draw on the shared stock one after another, in the order they were picked in [[ui:Fleets]], or by name when none is picked, however the table is sorted.',
+        detail: 'A fleet sails at the top speed of its slowest ship under its own power. Each ship burns fuel in proportion to the share of its own top speed it sails at. A ship in a hangar or under tow burns none but uses its own holds and loading strength. After a jump the fleet takes the longest delay any of its ships draws, and it waits at the next jump point only if it gets there before the delay clears. The round trip counts that wait at its longest, with up to 12 hours more for a transit that has to be retried, and no round trip is given where a ship\'s crew data is missing. A colony with a spaceport or refuelling station gives the fuel it holds above its local reserve. A stationary tanker with an undamaged transfer system gives what it holds above its class minimum and its local reserve, the fullest tanker first, and a tanker rated under 20,000 litres an hour serves only ships of 20 hull spaces or less. Fleets draw on the shared stock one after another, in the order they were picked in [[ui:Fleets]], or by name when none is picked, however the table is sorted.',
         anchor: 'information.fleets.table',
       },
     ],
     terms: ['round-trip', 'speed', 'ton', 'estimated-output'],
+  },
+  {
+    id: 'information.tug-packages',
+    title: 'Tug and barge comparison',
+    subtitle: 'Compare designs on the selected run without changing a fleet.',
+    cards: [
+      {
+        title: 'Towed and self-powered designs',
+        body: 'Select a [[ui:Tug]] and one or more [[ui:Barges]]. Each barge makes a separate pair with the tug. A barge without engines also appears on its own, without a delivery estimate. Select a [[ui:Conventional freighter]] to time it on its own.',
+        detail: 'The round trip includes loading, unloading and waits between jumps. Only the tug burns fuel; the barge adds mass and uses its own loading strength. Without a spaceport or cargo shuttle station, at least one hull must qualify to load cargo. A fleet of light hulls can still unload. The estimates exclude draws on shared stock.',
+        anchor: 'information.tug-packages.comparison',
+      },
+    ],
+    terms: ['round-trip', 'speed', 'fuel-litres', 'estimated-output'],
+  },
+  {
+    id: 'information.cargo-manifest',
+    title: 'Cargo manifest',
+    subtitle: 'Size researched cargo holds for one trip, or plan several trips with an existing class.',
+    cards: [
+      {
+        title: 'Hold packages and saved-hull delivery',
+        body: 'List installations and minerals in loading order. One tonne of minerals takes two cargo points. Each installation uses its cargo points from the save. For a one-trip package, all holds on the hull are of the same researched type.',
+        detail: '[[ui:Whole installations only]] leaves fractions at the origin. [[ui:Fractional installations (game rule)]] can split an installation across trips. Each load needs a separate order; installations and minerals unload separately. Route estimates exclude officer bonuses. Unless [[ui:Mine outpost kit]] is on, the estimate assumes all requested cargo is available.',
+        anchor: 'information.cargo-manifest.calculator',
+      },
+      {
+        title: 'Mine outpost kit',
+        body: 'Enter the numbers of automated mines and mass drivers. To add a station, select [[ui:Include one cargo shuttle station]]. Compare the request with the stock at the origin. For a site without a colony, choose a [[ui:Surveyed outpost site]]; otherwise the destination is the colony in [[ui:To]].',
+        detail: 'Unloading requires a colony with cargo handling support. A cargo shuttle station cannot help unload the shipment carrying it. The kit travels on one hull of the saved class, regardless of the selection in [[ui:Fleets]].',
+        anchor: 'information.cargo-manifest.outpost',
+      },
+    ],
+    terms: ['round-trip', 'ton', 'fuel-litres', 'estimated-output'],
   },
   {
     id: 'information.orders',
@@ -75,6 +109,9 @@ export const INFORMATION_ANCHORS = freezeContent({
   'information.classes.table': { component: 'pages/information.vue', reason: 'Always shown once transport inputs load.' },
   'information.classes.payout': { component: 'pages/information.vue', reason: 'Shown when civilian shipping lines are active and a destination is selected.' },
   'information.fleets.table': { component: 'pages/information.vue', reason: 'Shown once fleet ship data loads cleanly.' },
+  'information.tug-packages.comparison': { component: 'pages/information.vue', reason: 'Shown once the ship designs load.' },
+  'information.cargo-manifest.calculator': { component: 'pages/information.vue', reason: 'Shown after the installations and researched holds load.' },
+  'information.cargo-manifest.outpost': { component: 'components/page/CargoManifest.vue', reason: 'Shown after the installations and researched holds load.' },
   'information.orders.search': { component: 'pages/information.vue', reason: 'Shown when civilian shipping lines are active in the game.' },
   'information.orders.table': { component: 'pages/information.vue', reason: 'Shown when civilian shipping lines are active in the game.' },
 })

@@ -119,7 +119,7 @@ const resultStatuses = (totals) => Object.fromEntries(Object.entries(totals.resu
 
 const run = async () => {
   const options = parseArguments(process.argv.slice(2))
-  const utilities = await loadUtilities(['capabilities', 'design-data', 'design-rules', 'provenance'])
+  const utilities = await loadUtilities(['capabilities', 'design-data', 'design-rules', 'hold-packages', 'provenance'])
   const data = utilities['design-data']
   const { packTanks } = utilities['design-rules']
   const { STATUS, exportFields, isAvailable, passes, ruleSupports } = utilities.provenance
@@ -198,6 +198,19 @@ const run = async () => {
     check('loadOwnComponents returns every component the race has researched, stock rows of game 0 and its own game\'s rows', sameValues(own.map((c) => c.id).sort((a, b) => a - b), ownExpected), `${own.length} components, ${own.length - gameRows} stock, ${gameRows} of the game`)
     check('the engines read through the contract are the engines the old engine loader returns, with the same power', sameValues(engines.map((c) => c.id).sort((a, b) => a - b), oldEngines.map((engine) => engine.id).sort((a, b) => a - b)) && engines.every((c) => c.quantities.enginePower === oldEngines.find((engine) => engine.id === c.id).power), `${engines.length} engines`)
     check('every loaded component is imported, bound to the save, the race and the formula version, and carries its tech reference', own.every((c) => c.source.origin === 'imported' && c.source.gameId === game && c.source.raceId === race && c.source.formulaVersion === source.formulaVersion && c.source.openId === source.openId && c.tech.id === c.id && typeof c.tech.obsolete === 'boolean' && Object.isFrozen(c) && Object.isFrozen(c.source)))
+
+    const cargo = await utilities['hold-packages'].loadCargoManifestInputs(database, context)
+    const [holdRows] = await database.query(`select SDComponentID as id, Name as name, ComponentValue as points, Size as sizeHS, Cost as cost from FCT_ShipDesignComponents where SDComponentID in (${eligibleSql([4], 'any')}) and GameID in (0, :GameID) order by SDComponentID`, { replacements: context })
+    const [installationRows] = await database.query('select PlanetaryInstallationID as id, Name as name, CargoPoints as points from DIM_PlanetaryInstallation order by PlanetaryInstallationID')
+    const byIdOrder = (a, b) => a.id - b.id
+
+    check('manifest installation definitions exclude non-cargo rows and keep saved cargo sizes', sameValues([...cargo.installations].sort(byIdOrder), installationRows.filter((row) => row.points > 0)))
+    check('researched cargo holds carry their saved capacity, hull space and BP cost', holdRows.length > 0 && sameValues([...cargo.holds].sort(byIdOrder), holdRows) && holdRows.every((row) => {
+      const component = own.find((c) => c.id === row.id)
+      const capacity = data.quantityOf(component, 'cargoPoints')
+
+      return component.type.key === 'cargoHold' && capacity.value === row.points && capacity.units === 'cargo points'
+    }), `${holdRows.length} holds`)
 
     const expectedStatus = ruleSupports('component.imported', source.formulaVersion) === true ? STATUS.CONFIRMED : STATUS.ESTIMATED
 
@@ -583,7 +596,7 @@ const run = async () => {
 
   ;[modded, stock].forEach((saved) => saved && saved.database.close())
 
-  console.log(`\n${checks} checks, ${failures} failed`)
+  console.log(`\n${checks - failures} of ${checks} checks passed (${failures} failed)`)
   process.exit(failures ? 1 : 0)
 }
 

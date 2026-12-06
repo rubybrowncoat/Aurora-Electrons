@@ -76,8 +76,8 @@ const present = (value) => (value === null || value === undefined ? '' : String(
 // The ships of the race, with the class each is of for the player to tell it by: a ship is held by its construction time, as the ship of a milestone is.
 const SHIP = Object.freeze({
   ...LINK_TYPES.ship,
-  sql: 'select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.Constructed, FCT_ShipClass.ClassName from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = :GameID and FCT_Ship.RaceID = :RaceID order by FCT_Ship.ShipID',
-  row: (source) => ({ ...LINK_TYPES.ship.row(source), group: present(source.ClassName) }),
+  sql: 'select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.Constructed, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = :GameID and FCT_Ship.RaceID = :RaceID order by FCT_Ship.ShipID',
+  row: (source) => ({ ...LINK_TYPES.ship.row(source), shipClassId: source.ShipClassID, group: present(source.ClassName) }),
 })
 
 // The ship classes of the race. The save dates a class nowhere, so one is held by the player's confirmation alone; the fingerprint holds the hull, which a rename does not change.

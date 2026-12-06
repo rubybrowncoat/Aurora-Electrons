@@ -583,10 +583,10 @@ const saveCopy = async () => {
     // The ships the page lists, the tankers it counts and the harvesters, from the tables as they stand: a ship is listed when its class is a tanker or has a rate or mounts a transfer system, counted when it is a tanker with tanks, whatever the tanks of a harvester.
     const ships = await all(raw, `select s.ShipID as id, s.ShipName as name, s.Fuel as fuel, c.MinimumFuel as minimum, c.FuelTanker as tanker, c.FuelCapacity as capacity, c.RefuellingRate as rate, c.Harvesters as harvesters, c.EnginePower as engines, (select count(*) from FCT_ClassComponent cc inner join FCT_ShipDesignComponents d on d.SDComponentID = cc.ComponentID where cc.ClassID = c.ShipClassID and d.ComponentTypeID = 61) as transfers from FCT_Ship s inner join FCT_ShipClass c on c.ShipClassID = s.ShipClassID where s.GameID = ${IDS.GameID} and s.RaceID = ${IDS.RaceID} and s.ShippingLineID = 0`)
 
-    // The class each ship is of, from the same tables.
-    const classes = new Map((await all(raw, `select s.ShipID as id, s.ShipClassID as classId, c.ClassName as className from FCT_Ship s inner join FCT_ShipClass c on c.ShipClassID = s.ShipClassID where s.GameID = ${IDS.GameID} and s.RaceID = ${IDS.RaceID}`)).map((row) => [row.id, row]))
+    // The short class label the Settings default draws, from the save rather than the formatter.
+    const classes = new Map((await all(raw, `select s.ShipID as id, s.ShipClassID as classId, case when nullif(h.HullAbbr, '') is null then c.ClassName else h.HullAbbr || ' ' || c.ClassName end as classLabel from FCT_Ship s inner join FCT_ShipClass c on c.ShipClassID = s.ShipClassID left join FCT_HullDescription h on h.HullDescriptionID = c.HullDescriptionID where s.GameID = ${IDS.GameID} and s.RaceID = ${IDS.RaceID}`)).map((row) => [row.id, row]))
 
-    return { folder, file, kinds: planted.kinds, ships: ships.map((row) => ({ ...row, classId: classes.get(row.id).classId, className: classes.get(row.id).className })) }
+    return { folder, file, kinds: planted.kinds, ships: ships.map((row) => ({ ...row, classId: classes.get(row.id).classId, classLabel: classes.get(row.id).classLabel })) }
   } finally {
     await close(raw)
   }
@@ -600,7 +600,7 @@ const oracleOf = (copy) => copy.ships.map((row) => {
   const listed = kind ? kind.listed : row.tanker === 1 || row.rate > 0 || row.transfers > 0
   const counted = kind ? kind.counted : row.tanker === 1 && row.capacity > 0
 
-  return { id: row.id, name: row.name, classId: row.classId, className: row.className, listed, counted, tanker: row.tanker === 1, harvester: row.harvesters > 0, permission: base.permission, reason: base.reason, surplus: base.surplus, litres: base.surplus === 'number' ? litres : null, fuel: row.fuel, minimum: row.minimum, service: Boolean(base.service) || row.engines === 0, empty: row.fuel === 0 }
+  return { id: row.id, name: row.name, classId: row.classId, listed, counted, tanker: row.tanker === 1, harvester: row.harvesters > 0, permission: base.permission, reason: base.reason, surplus: base.surplus, litres: base.surplus === 'number' ? litres : null, fuel: row.fuel, minimum: row.minimum, service: Boolean(base.service) || row.engines === 0, empty: row.fuel === 0 }
 })
 
 // What the page on screen shows; runs in the page through the readers of scripts/lib/browser-observe.js (`installScreen`). Hooks the template carries say what an element is; each part is read with the text it draws and whether it is on screen. Nothing is judged here.
@@ -727,7 +727,12 @@ const keepReserve = async (page, step, { type, id, scenario, amount }) => {
   await page.locator('[data-fuel-new]').click({ timeout: TIMEOUT })
   await page.locator(`[data-fuel-type-option="${type}"]`).click({ timeout: TIMEOUT })
   const model = page.locator('[data-fuel-reserves]')
-  const text = await model.evaluate((element, id) => element.__vue__.choices.find((choice) => Number(choice.id) === id)?.text ?? null, id)
+  const text = await model.evaluate((element, id) => {
+    const vm = element.__vue__
+    const choice = vm.choices.find((entry) => Number(entry.id) === id)
+
+    return choice ? vm.choiceText(choice) : null
+  }, id)
 
   if (text === null) {
     throw new HarnessError(`the reserve picker offers no ${type} ${id}`)
@@ -818,10 +823,10 @@ const observePage = (browser, url, parts = WHOLE) => observe(browser, async ({ p
   const read = async () => stages.push(await page.evaluate(readScreen))
   const steps = [
     () => keepReserve(page, step, { type: 'class', id: plan.classId, scenario: plan.scenario, amount: plan.first }),
-    () => editReserve(page, step, plan.className, plan.second),
+    () => editReserve(page, step, plan.classLabel, plan.second),
     () => keepReserve(page, step, { type: 'ship', id: plan.shipId, scenario: plan.scenario, amount: plan.override }),
     () => clearReserve(page, step, plan.shipName),
-    () => clearReserve(page, step, plan.className),
+    () => clearReserve(page, step, plan.classLabel),
   ]
   const unreadStages = async () => ({ loading: await unreadStage(page, step, 'loading'), failed: await unreadStage(page, step, 'failed') })
   let unread = null
@@ -1082,7 +1087,7 @@ const CHECKS = [
         wrong.push([index, 'the eligible total', eligible && eligible.text, wantedTotal])
       }
 
-      const wanted = [state.class === null ? null : { type: 'class', name: plan.className, amount: state.class }, state.ship === null ? null : { type: 'ship', name: plan.shipName, amount: state.ship }].filter(Boolean)
+      const wanted = [state.class === null ? null : { type: 'class', name: plan.classLabel, amount: state.class }, state.ship === null ? null : { type: 'ship', name: plan.shipName, amount: state.ship }].filter(Boolean)
       const lines = stage.fuelRecords.filter((line) => line.on).map((line) => {
         const type = oneOf(line.type)
         const name = oneOf(line.name)
@@ -1222,7 +1227,7 @@ const reservePlan = (copy) => {
   const first = row.minimum + 200
   const second = row.minimum + 100
 
-  return { shipId: row.id, shipName: row.name, classId: row.classId, className: row.className, scenario: 'Convoy', first, second, override: 0, stages: [{ class: null, ship: null }, { class: first, ship: null }, { class: second, ship: null }, { class: second, ship: 0 }, { class: second, ship: null }, { class: null, ship: null }] }
+  return { shipId: row.id, shipName: row.name, classId: row.classId, classLabel: row.classLabel, scenario: 'Convoy', first, second, override: 0, stages: [{ class: null, ship: null }, { class: first, ship: null }, { class: second, ship: null }, { class: second, ship: 0 }, { class: second, ship: null }, { class: null, ship: null }] }
 }
 
 let ENV = null

@@ -1789,7 +1789,7 @@ const MUTATIONS = [
   { name: 'the task list called read when it was not', file: C, find: 'tasksRead: read.tasks,', replace: 'tasksRead: true,', fails: ['component'] },
   { name: 'the queue called read when it was not', file: C, find: 'projectsRead: read.projects,', replace: 'projectsRead: true,', fails: ['component'] },
   { name: 'the projects not passed on', file: C, find: 'projects: this.procurement.projects,', replace: 'projects: [],', fails: ['component'] },
-  { name: 'the plans served in reverse', file: C, find: 'return reconcile({\n        plans: this.planList,', replace: 'return reconcile({\n        plans: [...this.planList].reverse(),', fails: ['component'] },
+  { name: 'the plans served in reverse', file: C, find: 'return reconcile({ ...this.manifestInputs, plans })', replace: 'return reconcile({ ...this.manifestInputs, plans: [...plans].reverse() })', fails: ['component'] },
   { name: 'the colony chosen ignored', file: C, find: 'if (this.chosenTarget !== null && this.procurement.colonies[this.chosenTarget]) {', replace: 'if (false) {', fails: ['component'] },
   { name: 'an invalid manifest exported', file: C, find: 'return !this.manifest.invalid', replace: 'return true', fails: ['component'] },
   { name: 'the sizes of the tons not passed on', file: C, find: 'components: this.procurement.components,', replace: 'components: {},', fails: ['component'] },

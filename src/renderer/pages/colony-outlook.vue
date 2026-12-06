@@ -214,7 +214,7 @@
                   </thead>
                   <tbody>
                     <tr v-for="ship in item.ships" :key="ship.ShipID">
-                      <td>{{ ship.ShipName }}<div class="caption text--secondary">{{ ship.ClassName }}</div></td>
+                      <td>{{ ship.ShipName }}<div class="caption text--secondary">{{ shipClassLabel(ship.ClassName, ship.ShipClassID) }}</div></td>
                       <td>{{ ship.FleetName }}</td>
                       <td class="text-right">{{ people(ship.aboard) }}<provenance-mark :result="ship.results.aboard" /><div v-if="ship.beyondBerths > 0" class="caption text--secondary">{{ people(ship.beyondBerths) }} beyond the berths</div></td>
                       <td class="text-right">{{ people(ship.berths) }}<provenance-mark :result="ship.results.berths" /></td>
@@ -240,7 +240,7 @@
               </thead>
               <tbody>
                 <tr v-for="ship in arkAside" :key="ship.ShipID">
-                  <td>{{ ship.ShipName }}<div class="caption text--secondary">{{ ship.ClassName }}</div></td>
+                  <td>{{ ship.ShipName }}<div class="caption text--secondary">{{ shipClassLabel(ship.ClassName, ship.ShipClassID) }}</div></td>
                   <td>{{ ship.FleetName }}</td>
                   <td class="text-right">{{ people(ship.aboard) }}<provenance-mark :result="ship.results.aboard" /></td>
                   <td>{{ orbitText(ship) }}<provenance-mark :result="ship.results.orbit" /></td>
@@ -313,6 +313,7 @@
 
 <script>
 import { mapGetters, mapState } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import ColonistFloor from '../components/colonies/ColonistFloor.vue'
@@ -398,6 +399,7 @@ export default {
   name: 'ColonyOutlookPage',
   components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     deepLink,
     guideTopics,
     loadState(INPUT_LABELS),
@@ -869,7 +871,7 @@ export default {
         requirement,
         target: place,
         local: { capacity: { now: capacityNow, full: full ? capacityResult(full, 'construction', this.blockedBonuses) : null }, usage, colony: target, workers, stock, gaps: failed(['projects']) },
-        importing: { builder, freighters, shuttleTechnology, version: this.bootstrapVersion, workers, gaps: failed(['freight', 'jumps', 'colonies', 'handling', 'projects']) },
+        importing: { classLabel: this.shipClassLabel, builder, freighters, shuttleTechnology, version: this.bootstrapVersion, workers, gaps: failed(['freight', 'jumps', 'colonies', 'handling', 'projects']) },
         ground: { ground, factor: modifiers, capacity: capacityNow, usage, version: this.bootstrapVersion, troopCapacity: troops, workers, stock, gaps: failed(['freight', 'projects']) },
         format: (value, decimals) => this.bootstrapNumber(value, decimals),
       })
@@ -946,7 +948,7 @@ export default {
 
         return [
           { label: 'Built at', text: `${figures.builder.name}, ${Number.isFinite(figures.builder.jumps) ? counted(figures.builder.jumps, 'jump') : 'no route'}, ${daysOf(figures.builder.buildDays)}`, result: results.buildDays },
-          { label: 'Freight', text: Number.isFinite(figures.freightDeficit) ? `${tonnes(valueOrNull(figures.tonnes))} in ${Number.isFinite(figures.trips) ? counted(figures.trips, 'trip') : '—'}, ${tonnes(figures.freightDeficit)} beyond one lift` : '—', result: results.freight || figures.tonnes },
+          { label: 'Freight', text: Number.isFinite(figures.freightDeficit) ? `${this.count(valueOrNull(figures.cargoPoints))} cargo points in ${Number.isFinite(figures.trips) ? counted(figures.trips, 'trip') : '—'}; ${this.count(figures.freightDeficit)} points beyond the first lift` : '—', result: results.freight || figures.cargoPoints },
           { label: 'Hauling time', text: daysOf(figures.haulDays), result: results.haulDays },
           { label: 'Hauling and build time', text: daysOf(figures.totalDays), result: results.totalDays },
           { label: 'Workers the mines need', text: this.people(figures.labour.needed), result: labour.needed },

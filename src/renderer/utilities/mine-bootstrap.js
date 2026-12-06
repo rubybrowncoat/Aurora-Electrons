@@ -22,7 +22,7 @@ registerRule({
   units: '',
   verification: 'confirmed',
   structure: ['DIM_PlanetaryInstallation.Cost, CargoPoints, Workers and the mineral columns'],
-  note: 'What a number of one installation type takes: its build cost times the number, its cargo points times the number (an installation weighs its cargo points in tonnes of cargo), the workers it needs and the minerals of its recipe. A type with Workers above 0 is manned, one with 0 is automated and needs no workers.',
+  note: 'Multiply the build cost, cargo points, workers and mineral recipe for one installation by the number requested. For installations, the cargo weight in tonnes equals the cargo points. A type that requires more than 0 workers is manned; one that requires 0 is automated.',
 })
 
 registerRule({
@@ -41,7 +41,7 @@ registerRule({
   units: 'days',
   verification: 'estimated',
   structure: ['FCT_Population (builder colony capacity and stock)', 'FCT_ShipClass.CargoCapacity, MaxSpeed, Size, MilitaryEngines and the jump drives of the class', 'FCT_Ship (ships of each class)', 'jump points'],
-  note: 'The days to build the mines at another colony of the race (the same capacity rule as the local build) and to carry them in by one freighter class (holds times the [[ui:Round trip]] of the [[ui:Hauling Planner]]). A class whose jump drives cover its size crosses unstabilised jump points itself; any other class takes a route over stabilised jump points, or needs a jump-capable tender. The freight deficit is the tonnage beyond one lift of the whole class, the labour deficit the workers the mines need beyond the colony\'s free workers (a shortage the colony already has is not the mines\').',
+  note: 'Construction at the builder colony uses the same capacity rule as a local build. Add the number of trips by one freighter class times its round-trip time from the Hauling Planner. A class with jump drives that cover its size can cross unstabilised jump points; other classes need stabilised jump points or a jump-capable tender. The freight deficit is the cargo points beyond one lift of the whole class. The labour deficit counts workers the mines need beyond the colony\'s free workers, not an existing shortage.',
   assumptions: ['the freighters are free and fully crewed', 'full holds', 'the stock at the builder covers the recipe', 'mines already installed elsewhere are not counted', 'the people in orbit are the ones the saved fleet positions and assignments put at the colony, and their number stays the same over the forecast'],
 })
 
@@ -80,7 +80,7 @@ const derived = (rule, value, { units = '', name, present = [] }) => (isNumber(v
 
 const mineralName = (id) => (MINERALS.find((mineral) => mineral.id === id) || { name: `mineral ${id}` }).name
 
-// What `quantity` of an installation type (`type`: { Name, Cost, CargoPoints, Workers, recipe: { [mineralId]: amount }, eligibility: [text] }) takes: { type, quantity, manned, bp, tonnes, workers, recipe } where bp, tonnes and workers are results (unavailable, naming the missing column, for a null one) and recipe is the minerals the number needs as [{ id, name, tonnes }] (null when the save lacks the recipe). `eligibility` names what the save does not say about whether the race can build the type (empty, or absent, when it does): every result is then unavailable. `manned` is null when the type's workers are not known: the workers result says so and a route never takes the type as automated.
+// Cost, cargo points, workers and mineral recipe for a chosen installation count. Unknown build eligibility leaves the figures unavailable.
 export const mineRequirements = (type, quantity) => {
   const rule = 'mineBootstrap.requirements'
   const unknownEligibility = type.eligibility && type.eligibility.length ? type.eligibility : null
@@ -97,7 +97,7 @@ export const mineRequirements = (type, quantity) => {
     quantity,
     manned: isNumber(type.Workers) ? type.Workers > 0 : null,
     bp: times(type.Cost, `the build cost of ${type.Name}`, 'BP'),
-    tonnes: times(type.CargoPoints, `the cargo points of ${type.Name}`, 't'),
+    cargoPoints: times(type.CargoPoints, `the cargo points of ${type.Name}`, 'cargo points'),
     workers: times(type.Workers, `the workers of ${type.Name}`, 'M workers'),
     recipe: type.recipe && isNumber(quantity) ? Object.entries(type.recipe).filter(([, amount]) => isNumber(amount) && amount > 0).map(([id, amount]) => ({ id: Number(id), name: mineralName(Number(id)), tonnes: amount * quantity })) : null,
   }
@@ -222,17 +222,18 @@ export const localRoute = ({ requirement, capacity, usage, colony, workers, stoc
 const FUEL_INPUTS = { EnginePower: 'the engine power', FuelEfficiency: 'the fuel use per engine power', FuelCapacity: 'the fuel capacity' }
 
 // The fuel inputs of a freighter class that are not known (null or not read), as names.
-const fuelGaps = (shipClass) => Object.entries(FUEL_INPUTS).filter(([key]) => !isNumber(shipClass[key])).map(([, label]) => `${label} of ${shipClass.ClassName}`)
+const fuelGaps = (shipClass, name) => Object.entries(FUEL_INPUTS).filter(([key]) => !isNumber(shipClass[key])).map(([, label]) => `${label} of ${name}`)
 
 // What a haul of the mines takes by each freighter class: `freighters` is [{ ClassName, CargoCapacity, MaxSpeed, Ships, Size, MilitaryEngines, Drive, AnyDrive, ... }] as the Hauling Planner reads them, `route` the route as `builderOptions` gives it ({ jumps, km, ungated }) and `gatedRoute` the route over stabilised jump points only (or null). A class whose jump drives cover its size crosses unstabilised jump points on its own; any other class takes the stabilised route when there is one, and otherwise needs a jump-capable tender (`transit.tender` 'required', or 'unknown' when the save does not say what drives the class has). Returns the classes timed ({ shipClass, estimate, lift, deficit, trips, transit }) with the quickest that can run without a tender first.
-export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, freighters, shuttleTechnology, version }) => freighters.filter((shipClass) => shipClass.CargoCapacity > 0).map((shipClass) => {
+export const freightOptions = ({ tonnes: weight, route, gatedRoute, from, to, freighters, shuttleTechnology, version, classLabel = (name) => name }) => freighters.filter((shipClass) => shipClass.CargoCapacity > 0).map((shipClass) => {
   const driveKnown = [shipClass.Drive, shipClass.AnyDrive, shipClass.MilitaryEngines, shipClass.Size].every(isNumber)
   const covered = route.ungated === 0 ? true : driveKnown ? fleetCanTransit([{ Size: shipClass.Size, MilitaryEngines: shipClass.MilitaryEngines, Drive: shipClass.Drive, AnyDrive: shipClass.AnyDrive }]) : null
   const detour = covered !== true && gatedRoute
   const leg = detour ? gatedRoute : route
   const tender = covered === true || detour ? 'none' : covered === false ? 'required' : 'unknown'
-  const fuel = fuelGaps(shipClass)
-  const timed = haulByClass({ tonnes: weight, km: leg.km, from, to }, shipClass, shuttleTechnology, version, 'installations')
+  const name = classLabel(shipClass.ClassName, shipClass.ShipClassID)
+  const fuel = fuelGaps(shipClass, name)
+  const timed = haulByClass({ tonnes: weight, km: leg.km, from, to }, shipClass, shuttleTechnology, version, 'installations', name)
   const estimate = fuel.length && (timed.status === 'ok' || timed.status === 'range') ? { ...timed, status: 'unknown', problems: [{ where: 'route', status: 'unsupported', code: 'fuel', text: `${fuel.join(', ')} not known` }], tripSeconds: null, trips: null, tripDays: null, oneShipDays: null, classDays: null, fuelPerShip: null, fuelShare: null } : timed
   const lift = Math.max(1, shipClass.Ships) * shipClass.CargoCapacity
 
@@ -261,16 +262,16 @@ export const builderOptions = ({ requirement, target, builders, jumpPoints }) =>
 }
 
 // Route 1: the mines built at `builder` ({ colony, rate, stock, route, gatedRoute, buildDays } of `builderOptions`, null when no colony is a candidate) and carried to `target`. `freighters`, `shuttleTechnology` and `version` as `freightOptions` takes them; `workers` and `format` as `localRoute` takes them (the target's workers); `gaps` the reads that failed, which leave the route unavailable.
-export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, version, workers, gaps: readGaps = [], format = plainNumber }) => {
+export const importRoute = ({ requirement, target, builder, freighters, shuttleTechnology, version, workers, gaps: readGaps = [], format = plainNumber, classLabel = (name) => name }) => {
   const t = texts(format)
   const route = routeBase('import', 'Import')
-  const missing = [...new Set([requirement.bp, requirement.tonnes, requirement.workers].filter((result) => !isAvailable(result)).flatMap((result) => result.inputs.missing))]
+  const missing = [...new Set([requirement.bp, requirement.cargoPoints, requirement.workers].filter((result) => !isAvailable(result)).flatMap((result) => result.inputs.missing))]
 
   if (missing.length || readGaps.length) {
     return { ...route, missing: [...missing, ...readGaps], limits: ['The import cannot be judged without these inputs.'] }
   }
 
-  const weight = requirement.tonnes.value
+  const weight = requirement.cargoPoints.value
   const need = mineNeeds({ requirement, workers, stock: null, t })
   const { extra } = need
   // The mines' own labour need beyond the colony's free workers; the colony's shortage before they stand is kept apart.
@@ -280,7 +281,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
   const limits = []
   const unread = [...standing]
   const rule = 'mineBootstrap.import'
-  const figures = { tonnes: requirement.tonnes, labour, builder: builder ? { name: builder.colony.PopName, jumps: builder.route ? builder.route.jumps : null, km: builder.route ? builder.route.km : null, buildDays: builder.buildDays } : null }
+  const figures = { cargoPoints: requirement.cargoPoints, labour, builder: builder ? { name: builder.colony.PopName, jumps: builder.route ? builder.route.jumps : null, km: builder.route ? builder.route.km : null, buildDays: builder.buildDays } : null }
   const labourResults = {
     needed: requirement.workers,
     deficitNow: derived(rule, labour.deficitNow, { units: 'M workers', name: 'the colony\'s workers and colony cost', present: ['the workers of the mines', 'the colony\'s worker split'] }),
@@ -312,7 +313,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
     return { ...route, status: 'blocked', figures: { ...figures, results: untimed(`the idle construction capacity of ${builder.colony.PopName}`) }, limits: [`${builder.colony.PopName} has no idle construction capacity.`], missing: [...unread, ...gaps.missing] }
   }
 
-  const options = freightOptions({ tonnes: weight, route: builder.route, gatedRoute: builder.gatedRoute, from: builder.colony, to: target, freighters, shuttleTechnology, version })
+  const options = freightOptions({ tonnes: weight, route: builder.route, gatedRoute: builder.gatedRoute, from: builder.colony, to: target, freighters, shuttleTechnology, version, classLabel })
   const unaided = options.find((option) => option.estimate.status === 'ok' && option.transit.tender === 'none') || null
   const tendered = unaided ? null : options.find((option) => option.estimate.status === 'ok') || null
   const best = unaided || tendered
@@ -340,7 +341,7 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
   Object.assign(figures, { options, best, freightDeficit: deficit, trips: lifted ? lifted.trips : null, tripDays: best ? best.estimate.tripDays : null, haulDays: best ? best.estimate.classDays : null, totalDays, shortMinerals: gaps.short, results })
 
   if (!options.length) {
-    limits.push(`No freighter: the whole ${t.tonnes(weight)} is a freight deficit.`)
+    limits.push(`No freighter can carry the ${t.figure(weight)} cargo points.`)
   } else if (!best) {
     const why = options[0].estimate.problems.map((problem) => problem.text).join('; ')
 
@@ -352,19 +353,19 @@ export const importRoute = ({ requirement, target, builder, freighters, shuttleT
   if (best) {
     const jumps = best.transit.jumps
 
-    worksNow.push(`${builder.colony.PopName} builds the mines in ${t.days(builder.buildDays)}; ${best.shipClass.ClassName} (${best.shipClass.Ships} ${plural(best.shipClass.Ships, 'ship')}) carries them over ${jumps} ${plural(jumps, 'jump')} in ${best.trips} ${plural(best.trips, 'trip')}, ${t.days(best.estimate.classDays)}${tendered ? ', if a tender takes it through' : ''}.`)
+    worksNow.push(`${builder.colony.PopName} builds the mines in ${t.days(builder.buildDays)}; ${classLabel(best.shipClass.ClassName, best.shipClass.ShipClassID)} (${best.shipClass.Ships} ${plural(best.shipClass.Ships, 'ship')}) carries them over ${jumps} ${plural(jumps, 'jump')} in ${best.trips} ${plural(best.trips, 'trip')}, ${t.days(best.estimate.classDays)}${tendered ? ', if a tender takes it through' : ''}.`)
 
     if (best.transit.detour) {
-      worksNow.push(`The freighters take a route over stabilised jump points only, ${t.figure(best.transit.km)} km: ${best.shipClass.ClassName} has no jump drive that covers its size.`)
+      worksNow.push(`The freighters take a route over stabilised jump points only, ${t.figure(best.transit.km)} km: ${classLabel(best.shipClass.ClassName, best.shipClass.ShipClassID)} has no jump drive that covers its size.`)
     }
 
     if (tendered) {
-      limits.push(`Jump tender needed: ${best.transit.ungated} ${plural(best.transit.ungated, 'jump point on the route is', 'jump points on the route are')} not stabilised on both sides and ${best.shipClass.ClassName} ${best.transit.tender === 'required' ? 'has no jump drive that covers its size' : 'is not known to have one'}. The haul runs only with a jump-capable ship that takes it through.`)
+      limits.push(`Jump tender needed: ${best.transit.ungated} ${plural(best.transit.ungated, 'jump point on the route is', 'jump points on the route are')} not stabilised on both sides and ${classLabel(best.shipClass.ClassName, best.shipClass.ShipClassID)} ${best.transit.tender === 'required' ? 'has no jump drive that covers its size' : 'is not known to have one'}. The haul runs only with a jump-capable ship that takes it through.`)
       unread.push(best.transit.tender === 'required' ? 'A jump-capable tender for the freighters (or stabilised jump points on the route)' : 'The jump drives of the freighter classes')
     }
 
     if (deficit > 0) {
-      limits.push(`Freight deficit: ${t.tonnes(deficit)} beyond one lift of ${t.tonnes(best.lift)}, so ${best.trips} ${plural(best.trips, 'trip')}.`)
+      limits.push(`A lift holds ${t.figure(best.lift)} cargo points, ${t.figure(deficit)} short of the request. The haul takes ${best.trips} ${plural(best.trips, 'trip')}.`)
     }
   }
 

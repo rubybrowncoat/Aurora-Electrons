@@ -675,7 +675,7 @@ export default {
     treasuryOptions() {
       return {
         scales: {
-          x: { grid: { display: false }, ticks: { maxTicksLimit: 8, autoSkip: true, maxRotation: 0 } },
+          x: { grid: { display: false }, ticks: { maxTicksLimit: 8, autoSkip: true, autoSkipPadding: 16, maxRotation: 0 } },
           y: { ticks: { callback: (value) => compact(value) } },
         },
         plugins: {

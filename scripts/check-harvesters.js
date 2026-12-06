@@ -1606,7 +1606,9 @@ const main = async () => {
   const explained = all.reduce((sum, report) => sum + report.explained.length, 0)
 
   database.close()
-  console.log(`${mismatches} mismatches, ${explained} explained`)
+  const compared = all.reduce((sum, report) => sum + report.checked, 0) + cases.length
+
+  console.log(`${compared - mismatches} of ${compared} checks passed (compared figures and worked cases; ${mismatches} mismatches, ${explained} explained)`)
   process.exit(mismatches ? 1 : 0)
 }
 

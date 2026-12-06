@@ -210,16 +210,24 @@ export const survivorsText = (row, count = String) => {
 export const isOfficerOnly = (row) => row.place === 'lifepod' && row.own && row.crew === 0 && row.officers > 0
 
 // The label of an object as the game words it: an own pod by its ship's name and crew, a foreign pod by the class the race knows and its id, a wreck by the class (the observer's for another race's, `Unknown` where it has none), the observer's tag of the race when it knows the class, its id and its tons. A foreign pod's name and crew are never part of it. `count(number)` formats a figure.
-export const labelOf = (row, count = String) => {
+export const labelOf = (row, count = String, classText = row.place === 'lifepod' && !row.own ? classLabelOf(row.className, row.hullAbbr) : row.className) => {
   if (row.place === 'lifepod') {
-    return row.own ? `${row.shipName || 'Unnamed'} life pods: ${survivorsText(row, count)}` : `${classLabelOf(row.className, row.hullAbbr) || 'Unknown'} life pods #${row.id}`
+    return row.own ? `${row.shipName || 'Unnamed'} life pods: ${survivorsText(row, count)}` : `${classText || 'Unknown'} life pods #${row.id}`
   }
 
-  return `Wreck of ${row.className || 'Unknown'} class${row.raceTag ? ` [${row.raceTag}]` : ''} #${row.id}: ${tonsText(row, count)}`
+  return `Wreck of ${classText || 'Unknown'} class${row.raceTag ? ` [${row.raceTag}]` : ''} #${row.id}: ${tonsText(row, count)}`
 }
 
 // The class of an object as the race names it: the owner's class for an own object, the observer's for any other, null where it holds none.
-export const classTextOf = (row) => classLabelOf(row.className, row.hullAbbr) || null
+export const classTextOf = (row, labels) => {
+  if (!labels) {
+    return classLabelOf(row.className, row.hullAbbr) || null
+  }
+
+  const hull = { abbreviation: row.hullAbbr }
+
+  return (row.own ? labels.shipClassLabel(row.className, row.classId, hull) : labels.alienClassLabel(row.className, row.aliasId, hull)) || null
+}
 
 // The age of an own pod: the game time since it was made. Nothing else has one the race can read: a foreign pod's creation time is hidden and a wreck has none. It is an age and nothing else: no time left and no verdict is derived from it.
 export const ageOf = (row, gameTime) => (row.place === 'lifepod' && row.own && finite(row.created) && finite(gameTime) && gameTime >= row.created ? gameTime - row.created : null)

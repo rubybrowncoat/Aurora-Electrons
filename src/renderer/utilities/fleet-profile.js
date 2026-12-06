@@ -1,9 +1,9 @@
-// The fleet that sails together: which ships of a fleet move it and which only ride along, the one speed they share, what each burns at that speed, the cargo that is really counted and the stop that holds the cycle up. Transport times the fleet as one (beside its classes timed alone) and Hauling takes a repeating fleet's speed, burn and cargo from it. The rules and what the saves hold: docs/plans/backlog/evidence/AE-085-01.md.
+// Transport and Hauling time the fleet at one speed. Only independent ships burn fuel; each accessible hold works at its own transfer strength.
 
 import { burnPerHour, classSpeed } from './design-rules'
 import { bonusProvenance } from './handling-bonuses'
 import { columnsOf } from './mine-bootstrap-data'
-import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
+import { joinAssumptions, ofRule, registerRule, ruleSupports, unavailable } from './provenance'
 import { RETRY_ASSUMPTION } from './route-time'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, UNVERIFIED_VERSION, missingInputsOf, roundTrip } from './transport'
 
@@ -28,8 +28,8 @@ registerRule({
   versions: FLEET_MEMBERSHIP_VERSIONS,
   units: 'km/s',
   verification: 'estimated',
-  structure: ['FCT_ShipClass.Size, EnginePower', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID, ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.OverhaulFactor, MothershipID, TractorTargetShipID, TractorParentShipID', 'FCT_Fleet.Speed, UseMaximumSpeed'],
-  note: 'A fleet sails at the speed of its slowest independent ship: 1,000 x the ship\'s undamaged engine power x its overhaul factor / its mass (its size, plus the size of a ship it tows), cut to a whole number. A ship in a hangar or under tow does not limit it, and a ship with no working engines that nothing carries slows the fleet to 1 km/s, which the planner treats as unable to move. The saved speed is kept apart from this recomputed maximum: a fleet set to its maximum takes the maximum, any other the saved speed up to it.',
+  structure: ['FCT_ShipClass.Size, EnginePower', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID, ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.OverhaulFactor, MothershipID, TractorTargetShipID, TractorParentShipID, TractorTargetShipyardID', 'FCT_Shipyard.Capacity, Slipways, TractorParentShipID', 'FCT_Fleet.Speed, UseMaximumSpeed'],
+  note: 'The slowest independent ship sets the maximum: 1,000 x undamaged engine power x overhaul factor / mass, cut to a whole number. Mass includes one tow: the size of the towed ship, or the shipyard capacity / 25 x its slipways. A ship in a hangar or under tow does not set the speed. An independent ship with no working engines slows the fleet to 1 km/s, which the planner treats as unable to move. A fleet set to its maximum takes that maximum; otherwise it sails at its saved speed up to the maximum.',
   assumptions: ['a ship with no fuel aboard or in maintenance is taken at its working speed, as the plan assumes full tanks'],
 })
 
@@ -49,8 +49,7 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_ShipClass.CargoCapacity, ColonistCapacity', 'FCT_ClassComponent', 'FCT_ShipDesignComponents.ComponentTypeID, ComponentValue', 'FCT_DamagedComponent', 'FCT_Ship.MothershipID, TractorParentShipID'],
-  note: 'The holds and berths of the independent ships, each counted once, each as the ship has it after damage (the class\'s capacity less its damaged cargo holds and colonist or passenger modules). Whether a craft in a hangar or under tow can load and unload has not been checked for this game version, so such a craft\'s cargo is left out and named, not guessed.',
-  assumptions: ['cargo aboard a carried or towed craft is not counted'],
+  note: 'Fleet cargo orders load and unload each ship, including a ship under tow or in a hangar in the same fleet. Each contributes its own holds and berths after damage and works at its own transfer strength.',
 })
 
 registerRule({
@@ -67,7 +66,7 @@ registerRule({
 const OPTIONAL_SHIP_COLUMNS = ['Fuel', 'RefuelPriority', 'RefuelStatus', 'SubFleetID', 'OverhaulFactor', 'MaintenanceState', 'MothershipID', 'TractorTargetShipID', 'TractorParentShipID', 'TractorTargetShipyardID', 'LastOverhaul', 'LastShoreLeave', 'GradePoints', 'CrewMorale', 'CurrentMaintSupplies', 'SensorDelay']
 
 // The columns of FCT_ShipClass the ship's runtime state reads that the save may lack: the planned deployment, the stored maintenance supplies and failure rate, and the flags that decide how a ship's clocks run. Each reads as null (not known) when the save lacks it.
-const OPTIONAL_CLASS_COLUMNS = ['PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip', 'ArmourThickness', 'FuelTanker', 'MinimumFuel']
+const OPTIONAL_CLASS_COLUMNS = ['PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip', 'ArmourThickness', 'FuelTanker', 'MinimumFuel', 'CargoShuttleStrength']
 
 // The class column that tells a commercial hangar from a military one. It is named through this constant so the page scan sees a column built by name (a bare marker, not a required column): a save without it still loads every ship, the carrier's hangar kind reading null.
 const CARRIER_CLASS_COLUMN = 'CommercialHangar'
@@ -90,17 +89,22 @@ const ENGINEERING_DAMAGE_ROWS = `from FCT_DamagedComponent inner join FCT_ShipDe
 const ENGINEERING_DAMAGE_SQL = `case when exists (select 1 ${ENGINEERING_DAMAGE_ROWS} and FCT_DamagedComponent.Number is null) then null else coalesce((select sum(FCT_DamagedComponent.Number) ${ENGINEERING_DAMAGE_ROWS}), 0) end`
 
 // The size of the class of the ship `idColumn` points at, and what that ship itself points at, in the fleet and the carrier or tug it names.
-const otherShip = (idColumn, what) => `(select ${what} from FCT_Ship as OTHER inner join FCT_ShipClass as OTHER_CLASS on OTHER_CLASS.ShipClassID = OTHER.ShipClassID where OTHER.ShipID = ${idColumn} and OTHER.GameID = FCT_Ship.GameID)`
+const otherShip = (idColumn, what) => `(select ${what} from FCT_Ship as OTHER inner join FCT_ShipClass as OTHER_CLASS on OTHER_CLASS.ShipClassID = OTHER.ShipClassID where OTHER.ShipID = ${idColumn} and OTHER.GameID = FCT_Ship.GameID and OTHER.RaceID = FCT_Ship.RaceID)`
 
 // What a profile needs of every ship of the fleets it is read for: the ship and its class (speed, fuel, holds and the loading strength `stopHandling` reads), the engines it has undamaged, how it is carried or towed and by what, and the clocks, stocks, crew state and class flags the ship's runtime state (utilities/ship-runtime.js) is worked out from. `fleetWhere` selects the fleets and ships (a condition over FCT_Fleet and the joined FCT_ShipClass). A column an old save lacks reads as null, so the ship is not known to be free or carried rather than assumed free. The race's own ships only.
 export const loadFleetShips = async (database, { GameID, RaceID, fleetWhere = '1 = 1' }) => {
-  const [shipColumns, fleetColumns, classColumns, raceColumns] = await Promise.all([columnsOf(database, 'FCT_Ship'), columnsOf(database, 'FCT_Fleet'), columnsOf(database, 'FCT_ShipClass'), columnsOf(database, 'FCT_Race')])
+  const [shipColumns, fleetColumns, classColumns, raceColumns, yardColumns] = await Promise.all([columnsOf(database, 'FCT_Ship'), columnsOf(database, 'FCT_Fleet'), columnsOf(database, 'FCT_ShipClass'), columnsOf(database, 'FCT_Race'), columnsOf(database, 'FCT_Shipyard')])
   const hasShipColumn = (name) => shipColumns.size === 0 || shipColumns.has(name)
   const hasClassColumn = (name) => classColumns.size === 0 || classColumns.has(name)
   const optional = OPTIONAL_SHIP_COLUMNS.map((name) => (hasShipColumn(name) ? `FCT_Ship.${name}` : `null as ${name}`))
+  const yardKnown = hasShipColumn('TractorTargetShipyardID') && ['ShipyardID', 'GameID', 'RaceID', 'TractorParentShipID', 'Capacity', 'Slipways'].every((name) => yardColumns.has(name))
+  const yardMass = yardKnown ? '(case when FCT_Ship.TractorTargetShipyardID > 0 then (select FCT_Shipyard.Capacity / 25.0 * FCT_Shipyard.Slipways from FCT_Shipyard where FCT_Shipyard.ShipyardID = FCT_Ship.TractorTargetShipyardID and FCT_Shipyard.GameID = FCT_Ship.GameID and FCT_Shipyard.RaceID = FCT_Ship.RaceID and FCT_Shipyard.TractorParentShipID = FCT_Ship.ShipID) end)' : 'null'
   const classOptional = [...OPTIONAL_CLASS_COLUMNS.map((name) => (hasClassColumn(name) ? `FCT_ShipClass.${name}` : `null as ${name}`)), `${hasClassColumn('RefuelPriority') ? 'FCT_ShipClass.RefuelPriority' : 'null'} as ClassRefuelPriority`]
   const fleetColumn = (name) => (fleetColumns.size === 0 || fleetColumns.has(name) ? `FCT_Fleet.${name}` : 'null')
   const through = (column, what) => (hasShipColumn(column) ? otherShip(`FCT_Ship.${column}`, what) : 'null')
+  const counterpartFleet = hasShipColumn('TractorParentShipID') && hasShipColumn('TractorTargetShipID') ? '(case when FCT_Ship.TractorParentShipID > 0 or FCT_Ship.TractorTargetShipID > 0 then (select OTHER.FleetID from FCT_Ship as OTHER where OTHER.GameID = FCT_Ship.GameID and OTHER.RaceID = FCT_Ship.RaceID and OTHER.ShipID = case when FCT_Ship.TractorParentShipID > 0 then FCT_Ship.TractorParentShipID else FCT_Ship.TractorTargetShipID end) end)' : 'null'
+
+  optional.push(`${yardMass} as TowedYardSize`, `${counterpartFleet} as TowFleetID`)
   const mass = through('TractorTargetShipID', 'OTHER_CLASS.Size')
   const towedTarget = through('TractorTargetShipID', 'OTHER.TractorTargetShipID')
   const carrierOfCarrier = through('MothershipID', 'OTHER.MothershipID')
@@ -122,18 +126,20 @@ const linked = (value) => (known(value) ? value > 0 : null)
 
 const hasHolds = (ship) => ship.CargoCapacity > 0 || ship.ColonistCapacity > 0
 
-// What a ship's engines give: its undamaged engine power (the class's engines less its damaged ones) and the share its overhaul leaves, the speed that and its mass make and why it is none. `speed` is the game's maximum for the ship (at least 1 km/s, at most 270,000), null when an input is missing; `thrust` is the power times the overhaul factor; `mass` the ship's size plus the size of a ship it tows. A ship with nothing to push it (`thrust` 0) has `propulsion` false.
+// A ship's thrust is its undamaged engine power times its overhaul factor. Its mass is its size plus the mass of one tow (ship or yard). Missing inputs give no speed; a ship with no thrust has the game's minimum speed but no propulsion.
 export const shipSpeed = (ship) => {
   const power = ship.UndamagedEnginePower
   const overhaul = ship.OverhaulFactor
   const towing = linked(ship.TractorTargetShipID)
+  const yard = linked(ship.TractorTargetShipyardID)
+  const towMass = towing ? ship.TowedSize : yard ? ship.TowedYardSize : 0
 
-  if (!known(power) || !known(overhaul) || !known(ship.Size) || towing === null || (towing && !known(ship.TowedSize))) {
+  if (!known(power) || !known(overhaul) || !known(ship.Size) || towing === null || yard === null || (towing && yard) || !known(towMass)) {
     return { speed: null, thrust: null, mass: null, propulsion: null }
   }
 
   const thrust = power * overhaul
-  const mass = ship.Size + (towing ? ship.TowedSize : 0)
+  const mass = ship.Size + towMass
 
   if (!(thrust > 0) || !(mass > 0)) {
     return { speed: MIN_SPEED, thrust: Math.max(0, thrust), mass, propulsion: false }
@@ -158,7 +164,7 @@ const noPropulsion = (ship) => {
 const ROLE_TEXT = { independent: 'Under its own power', hangared: 'In a hangar', towed: 'Under tow' }
 
 // One ship of the fleet as the profile sees it. `role`: 'independent' (it moves the fleet and burns fuel), 'hangared' (carried by a ship of the fleet) or 'towed' (pulled by a tractor beam); the last two sail with the ship that holds them and burn nothing of their own. `issues` are what stops the fleet being profiled with it, `{ status: 'unsupported' | 'unknown', code, text, ship }`, and `conditions` what is true of it now without changing the plan.
-const participantOf = (ship, fleetId) => {
+const participantOf = (ship, fleetId, members) => {
   const name = nameOf(ship)
   const hangared = linked(ship.MothershipID)
   const towed = linked(ship.TractorParentShipID)
@@ -190,6 +196,42 @@ const participantOf = (ship, fleetId) => {
     }
   }
 
+  if (members) {
+    if (ship.FleetID !== fleetId || !known(fleetId)) {
+      issue('unsupported', 'fleet-member', `${name} does not belong to this fleet`)
+    }
+
+    if (hangared) {
+      const carrier = members.get(ship.MothershipID)
+
+      if (!carrier || carrier.FleetID !== fleetId) {
+        issue('unsupported', 'carrier-missing', `the carrier of ${name} is not among this fleet's ships`)
+      } else if (carrier.MothershipID > 0 || carrier.TractorParentShipID > 0) {
+        issue('unsupported', 'nested-hangar', `the carrier of ${name} is itself carried or under tow`)
+      }
+
+      if (towing || shipyard) {
+        issue('unsupported', 'hangared-tug', `${name} is in a hangar but has a tow target`)
+      }
+    }
+
+    if (towed || towing) {
+      const other = members.get(towed ? ship.TractorParentShipID : ship.TractorTargetShipID)
+
+      if ((other && other.FleetID !== fleetId) || (known(ship.TowFleetID) && ship.TowFleetID !== fleetId)) {
+        issue('unsupported', 'tow-elsewhere', `${name}'s ${towed ? 'tug' : 'tow target'} belongs to another fleet`)
+      } else if (!other) {
+        issue('unsupported', 'tow-member', `${name}'s ${towed ? 'tug' : 'tow target'} is missing from this fleet`)
+      } else if (!known(towed ? other.TractorTargetShipID : other.TractorParentShipID)) {
+        issue('unknown', 'links', `the return tow link for ${name} is not in the save`)
+      } else if ((towed ? other.TractorTargetShipID : other.TractorParentShipID) !== ship.ShipID) {
+        issue('unsupported', 'tow-mismatch', `${name}'s ${towed ? 'tug' : 'tow target'} does not name it in return`)
+      } else if (towing && ship.TowedSize !== other.Size) {
+        issue('unknown', 'tow-mass', `${name}'s tow mass does not match the size of ${nameOf(other)}`)
+      }
+    }
+  }
+
   if (towed && towing) {
     issue('unsupported', 'tow-chain', `${name} is under tow and tows another ship`)
   } else if (towing && linked(ship.TowedTargetShipID)) {
@@ -198,17 +240,21 @@ const participantOf = (ship, fleetId) => {
     issue('unknown', 'links', `whether the ship ${name} tows tows another is not in the save`)
   }
 
-  if (shipyard) {
-    issue('unsupported', 'tows-shipyard', `${name} tows a shipyard, whose mass this planner does not count`)
+  if (shipyard && !members) {
+    issue('unsupported', 'tows-shipyard', `${name} tows a shipyard whose mass rule is not verified for this game version`)
+  } else if (shipyard && (towing || towed)) {
+    issue('unsupported', 'yard-and-tow', `${name} tows a shipyard and also has a ship tow link`)
+  } else if (shipyard && !known(ship.TowedYardSize)) {
+    issue('unknown', 'yard-mass', `no owned shipyard with a known capacity and slipway count names ${name} as its tug at the target ID`)
   }
 
   if (towing && !known(ship.TowedSize)) {
     issue('unknown', 'tow-mass', `the size of the ship ${name} tows is not in the save`)
   }
 
-  if (role === 'independent') {
-    const engine = shipSpeed(ship)
+  const engine = role === 'independent' ? shipSpeed(ship) : null
 
+  if (engine) {
     if (engine.propulsion === false) {
       issue('immobile', 'no-propulsion', `${noPropulsion(ship)} and nothing carries or tows it, so the fleet cannot move`)
     } else if (engine.propulsion === null) {
@@ -231,30 +277,36 @@ const participantOf = (ship, fleetId) => {
   }
 
   const holdsUnknown = !known(ship.CargoCapacity) || !known(ship.ColonistCapacity)
-  const cargoStatus = holdsUnknown ? 'unknown' : !hasHolds(ship) ? 'none' : role === 'independent' ? 'counted' : 'unsupported'
+  const cargoStatus = holdsUnknown ? 'unknown' : !hasHolds(ship) ? 'none' : role === 'independent' || (members && !issues.length) ? 'counted' : 'unsupported'
 
   if (holdsUnknown) {
     issue('unknown', 'holds', `the holds of ${name} are not in the save`)
   }
 
-  if (cargoStatus === 'unsupported') {
+  if (cargoStatus === 'unsupported' && !members) {
     conditions.push({ code: role === 'hangared' ? 'cargo-in-hangar' : 'cargo-in-tow', text: `${name}'s holds are not counted: loading and unloading by a craft ${role === 'hangared' ? 'in a hangar' : 'under tow'} is not validated for this game version` })
   }
 
-  return { ship, name, role, roleText: ROLE_TEXT[role], issues, conditions, cargoStatus, engine: role === 'independent' ? shipSpeed(ship) : null }
+  return { ship, name, role, roleText: ROLE_TEXT[role], issues, conditions, cargoStatus, engine }
 }
 
 const sum = (list, field) => list.reduce((total, item) => total + (known(item[field]) ? item[field] : 0), 0)
 
 // The fleet as it sails together. `ships`: the fleet's ship rows as `loadFleetShips` gives them, `fleet`: { FleetID, FleetName } (read from the first ship's row when absent). `basis` is the speed it sails at: 'maximum' (the recomputed effective maximum: what the fleet could do) or 'saved' (the fleet's set speed, taken at its maximum when the fleet is set to it and otherwise held to it).
-// Returns `status`: 'ok', 'immobile' (no independent ship can move: a ship with no working engines that nothing carries or tows, a saved speed of 0), 'unsupported' (a nested or chained hangar or tow, a shipyard under tow, no independent ship, every hold in a hangar or under tow: `reasons` names each), 'unknown' (an input is not in the save) or 'none' (the fleet has no ships); `reasons` each { status, code, text, ship }; `notes` what stays true without stopping the profile (cargo left out of a carried or towed craft, a ship without fuel); `participants`; the speeds `savedSpeed`, `useMaximumSpeed`, `effectiveMax` (the slowest independent ship's), `limiting` (that ship), `designMax` (the classes' top speeds' slowest, for what damage, overhaul and tow have taken) and `cruise` (the speed sailed at), `cruiseSource` ('maximum', 'maximum-mode', 'saved', 'saved-capped'); `fuelPerHour` (all burning ships at cruise) and `cargo`: { ships (the rows that load), counted: { cargo, colonists }, left: { cargo, colonists, ships } }.
-export const fleetProfile = (ships, fleet = null, { basis = 'maximum' } = {}) => {
+// A verified version counts the accessible holds of carried and towed members and the mass of a linked shipyard. Otherwise only independent holds are counted. The reasons and notes distinguish an invalid fleet from cargo excluded by the version rule.
+export const fleetProfile = (ships, fleet = null, { basis = 'maximum', version = null } = {}) => {
   const [first] = ships
   const FleetID = fleet ? fleet.FleetID : first ? first.FleetID : null
   const FleetName = fleet && fleet.FleetName ? fleet.FleetName : first ? first.FleetName : ''
   const savedSpeed = known(fleet && fleet.Speed) ? fleet.Speed : first && known(first.FleetSpeed) ? first.FleetSpeed : null
   const useMaximumSpeed = fleet && fleet.UseMaximumSpeed !== undefined ? linked(fleet.UseMaximumSpeed) : first ? linked(first.UseMaximumSpeed) : null
-  const participants = ships.map((ship) => participantOf(ship, FleetID))
+  const members = ruleSupports('transport.fleetCargo', version) ? new Map() : null
+
+  if (members) {
+    ships.forEach((ship) => members.set(ship.ShipID, ship))
+  }
+
+  const participants = ships.map((ship) => participantOf(ship, FleetID, members))
   const independent = participants.filter((participant) => participant.role === 'independent')
   const reasons = participants.flatMap((participant) => participant.issues)
   const notes = participants.flatMap((participant) => participant.conditions)
@@ -300,7 +352,7 @@ export const fleetProfile = (ships, fleet = null, { basis = 'maximum' } = {}) =>
 
     return { ...participant, fraction, burn: burnPerHour({ enginePower: participant.ship.UndamagedEnginePower, fuelPerEph: participant.ship.FuelEfficiency, fraction }) }
   })
-  const loaders = independent.filter((participant) => participant.cargoStatus === 'counted').map((participant) => participant.ship)
+  const loaders = participants.filter((participant) => participant.cargoStatus === 'counted').map((participant) => participant.ship)
   const left = participants.filter((participant) => participant.cargoStatus === 'unsupported').map((participant) => participant.ship)
   const cargo = { ships: loaders, counted: { cargo: sum(loaders, 'CargoCapacity'), colonists: sum(loaders, 'ColonistCapacity') }, left: { cargo: sum(left, 'CargoCapacity'), colonists: sum(left, 'ColonistCapacity'), ships: left } }
   const sailing = { ...result, participants: burning, effectiveMax, designMax, limiting, cruise, cruiseSource, fuelPerHour: sum(burning, 'burn'), cargo }
@@ -313,7 +365,7 @@ export const fleetProfile = (ships, fleet = null, { basis = 'maximum' } = {}) =>
 }
 
 // What one round trip of the fleet takes: the shared travel cycle, the stops and the fuel of each burning ship. `profile` as `fleetProfile` gives it, `km` the route one way, `endpoints` { origin, destination } as roundTrip takes them; `colonists: false` times the cargo alone; `version` and `support` as roundTrip. Returns roundTrip's `status` and fields (the fleet's one speed is the travel speed, so `travelSeconds` is shared by every ship) with the profile's own status where it can't run (`unsupported`, `immobile`, `unknown`, `none`), `fuel` [{ ship, burn, perTrip, share }] for the ships that burn, `fuelPerTrip` (all of them), `fuelShare` (the highest, of the tank of `fuelLimiting`), the round trip's `cargo` and `colonists` per trip and `tonsYear`/`colonistsYear` (null unless the trip runs). A trip whose longest-range ship needs more fuel than its tank holds is 'range'.
-export const fleetTrip = (profile, km, endpoints, { colonists = true, version = null, support = null, timing = null, service = null } = {}) => {
+export const fleetTrip = (profile, km, endpoints, { colonists = true, version = null, support = null, timing = null, service = null, freightOrders = null } = {}) => {
   const empty = { problems: [], stops: [], limiting: null, estimate: false, known: [], unknown: [], versionSupported: false, travelSeconds: null, handlingSeconds: null, waitSeconds: null, transitSeconds: null, cycle: null, tripSecondsLow: null, tripSeconds: null, trips: null, fuel: [], fuelPerTrip: null, fuelShare: null, fuelLimiting: null, cargo: 0, colonists: 0, tonsYear: null, colonistsYear: null }
 
   if (profile.status !== 'ok') {
@@ -327,19 +379,20 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
   }
 
   const [head, ...rest] = loaders
-  const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest], km, endpoints, head.ShuttleTechnology, { colonists, version, support, timing, ...(service ? { service } : {}) })
-  const hours = trip.fuelSeconds === null ? null : trip.fuelSeconds / 3600
+  const trip = roundTrip([{ ...head, MaxSpeed: profile.cruise, EnginePower: 0 }, ...rest], km, endpoints, head.ShuttleTechnology, { colonists, version, support, timing, freightOrders, ...(service ? { service } : {}) })
+  const hours = known(trip.tripSeconds) && known(trip.fuelSeconds) ? trip.fuelSeconds / 3600 : null
   const fuel = profile.participants.filter((participant) => participant.role === 'independent').map((participant) => {
-    const perTrip = participant.burn * hours
+    const perTrip = hours === null ? null : participant.burn * hours
     const capacity = participant.ship.FuelCapacity
 
-    return { ship: participant.ship, burn: participant.burn, fraction: participant.fraction, perTrip, share: known(capacity) ? (capacity > 0 ? perTrip / capacity : perTrip > 0 ? Infinity : 0) : null }
+    return { ship: participant.ship, burn: participant.burn, fraction: participant.fraction, perTrip, share: perTrip !== null && known(capacity) ? (capacity > 0 ? perTrip / capacity : perTrip > 0 ? Infinity : 0) : null }
   })
-  const tanks = fuel.filter((entry) => entry.share === null)
+  const tanks = fuel.filter((entry) => !known(entry.ship.FuelCapacity))
   const tightest = fuel.filter((entry) => entry.share !== null).reduce((worst, entry) => (!worst || entry.share > worst.share ? entry : worst), null)
   const ranged = trip.status === 'ok' && tightest && tightest.share > 1 ? 'range' : trip.status
   const status = trip.status === 'ok' && tanks.length ? 'unknown' : ranged
   const runs = status === 'ok' || status === 'range'
+  const cargo = freightOrders ? freightOrders.unload.reduce((total, points) => total + points, 0) : counted.cargo
 
   return {
     ...empty,
@@ -347,12 +400,12 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, version = 
     status,
     problems: status === 'unknown' && tanks.length ? [...trip.problems, ...tanks.map((entry) => ({ where: 'fleet', status: 'unknown', code: 'fuel-capacity', text: `the fuel capacity of ${nameOf(entry.ship)} is not in the save` }))] : trip.problems,
     fuel,
-    fuelPerTrip: tanks.length ? null : fuel.reduce((total, entry) => total + entry.perTrip, 0),
-    fuelShare: tanks.length ? null : tightest ? tightest.share : 0,
+    fuelPerTrip: hours === null || tanks.length ? null : fuel.reduce((total, entry) => total + entry.perTrip, 0),
+    fuelShare: hours === null || tanks.length || !tightest ? null : tightest.share,
     fuelLimiting: tanks.length || !tightest ? null : tightest.ship,
-    cargo: counted.cargo,
+    cargo,
     colonists: colonists ? counted.colonists : 0,
-    tonsYear: runs ? counted.cargo * trip.trips : null,
+    tonsYear: runs ? cargo * trip.trips : null,
     colonistsYear: runs && colonists ? counted.colonists * trip.trips : null,
   }
 }
@@ -383,11 +436,12 @@ export const participantRows = (profile, trip = null) => profile.participants.ma
     key: ship.ShipID,
     ship: participant.name,
     className: ship.ClassName,
+    shipClassId: ship.ShipClassID,
     role: participant.role,
     roleText: participant.roleText,
     speed: participant.engine ? participant.engine.speed : null,
     designSpeed: ship.MaxSpeed,
-    towing: linked(ship.TractorTargetShipID) === true,
+    towing: linked(ship.TractorTargetShipID) === true || linked(ship.TractorTargetShipyardID) === true,
     fraction: participant.fraction === undefined ? null : participant.fraction,
     burn: participant.burn === undefined || participant.role !== 'independent' ? null : participant.burn,
     perTrip: fuel ? fuel.perTrip : null,

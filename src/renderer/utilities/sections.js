@@ -116,6 +116,8 @@ export const SECTION_PAGES = Object.freeze({
   information: page('flex', [
     section('information.fleets-on-run', 'Fleets on this run'),
     section('information.fleets-together', 'Fleets sailing together'),
+    section('information.tug-packages', 'Tug and barge comparison'),
+    section('information.cargo-manifest', 'Cargo manifest'),
     section('information.work-orders', 'Civilian work orders'),
   ]),
   map: page('flex', [], { hostable: false, reason: 'no-sections' }),
@@ -225,7 +227,7 @@ export const SECTION_PAGES = Object.freeze({
     section('empires.save', 'Save'),
   ], { hostable: false, reason: 'app' }),
   settings: page('masonry', [
-    section('settings.display-numbers', 'Number format and Computer-run empires', half('md')),
+    section('settings.display-numbers', 'Formats and computer-run empires', half('md')),
     section('settings.remembered-views', 'Remembered views', half('md')),
     section('settings.display', 'Display'),
     section('settings.preferences-io', 'Export and import preferences'),

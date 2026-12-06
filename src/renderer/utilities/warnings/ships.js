@@ -5,6 +5,7 @@ import { isKnownNumber, roundToDecimal } from '../math'
 import { loadFormulaVersion } from '../capabilities'
 import { compare, fromString, toNumber } from '../decimal'
 import { loadOrbitalCensus } from '../orbital-census'
+import { shortClassLabel } from '../ship-class-label'
 import { QUARTER, TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, anyOf, bandOf, bandWords, categoriesOf, checksOf, classText, colonyText, COLONY_COLUMNS, COLONY_JOINS, countWords, figure, lacking, levelTone, rowsOf, signatureOf, tokenWords, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'ships', title: 'Ships', summary: 'Review ships and ship classes with crew, damage, maintenance, training or design problems.' }
@@ -44,6 +45,14 @@ const pairCell = (ctx, { left, right, join, stack = false, leftName, rightName, 
 
 // Replacement crew needs strictly more than one million surface and orbital residents. Unknown census bounds never become a claim that no destination exists.
 const REPLACEMENT_LIMIT = 3
+const million = fromString('1')
+
+export const replacementPopulation = (population) => {
+  const total = population && population.totalPopulation
+  const eligible = total ? compare(total.lo, million) > 0 ? true : compare(total.hi, million) <= 0 ? false : null : null
+
+  return { Eligible: eligible, TotalPopulation: total ? toNumber(total.lo) : null, CensusMissing: total ? total.missing : ['the colony\'s surface and orbital population'] }
+}
 
 const replacementText = (ctx, ship, colonies) => {
   const eligible = colonies.filter((colony) => colony.Eligible === true)
@@ -124,7 +133,7 @@ export const checks = checksOf([
       const { GameID, RaceID } = ctx
       const short = `FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.ShippingLineID = 0 and ${UNDERMANNED} is not 0`
 
-      const ships = await rowsOf(ctx, `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_ShipClass.ClassName, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, FCT_Ship.CrewMorale, FCT_Ship.GradePoints, FCT_ShipClass.MoraleCheckRequired, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.TroopCapacity, ${UNDERMANNED} as Verdict, (select count(*) from FCT_ClassComponent where FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID) as ClassLines from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where ${short} order by ${crewFractionSql()}, FCT_Fleet.FleetName`)
+      const ships = await rowsOf(ctx, `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, FCT_Ship.CrewMorale, FCT_Ship.GradePoints, FCT_ShipClass.MoraleCheckRequired, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.TroopCapacity, ${UNDERMANNED} as Verdict, (select count(*) from FCT_ClassComponent where FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID) as ClassLines from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where ${short} order by ${crewFractionSql()}, FCT_Fleet.FleetName`)
 
       if (!ships.length) {
         return []
@@ -145,14 +154,7 @@ export const checks = checksOf([
           linesByShip[line.ShipID] = [line]
         }
       }
-      const replacements = colonies.map((colony) => {
-        const population = census.get(colony.PopulationID)
-        const total = population && population.totalPopulation
-        const million = fromString('1')
-        const eligible = total ? compare(total.lo, million) > 0 ? true : compare(total.hi, million) <= 0 ? false : null : null
-
-        return { ...colony, Eligible: eligible, TotalPopulation: total ? toNumber(total.lo) : null, CensusMissing: total ? total.missing : ['the colony\'s surface and orbital population'] }
-      })
+      const replacements = colonies.map((colony) => ({ ...colony, ...replacementPopulation(census.get(colony.PopulationID)) }))
 
       return verdictRows(ctx, ships, {
         missing: (ship) => lacking(ship, { CurrentCrew: CREW_ABOARD, ClassCrew: CLASS_CREW }),
@@ -167,7 +169,7 @@ export const checks = checksOf([
             slowed: effects.length ? { text: effects.map((effect) => effect.text).join(' · '), tone: stopped ? 'error' : 'warning' } : 'No hold or module the crew share scales',
             morale: moraleText(ship),
             replace: replacementText(ctx, ship, replacements),
-          }, { caption: `${ship.FleetName || 'An unnamed fleet'} · ${classText(ship)}`, signature: signatureOf(bandOf(level, [1 - QUARTER])) })
+          }, { caption: `${ship.FleetName || 'An unnamed fleet'} · ${classText(ship)}`, classLabel: { prefix: `${ship.FleetName || 'An unnamed fleet'} · `, id: ship.ShipClassID, name: ship.ClassName }, signature: signatureOf(bandOf(level, [1 - QUARTER])) })
         },
       })
     },
@@ -384,11 +386,11 @@ export const checks = checksOf([
       const { GameID, RaceID } = ctx
       const OBSOLETE = `(${SHIP_LINE} and FCT_ShipClass.Obsolete = 1)`
 
-      const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Ship.ShippingLineID, FCT_Fleet.FleetName, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, ${OBSOLETE} as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID left join FCT_ShipClass on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${OBSOLETE} is not 0 ORDER BY FCT_ShipClass.ClassName ASC`)
+      const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Ship.ShippingLineID, FCT_Fleet.FleetName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, ${OBSOLETE} as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID left join FCT_ShipClass on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${OBSOLETE} is not 0 ORDER BY FCT_ShipClass.ClassName ASC`)
 
       return verdictRows(ctx, ships, {
         missing: (ship) => lacking(ship, { ...LINE_INPUTS, Obsolete: 'the obsolete flag of the ship\'s class' }),
-        build: (ship) => shipRow(ship, { class: ship.ClassName ? `${ship.ClassName} Class` : unknownCell(ctx, ['the name of the ship\'s class']) }),
+        build: (ship) => shipRow(ship, { class: ship.ClassName ? `${ship.ClassName} Class` : unknownCell(ctx, ['the name of the ship\'s class']) }, { classLabel: { cell: 'class', id: ship.ShipClassID, name: ship.ClassName } }),
       })
     },
   },
@@ -504,6 +506,7 @@ export const checks = checksOf([
         missing: (shipClass) => lacking(shipClass, { ClassShippingLineID: 'whether the class belongs to a shipping line', SupplyShip: 'whether the ship class is a supply ship', MaintSupplies: 'the maintenance supplies the ship class carries', MinimumSupplies: 'the minimum supplies of the ship class' }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
+          classLabel: { cell: 'class', id: shipClass.ShipClassID, name: shipClass.ClassName },
           cells: { class: classText(shipClass), problem: 'No minimum supply level set' },
           link: linkTo.logistics('maintenance'),
           signature: signatureOf('no-minimum-supply'),
@@ -553,6 +556,7 @@ export const checks = checksOf([
         missing: (shipClass) => lacking(shipClass, { ClassShippingLineID: 'whether the class belongs to a shipping line', FuelTanker: 'whether the ship class is a tanker', FuelCapacity: 'the fuel capacity of the ship class', MinimumFuel: 'the minimum fuel of the ship class', EnginePower: 'the engine power of the ship class' }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
+          classLabel: { cell: 'class', id: shipClass.ShipClassID, name: shipClass.ClassName },
           cells: { class: classText(shipClass), problem: 'No minimum fuel level set' },
           link: linkTo.logistics('fuel'),
           signature: signatureOf('no-minimum-fuel'),
@@ -582,14 +586,15 @@ export const checks = checksOf([
       const CLASS_EFFICIENCY = 'the crew quarters efficiency of the ship class'
       const RACE_EFFICIENCY = 'the crew quarters efficiency of the race'
 
-      const classes = await rowsOf(ctx, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID, FCT_ShipClass.Crew, FCT_ShipClass.CrewDesignEfficiency as ClassEfficiency, FCT_Race.CrewDesignEfficiency as RaceEfficiency, FCT_ShipClass.Locked, ${OUTDATED} as Verdict, (select count(*) from FCT_Ship where FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.GameID = FCT_ShipClass.GameID) as Ships from FCT_ShipClass inner join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and ${OUTDATED} is not 0 order by FCT_ShipClass.ClassName`)
+      const classes = await rowsOf(ctx, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_HullDescription.HullAbbr, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID, FCT_ShipClass.Crew, FCT_ShipClass.CrewDesignEfficiency as ClassEfficiency, FCT_Race.CrewDesignEfficiency as RaceEfficiency, FCT_ShipClass.Locked, ${OUTDATED} as Verdict, (select count(*) from FCT_Ship where FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.GameID = FCT_ShipClass.GameID) as Ships from FCT_ShipClass inner join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and ${OUTDATED} is not 0 order by FCT_ShipClass.ClassName`)
 
       return verdictRows(ctx, classes, {
         missing: (shipClass) => lacking(shipClass, { Obsolete: 'the obsolete flag of the ship class', ClassShippingLineID: 'whether the class belongs to a shipping line', OtherRaceClassID: 'whether the class is another race\'s', Crew: 'the crew the ship class needs', ClassEfficiency: CLASS_EFFICIENCY, RaceEfficiency: RACE_EFFICIENCY }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
+          classLabel: { cell: 'class', id: shipClass.ShipClassID, name: shipClass.ClassName, hull: { abbreviation: shipClass.HullAbbr } },
           cells: {
-            class: classText(shipClass),
+            class: shortClassLabel(shipClass.ClassName, shipClass.HullAbbr) || classText(shipClass),
             quarters: pairCell(ctx, { left: isKnownNumber(shipClass.ClassEfficiency) ? shipClass.ClassEfficiency * 100 : null, right: isKnownNumber(shipClass.RaceEfficiency) ? shipClass.RaceEfficiency * 100 : null, stack: true, leftUnit: '%', rightUnit: '% possible', leftName: CLASS_EFFICIENCY, rightName: RACE_EFFICIENCY }),
             ships: ctx.count(shipClass.Ships),
           },

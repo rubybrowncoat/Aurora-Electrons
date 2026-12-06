@@ -1,16 +1,11 @@
 // The reads behind the mine bootstrap comparison (utilities/mine-bootstrap.js): the mine types a race can build, the colonies that could build or receive them, the race's freighter and troop classes, the projects that hold a colony's construction capacity, and the ground formations with their commanders. Each read works out which columns the save has and reads a missing one as null (unknown), never as 0.
 
+import { loadConstructionFormations, loadTroopBays } from './ground-formations'
 import { loadJumpPoints } from './jump-graph'
 import { MINERALS } from './minerals'
 import { failureWords, inputWords } from './provenance'
 import { JUMP_DRIVE_COLUMNS } from './transport'
 
-// The commander bonus the production of ground engineers rests on: Production.
-const PRODUCTION_BONUS = 5
-// The commander types that can hold a ground formation (ground and combined commanders).
-const GROUND_COMMANDER_TYPES = '1, 4'
-// FCT_Commander.CommandType of a ground formation.
-const FORMATION_COMMAND = 5
 // DIM_ComponentType: Cargo Shuttle Bay.
 const CARGO_SHUTTLE_BAY = 14
 
@@ -99,51 +94,9 @@ export const loadBootstrapFreight = async (database, { GameID, RaceID }) => {
   const optional = selectedColumns('FCT_ShipClass', shipClass, ['ColonistCapacity', 'Size', 'EnginePower', 'FuelEfficiency', 'FuelCapacity', 'MilitaryEngines'])
   const [freighters] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.CargoCapacity, FCT_ShipClass.MaxSpeed, ${optional}, ${shipClass.has('Crew') ? 'FCT_ShipClass.Crew' : 'null'} as ClassCrew, ${shipClass.has('EnginePower') && shipClass.has('FuelEfficiency') ? 'FCT_ShipClass.EnginePower * FCT_ShipClass.FuelEfficiency' : 'null'} as FuelPerHour, ${bays ? KNOWN_SHUTTLE_STRENGTH : 'null as ShuttleStrength'}, ${drives ? JUMP_DRIVE_COLUMNS : 'null as Drive, null as AnyDrive'}, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and FCT_ShipClass.CargoCapacity > 0 and FCT_ShipClass.MaxSpeed > 1 group by FCT_ShipClass.ShipClassID order by Ships desc`)
 
-  if (!shipClass.has('TroopCapacity')) {
-    return { freighters, troops: null, gaps: [] }
-  }
+  const troops = await loadTroopBays(database, { GameID, RaceID }, [shipClass, ship])
 
-  const [classes] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.TroopCapacity, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and FCT_ShipClass.TroopCapacity > 0 group by FCT_ShipClass.ShipClassID order by FCT_ShipClass.TroopCapacity desc`)
-
-  return { freighters, troops: { lift: classes.reduce((total, item) => total + item.TroopCapacity * item.Ships, 0), ships: classes.reduce((total, item) => total + item.Ships, 0), classes }, gaps: [] }
-}
-
-// The race's ground formations with what the engineers' construction rests on: { gaps, formations }. `gaps` names the tables and columns the save lacks (then `formations` is empty); a formation is { FormationID, Name, PopulationID, ShipID, ParentFormationID, ownSize, hq, rating, commander }: `ownSize` the whole tonnage of its own elements as it is saved, fractions kept (a troop bay holds a formation by it; the headquarters load takes each formation's tonnage whole, which the command rule does), `hq` the largest headquarters capacity among them, `rating` units x construction rating summed (null while a class has none), and `commander` null with no ground commander, otherwise { bonus } with the Production bonus (1 when the commander has none, null when the bonus lookup is `blocked` or its value is null).
-export const loadGroundFormations = async (database, { GameID, RaceID, blocked = new Set() }) => {
-  const [formation, element, groundClass, commander, bonus] = await Promise.all(['FCT_GroundUnitFormation', 'FCT_GroundUnitFormationElement', 'FCT_GroundUnitClass', 'FCT_Commander', 'FCT_CommanderBonuses'].map((table) => columnsOf(database, table)))
-  const missing = [...gaps('FCT_GroundUnitFormation', formation, ['FormationID', 'PopulationID', 'ShipID', 'ParentFormationID']), ...gaps('FCT_GroundUnitFormationElement', element, ['FormationID', 'ClassID', 'Units']), ...gaps('FCT_GroundUnitClass', groundClass, ['GroundUnitClassID', 'Size', 'ConstructionRating', 'HQCapacity']), ...gaps('FCT_Commander', commander, ['CommanderID', 'CommanderType', 'CommandType', 'CommandID']), ...gaps('FCT_CommanderBonuses', bonus, ['CommanderID', 'BonusID', 'BonusValue'])]
-
-  if (missing.length) {
-    return { gaps: missing, formations: [] }
-  }
-
-  const [[formations], [elements], [commanders]] = await Promise.all([
-    database.query(`select FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitFormation.ShipID, FCT_GroundUnitFormation.ParentFormationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID}`),
-    database.query(`select FCT_GroundUnitFormationElement.FormationID, FCT_GroundUnitFormationElement.Units, FCT_GroundUnitClass.Size, FCT_GroundUnitClass.ConstructionRating, FCT_GroundUnitClass.HQCapacity from FCT_GroundUnitFormationElement inner join FCT_GroundUnitFormation on FCT_GroundUnitFormation.FormationID = FCT_GroundUnitFormationElement.FormationID left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID}`),
-    database.query(`select FCT_Commander.CommandID as FormationID, count(FCT_CommanderBonuses.BonusID) as Rows, max(FCT_CommanderBonuses.BonusValue) as BonusValue, count(FCT_CommanderBonuses.BonusValue) as Known from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${PRODUCTION_BONUS} where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType = ${FORMATION_COMMAND} and FCT_Commander.CommanderType in (${GROUND_COMMANDER_TYPES}) and FCT_Commander.CommandID <> 0 group by FCT_Commander.CommanderID`),
-  ])
-  const byFormation = {}
-
-  elements.forEach((row) => (byFormation[row.FormationID] = byFormation[row.FormationID] || []).push(row))
-
-  const commanderOf = {}
-
-  commanders.forEach((row) => {
-    commanderOf[row.FormationID] = { bonus: blocked.has(PRODUCTION_BONUS) ? null : row.Rows === 0 ? 1 : row.Known === 0 ? null : row.BonusValue }
-  })
-
-  const sum = (rows, read) => (rows.some((row) => read(row) === null || read(row) === undefined || row.Units === null || row.Units === undefined) ? null : rows.reduce((total, row) => total + row.Units * read(row), 0))
-
-  return {
-    gaps: [],
-    formations: formations.map((row) => {
-      const own = byFormation[row.FormationID] || []
-      const size = sum(own, (element) => element.Size)
-      const hq = own.some((item) => item.HQCapacity === null || item.HQCapacity === undefined) ? null : own.reduce((best, item) => Math.max(best, item.HQCapacity), 0)
-
-      return { FormationID: row.FormationID, Name: row.Name, PopulationID: row.PopulationID, ShipID: row.ShipID, ParentFormationID: row.ParentFormationID, ownSize: size, hq, rating: sum(own, (element) => element.ConstructionRating), commander: commanderOf[row.FormationID] || null }
-    }),
-  }
+  return { freighters, troops, gaps: [] }
 }
 
 // The race's cargo shuttle technology, which speeds every load and unload. Null when the race row has none or the save lacks the column: the loading strength is then unknown, not 1.
@@ -181,7 +134,7 @@ export const loadBootstrapSources = async (database, { GameID, RaceID, blocked =
     attempt('colonies', () => loadBootstrapColonies(database, { GameID, RaceID }), []),
     attempt('projects', () => loadBootstrapProjects(database, { GameID, RaceID }), []),
     attempt('freight', () => loadBootstrapFreight(database, { GameID, RaceID }), { freighters: [], troops: null, gaps: [] }),
-    attempt('ground', () => loadGroundFormations(database, { GameID, RaceID, blocked }), { gaps: [SOURCE_NAMES.ground], formations: [] }),
+    attempt('ground', () => loadConstructionFormations(database, { GameID, RaceID, blocked }), { gaps: [SOURCE_NAMES.ground], formations: [] }),
     attempt('jumps', () => loadJumpPoints(database, { GameID, RaceID }), []),
     attempt('handling', () => loadShuttleTechnology(database, { RaceID }), null),
   ])

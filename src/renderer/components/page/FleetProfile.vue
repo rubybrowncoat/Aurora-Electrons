@@ -25,7 +25,7 @@
         <tr v-for="row in participants" :key="row.key" :data-participant="row.key" :data-role="row.role" :data-limiting="row.limiting ? 'true' : 'false'">
           <td class="caption">
             <div>{{ row.ship }}<help-tooltip v-if="row.limiting" prose="Sets the speed of the fleet" dedicated><template #activator="{ on, attrs }"><v-icon x-small class="ml-1" data-limiting-ship v-bind="attrs" v-on="on">mdi-speedometer-slow</v-icon></template></help-tooltip></div>
-            <div class="text--secondary">{{ row.className }}</div>
+            <div class="text--secondary">{{ shipClassLabel(row.className, row.shipClassId) }}</div>
           </td>
           <td class="caption">{{ row.roleText }}</td>
           <td class="caption text-right text-no-wrap" data-own-maximum>{{ row.speed === null ? '—' : `${count(row.speed)} km/s` }}<provenance-mark v-if="row.speed !== null" rule="transport.fleetSpeed" /></td>
@@ -48,6 +48,7 @@
 </template>
 
 <script>
+import classLabels from '../../mixins/ship-class-label'
 import countFormat from '../../mixins/count-format'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import HandlingBreakdown from './HandlingBreakdown.vue'
@@ -71,7 +72,7 @@ const HOLD_TEXT = {
 export default {
   name: 'FleetProfile',
   components: { HandlingBreakdown, HelpTooltip, ProvenanceMark },
-  mixins: [countFormat],
+  mixins: [classLabels, countFormat],
   props: {
     participants: { type: Array, required: true },
     speeds: { type: Object, required: true },

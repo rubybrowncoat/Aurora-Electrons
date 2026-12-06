@@ -27,10 +27,10 @@
               </div>
               <div class="tool tool--class-speed">
                 <div class="tool__label caption text--secondary">Speed of a class in service</div>
-                <v-autocomplete ref="classPick" :items="classOptions" item-text="ClassName" item-value="ShipClassID" placeholder="Use a ship class's speed" prepend-inner-icon="mdi-rocket-launch-outline" aria-label="Use a ship class's speed" :disabled="!classOptions.length" dense outlined hide-details data-speed-class @change="useClassSpeed">
+                <v-autocomplete ref="classPick" :items="classOptions" :item-text="speedClassLabel" item-value="ShipClassID" placeholder="Use a ship class's speed" prepend-inner-icon="mdi-rocket-launch-outline" aria-label="Use a ship class's speed" :disabled="!classOptions.length" dense outlined hide-details data-speed-class @change="useClassSpeed">
                   <template #item="{ item }">
                     <v-list-item-content>
-                      <v-list-item-title>{{ item.ClassName }}</v-list-item-title>
+                      <v-list-item-title>{{ speedClassLabel(item) }}</v-list-item-title>
                       <v-list-item-subtitle>{{ count(item.MaxSpeed) }} km/s · {{ item.Ships }} {{ item.Ships === 1 ? 'ship' : 'ships' }}{{ item.JumpRating ? '' : ' · no jump drive' }}</v-list-item-subtitle>
                     </v-list-item-content>
                   </template>
@@ -167,6 +167,7 @@
 <script>
 import groupBy from 'lodash/groupBy'
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
@@ -197,7 +198,7 @@ import { ROUTES_TOPICS } from '../utilities/guide/routes'
 import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeResults, searchRoutes } from '../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeText } from '../utilities/math'
-import { countLargePlaces, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
+import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
 import { colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, PLACE_GROUPS, searchable, systemPlaces } from '../utilities/places'
 import { describeResultRuns, describeRuleRuns, failureWords, valueOrNull } from '../utilities/provenance'
 import { fleetProfile, loadFleetShips } from '../utilities/fleet-profile'
@@ -275,6 +276,7 @@ export default {
   name: 'RoutesPage',
   components: { FuelReserveReader, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RouteFuel, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     guideTopics,
@@ -372,7 +374,7 @@ export default {
           ...lagrangePlaces(this.lagrangePoints, name, (point) => this.lagrangeName(point)),
           ...fleetPlaces(this.fleets, name, this.count),
         ], name),
-        ...this.smallPlaces,
+        ...this.smallPlaces.map((place) => displaySmallPlace(place, this)),
       ])
     },
 
@@ -463,7 +465,7 @@ export default {
         return null
       }
 
-      return fleetTimingOf(fleetProfile(ships, fleet, { basis: 'maximum' }).participants, this.systemDust)
+      return fleetTimingOf(fleetProfile(ships, fleet, { basis: 'maximum', version: this.formulaVersion }).participants, this.systemDust)
     },
 
     // The timing of the plan: the speed, the nebula caps at the fleet's thinnest armour and the shock the crew draws; null with no speed. The shock is null (not known) with no fleet taken as the first stop.
@@ -558,7 +560,7 @@ export default {
       const sites = this.fuelSitesRead
       const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, fleet.FleetID))
 
-      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum' }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
+      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum', version: this.formulaVersion }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, version: this.formulaVersion, cycle: this.cycle })
     },
 
     // Where the route's fleet runs dry, the fuel sites on that leg (`fuelSiteCandidates`), with the kilometres to each over the route's options from where the leg starts, and the place in the stops an Insert takes: before the end of the dry leg. Null for a run that does not run dry.
@@ -1104,6 +1106,10 @@ export default {
     this.readStops()
   },
   methods: {
+    speedClassLabel(item) {
+      return this.shipClassLabel(item.ClassName, item.ShipClassID)
+    },
+
     // The speed of a class picked from the list is taken as the speed and the picker starts over, empty.
     useClassSpeed(id) {
       const shipClass = this.classOptions.find((candidate) => candidate.ShipClassID === id)

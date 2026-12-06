@@ -12,9 +12,12 @@
 
 import { classTraits, organise, settingsOf } from './ground-organisation'
 import { HOLDER_COLUMNS, holderIndex, holderSql, postCounts, postOf, postProblems, strayHolders } from './post-holders'
+import { fieldWords } from './provenance'
 
 // The post type of a commander who serves in a ground formation (FCT_Commander.CommandType).
 const GROUND_POST = 5
+const PRODUCTION_BONUS = 5
+const GROUND_COMMANDER_TYPES = '1, 4'
 
 // The columns each table must have for the model to be read from a save; a save that lacks one is unsupported and the loader says which. The template's Obsolete column, the class's STOWeapon and the component type's STO are not required (an earlier save may lack them) and read as unknown.
 export const GROUND_FORMATION_COLUMNS = {
@@ -53,6 +56,7 @@ const requireIds = ({ GameID, RaceID }) => {
 }
 
 const OWN = (g, r) => `select FCT_GroundUnitFormation.FormationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r}`
+const formationRowsSql = (g, r, extra = '') => `select FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitFormation.ShipID, FCT_GroundUnitFormation.ParentFormationID ${extra} from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r} order by FCT_GroundUnitFormation.FormationID`
 const OWN_TEMPLATES = (g, r) => `select FCT_GroundUnitFormation.OriginalTemplateID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r} union select FCT_GroundUnitFormation.ReplacementTemplateID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r}`
 const OWN_SHIPS = (g, r) => `select FCT_GroundUnitFormation.ShipID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r} and FCT_GroundUnitFormation.ShipID > 0`
 const CARRIERS = (g, r) => `select FCT_Ship.ShipID from FCT_Ship where FCT_Ship.ShipID in (${OWN_SHIPS(g, r)}) union select FCT_Ship.MothershipID from FCT_Ship where FCT_Ship.ShipID in (${OWN_SHIPS(g, r)}) and FCT_Ship.MothershipID > 0`
@@ -65,7 +69,7 @@ export const groundFormationSql = ({ GameID, RaceID, obsolete = true, stoWeapon 
   const r = RaceID
 
   return {
-    formations: `select FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name, FCT_GroundUnitFormation.Abbreviation, FCT_GroundUnitFormation.RaceID, FCT_GroundUnitFormation.GameID, FCT_GroundUnitFormation.OriginalTemplateID, FCT_GroundUnitFormation.ReplacementTemplateID, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitFormation.ShipID, FCT_GroundUnitFormation.ParentFormationID, ${organisation ? 'FCT_GroundUnitFormation.RequiredRank' : 'null as RequiredRank'}, ${organisation ? 'FCT_GroundUnitFormation.FormationSymbol' : 'null as FormationSymbol'} from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r} order by FCT_GroundUnitFormation.FormationID`,
+    formations: formationRowsSql(g, r, `, FCT_GroundUnitFormation.Abbreviation, FCT_GroundUnitFormation.RaceID, FCT_GroundUnitFormation.GameID, FCT_GroundUnitFormation.OriginalTemplateID, FCT_GroundUnitFormation.ReplacementTemplateID, ${organisation ? 'FCT_GroundUnitFormation.RequiredRank' : 'null as RequiredRank'}, ${organisation ? 'FCT_GroundUnitFormation.FormationSymbol' : 'null as FormationSymbol'}`),
     outsideParents: `select FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.RaceID, FCT_GroundUnitFormation.GameID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.FormationID in (select FCT_GroundUnitFormation.ParentFormationID from FCT_GroundUnitFormation where FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r} and FCT_GroundUnitFormation.ParentFormationID > 0) and not (FCT_GroundUnitFormation.GameID = ${g} and FCT_GroundUnitFormation.RaceID = ${r})`,
     elements: `select FCT_GroundUnitFormationElement.rowid as RowID, FCT_GroundUnitFormationElement.ElementID, FCT_GroundUnitFormationElement.FormationID, FCT_GroundUnitFormationElement.ClassID, FCT_GroundUnitFormationElement.SpeciesID, FCT_GroundUnitFormationElement.Units from FCT_GroundUnitFormationElement where FCT_GroundUnitFormationElement.FormationID in (${OWN(g, r)}) order by FCT_GroundUnitFormationElement.FormationID, FCT_GroundUnitFormationElement.ElementID, FCT_GroundUnitFormationElement.rowid`,
     classes: `select FCT_GroundUnitClass.GroundUnitClassID, FCT_GroundUnitClass.ClassName, FCT_GroundUnitClass.Size, FCT_GroundUnitClass.ComponentA, FCT_GroundUnitClass.ComponentB, FCT_GroundUnitClass.ComponentC, FCT_GroundUnitClass.ComponentD, ${stoWeapon ? 'FCT_GroundUnitClass.STOWeapon' : 'null as STOWeapon'}, ${organisation ? 'FCT_GroundUnitClass.BaseType' : 'null as BaseType'}, ${organisation ? 'FCT_GroundUnitClass.HQCapacity' : 'null as HQCapacity'} from FCT_GroundUnitClass where FCT_GroundUnitClass.GroundUnitClassID in (select FCT_GroundUnitFormationElement.ClassID from FCT_GroundUnitFormationElement where FCT_GroundUnitFormationElement.FormationID in (${OWN(g, r)})) or FCT_GroundUnitClass.GroundUnitClassID in (select FCT_GroundUnitFormationElementTemplates.ClassID from FCT_GroundUnitFormationElementTemplates where FCT_GroundUnitFormationElementTemplates.GameID = ${g} and FCT_GroundUnitFormationElementTemplates.FormationTemplateID in (${OWN_TEMPLATES(g, r)}))`,
@@ -165,6 +169,8 @@ const element = (row, classes, figures) => {
   return { id: isId(row.ElementID) ? row.ElementID : null, rowId: row.RowID ?? null, classId: row.ClassID, className: cls ? cls.ClassName ?? null : null, speciesId: row.SpeciesID ?? null, units: isCount(row.Units) ? row.Units : null, size: known ? known.size : null, sto: known ? known.sto : null }
 }
 
+const contributionOf = (units, per) => (units == null || per == null ? null : units * per)
+
 // A figure from the elements: the sum of units times the per-unit figure `pick` ('size', 'geo' or 'xeno'). `from` lists the elements that add to it (for the ratings, those with equipment of that kind) and `unknown` each element that leaves it unknown, with the reason; then `value` is null.
 const figure = (elements, classes, figures, pick) => {
   const from = []
@@ -182,10 +188,12 @@ const figure = (elements, classes, figures, pick) => {
     } else if (per === null) {
       unknown.push({ elementId: item.id, classId: item.classId, reason: pick === 'size' ? 'the size of the class is not stored' : 'a component slot of the class is not stored, or its component is not in the catalogue or has no stored rating' })
     } else {
-      value += item.units * per
+      const contribution = contributionOf(item.units, per)
+
+      value += contribution
 
       if (pick === 'size' || per > 0) {
-        from.push({ elementId: item.id, classId: item.classId, className: item.className, units: item.units, perUnit: per, contribution: item.units * per })
+        from.push({ elementId: item.id, classId: item.classId, className: item.className, units: item.units, perUnit: per, contribution })
       }
     }
   })
@@ -685,6 +693,77 @@ export const missingColumns = async (database, wanted = GROUND_FORMATION_COLUMNS
   }
 
   return missing
+}
+
+// Construction uses actual elements and ground or combined commanders, not templates or specialist equipment. An empty formation contributes zero to construction; the hierarchy separately flags its missing elements.
+export const loadConstructionFormations = async (database, { GameID, RaceID, blocked = new Set() }) => {
+  requireIds({ GameID, RaceID })
+
+  const missing = await missingColumns(database, {
+    FCT_GroundUnitFormation: ['FormationID', 'PopulationID', 'ShipID', 'ParentFormationID'],
+    FCT_GroundUnitFormationElement: ['FormationID', 'ClassID', 'Units'],
+    FCT_GroundUnitClass: ['GroundUnitClassID', 'Size', 'ConstructionRating', 'HQCapacity'],
+    FCT_Commander: ['CommanderID', 'CommanderType', 'CommandType', 'CommandID'],
+    FCT_CommanderBonuses: ['CommanderID', 'BonusID', 'BonusValue'],
+  })
+
+  if (missing.length) {
+    return { gaps: missing.map(fieldWords), formations: [] }
+  }
+
+  const [[formations], [elements], [commanders]] = await Promise.all([
+    database.query(formationRowsSql(GameID, RaceID)),
+    database.query(`select FCT_GroundUnitFormationElement.FormationID, FCT_GroundUnitFormationElement.Units, FCT_GroundUnitClass.Size, FCT_GroundUnitClass.ConstructionRating, FCT_GroundUnitClass.HQCapacity from FCT_GroundUnitFormationElement left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID where FCT_GroundUnitFormationElement.FormationID in (${OWN(GameID, RaceID)})`),
+    database.query(`select FCT_Commander.CommandID as FormationID, count(FCT_CommanderBonuses.BonusID) as Rows, max(FCT_CommanderBonuses.BonusValue) as BonusValue, count(FCT_CommanderBonuses.BonusValue) as Known from FCT_Commander left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${PRODUCTION_BONUS} where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and FCT_Commander.CommandType = ${GROUND_POST} and FCT_Commander.CommanderType in (${GROUND_COMMANDER_TYPES}) and FCT_Commander.CommandID <> 0 group by FCT_Commander.CommanderID`),
+  ])
+  const byId = new Map()
+
+  for (const formation of formations) {
+    Object.assign(formation, { ownSize: 0, hq: 0, rating: 0, commander: null })
+    byId.set(formation.FormationID, formation)
+  }
+
+  for (const row of elements) {
+    const formation = byId.get(row.FormationID)
+    const mass = contributionOf(row.Units, row.Size)
+    const rating = contributionOf(row.Units, row.ConstructionRating)
+
+    formation.ownSize = mass === null || formation.ownSize === null ? null : formation.ownSize + mass
+    formation.rating = rating === null || formation.rating === null ? null : formation.rating + rating
+    formation.hq = row.HQCapacity == null || formation.hq === null ? null : Math.max(formation.hq, row.HQCapacity)
+  }
+
+  for (const row of commanders) {
+    const formation = byId.get(row.FormationID)
+
+    if (formation) {
+      formation.commander = { bonus: blocked.has(PRODUCTION_BONUS) ? null : row.Rows === 0 ? 1 : row.Known === 0 ? null : row.BonusValue }
+    }
+  }
+
+  return { gaps: [], formations }
+}
+
+// The race's troop capacity is the sum of its ships' individual bays. A save without the columns to identify those ships and their capacity cannot say it has none.
+export const loadTroopBays = async (database, { GameID, RaceID }, columns) => {
+  requireIds({ GameID, RaceID })
+
+  const [shipClass, ship] = columns || await Promise.all(['FCT_ShipClass', 'FCT_Ship'].map((table) => columnsOf(database, table)))
+
+  if (!['ShipClassID', 'ClassName', 'GameID', 'RaceID', 'TroopCapacity'].every((name) => shipClass.has(name)) || !['ShipClassID', 'ShipID', 'ShippingLineID'].every((name) => ship.has(name))) {
+    return null
+  }
+
+  const [classes] = await database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.TroopCapacity, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and FCT_ShipClass.TroopCapacity > 0 group by FCT_ShipClass.ShipClassID order by FCT_ShipClass.TroopCapacity desc`)
+  let lift = 0
+  let ships = 0
+
+  for (const item of classes) {
+    lift += item.TroopCapacity * item.Ships
+    ships += item.Ships
+  }
+
+  return { lift, ships, classes }
 }
 
 // The rows of the formations of a game and a race, with SELECT statements only: { rows } or, for a save that lacks a table or column of GROUND_FORMATION_COLUMNS, { missing }. The template's Obsolete column is read when the save has it and is null otherwise. `rows.organisation` is { read, gaps }: whether the save has every column of GROUND_ORGANISATION_COLUMNS and, when it has not, which it lacks.

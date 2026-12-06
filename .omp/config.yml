@@ -37,3 +37,16 @@ bash:
       approval: deny
     - match: "*del /S*"
       approval: deny
+    # The full check run with planted faults runs only on the owner's request (docs/TESTING.md § 8, AE-HEALTH-07). These ask first for its usual shapes: `bun run check`, and check-all.js with no argument or with a budget flag (--jobs, --scripts, --limit-min) first. Prompt rules also match a segment of a compound command and allow rules do not, so a tier run must put --quick, --browser, --only or --list first (`bun scripts/check-all.js --quick --jobs=2`). A full run written another way is not caught; AGENTS.md is the rule, this is a speed bump.
+    - match: "*bun run check"
+      approval: prompt
+    - match: "*bun run check -- --jobs=*"
+      approval: prompt
+    - match: "*bun scripts/check-all.js"
+      approval: prompt
+    - match: "*bun scripts/check-all.js --jobs=*"
+      approval: prompt
+    - match: "*bun scripts/check-all.js --scripts=*"
+      approval: prompt
+    - match: "*bun scripts/check-all.js --limit-min=*"
+      approval: prompt

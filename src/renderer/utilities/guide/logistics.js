@@ -132,6 +132,23 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     terms: ['maintenance-supply', 'maintenance-capacity', 'maintenance-life', 'deployment-time', 'runway', 'estimated-output'],
   },
   {
+    id: 'logistics.forward-repair',
+    title: 'Forward repair sites',
+    subtitle: 'Compare individual yards for a damaged ship.',
+    cards: [
+      {
+        title: 'Admission and repair work',
+        body: 'Open a row in [[ui:Maintenance locations]] and select a [[ui:Damaged ship]]. Ships in the open maintenance group are listed first. Each yard has its own displacement limit; maintenance capacity does not repair damage.',
+        detail: 'A ship at the displacement limit fits. Admission requires a free slipway and a damaged ship with no yard task. Paused tasks still occupy slipways. Repairs require a surface or orbital population. A mobile yard is at its fleet’s position, which can differ from its assigned colony’s position. The finder counts the ship as at the colony only if both are in the same system and less than one coordinate unit apart on each axis.',
+      },
+      {
+        title: 'Routes and mineral stocks',
+        body: '[[ui:Route from ship]] follows charted links from the saved fleet position. It considers jump drives, gates, civilian restrictions and the fleet’s danger and alien-system settings. It does not establish propulsion, fuel range or travel time.',
+        detail: 'Open [[ui:Repair minerals]] to compare the cost of the full repair with the assigned colony’s stock. Active construction, repairs and refits draw from that stock; scrap and paused tasks do not. A colony may lack enough minerals to finish a repair without work having stopped. The finder does not predict when repairs will start or finish.',
+      },
+    ],
+  },
+  {
     id: 'logistics.msp-supply',
     title: 'Maintenance supplies with incoming minerals',
     subtitle: 'Compare colony maintenance production when mined minerals, packets, and planned hauls arrive.',
@@ -212,7 +229,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       },
       {
         title: 'Station checks, following, and checklists',
-        body: 'Check whether each fleet is at its station and at its supply base, and expand a row to compare the note with where the fleet is now, its saved move orders and the steps to set in the game.',
+        body: 'Expand a fleet to compare its station note with its position and saved move queue. In [[ui:Saved order policy]], read the conditional rules in priority order, then check the separate standing list. The checklist describes steps to take in the game.',
         detail: 'A note gives no order in the game. It applies only once the save or the player confirms that the fleet, the station and the base are the ones it named, so a reused ID never picks up a note unasked. A fleet in orbit of its station body stays on station as the body moves. A fleet that only sits at the station\'s coordinates, within the game\'s tolerance, counts as on station too but does not move with the body.',
         anchor: 'logistics.fleet-stations.table',
       },

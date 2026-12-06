@@ -118,6 +118,7 @@
 </template>
 
 <script>
+import classLabels from '../../mixins/ship-class-label'
 import countFormat from '../../mixins/count-format'
 import { COVERAGE_FORMULA, OVERHAUL_STATE, POOL_WORDS, SETTLED_POINTS, serviceOrder, shipFigures, simulatePool } from '../../utilities/maintenance-pools'
 import { linkTo, place as placeKey } from '../../utilities/deep-links'
@@ -132,7 +133,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 export default {
   name: 'MaintenancePool',
   components: { MaintenanceClock, PageLink, ProvenanceMark },
-  mixins: [countFormat],
+  mixins: [classLabels, countFormat],
   props: {
     location: { type: Object, required: true },
     // The length of the period in days (the draw is worked out in daily steps) and its words.
@@ -230,7 +231,7 @@ export default {
           order: index + 1,
           name: ship.ShipName,
           fleet: ship.FleetName,
-          className: ship.ClassName,
+          className: this.shipClassLabel(ship.ClassName, ship.ShipClassID),
           state: isNumber(ship.MaintenanceState) ? POOL_WORDS.states[state] : UNKNOWN_TEXT,
           priority: isNumber(ship.MaintPriority) ? ship.MaintPriority : null,
           tons: isNumber(ship.Size) ? ship.Size * 50 : null,

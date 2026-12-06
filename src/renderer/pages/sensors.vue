@@ -625,6 +625,7 @@ import StatTiles from '../components/page/StatTiles.vue'
 import SensorTechLevels from '../components/sensors/SensorTechLevels.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
+import classLabels from '../mixins/ship-class-label'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
@@ -728,6 +729,7 @@ export default {
   name: 'SensorsPage',
   components: { ActiveSizingPanel, ChartCanvas, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     guideTopics,
@@ -846,7 +848,11 @@ export default {
     },
 
     classes() {
-      return this.classRead || NO_SIGNATURE_CLASSES
+      return this.classRead ? this.classRead.map((cls) => {
+        const name = this.shipClassLabel(cls.name, cls.id)
+
+        return name === cls.name ? cls : { ...cls, name }
+      }) : NO_SIGNATURE_CLASSES
     },
 
     classItems() {

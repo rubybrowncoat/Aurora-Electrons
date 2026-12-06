@@ -140,11 +140,11 @@ order by FCT_Waypoint.Number`)).map((row) => {
 })
 
 // The game lists every wreck of a system, whoever's it was: the race's own by hull and class, another's by the class name its intelligence holds.
-const loadWrecks = async (database, context, count) => (await rows(database, `select FCT_Wrecks.WreckID, FCT_Wrecks.SystemID, FCT_Wrecks.Xcor, FCT_Wrecks.Ycor, FCT_Wrecks.OrbitLagrangeID, FCT_Wrecks.RaceID as WreckRaceID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_HullDescription.HullAbbr, FCT_AlienClass.ClassName as AlienClassName, FCT_RaceSysSurvey.Name as SystemName
+const loadWrecks = async (database, context, count) => (await rows(database, `select FCT_Wrecks.WreckID, FCT_Wrecks.SystemID, FCT_Wrecks.Xcor, FCT_Wrecks.Ycor, FCT_Wrecks.OrbitLagrangeID, FCT_Wrecks.RaceID as WreckRaceID, case when FCT_Wrecks.RaceID = ${context.RaceID} then FCT_ShipClass.ShipClassID end as OwnClassID, case when FCT_Wrecks.RaceID = ${context.RaceID} then FCT_ShipClass.ClassName end as ClassName, FCT_ShipClass.Size, FCT_HullDescription.HullAbbr, FCT_AlienClass.AlienClassID, FCT_AlienClass.ClassName as AlienClassName, FCT_RaceSysSurvey.Name as SystemName
 from FCT_Wrecks
 ${known('FCT_Wrecks', context)}
-left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Wrecks.ClassID
-left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID
+left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Wrecks.ClassID and FCT_ShipClass.GameID = FCT_Wrecks.GameID
+left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID and FCT_Wrecks.RaceID = ${context.RaceID}
 left join FCT_AlienClass on FCT_AlienClass.ActualClassID = FCT_Wrecks.ClassID and FCT_AlienClass.ViewRaceID = ${context.RaceID} and FCT_AlienClass.GameID = FCT_Wrecks.GameID
 where FCT_Wrecks.GameID = ${context.GameID}
 group by FCT_Wrecks.WreckID
@@ -157,6 +157,7 @@ order by FCT_ShipClass.Size desc`)).map((row) => {
     kind: 'wreck',
     group: 'wreck',
     name,
+    classRef: own ? { name: row.ClassName, ownId: row.OwnClassID, abbreviation: row.HullAbbr } : { name: row.AlienClassName, alienId: row.AlienClassID },
     subtitle: `${Number.isFinite(row.Size) ? `${count(row.Size * 50)} t wreck` : 'Wreck of unknown size'} ${standing(row)}`,
     icon: groupIcon('wreck'),
     SystemID: row.SystemID,
@@ -178,7 +179,7 @@ const survivorsOf = (row) => {
 }
 
 // The game lists every life pod of a system, whoever's it was: the race's own by ship name and survivors, another's by the class name its intelligence holds and the pod's id. The name and the crew of a foreign pod are never read.
-const loadLifepods = async (database, context) => (await rows(database, `select FCT_Lifepods.LifepodID, FCT_Lifepods.SystemID, FCT_Lifepods.Xcor, FCT_Lifepods.Ycor, FCT_Lifepods.OrbitLagrangeID, (FCT_Lifepods.RaceID = ${context.RaceID}) as Own, case when FCT_Lifepods.RaceID = ${context.RaceID} then FCT_Lifepods.ShipName end as OwnShipName, case when FCT_Lifepods.RaceID = ${context.RaceID} then FCT_Lifepods.Crew end as OwnCrew, case when FCT_Lifepods.RaceID = ${context.RaceID} then (select count(*) from FCT_Commander where FCT_Commander.GameID = FCT_Lifepods.GameID and FCT_Commander.RaceID = FCT_Lifepods.RaceID and FCT_Commander.LifepodID = FCT_Lifepods.LifepodID and FCT_Commander.RetireStatus = 0) end as OwnOfficers, FCT_AlienClass.ClassName as AlienClassName, FCT_RaceSysSurvey.Name as SystemName
+const loadLifepods = async (database, context) => (await rows(database, `select FCT_Lifepods.LifepodID, FCT_Lifepods.SystemID, FCT_Lifepods.Xcor, FCT_Lifepods.Ycor, FCT_Lifepods.OrbitLagrangeID, (FCT_Lifepods.RaceID = ${context.RaceID}) as Own, case when FCT_Lifepods.RaceID = ${context.RaceID} then FCT_Lifepods.ShipName end as OwnShipName, case when FCT_Lifepods.RaceID = ${context.RaceID} then FCT_Lifepods.Crew end as OwnCrew, case when FCT_Lifepods.RaceID = ${context.RaceID} then (select count(*) from FCT_Commander where FCT_Commander.GameID = FCT_Lifepods.GameID and FCT_Commander.RaceID = FCT_Lifepods.RaceID and FCT_Commander.LifepodID = FCT_Lifepods.LifepodID and FCT_Commander.RetireStatus = 0) end as OwnOfficers, FCT_AlienClass.AlienClassID, FCT_AlienClass.ClassName as AlienClassName, FCT_RaceSysSurvey.Name as SystemName
 from FCT_Lifepods
 ${known('FCT_Lifepods', context)}
 left join FCT_AlienClass on FCT_AlienClass.ActualClassID = FCT_Lifepods.ClassID and FCT_AlienClass.ViewRaceID = ${context.RaceID} and FCT_AlienClass.GameID = FCT_Lifepods.GameID
@@ -193,6 +194,7 @@ order by OwnShipName, FCT_Lifepods.LifepodID`)).map((row) => {
     kind: 'lifepod',
     group: 'lifepod',
     name,
+    classRef: own ? null : { name: row.AlienClassName, alienId: row.AlienClassID, podId: row.LifepodID },
     subtitle: `${own ? survivorsOf(row) : 'Alien life pods'} ${standing(row)}`,
     icon: groupIcon('lifepod'),
     SystemID: row.SystemID,
@@ -247,4 +249,18 @@ export const loadSmallPlaces = async (database, context, count) => {
   const lists = await Promise.all([loadWaypoints(database, context), loadWrecks(database, context, count), loadLifepods(database, context), loadContacts(database, context), loadAetherGates(database, context)])
 
   return Object.freeze(lists.flat())
+}
+
+// Only class-bearing places have a display projection. Place keys and the search text for the original name stay intact.
+export const displaySmallPlace = (item, labels) => {
+  const ref = item.classRef
+
+  if (!ref) {
+    return item
+  }
+
+  const label = 'ownId' in ref ? labels.shipClassLabel(ref.name, ref.ownId, ref) : labels.alienClassLabel(ref.name, ref.alienId)
+  const name = item.kind === 'wreck' ? `Wreck: ${label || 'unknown class'}` : `Life pods: ${label || 'unknown class'} #${ref.podId}`
+
+  return item.name === name ? item : { ...item, name, text: textOf(name, item.text) }
 }

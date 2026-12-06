@@ -101,7 +101,7 @@
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.FleetName }}</div>
-                <div class="caption text--secondary">{{ item.ClassName }}</div>
+                <div class="caption text--secondary">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</div>
               </div>
             </template>
             <template #[`item.ships`]="{ item }">{{ count(item.ships) }}</template>
@@ -266,7 +266,29 @@
               </td>
             </template>
           </v-data-table>
-          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet with every hold in a hangar or under tow is not supported, and a fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
+          <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice data-fuel-basis><template v-if="versionNote">{{ versionNote }} </template><ui-prose text="A fleet whose crew data is missing has no round-trip time. The draw order follows the [[ui:Fleets]] pick, or the fleet names, not the table's sort. " />{{ fillNote }} A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails.</div>
+        </v-card>
+
+        <v-card is="page-section" section="information.tug-packages" class="panel" data-summary="Compare a tug and barge with a conventional freighter over the selected run." elevation="1">
+          <div class="panel-head"><span>Tug and barge comparison</span></div>
+          <section-guide topic="information.tug-packages" />
+          <div v-if="loadErrors.tugClasses === undefined" class="panel-body py-2 caption text--secondary">Reading ship designs.</div>
+          <div v-else-if="loadErrors.tugClasses !== null" class="panel-body py-2 caption warning--text">The ship designs could not be read: {{ loadErrors.tugClasses }}<v-btn x-small text class="ml-2" @click="retryTugClasses">Retry</v-btn></div>
+          <div v-else v-guide-anchor="'information.tug-packages.comparison'">
+            <tug-packages :classes="tugClassChoices" :tug-id.sync="tugId" :barge-ids.sync="bargeIds" :freighter-id.sync="freighterId" :rows="tugRows" />
+          </div>
+        </v-card>
+
+        <v-card is="page-section" section="information.cargo-manifest" class="panel" data-summary="Size cargo holds for minerals and installations, or compare load plans for a saved hull." elevation="1">
+          <div class="panel-head"><span>Cargo manifest</span></div>
+          <section-guide topic="information.cargo-manifest" />
+          <div v-if="loadErrors.manifestInputs === undefined" class="panel-body py-2 caption text--secondary">Reading installations and researched holds.</div>
+          <div v-else-if="loadErrors.manifestInputs !== null" class="panel-body py-2 caption warning--text">The cargo catalogue could not be read: {{ loadErrors.manifestInputs }}<v-btn x-small text class="ml-2" @click="retryManifestInputs">Retry</v-btn></div>
+          <div v-else v-guide-anchor="'information.cargo-manifest.calculator'">
+            <div v-if="loadErrors.tugClasses === undefined" class="panel-body py-2 caption text--secondary">Reading saved ship classes.</div>
+            <div v-else-if="loadErrors.tugClasses !== null" class="panel-body py-2 caption warning--text">Saved ship classes could not be read: {{ loadErrors.tugClasses }}<v-btn x-small text class="ml-2" @click="retryTugClasses">Retry</v-btn></div>
+            <cargo-manifest :entries.sync="manifestEntries" :installations="manifestInputs.installations" :manifest="manifest" :packages="manifestPackages" :classes="manifestClasses" :class-id.sync="manifestClassId" :plans="manifestPlans" :runs="manifestRouteRuns" :outpost.sync="manifestOutpost" :kit.sync="outpostKit" :site-id.sync="outpostSiteId" :outpost-sites="outpostSites" :stock="outpostInventory" :destination-name="outpostDestinationName" :sites-loading="loadErrors.manifestSites === undefined" :sites-error="loadErrors.manifestSites" :stock-loading="loadErrors.manifestStock === undefined" :stock-error="loadErrors.manifestStock" @retry-sites="retryManifestSites" @retry-stock="retryManifestStock" />
+          </div>
         </v-card>
 
         <v-card is="page-section" section="information.work-orders" class="panel" data-summary="Review colony installation supply and demand, including quantities already in transit." elevation="1">
@@ -315,7 +337,9 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
+import CargoManifest from '../components/page/CargoManifest.vue'
 import FleetProfile from '../components/page/FleetProfile.vue'
 import FuelReserveReader from '../components/page/FuelReserveReader.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
@@ -329,6 +353,7 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import TugPackages from '../components/page/TugPackages.vue'
 import PageSection from '../components/page/PageSection.vue'
 import capabilityGates from '../mixins/capability-gates'
 import avoidRoutes from '../mixins/avoid-routes'
@@ -340,9 +365,11 @@ import loadState from '../mixins/load-state'
 import persistedView, { tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { loadHandlingSupport } from '../utilities/handling-support'
-import { linkTo, queryPlaceKeys } from '../utilities/deep-links'
+import { linkTo, place, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
 import { INFORMATION_TOPICS } from '../utilities/guide/information'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, searchRoutes } from '../utilities/jump-graph'
+import { systemBodyName } from '../utilities/aurora'
+import { loadSiteDeposits } from '../utilities/deficit-sites'
 import { labelRefWords } from '../utilities/label-ref'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText } from '../utilities/math'
@@ -351,7 +378,7 @@ import { isAvailable } from '../utilities/provenance'
 import { loadFormulaVersion } from '../utilities/capabilities'
 import { amountText, describeTariffVersion, payoutRows } from '../utilities/civilian-tariff'
 import { loadShippingTax } from '../utilities/shipping-runway'
-import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, colonyEndpoint, describeFormulaVersion, fleetCanTransit, handlingRows, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
+import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, bareEndpoint, colonyEndpoint, describeFormulaVersion, fleetCanTransit, freightRunProblem, handlingRows, loadingRulesHold, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
 import { avoidFields, cutOffRuns, detourRuns, loadPlannedAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
 import { fleetProfile, fleetTrip, fleetTripResult, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, ledgerNote, ledgerRows, loadFuelSites, netLedgers, serviceSeconds, timingKnown } from '../utilities/fuel-ledger'
@@ -359,6 +386,10 @@ import { distanceResult, simulateCycles } from '../utilities/route-plan'
 import { fleetTimingOf, flightOnly, loadSystemDust, waitResult } from '../utilities/route-time'
 import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, figureOf, lagrangeEndpoint, placeEndpoint, routePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
+import { cargoManifest, holdPackages, loadCargoManifestInputs, planManifestTrips } from '../utilities/hold-packages'
+import { manifestRuns, outpostRuns } from '../utilities/manifest-run'
+import { loadOutpostStock, outpostEntries, outpostInventory } from '../utilities/outpost-kit'
+import { loadTugClasses, tugPackageRows } from '../utilities/tug-packages'
 
 const INPUT_LABELS = {
   systems: 'the known systems',
@@ -373,15 +404,22 @@ const INPUT_LABELS = {
   handlingSupport: 'the officers\' Logistics bonuses',
   avoidSystems: 'the danger and control of the systems',
   fleetShips: 'the ships of the fleets',
+  tugClasses: 'the tug, barge and freighter designs',
+  manifestInputs: 'the installations and researched cargo holds',
+  manifestSites: 'the surveyed mineral sites without a colony',
+  manifestStock: 'installation stock at the kit’s stops',
   fuelSites: 'the refuelling sites',
   systemDust: 'the nebula density of the systems',
   ...POSITION_LABELS,
 }
 // The reads that feed one optional feature alone: the page never waits for them, and each has its own note when it is not in (the officers' Logistics bonuses, the danger and control the avoid settings read, the ships of the fleets sailing together, the race's shipping-line tax the payout note takes out of the fare).
-const OPTIONAL_INPUTS = ['handlingSupport', 'avoidSystems', 'fleetShips', 'fuelSites', 'shippingTax', ...POSITION_INPUTS]
+const OPTIONAL_INPUTS = ['handlingSupport', 'avoidSystems', 'fleetShips', 'tugClasses', 'manifestInputs', 'manifestSites', 'manifestStock', 'fuelSites', 'shippingTax', ...POSITION_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 const SECONDS_PER_DAY = 86400
 const PAGE_SIZES = [15, 30, -1]
+const classId = (value) => Number.isSafeInteger(value) && value > 0
+const manifestEntry = (row) => row && (row.kind === 'installation' || row.kind === 'mineral') && (row.id === null || typeof row.id === 'string' || classId(row.id)) && (typeof row.quantity === 'string' || Number.isFinite(row.quantity) || row.quantity === null)
+const EMPTY_MANIFEST_INPUTS = Object.freeze({ installations: [], holds: [] })
 
 const OPTIONS = [
   { key: 'gatesOnly', config: 'transportGatesOnly', default: false, label: 'Stabilised jump points only', hint: 'Ships with a jump drive that covers their size use only jump points stabilised on both sides too, as the others always do.' },
@@ -431,8 +469,9 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
 export default {
   name: 'TransportPage',
-  components: { AvoidOptions, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, UiProse },
+  components: { AvoidOptions, CargoManifest, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, TugPackages, UiProse },
   mixins: [
+    classLabels,
     avoidRoutes,
     capabilityGates,
     countFormat,
@@ -450,6 +489,11 @@ export default {
       ordersSearch: { key: 'transportOrdersSearch', default: '', scope: 'race' },
       classesTable: tableView('transportClassesTable', { sortBy: ['tonsYear'], sortDesc: [true], itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }),
       fleetsTable: tableView('transportFleetsTable', { sortBy: ['tonsYear'], sortDesc: [true], itemsPerPage: 15, itemsPerPageOptions: PAGE_SIZES }),
+      tugId: { key: 'transportTug', default: null, scope: 'race', valid: classId },
+      bargeIds: { key: 'transportBarges', default: [], scope: 'race', valid: (value) => Array.isArray(value) && value.every(classId) },
+      freighterId: { key: 'transportFreighter', default: null, scope: 'race', valid: classId },
+      manifestEntries: { key: 'transportCargoManifest', default: [], scope: 'race', valid: (value) => Array.isArray(value) && value.every(manifestEntry) },
+      manifestClassId: { key: 'transportCargoClass', default: null, scope: 'race', valid: classId },
       ordersTable: tableView('transportOrdersTable', { sortBy: ['demand'], sortDesc: [true] }),
     }),
   ],
@@ -459,6 +503,9 @@ export default {
       expanded: [],
       fleetsExpanded: [],
       fuelReserveRead: null,
+      manifestOutpost: false,
+      outpostKit: { mines: 1, drivers: 1, station: false },
+      outpostSiteId: null,
       optionList: OPTIONS,
       openOrderGroups: [],
       pageSizes: PAGE_SIZES,
@@ -544,7 +591,9 @@ export default {
 
     // The run as a link names it: the origin, and the destination once there is one. Not known until the places are read.
     linkQuery() {
-      return this.ready && this.origin ? linkTo.transport({ from: this.origin.key, to: this.destination && this.destination.key }).query : null
+      const to = this.manifestOutpost && this.outpostSiteId !== null ? place.body(this.outpostSiteId) : this.destination?.key
+
+      return this.ready && this.origin ? linkTo.transport({ from: this.origin.key, to }).query : null
     },
 
     linkLabel() {
@@ -552,7 +601,9 @@ export default {
         return ''
       }
 
-      return this.destination ? `${this.origin.name} → ${this.destination.name}` : this.origin.name
+      const name = this.manifestOutpost && this.outpostSiteId !== null ? this.outpostSite?.name : this.destination?.name
+
+      return name ? `${this.origin.name} → ${name}` : this.origin.name
     },
 
     routesLink() {
@@ -594,7 +645,7 @@ export default {
       return this.militaryGroups.map((group) => ({
         FleetID: group.FleetID,
         FleetName: group.FleetName,
-        summary: group.classes.map((shipClass) => `${shipClass.ships.length} × ${shipClass.ClassName}`).join(', '),
+        summary: group.classes.map((shipClass) => `${shipClass.ships.length} × ${this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)}`).join(', '),
       })).sort((a, b) => a.FleetName.localeCompare(b.FleetName))
     },
 
@@ -653,6 +704,93 @@ export default {
       const endpointOf = (place) => (place ? colonyEndpoint(place.kind === 'colony' ? place.colony : { ShuttleCapacity: 0, SystemID: place.SystemID }, place.name) : null)
 
       return { origin: endpointOf(this.origin), destination: endpointOf(this.destination) }
+    },
+
+    tugClassChoices() {
+      return this.tugClasses.map((ship) => ({ ...ship, label: this.shipClassLabel(ship.ClassName, ship.ShipClassID) }))
+    },
+
+    designRouteOptions() {
+      const endpoint = (place) => !place ? null : place.kind === 'colony' ? colonyEndpoint(place.colony, place.name) : bareEndpoint(place.name)
+
+      return { version: this.formulaVersion, endpoints: { origin: endpoint(this.origin), destination: endpoint(this.destination) }, systemDust: this.systemDust, reachOf: this.reachOf }
+    },
+
+    tugRows() {
+      return tugPackageRows({ classes: this.tugClassChoices, tugId: this.tugId, bargeIds: this.bargeIds, freighterId: this.freighterId, ...this.designRouteOptions })
+    },
+
+    manifestClasses() {
+      return this.loadErrors.tugClasses === null ? this.tugClassChoices.filter(({ CargoCapacity, CargoHoldPoints }) => CargoCapacity > 0 || CargoHoldPoints >= 1) : []
+    },
+
+    manifestClass() {
+      return this.manifestClasses.find(({ ShipClassID }) => ShipClassID === this.manifestClassId)
+    },
+
+    manifest() {
+      const entries = this.manifestOutpost ? outpostEntries(this.outpostKit) : this.manifestEntries
+
+      return cargoManifest(entries, this.manifestInputs.installations)
+    },
+
+    manifestPackages() {
+      return holdPackages(this.manifest, this.manifestInputs.holds)
+    },
+
+    manifestPlans() {
+      const selected = this.manifestClass
+
+      return selected ? { whole: planManifestTrips(this.manifest, selected.CargoHoldPoints, 'whole'), fractional: planManifestTrips(this.manifest, selected.CargoHoldPoints, 'fractional') } : { whole: null, fractional: null }
+    },
+
+    outpostSites() {
+      if (!this.manifestOutpost || this.loadErrors.manifestSites !== null) return []
+
+      const sites = new Map()
+      for (const body of this.manifestSites) {
+        if (body.OwnColonies !== 0 || body.AlienColonies > 0 || sites.has(body.SystemBodyID)) continue
+        const name = body.SystemBodyName || systemBodyName(body)
+
+        sites.set(body.SystemBodyID, { id: body.SystemBodyID, name: [name, body.SystemName].filter(Boolean).join(' · ') })
+      }
+
+      return [...sites.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+    },
+
+    outpostSite() {
+      return this.outpostSites.find(({ id }) => id === this.outpostSiteId)
+    },
+
+    outpostDestinationName() {
+      if (this.outpostSiteId !== null) return this.outpostSite?.name || 'Site not available'
+
+      return this.destination?.name || ''
+    },
+
+    outpostStockStops() {
+      return { origin: this.origin?.colony?.PopulationID ?? null, destination: this.outpostSiteId === null ? this.destination?.colony?.PopulationID ?? null : null }
+    },
+
+    outpostStock() {
+      const stock = this.manifestStock
+      const { origin, destination } = this.outpostStockStops
+
+      return this.loadErrors.manifestStock === null && stock && stock.database === this.database && stock.GameID === this.GameID && stock.RaceID === this.RaceID && stock.origin === origin && stock.destination === destination ? stock.value : null
+    },
+
+    outpostInventory() {
+      return this.manifestOutpost ? outpostInventory(this.manifest, this.outpostStock?.origin) : []
+    },
+
+    manifestRouteRuns() {
+      if (!this.manifestClass) return { whole: null, fractional: null }
+
+      const options = this.designRouteOptions
+      if (!this.manifestOutpost) return manifestRuns(this.manifestClass, this.manifestPlans, options)
+      const endpoints = this.outpostSiteId === null ? options.endpoints : { ...options.endpoints, destination: this.outpostSite ? bareEndpoint(this.outpostSite.name) : null }
+
+      return outpostRuns(this.manifestClass, this.manifestPlans, { ...options, endpoints }, this.outpostStock)
     },
 
     // One entry per class in each fleet that is picked (every shipping line fleet too, while shipping lines are on), timed on its own.
@@ -1018,6 +1156,14 @@ export default {
 
       this.fromKey = from || null
       this.toKey = to || null
+      const outpost = queryPlace(query.to)
+      if (outpost?.kind === 'body') {
+        this.manifestOutpost = true
+        this.outpostSiteId = outpost.id
+        this.toKey = null
+      } else {
+        this.outpostSiteId = null
+      }
     },
 
     setFrom(key) {
@@ -1028,6 +1174,7 @@ export default {
 
     setTo(key) {
       this.toKey = key || null
+      this.outpostSiteId = null
     },
 
     setFleets(ids) {
@@ -1054,6 +1201,7 @@ export default {
         FleetID: group.FleetID,
         FleetName: group.FleetName,
         ClassName: shipClass.ClassName,
+        ShipClassID: shipClass.ShipClassID,
         civilian: group.civilian,
         ships: count,
         cargo: Number.isFinite(first.CargoCapacity) ? count * first.CargoCapacity : null,
@@ -1155,6 +1303,22 @@ export default {
       this.$asyncComputed.fleetShips.update()
     },
 
+    retryTugClasses() {
+      this.$asyncComputed.tugClasses.update()
+    },
+
+    retryManifestInputs() {
+      this.$asyncComputed.manifestInputs.update()
+    },
+
+    retryManifestSites() {
+      this.$asyncComputed.manifestSites.update()
+    },
+
+    retryManifestStock() {
+      this.$asyncComputed.manifestStock.update()
+    },
+
     // Route Finder with the fleet as its first stop, then the run's origin and destination and back, where the fuel sites on a leg that runs dry are listed to insert.
     refuelLink(item) {
       return linkTo.routes({ stops: [`fleet:${item.FleetID}`, this.origin.key, this.destination.key], cycle: true })
@@ -1166,10 +1330,11 @@ export default {
 
     // What a fleet needs to be planned on the run: its profile, the reach of its ships, and whether a ledger can be worked out for it (its profile runs and a route exists).
     fleetSetupOf(fleet) {
-      const profile = fleetProfile(fleet.ships, fleet, { basis: 'maximum' })
+      const profile = fleetProfile(fleet.ships, fleet, { basis: 'maximum', version: this.formulaVersion })
       const reach = this.reachOf({ FleetID: fleet.FleetID, FleetName: fleet.FleetName, canTransit: fleet.canTransit, civilian: false })
+      const orderProblem = profile.status === 'ok' && profile.cargo.counted.cargo > 0 && loadingRulesHold(this.formulaVersion) ? freightRunProblem(fleet.ships, this.endpoints) : null
 
-      return { fleet, profile, reach, ledgerable: profile.status === 'ok' && !reach.pending && Boolean(reach.route) }
+      return { fleet, profile, reach, orderProblem, ledgerable: profile.status === 'ok' && !orderProblem && !reach.pending && Boolean(reach.route) }
     },
 
     // The ledgers of the fleets that can have one, drawn in the order given: a Map of FleetID to the ledger (`netLedgers`), each over the legs `legsOf(setup)` gives, out and back, with the stops origin, destination and the origin again.
@@ -1211,7 +1376,7 @@ export default {
 
     // A fleet sailing together on a route: the one speed its ships share, what it carries by the holds that count, how long a round trip takes and whether it can run, with each ship as a participant. `setup` as `fleetSetupOf`, `stage` as `fleetStageOf` and `ledger` the fleet's ledger (`fleetLedgers`): the ledger decides whether the fuel lasts where the round trip itself can run.
     fleetRunOf(setup, endpoints, stage, ledger) {
-      const { fleet, profile, reach } = setup
+      const { fleet, profile, reach, orderProblem } = setup
       const capital = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
       const ok = profile.status === 'ok'
       const base = {
@@ -1264,6 +1429,8 @@ export default {
         return { ...base, status: 'unknown', statusSort: 1, pending: true, provenance: unreadResult(), note: this.avoidNote.text }
       } else if (!reach.route) {
         return { ...base, note: this.reachNote(fleet, reach) }
+      } else if (orderProblem) {
+        return { ...base, ...orderProblem, statusSort: 1 }
       }
 
       const { heldTrip, first } = stage
@@ -1552,6 +1719,47 @@ export default {
         return await loadFleetShips(this.database, { GameID: this.GameID, RaceID: this.RaceID, fleetWhere: `FCT_Fleet.ShippingLine = 0 and FCT_Fleet.FleetID in (select carrier.FleetID from FCT_Ship as carrier inner join FCT_ShipClass as carrierClass on carrierClass.ShipClassID = carrier.ShipClassID where carrier.GameID = ${this.GameID} and carrier.RaceID = ${this.RaceID} and (carrierClass.CargoCapacity > 0 or carrierClass.ColonistCapacity > 0 or carrierClass.CargoCapacity is null or carrierClass.ColonistCapacity is null))` })
       }),
       default: [],
+    },
+    tugClasses: {
+      get: tracked('tugClasses', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return []
+        }
+
+        return await loadTugClasses(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: [],
+    },
+    manifestInputs: {
+      get: tracked('manifestInputs', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return EMPTY_MANIFEST_INPUTS
+        }
+
+        return await loadCargoManifestInputs(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: EMPTY_MANIFEST_INPUTS,
+    },
+    manifestSites: {
+      get: tracked('manifestSites', async function () {
+        const { database, GameID, RaceID, manifestOutpost } = this
+        if (!manifestOutpost || !database || !GameID || !RaceID) return []
+
+        const result = await loadSiteDeposits(database, { GameID, RaceID })
+        if (result.problems.length) throw new Error(result.problems.join('; '))
+
+        return result.deposits
+      }),
+      default: [],
+    },
+    manifestStock: {
+      get: tracked('manifestStock', async function () {
+        const { database, GameID, RaceID, manifestOutpost, outpostStockStops: { origin, destination } } = this
+        if (!manifestOutpost || !database || !GameID || !RaceID || (!origin && !destination)) return null
+
+        return { database, GameID, RaceID, origin, destination, value: await loadOutpostStock(database, { GameID, RaceID, origin, destination }) }
+      }),
+      default: null,
     },
     // The colonies and the stationary tanker fleets that can serve a ship at a stop, with the race's refuelling rates (`loadFuelSites`): optional, so the page renders without it and a refuelling that cannot be decided reads as not known.
     fuelSites: {

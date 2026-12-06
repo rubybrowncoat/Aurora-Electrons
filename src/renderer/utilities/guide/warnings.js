@@ -18,6 +18,12 @@ export const WARNING_TOPICS = admitTopics('warnings', [
         body: 'Each row is one finding of the check. The buttons at the end of a row mute or snooze that row alone.',
         anchor: 'warnings.group.rows',
       },
+      {
+        title: 'Crew recovery',
+        body: 'Expand a ship that is short of crew to compare possible replacement colonies, routes and fuel needs. Replace the missing crew before taking shore leave at the full rate.',
+        detail: 'Surrender events record the ship name but not its ID. Without a matching event, the crew, overhaul and deployment reset can suggest a capture. Without either, capture is unknown.',
+        anchor: 'warnings.group.recovery',
+      },
     ],
   },
 ])
@@ -25,4 +31,5 @@ export const WARNING_TOPICS = admitTopics('warnings', [
 export const WARNING_ANCHORS = freezeContent({
   'warnings.group.checks': { component: 'pages/warnings.vue', reason: 'Every input has settled and the group lists at least one check.' },
   'warnings.group.rows': { component: 'pages/warnings.vue', reason: 'Every input has settled and a check of the group could be read.' },
+  'warnings.group.recovery': { component: 'pages/warnings.vue', reason: 'Shown on a listed crew warning.' },
 })

@@ -47,6 +47,7 @@ const TITLE_PROPS = [
   { file: 'components/navigation/SectionFlyout.vue', tags: ['flyout-panel'], reason: 'Heading of the section flyout.' },
   { file: 'components/production/ComponentCalculator.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
   { file: 'pages/commanders.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
+  { file: 'pages/hauling.vue', tags: ['wip-notice'], reason: 'Heading of the visible work-in-progress notice.' },
 ]
 const visit = (node, each, parent = null) => {
   if (!node || typeof node.type !== 'string') return

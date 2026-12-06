@@ -512,6 +512,7 @@ export default {
 // A strip's row sits where a section's panel would, and a tile's label links to its page in the page's ink.
 .custom-page [data-custom-strip] {
   margin-top: 8px;
+  margin-bottom: 0;
 }
 
 .custom-page .stat-tile__link {

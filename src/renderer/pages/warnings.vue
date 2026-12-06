@@ -27,7 +27,7 @@
 
             <div class="subtitle-2 mt-4">Maintenance supplies</div>
             <v-slider :value="maintenanceThreshold" min="10" max="100" :hint="`List ships under ${maintenanceThreshold}% maintenance`" thumb-label persistent-hint class="mt-6" @change="(value) => setOption('maintenanceThreshold', value)" />
-            <v-autocomplete :value="maintenanceExclusions" :items="shipClasses" label="Excluded ship classes" item-text="ClassName" item-value="ShipClassID" multiple small-chips deletable-chips clearable dense outlined hide-details class="mt-4" @change="(value) => setOption('maintenanceExclusions', [...(value || [])])" />
+            <v-autocomplete :value="maintenanceExclusions" :items="shipClasses" label="Excluded ship classes" :item-text="maintenanceClassLabel" item-value="ShipClassID" multiple small-chips deletable-chips clearable dense outlined hide-details class="mt-4" @change="(value) => setOption('maintenanceExclusions', [...(value || [])])" />
             <v-btn v-if="!isMaintenanceDefault" small text class="mt-2" @click="resetMaintenance">Reset maintenance</v-btn>
           </v-card>
         </v-menu>
@@ -97,6 +97,12 @@
                           <help-tooltip v-if="!row.unevaluated" :prose="section.mutedIds.has(row.id) ? 'Unmute this warning' : 'Mute this warning'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.mutedIds.has(row.id) ? 'Unmute' : 'Mute'} ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="toggleRowMuted(section.check.key, row.id)"><v-icon small>{{ section.mutedIds.has(row.id) ? 'mdi-eye-outline' : 'mdi-eye-off-outline' }}</v-icon></v-btn></template></help-tooltip>
                           <help-tooltip v-if="section.snoozedIds.has(row.id)" :prose="snoozeOf(section, row).scope === 'check' ? 'Cancel the snooze of the whole check' : 'Cancel this snooze'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="snoozeOf(section, row).scope === 'check' ? `Cancel the snooze of the whole ${checkLabel(section.check)} check` : `Cancel the snooze of ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="cancelSnooze(snoozeOf(section, row))"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn></template></help-tooltip>
                           <help-tooltip v-else-if="!row.unevaluated && !section.mutedIds.has(row.id)" prose="Snooze this warning"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`Snooze ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="openSnooze(section.check, row)"><v-icon small>mdi-bell-sleep-outline</v-icon></v-btn></template></help-tooltip>
+                          <help-tooltip v-if="section.check.key === 'undermanned-ships'" :prose="`Plan crew recovery for ${cellText(row, section.check.columns[0])}`"><template #activator="{ on, attrs }"><v-btn v-guide-anchor="'warnings.group.recovery'" icon x-small :aria-label="`Plan crew recovery for ${cellText(row, section.check.columns[0])}`" v-bind="attrs" :aria-expanded="expandedRecovery === row.id ? 'true' : 'false'" :aria-controls="expandedRecovery === row.id ? `recovery-${row.id}` : undefined" v-on="on" @click="toggleCrewRecovery(row.id)"><v-icon small>mdi-lifebuoy</v-icon></v-btn></template></help-tooltip>
+                        </td>
+                      </tr>
+                      <tr v-if="section.check.key === 'undermanned-ships' && expandedRecovery === row.id" :id="`recovery-${row.id}`" :key="`recovery-${row.id}`">
+                        <td :colspan="section.check.columns.length + 1">
+                          <crew-recovery :key="`${GameID}:${RaceID}:${row.id}`" :ship-id="Number(row.id.slice(5))" />
                         </td>
                       </tr>
                     </template>
@@ -176,6 +182,7 @@ import { mapGetters, mapState } from 'vuex'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import LoadState from '../components/page/LoadState.vue'
+import CrewRecovery from '../components/page/CrewRecovery.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -185,6 +192,7 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
+import classLabels from '../mixins/ship-class-label'
 import { readRegistry } from '../utilities/campaign'
 import { linkTo } from '../utilities/deep-links'
 import { campaignStorage } from '../utilities/history'
@@ -193,6 +201,7 @@ import { joinLabels, tracked } from '../utilities/load-tracking'
 import { isKnownNumber } from '../utilities/math'
 import { WARNING_TOPICS } from '../utilities/guide/warnings'
 import { CHECKS, GROUPS, IDLE_FLEETS_KEY, PARKED_PLACES, SEPARATOR_WORDS, SEVERITIES, checkByKey, checkLabel, describeSignature, normalizeRows } from '../utilities/warnings'
+import { withWarningClassLabel } from '../utilities/warnings/common'
 import { ENDED, REASON_LENGTH, addRecord, emptyStore, endRecords, evaluate, forBranch, makeRecord, pruned, readStamps, readStore, seeded, untilText } from '../utilities/warnings/snoozes'
 
 // Rows a check shows before "Show all".
@@ -233,9 +242,10 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 }]))
 
 export default {
-  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles },
+  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, CrewRecovery },
   mixins: [
     countFormat,
+    classLabels,
     deepLink,
     guideTopics,
     loadState(INPUT_LABELS),
@@ -278,6 +288,7 @@ export default {
       checkFilter: null,
 
       expanded: {},
+      expandedRecovery: null,
       previewRows: PREVIEW_ROWS,
       checkCount: CHECKS.length,
     }
@@ -547,8 +558,9 @@ export default {
         const mutedIds = this.mutedSets[check.key] || NO_IDS
         const inScope = focused ? check.key === this.checkFilter : (!this.filters.severity || check.severity === this.filters.severity) && (!this.filters.group || check.group === this.filters.group)
         const visible = inScope && (this.showMuted || !checkMuted)
+        const label = (row) => withWarningClassLabel(row, this.shipClassLabel, this.alienClassLabel)
         const matches = (row) => focused || !search || row.text.includes(search)
-        const listed = visible ? rows.filter((row) => matches(row) && (this.showMuted || !mutedIds.has(row.id))) : []
+        const listed = visible ? rows.filter((row) => this.showMuted || !mutedIds.has(row.id)).map(label).filter(matches) : []
         const parked = this.snoozedIds(check, rows, mutedIds)
         const shown = listed.filter((row) => !parked.has(row.id))
         const view = this.snoozeViews[check.key]
@@ -564,7 +576,7 @@ export default {
           keptSnoozes: visible && failure ? (this.snoozeRecords[check.key] || []).length : 0,
           ended,
           endedChecks: visible ? ended.filter((note) => note.rowId === null).map((note) => note.text) : [],
-          unevaluated: visible ? unevaluated.filter(matches) : [],
+          unevaluated: visible ? unevaluated.map(label).filter(matches) : [],
           failure: visible ? failure : null,
           checkMuted,
           mutedIds,
@@ -643,6 +655,10 @@ export default {
   },
   methods: {
     checkLabel,
+
+    maintenanceClassLabel(shipClass) {
+      return this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)
+    },
 
     // A link's check focuses it and keeps the severity and group filters for when it is closed; without one, the severity and group come from the link, and one it leaves out is cleared.
     applyLink(query) {
@@ -1005,6 +1021,9 @@ export default {
 
     toggleExpanded(key) {
       this.$set(this.expanded, key, !this.expanded[key])
+    },
+    toggleCrewRecovery(id) {
+      this.expandedRecovery = this.expandedRecovery === id ? null : id
     },
 
     // The rows a section lists, up to the preview unless expanded, with the rows that could not be evaluated after them under a separator.

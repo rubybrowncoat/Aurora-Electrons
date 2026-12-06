@@ -123,7 +123,7 @@
                 </template>
                 <template #[`item.role`]="{ item }">
                   <div :data-service-site="item.site ? 'yes' : 'no'" data-donor-cell="role">{{ item.role }}</div>
-                  <div class="caption text--secondary"><span data-donor-cell="class">{{ item.ClassName }}</span><template v-if="!item.counted"> · <span data-donor-cell="uncounted">not in the tanker stock</span></template></div>
+                  <div class="caption text--secondary"><span data-donor-cell="class">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</span><template v-if="!item.counted"> · <span data-donor-cell="uncounted">not in the tanker stock</span></template></div>
                 </template>
                 <template #[`item.Fuel`]="{ item }">
                   <span v-if="item.Fuel === null" class="text--secondary">—</span>
@@ -231,7 +231,7 @@
             </div>
             <section-guide topic="logistics.maintenance" />
             <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
-            <v-data-table v-guide-anchor="'logistics.maintenance.table'" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+            <v-data-table v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
                   <div class="font-weight-medium"><span data-location-name>{{ item.name }}</span><page-link v-if="item.PopulationID" :to="colonyLink(item.PopulationID)" :name="item.name" class="ml-1" /></div>
@@ -290,6 +290,7 @@
               <template #expanded-item="{ headers: columns, item }">
                 <td :colspan="columns.length" class="pa-3">
                   <maintenance-pool :location="item" :days="poolDays" :period="poolPeriod" />
+                  <forward-repair-sites :key="`repair-${GameID}-${RaceID}-${item.key}`" class="maintenance-location-repair" :location="item" :colonies="colonies" :version="formulaVersion" />
                 </td>
               </template>
             </v-data-table>
@@ -337,11 +338,13 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
 import BaseChecklist from '../components/logistics/BaseChecklist.vue'
+import ForwardRepairSites from '../components/logistics/ForwardRepairSites.vue'
 import MaintenancePool from '../components/logistics/MaintenancePool.vue'
 import EmpireSummary from '../components/logistics/EmpireSummary.vue'
 import MspSupply from '../components/logistics/MspSupply.vue'
@@ -428,8 +431,9 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'LogisticsPage',
-  components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, ForwardRepairSites, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
+    classLabels,
     countFormat,
     deepLink,
     fleetStations,
@@ -678,7 +682,7 @@ export default {
       const [first, second] = this.theme.categorical
 
       return {
-        labels: rows.map((row) => row.ClassName),
+        labels: rows.map((row) => this.shipClassLabel(row.ClassName, row.ShipClassID)),
         datasets: [
           { label: 'Lifetime average', data: rows.map((row) => row.lifetime), backgroundColor: first, maxBarThickness: 10 },
           { label: 'Moving now, full power', data: rows.map((row) => row.moving), backgroundColor: second, maxBarThickness: 10 },
@@ -1180,6 +1184,17 @@ export default {
 .logistics-page {
   td {
     font-variant-numeric: tabular-nums;
+  }
+
+  .maintenance-location-table {
+    container-type: inline-size;
+  }
+
+  // Keep the detail controls in view while the parent table scrolls under them.
+  .maintenance-location-repair {
+    position: sticky;
+    inset-inline-start: 12px;
+    max-inline-size: calc(100cqi - 24px);
   }
 
   .balance-group + .balance-group {

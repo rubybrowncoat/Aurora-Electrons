@@ -331,6 +331,7 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import { sectionStyle } from '../components/navigation/section-style'
 import SectionGuide from '../components/guide/SectionGuide.vue'
@@ -431,6 +432,7 @@ const kept = (vm, slot, inputs, compute) => derive(vm.database, `planner.${slot}
 export default {
   components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SystemSelect, UiProse },
   mixins: [
+    classLabels,
     capabilityGates,
     countFormat,
     deepLink,
@@ -593,7 +595,7 @@ export default {
     transitClassItems() {
       const drives = { drive: 'its own jump drive carries it', gates: 'no jump drive that carries it' }
 
-      return this.transitClasses.map((shipClass) => ({ id: shipClass.ShipClassID, text: `${shipClass.ClassName}: ${this.count(shipClass.MaxSpeed)} km/s, ${drives[driveOfClass(shipClass)] || 'jump drive not known'}` }))
+      return this.transitClasses.map((shipClass) => ({ id: shipClass.ShipClassID, text: `${this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)}: ${this.count(shipClass.MaxSpeed)} km/s, ${drives[driveOfClass(shipClass)] || 'jump drive not known'}` }))
     },
     // The ship class whose speed and drive are the ones set, or null when they match none (a figure typed in, or an edit after the pick).
     pickedClass() {

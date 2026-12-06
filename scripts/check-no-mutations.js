@@ -21,11 +21,17 @@ const root = path.resolve(__dirname, '..')
 const WORK = path.join(root, '.check-runs')
 // Whether this run plants: the controls that plant outside a quick run (and the probes that do) run only when it does, so that a quick run of this script plants nothing either.
 const FULL = mutating()
-const MIRRORED = ['check-all.js', 'lib/check-pool.js', 'lib/no-mutations.js', 'lib/mutant-source.js']
+const MIRRORED = ['check-all.js', 'lib/check-pool.js', 'lib/check-tiers.js', 'lib/no-mutations.js', 'lib/mutant-source.js']
 
 // `#{` stands for a template expression in the text of a probe and of a fault, which a plain string cannot hold.
 const dollars = (text) => text.replaceAll('#{', '$' + '{')
 const source = (...lines) => dollars(lines.join('\n')) + '\n'
+
+const browserProbe = source(
+  '// chromium.' + 'launch(',
+  "const mode = process.argv.includes('--groups') ? 'groups' : process.argv.includes('--no-mutations') ? 'heads' : 'faults'",
+  "console.log(`1 of 1 checks passed (mode #{mode}, env #{process.env.CHECK_NO_MUTATIONS || 'unset'})`)"
+)
 
 const PROBES = {
   'check-probe-ignoring.js': source(
@@ -56,6 +62,13 @@ const PROBES = {
     '',
     "console.log(`1 of 1 checks passed (planted 0, flag false, env #{process.env.CHECK_NO_MUTATIONS || 'unset'})`)"
   ),
+  'check-probe-pass.js': source("console.log('1 of 1 checks passed (probe ran)')"),
+  'check-probe-none.js': source("console.log('0 of 0 checks passed')"),
+  'check-probe-failing.js': source("console.log('0 of 1 checks passed')", 'process.exitCode = 1'),
+  'check-probe-skipping.js': source("console.log('SKIP something')", "console.log('2 of 2 checks passed')"),
+  'check-probe-noline.js': source("console.log('all good')"),
+  'check-probe-browser.js': browserProbe,
+  'check-resource-ledger.js': browserProbe,
 }
 
 // A folder of its own under .check-runs (where `acorn`, which `patched` needs, resolves from the repository) holding the files of the guard and the probe scripts, with each fault of `faults` ([file, find, replace]) planted in its file.
@@ -177,7 +190,7 @@ const allChecks = (directory) => [
     const result = await checkAll(directory, ['--quick', '--only=probe-ignoring'])
 
     assert.equal(result.code, 1, outputOf(result))
-    // check-all.js:104,108 extracts and forwards the child summary; the parenthesised field is injected by the probe above.
+    // The summary extraction and the forwarding of the child's output in main() of check-all.js; the parenthesised field is injected by the probe above.
     assert.match(outputOf(result), /0 of 1 checks passed \(guard-refused true\)/)
   }],
   ['the same script passes check-all without --quick, with the variable unset', async () => {
@@ -203,6 +216,52 @@ const allChecks = (directory) => [
 
     assert.equal(result.code, 0, outputOf(result))
     assert.match(outputOf(result), /planted 0, flag false, env 1/)
+  }],
+  ['full run uses browser heads and declared groups without planting browser faults', async () => {
+    const result = await checkAll(directory, ['--only=probe-browser,resource-ledger'])
+    const output = outputOf(result)
+
+    assert.equal(result.code, 0, output)
+    assert.match(output, /check-probe-browser\.js.*\(mode heads, env 1\)/)
+    assert.match(output, /check-resource-ledger\.js.*\(mode groups, env unset\)/)
+  }],
+  ['browser tier uses heads even for a script that declares groups', async () => {
+    const result = await checkAll(directory, ['--browser', '--only=resource-ledger'])
+    const output = outputOf(result)
+
+    assert.equal(result.code, 0, output)
+    assert.match(output, /check-resource-ledger\.js.*\(mode heads, env 1\)/)
+  }],
+  ['unknown --only name fails', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-pass,nosuch'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /nosuch/)
+    assert.equal(outputOf(result).includes('probe ran'), false, outputOf(result))
+  }],
+  ['script that ran no check (total 0) is SKIP and fails', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-none'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /^SKIP\s.*check-probe-none\.js\s+0 of 0 checks passed/m)
+  }],
+  ['script that exits 0 without a result line is FAIL and fails the run', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-noline'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /^FAIL\s.*check-probe-noline\.js\s+no result line \(the result-line protocol: docs\/TESTING\.md\)/m)
+  }],
+  ['failing script fails the run', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-failing'])
+
+    assert.equal(result.code, 1, outputOf(result))
+    assert.match(outputOf(result), /^FAIL\s.*check-probe-failing\.js/m)
+  }],
+  ['case-level skips are counted, run passes', async () => {
+    const result = await checkAll(directory, ['--quick', '--only=probe-skipping'])
+
+    assert.equal(result.code, 0, outputOf(result))
+    assert.match(outputOf(result), /^ok\s.*check-probe-skipping\.js.*\(1 skipped\)$/m)
   }],
 ].filter(([, , planting]) => FULL || !planting)
 

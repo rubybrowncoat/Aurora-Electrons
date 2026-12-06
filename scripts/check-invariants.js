@@ -2167,7 +2167,7 @@ const main = async () => {
     }
   }
 
-  console.log(`\n${cases.length} invariants: ${totals.ok} ok, ${totals.fail} failed, ${totals.known} known failures${totals.fixed ? `, ${totals.fixed} known failures no longer reproduce` : ''}`)
+  console.log(`\n${cases.length - totals.fail} of ${cases.length} invariant checks passed (known failures that still reproduce are held as expected): ${totals.ok} ok, ${totals.fail} failed, ${totals.known} known failures${totals.fixed ? `, ${totals.fixed} known failures no longer reproduce` : ''}`)
   process.exit(totals.fail ? 1 : 0)
 }
 

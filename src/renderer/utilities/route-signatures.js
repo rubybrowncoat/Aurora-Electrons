@@ -8,6 +8,7 @@ import { place } from './deep-links'
 import { ITEM_LOADS, ITEM_UNLOADS, QUANTITY_UNLOADS } from './cargo-actions'
 import { CYCLE_START_ASSUMPTION, ORDER_OFFSET_ASSUMPTION } from './hauling'
 import { orderPlaceKey } from './places'
+import { FUEL_PERCENT, fuelMatches } from './order-fuel'
 import { ofRule, registerRule, unavailable } from './provenance'
 import { LOADS, UNLOADS } from './transport'
 
@@ -340,23 +341,17 @@ export const flowsOf = (parts) => {
 
 // ---- The conditionals --------------------------------------------------------------------------------------------------
 
-// DIM_Condition: the fuel conditions, by the share of a ship's tanks they test (any ship at or below it), and "Fuel: 100%", true when any ship's tanks are full.
-const FUEL_AT_MOST = Object.freeze({ 12: 0.5, 11: 0.4, 10: 0.3, 2: 0.2, 3: 0.1 })
-const FUEL_FULL = 1
-
 // Whether one condition is true in the save: 'true-now' or 'armed' for the fuel conditions, whose predicate the ships' tanks settle, and 'unresolvable' for every other (maintenance supplies, speed, a hostile contact, a deployment) and for a fuel condition whose tanks are not all read. A true predicate does not say the queue was diverted: the diversion state is not stored.
 export const conditionStatus = (conditionId, ships) => {
-  const atMost = FUEL_AT_MOST[conditionId]
-
-  if (atMost === undefined && conditionId !== FUEL_FULL) {
+  if (FUEL_PERCENT[conditionId] === undefined) {
     return 'unresolvable'
   }
 
-  const shares = ships.map((ship) => (Number.isFinite(ship.Fuel) && Number.isFinite(ship.FuelCapacity) && ship.FuelCapacity > 0 ? ship.Fuel / ship.FuelCapacity : null))
-  const known = shares.filter((share) => share !== null)
-  const met = atMost === undefined ? known.some((share) => share >= 1) : known.some((share) => share <= atMost)
+  const known = ships.filter((ship) => Number.isFinite(ship.Fuel) && Number.isFinite(ship.FuelCapacity) && ship.FuelCapacity > 0)
+  // The route overlay considers a tank at least as full as its usable capacity full; the policy checks equality against design capacity.
+  const met = known.some((ship) => fuelMatches(conditionId, conditionId === 1 ? Math.min(ship.Fuel, ship.FuelCapacity) : ship.Fuel, ship.FuelCapacity))
 
-  return met ? 'true-now' : known.length && known.length === shares.length ? 'armed' : 'unresolvable'
+  return met ? 'true-now' : known.length && known.length === ships.length ? 'armed' : 'unresolvable'
 }
 
 const CONDITION_RANK = ['true-now', 'unresolvable', 'armed']
@@ -553,7 +548,7 @@ export const memberState = (figure, needs = []) => {
   } else if (!figure.holds) {
     return { state: 'incompatible', reason: 'no ship of the fleet has a cargo hold or berths' }
   } else if (figure.profile === 'unsupported') {
-    return { state: 'incompatible', reason: 'no hold of the fleet is counted: every hold is in a hangar or under tow, or the fleet is a configuration the planner does not handle' }
+    return { state: 'incompatible', reason: 'the fleet has no usable cargo profile' }
   } else if (figure.profile === 'unknown') {
     return { state: 'unknown', reason: 'an input of the fleet\'s ships is not in the save' }
   } else if (!figure.traced) {

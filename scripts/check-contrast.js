@@ -488,6 +488,8 @@ const analyse = ({ resolveAppearance, listAppearances, SERIES_ENCODINGS, appeara
   return results
 }
 
+const ROW_SETS = ['text', 'graphics', 'rows', 'categorical', 'sections', 'sectionWashes', 'washText', 'listText', 'sectionText', 'selection', 'disabled', 'fills', 'inkRules', 'colourSurfaces', 'menu', 'inkTokens', 'surfaceRules', 'veilRules']
+
 const failures = (reports) => reports.flatMap((report) => [
   ...report.text.filter((row) => !row.pass).map((row) => `${report.id}: ${row.label} ${row.foreground} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1`),
   ...report.graphics.filter((row) => !row.pass).map((row) => `${report.id}: ${row.label} ${row.foreground} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1`),
@@ -744,10 +746,14 @@ const main = async () => {
 
   console.log(format(reports, options.verbose))
 
+  let selfChecks = 0
+
   if (mutating()) {
     const trials = selfTest(appearance)
     const invalid = trials.filter((mutation) => mutation.invalid !== undefined)
     const missed = trials.filter((mutation) => mutation.invalid === undefined && !mutation.caught)
+
+    selfChecks = MUTATIONS.length + INVALID_MUTATIONS.length
 
     console.log(`\nSelf-test: ${trials.length - invalid.length - missed.length} of ${MUTATIONS.length} mutations are caught`)
     missed.forEach((mutation) => problems.push(`self-test: the gate does not catch ${mutation.label}`))
@@ -759,13 +765,18 @@ const main = async () => {
     unparsable.filter((mutation) => mutation.invalid === undefined).forEach((mutation) => problems.push(`self-test: the runner does not report ${mutation.label} as invalid`))
   }
 
+  // The measurements are the rows of every report, the encodings, the links, the colour-vision pairs, the two Vuetify state tables of each mode, and the self-test trials; each problem is one that did not pass.
+  const measured = reports.reduce((sum, report) => sum + ROW_SETS.reduce((rows, key) => rows + report[key].length, 0) + 2 + report.cvd.filter((row) => row.vision !== 'normal vision').length, 0) + 4 + selfChecks
+
   if (problems.length) {
     console.log(`\n${problems.length} problem${problems.length === 1 ? '' : 's'}:`)
     problems.forEach((problem) => console.log(`  ${problem}`))
+    console.log(`${Math.max(0, measured - problems.length)} of ${measured} measurement checks passed`)
     process.exit(1)
   }
 
   console.log('\nEvery measurement passes.')
+  console.log(`${measured} of ${measured} measurement checks passed`)
 }
 
 if (require.main === module) {

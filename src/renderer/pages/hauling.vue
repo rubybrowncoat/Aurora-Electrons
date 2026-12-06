@@ -39,7 +39,7 @@
             </template>
             <template #[`item.bestSort`]="{ item }">
               <template v-if="item.best">
-                <div class="text-no-wrap">{{ item.best.shipClass.ClassName }}</div>
+                <div class="text-no-wrap">{{ shipClassLabel(item.best.shipClass.ClassName, item.best.shipClass.ShipClassID) }}</div>
                 <div class="caption text--secondary text-no-wrap">{{ count(item.best.holds) }} {{ item.best.holds === 1 ? 'hold' : 'holds' }}, {{ fixed(item.best.oneShipDays, 1) }} d for one ship<provenance-mark v-if="item.best.oneShipResult" :result="item.best.oneShipResult" /></div>
               </template>
               <span v-else class="text--secondary">{{ freighters.length ? 'No class can' : 'No freighters' }}</span>
@@ -61,7 +61,7 @@
                   </thead>
                   <tbody>
                     <tr v-for="estimate in item.estimates" :key="estimate.shipClass.ShipClassID">
-                      <td class="caption">{{ estimate.shipClass.ClassName }}</td>
+                      <td class="caption">{{ shipClassLabel(estimate.shipClass.ClassName, estimate.shipClass.ShipClassID) }}</td>
                       <td class="caption text-right">{{ count(estimate.holds) }}</td>
                       <td class="caption text-right text-no-wrap">{{ estimate.timed ? `${fixed(estimate.tripDays, 1)} d` : '—' }}<provenance-mark v-if="estimate.result" :result="estimate.result" /></td>
                       <td class="caption text-right">
@@ -90,8 +90,10 @@
         <v-card is="page-section" section="hauling.repeating-routes" class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
           <div class="panel-head">
             <span>Repeating routes<provenance-mark rule="hauling.cycleTime" label /></span>
+            <v-chip x-small label color="warning" data-wip-chip>WIP</v-chip>
           </div>
           <section-guide topic="hauling.routes" />
+          <wip-notice title="The repeating routes section" panel />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
           <route-positions v-if="fleetPositions.records.length" :positions="fleetPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="panel-body py-2" @retry="retryPosition" />
           <v-data-table v-guide-anchor="'hauling.routes.table'" data-hauling-fleets :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
@@ -171,6 +173,7 @@
                 <div v-else class="caption text--secondary mt-2" data-cargo-unsettled>{{ item.cargo.unmodelled || cargoUnsettled }}</div>
                 <fleet-profile :participants="item.participantRows" :speeds="item.speeds" :reasons="[]" :conditions="item.profileNotes" class="mt-2" />
                 <div v-if="item.cargo.holdShare > 0 && item.cargo.holdShare < 1" class="caption text--secondary mt-2" data-hold-share>The amounts set on its mineral orders fill {{ count(item.cargo.holdShare * 100) }}% of the hold (a tonne of mineral takes two tonnes of cargo space): {{ item.tripText }} a trip.</div>
+                <fleet-order-decision :key="`${GameID}-${RaceID}-${item.FleetID}`" :database="database" :game-id="GameID" :race-id="RaceID" :fleet-id="item.FleetID" :queue-length="(ordersByFleet[item.FleetID] || []).length" :profile="item.profile" :route-link="item.routesLink" />
               </td>
             </template>
           </v-data-table>
@@ -202,8 +205,7 @@
               <section-guide topic="hauling.classes" />
               <v-data-table :headers="classHeaders" :items="classRows" item-key="ShipClassID" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: summaryPageSizes }" dense>
                 <template #[`item.ClassName`]="{ item }">
-                  <span class="font-weight-medium">{{ item.ClassName }}</span>
-                  <span class="caption text--secondary"> {{ item.HullAbbr }}</span>
+                  <span class="font-weight-medium">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</span>
                 </template>
                 <template #[`item.CargoCapacity`]="{ item }">{{ tons(item.CargoCapacity) }}</template>
                 <template #[`item.ColonistCapacity`]="{ item }">{{ count(item.ColonistCapacity) }}</template>
@@ -221,8 +223,10 @@
 
 <script>
 import { mapGetters } from 'vuex'
+import classLabels from '../mixins/ship-class-label'
 
 import FleetProfile from '../components/page/FleetProfile.vue'
+import FleetOrderDecision from '../components/fleets/FleetOrderDecision.vue'
 import HandlingBreakdown from '../components/page/HandlingBreakdown.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
@@ -232,6 +236,7 @@ import AvoidOptions from '../components/page/AvoidOptions.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
+import WipNotice from '../components/page/WipNotice.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import RouteDesires from '../components/hauling/RouteDesires.vue'
@@ -340,8 +345,9 @@ const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !or
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
+  components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse, WipNotice },
   mixins: [
+    classLabels,
     avoidRoutes,
     capabilityGates,
     guideTopics,
@@ -459,7 +465,7 @@ export default {
         const offset = orders.some((order) => order.MinDistance > 0)
         const route = walkRoute(orders)
         const ships = this.shipsByFleet[fleet.FleetID] || []
-        const profile = fleetProfile(ships, fleet, { basis: 'saved' })
+        const profile = fleetProfile(ships, fleet, { basis: 'saved', version: this.formulaVersion })
         const sailing = hauledFleet(fleet, profile)
         const cargo = cycleCargo(orders, sailing)
         const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { version: this.formulaVersion, support: this.officerSupport })
@@ -631,9 +637,10 @@ export default {
         const positions = routePositions([colonyPlaceEndpoint(haul.from), colonyPlaceEndpoint(haul.to)], { facts: this.positionRead })
         const route = this.positionRead ? routeOf(haul) : null
         const estimates = freighters.map((shipClass) => {
-          const held = haulByClass(haul, shipClass, shuttleTechnology, formulaVersion)
+          const name = this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)
+          const held = haulByClass(haul, shipClass, shuttleTechnology, formulaVersion, 'minerals', name)
           const flown = this.flyHaul(haul, route, shipClass, held)
-          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, formulaVersion) : held
+          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, formulaVersion, 'minerals', name) : held
           const problems = estimate.problems.map((problem) => problem.text).join('; ')
           const note = estimate.status === 'range' ? 'A round trip needs more fuel than its tanks hold' : estimate.status === 'blocked' ? `Can't load or unload: ${problems}` : estimate.status === 'unknown' ? `Not known: ${problems}` : estimate.status === 'immobile' ? 'The class has no speed' : ''
 
@@ -924,7 +931,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_HullDescription.HullAbbr, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower * FCT_ShipClass.FuelEfficiency as FuelPerHour, FCT_ShipClass.Size, ${CLASS_SHUTTLE_STRENGTH_COLUMNS}, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.FuelCapacity, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID} and (FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.ColonistCapacity > 0) and FCT_ShipClass.MaxSpeed > 1 group by FCT_ShipClass.ShipClassID order by Ships desc`).then(([items]) => items)
+        return await this.database.query(`select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower * FCT_ShipClass.FuelEfficiency as FuelPerHour, FCT_ShipClass.Size, ${CLASS_SHUTTLE_STRENGTH_COLUMNS}, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.FuelCapacity, count(FCT_Ship.ShipID) as Ships from FCT_ShipClass inner join FCT_Ship on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.ShippingLineID = 0 where FCT_ShipClass.GameID = ${this.GameID} and FCT_ShipClass.RaceID = ${this.RaceID} and (FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.ColonistCapacity > 0) and FCT_ShipClass.MaxSpeed > 1 group by FCT_ShipClass.ShipClassID order by Ships desc`).then(([items]) => items)
       }),
       default: [],
     },
