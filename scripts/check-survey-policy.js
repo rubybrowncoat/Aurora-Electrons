@@ -74,6 +74,29 @@ async function main () {
     assert.equal(route({ sites: [target, { ...target }] }).km, undefined)
     assert.equal(route({ sites: [target, { ...target, Ycor: 2 }] }).km, 6)
   })
+  await check('two equal-hop approaches to a servicing system leave the return distance and fuel margin unassessed', () => {
+    const systems = ['Origin', 'Relay B', 'Relay C', 'Service'].map((Name, index) => ({ ...system, SystemID: index + 1, Name }))
+    const endpoint = (id, link, systemId, x, y, gate = 1) => ({ WarpPointID: id, WPLink: link, SystemID: systemId, Xcor: x, Ycor: y, JumpGateStrength: gate, Explored: 1 })
+    const jumps = [
+      endpoint(10, 11, 1, 3, 4), endpoint(11, 10, 2, 0, 0),
+      endpoint(20, 21, 2, 5, 12, 0), endpoint(21, 20, 4, 0, 0, 0),
+      endpoint(30, 31, 1, 0, 2), endpoint(31, 30, 3, 0, 0),
+      endpoint(40, 41, 3, 0, 1), endpoint(41, 40, 4, 8, 14),
+    ]
+    const port = { ...site, PopulationID: 8, SystemID: 4, Xcor: 8, Ycor: 15 }
+    const search = (links) => route({ sites: [port], systems, jumps: links, eligible: (row) => colonyEligible(row, 33, null) })
+    // Both routes take two jumps, but B costs 5 + 13 + 17 km and C costs 2 + 1 + 1 km. Neither wins by distance.
+    const tied = search(jumps)
+
+    assert.deepEqual([tied.status, tied.site, tied.km], ['review', undefined, undefined], 'do not choose a route to the port when two shortest-hop paths reach it')
+
+    const found = search(jumps.map((point) => point.WarpPointID === 30 ? { ...point, Explored: 0 } : point))
+    const ship = { ShipID: 1, Fuel: 100, FuelCapacity: 100 }
+    const profile = { status: 'ok', cruise: 1, participants: [{ ship, name: 'Surveyor', role: 'independent', burn: 3600 }] }
+
+    assert.deepEqual([found.status, found.site?.PopulationID, found.systems, found.jumps, found.km, found.needsDrive], ['found', 8, ['Origin', 'Relay B', 'Service'], 2, 35, true], 'with the jump from Origin to C uncharted, use only the two-jump approach through B')
+    assert.equal(endurance(found.km, profile, [ship]).limiting?.margin, 65, 'at 1 km/s and 1 L/s, the 35 km route leaves 65 L')
+  })
   await check('gate-zero transit needs an undamaged ready drive covering each engine group', () => {
     const hull = { ShipID: 1, MothershipID: 0, Size: 30, MilitaryEngines: 1, SensorDelay: 0 }
     const drive = { ShipID: 1, SpecialFunction: 0, Remaining: 1, ComponentValue: 30 }
