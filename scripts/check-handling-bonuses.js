@@ -75,7 +75,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 // A naval admin command as `loadNavalAdmins` gives it: its commander's bonus, the command type's share, the systems in its radius.
 const command = (id, system, parent, bonus, share, systems) => ({ NavalAdminCommandID: id, SystemID: system, ParentCommandID: parent, BonusValue: bonus, Share: share, Eligible: true, Unknown: null, BonusUnknown: null, Systems: new Set(systems) })
 
-const support = (extra = {}) => ({ mode: 'loaded', commanders: {}, governors: {}, sectors: {}, admins: {}, ...extra })
+const support = (extra = {}) => ({ mode: 'loaded', commanders: {}, governors: {}, sectors: {}, admins: { 10: command(10, 3, 0, 1, 0.25, [3]) }, ...extra })
 
 // Every officer applies: the ship's commander 1.2, the admin chain 1 + 0.2 x 0.25 = 1.05, the governor 1.1 and the sector commander's quarter, 1 + 0.4 x 0.25 = 1.1.
 const FULL = () => support({ commanders: { 1: 1.2 }, governors: { 7: 1.1 }, sectors: { 3: 1.4 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3]) } })
@@ -369,6 +369,7 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.equal(found.breakdown.estimate, true)
   assert.deepEqual(found.known.map((factor) => factor.key), ['commander', 'admin', 'sector'])
   assert.deepEqual(found.unknown.map((factor) => factor.key), ['governor'])
+  assert.deepEqual(found.breakdown.unknown.map((factor) => factor.key), ['governor'])
   assert.deepEqual(states(found.breakdown.factors), { commander: 'applies', admin: 'applies', governor: 'unknown', sector: 'applies' })
   near(found.breakdown.officers, 1.2 * 1.05 * 1.1, 'the unknown governor counts as 1')
   near(found.seconds, (1000 * 20) / ((2 * TECH + TECH) * 1.2 * 1.05 * 1.1), 'the time counts the officers it knows')
@@ -379,12 +380,19 @@ check('estimate', 'an officer the save cannot settle makes the figure an estimat
   assert.deepEqual(settled.unknown, [])
   assert.ok(found.seconds > settled.seconds, 'a time with an officer missing errs long')
 
-  // Two ships at a stop: an officer unknown for one of them is unknown for the stop, even where the other has no bonus.
-  const mixed = stop(support({ commanders: { 1: 1.2, 2: null } }), [ship(), ship({ ShipID: 2 })])
+  // The known commander sets the time, but the faster ship's unsettled commander still counts for the stop.
+  const slow = ship()
+  const fast = ship({ ShipID: 2, CargoCapacity: 100 })
+  const commanders = support({ commanders: { 1: 1.2, 2: null } })
 
-  assert.equal(mixed.estimate, true)
-  assert.deepEqual(mixed.unknown.map((factor) => factor.key), ['commander'])
-  assert.deepEqual(mixed.known, [])
+  for (const ships of [[slow, fast], [fast, slow]]) {
+    const mixed = stop(commanders, ships)
+
+    assert.equal(mixed.limiting.ShipID, 1)
+    assert.equal(mixed.estimate, true)
+    assert.deepEqual(mixed.unknown.map((factor) => factor.key), ['commander'])
+    assert.deepEqual(mixed.known, [])
+  }
 
   // The round trip and the cycle use the same officer classifications.
   const trip = transport.roundTrip([ship()], 1e6, { origin: endpoint, destination: endpoint }, TECH, { colonists: false, support: partial })
@@ -464,7 +472,7 @@ check('admin-chain', 'the naval admin chain is the fleet\'s command up its paren
 })
 
 check('loader', 'the loader reads the race\'s officers\' Logistics bonuses from the database and nothing of another race or another bonus, and a table with no rows is no bonus', async (w) => {
-  const { 'handling-support': loader } = await w.modules()
+  const { 'handling-support': loader, 'handling-bonuses': bonuses } = await w.modules()
   const read = await loader.loadHandlingSupport(sqliteOf(), IDS)
 
   assert.equal(read.mode, 'loaded')
@@ -486,7 +494,14 @@ check('loader', 'the loader reads the race\'s officers\' Logistics bonuses from 
 
   const empty = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_CommanderBonuses: [] }) }), IDS)
 
-  assert.deepEqual([empty.commanders, empty.governors, empty.sectors, empty.admins], [{}, {}, {}, {}], 'no rows is no bonus')
+  const factorStates = (loaded, id) => states(bonuses.officerFactors({ ShipID: 1, NavalAdminCommandID: id }, { populationId: 7, systemId: 3 }, loaded))
+
+  assert.deepEqual(factorStates(empty, 10), { commander: 'none', admin: 'none', governor: 'none', sector: 'none' }, 'the command exists and nobody has a Logistics bonus row')
+  assert.equal(factorStates(empty, 99).admin, 'unknown', 'the fleet names a command that does not exist')
+
+  const orphan = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, ParentAdminCommandID: 99 })) }) }), IDS)
+
+  assert.equal(factorStates(orphan, 10).admin, 'unknown', 'an in-range eligible command cannot settle the contribution of its missing parent')
 })
 
 check('zero-hq', 'a naval command on a population with no headquarters capacity covers its own system, a command with no location covers none, and the factor follows', async (w) => {
@@ -516,7 +531,15 @@ check('zero-hq', 'a naval command on a population with no headquarters capacity 
 
   assert.deepEqual([...listed.admins[10].Systems], [3], 'an installation with no headquarters value gives none')
 
-  const nowhere = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_Population: [] }) }), IDS)
+  const noPopulation = (data) => ({ ...data, FCT_Population: [] })
+  const missing = await loader.loadHandlingSupport(sqliteOf({ rows: noPopulation }), IDS)
+  const vacant = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...noPopulation(data), FCT_Commander: data.FCT_Commander.filter((row) => row.CommanderID !== 5) }) }), IDS)
+  const junior = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...noPopulation(data), FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, MinimumRankPriority: 2 })), FCT_Ranks: data.FCT_Ranks.map((row) => row.RankID === 2 ? { ...row, Priority: 3 } : row) }) }), IDS)
+  const nowhere = await loader.loadHandlingSupport(sqliteOf({ rows: (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, PopulationID: 0 })) }) }), IDS)
+
+  assert.equal(factorAt(missing, 3).state, 'unknown', 'the eligible command names a colony that cannot be located')
+  assert.equal(factorAt(vacant, 3).state, 'none', 'without a holder the missing colony cannot affect the multiplier')
+  assert.equal(factorAt(junior, 3).state, 'none', 'the known junior holder cannot contribute from any colony')
 
   assert.equal(nowhere.admins[10].SystemID, null)
   assert.equal(nowhere.admins[10].Systems.size, 0, 'a command with no location covers no system')
@@ -778,6 +801,8 @@ check('rows', 'the breakdown rows carry each term of the strength, a cell that t
   assert.deepEqual(Object.fromEntries(row.factors.map((factor) => [factor.key, factor.state])), { commander: 'applies', admin: 'none', governor: 'unknown', sector: 'none' })
   assert.ok(/1\.2/.test(cells.commander), 'the bonus shows its multiplier')
   near(row.result.value, row.strength)
+  assert.equal(row.result.inputs.missing.length, 1, 'the strength estimate has one unsettled officer')
+  assert.deepEqual(rowsOf(FULL())[0].result.inputs.missing, [], 'all four officer factors are known')
   assert.equal(rowsOf(FULL())[0].estimate, false)
 
   // A provenance result for every figure, settled or not: its value is the figure, and an officer the save cannot settle has none.

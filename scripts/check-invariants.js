@@ -830,11 +830,11 @@ const defineCases = (modules) => {
   })
 
   invariant('commanders', 'a vacant ship post stays a row; an unrateable ship is listed with the reason and is not a candidate', () => {
-    const review = commanders.shipSuggestions([shipRow(), shipRow({ ShipID: 2, ShipName: 'Odd', Terraformers: null }), shipRow({ ShipID: 3, ShipName: 'Held', CaptainID: 9 })], [officer(1, { 6: 1.3 })])
+    const review = commanders.shipSuggestions([shipRow(), shipRow({ ShipID: 2, ShipName: 'Odd', Terraformers: null }), shipRow({ ShipID: 3, ShipName: 'Held', CaptainID: 9 }), shipRow({ ShipID: 4, MiningModules: 0, SciencePosts: 1, ScienceOfficerID: 8 })], [officer(1, { 6: 1.3 })])
 
     assert.deepEqual(review.rows.map((row) => row.ship.ShipID), [1])
     assert.equal(review.rows[0].candidate.CommanderID, 1)
-    assert.deepEqual(review.unrated.map((item) => item.ship.ShipID).sort(), [2, 3])
+    assert.deepEqual(review.unrated.map((item) => item.ship.ShipID).sort(), [2, 3, 4])
     assert.ok(review.unrated.every((item) => item.result.status === 'unavailable'))
   })
 
@@ -871,10 +871,13 @@ const defineCases = (modules) => {
     assert.equal(commanders.researchSuggestions([projectRow({ Facilities: null })], [scientist(1, { 3: 1.3, 27: 5 }, { ResSpecID: 2 })]).unrated.length, 0)
 
     const faster = commanders.researchSuggestions([projectRow()], [scientist(1, { 3: 1.3, 27: 5 })])
+    const missingScientist = commanders.researchSuggestions([projectRow({ ScientistID: 7 })], [scientist(1, { 3: 1.3, 27: 5 })])
 
     assert.equal(faster.rows.length, 1)
     assert.equal(faster.rows[0].candidateLabs, 5)
-    assert.equal(commanders.researchSuggestions([projectRow({ ScientistID: 7 })], [scientist(1, { 3: 1.3, 27: 5 })]).unrated.length, 1)
+    assert.equal(faster.rows[0].current, 1, 'a genuinely vacant project researches at the base rate')
+    assert.deepEqual(missingScientist.rows, [])
+    assert.deepEqual(missingScientist.unrated.map(({ result }) => [result.status, result.value]), [['unavailable', null]])
   })
 
   invariant('commanders', 'the better-assignment count is a planner estimate that names the assignments it leaves out', () => {

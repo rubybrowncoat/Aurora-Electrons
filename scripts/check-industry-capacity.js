@@ -30,7 +30,8 @@ const withIndustrialDatabase = async (runCase) => {
       create table FCT_GroundUnitTraining (PopulationID integer, GameID integer, RaceID integer, TaskPercentage real);
       create table FCT_GroundUnitTrainingQueue (PopulationID integer, GameID integer);
       create table FCT_ResearchProject (PopulationID integer, RaceID integer, Facilities real);
-      create table FCT_Shipyard (PopulationID integer, RaceID integer, ShipyardID integer, Slipways real);
+      create table FCT_Shipyard (PopulationID integer, RaceID integer, ShipyardID integer, Slipways real, GameID integer, ShipyardName text, BuildClassID integer, Capacity real);
+      create table FCT_ShipClass (ShipClassID integer, GameID integer, RaceID integer, ClassName text, Obsolete integer);
       create table FCT_ShipyardTask (ShipyardID integer);
       create table FCT_SystemBody (SystemBodyID integer, PlanetNumber integer, OrbitNumber integer, BodyClass integer, StarID integer);
       create table FCT_SystemBodyName (SystemBodyID integer, RaceID integer, Name text);
@@ -85,6 +86,17 @@ const CASES = [
     assert.equal(training.find((row) => row.id === 'colony:2').cells.staffed, '0.5')
     assert.ok(training.find((row) => row.id === 'colony:5').unevaluated)
   })],
+  ['obsolete-build-class', async (m) => withIndustrialDatabase(async (database, exec) => {
+    await exec(`
+      insert into FCT_ShipClass values (1,1,2,'Retired',1),(2,1,1,'Current',0),(998,2,1,'Other Game',0);
+      insert into FCT_Shipyard values (1,1,1,1,1,'Untooled',0,100),(1,1,2,1,1,'Current',2,100),(1,1,3,1,1,'Retired',1,200),(1,1,4,1,1,'Unresolved',999,100),(1,1,5,1,1,'Foreign game',998,50);
+    `)
+    const rows = await m['utilities/warnings/industry'].checks.find((check) => check.key === 'obsolete-shipyards').read({ database, GameID: 1, RaceID: 1, count: String })
+    assert.deepEqual(rows.map((row) => row.id), ['shipyard:3', 'shipyard:4', 'shipyard:5'], 'untooled and current designs do not warn')
+    assert.equal(rows[0].unevaluated, undefined, 'an obsolete class of another race in the game still resolves')
+    assert.deepEqual(rows.slice(1).map((row) => row.unevaluated?.status), ['unavailable', 'unavailable'], 'an absent class and a class from another game have no obsolete verdict')
+    assert.deepEqual(rows.slice(1).map((row) => row.cells.class.result?.status), ['unavailable', 'unavailable'], 'neither unresolved class is presented as an untooled yard')
+  })],
   ['decimal-factory-queries', async (m) => withIndustrialDatabase(async (database, exec) => {
     await exec(`
       delete from FCT_PopulationInstallations;
@@ -110,8 +122,8 @@ const CASES = [
       assert.equal(rows.find((row) => row.id === 'colony:1').cells.free, '100%')
       for (const id of [7, 8, 18]) {
         const row = rows.find((row) => row.id === `colony:${id}`)
-        assert.ok(row.unevaluated, `${key}: unread count at colony ${id}`)
-        assert.ok(row.cells.installations.result, `${key}: unread count is not zero at colony ${id}`)
+        assert.equal(row.unevaluated?.status, 'unavailable', `${key}: unread count at colony ${id}`)
+        assert.equal(row.cells.installations.result?.status, 'unavailable', `${key}: unread count is not zero at colony ${id}`)
       }
       for (const id of [9, 10]) {
         const row = rows.find((row) => row.id === `colony:${id}`)

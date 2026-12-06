@@ -728,10 +728,25 @@ export const navalAdminRequiredRanks = (admins, captainRanks, ladder) => {
 export const navalAdminChain = (admins, systemId, commandId) => {
   let bonus = 1
   let location = systemId
+  let rangeUnsettled = false
   const visited = new Set()
-  let current = admins[commandId]
+  let id = commandId
 
-  while (current && !visited.has(current.NavalAdminCommandID) && current.Systems.has(location)) {
+  while (id > 0 && !visited.has(id)) {
+    const current = admins[id]
+
+    if (!current) {
+      return { bonus: null, unknown: `naval admin command ${id} is not in the save` }
+    } else if (current.NeutralChain || current.Assigned === 0 || current.Eligible === false) {
+      break
+    }
+
+    if ((!current.ShipID && current.PopulationID > 0 && current.SystemID == null) || (location === null && current.Systems.size > 0)) {
+      rangeUnsettled = true
+    } else if (!current.Systems.has(location)) {
+      break
+    }
+
     if (current.Unknown) {
       return { bonus: null, unknown: current.Unknown }
     } else if (!current.Eligible) {
@@ -745,11 +760,15 @@ export const navalAdminChain = (admins, systemId, commandId) => {
     visited.add(current.NavalAdminCommandID)
 
     if (current.BonusValue) {
+      if (rangeUnsettled && current.BonusValue !== 1 && current.Share !== 0) {
+        return { bonus: null, unknown: 'the system of the naval command headquarters' }
+      }
+
       bonus *= 1 + (current.BonusValue - 1) * current.Share
     }
 
-    location = current.SystemID
-    current = admins[current.ParentCommandID]
+    location = current.PopulationID > 0 ? current.PopulationSystemID : current.SystemID
+    id = current.ParentCommandID
   }
 
   return { bonus, unknown: null }

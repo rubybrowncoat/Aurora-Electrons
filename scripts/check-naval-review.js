@@ -378,6 +378,24 @@ const checksOf = (mods, saves) => {
       },
     },
     {
+      id: 'missing-headquarters',
+      name: 'a headquarters assigned to a missing colony leaves range and fleet bonuses unevaluated, not absent',
+      run: async () => {
+        const result = await review({ commands: COMMANDS.map(([id, name, parent, population, ...rest]) => [id, name, parent, [3, 4, 8].includes(id) ? 99 : population, ...rest]) })
+        const { range } = result.commands.get(3)
+        const { chain } = result.fleets.find((fleet) => fleet.id === 1)
+
+        assert.deepEqual([range.level, range.reach, range.systems, chain.stop, chain.multipliers.crewTraining], [null, null, null, null, null])
+        assert.ok(result.notEvaluated.some((item) => item.subject === 'command' && item.id === 3 && item.check === 'range'))
+        assert.deepEqual(findingsOf(result, 'no-location').map((item) => item.commandId), [14], 'only the command with neither a colony nor a ship lacks a headquarters')
+        for (const [fleetId, reason] of [[2, 'junior'], [11, 'vacant']]) {
+          const stopped = result.fleets.find((fleet) => fleet.id === fleetId).chain
+
+          assert.deepEqual([stopped.stop?.reason, stopped.multipliers.survey], [reason, 1], 'a known ineffective holder or a vacancy cannot pass a bonus')
+        }
+      },
+    },
+    {
       id: 'fleet-range',
       name: 'a fleet outside its command\'s reach is reported with the jumps and the covering capacity, a flag bridge reaches its own system only, and a fleet in reach is not reported',
       run: async () => {
@@ -586,7 +604,7 @@ const FAULTS = [
   ['the warning lists the vacant commands instead of the junior ones', 'warnings/administration', ".filter((finding) => finding.kind === 'junior')", ".filter((finding) => finding.kind === 'vacant')", ['warning']],
   ['the warning names no fleet that loses the chain', 'warnings/administration', 'fleets: fleetsCell(finding.data.lostFleets)', 'fleets: fleetsCell([])', ['warning']],
   ['a race with no naval ladder reads its holders as not eligible', 'naval-admins', 'Eligible: ladder.length ?', 'Eligible: true ?', ['ladder-unknown']],
-  ['a command that is its own parent is not the root in the shared loader', 'naval-admins', 'admin.ParentCommandID === admin.NavalAdminCommandID || !byId', '!byId', ['self-parent']],
+  ['a command that is its own parent is not the root in the shared loader', 'naval-admins', 'if (admin.ParentCommandID === admin.NavalAdminCommandID) {', 'if (false) {', ['self-parent']],
 ]
 
 let checks = 0

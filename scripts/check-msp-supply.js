@@ -406,14 +406,14 @@ const pure = (ctx) => {
 
     for (const amount of [0, 1]) {
       const colonies = [row(1, { Population: 0, MspPopulated: undefined, MaintenanceFacilities: 1, Xcor: 10, Ycor: 10 })]
-      const raw = await censusDatabase(colonies, { FCT_Population: [{ PopulationID: 1, Population: 0, SystemBodyID: 1, GameID: GAME, RaceID: null }], FCT_ShipCargo: [{ ShipID: 1, SpeciesID: 1, GameID: GAME, CargoTypeID: 1, Amount: amount }] })
+      const raw = await censusDatabase(colonies, { FCT_Population: [{ PopulationID: 1, Population: 0, SystemBodyID: 1, GameID: GAME, RaceID: null }, { PopulationID: 2, Population: 1, SystemBodyID: 2, GameID: GAME, RaceID: RACE + 1 }], FCT_ShipCargo: [{ ShipID: 1, SpeciesID: 1, GameID: GAME, CargoTypeID: 1, Amount: amount }] })
 
       try {
-        const loaded = await lg.loadMspPopulation(raw, { GameID: GAME, RaceID: RACE, colonies: [...colonies, row(2, { MaintenanceFacilities: 1, MspPopulated: undefined })] })
+        const loaded = await lg.loadMspPopulation(raw, { GameID: GAME, RaceID: RACE, colonies: [...colonies, ...[2, 3].map((id) => row(id, { MaintenanceFacilities: 1, MspPopulated: undefined }))] })
         const unknown = lg.mspOutput(loaded[0], 1)
-        const absent = lg.mspOutput(loaded[1], 1)
+        const [foreign, absent] = loaded.slice(1).map((colony) => lg.mspOutput(colony, 1))
 
-        observations.push([value(unknown), unknown.status === 'unavailable', absent.status])
+        observations.push([value(unknown), unknown.status === 'unavailable', foreign.status, value(foreign), absent.status])
       } finally {
         await raw.close()
       }
@@ -427,7 +427,7 @@ const pure = (ctx) => {
       rejected = error.message === 'unreadable roster'
     }
 
-    return rejected && same(observations, [[0, false, 'unavailable'], [null, true, 'unavailable']]) === true ? true : short([rejected, observations])
+    return rejected && same(observations, [[0, false, 'unavailable', null, 'unavailable'], [null, true, 'unavailable', null, 'unavailable']]) === true ? true : short([rejected, observations])
   })
 
   // ----- mines are never unlimited supply (the stock-only output) -----

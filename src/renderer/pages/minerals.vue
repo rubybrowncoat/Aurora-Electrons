@@ -102,7 +102,7 @@
                     </td>
                     <td class="text-right">
                       <div>{{ count(row.deposits) }}</div>
-                      <div class="caption text--secondary text-no-wrap">{{ row.worked ? `${count(row.worked)} mined` : 'none mined' }}</div>
+                      <div class="caption text--secondary text-no-wrap">{{ row.worked === null ? 'Mining not known' : row.worked ? `${count(row.worked)} mined` : 'none mined' }}</div>
                     </td>
                     <td>
                       <template v-if="row.best">
@@ -446,7 +446,7 @@
             <template #[`item.driverSort`]="{ item }">
               <div v-if="item.colony.MassDrivers" class="py-2 wrap-cell">
                 <div>{{ counted(item.colony.MassDrivers, 'driver', 'drivers') }}<span v-if="item.destination"> → {{ item.destination }}</span></div>
-                <div class="caption text--secondary">{{ item.destination ? driverCapacity(item.driverResult) : 'no destination: sends nothing' }}<provenance-mark v-if="item.destination" :result="item.driverResult" /></div>
+                <div class="caption text--secondary">{{ item.colony.MassDriverDest === null ? 'Destination not known' : item.colony.MassDriverDest > 0 && !item.colony.DestinationExists ? 'Destination gone: sends nothing' : item.destination ? driverCapacity(item.driverResult) : 'no destination: sends nothing' }}<provenance-mark v-if="item.destination" :result="item.driverResult" /></div>
               </div>
               <span v-else class="text--secondary">—</span>
             </template>
@@ -526,10 +526,10 @@
               </div>
             </template>
             <template #[`item.targetSort`]="{ item }">
-              <help-tooltip :text="item.target ? `From ${item.name} to ${item.destinationName || 'no destination'}` : null" :disabled="!item.target" dedicated>
+              <help-tooltip :text="item.destinationName ? `From ${item.name} to ${item.destinationName}` : null" :disabled="!item.destinationName" dedicated>
                 <template #activator="{ on, attrs }">
                   <div class="py-2 wrap-cell policy-wrap" v-bind="attrs" v-on="on">
-                    <div>{{ item.target ? `→ ${item.destinationName || 'no destination'}` : '→ —' }}</div>
+                    <div>→ {{ item.destinationName || (item.target === 'none' ? 'no destination' : '—') }}</div>
                     <div class="caption" :class="targetClass(item)">{{ targetText(item) }}<provenance-mark :result="item.targetResult" /></div>
                   </div>
                 </template>
@@ -665,6 +665,7 @@ const ACCESSIBILITY_STEPS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
 const PAGE_SIZES = [15, 30, -1]
 
 const sum = (items, key) => items.reduce((total, item) => total + (item[key] || 0), 0)
+const miningGap = (colony) => colony.Mines === null || colony.Automines === null || colony.Complexes === null
 const byPopulation = (rows) => Object.fromEntries(rows.map((row) => [row.PopulationID, row]))
 
 export default {
@@ -944,6 +945,8 @@ export default {
         const alien = aliens[row.SystemBodyID] || []
         const fleet = miners[row.SystemBodyID]
         const mining = sum(own, 'Mines') + sum(own, 'Automines') + sum(own, 'Complexes') * 10 + (fleet ? fleet.Modules : 0)
+        const incomplete = own.some(miningGap)
+        const worked = mining > 0 ? true : incomplete ? null : false
         const name = row.SystemBodyName || `${row.SystemName} ${systemBodyName(row)}`
         const diameter = Number.isFinite(row.Radius) ? row.Radius * 2 : null
         const depositList = MINERALS.map((mineral) => row.deposits[mineral.id]).filter(Boolean)
@@ -976,11 +979,10 @@ export default {
             ...(fleet ? [{ key: 'orbital', text: this.counted(fleet.Ships, 'orbital miner', 'orbital miners'), note: this.counted(fleet.Modules, 'module', 'modules') }] : []),
             ...alien.map((population) => ({ key: `alien-${population.PopulationID}`, text: population.PopulationName || 'Alien colony', note: population.AlienRaceName || 'Alien', alien: true })),
           ],
-          mining,
-          worked: mining > 0,
-          tapped: mining > 0 || alien.length > 0,
-          miningUnknown: mining === 0 && own.some((colony) => colony.InstallationGaps > 0),
-          untapped: !row.bare && mining === 0 && alien.length === 0 && !own.some((colony) => colony.InstallationGaps > 0),
+          mining: incomplete ? null : mining,
+          worked,
+          tapped: alien.length > 0 || worked,
+          untapped: !row.bare && worked === false && alien.length === 0,
           distance: valueOrNull(distanceResult),
           distanceResult,
         }
@@ -1026,11 +1028,12 @@ export default {
           if (body.worked) {
             const past = pastHalf(deposit)
 
-            stat.worked += 1
+            if (stat.worked !== null) stat.worked += 1
             stat.falling += past ? 1 : 0
             stat.unknownHalf += past === null ? 1 : 0
-          } else if (body.miningUnknown && !body.tapped) {
-            stat.unranked += 1
+          } else if (body.worked === null) {
+            stat.worked = null
+            if (!body.tapped) stat.unranked += 1
           } else if (body.untapped) {
             const site = { name: body.name, SystemName: body.SystemName, distance: body.distance, distanceResult: body.distanceResult, deposit, potential: depositPotential(deposit), accessibility: deposit.Accessibility, amount: deposit.Amount }
 
@@ -1051,11 +1054,7 @@ export default {
     // Per colony and mineral: stock, reserve, what moves, what the queue needs and what is on its way.
     colonyStocks() {
       const { needs, packets } = this
-      return this.colonies.map((colony) => {
-        const exporting = stockExporting(colony)
-
-        return { colony, exporting, minerals: colonyMineralResults(colony, needs, packets, exporting) }
-      })
+      return this.colonies.map((colony) => ({ colony, minerals: colonyMineralResults(colony, needs, packets, stockExporting(colony)) }))
     },
 
     scopedColonyStocks() {
@@ -1094,7 +1093,7 @@ export default {
       }
 
       const open = this.allMineralRows.filter((row) => !row.body.tapped)
-      const ranked = open.filter((row) => row.potential !== null && !row.body.miningUnknown)
+      const ranked = open.filter((row) => row.potential !== null && row.body.worked === false)
       const site = ranked.reduce((best, row) => (!best || betterSite(row, best) > 0 ? row : best), null)
       const unranked = open.length - ranked.length
 
@@ -1106,7 +1105,7 @@ export default {
       const bodyIds = new Set(rows.flatMap((row) => [...row.bodyIds]))
       const systemIds = new Set(rows.flatMap((row) => [...row.systemIds]))
       const { site, result: bestResult, unranked } = this.bestSite
-      const worked = sum(rows, 'worked')
+      const worked = rows.some((row) => row.worked === null) ? null : sum(rows, 'worked')
       const falling = sum(rows, 'falling')
       const unknownHalf = sum(rows, 'unknownHalf')
       const unreadable = sum(rows, 'unreadable')
@@ -1136,8 +1135,8 @@ export default {
         {
           label: 'Deposits mined',
           hook: 'deposits-mined',
-          value: this.count(worked),
-          note: worked ? minedNote : 'No colony or orbital miner mines here',
+          value: worked === null ? '—' : this.count(worked),
+          note: worked === null ? 'Mining is not known at every deposit' : worked ? minedNote : 'No colony or orbital miner mines here',
         },
         {
           label: 'Free to move',
@@ -1289,7 +1288,7 @@ export default {
     colonyRows() {
       const noteOf = (names) => (names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', '))
 
-      return this.scopedColonyStocks.map(({ colony, minerals, exporting }) => {
+      return this.scopedColonyStocks.map(({ colony, minerals }) => {
         const picked = this.focus ? [minerals[this.focus.id - 1]] : minerals
         const total = (rule, key) => sumResults({ rule, results: picked.map((mineral) => mineral.results[key]) })
         const results = { stock: total('minerals.colonyStock', 'stock'), reserve: total('minerals.colonyStock', 'reserve'), free: total('minerals.colonyStock', 'free'), needs: total('minerals.queueNeeds', 'needs'), inbound: total('minerals.inFlight', 'inbound') }
@@ -1301,7 +1300,7 @@ export default {
         const { state, result: stateResult, unknown } = worstState(picked)
         const flaggedNames = !this.focus && PRESSING.includes(state) ? picked.filter((mineral) => mineral.state === state).map((mineral) => mineral.name) : []
         const unknownNames = unknown.map((mineral) => mineral.name)
-        const destination = exporting ? (this.coloniesById[colony.MassDriverDest] || { PopName: `Colony #${colony.MassDriverDest}` }).PopName : null
+        const destination = colony.MassDriverDest > 0 ? (this.coloniesById[colony.MassDriverDest] || { PopName: `Colony #${colony.MassDriverDest}` }).PopName : null
         const people = Number.isFinite(colony.Population) ? (colony.Population > 0 ? `${this.count(colony.Population, colony.Population < 10 ? 1 : 0)} M people` : 'no people') : 'population not recorded'
 
         return {
@@ -1751,7 +1750,7 @@ export default {
         colony.Complexes > 0 && this.counted(colony.Complexes, 'CMC', 'CMCs'),
       ].filter(Boolean)
 
-      return parts.length ? parts.join(', ') : colony.InstallationGaps > 0 ? 'mines not fully recorded' : 'no mines'
+      return parts.length ? parts.join(', ') : miningGap(colony) ? 'mines not fully recorded' : 'no mines'
     },
 
     cmcText(body) {

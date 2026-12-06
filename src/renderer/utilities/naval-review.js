@@ -311,8 +311,8 @@ export const navalReview = (model, rows, links) => {
     // The range: the systems reached and where the parent is asked about it, or what the save lacks.
     const { row } = command
     const onShip = isPositive(row.ShipID) && row.ShipFound === 1
-    const onPopulation = isPositive(row.PopulationID) && row.PopulationFound === 1
-    const level = onPopulation ? headquartersLevel(row.HeadquartersTerms) : null
+    const onPopulation = isPositive(row.PopulationID)
+    const level = onPopulation && row.PopulationFound === 1 ? headquartersLevel(row.HeadquartersTerms) : null
     const radius = command.type ? command.type.Radius : null
     const range = { kind: onShip ? 'ship' : onPopulation ? 'population' : 'none', level, typeRadius: radius, reach: null, originId: null, locationId: null, systems: null, missing: null, place: onShip ? row.ShipName : onPopulation ? row.PopName : null }
 
@@ -361,6 +361,11 @@ export const navalReview = (model, rows, links) => {
       seen.add(at)
 
       if (command.range.missing) {
+        if (command.standing === 'vacant' || command.standing === 'junior') {
+          stop = { commandId: at, reason: command.standing, systemId: location }
+          break
+        }
+
         missing = `${command.range.missing} (${command.name})`
         break
       }

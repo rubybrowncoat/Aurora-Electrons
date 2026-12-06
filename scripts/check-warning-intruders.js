@@ -272,6 +272,14 @@ const fixtureSql = () => [
   'create table FCT_Ship (GameID integer, RaceID integer, ShipID integer, ShippingLineID integer);',
   'create table FCT_DamagedComponent (ShipID integer, ComponentID integer);',
   'create table FCT_ShipDesignComponents (SDComponentID integer);',
+  'create table FCT_AetherRift (GameID, SystemID, Xcor, Ycor, Diameter);',
+  'create table FCT_Fleet (SystemID, RaceID, ShippingLine);',
+  `create table FCT_Population (SystemID, PopulationID, RaceID, Population, ${'FuelStockpile MaintenanceStockpile Duranium Neutronium Corbomite Tritanium Boronide Mercassium Vendarite Sorium Uridium Corundium Gallicite'.split(' ').map((name) => `${name} real default 0`).join(', ')});`,
+  'create table FCT_PopulationInstallations (PopID);',
+  'create table FCT_GroundUnitFormation (PopulationID);',
+  'insert into FCT_AetherRift values (1,10,0,0,1),(1,11,0,0,2),(1,12,0,0,3),(1,13,0,0,4),(1,999,0,0,5);',
+  'insert into FCT_Population (SystemID, PopulationID, RaceID, Population, Duranium) values (10,10,1,0,0),(11,11,1,0,null),(12,12,1,0,null),(13,13,1,null,1),(999,999,1,1,1);',
+  'insert into FCT_GroundUnitFormation values (12);',
   insert('FCT_Game', { GameID: 1, GameTime: NOW }),
   insert('FCT_Game', { GameID: 2, GameTime: null }),
   ...ALIENS.map(([AlienRaceID, AlienRaceName, ContactStatus]) => insert('FCT_AlienRace', { GameID: 1, AlienRaceID, ViewRaceID: 1, AlienRaceName, ContactStatus })),
@@ -459,6 +467,17 @@ const results = []
 const add = (id, name, run) => results.push({ id, name, run })
 
 const fixtureRows = (ctx) => ctx.fixtureRows()
+
+add('rift-colony-occupancy', 'a rift separates unknown colony use from unknown presence, and excludes empty and unsurveyed systems', async (ctx) => {
+  const check = ctx.space.checks.find((item) => item.key === 'dangerous-rifts')
+  const rows = await through('the rift read', () => check.read({ database: ctx.fixture, GameID: 1, RaceID: 1, count: String }))
+  assert.deepEqual(rows.map((row) => row.id), ['rift:13:0:0', 'rift:12:0:0', 'rift:11:0:0'], 'known-empty 10 and unsurveyed 999 are not listed')
+  assert.deepEqual(rows.map((row) => row.unevaluated?.status), [undefined, undefined, 'unavailable'], 'one tonne at 13 or the ground unit at 12 proves presence; at 11 only the unread stockpile could make the system occupied')
+  for (const row of rows) {
+    assert.equal(row.cells.colonies.result?.status, 'unavailable', `${row.id}: no settled colony-use category`)
+    assert.equal(row.signature, null, `${row.id}: no settled category to snooze`)
+  }
+})
 
 add('current', 'a contact with a track at the game time is listed in its system, once whatever the number of its tracks (a lost one, or one with no stored time, beside a current one), as a hostile ship, with the hostile tone', async (ctx) => {
   const seen = rowsSeen(ctx, await fixtureRows(ctx))

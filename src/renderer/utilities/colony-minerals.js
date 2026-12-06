@@ -51,8 +51,8 @@ const byPopulation = (rows) => Object.freeze(Object.fromEntries(rows.map((row) =
 // FCT_ShipyardTask.TaskTypeID of a scrap task.
 const SCRAP_TASK = 3
 
-// The stock and reserve of every mineral, for a read of FCT_Population.
-export const STOCK_COLUMNS = NAMES.map((name) => `FCT_Population.${name}, FCT_Population.Reserve${name}`).join(', ')
+// Stock and reserve by mineral, and whether the saved destination can receive that stock.
+export const STOCK_COLUMNS = `${NAMES.map((name) => `FCT_Population.${name}, FCT_Population.Reserve${name}`).join(', ')}, exists (select 1 from FCT_Population as VIR_Destination where VIR_Destination.GameID = FCT_Population.GameID and VIR_Destination.PopulationID = FCT_Population.MassDriverDest) as DestinationExists`
 
 // A colony's state for one mineral, most pressing first. Differences under a tonne are rounding.
 export const STOCK_STATES = {
@@ -70,7 +70,7 @@ export const PRESSING = ['short', 'exported', 'below']
 export const stockExporting = (colony) => {
   const drivers = wholeCapacity(colony.MassDrivers, colony.MassDriverTerms)
   const destination = colony.MassDriverDest
-  if (drivers === 0 || destination === 0) return false
+  if (drivers === 0 || destination === 0 || (destination > 0 && colony.DestinationExists === 0)) return false
   // A known whole driver is sufficient even when another non-negative installation amount is unread.
   if (destination > 0 && !Number.isFinite(drivers) && colony.MassDriverTerms && wholeCapacity(0, JSON.stringify(JSON.parse(colony.MassDriverTerms).filter((term) => term && !term.includes(null)))) > 0) return true
   return Number.isFinite(drivers) && Number.isFinite(destination) ? drivers > 0 && destination > 0 : null

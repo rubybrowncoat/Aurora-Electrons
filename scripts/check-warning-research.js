@@ -33,14 +33,18 @@ const fixture = ({ labs = 10, value = 1, assigned = 0, auto = 1, admin = 10, pau
     insert into FCT_PopulationInstallations values (1, 1, 1, ${labs});
     create table DIM_PlanetaryInstallation (PlanetaryInstallationID, ResearchValue);
     insert into DIM_PlanetaryInstallation values (1, ${value});
-    create table FCT_ResearchProject (ProjectID, PopulationID, GameID, RaceID, TechID, Facilities, Pause, AssignNew);
-    insert into FCT_ResearchProject values (1, 1, 1, 1, 1, ${assigned}, ${pause}, ${auto});
-    create table FCT_Commander (CommanderID, GameID, RaceID, CommandType, CommandID);
-    insert into FCT_Commander values (1, 1, 1, 7, 1);
+    create table FCT_ResearchProject (ProjectID, PopulationID, GameID, RaceID, TechID, Facilities, Pause, AssignNew, ResearchPointsRequired);
+    insert into FCT_ResearchProject values (1, 1, 1, 1, 1, ${assigned}, ${pause}, ${auto}, 200);
+    create table FCT_Commander (CommanderID, GameID, RaceID, CommandType, CommandID, CommanderType, ResSpecID, Name);
+    insert into FCT_Commander values (1, 1, 1, 7, 1, 3, 2, 'Scientist');
     create table FCT_CommanderBonuses (CommanderID, BonusID, BonusValue);
     insert into FCT_CommanderBonuses values (1, 27, ${admin});
-    create table FCT_TechSystem (TechSystemID, Name);
-    insert into FCT_TechSystem values (1, 'Test research');
+    create table FCT_TechSystem (TechSystemID, Name, TechTypeID);
+    insert into FCT_TechSystem values (1, 'Test research', 1);
+    create table DIM_TechType (TechTypeID, FieldID);
+    insert into DIM_TechType values (1, 1);
+    create table DIM_ResearchField (ResearchFieldID, FieldName);
+    insert into DIM_ResearchField values (1, 'Field A'), (2, 'Field B');
     create table FCT_SystemBody (SystemBodyID, PlanetNumber, OrbitNumber, BodyClass, StarID, Xcor, Ycor, GameID);
     insert into FCT_SystemBody values (1, 1, 0, 1, 1, 0, 0, 1);
     create table FCT_Ship (ShipID, GameID, RaceID, ShipClassID, FleetID);
@@ -76,6 +80,21 @@ const read = async (modules, key, options = {}, plant = () => {}) => {
 const plantArk = (raw) => raw.exec('insert into FCT_Ship values (1, 1, 1, 1, 1); insert into FCT_ShipClass values (1, 1, 1); insert into FCT_Fleet values (1, 1, 1, 0, 0, 0, 1); insert into FCT_ShipCargo values (1, 1, 1, 1, 1); insert into FCT_ClassComponent values (1, 1, 1, 1); insert into FCT_ShipDesignComponents values (1, 1, 17, 7, 0)')
 
 const CASES = [
+  {
+    name: 'dangling-research-fields',
+    run: async (modules) => {
+      const mismatch = (sql) => read(modules, 'mismatched-research-fields', {}, (raw) => raw.exec(sql))
+      assert.deepEqual(await mismatch('update FCT_Commander set ResSpecID = 1'), [], 'a scientist in the project field does not warn')
+      const known = await read(modules, 'mismatched-research-fields')
+      assert.deepEqual(known.map((row) => [row.id, row.signature, row.unevaluated]), [['commander:1', '1|2', undefined]], 'two different resolved fields prove the mismatch')
+      for (const [missing, present, id, label] of [['field', 'specialty', 1, 'Field B'], ['specialty', 'field', 2, 'Field A']]) {
+        const rows = await mismatch(`delete from DIM_ResearchField where ResearchFieldID = ${id}`)
+        assert.deepEqual(rows.map((row) => [row.id, row.unevaluated?.status, row.signature]), [['commander:1', 'unavailable', null]], `the absent ${missing} definition cannot establish a mismatch`)
+        assert.equal(rows[0].cells[missing].result?.status, 'unavailable')
+        assert.equal(rows[0].cells[present], label, 'the remaining field still resolves to its stored name')
+      }
+    },
+  },
   {
     name: 'idle-auto',
     run: async (modules) => {
@@ -218,7 +237,7 @@ const CASES = [
     name: 'allocation-limits',
     run: async (modules) => {
       const capped = await read(modules, 'idle-research-labs', { labs: 12, assigned: 1, admin: 3.9 })
-      const shared = await read(modules, 'idle-research-labs', { labs: 12, admin: 6 }, (raw) => raw.exec('insert into FCT_ResearchProject values (2, 1, 1, 1, 1, 3, 0, 1); insert into FCT_Commander values (2, 1, 1, 7, 2); insert into FCT_CommanderBonuses values (2, 27, 5)'))
+      const shared = await read(modules, 'idle-research-labs', { labs: 12, admin: 6 }, (raw) => raw.exec('insert into FCT_ResearchProject values (2, 1, 1, 1, 1, 3, 0, 1, 200); insert into FCT_Commander values (2, 1, 1, 7, 2, 3, 2, \'Scientist 2\'); insert into FCT_CommanderBonuses values (2, 27, 5)'))
 
       assert.equal(capped[0].cells.used, '3', 'a 3.9 administration rating permits three assigned facilities, not 3.9 or four')
       assert.equal(shared[0].cells.used, '11', 'twelve total, three stored assignments and eight additional slots leave one idle, independent of project ordering')

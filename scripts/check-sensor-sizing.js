@@ -939,6 +939,7 @@ check('beam: a single weapon control halves the size and the cost and carries sp
   const noSingle = m.sp.beamSizing({ rangeKm: 200000, trackingKmS: 10000, tech: beamTech(m), singleWeapon: true })
 
   assert.equal(noSingle.restriction.offered, false)
+  unknown(noSingle.restriction.weaponNumber, 'without research or a hypothetical choice there is no single weapon number')
   unknown(noSingle.design, 'a single weapon control the race has not researched')
   assert.equal(noSingle.range.multiplier, 3.13, 'the axes need no weapon number')
   assert.equal(m.sp.beamSizing({ rangeKm: 200000, trackingKmS: 10000, tech: beamTech(m) }).design.status !== 'unavailable', true)

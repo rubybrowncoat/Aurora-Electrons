@@ -394,11 +394,11 @@ check('orbital-term', 'the term of a planted ship with orbital mining modules is
 })
 
 check('orbital-unknown', 'a missing mine production rate, crew, command or damage state leaves the term unavailable', async (w) => {
-  const { source, o } = await termOf(w, 'orbital')
-  const noRate = o.orbitalOrdnanceTerm({ source: source.colonies[COLONY], mineRate: null, admins: {} })
-  const noCrew = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], crew: null }] }, mineRate: MINE, admins: {} })
-  const noCommand = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], ParentCommandID: null }] }, mineRate: MINE, admins: {} })
-  const noDamage = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], modules: null }] }, mineRate: MINE, admins: {} })
+  const { source, o, chain } = await termOf(w, 'orbital')
+  const noRate = o.orbitalOrdnanceTerm({ source: source.colonies[COLONY], mineRate: null, admins: chain })
+  const noCrew = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], crew: null }] }, mineRate: MINE, admins: chain })
+  const noCommand = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], ParentCommandID: null }] }, mineRate: MINE, admins: chain })
+  const noDamage = o.orbitalOrdnanceTerm({ source: { ships: [{ ...source.colonies[COLONY].ships[0], modules: null }] }, mineRate: MINE, admins: chain })
 
   assert.equal(available(noRate), false, 'no mine production')
   assert.equal(available(noCrew), false, 'no crew')
@@ -408,7 +408,7 @@ check('orbital-unknown', 'a missing mine production rate, crew, command or damag
 
 check('orbital-shapes', 'a ship without a captain has a bonus of 1, a captain without a Mining bonus row has 1, a full crew and an over-crewed ship are the same, and two fleets take their own admin chains', async (w) => {
   const { o } = await termOf(w, 'orbital')
-  const ship = (over) => ({ ShipID: 1, FleetID: 1, ParentCommandID: 1, FleetSystemID: 1, crew: 1, captain: 1, captained: false, modules: 10, ...over })
+  const ship = (over) => ({ ShipID: 1, FleetID: 1, ParentCommandID: 0, FleetSystemID: 1, crew: 1, captain: 1, captained: false, modules: 10, ...over })
   const chain = { 1: { NavalAdminCommandID: 1, ParentCommandID: 0, SystemID: 1, BonusValue: 1.2, Share: 0.5, Eligible: true, Unknown: null, BonusUnknown: null, Systems: new Set([1]) } }
   const value = (ships, admins = {}) => o.orbitalOrdnanceTerm({ source: { ships }, mineRate: 100, admins }).value
 
@@ -416,9 +416,10 @@ check('orbital-shapes', 'a ship without a captain has a bonus of 1, a captain wi
   assert.ok(near(value([ship({ crew: 0.25 })]), 250), 'a quarter of the crew')
   assert.ok(near(value([ship({ captain: 1.5, captained: true })]), 1500), 'a captain\'s bonus')
   assert.ok(near(value([ship({}), ship({ ShipID: 2 })]), 2000), 'two ships of one fleet add')
-  assert.ok(near(value([ship({}), ship({ ShipID: 2, FleetID: 2 })], chain), 1000 * 1.1 + 1000 * 1.1), 'each fleet answers to the chain of its command at the system it is in')
-  assert.ok(near(value([ship({ FleetSystemID: 2 })], chain), 1000), 'a fleet outside the command\'s range has no bonus')
-  assert.equal(value([ship({ modules: 0, contested: true, unplaced: true })]), 0, 'a ship whose modules are all damaged adds nothing and leaves nothing unknown, whichever colony gets its fleet')
+  assert.ok(near(value([ship({ ParentCommandID: 1 }), ship({ ParentCommandID: 1, ShipID: 2, FleetID: 2 })], chain), 1000 * 1.1 + 1000 * 1.1), 'each fleet answers to the chain of its command at the system it is in')
+  assert.ok(near(value([ship({ ParentCommandID: 1, FleetSystemID: 2 })], chain), 1000), 'a fleet outside the command\'s range has no bonus')
+  assert.equal(value([ship({ ParentCommandID: 99 })], chain), null, 'a productive ship with a missing command has no settled output')
+  assert.equal(value([ship({ ParentCommandID: 99, modules: 0, contested: true, unplaced: true })], chain), 0, 'a ship whose modules are all damaged adds nothing even when its command and colony cannot be settled')
   assert.equal(available(o.orbitalOrdnanceTerm({ source: { ships: [ship({ contested: true })] }, mineRate: 100 })), false, 'a fleet that may go to another colony of the race leaves the term unavailable')
   assert.equal(available(o.orbitalOrdnanceTerm({ source: { ships: [ship({ unplaced: true })] }, mineRate: 100 })), false, 'a fleet whose place the save does not give leaves the term unavailable')
 })
@@ -565,11 +566,11 @@ const FAULTS = [
   { name: 'a fleet assigned to another colony counted', target: 'colonization', from: ' && fleetClaimable(fleet, colony)', to: '', fails: ['orbital-term', 'orbital-contested'] },
   { name: 'a fleet of another race counted for the colony', target: 'colonization', from: 'fleet.RaceID === colony.RaceID && fleetAt(fleet, colony)', to: 'fleetAt(fleet, colony)', fails: ['orbital-term'] },
   { name: 'the claim of an unassigned fleet by two colonies not seen', target: 'ordnance', from: 'contested: reach.length > 1 }', to: 'contested: false }', fails: ['orbital-contested'] },
-  { name: 'the open claim named nowhere', target: 'ordnance', from: 'if (ship.modules !== 0 && ship.contested) {', to: 'if (false) {', fails: ['orbital-contested', 'orbital-shapes'] },
+  { name: 'the open claim named nowhere', target: 'ordnance', from: 'if (ship.contested) {', to: 'if (false) {', fails: ['orbital-contested', 'orbital-shapes'] },
   { name: 'a fleet with no place taken as not at the colony', target: 'ordnance', from: ': fleet.RaceID === colony.RaceID && fleetClaimable(fleet, colony)) {', to: ': false) {', fails: ['orbital-place'] },
   { name: 'a fleet with no place counted as placed', target: 'ordnance', from: 'reach.push({ colony, unplaced: !placed })', to: 'reach.push({ colony, unplaced: false })', fails: ['orbital-place'] },
-  { name: 'the missing place named nowhere', target: 'ordnance', from: 'if (ship.modules !== 0 && ship.unplaced) {', to: 'if (false) {', fails: ['orbital-place', 'orbital-shapes'] },
-  { name: 'a ship with every module damaged still leaves the place unknown', target: 'ordnance', from: 'if (ship.modules !== 0 && ship.unplaced) {', to: 'if (ship.unplaced) {', fails: ['orbital-shapes'] },
+  { name: 'the missing place named nowhere', target: 'ordnance', from: 'if (ship.unplaced) {', to: 'if (false) {', fails: ['orbital-place', 'orbital-shapes'] },
+  { name: 'a ship with every module damaged still leaves the place unknown', target: 'ordnance', from: 'if (ship.modules === 0) {', to: 'if (false) {', fails: ['orbital-shapes'] },
   { name: 'the term is taken at the race\'s ordnance production', target: 'ordnance', from: 'select FCT_Race.MineProduction from FCT_Race', to: 'select FCT_Race.OrdnanceProduction as MineProduction from FCT_Race', fails: ['orbital-term'] },
   { name: 'an unknown crew is taken as full', target: 'ordnance', from: 'if (!isNumber(ship.crew)) {', to: 'if (false) {', fails: ['orbital-unknown'] },
   { name: 'the colony without a ship has an unknown term', target: 'ordnance', from: "return ofRule({ rule: 'production.orbitalOrdnance', value: 0,", to: "return unavailable({ rule: 'production.orbitalOrdnance', missing: ['the ships'] }) || ofRule({ rule: 'production.orbitalOrdnance', value: 0,", fails: ['orbital-term', 'capacity', 'mixin'] },

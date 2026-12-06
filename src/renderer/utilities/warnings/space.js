@@ -139,6 +139,7 @@ const UNINHABITED = 'FCT_Population.Population = 0'
 const HAS_INSTALLATIONS = 'exists (select 1 from FCT_PopulationInstallations where FCT_PopulationInstallations.PopID = FCT_Population.PopulationID)'
 const HAS_STOCK = `(${STOCKPILES.map((stockpile) => `FCT_Population.${stockpile} != 0`).join(' or ')})`
 const HAS_GROUND_UNITS = 'exists (select 1 from FCT_GroundUnitFormation where FCT_GroundUnitFormation.PopulationID = FCT_Population.PopulationID)'
+const OPEN_USE = `(FCT_Population.Population is null or (${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK} is null))`
 
 const RIFT_COLONY_INPUT = 'the population or stockpiles of a colony in the rift\'s system'
 
@@ -260,10 +261,10 @@ export const checks = checksOf([
       const fleets = (condition) => `(select count(*) from FCT_Fleet where FCT_Fleet.SystemID = FCT_AetherRift.SystemID and FCT_Fleet.RaceID = ${RaceID} and ${condition})`
       const colonies = (condition) => `(select count(*) from FCT_Population where FCT_Population.SystemID = FCT_AetherRift.SystemID and FCT_Population.RaceID = ${RaceID} and (${condition}))`
 
-      const rifts = await rowsOf(ctx, `select FCT_AetherRift.SystemID, FCT_AetherRift.Xcor, FCT_AetherRift.Ycor, FCT_AetherRift.Diameter, FCT_RaceSysSurvey.Name as SystemName, ${fleets('FCT_Fleet.ShippingLine != 0')} as CivilianFleets, ${fleets('FCT_Fleet.ShippingLine = 0')} as MilitaryFleets, ${fleets('FCT_Fleet.ShippingLine is null')} as UnknownFleets, ${colonies(INHABITED)} as InhabitedColonies, ${colonies(`${UNINHABITED} and ${HAS_INSTALLATIONS}`)} as UsedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK}`)} as StockedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and not ${HAS_STOCK} and ${HAS_GROUND_UNITS}`)} as GroundUnitBases, ${colonies(`FCT_Population.Population is null or (${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK} is null and not ${HAS_GROUND_UNITS})`)} as OpenColonies from FCT_AetherRift inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_AetherRift.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} where FCT_AetherRift.GameID = ${GameID} order by FCT_AetherRift.Diameter desc`)
+      const rifts = await rowsOf(ctx, `select FCT_AetherRift.SystemID, FCT_AetherRift.Xcor, FCT_AetherRift.Ycor, FCT_AetherRift.Diameter, FCT_RaceSysSurvey.Name as SystemName, ${fleets('FCT_Fleet.ShippingLine != 0')} as CivilianFleets, ${fleets('FCT_Fleet.ShippingLine = 0')} as MilitaryFleets, ${fleets('FCT_Fleet.ShippingLine is null')} as UnknownFleets, ${colonies(INHABITED)} as InhabitedColonies, ${colonies(`${UNINHABITED} and ${HAS_INSTALLATIONS}`)} as UsedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and ${HAS_STOCK}`)} as StockedColonies, ${colonies(`${UNINHABITED} and not ${HAS_INSTALLATIONS} and not ${HAS_STOCK} and ${HAS_GROUND_UNITS}`)} as GroundUnitBases, ${colonies(OPEN_USE)} as OpenColonies, ${colonies(`${OPEN_USE} and (${HAS_INSTALLATIONS} or ${HAS_STOCK} or ${HAS_GROUND_UNITS})`)} as OccupiedOpenColonies from FCT_AetherRift inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_AetherRift.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} where FCT_AetherRift.GameID = ${GameID} order by FCT_AetherRift.Diameter desc`)
 
       return verdictRows(ctx, rifts, {
-        verdict: (rift) => (OCCUPANTS.some((occupant) => rift[occupant] > 0) ? 1 : rift.OpenColonies > 0 ? null : 0),
+        verdict: (rift) => (rift.OccupiedOpenColonies > 0 || OCCUPANTS.some((occupant) => rift[occupant] > 0) ? 1 : rift.OpenColonies > 0 ? null : 0),
         missing: () => [RIFT_COLONY_INPUT],
         build: (rift) => ({
           id: `rift:${rift.SystemID}:${rift.Xcor}:${rift.Ycor}`,

@@ -110,19 +110,14 @@ export const loadOrbitalOrdnance = async (database, { GameID, RaceID }) => {
 
 // The orbital term of one colony's ordnance capacity (BP/yr), a result of 'production.orbitalOrdnance': `source`, the colony's `{ ships }` of `loadOrbitalOrdnance` (undefined for a colony no fleet counts for, which adds 0), `mineRate` the race's mine production and `admins` the race's naval admin commands for the Production bonus at the Industrial share (`loadNavalAdmins`). The ships of one fleet add up first, then take the Production bonus of the fleet's naval admin chain at the system the fleet is in; a chain the save does not settle leaves the term unavailable, and so does a ship that may add (modules other than 0) and whose fleet's place is not given or whose fleet the game may give to another colony of the race.
 export const orbitalOrdnanceTerm = ({ source, mineRate, admins = {} }) => {
-  if (!source || source.ships.length === 0) {
-    return ofRule({ rule: 'production.orbitalOrdnance', value: 0, inputs: { present: ['no ship with orbital mining modules is at the colony for it to count'] } })
-  }
-
   const missing = []
-
-  if (!isNumber(mineRate)) {
-    missing.push('the race\'s mine production')
-  }
-
   const fleets = new Map()
 
-  source.ships.forEach((ship) => {
+  source?.ships.forEach((ship) => {
+    if (ship.modules === 0) {
+      return
+    }
+
     const fleet = fleets.get(ship.FleetID) || { system: ship.FleetSystemID, command: ship.ParentCommandID, output: 0 }
     const known = [ship.modules, ship.crew, ship.captain].every(isNumber)
 
@@ -138,17 +133,23 @@ export const orbitalOrdnanceTerm = ({ source, mineRate, admins = {} }) => {
       missing.push('the captain\'s Mining bonus of a ship with orbital mining modules')
     }
 
-    if (ship.modules !== 0 && ship.unplaced) {
+    if (ship.unplaced) {
       missing.push('where a fleet with orbital mining modules is (the save gives no position for the fleet or the colony\'s body, and no body the fleet orbits)')
     }
 
-    if (ship.modules !== 0 && ship.contested) {
+    if (ship.contested) {
       missing.push('which colony of the race an unassigned fleet with orbital mining modules goes to: it is within one unit of more than one, and the game gives it to the first that asks')
     }
 
     fleet.output = fleet.output === null || !known ? null : fleet.output + ship.modules * ship.crew * ship.captain
     fleets.set(ship.FleetID, fleet)
   })
+
+  if (!fleets.size) {
+    return ofRule({ rule: 'production.orbitalOrdnance', value: 0, inputs: { present: ['no undamaged orbital mining modules to count'] } })
+  } else if (!isNumber(mineRate)) {
+    missing.push('the race\'s mine production')
+  }
 
   let output = 0
 

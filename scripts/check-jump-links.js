@@ -241,6 +241,30 @@ const adminChecks = {
   },
 }
 
+const surveyCommandChecks = {
+  id: 'survey-command',
+  name: 'the Survey fleet retains its sensor rates only when its naval command chain resolves',
+  run: ({ page }) => {
+    const ship = { FleetID: 1, FleetName: 'Survey', ShipID: 1, ShipName: 'Scout', SystemID: 3, CurrentCrew: 10, ClassCrew: 10, CrewMorale: 1, HasCaptain: false, GeoValue: 2, GravValue: 1 }
+    const row = (id, parent, grav = 1) => {
+      const navalAdmins = { 10: { NavalAdminCommandID: 10, ParentCommandID: parent, SystemID: 3, Systems: new Set([3]), Eligible: true, BonusValue: 1.4, Share: 0.5 } }
+      const vm = instantiate(page, { boundary, $store: { getters: {}, state: {} }, data: { game: { SurveySpeed: 100 }, ships: [{ ...ship, NavalAdminCommandID: id, GravValue: grav }], navalAdmins, orders: [], policy: null } })
+
+      return vm.fleetRows[0]
+    }
+
+    for (const [command, parent] of [[99, 0], [10, 99]]) {
+      const fleet = row(command, parent)
+
+      assert.deepEqual([fleet.FleetID, fleet.geo.status, fleet.geoRate, fleet.grav.status, fleet.gravRate], [1, 'unavailable', null, 'unavailable', null])
+    }
+
+    assert.equal(row(0, 0).geoRate, 48, 'two geological points per hour without a command')
+    assert.ok(Math.abs(row(10, 0).geoRate - 57.6) < 1e-10, 'the complete chain adds half the 40% bonus')
+    assert.equal(row(99, 0, 0).gravRate, 0, 'a command bonus cannot give a fleet gravitational points without a gravitational sensor')
+  },
+}
+
 const surveyChecks = {
   id: 'survey',
   name: 'the links of the survey page are the explored ones',
@@ -365,7 +389,7 @@ const chainChecks = {
   },
 }
 
-const CHECKS = [identityChecks, linksChecks, directChecks, adminChecks, surveyChecks, haulingChecks, chainChecks]
+const CHECKS = [identityChecks, linksChecks, directChecks, adminChecks, surveyCommandChecks, surveyChecks, haulingChecks, chainChecks]
 
 // ---------- the faults and the rewrites ----------
 

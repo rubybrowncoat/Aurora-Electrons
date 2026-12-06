@@ -334,7 +334,7 @@ const pure = (ctx) => {
   add('retool: a yard that needs a retool and has no free slipway is busy: no time, it starts later, and the retool is told', () => {
     const row = yardRow({}, {}, 2, { tooledId: null, tasks: 2 })
 
-    return row.state === 'busy' && row.days === null && row.startsLater === true ? true : short(row)
+    return row.state === 'busy' && row.days === null && row.retoolDays === null && row.startsLater === true && row.timeResult.status === 'unavailable' && row.timeResult.value === null ? true : short(row)
   })
   add('yardstates: a repair yard cannot build, an unsupported yard type is not covered, and neither has a time or minerals', () => {
     const repair = yardRow({}, {}, 2, { type: 3 })
@@ -387,7 +387,7 @@ const pure = (ctx) => {
     const row = rowOf(result, 'yard')
     const industryRow = rowOf(result, 'industry')
 
-    return row.days === null && industryRow.state === 'unknown' && industryRow.days === null && industryRow.labour.millions === null && result.comparison.length === 1 && result.comparison[0].quicker === null ? true : short([row.days, industryRow])
+    return row.days === null && industryRow.state === 'unknown' && industryRow.capacity === null && industryRow.days === null && industryRow.labour.millions === null && result.comparison.length === 1 && result.comparison[0].quicker === null ? true : short([row.days, industryRow])
   })
   add('unread: a mineral stock the colony does not give leaves what is short unknown, not none', () => same([yardRow({}, { minerals: null }).short, yardRow({}, { minerals: stock({ Duranium: null }) }).short], [null, null]))
 

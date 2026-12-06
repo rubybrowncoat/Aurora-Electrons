@@ -821,9 +821,11 @@ const fixtures = (world) => {
     assert.deepEqual(barredIds(full, 'avoidAlien'), [4, 7])
     assert.deepEqual(barredIds(full, 'skipNoAutoRoute'), [3])
 
-    const stranger = { FCT_RaceSysSurvey: [survey(9, 'Stranger', { ControlRaceID: 99 })] }
+    const stranger = { FCT_RaceSysSurvey: [survey(9, 'Stranger', { ControlRaceID: 99 })], FCT_AlienRace: [{ GameID: 1, ViewRaceID: 3, AlienRaceID: 99, AlienRaceName: 'Private contact', TradeTreaty: 1 }] }
     const withStranger = await read(stranger)
 
+    assert.notEqual(withStranger.find((row) => row.SystemID === 9).Controller, 'Private contact', 'the other race’s contact cannot identify the holder')
+    assert.deepEqual(barredIds(withStranger, 'avoidAlien'), [4, 7, 9], 'a system held by an unidentified alien is not open like a system with no holder; the other race’s treaty grants no passage')
     assert.equal(withStranger.find((row) => row.SystemID === 9).TradeTreaty, 0)
     assert.equal(detailsOf(withStranger, 'avoidAlien')[9].assumed, false)
   })

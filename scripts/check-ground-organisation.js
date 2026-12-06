@@ -272,7 +272,9 @@ check('symbol', 'the symbol is the template\'s own type, else the game\'s auto d
   assert.equal(await idOf(infantry, [[1, 1]], settings({ SymbolType: 0 })), 2, 'a template on Auto leaves it to the elements')
   assert.equal(await idOf(infantry, [[1, 1]], { templates: [template(10, { SymbolType: 3, RaceID: 99 })], formation: { template: 10 } }), 3, 'a template of another race sets the symbol the same, as the game does not look at the race')
   assert.equal(await idOf(infantry, [[1, 1]], { formation: { template: 0 } }), 2, 'a formation with no template is worked out from its elements')
-  assert.equal(await idOf(infantry, [[1, 1]], { formation: { template: 77 } }), 2, 'and so is one whose template is not in the save')
+  const missingTemplate = (await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: 77 } }))).symbol
+
+  assert.deepEqual([missingTemplate.status, missingTemplate.value], ['unavailable', null], 'template 77 could have set a symbol other than infantry')
 
   for (const stored of [null, undefined, 99, -1, 1.5]) {
     const result = (await organisationOf(w, one(infantry, [[1, 1]], settings({ SymbolType: stored })))).symbol
@@ -403,7 +405,9 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
 
   assert.equal(value(await echelon({ templates: [template(10, { EchelonLevel: 0 })], formation: { template: 10, rank: 105 } })).id, 9, 'a template on Auto takes the rank')
   assert.equal(value(await echelon({ formation: { template: 0, rank: 105 } })).id, 9, 'a formation with no template takes the rank')
-  assert.equal(value(await echelon({ formation: { template: 77, rank: 105 } })).id, 9, 'so does one whose template is not in the save')
+  const missingTemplate = await echelon({ formation: { template: 77, rank: 105 } })
+
+  assert.deepEqual([missingTemplate.status, missingTemplate.value], ['unavailable', null], 'template 77 could have overridden the rank')
 })
 
 check('naming', 'a template names its formations by the numbered themes (0 and 1) or from its theme, its random flag and its name count, a theme the catalogue lacks is read as the name plus a number, and the new themes read', async (w) => {
@@ -640,7 +644,7 @@ const workedOut = (database, ids) => {
     }
 
     const set = templates.get(row.OriginalTemplateID)
-    let symbol = set && set.SymbolType > 0 ? set.SymbolType : row.rows.length ? symbolWorked(row.rows) : null
+    let symbol = row.OriginalTemplateID > 0 && !set ? null : set && set.SymbolType > 0 ? set.SymbolType : row.rows.length ? symbolWorked(row.rows) : null
 
     if (symbol === 1 && row.PopulationID > 0 && !trail.has(row.FormationID)) {
       const below = row.kids.filter((kid) => kid.PopulationID === row.PopulationID)
@@ -675,7 +679,7 @@ const workedOut = (database, ids) => {
     const set = templates.get(row.OriginalTemplateID)
     const rank = ranks.find((one) => one.RankID === row.RequiredRank)
     const place = rank ? ground.findIndex((one) => one.Priority === rank.Priority) : null
-    const echelon = set && set.EchelonLevel > 0 ? set.EchelonLevel : row.RequiredRank > 0 && rank ? (place < 0 ? 1 : Math.min(6 + place, MAX_ECHELON)) : null
+    const echelon = row.OriginalTemplateID > 0 && !set ? null : set && set.EchelonLevel > 0 ? set.EchelonLevel : row.RequiredRank > 0 && rank ? (place < 0 ? 1 : Math.min(6 + place, MAX_ECHELON)) : null
 
     return [row.FormationID, { role: mine.rows.length ? roleWorked(mine.rows) : null, symbol: draw(mine, new Set()), echelon }]
   }))

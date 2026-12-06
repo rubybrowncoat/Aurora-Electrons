@@ -217,8 +217,9 @@ const SMALL = [
   'create table FCT_MissileSalvo (MissileSalvoID integer, GameID integer, RaceID integer, MissileID integer, MissileSpeed real, SystemID integer, Xcor real, Ycor real, LurkerMode integer default 0, OrbitLagrangeID integer default 0)',
   'create table FCT_Contacts (ContactID integer, GameID integer, DetectRaceID integer, ContactType integer, Speed real, SystemID integer, Xcor real, Ycor real, LastUpdate real)',
   'insert into FCT_Game values (1, 1000)',
-  "insert into FCT_Fleet values (10, 'Alpha'), (11, 'Bravo')",
+  "insert into FCT_Fleet values (10, 'Alpha'), (11, 'Bravo'), (12, 'Charlie'), (13, 'Delta')",
   'insert into FCT_MoveOrders values (1, 1, 2, 10, 64, 1, 1, 1, 500, 1), (1, 1, 2, 10, 64, 1, 1, 1, 500, 1), (2, 1, 2, 10, 64, 1, 1, 0, 0, 2), (3, 1, 2, 11, 64, 1, 2, 0, 0, 1), (4, 1, 2, 11, 64, 1, 2, 1, 0, 2), (5, 1, 3, 10, 64, 1, 1, 1, 500, 1), (6, 1, 2, 10, 217, 1, 1, 1, 500, 3), (7, 1, 2, 10, 64, 2, 1, 1, 500, 4), (8, 1, 2, 11, 64, 1, 4, 1, NULL, 3), (9, 1, 2, 11, 64, 1, 6, NULL, 500, 4)',
+  'insert into FCT_MoveOrders values (10, 1, 2, 12, 64, 1, 999, 0, 0, 1)',
   'insert into FCT_MissileType values (70, 1, 7, 0), (71, 1, 0, 0), (72, 1, 7, 5), (73, 1, 0, 5)',
   'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor) values (501, 1, 2, 70, 0, 10, 100.5, 100), (501, 1, 2, 70, 0, 10, 100.5, 100), (502, 1, 2, 70, 0, 10, 100, 100.9), (503, 1, 2, 71, 0, 10, 99.2, 100), (504, 1, 2, 71, 0, 10, 101, 100), (505, 1, 2, 72, 5, 10, 100, 100), (506, 1, 3, 70, 0, 10, 100, 100), (507, 1, 2, 70, 0, 11, 100, 100), (508, 1, 2, 70, 0, 10, 5000, 5000), (509, 1, 2, 99, 0, 10, 5000.2, 5000), (510, 1, 2, 70, 0, 13, NULL, 200), (520, 1, 2, 71, 0, 14, 1299, 1299), (521, 1, 2, 70, 0, 15, 1400, 400), (522, 1, 3, 70, 0, 16, 500, 500), (523, 1, 2, 70, 0, 10, 150, 100)',
   'insert into FCT_MissileSalvo (MissileSalvoID, GameID, RaceID, MissileID, MissileSpeed, SystemID, Xcor, Ycor, LurkerMode) values (511, 1, 2, 73, 5, 10, 100.2, 100.2, 1), (511, 1, 2, 73, 5, 10, 100.2, 100.2, 1), (513, 1, 3, 73, 5, 10, 100, 100.1, 1), (514, 1, 2, 72, 5, 10, 100.1, 99.9, 1), (515, 1, 2, 73, 5, 10, 100.1, 99.9, 0)',
@@ -236,6 +237,8 @@ const SMALL_POINTS = [
   { WarpPointID: 8, SystemID: 16, WPLink: 93, Distance: 1, Xcor: 500, Ycor: 500, JumpGateStrength: 0, Explored: 0 },
 ]
 const SMALL_IDS = { GameID: 1, RaceID: 2 }
+let shipPage
+const loadShipPage = () => (shipPage ||= loadPage('pages/lagrange'))
 
 // The modules' answers on the real fixture and on the small save.
 const observeModule = async (changes) => {
@@ -262,8 +265,12 @@ const observeModule = async (changes) => {
       const unbuilt = infrastructure.infrastructureRows(SMALL_POINTS, smallFacts, { RaceID: 2 })
       const timeless = infrastructure.infrastructureRows(SMALL_POINTS, { ...smallFacts, gameTime: null }, { RaceID: 2, builders: smallBuilders })
       const withheld = infrastructure.infrastructureRows(SMALL_POINTS, null, { RaceID: 2, missing: ['the save lacks FCT_Contacts.Speed'], builders: smallBuilders })
+      const page = await loadShipPage()
+      const vm = instantiate(page, { $store: { getters: {} }, data: { ships: [shipOf(1, 'Builder', 12), shipOf(2, 'Idle', 13)], orders: [], jumpInfrastructure: smallFacts, jumpPoints: SMALL_POINTS, systems: [], bodies: [] } })
+      const target = vm.jumpOrdersByFleet[12]?.[0]
+      const dangling = [target?.name, target?.systemName, ...vm.shipRows.map((row) => typeof row.activity === 'string'), vm.infrastructureRows.some((row) => row.WarpPointID === 999), smallRows.some((row) => row.fleets.some((fleet) => fleet.FleetID === 12))]
 
-      return { rows, points: points.map((point) => point.WarpPointID), small: smallRows, unbuilt, timeless, withheld }
+      return { rows, points: points.map((point) => point.WarpPointID), small: smallRows, unbuilt, timeless, withheld, dangling }
     } finally {
       small.close()
     }
@@ -332,6 +339,11 @@ const MODULE_CHECKS = [
     const want = ['running', ['Alpha'], 'awaiting', ['Bravo'], 'none', 'unknown']
 
     return JSON.stringify(got) === JSON.stringify(want) || short({ got, want })
+  }],
+  ['m-dangling-target', 'the fleet still has work when its target is absent; the target has no charted name or system and no charted point acquires that order', (o) => {
+    const [point, system, working, idle, invented, misplaced] = o.dangling
+
+    return (point === null && system === null && working && !idle && !invented && !misplaced) || short(o.dangling)
   }],
   ['m-small-unknown', 'on the small save a figure the save cannot give is unknown and never 0: a salvo of no known design, a point with no position, a missing game time, and every figure when the save is withheld', (o) => {
     const [a, b, c, d] = o.small
@@ -990,7 +1002,7 @@ const SHIP_EXPECTED_BLIND = SHIP_EXPECTED.map(([name]) => [name, [], false, null
 
 // The page's own script on the planted rows, as the page's read of the jump point infrastructure either gives its orders or cannot: { available, blind, reversed }, the last with the jump point orders and the Lagrange point orders in the opposite row order.
 const shipWorld = async (mutate = null) => {
-  const page = await loadPage('pages/lagrange', mutate ? { mutate } : {})
+  const page = await (mutate ? loadPage('pages/lagrange', { mutate }) : loadShipPage())
   const make = (jumpOrders = SHIP_JUMP_ORDERS, lagrangeOrders = SHIP_LAGRANGE_ORDERS) => {
     const vm = instantiate(page, {
       $store: { getters: {} },

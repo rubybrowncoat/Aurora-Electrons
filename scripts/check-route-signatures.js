@@ -517,6 +517,10 @@ add('groups', 'two identical observed cycles group once with both fleets and the
 
   assert.deepEqual([unknown.capacity, unknown.status], [null, 'unknown'], 'a fleet that cannot be told leaves the group not known')
 
+  const capacity = m.sig.capacityResult(unknown)
+
+  assert.deepEqual([capacity.status, capacity.value, m.sig.capacityResult(mixed, 'colonists').value], ['unavailable', null, 0], 'an undecidable group cannot promise zero freight; a settled minerals fleet really does carry zero colonists')
+
   const pacings = m.sig.coverGroups(m.sig.groupRoutes([first, recordOf(m, 3, MINERALS().map((part, index) => (index === 1 ? { ...part, OrderDelay: 60 } : part)))]), { 1: figure(), 3: figure() })[0]
 
   assert.deepEqual([pacings.pacing, pacings.duplicate], [true, true], 'capable fleets at two pacings')

@@ -255,7 +255,10 @@ export const targetOf = (row, RaceID) => {
   return row.DestinationSystemID === row.SystemID ? 'valid' : 'elsewhere'
 }
 
-const targetResult = (row, target) => (target ? ofRule({ rule: 'cmcPolicy.destination', value: target, inputs: { present: ['FCT_Population.MassDriverDest', 'FCT_Population.RaceID, SystemID'] } }) : unavailable({ rule: 'cmcPolicy.destination', missing: [Number.isInteger(row.MassDriverDest) ? 'the race or system of the destination colony' : 'the colony\'s mass driver destination'] }))
+const targetResult = (row, target) => {
+  if (target === 'gone') return unavailable({ rule: 'cmcPolicy.destination', missing: [`the colony with population ID ${row.MassDriverDest}`] })
+  return target ? ofRule({ rule: 'cmcPolicy.destination', value: target, inputs: { present: ['FCT_Population.MassDriverDest', 'FCT_Population.RaceID, SystemID'] } }) : unavailable({ rule: 'cmcPolicy.destination', missing: [Number.isInteger(row.MassDriverDest) ? 'the race or system of the destination colony' : 'the colony\'s mass driver destination'] })
+}
 
 // Whether a colony has a mass driver: true or false, or null when a driver installation's amount or value is not recorded.
 const driverResult = (drivers, gaps, terms, where) => {
@@ -363,7 +366,7 @@ export const cmcPolicyRows = ({ colonies, surface, orbital = [], navalAdmins = {
       wealth: wealthResult(choice, complexes, production, version),
       target,
       targetResult: targetResult(row, target),
-      destination: target && target !== 'none' ? { PopulationID: row.MassDriverDest, name: row.DestinationName || null } : null,
+      destination: row.MassDriverDest > 0 ? { PopulationID: row.MassDriverDest, name: row.DestinationRaceID === RaceID ? row.DestinationName || null : null } : null,
       capacity,
       sourceDrivers,
       receiverDrivers,

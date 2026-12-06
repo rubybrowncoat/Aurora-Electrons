@@ -994,6 +994,17 @@ const page = (ctx) => {
 
     return keys.length > 0 && same([settled, loaded, [...vm.failedInputs].sort()], [keys, true, keys]) === true ? true : short([keys, settled, loaded, vm.failedInputs])
   })
+  add('read: an unmatched installation leaves mining and the untapped ranking unknown, but a zero amount or no installation does not', async () => {
+    const colony = { PopulationID: 10, GameID: 1, RaceID: 2, SystemID: 1, SystemBodyID: 1, PopName: 'Colony', Population: 0 }
+    const observe = (amount) => over([], { FCT_Population: [colony], FCT_MineralDeposit: [stored(1, 1, 80000, 0.7)], FCT_PopulationInstallations: amount === null ? [] : [{ GameID: 1, PopID: 10, PlanetaryInstallationID: 999, Amount: amount }] }, async (vm) => {
+      for (const key of ['race', 'deposits', 'colonies']) await vm.runAsync(key)
+      const [body] = vm.bodies
+      const stat = vm.mineralStats[1]
+      return [body.mining, body.worked, body.untapped, stat.worked, stat.best?.name || null, stat.bestResult?.status === 'unavailable']
+    })
+    const open = [0, false, true, 0, 'Deep', false]
+    return same([await observe(1), await observe(0), await observe(null)], [[null, null, false, null, null, true], open, open])
+  })
   add('read: a civilian installation whose count or kind the save does not record leaves the complexes on its body unknown, so the body is a possible candidate with no rank, while an absent installation is no complex and an installation of another kind does not matter', async () => {
     const colony = { PopulationID: 10, GameID: 1, RaceID: 2, PopName: 'Colony', SystemID: 1, SystemBodyID: 1, Population: 0, Capital: 0, MassDriverDest: 0, PurchaseCivilianMinerals: 1 }
     const installed = (planetary, amount) => ({ PopID: 10, GameID: 1, PlanetaryInstallationID: planetary, Amount: amount })

@@ -371,6 +371,8 @@ const BREAKDOWN_CHECKS = {
       const ship = (changes) => ({ ...handSource().ships[0], ...changes })
       const unavailable = (breakdown, term, what) => assert.equal(breakdown[term].status, 'unavailable', what)
 
+      unavailable(at({ ships: [ship({ unplaced: true })] }), 'orbital', 'unknown fleet position')
+      assert.equal(at({ ships: [ship({ unplaced: true, modules: 0 })] }).orbital.value, 0, 'placement cannot change the output of zero modules')
       unavailable(at({ ships: [ship({ crew: null })] }), 'orbital', 'unknown crew')
       unavailable(at({ ships: [ship({ modules: null })] }), 'orbital', 'unknown modules')
       unavailable(at({ ships: [ship({ captain: null, captained: false })] }), 'orbital', 'unknown captain bonus')

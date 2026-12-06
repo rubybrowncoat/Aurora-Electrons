@@ -81,7 +81,7 @@ const colony = (extra = {}) => ({ PopName: 'Mars', PopulationID: 7, SystemID: 3,
 
 const command = (id, system, parent, bonus, share, systems) => ({ NavalAdminCommandID: id, SystemID: system, ParentCommandID: parent, BonusValue: bonus, Share: share, Eligible: true, Unknown: null, BonusUnknown: null, Systems: new Set(systems) })
 
-const support = (extra = {}) => ({ mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: {}, ...extra })
+const support = (extra = {}) => ({ mode: 'loaded', withheld: null, gaps: { commander: null, admin: null, governor: null, sector: null }, commanders: {}, governors: {}, sectors: {}, admins: { 10: command(10, 3, 0, 1, 0.25, [3]) }, ...extra })
 
 // Every officer applies: the ship's commander 1.2, the admin chain 1 + 0.2 x 0.25 = 1.05, the governor 1.1 and the sector commander's quarter, 1 + 0.4 x 0.25 = 1.1.
 const FULL = () => support({ commanders: { 1: 1.2 }, governors: { 7: 1.1 }, sectors: { 3: 1.4 }, admins: { 10: command(10, 3, 0, 1.2, 0.25, [3]) } })
@@ -486,6 +486,11 @@ check('fleet-timer', 'both component unloads to a fleet time the selected tonnes
   near(slow.seconds, Math.floor(20000 / (2 * 1.5 * 1.05 + 1) / 0.25), 'the fleet takes the slowest ship, not the sum')
   assert.equal(slow.limiting.ShipName, 'Slow')
   assert.equal(transport.stopHandling(target, [ship({ CurrentCrew: 0 })], 1.5, 1, { support: FULL() }).seconds, null)
+
+  const transfer = transport.stopHandling(target, [ship()], 1.5, 1, { support: { ...FULL(), commanders: { 1: null } } })
+
+  assert.deepEqual([transfer.breakdown.estimate, transfer.breakdown.known.map(({ key }) => key), transfer.breakdown.unknown.map(({ key }) => key)], [true, ['admin'], ['commander']])
+  assert.equal(transfer.seconds, Math.floor(20000 / (2 * 1.5 * 1.05 + 1)), 'the unsettled commander counts as one in the transfer estimate')
 })
 
 check('component-display', 'a components delivery selects its rendered cargo branch and excludes the no-deliveries branch, with or without freight', async (w) => {

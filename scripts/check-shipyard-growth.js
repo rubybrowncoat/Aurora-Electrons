@@ -763,16 +763,16 @@ const rawQuery = (raw) => (sql, { replacements = {} } = {}) => new Promise((reso
 
 const execOf = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (error) => (error ? reject(error) : resolve())))
 
-// Race 1 of game 1: yard 1 (naval) with three tasks (a construction of class 10, a refit of class 10 to 11 that is paused and a construction of class 11 whose pause flag is not stored), an activity of 800 BP with 200 done, and yard 2 (repair) with nothing; yard 3 belongs to race 2. The race holds Shipyard Operations levels 1 (1.0) and 2 (0.8) and another tech type; race 2 holds level 3.
+// Race 1 of game 1: yard 1 (naval) with three tasks (a construction of class 10, a refit of class 10 to 11 that is paused and a refit with classes from another game and no stored pause flag), an activity of 800 BP with 200 done, and yard 2 (repair) with nothing; yard 3 belongs to race 2. The race holds Shipyard Operations levels 1 (1.0) and 2 (0.8) and another tech type; race 2 holds level 3.
 const LOADER_SQL = `
 create table FCT_Population (PopulationID integer, PopName text);
 insert into FCT_Population values (7, 'Alpha'), (8, 'Beta');
-create table FCT_ShipClass (ShipClassID integer, ClassName text, Size real, Commercial integer);
-insert into FCT_ShipClass values (10, 'Ten', 2000, 0), (11, 'Eleven', 3000, 0);
+create table FCT_ShipClass (ShipClassID integer, GameID integer, ClassName text, Size real, Commercial integer);
+insert into FCT_ShipClass values (10, 1, 'Ten', 2000, 0), (11, 1, 'Eleven', 3000, 0), (12, 2, 'Other source', 1, 1), (13, 2, 'Other target', 1, 1);
 create table FCT_Shipyard (ShipyardID integer, GameID integer, RaceID integer, PopulationID integer, ShipyardName text, SYType integer, Slipways integer, Capacity real, BuildClassID integer, TaskType integer, RetoolClassID integer, RequiredBP real, CompletedBP real, PauseActivity integer, CapacityTarget real, ParentShipID integer);
 insert into FCT_Shipyard values (1, 1, 1, 7, 'Yard 1', 1, 4, 5000, 10, 3, 0, 800, 200, 0, 0, 0), (2, 1, 1, 8, 'Yard 2', 3, 1, 1000, 0, 0, 0, 0, 0, null, 0, 5), (3, 1, 2, 8, 'Yard 3', 1, 1, 100, 0, 0, 0, 0, 0, 0, 0, 0);
 create table FCT_ShipyardTask (TaskID integer, GameID integer, RaceID integer, ShipyardID integer, TaskTypeID integer, ClassID integer, RefitID integer, UnitName text, TotalBP real, CompletedBP real, Paused integer, NumShips integer);
-insert into FCT_ShipyardTask values (101, 1, 1, 1, 0, 10, 0, 'First', 6000, 750, 0, 3), (102, 1, 1, 1, 2, 10, 11, null, 10500, 500, 1, 1), (103, 1, 2, 3, 0, 11, 0, 'Other race', 100, 0, 0, 1), (104, 1, 1, 1, 0, 11, 0, 'Third', 300, 0, null, null);
+insert into FCT_ShipyardTask values (101, 1, 1, 1, 0, 10, 0, 'First', 6000, 750, 0, 3), (102, 1, 1, 1, 2, 10, 11, null, 10500, 500, 1, 1), (103, 1, 2, 3, 0, 11, 0, 'Other race', 100, 0, 0, 1), (104, 1, 1, 1, 2, 12, 13, 'Third', 300, 0, null, null);
 create table FCT_RaceTech (GameID integer, RaceID integer, TechID integer);
 insert into FCT_RaceTech values (1, 1, 1), (1, 1, 2), (1, 1, 3), (1, 1, 4), (1, 2, 5), (2, 1, 6);
 create table FCT_TechSystem (TechSystemID integer, Name text, TechTypeID integer, AdditionalInfo real);
@@ -804,10 +804,10 @@ const loader = (ctx) => {
 
     return same([yards.map((yard) => yard.id), yards.map((yard) => yard.tasks), yards.map((yard) => yard.taskRows.length)], [[1, 2], [3, 0], [3, 0]])
   })
-  add('loader: a task row carries its type, class, refit target, name, build points, what is left, its pause flag, the count of ships it makes, the class\'s size and flag and its refit target\'s size and flag', async () => {
+  add('loader: a task row carries its type, class, refit target, name, build points, what is left, its pause flag, the count of ships it makes, and sizes and flags for classes belonging to the game only', async () => {
     const { yards } = await read()
 
-    return same(yards[0].taskRows.map((row) => [row.id, row.taskType, row.classId, row.className, row.refitId, row.name, row.totalBP, row.completedBP, row.remaining, row.paused, row.hulls, row.size, row.commercial, row.targetSize, row.targetCommercial]), [[101, 0, 10, 'Ten', null, 'First', 6000, 750, 5250, false, 3, 2000, false, null, null], [102, 2, 10, 'Ten', 11, null, 10500, 500, 10000, true, 1, 2000, false, 3000, false], [104, 0, 11, 'Eleven', null, 'Third', 300, 0, 300, null, null, 3000, false, null, null]])
+    return same(yards[0].taskRows.map((row) => [row.id, row.taskType, row.classId, row.className, row.refitId, row.name, row.totalBP, row.completedBP, row.remaining, row.paused, row.hulls, row.size, row.commercial, row.targetSize, row.targetCommercial]), [[101, 0, 10, 'Ten', null, 'First', 6000, 750, 5250, false, 3, 2000, false, null, null], [102, 2, 10, 'Ten', 11, null, 10500, 500, 10000, true, 1, 2000, false, 3000, false], [104, 2, 12, null, 13, 'Third', 300, 0, 300, null, null, null, null, null, null]])
   })
   add('loader: the activity is read with the yard: its type, the build points and what is done, the pause flag (0 and 1 as false and true) and the capacity target', async () => {
     const { yards } = await read()
@@ -871,9 +871,21 @@ const page = (ctx) => {
     return sameNumbers(rows.slice(0, 3).map((row) => row.slipwayBP), [960, 96, 19.2])
   })
   add('page-rows: the tooled class is named and its obsolete mark shown; a yard with none tooled says none, a yard whose class is not read is not known', () => {
-    const rows = make({ yards: [yardA, yardB, { ...yardC, tooledId: undefined }] }).inventoryRows
+    const vm = make({ view: 'classes', operation: 'build', toId: 101, yards: [yardA, yardB, { ...yardC, tooledId: undefined }, { ...yardA, id: 8, tooledId: 999 }], refitData: { classes: CLASSES.map((cls) => classRecord(cls.id, 18, cls)), components: {} } })
 
-    return same([rows[0].tooledName, rows[0].tooled.obsolete, rows[1].tooled, rows[2].tooled], ['Alpha class', true, null, undefined])
+    for (const rows of [vm.inventoryRows, vm.yardRows]) {
+      const [named, none, unread, dangling] = rows
+
+      same([named.tooledName, named.tooled.obsolete, none.tooled, unread.tooled, dangling.tooled, dangling.tooledGap.status, dangling.tooledGap.value], ['Alpha class', true, null, undefined, undefined, 'unavailable', null])
+    }
+
+    return true
+  })
+  add('page-rows: a running refit or retool to a missing class retains its stored BP but has no comparable rule cost', () => {
+    const task = { ID: 11, PopulationID: 7, SourceClassID: 100, TargetClassID: 999, Paused: 0, ShipyardName: 'Yard A', CompletedBP: 10 }
+    const rows = make({ refitTasks: [{ ...task, TotalBP: 40, ShipyardTaskType: 2 }], retoolTasks: [{ ...task, RequiredBP: 50 }] }).runningRows
+
+    return same(rows.map((row) => [row.targetId, row.stored, row.remaining, row.expected, row.matches, row.expectedResult.status, row.expectedResult.value]), [[999, 40, 30, null, null, 'unavailable', null], [999, 50, 40, null, null, 'unavailable', null]])
   })
   add('page-rows: the free-slipway filter leaves out only the yards with every slipway working, not the yards with no task', () => same(make({ idleOnly: true }).inventoryRows.map((row) => row.id), [1, 2, 3]))
   add('page-rows: the colony filter and the search limit the rows (colony 8 gives yards C and D; "beta" the same; "yard b" one)', () => same([make({ colonyId: 8 }).inventoryRows.map((row) => row.id), make({ yardSearch: 'beta' }).inventoryRows.map((row) => row.id), make({ yardSearch: ' yard b ' }).inventoryRows.map((row) => row.id)], [[3, 4], [3, 4], [2]]))

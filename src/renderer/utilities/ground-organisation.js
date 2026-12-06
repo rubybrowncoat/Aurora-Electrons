@@ -326,7 +326,7 @@ const roleResult = (items, classes, figures) => {
 const ownSymbol = (items, classes, figures, template) => {
   const rule = 'groundOrganisation.symbol'
 
-  if (template.state === 'unknown') {
+  if (template.state === 'unknown' || template.state === 'missing') {
     return unavailable({ rule, missing: ['the original template of the formation'] })
   }
 
@@ -508,7 +508,7 @@ const drawnSymbols = (entries, classes, figures) => {
 const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
   const rule = 'groundOrganisation.echelon'
 
-  if (template.state === 'unknown') {
+  if (template.state === 'unknown' || template.state === 'missing') {
     return unavailable({ rule, missing: ['the original template of the formation'] })
   }
 

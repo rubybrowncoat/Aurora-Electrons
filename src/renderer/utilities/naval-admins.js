@@ -25,17 +25,27 @@ export const NAVAL_ADMIN_SHARES = Object.freeze({ 1: Object.freeze(['CrewTrainin
 // Why every command's chain is unknown when the race has no naval rank: the rank a command requires is counted on the race's naval ladder, so the save does not settle it.
 const LADDER_UNKNOWN = 'the race has no naval ranks, so the rank its commands require is not known'
 
-// The race's naval admin commands with one commander bonus, ready for `navalAdminChainBonus`: { [NavalAdminCommandID]: { SystemID, ParentCommandID, BonusValue, Share, Eligible, Systems } }. `bonusId`: the `FCT_CommanderBonuses.BonusID` (6 Mining, 2 Survey, 39 Light Tactical); `share`: the command-type column that scales it, the one `NAVAL_ADMIN_SHARES` pairs with the bonus ('Industrial', 'Survey', 'Tactical'); any other pair throws. An empty map when no command carries the bonus. Radius, required rank and flag bridges: docs/DATABASE.md § Commander bonus rules.
+// The race's naval commands keyed by id for the requested bonus and share. When no command has a bonus row and every parent resolves, each chain is known neutral without reading ranks or range. Keep its command ids so that a fleet pointing to a missing command can still be distinguished from one with no bonus.
 export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share }) => {
   if (!(NAVAL_ADMIN_SHARES[Number(bonusId)] || []).includes(share)) {
     throw new Error(`Commander bonus ${bonusId} is not scaled by the naval admin share ${share}`)
   }
 
   // The headquarters level is the population's naval headquarters category summed as the game sums it, in decimal, then cut to a whole level before the radius is taken from it.
-  const admins = await database.query(`select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.ParentAdminCommandID as ParentCommandID, FCT_NavalAdminCommand.ShipID, FCT_NavalAdminCommand.MinimumRankPriority, case when FCT_NavalAdminCommand.ShipID > 0 then VIR_Flagship.SystemID else FCT_Population.SystemID end as SystemID, VIR_Headquarters.Terms as HeadquartersTerms, FCT_Ranks.Priority as RankPriority, FCT_CommanderBonuses.BonusValue, FCT_CommanderBonuses.CommanderID is not null as BonusRow, FCT_Commander.CommanderID is not null as Assigned, DIM_NavalAdminCommandType.Radius, DIM_NavalAdminCommandType.${share} as Share from FCT_NavalAdminCommand left join FCT_Population on FCT_Population.PopulationID = FCT_NavalAdminCommand.PopulationID left join (select FCT_PopulationInstallations.PopID, ${capacityTerms('DIM_PlanetaryInstallation.NavalHeadquartersValue')} as Terms from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} and DIM_PlanetaryInstallation.NavalHeadquartersValue > 0 group by FCT_PopulationInstallations.PopID) as VIR_Headquarters on VIR_Headquarters.PopID = FCT_NavalAdminCommand.PopulationID left join (select FCT_Ship.ShipID, FCT_Fleet.SystemID from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID}) as VIR_Flagship on VIR_Flagship.ShipID = FCT_NavalAdminCommand.ShipID left join DIM_NavalAdminCommandType on DIM_NavalAdminCommandType.CommandTypeID = FCT_NavalAdminCommand.AdminCommandTypeID left join FCT_Commander on FCT_Commander.CommandID = FCT_NavalAdminCommand.NavalAdminCommandID and FCT_Commander.CommandType = 12 and FCT_Commander.RaceID = FCT_NavalAdminCommand.RaceID left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${Number(bonusId)} left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where FCT_NavalAdminCommand.GameID = ${GameID} and FCT_NavalAdminCommand.RaceID = ${RaceID}`).then(([items]) => items.map(({ HeadquartersTerms, ...admin }) => ({ ...admin, HeadquartersLevel: headquartersLevel(HeadquartersTerms) })))
+  const admins = await database.query(`select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.ParentAdminCommandID as ParentCommandID, FCT_NavalAdminCommand.ShipID, FCT_NavalAdminCommand.PopulationID, FCT_Population.SystemID as PopulationSystemID, FCT_NavalAdminCommand.MinimumRankPriority, case when FCT_NavalAdminCommand.ShipID > 0 then VIR_Flagship.SystemID else FCT_Population.SystemID end as SystemID, VIR_Headquarters.Terms as HeadquartersTerms, FCT_Ranks.Priority as RankPriority, FCT_CommanderBonuses.BonusValue, FCT_CommanderBonuses.CommanderID is not null as BonusRow, FCT_Commander.CommanderID is not null as Assigned, DIM_NavalAdminCommandType.Radius, DIM_NavalAdminCommandType.${share} as Share from FCT_NavalAdminCommand left join FCT_Population on FCT_Population.PopulationID = FCT_NavalAdminCommand.PopulationID left join (select FCT_PopulationInstallations.PopID, ${capacityTerms('DIM_PlanetaryInstallation.NavalHeadquartersValue')} as Terms from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} and DIM_PlanetaryInstallation.NavalHeadquartersValue > 0 group by FCT_PopulationInstallations.PopID) as VIR_Headquarters on VIR_Headquarters.PopID = FCT_NavalAdminCommand.PopulationID left join (select FCT_Ship.ShipID, FCT_Fleet.SystemID from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID}) as VIR_Flagship on VIR_Flagship.ShipID = FCT_NavalAdminCommand.ShipID left join DIM_NavalAdminCommandType on DIM_NavalAdminCommandType.CommandTypeID = FCT_NavalAdminCommand.AdminCommandTypeID left join FCT_Commander on FCT_Commander.CommandID = FCT_NavalAdminCommand.NavalAdminCommandID and FCT_Commander.CommandType = 12 and FCT_Commander.RaceID = FCT_NavalAdminCommand.RaceID left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${Number(bonusId)} left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where FCT_NavalAdminCommand.GameID = ${GameID} and FCT_NavalAdminCommand.RaceID = ${RaceID}`).then(([items]) => items.map(({ HeadquartersTerms, ...admin }) => ({ ...admin, HeadquartersLevel: headquartersLevel(HeadquartersTerms) })))
 
-  if (!admins.some((admin) => (admin.BonusValue && admin.Share) || admin.BonusRow)) {
-    return {}
+  const byId = Object.fromEntries(admins.map((admin) => [admin.NavalAdminCommandID, admin]))
+
+  admins.forEach((admin) => {
+    if (admin.ParentCommandID === admin.NavalAdminCommandID) {
+      admin.ParentCommandID = 0
+    }
+  })
+
+  if (!admins.some((admin) => (admin.BonusValue && admin.Share) || admin.BonusRow) && admins.every((admin) => !admin.ParentCommandID || byId[admin.ParentCommandID])) {
+    admins.forEach((admin) => { admin.NeutralChain = true })
+
+    return byId
   }
 
   // The captains by the command of their fleet, a fleet whose command is none of the race's included: the game attaches such a fleet to the root before it prepares the commands, so its captains count at the root (below).
@@ -46,15 +56,6 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
   links.forEach((link) => {
     ;(graph[link.SystemID] = graph[link.SystemID] || new Set()).add(link.DestinationID)
     ;(graph[link.DestinationID] = graph[link.DestinationID] || new Set()).add(link.SystemID)
-  })
-
-  const byId = Object.fromEntries(admins.map((admin) => [admin.NavalAdminCommandID, admin]))
-
-  // A command whose parent is itself or none of the race's commands stands at the top, as in the naval command review: its parent is read as none (0).
-  admins.forEach((admin) => {
-    if (admin.ParentCommandID === admin.NavalAdminCommandID || !byId[admin.ParentCommandID]) {
-      admin.ParentCommandID = 0
-    }
   })
 
   // The root: the first command (by id) with no parent, the one `fleetCommandChain` takes.

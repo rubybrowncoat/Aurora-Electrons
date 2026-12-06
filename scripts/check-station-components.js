@@ -108,7 +108,7 @@ const worldOf = (texts = { ...ORIGINALS }) => {
 
   return {
     texts,
-    modules: memo(() => loadUtilities([...Object.values(UTILITY_NAMES), 'provenance', 'decimal', 'colony-minerals', 'msp-supply', 'production-types'], { stubs: STUBS, sources: utilitySources })),
+    modules: memo(() => loadUtilities([...Object.values(UTILITY_NAMES), 'component-calc', 'provenance', 'decimal', 'colony-minerals', 'msp-supply', 'production-types'], { stubs: STUBS, sources: utilitySources })),
     production,
     async pageOn (copy) {
       if (!vms.has(copy)) {
@@ -318,6 +318,12 @@ const PLANTS = {
     database.run(`insert into FCT_RaceTech (GameID, TechID, RaceID, Obsolete) values (${GAME}, ${BRIDGE}, ${RACE}, 0)`)
 
     return { made, ticked: false }
+  },
+  danglingPart: (database) => {
+    const { id } = database.query('select max(SDComponentID) + 1 as id from FCT_ShipDesignComponents').get()
+
+    database.run(`insert into FCT_ClassComponent (GameID, ClassID, ComponentID, NumComponent) values (${GAME}, ${PROBE}, ${id}, 3)`)
+    return { id }
   },
   odd: (database) => {
     const station = classOf(database, STATION)
@@ -648,6 +654,21 @@ check('transition', 'a project of 80 BP whose one component of 20 was alien and 
   assert.equal(current.use.result.rule.id, 'production.useComponents', 'the box line\'s mark is the box rule')
   assert.equal(job.useResult && job.useResult.rule.id, 'production.useComponents', 'and the page marks it so')
   assert.equal(job.useResult.status, 'unavailable', 'with no figure')
+})
+
+check('dangling-part', 'two hulls mounting three of an undefined component need six, with no known component cost, build share or finish', async (w) => {
+  const vm = await w.pageOn('danglingPart')
+  const { id } = copyOf('danglingPart').facts
+  const calc = (await w.modules())['component-calc']
+  const parts = vm.componentSources.parts[PROBE]
+
+  assert.ok(parts.some((part) => part.componentId === id), `the page keeps the mount of component ${id}`)
+  const plan = calc.planComponents({ parts, hulls: 2, stock: {}, deadline: 30, colony: { capacities: { construction: vm.populationCapacityResult(TRANSITION_POPULATION, 'construction') }, projects: [] } })
+  const row = plan.requirements.rows.find((row) => row.componentId === id)
+
+  assert.ok(row, `the calculator keeps the mount of component ${id}`)
+  assert.deepEqual([row.needed, row.held, row.remaining, row.cost, row.bp, row.units], [6, 0, 6, null, null, null])
+  assert.deepEqual([plan.status, plan.required, plan.finish], ['unknown', null, null])
 })
 
 check('odd', 'a stored cost far above the class\'s, which no components give, gives both costs and no credit to tell, with the box line after it saying the box cannot be told from the cost, and a project whose class the save lacks says what is missing instead of a credit', async (w) => {

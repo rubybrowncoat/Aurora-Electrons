@@ -162,7 +162,7 @@ export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null
     missing.push('a ship\'s class size')
   }
 
-  if (adminGap || !Number.isFinite(admin)) {
+  if ((adminGap || !Number.isFinite(admin)) && ships.some((ship) => ship[value] !== 0)) {
     missing.push(adminGap || 'the naval admin command chain\'s Survey bonus')
   }
 
@@ -171,7 +171,7 @@ export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null
   }
 
   const assumptions = []
-  const perDay = (total) => total * admin * (speed / 100) * HOURS_PER_DAY
+  const perDay = (total) => total === 0 ? 0 : total * admin * (speed / 100) * HOURS_PER_DAY
   const embarked = sensors.filter((ship) => ship.MothershipID).length
   const short = sensors.filter(isShort)
 
@@ -215,7 +215,7 @@ export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null
     value: perDay(fleetTotal(sensors, value)),
     status,
     rule,
-    inputs: { present: ['the sensors', 'the officers', 'the crew', 'the naval admin command', 'the survey speed'] },
+    inputs: { present: sensors.length ? ['the sensors', 'the officers', 'the crew', 'the naval admin command', 'the survey speed'] : ['the sensors'] },
     assumptions,
   })
 }

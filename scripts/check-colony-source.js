@@ -54,6 +54,24 @@ const readArks = async (a, database, save) => {
 
 const CASES = [
   {
+    id: 'ark-dangling-cargo-species',
+    run: async ({ arks }, sources) => {
+      await withArkSnapshot(sources, async ({ database, execute, save }) => {
+        await execute('update FCT_ShipCargo set SpeciesID = (select max(SpeciesID) + 1 from main.FCT_Species)')
+        const { layer } = await readArks(arks, database, save)
+
+        near(layer.totals.occupied.value, 100)
+        assert.equal(layer.ships[0].results.species.status, 'unavailable')
+        assert.ok(layer.bodies.every((body) => body.species.status === 'unavailable'))
+        await execute('update FCT_ShipCargo set Amount = 0')
+        const empty = await readArks(arks, database, save)
+
+        near(empty.layer.totals.occupied.value, 0)
+        assert.deepEqual(empty.layer.ships[0].results.species.value, [])
+      })
+    },
+  },
+  {
     id: 'ark-membership',
     run: async ({ arks: a, 'colony-environment': environment }, sources) => {
       await withArkSnapshot(sources, async ({ database, execute, save }) => {

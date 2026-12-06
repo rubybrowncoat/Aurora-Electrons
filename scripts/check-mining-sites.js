@@ -135,6 +135,10 @@ const worked = (model) => {
   check('worked: a colony without drivers is blocked and names its drivers', keys(missingNeeds(delivered({ ...driver, Drivers: 0 }), { delivery: true })).join() === 'drivers')
   const destinations = { gone: { DestinationID: null }, self: { MassDriverDest: 1, DestinationID: 1 }, foreign: { DestinationRaceID: 5 }, elsewhere: { DestinationSystemID: 11 } }
   check('worked: a destination that is gone, the colony itself, another race\'s or in another system is no way out', Object.entries(destinations).every(([, over]) => delivered({ ...driver, ...over }).delivery.state === 'blocked' && keys(missingNeeds(delivered({ ...driver, ...over }), { delivery: true })).includes('destination')))
+  check('worked: a named destination whose race or system cannot be resolved leaves driver delivery undecided', [{ DestinationRaceID: null }, { DestinationSystemID: null }].every((over) => {
+    const site = delivered({ ...driver, ...over })
+    return site.delivery.state === 'unknown' && deliveryVerdict(site) === null && keys(unknownNeeds(site, { delivery: true })).includes('destination')
+  }))
   check('worked: a colony with a loading order, the capital and a colony with factories use their minerals', [['hauled', { HaulOrders: 1 }], ['local', { Capital: 1 }], ['local', { Factories: 2 }]].every(([via, over]) => delivered(over).delivery.state === 'connected' && delivered(over).delivery.via === via && deliveryVerdict(delivered(over)) === 0))
   const sender = (over = {}) => colony({ ...noMines, PopulationID: 3, PopName: 'Sender', Drivers: 2, MassDriverDest: 1, DestinationID: 1, DestinationRaceID: RACE, DestinationSystemID: 10, DestinationDrivers: 1, ...over })
   const hubOf = (receiver, senders) => assess([colony(receiver), ...senders.map((row) => ({ ...row, DestinationDrivers: receiver.Drivers }))]).colonies.find((site) => site.id === 1)

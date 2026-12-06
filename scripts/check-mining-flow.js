@@ -101,6 +101,35 @@ const define = (m, pageOf) => {
     const receiver = current({ colonies: [colony({ Manned: 1, MassDriverDest: 2, DestinationID: 2, DestinationRaceID: 7, SystemID: 1, DestinationSystemID: 1, Drivers: 1, DestinationDrivers: 0.5 })], fleets: [] }).colonies[0]
     assert.equal(mining.deliveryVerdict(receiver), 1)
   })
+  test('warnings: a missing component definition leaves a miner with no proven working modules unevaluated', async () => {
+    await withWorld(world(), async ({ raw, database }) => {
+      const ctx = ctxOf(common, database)
+      const read = () => warnings['stranded-miners'].read(ctx)
+      assert.deepEqual(await read(), [], 'one undamaged module mines at this surveyed colony')
+      raw.exec('insert into FCT_DamagedComponent (GameID, ShipID, ComponentID, Number) values (1, 100, 38, 1)')
+      const damaged = await read()
+      assert.deepEqual(damaged.map((row) => [row.id, row.unevaluated]), [['fleet:100', undefined]], 'the single damaged module leaves exactly zero working')
+      raw.exec('insert into FCT_ClassComponent (GameID, ClassID, ComponentID, NumComponent) values (1, 100, 999, 1)')
+      const unresolved = await read()
+      assert.deepEqual(unresolved.map((row) => [row.id, row.unevaluated?.status]), [['fleet:100', 'unavailable']], 'the unresolved extra component could be an undamaged mining module')
+      assert.equal((await common.readMiningSites(ctx)).fleets[0].workingModules, null, 'the unresolved line cannot be counted as zero working modules')
+    })
+  })
+  test('warnings: orphaned assignments distinguish a missing colony from no assignment and an unknown assignment', async () => {
+    await withWorld(world(), async ({ raw, database }) => {
+      const ctx = ctxOf(common, database)
+      const read = () => warnings['orphaned-fleets'].read(ctx)
+      assert.deepEqual(await read(), [], 'assignment zero is not orphaned')
+      raw.exec('update FCT_Fleet set AssignedPopulationID = 2')
+      assert.deepEqual(await read(), [], 'colony 2 exists')
+      raw.exec('update FCT_Fleet set AssignedPopulationID = 999')
+      assert.deepEqual((await read()).map((row) => [row.id, row.unevaluated]), [['fleet:100', undefined]], 'a stored assignment to a missing row proves the fleet is orphaned')
+      const [{ row }] = (await common.readMiningSites(ctx)).fleets
+      assert.deepEqual([row.AssignedPopulationID, row.AssignedID, row.AssignedName], [999, null, null], 'the missing destination is neither colony zero nor the local receiving colony')
+      raw.exec('update FCT_Fleet set AssignedPopulationID = null')
+      assert.deepEqual((await read()).map((row) => [row.id, row.unevaluated?.status]), [['fleet:100', 'unavailable']], 'an unknown assignment cannot decide orphan status')
+    })
+  })
   test('warnings: the real fractional mine and driver reads reach the warning predicates', async () => {
     const rows = world()
     rows.FCT_Ship = []
@@ -137,7 +166,9 @@ const define = (m, pageOf) => {
     await withWorld(world(), async ({ raw, database }) => {
       const production = () => m['mining-data'].loadOrbitalMining(database, { GameID: 1, RaceID: 7 })
       raw.exec('update FCT_Fleet set AssignedPopulationID = 999')
-      assert.equal((await production()).length, 1)
+      const [unique] = await production()
+      assert.equal(unique.PopulationID, 1)
+      assert.equal(m['mineral-outlook'].orbitalRateResult(unique, {}).value, 100)
       raw.exec('update FCT_Fleet set AssignedPopulationID = 2')
       assert.equal((await production()).length, 0)
       const sites = await common.readMiningSites(ctxOf(common, database))
@@ -146,6 +177,13 @@ const define = (m, pageOf) => {
       raw.exec('insert into FCT_Population (GameID, PopulationID, RaceID, SystemBodyID) values (1, 3, 7, 11)')
       assert.equal((await production()).length, 0)
       assert.equal((await common.readMiningSites(ctxOf(common, database))).fleets[0].producing, 0)
+      raw.exec('update FCT_Fleet set AssignedPopulationID = 999')
+      const alternatives = await production()
+      assert.deepEqual(alternatives.map((row) => row.PopulationID).sort(), [1, 3])
+      assert.ok(alternatives.every((row) => m['mineral-outlook'].orbitalRateResult(row, {}).status === 'unavailable'))
+      const [fleet] = (await common.readMiningSites(ctxOf(common, database))).fleets
+      assert.equal(fleet.colonyId, null)
+      assert.equal(fleet.producing, null)
     })
   })
   test('location: strict coordinate tolerance, no system restriction, and a matching saved assignment', async () => {
@@ -197,6 +235,25 @@ const define = (m, pageOf) => {
     const loaded = await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 })
     const report = policy.cmcPolicyRows(loaded, options)
     await run(report.rows[0], loaded)
+  })
+  test('destination: a missing colony and an unresolved race or system keep the saved destination distinct from none', async () => {
+    for (const [destination, change, target] of [[0, {}, 'none'], [999, {}, 'gone'], [2, { RaceID: null }, null], [2, { SystemID: null }, null]]) {
+      const rows = world()
+      rows.FCT_Population[0].MassDriverDest = destination
+      Object.assign(rows.FCT_Population[1], change)
+      await policyResult(rows, (row) => {
+        assert.equal(row.target, target)
+        assert.deepEqual(row.destination, destination === 0 ? null : { PopulationID: destination, name: change.SystemID === null ? 'Beta' : null })
+        if (target === null || target === 'gone') assert.equal(row.targetResult.status, 'unavailable')
+        if (target === null) {
+          assert.equal(row.state, 'unknown')
+          assert.equal(row.throughput.result.status, 'unavailable')
+        } else {
+          assert.equal(row.state, 'stockpiling')
+          assert.equal(row.throughput.result.value.shipped, 0)
+        }
+      })
+    }
   })
   test('reserve: 100 civilian tonnes, an 80-tonne local shortfall and no other mining ship 20 tonnes', async () => {
     const rows = world()
@@ -476,21 +533,22 @@ const define = (m, pageOf) => {
     }
   })
   test('unread stock drivers: actual page acquisitions retain deciding gaps and independent controls', async () => {
-    for (const mode of ['amount', 'type', 'weight', 'destination', 'none', 'no destination', 'zero', 'fractional', 'whole', 'mixed', 'short', 'below', 'held', 'empty', 'no queue']) {
+    for (const mode of ['amount', 'type', 'weight', 'destination', 'gone', 'none', 'no destination', 'zero', 'fractional', 'whole', 'mixed', 'short', 'below', 'held', 'empty', 'no queue']) {
       const rows = world()
       Object.assign(rows.FCT_Population[0], { Duranium: 100, ReserveDuranium: 0 })
-      rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: mode === 'zero' ? 0 : mode === 'fractional' ? 0.5 : mode === 'whole' || mode === 'destination' ? 1 : null })
+      rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: mode === 'zero' ? 0 : mode === 'fractional' ? 0.5 : ['whole', 'destination', 'gone'].includes(mode) ? 1 : null })
       if (mode === 'mixed') rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: 1 })
       if (mode === 'type') rows.DIM_PlanetaryInstallation.splice(2, 1)
       if (mode === 'weight') rows.DIM_PlanetaryInstallation[2].MassDriverValue = null
       if (mode === 'destination') rows.FCT_Population[0].MassDriverDest = null
+      if (mode === 'gone') rows.FCT_Population[0].MassDriverDest = 999
       if (mode === 'no destination') rows.FCT_Population[0].MassDriverDest = 0
       if (mode === 'none') rows.FCT_PopulationInstallations.pop()
       if (mode === 'below') rows.FCT_Population[0].ReserveDuranium = 150
       if (mode === 'held') rows.FCT_Population[0].ReserveDuranium = 100
       if (mode === 'empty') rows.FCT_Population[0].Duranium = 0
       const needs = mode === 'short' ? 200 : mode === 'empty' || mode === 'no queue' ? 0 : 50
-      const expected = ({ none: 'surplus', 'no destination': 'surplus', zero: 'surplus', fractional: 'surplus', whole: 'exported', mixed: 'exported', short: 'short', below: 'below', held: 'held', empty: 'empty', 'no queue': 'surplus' })[mode] || 'unknown'
+      const expected = ({ none: 'surplus', 'no destination': 'surplus', gone: 'surplus', zero: 'surplus', fractional: 'surplus', whole: 'exported', mixed: 'exported', short: 'short', below: 'below', held: 'held', empty: 'empty', 'no queue': 'surplus' })[mode] || 'unknown'
       await withWorld(rows, async ({ database }) => {
         for (const name of ['minerals', 'hauling']) {
           const vm = instantiate(await pageOf(name), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7, data: { needs: { 1: { Duranium: needs } }, packets: {} } })
