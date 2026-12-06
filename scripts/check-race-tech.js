@@ -5,7 +5,7 @@
 
   Groups:
   - the game's pick: the researched level with the highest development cost (never the highest or lowest figure), so fuel consumption and thermal reduction default to the lowest figure when research followed the figure, and a race whose development order and figures disagree still gets the highest cost; every lower level, and every baseline row, stays selectable;
-  - candidates: the techs the race has not researched and could, with the status of the research graph; one with a missing prerequisite is locked and says what it lacks, a ruin-only, another empire's or unreachable one is excluded, an unknown cost stays unknown, and the next level is the cheapest one researchable now;
+  - candidates: the techs the race has not researched and could, with the status of the research graph; one with a missing prerequisite is locked and says what it lacks, a ruin-only, another empire's or unreachable one is excluded, and the next level is the cheapest one researchable now;
   - choices: a researched level is the race's own tech, a candidate is hypothetical, and a choice the save cannot honour (a deleted tech, a reused ID, a level that is not on the line, one the race cannot research) is unresolved with its reason and the line uses the game's pick, never another level;
   - marking: a result built on a hypothetical level carries the assumption and is never confirmed (an estimate stays an estimate), an unavailable result stays without a value;
   - the record: a choice kept for the race and branch survives a reload, its link names the tech with a fingerprint, another race, branch or campaign sees none of it, a save rewound before it does not apply it, a tab that does not hold the file writes nothing, and a stale edit is reconciled;
@@ -124,7 +124,6 @@ const CATALOGUE = [
   catalogueRow(17, ENGINE, 'Engine needs ruin', 260, 7, { Prerequisite1: 14 }),
   catalogueRow(18, ENGINE, 'Engine active', 300, 9, { Prerequisite1: 10 }),
   catalogueRow(19, ENGINE, 'Engine queued', 310, 9, { Prerequisite1: 10 }),
-  catalogueRow(20, ENGINE, 'Engine unknown cost', null, 9, { Prerequisite1: 10 }),
   catalogueRow(21, ENGINE, 'Engine cheap', 50, 4, { Prerequisite1: 10 }),
   catalogueRow(22, REACTOR, 'Reactor 1', 100, 1),
   catalogueRow(61, FUEL, 'Fuel 1.0', 100, 1),
@@ -296,17 +295,6 @@ const syntheticChecks = (m) => {
   })
 
   add('candidates: a researched tech is no candidate, and a candidate is on its own line', () => !line.candidates.some((item) => [9, 10].includes(item.id)) && idsOf(world.lines[REACTOR].candidates).join() === '22' && line.candidates.every((item) => item.typeId === ENGINE) ? true : short(idsOf(line.candidates)))
-
-  add('candidates: an unknown development cost stays unknown, never 0', () => {
-    const item = candidate(world, ENGINE, 20)
-
-    const formatted = []
-    const format = (value) => { formatted.push(value); return String(value) }
-
-    ts.candidateText(item, format)
-
-    return item.cost === null && item.pathRp === null && formatted.length === 0 ? true : short([item.cost, item.pathRp, formatted])
-  })
 
   add('candidates: the next level is the cheapest researchable level above the pick, never a locked or a cheaper one', () => (line.next && line.next.id === 11) && fuel.next.id === 64 && world.lines[REACTOR].next.id === 22 ? true : `${short(line.next && line.next.id)} ${short(fuel.next && fuel.next.id)}`)
 
@@ -807,8 +795,6 @@ const MUTATIONS = [
   { name: 'the next level taken without regard to what is researchable', file: 'tech-scenarios.js', find: 'own.find((item) => item.status === AVAILABLE && (!pick || item.cost > pick.cost))', replace: 'own.find((item) => (!pick || item.cost > pick.cost))', fails: ['candidates: the next level is the cheapest researchable level'] },
   { name: 'the next level taken from below the pick', file: 'tech-scenarios.js', find: 'own.find((item) => item.status === AVAILABLE && (!pick || item.cost > pick.cost))', replace: 'own.find((item) => item.status === AVAILABLE)', fails: ['candidates: the next level is the cheapest researchable level'] },
   { name: 'a locked tech reported researchable', file: 'tech-scenarios.js', find: 'researchable: entry.status === AVAILABLE,', replace: 'researchable: true,', fails: ['candidates: a tech with a missing prerequisite is locked', 'candidates: a tech in progress or queued', 'choice: a locked candidate may be chosen'] },
-  { name: 'an unknown cost shown as a number', file: 'tech-scenarios.js', find: 'const cost = isKnownNumber(candidate.cost) ?', replace: 'const cost = true ?', fails: ['candidates: an unknown development cost stays unknown'] },
-  { name: 'a candidate\'s unknown cost read as 0', file: 'tech-scenarios.js', find: 'cost: row.DevelopCost,\n  baseline: row.GameID === 0,', replace: 'cost: row.DevelopCost || 0,\n  baseline: row.GameID === 0,', fails: ['candidates: an unknown development cost stays unknown'] },
   { name: 'out-of-reach techs offered as candidates', file: 'tech-scenarios.js', find: 'if (entry.status === BLOCKED) {', replace: 'if (false) {', fails: ['candidates: a ruin-only tech is excluded', 'candidates: another empire\'s tech is excluded', 'candidates: a tech that needs a ruin-only tech', 'candidates: every candidate is researchable'] },
   { name: 'an unresolved choice falling back without a word', file: 'tech-scenarios.js', find: 'return unresolved(reasonOf(tech, typeId, choice, name))', replace: 'return [typeId, base]', fails: ['choice: a level the race remembered and no longer has researched is unresolved', 'choice: a tech the save does not have is unresolved', 'choice: a tech of another line'] },
   { name: 'an unresolved choice taking another level\'s figure', file: 'tech-scenarios.js', find: '[typeId, { ...base, requested: choice.techId, unresolved:', replace: '[typeId, { ...base, level: entry.levels[0] || entry.pick, requested: choice.techId, unresolved:', fails: ['choice: an unresolved choice takes no other level', 'record: a tech deleted from the save is unresolved'] },

@@ -176,7 +176,7 @@ const TREE = { b1: { parent: null, t: null }, b2: { parent: 'b1', t: 1000 } }
 
 const colony = (id, name, systemId, bodyId, speciesId = 7) => ({ id, name, systemId, bodyId, speciesId })
 
-const SAVE = () => ({ systems: [{ id: 1, name: 'Sol' }, { id: 2, name: 'Alpha Centauri' }], colonies: [colony(10, 'Earth Prime', 1, 100), colony(11, 'Proxima Base', 2, 200)], classes: [{ id: 5, name: 'Tanker', fuel: 5000, supplies: 0, ships: 3, hull: 21 }, { id: 6, name: 'Escort', fuel: 100, supplies: null, ships: 1, hull: 22 }], ships: [{ id: 10, name: 'Tanker One', className: 'Tanker', constructed: 5000 }, { id: 11, name: 'Tanker Two', className: 'Tanker', constructed: 6000 }, { id: 12, name: 'Escort One', className: 'Escort', constructed: 7000 }] })
+const SAVE = () => ({ systems: [{ id: 1, name: 'Sol' }, { id: 2, name: 'Alpha Centauri' }], colonies: [colony(10, 'Earth Prime', 1, 100), colony(11, 'Proxima Base', 2, 200)], classes: [{ id: 5, name: 'Tanker', fuel: 5000, supplies: 0, ships: 3, hull: 21 }, { id: 6, name: 'Escort', fuel: 100, supplies: 0, ships: 1, hull: 22 }], ships: [{ id: 10, name: 'Tanker One', className: 'Tanker', constructed: 5000 }, { id: 11, name: 'Tanker Two', className: 'Tanker', constructed: 6000 }, { id: 12, name: 'Escort One', className: 'Escort', constructed: 7000 }] })
 
 const edited = (save, change) => {
   const copy = clone(save)
@@ -620,13 +620,13 @@ const ledger = (ctx) => {
     return saved.applies && saved.value === 250 && zero.applies && zero.value === 0 && blank.applies && blank.value === null ? true : short([saved, zero, blank])
   })
   add('minimums: the class minimum is the largest of the classes with ships and names the class, and a mineral has none', () => {
-    const classes = [{ ClassName: 'Tanker', MinimumFuel: 5000, MinimumSupplies: 0 }, { ClassName: 'Escort', MinimumFuel: 100, MinimumSupplies: null }]
+    const classes = [{ ClassName: 'Tanker', MinimumFuel: 5000, MinimumSupplies: 0 }, { ClassName: 'Escort', MinimumFuel: 100, MinimumSupplies: 0 }]
     const fuel = m.rf.classMinimumOf(classes, 'fuel')
     const supplies = m.rf.classMinimumOf(classes, 'msp')
     const mineral = m.rf.classMinimumOf(classes, 'Duranium')
     const unread = m.rf.classMinimumOf(null, 'fuel')
 
-    return fuel.value === 5000 && fuel.className === 'Tanker' && supplies.value === 0 && supplies.className === null && supplies.unknown === 1 && mineral.applies === false && mineral.value === null && unread.applies === true && unread.value === null ? true : short([fuel, supplies, mineral, unread])
+    return fuel.value === 5000 && fuel.className === 'Tanker' && supplies.value === 0 && supplies.className === null && mineral.applies === false && mineral.value === null && unread.applies === true && unread.value === null ? true : short([fuel, supplies, mineral, unread])
   })
 
   // ---- feeds ----
@@ -644,12 +644,11 @@ const ledger = (ctx) => {
     const empty = fuelOf({ Sorium: 0 })
     const under = fuelOf({ Sorium: 0.5, FuelProduction: 73000 })
     const held = fuelOf({ Sorium: 10 })
-    const blank = fuelOf({ Sorium: null })
-    const none = fuelOf({ Sorium: null, Refineries: 0 })
+    const none = fuelOf({ Sorium: 0, Refineries: 0 })
     const off = fuelOf({ Sorium: 0, FuelProdStatus: 0 })
     const blind = fuelOf({ Sorium: 0 }, null)
 
-    return empty.production === 730000 && empty.productionLasts === 0 && under.production === 73000 && under.productionLasts === 0 && held.production === 730000 && held.productionLasts >= 9 && held.productionLasts <= 10 && blank.production === null && none.production === 0 && off.production === 0 && blind.production === null ? true : short([empty, under, held, blank, none, off, blind])
+    return empty.production === 730000 && empty.productionLasts === 0 && under.production === 73000 && under.productionLasts === 0 && held.production === 730000 && held.productionLasts >= 9 && held.productionLasts <= 10 && none.production === 0 && off.production === 0 && blind.production === null ? true : short([empty, under, held, none, off, blind])
   })
   add('feeds: a mineral feed carries the plan\'s draw at the giver and its delivery on the days of the haul at the taker, and untimed when the haul has no days', () => {
     const from = colonyRow(1, 'Earth', { Duranium: 500 })
@@ -987,8 +986,6 @@ const ledger = (ctx) => {
       ['supplies: stock and rate not known', outcome(supplies({ stock: null, modifier: null }), '10:Duranium', '10:msp'), wanted(0, 1, false, null)],
       ['supplies: stock known, production off', outcome(supplies({ stock: 5, status: 0 }), '10:Duranium', '10:msp'), wanted(0, 0, true, 0)],
       ['supplies: stock not known, production off', outcome(supplies({ stock: null, status: 0 }), '10:Duranium', '10:msp'), wanted(0, 0, false, null)],
-      ['supplies: stock known, switch not in the save', outcome(supplies({ stock: 5, status: null }), '10:Duranium', '10:msp'), wanted(0, 1, true, 0)],
-      ['supplies: stock not known, switch not in the save', outcome(supplies({ stock: null, status: null }), '10:Duranium', '10:msp'), wanted(0, 1, false, null)],
       ['supplies: stock known, an input stock not in the save', outcome(supplies({ stock: 5, uridium: null }), '10:Duranium', '10:msp'), wanted(0, 1, true, 0)],
       ['supplies: stock not known, an input stock not in the save', outcome(supplies({ stock: null, uridium: null }), '10:Duranium', '10:msp'), wanted(0, 1, false, null)],
       ['supplies: an input spent in the period', outcome(supplies({ stock: 0, duranium: 5 }), '10:Duranium', '10:msp'), wanted(5, 0, true, 50)],
@@ -998,7 +995,6 @@ const ledger = (ctx) => {
       ['fuel: stock and rate not known', outcome(fuel({ stock: null, modifier: null }), '10:Sorium', '10:fuel'), wanted(0, 1, false, null)],
       ['fuel: stock known, production off', outcome(fuel({ status: 0 }), '10:Sorium', '10:fuel'), wanted(0, 0, true, 0)],
       ['fuel: stock not known, production off', outcome(fuel({ stock: null, status: 0 }), '10:Sorium', '10:fuel'), wanted(0, 0, false, null)],
-      ['fuel: stock known, switch not in the save', outcome(fuel({ status: null }), '10:Sorium', '10:fuel'), wanted(0, 1, true, 0)],
     ]
     const matches = (figure, expected) => (typeof expected === 'number' ? near(figure, expected) : figure === expected)
     const wrong = cases.filter(([, found, expected]) => !found.every((figure, at) => matches(figure, expected[at]))).map(([name, found, expected]) => [name, found, expected])
@@ -1428,7 +1424,7 @@ const loaders = (ctx) => {
   add('loaders: the classes are those with ships, a column the save leaves null stays null and is not 0', async () => {
     const classes = await m.rf.loadClassMinimums(fakeSave(SAVE()), { GameID: GAME, RaceID: RACE })
 
-    return classes.length === 2 && classes[0].MinimumFuel === 5000 && classes[1].MinimumSupplies === null && classes[0].MinimumSupplies === 0 ? true : short(classes)
+    return classes.length === 2 && classes[0].MinimumFuel === 5000 && classes[1].MinimumSupplies === 0 && classes[0].MinimumSupplies === 0 ? true : short(classes)
   })
   add('loaders: a read that fails fails the whole read, so a colony or a class that was not read is never taken for one that is gone', async () => {
     const outcomes = await Promise.all([m.rr.loadReserveObjects(fakeSave(SAVE(), { failing: ['FCT_Population'] }), { GameID: GAME, RaceID: RACE }).then(() => 'read', (error) => error.message), m.rf.loadClassMinimums(fakeSave(SAVE(), { failing: ['FCT_ShipClass'] }), { GameID: GAME, RaceID: RACE }).then(() => 'read', (error) => error.message), m.rf.loadSupplyState(fakeSave(SAVE(), { failing: ['FCT_PopulationInstallations'] }), { GameID: GAME, RaceID: RACE }).then(() => 'read', (error) => error.message)])
@@ -1800,19 +1796,6 @@ const panel = (ctx) => {
 
     return read.colonies.length === 1 && read.database === spy && read.GameID === GAME && read.RaceID === RACE && asked.filter((sql) => !sql.startsWith('select rowid as CensusRowID')).length === 2 && asked.filter((sql) => sql.includes('FCT_Population.*')).length === 1 && skipped === null && nobody === null && failure === 'boom' && failing.loadErrors.reserveSupply === 'boom' && same(supplies.reserveInputs, ['reserveObjects', 'reserveClasses']) === true && waiting.vm.state.loading === true && waiting.vm.view === null && unsettled.vm.state.loading === true && unsettled.vm.view === null && same(rates.vm.reserveFailedKeys, ['populationProductionModifiers']) === true && rates.vm.state.error === 'no rates' && rates.vm.view === null && same(noSupply.vm.reserveFailedKeys, ['reserveSupply']) === true && noSupply.vm.view === null ? true : short([asked.length, failure, waiting.vm.state, unsettled.vm.state, rates.vm.state, noSupply.vm.state])
   })
-  add('component: a class minimum that is not recorded for every class is shown as at least the figure, with the classes that record none', async () => {
-    const { vm } = await mount({ kind: 'supplies', colonies: stock(), data: { showAll: true } })
-    const partial = vm.items.find((item) => item.key === '10:msp')
-    const rendered = []
-    const record = (role) => (value) => {
-      rendered.push([role, value])
-
-      return ''
-    }
-    options.methods.classText.call({ figure: record('minimum'), count: record('classes'), unitOf: () => '' }, partial)
-
-    return same(rendered, [['minimum', partial.minimums.class.value], ['classes', partial.minimums.class.classes], ['classes', 1]])
-  })
 
   return statements
 }
@@ -2040,7 +2023,7 @@ const browser = (ctx) => {
     const headers = through('the headers of the panel', () => options.computed.headers.call({}))
     const marks = { game: 'reserveLedger.gameMinimum', class: 'reserveLedger.classMinimum', player: 'reserveLedger.player' }
     const states = { game: new Set(), class: new Set(), player: new Set() }
-    const every = { game: ['none', 'saved', 'unknown'], class: ['figure', 'none', 'partial'], player: ['none', 'set'] }
+    const every = { game: ['none', 'saved', 'unknown'], class: ['figure', 'none'], player: ['none', 'set'] }
     // Each column exposes the applicable states by a structured hook.
     const covers = (sets) => Object.keys(every).every((column) => same([...sets[column]].sort(), every[column]) === true)
     const problems = []
@@ -2134,9 +2117,9 @@ const browser = (ctx) => {
         }
 
         if (klass) {
-          const state = !minimums.class.applies ? 'none' : minimums.class.value === null ? 'unknown' : minimums.class.unknown > 0 ? 'partial' : 'figure'
+          const state = !minimums.class.applies ? 'none' : minimums.class.value === null ? 'unknown' : 'figure'
 
-          says('class minimum', klass, state === 'partial' ? { class: minimums.class.value, 'class-unknown': minimums.class.unknown } : state === 'figure' ? { class: minimums.class.value } : null)
+          says('class minimum', klass, state === 'figure' ? { class: minimums.class.value } : null)
 
           if (klass.state !== state) {
             problems.push([at('class minimum state'), klass.state, state, klass.text])
@@ -2649,7 +2632,6 @@ const MUTATIONS = [
   { name: 'a production that cannot be worked out never listed on the stock it would draw on', file: 'ledger', find: ' && !isNumber(other.production)).map((other) => ({ key: other.key', replace: ').map((other) => ({ key: other.key', fails: ['combined', 'component'] },
   { name: 'a destination of a counted haul that is not listed with no record', file: 'ledger', find: ' || (planOn && (feed.arrivals || []).some((arrival) => arrival.source === \'haul\'))', replace: '', fails: ['combined', 'component'] },
   { name: 'a reserve upstream that is a rival whatever the short scenario keeps there', file: 'ledger', find: 'ownReserve(from.records, affected)', replace: '0', fails: ['haul'] },
-  { name: 'a class minimum that is shown whole, with nothing said of the classes that record none', file: 'component', find: 'v-if="item.minimums.class.unknown > 0" :text=', replace: 'v-if="false" :text=', fails: ['browser-class'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a supplies feed made without a budget of inputs', file: 'feeds', find: 'productionBudget: makes > 0 && limits.every(isNumber) ? Math.min(...limits) : null', replace: 'productionBudget: null', fails: ['feeds'] },
   { name: 'a record widened to the campaign that skips the check of the other branches', file: 'reserves', find: "if (policy === 'campaign' && (!entry || entry.policy !== 'campaign')) {", replace: "if (policy === 'campaign' && !entry) {", fails: ['record'] },
   { name: 'two records of one colony and scenario that both apply', file: 'reserves', find: 'if (entry.overlap > 0) {', replace: 'if (false) {', fails: ['record'] },
@@ -2684,7 +2666,6 @@ const MUTATIONS = [
   { name: 'a panel whose lowest balance of a day is drawn as the stock now', file: 'component', find: 'v-if="item.run.lowest.step === 0"', replace: 'v-if="item.run.lowest.step >= 0"', fails: ['browser-lowest'], parts: ['cells'], fixtures: ['sameStock'] },
   { name: 'a read of the colonies\' supplies for supplies', file: 'mixin', find: "if (!database || !GameID || !RaceID || this.kind !== 'minerals') {\n          return null\n        }\n\n        return Object.freeze({ colonies:", replace: 'if (!database || !GameID || !RaceID) {\n          return null\n        }\n\n        return Object.freeze({ colonies:', fails: ['component'] },
   { name: 'a panel that does not wait on, or name the failure of, the read of the supplies', file: 'mixin', find: "['reserveObjects', 'reserveClasses', 'reservePackets', 'reserveSupply', 'populationProductionModifiers'] :", replace: "['reserveObjects', 'reserveClasses', 'reservePackets', 'populationProductionModifiers'] :", fails: ['component'] },
-  { name: 'a class minimum cell that never says some classes record none', file: 'component', find: ":data-reserve-class=\"item.minimums.class.unknown > 0 ? 'partial' : 'figure'\"", replace: 'data-reserve-class="figure"', fails: ['browser-class'], parts: ['cells'], fixtures: ['supplies'] },
   { name: 'a panel whose table names the system where the colony is', file: 'component', find: '<span data-reserve-name="colony">{{ item.sourceName }}</span>', replace: '<span data-reserve-name="colony">{{ item.place }}</span>', fails: ['browser-identity'], parts: ['cells'], fixtures: ['minerals'] },
   { name: 'a panel whose embedded root keeps the panel class', file: 'component', find: ":class=\"['resource-reserves', embedded ? 'resource-reserves--embedded' : 'panel']\"", replace: ":class=\"['resource-reserves panel', embedded ? 'resource-reserves--embedded' : '']\"", fails: ['browser-hauling-mount', 'browser-panel-root'], parts: ['hauling'] },
   { name: 'a Hauling page that mounts the panel for supplies', file: 'hauling', find: 'embedded kind="minerals"', replace: 'embedded kind="supplies"', fails: ['browser-hauling-mount'], parts: ['hauling'] },

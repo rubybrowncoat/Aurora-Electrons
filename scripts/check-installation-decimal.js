@@ -1,10 +1,10 @@
 /*
-  Installation categories outside mining are summed as the game sums them: each saved amount and installation value converted to decimal, the category added in decimal, and only then cut to a whole count or tested against its threshold (AE-311-19, through the shared producer of utilities/minerals.js). Each family is read through its own loader from an in-memory copy of the fixture with planted installations whose binary sum lands just below the whole number the decimal sum reaches, beside a control 0.01 under it and a case where one amount of the category is not in the save, which leaves the count unknown and never drops the installation:
+  Installation categories outside mining are summed as the game sums them: each saved amount and installation value is converted to decimal, the category is added in decimal, and only then is the sum cut to a whole count or tested against its threshold. Each family uses its own loader on an in-memory copy of the fixture, with a binary sum just below the whole number the decimal sum reaches and a control 0.01 under it. A third case checks an unavailable installation definition or terraforming modifier:
   - terraforming installations (utilities/terraform-capacity.js): the whole count of the breakdown and the installations' output;
   - the naval headquarters level of an admin command's population and the reach of its radius (utilities/naval-admins.js);
   - the construction, ordnance and light naval factory categories of the production capacity (mixins/production-modifiers.js), each cut to a whole count before the yearly capacity;
   - the refuelling, ordnance transfer and cargo shuttle marks of the Empire Logistics summary (utilities/empire-logistics.js).
-  The expected counts are worked by hand from the planted amounts and the installation values. Each planted fault takes one family's count from the binary sum of the same amounts again, or drops an installation whose amount is not in the save, and must fail that family's check by a value.
+  The expected counts are worked by hand from the planted amounts and the installation values. The planted faults restore binary summation, drop an installation whose definition is missing, or read an unknown result as known.
 
   bun scripts/check-installation-decimal.js [--no-mutations]
   Prints `N of N checks passed`; any failed check sets exit code 1.
@@ -45,32 +45,33 @@ const STORE = { $store: { getters: { config: { get: (_key, fallback) => fallback
 // The fixture's colonies the installations are planted at, the naval admin command on the first of them and the installation types of each family: the game's own (Terraforming Installation 6, Automated Terraformer 64, Naval Headquarters 44, Construction Factory 5, Ordnance Factory 34, Light Naval Factory 35, Conventional Industry 38, Spaceport 33, Refuelling Station 43, Ordnance Transfer Station 45, Cargo Shuttle Station 46, Starport 65) and, where the game has only two types of a category, a third planted as a copy of the first.
 const COLONY = { naval: 48979, terraform: 48980, construction: 48981, ordnance: 48982, fighter: 48983, refuel: 48984, transfer: 48985, shuttle: 48986 }
 const COMMAND = 1351
-const PLANTED_TYPE = { terraform: 9900001, naval: 9900002, navalSecond: 9900003 }
+const PLANTED_TYPE = { terraform: 9900001, naval: 9900002, navalSecond: 9900003, missing: 9900004 }
 
-// Three amounts of value 1 whose decimal sum is 1 and whose binary sum is 0.9999999999999999 in either order of addition; the control's last amount is 0.01 less, a decimal sum of 0.99; the unknown case leaves out the middle amount (null), whose type serves only the one category.
-const AMOUNTS = { near: [0.08, 0.57, 0.35], under: [0.08, 0.57, 0.34], unknown: [0.08, null, 0.35] }
-const FACTORY = { near: 0.08, under: 0.07, unknown: null }
+// Three amounts of value 1 whose decimal sum is 1 and whose binary sum is 0.9999999999999999 in either order of addition; the control's last amount is 0.01 less, a decimal sum of 0.99.
+// For each factory, 0.08 plus Conventional Industry at 9.2 × 0.1, 18.4 × 0.05 or 36.8 × 0.025 is 1 in decimal and 0.9999999999999999 in binary. The control installs 0.07 of the factory.
+// In the unknown case the middle installation or factory has no definition. Terraforming retains its installations but loses its joined political-status modifier.
 
-// The installations of each case, { [colony]: [[type, amount]] }: the amounts of value 1 above, and for the factories a factory of value 1 beside Conventional Industry (construction 0.1, ordnance 0.05, light naval 0.025): 0.08 + 9.2 × 0.1, 0.08 + 18.4 × 0.05 and 0.08 + 36.8 × 0.025 are 1 in decimal and 0.9999999999999999 in binary, against 0.07 for the control and no amount for the unknown case.
 const plantedInstallations = (kind) => {
-  const [first, second, third] = AMOUNTS[kind]
-  const factory = FACTORY[kind]
+  const control = kind === 'under'
+  const [first, second, third] = [0.08, 0.57, control ? 0.34 : 0.35]
+  const factory = control ? 0.07 : 0.08
+  const typeOf = (id) => kind === 'unknown' ? PLANTED_TYPE.missing : id
 
   return {
     [COLONY.terraform]: [[6, first], [64, second], [PLANTED_TYPE.terraform, third]],
-    [COLONY.naval]: [[44, first], [PLANTED_TYPE.naval, second], [PLANTED_TYPE.navalSecond, third]],
-    [COLONY.construction]: [[5, factory], [38, 9.2]],
-    [COLONY.ordnance]: [[34, factory], [38, 18.4]],
-    [COLONY.fighter]: [[35, factory], [38, 36.8]],
-    [COLONY.refuel]: [[33, first], [43, second], [65, third]],
-    [COLONY.transfer]: [[33, first], [45, second], [65, third]],
-    [COLONY.shuttle]: [[33, first], [46, second], [65, third]],
+    [COLONY.naval]: [[44, first], [typeOf(PLANTED_TYPE.naval), second], [PLANTED_TYPE.navalSecond, third]],
+    [COLONY.construction]: [[typeOf(5), factory], [38, 9.2]],
+    [COLONY.ordnance]: [[typeOf(34), factory], [38, 18.4]],
+    [COLONY.fighter]: [[typeOf(35), factory], [38, 36.8]],
+    [COLONY.refuel]: [[33, first], [typeOf(43), second], [65, third]],
+    [COLONY.transfer]: [[33, first], [typeOf(45), second], [65, third]],
+    [COLONY.shuttle]: [[33, first], [typeOf(46), second], [65, third]],
   }
 }
 
 let BYTES = null
 
-// An in-memory copy of the fixture whose planted colonies hold only the installations of the case (`kind`, a key of AMOUNTS), every other installation of theirs removed.
+// An in-memory copy of the fixture whose planted colonies hold only the installations of the case. A dangling installation with amount zero cannot affect the known cases.
 const copyOf = (kind) => {
   BYTES = BYTES || fs.readFileSync(path.join(root, FIXTURE.file))
 
@@ -82,8 +83,13 @@ const copyOf = (kind) => {
   copyType(PLANTED_TYPE.naval, 44)
   copyType(PLANTED_TYPE.navalSecond, 44)
 
+  if (kind === 'unknown') {
+    database.run(`update FCT_Population set PoliticalStatus = (select max(StatusID) + 1 from DIM_PopPoliticalStatus) where PopulationID = ${COLONY.terraform}`)
+  }
+
   Object.entries(plantedInstallations(kind)).forEach(([colony, rows]) => {
     database.run(`delete from FCT_PopulationInstallations where PopID = ${colony}`)
+    if (kind !== 'unknown') rows.push([PLANTED_TYPE.missing, 0])
     rows.forEach(([type, amount]) => database.run(`insert into FCT_PopulationInstallations (GameID, PopID, PlanetaryInstallationID, Amount) values (${GAME}, ${colony}, ${type}, ${amount})`))
   })
 
@@ -96,8 +102,8 @@ const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - 
 
 const worldOf = (texts = ORIGINALS) => loadUtilities([...Object.values(NAMES), '../utilities/minerals', '../utilities/provenance'], { stubs: STUBS, sources: Object.fromEntries(Object.entries(NAMES).map(([key, name]) => [name, texts[key]])) })
 
-// The whole count each case must read: 1 where the decimal sum reaches 1, 0 for the control, unknown (null) where an amount is not in the save.
-const CASES = [{ label: 'near-integer', kind: 'near', whole: 1 }, { label: 'control', kind: 'under', whole: 0 }, { label: 'unknown amount', kind: 'unknown', whole: null }]
+// A known whole count is 1 where the decimal sum reaches 1 and 0 for the control. A missing definition leaves the count unknown.
+const CASES = [{ label: 'near-integer', kind: 'near', whole: 1 }, { label: 'control', kind: 'under', whole: 0 }, { label: 'missing lookup', kind: 'unknown', whole: null }]
 
 const CHECKS = [
   {
@@ -109,8 +115,8 @@ const CHECKS = [
       const breakdown = terraform.terraformBreakdown({ raceRate: sources.raceRate, speed: sources.speed, source })
       const line = breakdown.lines.find((item) => item.key === 'installations')
 
-      assert.equal(line.value, whole, 'the whole count of the terraforming installations')
-      assert.equal(breakdown.installations.status === 'unavailable', whole === null, `the installations' output is ${whole === null ? 'unavailable' : 'given'}`)
+      assert.equal(line.value, whole ?? 1, 'the whole count of the terraforming installations')
+      assert.equal(breakdown.installations.status === 'unavailable', whole === null, 'the output needs a resolved political-status modifier')
 
       if (whole === null) {
         return
@@ -148,11 +154,11 @@ const CHECKS = [
 
       await vm.runAsync('populationProductionModifiers')
 
-      // The other two categories of each colony come from its 9.2, 18.4 or 36.8 Conventional Industry alone: construction 1.84 and 3.68 (whole 1 and 3), ordnance 0.46 and 1.84 (0 and 1), light naval 0.23 and 0.46 (0).
+      // When the definitions resolve, the other categories of each colony come from Conventional Industry alone: construction 1.84 and 3.68 (whole 1 and 3), ordnance 0.46 and 1.84 (0 and 1), light naval 0.23 and 0.46 (0).
       const expected = { [COLONY.construction]: { ConstructionPower: whole, OrdnanceProductionPower: 0, FighterProductionPower: 0 }, [COLONY.ordnance]: { ConstructionPower: 1, OrdnanceProductionPower: whole, FighterProductionPower: 0 }, [COLONY.fighter]: { ConstructionPower: 3, OrdnanceProductionPower: 1, FighterProductionPower: whole } }
       const kinds = { construction: ['ConstructionPower', COLONY.construction, 'ConstructionProduction'], ordnance: ['OrdnanceProductionPower', COLONY.ordnance, 'OrdnanceProduction'], fighter: ['FighterProductionPower', COLONY.fighter, 'FighterProduction'] }
 
-      Object.entries(expected).forEach(([colony, counts]) => Object.entries(counts).forEach(([column, count]) => assert.equal(vm.populationProductionModifiers[colony][column], count, `colony ${colony}: ${column}`)))
+      Object.entries(expected).forEach(([colony, counts]) => Object.entries(counts).forEach(([column, count]) => assert.equal(vm.populationProductionModifiers[colony][column], whole === null ? null : count, `colony ${colony}: ${column}`)))
 
       Object.entries(kinds).forEach(([kind, [column, colony, rate]]) => {
         const row = vm.populationProductionModifiers[colony]
@@ -160,8 +166,8 @@ const CHECKS = [
         const engineers = kind === 'construction' ? row.ConstructionProduction * row.GroundConstructionPower : 0
         const orbital = kind === 'ordnance' && row.OrbitalOrdnance ? row.OrbitalOrdnance.value : 0
 
-        if (expected[colony][column] === null) {
-          assert.equal(result.status, 'unavailable', `${kind} capacity with an unknown installation amount`)
+        if (whole === null) {
+          assert.equal(result.status, 'unavailable', `${kind} capacity with a missing installation definition`)
 
           return
         }
@@ -182,7 +188,15 @@ const CHECKS = [
 
         return row ? [row.refuel, row.ordnance, row.resupply] : [false, false, false]
       }
-      const on = whole === null ? null : whole >= 1
+      if (whole === null) {
+        for (const id of [COLONY.refuel, COLONY.transfer, COLONY.shuttle]) {
+          assert.deepEqual(marks(id), [null, null, null], 'a missing definition can affect any service')
+        }
+
+        return
+      }
+
+      const on = whole >= 1
 
       assert.deepEqual(marks(COLONY.refuel), [on, false, false], 'refuelling station: refuelling, ordnance transfer and resupply marks')
       assert.deepEqual(marks(COLONY.transfer), [false, on, false], 'ordnance transfer station: refuelling, ordnance transfer and resupply marks')
@@ -193,11 +207,10 @@ const CHECKS = [
 
 // The binary sum of a category's terms, as the app took it before the decimal producer: the planted faults put it back in one family each.
 const BINARY = (terms) => `Math.floor(JSON.parse(${terms}).reduce((total, term) => total + (term ? Number(term[0]) * Number(term[1]) : 0), 0))`
-// The condition that drops an installation whose amount is not in the save from its category, which the unknown-amount faults put back.
-const DROPPED = '\'FCT_PopulationInstallations.Amount is not null\''
+const INSTALLATION_JOIN = 'from FCT_PopulationInstallations left join DIM_PlanetaryInstallation'
+const MATCHED_INSTALLATIONS = 'from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation'
 
-// `case`: the case whose check of the family must fail (near-integer when not given). The anchors of the unknown-amount faults are source text with an interpolation in it.
-/* eslint-disable no-template-curly-in-string */
+// `case`: the case whose check of the family must fail (near-integer when not given).
 const FAULTS = [
   { name: 'the terraforming count taken from the binary sum', target: 'terraform', from: 'const whole = isNumber(source.installations) ? wholeCapacity(source.installations, source.installationTerms) : null', to: `const whole = isNumber(source.installations) ? ${BINARY('source.installationTerms')} : null`, fails: ['terraforming'] },
   { name: 'the terraforming output taken from the binary sum', target: 'terraform', from: 'raceRate * wholeCapacity(source.installations, source.installationTerms) * modifier.value', to: `raceRate * ${BINARY('source.installationTerms')} * modifier.value`, fails: ['terraforming'] },
@@ -206,16 +219,14 @@ const FAULTS = [
   { name: 'the refuelling mark taken from the binary sum', target: 'empire', from: 'figure(\'refuel\', serviceMark(service.RefuelPoints, service.RefuelTerms),', to: 'figure(\'refuel\', Math.trunc(service.RefuelPoints) > 0,', fails: ['empire logistics'] },
   { name: 'the ordnance transfer mark taken from the binary sum', target: 'empire', from: 'figure(\'ordnance\', serviceMark(service.OrdnancePoints, service.OrdnanceTerms),', to: 'figure(\'ordnance\', Math.trunc(service.OrdnancePoints) > 0,', fails: ['empire logistics'] },
   { name: 'the cargo shuttle mark taken from the binary sum', target: 'empire', from: 'figure(\'resupply\', serviceMark(service.ShuttlePoints, service.ShuttleTerms),', to: 'figure(\'resupply\', Math.trunc(service.ShuttlePoints) > 0,', fails: ['empire logistics'] },
-  { name: 'a terraforming installation without an amount dropped', target: 'terraform', from: '${capacityTerms(\'DIM_PlanetaryInstallation.TerraformValue\')} as Terms, count(*) as Lines', to: `\${capacityTerms('DIM_PlanetaryInstallation.TerraformValue', ${DROPPED})} as Terms, count(FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.TerraformValue) as Lines`, fails: ['terraforming'], case: 'unknown amount' },
-  { name: 'a headquarters installation without an amount dropped', target: 'naval', from: '${capacityTerms(\'DIM_PlanetaryInstallation.NavalHeadquartersValue\')}', to: `\${capacityTerms('DIM_PlanetaryInstallation.NavalHeadquartersValue', ${DROPPED})}`, fails: ['naval headquarters'], case: 'unknown amount' },
-  { name: 'an unknown headquarters level read as no headquarters', target: 'naval', from: 'return Number.isFinite(level) ? level : null', to: 'return Number.isFinite(level) ? level : 0', fails: ['naval headquarters'], case: 'unknown amount' },
-  { name: 'a command whose level is unknown applies its bonus', target: 'naval', from: '? { Unknown: LEVEL_UNKNOWN } : {}', to: '? {} : {}', fails: ['naval headquarters'], case: 'unknown amount' },
-  { name: 'a factory without an amount dropped', target: 'mixin', from: '${capacityTerms(\'DIM_PlanetaryInstallation.ConstructionValue\')}', to: `\${capacityTerms('DIM_PlanetaryInstallation.ConstructionValue', ${DROPPED})}`, fails: ['production capacity'], case: 'unknown amount' },
-  { name: 'an unknown factory category read as none', target: 'mixin', from: 'return isNumber(count) ? count : null', to: 'return isNumber(count) ? count : 0', fails: ['production capacity'], case: 'unknown amount' },
-  { name: 'a refuelling station without an amount dropped', target: 'empire', from: '${capacityTerms(\'DIM_PlanetaryInstallation.MassRefuelling\')} as RefuelTerms', to: `\${capacityTerms('DIM_PlanetaryInstallation.MassRefuelling', ${DROPPED})} as RefuelTerms`, fails: ['empire logistics'], case: 'unknown amount' },
-  { name: 'an unknown service mark read as no mark', target: 'empire', from: 'return Number.isNaN(count) ? null : count > 0', to: 'return count > 0', fails: ['empire logistics'], case: 'unknown amount' },
+  { name: 'a headquarters installation with no definition dropped', target: 'naval', from: INSTALLATION_JOIN, to: MATCHED_INSTALLATIONS, fails: ['naval headquarters'], case: 'missing lookup' },
+  { name: 'an unknown headquarters level read as no headquarters', target: 'naval', from: 'return Number.isFinite(level) ? level : null', to: 'return Number.isFinite(level) ? level : 0', fails: ['naval headquarters'], case: 'missing lookup' },
+  { name: 'a command whose level is unknown applies its bonus', target: 'naval', from: '!unevaluable && (levelUnknown || radiusUnknown)', to: '!unevaluable && radiusUnknown', fails: ['naval headquarters'], case: 'missing lookup' },
+  { name: 'a factory with no definition dropped', target: 'mixin', from: INSTALLATION_JOIN, to: MATCHED_INSTALLATIONS, fails: ['production capacity'], case: 'missing lookup' },
+  { name: 'an unknown factory category read as none', target: 'mixin', from: 'return isNumber(count) ? count : null', to: 'return isNumber(count) ? count : 0', fails: ['production capacity'], case: 'missing lookup' },
+  { name: 'a service installation with no definition dropped', target: 'empire', from: INSTALLATION_JOIN, to: MATCHED_INSTALLATIONS, fails: ['empire logistics'], case: 'missing lookup' },
+  { name: 'an unknown service mark read as no mark', target: 'empire', from: 'return Number.isNaN(count) ? null : count > 0', to: 'return count > 0', fails: ['empire logistics'], case: 'missing lookup' },
 ]
-/* eslint-enable no-template-curly-in-string */
 
 const copies = new Map()
 const copyFor = (kind) => copies.get(kind) || copies.set(kind, copyOf(kind)).get(kind)

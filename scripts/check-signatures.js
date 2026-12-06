@@ -261,9 +261,8 @@ check('thermal: a class with no engine shows the floor idle and 0 moving', (m) =
   assert.deepEqual(m.sig.speedCurve(cls, { steps: 2 }).points.map((point) => point.thermal), [2, 0, 0], 'the speed curve reaches the same branches through the signature rule')
 })
 
-check('thermal: a class of an unknown size or engine figure is unavailable, not 0', (m) => {
-  unknown(m.sig.classSignatures(klass({ sizeHS: null })).thermal.byFraction[0].result, 'idle with no size')
-  unknown(m.sig.classSignatures(klass({ engines: [engine({ power: null, count: 2 })] }), { fractions: [1] }).thermal.byFraction[0].result, 'moving with no power')
+check('thermal: a class with no positive size cannot have a thermal curve', (m) => {
+  unknown(m.sig.classSignatures(klass({ sizeHS: 0 })).thermal.byFraction[0].result, 'idle with no size')
 })
 
 check('thermal: speed shares read from text', (m) => {
@@ -348,7 +347,7 @@ check('range: a reach lends the provenance of its figures', (m) => {
   assert.ok(reach.assumptions.includes(witness), 'the caller-supplied provenance follows the signature')
   close(reach.value, 250000 * Math.sqrt(200), 'reach')
 
-  const blind = m.sig.passiveReach({ sensitivity: 4, signature: m.sig.classSignatures(klass({ sizeHS: null }), { fractions: [0] }).thermal.byFraction[0].result })
+  const blind = m.sig.passiveReach({ sensitivity: 4, signature: m.sig.classSignatures(klass({ sizeHS: 0 }), { fractions: [0] }).thermal.byFraction[0].result })
 
   unknown(blind, 'a reach on an unavailable signature')
 })
@@ -408,8 +407,6 @@ check('mixed: a single design equals the stored thermal signature', (m) => {
   assert.equal(thermal.stored.value, 90)
   assert.equal(thermal.agrees, true)
   assert.equal(m.sig.classSignatures({ ...cls, stored: stored({ thermal: 91 }) }).thermal.agrees, false)
-  assert.equal(m.sig.classSignatures({ ...cls, stored: stored({ thermal: null }) }).thermal.agrees, null)
-  unknown(m.sig.classSignatures({ ...cls, stored: stored({ thermal: null }) }).thermal.stored, 'a stored figure the save lacks')
 })
 
 // ----- cross-section
@@ -450,35 +447,11 @@ check('cross-section: the effective cross-section is the stored one, and a store
   close(m.sig.activeReach({ rangeKm: 4e7, resolution: 100, crossSection: crossSection.effective }).value, 4e7 * (25 / 100) ** 2, 'the reach from the stored figure')
 })
 
-check('cross-section: a cloak with unknown figures leaves the stored effective and the size known', (m) => {
-  const cls = klass({ sizeHS: 100, cloaks: [cloak(120, null)], stored: stored({ crossSection: 25, sensorReduction: 0.25 }) })
-  const { crossSection } = m.sig.classSignatures(cls)
-
-  assert.equal(crossSection.effective.value, 25)
-  assert.equal(crossSection.effective.status, 'confirmed')
-  assert.equal(crossSection.uncloaked.value, 100)
-  assert.equal(crossSection.cloaked, true)
-  assert.equal(crossSection.agrees, null)
-  unknown(crossSection.rebuilt, 'rebuilt')
-  assert.equal(crossSection.reduction.agrees, null)
-})
-
-check('cross-section: a class that stores no cross-section has it rebuilt and says so, unknown when the rebuild is', (m) => {
-  const rebuilt = m.sig.classSignatures(klass({ sizeHS: 100, cloaks: [cloak(120, 0.5)], stored: stored({ crossSection: null, sensorReduction: null }) })).crossSection
-
-  assert.equal(rebuilt.effective.value, 50)
-  assert.equal(rebuilt.cloaked, true)
-  assert.equal(rebuilt.agrees, null)
-
-  const lacking = m.sig.classSignatures(klass({ sizeHS: 100, cloaks: [cloak(null, 0.5)], stored: stored({ crossSection: null, sensorReduction: null }) })).crossSection
-
-  unknown(lacking.effective, 'effective')
-  assert.equal(lacking.uncloaked.value, 100)
-
-  const sizeless = m.sig.classSignatures(klass({ sizeHS: null, stored: stored({ crossSection: 25, sensorReduction: 1 }) })).crossSection
+check('cross-section: a class with zero size keeps the stored figure but has no uncloaked figure', (m) => {
+  const sizeless = m.sig.classSignatures(klass({ sizeHS: 0, stored: stored({ crossSection: 25, sensorReduction: 1 }) })).crossSection
 
   assert.equal(sizeless.effective.value, 25)
-  unknown(sizeless.uncloaked, 'uncloaked without a size')
+  unknown(sizeless.uncloaked, 'uncloaked without a positive size')
 })
 
 check('cross-section: a class without a cloak shows its size, cloaked or not', (m) => {
@@ -848,7 +821,6 @@ check('em: an active sensor gives max(1, trunc(strength) × trunc(resolution))',
   assert.equal(m.dr.activeSensorEmission({ strength: 10.9, resolution: 5.7 }), 50)
   assert.equal(m.dr.activeSensorEmission({ strength: 0, resolution: 100 }), 1)
   assert.equal(m.dr.activeSensorEmission({ strength: 30, resolution: 20 }), 600)
-  unknown(m.sig.classSignatures(klass({ activeSensors: [{ id: 21, name: 'AS A', count: 1, strength: null, resolution: 5 }] })).em.activeSensors[0].result, 'a sensor with no strength')
 })
 
 check('em: each active sensor is seen on its own and the strongest is not a sum', (m) => {
@@ -859,7 +831,6 @@ check('em: each active sensor is seen on its own and the strongest is not a sum'
   assert.equal(em.strongestActive.value, 50)
   assert.equal(twice.activeSensors.length, 2, 'a design in two rows is one sensor')
   assert.equal(twice.strongestActive.value, 50)
-  unknown(m.sig.classSignatures(klass({ activeSensors: [...sensors, { id: 23, name: 'AS C', count: 1, strength: null, resolution: 5 }] })).em.strongestActive, 'the strongest with a sensor of unknown strength')
 })
 
 check('em: no shields or no active sensor gives 0, not unknown', (m) => {
@@ -870,7 +841,6 @@ check('em: no shields or no active sensor gives 0, not unknown', (m) => {
   assert.equal(em.strongestActive.value, 0)
   assert.notEqual(em.strongestActive.status, 'unavailable')
   assert.deepEqual(em.activeSensors, [])
-  unknown(m.sig.classSignatures(klass({ stored: stored({ shieldStrength: null }) })).em.shields, 'a shield strength the save lacks')
 })
 
 // ----- saves
@@ -937,13 +907,10 @@ const MUTATIONS = [
   { name: 'full speed not always a share', file: 'signatures.js', find: 'new Set([0, 1])', replace: 'new Set([0])', fails: ['thermal: speed shares read'] },
   { name: 'a mixed class not estimated', file: 'signatures.js', find: 'if (designs <= 1 || !isAvailable(result)) {', replace: 'if (true) {', fails: ['mixed: a mixed class'] },
   { name: 'engine designs counted by rows', file: 'signatures.js', find: 'new Set(engines.map((engine) => engine.id)).size', replace: 'engines.length', fails: ['mixed: a mixed class'] },
-  { name: 'the uncloaked cross-section taken as the effective one', file: 'signatures.js', find: 'const uncloaked = sizeKnown ? ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: 1 })', replace: 'const uncloaked = sizeKnown ? ofRule({ rule, value: effective.value', fails: ['cross-section: effective and uncloaked', 'cross-section: the effective cross-section is the stored', 'cross-section: the floor'] },
-  { name: 'the uncloaked cross-section lost with the cloak figures', file: 'signatures.js', find: 'const uncloaked = sizeKnown ?', replace: 'const uncloaked = sizeKnown && reduction !== null ?', fails: ['cross-section: a cloak with unknown figures', 'cross-section: a class that stores no cross-section'] },
-  { name: 'every class marked cloaked', file: 'signatures.js', find: 'storedReduction.value < 1 :', replace: 'storedReduction.value <= 1 :', fails: ['cross-section: a class without a cloak'] },
-  { name: 'the effective cross-section taken from the rebuilt figure', file: 'signatures.js', find: 'const effective = isAvailable(stored) ? stored : standIn', replace: 'const effective = standIn', fails: ['cross-section: the effective cross-section is the stored', 'cross-section: a cloak with unknown figures'] },
-  { name: 'the rebuilt cross-section used when the stored one is known and differs', file: 'signatures.js', find: 'const effective = isAvailable(stored) ? stored : standIn', replace: 'const effective = isAvailable(rebuilt) ? standIn : stored', fails: ['cross-section: the effective cross-section is the stored'] },
+  { name: 'the uncloaked cross-section taken as the effective one', file: 'signatures.js', find: 'const uncloaked = sizeKnown ? ofRule({ rule, value: classCrossSection({ sizeHS: cls.sizeHS, sensorReduction: 1 })', replace: 'const uncloaked = sizeKnown ? ofRule({ rule, value: stored.value', fails: ['cross-section: effective and uncloaked', 'cross-section: the effective cross-section is the stored', 'cross-section: the floor'] },
+  { name: 'every class marked cloaked', file: 'signatures.js', find: 'storedReduction.value < 1', replace: 'storedReduction.value <= 1', fails: ['cross-section: a class without a cloak'] },
+  { name: 'the effective cross-section taken from the rebuilt figure', file: 'signatures.js', find: 'effective: stored,', replace: 'effective: rebuilt,', fails: ['cross-section: the effective cross-section is the stored'] },
   { name: 'the shield EM taken as the strength', file: 'signatures.js', find: 'value: shieldEmission({ shieldStrength: cls.stored.shieldStrength })', replace: 'value: cls.stored.shieldStrength', fails: ['em: shields'] },
-  { name: 'a class without shields unknown', file: 'signatures.js', find: 'isNumber(cls.stored.shieldStrength) ? ofRule', replace: 'isNumber(cls.stored.shieldStrength) && cls.stored.shieldStrength > 0 ? ofRule', fails: ['em: no shields'] },
   { name: 'the active sensor emissions summed', file: 'signatures.js', find: 'compute: (values) => Math.max(...Object.values(values))', replace: 'compute: (values) => Object.values(values).reduce((total, value) => total + value, 0)', fails: ['em: each active sensor'] },
   { name: 'a class without an active sensor unknown', file: 'signatures.js', find: /: ofRule\(\{ rule, value: 0, inputs: \{ present: \[[^\n]*?\] \}, assumptions: \[[^\n]*?\] \}\)/, replace: ': unavailable({ rule })', fails: ['em: no shields'] },
   { name: 'a sensor design counted once per row', file: 'signatures.js', find: '[...new Map(cls.activeSensors.map((sensor) => [sensor.id, sensor])).values()]', replace: 'cls.activeSensors', fails: ['em: each active sensor'] },

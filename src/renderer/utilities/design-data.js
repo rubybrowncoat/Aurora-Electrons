@@ -977,8 +977,6 @@ const wholeIds = (ids) => [...new Set(ids)].filter((id) => Number.isInteger(id) 
 
 const ACTIVE_SENSOR_TYPE_IDS = Object.freeze([SENSOR_COMPONENT_TYPES.active, SENSOR_COMPONENT_TYPES.missileFireControl])
 
-const storedFlag = (value) => (value === null || value === undefined ? null : Boolean(value))
-
 // The active sensors and missile fire controls a race has researched, as `{ id, name, type (24 search sensor, 25 missile fire control), kind ('search' or 'fireControl'), sizeHS, cost, crew, uridium, corbomite, rangeKm (the stored maximum range, a fire control's already twice a search sensor's), resolution, eccm, ctd, strength, obsolete }`, ordered by id.
 export const ownedActiveSensors = async (database, game, race) => {
   const [rows] = await database.query(`select c.SDComponentID as SDComponentID, c.Name as Name, c.ComponentTypeID as ComponentTypeID, c.Size as Size, c.MaxSensorRange as MaxSensorRange, c.Resolution as Resolution, c.Cost, c.Crew, c.Uridium, c.Corbomite, c.ComponentValue, c.ECCM, c.ElectronicCTD, r.Obsolete from FCT_ShipDesignComponents c inner join FCT_RaceTech r on r.TechID = c.SDComponentID where c.ComponentTypeID in (${ACTIVE_SENSOR_TYPE_IDS.join(',')}) and c.GameID in (0, :game) and r.GameID = :game and r.RaceID = :race order by c.SDComponentID`, { replacements: { game, race } })
@@ -998,7 +996,7 @@ export const ownedActiveSensors = async (database, game, race) => {
     eccm: row.ECCM,
     ctd: row.ElectronicCTD,
     strength: row.ComponentValue,
-    obsolete: storedFlag(row.Obsolete),
+    obsolete: Boolean(row.Obsolete),
   }))
 }
 
@@ -1022,7 +1020,7 @@ export const ownedBeamFireControls = async (database, game, race) => {
     specialFunction: row.SpecialFunction,
     eccm: row.ECCM,
     ctd: row.ElectronicCTD,
-    obsolete: storedFlag(row.Obsolete),
+    obsolete: Boolean(row.Obsolete),
   }))
 }
 
@@ -1096,7 +1094,7 @@ const techIdOfType = (row, techTypes, type) => {
 
 const partOf = (row) => ({ id: row.SDComponentID, name: row.Name, count: row.NumComponent })
 
-// The race's classes with what their signatures are made of: `{ id, name, sizeHS, obsolete, commercial, stored: { crossSection, sensorReduction, thermal, enginePower, speed, shieldStrength }, engines: [{ id, name, power, thermalRating, thrust, sizeHS, count, techIds: { engine, fuel, thermal } }], cloaks: [{ id, name, maxShipHS, rating, count }] (in the order the class mounts them), activeSensors: [{ id, name, strength, resolution, count }], thermalSensors: [{ id, name, sensitivity, count }], emSensors: [{ id, name, sensitivity, count }] }`, ordered by name. The `stored` figures are the class's own, to compare with the rules; a figure the save lacks is null, never 0. An engine's `techIds` are the techs of its engine, fuel and thermal reduction lines its tech slots name, null where none or several do.
+// The race's classes with what their signatures are made of: `{ id, name, sizeHS, obsolete, commercial, stored: { crossSection, sensorReduction, thermal, enginePower, speed, shieldStrength }, engines: [{ id, name, power, thermalRating, thrust, sizeHS, count, techIds: { engine, fuel, thermal } }], cloaks: [{ id, name, maxShipHS, rating, count }] (in the order the class mounts them), activeSensors: [{ id, name, strength, resolution, count }], thermalSensors: [{ id, name, sensitivity, count }], emSensors: [{ id, name, sensitivity, count }] }`, ordered by name. The `stored` figures are the class's own, to compare with the rules. An engine's `techIds` are the techs of its engine, fuel and thermal reduction lines its tech slots name, null where none or several do.
 export const loadSignatureClasses = async (database, { GameID, RaceID }) => {
   const [[classRows], [partRows], techRows] = await Promise.all([
     database.query('select sc.ShipClassID as ShipClassID, sc.ClassName as ClassName, sc.Size, sc.Obsolete, sc.Commercial, sc.ClassCrossSection, sc.SensorReduction, sc.ClassThermal, sc.EnginePower, sc.MaxSpeed, sc.ShieldStrength from FCT_ShipClass sc where sc.GameID = :GameID and sc.RaceID = :RaceID order by sc.ClassName, sc.ShipClassID', { replacements: { GameID, RaceID } }),
@@ -1117,8 +1115,8 @@ export const loadSignatureClasses = async (database, { GameID, RaceID }) => {
       id: row.ShipClassID,
       name: row.ClassName,
       sizeHS: row.Size,
-      obsolete: row.Obsolete === null ? null : Boolean(row.Obsolete),
-      commercial: row.Commercial === null ? null : Boolean(row.Commercial),
+      obsolete: Boolean(row.Obsolete),
+      commercial: Boolean(row.Commercial),
       stored: Object.freeze({ crossSection: row.ClassCrossSection, sensorReduction: row.SensorReduction, thermal: row.ClassThermal, enginePower: row.EnginePower, speed: row.MaxSpeed, shieldStrength: row.ShieldStrength }),
       engines: Object.freeze(engines),
       cloaks: Object.freeze(parts(COMPONENT_CLOAK).map((part) => Object.freeze({ ...partOf(part), maxShipHS: part.ComponentValue, rating: part.CloakRating }))),

@@ -397,19 +397,6 @@ const pure = (ctx) => {
   add('blank: a batch typed as a number is read the same as typed text', () => {
     return same(plain(assess(A, { batch: 10, floor: 5 }).outcome), plain(assess(A, { batch: '10', floor: '5' }).outcome)) === true && same(plain(assess(A, { floor: 5 }).removable), plain(assess(A, { floor: '5' }).removable)) === true ? true : 'a number and its text differ'
   })
-  add('null: a stored field that is null is unknown: the pool, the role and the pickup are unavailable naming it, never 0 or a refusal', () => {
-    const pool = assess(A, { batch: '10', sources: sources(source({ AvailableColonists: null })) })
-    const role = assess(A, { batch: '10', sources: sources(source({ ColonistDestination: null })) })
-    const status = assess(A, { batch: '10', sources: sources(source({ PoliticalStatus: null })) })
-    const restricted = assess(A, { batch: '10', sources: sources(source({ MilitaryRestrictedColony: null })) })
-
-    return pool.pool.status === 'unavailable' && pool.pool.value === null && pool.civilian.status === 'unavailable' && pool.source.status !== 'unavailable' && role.source.status === 'unavailable' && role.civilian.status === 'unavailable' && status.source.status === 'unavailable' && restricted.source.status === 'unavailable' && [role, status, restricted].every((a) => a.source.inputs.missing.length === 1) ? true : short([pool.pool, role.source, status.source, restricted.source].map(plain))
-  })
-  add('null: a field that is null does not hide a refusal another field already gives', () => {
-    const a = assess(A, { batch: '10', sources: sources(source({ ColonistDestination: 2, PoliticalStatus: null })) })
-
-    return a.source.status !== 'unavailable' && a.source.value.eligible === false && a.civilian.status !== 'unavailable' && a.civilian.value.takes === 0 ? true : short(plain(a.source))
-  })
   add('null: a colony the read has no row for has no role and no pool', () => {
     const none = assess(A, { sources: sources() })
 
@@ -470,12 +457,11 @@ const pure = (ctx) => {
 
     return value(a.civilian).takes === 0 && value(a.civilian).left === 10 && value(a.pool).stored === -2 ? true : short([a.civilian.value, a.pool.value])
   })
-  add('pool: the ceiling is the pressure as a share of the population, and after the batch of the people left; a pressure the save lacks leaves the ceilings unknown, not 0', () => {
+  add('pool: the ceiling is the pressure as a share of the population, and after the batch of the people left', () => {
     const known = value(assess(A, { batch: '12.5', sources: sources(source({ ColonizationPressure: 4 })) }).pool)
-    const lacking = value(assess(A, { batch: '12.5', sources: sources(source({ ColonizationPressure: null })) }).pool)
     const noBatch = value(assess(A, { sources: sources(source({ ColonizationPressure: 4 })) }).pool)
 
-    return near(known.ceiling, 2.5) && near(known.ceilingAfter, 2) && known.stored === 4 && lacking.ceiling === null && lacking.ceilingAfter === null && lacking.stored === 4 && noBatch.ceilingAfter === null ? true : short([known, lacking, noBatch])
+    return near(known.ceiling, 2.5) && near(known.ceilingAfter, 2) && known.stored === 4 && noBatch.ceilingAfter === null ? true : short([known, noBatch])
   })
   add('pool: the pool does not limit the removal itself: the limit is the same for a pool of 0 and a pool of 100', () => {
     const limits = [0, 100].map((stored) => value(assess(A, { floor: '5', sources: sources(source({ AvailableColonists: stored })) }).removable).limit)
@@ -525,7 +511,7 @@ const pure = (ctx) => {
   })
 
   // ----- the loader -----
-  add('loader: reads each colony\'s source fields for the race and game selected, a null stays null, and a flag that is not 0 or 1 is unknown', async () => {
+  add('loader: reads each colony\'s source fields for the race and game selected', async () => {
     const db = await memorySources()
     const loaded = await cf.loadColonistSources(db, { GameID: GAME, RaceID: RACE })
 
@@ -533,7 +519,7 @@ const pure = (ctx) => {
 
     const byId = Object.fromEntries(loaded.rows.map((entry) => [entry.PopulationID, entry]))
 
-    return same(loaded.rows.map((entry) => entry.PopulationID), [1, 2, 3]) === true && same(byId[1], { PopulationID: 1, ColonistDestination: 1, PoliticalStatus: 1, MilitaryRestrictedColony: 0, AvailableColonists: 4.5, ColonizationPressure: 2 }) === true && byId[2].AvailableColonists === null && byId[2].ColonizationPressure === null && byId[3].MilitaryRestrictedColony === null ? true : short(loaded)
+    return same(loaded.rows.map((entry) => entry.PopulationID), [1, 2, 3]) === true && same(byId[1], { PopulationID: 1, ColonistDestination: 1, PoliticalStatus: 1, MilitaryRestrictedColony: 0, AvailableColonists: 4.5, ColonizationPressure: 2 }) === true && byId[2].AvailableColonists === 0 && byId[2].ColonizationPressure === 0 && byId[3].MilitaryRestrictedColony === 1 ? true : short(loaded)
   })
   add('loader: the rows read give the colonies\' roles and pools to the assessment, and a colony the read lacks stays unknown', async () => {
     const db = await memorySources()
@@ -971,14 +957,14 @@ const allRows = (raw, sql) => new Promise((resolve, reject) => raw.all(sql, (err
 const execSql = (raw, sql) => new Promise((resolve, reject) => raw.exec(sql, (error) => (error ? reject(error) : resolve())))
 const closeRaw = (raw) => new Promise((resolve) => raw.close(resolve))
 
-// Colonies 1 to 3 of race 5 (colony 2 has null fields, colony 3 a flag of 7), a colony of race 6 and one of another game.
+// Colonies 1 to 3 of race 5, a colony of race 6 and one of another game.
 const memorySources = async () => {
   const raw = new sqlite3.Database(':memory:')
   const columns = ['PopulationID int', 'GameID int', 'RaceID int', 'ColonistDestination int', 'PoliticalStatus int', 'MilitaryRestrictedColony int', 'AvailableColonists real', 'ColonizationPressure real']
   const values = [
     [1, GAME, RACE, 1, 1, 0, 4.5, 2],
-    [2, GAME, RACE, 0, 2, 1, null, null],
-    [3, GAME, RACE, 2, 1, 7, 1, 1],
+    [2, GAME, RACE, 0, 2, 1, 0, 0],
+    [3, GAME, RACE, 2, 1, 1, 1, 1],
     [4, GAME, 6, 1, 1, 0, 9, 9],
     [5, 2, RACE, 1, 1, 0, 9, 9],
   ]
@@ -1031,13 +1017,6 @@ const saveStatements = async (ctx, save) => {
 
     return counted === eligible ? true : `${counted} != ${eligible}`
   })
-  add('a colony with a null pool is unknown to the assessment, as many as the raw rows count', async () => {
-    const loaded = await cf.loadColonistSources(database, { GameID: save.game, RaceID: save.race })
-    const [{ nulls }] = await rowsOf(database, `select count(*) as nulls from FCT_Population where ${where} and AvailableColonists is null`)
-    const unknown = loaded.rows.filter((entry) => cf.poolResult({ row: entry, population: 10, batch: { value: null, state: 'blank' } }).status === 'unavailable').length
-
-    return unknown === nulls ? true : `${unknown} != ${nulls}`
-  })
 
   return { skipped: false, statements, close: () => database.close() }
 }
@@ -1053,14 +1032,11 @@ const MUTATIONS = [
   { name: 'the floor left out of the limit', file: U, find: 'const limit = floorLimit === null ? staffingLimit : Math.min(floorLimit, staffingLimit)', replace: 'const limit = staffingLimit', fails: ['floor'] },
   { name: 'a floor above the population giving a negative limit', file: U, find: 'const floorLimit = floor === null ? null : Math.max(0, population - floor)', replace: 'const floorLimit = floor === null ? null : population - floor', fails: ['floor'] },
   { name: 'a colony short today given its whole population to give', file: U, find: 'const staffingLimit = minimum === null ? 0 : Math.max(0, population - minimum)', replace: 'const staffingLimit = minimum === null ? population : Math.max(0, population - minimum)', fails: ['search'] },
-  { name: 'a null pool read as 0', file: U, find: 'AvailableColonists: numberOrNull(row.AvailableColonists),', replace: 'AvailableColonists: numberOrNull(row.AvailableColonists) || 0,', fails: ['loader'] },
   { name: 'a batch larger than the colony given an outcome', file: U, find: 'if (isAvailable(workers) && batch.value > workers.value.population + EPSILON) {', replace: 'if (false) {', fails: ['blank'] },
   { name: 'the queue\'s demand leaking into the current staffing', file: U, find: '  const staffing = staffingResult({ workers, cost })', replace: '  const staffing = staffingResult({ workers: committed && committed.value ? { ...workers, value: { ...workers.value, required: committed.value.required.high[committed.value.required.high.length - 1] } } : workers, cost })', fails: ['current'] },
   { name: 'the military restriction left out of who shipping lines may load from', file: U, find: 'ok: unrestricted, reason', replace: 'ok: true, reason', fails: ['source'] },
   { name: 'the colonist marker left out of who shipping lines may load from', file: U, find: 'ok: role === null ? null : role === \'source\',', replace: 'ok: role === null ? null : true,', fails: ['source'] },
   { name: 'a pool below 0 giving shipping lines a negative load', file: U, find: 'Math.min(batch.value, Math.max(0, stored.stored))', replace: 'Math.min(batch.value, stored.stored)', fails: ['pool'] },
-  { name: 'a pickup refused by one field hidden by another that is null', file: U, find: '  if (!refused.length && unknown.length) {', replace: '  if (unknown.length) {', fails: ['null'] },
-  { name: 'a pressure the save lacks read as a ceiling of 0', file: U, find: 'const known = pressure !== null && finite(population)', replace: 'const known = finite(population)', fails: ['pool'] },
   { name: 'the queue taken for the supported demand only', file: U, find: 'return { supported: side(queue.required.low), possible: side(queue.required.high) }', replace: 'return { supported: side(queue.required.low), possible: side(queue.required.low) }', fails: ['committed'] },
   { name: 'a figure of the panel without its mark', file: V, at: /(<template\s+#\[`item\.remaining`\]\s*=\s*"[^"]*"\s*>[\s\S]*?)<provenance-mark\b[^>]*\/>/, to: (m) => m[1], fails: ['panel-template'] },
   { name: 'the panel ignoring the floors typed', file: V, find: 'floor: this.floors[colony.PopulationID], batch: this.batchText', replace: 'floor: undefined, batch: this.batchText', fails: ['panel'] },

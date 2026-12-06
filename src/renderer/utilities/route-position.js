@@ -672,11 +672,11 @@ const loadPointGroups = async (database, GameID, ids) => {
   return points
 }
 
-// Non-fleet followers are selected by point reference, not saved coincidence. -1 means a point outside the object's game/system, null an unread position, 1 a valid reference, 0 no point. The fleet read below retains its exact-X/Y test.
+// Non-fleet followers are selected by point reference, not saved coincidence. -1 means no point matches the object's game/system, null means the matched point's position is unread, 1 means it can carry the object, and 0 means no point was referenced.
 const ridingSql = (table) => {
   const identity = `FCT_LagrangePoint.LagrangePointID = ${table}.OrbitLagrangeID and FCT_LagrangePoint.GameID = ${table}.GameID and FCT_LagrangePoint.SystemID = ${table}.SystemID`
 
-  return `case when ${table}.OrbitLagrangeID is null or ${table}.Xcor is null or ${table}.Ycor is null then null when ${table}.OrbitLagrangeID > 0 and not exists (select 1 from FCT_LagrangePoint where ${identity}) then -1 when ${table}.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${identity} and FCT_LagrangePoint.Xcor is not null and FCT_LagrangePoint.Ycor is not null) then 1 when ${table}.OrbitLagrangeID > 0 then null else 0 end`
+  return `case when ${table}.OrbitLagrangeID <= 0 then 0 when exists (select 1 from FCT_LagrangePoint where ${identity} and FCT_LagrangePoint.Xcor is not null and FCT_LagrangePoint.Ycor is not null) then 1 when exists (select 1 from FCT_LagrangePoint where ${identity}) then null else -1 end`
 }
 
 // The facts positions rest on: `clock` { gameTime, lastGrowthTime, orbitalMotion, orbitalMovementInSubPulse } of the game (the saved sub-pulse and increment lengths are not read, the app's fixed step not resting on them), `fleets`, by FleetID, of the race's own fleets: { lastMoveTime, following (orbiting a body, or anchored to a Lagrange point, at exactly the body's or the point's coordinates: true, false, or null when the save does not say), group (the motion group of the body or of the point's owner it follows), point (the Lagrange point it is anchored to, `OrbitLagrangeID`, 0 for none, null when the save does not say), riding (true when the fleet stands at the point it references, in its own game and system, at its exact saved position: the identity rule that makes it a follower), mode (`LagrangeStatus`: 'manual', 'plotted' or 'dynamic', null when it is not read; the legacy `AutoLP` is read by nothing), orders (queued move orders, null when the save does not say), anchor (the fleet it is anchored to, 0 for none, null when the save does not say) } and `waypoints`, by WaypointID, of the race's own waypoints: { orbit (the body that carries it, 0 for none, null when the save does not say), point (the Lagrange point that carries it, 0 for none, null when the save does not say), group (the motion group of that body, or of that point's owner), riding (the same identity rule) }. `wrecks` (by WreckID), `lifepods` (by LifepodID) and `salvos` (by MissileSalvoID) hold the ones a Lagrange point carries, as { point, group, riding } with `pointInconsistent` for a point reference the rule refuses. `pointInconsistent` is on every kind that names a point outside its game or system, or one it does not stand at. `problems` reports a missing game time.
@@ -696,9 +696,9 @@ export const loadPositionFacts = async (database, { GameID, RaceID }) => {
 
   const fleets = {}
 
-  const following = 'case when FCT_Fleet.OrbitBodyID is null or FCT_Fleet.Xcor is null or FCT_Fleet.Ycor is null then null when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and FCT_SystemBody.Xcor = FCT_Fleet.Xcor and FCT_SystemBody.Ycor = FCT_Fleet.Ycor) then 1 when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and (FCT_SystemBody.Xcor is null or FCT_SystemBody.Ycor is null)) then null else 0 end'
+  const following = 'case when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and FCT_SystemBody.Xcor = FCT_Fleet.Xcor and FCT_SystemBody.Ycor = FCT_Fleet.Ycor) then 1 else 0 end'
   const pointIdentity = 'FCT_LagrangePoint.LagrangePointID = FCT_Fleet.OrbitLagrangeID and FCT_LagrangePoint.GameID = FCT_Fleet.GameID and FCT_LagrangePoint.SystemID = FCT_Fleet.SystemID'
-  const followingPoint = `case when FCT_Fleet.OrbitLagrangeID is null or FCT_Fleet.Xcor is null or FCT_Fleet.Ycor is null then null when FCT_Fleet.OrbitLagrangeID > 0 and not exists (select 1 from FCT_LagrangePoint where ${pointIdentity}) then -1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and FCT_LagrangePoint.Xcor = FCT_Fleet.Xcor and FCT_LagrangePoint.Ycor = FCT_Fleet.Ycor) then 1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and (FCT_LagrangePoint.Xcor is null or FCT_LagrangePoint.Ycor is null)) then null else 0 end`
+  const followingPoint = `case when FCT_Fleet.OrbitLagrangeID > 0 and not exists (select 1 from FCT_LagrangePoint where ${pointIdentity}) then -1 when FCT_Fleet.OrbitLagrangeID > 0 and exists (select 1 from FCT_LagrangePoint where ${pointIdentity} and FCT_LagrangePoint.Xcor = FCT_Fleet.Xcor and FCT_LagrangePoint.Ycor = FCT_Fleet.Ycor) then 1 else 0 end`
   const queued = '(select count(*) from FCT_MoveOrders where FCT_MoveOrders.FleetID = FCT_Fleet.FleetID and FCT_MoveOrders.GameID = FCT_Fleet.GameID)'
   const [fleetRows] = await database.query(`select FCT_Fleet.FleetID, FCT_Fleet.LastMoveTime as LastMoveTime, ${following} as Following, ${followingPoint} as FollowingPoint, FCT_Fleet.OrbitBodyID as OrbitBody, FCT_Fleet.OrbitLagrangeID as OrbitPoint, FCT_Fleet.LagrangeStatus as LagrangeStatus, ${queued} as Orders, FCT_Fleet.AnchorFleetID as Anchor from FCT_Fleet where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID`, { replacements: { GameID, RaceID } })
 
@@ -707,10 +707,10 @@ export const loadPositionFacts = async (database, { GameID, RaceID }) => {
   const unread = (value) => value === null || value === undefined
 
   fleetRows.forEach((row) => {
-    const either = unread(row.Following) || unread(row.FollowingPoint) ? (Number(row.Following) === 1 || Number(row.FollowingPoint) === 1 ? true : null) : Number(row.Following) === 1 || Number(row.FollowingPoint) === 1
+    const either = row.Following === 1 || row.FollowingPoint === 1
     const onPoint = Number(row.FollowingPoint) === 1
 
-    fleets[row.FleetID] = Object.freeze({ lastMoveTime: timeOrNull(row.LastMoveTime), following: either, group: (onPoint ? pointGroups[row.OrbitPoint] : fleetGroups[row.OrbitBody]) || null, point: unread(row.OrbitPoint) ? null : Number(row.OrbitPoint), mode: lagrangeModeOf(row.LagrangeStatus), orders: unread(row.Orders) ? null : Number(row.Orders), anchor: unread(row.Anchor) ? null : Number(row.Anchor), ...(onPoint ? { riding: true } : {}), ...(Number(row.FollowingPoint) === -1 ? { pointInconsistent: true } : {}) })
+    fleets[row.FleetID] = Object.freeze({ lastMoveTime: timeOrNull(row.LastMoveTime), following: either, group: (onPoint ? pointGroups[row.OrbitPoint] : fleetGroups[row.OrbitBody]) || null, point: row.OrbitPoint, mode: lagrangeModeOf(row.LagrangeStatus), orders: unread(row.Orders) ? null : Number(row.Orders), anchor: unread(row.Anchor) ? null : Number(row.Anchor), ...(onPoint ? { riding: true } : {}), ...(Number(row.FollowingPoint) === -1 ? { pointInconsistent: true } : {}) })
   })
 
   const waypoints = {}
@@ -721,7 +721,7 @@ export const loadPositionFacts = async (database, { GameID, RaceID }) => {
   const pointOwners = await loadPointGroups(database, GameID, waypointRows.map((row) => row.Point))
 
   waypointRows.forEach((row) => {
-    const point = row.Point === null || row.Point === undefined ? null : Number(row.Point)
+    const point = row.Point
 
     waypoints[row.WaypointID] = Object.freeze({ orbit: row.Orbit === null || row.Orbit === undefined ? null : Number(row.Orbit), point, group: (Number(row.Orbit) > 0 ? owners[row.Orbit] : pointOwners[row.Point]) || null, ...(Number(row.Riding) === 1 ? { riding: true } : {}), ...(Number(row.Riding) === -1 ? { pointInconsistent: true } : {}) })
   })

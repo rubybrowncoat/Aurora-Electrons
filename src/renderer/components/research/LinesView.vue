@@ -39,8 +39,7 @@
 <script>
 import countFormat from '../../mixins/count-format'
 import { linkTo } from '../../utilities/deep-links'
-import { isKnownNumber } from '../../utilities/math'
-import { ACTIVE, AVAILABLE, BLOCKED, DONE, LOCKED, pathRpResult, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
+import { ACTIVE, AVAILABLE, BLOCKED, DONE, LOCKED, pathRpResult, QUEUED, STATUS_LABELS } from '../../utilities/research'
 import { SHIPYARD_TECH_VIEWS } from '../../utilities/shipyard-growth'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
@@ -74,32 +73,30 @@ export default {
     },
   },
   methods: {
-    // RP as the page prints it, or a plain statement that the save does not give it.
     rp(value) {
-      return isKnownNumber(value) ? `${this.count(value)} RP` : 'RP not known'
+      return `${this.count(value)} RP`
     },
 
     pipTitle(tech) {
       const entry = this.research.info.get(tech.id)
 
-      return `${tech.name}: ${STATUS_LABELS[entry.status].toLowerCase()}, ${isKnownNumber(tech.cost) ? this.rp(tech.cost) : 'cost not known'}`
+      return `${tech.name}: ${STATUS_LABELS[entry.status].toLowerCase()}, ${this.rp(tech.cost)}`
     },
 
     nextNote(tech) {
       const entry = this.research.info.get(tech.id)
 
       if (entry.status === ACTIVE) {
-        return isKnownNumber(entry.remaining) ? `Running, ${this.rp(entry.remaining)} left` : 'Running, RP left not known'
+        return `Running, ${this.rp(entry.remaining)} left`
       } else if (entry.status === QUEUED) {
         return `Queued, ${this.rp(entry.remaining)}`
       } else if (entry.status === LOCKED) {
-        return `${isKnownNumber(entry.pathRp) ? `${this.rp(entry.pathRp)} in all` : 'RP in all not known'}, ${entry.missing.length + 1} steps`
+        return `${this.rp(entry.pathRp)} in all, ${entry.missing.length + 1} steps`
       }
 
       return `${this.rp(entry.remaining)}, available now`
     },
 
-    // The result behind the figure of the next note: the path RP of a locked level (an estimate while known), the RP left of an available one when that is not known.
     nextResult(tech) {
       const entry = this.research.info.get(tech.id)
 
@@ -107,7 +104,7 @@ export default {
         return pathRpResult(entry)
       }
 
-      return isKnownNumber(entry.remaining) ? null : remainingResult(entry)
+      return null
     },
   },
 }

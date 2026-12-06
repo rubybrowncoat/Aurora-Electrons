@@ -684,12 +684,9 @@ export const mergeColonies = (file, { races }, { limit = MAX_SNAPSHOTS, now = Da
   return { file: { columns: COLONY_COLUMNS, races: merged }, changed }
 }
 
-// The sum of a column over rows, or null when any row has no stored value: a total with a missing term is unknown, not the sum of the rest. No rows is a known 0.
-const sum = (rows, key) => (rows.every((row) => isKnownNumber(row[key])) ? rows.reduce((total, row) => total + Number(row[key]), 0) : null)
+const sum = (rows, key) => rows.reduce((total, row) => total + row[key], 0)
 
-const nullable = (value) => (isKnownNumber(value) ? Number(value) : null)
-
-const rounded = (value, scale = 1) => (value === null ? null : Math.round(value * scale) / scale)
+const rounded = (value, scale = 1) => Math.round(value * scale) / scale
 
 // One race's state now, compact enough to keep thousands of: population, treasury, stockpiles, ships, installations, research and exploration. `options` go to every query (the recorder passes its read transaction).
 export const takeSnapshot = async (database, { GameID, RaceID }, options = {}) => {
@@ -697,25 +694,19 @@ export const takeSnapshot = async (database, { GameID, RaceID }, options = {}) =
   const [[race], colonies, ships, installations, [counts]] = await Promise.all([
     query(`select FCT_Game.GameTime, FCT_Game.GameName, FCT_Race.RaceTitle, FCT_Race.WealthPoints, FCT_Race.AnnualWealth from FCT_Race inner join FCT_Game on FCT_Game.GameID = FCT_Race.GameID where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`),
     query(`select FCT_Population.Population, FCT_Population.FuelStockpile, FCT_Population.MaintenanceStockpile, FCT_Population.Duranium, FCT_Population.Neutronium, FCT_Population.Corbomite, FCT_Population.Tritanium, FCT_Population.Boronide, FCT_Population.Mercassium, FCT_Population.Vendarite, FCT_Population.Sorium, FCT_Population.Uridium, FCT_Population.Corundium, FCT_Population.Gallicite from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
-    query(`select FCT_ShipClass.Commercial, count(*) as Ships, case when count(FCT_ShipClass.Size) = count(*) then sum(FCT_ShipClass.Size) end as Size from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.ShippingLineID = 0 group by FCT_ShipClass.Commercial`),
-    query(`select FCT_PopulationInstallations.PlanetaryInstallationID as ID, case when count(FCT_PopulationInstallations.Amount) = count(*) then sum(FCT_PopulationInstallations.Amount) end as Amount from FCT_PopulationInstallations inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and (FCT_PopulationInstallations.Amount > 0 or FCT_PopulationInstallations.Amount is null) group by FCT_PopulationInstallations.PlanetaryInstallationID`),
-    query(`select (select case when count(FCT_TechSystem.DevelopCost) = count(*) then coalesce(sum(FCT_TechSystem.DevelopCost), 0) end from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = ${GameID} and FCT_RaceTech.RaceID = ${RaceID}) as Research, (select count(*) from FCT_RaceSysSurvey where FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}) as Systems, (select count(*) from FCT_Commander where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and ${SERVING_COMMANDER}) as Commanders`),
+    query(`select FCT_ShipClass.Commercial, count(*) as Ships, sum(FCT_ShipClass.Size) as Size from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.ShippingLineID = 0 group by FCT_ShipClass.Commercial`),
+    query(`select FCT_PopulationInstallations.PlanetaryInstallationID as ID, sum(FCT_PopulationInstallations.Amount) as Amount from FCT_PopulationInstallations inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and FCT_PopulationInstallations.Amount > 0 group by FCT_PopulationInstallations.PlanetaryInstallationID`),
+    query(`select (select coalesce(sum(FCT_TechSystem.DevelopCost), 0) from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = ${GameID} and FCT_RaceTech.RaceID = ${RaceID}) as Research, (select count(*) from FCT_RaceSysSurvey where FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}) as Systems, (select count(*) from FCT_Commander where FCT_Commander.GameID = ${GameID} and FCT_Commander.RaceID = ${RaceID} and ${SERVING_COMMANDER}) as Commanders`),
   ])
 
   if (!race) {
     return null
   }
 
-  // No ship of a kind is a known 0 ships and 0 t; a class with no stored size makes the tonnage null. The hull spaces are converted once, after the sum: the sizes are fractional and the game converts the summed size, never each ship's tons.
+  // No ship of a kind is a known 0 ships and 0 t. The hull spaces are converted once, after the sum: the sizes are fractional and the game converts the summed size, never each ship's tons.
   const shipsOf = (commercial) => ships.find((row) => !!row.Commercial === commercial) || { Ships: 0, Size: 0 }
-  const tonsOf = (hullSpaces) => {
-    const size = nullable(hullSpaces)
-
-    return size === null ? null : size * TONS_PER_HULL_SPACE
-  }
   const military = shipsOf(false)
   const commercial = shipsOf(true)
-  const populated = colonies.every((colony) => isKnownNumber(colony.Population))
 
   return {
     gameName: race.GameName,
@@ -723,20 +714,20 @@ export const takeSnapshot = async (database, { GameID, RaceID }, options = {}) =
     snapshot: {
       t: race.GameTime,
       population: sum(colonies, 'Population'),
-      colonies: populated ? colonies.filter((colony) => colony.Population > 0).length : null,
-      wealth: nullable(race.WealthPoints),
-      income: nullable(race.AnnualWealth),
+      colonies: colonies.filter((colony) => colony.Population > 0).length,
+      wealth: race.WealthPoints,
+      income: race.AnnualWealth,
       fuel: sum(colonies, 'FuelStockpile'),
       msp: sum(colonies, 'MaintenanceStockpile'),
-      // Colony stockpiles, Duranium to Gallicite (mineral IDs 1–11); null where a colony has no stored amount.
+      // Colony stockpiles, Duranium to Gallicite (mineral IDs 1–11).
       minerals: ['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'].map((name) => rounded(sum(colonies, name))),
       militaryShips: military.Ships,
-      militaryTons: rounded(tonsOf(military.Size)),
+      militaryTons: rounded(military.Size * TONS_PER_HULL_SPACE),
       commercialShips: commercial.Ships,
-      commercialTons: rounded(tonsOf(commercial.Size)),
-      // { PlanetaryInstallationID: amount }, null for a type with a row that has no stored amount.
-      installations: Object.fromEntries(installations.map((row) => [row.ID, rounded(nullable(row.Amount), 100)])),
-      research: nullable(counts.Research),
+      commercialTons: rounded(commercial.Size * TONS_PER_HULL_SPACE),
+      // { PlanetaryInstallationID: amount }.
+      installations: Object.fromEntries(installations.map((row) => [row.ID, rounded(row.Amount, 100)])),
+      research: counts.Research,
       systems: counts.Systems,
       commanders: counts.Commanders,
     },

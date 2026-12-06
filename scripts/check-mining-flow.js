@@ -74,7 +74,7 @@ const define = (m, pageOf) => {
   const policy = m['cmc-policy']
   const warnings = Object.fromEntries([...m['warnings/colonies'].checks, ...m['warnings/fleets'].checks, ...m['warnings/ships'].checks].map((check) => [check.key, check]))
   const current = (world) => mining.assessMiningSites(world, options)
-  const colony = (over = {}) => ({ PopulationID: 1, Population: 1, Efficiency: 1, Capital: 0, MassDriverDest: 0, MineProduction: 100, RadiationLevel: 0, Surveyed: 1, Deposits: 1, DepositGaps: 0, Depleted: 0, Manned: 0.5, Automated: 0, Civilian: 0, MineGaps: 0, Drivers: 0, DriverGaps: 0, FactoryGaps: 0, Factories: 0, HaulOrders: 0, ...over })
+  const colony = (over = {}) => ({ PopulationID: 1, Population: 1, Efficiency: 1, Capital: 0, MassDriverDest: 0, MineProduction: 100, RadiationLevel: 0, Surveyed: 1, Deposits: 1, Depleted: 0, Manned: 0.5, Automated: 0, Civilian: 0, MineGaps: 0, Drivers: 0, DriverGaps: 0, FactoryGaps: 0, Factories: 0, HaulOrders: 0, ...over })
   test('rates: driver amounts are whole capacity before 5000 t/year', () => {
     assert.deepEqual([0.5, 1.5, 2].map((value) => m.minerals.massDriverRateResult(value).value), [0, 5000, 10000])
     assert.equal(m.minerals.massDriverRateResult(null).status, 'unavailable')
@@ -84,7 +84,6 @@ const define = (m, pageOf) => {
     assert.equal(m.logistics.refineryYield(colony, 1.5).value, 1500)
     assert.equal(m.logistics.refineryYield({ ...colony, Sorium: 0 }, 1.5).value, 0)
     assert.equal(m.logistics.refineryOutput({ ...colony, Refineries: 0.5 }, null).value, 0)
-    assert.equal(m.logistics.refineryYield({ ...colony, Sorium: null }, 1.5).status, 'unavailable')
   })
   test('warnings: fractional categories stay physical assets but do not produce or require mineral export', () => {
     for (const values of [{ Manned: 0.5 }, { Manned: 0, Automated: 0.5 }, { Manned: 0, Civilian: 0.5 }, { Manned: 0.5, Automated: 0.5, Civilian: 0.5 }]) {
@@ -115,7 +114,7 @@ const define = (m, pageOf) => {
       assert.equal((await common.readMiningSites(ctx)).fleets[0].workingModules, null, 'the unresolved line cannot be counted as zero working modules')
     })
   })
-  test('warnings: orphaned assignments distinguish a missing colony from no assignment and an unknown assignment', async () => {
+  test('warnings: orphaned assignments distinguish a missing colony from no assignment', async () => {
     await withWorld(world(), async ({ raw, database }) => {
       const ctx = ctxOf(common, database)
       const read = () => warnings['orphaned-fleets'].read(ctx)
@@ -126,8 +125,6 @@ const define = (m, pageOf) => {
       assert.deepEqual((await read()).map((row) => [row.id, row.unevaluated]), [['fleet:100', undefined]], 'a stored assignment to a missing row proves the fleet is orphaned')
       const [{ row }] = (await common.readMiningSites(ctx)).fleets
       assert.deepEqual([row.AssignedPopulationID, row.AssignedID, row.AssignedName], [999, null, null], 'the missing destination is neither colony zero nor the local receiving colony')
-      raw.exec('update FCT_Fleet set AssignedPopulationID = null')
-      assert.deepEqual((await read()).map((row) => [row.id, row.unevaluated?.status]), [['fleet:100', 'unavailable']], 'an unknown assignment cannot decide orphan status')
     })
   })
   test('warnings: the real fractional mine and driver reads reach the warning predicates', async () => {
@@ -304,55 +301,11 @@ const define = (m, pageOf) => {
       assert.equal(unknown.result.status, 'unavailable')
     })
   })
-  const unknownWorlds = async (run) => {
-    for (const table of ['FCT_Fleet', 'FCT_SystemBody']) {
-      for (const axis of ['Xcor', 'Ycor']) {
-        const rows = world()
-
-        rows[table][0][axis] = null
-        await withWorld(rows, (db) => run(db, `${table}.${axis}`))
-      }
-    }
-  }
-  test('unknown numeric: NULL coordinates preserve potential production and name the input', async () => {
-    await unknownWorlds(async ({ database }, input) => {
-      const production = await m['mining-data'].loadOrbitalMining(database, { GameID: 1, RaceID: 7 })
-      assert.equal(production.length, 1, input)
-      const rate = m['mineral-outlook'].miningSum(production.map((row) => m['mineral-outlook'].orbitalRateResult(row, {})))
-      assert.equal(rate.status, 'unavailable', input)
-      assert.ok(rate.inputs.missing.includes(input), input)
-      assert.equal(m.minerals.orbitalMinerRate(production[0], {}), null)
-    })
-  })
-  test('unknown CMC: NULL coordinates cannot turn an unknown reserve contribution into 20 shipped tonnes', async () => {
-    await unknownWorlds(async ({ database }, input) => {
-      const loaded = await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 })
-      const result = policy.cmcPolicyRows(loaded, options).rows[0].throughput.result
-      assert.equal(result.status, 'unavailable', input)
-      assert.ok(result.inputs.missing.includes(input), input)
-    })
-  })
-  test('unknown warnings: NULL coordinates reach orphan, stranded and redeployment consumers', async () => {
-    await unknownWorlds(async ({ database }, input) => {
-      const ctx = ctxOf(common, database)
-      const sites = await common.readMiningSites(ctx)
-      const colony = sites.colonies.find((site) => site.id === 1)
-      assert.ok(colony, input)
-      assert.equal(colony.output, null, input)
-      for (const [key, id] of [['mass-driver-orphans', 'colony:1'], ['stranded-miners', 'fleet:100'], ['mining-redeployment', 'fleet:100']]) {
-        const rows = await warnings[key].read(ctx)
-        const row = rows.find((row) => row.id === id)
-        assert.ok(row && row.unevaluated, `${input}: ${key}`)
-        assert.ok(row.unevaluated.inputs.missing.includes(input), `${input}: ${key}`)
-      }
-    })
-  })
   test('unknown controls: readable positions, far axes, race, blocking assignment and zero crew or modules remain decisive', async () => {
     for (const mode of ['known', 'far fleet axis', 'far body axis', 'other race', 'remote assignment', 'zero crew', 'zero modules']) {
       const rows = world()
-      if (mode !== 'known') rows.FCT_Fleet[0].Xcor = null
       if (mode === 'far fleet axis') rows.FCT_Fleet[0].Ycor = 5000
-      if (mode === 'far body axis') { rows.FCT_Fleet[0].Xcor = 10; rows.FCT_SystemBody[0].Xcor = null; rows.FCT_SystemBody[0].Ycor = 5000 }
+      if (mode === 'far body axis') rows.FCT_SystemBody[0].Ycor = 5000
       if (mode === 'other race') rows.FCT_Fleet[0].RaceID = 8
       if (mode === 'remote assignment') rows.FCT_Fleet[0].AssignedPopulationID = 2
       if (mode === 'zero crew') rows.FCT_Ship[0].CurrentCrew = 0
@@ -366,23 +319,6 @@ const define = (m, pageOf) => {
         assert.ok(sites.colonies.every((site) => site.output !== null), mode)
       })
     }
-  })
-  test('unknown controls: an unread rival colony cannot falsely establish uniqueness, but a confirmed assignment still wins', async () => {
-    const rows = world()
-    rows.FCT_SystemBody[1].Xcor = null
-    rows.FCT_SystemBody[1].Ycor = 20
-    await withWorld(rows, async ({ raw, database }) => {
-      const loaded = await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 })
-      assert.equal(loaded.orbital.length, 1)
-      assert.equal(policy.cmcPolicyRows(loaded, options).rows[0].throughput.result.status, 'unavailable')
-      raw.exec('update FCT_Fleet set AssignedPopulationID = 1')
-      const known = await m['mining-data'].loadOrbitalMining(database, { GameID: 1, RaceID: 7 })
-      assert.equal(m['mineral-outlook'].orbitalRateResult(known[0], {}).value, 100)
-      raw.exec('update FCT_Fleet set AssignedPopulationID = 2')
-      assert.equal((await m['mining-data'].loadOrbitalMining(database, { GameID: 1, RaceID: 7 })).length, 0)
-      const sites = await common.readMiningSites(ctxOf(common, database))
-      assert.ok(!sites.colonies.some((site) => site.id === 1 && site.output === null))
-    })
   })
   test('decimal numeric: weighted category sums are decimal before the category is truncated', async () => {
     for (const [amount, industries, whole] of [[0.1, 6, 1], [0.0999999999999, 6, 0], [0.6, 6, 1], [0.5, 0, 0]]) {
@@ -447,16 +383,10 @@ const define = (m, pageOf) => {
     })
   })
   test('unknown export: missing capacity or eligibility remains unknown in packet, local and both ledger corrections', async () => {
-    for (const mode of ['amount', 'type', 'value', 'radiation', 'purchase', 'race', 'production', 'destination']) {
+    for (const mode of ['type', 'value']) {
       const rows = world()
-      if (mode === 'amount') rows.FCT_PopulationInstallations[0].Amount = null
       if (mode === 'type') rows.DIM_PlanetaryInstallation.splice(1, 1)
       if (mode === 'value') rows.DIM_PlanetaryInstallation[1].MiningProductionValue = null
-      if (mode === 'destination') rows.FCT_Population[0].MassDriverDest = null
-      if (mode === 'radiation') rows.FCT_SystemBody[0].RadiationLevel = null
-      if (mode === 'purchase') rows.FCT_Population[0].PurchaseCivilianMinerals = null
-      if (mode === 'race') rows.FCT_Race[0].NPR = null
-      if (mode === 'production') rows.FCT_Race[0].MineProduction = null
       await withWorld(rows, async ({ database }) => {
         const surface = await m['mining-data'].loadSurfaceMining(database, { GameID: 1, RaceID: 7 })
         const orbital = await m['mining-data'].loadOrbitalMining(database, { GameID: 1, RaceID: 7 })
@@ -469,9 +399,9 @@ const define = (m, pageOf) => {
         assert.equal(site.local.status, 'unavailable', mode)
         assert.equal(site.route.status, 'unavailable', mode)
         assert.equal(site.supply.status, 'unavailable', mode)
-        assert.equal(site.destination ? site.destination.populationId : null, mode === 'destination' ? null : 2, mode)
-        assert.equal(result.destinations.length, mode === 'destination' ? 0 : 1, mode)
-        if (mode !== 'destination') assert.equal(result.destinations[0].fromSites.status, 'unavailable', mode)
+        assert.equal(site.destination ? site.destination.populationId : null, 2, mode)
+        assert.equal(result.destinations.length, 1, mode)
+        assert.equal(result.destinations[0].fromSites.status, 'unavailable', mode)
         assert.equal(result.empire.packetOutput.status, 'unavailable', mode)
         assert.equal(result.empire.local.status, 'unavailable', mode)
         assert.deepEqual(m.minerals.unloggedMining({ surface, orbital, navalAdmins: {} }), { 1: null }, mode)
@@ -533,11 +463,11 @@ const define = (m, pageOf) => {
     }
   })
   test('unread stock drivers: actual page acquisitions retain deciding gaps and independent controls', async () => {
-    for (const mode of ['amount', 'type', 'weight', 'destination', 'gone', 'none', 'no destination', 'zero', 'fractional', 'whole', 'mixed', 'short', 'below', 'held', 'empty', 'no queue']) {
+    for (const mode of ['type', 'weight', 'destination', 'gone', 'none', 'no destination', 'zero', 'fractional', 'whole', 'mixed', 'short', 'below', 'held', 'empty', 'no queue']) {
       const rows = world()
       Object.assign(rows.FCT_Population[0], { Duranium: 100, ReserveDuranium: 0 })
-      rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: mode === 'zero' ? 0 : mode === 'fractional' ? 0.5 : ['whole', 'destination', 'gone'].includes(mode) ? 1 : null })
-      if (mode === 'mixed') rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: 1 })
+      rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: mode === 'zero' ? 0 : mode === 'fractional' ? 0.5 : 1 })
+      if (mode === 'mixed') rows.FCT_PopulationInstallations.push({ GameID: 1, PopID: 1, PlanetaryInstallationID: 999, Amount: 1 })
       if (mode === 'type') rows.DIM_PlanetaryInstallation.splice(2, 1)
       if (mode === 'weight') rows.DIM_PlanetaryInstallation[2].MassDriverValue = null
       if (mode === 'destination') rows.FCT_Population[0].MassDriverDest = null
@@ -553,7 +483,7 @@ const define = (m, pageOf) => {
         for (const name of ['minerals', 'hauling']) {
           const vm = instantiate(await pageOf(name), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7, data: { needs: { 1: { Duranium: needs } }, packets: {} } })
           await vm.runAsync('colonies')
-          if (['amount', 'type', 'weight'].includes(mode)) assert.equal(vm.colonies[0].MassDrivers, null, `driver display ${name} ${mode}`)
+          if (['type', 'weight'].includes(mode)) assert.equal(vm.colonies[0].MassDrivers, null, `driver display ${name} ${mode}`)
           const mineral = vm.colonyStocks.find((row) => row.colony.PopulationID === 1).minerals[0]
           assert.equal(mineral.state, expected === 'unknown' && name === 'minerals' ? null : expected, `${name} ${mode}`)
           if (name === 'minerals') assert.equal(mineral.results.state.status === 'unavailable', expected === 'unknown', mode)
@@ -562,16 +492,16 @@ const define = (m, pageOf) => {
     }
   })
   test('unread refineries: page membership, totals and acquired feeds retain unavailable rates', async () => {
-    for (const mode of ['amount', 'type', 'weight', 'none', 'zero', 'fractional', 'whole', 'off', 'zero unread type']) {
+    for (const mode of ['type', 'weight', 'none', 'zero', 'fractional', 'whole', 'off', 'zero unread type']) {
       const rows = world()
       rows.FCT_Ship = []
       rows.DIM_PlanetaryInstallation.forEach((type) => { type.RefineryProductionValue = 0 })
       rows.DIM_PlanetaryInstallation.push({ PlanetaryInstallationID: 34, Name: 'Refinery', RefineryProductionValue: mode === 'weight' ? null : 1, MaintenanceValue: 0 })
       Object.assign(rows.FCT_Population[0], { Sorium: 10, FuelStockpile: 0, FuelProdStatus: mode === 'off' ? 0 : 1 })
       rows.FCT_Race[0].FuelProduction = 1000
-      rows.FCT_PopulationInstallations = mode === 'none' ? [] : [{ GameID: 1, PopID: 1, PlanetaryInstallationID: 34, Amount: mode === 'amount' ? null : mode === 'zero' || mode === 'zero unread type' ? 0 : mode === 'fractional' ? 0.5 : 1 }]
+      rows.FCT_PopulationInstallations = mode === 'none' ? [] : [{ GameID: 1, PopID: 1, PlanetaryInstallationID: 34, Amount: mode === 'zero' || mode === 'zero unread type' ? 0 : mode === 'fractional' ? 0.5 : 1 }]
       if (mode === 'type' || mode === 'zero unread type') rows.DIM_PlanetaryInstallation.pop()
-      const unknown = ['amount', 'type', 'weight'].includes(mode)
+      const unknown = ['type', 'weight'].includes(mode)
       const expected = unknown ? null : mode === 'whole' ? 1000 : 0
       await withWorld(rows, async ({ database }) => {
         const vm = instantiate(await pageOf('logistics'), { $store: { getters: {}, state: {} }, database, GameID: 1, RaceID: 7, data: { modifierOf: () => 1, place: () => '' } })
@@ -591,15 +521,15 @@ const define = (m, pageOf) => {
     }
   })
   test('unread civilian policy: real candidates and system summary keep potentially productive installations', async () => {
-    for (const mode of ['amount', 'type', 'weight', 'flag', 'non-civilian', 'zero weight', 'zero amount', 'zero unread type', 'fractional', 'whole', 'destination']) {
+    for (const mode of ['type', 'weight', 'flag', 'non-civilian', 'zero weight', 'zero amount', 'zero unread type', 'fractional', 'whole', 'destination']) {
       const rows = world()
       rows.FCT_Ship = []
       rows.DIM_PlanetaryInstallation[1].MiningProductionValue = mode === 'weight' ? null : mode === 'zero weight' ? 0 : 10
       rows.DIM_PlanetaryInstallation[1].CivilianInstallation = mode === 'flag' ? null : mode === 'non-civilian' ? 0 : 1
-      rows.FCT_PopulationInstallations[0].Amount = mode === 'amount' ? null : mode === 'zero amount' || mode === 'zero unread type' ? 0 : mode === 'fractional' ? 0.05 : 1
+      rows.FCT_PopulationInstallations[0].Amount = mode === 'zero amount' || mode === 'zero unread type' ? 0 : mode === 'fractional' ? 0.05 : 1
       if (mode === 'type' || mode === 'zero unread type') rows.DIM_PlanetaryInstallation.splice(1, 1)
       if (mode === 'destination') rows.FCT_Population[0].MassDriverDest = null
-      const unknown = ['amount', 'type', 'weight', 'flag'].includes(mode)
+      const unknown = ['type', 'weight', 'flag'].includes(mode)
       const listed = unknown || mode === 'whole' || mode === 'destination'
       await withWorld(rows, async ({ database }) => {
         const loaded = await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 })
@@ -620,16 +550,16 @@ const define = (m, pageOf) => {
     }
   })
   test('unread sibling acquisitions: MSP driver routes and fuel-site refinery caveats retain potential inputs', async () => {
-    for (const mode of ['amount', 'type', 'weight', 'none', 'zero', 'whole']) {
+    for (const mode of ['type', 'weight', 'none', 'zero', 'whole']) {
       const rows = world()
       rows.FCT_Ship = []
       rows.FCT_Population[0].FuelProdStatus = 1
       rows.DIM_PlanetaryInstallation.forEach((type) => { type.RefineryProductionValue = 0 })
       Object.assign(rows.DIM_PlanetaryInstallation[2], { RefineryProductionValue: 1, MassDriverValue: mode === 'weight' ? null : 1 })
       if (mode === 'weight') rows.DIM_PlanetaryInstallation[2].RefineryProductionValue = null
-      rows.FCT_PopulationInstallations = mode === 'none' ? [] : [{ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: mode === 'amount' ? null : mode === 'zero' ? 0 : 1 }]
+      rows.FCT_PopulationInstallations = mode === 'none' ? [] : [{ GameID: 1, PopID: 1, PlanetaryInstallationID: 10, Amount: mode === 'zero' ? 0 : 1 }]
       if (mode === 'type') rows.DIM_PlanetaryInstallation.splice(2, 1)
-      const unknown = ['amount', 'type', 'weight'].includes(mode)
+      const unknown = ['type', 'weight'].includes(mode)
       await withWorld(rows, async ({ database }) => {
         const colonies = await m['msp-supply'].loadMspColonies(database, { GameID: 1, RaceID: 7 })
         const route = m['mineral-supply'].routeResult({ colony: colonies[0], civilian: false, RaceID: 7 })
@@ -685,12 +615,11 @@ const define = (m, pageOf) => {
 // Literal faults target changed decisions only. Invalid anchors, parse errors and thrown non-assertion failures never count as a caught arithmetic fault.
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
-  { name: 'a surveyed body with no deposits reads unknown', file: 'cmc-policy', from: 'const depositsKnown = row.Deposits > 0 || !(row.DepositGaps > 0)', to: 'const depositsKnown = row.Deposits > 0', group: 'surveyed:' },
   { name: 'fractional driver capacity', file: 'minerals', from: 'value: count * MASS_DRIVER_TONS', to: 'value: drivers * MASS_DRIVER_TONS', group: 'rates:' },
   { name: 'fractional refinery capacity', file: 'logistics', from: 'value: refineries * colony.FuelProduction', to: 'value: colony.Refineries * colony.FuelProduction', group: 'rates:' },
   { name: 'sub-tonne stock discarded', file: 'logistics', from: 'colony.Sorium > 0 ? output', to: 'colony.Sorium >= 1 ? output', group: 'rates:' },
   { name: 'fractional mining categories produce', file: 'mining-sites', from: 'positive(known(sum) ? wholeCapacity(sum, terms) : sum, gaps)', to: 'positive(sum, gaps)', group: 'warnings:' },
-  { name: 'coordinate edge included', file: 'mining-data', from: 'abs(${a} - ${b}) < 1', to: 'abs(${a} - ${b}) <= 1', group: 'location:' },
+  { name: 'coordinate edge included', file: 'mining-data', from: 'abs(${fleet}.${axis} - ${body}.${axis}) < 1', to: 'abs(${fleet}.${axis} - ${body}.${axis}) <= 1', group: 'location:' },
   { name: 'cross-system coordinate colony excluded', file: 'mining-data', from: '${colony}.GameID = ${fleet}.GameID and ${colony}.RaceID', to: '${colony}.SystemID = ${fleet}.SystemID and ${colony}.GameID = ${fleet}.GameID and ${colony}.RaceID', group: 'location:' },
   { name: 'unknown location reuses saved orbit body', file: 'warnings/common', from: 'coalesce(VIR_Colony.SystemBodyID,', to: 'coalesce(FCT_Fleet.OrbitBodyID,', group: 'location:' },
   { name: 'ambiguous association is silently current', file: 'minerals', from: 'row.LocationUnknown ? null : row.Diameter', to: 'row.Diameter', group: 'location:' },
@@ -700,9 +629,6 @@ const FAULTS = [
   { name: 'civilian shipment uses total output', file: 'cmc-policy', from: 'parts: { output, capacity, shipped }, compute: (values) => values', to: 'parts: { output, capacity, shipped }, compute: (values) => ({ ...values, shipped: values.output })', group: 'reserve:' },
   { name: 'replacement equality accepted', file: 'warnings/ships', from: 'compare(total.lo, million) > 0', to: 'compare(total.lo, million) >= 0', group: 'crew:' },
   { name: 'replacement ignores orbital residents', file: 'warnings/ships', from: 'const total = population && population.totalPopulation', to: 'const total = population && population.totalPopulation ? { ...population.totalPopulation, lo: fromString("0.9"), hi: fromString("0.9") } : null', group: 'crew:' },
-  { name: 'missing coordinates silently excluded from numeric rates', file: 'mining-data', from: 'return possible ?', to: 'return false ?', group: 'unknown numeric:' },
-  { name: 'missing coordinates silently excluded from CMC reserve allocation', file: 'mining-data', from: 'return possible ?', to: 'return false ?', group: 'unknown CMC:' },
-  { name: 'missing coordinates silently excluded from warnings', file: 'mining-data', from: 'return possible ?', to: 'return false ?', group: 'unknown warnings:' },
   { name: 'binary weighted floor drops whole mining capacity', file: 'minerals', from: 'return toNumber(floor(total))', to: 'return Math.floor(capacity)', group: 'decimal numeric:' },
   { name: 'binary weighted floor drops whole refinery capacity', file: 'minerals', from: 'return toNumber(floor(total))', to: 'return Math.floor(capacity)', group: 'decimal refinery:' },
   { name: 'surface export restores binary capacity threshold', file: 'mining-data', from: 'const capacity = wholeCapacity(row.CivilianMineCount, row.CivilianMineTerms)', to: 'const capacity = Math.floor(JSON.parse(row.CivilianMineTerms).reduce((sum, term) => sum + (term ? Number(term[0]) * Number(term[1]) : 0), 0))', group: 'decimal export:' },
@@ -734,12 +660,9 @@ const FAULTS = [
   { name: 'Hauling coerces unknown stock export to false', page: 'hauling', from: 'stockExporting(colony)', to: 'stockExporting(colony) === true', group: 'unread stock drivers:' },
   { name: 'stock state ignores unknown export', file: 'colony-minerals', from: 'exporting !== false', to: 'exporting', group: 'unread stock drivers:' },
   { name: 'Minerals drops unread installation types', page: 'minerals', from: 'from FCT_PopulationInstallations left join DIM_PlanetaryInstallation', to: 'from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation', group: 'unread stock drivers:' },
-  { name: 'Hauling drops unread driver amounts', page: 'hauling', from: 'group by FCT_PopulationInstallations.PopID', to: 'and FCT_PopulationInstallations.Amount > 0 group by FCT_PopulationInstallations.PopID', group: 'unread stock drivers:' },
   { name: 'Hauling drops unread driver types', page: 'hauling', from: 'from FCT_PopulationInstallations left join DIM_PlanetaryInstallation', to: 'from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation', group: 'unread stock drivers:' },
   { name: 'Logistics drops unknown refinery membership', page: 'logistics', from: 'wholeCapacity(colony.Refineries, colony.RefineriesTerms) !== 0', to: 'wholeCapacity(colony.Refineries, colony.RefineriesTerms) >= 1', group: 'unread refineries:' },
-  { name: 'Logistics drops unread refinery amounts', page: 'logistics', from: '(FCT_PopulationInstallations.Amount > 0 or FCT_PopulationInstallations.Amount is null)', to: 'FCT_PopulationInstallations.Amount > 0', group: 'unread refineries:' },
   { name: 'Logistics drops unread refinery types', page: 'logistics', from: 'from FCT_PopulationInstallations left join DIM_PlanetaryInstallation', to: 'from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation', group: 'unread refineries:' },
-  { name: 'feed drops unread refinery amounts', file: 'resource-feeds', from: 'group by FCT_PopulationInstallations.PopID', to: 'and FCT_PopulationInstallations.Amount > 0 group by FCT_PopulationInstallations.PopID', group: 'unread refineries:' },
   { name: 'feed drops unread refinery types', file: 'resource-feeds', from: 'from FCT_PopulationInstallations left join DIM_PlanetaryInstallation', to: 'from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation', group: 'unread refineries:' },
   { name: 'refinery display sum coalesces unread inputs to zero', file: 'mining-data', from: 'then null else coalesce(sum(case when', to: 'then 0 else coalesce(sum(case when', group: 'unread refineries:' },
   { name: 'policy drops unread civilian weight', file: 'cmc-policy', from: '(DIM_PlanetaryInstallation.MiningProductionValue > 0) is not 0', to: 'DIM_PlanetaryInstallation.MiningProductionValue > 0', group: 'unread civilian policy:' },

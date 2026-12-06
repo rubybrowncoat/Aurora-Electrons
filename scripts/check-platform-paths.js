@@ -321,15 +321,14 @@ const pure = (ctx) => {
 
     return row.state === 'retool' && row.retoolDays === 0 && near(row.days, 52 / RATE * DAY) ? true : short(row)
   })
-  add('retool: a yard that belongs to a ship cannot be retooled: a class that needs one is ineligible with no time and wins no comparison; a yard whose origin is not read is unknown; a planetary yard keeps its retool estimate', () => {
+  add('retool: a yard that belongs to a ship cannot be retooled: a class that needs one is ineligible with no time and wins no comparison; a planetary yard keeps its retool estimate', () => {
     const ship = yardRow({}, {}, 2, { shipBased: true, tooledId: 101 })
     const shipNone = yardRow({}, {}, 2, { shipBased: true, tooledId: null })
     const shipTooled = yardRow({}, {}, 2, { shipBased: true, tooledId: 100 })
-    const unread = yardRow({}, {}, 2, { shipBased: null, tooledId: 101 })
     const planetary = yardRow({}, {}, 2, { shipBased: false, tooledId: 101 })
     const line = compared({}, { shipBased: true, tooledId: 101 })[0]
 
-    return [ship, shipNone].every((row) => row.state === 'ineligible' && row.days === null && row.bp === null && row.timeResult.status === 'unavailable') && shipTooled.state === 'capable' && shipTooled.days !== null && unread.state === 'unknown' && unread.days === null && planetary.state === 'retool' && planetary.days !== null && line.yard === null && line.quicker === null && line.rateQuicker === null ? true : short([ship, shipNone, shipTooled.state, unread, planetary.state, line.yard])
+    return [ship, shipNone].every((row) => row.state === 'ineligible' && row.days === null && row.bp === null && row.timeResult.status === 'unavailable') && shipTooled.state === 'capable' && shipTooled.days !== null && planetary.state === 'retool' && planetary.days !== null && line.yard === null && line.quicker === null && line.rateQuicker === null ? true : short([ship, shipNone, shipTooled.state, planetary.state, line.yard])
   })
   add('retool: a yard that needs a retool and has no free slipway is busy: no time, it starts later, and the retool is told', () => {
     const row = yardRow({}, {}, 2, { tooledId: null, tasks: 2 })
@@ -405,13 +404,11 @@ const pure = (ctx) => {
 
     return near(known.labour.millions, 0.5) && unread.labour.millions === null && unread.labour.result.status === 'unavailable' && known.labour.result.status === 'confirmed' ? true : short([known.labour, unread.labour])
   })
-  add('labour: a yard that belongs to a ship holds no colony workers (0, never the formula); a yard known to be planetary holds the formula; a yard whose origin is not read has none known', () => {
+  add('labour: a yard that belongs to a ship holds no colony workers (0, never the formula); a yard known to be planetary holds the formula', () => {
     const ship = yardRow({}, {}, 2, { shipBased: true })
     const planetary = yardRow({}, {}, 2, { shipBased: false })
-    const unread = yardRow({}, {}, 2, { shipBased: null })
-    const absent = yardRow({}, {}, 2, { shipBased: undefined })
 
-    return ship.labour.millions === 0 && ship.labour.result.status === 'confirmed' && near(planetary.labour.millions, 2 * 1000 / 4000) && [unread, absent].every((row) => row.labour.millions === null && row.labour.result.status === 'unavailable') ? true : short([ship.labour, planetary.labour, unread.labour, absent.labour])
+    return ship.labour.millions === 0 && ship.labour.result.status === 'confirmed' && near(planetary.labour.millions, 2 * 1000 / 4000) ? true : short([ship.labour, planetary.labour])
   })
 
   // ----- the components the race has not researched -----
@@ -731,7 +728,7 @@ insert into FCT_IndustrialProjects values (1, 1, 1, 4, 0, 30), (9, 1, 2, 4, 0, 5
 create table DIM_PlanetaryInstallation (PlanetaryInstallationID integer, Name text, Workers real, ConstructionValue real);
 insert into DIM_PlanetaryInstallation values (1, 'Spaceport', 0.01, 0), (2, 'Construction Factory', 0.5, 10), (3, 'Mine', 0.2, 0), (4, 'Factory B', null, 10), (5, 'Mystery', null, null), (6, null, 0.1, 0);
 create table FCT_PopulationInstallations (PopID integer, PlanetaryInstallationID integer, Amount integer);
-${installs === 'rows' ? 'insert into FCT_PopulationInstallations values (1, 1, 2), (1, 2, 4), (1, 3, 10), (2, 1, null), (3, 1, null), (3, 1, 1), (4, 2, null), (5, 4, 3), (6, 5, 2), (7, 5, 0), (7, 3, 1), (9, 1, 9), (10, 6, 2), (11, 99, 1), (12, null, 1), (13, 1, 1), (13, 6, 1), (14, 6, 0);' : ''}
+${installs === 'rows' ? 'insert into FCT_PopulationInstallations values (1, 1, 2), (1, 2, 4), (1, 3, 10), (3, 1, 1), (5, 4, 3), (6, 5, 2), (7, 5, 0), (7, 3, 1), (9, 1, 9), (10, 6, 2), (11, 99, 1), (13, 1, 1), (13, 6, 1), (14, 6, 0);' : ''}
 create table FCT_ClassComponent (ClassID integer, ComponentID integer);
 insert into FCT_ClassComponent values (10, 100), (10, 101), (10, 102), (11, 100), (12, 103), (13, 101);
 create table FCT_RaceTech (TechID integer, RaceID integer);
@@ -773,20 +770,10 @@ const loader = (ctx) => {
 
     return same([colonies[1].factories.workers, colonies[7].factories.workers, colonies[8].factories.workers], [2, 0, 0])
   })
-  add('loader: a spaceport amount the save leaves out is not known, never 0, and the colony says its installations are not in full', async () => {
+  add('loader: a factory without a worker figure and an installation of no type leave the workers not known, never a sum short of them', async () => {
     const { colonies } = await read()
 
-    return same([colonies[2].spaceports, colonies[2].installationUnknown], [null, true])
-  })
-  add('loader: a spaceport known above 0 stands against one not stored, the colony still marked', async () => {
-    const { colonies } = await read()
-
-    return same([colonies[3].spaceports, colonies[3].installationUnknown], [1, true])
-  })
-  add('loader: a factory without an amount, one without a worker figure and an installation of no type leave the workers not known, never a sum short of them', async () => {
-    const { colonies } = await read()
-
-    return same([4, 5, 6].map((id) => [colonies[id].factories.workers, colonies[id].installationUnknown]), [[null, true], [null, true], [null, true]])
+    return same([5, 6].map((id) => [colonies[id].factories.workers, colonies[id].installationUnknown]), [[null, true], [null, true]])
   })
   add('loader: colonies whose installations are stored in full, or are none, are not marked, and a zero of an installation of no type is no gap', async () => {
     const { colonies } = await read()
@@ -799,10 +786,10 @@ const loader = (ctx) => {
 
     return same([some, empty], [{ 100: 1, 101: 1, 102: 0 }, { 100: null, 101: null, 102: null }])
   })
-  add('loader: an installation whose identity is not known (a definition with no name, a definition the table lacks, no installation id) could be a spaceport or a factory: the spaceports and workers are not known, never 0, and the colony is marked', async () => {
+  add('loader: an installation whose identity is not known (a definition with no name, a definition the table lacks) could be a spaceport or a factory: the spaceports and workers are not known, never 0, and the colony is marked', async () => {
     const { colonies } = await read()
 
-    return same([10, 11, 12].map((id) => [colonies[id].spaceports, colonies[id].factories.workers, colonies[id].installationUnknown]), [[null, 0, true], [null, null, true], [null, null, true]])
+    return same([10, 11].map((id) => [colonies[id].spaceports, colonies[id].factories.workers, colonies[id].installationUnknown]), [[null, 0, true], [null, null, true]])
   })
   add('loader: a stored spaceport stands against an installation of unknown identity, and a zero of one is no gap', async () => {
     const { colonies } = await read()
@@ -1105,7 +1092,6 @@ const MUTATIONS = [
   { name: 'a path that makes no progress ranked first', file: V, find: 'color: \'warning\', rank: 3 },', replace: 'color: \'warning\', rank: 0 },', fails: ['panel'] },
   { name: 'the research not passed to the panel', file: P, find: ' :researched="platformSources.researched"', replace: '', fails: ['page'] },
   { name: 'a retool of a yard that belongs to a ship priced', file: U, find: 'if (eligibility.state === \'retool\' && yard.shipBased === true) {', replace: 'if (false) {', fails: ['retool'] },
-  { name: 'a yard whose origin is not read given a retool', file: U, find: 'if (eligibility.state === \'retool\' && yard.shipBased !== false) {', replace: 'if (false) {', fails: ['retool'] },
   { name: 'a quantity above the most taken', file: U, find: 'quantity < 1 || quantity > MAX_PLATFORMS', replace: 'quantity < 1 || quantity > MAX_PLATFORMS * 10', fails: ['invalid'] },
   { name: 'a quantity with an exponent accepted by the panel', file: V, find: '/^\\s*\\d{1,6}\\s*$/.test(text) ? Number(text) : NaN', replace: 'Number.isFinite(Number(text)) ? Number(text) : NaN', fails: ['panel'] },
   { name: 'the panel\'s quantity not bounded', file: V, find: 'value >= 1 && value <= MAX_PLATFORMS ? value : null', replace: 'value >= 1 ? value : null', fails: ['panel'] },

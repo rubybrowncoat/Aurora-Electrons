@@ -6,7 +6,6 @@
   Every expected figure is written here from the rule, never read from the module:
   - the multiplier of a ship at its class crew is 2 - its captain's Production bonus, Class Crew / Current Crew times that again while short of crew, and no faster above the class crew;
   - a ship with no crew aboard is not a candidate, whatever its class needs, so a class that needs none but carries none is skipped too: a fleet times at its quickest ready ship whatever zero-crew ships sail with it, and a fleet of zero-crew and damaged ships has no time (no figure, never 0) and names no division by the crew;
-  - a current crew that is not in the save is unknown, not crewless, whatever its class needs: a class that needs none with its crew missing gives no time and is disclosed in a mixed fleet as possibly quicker, while its activities that the class never scales keep the share of 1;
   - the duration is 60 / sqrt(mass) months of 30 days times that multiplier, and the game's 32-bit integer time caps it at 2,147,483,647 seconds (24855.13 days): a tiny body or a very short crew gives the cap and never a larger or non-finite figure;
   - on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784: the values the earlier game stored under the 3.1 schema) every body of the page's list is timed from the save's stored mass, crew and captain's Production bonus read by SQL here, a crew of 0 planted in a copy of the save leaves no ship and no time, and a crew of 1 gives the cap on the light bodies and a figure below it on the heavy ones;
   - the stabilisation activity of a zero-crew ship is blocked at factor 0, never an unsupported figure, a class that needs none whose current crew is missing is unknown there rather than blocked, and the two timing rules and `crew.stabilisation` stand for 3.3.x.
@@ -145,7 +144,7 @@ const oracleDays = (row) => (mass) => Math.min((BASE_DAYS / Math.sqrt(mass)) * o
 const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
-check('multiplier', 'a ship at its class crew takes 2 minus its captain\'s Production bonus times as long, a short crew lengthens that by Class Crew / Current Crew, an over-crewed ship is no faster, a ship with no crew aboard is no candidate (unavailable, never a figure), and a class that needs no crew with its current crew not in the save is unknown rather than crewless', async (w) => {
+check('multiplier', 'a ship at its class crew takes 2 minus its captain\'s Production bonus times as long, a short crew lengthens that by Class Crew / Current Crew, an over-crewed ship is no faster, a ship with no crew aboard is no candidate (unavailable, never a figure)', async (w) => {
   const { lagrange: l } = await w.modules()
   const atBonus = (bonus) => multiplierOf(l, ship({ ProductionBonus: bonus })).result.value
 
@@ -155,7 +154,6 @@ check('multiplier', 'a ship at its class crew takes 2 minus its captain\'s Produ
   assert.ok(near(multiplierOf(l, ship({ CurrentCrew: 150, ClassCrew: 100 })).result.value, 1), 'over-crewed is no faster')
   assert.ok(near(multiplierOf(l, ship({ CurrentCrew: 50, ClassCrew: 0 })).result.value, 1), 'a crewed class that needs no crew is not scaled')
   assert.equal(multiplierOf(l, ship({ Damaged: true })).state, 'damaged')
-  assert.equal(multiplierOf(l, ship({ CurrentCrew: null })).state, 'unknown')
   assert.equal(multiplierOf(l, ship({ ProductionBonus: 2 })).state, 'bonus')
 
   const zero = multiplierOf(l, zeroCrew())
@@ -165,27 +163,18 @@ check('multiplier', 'a ship at its class crew takes 2 minus its captain\'s Produ
   assert.equal(zero.result.value, null)
 
   const classless = multiplierOf(l, zeroCrew({ ClassCrew: 0 }))
-  const missingCrew = [null, undefined, NaN].map((crew) => multiplierOf(l, zeroCrew({ ClassCrew: 0, CurrentCrew: crew })))
 
   assert.equal(classless.state, 'no-crew', `a class that needs no crew but carries none is still no candidate, not ${classless.state}`)
   assert.equal(classless.result.status, 'unavailable')
   assert.equal(classless.result.value, null)
-
-  missingCrew.forEach((row) => {
-    assert.equal(row.state, 'unknown', `a class that needs no crew with its current crew not in the save is unknown, not ${row.state}`)
-    assert.equal(row.result.status, 'unavailable')
-    assert.equal(row.result.value, null)
-  })
 })
 
-check('skip', 'a zero-crew ship contributes nothing to the fleet\'s time, a class that needs no crew but carries none included: the quickest ready ship times it, a fleet of zero-crew and damaged ships has no time at all (never 0), a ship whose current crew is not in the save is not counted as crewless but disclosed as possibly quicker, and no reason names a division by the crew', async (w) => {
+check('skip', 'a zero-crew ship contributes nothing to the fleet\'s time, a class that needs no crew but carries none included: the quickest ready ship times it, a fleet of zero-crew and damaged ships has no time at all (never 0), and no reason names a division by the crew', async (w) => {
   const { lagrange: l } = await w.modules()
   const mixed = bestOf(l, [ship({ ProductionBonus: 1.25 }), ship({ CurrentCrew: 50, ClassCrew: 100 }), zeroCrew(), zeroCrew({ ClassCrew: 0 })])
   const alone = bestOf(l, [zeroCrew()])
   const classless = bestOf(l, [zeroCrew({ ClassCrew: 0 })])
   const unusable = bestOf(l, [zeroCrew(), zeroCrew({ ClassCrew: 0 }), ship({ Damaged: true })])
-  const mixedUnknown = bestOf(l, [ship({ ProductionBonus: 1.25 }), zeroCrew({ ClassCrew: 0, CurrentCrew: null })])
-  const aloneUnknown = bestOf(l, [zeroCrew({ ClassCrew: 0, CurrentCrew: null })])
 
   assert.ok(near(mixed.result.value, 0.75), `the fleet times at its quickest ready ship (0.75), not ${mixed.result.value}`)
   assert.equal(mixed.ship.state, 'ready', 'the quickest ship is the ready one')
@@ -196,11 +185,7 @@ check('skip', 'a zero-crew ship contributes nothing to the fleet\'s time, a clas
   assert.equal(classless.result.value, null, 'no time is given, never 0')
   assert.equal(unusable.ship, null, 'a fleet of a zero-crew ship and a damaged ship has no ship to time it')
   assert.equal(unusable.result.value, null, 'no time is given, never 0')
-  assert.ok(near(mixedUnknown.result.value, 0.75), `the ready ship still times the fleet, not ${mixedUnknown.result.value}`)
   assert.equal(mixed.result, mixed.ship.result, 'a wholly known fleet uses the selected ship result')
-  assert.notEqual(mixedUnknown.result, mixedUnknown.ship.result, 'a fleet with an undecided ship uses the combined estimate')
-  assert.equal(aloneUnknown.ship, null, 'a fleet of one ship whose current crew is not in the save has no ship to time it')
-  assert.equal(aloneUnknown.result.value, null, 'no time is given, never 0')
 })
 
 check('days', 'the duration is 60 / sqrt(mass) months of 30 days times the multiplier and is capped at the game\'s 2,147,483,647 seconds, never a larger or non-finite figure, and a body or a ship the rule cannot time gives no figure, never 0', async (w) => {
@@ -226,7 +211,7 @@ check('days', 'the duration is 60 / sqrt(mass) months of 30 days times the multi
   assert.equal(value(noCrew), null)
 })
 
-check('crew', 'the stabilisation activity of a ship with no crew aboard is blocked at factor 0 (nothing is stabilised, as the 3.1 game skips the ship), a class that needs no crew but carries none included, a class that needs none whose current crew is not in the save is unknown there while its other activities keep the share of 1, the short-crewed ship keeps its share, and the timing rules and crew.stabilisation stand for 3.3.x', async (w) => {
+check('crew', 'the stabilisation activity of a ship with no crew aboard is blocked at factor 0 (nothing is stabilised, as the 3.1 game skips the ship), a class that needs no crew but carries none included, the short-crewed ship keeps its share, and the timing rules and crew.stabilisation stand for 3.3.x', async (w) => {
   const { crew: c, provenance: p } = await w.modules()
   const modules = { [COMPONENT]: { designed: 1, working: 1 } }
   const row = (crew) => ({ CurrentCrew: crew, ClassCrew: 100, CargoCapacity: 0, ColonistCapacity: 0, TroopCapacity: 0, CrewMorale: 1, GradePoints: 0 })
@@ -235,8 +220,6 @@ check('crew', 'the stabilisation activity of a ship with no crew aboard is block
   const short = of(row(50))
   const classZero = of({ ...row(0), ClassCrew: 0 })
   const classZeroCrewed = of({ ...row(50), ClassCrew: 0 })
-  const classZeroMissing = of({ ...row(null), ClassCrew: 0 })
-  const classZeroMissingHandling = c.crewEffects({ ...row(null), ClassCrew: 0 }, { modules, holds: true }).find((effect) => effect.key === 'handling')
 
   assert.ok(stopped, 'the ship with a stabilisation module has the stabilisation activity')
   assert.equal(stopped.state, 'blocked', `a zero-crew ship stabilises nothing, not ${stopped.state}`)
@@ -246,11 +229,6 @@ check('crew', 'the stabilisation activity of a ship with no crew aboard is block
   assert.equal(classZero.factor, 0)
   assert.equal(value(classZero.result), 0)
   assert.ok(classZeroCrewed.state === 'full' && near(classZeroCrewed.factor, 1), `a crewed class that needs none stabilises at full pace, not ${classZeroCrewed.state} at ${classZeroCrewed.factor}`)
-  assert.equal(classZeroMissing.state, 'unknown', `a class that needs no crew whose current crew is not in the save stabilises an unknown amount, not ${classZeroMissing.state}`)
-  assert.equal(classZeroMissing.factor, null)
-  assert.equal(classZeroMissing.result.status, 'unavailable')
-  assert.equal(value(classZeroMissing.result), null)
-  assert.ok(classZeroMissingHandling.state === 'full' && near(classZeroMissingHandling.factor, 1), `a class that needs no crew is never scaled for its missing current crew, not ${classZeroMissingHandling.state} at ${classZeroMissingHandling.factor}`)
   assert.ok(near(short.factor, 0.5) && short.state === 'reduced', `a short-crewed ship keeps the share of its crew aboard, not ${short.factor}`)
   assert.ok(['lagrange.stabilisationMultiplier', 'lagrange.stabilisationDays', 'crew.stabilisation'].every((id) => p.ruleSupports(id, '3.3.x') === true), 'the timing rules and crew.stabilisation are registered for 3.3.x')
 })
@@ -289,10 +267,8 @@ const daysWrong = (results, expected, bodies) => results.map((result, index) => 
 
 // ---- The faults and the rewrites ----------------------------------------------------------------------------------
 const FAULTS = [
-  { name: 'a ship with no crew is timed as the quickest one, the division by zero that the earlier line aborted on', target: 'lagrange', from: '} else if (!aboard) {', to: '} else if (false) {', fails: ['multiplier', 'skip', 'days'] },
-  { name: 'the no-crew skip keyed on the crew fraction, so a class that needs no crew is timed as ready with none aboard', target: 'lagrange', from: '} else if (!aboard) {', to: '} else if (fraction === 0) {', fails: ['multiplier', 'skip'] },
-  { name: 'a missing current crew read as crewless, so a class that needs no crew is timed as no-crew rather than unknown', target: 'lagrange', from: 'const aboard = Number.isFinite(ship.CurrentCrew) ? ship.CurrentCrew > 0 : null', to: 'const aboard = ship.CurrentCrew > 0', fails: ['multiplier', 'skip'] },
-  { name: 'a missing current crew read as crewless in the crew effects, so a class that needs no crew reads blocked at 0 rather than unknown', target: 'crew', from: 'const aboard = Number.isFinite(ship.CurrentCrew) ? ship.CurrentCrew > 0 : null', to: 'const aboard = ship.CurrentCrew > 0', fails: ['crew'] },
+  { name: 'a ship with no crew is timed as the quickest one, the division by zero that the earlier line aborted on', target: 'lagrange', from: 'if (ship.CurrentCrew <= 0) {', to: 'if (false) {', fails: ['multiplier', 'skip', 'days'] },
+  { name: 'the no-crew skip keyed on the crew fraction, so a class that needs no crew is timed as ready with none aboard', target: 'lagrange', from: 'if (ship.CurrentCrew <= 0) {', to: 'if (fraction === 0) {', fails: ['multiplier', 'skip'] },
   { name: 'the duration is not capped at the game\'s 32-bit integer time', target: 'lagrange', from: 'Math.min((BASE_DAYS / Math.sqrt(mass)) * factor, MAX_DAYS)', to: '(BASE_DAYS / Math.sqrt(mass)) * factor', fails: ['days', 'save'] },
   { name: 'the cap is below the game\'s 2,147,483,647 seconds', target: 'lagrange', from: 'const MAX_SECONDS = 2147483647', to: 'const MAX_SECONDS = 2000000000', fails: ['days', 'save'] },
   { name: 'a ship with no crew is shown as stopped at 0% rather than blocked', target: 'crew', from: 'time: true, aboard: true, versions: STABILISATION_VERSIONS', to: 'time: true, versions: STABILISATION_VERSIONS', fails: ['crew'] },

@@ -1223,23 +1223,16 @@ check('U1', 'unchanged: the label collision of the system view is the source of 
   return different.length ? `changed: ${different.join(', ')}` : true
 })
 
-// The glyph of remote ground formations, the buoyed jump points' glyph and the body tags' glyph and dimming are added after the commit before; the rest of each method must still be the source of that commit.
-const REMOTE_GLYPH = "      if (marks.has('remote') && this.remoteBySystem[row.id]) {\n        names.push('remote')\n      }\n\n"
-const TAG_GLYPH = "      if (marks.has('tags') && this.tagSystems[row.id]) {\n        names.push(this.tagSystems[row.id].stale ? 'tags-stale' : 'tags')\n      }\n\n"
-/* eslint-disable-next-line no-template-curly-in-string */
-const BUOY_GLYPH = "      if (marks.has('buoys') && this.buoyedSystems.has(`${row.id}`)) {\n        names.push('buoys')\n      }\n\n"
 const TAG_FADE = ' || (this.tagFilterValue !== ALL_TAGS && !this.tagSystems[row.id])'
 
 check('U2', 'unchanged: the overlay controls, the dimming, the wheel and the right-click menu are the source of the commit before', (ctx) => {
-  const names = ['toggleMark', 'toggleDim', 'fades', 'shiftWheel', 'createMenu', 'glyphsOf', 'markText']
+  const names = ['toggleMark', 'toggleDim', 'fades', 'shiftWheel', 'createMenu', 'markText']
   const before = atBase(FILES.map)
-  // Compare current code with the frozen methods plus the admitted glyph, filter and decimal-protection changes.
+  // Compare the frozen methods, allowing the tag filter and exact-decimal protection display.
   const expectedSource = (name) => {
     const source = methodSource(before, name)
 
-    if (name === 'glyphsOf') {
-      return source?.replace("      if (marks.has('contacts')", `${REMOTE_GLYPH}$&`).replace('      const glyphs = names.map', `${TAG_GLYPH}${BUOY_GLYPH}$&`)
-    } else if (name === 'fades') {
+    if (name === 'fades') {
       return source?.replace(" || (this.layer === 'discovery'", `${TAG_FADE}$&`)
     } else if (name === 'markText') {
       return source?.replace("Number.isFinite(protection) ? this.count(Math.round(protection)) : '—'", 'protectionText(protection, this.separator)')
@@ -1437,7 +1430,7 @@ const MUTANTS = [
   { name: 'the level changes a system\'s glyphs', patches: [['map', 'marked,\n        dim: this.fades(row, marked),', "marked: marked && this.hierarchy !== 'restrained',\n        dim: this.fades(row, marked),"]], fails: ['U4'] },
   { name: 'the remote ground formations glyph is drawn in the surface colour', patches: [['map', 'remote: { path: SHIELD_PATH, color: colors.yours,', 'remote: { path: SHIELD_PATH, color: colors.surface,']], fails: ['E13'] },
   { name: 'a system with remote ground formations does not count as marked', patches: [['map', 'const marked = glyphs.length > 0 || label !== row.Name', "const marked = glyphs.some((glyph) => glyph.name !== 'remote') || label !== row.Name"]], fails: ['E10'] },
-  { name: 'the remote ground formations glyph is dropped', patches: [['map', "        names.push('remote')\n", '        void 0\n']], fails: ['E10', 'U2'] },
+  { name: 'the remote ground formations glyph is dropped', patches: [['map', "        names.push('remote')\n", '        void 0\n']], fails: ['E10'] },
   { name: 'the quieter ink ignores what Show marks', patches: [['map', 'labelInk: labelInk(this.hierarchy, this.theme, marked),', 'labelInk: labelInk(this.hierarchy, this.theme, false),']], fails: ['E3', 'E10'] },
   { name: 'the smaller size ignores what Show marks', patches: [['map', 'labelMinPx: labelMinPx(this.hierarchy, marked),', 'labelMinPx: labelMinPx(this.hierarchy, false),']], fails: ['E3', 'E10'] },
   { name: 'only contacts and rifts keep their names, a ship or a flag is quiet like the rest', patches: [['map', 'labelInk: labelInk(this.hierarchy, this.theme, marked),', 'labelInk: labelInk(this.hierarchy, this.theme, glyphs.some((glyph) => /^(contacts|rifts)/.test(glyph.name)) || label !== row.Name),']], fails: ['E3', 'E10'] },

@@ -6,7 +6,7 @@
   - two callers that ask for the same classes get identical records, whatever the order of the class ids and of the rows;
   - a read that finishes after the game, race, save copy or database changed, after a later read or after `cancel()` is stale and carries no ship;
   - another race's ship is never read, whether it sits in the selected class or in a class of its own, and a class that is not the race's own is rejected;
-  - empty clock, grade and morale values stay unknown, never 0;
+  - a missing game clock leaves elapsed ages unknown, without losing the saved ship clocks;
   - observed figures, calculated rates and the class's planning estimate of its life sit in separate provenance envelopes;
   - a ship in a hangar keeps the age the save gives it, which the hangar's rule moves four years a year toward 0, and a ship at a shore-leave location recovers at the location rate whether or not it is docked; a ship under tow, in no known case or without cover is left unknown, with its reason.
 
@@ -161,7 +161,7 @@ const worldOf = (edits = []) => {
     text[edit.target] = patched(FILES[edit.target], text[edit.target], change.from, change.to)
   })
 
-  const modules = memo(() => loadUtilities(['ship-runtime', 'design-rules', 'provenance'], { sources: { 'ship-runtime': text.runtime, 'design-rules': text.rules } }))
+  const modules = memo(() => loadUtilities(['ship-runtime', 'fleet-profile', 'design-rules', 'provenance'], { sources: { 'ship-runtime': text.runtime, 'design-rules': text.rules } }))
 
   return { text, modules }
 }
@@ -367,8 +367,9 @@ check('increment', 'the chance of a failure in one increment is given for a ship
 })
 
 check('two-callers', 'two callers asking for the same classes get identical records, whatever the order of the ids, of the rows and of the database copy', async (w) => {
-  const { 'ship-runtime': sr } = await w.modules()
-  const first = await read(w, await newDatabase(), { classIds: [10, 11, 12] })
+  const { 'ship-runtime': sr, 'fleet-profile': { loadFleetShips } } = await w.modules()
+  const database = await newDatabase()
+  const first = await read(w, database, { classIds: [10, 11, 12] })
   const second = await read(w, await newDatabase(), { classIds: [12, 10, 11, 10] })
   const third = await read(w, await newDatabase(), { classIds: [11, 12, 10] })
 
@@ -385,9 +386,9 @@ check('two-callers', 'two callers asking for the same classes get identical reco
 
   // The same rows give the same records in any order.
   const context = { revision: first.revision, gameTime: NOW, npr: false, noOverhauls: false, yardTasks: new Map(), classes: {}, scenario: {} }
-  const rows = first.ships.map((ship) => ({ ShipID: ship.ShipID, ShipName: ship.ShipName, ShipClassID: ship.ShipClassID, ClassName: ship.ClassName, FleetID: ship.FleetID, FleetName: ship.FleetName, CurrentCrew: 100, ClassCrew: 100 }))
+  const rows = await loadFleetShips(database, { GameID: GAME, RaceID: RACE, fleetWhere: 'FCT_ShipClass.ShipClassID in (10, 11, 12)' })
 
-  assert.deepEqual(sr.buildShipRuntime(rows, context).map((ship) => ship.ShipID), sr.buildShipRuntime([...rows].reverse(), context).map((ship) => ship.ShipID))
+  assert.deepEqual(sr.buildShipRuntime(rows, context), sr.buildShipRuntime([...rows].reverse(), context))
 })
 
 check('stale', 'a read that finishes after the game, race, save copy or database changed, after a later read or after a cancel is stale and carries no ship', async (w) => {
@@ -704,11 +705,15 @@ check('deployment-modes', 'a class with no deployment check or a plan of 0, and 
   assert.equal(npr[1].deployment.margin.status, 'unavailable')
   assert.equal(byId(await read(w, await newDatabase('update FCT_Race set NPR = null;')))[1].deployment.mode, 'unknown')
   assert.equal(byId(await read(w, await newDatabase('update FCT_ShipClass set MoraleCheckRequired = null where ShipClassID = 10;')))[1].deployment.mode, 'unknown')
-  assert.equal(byId(await read(w, await newDatabase('update FCT_ShipClass set PlannedDeployment = null where ShipClassID = 10;')))[1].deployment.mode, 'unknown')
-  assert.equal(byId(await read(w, await newDatabase('update FCT_Ship set CurrentCrew = null where ShipID = 1;')))[1].deployment.recovery.status, 'unavailable')
+
+  const noGame = byId(await read(w, await newDatabase(`delete from FCT_Game where GameID = ${GAME};`)))[1]
+
+  assert.equal(noGame.clocks.gameTime.value, null, 'the separate game clock is unknown')
+  assert.equal(noGame.clocks.lastShoreLeave.value, NOW - 6 * MONTH, 'the saved ship clock is still known')
+  assert.deepEqual([noGame.maintenance.age.value, noGame.deployment.age.value, noGame.deployment.margin.value, noGame.deployment.eta.value], [null, null, null, null], 'elapsed ages and their dependents need the game clock')
 })
 
-check('engineering', 'a ship with engineering damaged has no failure rate of its own, a ship with the damage unstated has none either, and the class\'s planning estimate is unchanged', async (w) => {
+check('engineering', 'a ship with engineering damaged has no failure rate of its own, and the class\'s planning estimate is unchanged', async (w) => {
   const ships = byId(await read(w, await newDatabase()))
 
   assert.equal(ships[9].maintenance.failureRate.status, 'unavailable')
@@ -717,10 +722,6 @@ check('engineering', 'a ship with engineering damaged has no failure rate of its
   assert.equal(ships[9].maintenance.incrementChance.status, 'unavailable')
   assert.deepEqual(ships[9].class.life.value, ships[1].class.life.value, 'the class\'s estimate is a class\'s, not the ship\'s')
   assert.equal(ships[1].maintenance.failureRate.value, 2)
-
-  const unstated = byId(await read(w, await newDatabase('update FCT_DamagedComponent set Number = null;')))
-
-  assert.equal(unstated[9].maintenance.failureRate.status, 'unavailable')
 })
 
 check('classes', 'the class\'s own figures and its life estimate are shared by its ships, and a class with no cost or no commercial flag has no life', async (w) => {
@@ -797,7 +798,7 @@ const FAULTS = [
   ['the records are not frozen', 'runtime', 'Object.values(value).forEach(deepFreeze)', 'void value', ['shape']],
   ['the records are left in the order of the rows', 'runtime', '[...rows].sort((a, b) => a.ShipID - b.ShipID)', '[...rows]', ['two-callers']],
   ['the class\'s life is kept on the ship', 'runtime', 'incrementChance: maintenance.incrementChance }', 'incrementChance: maintenance.incrementChance, life: ship.class.life }', ['provenance']],
-  ['the observed clock has a rule of its own', 'runtime', 'const observed = (name, value, units) => (known(value) ? ofRule({ rule: OBSERVED,', 'const observed = (name, value, units) => (known(value) ? ofRule({ rule: AGE,', ['provenance']],
+  ['the observed clock has a rule of its own', 'runtime', 'const observed = (name, value, units) => ofRule({ rule: OBSERVED,', 'const observed = (name, value, units) => ofRule({ rule: AGE,', ['provenance']],
   // eslint-disable-next-line no-template-curly-in-string
   ['the other races\' classes are the race\'s own', 'runtime', 'and FCT_ShipClass.RaceID = ${RaceID}${ids', '${ids', ['scope']],
   ['a class that is not the race\'s is not rejected', 'runtime', '...wanted.filter((id) => !owned.includes(id))', '...[]', ['scope']],

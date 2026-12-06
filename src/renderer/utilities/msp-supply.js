@@ -268,7 +268,7 @@ const SOURCE_NAMES = {
 const MINERAL_COLUMNS = MINERALS.flatMap((mineral) => [`FCT_Population.${mineral.name}`, `FCT_Population.Reserve${mineral.name}`]).join(', ')
 
 // Preserve the amounts of mass driver installations for the shared decimal whole-count primitive; fractional inventory is not productive capacity. One row per PopID, with gaps for an unread amount or driver value.
-const DRIVER_COUNT = (GameID) => `select FCT_PopulationInstallations.PopID, sum(case when DIM_PlanetaryInstallation.MassDriverValue > 0 then FCT_PopulationInstallations.Amount else 0 end) as Drivers, ${capacityTerms('1', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as DriverTerms, sum(case when FCT_PopulationInstallations.Amount is not 0 and DIM_PlanetaryInstallation.MassDriverValue is not 0 and (FCT_PopulationInstallations.Amount is null or DIM_PlanetaryInstallation.MassDriverValue is null) then 1 else 0 end) as Gaps from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} group by FCT_PopulationInstallations.PopID`
+const DRIVER_COUNT = (GameID) => `select FCT_PopulationInstallations.PopID, sum(case when DIM_PlanetaryInstallation.MassDriverValue > 0 then FCT_PopulationInstallations.Amount else 0 end) as Drivers, ${capacityTerms('1', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as DriverTerms, sum(case when FCT_PopulationInstallations.Amount is not 0 and DIM_PlanetaryInstallation.MassDriverValue is null then 1 else 0 end) as Gaps from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} group by FCT_PopulationInstallations.PopID`
 
 // The race's colonies with place, stock and reserve of every mineral, the mass driver destination (with that colony's race and system) and the drivers, and what serves their cargo handling. A figure the save does not hold reads as null.
 export const loadMspColonies = async (database, { GameID, RaceID }) => {
@@ -285,12 +285,10 @@ export const loadPacketRows = async (database, { GameID, RaceID }) => {
 }
 
 const stocksKnown = (colony) => MINERALS.every((mineral) => isNumber(colony[mineral.name]) && isNumber(colony[`Reserve${mineral.name}`]))
-const needsKnown = (needs, colony) => !needs[colony.PopulationID] || MINERALS.every((mineral) => isNumber(needs[colony.PopulationID][mineral.name]) && !(needs[colony.PopulationID][`Missing${mineral.name}`] > 0))
-const packetsKnown = (packets, colony) => !packets[colony.PopulationID] || MINERALS.every((mineral) => isNumber(packets[colony.PopulationID][mineral.name]) && !(packets[colony.PopulationID][`Missing${mineral.name}`] > 0))
 
 // The Hauling Planner's hauls over the colonies whose place, stock, reserve, queue needs and inbound packets are all in the save: { hauls, unmet, left } with `left` the colonies not in the plan. A colony the plan cannot read is left out, not read as holding nothing.
 const planColonyHauls = ({ colonies, needs, packets, jumpPoints }) => {
-  const planned = colonies.filter((colony) => isNumber(colony.Xcor) && isNumber(colony.Ycor) && stocksKnown(colony) && needsKnown(needs, colony) && packetsKnown(packets, colony))
+  const planned = colonies.filter((colony) => isNumber(colony.Xcor) && isNumber(colony.Ycor) && stocksKnown(colony))
   const plan = planHauls(planned.map((colony) => ({ colony, minerals: colonyMinerals(colony, needs[colony.PopulationID], packets[colony.PopulationID], false) })), { jumpPoints, reserves: true })
 
   return { ...plan, left: colonies.filter((colony) => !planned.includes(colony)).map((colony) => colony.PopulationID) }
@@ -408,7 +406,7 @@ const scaleDonorHauls = (timed, producing, sourceBy, modifierOf, days) => {
     const source = producing.get(Number(fromId))
     const production = source ? mspActiveProduction(source, modifierOf(source.PopulationID)) : unavailable({ rule: 'mspSupply.delivery', missing: ['the donor\'s maintenance production'] })
     const total = entries.reduce((sum, entry) => sum + entry.tonnes, 0)
-    const stock = source && isNumber(source[name]) ? result('mspSupply.delivery', source[name], [`the donor's stock of ${name}`]) : unavailable({ rule: 'mspSupply.delivery', missing: [`the donor's stock of ${name}`] })
+    const stock = source ? result('mspSupply.delivery', source[name], [`the donor's stock of ${name}`]) : unavailable({ rule: 'mspSupply.delivery', missing: [`the donor's stock of ${name}`] })
     const allocationGaps = source && production.value !== 0 ? mspStockGaps(source) : []
     const allocation = allocationGaps.length ? unavailable({ rule: 'mspSupply.delivery', missing: allocationGaps }) : result('mspSupply.delivery', true, ['the donor\'s mineral stock allocation'])
     const reserved = combine({ rule: 'mspSupply.delivery', parts: { production, stock, allocation }, compute: (values) => Math.max(0, values.stock - values.production * days / DAYS_PER_YEAR * PER_MSP[name]) })
@@ -458,7 +456,7 @@ export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, Race
     const mark = (group, kind, label, conditional) => {
       meta[group] = { group, kind, label, conditional }
     }
-    const missing = [...(active.value === 0 ? [] : mspStockGaps(colony)), ...(isAvailable(active) ? [] : active.inputs.missing), ...NAMES.filter((name) => !isNumber(colony[name])).map((name) => `the colony's stock of ${name}`)]
+    const missing = [...(active.value === 0 ? [] : mspStockGaps(colony)), ...(isAvailable(active) ? [] : active.inputs.missing)]
 
     if (missing.length) {
       const none = unavailable({ rule: 'mspSupply.supplied', missing })
@@ -589,13 +587,12 @@ export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, Race
     const queue = sources.queuePhases ? Object.fromEntries(['industrial', 'shipyard'].map((phase) => {
       const needRow = sources.queuePhases[phase][id]
 
-      return [phase, Object.fromEntries(NAMES.map((name) => [name, needRow ? (needRow[`Missing${name}`] > 0 || !isNumber(needRow[name]) ? null : needRow[name]) : 0]))]
+      return [phase, Object.fromEntries(NAMES.map((name) => [name, needRow ? needRow[name] : 0]))]
     })) : null
-    const queueKnown = queue && Object.values(queue).every((phase) => NAMES.every((name) => phase[name] !== null))
     let exporter = null
 
-    if (!queueKnown) {
-      note('queue', sources.needs ? 'the queue needs of an input mineral are not all recorded' : problemText('needs'))
+    if (!queue) {
+      note('queue', problemText('needs'))
     }
 
     if (own) {
@@ -618,7 +615,7 @@ export const mspSupplyRows = ({ colonies, sources, modifierOf, navalAdmins, Race
       note('export', `the colony's mass driver export: ${problemText('colonies')}`)
     }
 
-    const description = { production: active.value, stock: Object.fromEntries(NAMES.map((name) => [name, colony[name]])), inflows, outflows, queue: queueKnown ? queue : null, exporter }
+    const description = { production: active.value, stock: Object.fromEntries(NAMES.map((name) => [name, colony[name]])), inflows, outflows, queue, exporter }
     const allocation = allocateMsp({ colony: description, days })
     const perYear = (value) => value / (days / DAYS_PER_YEAR)
     const counted = [...new Set(inflows.filter((inflow) => !inflow.sink).map((inflow) => meta[inflow.group].label))]

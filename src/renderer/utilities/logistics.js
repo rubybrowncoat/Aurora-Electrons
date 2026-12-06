@@ -61,9 +61,7 @@ export const refineryOutput = (colony, modifier) => {
   const rule = 'logistics.refineryOutput'
   const refineries = isNumber(colony.Refineries) ? wholeCapacity(colony.Refineries, colony.RefineriesTerms) : null
 
-  if (!isNumber(colony.FuelProdStatus)) {
-    return unavailable({ rule, missing: ['whether fuel production is on'] })
-  } else if (!colony.FuelProdStatus || refineries === 0) {
+  if (!colony.FuelProdStatus || refineries === 0) {
     return ofRule({ rule, value: 0, inputs: { present: [colony.FuelProdStatus ? 'the colony has no refineries' : 'fuel production is off'] } })
   }
 
@@ -76,20 +74,14 @@ export const refineryOutput = (colony, modifier) => {
 export const refineryYield = (colony, modifier) => {
   const output = refineryOutput(colony, modifier)
 
-  if (isNumber(colony.Sorium)) {
-    return colony.Sorium > 0 ? output : ofRule({ rule: 'logistics.refineryOutput', value: 0, inputs: { present: ['the colony has no Sorium'] } })
-  }
-
-  return isAvailable(output) && output.value === 0 ? output : unavailable({ rule: 'logistics.refineryOutput', missing: [...(isAvailable(output) ? [] : output.inputs.missing), 'the colony\'s Sorium stock'] })
+  return colony.Sorium > 0 ? output : ofRule({ rule: 'logistics.refineryOutput', value: 0, inputs: { present: ['the colony has no Sorium'] } })
 }
 
-// Years a colony's Sorium lasts at its refinery output (a result), as a 'logistics.soriumLasts' result: unavailable while the output or the stock is not known, and for a colony that refines nothing (the Sorium does not run down).
+// Years a colony's Sorium lasts at its refinery output (a result), as a 'logistics.soriumLasts' result: unavailable while the output is not known, and for a colony that refines nothing (the Sorium does not run down).
 export const soriumLasts = (colony, output) => {
   const rule = 'logistics.soriumLasts'
 
-  if (!isNumber(colony.Sorium)) {
-    return unavailable({ rule, missing: ['the colony\'s Sorium stock'] })
-  } else if (isAvailable(output) && !(output.value > 0)) {
+  if (isAvailable(output) && !(output.value > 0)) {
     return unavailable({ rule, missing: ['a refinery output above 0 (the Sorium does not run down)'] })
   }
 
@@ -125,8 +117,6 @@ export const mspActiveProduction = (colony, modifier) => {
     return ofRule({ rule, value: 0, inputs: { present: ['maintenance production is off'] } })
   } else if (valueOrNull(populated) === false) {
     return combine({ rule, parts: { populated }, compute: () => 0 })
-  } else if (!isNumber(colony.MaintProdStatus)) {
-    return unavailable({ rule, missing: ['whether maintenance production is on'] })
   }
 
   const production = mspProduction(colony, modifier)
@@ -230,22 +220,18 @@ export const facilityCapacity = (colony) => {
   return factors.every(isNumber) ? Math.max(0, factors.reduce((product, factor) => product * factor, 1)) : null
 }
 
-// A stored column summed over rows, as { result, unknown, value, gap } under `rule`: a row whose figure is not a number, or whose `flags` (columns counting the ships behind it that the save does not describe) are above 0, is left out and counted. A row that is itself a sum may count, in `missingKey`, the members it left out: the row then stays in the sum as a partial figure, those members are counted as unknown and the result says so. `value` is the sum of the rest (null when no row has a figure), `gap` names what is missing, null when nothing is. Pass the singular and plural nouns as [one, many] for the count left out.
-export const columnTotal = (rule, rows, key, label, nouns, flags = [], missingKey = null) => {
-  const missingIn = (row) => (missingKey && row[missingKey] > 0 ? row[missingKey] : 0)
+// A stored column summed over rows, as { result, unknown, value, gap } under `rule`: a row whose figure is not a number, or whose `flags` (columns counting the ships behind it that the save does not describe) are above 0, is left out and counted. `value` is the sum of the rest (null when no row has a figure), `gap` names what is missing, null when nothing is. Pass the singular and plural nouns as [one, many] for the count left out.
+export const columnTotal = (rule, rows, key, label, nouns, flags = []) => {
   const included = (row) => isNumber(row[key]) && !flags.some((flag) => row[flag] > 0)
   const results = rows.map((row) => {
     if (!included(row)) {
       return unavailable({ rule, missing: [label] })
     }
 
-    const missing = missingIn(row)
-    const assumptions = missing ? [`${missing} of the ${nouns[1]} ${missing === 1 ? 'has no figure and is not counted' : 'have no figure and are not counted'}`] : []
-
-    return ofRule({ rule, value: row[key], inputs: { present: [label] }, assumptions })
+    return ofRule({ rule, value: row[key], inputs: { present: [label] } })
   })
   const total = totalOf(rule, results, nouns)
-  const unknown = rows.reduce((count, row) => count + (included(row) ? missingIn(row) : missingIn(row) || 1), 0)
+  const unknown = total.unknown
 
   return { result: total.result, unknown, value: valueOrNull(total.result), gap: unknown ? `${label} of ${unknown} ${nouns[unknown === 1 ? 0 : 1]}` : null }
 }
@@ -275,9 +261,9 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const capacityGaps = [...(surfaceUnknown ? [`the maintenance facility figures of ${surfaceUnknown} ${surfaceUnknown === 1 ? 'colony' : 'colonies'}`] : []), ...(moduleUnknown ? [`the undamaged maintenance modules of ${moduleUnknown} ${moduleUnknown === 1 ? 'ship' : 'ships'}${isNumber(maintenanceCapacity) ? '' : ' and the racial maintenance capacity'}`] : [])]
     const capacity = capacityGaps.length ? null : location.sources.reduce((total, source) => total + source.tons, 0)
     const capacityResult = capacity === null ? unavailable({ rule: CAPACITY_RULE, missing: capacityGaps }) : ofRule({ rule: CAPACITY_RULE, value: capacity, inputs: { present: ['the facilities and maintenance modules there'] } })
-    const tonsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedTons', 'the size of the maintained ships', ['ship', 'ships'], ['MaintainedUnknown', 'TonsUnknown'])
+    const tonsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedTons', 'the size of the maintained ships', ['ship', 'ships'], ['MaintainedUnknown'])
     const shipsTotal = columnTotal(FLEET_RULE, rows, 'MaintainedShips', 'the maintained ships', ['ship', 'ships'], ['MaintainedUnknown'])
-    const requiredTotal = columnTotal(FLEET_RULE, rows, 'AnnualMSP', 'the maintenance cost of the ships', ['ship', 'ships'], ['MaintainedUnknown', 'AnnualUnknown'])
+    const requiredTotal = columnTotal(FLEET_RULE, rows, 'AnnualMSP', 'the maintenance cost of the ships', ['ship', 'ships'], ['MaintainedUnknown'])
     const tons = wholeValue(tonsTotal)
     const required = wholeValue(requiredTotal)
     const modifierKnown = isNumber(economicModifier)
@@ -296,9 +282,9 @@ export const maintenanceLocations = ({ colonies, ships, modifierOf, maintenanceC
     const blocked = location.colonies.reduce((total, colony, index) => total + (colony.MaintProdStatus && valueOrNull(mspPopulated(colony)) === true && isAvailable(potentials[index]) && isAvailable(outputs[index]) ? potentials[index].value - outputs[index].value : 0), 0)
     const missing = [...new Set(location.colonies.flatMap((colony) => mspMineralShortfall(colony, modifierOf(colony.PopulationID))))]
     const stock = columnTotal(STOCK_RULE, location.colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', ['colony', 'colonies'])
-    const supplyRows = rows.filter((row) => row.designated !== false)
-    const supply = columnTotal(STOCK_RULE, supplyRows, 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'], ['SupplyUnknown'])
-    const supplyAbove = columnTotal(STOCK_RULE, supplyRows, 'SupplyAboveMinimum', 'the stock of the supply ships above their minimums', ['ship', 'ships'], ['SupplyUnknown'])
+    const supplyRows = rows.filter((row) => row.designated)
+    const supply = columnTotal(STOCK_RULE, supplyRows, 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'])
+    const supplyAbove = columnTotal(STOCK_RULE, supplyRows, 'SupplyAboveMinimum', 'the stock of the supply ships above their minimums', ['ship', 'ships'])
     const netResult = combine({ rule: LOCATION_RULE, parts: { production: made.result, upkeep: upkeepResult }, compute: (values) => values.production - values.upkeep, inputs: { present: ['the upkeep of the ships there'] } })
     const net = valueOrNull(netResult)
     const stockGaps = [stock.gap, supply.gap].filter(Boolean)
@@ -351,7 +337,7 @@ export const maintenanceSupplyTotals = (locations, modifierOf) => {
   const made = mspOutputTotal(colonies.map((colony) => mspOutput(colony, modifierOf(colony.PopulationID))))
   const possible = totalOf('logistics.mspProduction', colonies.map((colony) => mspProduction(colony, modifierOf(colony.PopulationID))), ['colony', 'colonies'])
   const stock = columnTotal(STOCK_RULE, colonies, 'MaintenanceStockpile', 'the colony\'s maintenance stockpile', ['colony', 'colonies'])
-  const supply = columnTotal(STOCK_RULE, ships.filter((ship) => ship.designated !== false), 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'], ['SupplyUnknown'])
+  const supply = columnTotal(STOCK_RULE, ships.filter((ship) => ship.designated), 'SupplyMSP', 'the stock of the supply ships', ['ship', 'ships'])
   const stocks = totalOf(STOCK_RULE, [stock.result, supply.result], ['stock', 'stocks'])
 
   return {

@@ -302,7 +302,7 @@
             </template>
             <template #[`item.shareSort`]="{ item }"><span data-figure="artifact-share" :data-value="figureData(item.share)">{{ shareText(item.share) }}</span><provenance-mark :result="item.share" /></template>
             <template #[`item.artifactSort`]="{ item }">
-              <span :class="{ 'text--secondary': !item.artifacts }" data-figure="artifacts">{{ item.artifacts === null ? 'Unknown' : item.artifacts ? count(item.artifacts, 1) : '—' }}</span>
+              <span :class="{ 'text--secondary': !item.artifacts }" data-figure="artifacts">{{ item.artifacts ? count(item.artifacts, 1) : '—' }}</span>
               <div v-if="item.accruedArtifacts" class="caption text--secondary">{{ count(item.accruedArtifacts, 1) }} accrued</div>
             </template>
             <template #[`item.studySort`]="{ item }">
@@ -500,8 +500,8 @@ const PAGE_SIZES = [15, 30, -1]
 const NO_TEAM = Object.freeze({ units: 0, base: 0, formations: Object.freeze([]), unknown: Object.freeze([]) })
 const STATE_STYLE = { idle: { icon: 'mdi-sleep', color: 'warning' }, busy: { icon: 'mdi-hammer-wrench', color: 'success' }, embarked: { icon: 'mdi-ferry', color: '' }, unresolved: { icon: 'mdi-help-circle-outline', color: '' }, unknown: { icon: 'mdi-help-rhombus-outline', color: '' } }
 const TARGET_STATUS = { worked: 'A formation is working here', unstaffed: 'No formation here', 'no-colony': 'No colony yet' }
-// The order the construct column sorts by: active, not active, state not stored, none.
-const CONSTRUCT_ORDER = { active: 0, inactive: 1, unknown: 2 }
+// The construct column sorts active first, then inactive, then no construct.
+const CONSTRUCT_ORDER = { active: 0, inactive: 1 }
 // The order the forecast's state column sorts by, and the words of each state.
 const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['Identified', 1], used: ['No installations left', 2], inactive: ['Not active', 3], active: ['Active', 4], unknown: ['Not stored', 5] }
 
@@ -710,7 +710,7 @@ export default {
 
       const sortOf = (result) => (result && result.status !== 'unavailable' ? result.value : -1)
 
-      return xenoLedgerRows(this.xenoColonies, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts ?? -1, studySort: sortOf(row.artifactRate) }))
+      return xenoLedgerRows(this.xenoColonies, this.colonyXeno).map((row) => ({ ...row, constructOrder: row.construct ? CONSTRUCT_ORDER[this.constructState(row.construct)] : 3, ratingSort: row.rating ?? -1, constructSort: sortOf(row.constructRate), shareSort: sortOf(row.share), artifactSort: row.artifacts, studySort: sortOf(row.artifactRate) }))
     },
 
     // The forecast of the race's known ruins and of the ancient constructs on its colony bodies (`forecastRows`), each row with the cells the table draws and the keys its columns sort by; null until the ruins or the colonies have been read.
@@ -801,7 +801,7 @@ export default {
         return 'The ruins of the race could not be read from this save, so no xenoarchaeology target is listed and the activity of a xenoarchaeology formation at a colony is not known.'
       }
 
-      return `Of the ruins on the surveyed bodies, ${this.count(states.found)} await identification of their builders, ${this.count(states.identified)} have been identified, ${this.count(states.used)} have no installations left and ${this.count(states.unknown)} give no installations count.`
+      return `Of the ruins on the surveyed bodies, ${this.count(states.found)} await identification of their builders, ${this.count(states.identified)} have been identified and ${this.count(states.used)} have no installations left.`
     },
 
     deployList() {
@@ -1225,9 +1225,9 @@ export default {
       return this.duration(result.value * 365)
     },
 
-    // The state of a construct: active, inactive or unknown (no state stored).
+    // The state of a construct: active or inactive.
     constructState(construct) {
-      return construct.active === true ? 'active' : construct.active === false ? 'inactive' : 'unknown'
+      return construct.active ? 'active' : 'inactive'
     },
 
     // A construct as its state, field and research bonus; None when the body holds none.
@@ -1237,17 +1237,13 @@ export default {
       }
 
       const bonus = valueOrNull(constructBonus(construct))
-      const state = { active: 'Active', inactive: 'Not active', unknown: 'State not stored' }[this.constructState(construct)]
+      const state = { active: 'Active', inactive: 'Not active' }[this.constructState(construct)]
 
-      return `${state} · ${construct.field || 'Field not stored'} ${bonus === null ? '(bonus not stored)' : `+${bonus}%`}`
+      return `${state} · ${construct.field || 'Field not stored'} +${bonus}%`
     },
 
     // Whether the colony's construct priority is set and what it does with the artifacts the colony holds.
     priorityText(item) {
-      if (item.priority === null) {
-        return 'Construct priority not stored'
-      }
-
       return item.takesPart === false ? 'Construct priority off: the artifacts are studied instead' : `Construct priority ${item.priority ? 'on' : 'off'}`
     },
 
@@ -1298,7 +1294,7 @@ export default {
 
       const bonus = valueOrNull(constructBonus({ bonus: row.bonus }))
 
-      return `Ancient construct · ${row.field || 'Field not stored'} ${bonus === null ? '(bonus not stored)' : `+${bonus}%`}`
+      return `Ancient construct · ${row.field || 'Field not stored'} +${bonus}%`
     },
 
     forecastState(row) {

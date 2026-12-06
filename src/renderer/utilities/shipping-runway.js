@@ -159,20 +159,7 @@ export const typedNumber = (text) => {
   return finite(value) ? value : null
 }
 
-// The race kind as the save stores it: true for a computer-run empire, false for a player's, null for a value that is neither (NULL included), never a player's by default.
-const raceKindOf = (stored) => {
-  if (typeof stored === 'boolean') {
-    return stored
-  }
-
-  if (finite(stored)) {
-    return stored !== 0
-  }
-
-  return null
-}
-
-// The race's shipping-line tax rate and kind as the save stores them: { rate, missing, npr }. `rate` is null (and `missing` names why) for a missing race or a stored NULL; `npr` is null for a missing race or a stored NULL. Never a default.
+// The selected race's tax rate and kind; neither is known without a race row.
 export const loadShippingTax = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(`select ShippingLineTax, NPR from FCT_Race where GameID = ${Number(GameID)} and RaceID = ${Number(RaceID)}`)
 
@@ -180,10 +167,9 @@ export const loadShippingTax = async (database, { GameID, RaceID }) => {
     return { rate: null, missing: 'the race', npr: null }
   }
 
-  const { ShippingLineTax: rate, NPR: kind } = rows[0]
-  const tax = rate === null || rate === undefined ? { rate: null, missing: 'a stored shipping line tax of the race' } : { rate: Number(rate), missing: '' }
+  const { ShippingLineTax: rate, NPR } = rows[0]
 
-  return { ...tax, npr: raceKindOf(kind) }
+  return { rate, missing: '', npr: NPR !== 0 }
 }
 
 // The tax rate set now as a result; unavailable while the read is not in or has no value (`tax` is the object of `loadShippingTax`).

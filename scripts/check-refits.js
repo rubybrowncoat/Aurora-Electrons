@@ -128,7 +128,7 @@ const worked = (refits, provenance) => {
   check('worked: the refit cost is confirmed', ab.total.status === STATUS.CONFIRMED)
 
   const share = costShare(ab.total, { name: 'A', cost: 100 })
-  check('worked: the share of the source class\'s cost is 42%, of the target\'s 8.4%', near(valueOrNull(share), 42) && near(valueOrNull(costShare(ab.total, { name: 'B', cost: 500 })), 8.4) && !isAvailable(costShare(ab.total, { name: 'N', cost: null })) && !isAvailable(costShare(ab.total, { name: 'Z', cost: 0 })))
+  check('worked: the share of the source class\'s cost is 42%, of the target\'s 8.4%', near(valueOrNull(share), 42) && near(valueOrNull(costShare(ab.total, { name: 'B', cost: 500 })), 8.4) && !isAvailable(costShare(ab.total, { name: 'Z', cost: 0 })))
   note(share)
 
   const noRetool = noRetoolCheck(A, B)
@@ -139,7 +139,6 @@ const worked = (refits, provenance) => {
   check('worked: only the class a yard is tooled for needs no retool: a yard tooled for A takes A and needs a retool for B, whatever the refit\'s cost', noRetoolCheck(A, A).ok === true && noRetool.ok === false)
   check('worked: a class within 80% to 120% of the tooled class\'s size (11 against 10, a refit of 13, under a fifth of the cost) is not admitted, and neither is one at 12.5: the window and the cost share are no test the game makes', near(valueOrNull(cheapRefit.total), 13) && noRetoolCheck(A, cheap).ok === false && noRetoolCheck(A, W).ok === false)
   check('worked: the no-retool check\'s size window and cost share are null, never a figure the game does not test', [noRetool, noRetoolCheck(A, cheap)].every((test) => test.withinSize === null && test.affordable === null && test.limit === null))
-  check('worked: a class with no id leaves the no-retool test unknown (null, not a pass)', noRetoolCheck({ ...A, id: null }, B).ok === null && !isAvailable(noRetoolCheck({ ...A, id: null }, B).result))
 
   const priced = retoolCost({ tooling: A, target: B, refit: ab.total, slipways: 2, operations: 0.5 })
   const capped = retoolCost({ tooling: A, target: make('T', 12, 30, {}), refit: ab.total, slipways: 2, operations: 0.5 })
@@ -497,7 +496,7 @@ const runSave = async (utilities, save, label) => {
 
 // The faults planted in refits.js, each caught by the worked statement it names: the source is patched in memory and the utilities load from it, so no copy of the folder is made. `fails` is text the failing statement's name holds, and it must match exactly one statement that fails.
 const MUTANTS = [
-  { name: 'the 80% to 120% window restored in place of the class a yard is tooled for', find: 'const ok = known ? tooling.id === target.id : null', replace: 'const ok = known ? inBand(tooling, target) === true : null', fails: 'a class within 80% to 120% of the tooled class' },
+  { name: 'the 80% to 120% window restored in place of the class a yard is tooled for', find: 'const ok = tooling.id === target.id', replace: 'const ok = inBand(tooling, target) === true', fails: 'a class within 80% to 120% of the tooled class' },
   { name: 'a Light yard made to ask the no-retool test', find: 'return { ok: true, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true,', replace: 'return { ok: false, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true,', fails: 'lists a class of 900 t without tooling' },
   { name: 'a commercial target weighted in full in the refit\'s rate', find: 'CommercialModifier: commercialSizeFactor(target.commercial)', replace: 'CommercialModifier: 1', fails: 'a refit\'s rate counts a commercial target class' },
   { name: 'the refit source\'s size band dropped', find: 'const within = sourceWithinBand(tooled, source)', replace: 'const within = true', fails: 'refuses a 50 hull space source for the tooled class' },

@@ -276,9 +276,9 @@ export default {
       const available = availableResult(counts)
       const plural = (number, one, many) => (number === 1 ? one : many)
       const share = isAvailable(done.share) ? `${this.count(done.share.value * 100)}%` : 'No share'
-      const busy = isAvailable(labs.assigned) ? this.count(labs.assigned.value) : UNKNOWN_TEXT
-      const built = isAvailable(labs.built) ? this.count(labs.built.value) : UNKNOWN_TEXT
-      const idle = isAvailable(labs.idle) ? labs.idle.value : null
+      const busy = this.count(labs.assigned.value)
+      const built = this.count(labs.built.value)
+      const idle = labs.idle.value
       // A race that starts no research projects has no idle labs to flag (the game leaves the event out for it).
       const exempt = this.noResearch.value === true
       const unrated = output.unknown ? `, ${this.count(output.unknown)} of them with no rate known` : ''
@@ -344,18 +344,15 @@ export default {
       return counts
     },
 
-    // Free scientists, and per specialisation how many there are, the best of them among those with a Research bonus on record, and how many have none on record.
     summariseScientists() {
       const byField = {}
 
       this.scientists.forEach((scientist) => {
-        const entry = (byField[scientist.ResSpecID] = byField[scientist.ResSpecID] || { count: 0, unknown: 0, best: scientist })
+        const entry = (byField[scientist.ResSpecID] = byField[scientist.ResSpecID] || { count: 0, best: scientist })
 
         entry.count += 1
 
-        if (!isKnownNumber(scientist.ResearchBonus)) {
-          entry.unknown += 1
-        } else if (!isKnownNumber(entry.best.ResearchBonus) || scientist.ResearchBonus > entry.best.ResearchBonus) {
+        if (scientist.ResearchBonus > entry.best.ResearchBonus) {
           entry.best = scientist
         }
       })
@@ -401,8 +398,7 @@ export default {
           return []
         }
 
-        // Only an absent percentage or administration bonus row defaults to 1 or 0; a present NULL stays unknown.
-        const [rows] = await this.database.query(`select FCT_ResearchProject.ProjectID, FCT_ResearchProject.PopulationID, FCT_ResearchProject.TechID, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResSpecID as FieldID, FCT_ResearchProject.ResearchPointsRequired, FCT_ResearchProject.Pause, FCT_ResearchProject.AssignNew, FCT_TechSystem.Name, FCT_TechSystem.DevelopCost, FCT_Population.PopName, FCT_Commander.CommanderID, FCT_Commander.Name as ScientistName, FCT_Commander.ResSpecID as ScientistField, case when JOI_Research.CommanderID is null then 1 else JOI_Research.BonusValue end as ResearchBonus, case when JOI_Admin.CommanderID is null then 0 else JOI_Admin.BonusValue end as MaxLabs, FCT_Species.ResearchRateModifier, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, FCT_AncientConstruct.AncientConstructID as LocalConstructID, FCT_AncientConstruct.ResearchField as LocalConstructField, FCT_AncientConstruct.ResearchBonus as LocalConstructBonus from FCT_ResearchProject
+        const [rows] = await this.database.query(`select FCT_ResearchProject.ProjectID, FCT_ResearchProject.PopulationID, FCT_ResearchProject.TechID, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResSpecID as FieldID, FCT_ResearchProject.ResearchPointsRequired, FCT_ResearchProject.Pause, FCT_ResearchProject.AssignNew, FCT_TechSystem.Name, FCT_TechSystem.DevelopCost, FCT_Population.PopName, FCT_Commander.CommanderID, FCT_Commander.Name as ScientistName, FCT_Commander.ResSpecID as ScientistField, case when JOI_Research.CommanderID is null then 1 else JOI_Research.BonusValue end as ResearchBonus, case when JOI_Admin.CommanderID is null then 0 else JOI_Admin.BonusValue end as MaxLabs, FCT_Species.ResearchRateModifier, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, FCT_AncientConstruct.ResearchField as LocalConstructField, FCT_AncientConstruct.ResearchBonus as LocalConstructBonus from FCT_ResearchProject
           inner join FCT_Population on FCT_Population.PopulationID = FCT_ResearchProject.PopulationID
           inner join FCT_Race on FCT_Race.RaceID = FCT_ResearchProject.RaceID
           inner join FCT_Game on FCT_Game.GameID = FCT_ResearchProject.GameID
@@ -458,7 +454,7 @@ export default {
           return []
         }
 
-        const [rows] = await this.database.query(`select FCT_Population.PopulationID, case when count(FCT_PopulationInstallations.Amount) = count(*) then sum(FCT_PopulationInstallations.Amount) end as Labs from FCT_PopulationInstallations
+        const [rows] = await this.database.query(`select FCT_Population.PopulationID, sum(FCT_PopulationInstallations.Amount) as Labs from FCT_PopulationInstallations
           inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID and DIM_PlanetaryInstallation.ResearchValue > 0
           inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID
           where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}

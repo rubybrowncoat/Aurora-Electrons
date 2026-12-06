@@ -74,7 +74,7 @@ registerRule({
 
 // ---- Template settings -------------------------------------------------------------------------------------------------
 
-const enumSetting = (stored, labels) => (isNumber(stored) ? { value: stored, label: Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null, auto: stored === 0 } : null)
+const enumSetting = (stored, labels) => ({ value: stored, label: labels[stored] ?? null, auto: stored === 0 })
 
 // The naming a template stores, as { themeId, theme: { id, name, listed } | null, random, mode, names }: `themeId` is the stored theme (null when not stored), `theme` the catalogue row the game uses for it (the stored theme, or the name-plus-number theme when the catalogue has no row of that id: `listed` is then false), `random` whether names are drawn at random (null when not stored), `mode` 'numbered' or 'themed' by the theme the game uses and `names` how many names that theme lists (null when the names are not read). `themes` is the catalogue by theme id, `counts` the names of each theme.
 const namingOf = (row, themes, counts) => {
@@ -92,7 +92,7 @@ const namingOf = (row, themes, counts) => {
   return { themeId, theme: found ? { id, name: found.Description ?? null, listed } : null, random, mode: id <= NUMBERED_THEMES ? 'numbered' : 'themed', names: counts && counts.has(id) ? counts.get(id) : counts ? 0 : null }
 }
 
-// The settings of a template row as { naming, symbolType, echelon }: the symbol type and echelon each { value, label, auto } or null when the save does not store them (`label` is null for a value the game has no name for).
+// The settings of a template row as { naming, symbolType, echelon }: the symbol type and echelon each { value, label, auto } (`label` is null for a value the game has no name for).
 export const settingsOf = (row, themes, counts) => ({ naming: namingOf(row, themes, counts), symbolType: enumSetting(row.SymbolType, SYMBOL_TYPES), echelon: enumSetting(row.EchelonLevel, ECHELONS) })
 
 // ---- The classes ---------------------------------------------------------------------------------------------------------
@@ -326,16 +326,14 @@ const roleResult = (items, classes, figures) => {
 const ownSymbol = (items, classes, figures, template) => {
   const rule = 'groundOrganisation.symbol'
 
-  if (template.state === 'unknown' || template.state === 'missing') {
+  if (template.state === 'missing') {
     return unavailable({ rule, missing: ['the original template of the formation'] })
   }
 
   if (template.state === 'found' || template.state === 'foreign') {
-    const set = template.settings && template.settings.symbolType
+    const set = template.settings.symbolType
 
-    if (!set) {
-      return unavailable({ rule, missing: ['the symbol type of the original template'] })
-    } else if (set.label === null) {
+    if (set.label === null) {
       return unavailable({ rule, missing: ['the symbol type of the original template, which is not a type the game knows'] })
     } else if (!set.auto) {
       return ofRule({ rule, value: { id: set.value, label: set.label, source: 'template' }, inputs: { present: ['the symbol type of the original template'] } })
@@ -508,16 +506,14 @@ const drawnSymbols = (entries, classes, figures) => {
 const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
   const rule = 'groundOrganisation.echelon'
 
-  if (template.state === 'unknown' || template.state === 'missing') {
+  if (template.state === 'missing') {
     return unavailable({ rule, missing: ['the original template of the formation'] })
   }
 
   if (template.state === 'found' || template.state === 'foreign') {
-    const set = template.settings && template.settings.echelon
+    const set = template.settings.echelon
 
-    if (!set) {
-      return unavailable({ rule, missing: ['the echelon of the original template'] })
-    } else if (set.label === null) {
+    if (set.label === null) {
       return unavailable({ rule, missing: ['the echelon of the original template, which is not an echelon the game knows'] })
     } else if (!set.auto) {
       return ofRule({ rule, value: { id: set.value, label: set.label, source: 'template' }, inputs: { present: ['the echelon of the original template'] } })
@@ -526,8 +522,6 @@ const echelonResult = ({ template, requiredRank, ranks, ranksRead }) => {
 
   if (!ranksRead) {
     return unavailable({ rule, missing: ['the ranks of the race'] })
-  } else if (!isNumber(requiredRank)) {
-    return unavailable({ rule, missing: ['the required rank of the formation'] })
   }
 
   const found = requiredRank > 0 ? echelonOfRank(ranks, requiredRank) : null
@@ -579,10 +573,6 @@ const namingText = (template) => {
     return 'Naming: no original template, so none'
   } else if (template.state === 'missing') {
     return 'Naming: the original template is not in the save'
-  } else if (template.state === 'unknown') {
-    return 'Naming: unknown, the original template is not stored'
-  } else if (!template.settings) {
-    return 'Naming: unknown, the settings of the original template are not stored'
   }
 
   const { naming } = template.settings

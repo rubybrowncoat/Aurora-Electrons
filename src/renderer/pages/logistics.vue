@@ -630,8 +630,8 @@ export default {
 
     fuelTotals() {
       const colonyStock = columnTotal('logistics.fuelStock', this.colonies, 'FuelStockpile', 'the colony\'s fuel stockpile', ['colony', 'colonies'])
-      const tankerStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => row.FuelTanker), 'Fuel', 'the fuel aboard', ['tanker', 'tankers'], [], 'FuelUnknown')
-      const shipStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => !row.FuelTanker), 'Fuel', 'the fuel aboard', ['ship', 'ships'], [], 'FuelUnknown')
+      const tankerStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => row.FuelTanker), 'Fuel', 'the fuel aboard', ['tanker', 'tankers'])
+      const shipStock = columnTotal('logistics.fuelStock', this.shipFuel.filter((row) => !row.FuelTanker), 'Fuel', 'the fuel aboard', ['ship', 'ships'])
       const stockResult = totalOf('logistics.fuelStock', [colonyStock.result, tankerStock.result, shipStock.result], ['stock', 'stocks']).result
       const colonies = colonyStock.value
       const tankers = tankerStock.value
@@ -738,21 +738,20 @@ export default {
       return this.showIdleLocations ? this.locations : this.locations.filter((location) => location.tons > 0 || location.tons === null || location.supply > 0 || location.supplyUnknown > 0)
     },
 
-    // The supply ships' fleets, a fleet with a ship the save does not describe with no figure (null).
+    // Spare supplies aboard the supply ships, grouped by fleet.
     supplyFleets() {
       const fleets = new Map()
 
       this.maintenanceShips.forEach((ship) => {
         const figures = shipFigures(ship)
-        const fleet = fleets.get(ship.FleetID) || { FleetID: ship.FleetID, FleetName: ship.FleetName, SystemName: ship.SystemName, SupplyShips: 0, SupplyMSP: 0, SupplyUnknown: 0 }
+        const fleet = fleets.get(ship.FleetID) || { FleetID: ship.FleetID, FleetName: ship.FleetName, SystemName: ship.SystemName, SupplyShips: 0, SupplyMSP: 0 }
 
         fleet.SupplyShips += figures.designated === true ? 1 : 0
         fleet.SupplyMSP += figures.SupplyAboveMinimum
-        fleet.SupplyUnknown += figures.SupplyUnknown
         fleets.set(ship.FleetID, fleet)
       })
 
-      return [...fleets.values()].filter((fleet) => fleet.SupplyMSP >= 1 || fleet.SupplyUnknown > 0).map((fleet) => ({ ...fleet, SupplyMSP: fleet.SupplyUnknown > 0 ? null : fleet.SupplyMSP, place: fleet.SystemName || 'Unknown system' })).sort((a, b) => (b.SupplyMSP ?? -1) - (a.SupplyMSP ?? -1))
+      return [...fleets.values()].filter((fleet) => fleet.SupplyMSP >= 1).map((fleet) => ({ ...fleet, place: fleet.SystemName || 'Unknown system' })).sort((a, b) => b.SupplyMSP - a.SupplyMSP)
     },
 
     supplyTotal() {
@@ -1091,7 +1090,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_ShipClass.FuelTanker, count(*) as Ships, sum(FCT_Ship.Fuel) as Fuel, sum(case when FCT_Ship.Fuel is null then 1 else 0 end) as FuelUnknown from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.FuelCapacity > 0 group by FCT_ShipClass.FuelTanker`).then(([items]) => items)
+        return await this.database.query(`select FCT_ShipClass.FuelTanker, count(*) as Ships, sum(FCT_Ship.Fuel) as Fuel from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and FCT_ShipClass.FuelCapacity > 0 group by FCT_ShipClass.FuelTanker`).then(([items]) => items)
       }),
       default: [],
     },

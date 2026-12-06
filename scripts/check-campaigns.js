@@ -200,7 +200,7 @@ const saveOf = ({ GameID = 1, name = 'Campaign', template = 1, anchorKey = templ
         return [[{ GameTime: t, GameName: name, RaceTitle: 'Race', WealthPoints: 0, AnnualWealth: 0 }]]
       }
 
-      if (sql.startsWith('select (select case when count(FCT_TechSystem')) {
+      if (sql.includes(' as Research,')) {
         return [[{ Research: 0, Systems: 0, Commanders: 0 }]]
       }
 

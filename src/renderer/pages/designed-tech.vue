@@ -109,7 +109,6 @@
                       <td>
                         <span class="font-weight-medium">{{ shipClassLabel(shipClass.name, shipClass.id) }}</span><v-btn icon x-small class="ml-1" :aria-label="`Show the class ${shipClassLabel(shipClass.name, shipClass.id)}`" data-pick-class :data-class-id="shipClass.id" @click.stop="pickClass(shipClass.id)"><v-icon x-small>mdi-arrow-down-circle-outline</v-icon></v-btn>
                         <span v-if="shipClass.obsolete" class="warning--text caption"> · Obsolete class</span>
-                        <span v-else-if="shipClass.obsolete === null" class="text--secondary caption"> · Obsolete flag not stored</span>
                         <design-marks v-if="crewMarksOf(item, shipClass).length" :marks="crewMarksOf(item, shipClass)" class="ml-2 caption" data-usage-marks :data-class-id="shipClass.id" />
                       </td>
                       <td class="text-right text-no-wrap">{{ count(shipClass.perShip, 2) }}</td>
@@ -123,8 +122,7 @@
                     </tr>
                   </tbody>
                 </v-simple-table>
-                <div v-else-if="item.classCount === 0" class="body-2 text--secondary">No class of the race mounts it.</div>
-                <div v-else class="body-2 text--secondary">Usage unknown: {{ item.usageGaps.join(', ') }}.<provenance-mark :result="cellOf(usageColumn, item).result" /></div>
+                <div v-else class="body-2 text--secondary">No class of the race mounts it.</div>
               </td>
             </template>
           </v-data-table>
@@ -242,7 +240,7 @@ import { activeAppearance } from '../utilities/appearance'
 import { cutText, linkTo, queryId } from '../utilities/deep-links'
 import { DESIGNED_TECH_TOPICS } from '../utilities/guide/designed-tech'
 import { STANDING, beginRead, isCurrentRead, loadComponentStanding, loadMissileStanding } from '../utilities/planner-links'
-import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classShip, mothershipSortKey, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, obsoleteResult, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
+import { CREW_DESIGN_TECH_TYPE, CREW_QUARTERS_TYPE, HIGH, LOW, MISSILE_CATEGORY_ID, PROTOTYPE_KINDS, SPECIES_CATEGORY_ID, USAGE_COLUMNS, augmentComponent, augmentMissile, augmentSpecies, categoryNote, cellOf as designCell, classComponentState, classComponentTree, classShip, mothershipSortKey, classUsageByComponent, columnRule, columnsFor, compareMarks, designTiles, isUnused, marksOf, racialCrewFactor, sortRows, tagsOf, withUsage } from '../utilities/designed-tech'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { MINERALS } from '../utilities/minerals'
 import { ORDNANCE_FACTORY_MODULE, classOrdnance } from '../utilities/ordnance-modules'
@@ -323,7 +321,6 @@ export default {
       pageSizes: PAGE_SIZES,
       maxCompare: MAX_COMPARE,
       sortRows,
-      usageColumn: USAGE_COLUMNS[0],
     }
   },
   computed: {
@@ -559,17 +556,7 @@ export default {
         return { key, label, rule: '', title: '', differs: new Set(texts).size > 1, ranking: null, rankingNote: '', cells: texts.map((value) => ({ text: value, note: '', none: false, unknown: false, result: null, mark: null, verdict: null, markTitle: '' })) }
       }
 
-      // The race's obsolete flag of a design: a design without one stored reads a dash and its mark.
-      const statusRow = {
-        key: 'status',
-        label: 'Status',
-        rule: '',
-        title: '',
-        differs: new Set(rows.map((row) => (row.ObsoleteKnown ? row.Obsolete : null))).size > 1,
-        ranking: null,
-        rankingNote: '',
-        cells: rows.map((row) => ({ text: row.ObsoleteKnown ? (row.Obsolete ? 'Obsolete' : 'Current') : '—', note: '', none: !row.ObsoleteKnown, unknown: !row.ObsoleteKnown, result: row.ObsoleteKnown ? null : obsoleteResult(row), mark: null, verdict: null, markTitle: '' })),
-      }
+      const statusRow = textRow('status', 'Status', (row) => row.Obsolete ? 'Obsolete' : 'Current')
 
       // A missile or a species has no marks, so only a ship component's compare shows them, its role always among them.
       const marks = this.mountable ? [textRow('marks', 'Marked as', (row) => [...tagsOf(row, { role: true }), PROTOTYPE_KINDS[row.Prototype]].filter(Boolean).join(', '))] : []
@@ -745,7 +732,7 @@ export default {
 
     // The marks of a design in the table: a prototype by kind and the race's obsolete flag, one not stored included.
     designMarksOf(item) {
-      return marksOf({ prototype: item.Prototype === undefined ? undefined : item.Prototype == null ? null : Number(item.Prototype), obsolete: item.ObsoleteKnown ? item.Obsolete : null })
+      return marksOf({ prototype: item.Prototype, obsolete: item.Obsolete })
     },
 
     // The Crew Quarters warning of a Crew Quarters design on one of the classes that mount it, as that class's design marks it; none for any other design.
@@ -754,7 +741,7 @@ export default {
         return []
       }
 
-      const state = classComponentState({ Researched: true, Prototype: item.Prototype, Obsolete: item.ObsoleteKnown ? Number(item.Obsolete) : null, ComponentTypeID: item.ComponentTypeID }, { classFactor: shipClass.crewFactor, raceFactor: this.raceCrewFactor })
+      const state = classComponentState({ Researched: true, Prototype: item.Prototype, Obsolete: item.Obsolete, ComponentTypeID: item.ComponentTypeID }, { classFactor: shipClass.crewFactor, raceFactor: this.raceCrewFactor })
 
       return marksOf(state).filter((mark) => mark.key === 'crewQuarters')
     },

@@ -61,22 +61,22 @@ registerRule({
   assumptions: ['one speed all the way and both ways', 'full holds', 'no refuelling or overhaul stops'],
 })
 
-// A ship's engines as the game counts them, an undamaged engine power: each engine component the class has (DIM_ComponentType Engine) less the ship's damaged ones, times the engine's power. The class's `EnginePower` is the same sum with none damaged. A component row with no count or no power, or a damaged-component row with no number, leaves the sum unknown (null); only a ship with no damage row for a component has none of it damaged.
+// A ship's engines as the game counts them, an undamaged engine power: each engine component the class has (DIM_ComponentType Engine) less the ship's damaged ones, times the engine's power. The class's `EnginePower` is the same sum with none damaged.
 const ENGINE_ROWS = `from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${ENGINE}`
 const DAMAGE_ROWS = 'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID'
-const ENGINE_SQL = `case when exists (select 1 ${ENGINE_ROWS} and (FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null or exists (select 1 ${DAMAGE_ROWS} and FCT_DamagedComponent.Number is null))) then null else coalesce((select sum(max(FCT_ClassComponent.NumComponent - coalesce((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0), 0) * FCT_ShipDesignComponents.ComponentValue) ${ENGINE_ROWS}), 0) end`
+const ENGINE_SQL = `coalesce((select sum(max(FCT_ClassComponent.NumComponent - coalesce((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0), 0) * FCT_ShipDesignComponents.ComponentValue) ${ENGINE_ROWS}), 0)`
 
-// A capacity the ship has left: the class's stored capacity less what its damaged storage components held (each damaged component's value times the number of that component damaged, cut to a whole number, at most the number the class mounts). A damaged row with no number, or a mounted component with no count or no value behind one, leaves it unknown (null); a ship with no damage row for a storage component has the whole class capacity.
+// A capacity the ship has left: the class's stored capacity less what its damaged storage components held (each damaged component's value times the number of that component damaged, cut to a whole number, at most the number the class mounts).
 const storageSql = (column, types) => {
   const rows = `from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID inner join FCT_DamagedComponent on FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID and FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID in (${types.join(', ')})`
 
-  return `case when exists (select 1 ${rows} and (FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null or FCT_DamagedComponent.Number is null)) then null else max(FCT_ShipClass.${column} - coalesce((select sum(cast(FCT_ShipDesignComponents.ComponentValue * min(FCT_DamagedComponent.Number, FCT_ClassComponent.NumComponent) as integer)) ${rows}), 0), 0) end as ${column}`
+  return `max(FCT_ShipClass.${column} - coalesce((select sum(cast(FCT_ShipDesignComponents.ComponentValue * min(FCT_DamagedComponent.Number, FCT_ClassComponent.NumComponent) as integer)) ${rows}), 0), 0) as ${column}`
 }
 const STORAGE_SQL = [storageSql('CargoCapacity', [CARGO_HOLD]), storageSql('ColonistCapacity', [COLONIST_TRANSPORT, PASSENGER_MODULE]), storageSql('FuelCapacity', [FUEL_STORAGE])].join(', ')
 
-// The engineering components a ship has damaged (DIM_ComponentType Engineering Spaces): their damage raises the ship's own failure rate above the class's stored one. A damaged row with no number leaves it unknown (null); a ship with no damage row for engineering has 0.
+// The engineering components a ship has damaged (DIM_ComponentType Engineering Spaces): their damage raises the ship's own failure rate above the class's stored one.
 const ENGINEERING_DAMAGE_ROWS = `from FCT_DamagedComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_DamagedComponent.ComponentID where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_ShipDesignComponents.ComponentTypeID = ${ENGINEERING}`
-const ENGINEERING_DAMAGE_SQL = `case when exists (select 1 ${ENGINEERING_DAMAGE_ROWS} and FCT_DamagedComponent.Number is null) then null else coalesce((select sum(FCT_DamagedComponent.Number) ${ENGINEERING_DAMAGE_ROWS}), 0) end`
+const ENGINEERING_DAMAGE_SQL = `coalesce((select sum(FCT_DamagedComponent.Number) ${ENGINEERING_DAMAGE_ROWS}), 0)`
 
 // The size of the class of the ship `idColumn` points at, and what that ship itself points at, in the fleet and the carrier or tug it names.
 const otherShip = (idColumn, what) => `(select ${what} from FCT_Ship as OTHER inner join FCT_ShipClass as OTHER_CLASS on OTHER_CLASS.ShipClassID = OTHER.ShipClassID where OTHER.ShipID = ${idColumn} and OTHER.GameID = FCT_Ship.GameID and OTHER.RaceID = FCT_Ship.RaceID)`

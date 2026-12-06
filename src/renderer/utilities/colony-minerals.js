@@ -30,7 +30,7 @@ registerRule({
   units: 't',
   verification: 'estimated',
   structure: ['FCT_IndustrialProjects.<mineral>, Amount', 'FCT_ShipyardTask.<mineral>, TotalBP, CompletedBP, TaskTypeID'],
-  note: 'What a colony\'s queue still needs of a mineral: each industrial project\'s cost per unit times the units left (paused and queued ones too), plus each shipyard task\'s cost times the share of its build points left. A task that repeats (a count of ships above 1) counts the ship in hand only, as the game\'s own projection does: the later ships take their minerals when each is made, so none of them is counted here. A scrap task needs nothing, as the stock is neither checked nor spent for it. The sums were not compared with a saved shortage. A colony with no project or task needs 0; a colony whose queue was not read, or whose cost is not recorded, has no figure.',
+  note: 'What a colony\'s queue still needs of a mineral: each industrial project\'s cost per unit times the units left (paused and queued ones too), plus each shipyard task\'s cost times the share of its build points left. A task that repeats (a count of ships above 1) counts the ship in hand only, as the game\'s own projection does: the later ships take their minerals when each is made, so none of them is counted here. A scrap task needs nothing, as the stock is neither checked nor spent for it. The sums were not compared with a saved shortage. A colony with no project or task needs 0; a colony whose queue was not read has no figure.',
 })
 
 registerRule({
@@ -39,13 +39,11 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_MassDriverPackets.<mineral>, DestID'],
-  note: 'The cargo of the mass-driver packets in flight to a colony, summed by mineral from the stored packets: arithmetic on stored values. A colony with no packet bound for it has 0; a read that was not made, or a cargo that is not recorded, leaves no figure.',
+  note: 'The cargo of the mass-driver packets in flight to a colony, summed by mineral from the stored packets: arithmetic on stored values. A colony with no packet bound for it has 0; a read that was not made leaves no figure.',
 })
 
 const NAMES = MINERALS.map((mineral) => mineral.name)
 const sums = (table) => NAMES.map((name) => `sum(${table}.${name}) as ${name}`).join(', ')
-// How many terms of each sum are null, since SQL leaves a null term out of a sum: `Missing<mineral>` beside each summed column.
-const missingTerms = (table) => NAMES.map((name) => `sum(case when ${table}.${name} is null then 1 else 0 end) as Missing${name}`).join(', ')
 const byPopulation = (rows) => Object.freeze(Object.fromEntries(rows.map((row) => [row.PopulationID, row])))
 
 // FCT_ShipyardTask.TaskTypeID of a scrap task.
@@ -105,9 +103,6 @@ export const colonyMinerals = (colony, needs = {}, inbound = {}, exporting = fal
 const known = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0
 const stored = (rule, value, column) => (known(value) ? ofRule({ rule, value, inputs: { present: [column] } }) : unavailable({ rule, missing: [column] }))
 
-// A summed figure of a read row (`loadQueueNeeds`, `loadPacketsInFlight`): unavailable, naming `column`, when the sum is not a number or any term of it was null (the row's `Missing<mineral>` count), as SQL leaves a null term out of a sum.
-const summed = (rule, row, name, column) => (row[`Missing${name}`] > 0 ? unavailable({ rule, missing: [column] }) : stored(rule, row[name], column))
-
 // What a colony's queue still needs of one mineral. `needs` is the whole of `loadQueueNeeds` (null when it was not read, which leaves every colony's need unknown); a colony with no row in it has nothing queued, which is a need of 0.
 const queueNeedsOf = (needs, populationId, name) => {
   if (!needs) {
@@ -116,7 +111,7 @@ const queueNeedsOf = (needs, populationId, name) => {
 
   const row = needs[populationId]
 
-  return row ? summed('minerals.queueNeeds', row, name, `the queue cost of ${name} in industrial projects and shipyard tasks`) : ofRule({ rule: 'minerals.queueNeeds', value: 0, inputs: { present: ['FCT_IndustrialProjects', 'FCT_ShipyardTask'] } })
+  return row ? stored('minerals.queueNeeds', row[name], `the queue cost of ${name} in industrial projects and shipyard tasks`) : ofRule({ rule: 'minerals.queueNeeds', value: 0, inputs: { present: ['FCT_IndustrialProjects', 'FCT_ShipyardTask'] } })
 }
 
 // What is on its way to a colony by mass driver. `packets` is the whole of `loadPacketsInFlight` (null when it was not read); a colony with no row has no packet bound for it.
@@ -127,7 +122,7 @@ const inboundOf = (packets, populationId, name) => {
 
   const row = packets[populationId]
 
-  return row ? summed('minerals.inFlight', row, name, `the ${name} in the mass driver packets`) : ofRule({ rule: 'minerals.inFlight', value: 0, inputs: { present: ['FCT_MassDriverPackets'] } })
+  return row ? stored('minerals.inFlight', row[name], `the ${name} in the mass driver packets`) : ofRule({ rule: 'minerals.inFlight', value: 0, inputs: { present: ['FCT_MassDriverPackets'] } })
 }
 
 // A colony's stock of one mineral and what is on its way to it by mass driver, as results: the part of `colonyMineralResults` that needs neither the reserve nor the queue.
@@ -167,10 +162,10 @@ export const worstState = (minerals) => {
   return { state, result, unknown }
 }
 
-// What each colony's queue still needs, by PopulationID: its industrial projects (per unit, times the units left; paused and queued ones too) and its shipyard tasks (their full cost, times the share of build points left). A scrap task needs nothing: the game neither checks the stock against its mineral figures nor spends them, and the other task types (construction, repair, refit) draw them. A term that cannot be worked out (a cost, an amount, the build points or the task type not recorded) is null and counted in the row's `Missing<mineral>`, so `colonyMineralResults` can tell a partial sum from a complete one.
+// What each colony's queue still needs, by PopulationID: its industrial projects (per unit, times the units left; paused and queued ones too) and its shipyard tasks (their full cost, times the share of build points left). A scrap task needs nothing: the game neither checks the stock against its mineral figures nor spends them, and the other task types (construction, repair, refit) draw them.
 // With `byPhase`, retain the industrial/shipyard position around the mass-driver launch for the MSP ledger, beside the unchanged combined needs used by the haul planner.
 export const loadQueueNeeds = async (database, { GameID, RaceID, byPhase = false }) => {
-  const [rows] = await database.query(`select VIR_Needs.PopulationID, ${byPhase ? 'VIR_Needs.Phase, ' : ''}${sums('VIR_Needs')}, ${missingTerms('VIR_Needs')} from (select FCT_IndustrialProjects.PopulationID, 'industrial' as Phase, ${NAMES.map((name) => `FCT_IndustrialProjects.${name} * FCT_IndustrialProjects.Amount as ${name}`).join(', ')} from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = ${GameID} and FCT_IndustrialProjects.RaceID = ${RaceID} union all select FCT_ShipyardTask.PopulationID, 'shipyard' as Phase, ${NAMES.map((name) => `case when FCT_ShipyardTask.TaskTypeID is null then null else FCT_ShipyardTask.${name} * (FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP) / FCT_ShipyardTask.TotalBP end as ${name}`).join(', ')} from FCT_ShipyardTask where FCT_ShipyardTask.GameID = ${GameID} and FCT_ShipyardTask.RaceID = ${RaceID} and (FCT_ShipyardTask.TotalBP is null or FCT_ShipyardTask.TotalBP > 0) and (FCT_ShipyardTask.TaskTypeID is null or FCT_ShipyardTask.TaskTypeID <> ${SCRAP_TASK})) as VIR_Needs group by VIR_Needs.PopulationID${byPhase ? ', VIR_Needs.Phase' : ''}`)
+  const [rows] = await database.query(`select VIR_Needs.PopulationID, ${byPhase ? 'VIR_Needs.Phase, ' : ''}${sums('VIR_Needs')} from (select FCT_IndustrialProjects.PopulationID, 'industrial' as Phase, ${NAMES.map((name) => `FCT_IndustrialProjects.${name} * FCT_IndustrialProjects.Amount as ${name}`).join(', ')} from FCT_IndustrialProjects where FCT_IndustrialProjects.GameID = ${GameID} and FCT_IndustrialProjects.RaceID = ${RaceID} union all select FCT_ShipyardTask.PopulationID, 'shipyard' as Phase, ${NAMES.map((name) => `FCT_ShipyardTask.${name} * (FCT_ShipyardTask.TotalBP - FCT_ShipyardTask.CompletedBP) / FCT_ShipyardTask.TotalBP as ${name}`).join(', ')} from FCT_ShipyardTask where FCT_ShipyardTask.GameID = ${GameID} and FCT_ShipyardTask.RaceID = ${RaceID} and FCT_ShipyardTask.TotalBP > 0 and FCT_ShipyardTask.TaskTypeID <> ${SCRAP_TASK}) as VIR_Needs group by VIR_Needs.PopulationID${byPhase ? ', VIR_Needs.Phase' : ''}`)
 
   if (!byPhase) {
     return byPopulation(rows)
@@ -182,8 +177,7 @@ export const loadQueueNeeds = async (database, { GameID, RaceID, byPhase = false
     const total = combined[row.PopulationID] || { PopulationID: row.PopulationID }
 
     NAMES.forEach((name) => {
-      total[name] = row[name] === null ? total[name] ?? null : (total[name] ?? 0) + row[name]
-      total[`Missing${name}`] = (total[`Missing${name}`] ?? 0) + row[`Missing${name}`]
+      total[name] = (total[name] ?? 0) + row[name]
     })
     combined[row.PopulationID] = total
   })
@@ -191,9 +185,9 @@ export const loadQueueNeeds = async (database, { GameID, RaceID, byPhase = false
   return { combined: Object.freeze(combined), industrial: byPopulation(rows.filter((row) => row.Phase === 'industrial')), shipyard: byPopulation(rows.filter((row) => row.Phase === 'shipyard')) }
 }
 
-// Mass-driver packets in flight, by the PopulationID they are bound for, with each mineral's null terms counted in `Missing<mineral>`. A packet keeps the race that launched it when its destination changes hands and still lands there, so the race's packets are those it launched and those bound for one of its colonies in the game.
+// Mass-driver packets in flight, by the PopulationID they are bound for. A packet keeps the race that launched it when its destination changes hands and still lands there, so the race's packets are those it launched and those bound for one of its colonies in the game.
 export const loadPacketsInFlight = async (database, { GameID, RaceID }) => {
-  const [rows] = await database.query(`select FCT_MassDriverPackets.DestID as PopulationID, ${sums('FCT_MassDriverPackets')}, ${missingTerms('FCT_MassDriverPackets')} from FCT_MassDriverPackets left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_MassDriverPackets.DestID and VIR_Destination.GameID = FCT_MassDriverPackets.GameID where FCT_MassDriverPackets.GameID = ${GameID} and (FCT_MassDriverPackets.RaceID = ${RaceID} or VIR_Destination.RaceID = ${RaceID}) group by FCT_MassDriverPackets.DestID`)
+  const [rows] = await database.query(`select FCT_MassDriverPackets.DestID as PopulationID, ${sums('FCT_MassDriverPackets')} from FCT_MassDriverPackets left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_MassDriverPackets.DestID and VIR_Destination.GameID = FCT_MassDriverPackets.GameID where FCT_MassDriverPackets.GameID = ${GameID} and (FCT_MassDriverPackets.RaceID = ${RaceID} or VIR_Destination.RaceID = ${RaceID}) group by FCT_MassDriverPackets.DestID`)
 
   return byPopulation(rows)
 }

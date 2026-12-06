@@ -4,11 +4,12 @@ import { capacityTerms } from './mining-data'
 
 // An assigned commander whose rank cannot be evaluated (no rank, no rank row or no priority) leaves what the command's required rank and its eligibility depend on unknown: the command, and every command above it, whose required rank counts it.
 const RANK_UNEVALUABLE = 'the rank of a naval admin commander in this command or below it is not in the save'
-const BONUS_UNKNOWN = 'the value of a naval admin commander\'s bonus, or the share of its command type'
-// Why a command's reach is not known: an amount of its population's naval headquarters installations is not in the save, so its level, and the radius it sets, are not either.
+const BONUS_UNKNOWN = 'the bonus share of the command type'
+// An unresolved installation rating can leave the headquarters level and the radius it sets unknown.
 const LEVEL_UNKNOWN = 'the naval headquarters level of the command\'s population (an installation amount or value is not in the save)'
+const RADIUS_UNKNOWN = 'the range multiplier of the command type'
 
-// The headquarters level of a population from its terms (mining-data.js `capacityTerms`): the category summed in decimal and cut to a whole level, 0 without a headquarters, null while an amount or value is not in the save.
+// The headquarters category summed in decimal and cut to a whole level, 0 without a headquarters and null when its rating cannot be settled.
 export const headquartersLevel = (terms) => {
   if (terms === null) {
     return 0
@@ -32,7 +33,7 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
   }
 
   // The headquarters level is the population's naval headquarters category summed as the game sums it, in decimal, then cut to a whole level before the radius is taken from it.
-  const admins = await database.query(`select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.ParentAdminCommandID as ParentCommandID, FCT_NavalAdminCommand.ShipID, FCT_NavalAdminCommand.PopulationID, FCT_Population.SystemID as PopulationSystemID, FCT_NavalAdminCommand.MinimumRankPriority, case when FCT_NavalAdminCommand.ShipID > 0 then VIR_Flagship.SystemID else FCT_Population.SystemID end as SystemID, VIR_Headquarters.Terms as HeadquartersTerms, FCT_Ranks.Priority as RankPriority, FCT_CommanderBonuses.BonusValue, FCT_CommanderBonuses.CommanderID is not null as BonusRow, FCT_Commander.CommanderID is not null as Assigned, DIM_NavalAdminCommandType.Radius, DIM_NavalAdminCommandType.${share} as Share from FCT_NavalAdminCommand left join FCT_Population on FCT_Population.PopulationID = FCT_NavalAdminCommand.PopulationID left join (select FCT_PopulationInstallations.PopID, ${capacityTerms('DIM_PlanetaryInstallation.NavalHeadquartersValue')} as Terms from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} and DIM_PlanetaryInstallation.NavalHeadquartersValue > 0 group by FCT_PopulationInstallations.PopID) as VIR_Headquarters on VIR_Headquarters.PopID = FCT_NavalAdminCommand.PopulationID left join (select FCT_Ship.ShipID, FCT_Fleet.SystemID from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID}) as VIR_Flagship on VIR_Flagship.ShipID = FCT_NavalAdminCommand.ShipID left join DIM_NavalAdminCommandType on DIM_NavalAdminCommandType.CommandTypeID = FCT_NavalAdminCommand.AdminCommandTypeID left join FCT_Commander on FCT_Commander.CommandID = FCT_NavalAdminCommand.NavalAdminCommandID and FCT_Commander.CommandType = 12 and FCT_Commander.RaceID = FCT_NavalAdminCommand.RaceID left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${Number(bonusId)} left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where FCT_NavalAdminCommand.GameID = ${GameID} and FCT_NavalAdminCommand.RaceID = ${RaceID}`).then(([items]) => items.map(({ HeadquartersTerms, ...admin }) => ({ ...admin, HeadquartersLevel: headquartersLevel(HeadquartersTerms) })))
+  const admins = await database.query(`select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.ParentAdminCommandID as ParentCommandID, FCT_NavalAdminCommand.ShipID, FCT_NavalAdminCommand.PopulationID, FCT_Population.SystemID as PopulationSystemID, FCT_NavalAdminCommand.MinimumRankPriority, case when FCT_NavalAdminCommand.ShipID > 0 then VIR_Flagship.SystemID else FCT_Population.SystemID end as SystemID, VIR_Headquarters.Terms as HeadquartersTerms, FCT_Ranks.Priority as RankPriority, FCT_CommanderBonuses.BonusValue, FCT_CommanderBonuses.CommanderID is not null as BonusRow, FCT_Commander.CommanderID is not null as Assigned, DIM_NavalAdminCommandType.Radius, DIM_NavalAdminCommandType.${share} as Share from FCT_NavalAdminCommand left join FCT_Population on FCT_Population.PopulationID = FCT_NavalAdminCommand.PopulationID left join (select FCT_PopulationInstallations.PopID, ${capacityTerms('DIM_PlanetaryInstallation.NavalHeadquartersValue')} as Terms from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} and (DIM_PlanetaryInstallation.NavalHeadquartersValue > 0 or (DIM_PlanetaryInstallation.NavalHeadquartersValue is null and FCT_PopulationInstallations.Amount <> 0)) group by FCT_PopulationInstallations.PopID) as VIR_Headquarters on VIR_Headquarters.PopID = FCT_NavalAdminCommand.PopulationID left join (select FCT_Ship.ShipID, FCT_Fleet.SystemID from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID}) as VIR_Flagship on VIR_Flagship.ShipID = FCT_NavalAdminCommand.ShipID left join DIM_NavalAdminCommandType on DIM_NavalAdminCommandType.CommandTypeID = FCT_NavalAdminCommand.AdminCommandTypeID left join FCT_Commander on FCT_Commander.CommandID = FCT_NavalAdminCommand.NavalAdminCommandID and FCT_Commander.CommandType = 12 and FCT_Commander.RaceID = FCT_NavalAdminCommand.RaceID left join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${Number(bonusId)} left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where FCT_NavalAdminCommand.GameID = ${GameID} and FCT_NavalAdminCommand.RaceID = ${RaceID}`).then(([items]) => items.map(({ HeadquartersTerms, ...admin }) => ({ ...admin, HeadquartersLevel: headquartersLevel(HeadquartersTerms) })))
 
   const byId = Object.fromEntries(admins.map((admin) => [admin.NavalAdminCommandID, admin]))
 
@@ -76,7 +77,7 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
   })
 
   const captains = Object.values(folded)
-  const ladder = await database.query(`select FCT_Ranks.Priority from FCT_Ranks where FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = 0 and FCT_Ranks.Priority is not null`).then(([items]) => items.map((item) => item.Priority))
+  const ladder = await database.query(`select FCT_Ranks.Priority from FCT_Ranks where FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = 0`).then(([items]) => items.map((item) => item.Priority))
   const required = navalAdminRequiredRanks(byId, Object.fromEntries(captains.map((captain) => [captain.NavalAdminCommandID, captain.RankPriority])), ladder)
 
   // The commands whose eligibility rests on a rank that cannot be evaluated: those whose own commander's rank cannot, those with a ship commander in a directly attached fleet whose rank cannot, and each one above them (a required rank counts the ranks below it). A vacant command is never eligible, so it is not unknown.
@@ -92,19 +93,20 @@ export const loadNavalAdmins = async (database, { GameID, RaceID, bonusId, share
   const unranked = new Set([...reached].filter((id) => byId[id].Assigned))
 
   return Object.fromEntries(admins.map((admin) => {
-    // A command on a population whose headquarters level is not known may reach any system linked to its own, so its range is every one of them and the command is unknown wherever it may reach.
+    // Unknown headquarters or command type can leave all linked systems within reach.
     const levelUnknown = !admin.ShipID && admin.HeadquartersLevel === null
-    const radius = levelUnknown ? Object.keys(graph).length : navalAdminRadius(admin)
+    const radiusUnknown = !admin.ShipID && admin.HeadquartersLevel >= 1 && !Number.isFinite(admin.Radius)
+    const radius = levelUnknown || radiusUnknown ? Object.keys(graph).length : navalAdminRadius(admin)
     const unevaluable = unranked.has(admin.NavalAdminCommandID)
 
     return [admin.NavalAdminCommandID, {
       ...admin,
       Eligible: ladder.length ? admin.RankPriority != null && admin.RankPriority <= required[admin.NavalAdminCommandID] : null,
       Unknown: ladder.length ? null : LADDER_UNKNOWN,
-      BonusUnknown: admin.BonusRow && !(Number.isFinite(admin.BonusValue) && Number.isFinite(admin.Share)) ? BONUS_UNKNOWN : null,
+      BonusUnknown: admin.BonusRow && !Number.isFinite(admin.Share) ? BONUS_UNKNOWN : null,
       Systems: admin.SystemID == null ? new Set() : systemsWithinJumps(graph, admin.SystemID, radius),
       ...(unevaluable ? { Eligible: null, Unknown: RANK_UNEVALUABLE } : {}),
-      ...(levelUnknown && !unevaluable ? { Unknown: LEVEL_UNKNOWN } : {}),
+      ...(!unevaluable && (levelUnknown || radiusUnknown) ? { Unknown: levelUnknown ? LEVEL_UNKNOWN : RADIUS_UNKNOWN } : {}),
     }]
   }))
 }

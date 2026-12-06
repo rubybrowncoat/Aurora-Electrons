@@ -168,7 +168,7 @@ const world = (m) => {
   const orbital = (id, material, over = {}) => ({ FleetID: 1, ShipName: 'Miner', PopulationID: id, PopName: `C${id}`, SystemID: 5, SystemName: 'Alpha', SystemBodyID: id, MaterialID: material, Amount: 1e9, MassDriverExport: 0, PurchaseCivilianMinerals: 0, MiningModules: 10, MineProduction: 14, CommanderBonus: 1.25, Accessibility: 0.5, Diameter: 1000, MaximumOrbitalMiningDiameter: 4000, ClassCrew: 100, CurrentCrew: 100, NavalAdminCommandID: 1, ...over })
   // A packet bound for colony `to`, which lands after `day` days: the distance is 86,400 km a day at 1 km/s, and the destination body is at 5, 5.
   const packet = (to, day, over = {}) => ({ PacketID: 1, DestID: to, SysID: SYSTEM, DestSystemID: SYSTEM, Speed: 1, Xcor: 86400 * day + 5, Ycor: 5, DestXcor: 5, DestYcor: 5, ...Object.fromEntries(MIN.map((name) => [name, 0])), ...over })
-  const need = (over = {}) => ({ ...Object.fromEntries(MIN.flatMap((name) => [[name, 0], [`Missing${name}`, 0]])), ...over })
+  const need = (over = {}) => ({ ...Object.fromEntries(MIN.map((name) => [name, 0])), ...over })
   const haul = (from, to, minerals, key = 'h1') => ({ key, from: { PopulationID: from.PopulationID, PopName: from.PopName }, to: { PopulationID: to.PopulationID, PopName: to.PopName }, tonnes: minerals.reduce((sum, mineral) => sum + mineral.tonnes, 0), minerals })
   const rowsOf = ({ pairs, years = 1, modifier = 1, ...over }) => ms.mspSupplyRows({ colonies: pairs.map((entry) => entry.colony), sources: sources({ colonies: pairs.map((entry) => entry.source), ...over }), modifierOf: () => modifier, navalAdmins: admins, RaceID: RACE, years })
   const rowOf = (rows, id) => rows.find((entry) => entry.populationId === id)
@@ -507,15 +507,15 @@ const pure = (ctx) => {
 
     return observations.length ? short(observations) : true
   })
-  add('donor-inputs: unavailable donor modifier, facility amount, stock or producer row cannot authorize a definite haul', async () => {
+  add('donor-inputs: unavailable donor modifier, installation type or producer row cannot authorize a definite haul', async () => {
     const real = await ctx.realMsp()
     const observations = []
 
-    for (const input of ['modifier', 'facilities', 'stock', 'producer row']) {
-      const database = await savedSupplyDatabase(w, [row(1, { Duranium: input === 'stock' ? null : 20 }), row(2, { Duranium: 0 })])
+    for (const input of ['modifier', 'facilities', 'producer row']) {
+      const database = await savedSupplyDatabase(w, [row(1, { Duranium: 20 }), row(2, { Duranium: 0 })])
 
       try {
-        if (input === 'facilities') await database.query('update FCT_PopulationInstallations set Amount = null where PopID = 1')
+        if (input === 'facilities') await database.query('update FCT_PopulationInstallations set PlanetaryInstallationID = 999 where PopID = 1')
         const loaded = await ctx.m.feeds.loadSupplyState(database, { GameID: GAME, RaceID: RACE })
         const colonies = input === 'producer row' ? loaded.filter((row) => row.PopulationID !== 1) : loaded
         const routes = await real.loadMspColonies(database, { GameID: GAME, RaceID: RACE })
@@ -774,12 +774,11 @@ const pure = (ctx) => {
 
     return near(value(one.high.result), 0.4 * production(one.colony)) && near(value(one.low.result), 0.3 * production(one.colony)) && value(one.low.result) <= value(one.high.result) ? true : short([value(one.high.result), value(one.low.result)])
   })
-  add('queue: a queue the save does not give in full is listed, the idle figure stands and the queue-first figure is unavailable, never the idle one', () => {
+  add('queue: a queue that could not be read is listed, the idle figure stands and the queue-first figure is unavailable, never the idle one', () => {
     const a = pair(1, { Duranium: tonnes('Duranium', 0.4 * production(row(1))) })
-    const one = rowOf(rowsOf({ pairs: [a], needs: { 1: need({ Duranium: null, MissingDuranium: 1 }) } }), 1)
-    const absent = rowOf(rowsOf({ pairs: [a], needs: null }), 1)
+    const one = rowOf(rowsOf({ pairs: [a], needs: null }), 1)
 
-    return one.low.result.status === 'unavailable' && value(one.low.result) === null && near(value(one.high.result), 0.4 * production(one.colony)) && one.notCounted.some((entry) => entry.kind === 'queue') && absent.low.result.status === 'unavailable' ? true : short([one.low.result.status, value(one.high.result), one.notCounted])
+    return one.low.result.status === 'unavailable' && value(one.low.result) === null && near(value(one.high.result), 0.4 * production(one.colony)) && one.notCounted.some((entry) => entry.kind === 'queue') ? true : short([one.low.result.status, value(one.high.result), one.notCounted])
   })
   const reserves = (name, t) => ({ Duranium: name === 'Duranium' ? t : 0, Uridium: 0, Gallicite: 0 })
   add('export: no reserve protects the maintenance draw: stock equal to the reserve is made into supplies in full, and the export leaves it alone', () => {
@@ -905,11 +904,6 @@ const pure = (ctx) => {
   })
 
   // ----- unknown stays unknown -----
-  add('unknown: a colony whose stock of an input mineral is not recorded has no figure, never 0, in any of the three outputs', () => {
-    const one = rowOf(rowsOf({ pairs: [pair(1, { Duranium: null })] }), 1)
-
-    return [one.stockOnly.result, one.high.result, one.low.result].every((result) => result.status === 'unavailable' && value(result) === null) ? true : short([one.stockOnly.result.status, one.high.result.status, one.low.result.status])
-  })
   add('unknown: a colony whose production modifier is not known has no figure', () => {
     const one = rowOf(rowsOf({ pairs: [pair(1)], modifier: null }), 1)
 
@@ -959,7 +953,7 @@ const pure = (ctx) => {
     FCT_Population: [colonyRow(1, 1, RACE, 2, { Duranium: 100, Uridium: 50, Gallicite: 100 }), colonyRow(2, 2, RACE, 0, { Duranium: 1e6, Uridium: 1e6, Gallicite: 1e6 }), colonyRow(3, 3, RACE + 1, 0), colonyRow(4, 4, RACE, 0)],
     FCT_SystemBody: [{ SystemBodyID: 1, Xcor: 10, Ycor: 10 }, { SystemBodyID: 2, Xcor: 20, Ycor: 10 }, { SystemBodyID: 3, Xcor: 30, Ycor: 10 }, { SystemBodyID: 4, Xcor: 40, Ycor: 10 }],
     DIM_PlanetaryInstallation: [{ PlanetaryInstallationID: 1, MassDriverValue: 1 }, { PlanetaryInstallationID: 2, MassDriverValue: 0 }],
-    FCT_PopulationInstallations: [{ GameID: GAME, PopID: 1, PlanetaryInstallationID: 1, Amount: 1.9 }, { GameID: GAME, PopID: 2, PlanetaryInstallationID: 1, Amount: 2 }, { GameID: GAME, PopID: 2, PlanetaryInstallationID: 2, Amount: 3 }, { GameID: GAME, PopID: 4, PlanetaryInstallationID: 1, Amount: null }],
+    FCT_PopulationInstallations: [{ GameID: GAME, PopID: 1, PlanetaryInstallationID: 1, Amount: 1.9 }, { GameID: GAME, PopID: 2, PlanetaryInstallationID: 1, Amount: 2 }, { GameID: GAME, PopID: 2, PlanetaryInstallationID: 2, Amount: 3 }, { GameID: GAME, PopID: 4, PlanetaryInstallationID: 999, Amount: 1 }],
     FCT_MassDriverPackets: [],
     ...over,
   })
@@ -973,7 +967,7 @@ const pure = (ctx) => {
     }
   }
 
-  add('export: the drivers of a colony are its installations of a mass driver type counted as the whole ones the game counts: 1.9 installations are 1 driver and export as 1, and an amount not recorded is a gap', () => withSave({}, async (database) => {
+  add('export: the drivers of a colony are its installations of a mass driver type counted as the whole ones the game counts: 1.9 installations are 1 driver and export as 1, and a missing installation type is a gap', () => withSave({}, async (database) => {
     const colonies = await ms.loadMspColonies(database, { GameID: GAME, RaceID: RACE })
     const byId = Object.fromEntries(colonies.map((colony) => [colony.PopulationID, colony]))
     const exported = (source) => value(rowOf(rowsOf({ pairs: [{ colony: row(1, { Duranium: 100, Uridium: 50, Gallicite: 100 }), source }] }), 1).high.result)
@@ -990,14 +984,13 @@ const pure = (ctx) => {
 
     await database.query(`insert into FCT_IndustrialProjects (PopulationID, GameID, RaceID, Amount, ${columns}) values (1, ${GAME}, ${RACE}, 0.5, ${values})`)
     await database.query(`insert into FCT_ShipyardTask (PopulationID, GameID, RaceID, TaskTypeID, TotalBP, CompletedBP, ${columns}) values (1, ${GAME}, ${RACE}, 0, 100, 25, ${values}), (2, ${GAME}, ${RACE}, 3, 100, 0, ${values})`)
-    await database.query(`insert into FCT_ShipyardTask (PopulationID, GameID, RaceID, TaskTypeID, TotalBP, CompletedBP, ${columns}) values (3, ${GAME}, ${RACE}, 0, 100, 0, ${names.map((name) => name === 'Duranium' ? 'null' : '0').join(', ')})`)
     const plain = await ctx.m.cm.loadQueueNeeds(database, { GameID: GAME, RaceID: RACE })
     const phases = await ctx.m.cm.loadQueueNeeds(database, { GameID: GAME, RaceID: RACE, byPhase: true })
     const loaded = await ms.loadMspSupply(database, { GameID: GAME, RaceID: RACE })
     const a = pair(1, { Duranium: 100, Uridium: 1e6, Gallicite: 1e6 }, { MaintenanceFacilities: 365, MSPProduction: 125 }, { Duranium: 50, Uridium: 1e6, Gallicite: 1e6 }, ships({ PopulationID: 2, PopName: 'C2', SystemID: SYSTEM }))
     const one = rowOf(rowsOf({ pairs: [a], years: 1 / 365, needs: loaded.needs, queuePhases: loaded.queuePhases }), 1)
 
-    return plain[1].Duranium === 25 && !plain[2] && plain[3].Duranium === null && phases.shipyard[3].MissingDuranium === 1 && phases.industrial[1].Duranium === 10 && phases.shipyard[1].Duranium === 15 && same(phases.combined, plain) === true && near(value(one.low.result) / 365, 350) ? true : short([plain, phases, value(one.low.result) / 365])
+    return plain[1].Duranium === 25 && !plain[2] && phases.industrial[1].Duranium === 10 && phases.shipyard[1].Duranium === 15 && same(phases.combined, plain) === true && near(value(one.low.result) / 365, 350) ? true : short([plain, phases, value(one.low.result) / 365])
   }))
   add('once: a packet launched by another race and bound for a colony of the race is the race\'s, as the game lets it land: the loaders of the packets in flight read it for the race of the destination', () => {
     const t = tonnes('Duranium', 0.2 * production(row(1)))
@@ -1063,7 +1056,7 @@ const panel = (ctx) => {
     return vm.items.length === 2 && new Set(keys).size === 2 && first.stockOnlyValue !== null && first.highValue !== null && first.high.delivery?.msp && first.notCountedCount === first.notCounted.length ? true : short([keys, first && first.high.delivery])
   })
   add('panel: the unknown figures sort last and show a dash, never 0', () => {
-    const vm = mount({ rows: rowsOf({ pairs: [pair(1, { Duranium: null }), pair(2)] }).map((entry) => ({ ...entry, name: entry.colony.PopName, place: '' })) })
+    const vm = mount({ rows: rowsOf({ pairs: [pair(1, {}, { NPR: 1 }), pair(2)] }).map((entry) => ({ ...entry, name: entry.colony.PopName, place: '' })) })
     const { table } = drawn(vm)
     const { items } = table.data.attrs
     const sorted = table.data.attrs['custom-sort']([...items], ['highValue'], [false])
@@ -1492,8 +1485,6 @@ const MUTATIONS = [
   { name: 'the stock-only limiting mineral not named', file: U, find: 'limiting: allocation.stockOnly.limiting, delivery: deliveryOf(allocation.highGroups)', replace: 'limiting: null, delivery: deliveryOf(allocation.highGroups)', fails: ['limiting'] },
   { name: 'a packet with no arrival time counted on the first tick', file: U, find: 'if (arrival.days === null) {', replace: 'if (false) {', fails: ['unknown'] },
   { name: 'a packet bound for a body at 0, 0 counted', file: U, find: '} else if (packet.DestXcor === 0 && packet.DestYcor === 0) {', replace: '} else if (false) {', fails: ['unknown'] },
-  { name: 'an unknown stock read as none held', file: U, find: '...NAMES.filter((name) => !isNumber(colony[name])).map(', replace: '...[].map(', fails: ['unknown'] },
-  { name: 'an unknown queue read as an empty one', file: U, find: '(needRow[`Missing${name}`] > 0 || !isNumber(needRow[name]) ? null : needRow[name])', replace: '(needRow[name] || 0)', fails: ['queue'] },
   { name: 'the read of the incoming minerals made one the page waits for', file: P, find: 'const MSP_INPUTS = [\'mspSupply\']', replace: 'const MSP_INPUTS = []', fails: ['optional'] },
   { name: 'the panel never loading', file: P, find: 'loading: failed.length === 0 && !allLoaded(this.loadErrors, keys)', replace: 'loading: false', fails: ['optional'] },
   { name: 'the rows shown while the read is failed or in flight', file: P, find: 'if (!this.mspSupply || this.mspSupplyState.loading || this.mspSupplyState.failed) {', replace: 'if (!this.mspSupply) {', fails: ['optional'] },

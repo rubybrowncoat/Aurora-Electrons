@@ -103,10 +103,6 @@ registerRule({
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value)
 
-const numberOrNull = (value) => (finite(value) ? value : null)
-
-const flagOrNull = (value) => (value === 0 || value === 1 ? value : null)
-
 // A figure the player typed, in millions of people: { value, state }, `state` 'blank' (nothing typed: not known), 'ok' (a number of at least 0) or 'invalid'.
 export const parseAmount = (text) => {
   if (text === null || text === undefined) {
@@ -279,8 +275,8 @@ export const sourceResult = ({ row }) => {
   }
 
   const role = Object.prototype.hasOwnProperty.call(COLONIST_ROLES, row.ColonistDestination) ? COLONIST_ROLES[row.ColonistDestination] : null
-  const imperial = row.PoliticalStatus === null ? null : row.PoliticalStatus === IMPERIAL_STATUS
-  const unrestricted = row.MilitaryRestrictedColony === null ? null : row.MilitaryRestrictedColony === 0
+  const imperial = row.PoliticalStatus === IMPERIAL_STATUS
+  const unrestricted = row.MilitaryRestrictedColony === 0
   const checks = [
     { name: 'the colony\'s colonist marker', ok: role === null ? null : role === 'source', reason: 'the colony is not marked a source of colonists' },
     { name: 'the colony\'s political status', ok: imperial, reason: 'the colony is not an imperial population' },
@@ -297,7 +293,7 @@ export const sourceResult = ({ row }) => {
   return ofRule({ rule, value: { role, eligible: refused.length === 0, reasons: refused.map((check) => check.reason) }, inputs: { present, missing: unknown.map((check) => check.name) } })
 }
 
-// The colony's emigrant pool as stored, and the ceiling it could refill to at the current pressure and after the batch: { stored, pressure, ceiling, ceilingAfter } in millions, a figure the save lacks as null. Unavailable when the pool itself is null or the colony has no row.
+// The colony's emigrant pool as stored, and the ceiling it could refill to at the current pressure and after the batch: { stored, pressure, ceiling, ceilingAfter } in millions.
 export const poolResult = ({ row, population, batch }) => {
   const rule = 'colonistFloor.pool'
 
@@ -305,18 +301,14 @@ export const poolResult = ({ row, population, batch }) => {
     return unavailable({ rule, missing: ['the colony\'s row in the colonist source read'] })
   }
 
-  if (row.AvailableColonists === null) {
-    return unavailable({ rule, missing: ['the colony\'s emigrant pool'], present: row.ColonizationPressure === null ? [] : ['the colony\'s colonization pressure'] })
-  }
-
   const pressure = row.ColonizationPressure
-  const known = pressure !== null && finite(population)
+  const known = finite(population)
   const usable = batch.state === 'ok' && finite(population) && batch.value <= population + EPSILON
 
   return ofRule({
     rule,
     value: { stored: row.AvailableColonists, pressure, ceiling: known ? (pressure / 100) * population : null, ceilingAfter: known && usable ? (pressure / 100) * Math.max(0, population - batch.value) : null },
-    inputs: { present: ['the colony\'s emigrant pool', ...(known ? ['the colony\'s colonization pressure'] : [])], missing: known ? [] : ['the colony\'s colonization pressure'] },
+    inputs: { present: ['the colony\'s emigrant pool', 'the colony\'s colonization pressure'], missing: known ? [] : ['the colony\'s population'] },
   })
 }
 
@@ -373,7 +365,5 @@ export const assessColony = ({ populationId, workers, cost, committed = null, so
 export const loadColonistSources = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(`select FCT_Population.PopulationID, FCT_Population.ColonistDestination, FCT_Population.PoliticalStatus, FCT_Population.MilitaryRestrictedColony, FCT_Population.AvailableColonists, FCT_Population.ColonizationPressure from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopulationID`)
 
-  return {
-    rows: rows.map((row) => ({ PopulationID: row.PopulationID, ColonistDestination: numberOrNull(row.ColonistDestination), PoliticalStatus: numberOrNull(row.PoliticalStatus), MilitaryRestrictedColony: flagOrNull(row.MilitaryRestrictedColony), AvailableColonists: numberOrNull(row.AvailableColonists), ColonizationPressure: numberOrNull(row.ColonizationPressure) })),
-  }
+  return { rows }
 }

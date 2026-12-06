@@ -204,7 +204,7 @@ export const loadDeploymentSources = async (database, { GameID, RaceID }) => {
   return { jumpPoints, lagrangePoints, classes, types, colonies, projects, race, problems }
 }
 
-// The deposits of one mineral a mine could work: those on a body the race has surveyed (`Surveyed` 1; anything else, a null included, is not shown), not exhausted (an amount of 0 or less; a deposit whose amount the save does not say stays, its depletion unknown) and not under a known alien colony. Returns { sites, excluded: { unsurveyed, exhausted, alienHeld } }.
+// The deposits of one mineral a mine could work: those on a body the race has surveyed (`Surveyed` 1; anything else, a null included, is not shown), not exhausted (an amount of 0 or less) and not under a known alien colony. Returns { sites, excluded: { unsurveyed, exhausted, alienHeld } }.
 export const candidatesOf = ({ deposits, materialId }) => {
   const excluded = { unsurveyed: 0, exhausted: 0, alienHeld: 0 }
   const sites = []
@@ -214,7 +214,7 @@ export const candidatesOf = ({ deposits, materialId }) => {
       excluded.unsurveyed += 1
     } else if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {
       excluded.alienHeld += 1
-    } else if (isNumber(deposit.Amount) && deposit.Amount <= 0) {
+    } else if (deposit.Amount <= 0) {
       excluded.exhausted += 1
     } else {
       sites.push(deposit)
@@ -303,12 +303,12 @@ const newExtraction = ({ site, type, count, race }) => {
 
   const equivalents = type.Mining * count
   const manned = type.Workers > 0
-  const row = { ManualMineCount: manned ? equivalents : 0, ManualMineTerms: manned ? JSON.stringify([[count, type.Mining]]) : null, AutomatedMineCount: manned ? 0 : equivalents, AutomatedMineTerms: manned ? null : JSON.stringify([[count, type.Mining]]), CivilianMineCount: 0, MineProduction: race.MineProduction, Accessibility: site.Accessibility, GovernorBonus: 1, SectorBonus: 1, Efficiency: 1, StabilityModifier: 1, PoliticalModifier: 1, RadiationModifier: isNumber(site.RadiationLevel) ? 1 - site.RadiationLevel / 10000 : null }
+  const row = { ManualMineCount: manned ? equivalents : 0, ManualMineTerms: manned ? JSON.stringify([[count, type.Mining]]) : null, AutomatedMineCount: manned ? 0 : equivalents, AutomatedMineTerms: manned ? null : JSON.stringify([[count, type.Mining]]), CivilianMineCount: 0, MineProduction: race.MineProduction, Accessibility: site.Accessibility, GovernorBonus: 1, SectorBonus: 1, Efficiency: 1, StabilityModifier: 1, PoliticalModifier: 1, RadiationModifier: 1 - site.RadiationLevel / 10000 }
 
   return combine({ rule: 'deficitSites.extraction', parts: { rate: surfaceRateResult(row, false) }, compute: ({ rate }) => rate, units: 't/yr' })
 }
 
-const depositResult = (value, column) => (isNumber(value) ? ofRule({ rule: 'deficitSites.deposit', value, inputs: { present: [column] } }) : unavailable({ rule: 'deficitSites.deposit', missing: [column] }))
+const depositResult = (value, column) => ofRule({ rule: 'deficitSites.deposit', value, inputs: { present: [column] } })
 
 // The years until a deposit has given `load` at `rate` (t/yr at its accessibility now): the cumulative output of the shared decline model, exact while the output is flat and found by halving the interval once the accessibility falls. Null for a deposit that gives nothing or holds less than the load.
 const yearsToDig = (site, rate, load) => {
@@ -345,7 +345,7 @@ const firstLoadOf = ({ extraction, load, site }) => {
 
   if (isAvailable(extraction) && !(extraction.value > 0)) {
     return unavailable({ rule, missing: ['an extraction above 0 (nothing is dug at the site)'], units: 'days' })
-  } else if (isAvailable(load) && isNumber(site.Amount) && site.Amount < load.value) {
+  } else if (isAvailable(load) && site.Amount < load.value) {
     return unavailable({ rule, missing: [`a deposit that holds a full load (${site.Amount} t left, ${load.value} t a trip)`], units: 'days' })
   }
 
@@ -417,7 +417,7 @@ export const rankSites = ({ candidates, mined = new Map(), destination = null, b
     const forecast = depositForecastResult(site, extraction)
     const idle = isAvailable(forecast) && forecast.value.idle
     const depletion = idle ? unavailable({ rule: 'deficitSites.depletion', missing: ['a deposit the mines work (nothing is dug at the site, so it is not emptied)'], units: 'days' }) : combine({ rule: 'deficitSites.depletion', parts: { forecast, deployment }, compute: (values) => values.deployment + values.forecast.yearsToDepletion * DAYS_PER_YEAR, units: 'days' })
-    const exhausts = state === 'delivering' ? false : isAvailable(load) && isNumber(site.Amount) ? site.Amount < load.value : null
+    const exhausts = state === 'delivering' ? false : isAvailable(load) ? site.Amount < load.value : null
     const notes = []
 
     if (state === 'new' && site.OwnColonies === 0) {

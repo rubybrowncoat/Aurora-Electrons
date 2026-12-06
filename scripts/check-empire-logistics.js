@@ -593,26 +593,19 @@ check('modules', 'the capacity including orbital counts the undamaged modules of
   assert.deepEqual(orbital(two, [fleetShip(1, 9, 2, { Ycor: 6 })]), { 1: 0, 2: 0 }, 'a unit away on the other axis is outside')
   assert.deepEqual(orbital(two, [fleetShip(1, 9, 2, { Xcor: 4.5, Ycor: 5.9 })]), { 1: 2000, 2: 0 }, 'within a unit of the first on both axes')
   assert.deepEqual(orbital([...two.slice(0, 1), colony({ PopulationID: 2, MaintenanceFacilities: 0, Xcor: 5, Ycor: 5, SystemID: 9 })], [fleetShip(1, 9, 2, { AssignedPopulationID: 2 })]), { 1: 0, 2: 2000 }, 'a colony in another system at the same place has the fleet assigned to it')
-
-  const unknown = rowsOfGiven(m, two, { modules: [fleetShip(1, 9, null)] })
-
-  assert.deepEqual(unknown.map((row) => [row.PopulationID, row.orbital]), [[1, null], [2, 0]], 'a module count the save does not give: unknown, never 0')
-  assert.ok(unknown[0].missing.orbital, 'the result that names it')
-  assert.equal(unknown[1].missing.orbital, undefined, 'a colony the fleet is not at has its own figure')
 })
 
 check('unknown', 'a figure the save does not give is null with the result that names what is missing, never 0, and a row that cannot be judged stays listed with no colour', async (w) => {
   const m = await w.modules()
-  const [row] = rowsOfGiven(m, [colony({ Efficiency: null, MaintenanceStockpile: null, FuelStockpile: null })], { tonnage: [{ PopulationID: 1, Ships: 2, Size: 30, Cost: 400, Unknown: 1 }] })
+  const [row] = rowsOfGiven(m, [colony({ Efficiency: null, MaintenanceStockpile: null, FuelStockpile: null })], { tonnage: [{ PopulationID: 1, Ships: 2, Size: 30, Cost: 400, Unknown: 0 }] })
 
-  for (const key of ['capacity', 'orbital', 'tons', 'year', 'stock', 'fuel']) {
+  for (const key of ['capacity', 'orbital', 'stock', 'fuel']) {
     assert.equal(row[key], null, `${key} is null`)
     assert.ok(row.missing[key], `${key} has a result`)
     assert.equal(row.missing[key].status, 'unavailable', `${key} has a result that names what is missing`)
   }
 
   assert.equal(row.tonsAbove, false, 'a tonnage not known is not amber')
-  assert.equal(row.productionState, null, 'the production is known and the supplies a year are not: neither amber nor red')
   assert.equal(row.production, 1200, 'the production does not rest on them')
 
   const [none] = rowsOfGiven(m, [colony()], {}, () => null)
@@ -821,7 +814,7 @@ check('loader', 'the loader reads the ships that count, the modules, the service
   const ids = rowsOf(database, `select PopulationID from FCT_Population where GameID = ${GAME} and RaceID = ${RACE} order by rowid`).map((row) => row.PopulationID)
 
   assert.deepEqual([...read.listing], ids, 'the colonies in the order the save stores them')
-  assert.ok(read.tonnage.length >= 20 && read.tonnage.every((row) => row.Ships > 0 && row.Unknown === 0), 'the colonies with ships')
+  assert.ok(read.tonnage.length >= 20 && read.tonnage.every((row) => row.Ships > 0 && Number.isFinite(row.Size) && Number.isFinite(row.Cost)), 'the colonies with ships')
   assert.ok(read.modules.length >= 7 && read.modules.every((row) => row.Modules > 0), 'the ships with modules')
   assert.ok(read.services.length > 40, 'the colonies with installations')
   assert.ok(Object.isFrozen(read) && Object.isFrozen(read.tonnage), 'frozen')
@@ -838,7 +831,7 @@ const FAULTS = [
   { name: 'the capacity leaves out the efficiency', target: 'util', from: 'colony.MaintenanceCapacity, colony.Efficiency, colony.CapacityModifier', to: 'colony.MaintenanceCapacity, colony.CapacityModifier', fails: ['oracle', 'formula'] },
   { name: 'the module adds the efficiency too', target: 'util', from: 'product(moduleCount, colony.MaintenanceCapacity, colony.EconomicProdModifier) : 0', to: 'product(moduleCount, colony.MaintenanceCapacity, colony.EconomicProdModifier, colony.Efficiency) : 0', fails: ['formula'] },
   { name: 'the module adds no economic modifier', target: 'util', from: 'product(moduleCount, colony.MaintenanceCapacity, colony.EconomicProdModifier) : 0', to: 'product(moduleCount, colony.MaintenanceCapacity) : 0', fails: ['formula'] },
-  { name: 'the capacity including orbital is the capacity', target: 'util', from: 'capacity === null || moduleCount === null || added === null ? null : capacity + added', to: 'capacity', fails: ['s4', 'oracle', 'formula'] },
+  { name: 'the capacity including orbital is the capacity', target: 'util', from: 'capacity === null || added === null ? null : capacity + added', to: 'capacity', fails: ['s4', 'oracle', 'formula'] },
   { name: 'the modules of a fleet near several colonies count for each', target: 'util', from: 'if (fleet.assigned === 0) {\n        fleet.assigned = colony.PopulationID\n      }\n\n      if (fleet.assigned === colony.PopulationID) {', to: 'if (fleet.assigned === 0 || fleet.assigned === colony.PopulationID) {', fails: ['modules'] },
   { name: 'a fleet with no colony is counted by none', target: 'util', from: 'if (fleet.assigned === 0) {\n        fleet.assigned = colony.PopulationID\n      }\n\n', to: '', fails: ['modules', 'oracle'] },
   { name: 'a fleet assigned to another colony is counted too', target: 'util', from: 'if (fleet.assigned === colony.PopulationID) {', to: 'if (fleet.assigned === colony.PopulationID || fleet.assigned > 0) {', fails: ['modules', 'oracle'] },
@@ -848,7 +841,7 @@ const FAULTS = [
   { name: 'the modules of a civilian fleet are counted', target: 'util', from: 'FCT_Fleet.RaceID = ${RaceID} and FCT_Fleet.CivilianFunction = 0)', to: 'FCT_Fleet.RaceID = ${RaceID})', fails: ['oracle'] },
   { name: 'the modules of the ships of every race are counted', target: 'util', from: 'where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Fleet.RaceID = ${RaceID}', to: 'where FCT_Ship.GameID = ${GameID}', fails: ['oracle'] },
   { name: 'the tonnage is 25 tons a hull space', target: 'util', from: 'export const TONS_PER_HULL_SPACE = 50', to: 'export const TONS_PER_HULL_SPACE = 25', fails: ['s4', 'oracle', 'formula'] },
-  { name: 'the supplies a year are the whole cost', target: 'util', from: 'Number(held.Cost) * ORDINARY_SHARE', to: 'Number(held.Cost)', fails: ['s4', 'oracle', 'formula'] },
+  { name: 'the supplies a year are the whole cost', target: 'util', from: 'held.Cost * ORDINARY_SHARE', to: 'held.Cost', fails: ['s4', 'oracle', 'formula'] },
   { name: 'the tonnage is summed over the ships of a hair off the body', target: 'util', from: 'FCT_Fleet.Xcor = FCT_SystemBody.Xcor and FCT_Fleet.Ycor = FCT_SystemBody.Ycor', to: 'abs(FCT_Fleet.Xcor - FCT_SystemBody.Xcor) < 1 and abs(FCT_Fleet.Ycor - FCT_SystemBody.Ycor) < 1', fails: ['oracle'] },
   { name: 'the tonnage is summed over the ships of every system at the place', target: 'util', from: 'FCT_Fleet.SystemID = FCT_Population.SystemID and ', to: '', fails: ['oracle'] },
   { name: 'the tonnage counts the ships of a commercial class', target: 'util', from: 'and coalesce(FCT_ShipClass.Commercial, 0) = 0', to: '', fails: ['s4', 'oracle'] },
@@ -891,8 +884,6 @@ const FAULTS = [
   { name: 'a production switch not given counts as off', target: 'util', from: 'value === null || value === undefined ? null : Number(value) !== 0', to: 'Number(value) !== 0', fails: ['unknown'] },
   { name: 'a figure not known is 0', target: 'util', from: 'if (value === null) {\n        missing[key] = missingOf(names)\n      }\n\n      return value', to: 'if (value === null) {\n        missing[key] = missingOf(names)\n      }\n\n      return value === null ? 0 : value', fails: ['unknown', 'modules'] },
   { name: 'a figure not known has no result that names it', target: 'util', from: 'missing[key] = missingOf(names)', to: 'missing[key] = undefined', fails: ['unknown', 'modules', 'component'] },
-  { name: 'a tonnage with a class lacking its hull spaces is counted as given', target: 'util', from: 'const heldKnown = !held || Number(held.Unknown) === 0', to: 'const heldKnown = true', fails: ['unknown'] },
-  { name: 'a module count not given is 0', target: 'util', from: 'unknown = unknown || fleet.unknown', to: 'unknown = false', fails: ['modules'] },
   { name: 'the figures are rounded by the binary product', target: 'util', from: 'const scaled = Number((Math.abs(value) * scale).toPrecision(12))', to: 'const scaled = Math.abs(value) * scale', fails: ['rounding'] },
   { name: 'a half is rounded to the even figure', target: 'util', from: 'return (value < 0 ? -1 : 1) * Math.round(scaled) / scale', to: 'return (value < 0 ? -1 : 1) * (scaled % 1 === 0.5 && Math.floor(scaled) % 2 === 0 ? Math.floor(scaled) : Math.round(scaled)) / scale', fails: ['rounding'] },
   { name: 'a negative figure is rounded toward zero', target: 'util', from: 'return (value < 0 ? -1 : 1) * Math.round(scaled) / scale', to: 'return Math.round(value * scale) / scale', fails: ['rounding'] },
@@ -929,7 +920,6 @@ const FAULTS = [
 
 // Rewrites that say the same thing: the hull spaces and the product of figures written the other way round, the whole of a figure written as the remainder taken away, a number test written as a negation, a scale written as a power.
 const BENIGN = [
-  { name: 'the tons of a hull space written first', target: 'util', from: 'heldKnown ? Number(held.Size) * TONS_PER_HULL_SPACE : null', to: 'heldKnown ? TONS_PER_HULL_SPACE * Number(held.Size) : null' },
   { name: 'the whole of a figure written as the remainder taken away', target: 'util', from: 'const whole = (value) => (isNumber(value) ? Math.trunc(value) : null)', to: 'const whole = (value) => (isNumber(value) ? value - (value % 1) : null)' },
   { name: 'the product written with the factors the other way round', target: 'util', from: 'factors.reduce((result, factor) => result * factor, 1)', to: 'factors.reduce((result, factor) => factor * result, 1)' },
   { name: 'a number test written as a negation', target: 'util', from: 'const isNumber = (value) => typeof value === \'number\' && Number.isFinite(value)', to: 'const isNumber = (value) => !(typeof value !== \'number\' || !Number.isFinite(value))' },

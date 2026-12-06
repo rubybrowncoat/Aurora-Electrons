@@ -416,8 +416,6 @@ const basisOf = (row) => {
   return speed ? { status: isAvailable(speed) ? speed.status : STATUS.CONFIRMED, assumptions: speed.assumptions } : { status: STATUS.CONFIRMED, assumptions: [] }
 }
 
-const commercialOf = (figures) => (figures && typeof figures.commercial === 'boolean' ? figures.commercial : null)
-
 // The alternative a row of the propulsion planner is: its figures and the reason for each it lacks. `row` is the page's row (`{ key, name, pinned, totalHS, propulsionHS, power, fuelPerEph, litres, type, provenance }`); `classFigures` is what `loadClassFigures` read for the saved class of a pinned row, or null when it could not be read, and is ignored for a designed set.
 export const propulsionAlternative = (row, classFigures = null) => {
   const basis = basisOf(row)
@@ -429,14 +427,12 @@ export const propulsionAlternative = (row, classFigures = null) => {
   const payload = pinned ? ofRule({ rule: 'brief.classPayloadSpace', value: space, units: 'HS', inputs: { present: ['class size', 'engine sizes', 'tank sizes'] }, assumptions: basis.assumptions }) : envelope({ value: space, status: stateOf(STATUS.ASSUMED), rule: 'brief.setPayloadSpace', units: 'HS', inputs: { present: ['hull', 'engines', 'fuel tanks'] }, assumptions: basis.assumptions })
   const rangeBn = row.provenance ? row.provenance.rangeBn : null
   const endurance = row.provenance ? row.provenance.enduranceDays : null
-  const stored = (name, rule, units, figure, words = name) => {
+  const stored = (name, rule, units, figure) => {
     if (!classFigures) {
       return unavailable({ rule, units, missing: [CLASS_NOT_READ] })
     }
 
-    const value = figure(classFigures)
-
-    return value === null ? unavailable({ rule, units, missing: [`The save stores no ${words} for this class`] }) : ofRule({ rule, value, units, inputs: { present: [name] } })
+    return ofRule({ rule, value: figure(classFigures), units, inputs: { present: [name] } })
   }
   const figures = {
     sizeHS: size,
@@ -457,15 +453,13 @@ export const propulsionAlternative = (row, classFigures = null) => {
     },
     payloadHS: payload,
     costBP: row.provenance ? row.provenance.cost : unknownFigure('The cost is not known', 'BP'),
-    cargoTons: pinned ? stored('CargoCapacity', 'brief.classCargo', 'tons', (known) => (known.cargoCapacity === null ? null : cargoTonsOfCapacity(known.cargoCapacity)), 'cargo capacity') : unknownFigure(SET_WITHOUT.cargoTons, 'tons'),
-    hangarHS: pinned ? stored('ParasiteCapacity', 'brief.classHangar', 'HS', (known) => (known.hangarCapacity === null ? null : hangarHSOfCapacity(known.hangarCapacity)), 'hangar capacity') : unknownFigure(SET_WITHOUT.hangarHS, 'HS'),
-    deploymentMonths: pinned ? stored('PlannedDeployment', 'brief.classDeployment', 'months', (known) => known.plannedDeployment, 'planned deployment') : unknownFigure(SET_WITHOUT.deploymentMonths, 'months'),
+    cargoTons: pinned ? stored('CargoCapacity', 'brief.classCargo', 'tons', (known) => cargoTonsOfCapacity(known.cargoCapacity)) : unknownFigure(SET_WITHOUT.cargoTons, 'tons'),
+    hangarHS: pinned ? stored('ParasiteCapacity', 'brief.classHangar', 'HS', (known) => hangarHSOfCapacity(known.hangarCapacity)) : unknownFigure(SET_WITHOUT.hangarHS, 'HS'),
+    deploymentMonths: pinned ? stored('PlannedDeployment', 'brief.classDeployment', 'months', (known) => known.plannedDeployment) : unknownFigure(SET_WITHOUT.deploymentMonths, 'months'),
   }
 
   if (pinned) {
-    const commercial = commercialOf(classFigures)
-
-    figures.classification = commercial === null ? unavailable({ rule: 'brief.classClassification', missing: [classFigures ? 'The save stores no classification for this class' : CLASS_NOT_READ] }) : ofRule({ rule: 'brief.classClassification', value: commercial ? 'commercial' : 'military', inputs: { present: ['Commercial'] } })
+    figures.classification = classFigures ? ofRule({ rule: 'brief.classClassification', value: classFigures.commercial ? 'commercial' : 'military', inputs: { present: ['Commercial'] } }) : unavailable({ rule: 'brief.classClassification', missing: [CLASS_NOT_READ] })
   } else if (row.type === 'Military') {
     figures.classification = ofRule({ rule: 'brief.engineClassification', value: 'military', inputs: { present: ['engine kind'] } })
   } else {
@@ -637,17 +631,15 @@ export const describeCounts = (counts, total) => {
 
 // ---- The saved class's own figures ---------------------------------------------------------------------------------
 
-const numberOrNull = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value))
-
-// The race's classes' cargo and hangar capacity, planned deployment and classification as the save stores them, by class id: `{ cargoCapacity, hangarCapacity, plannedDeployment, commercial }`. A figure the save stores as nothing is null: unknown, never 0. A save without one of the columns fails the read, which the page reports as an input it could not read (utilities/capabilities.js), and the classes' figures stay unknown.
+// Cargo and hangar capacity, planned deployment and classification by class id.
 export const loadClassFigures = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query('select FCT_ShipClass.ShipClassID, FCT_ShipClass.CargoCapacity, FCT_ShipClass.ParasiteCapacity, FCT_ShipClass.PlannedDeployment, FCT_ShipClass.Commercial from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID', { replacements: { GameID, RaceID } })
 
   return Object.freeze(Object.fromEntries(rows.map((row) => [row.ShipClassID, Object.freeze({
-    cargoCapacity: numberOrNull(row.CargoCapacity),
-    hangarCapacity: numberOrNull(row.ParasiteCapacity),
-    plannedDeployment: numberOrNull(row.PlannedDeployment),
-    commercial: row.Commercial === null || row.Commercial === undefined ? null : Boolean(Number(row.Commercial)),
+    cargoCapacity: row.CargoCapacity,
+    hangarCapacity: row.ParasiteCapacity,
+    plannedDeployment: row.PlannedDeployment,
+    commercial: Boolean(row.Commercial),
   })])))
 }
 

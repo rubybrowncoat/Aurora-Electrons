@@ -583,7 +583,7 @@ const FAULTS = [
   { name: 'the Pod size column is back', target: 'designed', from: '  34: [...passiveSensorColumns, ...sizeCostCrewHTK],', to: "  49: [plain('Pod size', 'ComponentValue'), ...reloadColumns, ...sizeCostCrewHTK],\n  34: [...passiveSensorColumns, ...sizeCostCrewHTK],", fails: ['pods'] },
   { name: 'the pod reload is back', target: 'designed', from: 'if (categoryId === 51 || categoryId === 3) {', to: 'if (categoryId === 51 || categoryId === 49 || categoryId === 3) {', fails: ['pods'] },
   { name: 'the danger rating names the pod bay', target: 'safeRoutes', from: 'export const loadAvoidSystems', to: "const POD_BAY = 'FighterPodBay'\nexport const loadAvoidSystems", fails: ['pods'] },
-  { name: 'the class usage drops the stored count', target: 'designed', from: '{ stored: isKnownNumber(row.OrdnanceModules) ? row.OrdnanceModules : null,', to: '{ stored: null,', fails: ['class-detail'] },
+  { name: 'the class usage drops the stored count', target: 'designed', from: '{ stored: row.OrdnanceModules,', to: '{ stored: null,', fails: ['class-detail'] },
   { name: 'the class usage counts every component as a module', target: 'designed', from: '(row.ComponentTypeID === ORDNANCE_FACTORY_MODULE ? row.NumComponent : 0)', to: 'row.NumComponent', fails: ['class-detail'] },
   { name: 'the page shows the figures for every design', target: 'designedPage', from: 'return item.ComponentTypeID === ORDNANCE_FACTORY_MODULE', to: 'return true', fails: ['class-detail'] },
   { name: 'the page reads the class count of another column', target: 'designedPage', from: 'FCT_ShipClass.OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID', to: 'FCT_ShipClass.MiningModules as OrdnanceModules, FCT_ShipDesignComponents.ComponentTypeID', fails: ['class-detail'] },

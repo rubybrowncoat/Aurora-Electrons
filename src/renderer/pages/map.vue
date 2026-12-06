@@ -363,7 +363,7 @@ import { bordersBox, drawBorders, groupBorders, placeLabels, showsLabels, TINT }
 import { drawGrid, drawLegend, exportComposition, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
 import { allBandCounts, bandBasisNote, bestBandIndex, bodiesByCost, COLONY_COST_BANDS, constructBonus, CONTACT_ORDER, dangerFlag, legendCounts, loadHabitability, loadMapFeatures, NO_FEATURES, protectionText, ruinState } from '../utilities/map-features'
 import { loadGroundFormations, roleTotals } from '../utilities/ground-formations'
-import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAtStart, discoveredDate, discoveryAsOf, discoveryRange, discoveryShade, discoveryUnknown, discoveryYearText, farthestOf, galacticDistance, galacticPosition, jumpsFromOrigin, jumpsTo, kmFromOrigin, linkDistance, markerSize, populationText, straightShare, surveyPercent, surveyShare, travelLength, weakestResult } from '../utilities/map-figures'
+import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAtStart, discoveredDate, discoveryAsOf, discoveryRange, discoveryShade, discoveryYearText, farthestOf, galacticDistance, galacticPosition, jumpsFromOrigin, jumpsTo, kmFromOrigin, linkDistance, markerSize, populationText, straightShare, surveyPercent, surveyShare, travelLength, weakestResult } from '../utilities/map-figures'
 import { gridDotColor, hierarchyView, HIERARCHY_LEVELS, labelInk, labelMinPx, linkStyle } from '../utilities/map-hierarchy'
 import { createMinimap, wheelZoom } from '../utilities/map-minimap'
 import { placeUnplaced } from '../utilities/map-placement'
@@ -898,8 +898,7 @@ export default {
         Ycor: system.Ycor,
         SectorID: system.SectorID || null,
         ControlRaceID: system.ControlRaceID || null,
-        // The game time the race found it, null where the save has none: unknown, not the game's start.
-        DiscoveredTime: Number.isFinite(system.DiscoveredTime) ? system.DiscoveredTime : null,
+        DiscoveredTime: system.DiscoveredTime,
         galactic: galacticPosition(system),
         bodies: system.Bodies || 0,
         surveyedBodies: system.SurveyedBodies || 0,
@@ -911,8 +910,7 @@ export default {
         // Millions of people, null where a colony there has no stored population.
         population: colonyPopulation(system),
         capital: Boolean(system.Capital),
-        // Null where the save has no danger rating: unknown, not no danger.
-        danger: Number.isFinite(system.DangerRating) ? system.DangerRating : null,
+        danger: system.DangerRating,
         stars: system.Stars || 0,
         starGroup: starGroup(system.SpectralClass, system.SizeText),
         star: starText(system),
@@ -978,7 +976,7 @@ export default {
           ...link,
           gate: link.gateSource && link.gateTarget ? 'both' : link.gateSource ? 'source' : link.gateTarget ? 'target' : 'none',
           distance,
-          // From star to star through the jump point, in billions of km, as the free layouts want it; null where a jump point has no stored position.
+          // From star to star through the jump point, in billions of km, as the free layouts want it.
           travel: travelLength(distance),
           galactic: valueOrNull(galactic),
         }
@@ -1035,7 +1033,7 @@ export default {
       return farthestOf(this.originHops)
     },
 
-    // Kilometres from the origin's star to each system's on the shortest explored route, as the game's galactic map measures distance: { km, left }, `left` the explored jump points with no stored position, which no route uses.
+    // Distance from the origin and the number of charted jump points without usable coordinates.
     originDistances() {
       return kmFromOrigin(this.jumpPoints, this.systemRows, this.originId)
     },
@@ -1260,7 +1258,6 @@ export default {
         'ruins-identified': { path: PILLAR_PATH, color: colors.ruins, label: 'Ruins, their builders identified' },
         'ruins-found': { path: PILLAR_PATH, color: colors.ruins, hollow: true, label: 'Ruins, builders unknown' },
         'ruins-used': { path: PILLAR_PATH, color: colors.ring, hollow: true, label: 'Ruins with nothing left to recover' },
-        'ruins-unknown': { path: PILLAR_PATH, color: colors.ring, label: 'Ruins, installations left not stored' },
         'constructs-active': { path: PYRAMID_PATH, color: colors.construct, label: 'Active ancient construct' },
         'constructs-dormant': { path: PYRAMID_PATH, color: colors.construct, hollow: true, label: 'Dormant ancient construct' },
         rifts: { path: HURRICANE_PATH, color: colors.rift, label: 'Aether rift' },
@@ -1351,7 +1348,7 @@ export default {
       return discoveryAsOf(this.systemRows, this.discoveryRange, this.StartYear, this.discoveryYear)
     },
 
-    // The Discovery era's As of slider, from the game's start to the year the last system was found: the year chosen and the game time its end comes at, which the systems found from then on fade behind. Systems with no stored discovery time count in neither the known nor the total, and the text says how many there are.
+    // The Discovery era's As of slider, from the game's start to the year the last system was found: the year chosen and the game time its end comes at, which the systems found from then on fade behind.
     discoveryAsOf() {
       const era = this.discoveryEra
 
@@ -1359,9 +1356,8 @@ export default {
         return null
       }
 
-      const { min, max, year, cutoff, known, dated, undated } = era.value
-      const unknown = undated ? `, ${this.count(undated)} with no date stored` : ''
-      const text = (shown, systems) => `As of ${discoveryYearText(this.StartYear, shown)}: ${this.count(systems)} of ${this.count(dated)} systems known${unknown}`
+      const { min, max, year, cutoff, known, dated } = era.value
+      const text = (shown, systems) => `As of ${discoveryYearText(this.StartYear, shown)}: ${this.count(systems)} of ${this.count(dated)} systems known`
 
       return { min, max, year, cutoff, text: text(year, known), widest: text(max, dated) }
     },
@@ -1411,11 +1407,8 @@ export default {
           const systems = this.systemRows.filter((row) => this.markText(mark.value, row)).length
           const sample = { danger: '40 / 25', discovered: 'Date' }[mark.value]
           const label = { danger: 'Danger / protection, ⚠ where it falls short', discovered: 'Date found after the game began' }[mark.value]
-          // Systems whose line can't be fully known: a danger line whose protection is not stored (shown with a dash, and among the systems with a line), and systems with no danger rating or no discovery time stored, which have no line.
-          const unknown = mark.value === 'danger' ? [[this.systemRows.filter((row) => row.danger > 0 && !isAvailable(this.dangerOf(row))).length, 'with the protection there unknown'], [this.systemRows.filter((row) => row.danger === null).length, 'with no danger rating stored']] : [[this.systemRows.filter((row) => discoveryUnknown(row.DiscoveredTime)).length, 'with no date stored']]
-          const unknownText = unknown.filter(([systems]) => systems).map(([systems, text]) => `, ${systems} ${text}`).join('')
 
-          items.push(systems || unknownText ? { kind: 'sample', sample, label: `${label} (${systems}${unknownText})`, rule } : { kind: 'note', label: `${mark.text}: none known` })
+          items.push(systems ? { kind: 'sample', sample, label: `${label} (${systems})`, rule } : { kind: 'note', label: `${mark.text}: none known` })
         }
       })
 
@@ -1670,14 +1663,13 @@ export default {
         system.star && { label: system.stars > 1 ? 'Stars' : 'Star', value: system.star },
         // Each band counts the bodies not already in a lower one. Unknown while the costs are not worked out, which the map does only while it shows them.
         (isAvailable(costs) || this.needsHabitability) && { label: 'Bodies by colony cost', value: isAvailable(costs) ? costs.value || `None under ${COLONY_COST_BANDS[COLONY_COST_BANDS.length - 1]}` : '—', result: costs },
-        ruins.length && { label: 'Ruins', value: ruins.map(({ ruin, state }) => `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}, ${!isAvailable(state) ? 'installations left not stored' : !ruin.known ? 'installations left unknown until the builders are identified' : ruin.factories > 0 ? `${this.count(ruin.factories)} installations left` : 'nothing left'}`).join('; '), result: weakestResult(ruins.map((entry) => entry.state)) },
+        ruins.length && { label: 'Ruins', value: ruins.map(({ ruin }) => `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}, ${!ruin.known ? 'installations left unknown until the builders are identified' : ruin.factories > 0 ? `${this.count(ruin.factories)} installations left` : 'nothing left'}`).join('; '), result: weakestResult(ruins.map((entry) => entry.state)) },
         // As the game shows them, a dormant construct keeps its field and bonus hidden.
-        constructs.length && { label: 'Ancient constructs', value: constructs.map(({ construct, bonus }) => `${construct.body}: ${!bonus ? 'dormant' : isAvailable(bonus) ? `${construct.field} research +${bonus.value}%` : `${construct.field} research, bonus not stored`}`).join('; '), result: bonuses.length ? weakestResult(bonuses) : null },
+        constructs.length && { label: 'Ancient constructs', value: constructs.map(({ construct, bonus }) => `${construct.body}: ${!bonus ? 'dormant' : `${construct.field} research +${bonus.value}%`}`).join('; '), result: bonuses.length ? weakestResult(bonuses) : null },
         features.ownWrecks && { label: 'Own wrecks', value: this.count(features.ownWrecks) },
         features.wrecks - (features.ownWrecks || 0) > 0 && { label: 'Foreign wrecks', value: this.count(features.wrecks - (features.ownWrecks || 0)) },
         features.rifts && { label: 'Aether rifts', value: this.count(features.rifts) },
-        // A system with no danger rating stored shows a dash; one whose ships' protection is not stored shows the rating and a dash for the protection, with no ⚠.
-        danger && { label: 'Danger', value: system.danger === null ? '—' : `${this.count(system.danger)}, protection ${protectionText(features.protection, this.separator)}${danger.value ? ' ⚠' : ''}`, result: danger },
+        danger && { label: 'Danger', value: `${this.count(system.danger)}, protection ${protectionText(features.protection, this.separator)}${danger.value ? ' ⚠' : ''}`, result: danger },
         features.ships && { label: 'Ships', value: `${this.count(features.ships)}${features.military ? `, ${this.count(features.military)} of them military` : ''}` },
         features.shipyards && { label: 'Shipyards', value: this.count(features.shipyards) },
         features.waypoints && { label: 'Waypoints', value: this.count(features.waypoints) },
@@ -1757,7 +1749,6 @@ export default {
 
           return isAvailable(date) ? date.value.slice(0, 4) : 'year unknown'
         }
-        const undated = systemsWhere((row) => discoveryUnknown(row.DiscoveredTime))
 
         items.push({ kind: 'ring', color: colors.ink, label: 'Capital' }, { kind: 'dot', color: this.discoveryColor(0), label: `Known from the start (${systemsWhere((row) => discoveredAtStart(row.DiscoveredTime))})` })
 
@@ -1767,10 +1758,6 @@ export default {
           if (this.discoveryAsOf && this.discoveryAsOf.max > this.discoveryAsOf.min) {
             items.push({ kind: 'slider', label: '' })
           }
-        }
-
-        if (undated) {
-          items.push(unknown(`Date found not stored (${undated})`))
         }
 
         if (!isAvailable(this.gameStart)) {
@@ -1787,7 +1774,7 @@ export default {
           items.push(
             ...COLONY_COST_BANDS.map((limit, band) => ({ kind: 'dot', color: colors.bands[band], label: `${band ? 'Best' : 'A habitable world,'} colony cost under ${limit} (${counts.value.bands[band]})`, rule: band ? '' : 'map.bestBand' })),
             { kind: 'dot', color: colors.none, label: `None under ${last} (${counts.value.none})` },
-            ...(counts.value.unknown ? [unknown(`Colony costs unknown, a body's stored value is missing (${counts.value.unknown})`, { result: counts })] : []),
+            ...(counts.value.unknown ? [unknown(`Colony costs unknown, an atmospheric gas is not identified (${counts.value.unknown})`, { result: counts })] : []),
             { kind: 'note', label: `The ${this.currentHabitability.species}'s colony costs now, before colonisation tech, as the game counts habitable worlds`, result: counts },
             { kind: 'note', label: bandBasisNote(this.currentHabitability.options), result: counts }
           )
@@ -1810,7 +1797,6 @@ export default {
         const farthest = travel ? this.farthestKm : this.farthestHop
         const far = farthest === null ? 'no other system reached' : travel ? `${this.count(farthest / 1e9, 1)} billion km` : `${farthest} ${farthest === 1 ? 'jump' : 'jumps'}`
         const distances = travel ? this.originKm : this.originHops
-        const { left } = this.originDistances
 
         items.push(
           { kind: 'ring', color: colors.ink, label: origin ? `From ${origin.Name}${origin.id === this.capitalId ? ', the capital' : ''}` : 'From the capital' },
@@ -1820,8 +1806,10 @@ export default {
           { kind: 'note', label: this.panelSystem ? 'Clear the selection to measure from the capital' : 'Select a system to measure from it' }
         )
 
-        if (travel && left) {
-          items.push({ kind: 'note', label: `${left} charted jump ${left === 1 ? 'point has' : 'points have'} no stored position; routes leave ${left === 1 ? 'it' : 'them'} out` })
+        if (travel && this.originDistances.left) {
+          const { left } = this.originDistances
+
+          items.push({ kind: 'note', label: `${left} charted jump ${left === 1 ? 'point has' : 'points have'} no usable position; routes leave ${left === 1 ? 'it' : 'them'} out` })
         }
       }
 
@@ -1890,7 +1878,7 @@ export default {
     linkLengthGaps() {
       const key = { travel: 'travel', galactic: 'galactic' }[this.linkLength]
       const missing = key ? this.links.list.filter((link) => link[key] === null).length : 0
-      const why = key === 'travel' ? 'a jump point with no stored position' : 'a star with no stored place in the galaxy'
+      const why = key === 'travel' ? 'a jump point with no usable position' : 'a star with no stored place in the galaxy'
 
       return missing ? `${missing} ${missing === 1 ? 'link has' : 'links have'} ${why}, so its length is unknown and the layout gives it ${LINK_LENGTHS.find((option) => option.value === 'standard').length} units.` : ''
     },
@@ -2453,10 +2441,9 @@ export default {
 
         marker = {
           ...marker,
-          fill: shade === null ? colors.surface : blend(colors.discovery, colors.surface, shade),
+          fill: blend(colors.discovery, colors.surface, shade),
           border: row.capital ? colors.ink : colors.ring,
           borderWidth: row.capital ? 4 : 2,
-          ...(shade === null ? unknown : {}),
         }
       } else if (this.layer === 'habitability') {
         const band = isAvailable(this.habitabilityCounts) ? bestBandIndex(this.currentHabitability, row.id) : null
@@ -2524,10 +2511,9 @@ export default {
       const names = []
 
       if (marks.has('ruins') && features.ruins.length) {
-        const states = new Set(features.ruins.map((ruin) => valueOrNull(ruinState(ruin)) || 'unknown'))
+        const states = new Set(features.ruins.map((ruin) => ruinState(ruin).value))
 
-        // A ruin whose installations left are not stored could still have some, so it outranks one with none left.
-        names.push(`ruins-${['identified', 'found', 'unknown', 'used'].find((state) => states.has(state))}`)
+        names.push(`ruins-${['identified', 'found', 'used'].find((state) => states.has(state))}`)
       }
 
       if (marks.has('constructs') && features.constructs.length) {
@@ -2595,7 +2581,7 @@ export default {
       const features = this.features[row.id] || NO_FEATURES
 
       if (mark === 'danger') {
-        // The game reds its danger line where the protection of the ships there falls short of the danger, and prints the protection as the decimal it adds. A protection that is not stored shows a dash and no ⚠.
+        // Flag a shortfall and print the summed protection as an exact decimal.
         const flag = this.dangerOf(row)
         const protection = features.protection
 

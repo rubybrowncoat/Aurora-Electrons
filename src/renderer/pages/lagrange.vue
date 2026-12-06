@@ -255,7 +255,7 @@ const INPUT_LABELS = {
 const STABILISATION_COMPONENT = 29
 const STABILISE_ACTION = 217
 const PRODUCTION_BONUS = 5
-const STATE_TEXTS = { damaged: 'Module damaged', 'no-crew': 'No crew', bonus: 'Bonus too high', unknown: 'Crew unknown' }
+const STATE_TEXTS = { damaged: 'Module damaged', 'no-crew': 'No crew', bonus: 'Bonus too high' }
 const NO_ORDER_TEXT = 'No stabilisation order'
 const COVERAGE_TEXT = { [COVERAGE.COVERED]: 'Covered', [COVERAGE.UNCOVERED]: 'Uncovered', [COVERAGE.NO_COLONY]: 'No colony' }
 const TECH_STATE_TEXT = { [TECH_STATE.RESEARCHED]: 'Researched', [TECH_STATE.NONE]: 'None' }
@@ -350,7 +350,7 @@ export default {
 
         return {
           ...ship,
-          crew: ship.ClassCrew > 0 && Number.isFinite(ship.CurrentCrew) ? ship.CurrentCrew / ship.ClassCrew : crewFraction(ship),
+          crew: ship.ClassCrew > 0 ? ship.CurrentCrew / ship.ClassCrew : crewFraction(ship),
           state,
           result,
           multiplier,
@@ -492,7 +492,6 @@ export default {
       const quickest = timed.slice().sort((a, b) => a.days - b.days)[0]
       const untimed = candidates.length - timed.length
       const usable = this.shipRows.filter((ship) => ship.multiplier !== null)
-      const unknownCrews = this.shipRows.filter((ship) => ship.state === 'unknown').length
       const countsProse = describeRuleRuns('lagrange.pointCounts')
       const needs = this.best.result.inputs.missing.join(', ')
 
@@ -523,7 +522,7 @@ export default {
           hook: 'stabilisation-ships',
           value: usable.length ? `${usable.length} ${usable.length === 1 ? 'ship' : 'ships'}` : 'None',
           titleProse: describeResultRuns(this.best.result),
-          note: this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time${unknownCrews ? `; ${unknownCrews} with crew unknown` : ''}` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
+          note: this.bestShip ? `Quickest: ${this.bestShip.ShipName}, × ${this.fixed(this.bestShip.multiplier, 2)} time` : this.shipRows.length ? `${this.shipRows.length} with a module, none usable: needs ${needs}` : 'Needs a ship with a jump point stabilisation module',
         },
       ]
     },
@@ -730,7 +729,7 @@ export default {
         const arrived = arrivalOf(order.Arrived)
         const left = arrived ? timeLeft(order.TimeRequired) : null
 
-        return { place: order.MoveOrder, text: this.orderText(order, left), timeLeft: left, bodyId: order.SystemBodyID, arrivalRank: arrived === null ? 2 : arrived ? 0 : 1, time: Number.isFinite(order.TimeRequired) ? order.TimeRequired : -1 }
+        return { place: order.MoveOrder, text: this.orderText(order, left), timeLeft: left, bodyId: order.SystemBodyID, arrivalRank: arrived === null ? 2 : arrived ? 0 : 1, time: order.TimeRequired }
       })
       const jumpWork = jumps.map((jump) => ({ place: jump.MoveOrder, text: this.jumpOrderText(jump), timeLeft: null, id: jump.MoveOrderID }))
 
@@ -758,7 +757,7 @@ export default {
     },
 
     leftText(result) {
-      return result && result.status !== 'unavailable' ? `${this.duration(result.value)} left` : 'time left not recorded'
+      return `${this.duration(result.value)} left`
     },
 
     percent(bonus) {

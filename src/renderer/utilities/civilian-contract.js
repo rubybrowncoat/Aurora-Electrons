@@ -33,7 +33,7 @@ export const UNLOAD_INSTALLATION = 177
 // The race's fleets with standing orders, their fuel aboard, and the jobs already queued.
 export const loadStandingFleets = async (database, { GameID, RaceID }) => {
   const replacements = { GameID, RaceID }
-  const fuel = '(select case when count(*) = 0 then 0 when sum(case when FCT_Ship.Fuel is null then 1 else 0 end) > 0 then null else sum(FCT_Ship.Fuel) end from FCT_Ship where FCT_Ship.FleetID = FCT_Fleet.FleetID)'
+  const fuel = '(select coalesce(sum(FCT_Ship.Fuel), 0) from FCT_Ship where FCT_Ship.FleetID = FCT_Fleet.FleetID)'
   const ships = '(select count(*) from FCT_Ship where FCT_Ship.FleetID = FCT_Fleet.FleetID)'
   const wanted = 'FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and FCT_Fleet.ShippingLine = 0 and exists (select 1 from FCT_FleetStandingOrder where FCT_FleetStandingOrder.FleetID = FCT_Fleet.FleetID)'
   const [fleets] = await database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.IgnoreStanding, ${ships} as Ships, ${fuel} as Fuel from FCT_Fleet where ${wanted} order by FCT_Fleet.FleetID`, { replacements })

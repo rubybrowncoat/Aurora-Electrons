@@ -467,7 +467,7 @@ check('admin-chain', 'the naval admin chain is the fleet\'s command up its paren
 
   assert.equal(admin(rankless, 3).state, 'unknown')
   assert.equal(admin(rankless, 3).text, rankless.admins[10].Unknown)
-  assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, null, 0.25, [3]), BonusUnknown: 'no bonus value' } } }), 3).state, 'unknown')
+  assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, 1.2, null, [3]), BonusUnknown: 'no share' } } }), 3).state, 'unknown')
   assert.equal(admin(support({ admins: { 10: { ...command(10, 3, 0, 1.2, 0.25, [3]), Eligible: false } } }), 3).state, 'none', 'a command with no commander of the required rank passes nothing on')
 })
 
@@ -585,7 +585,7 @@ check('sector-assignment', 'a system whose sector is not recorded makes the sect
   assert.ok(valid.strength > lost.strength, 'a sector bonus raises the strength')
 })
 
-check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluated (no priority, no rank or no rank row) makes the chain unknown, and a vacant command or a known insufficient rank is no bonus', async (w) => {
+check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluated (no rank or no rank row) makes the chain unknown, and a vacant command or a known insufficient rank is no bonus', async (w) => {
   const { 'handling-support': loader, transport } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const ranks = (change) => (data) => ({ ...data, FCT_Ranks: change(data.FCT_Ranks) })
@@ -600,8 +600,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
   }
   const cases = [
     ['a valid rank', (data) => data, 'applies'],
-    ['no priority', ranks((list) => list.map((row) => (row.RankID === 2 ? { ...row, Priority: null } : row))), 'unknown'],
-    ['no rank on the commander', commanders((list) => list.map((row) => (row.CommanderID === 5 ? { ...row, RankID: null } : row))), 'unknown'],
+    ['no rank on the commander', commanders((list) => list.map((row) => (row.CommanderID === 5 ? { ...row, RankID: 0 } : row))), 'unknown'],
     ['no row for the rank', ranks((list) => list.filter((row) => row.RankID !== 2)), 'unknown'],
     ['a vacant command', commanders((list) => list.filter((row) => row.CommanderID !== 5)), 'none'],
     ['a known junior rank', (data) => ({ ...data, FCT_NavalAdminCommand: data.FCT_NavalAdminCommand.map((row) => ({ ...row, MinimumRankPriority: 2 })), FCT_Ranks: data.FCT_Ranks.map((row) => (row.RankID === 2 ? { ...row, Priority: 3 } : row)) }), 'none'],
@@ -628,7 +627,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 11, ParentAdminCommandID: 12 },
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 12, ParentAdminCommandID: 0 },
     ],
-    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 5 ? { ...row, RankID: null } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
+    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 5 ? { ...row, RankID: 0 } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
     FCT_CommanderBonuses: [...data.FCT_CommanderBonuses, { CommanderID: 7, BonusID: 24, BonusValue: 1.1 }],
   })
   const read = await adminOf(tree)()
@@ -648,7 +647,7 @@ check('rank-unknown', 'an assigned naval commander whose rank cannot be evaluate
   assert.equal(below.admins[11].Eligible, true)
 })
 
-check('captain-rank', 'a ship commander of a directly attached fleet whose rank cannot be evaluated (no priority, no rank or no rank row) makes the command and each assigned command above it unknown, a fleet with no commander or with known ranks is no unknown, and one unranked captain among known ones is enough', async (w) => {
+check('captain-rank', 'a ship commander of a directly attached fleet whose rank cannot be evaluated (no rank or no rank row) makes the command and each assigned command above it unknown, a fleet with no commander or with known ranks is no unknown, and one unranked captain among known ones is enough', async (w) => {
   const { 'handling-support': loader, transport } = await w.modules()
   const endpoint = transport.colonyEndpoint(colony())
   const read = async (change) => {
@@ -668,10 +667,9 @@ check('captain-rank', 'a ship commander of a directly attached fleet whose rank 
     ['a known captain', (data) => data, 'applies'],
     ['two known captains', (data) => second(data, 1), 'applies'],
     ['a fleet with no commander', (data) => ({ ...data, FCT_Commander: data.FCT_Commander.filter((row) => row.CommanderID !== 1) }), 'applies'],
-    ['a captain with no priority', (data) => ({ ...data, FCT_Ranks: data.FCT_Ranks.map((row) => (row.RankID === 1 ? { ...row, Priority: null } : row)) }), 'unknown'],
-    ['a captain with no rank', (data) => ({ ...data, FCT_Commander: data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: null } : row)) }), 'unknown'],
+    ['a captain with no rank', (data) => ({ ...data, FCT_Commander: data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: 0 } : row)) }), 'unknown'],
     ['a captain whose rank has no row', (data) => ({ ...data, FCT_Ranks: data.FCT_Ranks.filter((row) => row.RankID !== 1) }), 'unknown'],
-    ['a known and an unranked captain', (data) => second(data, null), 'unknown'],
+    ['a known and an unranked captain', (data) => second(data, 0), 'unknown'],
     ['a known and a captain whose rank has no row', (data) => second(data, 9), 'unknown'],
   ]
 
@@ -698,7 +696,7 @@ check('captain-rank', 'a ship commander of a directly attached fleet whose rank 
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 11, ParentAdminCommandID: 12 },
       { ...data.FCT_NavalAdminCommand[0], NavalAdminCommandID: 12, ParentAdminCommandID: 0 },
     ],
-    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: null } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
+    FCT_Commander: [...data.FCT_Commander.map((row) => (row.CommanderID === 1 ? { ...row, RankID: 0 } : row)), { CommanderID: 7, RaceID: 2, CommandType: 12, CommandID: 11, RankID: 2 }],
     FCT_CommanderBonuses: [...data.FCT_CommanderBonuses, { CommanderID: 7, BonusID: 24, BonusValue: 1.1 }],
   })
   const above = await read(tree)
@@ -1240,7 +1238,6 @@ const FAULTS = [
   edit('the loader does not tell an assigned commander from a vacant command', 'admins', /FCT_Commander\.CommanderID is not null as Assigned, /, () => 'false as Assigned, ', ['rank-unknown']),
   edit('the captains of a fleet are only the ranked ones', 'admins', /left join (FCT_Ranks on FCT_Ranks\.RankID = FCT_Commander\.RankID where FCT_Fleet)/, (m) => `inner join ${m[1]}`, ['captain-rank']),
   edit('an unranked captain does not make its command unknown', 'admins', /\.\.\.captains\.filter\(\(captain\) => captain\.Unranked > 0\)/, () => '...[]', ['captain-rank']),
-  edit('a captain with no priority is not unranked', 'admins', /sum\(FCT_Ranks\.Priority is null\)/, () => 'sum(FCT_Ranks.RankID is null)', ['captain-rank']),
   edit('only a captain with no rank on the commander is unranked', 'admins', /sum\(FCT_Ranks\.Priority is null\)/, () => 'sum(FCT_Commander.RankID is null and FCT_Ranks.RankID is null)', ['captain-rank']),
   edit('a known captain hides an unranked one', 'admins', /sum\(FCT_Ranks\.Priority is null\) as Unranked/, () => 'min(FCT_Ranks.Priority is null) as Unranked', ['captain-rank']),
   edit('the commands above an unranked captain are not unknown', 'admins', /(captain\.Unranked > 0\)\.map\(\(captain\) => byId\[captain\.NavalAdminCommandID\]\))/, (m) => m[1] + '.map((seed) => ({ ...seed, ParentCommandID: 0 }))', ['captain-rank']),

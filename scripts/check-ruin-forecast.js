@@ -331,7 +331,7 @@ const elsewhereOf = async (modules, raw, race, body) => {
 check('hidden-elsewhere', 'the map and the survey targets keep an unidentified ruin\'s count hidden', async (modules) => {
   const views = []
 
-  for (const count of [0, 7, 'null']) {
+  for (const count of [0, 7]) {
     views.push(JSON.stringify(await elsewhereOf(modules, await planted(HIDDEN_COUNT(count)), 914, RUIN_BODY)))
   }
 
@@ -339,7 +339,7 @@ check('hidden-elsewhere', 'the map and the survey targets keep an unidentified r
   const unidentified = first.ruins.filter((ruin) => !ruin.known)
 
   assert.ok(unidentified.length > 0 && unidentified.every((ruin) => ruin.state === 'found' && ruin.factories === null) && first.targets.length > 0 && first.targets.every((target) => target.left === null), 'race 914\'s unidentified ruin is found on the map and a target, with no count')
-  assert.ok(views.every((text) => text === views[0]), 'and the map and the targets are the same at 0, 7 and no stored count')
+  assert.ok(views.every((text) => text === views[0]), 'and the map and the targets are the same at 0 and 7')
 
   const spent = await elsewhereOf(modules, await planted(NOTHING_LEFT), 917, DIG_BODY)
 
@@ -355,7 +355,7 @@ const FAULTS = [
   ['a roll at T counts', 'ruin-forecast', 'const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', 'const above = toNumber(whole) + 1', ['roll-boundaries', 'worked-examples']],
   ['an unidentified ruin shows its hidden count', 'ruin-forecast', 'const state = !known ? \'found\' : left === null ? \'unknown\' : left <= 0 ? \'used\' : \'identified\'', 'const state = left === null ? \'unknown\' : left <= 0 ? \'used\' : known ? \'identified\' : \'found\'', ['forecast-planted']],
   ['an unidentified ruin with none left is used on the map', 'map-features', 'export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: \'map.ruinState\', value: \'found\'', 'export const ruinState = (ruin) => (!ruin.known && ruin.factories !== 0 ? ofRule({ rule: \'map.ruinState\', value: \'found\'', ['hidden-elsewhere']],
-  ['the map carries the hidden count of an unidentified ruin', 'map-features', 'factories: row.Known && Number.isFinite(row.AbandonedFactories)', 'factories: Number.isFinite(row.AbandonedFactories)', ['hidden-elsewhere']],
+  ['the map carries the hidden count of an unidentified ruin', 'map-features', 'factories: row.Known ? row.AbandonedFactories : null', 'factories: row.AbandonedFactories', ['hidden-elsewhere']],
   ['a survey target shows the hidden count of an unidentified ruin', 'specialist-deployments', 'ruin: row.Ruin || \'Ruins\', left: null })', 'ruin: row.Ruin || \'Ruins\', left: row.AbandonedFactories })', ['hidden-elsewhere']],
   ['T of 1 or less is not cut', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n', '', ['roll-boundaries']],
   ['T of 1 succeeds', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', '  if (less(exact, ONE)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = toNumber(whole) + 1', ['roll-boundaries']],

@@ -119,12 +119,13 @@ const BODIES = [
   body(7, [deposit(8, 900000, 0.4)]),
   body(1, [deposit(1, 50000, 0.9)]),
   body(1, [deposit(11, 20000, 0.8)], { cmcBlocked: true }),
-  body(1, [deposit(1, null, 0.9)]),
+  body(1, [deposit(1, -1, 0.9)]),
+  body(1, [deposit(1, 10000, -0.1)]),
   body(1, [deposit(1, 50000, 0.9)], { complexes: 3 }),
   body(1, [deposit(8, 900000, 0.4)]),
   body(2, [deposit(1, 15000, 1)]),
   body(2, [deposit(1, 12000, 0.7)], { banned: true }),
-  body(3, [deposit(11, null, null)]),
+  body(3, [deposit(11, -1, -0.1)]),
   body(4, [deposit(1, 50000, 0.9)]),
   body(5, [deposit(1, 50000, 0.9)], { cmcStarInReach: false }),
   body(6, [deposit(1, 50000, 0.9)], { cmcInReach: false }),
@@ -171,7 +172,7 @@ const pure = (ctx) => {
 
     return same(ids, [7, 1, 2, 4]) === true ? true : short(ids)
   })
-  add('possible: a Duranium or Gallicite deposit with no recorded amount leaves the body counted apart, in the system\'s caption and in the page\'s total', () => {
+  add('possible: a Duranium or Gallicite deposit with an unusable figure counts apart only when its other figure does not rule it out', () => {
     const alpha = rowOf(summary, 'Alpha')
 
     return alpha.possible === 1 && summary.possible === 2 && alpha.available + alpha.blocked === 2 ? true : short([alpha.possible, summary.possible])
@@ -727,7 +728,7 @@ const MUTATIONS = [
   { name: 'a colony on the body not blocking it', file: 'summary', find: 'keptOff: !!body.cmcBlocked || !!body.banned,', replace: 'keptOff: !!body.banned,', fails: ['counts'] },
   { name: 'a star out of reach still counted', file: 'summary', find: 'const reachOf = (body) => !!body.cmcInReach && !!body.cmcStarInReach', replace: 'const reachOf = (body) => !!body.cmcInReach', fails: ['reach'] },
   { name: 'a body out of reach of its star still counted', file: 'summary', find: 'const reachOf = (body) => !!body.cmcInReach && !!body.cmcStarInReach', replace: 'const reachOf = (body) => !!body.cmcStarInReach', fails: ['reach'] },
-  { name: 'a body whose deposit is not recorded counted as a candidate', file: 'summary', find: 'const couldQualify = (deposit) => !depositReadable(deposit) &&', replace: 'const couldQualify = (deposit) => depositReadable(deposit) &&', fails: ['possible'] },
+  { name: 'bodies with unusable deposit figures are not counted as possible', file: 'summary', find: 'const couldQualify = (deposit) => !depositReadable(deposit) &&', replace: 'const couldQualify = (deposit) => depositReadable(deposit) &&', fails: ['possible'] },
   { name: 'the bought output taxed', file: 'summary', find: 'entry.choice === \'buy\'), version)', replace: 'entry.choice === \'tax\'), version)', fails: ['wealth'] },
   { name: 'the tax collected at the purchase cost', file: 'summary', find: 'complexes * (colony.PurchaseCivilianMinerals ? CMC_PURCHASE_COST : CMC_TAX_INCOME)', replace: 'complexes * (colony.PurchaseCivilianMinerals ? CMC_PURCHASE_COST : CMC_PURCHASE_COST)', fails: ['wealth'] },
   { name: 'the rates given whatever the save\'s version', file: 'summary', find: 'if (entries.length && ruleSupports(\'cmcSummary.wealth\', version) !== true) {', replace: 'if (false) {', fails: ['wealth'] },

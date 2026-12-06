@@ -150,10 +150,7 @@ const known = (value) => Number.isFinite(value)
 
 const flag = (value) => (value === 1 || value === true ? true : value === 0 || value === false ? false : null)
 
-// A stored figure as the save has it, or unavailable naming the column it lacks.
-const OBSERVED_WORDS = { CrewMorale: 'the crew\'s morale', CurrentCrew: 'the ship\'s crew', CurrentMaintSupplies: 'the maintenance supplies aboard', Fuel: 'the fuel aboard', GradePoints: 'the crew\'s grade points', LastOverhaul: 'the time of the last overhaul', LastShoreLeave: 'the time of the last shore leave', OverhaulFactor: 'the overhaul factor' }
-
-const observed = (name, value, units) => (known(value) ? ofRule({ rule: OBSERVED, value, inputs: { present: [name] }, units }) : unavailable({ rule: OBSERVED, missing: [OBSERVED_WORDS[name] || name], units }))
+const observed = (name, value, units) => ofRule({ rule: OBSERVED, value, inputs: { present: [name] }, units })
 
 const seen = new WeakSet()
 
@@ -270,18 +267,18 @@ const supportOf = (ship, context) => {
 
 // ---- The ship's figures --------------------------------------------------------------------------------------------------
 
-const timeOf = (value, context) => (known(value) && context.gameTime !== null ? context.gameTime - value : null)
+const timeOf = (value, context) => (context.gameTime !== null ? context.gameTime - value : null)
 
 const maintenanceOf = (ship, support, crew, context, scenario) => {
   const lastOverhaul = observed('LastOverhaul', ship.LastOverhaul, 's')
   const ageSeconds = timeOf(ship.LastOverhaul, context)
-  const age = ageSeconds === null ? lacks(AGE, [context.gameTime === null ? 'the game time' : null, known(ship.LastOverhaul) ? null : 'the ship\'s last overhaul time'].filter(Boolean), 'years') : ofRule({ rule: AGE, value: ageSeconds / SECONDS_PER_YEAR, inputs: { present: ['the game time', 'LastOverhaul'] } })
+  const age = ageSeconds === null ? lacks(AGE, 'the game time', 'years') : ofRule({ rule: AGE, value: ageSeconds / SECONDS_PER_YEAR, inputs: { present: ['the game time', 'LastOverhaul'] } })
   const { clock } = support
   const ageRate = support.case === 'towed' || support.case === 'unknown' ? lacks(AGE_RATE, support.case === 'towed' ? clock.reason : support.reason) : clock.mode === 'yard' ? ofRule({ rule: YARD_AGE_RATE, value: 0, inputs: { present: ['the ship\'s shipyard task', 'LastOverhaul'] } }) : clock.mode === 'advanced' ? ofRule({ rule: AGE_RATE, value: 1 - HANGAR_CLOCK_MULTIPLIER, inputs: { present: ['the carrier\'s hangar type', 'the class'] }, assumptions: ['the age stops falling at 0 (the clock is held at now)'] }) : clock.mode === 'reset' ? ofRule({ rule: AGE_RATE, value: 0, inputs: { present: ['the class', 'the race'] }, assumptions: [clock.reason] }) : lacks(AGE_RATE, clock.mode === 'support' ? 'the maintenance support at the ship\'s location: the share of its maintenance that is met (not read)' : clock.reason)
 
   const damaged = ship.DamagedEngineering
   const classRate = ship.BaseFailureChance
-  const failureRate = !known(classRate) ? lacks(FAILURE_RATE, 'the class\'s annual failure rate') : !known(damaged) ? lacks(FAILURE_RATE, 'the ship\'s damaged engineering') : damaged > 0 ? lacks(FAILURE_RATE, 'undamaged engineering: the ship has engineering damaged, which raises its own failure rate above the class\'s') : ofRule({ rule: FAILURE_RATE, value: classRate, inputs: { present: ['the class\'s annual failure rate', 'the ship\'s engineering damage'] } })
+  const failureRate = damaged > 0 ? lacks(FAILURE_RATE, 'undamaged engineering: the ship has engineering damaged, which raises its own failure rate above the class\'s') : ofRule({ rule: FAILURE_RATE, value: classRate, inputs: { present: ['the class\'s annual failure rate', 'the ship\'s engineering damage'] } })
   const failureNow = failureRate.value === null || age.value === null ? lacks(FAILURE_NOW, [failureRate.value === null ? 'the annual failure rate' : null, age.value === null ? 'the maintenance age' : null].filter(Boolean)) : ofRule({ rule: FAILURE_NOW, value: failureRate.value * age.value, inputs: { present: ['the annual failure rate', 'the maintenance age'] } })
   const repairCost = ship.class.repairCost
   const supplyDraw = combine({ rule: SUPPLY_DRAW, parts: { repairCost, failureNow }, compute: (values) => values.repairCost * values.failureNow / 100 })
@@ -294,7 +291,7 @@ const maintenanceOf = (ship, support, crew, context, scenario) => {
 const crewOf = (ship) => {
   const fraction = crewFraction({ CurrentCrew: ship.CurrentCrew, ClassCrew: ship.ClassCrew })
   const grade = ship.GradePoints
-  const performance = !known(grade) || grade < 0 || !known(ship.CrewMorale) || !known(ship.OverhaulFactor) ? lacks(CREW_PERFORMANCE, [known(grade) && grade >= 0 ? null : 'the ship\'s grade points', known(ship.CrewMorale) ? null : 'the ship\'s morale', known(ship.OverhaulFactor) ? null : 'the ship\'s overhaul factor'].filter(Boolean)) : ofRule({ rule: CREW_PERFORMANCE, value: (1 + roundHalfEven(Math.sqrt(grade) - 10) / 100) * ship.CrewMorale * ship.OverhaulFactor, inputs: { present: ['GradePoints', 'CrewMorale', 'OverhaulFactor'] } })
+  const performance = grade < 0 ? lacks(CREW_PERFORMANCE, 'non-negative grade points') : ofRule({ rule: CREW_PERFORMANCE, value: (1 + roundHalfEven(Math.sqrt(grade) - 10) / 100) * ship.CrewMorale * ship.OverhaulFactor, inputs: { present: ['GradePoints', 'CrewMorale', 'OverhaulFactor'] } })
 
   return {
     current: observed('CurrentCrew', ship.CurrentCrew, 'crew'),
@@ -327,8 +324,8 @@ const deploymentModeOf = (ship, context) => {
 const deploymentOf = (ship, support, crew, context) => {
   const { mode, reason } = deploymentModeOf(ship, context)
   const ageSeconds = timeOf(ship.LastShoreLeave, context)
-  const age = ageSeconds === null ? lacks(DEPLOYMENT_AGE, [context.gameTime === null ? 'the game time' : null, known(ship.LastShoreLeave) ? null : 'the ship\'s last shore leave time'].filter(Boolean), 'months') : ofRule({ rule: DEPLOYMENT_AGE, value: ageSeconds / SECONDS_PER_MONTH, inputs: { present: ['the game time', 'LastShoreLeave'] } })
-  const planned = known(ship.PlannedDeployment) ? observed('the class\'s planned deployment', ship.PlannedDeployment, 'months') : lacks(OBSERVED, 'the class\'s planned deployment', 'months')
+  const age = ageSeconds === null ? lacks(DEPLOYMENT_AGE, 'the game time', 'months') : ofRule({ rule: DEPLOYMENT_AGE, value: ageSeconds / SECONDS_PER_MONTH, inputs: { present: ['the game time', 'LastShoreLeave'] } })
+  const planned = observed('the class\'s planned deployment', ship.PlannedDeployment, 'months')
   const checked = mode === 'checked'
   const margin = !checked ? lacks(DEPLOYMENT_MARGIN, reason || 'a class with a deployment check') : age.value === null ? lacks(DEPLOYMENT_MARGIN, 'the deployment age') : ofRule({ rule: DEPLOYMENT_MARGIN, value: ship.PlannedDeployment - age.value, inputs: { present: ['the deployment age', 'the class\'s planned deployment'] } })
   const overdue = margin.value === null ? null : margin.value < 0

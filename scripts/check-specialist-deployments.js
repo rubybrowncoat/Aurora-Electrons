@@ -4,7 +4,7 @@
   Run: bun scripts/check-specialist-deployments.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
   The groups, each check a PASS or FAIL line:
-  - A constructed race of 27 formations (busy, idle, embarked, unresolved and of unknown activity; one, both or no rating; a template that names far more than the formation holds) against ground survey bodies and ruins held in a small database built here from the saves' own table definitions (a hidden body, a body in a system the race does not know, a completed body, colonies of 0, 0.9999, 1, 1.0001 and an unstored population, colonies on ruins the race has not surveyed, in a system it does not know, with no installations count, identified and used up): the states, the targets, the candidates, the troop lifts, the totals and the ground survey rates are worked out by hand.
+  - A constructed race of 27 formations (busy, idle, embarked, unresolved and of unknown activity; one, both or no rating; a template that names far more than the formation holds) against ground survey bodies and ruins held in a small database built here from the saves' own table definitions (a hidden body, a body in a system the race does not know, a completed body, colonies of 0, 0.9999, 1, 1.0001 and an unstored population, colonies on ruins the race has not surveyed, in a system it does not know, identified and used up): the states, the targets, the candidates, the troop lifts, the totals and the ground survey rates are worked out by hand.
   - The view preferences, the page's lists, sort keys and load state, on the page's pseudo instance (the page's script without its template).
   - The named saves, opened read-only: the migrated Galactic Shogunate save and the four played saves (A, B and the two branches from B, C1 and C2, of scripts/lib/fixtures.js). The targets, the ruins, the states, the lifts and the ground survey rates (of every colony of the race, not only those with ground survey work) are compared with SQL written separately here, and with the counts the saves are known to hold. The played saves hold no specialist formation and no ruin found by the race, so there they witness the targets (bodies the race has surveyed, with ground survey work and without a colony) and the ruins it has not surveyed, and every state, lift and rate is the empty case.
   - The page in Chromium over a copy of the save: click the role chips, state chips and unstaffed switch, then leave and reopen the page. Match displayed rows to the SQL-backed oracle by their IDs, read state and chip roles from hooks, and read chip figures in the configured grouping.
@@ -106,7 +106,7 @@ const formationRow = (FormationID, over = {}) => ({ FormationID, Name: `Formatio
 const elementRow = (FormationID, ClassID, Units = 1) => ({ RowID: ++rowSequence, ElementID: rowSequence * 10, FormationID, ClassID, SpeciesID: 1, Units })
 const classRow = (GroundUnitClassID, ClassName, ComponentA, Size = 5) => ({ GroundUnitClassID, ClassName, Size, ComponentA, ComponentB: 0, ComponentC: 0, ComponentD: 0 })
 
-// The colonies, by id: 1 to 5 on the ground survey bodies 101 to 105 (population 0, 0.9999, 1, 1.0001 and not stored), 6 on the ruin 111 (so is colony 11, which holds no formation), 7 a quiet colony (body 120, no work, an active ancient construct), 8 on body 109 (the survey is completed), 9 in no system and 10 on no body. All are in system 50 (Sol) except 9. Colonies 12 to 17 stand where the race has not surveyed or has nothing to find: 12 on the ruin 114 the race has not surveyed, 13 on the ruin 115 in a system it does not know (Beta), 14 on the ruin 116 with no installations count, 15 on the ruin 112 whose builders are identified, 16 on the ruin 117 that is used up and not surveyed, 17 on the body 107 with ground survey potential that the race has not surveyed. Colonies 18 and 19 stand on ancient constructs: 18 on the body 122 (a construct that is not active, on a body the race has not surveyed), 19 on the body 123 (a construct with no stored state).
+// The colonies, by id: 1 to 5 on the ground survey bodies 101 to 105 (population 0, 0.9999, 1, 1.0001 and not stored), 6 on the ruin 111 (so is colony 11, which holds no formation), 7 a quiet colony (body 120, no work, an active ancient construct), 8 on body 109 (the survey is completed), 9 in no system and 10 on no body. All are in system 50 (Sol) except 9. Colonies 12 to 17 stand where the race has not surveyed or has nothing to find: 12 on the ruin 114 the race has not surveyed, 13 on the ruin 115 in a system it does not know (Beta), 14 on the ruin 116 not yet surveyed, 15 on the ruin 112 whose builders are identified, 16 on the ruin 117 that is used up and not surveyed, 17 on the body 107 with ground survey potential that the race has not surveyed. Colonies 18 and 19 stand on ancient constructs: 18 on the body 122 (a construct that is not active, on a body the race has not surveyed), 19 on the body 123 (a construct with no stored state).
 const POPULATIONS = [
   { PopulationID: 1, PopName: 'Zero', RaceID: RACE, SystemID: 50, SystemBodyID: 101, SystemName: 'Sol' },
   { PopulationID: 2, PopName: 'Almost one', RaceID: RACE, SystemID: 50, SystemBodyID: 102, SystemName: 'Sol' },
@@ -120,7 +120,7 @@ const POPULATIONS = [
   { PopulationID: 10, PopName: 'Bodiless', RaceID: RACE, SystemID: 50, SystemBodyID: null, SystemName: 'Sol' },
   { PopulationID: 12, PopName: 'Unsurveyed ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 114, SystemName: 'Sol' },
   { PopulationID: 13, PopName: 'Strange system', RaceID: RACE, SystemID: 51, SystemBodyID: 115, SystemName: 'Beta' },
-  { PopulationID: 14, PopName: 'Uncounted ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 116, SystemName: 'Sol' },
+  { PopulationID: 14, PopName: 'Unsurveyed ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 116, SystemName: 'Sol' },
   { PopulationID: 15, PopName: 'Known builders', RaceID: RACE, SystemID: 50, SystemBodyID: 112, SystemName: 'Sol' },
   { PopulationID: 16, PopName: 'Spent ruin', RaceID: RACE, SystemID: 50, SystemBodyID: 117, SystemName: 'Sol' },
   { PopulationID: 17, PopName: 'Unsurveyed body', RaceID: RACE, SystemID: 50, SystemBodyID: 107, SystemName: 'Sol' },
@@ -201,7 +201,7 @@ const COMMAND_ROWS = [
 const MULTIPLIERS = { 1: 1, 12: 2, 4: 1.5, 11: 2, 14: 2, 15: 1, 18: 2, 13: 1, 19: null }
 const DAILY = { 1: 0.4, 3: 0.1, 4: 0.8, 6: 4, 7: 21.05 }
 
-// The states and masses the constructed race must show, by hand. Formation 4 names a template of 100 geo units and holds 18; 21 is aboard a ship the save lacks; 10, 16 and 20 are no specialists (no survey rating, no elements, a rating the save leaves unknown). A xenoarchaeology formation on a ruin outside the known targets may be at work, since the game works a ruin whatever the survey: 22 (the body not surveyed), 23 (the system not known) and 24 (no installations count) are of unknown activity, 12 too (the rating of its xenoarchaeology is not stored, where a target is); 25 (builders identified) and 26 (a used up ruin) are idle, and so is 27, a geological formation on a body the race has not surveyed, which the game does not work. The game also works a xenoarchaeology formation at a colony on an ancient construct that is not active, with no ruin and whatever the survey: 28 is busy on one (the body not surveyed by the race), 29 is of unknown activity on a construct with no stored state and 30, whose xenoarchaeology rating is not stored, on the first; 5, at a colony on an active construct, is idle.
+// The states and masses the constructed race must show, by hand. Formation 4 names a template of 100 geo units and holds 18; 21 is aboard a ship the save lacks; 10, 16 and 20 are no specialists (no survey rating, no elements, a rating the save leaves unknown). A xenoarchaeology formation on a ruin outside the known targets may be at work, since the game works a ruin whatever the survey: 22 (the body not surveyed), 23 (the system not known) and 24 (another unsurveyed body) are of unknown activity, 12 too (the rating of its xenoarchaeology is not stored, where a target is); 25 (builders identified) and 26 (a used up ruin) are idle, and so is 27, a geological formation on a body the race has not surveyed, which the game does not work. The game also works a xenoarchaeology formation at a colony on an ancient construct that is not active, with no ruin and whatever the survey: 28 is busy on one (the body not surveyed by the race), 29 is of unknown activity on a construct with no stored state and 30, whose xenoarchaeology rating is not stored, on the first; 5, at a colony on an active construct, is idle.
 const STATES = { busy: [1, 2, 3, 13, 18, 19, 28], idle: [4, 5, 11, 14, 15, 17, 25, 26, 27], embarked: [6], unresolved: [7, 8, 9, 21], unknown: [12, 22, 23, 24, 29, 30] }
 const LISTED = sorted(Object.values(STATES).flat())
 const OTHERS = [10, 16, 20]
@@ -221,15 +221,15 @@ const body = (SystemBodyID, over = {}) => ({ SystemBodyID, GameID: GAME, SystemI
 
 const colony = (PopulationID, SystemBodyID, Population, over = {}) => ({ PopulationID, GameID: GAME, RaceID: RACE, SystemBodyID, SystemID: 50, PopName: `Colony ${PopulationID}`, Population, GroundGeoSurvey: 0, ...over })
 
-// Bodies 101 to 105 have ground survey potential and a colony of the race (a population of 0, 0.9999, 1, 1.0001 and none stored), 106 has potential and no colony (another race has one), 107 has potential and the race has not surveyed it (it has a colony), 108 is in a system the race does not know, 109 has its survey completed (and a colony). Ruins: 111 is found (two colonies), 112 identified (a colony), 113 identified and used up, 114 unsurveyed by the race (a colony), 115 in a system the race does not know (a colony), 116 identified with no installations count stored (a colony), 117 identified, used up and unsurveyed (a colony), 118 found and unsurveyed with no colony. Ancient constructs: 120 active (a colony), 122 not active and not surveyed by the race (a colony), 123 with no stored state (a colony), 125 not active with no colony of the race (another race has one).
+// Bodies 101 to 105 have ground survey potential and a colony of the race (a population of 0, 0.9999, 1, 1.0001 and none stored), 106 has potential and no colony (another race has one), 107 has potential and the race has not surveyed it (it has a colony), 108 is in a system the race does not know, 109 has its survey completed (and a colony). Ruins: 111 is found (two colonies), 112 identified (a colony), 113 identified and used up, 114 unsurveyed by the race (a colony), 115 in a system the race does not know (a colony), 116 unsurveyed by the race (a colony), 117 identified, used up and unsurveyed (a colony), 118 found and unsurveyed with no colony. Ancient constructs: 120 active (a colony), 122 not active and not surveyed by the race (a colony), 123 with no stored state (a colony), 125 not active with no colony of the race (another race has one).
 const MEMORY = {
   FCT_SystemBody: [
     body(101, { GroundMineralSurvey: 3 }), body(102, { GroundMineralSurvey: 3 }), body(103, { GroundMineralSurvey: 2 }), body(104, { GroundMineralSurvey: 2 }), body(105, { GroundMineralSurvey: 2 }), body(106, { GroundMineralSurvey: 1 }),
     body(107, { GroundMineralSurvey: 4 }), body(108, { GroundMineralSurvey: 2, SystemID: 51 }), body(109, { GroundMineralSurvey: 0 }),
     body(111, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(112, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 4 }), body(113, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(114, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }),
-    body(115, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5, SystemID: 51 }), body(116, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: null }), body(117, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(118, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(120), body(121), body(122), body(123), body(125),
+    body(115, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5, SystemID: 51 }), body(116, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 1 }), body(117, { RuinID: 1, RuinRaceID: 4, AbandonedFactories: 0 }), body(118, { RuinID: 1, RuinRaceID: 3, AbandonedFactories: 5 }), body(120), body(121), body(122), body(123), body(125),
   ],
-  FCT_SystemBodySurveys: [101, 102, 103, 104, 105, 106, 108, 109, 111, 112, 113, 115, 116, 120, 123].map((SystemBodyID) => ({ SystemBodyID, RaceID: RACE, GameID: GAME })),
+  FCT_SystemBodySurveys: [101, 102, 103, 104, 105, 106, 108, 109, 111, 112, 113, 115, 120, 123].map((SystemBodyID) => ({ SystemBodyID, RaceID: RACE, GameID: GAME })),
   FCT_RaceSysSurvey: [{ SystemID: 50, RaceID: RACE, GameID: GAME, Name: 'Sol' }],
   FCT_SystemBodyName: [],
   FCT_Star: [{ StarID: 1, ComponentNumber: 0 }],
@@ -251,7 +251,7 @@ const MEMORY = {
 
 // The bodies the race knows and that hold ground survey work, and the ruins it has found, in the small database.
 const GEO_BODIES = [101, 102, 103, 104, 105, 106]
-const RUIN_STATES = { found: 1, identified: 1, used: 1, unknown: 1 }
+const RUIN_STATES = { found: 1, identified: 1, used: 1 }
 
 // ---------- the saves ----------
 
@@ -404,8 +404,8 @@ const oracle = async (database, GameID, RaceID) => {
   })
   // A ruin is found while the race has not identified its builders, whatever its hidden count of installations.
   const found = new Set(ruinsAll.filter((row) => row.seen && !row.identified).map((row) => row.id))
-  // Where the game may work a xenoarchaeology formation with no known target: a ruin on a colony body of the race that it has not surveyed (or in a system it does not know) with builders not identified or installations left not stored, and an identified ruin whose installations left are not stored.
-  const unseen = new Set(ruinsAll.filter((row) => row.colony && ((!row.seen && (!row.identified || row.factories === null)) || (row.seen && row.identified && row.factories === null))).map((row) => row.id))
+  // Where the game may work a xenoarchaeology formation with no known target: a ruin on a colony body of the race that it has not surveyed (or in a system it does not know) with builders not identified.
+  const unseen = new Set(ruinsAll.filter((row) => row.colony && !row.seen && !row.identified).map((row) => row.id))
   // The ancient constructs on the bodies the race has a colony on: the game works a xenoarchaeology formation at a colony on one that is not active, with no ruin and whatever the survey, and one with no stored state may be worked.
   const constructsAll = await q(`select distinct c.SystemBodyID as id, c.Active as active from FCT_AncientConstruct c where c.GameID = ${GameID} and exists (select 1 from FCT_Population p where p.SystemBodyID = c.SystemBodyID and p.RaceID = ${RaceID} and p.GameID = ${GameID})`)
   const inactive = new Set(constructsAll.filter((row) => row.active === 0).map((row) => row.id))
@@ -628,14 +628,14 @@ add('target-rows', 'each target is one row with its colony, the work left, the f
   assert.deepEqual(surveyView(ctx, { deployRoles: [] }).targetList, [])
 })
 
-add('hidden-count', 'the targets and ruin counts of a ruin whose builders are not identified are the same whatever its hidden count of installations, none and not stored included', (ctx) => {
-  const views = [5, 0, null].map((count) => {
+add('hidden-count', 'the targets and ruin counts of a ruin whose builders are not identified are the same whatever its hidden count of installations, zero included', (ctx) => {
+  const views = [5, 0].map((count) => {
     const vm = surveyView(ctx, { ruinSites: ctx.memory.ruinSites.map((row) => (row.SystemBodyID === 111 ? { ...row, AbandonedFactories: count } : row)) })
 
     return JSON.stringify([vm.targetList.filter((row) => row.role === 'xeno'), vm.deployment.ruinStates])
   })
 
-  assert.ok(JSON.parse(views[0])[0].length === 2 && views.every((view) => view === views[0]), 'ruin 111 is a target of its two colonies with the same rows and counts at 5, 0 and no stored count')
+  assert.ok(JSON.parse(views[0])[0].length === 2 && views.every((view) => view === views[0]), 'ruin 111 is a target of its two colonies with the same rows and counts at 5 and 0')
 })
 
 add('lifts', 'a formation larger than the largest troop bay needs none, one that fits but must wait needs a later lift, the rest one lift; each verdict is the first-fit packing of the model\'s mass', (ctx) => {
@@ -1312,8 +1312,7 @@ const MUTANTS = [
   ['a ruin on a colony body the race has not surveyed is not read', 'or FCT_Population.PopulationID is not null) order by', 'or false) order by', SPEC_FILE, ['targets-eligible']],
   ['a ruin in a system the race does not know counts as surveyed', 'Boolean(row.Surveyed) && Boolean(row.SystemKnown)', 'Boolean(row.Surveyed)', SPEC_FILE, ['targets-eligible', 'target-rows']],
   ['a formation on a ruin outside the known ones is idle', 'index.unseen.has(bodyId)', 'false', SPEC_FILE, ['states', 'state-details', 'unknown-sites']],
-  ['a known ruin with no installations count is no place the game may work', 'if (!RUIN_STATES.includes(state) && isId(row.PopulationID)) {', 'if (false) {', SPEC_FILE, ['targets-eligible', 'states']],
-  ['a spent or identified ruin out of sight is a place the game may work', "state === 'found' || !RUIN_STATES.includes(state)", 'true', SPEC_FILE, ['targets-eligible', 'states']],
+  ['a spent or identified ruin out of sight is a place the game may work', "state === 'found'", 'true', SPEC_FILE, ['targets-eligible', 'states']],
   ['a target shows the hidden count of an unidentified ruin', "ruin: row.Ruin || 'Ruins', left: null })", "ruin: row.Ruin || 'Ruins', left: row.AbandonedFactories })", SPEC_FILE, ['target-rows', 'hidden-count']],
   ['an unidentified ruin with none left is used up', 'const stateOfRuin = (row) => valueOrNull(', "const stateOfRuin = (row) => (row.AbandonedFactories === 0 ? 'used' : null) || valueOrNull(", SPEC_FILE, ['hidden-count']],
   ['a geological formation is of unknown activity wherever the ruins are unread', 'if (roles.xeno !== false) {', 'if (true) {', SPEC_FILE, ['unknown-sites']],

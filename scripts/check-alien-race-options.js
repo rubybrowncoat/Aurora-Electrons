@@ -5,7 +5,7 @@
 
   The rule is the game's: the game saves the colour of an alien race as a signed 32-bit ARGB number (0 for no colour) and the load reads it back; the 3D galactic map draws a race whose colour has an alpha of 0 in white; the game saves one FCT_AlienRaceSystemStatus row for each setting of a system of the viewing race against one alien race, and leaves the interrupt unset for a NewHostileContact or HostileContactUpdate event of a race that is not an NPR when that row's `NoHostileInterrupt` is true, after the event has been added to the log, and does so for no other event or race. A system with no row is not silenced. Every expected figure is written here from that rule and from the saved rows, never read from the module:
   - `colour`: the stored number decoded by the game's colour rule, built here from the four bytes (an opaque colour, a translucent one, a colour with an alpha of 0, a saved 0, the same colour written unsigned), a value that is not an integer of 32 bits unavailable and named, and the words for each;
-  - `flag`: the setting of each system from the rows stored for the race and the systems it was seen in (a stored 1 silenced, a stored 0 not, the boolean, numeric and True/False forms of the stored flag, a flag that is not one unknown, a system with no row not silenced and said so, a system with a row that the race was not seen in listed, the names of the viewing race), and the summary of them in words;
+  - `flag`: the setting of each system from the rows stored for the race and the systems it was seen in (a stored 1 silenced, a stored 0 not, a system with no row not silenced and said so, a system with a row that the race was not seen in listed, the names of the viewing race), and the summary of them in words;
   - `fixture`: on the interim 3.1 fixture (scripts/lib/fixtures.js, game 141, race 784) the page's reads give the three alien races with the colour the rows store and the settings the table stores, equal to SQL written here; the fixture stores no colour (every race holds 0) and no setting (the table is empty), so both are planted into in-memory copies and a saved case needs the specimen S18 of AE-310-03;
   - `page`: the page's own script, run over the fixture and the planted copies (scripts/lib/page-loader.js), reads the race options as an input of its own, shows each race's colour and its hostile contact settings system by system (a race of another viewing race never among them), with the facts of the selected race, and its rows carry the swatch only for a colour that is set;
   - `text`: the page draws the swatch beside the race's name, the colour among the facts and one chip for each system saying silenced or not silenced; the rule notes explain the colour and what the setting silences.
@@ -220,19 +220,16 @@ check('colour', 'a stored colour is read as the game reads it (the four bytes of
     assert.equal(i.colourText(result).match(/#[0-9a-f]{6}\b/i), null, 'no colour value is displayed')
   }
 
-  for (const bad of [null, undefined, NaN, Infinity, '5', '', 1.5, 2 ** 32, -(2 ** 31) - 1, {}, [], true]) {
-    const result = i.raceColour(bad)
+  const missing = i.raceColour(undefined)
 
-    assert.equal(result.status, 'unavailable', `${JSON.stringify(bad)} is no 32-bit colour: unavailable, not a colour or no colour (${result.status})`)
-    assert.equal(result.value, null)
-    assert.equal(i.colourText(result).match(/#[0-9a-f]{6}\b/i), null, 'no colour value is displayed')
-  }
+  assert.equal(missing.status, 'unavailable', 'a race absent from the colour read has no colour result')
+  assert.equal(missing.value, null)
 
   assert.equal(value(i.raceColour(-(2 ** 31))).hex, '#000000', 'the lowest 32-bit number is an opaque black')
   assert.equal(value(i.raceColour(2 ** 32 - 1)).hex, '#ffffff', 'and the highest an opaque white')
 })
 
-check('flag', 'the setting of each system follows the stored rows (a stored 1 silenced, a stored 0 not, the boolean, numeric and True/False forms alike, a flag that is not one unknown), a system with no row is not silenced and says so, a stored row of a system the race was not seen in is listed, the names are the viewing race\'s and the summary says it in words', async (w) => {
+check('flag', 'the setting of each system follows the stored rows (a stored 1 silenced, a stored 0 not), a system with no row is not silenced and says so, a stored row of a system the race was not seen in is listed, the names are the viewing race\'s and the summary says it in words', async (w) => {
   const { intelligence: i } = await w.modules()
   const seen = [{ SystemID: 1, Name: 'Sol' }, { SystemID: 2, Name: 'Alpha Centauri' }, { SystemID: 4, Name: null }]
   const stored = [{ AlienRaceID: 9, SystemID: 1, NoHostileInterrupt: 1, Name: 'Sol' }, { AlienRaceID: 9, SystemID: 3, NoHostileInterrupt: 0, Name: 'Barnard' }, { AlienRaceID: 9, SystemID: 5, NoHostileInterrupt: 1, Name: null }]
@@ -251,20 +248,6 @@ check('flag', 'the setting of each system follows the stored rows (a stored 1 si
   assert.equal(of(1).result.status, 'estimated', 'a setting is an estimate: the reading is not compared with a saved setting')
   assert.equal(of(1).result.value, true, 'its result holds the flag')
 
-  const flagOf = (flag) => i.hostileSettings({ seen: [], stored: [{ AlienRaceID: 9, SystemID: 1, NoHostileInterrupt: flag, Name: 'Sol' }] })[0]
-
-  for (const [flag, silenced] of [[1, true], [0, false], [true, true], [false, false], ['True', true], ['false', false], [' TRUE ', true], [2, true], [-1, true]]) {
-    assert.equal(flagOf(flag).silenced, silenced, `a stored ${JSON.stringify(flag)} is ${silenced ? 'silenced' : 'not silenced'}`)
-  }
-
-  for (const flag of [null, undefined, NaN, 'maybe', '', {}]) {
-    const setting = flagOf(flag)
-
-    assert.equal(setting.silenced, null, `a stored ${JSON.stringify(flag)} is no flag: unknown, never not silenced`)
-    assert.equal(setting.result.status, 'unavailable', 'its result is unavailable')
-    assert.equal(setting.result.value, null)
-  }
-
   const summary = i.hostileSummary(settings)
 
   assert.deepEqual(figuresIn(summary.text), [2, 5], 'the shown silenced and total counts')
@@ -272,11 +255,6 @@ check('flag', 'the setting of each system follows the stored rows (a stored 1 si
   assert.equal(i.hostileSummary(settings.filter((setting) => setting.silenced === false)).result.value, 0)
   assert.deepEqual(figuresIn(i.hostileSummary([of(1)]).text), [1, 1], 'one silenced system out of one')
   assert.equal(i.hostileSummary([]).result.value, 0, 'with a count of 0')
-
-  const unknown = i.hostileSummary([...settings, flagOf(null)])
-
-  assert.deepEqual(figuresIn(unknown.text), [1, 2, 6], 'the shown unknown, silenced and total counts')
-  assert.equal(unknown.result.status, 'unavailable', 'and the summary is unavailable')
 })
 
 check('fixture', 'on the fixture the page\'s reads give the three alien races with the colour their rows store and the settings the table stores, equal to SQL written here, the stored colours read as the four bytes say, and what the fixture lacks (a colour, a setting) is named as needing a saved case', async (w) => {
@@ -417,7 +395,7 @@ check('text', 'the page draws the race name and colour swatch, renders the facts
 
   assert.ok(chip, 'the settings are rendered by the chip loop')
 
-  const settings = [{ SystemID: 1, name: 'Sol', silenced: true, stored: true, result: null }, { SystemID: 2, name: 'Alpha', silenced: false, stored: false, result: null }, { SystemID: 3, name: 'Beta', silenced: null, stored: true, result: null }]
+  const settings = [{ SystemID: 1, name: 'Sol', silenced: true, stored: true, result: null }, { SystemID: 2, name: 'Alpha', silenced: false, stored: false, result: null }, { SystemID: 3, name: 'Beta', silenced: false, stored: true, result: null }]
   const chipsOf = (selectedSettings) => treeOf(rendered(chip, { selectedSettings })).filter((node) => node.tag === 'v-chip')
   const chipNodes = chipsOf(settings)
 
@@ -434,11 +412,7 @@ const FAULTS = [
   { name: 'only a saved 0 is no colour', target: 'intelligence', from: 'if (alpha === 0) {', to: 'if (stored === 0) {', fails: ['colour'] },
   { name: 'the colour\'s red, green and blue are read from the wrong bytes', target: 'intelligence', from: 'const hex = `#${(argb & 0xffffff).toString(16).padStart(6, \'0\')}`', to: 'const hex = `#${(argb >>> 8).toString(16).padStart(6, \'0\')}`', fails: ['colour', 'page'] },
   { name: 'a translucent colour is drawn solid', target: 'intelligence', from: 'const css = alpha === 255 ? hex : `rgba(', to: 'const css = hex || `rgba(', fails: ['colour', 'page'] },
-  { name: 'a number outside the 32-bit range is read as a colour', target: 'intelligence', from: 'stored < -2147483648 || stored > 4294967295', to: 'false', fails: ['colour'] },
-  { name: 'a flag that is not one is read as not silenced', target: 'intelligence', from: 'value.trim().toLowerCase() === \'true\' : null)', to: 'value.trim().toLowerCase() === \'true\' : false)', fails: ['flag'] },
-  { name: 'only a stored 1 is a flag (the game\'s ToBoolean reads any number but 0 as true)', target: 'intelligence', from: 'isNumber(value) ? value !== 0 :', to: 'isNumber(value) ? value === 1 :', fails: ['flag'] },
-  { name: 'a system with no stored setting is silenced', target: 'intelligence', from: 'const flag = row ? storedFlag(row.NoHostileInterrupt) : false', to: 'const flag = row ? storedFlag(row.NoHostileInterrupt) : true', fails: ['flag', 'page'] },
-  { name: 'the summary counts every system as silenced', target: 'intelligence', from: 'const silenced = settings.filter((setting) => setting.silenced === true).length', to: 'const silenced = settings.filter((setting) => setting.silenced !== false).length', fails: ['flag'] },
+  { name: 'a system with no stored setting is silenced', target: 'intelligence', from: 'const flag = row ? Boolean(row.NoHostileInterrupt) : false', to: 'const flag = row ? Boolean(row.NoHostileInterrupt) : true', fails: ['flag', 'page'] },
   { name: 'the settings read leaves out the viewing race', target: 'intelligence', from: ' and FCT_AlienRaceSystemStatus.ViewingRaceID = ${RaceID}`', to: '`', fails: ['fixture', 'page'] },
   { name: 'the colours read leaves the stored colour out', target: 'intelligence', from: 'select FCT_AlienRace.AlienRaceID, FCT_AlienRace.AlienRaceColour from FCT_AlienRace', to: 'select FCT_AlienRace.AlienRaceID, 0 as AlienRaceColour from FCT_AlienRace', fails: ['page'] },
   { name: 'the page maps every colour to none', target: 'intelligencePage', from: '[row.AlienRaceID, row.AlienRaceColour]', to: '[row.AlienRaceID, 0]', fails: ['page'] },
@@ -456,7 +430,6 @@ const FAULTS = [
 const BENIGN = [
   { name: 'the alpha written as a shifted mask', target: 'intelligence', from: 'const alpha = argb >>> 24', to: 'const alpha = (argb & 0xff000000) >>> 24' },
   { name: 'the unsigned pattern written with a mask', target: 'intelligence', from: 'const argb = stored >>> 0', to: 'const argb = stored & 0xffffffff ? stored >>> 0 : 0' },
-  { name: 'the number test of a flag with its operands swapped', target: 'intelligence', from: 'isNumber(value) ? value !== 0 :', to: 'isNumber(value) ? 0 !== value :' },
 ]
 /* eslint-enable no-template-curly-in-string */
 

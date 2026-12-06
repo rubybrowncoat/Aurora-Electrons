@@ -1,7 +1,7 @@
 import { linkTo } from '../deep-links'
 import { loadNavalHierarchy } from '../naval-hierarchy'
 import { FLEETS_NAMED, loadNavalReview } from '../naval-review'
-import { amount, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, lacking, rowsOf, unknownCell, verdictRows } from './common'
+import { amount, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, rowsOf, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'administration', title: 'Administration', summary: 'Review colonies, naval administrations and sectors missing a required governor or commander.' }
 
@@ -18,7 +18,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_Population.Population', 'FCT_Commander.CommandID', 'FCT_Commander.CommandType'],
-      note: 'A presence check on stored rows: a colony with a stored population above 0 that no governor (a commander row of command type 3) is assigned to. A commander of another command type whose command id equals the colony\'s, such as an academy commandant or a ground formation\'s commander, does not count. A colony whose population is not stored is listed apart, as not evaluated.',
+      note: 'A presence check on stored rows: a colony with a stored population above 0 that no governor (a commander row of command type 3) is assigned to. A commander of another command type whose command id equals the colony\'s, such as an academy commandant or a ground formation\'s commander, does not count.',
     },
     columns: [
       { key: 'colony', text: 'Colony' },
@@ -27,10 +27,9 @@ export const checks = checksOf([
     async read(ctx) {
       const { GameID, RaceID } = ctx
 
-      const populations = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, (FCT_Population.Population > 0) as Verdict, ${COLONY_COLUMNS} from FCT_Population left join FCT_Commander on FCT_Population.PopulationID = FCT_Commander.CommandID and FCT_Commander.CommandType = 3 and FCT_Commander.GameID = ${GameID} ${COLONY_JOINS} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and FCT_Commander.CommanderID is NULL and (FCT_Population.Population > 0) is not 0 order by FCT_Population.Population desc`)
+      const populations = await rowsOf(ctx, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, (FCT_Population.Population > 0) as Verdict, ${COLONY_COLUMNS} from FCT_Population left join FCT_Commander on FCT_Population.PopulationID = FCT_Commander.CommandID and FCT_Commander.CommandType = 3 and FCT_Commander.GameID = ${GameID} ${COLONY_JOINS} where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} and FCT_Commander.CommanderID is NULL and FCT_Population.Population > 0 order by FCT_Population.Population desc`)
 
       return verdictRows(ctx, populations, {
-        missing: (population) => lacking(population, { Population: 'the colony\'s population' }),
         build: (population) => ({
           id: `colony:${population.PopulationID}`,
           cells: {

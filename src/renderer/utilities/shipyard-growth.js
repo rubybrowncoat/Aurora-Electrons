@@ -106,7 +106,7 @@ registerRule({
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
-// The race's shipyard operations from the levels it holds (`loadShipyardOperations`'s rows, [] for none, null when the read is not there): a result of 'shipyardGrowth.operations', the lowest multiplier held; unavailable, naming what is missing, when none is held or a held level has no multiplier.
+// The race's shipyard operations from the levels it holds (`loadShipyardOperations`'s rows, [] for none, null when the read is not there): a result of 'shipyardGrowth.operations', the lowest multiplier held; unavailable, naming what is missing, when none is held.
 export const shipyardOperations = (held) => {
   const rule = 'shipyardGrowth.operations'
 
@@ -114,12 +114,6 @@ export const shipyardOperations = (held) => {
     return unavailable({ rule, missing: ['the race\'s held Shipyard Operations levels'], units: '' })
   } else if (!held.length) {
     return unavailable({ rule, missing: ['a Shipyard Operations level the race holds'], units: '' })
-  }
-
-  const unknown = held.filter((level) => !isNumber(level.multiplier))
-
-  if (unknown.length) {
-    return unavailable({ rule, missing: unknown.map((level) => `the multiplier of ${level.name || `Shipyard Operations level ${level.id}`}`), units: '' })
   }
 
   return figure({ rule, value: Math.min(...held.map((level) => level.multiplier)), present: ['the Shipyard Operations levels the race holds'], units: '' })
@@ -131,14 +125,12 @@ export const SHIP_BASED_GAP = 'a yard that belongs to no ship (a ship-based yard
 // The scale an upgrade price takes from the yard's type: 1 at a naval or a light yard, a tenth at a commercial or repair yard, null for a type the rules do not cover.
 const factorOf = (type) => (isFullCapacityYard(type) ? 1 : type === SHIPYARD_TYPE.COMMERCIAL || type === SHIPYARD_TYPE.REPAIR ? COMMERCIAL_UPGRADE_FACTOR : null)
 
-// A price of `rule`: unavailable, naming each input the yard or the operations factor lacks, else `compute(factor, operations)` as a figure of the rule. A yard that belongs to a ship cannot be modified, so it has no price, and one whose ship link is not stored names that. `uses` is which of the yard's capacity and slipways the price reads; `capacityGrowth` marks a price of growing the capacity, which a light yard is not offered.
+// A price of `rule`: unavailable, naming each input the yard or the operations factor lacks, else `compute(factor, operations)` as a figure of the rule. A yard that belongs to a ship cannot be modified, so it has no price. `uses` is which of the yard's capacity and slipways the price reads; `capacityGrowth` marks a price of growing the capacity, which a light yard is not offered.
 const priced = ({ rule, yard, operations, uses, compute, present, assumptions = [], capacityGrowth = false }) => {
   const missing = []
 
   if (yard.shipBased === true) {
     missing.push(SHIP_BASED_GAP)
-  } else if (yard.shipBased === null) {
-    missing.push('whether the yard belongs to a ship')
   }
 
   if (!isNumber(yard.type)) {
@@ -270,9 +262,9 @@ export const activityFinish = (modifiers, yard) => {
   return { rate, ...shipyardFinish(modifiers, shape, rate) }
 }
 
-// The Shipyard Operations levels the race holds, as [{ id, name, multiplier }] (the multiplier null where the save gives none): the input of `shipyardOperations`.
+// The Shipyard Operations levels the race holds, as [{ id, name, multiplier }]: the input of `shipyardOperations`.
 export const loadShipyardOperations = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(`select FCT_TechSystem.TechSystemID, FCT_TechSystem.Name, FCT_TechSystem.AdditionalInfo from FCT_RaceTech inner join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_RaceTech.TechID where FCT_RaceTech.GameID = :GameID and FCT_RaceTech.RaceID = :RaceID and FCT_TechSystem.TechTypeID = ${OPERATIONS_TECH_TYPE} order by FCT_TechSystem.AdditionalInfo, FCT_TechSystem.TechSystemID`, { replacements: { GameID, RaceID } })
 
-  return Object.freeze(rows.map((row) => Object.freeze({ id: row.TechSystemID, name: row.Name || null, multiplier: isNumber(row.AdditionalInfo) ? row.AdditionalInfo : null })))
+  return Object.freeze(rows.map((row) => Object.freeze({ id: row.TechSystemID, name: row.Name || null, multiplier: row.AdditionalInfo })))
 }

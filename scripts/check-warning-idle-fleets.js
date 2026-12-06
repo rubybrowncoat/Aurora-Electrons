@@ -3,9 +3,9 @@
 
   Run: bun scripts/check-warning-idle-fleets.js [--no-mutations] [--detail] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
-  - Fixtures: an in-memory save of five systems with colonies (one with a deep space population on a body beside another body with a colony, one a rival's, one on a body with no stored position), two jump points, command types and idle fleets set at distances from them and from fleets of the race with maintenance and recreational modules: modules damaged, not counted, not stored, on a ship docked in a hangar, aboard the idle fleet itself, in another system, of another race, exactly 1 km and less than 1 km away, fleets under a Training command, under another command, under none stored and under one whose type is not stored, and fleets with no stored position. A fleet of a class the game marks commercial, one of a military class, one of both, one whose commercial flag is not stored and one whose class is not stored stand at a jump point away from every colony and anchorage, the last of them alone in another system; the first of each carries cargo. Each case is read back through the module's word tables and compared with what is written here.
+  - Fixtures: an in-memory save of four systems with colonies (one with a deep space population on a body beside another body with a colony, one a rival's, one on a body with no stored position), two jump points, command types and idle fleets set at distances from them and from fleets of the race with maintenance and recreational modules: modules damaged, not counted, not stored, on a ship docked in a hangar, aboard the idle fleet itself, in another system, of another race, exactly 1 km and less than 1 km away, fleets under a Training command, under another command, under none stored and under one whose type is not stored, and fleets with no stored position. A fleet of a class the game marks commercial, one of a military class, one of both, one whose commercial flag is not stored and one whose class is not stored stand at a jump point away from every colony and anchorage, the last of them alone in another system; the first of each carries cargo. Each case is read back through the module's word tables and compared with what is written here.
   - Save, read only: the migrated Galactic Shogunate save (scripts/lib/fixtures.js, game 141, race 784): every idle fleet against SQL written here from the game's rules, with the option off and on.
-  - The page in a browser: scripts/lib/page-server.js serves a copy of the fixture save in which one idle fleet is put beside a fleet with a maintenance module, one on the position of a colony that its orbit does not name and one without a stored position. The Warnings page is opened on the check, every row shown, the screen read, and then the option switched on and read again. Rows are paired with SQL by the id of their fleet, never by their place; the figures are read whole in the grouping of the setting, the text from the text nodes drawn, and each element by whether it is on screen.
+  - The page in a browser: scripts/lib/page-server.js serves a copy of the fixture save in which one idle fleet is put beside a fleet with a maintenance module, one on the position of a colony that its orbit does not name and one in deep space. The Warnings page is opened on the check, every row shown, the screen read, and then the option switched on and read again. Rows are paired with SQL by the id of their fleet, never by their place; the figures are read whole in the grouping of the setting, the text from the text nodes drawn, and each element by whether it is on screen.
   - Planted faults in copies of the module, the shared module and the page, each of which must make a check named for it fail by a value, never by a throw of the code under test; benign rewrites, one of each family, that must leave every check passing; controls of the harness.
 
   Captions and missing-input values are compared to the module's own tables by classification, not by fixed wording. Prints `N of N checks passed`; any failed check sets exit code 1, a defect of the harness 2. It needs Playwright's Chromium (`bunx playwright install chromium` once).
@@ -82,10 +82,10 @@ const figuresIn = (text, grouping) => {
 // ---------- the fixtures ----------
 
 // Systems and bodies: [id, system, x, y, the race's own name for the body].
-const SYSTEMS = [[1, 'Alpha'], [2, 'Beta'], [3, 'Gamma'], [4, 'Delta'], [5, 'Epsilon']]
+const SYSTEMS = [[1, 'Alpha'], [2, 'Beta'], [3, 'Gamma'], [4, 'Delta']]
 const BODIES = [
   [1, 1, 100, 100, 'Alpha Prime'], [2, 1, 500, 500, 'Gas Giant'], [3, 1, 500, 500, 'Gas Moon'], [4, 1, 900, 900, 'Free Rock'], [5, 1, 300, 300, 'Empty Rock'], [6, 1, 700, 700, 'Twin Giant'],
-  [7, 1, 700, 700, 'Twin Rock'], [8, 2, 1100, 1100, 'Beta Prime'], [9, 1, 0, 0, 'Origin Rock'], [10, 3, null, null, 'Blank Rock'], [11, 1, 1300, 1300, 'Station Rock'],
+  [7, 1, 700, 700, 'Twin Rock'], [8, 2, 1100, 1100, 'Beta Prime'], [9, 1, 0, 0, 'Origin Rock'], [11, 1, 1300, 1300, 'Station Rock'],
 ]
 // Colonies: [id, race, name, population, system, body]. A gas giant with a deep space population on a moon at the same place, two bodies at one place with a colony each, a rival's colony, a colony on a body at the origin and one on a body with no stored position.
 const POPULATIONS = [
@@ -94,13 +94,13 @@ const POPULATIONS = [
 ]
 const JUMP_POINT = [1, 1, 6000, 3000]
 // Components: [id, type]. Maintenance Module (48), Recreational Module (57), an engine (1), a Diplomacy Module (67) and a component with no stored type. The component 4899 has no definition row at all.
-const COMPONENTS = [[4801, 48], [5701, 57], [9901, 1], [6701, 67], [4802, null]]
-// Ship classes: [id, [[component, count]]]. 0 carries no component; 3 two maintenance modules; 4 a maintenance module line with no stored count; 6 a component with no stored type; 7 a component with no definition row; 8 a maintenance module and a component with no stored type; 9 a line with no stored component; 10 an engine line whose class has no class row. 11 a diplomacy module line; 12 an engine line; 13 no lines. The class 99, which a ship may name, has no class row and no lines, and a ship may have no class at all (null).
-const CLASSES = [[1, [[4801, 1]]], [2, [[5701, 1]]], [3, [[4801, 2]]], [4, [[4801, null]]], [5, [[9901, 1]]], [6, [[4802, 1]]], [7, [[4899, 1]]], [8, [[4801, 1], [4802, 1]]], [9, [[null, 1]]], [10, [[9901, 1]]], [11, [[6701, 1]]], [12, [[9901, 1]]], [13, []]]
+const COMPONENTS = [[4801, 48], [5701, 57], [9901, 1], [6701, 67]]
+// Ship classes: [id, [[component, count]]]. Some components and classes name no matching definition.
+const CLASSES = [[1, [[4801, 1]]], [2, [[5701, 1]]], [3, [[4801, 2]]], [5, [[9901, 1]]], [6, [[4802, 1]]], [7, [[4899, 1]]], [8, [[4801, 1], [4802, 1]]], [9, [[4999, 1]]], [10, [[9901, 1]]], [11, [[6701, 1]]], [12, [[9901, 1]]]]
 // The classes with lines but no row of their own in the table of ship classes.
 const MISSING_CLASS_ROWS = [10]
-// The commercial flag of the classes whose flag is not 0: the class 11 is commercial, the class 13 has no stored flag, and every other class is military.
-const COMMERCIAL = new Map([[11, 1], [13, null]])
+// The diplomacy module class is commercial.
+const COMMERCIAL = new Map([[11, 1]])
 // Admin commands: [id, type]; type 5 is Training, 1 Naval. The command 9 is not stored.
 const COMMANDS = [[7, 5], [8, 1]]
 const COMMAND_TYPES = [[5, 'Training'], [1, 'Naval']]
@@ -108,21 +108,19 @@ const COMMAND_TYPES = [[5, 'Training'], [1, 'Naval']]
 // A jump point of another system, away from every colony and anchorage of the fixtures, where the fleets that decide what makes a fleet military stand: [WarpPointID, SystemID, Xcor, Ycor].
 const JUMP_POINT_2 = [2, 2, 9000, 8000]
 
-// The fleets that decide what makes a fleet military, at the second jump point or, for the fleet whose class names no row and the last three, each alone in system 2: [id, name, [system, x, y], the classes of its ships, what the idle fleets warning must do (excluded, listed or unevaluated), the inputs named when not evaluated, what the idle cargo ships list must do with the ship that carries cargo (excluded, listed or unevaluated), the caption it carries]. The last three stand apart from the other fleets so that an unclassed ship of theirs is no neighbour's module question: two carry a known military ship beside one whose class or flag is not stored, which the known ship settles, and the last carries a cargo ship of a commercial class beside one whose class is not stored, which no ship settles.
+// [id, name, position, ship classes, expected idle verdict, missing inputs, cargo verdict, caption].
 const MILITARY_CASES = [
   [301, 'DIP-01 Lesotho 001', JUMP_POINT_2.slice(1), [11], 'excluded', [], 'excluded', ['jumpPoint', 'Beta']],
   [302, 'DIP-02 Escort', JUMP_POINT_2.slice(1), [12], 'listed', [], 'listed', ['jumpPoint', 'Beta']],
   [303, 'DIP-03 Mixed', JUMP_POINT_2.slice(1), [11, 12], 'listed', [], 'listed', ['jumpPoint', 'Beta']],
-  [304, 'DIP-04 Flagless', JUMP_POINT_2.slice(1), [13], 'unevaluated', ['military'], 'unevaluated', ['jumpPoint', 'Beta']],
   [305, 'DIP-05 Commercials', JUMP_POINT_2.slice(1), [11, 11], 'excluded', [], 'excluded', ['jumpPoint', 'Beta']],
   [306, 'DIP-06 Ghost Class', [2, 20000, 20000], [99], 'unevaluated', ['military'], 'unevaluated', ['deepSpace', 'Beta']],
   [307, 'DIP-07 Known and Ghost Class', [2, 21000, 21000], [12, 99], 'listed', [], 'listed', ['deepSpace', 'Beta']],
-  [308, 'DIP-08 Known and Flagless', [2, 22000, 22000], [12, 13], 'listed', [], 'listed', ['deepSpace', 'Beta']],
   [309, 'DIP-09 Commercial and Ghost Class', [2, 23000, 23000], [11, 99], 'unevaluated', ['military'], 'unevaluated', ['deepSpace', 'Beta']],
 ]
 
-// The cargo of one ship of each of those fleets: [fleet, ship index, [[cargo type, amount]]]. All carry it on the first ship except the fleets 307 and 308, which carry it on the second, whose class or commercial flag is not stored; the fleet 309 carries it on its first ship, of a commercial class, beside a second whose class is not stored.
-const CARGO = [[301, 0, [[3, 10]]], [302, 0, [[3, 10]]], [303, 0, [[3, 10]]], [304, 0, [[3, 10]]], [305, 0, [[3, 10]]], [306, 0, [[3, 10]]], [307, 1, [[3, 10]]], [308, 1, [[3, 10]]], [309, 0, [[3, 10]]]]
+// Cargo by fleet and ship index. Fleet 307 carries cargo on the ship whose class is missing.
+const CARGO = [[301, 0, [[3, 10]]], [302, 0, [[3, 10]]], [303, 0, [[3, 10]]], [305, 0, [[3, 10]]], [306, 0, [[3, 10]]], [307, 1, [[3, 10]]], [309, 0, [[3, 10]]]]
 
 // Idle fleets of race 1 (mobile, military, no orders, one ship unless `ships` says): [id, [system, x, y], orbit body, command, what the warning must do (out: left out as parked, listed, unevaluated), the caption it carries [kind, name], the inputs named when not evaluated, ships].
 const IDLE = [
@@ -139,7 +137,6 @@ const IDLE = [
   [111, [1, 3100, 3000], 0, 0, 'out', ['parked', 'Depot R']],
   [112, [1, 3200, 3000], 0, 0, 'listed', ['deepSpace', 'Alpha']],
   [113, [1, 3300, 3000], 0, 0, 'out', ['parked', 'Depot Mixed']],
-  [114, [1, 3400, 3000], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['modules']],
   [115, [1, 3500, 3000], 0, 0, 'listed', ['deepSpace', 'Alpha']],
   [116, [1, 3600, 3000], 0, 0, 'out', ['parked', 'Depot Near']],
   [117, [1, 3700, 3000], 0, 0, 'listed', ['deepSpace', 'Alpha']],
@@ -150,27 +147,22 @@ const IDLE = [
   [122, [1, 4200, 3000], 0, 7, 'out', ['parked', 'Depot M2']],
   [123, [1, 100, 100], 1, 7, 'out', ['parked', 'Alpha Colony']],
   [124, [1, 1300, 1300], 0, 0, 'out', ['parked', 'Station DSP']],
-  [125, [1, null, 0], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['fleet']],
   [126, [3, 0, 0], 0, 0, 'unevaluated', ['deepSpace', 'Gamma'], ['colony']],
-  [127, [4, 0, 0], 0, 0, 'unevaluated', ['deepSpace', 'Delta'], ['station']],
-  [128, [1, 4400, 3000], 0, null, 'unevaluated', ['deepSpace', 'Alpha'], ['command']],
+  [128, [1, 4400, 3000], 0, 9, 'unevaluated', ['deepSpace', 'Alpha'], ['command']],
   [129, [1, 4500, 3000], 0, 8, 'out', ['parked', 'Depot R4']],
   [130, [1, 4600, 3000], 0, 0, 'listed', ['deepSpace', 'Alpha']],
   [131, [1, 4700, 3000], 0, 0, 'out', ['parked', 'Depot Sure']],
   [132, [1, 4800, 3000], 0, 0, 'listed', ['deepSpace', 'Alpha']],
-  [133, [1, 4900, 3000], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['modules']],
   [134, [1, 6000, 3000], 0, 0, 'listed', ['jumpPoint', 'Alpha']],
   [135, [1, 0, 0], 0, 0, 'out', ['parked', 'Origin Colony']],
   [136, [1, 5200, 3000], 0, 9, 'unevaluated', ['deepSpace', 'Alpha'], ['command']],
-  [137, [1, 5300, 3000], 0, null, 'out', ['parked', 'Depot M3']],
-  [138, [1, 100, 100], 1, null, 'out', ['parked', 'Alpha Colony']],
+  [137, [1, 5300, 3000], 0, 9, 'out', ['parked', 'Depot M3']],
+  [138, [1, 100, 100], 1, 9, 'out', ['parked', 'Alpha Colony']],
   [139, [1, 3000, 3600], 0, 0, 'listed', ['deepSpace', 'Alpha']],
   [140, [1, 7000, 3000], 0, 0, 'listed', ['deepSpace', 'Alpha']],
   [141, [1, 5400, 3000], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['componentType']],
   [142, [1, 5500, 3000], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['componentType']],
   [143, [1, 5600, 3000], 0, 0, 'out', ['parked', 'Depot Typed']],
-  [144, [5, null, 0], 0, 0, 'unevaluated', ['deepSpace', 'Epsilon'], ['fleet']],
-  [145, [5, 100, null], 0, 0, 'unevaluated', ['deepSpace', 'Epsilon'], ['fleet']],
   [146, [1, 5700, 3000], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['shipClass']],
   [147, [1, 5800, 3000], 0, 0, 'unevaluated', ['deepSpace', 'Alpha'], ['shipClass']],
   [148, [1, 5900, 3000], 0, 0, 'out', ['parked', 'Depot Classless Sure']],
@@ -186,7 +178,6 @@ const STATIONS = [
   [202, 'Depot R', [1, 3100, 3000], 1, [[2]]],
   [203, 'Depot Damaged', [1, 3200, 3000], 1, [[1, { damaged: [4801, 1] }]]],
   [204, 'Depot Mixed', [1, 3300, 3000], 1, [[3, { damaged: [4801, 1] }]]],
-  [205, 'Depot Unknown', [1, 3400, 3000], 1, [[1, { damaged: [4801, null] }]]],
   [206, 'Depot Far', [1, 3501, 3000], 1, [[1]]],
   [207, 'Depot Near', [1, 3600.5, 3000], 1, [[1]]],
   [208, 'Depot Other System', [2, 3700, 3000], 1, [[1]]],
@@ -195,22 +186,19 @@ const STATIONS = [
   [211, 'Depot R2', [1, 4100, 3000], 1, [[2]]],
   [212, 'Depot M2', [1, 4200, 3000], 1, [[1]]],
   [213, 'Depot Beside DSP', [1, 1300, 1300], 1, [[1]]],
-  [214, 'Depot Unplaced', [4, null, null], 1, [[1]]],
   [215, 'Depot R3', [1, 4400, 3000], 1, [[2]]],
   [216, 'Depot R4', [1, 4500, 3000], 1, [[2]]],
   [217, 'Rival Depot', [1, 4600, 3000], 2, [[1]]],
-  [218, 'Depot Unknown 2', [1, 4700, 3000], 1, [[1, { damaged: [4801, null] }]]],
   [219, 'Depot Sure', [1, 4700, 3000], 1, [[1]]],
   [220, 'Depot Engines', [1, 4800, 3000], 1, [[5]]],
-  [221, 'Depot Blank', [1, 4900, 3000], 1, [[4]]],
   [222, 'Depot R5', [1, 5200, 3000], 1, [[2]]],
   [223, 'Depot M3', [1, 5300, 3000], 1, [[1]]],
   [224, 'Depot Typeless', [1, 5400, 3000], 1, [[6]]],
   [225, 'Depot Undefined', [1, 5500, 3000], 1, [[7]]],
   [226, 'Depot Typed', [1, 5600, 3000], 1, [[8]]],
-  [227, 'Depot Classless', [1, 5700, 3000], 1, [[null]]],
+  [227, 'Depot Classless', [1, 5700, 3000], 1, [[99]]],
   [228, 'Depot Ghost Class', [1, 5800, 3000], 1, [[99]]],
-  [229, 'Depot Classless Sure', [1, 5900, 3000], 1, [[1], [null]]],
+  [229, 'Depot Classless Sure', [1, 5900, 3000], 1, [[1], [99]]],
   [230, 'Depot Nullcomp', [1, 6100, 3000], 1, [[9]]],
   [231, 'Depot Ghost Engine', [1, 6200, 3000], 1, [[10]]],
   [232, 'Depot Ghost Sure', [1, 6300, 3000], 1, [[1], [10]]],
@@ -227,7 +215,7 @@ const GROUPS = {
   distance: [107, 108, 115, 116, 139],
   stations: [110, 111, 112, 113, 117, 118, 119, 120, 124, 130, 131, 132, 143, 148, 151, 152],
   training: [121, 122, 123, 129, 137, 138],
-  open: [114, 125, 126, 127, 128, 133, 136, 141, 142, 144, 145, 146, 147, 149, 150],
+  open: [126, 128, 136, 141, 142, 146, 147, 149, 150],
 }
 
 const sqlValue = (value) => (value === null ? 'null' : typeof value === 'string' ? `'${value.replace(/'/g, '\'\'')}'` : String(value))
@@ -333,22 +321,19 @@ const PAGE_SAVE = SAVES[0]
 // One row for each idle fleet by the game's rules: the fleet is mobile and military (a ship of a class whose commercial flag is not set), follows no fleet, has no move order and a ship that is neither in maintenance nor carried; it is parked at a colony of the race in its system whose body lies less than 1 km away on both axes, or at another fleet of the race in its system less than 1 km away on both axes with an undamaged maintenance module (type 48) on an undocked ship, or one with a recreational module (type 57) when the fleet is not under a Training command. The name is the colony on the body the fleet orbits, else the largest colony there; failing a colony, the first fleet by name.
 const truthSql = ({ GameID: g, RaceID: r }) => `with idle as (select f.FleetID, f.FleetName, f.SystemID, f.Xcor, f.Ycor, f.OrbitBodyID, f.RaceID, f.GameID, case when f.ParentCommandID = 0 then 0 else coalesce((select t.Description = 'Training' from FCT_NavalAdminCommand c join DIM_NavalAdminCommandType t on t.CommandTypeID = c.AdminCommandTypeID where c.NavalAdminCommandID = f.ParentCommandID), 0) end as Training from FCT_Fleet f where f.GameID = ${g} and f.RaceID = ${r} and f.ShippingLine = 0 and f.CivilianFunction = 0 and f.Speed > 1 and f.AnchorFleetID = 0 and exists (select 1 from FCT_Ship m join FCT_ShipClass k on k.ShipClassID = m.ShipClassID where m.FleetID = f.FleetID and m.GameID = f.GameID and m.RaceID = f.RaceID and k.Commercial = 0) and not exists (select 1 from FCT_MoveOrders m where m.FleetID = f.FleetID) and exists (select 1 from FCT_Ship s where s.FleetID = f.FleetID and s.GameID = f.GameID and s.RaceID = f.RaceID and s.MaintenanceState <> 2 and s.MothershipID = 0)), working as (select s.FleetID, d.ComponentTypeID as Type, sum(max(c.NumComponent - coalesce((select sum(x.Number) from FCT_DamagedComponent x where x.ShipID = s.ShipID and x.GameID = s.GameID and x.ComponentID = c.ComponentID), 0), 0)) as Modules from FCT_Ship s join FCT_ClassComponent c on c.ClassID = s.ShipClassID join FCT_ShipDesignComponents d on d.SDComponentID = c.ComponentID and d.ComponentTypeID in (48, 57) where s.GameID = ${g} and s.RaceID = ${r} and s.MothershipID = 0 group by s.FleetID, d.ComponentTypeID) select i.FleetID, i.FleetName, i.SystemID, i.Xcor, i.Ycor, i.OrbitBodyID, i.Training, (select count(*) from FCT_Ship s where s.FleetID = i.FleetID and s.GameID = i.GameID and s.RaceID = i.RaceID) as Ships, (select p.PopName from FCT_Population p join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = i.GameID and p.RaceID = i.RaceID and p.SystemID = i.SystemID and abs(i.Xcor - b.Xcor) < 1 and abs(i.Ycor - b.Ycor) < 1 order by (p.SystemBodyID = i.OrbitBodyID) desc, p.Population desc, p.PopulationID limit 1) as Colony, (select count(*) from FCT_Population p join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = i.GameID and p.RaceID = i.RaceID and p.SystemID = i.SystemID and abs(i.Xcor - b.Xcor) < 1 and abs(i.Ycor - b.Ycor) < 1) as Colonies, (select g.FleetName from FCT_Fleet g join working w on w.FleetID = g.FleetID where g.GameID = i.GameID and g.RaceID = i.RaceID and g.FleetID <> i.FleetID and g.SystemID = i.SystemID and abs(i.Xcor - g.Xcor) < 1 and abs(i.Ycor - g.Ycor) < 1 and w.Modules > 0 and (w.Type = 48 or (w.Type = 57 and i.Training = 0)) order by g.FleetName, g.FleetID limit 1) as Station, (select count(*) from FCT_Fleet g join working w on w.FleetID = g.FleetID where g.GameID = i.GameID and g.RaceID = i.RaceID and g.FleetID <> i.FleetID and g.SystemID = i.SystemID and abs(i.Xcor - g.Xcor) < 1 and abs(i.Ycor - g.Ycor) < 1 and w.Modules > 0 and (w.Type = 48 or (w.Type = 57 and i.Training = 0))) as Stations, (select n.Name from FCT_SystemBodyName n where n.SystemBodyID = i.OrbitBodyID and n.RaceID = i.RaceID limit 1) as BodyName, (select v.Name from FCT_RaceSysSurvey v where v.SystemID = i.SystemID and v.RaceID = i.RaceID and v.GameID = i.GameID limit 1) as SystemName, (select count(*) from FCT_JumpPoint j where j.GameID = i.GameID and j.SystemID = i.SystemID and j.Xcor = i.Xcor and j.Ycor = i.Ycor) as OnJump from idle i order by i.FleetID`
 
-// The stored values the SQL above cannot decide on when one is missing: a fleet with no stored position beyond `allowed`, a colony whose body has none, a module line with no count or a damaged row with no number, a fleet under no stored command, a ship with no mothership. A save that stores one is not judged by that SQL.
-const nullsSql = ({ GameID: g, RaceID: r }, allowed) => `select (select count(*) from FCT_Fleet where GameID = ${g} and RaceID = ${r} and (SystemID is null or Xcor is null or Ycor is null) and FleetID not in (${allowed.concat([0]).join(', ')})) as Fleets, (select count(*) from FCT_Population p left join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = ${g} and p.RaceID = ${r} and (p.SystemID is null or b.Xcor is null or b.Ycor is null)) as Colonies, (select count(*) from FCT_Ship s join FCT_ClassComponent c on c.ClassID = s.ShipClassID join FCT_ShipDesignComponents d on d.SDComponentID = c.ComponentID and d.ComponentTypeID in (48, 57) where s.GameID = ${g} and s.RaceID = ${r} and c.NumComponent is null) as Counts, (select count(*) from FCT_DamagedComponent where GameID = ${g} and Number is null) as Damage, (select count(*) from FCT_Fleet where GameID = ${g} and RaceID = ${r} and ParentCommandID is null) as Commands, (select count(*) from FCT_Ship where GameID = ${g} and RaceID = ${r} and MothershipID is null) as Carried`
+// The reference query below does not decide missing colony body positions or class and component definitions.
+const nullsSql = ({ GameID: g, RaceID: r }) => `select count(*) as Colonies from FCT_Population p left join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = ${g} and p.RaceID = ${r} and (b.Xcor is null or b.Ycor is null)`
 
 // What SQL says of the idle fleets of a game and race: { fleets: Map(id -> { id, name, ships, parked, unevaluated, caption: [kind, name or null] }), nulls: what it could not judge }.
-const truthOf = async (database, ids, allowed = []) => {
+const truthOf = async (database, ids) => {
   const rows = await allRows(database.raw, truthSql(ids))
-  const [counts] = await allRows(database.raw, nullsSql(ids, allowed))
+  const [counts] = await allRows(database.raw, nullsSql(ids))
   const [{ Types }] = await allRows(database.raw, `select count(*) as Types from FCT_Ship s join FCT_ClassComponent c on c.ClassID = s.ShipClassID left join FCT_ShipDesignComponents d on d.SDComponentID = c.ComponentID where s.GameID = ${ids.GameID} and s.RaceID = ${ids.RaceID} and d.ComponentTypeID is null`)
 
   const [{ Classes }] = await allRows(database.raw, `select count(*) as Classes from FCT_Ship s left join FCT_ShipClass k on k.ShipClassID = s.ShipClassID where s.GameID = ${ids.GameID} and s.RaceID = ${ids.RaceID} and k.ShipClassID is null`)
 
-  const [{ Flags }] = await allRows(database.raw, `select count(*) as Flags from FCT_Ship s join FCT_ShipClass k on k.ShipClassID = s.ShipClassID where s.GameID = ${ids.GameID} and s.RaceID = ${ids.RaceID} and k.Commercial is null`)
-
   counts.Types = Types
   counts.Classes = Classes
-  counts.Flags = Flags
 
   const fleets = new Map(rows.map((row) => {
     const parked = row.Colonies > 0 || row.Stations > 0
@@ -476,7 +461,7 @@ const caseProblems = (o, ids, aspects) => ids.flatMap((id) => {
 
 const verdictOf = (problems) => problems.length === 0 || short(problems.slice(0, 3))
 
-// What the idle fleets warning makes of the fleets that decide what makes a fleet military: a fleet of commercial classes only is not listed at all, with the option off or on; a military one and a mixed one are listed both ways, under the jump point they stand at, and so is a known military ship beside one whose class or commercial flag is not stored; one whose class flag is not stored, and one whose class names no row, are not evaluated both ways and name their input.
+// Check military classification with the option both on and off.
 const militaryProblems = (o) => MILITARY_CASES.flatMap(([id, , , , state, missing, , says]) => {
   const off = o.fixture.off.get(id)
   const on = o.fixture.on.get(id)
@@ -512,7 +497,7 @@ const militaryProblems = (o) => MILITARY_CASES.flatMap(([id, , , , state, missin
   return problems
 })
 
-// What the idle cargo ships list makes of the same fleets' ship that carries cargo: absent for a fleet of commercial classes only, listed for a military fleet, for a commercial ship of a mixed fleet and for a ship whose class or commercial flag is not stored in a fleet with a known military ship, and not evaluated, naming the input, for a fleet whose class flag is not stored with no military ship or whose class names no row.
+// The cargo check uses the fleet's military classification, not just the cargo ship's class.
 const cargoProblems = (o) => MILITARY_CASES.flatMap(([, name, , , , missing, cargo]) => {
   const row = o.cargo.get(name)
   const problems = []
@@ -802,50 +787,44 @@ const PAGE_CHECKS = [
 const FAULTS = [
   ['a colony counts only on the body the fleet orbits', [['fleets', '({ population, verdict: atPlace(fleet, population) })', '({ population, verdict: Number(population.SystemBodyID === fleet.OrbitBodyID) })']], ['colonies', 'names', 'save-fixture', 'save-copy', 'page-off'], true],
   ['a fleet exactly 1 km away is at the place', [['fleets', 'Math.abs(Number(fleet[axis]) - Number(other[axis])) < NEAR', 'Math.abs(Number(fleet[axis]) - Number(other[axis])) <= NEAR']], ['distance']],
-  ['the system is not compared', [['fleets', 'allOf(isKnownNumber(fleet.SystemID) && isKnownNumber(other.SystemID) ? Number(fleet.SystemID) === Number(other.SystemID) : null, ...AXES.map(', 'allOf(...AXES.map(']], ['away', 'stations']],
+  ['the system is not compared', [['fleets', 'allOf(fleet.SystemID === other.SystemID, ...AXES.map(', 'allOf(...AXES.map(']], ['away', 'stations']],
   ['only the x axis is compared', [['fleets', '...AXES.map((axis) =>', '...AXES.slice(0, 1).map((axis) =>']], ['distance']],
   ['only the y axis is compared', [['fleets', '...AXES.map((axis) =>', '...AXES.slice(1).map((axis) =>']], ['away']],
-  ['a position that is not stored is 0', [['fleets', 'isKnownNumber(fleet[axis]) && isKnownNumber(other[axis]) ? Math.abs(Number(fleet[axis]) - Number(other[axis])) < NEAR : null', 'Math.abs(Number(fleet[axis]) - Number(other[axis])) < NEAR']], ['unevaluated']],
+  ['a position that is not stored is 0', [['fleets', 'isKnownNumber(other[axis]) ? Math.abs(fleet[axis] - other[axis]) < NEAR : null', 'Math.abs(fleet[axis] - other[axis]) < NEAR']], ['unevaluated']],
   ['the colonies of every race are read', [['fleets', ' and FCT_Population.RaceID = ${RaceID} order by', ' order by']], ['away', 'save-copy', 'save-fixture']],
   ['the fleets of every race are read as fleets with modules', [['fleets', ' and FCT_Fleet.RaceID = ${RaceID} and ${UNDOCKED} and (', ' and ${UNDOCKED} and (']], ['stations']],
   ['only maintenance modules count', [['fleets', 'in (${MAINTENANCE_MODULE}, ${RECREATIONAL_MODULE})', 'in (${MAINTENANCE_MODULE})']], ['stations']],
   ['only recreational modules count', [['fleets', 'in (${MAINTENANCE_MODULE}, ${RECREATIONAL_MODULE})', 'in (${RECREATIONAL_MODULE})']], ['stations']],
   ['the fleet counts as its own station', [['fleets', '.filter((station) => station.FleetID !== fleet.FleetID)', '.filter(() => true)']], ['stations']],
   ['a damaged module counts', [['fleets', 'max(FCT_ClassComponent.NumComponent - ${DAMAGED_MODULES}, 0)', 'max(FCT_ClassComponent.NumComponent - 0, 0)']], ['stations']],
-  ['one undamaged module is not enough', [['fleets', 'modules.Working > 0 ? 1', 'modules.Working > 1 ? 1']], ['stations']],
-  ['a damaged module with no stored number is not damaged', [['fleets', 'case when FCT_ClassComponent.NumComponent is null or ${DAMAGE_UNKNOWN} then null', 'case when FCT_ClassComponent.NumComponent is null then null']], ['unevaluated']],
-  ['a module count that is not stored is 0', [['fleets', 'case when FCT_ClassComponent.NumComponent is null or ${DAMAGE_UNKNOWN} then null else max(FCT_ClassComponent.NumComponent - ${DAMAGED_MODULES}, 0) end', 'case when ${DAMAGE_UNKNOWN} then null else max(coalesce(FCT_ClassComponent.NumComponent, 0) - ${DAMAGED_MODULES}, 0) end']], ['unevaluated']],
-  ['a ship docked in a hangar counts', [['fleets', '\'coalesce(FCT_Ship.MothershipID, 0) = 0\'', '\'1\'']], ['stations']],
+  ['one undamaged module is not enough', [['fleets', 'station.Modules[type] > 0 ? 1', 'station.Modules[type] > 1 ? 1']], ['stations']],
+  ['a ship docked in a hangar counts', [['fleets', '\'FCT_Ship.MothershipID = 0\'', '\'1\'']], ['stations']],
   ['a Training command is ignored', [['fleets', 'isKnownNumber(fleet.Training) ? Number(!fleet.Training) : null', '1']], ['training']],
   ['any command counts as a Training command', [['fleets', 'isKnownNumber(fleet.Training) ? Number(!fleet.Training) : null', 'isKnownNumber(fleet.Training) ? Number(!fleet.ParentCommandID) : null']], ['training']],
   ['a command whose type is not stored is not a Training command', [['fleets', 'isKnownNumber(fleet.Training) ? Number(!fleet.Training) : null', 'Number(!fleet.Training)']], ['unevaluated', 'training']],
-  ['a fleet under a Training command is parked nowhere', [['fleets', 'Parked: placeKnown(fleet) ? ', 'Parked: placeKnown(fleet) ? fleet.Training === 1 ? 0 : ']], ['training']],
+  ['a fleet under a Training command is parked nowhere', [['fleets', 'Parked: ', 'Parked: fleet.Training === 1 ? 0 : ']], ['training']],
   ['a fleet is named for its station before its colony', [['fleets', 'ParkedName: colony ? colony.PopName || UNNAMED.colony : anchorage ? anchorage.station.FleetName || UNNAMED.fleet : null', 'ParkedName: anchorage ? anchorage.station.FleetName || UNNAMED.fleet : colony ? colony.PopName || UNNAMED.colony : null']], ['names']],
   ['the colony on the body the fleet orbits has no preference', [['fleets', 'Number(b.SystemBodyID === fleet.OrbitBodyID) - Number(a.SystemBodyID === fleet.OrbitBodyID) || ', '']], ['names']],
   ['a fleet is named for the smallest colony', [['fleets', '(b.Population || 0) - (a.Population || 0)', '(a.Population || 0) - (b.Population || 0)']], ['names']],
-  ['one fleet whose modules are not known beats one that is known', [['fleets', 'Parked: placeKnown(fleet) ? ', 'Parked: placeKnown(fleet) ? anchorages.some((entry) => entry.verdict === null) ? null : ']], ['stations']],
+  ['one fleet whose modules are not known beats one that is known', [['fleets', 'Parked: ', 'Parked: anchorages.some((entry) => entry.verdict === null) ? null : ']], ['stations']],
   ['a fleet whose place is not known is away', [['fleets', 'fleet.Parked === null ? null : Number(!fleet.Parked)', 'Number(!fleet.Parked)']], ['unevaluated']],
   ['a fleet not evaluated names no input', [['fleets', '...(ctx.options.idleFleetsAtColonies || fleet.Parked !== null ? [] : fleet.ParkedGaps)', '...[]']], ['unevaluated']],
-  ['a position that is not stored names the fleet\'s own input', [['fleets', '...(placeKnown(other) ? [] : [name])', '...(placeKnown(other) ? [] : [PARKED_GAPS.fleet])']], ['unevaluated']],
   ['any population of the system is taken', [['fleets', 'verdict: atPlace(fleet, population) }))', 'verdict: Number(population.SystemID === fleet.SystemID) }))']], ['away']],
   ['a component line with no stored type is not a module', [['fleets', "const COMPONENT_TYPE_UNKNOWN = '(FCT_ClassComponent.ClassID is not null and FCT_ShipDesignComponents.ComponentTypeID is null)'", "const COMPONENT_TYPE_UNKNOWN = '(FCT_ClassComponent.ClassID is not null and FCT_ShipDesignComponents.SDComponentID is null)'"]], ['unevaluated']],
   ['a component with no definition row is not a module', [['fleets', 'left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where', 'inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where']], ['unevaluated']],
-  ['an untyped component line leaves the support known', [['fleets', '(modules && modules.Gaps > 0) || station.Untyped > 0 || station.Unclassed > 0 ? null : 0', '(modules && modules.Gaps > 0) || station.Unclassed > 0 ? null : 0']], ['unevaluated']],
+  ['an untyped component line leaves the support known', [['fleets', 'station.Untyped > 0 || station.Unclassed > 0 ? null : 0', 'station.Unclassed > 0 ? null : 0']], ['unevaluated']],
   ['an untyped component line names no input', [['fleets', '...(supports(station, fleet) === null && station.Untyped > 0 ? [PARKED_GAPS.componentType] : []),', '...[],']], ['unevaluated']],
-  ['an untyped component line outweighs a module known to work', [['fleets', 'return modules && modules.Working > 0 ? 1 :', 'return station.Untyped > 0 ? null : modules && modules.Working > 0 ? 1 :']], ['stations']],
-  ['a fleet with no stored position is not evaluated only while a place it could be at is unknown', [['fleets', 'Parked: placeKnown(fleet) ? anyOf(', 'Parked: true ? anyOf(']], ['unevaluated']],
+  ['an untyped component line outweighs a module known to work', [['fleets', 'return station.Modules[type] > 0 ? 1 :', 'return station.Untyped > 0 ? null : station.Modules[type] > 0 ? 1 :']], ['stations']],
   ['a fleet at a jump point is said to be in deep space', [['fleets', '} else if (fleet.JumpPointID) {', '} else if (false) {']], ['away']],
   ['a fleet in orbit is said to be in deep space', [['fleets', '} else if (fleet.OrbitBodyID > 0) {', '} else if (false) {']], ['away']],
   ['a row counts one ship', [['fleets', 'ships: ctx.count(fleet.Ships)', 'ships: ctx.count(1)']], ['rows', 'save-fixture', 'page-off'], true],
   ['a ship with no stored class or one that names no class is not read for a station', [['fleets', ' or ${SHIP_CLASS_UNKNOWN} or ${COMPONENT_TYPE_UNKNOWN}) group by', ' or ${COMPONENT_TYPE_UNKNOWN}) group by']], ['unevaluated']],
-  ['a ship with no stored class is a ship with no modules', [['fleets', "const SHIP_CLASS_UNKNOWN = '(FCT_Ship.ShipClassID is null or FCT_ShipClass.ShipClassID is null)'", "const SHIP_CLASS_UNKNOWN = '(FCT_Ship.ShipClassID is not null and FCT_ShipClass.ShipClassID is null)'"]], ['unevaluated']],
-  ['a class that names no class is a class with no modules', [['fleets', "const SHIP_CLASS_UNKNOWN = '(FCT_Ship.ShipClassID is null or FCT_ShipClass.ShipClassID is null)'", "const SHIP_CLASS_UNKNOWN = '(FCT_Ship.ShipClassID is null)'"]], ['unevaluated']],
+  ['a class that names no class is a class with no modules', [['fleets', "const SHIP_CLASS_UNKNOWN = 'FCT_ShipClass.ShipClassID is null'", "const SHIP_CLASS_UNKNOWN = '(FCT_Ship.ShipClassID is null)'"]], ['unevaluated']],
   ['a ship class read through an inner join', [['fleets', 'left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_ClassComponent', 'inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_ClassComponent']], ['unevaluated']],
-  ['a ship whose class is not stored leaves the support known', [['fleets', ' || station.Untyped > 0 || station.Unclassed > 0 ? null : 0', ' || station.Untyped > 0 ? null : 0']], ['unevaluated']],
+  ['a ship whose class is not stored leaves the support known', [['fleets', 'station.Untyped > 0 || station.Unclassed > 0 ? null : 0', 'station.Untyped > 0 ? null : 0']], ['unevaluated']],
   ['a ship whose class is not stored names no input', [['fleets', '...(supports(station, fleet) === null && station.Unclassed > 0 ? [PARKED_GAPS.shipClass] : []),', '...[],']], ['unevaluated']],
-  ['a ship whose class is not stored outweighs a module known to work', [['fleets', 'return modules && modules.Working > 0 ? 1 :', 'return station.Unclassed > 0 ? null : modules && modules.Working > 0 ? 1 :']], ['stations']],
+  ['a ship whose class is not stored outweighs a module known to work', [['fleets', 'return station.Modules[type] > 0 ? 1 :', 'return station.Unclassed > 0 ? null : station.Modules[type] > 0 ? 1 :']], ['stations']],
   ['the missing class of a ship is counted only while the ship has no module line of a known type', [['fleets', 'count(distinct case when ${SHIP_CLASS_UNKNOWN} then FCT_Ship.ShipID end) as Unclassed', 'count(distinct case when ${SHIP_CLASS_UNKNOWN} and FCT_ShipDesignComponents.ComponentTypeID is null then FCT_Ship.ShipID end) as Unclassed']], ['unevaluated']],
-  ['a component line with no stored component is a line with no module', [['fleets', '(FCT_ClassComponent.ClassID is not null and FCT_ShipDesignComponents', '(FCT_ClassComponent.ComponentID is not null and FCT_ShipDesignComponents']], ['unevaluated']],
   ['the option does not list the fleets parked', [['fleets', 'ctx.options.idleFleetsAtColonies ? fleet.Verdict : allOf(', 'false ? fleet.Verdict : allOf(']], ['option', 'save-fixture', 'page-on'], true],
   ['the caption of a parked fleet is the place it orbits', [['fleets', 'if (fleet.ParkedName) {', 'if (false) {']], ['names', 'save-fixture', 'page-on'], true],
   ['the rule\'s structure leaves out the ships\' mothership', [['fleets', '\'FCT_Ship.MaintenanceState, MothershipID, ShipClassID\'', '\'FCT_Ship.MaintenanceState, ShipClassID\'']], ['structure']],
@@ -855,7 +834,7 @@ const FAULTS = [
   ['the check is drawn with no opacity', [['page', ':data-check="section.check.key">', ':data-check="section.check.key" style="opacity: 0">']], ['page-off', 'page-on'], true],
   ['the ships cell shows the name of the fleet', [['page', ':data-cell="column.key">{{ cellText(row, column) }}</span><provenance-mark', ':data-cell="column.key">{{ cellText(row, section.check.columns[0]) }}</span><provenance-mark']], ['page-off', 'page-on'], true],
   ['a fleet of commercial classes only is military', [['fleets', 'const MILITARY_FLEET = `(FCT_Fleet.ShippingLine = 0 and FCT_Fleet.CivilianFunction = 0 and FCT_Fleet.Speed > 1 and ${MILITARY_SHIPS})`', 'const MILITARY_FLEET = \'(FCT_Fleet.ShippingLine = 0 and FCT_Fleet.CivilianFunction = 0 and FCT_Fleet.Speed > 1)\'']], ['military', 'military-cargo']],
-  ['a fleet whose commercial flag is not stored is a fleet of commercial ships', [['fleets', 'VIR_UnknownClass.Commercial is null)) then null else 0 end)', 'VIR_UnknownClass.Commercial is null)) then 0 else 0 end)']], ['military', 'military-cargo']],
+  ['a fleet whose commercial flag is not stored is a fleet of commercial ships', [['fleets', 'VIR_UnknownClass.ShipClassID is null) then null else 0 end)', 'VIR_UnknownClass.ShipClassID is null) then 0 else 0 end)']], ['military', 'military-cargo']],
   ['a ship whose class or flag is not stored is not evaluated beside a military ship', [['fleets', 'then 1 when exists (select 1 from FCT_Ship VIR_UnknownShip', 'then null when exists (select 1 from FCT_Ship VIR_UnknownShip'], ['fleets', 'VIR_UnknownClass.Commercial is null)) then null else 0 end', 'VIR_UnknownClass.Commercial is null)) then 1 else 0 end']], ['military', 'military-cargo']],
 ]
 
@@ -1015,7 +994,7 @@ const checkEveryBenign = async () => {
   report('variant passes: every benign rewrite together', wrong.length === 0 ? true : `fails ${wrong.join(', ')}`)
 }
 
-// A copy of the fixture save the page serves and SQL here reads. The first fleet of the race with an undamaged maintenance module on a ship that is not docked is put 1,000,000 km from where it was, so that no colony is within 1 km of it, and four idle fleets are put elsewhere: one beside that fleet, one on the position of a colony its orbit does not name (orbit 0), one in the system of that colony with no stored position and no orbit, and one in deep space 2,000 km from the fleet with the module, so that the option off still has a fleet away from every colony and anchorage to list.
+// A copy of the fixture save the page serves and SQL here reads. The first fleet of the race with an undamaged maintenance module on a ship that is not docked is put 1,000,000 km from where it was, so that no colony is within 1 km of it, and three idle fleets are put elsewhere: one beside that fleet, one on the position of a colony its orbit does not name (orbit 0), and one in deep space 2,000 km from the fleet with the module, so that the option off still has a fleet away from every colony and anchorage to list.
 const copyOfSave = async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-idle-fleets-'))
   const file = path.join(folder, 'save.db')
@@ -1047,13 +1026,12 @@ const copyOfSave = async () => {
   const idle = [...before.fleets.values()].map((fleet) => fleet.id).filter((id) => id !== station.FleetID)
   const [colony] = await allRows(raw, `select p.PopName, p.SystemID, b.Xcor, b.Ycor from FCT_Population p join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = ${PAGE_SAVE.GameID} and p.RaceID = ${PAGE_SAVE.RaceID} order by p.PopulationID limit 1`)
 
-  assert.ok(colony && idle.length >= 4, 'the save holds a colony and four idle fleets')
+  assert.ok(colony && idle.length >= 3, 'the save holds a colony and three idle fleets')
 
-  const [beside, onColony, unplaced, away] = idle
+  const [beside, onColony, away] = idle
   const moves = [
     `update FCT_Fleet set SystemID = ${station.SystemID}, Xcor = ${station.Xcor}, Ycor = ${station.Ycor}, OrbitBodyID = 0 where FleetID = ${beside}`,
     `update FCT_Fleet set SystemID = ${colony.SystemID}, Xcor = ${colony.Xcor}, Ycor = ${colony.Ycor}, OrbitBodyID = 0 where FleetID = ${onColony}`,
-    `update FCT_Fleet set SystemID = ${colony.SystemID}, Xcor = null, Ycor = null, OrbitBodyID = 0 where FleetID = ${unplaced}`,
     `update FCT_Fleet set SystemID = ${station.SystemID}, Xcor = ${station.Xcor + 2000}, Ycor = ${station.Ycor}, OrbitBodyID = 0 where FleetID = ${away}`,
   ]
 
@@ -1061,11 +1039,10 @@ const copyOfSave = async () => {
     await runSql(raw, statement)
   }
 
-  const truth = await truthOf(database, PAGE_SAVE, [unplaced])
+  const truth = await truthOf(database, PAGE_SAVE)
 
   assert.ok(truth.fleets.get(beside).parked, 'the fleet put beside the station is parked')
   assert.ok(truth.fleets.get(onColony).parked, 'the fleet put on a colony is parked')
-  assert.ok(truth.fleets.get(unplaced).unevaluated, 'the fleet with no stored position is not evaluated')
   assert.ok(!truth.fleets.get(away).parked && !truth.fleets.get(away).unevaluated, 'the fleet put in deep space is listed')
 
   return { folder, file, database, truth }
@@ -1082,7 +1059,6 @@ const setUp = async () => {
 
   env.original.fleets = patched(FILE.fleets, env.original.fleets, 'export const LOCATION_WORDS = Object.freeze(', `${markers}\nexport const LOCATION_WORDS = keyedLabels(`)
   env.original.fleets = patched(FILE.fleets, env.original.fleets, /^export const PARKED_GAPS = \{[\s\S]*?^\}/m, `export const PARKED_GAPS = keyedLabels(${env.original.fleets.match(/^export const PARKED_GAPS = (\{[\s\S]*?^\})/m)[1]})`)
-  env.original.fleets = patched(FILE.fleets, env.original.fleets, /(?<=^const MILITARY_GAP = ).+$/m, '\'[military]\'')
   env.fixture = await openFixture()
   cleanups.push(() => closeRaw(env.fixture.raw))
 

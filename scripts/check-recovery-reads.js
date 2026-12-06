@@ -234,6 +234,11 @@ const PLANTS = {
 
     cargo(database, { ship: SHIP_TEMPLATE, type: 3, id: 9, amount: 0, species: 0 })
   },
+  cargoWrongGame: (database) => {
+    PLANTS.cargoBase(database)
+    cloneRow(database, 'FCT_Ship', 'ShipID', SHIP_TEMPLATE, { ShipID: IDS.newShip, GameID: GAME + 1, RaceID: RACE })
+    cargo(database, { ship: IDS.newShip, type: 3, id: 9, amount: 500, species: 0 })
+  },
   // `pods` and, beside its objects, what a status kept before the points were named is judged against: a foreign pod and a foreign wreck tied to a Lagrange point of their own, whose old names no other object has, and a free wreck that has the old name of the wreck tied to the point in `pods` (a wreck at a Lagrange point was named by an orbit body of 0, as a free one still is).
   legacy: (database) => {
     GROUND(database)
@@ -918,6 +923,7 @@ check('cargo-zero', 'a colonist cargo row of 0 is no species of an Ark ship and 
   const outlook = async (copy) => JSON.parse(JSON.stringify(await data.loadMineralOutlook(adapterOf(copyOf(copy)), { GameID: GAME, RaceID: RACE })))
 
   assert.deepEqual(await outlook('cargoZero'), await outlook('cargoBase'), 'the mineral outlook is as it was')
+  assert.equal((await outlook('cargoWrongGame')).minerals[9].stock, (await outlook('cargoBase')).minerals[9].stock, 'another game cannot supply the ship for a cargo row')
 })
 
 check('ship-reuse', 'a milestone linked to a ship stays linked while it is the ship, is missing once it is gone and changed when the ID is given to another ship, an alien record of the ID is no ship of the race, and the stamp of the ship follows its construction time while the ledger\'s wreck is named by its WreckID', async (w) => {

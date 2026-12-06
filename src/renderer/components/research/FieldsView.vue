@@ -32,7 +32,6 @@
           </template>
           <template #[`item.remaining`]="{ item }">
             <span v-if="item.status === 'done'" class="text--secondary">—</span>
-            <span v-else-if="item.remaining === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.remainingResult" /></span>
             <span v-else class="text-no-wrap">{{ count(item.remaining) }} RP</span>
           </template>
         </v-data-table>
@@ -98,8 +97,7 @@
                   <div class="caption text--secondary">{{ item.line }}<span v-if="item.automatic"> · free with its prerequisite</span></div>
                 </template>
                 <template #[`item.remaining`]="{ item }">
-                  <span v-if="item.remaining === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.remainingResult" /></span>
-                  <span v-else class="text-no-wrap">{{ count(item.remaining) }} RP</span>
+                  <span class="text-no-wrap">{{ count(item.remaining) }} RP</span>
                   <div v-if="item.banked > 0" class="caption text--secondary text-no-wrap">{{ points(item.banked) }} banked of {{ count(item.cost) }}</div>
                 </template>
                 <template #[`item.unlocks`]="{ item }">
@@ -129,8 +127,7 @@
                   </div>
                 </template>
                 <template #[`item.pathRp`]="{ item }">
-                  <span v-if="item.pathRp === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.pathRpResult" /></span>
-                  <span v-else class="text-no-wrap">{{ count(item.pathRp) }} RP<provenance-mark :result="item.pathRpResult" /></span>
+                  <span class="text-no-wrap">{{ count(item.pathRp) }} RP<provenance-mark :result="item.pathRpResult" /></span>
                   <div class="caption text--secondary text-no-wrap">{{ item.steps }} {{ item.steps === 1 ? 'step' : 'steps' }}</div>
                 </template>
               </v-data-table>
@@ -145,8 +142,7 @@
               <div v-if="!group.done.length" class="empty">Nothing researched in this field yet.</div>
               <v-data-table v-else :headers="doneHeaders" :items="doneRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="doneTable.sortBy" :sort-desc.sync="doneTable.sortDesc" :items-per-page.sync="doneTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: DONE_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.cost`]="{ item }">
-                  <span v-if="item.cost === null" class="text--secondary text-no-wrap">—<provenance-mark status="unavailable" /></span>
-                  <span v-else class="text-no-wrap">{{ count(item.cost) }} RP</span>
+                  <span class="text-no-wrap">{{ count(item.cost) }} RP</span>
                 </template>
               </v-data-table>
             </v-expansion-panel-content>
@@ -165,8 +161,7 @@
                   <div v-if="item.notResearchable" class="caption warning--text" data-not-researchable>Not researchable: {{ item.notResearchable }}</div>
                 </template>
                 <template #[`item.cost`]="{ item }">
-                  <span v-if="item.cost === null" class="text--secondary text-no-wrap">—<provenance-mark status="unavailable" /></span>
-                  <span v-else class="text-no-wrap">{{ count(item.cost) }} RP</span>
+                  <span class="text-no-wrap">{{ count(item.cost) }} RP</span>
                 </template>
               </v-data-table>
             </v-expansion-panel-content>
@@ -186,7 +181,7 @@ import { linkTo } from '../../utilities/deep-links'
 import { isKnownNumber, UNKNOWN_TEXT } from '../../utilities/math'
 import { sortNullLast } from '../../utilities/production'
 import { isAvailable, unavailable } from '../../utilities/provenance'
-import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, projectIdle, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
+import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, projectIdle, QUEUED, STATUS_LABELS } from '../../utilities/research'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
@@ -266,14 +261,7 @@ export default {
       const { best } = free
       const lead = `${this.count(free.count)} free ${free.count === 1 ? 'scientist specialises' : 'scientists specialise'} in this field.`
 
-      if (!isKnownNumber(best.ResearchBonus)) {
-        return `${lead} ${free.count === 1 ? 'It has no' : 'None has a'} Research bonus on record, so the best cannot be told.`
-      }
-
-      const labs = isKnownNumber(best.MaxLabs) ? `can run ${this.count(best.MaxLabs)} labs` : 'has no lab limit on record'
-      const gap = free.unknown ? ` ${this.count(free.unknown)} ${free.unknown === 1 ? 'scientist has' : 'scientists have'} no Research bonus on record and ${free.unknown === 1 ? 'is' : 'are'} not ranked.` : ''
-
-      return `${lead} The best, ${best.Name}, adds ${this.count((best.ResearchBonus - 1) * 100)}% (${this.count((4 * best.ResearchBonus - 3 - 1) * 100)}% on a project here) and ${labs}.${gap}`
+      return `${lead} The best, ${best.Name}, adds ${this.count((best.ResearchBonus - 1) * 100)}% (${this.count((4 * best.ResearchBonus - 3 - 1) * 100)}% on a project here) and can run ${this.count(best.MaxLabs)} labs.`
     },
 
     availableRows() {
@@ -379,16 +367,12 @@ export default {
     points(value) {
       return this.count(value, Number.isInteger(value) ? 0 : 2)
     },
-    // The share of a project paid; none while its RP left or its cost is not known.
     progress(project) {
-      return isKnownNumber(project.ResearchPointsRequired) && isKnownNumber(project.DevelopCost) ? this.share(project.DevelopCost - project.ResearchPointsRequired, project.DevelopCost) : 0
+      return isKnownNumber(project.DevelopCost) ? this.share(project.DevelopCost - project.ResearchPointsRequired, project.DevelopCost) : 0
     },
 
-    // What a project's RP left lacks, as an unavailable result; null when it is known.
     leftResult(project) {
-      const missing = [...(isKnownNumber(project.ResearchPointsRequired) ? [] : [`RP left on ${project.Name}`]), ...(isKnownNumber(project.DevelopCost) ? [] : [`development cost of ${project.Name}`])]
-
-      return missing.length ? unavailable({ rule: 'research.remaining', missing }) : null
+      return isKnownNumber(project.DevelopCost) ? null : unavailable({ rule: 'research.remaining', missing: [`development cost of ${project.Name}`] })
     },
 
     // Search results sort by what is happening first (`statusRank`), and a figure the save lacks last.
@@ -411,10 +395,9 @@ export default {
         category: tech.categoryName,
         cost: tech.cost,
         remaining: entry.remaining,
-        remainingResult: remainingResult(entry),
         pathRpResult: pathRpResult(entry),
         banked: state.paused.has(tech.id) ? state.paused.get(tech.id) : 0,
-        saved: entry.hasSaved && entry.inList ? (isKnownNumber(entry.saved) ? `${this.points(entry.saved)} saved${isKnownNumber(tech.cost) ? ` of ${this.count(tech.cost)}` : ''}` : 'Saved points not stored') : '',
+        saved: entry.hasSaved && entry.inList ? `${this.points(entry.saved)} saved of ${this.count(tech.cost)}` : '',
         notResearchable: entry.notResearchable.map((reason) => NOT_RESEARCHABLE_REASONS[reason]).join('; '),
         unlocks: entry.unlocks,
         automatic: tech.automatic,
@@ -436,17 +419,11 @@ export default {
 
       const specialised = project.ScientistField === project.FieldID
 
-      if (!isKnownNumber(project.ResearchBonus)) {
-        return `${project.ScientistName} (bonus not known)`
-      }
-
       return `${project.ScientistName} (${specialised ? `${this.count((4 * project.ResearchBonus - 3 - 1) * 100)}% in field` : `${this.count((project.ResearchBonus - 1) * 100)}%, off field`})`
     },
 
     pausedLabel(project) {
-      if (project.Pause === null || project.Pause === undefined) {
-        return 'Pause not stored'
-      } else if (toBoolean(project.Pause)) {
+      if (toBoolean(project.Pause)) {
         return 'Paused'
       } else if (!project.CommanderID) {
         return 'No scientist'
@@ -455,12 +432,7 @@ export default {
       return isAvailable(project.rateResult) ? 'No labs' : 'Rate not known'
     },
 
-    // What a stopped project's label rests on when the save does not give it: the pause flag, or the rate of a project with a scientist.
     pausedResult(project) {
-      if (project.Pause === null || project.Pause === undefined) {
-        return project.yearsResult
-      }
-
       return !toBoolean(project.Pause) && project.CommanderID && !isAvailable(project.rateResult) ? project.rateResult : null
     },
 

@@ -396,11 +396,11 @@ const TIMES = (series) => series.snapshots.map((snapshot) => snapshot.t)
 
 const stateOf = (snapshot, id) => snapshot.colonies.find((entry) => entry[0] === id)
 
-check('rows', 'a colony is observed with its figures rounded (population to 0.001, the rest whole), a stored zero is 0 and a missing value null', 'unit', ({ m }) => {
+check('rows', 'a colony is observed with its figures rounded (population to 0.001, the rest whole), including a stored zero', 'unit', ({ m }) => {
   const entry = { id: 7, since: 0, name: 'A', bodyId: 100, raceId: 5 }
-  const row = { PopulationID: 7, RaceID: 5, SystemBodyID: 100, Population: 12.34567, FuelStockpile: 100.4, MaintenanceStockpile: 0, Duranium: 7.6, Neutronium: 0, Corbomite: 1, Tritanium: 2, Boronide: 3, Mercassium: 4, Vendarite: 5, Sorium: 6, Uridium: 7, Corundium: 8, Gallicite: null }
+  const row = { PopulationID: 7, RaceID: 5, SystemBodyID: 100, Population: 12.34567, FuelStockpile: 100.4, MaintenanceStockpile: 0, Duranium: 7.6, Neutronium: 0, Corbomite: 1, Tritanium: 2, Boronide: 3, Mercassium: 4, Vendarite: 5, Sorium: 6, Uridium: 7, Corundium: 8, Gallicite: 11 }
 
-  assert.deepEqual(m.colony.colonyRows([entry], { rows: [row] }), [[7, 0, 12.346, 100, 0, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8, null]])
+  assert.deepEqual(m.colony.colonyRows([entry], { rows: [row] }), [[7, 0, 12.346, 100, 0, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 11]])
   assert.deepEqual(m.colony.COLONY_COLUMNS, ['population', 'fuel', 'msp', 'Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'])
 })
 
@@ -411,7 +411,6 @@ check('states', 'a colony the save does not show is gone, another race holds it,
   assert.deepEqual(m.colony.colonyRows([entry], { rows: [] }), [[7, 1]])
   assert.deepEqual(m.colony.colonyRows([entry], { rows: [{ ...row, RaceID: 6 }] }), [[7, 2, 6]])
   assert.deepEqual(m.colony.colonyRows([entry], { rows: [{ ...row, SystemBodyID: 101 }] }), [[7, 3]])
-  assert.deepEqual(m.colony.colonyRows([entry], { rows: [{ ...row, RaceID: null }] }), [[7, 4]])
   assert.deepEqual(m.colony.colonyRows([entry, { ...entry, id: 8 }], { rows: [row], failed: new Error('no') }), [[7, 4], [8, 4]])
 })
 

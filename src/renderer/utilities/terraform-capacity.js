@@ -207,7 +207,7 @@ export const terraformBreakdown = ({ raceRate, speed, source, admins = {} }) => 
   const groups = orbitalGroups(source.ships, admins)
   const rateMissing = isNumber(raceRate) ? [] : ['the race\'s terraforming rate']
   const speedMissing = isNumber(speed) ? [] : ['the game\'s terraforming speed']
-  const radius = isNumber(source.radius) && source.radius > 0 ? source.radius : null
+  const radius = source.radius > 0 ? source.radius : null
   const scale = radius === null ? null : EARTH_SURFACE_AREA / (4 * PI_APPROX * radius * radius)
 
   const installationsMissing = source.installations === 0 ? [] : [...rateMissing, ...(isNumber(source.installations) ? [] : ['the colony\'s terraforming installations']), ...modifier.missing]
@@ -273,7 +273,7 @@ export const oneYearEstimate = (body, rate) => {
     return null
   }
 
-  const missing = [...missingBodyInputs(body), ...(isNumber(body.DustLevel) ? [] : ['body dust level'])]
+  const missing = missingBodyInputs(body)
 
   if (missing.length) {
     return unavailable({ rule: 'terraform.oneYearTemperature', missing })

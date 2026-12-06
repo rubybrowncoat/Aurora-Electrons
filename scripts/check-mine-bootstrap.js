@@ -1254,25 +1254,16 @@ const loaders = (ctx) => {
 
     return true
   })
-  add('loaders: a cargo shuttle bay or service installation with a null count, strength or amount leaves the handling unknown (null), and one with no row zero', async () => {
+  add('loaders: handling sums the bays and service installations; no row contributes zero', async () => {
     const strength = async (after) => (await data.loadBootstrapFreight(await fixtureDatabase(after), scope)).freighters[0].ShuttleStrength
     const capacity = async (after) => (await data.loadBootstrapColonies(await fixtureDatabase(after), scope)).map((colony) => colony.ShuttleCapacity)
-    const { runImport, MINE, req } = fixtures(m)
-    const freight = await data.loadBootstrapFreight(await fixtureDatabase(['update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 500']), scope)
-    const route = runImport({ freighters: freight.freighters }, req(MINE, 1))
-
     near(await strength([]), 3)
-    assert.equal(await strength(['update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 500']), null)
-    assert.equal(await strength(['update FCT_ClassComponent set NumComponent = null where ComponentID = 500']), null)
     assert.equal(await strength(['delete from FCT_ClassComponent where ComponentID = 500']), 0)
     assert.deepEqual(await capacity([]), [2, 0])
-    assert.deepEqual(await capacity(['update FCT_PopulationInstallations set Amount = null where PopID = 1']), [null, 0])
     assert.deepEqual(await capacity(['update DIM_PlanetaryInstallation set CargoShuttleValue = null where PlanetaryInstallationID = 20']), [null, 0])
     assert.deepEqual(await capacity(['delete from FCT_PopulationInstallations where PopID = 1']), [0, 0])
     const extra = ["insert into DIM_PlanetaryInstallation (PlanetaryInstallationID, Name, CargoShuttleValue) values (21, 'Station', 3)", 'insert into FCT_PopulationInstallations (GameID, PopID, PlanetaryInstallationID, Amount) values (1, 1, 21, 1)']
     assert.deepEqual(await capacity(extra), [5, 0])
-    assert.deepEqual(await capacity([...extra, 'update FCT_PopulationInstallations set Amount = null where PlanetaryInstallationID = 20 and PopID = 1']), [null, 0])
-    assert.equal(route.status, 'unavailable')
 
     return true
   })
@@ -2207,10 +2198,9 @@ const MUTATIONS = [
   { name: 'the freight of an import held for unknown inputs not worked out', file: U, find: 'freight: derived(rule, lifted.trips,', replace: 'freight: derived(rule, null,', fails: ['results'] },
   { name: 'the saved fraction of a formation\'s tonnage dropped by the loader', file: G, find: 'formation.ownSize + mass', replace: 'Math.floor(formation.ownSize + mass)', fails: ['loaders'] },
   { name: 'the headquarters load counting the fraction of a formation\'s tonnage', file: U, find: 'Math.floor(formation.ownSize) + parts', replace: 'formation.ownSize + parts', fails: ['ground-command'] },
-  { name: 'a bay with a null count or strength counted as no bay', file: D, find: '(FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null)', replace: '(1 = 0)', fails: ['loaders'] },
-  { name: 'a class with no bay row left unknown', file: D, find: 'then null else coalesce((select sum(FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue) ${BAYS}), 0) end', replace: 'then null else (select sum(FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue) ${BAYS}) end', fails: ['loaders'] },
-  { name: 'a service installation with a null amount or value counted as none', file: D, find: 'case when count(*) > count(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount) then null else sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount) end', replace: 'sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount)', fails: ['loaders'] },
-  { name: 'a service installation with a null amount or value left out of the read', file: D, find: '(FCT_PopulationInstallations.Amount is null or FCT_PopulationInstallations.Amount > 0) and (DIM_PlanetaryInstallation.CargoShuttleValue is null or DIM_PlanetaryInstallation.CargoShuttleValue > 0)', replace: 'FCT_PopulationInstallations.Amount > 0 and DIM_PlanetaryInstallation.CargoShuttleValue > 0', fails: ['loaders'] },
+  { name: 'a class with no bay row left unknown', file: D, find: 'coalesce((select sum(FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue) ${BAYS}), 0)', replace: '(select sum(FCT_ClassComponent.NumComponent * FCT_ShipDesignComponents.ComponentValue) ${BAYS})', fails: ['loaders'] },
+  { name: 'a service installation with a null amount or value counted as none', file: D, find: 'case when count(*) > count(DIM_PlanetaryInstallation.CargoShuttleValue) then null else sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount) end', replace: 'sum(DIM_PlanetaryInstallation.CargoShuttleValue * FCT_PopulationInstallations.Amount)', fails: ['loaders'] },
+  { name: 'a service installation with a null amount or value left out of the read', file: D, find: 'FCT_PopulationInstallations.Amount > 0 and (DIM_PlanetaryInstallation.CargoShuttleValue is null or DIM_PlanetaryInstallation.CargoShuttleValue > 0)', replace: 'FCT_PopulationInstallations.Amount > 0 and DIM_PlanetaryInstallation.CargoShuttleValue > 0', fails: ['loaders'] },
   { name: 'a colony with no service installation left unknown', file: D, find: 'case when VIR_Service.PopID is null then 0 else VIR_Service.ShuttleCapacity end', replace: 'VIR_Service.ShuttleCapacity', fails: ['loaders'] },
   { name: 'unknown cargo handling left out of the unknown inputs of the import', file: U, find: 'problem.status === \'unsupported\' && problem.code !== \'fuel\'', replace: 'false', fails: ['import-handling'] },
   { name: 'the engineers with a null figure leaving the capacity to the Production page', file: U, find: 'return unknown.length ? unavailable({ rule: \'mineBootstrap.groundAssistance\', missing: [engineerGap(unknown)], units: \'BP/yr\' }) : null', replace: 'return null', fails: ['page'] },

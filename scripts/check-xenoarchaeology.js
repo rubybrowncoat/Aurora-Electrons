@@ -4,8 +4,8 @@
   node scripts/check-xenoarchaeology.js [--no-mutations] [--fault=<text>]
 
   Expected values come from figures worked out by hand and from SQL and arithmetic written here (the colonies' ratings from scripts/lib/xeno-oracle.js), never from the modules. The played save of scripts/lib/fixtures.js `PLAYED_D2_2` (game 161) holds the real rows on races other than 909: race 915 colony 52500 and race 919 colony 52535 study an active construct with xenoarchaeology formations, race 917 colony 52524 holds artifacts and formations and no construct, race 910 colony 52448 stands on an exhausted ruin that keeps a reserve. Race 909 holds none of them, so copies of the save plant them (owner decision Q7).
-  - study-worked: hand-worked colonies give the construct's research points a year, the whole-number threshold (worked in the game's decimal type), the share left for the artifacts and the artifacts studied a year (capped at those held), for every case of construct (none, active, not active, state not stored), priority and artifacts held;
-  - study-unknown: a rating, research rate, speed, radiation, bonus or priority the save does not give leaves the figures resting on it unknown, never 0;
+  - study-worked: hand-worked colonies give the construct's research points a year, the whole-number threshold (worked in the game's decimal type), the share left for the artifacts and the artifacts studied a year (capped at those held), for every case of construct (none, active, not active), priority and artifacts held;
+  - study-unknown: a rating, research rate, speed, radiation, or bonus the save does not give leaves the figures resting on it unknown, never 0;
   - ledger-played: on the played save, each listed colony of races 915, 919 and 917 has the rating, the construct research a year, the threshold and the artifact study a year that SQL and the game's rules give, and the colony of race 910 on an exhausted ruin is listed for the artifacts it holds with no mark or figure of the hidden reserve;
   - ledger-planted: on copies with race 909 rows planted, a commanded formation's Xenoarchaeology bonus counts, an active construct leaves part of the formations' time to the artifacts above the threshold, priority off studies only the artifacts, an inactive construct leaves none, and the ledger is the same whether an exhausted ruin keeps a hidden reserve or none and whatever the hidden level of a ruin on a colony's body;
   - ledger-missing: a formation whose equipment is not in the catalogue leaves its colony's figures unknown.
@@ -252,10 +252,6 @@ check('study-unknown', 'an input the save does not give leaves the figures resti
   assert.deepEqual(figures({ ...base, research: null }), ['unknown', 'unknown', 'unknown', 'unknown'], 'and so does an unknown research rate')
   assert.deepEqual(figures({ ...base, radiation: null }), ['unknown', 'unknown', 'unknown', 'unknown'], 'and an unknown radiation')
   assert.deepEqual(figures({ ...base, construct: { active: true, bonus: null } }), [20, 'unknown', 'unknown', 'unknown'], 'an unknown bonus leaves the threshold and the share unknown and keeps the research')
-  assert.deepEqual(figures({ ...base, priority: null, artifacts: 500 }), ['unknown', 720, 'unknown', 'unknown'], 'an unknown priority with artifacts held on an active construct leaves the participation unknown')
-  assert.deepEqual(figures({ ...base, priority: null, artifacts: 0 }).slice(0, 3), [20, 720, 0], 'with no artifacts held the colony takes part whatever its priority')
-  assert.deepEqual(figures({ ...base, construct: { active: null, bonus: 1.9 } }).slice(0, 3), ['unknown', 720, 'unknown'], 'a construct with no stored state leaves the research and the share unknown')
-  assert.equal(valueOf(studyOf(modules, { ...base, artifacts: null }).artifactRate), 'unknown', 'unknown artifacts leave the study unknown')
 })
 
 check('ledger-played', 'the played save\'s colonies have the figures SQL and the rules give, and an exhausted ruin\'s reserve is no figure', async (modules) => {
@@ -348,7 +344,7 @@ const FAULTS = [
   ['the threshold is worked in floating point', 'xenoarchaeology', 'return Math.max(0, toNumber(floor(product)))', 'return Math.trunc((bonus - 1) * (research * 20) * radiationFactor(radiation) * (speed / 100))', ['study-worked', 'ledger-played']],
   ['the threshold keeps its fraction', 'xenoarchaeology', 'return Math.max(0, toNumber(floor(product)))', 'return Math.max(0, toNumber(product))', ['study-worked']],
   ['the share is the threshold over the output', 'xenoarchaeology', 'value: annual <= cap ? 0 : 1 - cap / annual', 'value: annual <= cap ? 0 : cap / annual', ['study-worked', 'ledger-planted']],
-  ['a colony with no artifacts needs its priority to take part', 'xenoarchaeology', 'if (priority === 1 || artifacts === 0 || active === false) {', 'if (priority === 1 || active === false) {', ['study-worked', 'ledger-played']],
+  ['a colony with no artifacts needs its priority to take part', 'xenoarchaeology', 'priority === 1 || artifacts === 0 || !active', 'priority === 1 || !active', ['study-worked', 'ledger-played']],
   ['priority off still studies the construct', 'xenoarchaeology', 'constructRate = ofRule({ rule: \'xeno.constructRate\', value: 0, inputs', 'constructRate = ofRule({ rule: \'xeno.constructRate\', value: rating * factor, inputs', ['study-worked', 'ledger-planted']],
   ['an inactive construct leaves all the time for the artifacts', 'xenoarchaeology', 'share = ofRule({ rule: \'xeno.artifactShare\', value: 0, inputs: { present: [\'the construct is not active\'] }', 'share = ofRule({ rule: \'xeno.artifactShare\', value: 1, inputs: { present: [\'the construct is not active\'] }', ['study-worked', 'ledger-planted']],
   ['artifact study is one point a rating', 'xenoarchaeology', 'export const ARTIFACT_RATE = 2', 'export const ARTIFACT_RATE = 1', ['study-worked', 'ledger-played']],

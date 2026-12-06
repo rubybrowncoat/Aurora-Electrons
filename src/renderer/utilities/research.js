@@ -23,8 +23,6 @@ const RESEARCH_VERSIONS = ['3.3.x']
 const SAVED_VERSIONS = ['3.3.x']
 const RATE_RULE = 'research.projectRate'
 const LANDING_RULE = 'research.landing'
-// The key a construct row with no research field is kept under, so every field's bonus reads as unknown.
-const FIELD_UNKNOWN = 'unknown'
 
 registerRule({
   id: 'research.researched',
@@ -206,14 +204,13 @@ export const researchState = ({ raceId, researched, eligible = [], projects = []
   noShieldTechnology: noShieldTechnology === true,
 })
 
-// Per tech: { status, reason, remaining, missing, pathRp, unlocks, gaps, hasSaved, saved, inList, notResearchable }.
-//   remaining  RP still to pay for this tech (a running project's RP left, else its cost less banked points), null when the cost, the project's RP left or the banked points are not stored
+// Per tech: { status, reason, remaining, missing, pathRp, unlocks, hasSaved, saved, inList, notResearchable }.
+//   remaining  RP still to pay for this tech (a running project's RP left, else its cost less banked points)
 //   missing    ids of the unresearched techs it needs, deepest prerequisite first, itself not included
-//   pathRp     remaining of the tech plus all of `missing`: the game's "Path RP", less progress already made; null when any of those is not known
+//   pathRp     remaining of the tech plus all of `missing`: the game's "Path RP", less progress already made
 //   unlocks    direct dependents that are not researched yet
-//   gaps       { remaining, pathRp }: the stored values each of those two lacks, by name, for `remainingResult` and `pathRpResult`
 //   hasSaved   whether the race has a row of points saved from cancelled research for it
-//   saved      the points saved, as stored (a decimal as it is), null when there is no row or the points are not stored
+//   saved      the points saved, as stored (a decimal as it is), null when there is no row
 //   inList     whether the game lists it: not researched, running or queued, belonging to nobody, to the race or to a race that made it eligible, not of a shield type while shield technology is off, and either with a saved row (whatever else stops it being started) or startable (not ruin-only, every prerequisite researched)
 //   notResearchable  why a listed tech with saved points cannot be started: 'ruin' (found only in ruins) and 'prerequisite' (a prerequisite is not researched), both when both hold, empty when it can be started
 export const evaluateResearch = (graph, state) => {
@@ -224,24 +221,12 @@ export const evaluateResearch = (graph, state) => {
 
   const remainingOf = (tech) => {
     if (projects.has(tech.id)) {
-      const left = projects.get(tech.id)
-
-      return isKnownNumber(left) ? left : null
+      return projects.get(tech.id)
     }
 
     const banked = paused.has(tech.id) ? paused.get(tech.id) : 0
 
-    return isKnownNumber(tech.cost) && isKnownNumber(banked) ? Math.max(0, tech.cost - banked) : null
-  }
-
-  const remainingGaps = (tech) => {
-    if (projects.has(tech.id)) {
-      return isKnownNumber(projects.get(tech.id)) ? [] : [`RP left on the project of ${tech.name}`]
-    }
-
-    const banked = paused.has(tech.id) ? paused.get(tech.id) : 0
-
-    return [...(isKnownNumber(tech.cost) ? [] : [`development cost of ${tech.name}`]), ...(isKnownNumber(banked) ? [] : [`points banked on ${tech.name}`])]
+    return Math.max(0, tech.cost - banked)
   }
 
   const blockReason = (tech) => {
@@ -273,12 +258,12 @@ export const evaluateResearch = (graph, state) => {
 
     // A prerequisite cycle in a hand-edited save: treat the repeat as out of reach rather than recurse forever.
     if (visiting.has(tech.id)) {
-      return { status: BLOCKED, remaining: 0, missing: [], gaps: { remaining: [], pathRp: [] } }
+      return { status: BLOCKED, remaining: 0, missing: [] }
     }
 
     visiting.add(tech.id)
 
-    const entry = { status: null, reason: null, remaining: remainingOf(tech), missing: [], pathRp: 0, unlocks: 0, gaps: { remaining: remainingGaps(tech), pathRp: [] } }
+    const entry = { status: null, reason: null, remaining: remainingOf(tech), missing: [], pathRp: 0, unlocks: 0 }
     const open = tech.prerequisites.filter((id) => !researched.has(id))
     const missing = new Set()
 
@@ -293,11 +278,7 @@ export const evaluateResearch = (graph, state) => {
 
     entry.missing = [...missing]
 
-    const pathGaps = new Set(entry.gaps.remaining)
-
-    entry.missing.forEach((id) => (info.has(id) ? info.get(id).gaps.remaining : []).forEach((gap) => pathGaps.add(gap)))
-    entry.gaps.pathRp = [...pathGaps]
-    entry.pathRp = entry.gaps.pathRp.length ? null : entry.remaining + entry.missing.reduce((sum, id) => sum + (info.has(id) ? info.get(id).remaining : 0), 0)
+    entry.pathRp = entry.remaining + entry.missing.reduce((sum, id) => sum + (info.has(id) ? info.get(id).remaining : 0), 0)
 
     if (projects.has(tech.id)) {
       entry.status = ACTIVE
@@ -312,7 +293,7 @@ export const evaluateResearch = (graph, state) => {
 
     // A saved ruin-only tech or one with an unresearched prerequisite stays listed as not researchable, while another empire's tech and a shield tech with shield technology off do not. With no saved row, only a startable tech is listed.
     entry.hasSaved = paused.has(tech.id)
-    entry.saved = entry.hasSaved && isKnownNumber(paused.get(tech.id)) ? paused.get(tech.id) : null
+    entry.saved = entry.hasSaved ? paused.get(tech.id) : null
     entry.inList = entry.status === AVAILABLE || (entry.hasSaved && ![DONE, ACTIVE, QUEUED].includes(entry.status) && entry.reason !== 'no-shield' && (tech.raceId === 0 || tech.raceId === raceId || eligible.has(tech.id)))
     entry.notResearchable = entry.inList ? [...(tech.ruinOnly ? ['ruin'] : []), ...(tech.prerequisites.some((id) => !researched.has(id)) ? ['prerequisite'] : [])] : []
 
@@ -329,9 +310,9 @@ export const evaluateResearch = (graph, state) => {
   return info
 }
 
-const costOrder = (a, b) => (isKnownNumber(a.cost) ? (isKnownNumber(b.cost) ? a.cost - b.cost : -1) : isKnownNumber(b.cost) ? 1 : 0)
+const costOrder = (a, b) => a.cost - b.cost
 
-// The catalogue as lines: a tech type's techs from the cheapest up (one with no stored cost last), with the race's progress on each. `visible` filters the techs that belong on the page (the displayed fields).
+// The catalogue as lines: a tech type's techs from the cheapest up, with the race's progress on each. `visible` filters the techs that belong on the page (the displayed fields).
 export const buildLines = (graph, info, visible = () => true) => {
   const lines = new Map()
 
@@ -459,21 +440,21 @@ export const prerequisiteChain = (graph, info, targetId) => {
 export const loadResearchConstructs = async (database, { GameID, RaceID }) => {
   const [totals, [constructs]] = await Promise.all([
     loadOrbitalCensus(database, { GameID, RaceID }),
-    database.query(`select FCT_Population.PopulationID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField as FieldID, FCT_AncientConstruct.ResearchBonus from FCT_AncientConstruct inner join FCT_Population on FCT_Population.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_Population.GameID = FCT_AncientConstruct.GameID where FCT_AncientConstruct.GameID = ${GameID} and (FCT_Population.RaceID = ${RaceID} or FCT_Population.RaceID is null)`),
+    database.query(`select FCT_Population.PopulationID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField as FieldID, FCT_AncientConstruct.ResearchBonus from FCT_AncientConstruct inner join FCT_Population on FCT_Population.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_Population.GameID = FCT_AncientConstruct.GameID where FCT_AncientConstruct.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
   ])
 
   return constructs.flatMap((row) => {
     const population = totals.get(row.PopulationID)
     const gate = population ? valueOrNull(population.millionEligible) : null
     const eligible = gate === false ? false : population && population.raceMatches === true ? gate : null
-    const missing = [...(row.Active === 1 ? [] : ['whether the ancient construct is active']), ...(eligible === null ? population ? [...population.millionEligible.inputs.missing, ...(population.raceMatches === true ? [] : ['the race of a colony on the construct\'s body'])] : ['the population of a colony on the construct\'s body'] : [])]
+    const missing = eligible === null ? population ? [...population.millionEligible.inputs.missing, ...(population.raceMatches === true ? [] : ['the race of a colony on the construct\'s body'])] : ['the population of a colony on the construct\'s body'] : []
 
-    return row.Active === 0 || eligible === false ? [] : [{ ...row, ResearchBonus: (row.Active === 1 && eligible === true) || row.ResearchBonus === 1 ? row.ResearchBonus : null, CensusMissing: row.ResearchBonus === 1 ? [] : missing }]
+    return row.Active === 0 || eligible === false ? [] : [{ ...row, ResearchBonus: eligible === true || row.ResearchBonus === 1 ? row.ResearchBonus : null, CensusMissing: row.ResearchBonus === 1 ? [] : missing }]
   })
 }
 
-// A scientist on a project of the scientist's own field counts the Research bonus four times over (1.15 becomes 1.60); null when the bonus is not known.
-export const researchMultiplier = (bonus, specialised) => (!isKnownNumber(bonus) ? null : specialised ? 4 * bonus - 3 : bonus)
+// A scientist on a project of the scientist's own field counts the Research bonus four times over (1.15 becomes 1.60).
+export const researchMultiplier = (bonus, specialised) => (specialised ? 4 * bonus - 3 : bonus)
 
 const RESEARCH_OUTPUT_INPUTS = ['ResearchRateModifier', 'ResearchBase', 'EconomicProdModifier', 'Efficiency', 'RadiationLevel', 'UnrestPoints', 'ProductionMod', 'ResearchSpeed']
 const RESEARCH_ONE = decimal.fromString('1')
@@ -505,7 +486,7 @@ export const researchAnnualRate = ({ outputPerLab, facilities, scientist, local,
   return decimal.toNumber(decimal.multiply(decimal.multiply(outputPerLab, decimal.fromDouble(facilities)), multiplier))
 }
 
-// The race-wide bonus per field from its active ancient constructs: each adds a tenth of its bonus above 1. `constructs` has one row per populated colony on a construct, as the game counts them. A field with no construct has no entry (no bonus); a construct row without its bonus makes its field's entry null, and one without a field adds an `unknown` entry that leaves every field's bonus unknown.
+// The race-wide bonus per field from its active ancient constructs: each adds a tenth of its bonus above 1. `constructs` has one row per populated colony on a construct, as the game counts them. A field with no construct has no entry (no bonus); uncertain census eligibility can leave a field’s bonus unknown.
 export const fieldBonuses = (constructs) => {
   const bonuses = {}
 
@@ -513,7 +494,7 @@ export const fieldBonuses = (constructs) => {
     if (row.ResearchBonus === 1) {
       return
     }
-    const key = isKnownNumber(row.FieldID) ? row.FieldID : FIELD_UNKNOWN
+    const key = row.FieldID
     const current = key in bonuses ? bonuses[key] : 1
 
     bonuses[key] = current === null || !isKnownNumber(row.ResearchBonus) ? null : current + (row.ResearchBonus - 1) / 10
@@ -526,7 +507,7 @@ export const fieldBonuses = (constructs) => {
   return bonuses
 }
 
-// RP a year the project's labs make on a tech of `fieldId`, as the game's research list shows it, as a result of `research.projectRate`. A project with no scientist has no rate (it makes none), and so has one whose output per lab, labs, scientist bonus, scientist field (it decides whether the bonus counts four times over), field or construct bonus is not stored.
+// RP a year the project's labs make on a tech of `fieldId`, as the game's research list shows it, as a result of `research.projectRate`. A project with no scientist has no rate (it makes none), and neither does a project with an unresolved rate input.
 export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
   if (!project.CommanderID) {
     return unavailable({ rule: RATE_RULE, missing: ['a scientist on the project (a project without one makes none)'] })
@@ -534,19 +515,13 @@ export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
 
   const known = isKnownNumber(fieldId)
   const outputPerLab = researchOutputPerLab(project)
-  const onConstruct = known && isKnownNumber(project.LocalConstructField) && project.LocalConstructField === fieldId
+  const onConstruct = known && project.LocalConstructField === fieldId
   const zeroOutput = (outputPerLab !== null && outputPerLab.m === 0n) || project.Facilities === 0
   const fieldBonus = zeroOutput ? 1 : known && fieldId in bonuses ? bonuses[fieldId] : 1
   const needed = [
-    ['the labs assigned to the project', project.Facilities],
-    ['the scientist\'s Research bonus', project.ResearchBonus],
-    ['the scientist\'s research field', project.ScientistField],
     ['the research field of the tech', fieldId],
-    ...(project.LocalConstructID != null ? [['the colony\'s ancient construct field', project.LocalConstructField]] : []),
-    ...(onConstruct ? [['the colony\'s ancient construct bonus', project.LocalConstructBonus]] : []),
     ['the ancient construct bonus of the field', fieldBonus],
-    ...(!zeroOutput && FIELD_UNKNOWN in bonuses ? [['the research field of an ancient construct', null]] : []),
-    ...(!zeroOutput ? [...(bonuses.missing ? bonuses.missing[fieldId] || [] : []), ...(bonuses.missing ? bonuses.missing[FIELD_UNKNOWN] || [] : [])].map((name) => [name, null]) : []),
+    ...(!zeroOutput && bonuses.missing ? (bonuses.missing[fieldId] || []).map((name) => [name, null]) : []),
   ]
   const missing = [...(outputPerLab === null ? ['the colony\'s research output per lab'] : []), ...needed.filter(([, value]) => !isKnownNumber(value)).map(([name]) => name)]
 
@@ -561,11 +536,11 @@ export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
 
 const projectName = (project) => project.Name || 'a project'
 
-// The RP of a tech still to pay, as a result of `research.remaining`, naming the stored values an unknown one lacks.
-export const remainingResult = (entry) => (entry.gaps.remaining.length ? unavailable({ rule: 'research.remaining', missing: entry.gaps.remaining }) : ofRule({ rule: 'research.remaining', value: entry.remaining, inputs: { present: ['development cost, RP left and banked points'] } }))
+// The RP of a tech still to pay, as a result of `research.remaining`.
+export const remainingResult = (entry) => ofRule({ rule: 'research.remaining', value: entry.remaining, inputs: { present: ['development cost, RP left and banked points'] } })
 
 // The RP to get to a tech, prerequisites included, as a result of `research.pathRp`.
-export const pathRpResult = (entry) => (entry.gaps.pathRp.length ? unavailable({ rule: 'research.pathRp', missing: entry.gaps.pathRp }) : ofRule({ rule: 'research.pathRp', value: entry.pathRp, inputs: { present: ['RP left on the tech and on each prerequisite'] } }))
+export const pathRpResult = (entry) => ofRule({ rule: 'research.pathRp', value: entry.pathRp, inputs: { present: ['RP left on the tech and on each prerequisite'] } })
 
 // Years to pay `remaining` RP at a rate result: unavailable when the RP left or the rate is not known, or the rate is not above 0.
 const yearsToPay = (remaining, remainingName, rateResult) => {
@@ -575,13 +550,8 @@ const yearsToPay = (remaining, remainingName, rateResult) => {
   return combine({ rule: LANDING_RULE, parts: { rate, left }, compute: (values) => values.left / values.rate })
 }
 
-const unknownPause = (project) => project.Pause === null || project.Pause === undefined
-
-// The years until a project lands as a result of `research.landing`: a paused project, or one whose pause flag is not stored, has none.
 const projectYears = (project, rateResult) => {
-  if (unknownPause(project)) {
-    return unavailable({ rule: LANDING_RULE, missing: [`the pause flag of ${projectName(project)}`] })
-  } else if (toBoolean(project.Pause)) {
+  if (toBoolean(project.Pause)) {
     return unavailable({ rule: LANDING_RULE, missing: [`a running project (${projectName(project)} is paused)`] })
   }
 
@@ -592,13 +562,13 @@ const projectYears = (project, rateResult) => {
 export const scheduleProjects = (projects, queue, paused, bonuses = {}) => projects.map((project) => {
   const rateResult = annualResearchPointsResult(project, project.FieldID, bonuses)
   const rate = valueOrNull(rateResult)
-  const running = !unknownPause(project) && !toBoolean(project.Pause) && rate > 0
+  const running = !toBoolean(project.Pause) && rate > 0
   const yearsResult = projectYears(project, rateResult)
   let before = yearsResult
   const entries = queue.filter((entry) => entry.CurrentProjectID === project.ProjectID).sort((a, b) => a.ResearchOrder - b.ResearchOrder).map((entry) => {
     const queuedRate = annualResearchPointsResult(project, entry.FieldID, bonuses)
     const banked = paused.has(entry.TechID) ? paused.get(entry.TechID) : 0
-    const remaining = isKnownNumber(entry.DevelopCost) && isKnownNumber(banked) ? Math.max(0, entry.DevelopCost - banked) : null
+    const remaining = isKnownNumber(entry.DevelopCost) ? Math.max(0, entry.DevelopCost - banked) : null
     const own = yearsToPay(remaining, `development cost and banked points of ${entry.Name || 'a queued tech'}`, queuedRate)
     const start = valueOrNull(before)
 
@@ -610,8 +580,8 @@ export const scheduleProjects = (projects, queue, paused, bonuses = {}) => proje
   return { ...project, rate, rateResult, running, years: running ? valueOrNull(yearsResult) : null, yearsResult, queue: entries }
 })
 
-// Whether a scheduled project makes no progress for a reason the save states (paused, no scientist, no labs), as against one whose pause flag, rate or RP left the save does not give.
-export const projectIdle = (project) => (!unknownPause(project) && toBoolean(project.Pause)) || !project.CommanderID || (isAvailable(project.rateResult) && !(project.rateResult.value > 0))
+// Whether a scheduled project makes no progress for a reason the save states (paused, no scientist, no labs).
+export const projectIdle = (project) => toBoolean(project.Pause) || !project.CommanderID || (isAvailable(project.rateResult) && !(project.rateResult.value > 0))
 
 // The counts of the researched, reachable and available techs from `countStatuses`, and the share researched, as results. With nothing to research there is no share.
 export const researchedResults = (counts) => {
@@ -632,13 +602,13 @@ export const availableResult = (counts) => ofRule({ rule: 'research.available', 
 // The count of free scientists, as a result: a group with no rows is a known 0.
 export const freeScientistsResult = (scientists) => ofRule({ rule: 'research.freeScientists', value: scientists.length, inputs: { present: ['the race\'s scientists'] } })
 
-// The race's unspent starting tech points: unavailable when the race row or the column is not stored.
-export const startPointsResult = (race) => (race && isKnownNumber(race.StartTechPoints) ? ofRule({ rule: 'research.startPoints', value: Number(race.StartTechPoints), inputs: { present: ['FCT_Race.StartTechPoints'] } }) : unavailable({ rule: 'research.startPoints', missing: [race ? 'the race\'s starting tech points' : 'the race row'] }))
+// The race's unspent starting tech points: unavailable when the race row is absent.
+export const startPointsResult = (race) => (race ? ofRule({ rule: 'research.startPoints', value: Number(race.StartTechPoints), inputs: { present: ['FCT_Race.StartTechPoints'] } }) : unavailable({ rule: 'research.startPoints', missing: ['the race row'] }))
 
-// The RP a year all the running projects make, as `{ result, unknown, projects }`. A paused project makes none and a running one adds its rate; one with no rate (no scientist, or an unstored input) or an unstored pause flag is not counted and is named as missing, so the sum is short by it. With none counted and some unknown the result is unavailable; no projects, or every one paused, is a known 0.
+// The RP a year all the running projects make, as `{ result, unknown, projects }`. A paused project makes none and a running one adds its rate; one with no rate (no scientist, or an unstored input) is not counted and is named as missing, so the sum is short by it. With none counted and some unknown the result is unavailable; no projects, or every one paused, is a known 0.
 export const outputResult = (schedule) => {
-  const unknown = schedule.filter((project) => unknownPause(project) || (!toBoolean(project.Pause) && !isAvailable(project.rateResult)))
-  const counted = schedule.filter((project) => !unknownPause(project) && !toBoolean(project.Pause) && isAvailable(project.rateResult))
+  const unknown = schedule.filter((project) => !toBoolean(project.Pause) && !isAvailable(project.rateResult))
+  const counted = schedule.filter((project) => !toBoolean(project.Pause) && isAvailable(project.rateResult))
   const missing = unknown.map((project) => `the rate of ${projectName(project)}`)
 
   if (unknown.length && !counted.length) {
@@ -648,18 +618,16 @@ export const outputResult = (schedule) => {
   return { result: combine({ rule: 'research.output', parts: Object.fromEntries(counted.map((project, index) => [`project ${index + 1}`, project.rateResult])), compute: (values) => Object.values(values).reduce((total, rate) => total + rate, 0), inputs: { present: counted.length ? counted.map((project) => `the rate of ${projectName(project)}`) : ['the research projects'], missing } }), unknown: unknown.length, projects: schedule.length }
 }
 
-// The labs built, the labs the projects assigned and those idle, as results of `research.labs`, with `over`, the labs assigned beyond those built. `labRows` have one `Labs` count per colony; a count that is not stored, or a project without its labs, makes that figure unavailable.
+// The labs built, the labs the projects assigned and those idle, as results of `research.labs`, with `over`, the labs assigned beyond those built. `labRows` have one `Labs` count per colony.
 export const labsResults = (labRows, schedule) => {
-  const gaps = labRows.filter((row) => !isKnownNumber(row.Labs)).length
-  const unassigned = schedule.filter((project) => !isKnownNumber(project.Facilities)).length
-  const built = gaps ? unavailable({ rule: 'research.labs', missing: [`the research facilities of ${gaps} ${gaps === 1 ? 'colony' : 'colonies'}`] }) : ofRule({ rule: 'research.labs', value: labRows.reduce((total, row) => total + Number(row.Labs), 0), inputs: { present: ['the research facilities of the race\'s colonies'] } })
-  const assigned = unassigned ? unavailable({ rule: 'research.labs', missing: [`the labs of ${unassigned} ${unassigned === 1 ? 'project' : 'projects'}`] }) : ofRule({ rule: 'research.labs', value: schedule.reduce((total, project) => total + Number(project.Facilities), 0), inputs: { present: ['the labs assigned to the race\'s projects'] } })
+  const built = ofRule({ rule: 'research.labs', value: labRows.reduce((total, row) => total + Number(row.Labs), 0), inputs: { present: ['the research facilities of the race\'s colonies'] } })
+  const assigned = ofRule({ rule: 'research.labs', value: schedule.reduce((total, project) => total + Number(project.Facilities), 0), inputs: { present: ['the labs assigned to the race\'s projects'] } })
   const idle = combine({ rule: 'research.labs', parts: { built, assigned }, compute: (values) => Math.max(0, values.built - values.assigned) })
 
-  return { built, assigned, idle, over: isAvailable(built) && isAvailable(assigned) ? Math.max(0, assigned.value - built.value) : 0 }
+  return { built, assigned, idle, over: Math.max(0, assigned.value - built.value) }
 }
 
-// The running project that lands first, with its years as a result of `research.nextLanding`: `{ project, result, unknown, causes }`, `unknown` the projects that may be progressing (running, or with a pause flag or rate that is not stored) and have no landing time, which could land before the project named, and `causes` what their landing times miss. Unavailable when no running project has a landing time, and when the game clock is not stored (the landing is dated from it).
+// The running project that lands first, with its years as a result of `research.nextLanding`: `{ project, result, unknown, causes }`, `unknown` the projects that may be progressing (running, or with no known rate) and have no landing time, which could land before the project named, and `causes` what their landing times miss. Unavailable when no running project has a landing time, and when the game clock is not stored (the landing is dated from it).
 export const nextLandingResult = (schedule, game) => {
   const dated = schedule.filter((project) => project.running && isAvailable(project.yearsResult))
   const best = dated.reduce((soonest, project) => (!soonest || project.years < soonest.years ? project : soonest), null)

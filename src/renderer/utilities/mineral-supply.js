@@ -115,7 +115,7 @@ const hasDriver = (drivers, gaps, terms) => {
   return known(count) && !(gaps > 0) ? count >= 1 : null
 }
 
-// The minerals aboard ships: `cargo` is the page's read by material id, null for a material whose hold amount is not recorded; a material with no key has none aboard (0), and no read at all is unknown.
+// The minerals aboard ships: `cargo` is the page's read by material id; a material with no key has none aboard (0), and no read at all is unknown.
 const cargoResult = (cargo, materialId) => {
   if (!cargo) {
     return unavailable({ rule: 'mineralSupply.cargo', missing: ['the amount held in the ship cargo holds'] })
@@ -125,7 +125,7 @@ const cargoResult = (cargo, materialId) => {
     return ofRule({ rule: 'mineralSupply.cargo', value: 0, inputs: { present: ['FCT_ShipCargo'] } })
   }
 
-  return known(cargo[materialId]) ? ofRule({ rule: 'mineralSupply.cargo', value: cargo[materialId], inputs: { present: ['FCT_ShipCargo.Amount'] } }) : unavailable({ rule: 'mineralSupply.cargo', missing: ['the amount held in the ship cargo holds'] })
+  return ofRule({ rule: 'mineralSupply.cargo', value: cargo[materialId], inputs: { present: ['FCT_ShipCargo.Amount'] } })
 }
 
 // The results of one mineral at one colony row: its stock and what is in flight to it.
@@ -139,7 +139,6 @@ const reserveResult = (colony, mineral) => {
 }
 
 const driverText = (where) => `the number of mass drivers or their driver value at ${where}`
-const POLICY_COLUMN = 'the colony\'s civilian mineral purchase setting'
 
 // Whether a colony's stored destination is one a packet reaches: true when it names a colony that exists and is not the colony itself, false when it names none, a colony that is gone or the colony itself (a packet to itself lands in its own stock), null when the field is not stored. Owner, system and drivers at the destination are never asked: the destination picker offers fewer colonies than a stored destination may be.
 const reachOf = (colony) => {
@@ -160,9 +159,9 @@ export const loadSiteRoutes = async (database, { GameID, RaceID }) => {
   return Object.freeze(rows)
 }
 
-// The ledger's moves between colonies over the last `windowDays`, one row per colony, mineral and entry type: { PopulationID, MaterialID, MineralDataType, Amount }, with Amount null when any term of the sum is not recorded. A ledger with no entry in the window gives none.
+// The ledger's moves between colonies over the last `windowDays`, one row per colony, mineral and entry type: { PopulationID, MaterialID, MineralDataType, Amount }. A ledger with no entry in the window gives none.
 export const loadTransfers = async (database, { GameID, RaceID, windowDays }) => {
-  const [rows] = await database.query(`select FCT_RaceMineralData.PopulationID, FCT_RaceMineralData.MineralID as MaterialID, FCT_RaceMineralData.MineralDataType, case when count(FCT_RaceMineralData.Amount) = count(*) then sum(FCT_RaceMineralData.Amount) end as Amount from FCT_RaceMineralData inner join FCT_Game on FCT_Game.GameID = FCT_RaceMineralData.GameID where FCT_RaceMineralData.GameID = ${GameID} and FCT_RaceMineralData.RaceID = ${RaceID} and FCT_RaceMineralData.MineralDataType in (${TRANSFER_LIST.join(', ')}) and FCT_RaceMineralData.Time > FCT_Game.GameTime - ${windowDays * 86400} group by FCT_RaceMineralData.PopulationID, FCT_RaceMineralData.MineralID, FCT_RaceMineralData.MineralDataType`)
+  const [rows] = await database.query(`select FCT_RaceMineralData.PopulationID, FCT_RaceMineralData.MineralID as MaterialID, FCT_RaceMineralData.MineralDataType, sum(FCT_RaceMineralData.Amount) as Amount from FCT_RaceMineralData inner join FCT_Game on FCT_Game.GameID = FCT_RaceMineralData.GameID where FCT_RaceMineralData.GameID = ${GameID} and FCT_RaceMineralData.RaceID = ${RaceID} and FCT_RaceMineralData.MineralDataType in (${TRANSFER_LIST.join(', ')}) and FCT_RaceMineralData.Time > FCT_Game.GameTime - ${windowDays * 86400} group by FCT_RaceMineralData.PopulationID, FCT_RaceMineralData.MineralID, FCT_RaceMineralData.MineralDataType`)
 
   return Object.freeze(rows)
 }
@@ -175,13 +174,13 @@ export const transferFlows = (rows, perYear) => {
     const colony = (table[row.PopulationID] = table[row.PopulationID] || {})
     const mineral = (colony[row.MaterialID] = colony[row.MaterialID] || {})
 
-    mineral[row.MineralDataType] = Number.isFinite(row.Amount) ? row.Amount : null
+    mineral[row.MineralDataType] = row.Amount
   })
 
   return { table, perYear: known(perYear) && perYear > 0 ? perYear : null }
 }
 
-// The tonnes a year of the entry `types` at one colony and mineral, as a result of `rule`: a colony and mineral with no entry of a type moved none of it (0); an entry with no amount, or a ledger that covers no days, is unknown.
+// The tonnes a year of the entry `types` at one colony and mineral, as a result of `rule`: a colony and mineral with no entry of a type moved none of it (0); a ledger that covers no days is unknown.
 const observed = (rule, flows, populationId, materialId, types) => {
   if (!flows || flows.perYear === null) {
     return unavailable({ rule, missing: ['the mineral ledger over the window'] })
@@ -189,10 +188,6 @@ const observed = (rule, flows, populationId, materialId, types) => {
 
   const entry = ((flows.table[populationId] || {})[materialId]) || {}
   const amounts = types.map((type) => (type in entry ? entry[type] : 0))
-
-  if (amounts.includes(null)) {
-    return unavailable({ rule, missing: ['the amount the race\'s minerals data records'] })
-  }
 
   return ofRule({ rule, value: amounts.reduce((total, amount) => total + amount, 0) * flows.perYear, inputs: { present: ['FCT_RaceMineralData'] } })
 }
@@ -270,7 +265,6 @@ export const siteSupply = ({ surface, orbital, navalAdmins, routes, packets = nu
     const noPackets = ofRule({ rule: 'mineralSupply.packetOutput', value: 0, inputs: { present: ['FCT_Population.PurchaseCivilianMinerals', 'FCT_Population.MassDriverDest'] } })
     const complexes = entry.surface.filter((row) => row.CivilianMineCount > 0)
     const maybeBought = complexes.some((row) => row.PurchaseCivilianMinerals !== 0)
-    const policyMissing = complexes.some((row) => row.PurchaseCivilianMinerals === null || row.PurchaseCivilianMinerals === undefined)
     const reach = colony ? reachOf(colony) : null
     let packetOutput = noPackets
 
@@ -278,13 +272,11 @@ export const siteSupply = ({ surface, orbital, navalAdmins, routes, packets = nu
       packetOutput = unavailable({ rule: 'mineralSupply.packetOutput', missing: ['whether the colony exports its civilian mining output'] })
     } else if (routed === null && (civilian || maybeBought)) {
       packetOutput = unavailable({ rule: 'mineralSupply.packetOutput', missing: route.inputs.missing })
-    } else if (policyMissing && reach !== false) {
-      packetOutput = unavailable({ rule: 'mineralSupply.packetOutput', missing: [POLICY_COLUMN] })
     } else if (routed !== null && routed.state === 'packets') {
       packetOutput = combine({ rule: 'mineralSupply.packetOutput', parts: { civilian: miningSum(entry.surface.map((row) => surfaceRateResult({ ...row, ...CIVILIAN_ONLY }, true))), extraction, stock: results.stock, reserve: reserveResult(colony, mineral) }, compute: civilianPacketShare })
     }
 
-    const local = policyMissing ? unavailable({ rule: 'mineralSupply.localStock', missing: [POLICY_COLUMN] }) : combine({ rule: 'mineralSupply.localStock', parts: { extraction, packetOutput }, compute: ({ extraction: dug, packetOutput: shipped }) => dug - shipped })
+    const local = combine({ rule: 'mineralSupply.localStock', parts: { extraction, packetOutput }, compute: ({ extraction: dug, packetOutput: shipped }) => dug - shipped })
     const sent = sentOf(flows, entry.populationId, materialId)
     const loaded = loadedOf(flows, entry.populationId, materialId)
     const ships = routed !== null && routed.stock === 'ships'
@@ -303,10 +295,6 @@ export const siteSupply = ({ surface, orbital, navalAdmins, routes, packets = nu
 
       supply = combine({ rule: 'mineralSupply.supply', parts: { packets: packetOutput, drivers: driverPart }, compute: ({ packets: output, drivers: sentByDrivers }) => output + sentByDrivers })
       capacity = ships ? massDriverRateResult(colony.Drivers, colony.DriverGaps, colony.DriverTerms) : routed.stock === 'none' ? ofRule({ rule: 'minerals.massDriverRate', value: 0, inputs: { present: ['FCT_Population.MassDriverDest', 'FCT_PopulationInstallations.Amount'] } }) : unavailable({ rule: 'minerals.massDriverRate', missing: ['the number of mass drivers', 'the driver value of a mass driver'] })
-    }
-
-    if (policyMissing && reach !== false) {
-      supply = unavailable({ rule: 'mineralSupply.supply', missing: [POLICY_COLUMN] })
     }
 
     const destinationId = routed ? routed.destinationId : reach === true ? colony.MassDriverDest : null

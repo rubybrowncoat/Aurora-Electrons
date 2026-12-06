@@ -1,4 +1,4 @@
-// Commander maths for the Commanders page: assignments, bonuses and better candidates. Sources and checks: docs/plans/aurcalcs/build-3.md § Commanders. Every figure the page calculates is a provenance result (utilities/provenance.js). A count that leaves out commanders whose stored value is missing says so, and an assignment that cannot be rated for a missing bonus is unavailable and names the commander and the field: a missing value is never read as a neutral 1, a 0 or an idle post.
+// Commander assignments, bonuses and better candidates for the Commanders page.
 
 import { gameTime } from './aurora'
 import { UNKNOWN_TEXT, isKnownNumber } from './math'
@@ -116,7 +116,7 @@ registerRule({
   units: 'commanders',
   verification: 'confirmed',
   structure: ['FCT_Commander.CommanderType, RetireStatus, Prisoner'],
-  note: 'Serving commanders of the race: the stored rows that are neither retired, dead nor prisoners, by commander type. A commander whose type or status is not stored cannot be placed, and the count then says how many it leaves out. A count of stored rows with no formula to check.',
+  note: 'Serving commanders of the race: the stored rows that are neither retired, dead nor prisoners, by commander type.',
 })
 
 registerRule({
@@ -125,7 +125,7 @@ registerRule({
   units: 'commanders',
   verification: 'confirmed',
   structure: ['FCT_Commander.CommandType'],
-  note: 'Serving commanders whose stored post is 0, unassigned. A commander with no stored post is not counted as idle, and the count says how many it leaves out.',
+  note: 'Serving commanders whose stored post is 0, unassigned.',
 })
 
 registerRule({
@@ -134,7 +134,7 @@ registerRule({
   units: 'colonies',
   verification: 'confirmed',
   structure: ['FCT_Population.Population', 'FCT_Commander.CommandType, CommandID, Deceased (governor post 3)'],
-  note: 'Colonies of the race with people that have no serving commander in the governor post. A colony with no stored population and no governor is left out and counted apart.',
+  note: 'Colonies of the race with people that have no serving commander in the governor post.',
 })
 
 registerRule({
@@ -143,7 +143,7 @@ registerRule({
   units: 'ships',
   verification: 'confirmed',
   structure: ['FCT_ShipClass.Terraformers, MiningModules, Harvesters, GeoSurvey, GravSurvey', 'FCT_Commander.CommandType, CommandID (captain post 1)'],
-  note: 'Specialist ships (terraformers, miners, harvesters and survey ships, by their class modules) with no captain among the stored commanders. A ship whose class modules are not stored is of unknown kind and is counted apart.',
+  note: 'Specialist ships (terraformers, miners, harvesters and survey ships, by their class modules) with no captain among the stored commanders.',
 })
 
 registerRule({
@@ -153,7 +153,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_Population.BonusOne, BonusTwo, BonusThree', 'FCT_CommanderBonuses.BonusID, BonusValue', 'FCT_Commander.CommandType'],
   assumptions: [NO_BONUS],
-  note: 'Whether an unassigned administrator would govern a colony better than its governor: the colony\'s required bonuses (set on the Governor / Misc tab of the game\'s Economics window) compared in order, the first, then the second, then the third. The order follows the game\'s documented automated assignment and is not compared with an assignment the game made. The game\'s assignment also needs a Colony Administration rating that meets the level the colony requires, which the page does not check. A colony whose required bonus is not stored, or a commander whose bonus row has no value, cannot be rated: the result is unavailable and names the missing value.',
+  note: 'Whether an unassigned administrator would govern a colony better than its governor: the colony\'s required bonuses (set on the Governor / Misc tab of the game\'s Economics window) compared in order, the first, then the second, then the third. The order follows the game\'s documented automated assignment and is not compared with an assignment the game made. The game\'s assignment also needs a Colony Administration rating that meets the level the colony requires, which the page does not check.',
 })
 
 // The post rule: the game ranks the captain of a ship by the bonus of its stored main function, Light Naval by Light Tactical, whatever the size; it chooses Light Naval only for a class of at most 20 hull spaces unless the player declared the function (`UserDefinedFunction`), and loads a class with the function only when it was not declared; in combat the ship's tactical multiplier takes the captain's Light Tactical for a ship of at most 20 hull spaces and the captain's Tactical halved for a larger one, and skips Light Tactical above 20 hull spaces. So the ranking of a declared Light Naval class over 20 hull spaces by Light Tactical is the game's assignment order and not its effect in combat.
@@ -163,7 +163,7 @@ registerRule({
   units: 'post',
   verification: 'estimated',
   structure: ['FCT_ShipClass.Terraformers, MiningModules, Harvesters, GeoSurvey, GravSurvey, RankRequired, Size', 'FCT_ShipClass.MainFunction, UserDefinedFunction, NoOfficers', 'FCT_Ship.ShipSeniorCO', 'FCT_Ranks.RankType (the count of the naval ranks)', 'FCT_ClassComponent, FCT_ShipDesignComponents.Name (Science Department)', 'FCT_CommanderBonuses.BonusID, BonusValue (Light Tactical, Tactical)'],
-  note: 'The post and bonus that matter on a ship, from its class: terraformers and miners use the captain\'s bonus, survey ships the science officer\'s Survey bonus when the class has a Science Department and otherwise the captain\'s, in full for a class of 20 hull spaces or less and halved for a larger one. On a survey ship with a Science Department the captain\'s Survey bonus counts as well, in full or halved by the same size limit, and the page rates only the science officer\'s post. A ship of a class whose stored main function is Light Naval and that has officers is a light naval ship: its captain is ranked by Light Tactical, the bonus the game\'s assignment order uses for that function. That ranking is not the effect on the ship: in combat the ship\'s own tactical multiplier takes the captain\'s Light Tactical in full for a class of 20 hull spaces or less and half of the captain\'s Tactical for a larger one, so for a class declared Light Naval over 20 hull spaces Light Tactical counts for nothing in combat, and the post carries the Tactical bonus beside it. The game works the main function out from the class\'s size, armament and sensors unless the player declared it, so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared. A class whose main function is not stored, or is one the game does not name, may be a light naval class, so it has no post. Two kinds of class are the exception, because they cannot be light naval whatever their function: a class with no officers, and a class over 20 hull spaces whose function was not declared. Their post follows the class\'s modules. A declared function is shown beside the post; only Light Naval is ranked by its own bonus, the other posts follow the class\'s modules. The captain\'s rank is the rank the class requires, which already carries the class\'s own Senior CO option, and one rank higher for a ship that is flagged Senior CO itself, as the game asks the ship for its rank; the science officer ranks one below the class rank whatever the flag. The post-to-bonus match was observed on a sample of saved assignments; the captain\'s share is the game\'s rule and is not checked against a save. A class whose module counts, size or required rank are not stored has no post, and neither has the captain of a ship whose Senior CO setting is not stored, or of a flagged ship whose class already requires the race\'s highest naval rank. A Light Naval class whose officers, size or declaration are not stored has no post.',
+  note: 'The post and bonus that matter on a ship, from its class: terraformers and miners use the captain\'s bonus, survey ships the science officer\'s Survey bonus when the class has a Science Department and otherwise the captain\'s, in full for a class of 20 hull spaces or less and halved for a larger one. On a survey ship with a Science Department the captain\'s Survey bonus counts as well, in full or halved by the same size limit, and the page rates only the science officer\'s post. A ship of a class whose stored main function is Light Naval and that has officers is a light naval ship: its captain is ranked by Light Tactical, the bonus the game\'s assignment order uses for that function. That ranking is not the effect on the ship: in combat the ship\'s own tactical multiplier takes the captain\'s Light Tactical in full for a class of 20 hull spaces or less and half of the captain\'s Tactical for a larger one, so for a class declared Light Naval over 20 hull spaces Light Tactical counts for nothing in combat, and the post carries the Tactical bonus beside it. The game works the main function out from the class\'s size, armament and sensors unless the player declared it, so a stored Light Naval function counts for a class over 20 hull spaces only when it was declared. A class whose main function is one the game does not name, may be a light naval class, so it has no post. Two kinds of class are the exception, because they cannot be light naval whatever their function: a class with no officers, and a class over 20 hull spaces whose function was not declared. Their post follows the class\'s modules. A declared function is shown beside the post; only Light Naval is ranked by its own bonus, the other posts follow the class\'s modules. The captain\'s rank is the rank the class requires, which already carries the class\'s own Senior CO option, and one rank higher for a ship that is flagged Senior CO itself, as the game asks the ship for its rank; the science officer ranks one below the class rank whatever the flag. The post-to-bonus match was observed on a sample of saved assignments; the captain\'s share is the game\'s rule and is not checked against a save. A flagged ship whose class already requires the highest naval rank has no rank above it.',
 })
 
 registerRule({
@@ -173,7 +173,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_CommanderBonuses.BonusID, BonusValue', 'FCT_Commander.CommandType, RankID', 'FCT_Ranks.Priority', 'FCT_Ship, FCT_Commander (captain and science officer posts)'],
   assumptions: [NO_BONUS],
-  note: 'Whether an unassigned naval officer of the post\'s exact rank has a better bonus than the officer in a specialist or light naval ship\'s post, or the post is vacant. Better officers at other ranks are counted apart. The ranking is a planner rule that is not compared with the game\'s own assignments. A post holder or candidate whose bonus row has no value, or a candidate whose rank is not stored, cannot be rated.',
+  note: 'Whether an unassigned naval officer of the post\'s exact rank has a better bonus than the officer in a specialist or light naval ship\'s post, or the post is vacant. Better officers at other ranks are counted apart. The ranking is a planner rule that is not compared with the game\'s own assignments. A candidate whose rank is not known cannot be rated.',
 })
 
 registerRule({
@@ -193,7 +193,7 @@ registerRule({
   verification: 'estimated',
   structure: ['FCT_ResearchProject.Facilities, ResSpecID', 'FCT_CommanderBonuses.BonusValue (Research and Research Administration, bonuses 3 and 27)', 'FCT_Commander.ResSpecID, CommandType'],
   assumptions: [NO_BONUS],
-  note: 'Whether an unassigned scientist of the project\'s field, with a Research Administration rating of at least its labs, would research faster than the scientist on it. It rests on the research multiplier rule and is not compared with a stored output. A project whose labs or field are not stored, or a scientist whose field or bonus has no stored value, cannot be rated.',
+  note: 'Whether an unassigned scientist of the project\'s field, with a Research Administration rating of at least its labs, would research faster than the scientist on it. It rests on the research multiplier rule and is not compared with a stored output.',
 })
 
 registerRule({
@@ -211,7 +211,7 @@ registerRule({
   units: 't',
   verification: 'confirmed',
   structure: ['FCT_Commander.KillTonnageMilitary, KillTonnageCommercial'],
-  note: 'Tonnage a commander destroyed: the stored military and commercial kill tonnage added. A commander missing either column has no total.',
+  note: 'Tonnage a commander destroyed: the stored military and commercial kill tonnage added.',
 })
 
 registerRule({
@@ -220,7 +220,7 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Species.GraduationAge', 'FCT_Commander.CareerStart', 'FCT_Game.GameTime', 'FCT_CommanderHistory.GameTime (last record, for the dead)'],
-  note: 'Age in whole years: the species\' graduation age plus the elapsed career years rounded down, to the game time or, for a commander who died, to the last career record. A commander with no stored graduation age, career start or end time has no age.',
+  note: 'Age in whole years: the species\' graduation age plus the elapsed career years rounded down, to the game time or, for a commander who died, to the last career record. A commander with no stored graduation age has no age.',
 })
 
 registerRule({
@@ -229,7 +229,7 @@ registerRule({
   units: 'medals',
   verification: 'confirmed',
   structure: ['FCT_CommanderMedal.NumAwarded'],
-  note: 'Medals a commander holds: the stored awards added. A commander with no award rows holds none; an award with no stored amount leaves the total unavailable.',
+  note: 'Medals a commander holds: the stored awards added. A commander with no award rows holds none.',
 })
 
 registerRule({
@@ -238,7 +238,7 @@ registerRule({
   units: 'commanders',
   verification: 'confirmed',
   structure: ['FCT_Commander.RetireStatus, Prisoner, RaceID, TransportShipID, PopLocationID'],
-  note: 'Former commanders by group (prisoners of other races, retired, dead) and the alien prisoners the race holds, counted from the stored rows. A retirement status outside the known list counts as retired. A commander whose status is not stored is in no group and is counted apart.',
+  note: 'Former commanders by group (prisoners of other races, retired, dead) and the alien prisoners the race holds, counted from the stored rows. A retirement status outside the known list counts as retired.',
 })
 
 registerRule({
@@ -247,7 +247,7 @@ registerRule({
   units: 'bonus',
   verification: 'confirmed',
   structure: ['FCT_CommanderBonuses.BonusID, BonusValue'],
-  note: 'A stored bonus shown as its percentage over neutral for a multiplier, or as its rating. Arithmetic on the stored value; a bonus row with no value is shown as unknown.',
+  note: 'A stored bonus shown as its percentage over neutral for a multiplier, or as its rating.',
 })
 
 registerRule({
@@ -256,17 +256,13 @@ registerRule({
   units: 'date',
   verification: 'estimated',
   structure: ['FCT_CommanderHistory.GameTime', 'FCT_Game.StartYear'],
-  note: 'The calendar date of a career record: the game\'s start year plus the stored time in seconds. A record with no stored time, or a save with no start year, has no date.',
+  note: 'The calendar date of a career record: the game\'s start year plus the stored time in seconds. The date needs a game start year.',
 })
 
-// "6:1.15,25:6" -> { 6: 1.15, 25: 6 }. An entry with no value ("9:") is a stored bonus with no value: null.
-export const parseBonuses = (text) => Object.fromEntries((text || '').split(',').filter(Boolean).map((pair) => {
-  const [id, value] = pair.split(':')
+// A commander with no bonus rows has no entries.
+export const parseBonuses = (text) => Object.fromEntries((text || '').split(',').filter(Boolean).map((pair) => pair.split(':').map(Number)))
 
-  return [Number(id), value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)]
-}))
-
-export const formatBonus = (bonusId, value) => (!isKnownNumber(value) ? UNKNOWN_TEXT : RATINGS.has(bonusId) ? `${Math.round(value)}` : `${value >= 1 ? '+' : '−'}${Math.round(Math.abs(value - 1) * 100)}%`)
+export const formatBonus = (bonusId, value) => (RATINGS.has(bonusId) ? `${Math.round(value)}` : `${value >= 1 ? '+' : '−'}${Math.round(Math.abs(value - 1) * 100)}%`)
 
 // The commander's career tag for a roster: the abbreviation of the rank, the field of a scientist, 'Administrator' for an administrator and a dash for an officer whose rank is not stored.
 export const rankLabel = (person) => person.RankAbbrev || (person.CommanderType === 3 ? person.FieldName || 'Scientist' : person.CommanderType === 2 ? 'Administrator' : UNKNOWN_TEXT)
@@ -282,9 +278,7 @@ const named = (list) => {
   return names.length > NAMED_LIMIT ? [...names.slice(0, NAMED_LIMIT), `${names.length - NAMED_LIMIT} more`] : names
 }
 
-const bonusName = (bonusId, names) => (names && names[bonusId]) || `bonus ${bonusId}`
-
-// What a bonus a commander holds no row for is worth: none, which is 1 for a multiplier and 0 for a rating (the game's own reading). A row with no value stays null: the commander's bonus is unknown.
+// What a bonus a commander holds no row for is worth: none, which is 1 for a multiplier and 0 for a rating (the game's own reading).
 export const neutralBonus = (bonusId) => (RATINGS.has(bonusId) ? 0 : 1)
 
 const heldBonus = (person, bonusId) => {
@@ -293,12 +287,8 @@ const heldBonus = (person, bonusId) => {
   return value === undefined ? neutralBonus(bonusId) : value
 }
 
-// The commanders with a stored post of 0. One with no stored post is neither idle nor assigned.
+// Commanders with no post.
 const idleOf = (people) => people.filter((person) => person.CommandType === 0)
-
-const postUnknown = (person) => !isKnownNumber(person.CommandType)
-
-const retirementStatusGap = (unsettled) => `the retirement or prisoner status of ${unsettled} ${unsettled === 1 ? 'commander' : 'commanders'}`
 
 // A count of stored rows at the rule's own verification. Rows whose test cannot be decided are left out of it, so it is then only a lower bound: estimated, naming `missing`.
 const countOf = ({ rule, value, unknown = 0, missing = '', units }) => {
@@ -309,46 +299,35 @@ const countOf = ({ rule, value, unknown = 0, missing = '', units }) => {
   return envelope({ value, status: weakestStatus([getRule(rule).verification, STATUS.ESTIMATED]), rule, inputs: { missing: Array.isArray(missing) ? missing : [missing] }, units })
 }
 
-// Serving commanders by type: the total, who is unassigned and the counts the tiles and the type toggle show, each as a result. `unsettled` is the number of commanders whose retirement or prisoner flag is not stored, which belong to neither the serving nor the former list. A commander with no stored type is in the total and in no type; one with no stored post is not idle.
-export const commanderCounts = (people, unsettled = 0) => {
-  const untyped = people.filter((person) => !isKnownNumber(person.CommanderType)).length
-  const noPost = people.filter(postUnknown).length
-  const statusGap = retirementStatusGap(unsettled)
-  const idleGaps = [noPost ? `the post of ${noPost} ${noPost === 1 ? 'commander' : 'commanders'}` : '', unsettled ? statusGap : ''].filter(Boolean)
-  const typeGaps = [untyped ? `the type of ${untyped} ${untyped === 1 ? 'commander' : 'commanders'}` : '', unsettled ? statusGap : ''].filter(Boolean)
+// Serving and unassigned commanders by type.
+export const commanderCounts = (people) => {
   const types = COMMANDER_TYPES.map((type) => {
     const rows = people.filter((person) => person.CommanderType === type.id)
-    const lacking = rows.filter(postUnknown).length
+    const idle = idleOf(rows).length
 
     return {
       ...type,
       total: rows.length,
-      idle: idleOf(rows).length,
-      totalResult: countOf({ rule: COUNT, value: rows.length, unknown: untyped + unsettled, missing: typeGaps, units: 'commanders' }),
-      idleResult: countOf({ rule: UNASSIGNED, value: idleOf(rows).length, unknown: lacking, missing: `the post of ${lacking} ${(lacking === 1 ? type.singular : type.plural).toLowerCase()}`, units: 'commanders' }),
+      idle,
+      totalResult: ofRule({ rule: COUNT, value: rows.length, units: 'commanders' }),
+      idleResult: ofRule({ rule: UNASSIGNED, value: idle, units: 'commanders' }),
     }
   })
 
   return {
     total: people.length,
     idle: idleOf(people).length,
-    untyped,
-    noPost,
-    unsettled,
-    totalResult: countOf({ rule: COUNT, value: people.length, unknown: unsettled, missing: statusGap, units: 'commanders' }),
-    idleResult: countOf({ rule: UNASSIGNED, value: idleOf(people).length, unknown: noPost + unsettled, missing: idleGaps, units: 'commanders' }),
+    totalResult: ofRule({ rule: COUNT, value: people.length, units: 'commanders' }),
+    idleResult: ofRule({ rule: UNASSIGNED, value: idleOf(people).length, units: 'commanders' }),
     types,
   }
 }
 
-// Whether a commander is unassigned, as a result of 'commanders.unassigned' (value true or false): unavailable when the post is not stored.
-export const assignmentResult = (person) => (postUnknown(person) ? unavailable({ rule: UNASSIGNED, missing: [`the post of ${person.Name}`] }) : ofRule({ rule: UNASSIGNED, value: person.CommandType === 0, inputs: { present: ['CommandType'] } }))
-
-// A stored bonus value of a commander as a result of 'commanders.bonusValue': unavailable when the row holds no value. `description` names the bonus.
+// A selected bonus may be absent from a focused commander outside the roster filters.
 export const bonusValueResult = (person, bonusId, description) => {
   const value = person.bonuses[bonusId]
 
-  return isKnownNumber(value) ? ofRule({ rule: BONUS_VALUE, value, inputs: { present: [description] } }) : unavailable({ rule: BONUS_VALUE, missing: [`${description} of ${person.Name}`] })
+  return value !== undefined ? ofRule({ rule: BONUS_VALUE, value, inputs: { present: [description] } }) : unavailable({ rule: BONUS_VALUE, missing: [`${description} of ${person.Name}`] })
 }
 
 // Lexicographic comparison of bonus tuples; positive when `a` ranks above `b`.
@@ -362,40 +341,15 @@ const compareKeys = (a, b) => {
   return 0
 }
 
-// The tuple a commander is ranked by for a colony: the value of each required bonus, 1 for a slot with none. `missing` names the stored bonus rows with no value.
-const keyOf = (person, required, names) => {
-  const missing = []
-  const key = required.map((bonusId) => {
-    if (!(bonusId > 0)) {
-      return 1
-    }
-
-    const value = heldBonus(person, bonusId)
-
-    if (value === null) {
-      missing.push(`${bonusName(bonusId, names)} of ${person.Name}`)
-    }
-
-    return value
-  })
-
-  return { key, missing }
-}
+const keyOf = (person, required) => required.map((bonusId) => (bonusId > 0 ? heldBonus(person, bonusId) : 1))
 
 const REQUIRED_COLUMNS = ['BonusOne', 'BonusTwo', 'BonusThree']
-const REQUIRED_WORDS = { BonusOne: 'the required bonus', BonusTwo: 'the second required bonus', BonusThree: 'the third required bonus' }
 
-// How one colony stands: 'unknown' (what it lacks in `gaps`), 'unrated' (no required bonus set), 'no-candidate', 'not-stronger' or 'improvement'. A colony with no stored requirement, a governor not among the administrators, or a governor or candidate whose bonus has no value cannot be rated.
-const governorOutcome = (colony, byId, idle, names) => {
+const governorOutcome = (colony, byId, idle) => {
   const name = colony.PopName
   const vacant = !colony.GovernorID
-  const popGap = vacant && !isKnownNumber(colony.Population)
-  const requirementGaps = (colony.BonusOne > 0 ? REQUIRED_COLUMNS : REQUIRED_COLUMNS.slice(0, 1)).filter((column) => !isKnownNumber(colony[column])).map((column) => `${REQUIRED_WORDS[column]} of ${name}`)
-  const gaps = [...(popGap ? [`the population of ${name}`] : []), ...requirementGaps]
 
-  if (gaps.length) {
-    return { colony, status: 'unknown', gaps, popGap, requirementGap: requirementGaps.length > 0 }
-  } else if (!(colony.BonusOne > 0)) {
+  if (!(colony.BonusOne > 0)) {
     return { colony, status: 'unrated' }
   }
 
@@ -406,20 +360,14 @@ const governorOutcome = (colony, byId, idle, names) => {
   }
 
   const required = REQUIRED_COLUMNS.map((column) => colony[column])
-  const current = governor ? keyOf(governor, required, names) : null
-  const rated = idle.filter((admin) => admin.bonuses[colony.BonusOne] !== undefined).map((admin) => ({ admin, ...keyOf(admin, required, names) }))
-  const candidates = rated.filter((candidate) => !candidate.missing.length).sort((a, b) => compareKeys(b.key, a.key))
+  const current = governor ? keyOf(governor, required) : null
+  const candidates = idle.filter((admin) => admin.bonuses[colony.BonusOne] !== undefined).map((admin) => ({ admin, key: keyOf(admin, required) })).sort((a, b) => compareKeys(b.key, a.key))
   const best = candidates[0]
-  const candidateGaps = rated.flatMap((candidate) => candidate.missing)
 
-  if (!rated.length) {
+  if (!best) {
     return { colony, status: 'no-candidate' }
-  } else if (current && current.missing.length) {
-    return { colony, status: 'unknown', gaps: [...current.missing, ...candidateGaps] }
-  } else if (best && (!governor || compareKeys(best.key, current.key) > 0)) {
-    return { colony, status: 'improvement', governor, current: current ? current.key : null, candidate: best.admin, candidateKey: best.key, gaps: candidateGaps }
-  } else if (candidateGaps.length) {
-    return { colony, status: 'unknown', gaps: candidateGaps }
+  } else if (!governor || compareKeys(best.key, current) > 0) {
+    return { colony, status: 'improvement', governor, current, candidate: best.admin, candidateKey: best.key }
   }
 
   return { colony, status: 'not-stronger' }
@@ -427,12 +375,12 @@ const governorOutcome = (colony, byId, idle, names) => {
 
 const tally = () => ({ assigned: 0, vacant: 0 })
 
-// Governors (docs `crew-and-commanders`, automated assignment): a candidate must have the colony's required bonus and ranks by it, then the secondary, then the tertiary bonus. For each colony with a required bonus: the best unassigned administrator, when they beat the governor (or there is none). A candidate can be the best for several colonies; `alsoBestFor` counts the others. `names` maps a bonus id to its description for the inputs a result names.
-// Returns { rows, unrated, coverage }. `rows` are the improvements, each with a result of 'commanders.governorBonus' (an improvement that leaves out a candidate whose bonus has no value names it). `unrated` are the colonies that cannot be rated, each { colony, result } with the result unavailable and naming what is missing. `coverage` is what the rows leave out: per colony `status` is 'improvement', 'unrated' (no required bonus, not evaluated), 'no-candidate' (no unassigned administrator holds the required bonus), 'not-stronger' (the best unassigned candidate does not beat the governor) or 'unknown' (cannot be rated). `improvements` is only the colonies where an unassigned administrator beats the governor, so it can be zero while every colony is staffed. `eligibleIdle` counts unassigned administrators holding the required bonus of at least one colony; `candidates` counts the distinct administrators proposed; `results` gives the counts the page shows as results.
-export const governorReview = (colonies, administrators, names = {}) => {
+// Governors (docs `crew-and-commanders`, automated assignment): a candidate must have the colony's required bonus and ranks by it, then the secondary, then the tertiary bonus. For each colony with a required bonus: the best unassigned administrator, when they beat the governor (or there is none). A candidate can be the best for several colonies; `alsoBestFor` counts the others.
+// Returns { rows, unrated, coverage }. `rows` are the improvements, each with a result of 'commanders.governorBonus'. `unrated` are the colonies that cannot be rated, each { colony, result } with the result unavailable and naming what is missing. `coverage` is what the rows leave out: per colony `status` is 'improvement', 'unrated' (no required bonus, not evaluated), 'no-candidate' (no unassigned administrator holds the required bonus), 'not-stronger' (the best unassigned candidate does not beat the governor) or 'unknown' (cannot be rated). `improvements` is only the colonies where an unassigned administrator beats the governor, so it can be zero while every colony is staffed. `eligibleIdle` counts unassigned administrators holding the required bonus of at least one colony; `candidates` counts the distinct administrators proposed; `results` gives the counts the page shows as results.
+export const governorReview = (colonies, administrators) => {
   const idle = idleOf(administrators)
   const byId = Object.fromEntries(administrators.map((admin) => [admin.CommanderID, admin]))
-  const outcomes = colonies.map((colony) => governorOutcome(colony, byId, idle, names))
+  const outcomes = colonies.map((colony) => governorOutcome(colony, byId, idle))
   const improved = outcomes.filter((outcome) => outcome.status === 'improvement')
   const rows = improved.map((outcome) => ({
     colony: outcome.colony,
@@ -441,7 +389,7 @@ export const governorReview = (colonies, administrators, names = {}) => {
     candidate: outcome.candidate,
     candidateKey: outcome.candidateKey,
     alsoBestFor: improved.filter((other) => other !== outcome && other.candidate === outcome.candidate).length,
-    result: ofRule({ rule: GOVERNOR, value: { current: outcome.current, candidate: outcome.candidateKey }, inputs: { present: [`bonuses of ${outcome.candidate.Name}`], missing: named(outcome.gaps) } }),
+    result: ofRule({ rule: GOVERNOR, value: { current: outcome.current, candidate: outcome.candidateKey }, inputs: { present: [`bonuses of ${outcome.candidate.Name}`] } }),
   }))
   const unrated = outcomes.filter((outcome) => outcome.status === 'unknown').map((outcome) => ({ colony: outcome.colony, result: unavailable({ rule: GOVERNOR, missing: named(outcome.gaps) }) }))
   const status = {}
@@ -456,24 +404,19 @@ export const governorReview = (colonies, administrators, names = {}) => {
     improvements: rows.length,
     candidates: new Set(rows.map((row) => row.candidate.CommanderID)).size,
     idleAdmins: idle.length,
-    noPostAdmins: administrators.filter(postUnknown).length,
     eligibleIdle: 0,
     status,
   }
   const wanted = new Set(colonies.filter((colony) => colony.BonusOne > 0).map((colony) => colony.BonusOne))
-  const popGaps = outcomes.filter((outcome) => outcome.popGap).length
 
   coverage.eligibleIdle = idle.filter((admin) => [...wanted].some((bonusId) => admin.bonuses[bonusId] !== undefined)).length
-  coverage.popGaps = popGaps
 
   outcomes.forEach((outcome) => {
     const side = outcome.colony.GovernorID ? 'assigned' : 'vacant'
 
     status[outcome.colony.PopulationID] = outcome.status
 
-    if (side === 'assigned' || !outcome.popGap) {
-      coverage[side]++
-    }
+    coverage[side]++
 
     if (outcome.status === 'unrated') {
       coverage.unrated[side]++
@@ -486,13 +429,11 @@ export const governorReview = (colonies, administrators, names = {}) => {
     }
   })
 
-  const requirementGaps = outcomes.filter((outcome) => outcome.requirementGap).length
-
   coverage.results = {
-    vacant: countOf({ rule: VACANT, value: coverage.vacant, unknown: popGaps, missing: `the population of ${popGaps} ${popGaps === 1 ? 'colony' : 'colonies'} without a governor`, units: 'colonies' }),
+    vacant: ofRule({ rule: VACANT, value: coverage.vacant, units: 'colonies' }),
     improvements: countOf({ rule: GOVERNOR, value: rows.length, unknown: unrated.length, missing: `the values needed to rate ${unrated.length} ${unrated.length === 1 ? 'colony' : 'colonies'}`, units: 'colonies' }),
-    idle: countOf({ rule: UNASSIGNED, value: idle.length, unknown: coverage.noPostAdmins, missing: `the post of ${coverage.noPostAdmins} ${coverage.noPostAdmins === 1 ? 'administrator' : 'administrators'}`, units: 'administrators' }),
-    eligible: countOf({ rule: GOVERNOR, value: coverage.eligibleIdle, unknown: requirementGaps, missing: `the required bonus of ${requirementGaps} ${requirementGaps === 1 ? 'colony' : 'colonies'}`, units: 'administrators' }),
+    idle: ofRule({ rule: UNASSIGNED, value: idle.length, units: 'administrators' }),
+    eligible: ofRule({ rule: GOVERNOR, value: coverage.eligibleIdle, units: 'administrators' }),
   }
 
   return { rows, unrated, coverage }
@@ -501,53 +442,22 @@ export const governorReview = (colonies, administrators, names = {}) => {
 // The class modules that make a ship a specialist ship.
 const SPECIALIST_COLUMNS = ['Terraformers', 'MiningModules', 'Harvesters', 'GeoSurvey', 'GravSurvey']
 
-// Whether a ship's class is a specialist one: true when a module count is above 0, false when every one is stored as 0, null when none is above 0 and one is not stored.
-const isSpecialist = (ship) => (SPECIALIST_COLUMNS.some((column) => ship[column] > 0) ? true : SPECIALIST_COLUMNS.every((column) => isKnownNumber(ship[column])) ? false : null)
-
-// Specialist ships with no captain, as { value, unknown, result }: `result` is of 'commanders.captainless' and `unknown` the ships without a captain whose class modules are not stored, which are not counted.
+// Specialist ships with no captain.
 export const captainlessShips = (ships) => {
-  const captainless = ships.filter((ship) => !ship.CaptainID)
-  const value = captainless.filter((ship) => isSpecialist(ship) === true).length
-  const unknown = captainless.filter((ship) => isSpecialist(ship) === null).length
+  const value = ships.filter((ship) => !ship.CaptainID && SPECIALIST_COLUMNS.some((column) => ship[column] > 0)).length
 
-  return { value, unknown, result: countOf({ rule: CAPTAINLESS, value, unknown, missing: `the class modules of ${unknown} ${unknown === 1 ? 'ship' : 'ships'} without a captain`, units: 'ships' }) }
+  return { value, result: ofRule({ rule: CAPTAINLESS, value, units: 'ships' }) }
 }
 
-const SHIP_INPUTS = { RankRequired: 'the rank the class requires', ClassSize: 'the size of the class', Terraformers: 'the number of terraformers', MiningModules: 'the number of mining modules', Harvesters: 'the number of harvesters', SciencePosts: 'the number of science posts', GeoSurvey: 'the geological survey strength', GravSurvey: 'the gravitational survey strength' }
+// The name of a main function code, or its number if not named.
+export const mainFunctionLabel = (code) => MAIN_FUNCTIONS[code] || `Function ${code}`
 
-// The name of a main function code: the game's, else its number, else unknown.
-export const mainFunctionLabel = (code) => MAIN_FUNCTIONS[code] || (isKnownNumber(code) ? `Function ${code}` : UNKNOWN_TEXT)
-
-// A stored flag as true or false (a boolean, or a number that is not 0); null when it is not stored.
-const flagOf = (value) => (typeof value === 'boolean' ? value : isKnownNumber(value) ? value !== 0 : null)
-
-// The function the player declared for a ship's class (`FCT_ShipClass.UserDefinedFunction` set), as { code, label }; null for a class whose function the game works out and for one whose function or declaration is not stored.
-export const declaredFunction = (ship) => (flagOf(ship.UserDefinedFunction) === true && isKnownNumber(ship.MainFunction) ? { code: ship.MainFunction, label: mainFunctionLabel(ship.MainFunction) } : null)
+export const declaredFunction = (ship) => (ship.UserDefinedFunction ? { code: ship.MainFunction, label: mainFunctionLabel(ship.MainFunction) } : null)
 
 // Whether a main function code is one the game names (`MAIN_FUNCTIONS`): a stored code of another kind, or none, is not a function the page can tell from Light Naval.
-const namedFunction = (ship) => isKnownNumber(ship.MainFunction) && MAIN_FUNCTIONS[ship.MainFunction] !== undefined
+const namedFunction = (ship) => MAIN_FUNCTIONS[ship.MainFunction] !== undefined
 
-// What the class's officers, declaration and size say for a Light Naval function: true when the class has officers and is declared or of `LIGHT_NAVAL_SIZE` hull spaces or fewer, false with no officers or for a class that is not declared and is larger, null where a flag or the size that decides is not stored.
-const lightNavalFit = (ship) => {
-  const officers = flagOf(ship.NoOfficers)
-  const declared = flagOf(ship.UserDefinedFunction)
-
-  if (officers === true) {
-    return false
-  } else if (officers === null) {
-    return null
-  } else if (declared === true) {
-    return true
-  }
-
-  if (!isKnownNumber(ship.ClassSize)) {
-    return null
-  }
-
-  return ship.ClassSize <= LIGHT_NAVAL_SIZE ? true : declared === false ? false : null
-}
-
-// Whether a ship is a light naval one, whose captain the game ranks by Light Tactical: its class's stored main function is Light Naval, the class has officers, and either the player declared the function or the class is of `LIGHT_NAVAL_SIZE` hull spaces or fewer (the limit the game's own choice stops at). True, false, or null where what decides it is not stored (a class with no stored officers flag, size, or declaration). A stored function the game names other than Light Naval is not one. A class whose function is not stored, or is not one the game names, may be one: it is not one only where its officers, declaration and size rule out any function being Light Naval, else null.
+// An unnamed function is undecidable unless the class is ineligible for Light Naval.
 export const isLightNavalPost = (ship) => {
   const named = namedFunction(ship)
 
@@ -555,36 +465,19 @@ export const isLightNavalPost = (ship) => {
     return false
   }
 
-  const fit = lightNavalFit(ship)
+  const fit = !ship.NoOfficers && (Boolean(ship.UserDefinedFunction) || ship.ClassSize <= LIGHT_NAVAL_SIZE)
 
   return named || fit === false ? fit : null
 }
 
-// What keeps `isLightNavalPost` from answering for a ship, as phrases for a missing list.
-const lightNavalGaps = (ship, where) => [
-  ...(namedFunction(ship) ? [] : [isKnownNumber(ship.MainFunction) ? `the main function of the class of ${where}, stored as ${ship.MainFunction}, which the game does not name` : `the main function of the class of ${where}`]),
-  ...(flagOf(ship.NoOfficers) === null ? [`whether the class of ${where} has officers`] : []),
-  ...(flagOf(ship.UserDefinedFunction) !== true && !isKnownNumber(ship.ClassSize) ? [`the size of the class of ${where}`] : []),
-  ...(flagOf(ship.UserDefinedFunction) === null && isKnownNumber(ship.ClassSize) && ship.ClassSize > LIGHT_NAVAL_SIZE ? [`whether the function of the class of ${where} was declared`] : []),
-]
-
-// The captain needs the class's rank, raised by one for the ship's own Senior CO flag. A null flag, a missing class rank or a flagged ship already at the top of the race's naval ladder leaves the required level unknown. The ranks of the other posts stay relative to the class.
+// A flagged captain needs a rank above the class rank.
 export const captainRank = (ship, className = ship.ClassName) => {
   const where = className || `class of ship ${ship.ShipID}`
-  const known = isKnownNumber(ship.ShipSeniorCO)
-  const ranked = isKnownNumber(ship.RankRequired)
-  const missing = [...(ranked ? [] : [`${SHIP_INPUTS.RankRequired} of ${where}`]), ...(known ? [] : [`the Senior CO setting of ${ship.ShipName || `ship ${ship.ShipID}`}`])]
-
-  if (missing.length) {
-    return { level: null, flagged: null, missing }
-  }
-
+  const missing = []
   const flagged = ship.ShipSeniorCO === 1
 
   if (!flagged) {
     return { level: ship.RankRequired, flagged, missing }
-  } else if (!isKnownNumber(ship.NavalRanks)) {
-    return { level: null, flagged, missing: ['the naval ranks of the race'] }
   } else if (ship.RankRequired + 1 > ship.NavalRanks) {
     return { level: null, flagged, missing: [`a naval rank above the rank the class requires of ${where}`] }
   }
@@ -595,21 +488,16 @@ export const captainRank = (ship, className = ship.ClassName) => {
 // The specialist post's bonus, required rank and share. Light Naval captains are ranked by Light Tactical even above the size limit, where combat takes half of Tactical instead. Miners and terraformers take the captain's full bonus. Survey uses the science officer's full bonus where there is a Science Department, otherwise the captain's bonus, halved above the size limit.
 export const specialistPost = (ship, className = ship.ClassName) => {
   const where = className || `class of ship ${ship.ShipID}`
-  const lacking = (columns) => columns.filter((column) => !isKnownNumber(ship[column])).map((column) => `${SHIP_INPUTS[column] || column} of ${where}`)
-  const post = (value, notes = []) => {
+  const post = (value) => {
     const science = value.post === 'science'
     const rank = science ? null : captainRank(ship, className)
-    const missing = science ? lacking(['RankRequired']) : rank.missing
+    const missing = science ? [] : rank.missing
 
-    return missing.length ? unavailable({ rule: POST, missing }) : ofRule({ rule: POST, value: { ...value, level: science ? Math.max(1, ship.RankRequired - 1) : rank.level, seniorCO: science ? false : rank.flagged }, inputs: { present: science ? ['class modules', 'RankRequired'] : ['class modules', 'RankRequired', 'Senior CO setting'], missing: notes } })
+    return missing.length ? unavailable({ rule: POST, missing }) : ofRule({ rule: POST, value: { ...value, level: science ? Math.max(1, ship.RankRequired - 1) : rank.level, seniorCO: science ? false : rank.flagged }, inputs: { present: science ? ['class modules', 'RankRequired'] : ['class modules', 'RankRequired', 'Senior CO setting'] } })
   }
   // The captain of a light naval ship: ranked by Light Tactical whatever the size, which counts in the ship's tactical multiplier only up to `LIGHT_NAVAL_SIZE` hull spaces and gives way to half of Tactical above.
   const lightNavalPost = () => {
     const base = { post: 'captain', bonusId: LIGHT_TACTICAL, label: 'Light Tactical' }
-
-    if (!isKnownNumber(ship.ClassSize)) {
-      return post({ ...base, share: null }, [`the size of the class of ${where}, which says whether Light Tactical counts in combat`])
-    }
 
     const over = ship.ClassSize > LIGHT_NAVAL_SIZE
 
@@ -619,46 +507,36 @@ export const specialistPost = (ship, className = ship.ClassName) => {
   const lightNaval = isLightNavalPost(ship)
 
   if (lightNaval === null) {
-    return unavailable({ rule: POST, missing: lightNavalGaps(ship, where) })
+    return unavailable({ rule: POST, missing: [`the main function of the class of ${where}, stored as ${ship.MainFunction}, which the game does not name`] })
   } else if (lightNaval) {
     return lightNavalPost()
-  } else if (!isKnownNumber(ship.Terraformers)) {
-    return unavailable({ rule: POST, missing: lacking(['Terraformers', 'RankRequired']) })
   } else if (ship.Terraformers > 0) {
     return post({ post: 'captain', bonusId: TERRAFORMING, label: 'Terraforming', share: 1 })
   } else if (ship.MiningModules > 0) {
     return post({ post: 'captain', bonusId: MINING, label: 'Mining', share: 1 })
-  } else if (!isKnownNumber(ship.MiningModules) || !isKnownNumber(ship.Harvesters)) {
-    return unavailable({ rule: POST, missing: lacking(['MiningModules', 'Harvesters', 'RankRequired']) })
   } else if (ship.Harvesters > 0) {
     return post({ post: 'captain', bonusId: MINING, label: 'Mining (harvesting)', share: 1 })
-  } else if (!isKnownNumber(ship.SciencePosts)) {
-    return unavailable({ rule: POST, missing: lacking(['SciencePosts', 'RankRequired']) })
   } else if (ship.SciencePosts > 0) {
     return post({ post: 'science', bonusId: SURVEY, label: 'Survey', share: 1 })
-  } else if (!(ship.GeoSurvey > 0 || ship.GravSurvey > 0) && lacking(['GeoSurvey', 'GravSurvey']).length) {
-    return unavailable({ rule: POST, missing: lacking(['GeoSurvey', 'GravSurvey', 'RankRequired']) })
-  } else if (!isKnownNumber(ship.ClassSize)) {
-    return unavailable({ rule: POST, missing: lacking(['ClassSize', 'RankRequired']) })
   }
 
   return ship.ClassSize <= LIGHT_NAVAL_SIZE ? post({ post: 'captain', bonusId: SURVEY, label: 'Survey', share: 1 }) : post({ post: 'captain', bonusId: SURVEY, label: 'Survey (half for a captain)', share: 0.5 })
 }
 
-// Each vacant or improvable post gets its best available officer at the required rank. An officer can be best for several posts; alsoBestFor counts the alternatives, not simultaneous assignments. Unresolved holders, bonuses and ranks are reported separately from vacancies and neutral bonuses.
-export const shipSuggestions = (ships, officers, names = {}, classLabel = (name) => name) => {
+// Each vacant or improvable post gets its best available officer at the required rank. An officer can be best for several posts; alsoBestFor counts the alternatives, not simultaneous assignments. Unresolved holders and ranks are reported separately from vacancies and neutral bonuses.
+export const shipSuggestions = (ships, officers, classLabel = (name) => name) => {
   const idle = idleOf(officers)
   const byId = Object.fromEntries(officers.map((officer) => [officer.CommanderID, officer]))
   const ranking = new Map()
   const rows = []
   const unrated = []
 
-  // The unassigned officers by a bonus, the best first, and the ones whose stored bonus has no value.
+  // Unassigned officers, best bonus first.
   const rankedBy = (bonusId) => {
     if (!ranking.has(bonusId)) {
       const ranked = idle.map((officer) => ({ officer, value: heldBonus(officer, bonusId) }))
 
-      ranking.set(bonusId, { known: ranked.filter(({ value }) => value !== null).sort((a, b) => b.value - a.value), gaps: ranked.filter(({ value }) => value === null).map(({ officer }) => `${bonusName(bonusId, names)} of ${officer.Name}`) })
+      ranking.set(bonusId, ranked.sort((a, b) => b.value - a.value))
     }
 
     return ranking.get(bonusId)
@@ -682,14 +560,10 @@ export const shipSuggestions = (ships, officers, names = {}, classLabel = (name)
       unrated.push({ ship, result: unavailable({ rule: SHIP, missing: [`the ${post.post === 'science' ? 'science officer' : 'captain'} of ${ship.ShipName} (commander ${holderId}) is not among the serving naval officers`] }) })
 
       return
-    } else if (holder && heldValue === null) {
-      unrated.push({ ship, result: unavailable({ rule: SHIP, missing: [`${bonusName(post.bonusId, names)} of ${holder.Name}`] }) })
-
-      return
     }
 
     const current = holder ? heldValue : null
-    const { known, gaps: bonusGaps } = rankedBy(post.bonusId)
+    const known = rankedBy(post.bonusId)
     const better = []
 
     for (const entry of known) {
@@ -703,7 +577,7 @@ export const shipSuggestions = (ships, officers, names = {}, classLabel = (name)
     const atRank = better.filter(({ officer }) => officer.RankLevel === post.level)
     const unranked = better.filter(({ officer }) => !isKnownNumber(officer.RankLevel))
     const best = atRank[0]
-    const gaps = [...bonusGaps, ...unranked.map(({ officer }) => `the rank level of ${officer.Name}`)]
+    const gaps = unranked.map(({ officer }) => `the rank level of ${officer.Name}`)
 
     if (!best && holder) {
       if (gaps.length) {
@@ -742,12 +616,11 @@ export const shipSuggestions = (ships, officers, names = {}, classLabel = (name)
   return { rows, unrated }
 }
 
-// A scientist's research multiplier, as a result of 'commanders.researchMultiplier': in their own field the bonus counts four times (1.15 -> 1.60), outside it once (production.vue's rule; the docs: changing field cuts the bonus by 75%). `inField` is true, false or null when the field of the scientist or the project is not stored. A scientist with no stored Research row has none, ×1; a row with no value is unavailable.
+// A scientist's research multiplier, as a result of 'commanders.researchMultiplier': in their own field the bonus counts four times (1.15 -> 1.60), outside it once (production.vue's rule; the docs: changing field cuts the bonus by 75%).
 export const researchMultiplier = (scientist, inField) => {
   const bonus = heldBonus(scientist, RESEARCH)
-  const missing = [...(bonus === null ? [`Research bonus of ${scientist.Name}`] : []), ...(inField === null ? [`research field of ${scientist.Name} or of the project`] : [])]
 
-  return missing.length ? unavailable({ rule: MULTIPLIER, missing }) : ofRule({ rule: MULTIPLIER, value: inField ? 4 * bonus - 3 : bonus, inputs: { present: ['Research bonus', 'research field'] } })
+  return ofRule({ rule: MULTIPLIER, value: inField ? 4 * bonus - 3 : bonus, inputs: { present: ['Research bonus', 'research field'] } })
 }
 
 // Research projects where an unassigned scientist of the project's field, able to run its labs, would research faster than the holder. A project with no scientist researches at ×1. Projects that cannot be rated go in unrated; a race that starts no research projects gets no suggestions and a reason in skipped.
@@ -764,35 +637,24 @@ export const researchSuggestions = (projects, scientists, { noResearch = false }
   projects.forEach((project) => {
     const label = project.ProjectName || `project ${project.ProjectID}`
     const holder = project.ScientistID ? byId[project.ScientistID] || null : null
-    const fieldOf = (scientist) => (isKnownNumber(project.ResSpecID) && isKnownNumber(scientist.ResSpecID) ? scientist.ResSpecID === project.ResSpecID : null)
+    const fieldOf = (scientist) => scientist.ResSpecID === project.ResSpecID
     const currentResult = !project.ScientistID ? ofRule({ rule: MULTIPLIER, value: 1, inputs: { present: ['no scientist'] }, assumptions: ['A project with no scientist researches at ×1'] }) : holder ? researchMultiplier(holder, fieldOf(holder)) : unavailable({ rule: MULTIPLIER, missing: [`the scientist of ${label} (commander ${project.ScientistID}) is not among the serving scientists`] })
     const eligible = []
-    const gaps = []
 
     idle.forEach((scientist) => {
       const field = fieldOf(scientist)
       const rating = heldBonus(scientist, RESEARCH_ADMINISTRATION)
-      const labs = isKnownNumber(project.Facilities) && rating !== null ? rating >= project.Facilities : null
-      const lacking = [...(field === null ? [isKnownNumber(project.ResSpecID) ? `research field of ${scientist.Name}` : `research field of ${label}`] : []), ...(isKnownNumber(project.Facilities) ? [] : [`Facilities of ${label}`]), ...(rating === null ? [`Research Administration of ${scientist.Name}`] : [])]
 
-      if (field === true && labs === true) {
-        const multiplier = researchMultiplier(scientist, true)
-
-        if (isAvailable(multiplier)) {
-          eligible.push({ scientist, multiplier, labs: rating })
-        } else {
-          gaps.push(...multiplier.inputs.missing)
-        }
-      } else if (field !== false && labs !== false) {
-        gaps.push(...lacking)
+      if (field && rating >= project.Facilities) {
+        eligible.push({ scientist, multiplier: researchMultiplier(scientist, true), labs: rating })
       }
     })
 
     const best = eligible.sort((a, b) => b.multiplier.value - a.multiplier.value)[0]
 
     if (!isAvailable(currentResult)) {
-      if (best || gaps.length) {
-        unrated.push({ project, result: unavailable({ rule: PROJECT, missing: named([...currentResult.inputs.missing, ...gaps]) }) })
+      if (best) {
+        unrated.push({ project, result: unavailable({ rule: PROJECT, missing: currentResult.inputs.missing }) })
       }
     } else if (best && best.multiplier.value > currentResult.value + EPSILON) {
       rows.push({
@@ -804,10 +666,8 @@ export const researchSuggestions = (projects, scientists, { noResearch = false }
         candidateMultiplier: best.multiplier.value,
         candidateResult: best.multiplier,
         candidateLabs: Math.round(best.labs),
-        result: combine({ rule: PROJECT, parts: { current: currentResult, candidate: best.multiplier }, compute: ({ current, candidate }) => ({ current, candidate }), inputs: { missing: named(gaps) } }),
+        result: combine({ rule: PROJECT, parts: { current: currentResult, candidate: best.multiplier }, compute: ({ current, candidate }) => ({ current, candidate }) }),
       })
-    } else if (gaps.length) {
-      unrated.push({ project, result: unavailable({ rule: PROJECT, missing: named(gaps) }) })
     }
   })
 
@@ -822,21 +682,14 @@ export const bonusSuggestionCount = (governors, ships, research, light = { rows:
   return { value, unknown, result: countOf({ rule: SUGGESTIONS, value, unknown, missing: `the values needed to rate ${unknown} ${unknown === 1 ? 'assignment' : 'assignments'}`, units: 'assignments' }) }
 }
 
-// A former commander's kills in tonnes, as a result of 'commanders.kills': the military and commercial tonnage added; unavailable when either column is not stored.
-export const killsResult = (person) => {
-  const missing = [['KillTonnageMilitary', 'the military tonnage destroyed by'], ['KillTonnageCommercial', 'the commercial tonnage destroyed by']].filter(([column]) => !isKnownNumber(person[column])).map(([, words]) => `${words} ${person.Name}`)
+export const killsResult = (person) => ofRule({ rule: KILLS, value: person.KillTonnageMilitary + person.KillTonnageCommercial, inputs: { present: ['KillTonnageMilitary', 'KillTonnageCommercial'] } })
 
-  return missing.length ? unavailable({ rule: KILLS, missing }) : ofRule({ rule: KILLS, value: Number(person.KillTonnageMilitary) + Number(person.KillTonnageCommercial), inputs: { present: ['KillTonnageMilitary', 'KillTonnageCommercial'] } })
-}
+// A commander with no award rows holds no medals.
+export const medalsResult = (person) => ofRule({ rule: MEDALS, value: person.MedalCount ?? 0, inputs: { present: [person.MedalCount == null ? 'no award rows' : 'NumAwarded'] } })
 
-// Medals a commander holds, as a result of 'commanders.medals': the awards added, 0 for a commander with no award rows (`Medals` null), unavailable for awards with no stored amount.
-export const medalsResult = (person) => (person.Medals === null || person.Medals === undefined ? ofRule({ rule: MEDALS, value: 0, inputs: { present: ['no award rows'] } }) : isKnownNumber(person.MedalCount) ? ofRule({ rule: MEDALS, value: Number(person.MedalCount), inputs: { present: ['NumAwarded'] } }) : unavailable({ rule: MEDALS, missing: [`the number of awards of the medals of ${person.Name}`] }))
-
-// A commander's age in whole years, as a result of 'commanders.age': graduation age plus elapsed career years rounded down. `untilName` names the end time when it is missing.
+// A commander's age in whole years, as a result of 'commanders.age': graduation age plus elapsed career years rounded down. `untilName` names the end time.
 export const ageResult = (person, until, untilName = 'the game time') => {
-  const missing = [...(isKnownNumber(person.GraduationAge) ? [] : [`the graduation age of ${person.Name}`]), ...(isKnownNumber(person.CareerStart) ? [] : [`the career start of ${person.Name}`]), ...(isKnownNumber(until) ? [] : [untilName])]
-
-  return missing.length ? unavailable({ rule: AGE, missing }) : ofRule({ rule: AGE, value: Number(person.GraduationAge) + Math.floor((Number(until) - Number(person.CareerStart)) / SECONDS_PER_YEAR), inputs: { present: ['graduation age', 'CareerStart', untilName] } })
+  return isKnownNumber(person.GraduationAge) ? ofRule({ rule: AGE, value: person.GraduationAge + Math.floor((until - person.CareerStart) / SECONDS_PER_YEAR), inputs: { present: ['graduation age', 'CareerStart', untilName] } }) : unavailable({ rule: AGE, missing: [`the graduation age of ${person.Name}`] })
 }
 
 // A bound of the age range as a number, or null when it is off: a field left empty, text that is not a number and a negative figure are no bound.
@@ -846,13 +699,13 @@ export const ageBound = (value) => {
   return value !== null && value !== undefined && Number.isFinite(number) && number >= 0 ? number : null
 }
 
-// The posts and ranks the commanders of one type hold, as the choices of the roster's filters: `posts` are { value (CommandType), text } by post, `ranks` { value (RankLevel), text } by level. A commander with no stored post or rank adds no choice.
+// The posts and ranks the commanders of one type hold, as the choices of the roster's filters: `posts` are { value (CommandType), text } by post, `ranks` { value (RankLevel), text } by level. A missing rank adds no rank choice.
 export const rosterChoices = (people) => {
   const posts = new Map()
   const ranks = new Map()
 
   people.forEach((person) => {
-    if (isKnownNumber(person.CommandType) && !posts.has(person.CommandType)) {
+    if (!posts.has(person.CommandType)) {
       posts.set(person.CommandType, POSTS[person.CommandType] || `Post ${person.CommandType}`)
     }
 
@@ -868,12 +721,12 @@ export const rosterChoices = (people) => {
 }
 
 // The commanders of the roster that pass its filters. `people` are the commanders of the chosen type; the filters are the search over names and assignments, the unassigned-only switch, the research field (scientists), a bonus held, the post (CommandType), the rank (RankLevel) and the age range (both bounds inclusive, on the age as the roster shows it in whole years). A filter that is off passes everyone.
-// A commander whose value is not stored for an active filter (no post, no rank, an age that cannot be worked out) is neither inside nor outside it: left out of the rows and counted, never read as 0 or as another post. Gives { kept: [{ person, age }] (age the result of `ageResult`), notRated: { post, rank, age } }. A commander who falls outside another filter on a stored value is not counted: `notRated` is of those who would otherwise show.
+// A commander whose value is not stored for an active filter (no rank, an age that cannot be worked out) is neither inside nor outside it: left out of the rows and counted, never read as 0 or as another post. Gives { kept: [{ person, age }] (age the result of `ageResult`), notRated: { rank, age } }. A commander who falls outside another filter on a stored value is not counted: `notRated` is of those who would otherwise show.
 export const rosterFilter = (people, { search = '', unassignedOnly = false, fieldId = null, typeId = null, bonusId = null, post = null, rank = null, ageMin = null, ageMax = null }) => {
   const text = (search || '').toLowerCase()
   const low = ageBound(ageMin)
   const high = ageBound(ageMax)
-  const notRated = { post: 0, rank: 0, age: 0 }
+  const notRated = { rank: 0, age: 0 }
   const kept = []
 
   people.forEach((person) => {
@@ -884,7 +737,7 @@ export const rosterFilter = (people, { search = '', unassignedOnly = false, fiel
     const age = ageResult(person, person.GameTime)
     const value = isAvailable(age) ? age.value : null
     const verdicts = {
-      post: post === null ? true : isKnownNumber(person.CommandType) ? person.CommandType === post : null,
+      post: post === null || person.CommandType === post,
       rank: rank === null ? true : isKnownNumber(person.RankLevel) ? person.RankLevel === rank : null,
       age: low === null && high === null ? true : value === null ? null : (low === null || value >= low) && (high === null || value <= high),
     }
@@ -905,20 +758,18 @@ export const rosterFilter = (people, { search = '', unassignedOnly = false, fiel
   return { kept, notRated }
 }
 
-// The calendar date of a career record, as a result of 'commanders.recordDate' ('YYYY-MM-DD'): unavailable without a stored time or a game start year (a positive year; the store holds 0 until the clock is read).
+// The store holds a start year of 0 until the clock is read.
 export const recordDate = (startYear, seconds) => {
-  const missing = [...(isKnownNumber(seconds) ? [] : ['the time of the record']), ...(isKnownNumber(startYear) && startYear > 0 ? [] : ['the game\'s start year'])]
-
-  return missing.length ? unavailable({ rule: RECORD_DATE, missing }) : ofRule({ rule: RECORD_DATE, value: gameTime(startYear, seconds).format('YYYY-MM-DD'), inputs: { present: ['the time of the record', 'the game\'s start year'] } })
+  return isKnownNumber(startYear) && startYear > 0 ? ofRule({ rule: RECORD_DATE, value: gameTime(startYear, seconds).format('YYYY-MM-DD'), inputs: { present: ['the time of the record', 'the game\'s start year'] } }) : unavailable({ rule: RECORD_DATE, missing: ['the game\'s start year'] })
 }
 
-// The former-commander group counts, each a result of 'commanders.groupCount': `former` rows carry their `kind` ('prisoner', 'retired' or 'dead'), `held` is the alien prisoners the race holds. `unsettled` commanders (no stored status) are in no group, so each own group's count is then a lower bound that names them.
-export const formerGroupCounts = (former, held, unsettled = 0) => {
+// The former-commander group counts, each a result of 'commanders.groupCount': `former` rows carry their `kind` ('prisoner', 'retired' or 'dead'), `held` is the alien prisoners the race holds.
+export const formerGroupCounts = (former, held) => {
   const counts = { prisoner: 0, retired: 0, dead: 0 }
 
   former.forEach((person) => counts[person.kind]++)
 
-  const own = (kind) => countOf({ rule: GROUP, value: counts[kind], unknown: unsettled, missing: retirementStatusGap(unsettled), units: 'commanders' })
+  const own = (kind) => ofRule({ rule: GROUP, value: counts[kind], units: 'commanders' })
 
-  return { prisoner: own('prisoner'), retired: own('retired'), dead: own('dead'), held: countOf({ rule: GROUP, value: held.length, units: 'commanders' }) }
+  return { prisoner: own('prisoner'), retired: own('retired'), dead: own('dead'), held: ofRule({ rule: GROUP, value: held.length, units: 'commanders' }) }
 }

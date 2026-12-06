@@ -5,7 +5,7 @@ import { isKnownNumber, roundToDecimal } from '../math'
 import { compare, fromString, toNumber } from '../decimal'
 import { loadOrbitalCensus } from '../orbital-census'
 import { shortClassLabel } from '../ship-class-label'
-import { QUARTER, TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, anyOf, bandOf, bandWords, categoriesOf, checksOf, classText, colonyText, COLONY_COLUMNS, COLONY_JOINS, countWords, figure, lacking, levelTone, rowsOf, signatureOf, tokenWords, unknownCell, verdictRows } from './common'
+import { QUARTER, TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, bandOf, bandWords, categoriesOf, checksOf, classText, colonyText, COLONY_COLUMNS, COLONY_JOINS, countWords, figure, lacking, levelTone, rowsOf, signatureOf, tokenWords, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'ships', title: 'Ships', summary: 'Review ships and ship classes with crew, damage, maintenance, training or design problems.' }
 
@@ -22,10 +22,7 @@ const shipRow = (ship, cells, extra = {}) => ({
   ...extra,
 })
 
-// A ship that is not a shipping line's, as 1, or null while the line is not stored.
 const SHIP_LINE = '(FCT_Ship.ShippingLineID = 0)'
-
-const LINE_INPUTS = { ShippingLineID: 'whether the ship belongs to a shipping line' }
 
 // Two figures in one cell, `left` and `right` joined by `join`, each with its unit: a dash for one that is not known, with the unavailable result naming it. With `stack` the right figure is the cell's `sub` instead, a smaller line under the left one, and `join` is unused.
 const pairCell = (ctx, { left, right, join, stack = false, leftName, rightName, leftDecimals = 0, rightDecimals = 0, leftUnit = '', rightUnit = '' }) => {
@@ -80,29 +77,19 @@ const moraleText = (ship) => [ship.MoraleCheckRequired ? (Number.isFinite(ship.C
 
 const modulesOf = (lines) => lines.reduce((modules, line) => ({ ...modules, [line.TypeID]: { designed: line.Designed, working: line.Working } }), {})
 
-const holdsOf = (ship) => {
-  const capacities = [ship.CargoCapacity, ship.ColonistCapacity, ship.TroopCapacity]
-
-  return capacities.every(Number.isFinite) ? capacities.some((capacity) => capacity > 0) : null
-}
+const holdsOf = (ship) => ship.CargoCapacity > 0 || ship.ColonistCapacity > 0 || ship.TroopCapacity > 0
 
 const CREW_ABOARD = 'the ship\'s crew aboard'
 const CLASS_CREW = 'the crew the ship class needs'
 
 const UNDERMANNED = '(FCT_ShipClass.Crew > 0 and FCT_Ship.CurrentCrew < FCT_ShipClass.Crew)'
 
-const ARMOUR_DAMAGED = '(case when SUM(FCT_ArmourDamage.Damage) > 0 then 1 when sum(case when FCT_ArmourDamage.Damage is null then 1 else 0 end) > 0 then null else 0 end)'
+const ARMOUR_DAMAGED = '(SUM(FCT_ArmourDamage.Damage) > 0)'
 
 // How full a ship's supplies are against what its class asks: a supply ship against its class minimum when it has one, any other against what its class carries, 1 at most; null while an input is not stored.
-const SUPPLY_LEVEL = 'case when FCT_ShipClass.SupplyShip is null then null when FCT_ShipClass.SupplyShip = 1 and FCT_ShipClass.MinimumSupplies is null then null when FCT_ShipClass.SupplyShip = 1 and FCT_ShipClass.MinimumSupplies > 0 then min(1.0, CAST(FCT_Ship.CurrentMaintSupplies as real) / FCT_ShipClass.MinimumSupplies) when FCT_ShipClass.MaintSupplies is null then null when FCT_ShipClass.MaintSupplies > 0 then min(1.0, CAST(FCT_Ship.CurrentMaintSupplies as real) / FCT_ShipClass.MaintSupplies) else 0.0 end'
+const SUPPLY_LEVEL = 'case when FCT_ShipClass.SupplyShip is null then null when FCT_ShipClass.SupplyShip = 1 and FCT_ShipClass.MinimumSupplies > 0 then min(1.0, CAST(FCT_Ship.CurrentMaintSupplies as real) / FCT_ShipClass.MinimumSupplies) when FCT_ShipClass.MaintSupplies > 0 then min(1.0, CAST(FCT_Ship.CurrentMaintSupplies as real) / FCT_ShipClass.MaintSupplies) else 0.0 end'
 
-// The inputs the supply level lacks.
-const supplyGaps = (ship) => [
-  ...(isKnownNumber(ship.CurrentMaintSupplies) ? [] : ['the maintenance supplies the ship holds']),
-  ...(isKnownNumber(ship.SupplyShip) ? [] : ['whether the ship class is a supply ship']),
-  ...(ship.SupplyShip === 1 && !isKnownNumber(ship.MinimumSupplies) ? ['the minimum supplies of the ship class'] : []),
-  ...(!(ship.SupplyShip === 1 && ship.MinimumSupplies > 0) && !isKnownNumber(ship.MaintSupplies) ? ['the maintenance supplies the ship class carries'] : []),
-]
+const SUPPLY_GAP = 'the ship class for its maintenance supplies'
 
 export const checks = checksOf([
   {
@@ -117,7 +104,7 @@ export const checks = checksOf([
       verification: 'estimated',
       versions: ['3.3.x'],
       structure: ['FCT_Ship.CurrentCrew', 'FCT_ShipClass.Crew', 'FCT_ClassComponent', 'FCT_DamagedComponent', 'population.orbitalCensus total population bounds'],
-      note: 'The crew aboard and the class crew are stored values; what a shortfall slows is read from the game\'s rules, with no saved game showing a short-crewed ship doing it, so the effects are not checked against stored data. A ship whose crew aboard or class crew is not stored is listed apart, as not evaluated.',
+      note: 'The crew aboard and the class crew are stored values; what a shortfall slows is read from the game\'s rules, with no saved game showing a short-crewed ship doing it, so the effects are not checked against stored data.',
       assumptions: ['A shortfall slows a ship\'s holds and modules at the share of the class crew aboard.'],
     },
     columns: [
@@ -155,14 +142,13 @@ export const checks = checksOf([
       const replacements = colonies.map((colony) => ({ ...colony, ...replacementPopulation(census.get(colony.PopulationID)) }))
 
       return verdictRows(ctx, ships, {
-        missing: (ship) => lacking(ship, { CurrentCrew: CREW_ABOARD, ClassCrew: CLASS_CREW }),
         build: (ship) => {
           const level = crewFraction(ship)
           const effects = crewEffects(ship, { modules: ship.ClassLines > 0 ? modulesOf(linesByShip[ship.ShipID] || []) : null, holds: holdsOf(ship) })
           const stopped = effects.some((effect) => effect.state === 'blocked' || effect.state === 'stopped')
 
           return shipRow(ship, {
-            crew: level === null ? unknownCell(ctx, lacking(ship, { CurrentCrew: CREW_ABOARD, ClassCrew: CLASS_CREW })) : { text: percent(level), tone: levelTone(level) },
+            crew: { text: percent(level), tone: levelTone(level) },
             aboard: pairCell(ctx, { left: ship.CurrentCrew, right: ship.ClassCrew, join: ' of ', leftName: CREW_ABOARD, rightName: CLASS_CREW }),
             slowed: effects.length ? { text: effects.map((effect) => effect.text).join(' · '), tone: stopped ? 'error' : 'warning' } : 'No hold or module the crew share scales',
             morale: moraleText(ship),
@@ -184,7 +170,7 @@ export const checks = checksOf([
       verification: 'confirmed',
       versions: ['3.3.x'],
       structure: ['FCT_DamagedComponent.Number', 'FCT_ShipDesignComponents.Cost', 'FCT_Ship.ShippingLineID'],
-      note: 'A presence check on stored rows: a ship with a damaged component row. The repair cost is twice the stored component cost for every damaged instance of the type (the stored count); a count or a cost not stored shows a dash. A ship whose shipping line is not stored is listed apart, as not evaluated.',
+      note: 'A presence check on stored rows: a ship with a damaged component row. The repair cost is twice the stored component cost for every damaged instance of the type (the stored count). A missing component definition leaves the cost unknown.',
     },
     columns: [
       { key: 'ship', text: 'Ship' },
@@ -194,17 +180,16 @@ export const checks = checksOf([
     async read(ctx) {
       const { GameID, RaceID } = ctx
       const COST = 'the cost of a damaged component'
-      const COUNT = 'the number of damaged instances of a component'
 
       const items = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Ship.ShippingLineID, ${SHIP_LINE} as Verdict, FCT_Fleet.FleetName, FCT_DamagedComponent.ComponentID as ComponentID, FCT_DamagedComponent.Number as ComponentNumber, FCT_ShipDesignComponents.Name as ComponentName, FCT_ShipDesignComponents.Cost as ComponentCost from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID join FCT_DamagedComponent on FCT_Ship.ShipID = FCT_DamagedComponent.ShipID left join FCT_ShipDesignComponents on FCT_DamagedComponent.ComponentID = FCT_ShipDesignComponents.SDComponentID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${SHIP_LINE} is not 0`)
 
       const ships = Object.values(items.reduce((aggregate, item) => {
         if (!aggregate[item.ShipID]) {
-          aggregate[item.ShipID] = { ShipID: item.ShipID, FleetID: item.FleetID, ShipName: item.ShipName, FleetName: item.FleetName, ShippingLineID: item.ShippingLineID, Verdict: item.Verdict, Components: [], ComponentIDs: [], TotalCost: 0, CostGaps: [] }
+          aggregate[item.ShipID] = { ShipID: item.ShipID, FleetID: item.FleetID, ShipName: item.ShipName, FleetName: item.FleetName, ShippingLineID: item.ShippingLineID, Verdict: item.Verdict, Components: [], ComponentIDs: [], TotalCost: 0, costUnknown: false }
         }
 
         const ship = aggregate[item.ShipID]
-        const known = isKnownNumber(item.ComponentCost) && isKnownNumber(item.ComponentNumber)
+        const known = isKnownNumber(item.ComponentCost)
 
         ship.ComponentIDs.push(item.ComponentID)
         ship.Components.push(`${item.ComponentName || 'An unknown component'} (${ctx.count(known ? item.ComponentCost * 2 * item.ComponentNumber : null)} MSP)`)
@@ -212,21 +197,14 @@ export const checks = checksOf([
         if (known) {
           ship.TotalCost += item.ComponentCost * item.ComponentNumber
         } else {
-          if (!isKnownNumber(item.ComponentCost)) {
-            ship.CostGaps.push(COST)
-          }
-
-          if (!isKnownNumber(item.ComponentNumber)) {
-            ship.CostGaps.push(COUNT)
-          }
+          ship.costUnknown = true
         }
 
         return aggregate
       }, {}))
 
-      return verdictRows(ctx, ships.sort((alpha, beta) => (alpha.CostGaps.length > 0) - (beta.CostGaps.length > 0) || beta.TotalCost - alpha.TotalCost), {
-        missing: (ship) => lacking(ship, LINE_INPUTS),
-        build: (ship) => shipRow(ship, { components: ship.Components.join(', '), cost: figure(ctx, ship.CostGaps.length ? null : ship.TotalCost, ship.CostGaps.length ? [...new Set(ship.CostGaps)] : COST, (known) => `${ctx.count(known * 2)} MSP`) }, { signature: ship.ComponentIDs.some((id) => id === null || id === undefined) ? null : signatureOf(categoriesOf(ship.ComponentIDs)) }),
+      return verdictRows(ctx, ships.sort((alpha, beta) => Number(alpha.costUnknown) - Number(beta.costUnknown) || beta.TotalCost - alpha.TotalCost), {
+        build: (ship) => shipRow(ship, { components: ship.Components.join(', '), cost: figure(ctx, ship.costUnknown ? null : ship.TotalCost, COST, (known) => `${ctx.count(known * 2)} MSP`) }, { signature: signatureOf(categoriesOf(ship.ComponentIDs)) }),
       })
     },
   },
@@ -241,7 +219,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_ArmourDamage.Damage', 'FCT_ShipClass.ArmourThickness', 'FCT_Ship.ShippingLineID'],
-      note: 'A minimum over stored values: the damage of the armour layers, and the class thickness less the heaviest damage as the thinnest layer left. A ship whose shipping line is not stored, or with armour damage rows and no damage amount known to be above 0, is listed apart, as not evaluated; a thickness or damage not stored shows a dash.',
+      note: 'A minimum over stored values: the damage of the armour layers, and the class thickness less the heaviest damage as the thinnest layer left. A missing class leaves its thickness unknown.',
     },
     columns: [
       { key: 'ship', text: 'Ship' },
@@ -250,19 +228,17 @@ export const checks = checksOf([
     ],
     async read(ctx) {
       const { GameID, RaceID } = ctx
-      const DAMAGE = 'the damage of an armour layer'
       const THICKNESS = 'the armour thickness of the ship class'
 
-      const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Ship.ShippingLineID, SUM(FCT_ArmourDamage.Damage) as ArmorDamage, sum(case when FCT_ArmourDamage.Damage is null then 1 else 0 end) as DamageGaps, FCT_ShipClass.ArmourThickness, MIN(FCT_ShipClass.ArmourThickness - FCT_ArmourDamage.Damage) as ThinnestLayer, (${SHIP_LINE} and ${ARMOUR_DAMAGED}) as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID left join FCT_ShipClass on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID join FCT_ArmourDamage on FCT_Ship.ShipID = FCT_ArmourDamage.ShipID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${SHIP_LINE} is not 0 group by FCT_Ship.ShipID having ${ARMOUR_DAMAGED} is not 0 order by ArmorDamage desc`)
+      const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Ship.ShippingLineID, SUM(FCT_ArmourDamage.Damage) as ArmorDamage, FCT_ShipClass.ArmourThickness, MIN(FCT_ShipClass.ArmourThickness - FCT_ArmourDamage.Damage) as ThinnestLayer, (${SHIP_LINE} and ${ARMOUR_DAMAGED}) as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID left join FCT_ShipClass on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID join FCT_ArmourDamage on FCT_Ship.ShipID = FCT_ArmourDamage.ShipID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${SHIP_LINE} is not 0 group by FCT_Ship.ShipID having ${ARMOUR_DAMAGED} is not 0 order by ArmorDamage desc`)
 
       return verdictRows(ctx, ships, {
-        missing: (ship) => [...lacking(ship, LINE_INPUTS), ...(ship.ArmorDamage > 0 || !(ship.DamageGaps > 0) ? [] : [DAMAGE])],
         build: (ship) => {
-          const thinnest = ship.DamageGaps > 0 ? null : ship.ThinnestLayer
+          const thinnest = ship.ThinnestLayer
 
           return shipRow(ship, {
-            damage: figure(ctx, ship.DamageGaps > 0 ? null : ship.ArmorDamage, DAMAGE),
-            thinnest: figure(ctx, thinnest, ship.DamageGaps > 0 ? DAMAGE : THICKNESS, (known) => ctx.count(known), (known) => levelTone(known / ship.ArmourThickness)),
+            damage: ctx.count(ship.ArmorDamage),
+            thinnest: figure(ctx, thinnest, THICKNESS, (known) => ctx.count(known), (known) => levelTone(known / ship.ArmourThickness)),
           }, { signature: signatureOf(bandOf(isKnownNumber(thinnest) && ship.ArmourThickness > 0 ? thinnest / ship.ArmourThickness : null, [Number.EPSILON, 1 - QUARTER])) })
         },
       })
@@ -279,7 +255,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'estimated',
       structure: ['FCT_Ship.CrewMorale', 'FCT_Ship.ShippingLineID'],
-      note: 'The condition is a stored crew morale under 1, which is the threshold this page uses, not one the game states; the colour of the morale (above 85% good, under 30% bad) is also this page\'s choice. A ship whose morale or shipping line is not stored is listed apart, as not evaluated.',
+      note: 'The condition is a stored crew morale under 1, which is the threshold this page uses, not one the game states; the colour of the morale (above 85% good, under 30% bad) is also this page\'s choice.',
       assumptions: ['Any morale under 100% is listed, and the colour bands (85% and 30%) are a choice of this page.'],
     },
     columns: [
@@ -293,7 +269,6 @@ export const checks = checksOf([
       const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Ship.ShippingLineID, FCT_Ship.CrewMorale, ${LOW_MORALE} as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${LOW_MORALE} is not 0 ORDER BY FCT_Ship.CrewMorale ASC`)
 
       return verdictRows(ctx, ships, {
-        missing: (ship) => lacking(ship, { ...LINE_INPUTS, CrewMorale: 'the ship\'s crew morale' }),
         build: (ship) => shipRow(ship, { morale: figure(ctx, ship.CrewMorale, 'the ship\'s crew morale', percent, levelTone) }, { signature: signatureOf(bandOf(ship.CrewMorale, [1 - QUARTER])) }),
       })
     },
@@ -309,7 +284,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'estimated',
       structure: ['FCT_Ship.CurrentMaintSupplies', 'FCT_ShipClass.MaintSupplies, MinimumSupplies, SupplyShip', 'FCT_Ship.ShippingLineID'],
-      note: 'The supplies held are stored, but the ratio to the class figure (the minimum for a supply ship, else what the class carries) and the threshold set under Options are this page\'s reading, not checked against the game. A ship whose supplies, or the class figure it is measured against, are not stored is listed apart, as not evaluated.',
+      note: 'The supplies held are stored, but the ratio to the class figure (the minimum for a supply ship, else what the class carries) and the threshold set under Options are this page\'s reading, not checked against the game. A ship whose class is missing is listed apart, as not evaluated.',
       assumptions: ['A ship is measured against its class minimum when it is a supply ship with one set, else against the supplies its class carries; the share is capped at 100%.', 'The share at or under the threshold under Options is listed.'],
     },
     columns: [
@@ -357,9 +332,9 @@ export const checks = checksOf([
       const judged = ships.filter((ship) => !maintenanceExclusions.includes(ship.ShipClassID)).map((ship) => ({ ...ship, Verdict: allOf(ship.Verdict, isKnownNumber(ship.SupplyLevel) ? ship.SupplyLevel * 100 <= maintenanceThreshold : null) }))
 
       return verdictRows(ctx, judged, {
-        missing: (ship) => [...lacking(ship, LINE_INPUTS), ...(isKnownNumber(ship.MaintSupplies) ? [] : ['the maintenance supplies the ship class carries']), ...(isKnownNumber(ship.SupplyLevel) ? [] : supplyGaps(ship))],
+        missing: () => [SUPPLY_GAP],
         build: (ship) => shipRow(ship, {
-          level: figure(ctx, ship.SupplyLevel, supplyGaps(ship), percent, levelTone),
+          level: figure(ctx, ship.SupplyLevel, SUPPLY_GAP, percent, levelTone),
           msp: pairCell(ctx, { left: ship.CurrentMaintSupplies, right: ship.MaintSupplies, join: ' / ', leftName: 'the maintenance supplies the ship holds', rightName: 'the maintenance supplies the ship class carries', leftDecimals: 1 }),
         }, { link: linkTo.logistics('maintenance'), signature: signatureOf(bandOf(ship.SupplyLevel, [(maintenanceThreshold / 100) * (1 - QUARTER)])) }),
       })
@@ -374,7 +349,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_ShipClass.Obsolete', 'FCT_Ship.ShippingLineID'],
-      note: 'A presence check on a stored flag: a ship whose class is marked obsolete. A ship whose class flag, class row or shipping line is not stored is listed apart, as not evaluated.',
+      note: 'A presence check on a stored flag: a ship whose class is marked obsolete. A ship whose class row is missing is listed apart, as not evaluated.',
     },
     columns: [
       { key: 'ship', text: 'Ship' },
@@ -387,7 +362,7 @@ export const checks = checksOf([
       const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Ship.ShippingLineID, FCT_Fleet.FleetName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Obsolete, ${OBSOLETE} as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID left join FCT_ShipClass on FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${OBSOLETE} is not 0 ORDER BY FCT_ShipClass.ClassName ASC`)
 
       return verdictRows(ctx, ships, {
-        missing: (ship) => lacking(ship, { ...LINE_INPUTS, Obsolete: 'the obsolete flag of the ship\'s class' }),
+        missing: () => ['the obsolete flag of the ship\'s class'],
         build: (ship) => shipRow(ship, { class: ship.ClassName ? `${ship.ClassName} Class` : unknownCell(ctx, ['the name of the ship\'s class']) }, { classLabel: { cell: 'class', id: ship.ShipClassID, name: ship.ClassName } }),
       })
     },
@@ -429,7 +404,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_FireControlAssignment.OpenFire'],
-      note: 'A presence check on a stored flag: a ship with a fire control whose open fire flag is on. A ship whose fire controls have the flag not stored, and none on, is listed apart, as not evaluated.',
+      note: 'A presence check on a stored flag: a ship with a fire control whose open fire flag is on.',
     },
     columns: [
       { key: 'ship', text: 'Ship' },
@@ -438,28 +413,21 @@ export const checks = checksOf([
     async read(ctx) {
       const { GameID, RaceID } = ctx
 
-      const items = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_ShipDesignComponents.Name as FCName, FCT_FireControlAssignment.FCNum, FCT_FireControlAssignment.OpenFire, (FCT_FireControlAssignment.OpenFire = 1) as Verdict from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID join FCT_FireControlAssignment on FCT_Ship.ShipID = FCT_FireControlAssignment.ShipID left join FCT_ShipDesignComponents on FCT_FireControlAssignment.FCTypeID = FCT_ShipDesignComponents.SDComponentID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and (FCT_FireControlAssignment.OpenFire = 1) is not 0`)
+      const items = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.FleetID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_ShipDesignComponents.Name as FCName, FCT_FireControlAssignment.FCNum, FCT_FireControlAssignment.OpenFire from FCT_Ship left join FCT_Fleet on FCT_Ship.FleetID = FCT_Fleet.FleetID join FCT_FireControlAssignment on FCT_Ship.ShipID = FCT_FireControlAssignment.ShipID left join FCT_ShipDesignComponents on FCT_FireControlAssignment.FCTypeID = FCT_ShipDesignComponents.SDComponentID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_FireControlAssignment.OpenFire = 1`)
 
       const ships = Object.values(items.reduce((aggregate, item) => {
         if (!aggregate[item.ShipID]) {
-          aggregate[item.ShipID] = { ShipID: item.ShipID, FleetID: item.FleetID, ShipName: item.ShipName, FleetName: item.FleetName, FireControls: [], Verdict: 0 }
+          aggregate[item.ShipID] = { ShipID: item.ShipID, FleetID: item.FleetID, ShipName: item.ShipName, FleetName: item.FleetName, FireControls: [] }
         }
 
         const ship = aggregate[item.ShipID]
 
-        if (item.Verdict !== null) {
-          ship.FireControls.push(`#${item.FCNum} ${item.FCName || 'an unknown fire control'}`)
-        }
-
-        ship.Verdict = anyOf(ship.Verdict, item.Verdict)
+        ship.FireControls.push(`#${item.FCNum} ${item.FCName || 'an unknown fire control'}`)
 
         return aggregate
       }, {}))
 
-      return verdictRows(ctx, ships, {
-        missing: () => ['whether a fire control of the ship is set to open fire'],
-        build: (ship) => shipRow(ship, { controls: ship.FireControls.length ? ship.FireControls.join(', ') : unknownCell(ctx, ['whether a fire control of the ship is set to open fire']) }),
-      })
+      return ships.map((ship) => shipRow(ship, { controls: ship.FireControls.join(', ') }))
     },
   },
   {
@@ -473,7 +441,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_ShipClass.SupplyShip, MaintSupplies, MinimumSupplies, ClassShippingLineID'],
-      note: 'A comparison of stored class values: a supply ship class that carries supplies with a minimum of 0. A class with one of them not stored is listed apart, as not evaluated.',
+      note: 'A comparison of stored class values: a supply ship class that carries supplies with a minimum of 0.',
     },
     columns: [
       { key: 'class', text: 'Class' },
@@ -501,7 +469,6 @@ export const checks = checksOf([
         `)
 
       return verdictRows(ctx, classes.filter((shipClass) => !ctx.options.maintenanceExclusions.includes(shipClass.ShipClassID)), {
-        missing: (shipClass) => lacking(shipClass, { ClassShippingLineID: 'whether the class belongs to a shipping line', SupplyShip: 'whether the ship class is a supply ship', MaintSupplies: 'the maintenance supplies the ship class carries', MinimumSupplies: 'the minimum supplies of the ship class' }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
           classLabel: { cell: 'class', id: shipClass.ShipClassID, name: shipClass.ClassName },
@@ -523,7 +490,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_ShipClass.FuelTanker, FuelCapacity, MinimumFuel, EnginePower, ClassShippingLineID'],
-      note: 'A comparison of stored class values: a tanker class with engines and fuel capacity and a minimum fuel of 0. A class with one of them not stored is listed apart, as not evaluated.',
+      note: 'A comparison of stored class values: a tanker class with engines and fuel capacity and a minimum fuel of 0.',
     },
     columns: [
       { key: 'class', text: 'Class' },
@@ -551,7 +518,6 @@ export const checks = checksOf([
         `)
 
       return verdictRows(ctx, classes, {
-        missing: (shipClass) => lacking(shipClass, { ClassShippingLineID: 'whether the class belongs to a shipping line', FuelTanker: 'whether the ship class is a tanker', FuelCapacity: 'the fuel capacity of the ship class', MinimumFuel: 'the minimum fuel of the ship class', EnginePower: 'the engine power of the ship class' }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
           classLabel: { cell: 'class', id: shipClass.ShipClassID, name: shipClass.ClassName },
@@ -571,7 +537,7 @@ export const checks = checksOf([
     evidence: {
       verification: 'confirmed',
       structure: ['FCT_ShipClass.CrewDesignEfficiency, Crew, Obsolete, OtherRaceClassID, ClassShippingLineID', 'FCT_Race.CrewDesignEfficiency'],
-      note: 'A comparison of two stored efficiencies, the class\'s against the race\'s (with a margin of 0.0001 for rounding). A class with one of the values not stored is listed apart, as not evaluated.',
+      note: 'A comparison of two stored efficiencies, the class\'s against the race\'s (with a margin of 0.0001 for rounding).',
     },
     columns: [
       { key: 'class', text: 'Class' },
@@ -587,13 +553,12 @@ export const checks = checksOf([
       const classes = await rowsOf(ctx, `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_HullDescription.HullAbbr, FCT_ShipClass.Obsolete, FCT_ShipClass.ClassShippingLineID, FCT_ShipClass.OtherRaceClassID, FCT_ShipClass.Crew, FCT_ShipClass.CrewDesignEfficiency as ClassEfficiency, FCT_Race.CrewDesignEfficiency as RaceEfficiency, FCT_ShipClass.Locked, ${OUTDATED} as Verdict, (select count(*) from FCT_Ship where FCT_Ship.ShipClassID = FCT_ShipClass.ShipClassID and FCT_Ship.GameID = FCT_ShipClass.GameID) as Ships from FCT_ShipClass inner join FCT_Race on FCT_Race.RaceID = FCT_ShipClass.RaceID and FCT_Race.GameID = FCT_ShipClass.GameID left join FCT_HullDescription on FCT_HullDescription.HullDescriptionID = FCT_ShipClass.HullDescriptionID where FCT_ShipClass.GameID = ${GameID} and FCT_ShipClass.RaceID = ${RaceID} and ${OUTDATED} is not 0 order by FCT_ShipClass.ClassName`)
 
       return verdictRows(ctx, classes, {
-        missing: (shipClass) => lacking(shipClass, { Obsolete: 'the obsolete flag of the ship class', ClassShippingLineID: 'whether the class belongs to a shipping line', OtherRaceClassID: 'whether the class is another race\'s', Crew: 'the crew the ship class needs', ClassEfficiency: CLASS_EFFICIENCY, RaceEfficiency: RACE_EFFICIENCY }),
         build: (shipClass) => ({
           id: `class:${shipClass.ShipClassID}`,
           classLabel: { cell: 'class', id: shipClass.ShipClassID, name: shipClass.ClassName, hull: { abbreviation: shipClass.HullAbbr } },
           cells: {
             class: shortClassLabel(shipClass.ClassName, shipClass.HullAbbr) || classText(shipClass),
-            quarters: pairCell(ctx, { left: isKnownNumber(shipClass.ClassEfficiency) ? shipClass.ClassEfficiency * 100 : null, right: isKnownNumber(shipClass.RaceEfficiency) ? shipClass.RaceEfficiency * 100 : null, stack: true, leftUnit: '%', rightUnit: '% possible', leftName: CLASS_EFFICIENCY, rightName: RACE_EFFICIENCY }),
+            quarters: pairCell(ctx, { left: shipClass.ClassEfficiency * 100, right: shipClass.RaceEfficiency * 100, stack: true, leftUnit: '%', rightUnit: '% possible', leftName: CLASS_EFFICIENCY, rightName: RACE_EFFICIENCY }),
             ships: ctx.count(shipClass.Ships),
           },
           caption: shipClass.Locked ? 'Locked' : undefined,

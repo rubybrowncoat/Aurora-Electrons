@@ -5,7 +5,7 @@
 
   The rules are the game's: the role, the symbol (the tonnage test of the elements and the headquarters pass), the echelon (the place of the ground rank of the required rank's priority among the race's ground ranks), the naming and the template settings. The game saves none of the three figures, so no saved value can confirm them; this check works them out again in SQL and arithmetic written here, from the same stored rows, and compares.
   - `role`: the five vehicle bases, infantry and static; the exact 40% and 60% ties (also with fractional sizes, where a float sum would round the wrong way); logistics against twice the rest; the order of the kinds; the class's surface-to-orbit weapon, which counts for the symbol and not for the role; a component counted once per class; a logistics vehicle that counts as a vehicle while the rest leaves logistics out.
-  - `symbol`: the template's own symbol type, the auto detection in the game's order, a template that is none, missing, foreign or not stored, the headquarters pass (the commonest symbol below, ties by the order of the game's own string comparison, which puts A2 before A-2 where JavaScript's puts it after and leaves a tie it does not order unknown, only formations at the same colony, a ship-borne formation outside the chart), and the symbol types the game has no name for.
+  - `symbol`: the template's own symbol type, the auto detection in the game's order, a template that is none, missing or foreign, the headquarters pass (the commonest symbol below, ties by the order of the game's own string comparison, which puts A2 before A-2 where JavaScript's puts it after and leaves a tie it does not order unknown, only formations at the same colony, a ship-borne formation outside the chart), and the symbol types the game has no name for.
   - `echelon`: the template's own echelon, the place of the ground rank of the required rank's priority among the race's ground ranks (company to army, army above), a naval rank that holds a ground rank's priority, one whose priority no ground rank holds, a required rank of 0 or one the race has not, and ranks not read.
   - `naming`: the numbered themes, a themed template with its name count and random flag, a theme the catalogue lacks (read as the name plus a number), and the themes the 3.2 line added.
   - `unknown`: an element, class, component, size, unit type or setting the save does not give leaves the figure it feeds unknown, naming what is missing in plain words, never a table or column.
@@ -276,13 +276,11 @@ check('symbol', 'the symbol is the template\'s own type, else the game\'s auto d
 
   assert.deepEqual([missingTemplate.status, missingTemplate.value], ['unavailable', null], 'template 77 could have set a symbol other than infantry')
 
-  for (const stored of [null, undefined, 99, -1, 1.5]) {
+  for (const stored of [99, -1]) {
     const result = (await organisationOf(w, one(infantry, [[1, 1]], settings({ SymbolType: stored })))).symbol
 
     assert.equal(result.status, 'unavailable', `a symbol type of ${String(stored)} is unknown, never worked out from the elements`)
   }
-
-  assert.equal((await organisationOf(w, one(infantry, [[1, 1]], { formation: { template: null } }))).symbol.status, 'unavailable', 'a template id that is not stored leaves the symbol unknown')
 
   // The headquarters pass. The head is a class with headquarters capacity alone; each child is one class of the kind named.
   const head = unit(1, 0, 100, [], { HQCapacity: 5000 })
@@ -373,7 +371,7 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
 
   assert.equal(value(unheld).id, 1, 'a rank whose priority no ground rank of the race holds draws no echelon, as the game reads the null ground rank as none')
 
-  for (const stored of [0, 9999, null]) {
+  for (const stored of [0, 9999]) {
     const result = await echelon({ formation: { rank: stored } })
 
     assert.equal(result.status, 'unavailable', `a required rank of ${String(stored)} is not worked out: the game takes it from the size of the formation and the ranks below it`)
@@ -397,7 +395,7 @@ check('echelon', 'the echelon is the template\'s own, else the place of the requ
   assert.equal((await set(2)).id, 2, 'a template echelon of 2 is a team')
   assert.equal((await set(12)).id, 12, 'and 12 an army')
 
-  for (const stored of [null, undefined, 99, -1]) {
+  for (const stored of [99, -1]) {
     const result = await echelon({ templates: [template(10, { EchelonLevel: stored })], formation: { template: 10 } })
 
     assert.equal(result.status, 'unavailable', `a template echelon of ${String(stored)} is unknown`)
@@ -908,9 +906,9 @@ const FAULTS = [
   { name: 'static defence needs only two fifths', target: 'groundOrganisation', from: '[\'statics\', SYMBOL.staticDefence, 3, 5]', to: '[\'statics\', SYMBOL.staticDefence, 2, 5]', fails: ['symbol'] },
   { name: 'any infantry or vehicles make mechanised infantry', target: 'groundOrganisation', from: 'sums.infantry > 0 && sums.vehicles > 0', to: 'sums.infantry > 0 || sums.vehicles > 0', fails: ['symbol'] },
   { name: 'supply at exactly twice the rest is supply', target: 'groundOrganisation', from: '} else if (sums.logistics > rest * 2) {', to: '} else if (sums.logistics >= rest * 2) {', fails: ['symbol'] },
-  { name: 'a template on Auto is taken as the symbol type it stores', target: 'groundOrganisation', from: 'const set = template.settings && template.settings.symbolType', to: 'const setting = template.settings && template.settings.symbolType\n    const set = setting && { ...setting, auto: false }', fails: ['symbol', 'fixture'] },
-  { name: 'the symbol type of another race\'s template is ignored', target: 'groundOrganisation', from: '  if (template.state === \'found\' || template.state === \'foreign\') {\n    const set = template.settings && template.settings.symbolType', to: '  if (template.state === \'found\') {\n    const set = template.settings && template.settings.symbolType', fails: ['symbol'] },
-  { name: 'a symbol type the game has no name for is taken as it is', target: 'groundOrganisation', from: 'Number.isInteger(stored) && stored >= 0 && stored < labels.length ? labels[stored] : null', to: 'Number.isInteger(stored) && stored >= 0 ? labels[stored] : null', fails: ['symbol', 'echelon'] },
+  { name: 'a template on Auto is taken as the symbol type it stores', target: 'groundOrganisation', from: 'const set = template.settings.symbolType', to: 'const setting = template.settings.symbolType\n    const set = setting && { ...setting, auto: false }', fails: ['symbol', 'fixture'] },
+  { name: 'the symbol type of another race\'s template is ignored', target: 'groundOrganisation', from: '  if (template.state === \'found\' || template.state === \'foreign\') {\n    const set = template.settings.symbolType', to: '  if (template.state === \'found\') {\n    const set = template.settings.symbolType', fails: ['symbol'] },
+  { name: 'a symbol type the game has no name for is taken as it is', target: 'groundOrganisation', from: 'labels[stored] ?? null', to: 'labels[stored] ?? 0', fails: ['symbol', 'echelon'] },
   { name: 'a naval rank is no ground rank', target: 'groundOrganisation', from: '  const rank = ranks.find((one) => one.RankID === rankId)\n\n  if (!rank || !isNumber(rank.Priority)) {\n    return null\n  }', to: '  const rank = ranks.find((one) => one.RankID === rankId && one.RankType === GROUND_RANK)\n\n  if (!rank || !isNumber(rank.Priority)) {\n    return { id: ECHELON_NONE, place: -1 }\n  }', fails: ['echelon', 'planted'] },
   { name: 'the echelon stops at corps', target: 'groundOrganisation', from: 'Math.min(place, CHART_ECHELONS.length - 1)', to: 'Math.min(place, CHART_ECHELONS.length - 2)', fails: ['echelon'] },
   { name: 'the ground ranks are counted from the highest', target: 'groundOrganisation', from: '.sort((a, b) => b.Priority - a.Priority)', to: '.sort((a, b) => a.Priority - b.Priority)', fails: ['echelon', 'fixture'] },

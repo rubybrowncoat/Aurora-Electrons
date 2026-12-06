@@ -461,14 +461,14 @@ const memoryData = () => {
   }
 }
 
-// Four formations whose rows lack inputs: a template id that is NULL, negative or not whole, a component slot that is NULL, and slots recorded empty (0 and -1).
+// Four formations whose rows lack inputs: a negative unresolved template id, a component slot that is NULL, and slots recorded empty (0 and -1).
 const nullInputData = () => {
   const f = (FormationID, over = {}) => ({ FormationID, Name: `Null ${FormationID}`, Abbreviation: `N${FormationID}`, RaceID: 7, GameID: 1, OriginalTemplateID: 0, ReplacementTemplateID: 0, PopulationID: 1, ShipID: 0, ParentFormationID: 0, ...over })
   const e = (ElementID, FormationID, ClassID, Units) => ({ ElementID, FormationID, ClassID, SpeciesID: 1, Units })
   const c = (GroundUnitClassID, ClassName, Size, ComponentA, ComponentB = 0, ComponentC = 0, ComponentD = 0) => ({ GroundUnitClassID, ClassName, Size, ComponentA, ComponentB, ComponentC, ComponentD })
 
   return {
-    FCT_GroundUnitFormation: [f(1, { OriginalTemplateID: null }), f(2, { ReplacementTemplateID: -1 }), f(3), f(4, { OriginalTemplateID: 2.5 })],
+    FCT_GroundUnitFormation: [f(1), f(2, { ReplacementTemplateID: -1 }), f(3), f(4)],
     FCT_GroundUnitFormationElement: [e(1, 1, 20, 5), e(2, 2, 21, 2), e(3, 3, 22, 4), e(4, 4, 10, 1)],
     FCT_GroundUnitClass: [c(10, 'Infantry', 5, 0), c(20, 'Null slot', 100, null), c(21, 'Half stored', 10, 26, null), c(22, 'Empty slots', 10, 26, 0, -1, 0)],
     DIM_GroundComponentType: [{ ComponentTypeID: 26, ComponentName: 'Geo', Geosurvey: 0.1, Xenoarchaeology: 0 }],
@@ -526,11 +526,11 @@ const databaseResults = async (mod) => {
   const nullKinds = (id) => nullNode(id).problems.map((problem) => problem.kind)
 
   await add('memory-null-slots', 'a component slot that is not stored makes geosurvey and xenoarchaeology unknown, names the slot and keeps the mass; slots recorded empty add nothing', () => nullNode(1).mass.value === 500 && nullNode(1).geo.value === null && nullNode(1).xeno.value === null && nullNode(1).geo.unknown.length === 1 && nullKinds(1).includes('component-unknown') && nullNode(1).problems.find((problem) => problem.kind === 'component-unknown').slot === 'ComponentA' && nullNode(2).mass.value === 20 && nullNode(2).geo.value === null && nullNode(2).problems.find((problem) => problem.kind === 'component-unknown').slot === 'ComponentB' && near(nullNode(3).geo.value, 0.4) && nullNode(3).xeno.value === 0 && !nullKinds(3).includes('component-unknown') && near(nullModel.summary.geo.value, 0.4) && nullModel.summary.geo.unknownFormations === 2 && nullModel.summary.xeno.value === 0 && nullModel.summary.xeno.unknownFormations === 2 && nullModel.summary.mass.value === 565 && nullModel.summary.mass.unknownFormations === 0)
-  await add('memory-null-templates', 'a template id that is not stored is unknown with a problem and its own count, apart from the recorded 0, which stays none', () => nullNode(1).templates.original.state === 'unknown' && nullNode(1).templates.replacement.state === 'none' && nullNode(2).templates.replacement.state === 'unknown' && nullNode(2).templates.replacement.id === -1 && nullNode(4).templates.original.state === 'unknown' && nullNode(3).templates.original.state === 'none' && nullNode(3).templates.original.id === 0 && nullKinds(1).includes('template-unknown') && !nullKinds(3).some((kind) => kind.startsWith('template-')) && same(nullModel.summary.templates.unknown, { original: 2, replacement: 1 }) && same(nullModel.summary.templates.none, { original: 2, replacement: 3 }) && same(nullModel.summary.templates.found, { original: 0, replacement: 0 }) && same(nullModel.summary.templates.missing, { original: 0, replacement: 0 }))
+  await add('memory-missing-template', 'an unresolved negative reference stays missing, distinct from zero', () => nullNode(2).templates.replacement.state === 'missing' && nullNode(2).templates.replacement.id === -1 && nullKinds(2).includes('template-missing') && nullNode(3).templates.original.state === 'none' && nullNode(3).templates.original.id === 0 && same(nullModel.summary.templates.missing, { original: 0, replacement: 1 }))
   await add('oracle-null-inputs', 'the direct comparison agrees with the loader on a slot or template id that is not stored, and fails when the loader reads the slot as empty or the id as none', async () => {
     const honest = await reconcile(nulls.database, nullModel, [], 1, 7, mod)
     const templates = nullModel.summary.templates
-    const asNone = { ...tamperModel, summary: { ...tamperModel.summary, templates: { ...templates, none: { original: templates.none.original + templates.unknown.original, replacement: templates.none.replacement + templates.unknown.replacement }, unknown: { original: 0, replacement: 0 } } } }
+    const asNone = { ...tamperModel, summary: { ...tamperModel.summary, templates: { ...templates, none: { original: templates.none.original + templates.missing.original, replacement: templates.none.replacement + templates.missing.replacement }, missing: { original: 0, replacement: 0 } } } }
     const noneResults = await reconcile(nulls.database, asNone, [], 1, 7, mod)
 
     tamperModel.byId.get(1).geo = { value: 0, from: [], unknown: [] }
@@ -642,16 +642,15 @@ const reconcile = async (database, model, statements, GameID, RaceID, mod) => {
   add('every formation is under exactly one top-level entry', partitioned(model))
 
   const stateCount = async (column) => {
-    const valid = `(typeof(f.${column}) in ('integer', 'real') and f.${column} = cast(f.${column} as integer))`
-    const [row] = await q(`select sum(case when ${valid} and f.${column} > 0 and not exists (select 1 from FCT_GroundUnitFormationTemplate t where t.TemplateID = f.${column} and t.GameID = ${GameID}) then 1 else 0 end) as missing, sum(case when ${valid} and f.${column} > 0 and exists (select 1 from FCT_GroundUnitFormationTemplate t where t.TemplateID = f.${column} and t.GameID = ${GameID}) and not exists (select 1 from FCT_GroundUnitFormationTemplate t where t.TemplateID = f.${column} and t.GameID = ${GameID} and t.RaceID = ${RaceID}) then 1 else 0 end) as foreign_, sum(case when ${valid} and f.${column} = 0 then 1 else 0 end) as none, sum(case when ${valid} and f.${column} >= 0 then 0 else 1 end) as unknown from FCT_GroundUnitFormation f where f.GameID = ${GameID} and f.RaceID = ${RaceID}`)
+    const [row] = await q(`select sum(case when f.${column} <> 0 and not exists (select 1 from FCT_GroundUnitFormationTemplate t where t.TemplateID = f.${column} and t.GameID = ${GameID}) then 1 else 0 end) as missing, sum(case when f.${column} <> 0 and exists (select 1 from FCT_GroundUnitFormationTemplate t where t.TemplateID = f.${column} and t.GameID = ${GameID}) and not exists (select 1 from FCT_GroundUnitFormationTemplate t where t.TemplateID = f.${column} and t.GameID = ${GameID} and t.RaceID = ${RaceID}) then 1 else 0 end) as foreign_, sum(case when f.${column} = 0 then 1 else 0 end) as none from FCT_GroundUnitFormation f where f.GameID = ${GameID} and f.RaceID = ${RaceID}`)
 
-    return { missing: row.missing || 0, foreign: row.foreign_ || 0, none: row.none || 0, unknown: row.unknown || 0 }
+    return { missing: row.missing || 0, foreign: row.foreign_ || 0, none: row.none || 0 }
   }
   const original = await stateCount('OriginalTemplateID')
   const replacement = await stateCount('ReplacementTemplateID')
   const wanted = (state) => ({ original: original[state], replacement: replacement[state] })
 
-  add('template states are those the rows give', same(s.templates.missing, wanted('missing')) && same(s.templates.foreign, wanted('foreign')) && same(s.templates.none, wanted('none')) && same(s.templates.unknown, wanted('unknown')) && s.templates.found.original === ids.length - original.missing - original.foreign - original.none - original.unknown && s.templates.found.replacement === ids.length - replacement.missing - replacement.foreign - replacement.none - replacement.unknown, `model missing ${JSON.stringify(s.templates.missing)} unknown ${JSON.stringify(s.templates.unknown)}, save ${JSON.stringify(wanted('missing'))} ${JSON.stringify(wanted('unknown'))}`)
+  add('template states are those the rows give', same(s.templates.missing, wanted('missing')) && same(s.templates.foreign, wanted('foreign')) && same(s.templates.none, wanted('none')) && s.templates.found.original === ids.length - original.missing - original.foreign - original.none && s.templates.found.replacement === ids.length - replacement.missing - replacement.foreign - replacement.none, `model missing ${JSON.stringify(s.templates.missing)}, save ${JSON.stringify(wanted('missing'))}`)
 
   const compositions = new Map((await q(`select FormationTemplateID as id, count(*) as n, sum(case when Units >= 0 then Units else 0 end) as units from FCT_GroundUnitFormationElementTemplates where GameID = ${GameID} group by FormationTemplateID`)).map((row) => [row.id, row]))
   const compositionAgrees = (id) => ['original', 'replacement'].every((which) => {
@@ -736,7 +735,7 @@ const infoLine = (label, model) => {
   const pair = (counts) => `${counts.original}/${counts.replacement}`
   const rounded = (value) => Number(value.toFixed(6))
 
-  console.log(`INFO  ${label}: ${s.formations} formations, ${s.roots} roots (${s.topLevel} top-level), orphans ${s.orphans}, foreign parents ${s.foreignParents}, cycles ${s.cycles} (${s.cycleMembers} members), templates missing ${pair(s.templates.missing)} foreign ${pair(s.templates.foreign)} unknown ${pair(s.templates.unknown)} none ${pair(s.templates.none)} (original/replacement), no elements ${s.noElements}, locations ${s.locations.colony} colony + ${s.locations.ship} ship + ${s.locations.unresolved} unresolved, ${s.elements} elements, ${s.units.value} units, mass ${rounded(s.mass.value)} (${s.mass.unknownFormations} unknown), geo ${rounded(s.geo.value)} (${s.geo.unknownFormations} unknown), xeno ${rounded(s.xeno.value)} (${s.xeno.unknownFormations} unknown)`)
+  console.log(`INFO  ${label}: ${s.formations} formations, ${s.roots} roots (${s.topLevel} top-level), orphans ${s.orphans}, foreign parents ${s.foreignParents}, cycles ${s.cycles} (${s.cycleMembers} members), templates missing ${pair(s.templates.missing)} foreign ${pair(s.templates.foreign)} none ${pair(s.templates.none)} (original/replacement), no elements ${s.noElements}, locations ${s.locations.colony} colony + ${s.locations.ship} ship + ${s.locations.unresolved} unresolved, ${s.elements} elements, ${s.units.value} units, mass ${rounded(s.mass.value)} (${s.mass.unknownFormations} unknown), geo ${rounded(s.geo.value)} (${s.geo.unknownFormations} unknown), xeno ${rounded(s.xeno.value)} (${s.xeno.unknownFormations} unknown)`)
 }
 
 const OWNER_SAVES = [
@@ -822,7 +821,7 @@ const breadthSave = async (mod, file, covered) => {
 
       const s = model.summary
 
-      if (s.orphans + s.foreignParents + s.unknownParents + s.cycles + s.noElements + s.locations.unresolved + s.templates.missing.original + s.templates.missing.replacement + s.templates.foreign.original + s.templates.foreign.replacement + s.templates.unknown.original + s.templates.unknown.replacement > 0) {
+      if (s.orphans + s.foreignParents + s.unknownParents + s.cycles + s.noElements + s.locations.unresolved + s.templates.missing.original + s.templates.missing.replacement + s.templates.foreign.original + s.templates.foreign.replacement > 0) {
         infoLine(`${shown} game ${GameID} race ${RaceID}`, model)
       }
 
@@ -884,9 +883,7 @@ const MUTANTS = [
   ['the statement for the template elements is not scoped to the game', unhashed('FCT_GroundUnitFormationElementTemplates.GameID = #{g} and FCT_GroundUnitFormationElementTemplates.FormationTemplateID in (#{OWN_TEMPLATES(g, r)})`,'), unhashed('FCT_GroundUnitFormationElementTemplates.FormationTemplateID in (#{OWN_TEMPLATES(g, r)})`,'), ['memory-templates']],
   ['an unstored component slot counts as an empty slot', 'known = false\n        note({ kind: \'component-unknown\'', 'note({ kind: \'component-unknown\'', ['memory-null-slots']],
   ['an unstored component slot raises no problem', /note\(\{ kind: 'component-unknown', slot, componentId: null, reason: [^\r\n]+ \}\)/, 'void 0', ['memory-null-slots']],
-  ['an unstored template id is none', 'state: \'unknown\', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }', 'state: \'none\', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }', ['memory-null-templates']],
-  ['an unstored template id raises no problem', '} else if (refs[which].state === \'unknown\') {', '} else if (false) {', ['memory-null-templates']],
-  ['a template id of 0 is not none', 'if (id === 0) {', 'if (false) {', ['templates', 'memory-null-templates']],
+  ['a template id of 0 is not none', 'if (id === 0) {', 'if (false) {', ['templates', 'memory-missing-template']],
   ['a formation is placed in a system the race has no name for', 'const named = Boolean(location.system) && typeof location.system.name === \'string\' && location.system.name !== \'\'', 'const named = Boolean(location.system)', ['place-system', 'place-unresolved', 'group-system', 'group-reconcile']],
   ['every formation is remote', 'location.kind === \'colony\' ? (Number.isInteger(owner) ? owner !== RaceID : null) : true', 'true', ['place']],
   ['a formation aboard a ship is not remote', 'location.kind === \'colony\' ? (Number.isInteger(owner) ? owner !== RaceID : null) : true', 'location.kind === \'ship\' ? false : location.kind === \'colony\' ? (Number.isInteger(owner) ? owner !== RaceID : null) : true', ['place']],

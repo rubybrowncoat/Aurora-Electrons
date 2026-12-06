@@ -74,9 +74,9 @@ export const navalReviewSql = ({ GameID, RaceID }) => {
     fleets: `select FCT_Fleet.FleetID as id, FCT_Fleet.FleetName as name, FCT_Fleet.ParentCommandID as parent, FCT_Fleet.SystemID, FCT_Fleet.ShippingLine from FCT_Fleet where ${own('FCT_Fleet')} order by FCT_Fleet.FleetID`,
     work: `select FCT_Ship.FleetID, count(*) as Ships, sum(FCT_ShipClass.GeoSurvey > 0 or FCT_ShipClass.GravSurvey > 0) as survey, sum(FCT_ShipClass.FuelTanker > 0 or FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.Collier > 0 or FCT_ShipClass.SupplyShip > 0 or FCT_ShipClass.ColonistCapacity > 0) as logistics, sum(FCT_ShipClass.Harvesters > 0 or FCT_ShipClass.MiningModules > 0 or FCT_ShipClass.Terraformers > 0) as industrial from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where ${own('FCT_Ship')} group by FCT_Ship.FleetID`,
     captains: `select FCT_Ship.FleetID, FCT_Commander.CommanderID as id, FCT_Commander.Name as name, FCT_Ranks.Priority from FCT_Ship inner join FCT_Commander on FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where ${own('FCT_Ship')} order by FCT_Commander.CommanderID`,
-    officers: `select FCT_Commander.CommanderID as id, FCT_Commander.Name as name, FCT_Commander.CommanderType, FCT_Commander.CommandType, FCT_Commander.CommandID, FCT_Ranks.Priority, ${SERVING_COMMANDER} as Serving from FCT_Commander left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where ${own('FCT_Commander')} and (FCT_Commander.CommanderType = 0 or FCT_Commander.CommandType = 12) and (${SERVING_COMMANDER}) is not 0 order by FCT_Commander.CommanderID`,
+    officers: `select FCT_Commander.CommanderID as id, FCT_Commander.Name as name, FCT_Commander.CommanderType, FCT_Commander.CommandType, FCT_Commander.CommandID, FCT_Ranks.Priority from FCT_Commander left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where ${own('FCT_Commander')} and (FCT_Commander.CommanderType = 0 or FCT_Commander.CommandType = 12) and ${SERVING_COMMANDER} order by FCT_Commander.CommanderID`,
     bonuses: `select FCT_CommanderBonuses.CommanderID, FCT_CommanderBonuses.BonusID, FCT_CommanderBonuses.BonusValue from FCT_CommanderBonuses inner join FCT_Commander on FCT_Commander.CommanderID = FCT_CommanderBonuses.CommanderID where ${own('FCT_Commander')} and FCT_Commander.CommandType = 12 and FCT_CommanderBonuses.BonusID in (${[...new Set(REVIEW_BONUSES.map((bonus) => bonus.bonusId))].join(', ')})`,
-    ladder: `select FCT_Ranks.Priority, FCT_Ranks.RankName from FCT_Ranks where FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = 0 and FCT_Ranks.Priority is not null order by FCT_Ranks.Priority`,
+    ladder: `select FCT_Ranks.Priority, FCT_Ranks.RankName from FCT_Ranks where FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = 0 order by FCT_Ranks.Priority`,
     systems: `select FCT_RaceSysSurvey.SystemID, FCT_RaceSysSurvey.Name from FCT_RaceSysSurvey where ${own('FCT_RaceSysSurvey')}`,
   }
 }
@@ -136,7 +136,7 @@ export const coveringCapacity = (jumps, radius) => {
 
 // Review the race's hierarchy against the rows of `navalReviewSql` and its jump links ({ SystemID, DestinationID }).
 export const navalReview = (model, rows, links) => {
-  const ladder = rows.ladder.filter((rank) => known(rank.Priority)).map((rank) => ({ priority: rank.Priority, name: rank.RankName ?? `rank ${rank.Priority}` }))
+  const ladder = rows.ladder.map((rank) => ({ priority: rank.Priority, name: rank.RankName ?? `rank ${rank.Priority}` }))
   const rankNames = new Map(ladder.map((rank) => [rank.priority, rank.name]))
   const rankName = (priority) => (priority === null ? 'unknown' : rankNames.get(priority) || `rank ${priority}`)
   const top = ladder.length ? ladder[0].priority : null
@@ -181,10 +181,10 @@ export const navalReview = (model, rows, links) => {
     }
   })
 
-  // The officers: serving naval officers and the holders of admin commands, with their rank; `Serving` is 1, or null for one whose status is not stored.
+  // Serving officers and command holders with their ranks.
   const officers = new Map(rows.officers.map((officer) => [officer.id, officer]))
   const holderOf = (command) => {
-    const post = command.entry ? command.entry.post : { state: 'unread', holders: [], unsettled: [] }
+    const post = command.entry ? command.entry.post : { state: 'unread', holders: [] }
 
     if (post.state === 'held') {
       const officer = officers.get(post.holders[0].id)
@@ -197,7 +197,7 @@ export const navalReview = (model, rows, links) => {
       return { state: 'vacant', id: null, name: null, priority: null, missing: null }
     }
 
-    const missing = post.state === 'shared' ? 'which of its several serving holders commands it' : post.state === 'unknown' ? 'whether its holder serves (no stored retirement or prisoner flag)' : 'its holder (the commanders are not read)'
+    const missing = post.state === 'shared' ? 'which of its several serving holders commands it' : 'its holder (the commanders are not read)'
 
     return { state: post.state, id: null, name: null, priority: null, missing }
   }
@@ -332,13 +332,13 @@ export const navalReview = (model, rows, links) => {
     command.range = range
   })
 
-  // The bonus each holder passes on, by bonus: 1 with no bonus row (the game reads a missing bonus as 1), null for a row with no value.
+  // The bonus each holder passes on, by bonus: 1 with no bonus row (the game reads a missing bonus as 1).
   const bonusValues = new Map()
 
   rows.bonuses.forEach((bonus) => {
     const values = bonusValues.get(bonus.CommanderID) || {}
 
-    values[bonus.BonusID] = known(bonus.BonusValue) ? bonus.BonusValue : null
+    values[bonus.BonusID] = bonus.BonusValue
     bonusValues.set(bonus.CommanderID, values)
   })
 
@@ -405,7 +405,7 @@ export const navalReview = (model, rows, links) => {
         const value = (bonusValues.get(command.holder.id) || {})[bonus.bonusId]
         const share = command.type ? command.type[bonus.share] : null
 
-        if (product === null || value === null || (value !== undefined && !known(share))) {
+        if (product === null || (value !== undefined && !known(share))) {
           return null
         }
 
@@ -432,7 +432,7 @@ export const navalReview = (model, rows, links) => {
   const listed = (names, limit, noun) => (names.length > limit ? `${names.slice(0, limit).join(', ')} and ${names.length - limit} more ${noun}` : names.join(', '))
   const brokenHere = (id) => navy.filter((fleet) => fleet.chain.stop && fleet.chain.stop.commandId === id && (fleet.chain.stop.reason === 'vacant' || fleet.chain.stop.reason === 'junior'))
   const fleetText = (list) => (list.length ? `${list.length} ${list.length === 1 ? 'fleet loses' : 'fleets lose'} the bonuses of this command and every one above it: ${listed(list.map((fleet) => fleet.name), FLEETS_NAMED, 'fleets')}` : 'no fleet\'s chain reaches this command')
-  const available = (priority) => [...officers.values()].filter((officer) => officer.Serving === 1 && officer.CommanderType === 0 && officer.CommandType === 0 && known(officer.Priority) && officer.Priority <= priority).sort((a, b) => a.Priority - b.Priority || a.id - b.id)
+  const available = (priority) => [...officers.values()].filter((officer) => officer.CommanderType === 0 && officer.CommandType === 0 && known(officer.Priority) && officer.Priority <= priority).sort((a, b) => a.Priority - b.Priority || a.id - b.id)
   const candidateText = (priority) => {
     const list = available(priority)
 
@@ -540,7 +540,7 @@ export const navalReview = (model, rows, links) => {
 
     return depth
   }
-  const serving = [...officers.values()].filter((officer) => officer.Serving === 1 && officer.CommanderType === 0)
+  const serving = [...officers.values()].filter((officer) => officer.CommanderType === 0)
   const byRank = ladder.map((rank) => ({ priority: rank.priority, name: rank.name, posts: [...commands.values()].filter((command) => command.required.priority === rank.priority && !loopMembers.has(command.id)).length, officers: serving.filter((officer) => officer.Priority === rank.priority).length, unassigned: serving.filter((officer) => officer.Priority === rank.priority && officer.CommandType === 0).length }))
   const root = rootId === null ? null : commands.get(rootId)
   const counts = Object.fromEntries(FINDING_KINDS.map((item) => [item.kind, findings.filter((finding) => finding.kind === item.kind).length]))

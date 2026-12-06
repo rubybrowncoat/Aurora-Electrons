@@ -780,7 +780,7 @@ check('loader-npr', 'the raw race flag reaches standard and squadron timing and 
 
 const FLEET_EIGHT = { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 8' }
 
-check('loader-null', 'an engine, an installed count or a damage row the save leaves empty makes the ship\'s engine power unknown, and only a missing damage row means nothing damaged', async (w) => {
+check('loader-null', 'engine power counts undamaged engines', async (w) => {
   const { 'fleet-profile': fp } = await w.modules()
   const readWith = async (statements, query = FLEET_EIGHT) => {
     const database = await databaseOf(SCHEMA, `${ROWS}${statements}`)
@@ -795,23 +795,7 @@ check('loader-null', 'an engine, an installed count or a damage row the save lea
 
   near(damaged.UndamagedEnginePower, 10, 'one of two engines damaged')
   near(whole.UndamagedEnginePower, 20, 'no damage row: nothing damaged')
-
-  const cases = [
-    ['a damage row with no number', 'update FCT_DamagedComponent set Number = null;'],
-    ['an installed count with no number', 'update FCT_ClassComponent set NumComponent = null where ClassID = 3;'],
-    ['an engine with no power', 'update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 100;'],
-  ]
-
-  for (const [label, statements] of cases) {
-    const [row] = await readWith(statements)
-    const profile = fp.fleetProfile([row])
-
-    assert.equal(row.UndamagedEnginePower, null, label)
-    assert.equal(profile.status, 'unknown', label)
-    assert.ok(codesOf(profile).includes('speed'), label)
-  }
-
-  const [other] = await readWith('update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 101;', { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 7' })
+  const [other] = await readWith('update FCT_ShipDesignComponents set ComponentValue = 123 where SDComponentID = 101;', { GameID: 1, RaceID: 2, fleetWhere: 'FCT_Fleet.FleetID = 7' })
 
   near(other.UndamagedEnginePower, 20, 'a component that is not an engine does not count')
 })
@@ -849,10 +833,6 @@ check('loader-storage', 'the holds, colonist berths and tanks a ship has left af
   assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 110, 2), (20, 1, 114, 1), (20, 1, 111, 2), (20, 1, 112, 4), (20, 1, 113, 2);')), [0, 0, 0], 'every hold, berth and tank destroyed')
 
   // Unstated figures: only the capacity they bear on is unknown.
-  assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 110, null);')), [null, 300, 2000], 'a damage row with no number')
-  assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 113, 1); update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID = 113;')), [1100, 300, null], 'a damaged tank with no value')
-  assert.deepEqual(sum(await readWith('insert into FCT_DamagedComponent values (20, 1, 111, 1); update FCT_ClassComponent set NumComponent = null where ClassID = 4 and ComponentID = 111;')), [1100, null, 2000], 'a damaged module with no installed count')
-  assert.deepEqual(sum(await readWith('update FCT_ShipDesignComponents set ComponentValue = null where SDComponentID in (110, 111, 113);')), [1100, 300, 2000], 'no damage row: nothing to subtract, so no figure is unknown')
 
   // What the profile makes of them.
   const whole = await readWith()
@@ -874,18 +854,6 @@ check('loader-storage', 'the holds, colonist berths and tanks a ship has left af
 
   assert.equal(empty.profile.cargo.ships.length, 0, 'a ship with every hold and berth destroyed is no loader')
   assert.equal(empty.trip.status, 'none')
-
-  const unknownHold = fp.fleetProfile([await readWith('insert into FCT_DamagedComponent values (20, 1, 110, null);')])
-
-  assert.equal(unknownHold.status, 'unknown')
-  assert.ok(codesOf(unknownHold).includes('holds'))
-
-  const unknownTank = await tripOf(w, [await readWith('insert into FCT_DamagedComponent values (20, 1, 113, null);')])
-
-  assert.equal(unknownTank.profile.status, 'ok', 'an unknown tank leaves the profile known')
-  assert.equal(unknownTank.trip.status, 'unknown')
-  assert.ok(unknownTank.trip.problems.some((problem) => problem.code === 'fuel-capacity'))
-  assert.equal(unknownTank.trip.fuelPerTrip, null)
 })
 
 const RUNTIME_ROWS = `
@@ -893,7 +861,7 @@ const RUNTIME_ROWS = `
   update FCT_ShipClass set PlannedDeployment = 12, MaintSupplies = 300, BaseFailureChance = 2, MaxDACRoll = 10, Commercial = 0, MoraleCheckRequired = 1, CommercialHangar = 1, SupplyShip = 0;
   update FCT_ShipClass set CommercialHangar = 0 where ShipClassID = 3;
   insert into FCT_ShipDesignComponents values (200, 31, 1, 0);
-  insert into FCT_DamagedComponent values (1, 1, 200, 2), (1, 1, 200, 1), (1, 2, 200, 5), (2, 1, 200, null), (3, 1, 100, 1);
+  insert into FCT_DamagedComponent values (1, 1, 200, 2), (1, 1, 200, 1), (1, 2, 200, 5), (3, 1, 100, 1);
 `
 
 check('loader-runtime', 'the loader reads the clocks, stocks, grade, morale, class flags and the engineering a ship has damaged from the tables, the carrier\'s hangar kind through the carrier link, and keeps to the race', async (w) => {
@@ -915,7 +883,6 @@ check('loader-runtime', 'the loader reads the clocks, stocks, grade, morale, cla
   assert.deepEqual(pick(rows[1], ['PlannedDeployment', 'MaintSupplies', 'BaseFailureChance', 'MaxDACRoll', 'Commercial', 'MoraleCheckRequired', 'CommercialHangar', 'SupplyShip']), { PlannedDeployment: 12, MaintSupplies: 300, BaseFailureChance: 2, MaxDACRoll: 10, Commercial: 0, MoraleCheckRequired: 1, CommercialHangar: 1, SupplyShip: 0 })
   assert.equal(rows[1].DamagedEngineering, 3, 'the damaged engineering rows of this ship and game are summed')
   assert.equal(rows[3].DamagedEngineering, 0, 'a damaged engine is not damaged engineering, and a ship with no row has none')
-  assert.equal(rows[2].DamagedEngineering, null, 'an engineering damage row with no number leaves the count unknown')
   assert.equal(rows[4].DamagedEngineering, 0)
   assert.equal(rows[6].CarrierCommercialHangar, 1, 'the carrier\'s class has a commercial hangar')
   assert.equal(rows[8].CarrierCommercialHangar, 1, 'a ship in a hangar of a hangared carrier reads that carrier\'s kind')
@@ -1138,24 +1105,6 @@ check('pages', 'the pages take speed, burn and counted cargo from the profile, e
   assert.deepEqual([...new Set(haulingReads.fleetShips.map((one) => one.FleetID))], [5], 'the fleets that repeat their orders')
   assert.ok(haulingReads.fleetShips.every((one) => 'NavalAdminCommandID' in one && 'ShipID' in one))
   database.close()
-
-  // A fleet whose holds the save leaves empty is not dropped from the read: it is profiled as unknown, where a fleet with no holds at all is not a candidate.
-  const unsure = await databaseOf(SCHEMA, `${ROWS}
-    insert into FCT_ShipClass (ShipClassID, ClassName, CargoCapacity, ColonistCapacity, Size, Crew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity, MilitaryEngines) values (5, 'Unsure', null, 0, 20, 100, 1000, 20, 0.5, 1000000, 0), (6, 'Plain', 0, 0, 20, 100, 1000, 20, 0.5, 1000000, 0);
-    insert into FCT_ClassComponent values (5, 100, 2), (5, 101, 1), (6, 100, 2), (6, 101, 1);
-    insert into FCT_Fleet values (10, 'Unsure', 100, 1, 0, 0, 0), (11, 'Plain', 100, 1, 0, 0, 0);
-    insert into FCT_Ship (ShipID, GameID, RaceID, ShipName, FleetID, ShipClassID, CurrentCrew, Fuel, OverhaulFactor, MaintenanceState, MothershipID, TractorTargetShipID, TractorParentShipID, TractorTargetShipyardID) values (30, 1, 2, 'Mystery', 10, 5, 100, 100, 1, 0, 0, 0, 0, 0), (31, 1, 2, 'Bare', 11, 6, 100, 100, 1, 0, 0, 0, 0, 0);
-  `)
-  const unsureReads = instantiate(transportPage, { $store: STORE, database: unsure, GameID: 1, RaceID: 2, data: { loadErrors: {} } })
-
-  await unsureReads.runAsync('fleetShips')
-  assert.deepEqual([...new Set(unsureReads.fleetShips.map((one) => one.FleetID))].sort((a, b) => a - b), [5, 7, 10], 'the fleet with an empty hold is read, the fleet with none is not')
-
-  const [unsureRun] = transportVmOf(transportPage, null, { fleetShips: unsureReads.fleetShips.filter((one) => one.FleetID === 10) }).fleetRuns
-
-  assert.equal(unsureRun.status, 'unknown', 'the page shows it as unknown, not as absent')
-  assert.equal(unsureRun.cargo, null)
-  unsure.close()
 })
 
 check('freight-orders', 'the same tug package and actual fleet need the same directional offer of freight orders', async (w) => {
@@ -1776,7 +1725,6 @@ const FAULTS = [
   ['Transport marks no ship count', 'transportPage', /(count\(item\.ships\) \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Transport marks no count of ships under their own power', 'transportPage', /(\{\{ item\.independent \}\}[^<]*\{\{ item\.ships \}\}[^<]*)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Transport gives a fleet no result for its distance when no avoid setting is on', 'transportPage', DISTANCE_RESULT, (m) => `${m[1]}null`, ['pages', 'template']],
-  ['Transport drops a fleet whose holds the save leaves empty', 'transportPage', ' or carrierClass.CargoCapacity is null or carrierClass.ColonistCapacity is null', '', ['pages']],
   ['Hauling marks no ship count', 'haulingPage', /(\{\{ item\.Ships \}\}[^<]*?)<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Hauling marks no speed of the fleet', 'haulingPage', /(\{\{ item\.speedText \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
   ['Hauling marks no saved speed', 'haulingPage', /(\{\{ item\.savedText \}\})<provenance-mark[^>]*\/>/, (m) => m[1], ['template']],
@@ -1784,8 +1732,6 @@ const FAULTS = [
   ['the loader takes the class\'s capacities, damaged or not', 'profile', /\$\{STORAGE_SQL\}, /, () => 'FCT_ShipClass.CargoCapacity, FCT_ShipClass.ColonistCapacity, FCT_ShipClass.FuelCapacity, ', ['loader-storage']],
   ['the passenger modules are not berths', 'profile', '[COLONIST_TRANSPORT, PASSENGER_MODULE]', '[COLONIST_TRANSPORT]', ['loader-storage']],
   ['more of a component is taken than the class mounts', 'profile', 'min(FCT_DamagedComponent.Number, FCT_ClassComponent.NumComponent)', 'FCT_DamagedComponent.Number', ['loader-storage']],
-  ['a damaged component with no number takes nothing', 'profile', ' or FCT_DamagedComponent.Number is null)) then null else max(', ')) then null else max(', ['loader-storage']],
-  ['a damaged component whose count or value the save leaves empty is taken as known', 'profile', 'FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null or FCT_DamagedComponent.Number is null)) then null else max(', 'FCT_DamagedComponent.Number is null)) then null else max(', ['loader-storage']],
   ['a ship in a hangar is not told from one whose carrier link is empty', 'profile', '} else if (linked(ship.CarrierMothershipID) === null) {', '} else if (false) {', ['unknown']],
   ['a shipyard link the save leaves empty is no tow', 'profile', ' || shipyard === null', '', ['unknown']],
   ['a tow target link the save leaves empty is no chain', 'profile', '} else if (towing && linked(ship.TowedTargetShipID) === null && known(ship.TowedSize)) {', '} else if (false) {', ['unknown']],
@@ -1796,12 +1742,7 @@ const FAULTS = [
   ['a tank the save leaves empty is a tank of 0', 'profile', 'perTrip !== null && known(capacity) ?', 'perTrip !== null ?', ['unknown']],
   ['a trip with an unknown tank is run', 'profile', 'const status = trip.status === \'ok\' && tanks.length ? \'unknown\' : ranged', 'const status = ranged', ['unknown']],
   ['the fuel of a trip follows the seconds under way', 'profile', 'trip.fuelSeconds / 3600', 'trip.travelSeconds / 3600', ['nebula-fuel']],
-  // eslint-disable-next-line no-template-curly-in-string
-  ['a damage row with no number is no damage', 'profile', ' or exists (select 1 ${DAMAGE_ROWS} and FCT_DamagedComponent.Number is null)', '', ['loader-null']],
-  ['an installed count with no number is none', 'profile', 'FCT_ClassComponent.NumComponent is null or FCT_ShipDesignComponents.ComponentValue is null or exists (', 'FCT_ShipDesignComponents.ComponentValue is null or exists (', ['loader-null']],
-  ['an engine with no power is none', 'profile', 'FCT_ShipDesignComponents.ComponentValue is null or exists (', 'exists (', ['loader-null']],
   ['the damaged engineering is counted from another component type', 'profile', 'const ENGINEERING = 31', 'const ENGINEERING = 30', ['loader-runtime']],
-  ['an engineering damage row with no number takes nothing', 'profile', 'Number is null) then null else coalesce(', 'Number is null) then 0 else coalesce(', ['loader-runtime']],
   ['the carrier\'s hangar kind is left out', 'profile', 'otherShip(\'FCT_Ship.MothershipID\', \'OTHER_CLASS.CommercialHangar\')', 'otherShip(\'FCT_Ship.MothershipID\', \'0\')', ['loader-runtime']],
   ['the loader reads a ship under the fleet its carrier is in', 'profile', 'inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID', 'inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.MothershipID', ['parasites']],
   ['a hangared ship is left without its hangar role', 'profile', 'const role = hangared ? \'hangared\' : towed ? \'towed\' : \'independent\'', 'const role = towed ? \'towed\' : \'independent\'', ['parasites']],

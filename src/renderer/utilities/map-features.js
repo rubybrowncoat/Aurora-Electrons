@@ -6,7 +6,7 @@ import { loadSpecies } from './colonization-data'
 import { HELD_CONTACT } from './contacts'
 import { add, fromDouble, less, ZERO } from './decimal'
 import { BODY_CLASS, BODY_TYPE, costFactors, speciesLimits } from './habitability'
-import { isKnownNumber, separatedNumber, UNKNOWN_TEXT } from './math'
+import { separatedNumber } from './math'
 import { ofRule, registerRule, unavailable } from './provenance'
 
 const rows = (database, sql) => database.query(sql).then(([items]) => items)
@@ -28,7 +28,7 @@ registerRule({
   units: 'state',
   verification: 'confirmed',
   structure: ['FCT_SystemBody.AbandonedFactories, RuinRaceID', 'FCT_KnownRuinRace'],
-  note: 'The state of a ruin as the stored values give it: "found" while the race has not identified the builders, whatever installations are left, as the game shows no count before then; once identified, "used" when no abandoned installations are left and otherwise "identified". An identified ruin with no stored count of installations has no state. What each state means for play is read from the stored values, not checked in the game.',
+  note: 'The state of a ruin as the stored values give it: "found" while the race has not identified the builders, whatever installations are left, as the game shows no count before then; once identified, "used" when no abandoned installations are left and otherwise "identified". What each state means for play is read from the stored values, not checked in the game.',
 })
 
 registerRule({
@@ -37,7 +37,7 @@ registerRule({
   units: '%',
   verification: 'confirmed',
   structure: ['FCT_AncientConstruct.ResearchBonus, Active'],
-  note: 'The research bonus of an active ancient construct, the stored multiplier less one in percent. A construct with no stored bonus has none shown.',
+  note: 'The research bonus of an active ancient construct, the stored multiplier less one in percent.',
 })
 
 registerRule({
@@ -46,47 +46,33 @@ registerRule({
   units: 'flag',
   verification: 'confirmed',
   structure: ['FCT_RaceSysSurvey.DangerRating', 'FCT_ShipClass.ProtectionValue, MaxSpeed', 'FCT_Ship', 'FCT_Fleet.SystemID'],
-  note: 'Whether the protection of the race\'s ships in a system falls short of its danger rating, the protection added as the game\'s decimal and compared without rounding. This is the danger the map shows, not the auto-route avoidance test. A ship that cannot move adds nothing. A system with no ships of the race has a protection of 0; a ship class with no stored protection or speed leaves the protection unknown.',
+  note: 'Whether the protection of the race\'s ships in a system falls short of its danger rating, the protection added as the game\'s decimal and compared without rounding. This is the danger the map shows, not the auto-route avoidance test. A ship that cannot move adds nothing. A system with no ships of the race has a protection of 0.',
 })
 
-// A ruin's state as a result of 'map.ruinState' (value 'used', 'identified' or 'found'): 'found' while its builders are not known, whatever its hidden count of installations; once they are, unavailable when its installations left are not stored. A ruin with ground forces to study it is identified once its builders are known; construction brigades recover its installations until none are left.
-export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: 'map.ruinState', value: 'found', inputs: { present: ['whether its builders are known'] } }) : Number.isFinite(ruin.factories) ? ofRule({ rule: 'map.ruinState', value: ruin.factories <= 0 ? 'used' : 'identified', inputs: { present: ['the installations left', 'whether its builders are known'] } }) : unavailable({ rule: 'map.ruinState', missing: ['the installations left on the ruin'] }))
+// A ruin's state as a result of 'map.ruinState' (value 'used', 'identified' or 'found'): 'found' while its builders are not known, whatever its hidden count of installations. A ruin with ground forces to study it is identified once its builders are known; construction brigades recover its installations until none are left.
+export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: 'map.ruinState', value: 'found', inputs: { present: ['whether its builders are known'] } }) : ofRule({ rule: 'map.ruinState', value: ruin.factories <= 0 ? 'used' : 'identified', inputs: { present: ['the installations left', 'whether its builders are known'] } }))
 
-// An active construct's research bonus as a result of 'map.constructBonus', in percent; unavailable when no bonus is stored.
-export const constructBonus = (construct) => (Number.isFinite(construct.bonus) ? ofRule({ rule: 'map.constructBonus', value: Math.round((construct.bonus - 1) * 100), inputs: { present: ['the construct\'s research bonus'] } }) : unavailable({ rule: 'map.constructBonus', missing: ['the construct\'s research bonus'] }))
+// An active construct's research bonus as a result of 'map.constructBonus', in percent.
+export const constructBonus = (construct) => ofRule({ rule: 'map.constructBonus', value: Math.round((construct.bonus - 1) * 100), inputs: { present: ['the construct\'s research bonus'] } })
 
-// Whether the race's ships in a system fall short of its danger, a result of 'map.dangerFlag' (value true or false): `protection` is the decimal the ships there add up to, null when a ship class there has no stored protection or speed, and the zero decimal where the race has no ships there. The stored protection values are added as the game's own decimal (protectionOf), so ten ships at 0.1 protect exactly 1 and never a float just under it.
-export const dangerFlag = (danger, protection) => {
-  const missing = [!Number.isFinite(danger) && 'the system\'s danger rating', (protection === null || protection === undefined) && 'the protection of the ships there'].filter(Boolean)
+// Compare the system's danger rating with its ships' total protection.
+export const dangerFlag = (danger, protection) => ofRule({ rule: 'map.dangerFlag', value: less(protection, fromDouble(danger)), inputs: { present: ['the danger rating', 'the protection of the ships there'] } })
 
-  return missing.length ? unavailable({ rule: 'map.dangerFlag', missing }) : ofRule({ rule: 'map.dangerFlag', value: less(protection, fromDouble(danger)), inputs: { present: ['the danger rating', 'the protection of the ships there'] } })
-}
-
-// The protection the ships of one system add up to, as the game adds it: the stored protection of every ship that is above 0 and can move, added as the game's own decimal rather than a floating-point number, so ten ships at 0.1 protect exactly 1. `unknown` counts the ships whose class stores no protection value, or protection above 0 and no speed; when any ship is unknown the protection is null, because the system's protection cannot be told.
+// The protection the ships of one system add up to, as the game adds it: the stored protection of every ship that is above 0 and can move, added as the game's own decimal rather than a floating-point number, so ten ships at 0.1 protect exactly 1.
 const protectionOf = (ships) => {
   let total = ZERO
-  let unknown = 0
 
   ships.forEach((ship) => {
-    const protection = isKnownNumber(ship.ProtectionValue) ? Number(ship.ProtectionValue) : null
-    const speed = isKnownNumber(ship.MaxSpeed) ? Number(ship.MaxSpeed) : null
-
-    if (protection === null || (protection > 0 && speed === null)) {
-      unknown += 1
-    } else if (protection > 0 && speed > 0) {
-      total = add(total, fromDouble(protection))
+    if (ship.ProtectionValue > 0 && ship.MaxSpeed > 0) {
+      total = add(total, fromDouble(ship.ProtectionValue))
     }
   })
 
-  return { protection: unknown ? null : total, unknown }
+  return total
 }
 
-// A protection as the map writes it: the exact decimal the game adds, at every digit it holds, so a protection of 4.6 under a danger of 5 reads as the shortfall it is and never as the whole unit it would round to. The whole part carries the separator; a protection that is not stored reads as a dash.
+// A protection as the map writes it: the exact decimal the game adds, at every digit it holds, so a protection of 4.6 under a danger of 5 reads as the shortfall it is and never as the whole unit it would round to. The whole part carries the separator.
 export const protectionText = (protection, separator = '\'') => {
-  if (!protection) {
-    return UNKNOWN_TEXT
-  }
-
   const digits = String(protection.m < 0n ? -protection.m : protection.m)
   const whole = protection.s === 0 ? digits : digits.length > protection.s ? digits.slice(0, -protection.s) : '0'
   const fraction = protection.s === 0 ? '' : digits.slice(-protection.s).padStart(protection.s, '0')
@@ -110,9 +96,7 @@ inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID
 where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.Destroyed = 0`)
 
   return Object.values(groupBy(ships, 'SystemID')).map((systemShips) => {
-    const { protection, unknown } = protectionOf(systemShips)
-
-    return { SystemID: systemShips[0].SystemID, protection: unknown ? null : protection, military: systemShips.filter((ship) => ship.ShippingLineID === 0 && ship.Commercial === 0).length, ships: systemShips.filter((ship) => ship.ShippingLineID === 0).length }
+    return { SystemID: systemShips[0].SystemID, protection: protectionOf(systemShips), military: systemShips.filter((ship) => ship.ShippingLineID === 0 && ship.Commercial === 0).length, ships: systemShips.filter((ship) => ship.ShippingLineID === 0).length }
   })
 }
 
@@ -167,8 +151,8 @@ group by FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus`),
     return features[id]
   }
 
-  ruins.forEach((row) => of(row.SystemID).ruins.push({ body: systemBodyName(row), ruin: row.Ruin || 'Ruins', race: row.Known ? row.RuinRaceName : null, known: Boolean(row.Known), factories: row.Known && Number.isFinite(row.AbandonedFactories) ? row.AbandonedFactories : null }))
-  constructs.forEach((row) => of(row.SystemID).constructs.push({ body: systemBodyName(row), active: Boolean(row.Active), field: row.FieldName || 'an unknown field', bonus: Number.isFinite(row.ResearchBonus) ? row.ResearchBonus : null }))
+  ruins.forEach((row) => of(row.SystemID).ruins.push({ body: systemBodyName(row), ruin: row.Ruin || 'Ruins', race: row.Known ? row.RuinRaceName : null, known: Boolean(row.Known), factories: row.Known ? row.AbandonedFactories : null }))
+  constructs.forEach((row) => of(row.SystemID).constructs.push({ body: systemBodyName(row), active: Boolean(row.Active), field: row.FieldName || 'an unknown field', bonus: row.ResearchBonus }))
   rifts.forEach((row) => {
     of(row.SystemID).rifts = row.Rifts
   })
@@ -206,7 +190,7 @@ const optionWords = (options) => (options.normalGravityOnly || options.includeLo
 // The words for how the race's Galaxy Map options shape each band's count, for the legend: `options` is `loadHabitability`'s `options`.
 export const bandBasisNote = ({ bands }) => `Each band follows the Galaxy Map's options for it (${COLONY_COST_BANDS.map((limit, band) => `under ${limit}: ${optionWords(bands[band])}`).join('; ')}); normal gravity is at or above the species' minimum, gas giants and bodies too heavy for the species are not counted, and the cost is the cost now, not the worst over the orbit that the game's own option can use`
 
-// How many bodies of each known system fall in each band, as the game's Galaxy Map counts them for the species the race lives as (its capital's, else its largest): every body's cost now, but for the bodies it can't colonise at all (gas giants, fixed bodies and those too heavy for the species). Returns { species, systems, gaps, options }: the species' name, null for a race without one; per SystemID as a string { normal, all }, the count per band of the bodies at or above the species' minimum gravity and of all of them, only for systems with a body in a band; per SystemID as a string the number of bodies whose cost can't be told because the save lacks an input it needs (a body whose test the missing value leaves undecided, or a gas with no stored amount), only for systems with such a body (their counts and bands are lower bounds); and the race's Galaxy Map options { bands: [{ normalGravityOnly, includeLowGravity }] } per band, which choose between the two counts (`bandCounts`) and which `bandBasisNote` words.
+// How many bodies of each known system fall in each band, as the game's Galaxy Map counts them for the species the race lives as (its capital's, else its largest): every body's cost now, but for the bodies it can't colonise at all (gas giants, fixed bodies and those too heavy for the species). Returns { species, systems, gaps, options }: the species' name, null for a race without one; per SystemID as a string { normal, all }, the count per band of the bodies at or above the species' minimum gravity and of all of them, only for systems with a body in a band; per SystemID as a string the number of bodies whose cost can't be told because a gas lacks its catalogue properties, only for systems with such a body (their counts and bands are lower bounds); and the race's Galaxy Map options { bands: [{ normalGravityOnly, includeLowGravity }] } per band, which choose between the two counts (`bandCounts`) and which `bandBasisNote` words.
 export const loadHabitability = async (database, { GameID, RaceID }) => {
   const [species, [capital], [race]] = await Promise.all([
     loadSpecies(database, { GameID, RaceID }),
@@ -222,8 +206,8 @@ export const loadHabitability = async (database, { GameID, RaceID }) => {
 
   const limits = speciesLimits(chosen)
   const top = COLONY_COST_BANDS[COLONY_COST_BANDS.length - 1]
-  // The tidal multiplier of the filters (see costFactors): a moon never takes it and a body not tidally locked neither; a body whose lock or class the save lacks, and could be a locked planet, takes the widest reading (×5), so it is kept (and counted as a gap) unless even that excludes it.
-  const tidal = `(case when FCT_SystemBody.BodyClass = ${BODY_CLASS.MOON} then 1 when FCT_SystemBody.TidalLock is not null and not FCT_SystemBody.TidalLock then 1 else 5 end)`
+  // The tidal multiplier of the filters (see costFactors): a moon never takes it and a body not tidally locked neither.
+  const tidal = `(case when FCT_SystemBody.BodyClass = ${BODY_CLASS.MOON} then 1 when not FCT_SystemBody.TidalLock then 1 else 5 end)`
   // Besides the bodies the game can't colonise, this leaves out those whose temperature or pressure alone put them past the last band: each factor is a floor under the cost (see costFactors). On a 2,300-system galaxy that keeps a third of the bodies, and they come one row per system, packed in a string: 0.8 seconds, where a row per body took 4.
   // The filters keep a body below the species' minimum gravity: the Galaxy Map counts it when a band's low-gravity option is on, and the counts split on it afterwards.
   const filters = `FCT_SystemBody.BodyTypeID not in (${BODY_TYPE.GAS_GIANT}, ${BODY_TYPE.SUPERJOVIAN}) and FCT_SystemBody.FixedBody = 0 and FCT_SystemBody.Gravity <= ${limits.MaximumGravity}
@@ -231,10 +215,9 @@ and (FCT_SystemBody.AtmosPress <= ${limits.MaximumPressure} or FCT_SystemBody.At
 and FCT_SystemBody.SurfaceTemp > ${limits.MinimumTemperature} - ${top * limits.TemperatureDeviation} * ${tidal}
 and FCT_SystemBody.SurfaceTemp < ${limits.MaximumTemperature} + ${top * limits.TemperatureDeviation} * ${tidal}`
   const where = `FCT_SystemBody.GameID = ${GameID} and ${filters}`
-  // The fields a body is packed with: a null among them drops the body from the packed string. A moon's tidal lock cannot change its cost, so a moon with none stored is packed as not locked.
-  const fields = `FCT_SystemBody.SystemBodyID || ',' || FCT_SystemBody.BodyClass || ',' || (case when FCT_SystemBody.BodyClass = ${BODY_CLASS.MOON} then coalesce(FCT_SystemBody.TidalLock, 0) else FCT_SystemBody.TidalLock end) || ',' || FCT_SystemBody.AtmosPress || ',' || FCT_SystemBody.HydroExt || ',' || FCT_SystemBody.HydroID || ',' || FCT_SystemBody.Gravity || ',' || FCT_SystemBody.SurfaceTemp`
+  const fields = 'FCT_SystemBody.SystemBodyID || \',\' || FCT_SystemBody.BodyClass || \',\' || FCT_SystemBody.TidalLock || \',\' || FCT_SystemBody.AtmosPress || \',\' || FCT_SystemBody.HydroExt || \',\' || FCT_SystemBody.HydroID || \',\' || FCT_SystemBody.Gravity || \',\' || FCT_SystemBody.SurfaceTemp'
   const known = `inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}`
-  const [packed, gases, undecided, gasGaps] = await Promise.all([
+  const [packed, gases, gasGaps] = await Promise.all([
     rows(database, `select FCT_SystemBody.SystemID, group_concat(${fields}, ';') as Bodies
 from FCT_SystemBody
 ${known}
@@ -246,34 +229,24 @@ inner join DIM_Gases on DIM_Gases.GasID = FCT_AtmosphericGas.AtmosGasID
 inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_AtmosphericGas.SystemBodyID
 ${known}
 where ${where}`),
-    // Bodies the filters above neither keep nor drop: a missing value leaves a test undecided, or the packing loses a field.
-    rows(database, `select FCT_SystemBody.SystemID, count(*) as Bodies
-from FCT_SystemBody
-${known}
-where FCT_SystemBody.GameID = ${GameID} and (((${filters}) is null) or ((${filters}) and ((${fields}) is null)))
-group by FCT_SystemBody.SystemID`),
-    // The bodies that pass the filters, whole in every packed field, with a gas whose amounts or danger the save lacks: their cost is not told, so they stay out of the band counts.
+    // Bodies with a gas missing from the catalogue stay out of the band counts.
     rows(database, `select distinct FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID
 from FCT_AtmosphericGas
 left join DIM_Gases on DIM_Gases.GasID = FCT_AtmosphericGas.AtmosGasID
 inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_AtmosphericGas.SystemBodyID
 ${known}
-where ${where} and (${fields}) is not null and (FCT_AtmosphericGas.GasAtm is null or FCT_AtmosphericGas.AtmosGasPercentage is null or FCT_AtmosphericGas.FrozenOut is null or DIM_Gases.GasID is null or DIM_Gases.DangerousOxygen is null or DIM_Gases.DangerousPPMOxygen is null or DIM_Gases.DangerousMethane is null or DIM_Gases.DangerousPPMMethane is null or DIM_Gases.DangerousSulphur is null or DIM_Gases.DangerousPPMSulphur is null or DIM_Gases.DangerousAmmonia is null or DIM_Gases.DangerousPPMAmmonia is null)`),
+where ${where} and DIM_Gases.GasID is null`),
   ])
   const gaps = {}
   const gasGapped = new Set(gasGaps.map(({ SystemBodyID }) => SystemBodyID))
 
-  undecided.forEach(({ SystemID, Bodies }) => {
-    gaps[SystemID] = (gaps[SystemID] || 0) + Bodies
-  })
   gasGaps.forEach(({ SystemID }) => {
     gaps[SystemID] = (gaps[SystemID] || 0) + 1
   })
   const atmospheres = groupBy(gases, 'SystemBodyID')
   const systems = {}
 
-  // A system whose every body lost a packed field comes back with nothing packed: its bodies are in `gaps`.
-  packed.filter(({ Bodies }) => Bodies).forEach(({ SystemID, Bodies }) => {
+  packed.forEach(({ SystemID, Bodies }) => {
     const all = COLONY_COST_BANDS.map(() => 0)
     const normal = COLONY_COST_BANDS.map(() => 0)
 
@@ -354,7 +327,7 @@ const costGap = (habitability, reason) => (habitability && habitability.species 
 
 const COSTS_READ = ['the species\' colony costs']
 
-const BODY_GAP = 'a stored value a body\'s colony cost needs (temperature, pressure, gravity, water, tidal lock or a gas\'s amounts)'
+const BODY_GAP = 'the properties of an atmospheric gas'
 
 // A system's bodies by colony cost as a result of 'map.bodiesByCost': the value is the text, '' where no body falls in a band, and the result is unavailable while the costs are not read or for a system with a body whose cost can't be told. Each band counts the bodies not already in a lower one, by the Galaxy Map's options for the band: a band that counts the bodies at normal gravity only says so, and one that counts every body gives the count at normal gravity after it when that is fewer.
 export const bodiesByCost = (habitability, systemId, { reason = null } = {}) => {

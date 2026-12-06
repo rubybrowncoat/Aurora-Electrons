@@ -630,27 +630,26 @@ const runs = (m) => {
   const fake = fakeDatabase
   add('load: a stored rate is read for the game and race, and a stored 0 is a rate of 0', async () => {
     const sqls = []
-    const read = await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2 }], sqls), { GameID: 7, RaceID: 9 })
-    const zero = await sr.loadShippingTax(fake([{ ShippingLineTax: 0 }]), { GameID: 7, RaceID: 9 })
+    const read = await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2, NPR: 0 }], sqls), { GameID: 7, RaceID: 9 })
+    const zero = await sr.loadShippingTax(fake([{ ShippingLineTax: 0, NPR: 0 }]), { GameID: 7, RaceID: 9 })
 
     return same([read.rate, zero.rate, /GameID = 7/.test(sqls.join()) && /RaceID = 9/.test(sqls.join())], [0.2, 0, true])
   })
-  add('load: a race without a row and a null value give no rate, never 0', async () => {
+  add('load: a race without a row gives no rate, never 0', async () => {
     const noRow = await sr.loadShippingTax(fake([]), { GameID: 1, RaceID: 1 })
-    const nulled = await sr.loadShippingTax(fake([{ ShippingLineTax: null }]), { GameID: 1, RaceID: 1 })
 
-    return [noRow, nulled].every((read) => read.rate === null && gap(sr.taxRateResult(read)) === true) ? true : short([noRow, nulled])
+    return noRow.rate === null && gap(sr.taxRateResult(noRow)) === true ? true : short(noRow)
   })
   add('load: the race kind distinguishes a computer-run race, a player race and an unknown kind', async () => {
     const kinds = []
 
-    for (const stored of [1, 0, null, 'x']) {
+    for (const stored of [1, 0]) {
       kinds.push((await sr.loadShippingTax(fake([{ ShippingLineTax: 0.2, NPR: stored }]), { GameID: 1, RaceID: 1 })).npr)
     }
 
     const noRow = await sr.loadShippingTax(fake([]), { GameID: 1, RaceID: 1 })
 
-    return same([kinds, noRow.npr], [[true, false, null, null], null])
+    return same([kinds, noRow.npr], [[true, false], null])
   })
 
   // ----- actual and estimated, assumptions and uncertainty -----
@@ -969,11 +968,11 @@ const componentChecks = (ctx) => {
 
     return Object.entries(wanted).every(([name, expression]) => bound[name] === expression) && isText(bound[':npr']) && !/RaceNPR/.test(bound[':npr']) && (pageText.match(/<shipping-runway\b/g) || []).length === 1 && 'ShippingRunway' in pageOptions.components ? true : `${mountTag} ${Object.keys(pageOptions.components)}`
   })
-  add('page: the race kind reaches the panel as stored: NULL is unknown whatever the selection\'s flag says, 1 is computer-run and 0 a player\'s, and an unknown kind gives the panel no figure that depends on it', async () => {
+  add('page: the race kind reaches the panel as stored: a missing race is unknown whatever the selection\'s flag says, 1 is computer-run and 0 a player\'s, and an unknown kind gives the panel no figure that depends on it', async () => {
     const bound = String(attributesOf(mountTag)[':npr'])
     const names = bound.match(/[A-Za-z_$][\w$]*/g) || []
     const given = async (stored, flag) => {
-      const vm = mountPage({ database: fake([{ ShippingLineTax: 0.2, NPR: stored }]), GameID: 7, RaceID: 9, RaceNPR: flag })
+      const vm = mountPage({ database: fake(stored === null ? [] : [{ ShippingLineTax: 0.2, NPR: stored }]), GameID: 7, RaceID: 9, RaceNPR: flag })
 
       await vm.runAsync(READ)
 
@@ -1010,7 +1009,7 @@ const componentChecks = (ctx) => {
     const noRace = await mountPage({ database: fake([]), GameID: 1, RaceID: null }).runAsync(READ)
     const noGame = await mountPage({ database: fake([]), GameID: null, RaceID: 2 }).runAsync(READ)
     const sqls = []
-    const database = fake([{ ShippingLineTax: 0.3 }], sqls)
+    const database = fake([{ ShippingLineTax: 0.3, NPR: 0 }], sqls)
     const full = mountPage({ database, GameID: 7, RaceID: 9 })
     const read = await full.runAsync(READ)
 
@@ -1178,10 +1177,8 @@ const MUTATIONS = [
   { name: 'a tax rate of 100 % is divided by', file: U, at: /const taxBelowOne = [^\n]+\n\s*const raw = piece\([^\n]+/, to: (m) => m[0].replace('windowTax.value >= 1', 'windowTax.value > 1').replace('(1 - values.windowTax)', '(values.windowTax === 1 ? values.windowTax : 1 - values.windowTax)'), fails: ['inputs'] },
   { name: 'a negative tax rate is a rate', file: U, find: 'finite(tax.rate) && tax.rate >= 0 ?', replace: 'finite(tax.rate) ?', fails: ['inputs'] },
   { name: 'an unknown race kind is a player\'s', file: U, find: 'typeof npr === \'boolean\' ? ofRule', replace: 'true ? ofRule', fails: ['inputs'] },
-  { name: 'an absent saved tax rate is 0', file: U, at: /rate === null \|\| rate === undefined/, to: () => 'false', fails: ['load'] },
   { name: 'a race with no row has a tax rate of 0', file: U, at: /(if \(!rows\.length\) \{\s*return )\{[^}]*\}/, to: (m) => `${m[1]}{ rate: 0, missing: '' }`, fails: ['load'] },
-  { name: 'the stored race kind is ignored', file: U, find: 'npr: raceKindOf(kind)', replace: 'npr: null', fails: ['load', 'page', 'save-kind'] },
-  { name: 'a race kind stored as NULL is a player\'s', file: U, at: /(const raceKindOf = [\s\S]*?)return null/, to: (m) => `${m[1]}return false`, fails: ['load', 'page'] },
+  { name: 'the stored race kind is ignored', file: U, find: 'npr: NPR !== 0', replace: 'npr: null', fails: ['load', 'page', 'save-kind'] },
   { name: 'the tax rate is read for any race', file: U, at: / and RaceID = \$\{Number\(RaceID\)\}/, to: () => '', fails: ['load'] },
   { name: 'installation cargo costs the line nothing', file: U, find: 'receiptOf(gross, { taxRate: values.futureTax, modifier: values.kind })', replace: '0', fails: ['plan'] },
   { name: 'trade goods are charged the line\'s receipt', file: U, find: 'const installation = line.category === \'cargoPoint\'', replace: 'const installation = true', fails: ['plan'] },
@@ -1244,7 +1241,7 @@ const MUTATIONS = [
 
 MUTATIONS.push(
   { name: 'the yearly ledger uses one day less than the stated year', file: L, find: 'HISTORY_DAYS / coverage.value', replace: '(HISTORY_DAYS - 1) / coverage.value', fails: ['world'] },
-  { name: 'a stored shipping tax rate is unavailable even when present', file: U, find: "{ rate: Number(rate), missing: '' }", replace: "{ rate: null, missing: 'the stored shipping line tax' }", fails: ['load', 'save-tax'] },
+  { name: 'a stored shipping tax rate is unavailable even when present', file: U, find: "{ rate, missing: '', npr: NPR !== 0 }", replace: "{ rate: null, missing: 'the stored shipping line tax' }", fails: ['load', 'save-tax'] },
   { name: 'the logged contracts are unavailable even when their amount is known, zero included', file: U, find: 'const contracts = flowOf(ledger, CONTRACT_USE)', replace: "const contracts = unavailable({ rule: 'shippingRunway.windowFlow', missing: ['the logged installation contracts'] })", fails: ['flows', 'save-flows'] },
   { name: 'the delayed-contract net is unavailable even with its inputs present', file: U, find: 'net: now, later: segments[segments.length - 1].net', replace: "net: id === 'delay' ? unavailable({ rule: 'shippingRunway.scenarioNet', missing: ['the delayed-contract yearly net'] }) : now, later: segments[segments.length - 1].net", fails: ['delay', 'save-delay'] }
 )

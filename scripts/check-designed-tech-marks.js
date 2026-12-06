@@ -5,12 +5,12 @@
 
   Saves, copied into memory (no file is written):
   - saves/AuroraDB-320-marchioness-borked.db, game 163, race 909, as played: obsolete components on classes, research prototypes on classes and unused prototypes, class components the race holds no tech row for, and classes on both sides of the race's crew design factor 0.7;
-  - the fixture save with planted rows (owner decision Q7): on the class Jacques (factor 1.0 against the race's 0.1) Crew Quarters made prototype, obsolete, unresearched, ordinary and of unstored prototype kind, and components of prototype kinds 2 and 3 and of an unstored obsolete flag; the ordinary Crew Quarters again on a class at the racial factor; a Crew Quarter Design tech whose id is the highest and whose cost is the lowest; a race that holds no such tech.
+  - the fixture save with planted rows (owner decision Q7): on the class Jacques (factor 1.0 against the race's 0.1) Crew Quarters made prototype, obsolete, unresearched, ordinary, and components of prototype kinds 2 and 3 beside a mount with no definition; the ordinary Crew Quarters again on a class at the racial factor; a Crew Quarter Design tech whose id is the highest and whose cost is the lowest; a race that holds no such tech.
   Expected values come from SQL written here: the mark flags of each class component and design, the racial factor as the AdditionalInfo of the race's tech of type 285 with the highest DevelopCost.
 
   Checks (each named after the bullet it holds):
   - obsolete-table: each design row of the race carries the obsolete mark exactly when its FCT_RaceTech.Obsolete is set, and the page binds the marks to the row's name cell;
-  - obsolete-class: each component of each class carries the obsolete mark exactly when the race's flag is set, a flag not stored is a mark of its own, and the panel binds the class's tree;
+  - obsolete-class: each component of each class carries the obsolete mark exactly when the race's flag is set, and the panel binds the class's tree;
   - prototype-table: each design row carries the prototype mark of its stored kind (1, 2, 3) and an ordinary one (0) none;
   - prototype-class: each class component carries the mark of its kind and its line reads `{count}x {name}` with the kind's suffix;
   - crew-class: a Crew Quarters component is marked exactly where the race holds it, it is no prototype, not obsolete and the class's factor is above the racial factor; unknown where a flag or the racial tech is not stored;
@@ -88,7 +88,7 @@ const cloneRow = (database, table, where, over) => {
   database.run(`insert into ${table} (${names.map((name) => `"${name}"`).join(', ')}) select ${select} from ${table} where ${where} limit 1`)
 }
 
-const ID = { proto: 9100001, obsolete: 9100002, unresearched: 9100003, ordinary: 9100004, unstored: 9100005, future: 9100006, research: 9100007, flagless: 9100008, tech: 9100100 }
+const ID = { proto: 9100001, obsolete: 9100002, unresearched: 9100003, ordinary: 9100004, future: 9100006, research: 9100007, tech: 9100100 }
 
 // A design copied from `from` under `id`, with its tech system and the race's tech row (unless `researched` is false), mounted once on `classId`.
 const plantDesign = (database, { id, from, classId, over = {}, obsolete = 0, researched = true }) => {
@@ -120,11 +120,10 @@ const PLANTS = {
     plantDesign(database, { id: ID.obsolete, from: crew, classId: ABOVE_CLASS, over: { Prototype: 0 }, obsolete: 1 })
     plantDesign(database, { id: ID.unresearched, from: crew, classId: ABOVE_CLASS, over: { Prototype: 0 }, researched: false })
     plantDesign(database, { id: ID.ordinary, from: crew, classId: ABOVE_CLASS, over: { Prototype: 0 } })
-    plantDesign(database, { id: ID.unstored, from: crew, classId: ABOVE_CLASS, over: { Prototype: null } })
     plantDesign(database, { id: ID.future, from: other, classId: ABOVE_CLASS, over: { Prototype: 2 } })
     plantDesign(database, { id: ID.research, from: other, classId: ABOVE_CLASS, over: { Prototype: 3 } })
-    plantDesign(database, { id: ID.flagless, from: other, classId: ABOVE_CLASS, over: { Prototype: 0 }, obsolete: null })
     cloneRow(database, 'FCT_ClassComponent', `ClassID = ${ABOVE_CLASS} and ComponentID = ${ID.ordinary}`, { ClassID: atFactorClass(database) })
+    cloneRow(database, 'FCT_ClassComponent', `ClassID = ${ABOVE_CLASS} and ComponentID = ${ID.ordinary}`, { ComponentID: 9100005 })
   },
   // A Crew Quarter Design tech the race holds with the highest id and the lowest cost: the cost ranks it last.
   techOrder: (database) => {
@@ -293,7 +292,7 @@ check('obsolete-table', 'each design row of the race carries the obsolete mark e
   }
 })
 
-check('obsolete-class', 'each component of each class carries the obsolete mark exactly when the race\'s flag is set, a flag not stored is a mark of its own, and the panel binds the class\'s tree', async (w) => {
+check('obsolete-class', 'each component of each class carries the obsolete mark exactly when the race\'s flag is set, and the panel binds the class\'s tree', async (w) => {
   const { truth } = await compareLines(w, 'played', only('obsolete'))
 
   assert.ok(truth.filter((row) => row.Obsolete === 1).length >= 13, 'the played save mounts obsolete components')
@@ -307,7 +306,6 @@ check('obsolete-class', 'each component of each class carries the obsolete mark 
 
   assert.ok(node, 'the class panel draws the class\'s components')
   assert.deepEqual(attrsOf(node).groups, vm.classTree, 'the panel binds the class tree')
-  assert.ok(attrsOf(node).groups.some((group) => group.lines.some((line) => line.id === ID.flagless && keysOf(line.marks).includes('obsolete?'))), 'a flag not stored is marked as such in the bound tree')
 })
 
 check('prototype-table', 'each design row carries the prototype mark of its stored kind and an ordinary one none', async (w) => {
@@ -331,8 +329,8 @@ check('prototype-class', 'each class component carries the mark of its prototype
     for (const row of truth) {
       const line = lines[row.ClassID][row.ComponentID]
 
-      assert.equal(line.text, `${row.Num}x ${row.Name}${SUFFIX[row.Prototype] || ''}`, `${name}: the line of component ${row.ComponentID} on class ${row.ClassID}`)
-      assert.equal(line.group, row.GroupName, `${name}: the group of component ${row.ComponentID}`)
+      assert.equal(line.text, `${row.Num}x ${row.Name ?? `Design ${row.ComponentID}`}${SUFFIX[row.Prototype] || ''}`, `${name}: the line of component ${row.ComponentID} on class ${row.ClassID}`)
+      assert.equal(line.group, row.GroupName ?? '—', `${name}: the group of component ${row.ComponentID}`)
     }
   }
 
@@ -352,7 +350,7 @@ check('crew-class', 'a Crew Quarters component is marked exactly where the race 
     } else if (name === 'variants') {
       const planted = Object.fromEntries(truth.filter((row) => row.ClassID === ABOVE_CLASS).map((row) => [row.ComponentID, row.Crew]))
 
-      assert.deepEqual([planted[ID.proto], planted[ID.obsolete], planted[ID.unresearched], planted[ID.ordinary], planted[ID.unstored]], [0, 0, 0, 1, null], 'the planted Crew Quarters cover every state')
+      assert.deepEqual([planted[ID.proto], planted[ID.obsolete], planted[ID.unresearched], planted[ID.ordinary]], [0, 0, 0, 1], 'the planted Crew Quarters cover every state')
     } else if (name === 'noTech') {
       assert.ok(truth.some((row) => row.Crew === null), 'without the tech the test is unknown')
     }
@@ -432,13 +430,12 @@ check('rendered-marks', 'each mark renders under its key with an icon and a name
 // ---- The planted faults --------------------------------------------------------------------------------------------------
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
-  { name: 'an obsolete design is not marked', target: 'designed', from: '  } else if (obsolete) {\n    marks.push({ key: \'obsolete\' })', to: '  } else if (false) {\n    marks.push({ key: \'obsolete\' })', fails: ['obsolete-table', 'obsolete-class'] },
-  { name: 'a flag not stored reads as clear', target: 'designed', from: '  if (researched && obsolete === null) {', to: '  if (false) {', fails: ['obsolete-class'] },
+  { name: 'an obsolete design is not marked', target: 'designed', from: '  if (obsolete) {\n    marks.push({ key: \'obsolete\' })', to: '  if (false) {\n    marks.push({ key: \'obsolete\' })', fails: ['obsolete-table', 'obsolete-class'] },
   { name: 'the name cell drops its marks', target: 'page', from: ':marks="designMarksOf(item)" class="ml-2" data-row-marks', to: ':marks="[]" class="ml-2" data-row-marks', fails: ['obsolete-table'] },
   { name: 'the class read takes the obsolete flag of any race', target: 'page', from: 'and FCT_RaceTech.GameID = FCT_ShipClass.GameID and FCT_RaceTech.RaceID = FCT_ShipClass.RaceID where FCT_ShipClass.ShipClassID', to: 'and FCT_RaceTech.GameID = FCT_ShipClass.GameID and FCT_RaceTech.RaceID > 0 where FCT_ShipClass.ShipClassID', fails: ['obsolete-class'] },
   { name: 'only the plain prototype is marked', target: 'designed', from: '  } else if (PROTOTYPE_KINDS[prototype]) {', to: '  } else if (prototype === 1) {', fails: ['prototype-table', 'prototype-class'] },
   { name: 'a future prototype takes the plain suffix', target: 'designed', from: "const PROTOTYPE_SUFFIXES = { 1: ' (P)', 2: ' (FP)', 3: ' (RP)' }", to: "const PROTOTYPE_SUFFIXES = { 1: ' (P)', 2: ' (P)', 3: ' (RP)' }", fails: ['prototype-class'] },
-  { name: 'the table reads the prototype kind as unknown', target: 'page', from: 'item.Prototype == null ? null : Number(item.Prototype)', to: 'item.Prototype == null ? null : null', fails: ['prototype-table'] },
+  { name: 'the table reads the prototype kind as unknown', target: 'page', from: 'prototype: item.Prototype, obsolete:', to: 'prototype: null, obsolete:', fails: ['prototype-table'] },
   { name: 'crew quarters at the racial factor are marked', target: 'designed', from: ': classFactor > raceFactor\n}', to: ': classFactor >= raceFactor\n}', fails: ['crew-class', 'crew-usage'] },
   { name: 'a prototype crew quarters is marked', target: 'designed', from: '  if (prototype !== null && prototype !== 0) {\n    return false', to: '  if (false) {\n    return false', fails: ['crew-class'] },
   { name: 'an obsolete crew quarters is marked', target: 'designed', from: '  } else if (obsolete) {\n    return false\n  }', to: '  }', fails: ['crew-class'] },

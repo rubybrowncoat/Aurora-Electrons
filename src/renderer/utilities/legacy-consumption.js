@@ -137,8 +137,6 @@ const maintenanceProduction = (colony, modifiers) => {
 
   if (facilities === 0) {
     result = zero(MAINTENANCE, 'the colony has no maintenance facilities', 'MSP/yr')
-  } else if (!isNumber(colony.MaintProdStatus)) {
-    result = unavailable({ rule: MAINTENANCE, missing: ['whether maintenance production is on'], units: 'MSP/yr' })
   } else if (!colony.MaintProdStatus) {
     result = zero(MAINTENANCE, 'maintenance production is off', 'MSP/yr')
   } else {
@@ -218,17 +216,13 @@ const taskByMineral = (task, modifiers) => {
   const lacking = (missing) => byName(names, () => unavailable({ rule: SHIPBUILDING, missing }))
   const idle = (reason) => byName(names, () => zero(SHIPBUILDING, reason))
 
-  if (!isNumber(task.TaskTypeID)) {
-    return lacking(['the task type'])
-  } else if (task.TaskTypeID === TASK_TYPE_SCRAP) {
+  if (task.TaskTypeID === TASK_TYPE_SCRAP) {
     return idle('a scrap task builds nothing')
-  } else if (!isNumber(task.Paused)) {
-    return lacking(['whether the task is paused'])
   } else if (task.Paused) {
     return idle('the task is paused')
   }
 
-  const missing = [...(isNumber(task.TotalBP) && task.TotalBP > 0 ? [] : ['the task\'s build points']), ...(isNumber(task.CompletedBP) ? [] : ['the build points of the task done']), ...(isNumber(task.ClassSize) && isNumber(task.ClassCommercial) ? [] : ['the size and type of the class the task builds'])]
+  const missing = [...(task.TotalBP > 0 ? [] : ['the task\'s build points']), ...(isNumber(task.ClassSize) && isNumber(task.ClassCommercial) ? [] : ['the size and type of the class the task builds'])]
 
   if (missing.length) {
     return lacking(missing)
@@ -237,25 +231,16 @@ const taskByMineral = (task, modifiers) => {
   const rate = shipRate(modifiers[task.PopulationID], { Size: task.ClassSize, CommercialModifier: task.ClassCommercial ? 0.25 : 1 })
   const points = combine({ rule: SHIPBUILDING, parts: { 'the task\'s build rate': rate }, compute: (values) => Math.min(values['the task\'s build rate'], Math.max(0, task.TotalBP - task.CompletedBP)), units: 'BP/yr' })
 
-  return byName(names, (name) => (isNumber(task[name]) ? combine({ rule: SHIPBUILDING, parts: { 'the build points of the year': points }, compute: (values) => (values['the build points of the year'] * task[name]) / task.TotalBP }) : unavailable({ rule: SHIPBUILDING, missing: [`the ${name} the task needs`] })))
+  return byName(names, (name) => combine({ rule: SHIPBUILDING, parts: { 'the build points of the year': points }, compute: (values) => (values['the build points of the year'] * task[name]) / task.TotalBP }))
 }
 
 // What one shipyard activity takes a year, by mineral name (Duranium and Neutronium only): half its build points of each. A retool builds with every slipway; a continual upgrade has no end and is held at today's capacity, though it grows.
 const activityByMineral = (yard, modifiers) => {
-  const lacking = (missing) => byName(ACTIVITY_MINERALS, () => unavailable({ rule: SHIPBUILDING, missing }))
   const continual = yard.TaskType === ACTIVITY_CONTINUAL
   const retool = yard.TaskType === ACTIVITY_RETOOL
 
-  if (!isNumber(yard.PauseActivity)) {
-    return lacking(['whether the yard activity is paused'])
-  } else if (yard.PauseActivity) {
+  if (yard.PauseActivity) {
     return byName(ACTIVITY_MINERALS, () => zero(SHIPBUILDING, 'the yard activity is paused'))
-  }
-
-  const missing = [...(retool && !isNumber(yard.Slipways) ? ['the yard\'s slipways'] : []), ...(!continual && !(isNumber(yard.RequiredBP) && isNumber(yard.CompletedBP)) ? ['the build points the activity needs and has done'] : [])]
-
-  if (missing.length) {
-    return lacking(missing)
   }
 
   const rate = shipyardUpgradeRate(modifiers[yard.PopulationID], yard)

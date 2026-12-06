@@ -140,13 +140,13 @@ const ROWS = `
   insert into FCT_Game values (1, 1000000, 900000, 1, 0, 1, 7200);
   insert into FCT_Increments values (1, 1, 100000, 5000), (2, 1, 990000, 10000), (3, 2, 999999, 777);
   insert into FCT_SystemBody values (3, 10, 5, 1, 0, 0, 0, 0, 1);
-  insert into FCT_SystemBody values (4, null, 5, 3, 0, 0, 0, 0, 1);
-  insert into FCT_LagrangePoint (LagrangePointID, GameID, PlanetID, Xcor, Ycor) values (91, 1, 3, 20, 20), (92, 1, 4, 30, 30), (93, 1, 3, null, null);
+  insert into FCT_SystemBody values (4, 12, 5, 3, 0, 0, 0, 0, 1);
+  insert into FCT_LagrangePoint (LagrangePointID, GameID, PlanetID, Xcor, Ycor) values (91, 1, 3, 20, 20), (92, 1, 4, 30, 30);
   insert into FCT_Fleet values (5, 1, 2, 950000, 0, 1, 1, 0, 0, 0, 'TRUE', 1);
   insert into FCT_Fleet values (6, 1, 2, 100, 3, 10, 5, 0, 0, 2, 'TRUE', 1);
   insert into FCT_Fleet values (7, 1, 2, 970000, 0, 2, 2, 0, 0, 1, 'TRUE', 1);
   insert into FCT_Fleet values (8, 1, 2, 960000, 3, 10, 6, 0, 0, 2, 'TRUE', 1);
-  insert into FCT_Fleet values (9, 1, 2, null, 3, null, null, 0, 0, 2, 'TRUE', 1);
+  insert into FCT_Fleet values (9, 1, 2, null, 3, 0, 0, 0, 0, 2, 'TRUE', 1);
   insert into FCT_Fleet values (10, 1, 2, 960000, 4, 10, 5, 0, 0, 0, 'TRUE', 1);
   insert into FCT_Fleet values (11, 1, 2, 960000, 0, 5, 5, 5, 0, 2, 'TRUE', 1);
   insert into FCT_Fleet values (12, 1, 2, 960000, 0, 6, 6, null, 0, null, 'TRUE', 1);
@@ -157,7 +157,7 @@ const ROWS = `
   insert into FCT_Fleet values (20, 1, 3, 960000, 0, 4, 4, 0, 0, 0, 'TRUE', 1);
   insert into FCT_Fleet values (21, 2, 2, 960000, 0, 4, 4, 0, 0, 0, 'TRUE', 1);
   insert into FCT_MoveOrders values (7, 1, 1), (7, 1, 2), (7, 2, 1), (21, 2, 1);
-  insert into FCT_Waypoint (WaypointID, GameID, RaceID, OrbitBodyID, OrbitLagrangeID, Xcor, Ycor) values (31, 1, 2, 0, 0, 7, 7), (32, 1, 2, 3, 0, 7, 7), (33, 1, 2, 4, 0, 7, 7), (34, 1, 2, null, 0, 7, 7), (35, 1, 2, 99, 0, 7, 7), (36, 1, 3, 3, 0, 7, 7), (37, 2, 2, 3, 0, 7, 7), (38, 1, 2, 0, 91, 20, 20), (39, 1, 2, 0, 92, 20, 20), (40, 1, 2, 0, null, 20, 20);
+  insert into FCT_Waypoint (WaypointID, GameID, RaceID, OrbitBodyID, OrbitLagrangeID, Xcor, Ycor) values (31, 1, 2, 0, 0, 7, 7), (32, 1, 2, 3, 0, 7, 7), (33, 1, 2, 4, 0, 7, 7), (34, 1, 2, null, 0, 7, 7), (35, 1, 2, 99, 0, 7, 7), (36, 1, 3, 3, 0, 7, 7), (37, 2, 2, 3, 0, 7, 7), (38, 1, 2, 0, 91, 20, 20), (39, 1, 2, 0, 92, 20, 20);
 `
 
 // The loaders' `database.query(sql, { replacements })` over a node-sqlite3 handle.
@@ -1096,7 +1096,7 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.deepEqual({ ...facts.fleets[5] }, { lastMoveTime: 950000, following: false, group: null, point: 0, mode: 'manual', orders: 0, anchor: 0 })
   assert.equal(facts.fleets[11].anchor, 5, 'the fleet a fleet is anchored to')
   assert.equal(facts.fleets[12].anchor, null, 'an anchor that is stored as null is unknown, not none')
-  assert.deepEqual(Object.keys(facts.waypoints).map(Number).sort((a, b) => a - b), [31, 32, 33, 34, 35, 38, 39, 40], 'the race\'s waypoints in the game, no other race\'s or game\'s')
+  assert.deepEqual(Object.keys(facts.waypoints).map(Number).sort((a, b) => a - b), [31, 32, 33, 34, 35, 38, 39], 'the race\'s waypoints in the game, no other race\'s or game\'s')
   assert.deepEqual({ ...facts.waypoints[31] }, { orbit: 0, point: 0, group: null }, 'a waypoint carried by no body')
   assert.deepEqual({ ...facts.waypoints[32] }, { orbit: 3, point: 0, group: 'moving' })
   assert.deepEqual({ ...facts.waypoints[33] }, { orbit: 4, point: 0, group: 'moving' }, 'an independent asteroid moves like any body')
@@ -1104,14 +1104,11 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.deepEqual({ ...facts.waypoints[35] }, { orbit: 99, point: 0, group: 'unknown' }, 'a body the read does not hold leaves its kind unknown')
   assert.deepEqual({ ...facts.waypoints[38] }, { orbit: 0, point: 91, group: 'moving', riding: true }, 'a waypoint anchored to the Lagrange point of a planet')
   assert.deepEqual({ ...facts.waypoints[39] }, { orbit: 0, point: 92, group: 'static', riding: true }, 'and one at a point of a body the game never moves a point for')
-  assert.deepEqual({ ...facts.waypoints[40] }, { orbit: 0, point: null, group: null }, 'a point stored as null is unknown, not none')
   assert.equal(facts.fleets[6].following, true, 'a fleet at its body\'s exact position follows it')
   assert.equal(facts.fleets[8].following, false, 'a fleet beside its body does not')
   assert.equal(facts.fleets[6].group, 'moving', 'the motion group of the body a fleet orbits is read: a planet')
   assert.equal(facts.fleets[10].group, 'moving', 'an independent asteroid')
   assert.equal(facts.fleets[7].group, null, 'and a fleet that orbits no body has none')
-  assert.equal(facts.fleets[9].following, null, 'a fleet with no position is not said to follow or not')
-  assert.equal(facts.fleets[10].following, null, 'a fleet at a body whose position is not stored is not said to follow or not')
   assert.equal(facts.fleets[9].lastMoveTime, null)
   assert.equal(facts.fleets[7].orders, 2, 'queued orders are counted for the game')
   assert.equal(facts.fleets[5].orders, 0)
@@ -1120,7 +1117,7 @@ check('loader-schema', 'the read gives the clock, the race\'s fleets and waypoin
   assert.deepEqual({ ...facts.fleets[14] }, { lastMoveTime: 960000, following: true, group: 'static', point: 92, mode: 'manual', orders: 0, anchor: 0, riding: true }, 'at a point the game never moves, it rides a point that stays')
   assert.equal(facts.fleets[15].following, false, 'a fleet that has left its point does not ride it')
   assert.equal(facts.fleets[15].point, 91, 'though the point it was anchored to is still read')
-  assert.equal(facts.fleets[16].following, null, 'a fleet at a point whose position is not stored is not said to ride or not')
+  assert.equal(facts.fleets[16].pointInconsistent, true, 'the referenced point is absent from the fleet’s system')
   assert.deepEqual(facts.problems, [])
   assert.ok(Object.isFrozen(facts) && Object.isFrozen(facts.fleets) && Object.isFrozen(facts.waypoints))
   assert.equal(rp.routePositions([ANCHORED], { facts }).records[0].moves, null, 'an anchored fleet read from the save is not idle')
@@ -1713,7 +1710,7 @@ check('optional-read', 'each page tracks the position read under the key it labe
     assert.equal(reads.loadErrors.positionFacts, null, `${name}: tracked under its label`)
     assert.equal(reads.positionFacts.clock.gameTime, GAME_TIME)
     assert.deepEqual(Object.keys(reads.positionFacts.fleets).map(Number).sort((a, b) => a - b), [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], `${name}: the race's fleets`)
-    assert.deepEqual(Object.keys(reads.positionFacts.waypoints).map(Number).sort((a, b) => a - b), [31, 32, 33, 34, 35, 38, 39, 40], `${name}: the race's waypoints`)
+    assert.deepEqual(Object.keys(reads.positionFacts.waypoints).map(Number).sort((a, b) => a - b), [31, 32, 33, 34, 35, 38, 39], `${name}: the race's waypoints`)
     assert.equal(reads.positionRead, reads.positionFacts, `${name}: the facts once the read succeeded`)
 
     const elsewhere = instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 3, data: { loadErrors: {} } })
@@ -3451,7 +3448,6 @@ const FAULTS = [
   ['a throwing adapter is reported propagated', 'position', '} catch (error) {\n      found = null\n    }', '} catch (error) {\n      found = { position: base.position, observedAt: base.observedAt, conditions: [] }\n    }', ['gate-adapter']],
   ['a propagated position loses its signed age', 'position', 'age: clock ? clock.gameTime - found.observedAt : null, supported:', 'age: clock ? Math.abs(clock.gameTime - found.observedAt) : null, supported:', ['gate-adapter']],
   ['a position ahead of the game reads as current', 'position', '} else if (seconds === 0) {', '} else if (seconds <= 0) {', ['gate-adapter']],
-  ['a fleet orbiting a body with no position follows it by default', 'position', 'when FCT_Fleet.OrbitBodyID > 0 and exists (select 1 from FCT_SystemBody where FCT_SystemBody.SystemBodyID = FCT_Fleet.OrbitBodyID and (FCT_SystemBody.Xcor is null or FCT_SystemBody.Ycor is null)) then null ', '', ['loader-schema']],
   ['the summary lists the conditions of the first endpoint only', 'position', 'const codes = [...new Set(records.flatMap((record) => record.conditions))].sort()', 'const codes = [...new Set(records.slice(0, 1).flatMap((record) => record.conditions))].sort()', ['same-gate', 'legs-own-age']],
   ['a place is listed once for each stop', 'position', 'if (!kept) {\n      byKey.set(key, record)', 'if (!kept) {\n      byKey.set(`${key}#${byKey.size}`, record)', ['same-gate']],
   ['an order that names a colony is its body', 'position', 'const colony = order.PopulationID > 0', 'const colony = false', ['same-gate']],

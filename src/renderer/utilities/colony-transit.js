@@ -66,7 +66,7 @@ export const SORT_IDS = Object.freeze(TRANSIT_SORTS.map((sort) => sort.id))
 export const DEFAULT_BASIS = Object.freeze({ speed: null, drive: 'drive', lagrange: true })
 
 // What the Transit column says for a body that has no estimate.
-export const TRANSIT_STATE_TEXT = Object.freeze({ 'no-origin': 'No colony to fly from', 'no-position': 'No position', 'needs-drive': 'Needs a jump drive', 'no-route': 'No explored route' })
+export const TRANSIT_STATE_TEXT = Object.freeze({ 'no-origin': 'No colony to fly from', 'no-position': 'No position', 'no-drive': 'Jump drive not known', 'needs-drive': 'Needs a jump drive', 'no-route': 'No explored route' })
 
 // A speed as the page keeps it: a number above 0, else null. A blank or a figure that is not a speed is unknown.
 export const normaliseSpeed = (value) => {
@@ -75,34 +75,15 @@ export const normaliseSpeed = (value) => {
   return Number.isFinite(speed) && speed > 0 ? speed : null
 }
 
-const normaliseBasis = (basis) => ({ speed: normaliseSpeed(basis.speed), drive: basis.drive === 'gates' ? 'gates' : 'drive', lagrange: basis.lagrange !== false })
+const normaliseBasis = (basis) => ({ speed: normaliseSpeed(basis.speed), drive: basis.drive === null || basis.drive === 'gates' ? basis.drive : 'drive', lagrange: basis.lagrange !== false })
 
-// Whether the drives of `sizes` (the largest rating stored of each kind, null when none is) carry a hull of `hull`: true when a stored rating does, null when none does but a rating is not stored (`unrated`, or a size that is null), so only a capacity the save does not record could, and false when every drive is rated and none does.
-const carries = (sizes, unrated, hull) => {
-  if (sizes.some((size) => Number.isFinite(size) && size >= hull)) {
-    return true
-  }
-
-  return unrated || sizes.some((size) => !Number.isFinite(size)) ? null : false
-}
-
-// The drive a ship class stands for: 'drive' when its own jump drive is rated for its largest hull, 'gates' when it has none that carries it, null when the figures the save holds cannot settle it: no size for the hull (a size that is not stored would otherwise be read as 0, which any drive covers), a drive whose rating is not stored where no stored one already carries the hull, or an engine flag that is not stored where the ordinary and the commercial drives differ in whether they carry the hull. Military ships count ordinary jump drives only, commercial ships the commercial ones too, the ordinary among them, as `fleetCanTransit` has it. `Drive` and `AnyDrive` are the largest ratings stored of the ordinary and of every kind, `DriveUnknown` and `AnyDriveUnknown` whether a drive of that kind has no rating stored (colonization-data.js `loadTransitClasses`).
-export const driveOfClass = (shipClass) => {
-  const { Size: hull, MilitaryEngines: engines, Drive: ordinary, AnyDrive: any, DriveUnknown: ordinaryUnrated, AnyDriveUnknown: anyUnrated, NoKindDrive: noKind, NoKindDriveUnknown: noKindUnrated } = shipClass
-
-  if (!Number.isFinite(hull) || hull <= 0) {
+// Military hulls use ordinary drives; commercial hulls can use either kind.
+export const driveOfClass = ({ Size: hull, MilitaryEngines, Drive, AnyDrive, MissingComponents }) => {
+  if (hull <= 0) {
     return null
   }
 
-  const ordinaryCarries = carries([ordinary], Boolean(ordinaryUnrated), hull)
-  // A drive whose kind the save does not store may be an ordinary one: where no stored ordinary drive carries the hull, it leaves the military answer open when its rating meets the hull or is not stored. A commercial hull counts every kind, so `AnyDrive` already holds it.
-  const military = ordinaryCarries === false && (noKindUnrated || (Number.isFinite(noKind) && noKind >= hull)) ? null : ordinaryCarries
-  const commercial = carries([any, ordinary], Boolean(anyUnrated || ordinaryUnrated), hull)
-  const unsure = engines === null || engines === undefined
-  // With the engine flag unknown, either rule's answer settles it only where the other cannot disagree: no drive of any kind carries the hull, or the ordinary one does (and so does the commercial one, which counts it too).
-  const known = unsure ? (commercial === false ? false : military === true ? true : null) : engines ? military : commercial
-
-  return known === null ? null : known ? 'drive' : 'gates'
+  return (MilitaryEngines ? Drive : AnyDrive) >= hull ? 'drive' : MissingComponents ? null : 'gates'
 }
 
 const hasPosition = (point) => Number.isFinite(point.Xcor) && Number.isFinite(point.Ycor)
@@ -113,7 +94,7 @@ const jumpsText = (jumps) => `${jumps} ${jumps === 1 ? 'jump' : 'jumps'}`
 
 // The standing assumptions of one basis, as a list for a result.
 const assumptionsOf = ({ drive, lagrange }, unknownGates) => [
-  drive === 'drive' ? 'every explored jump point can be crossed (the ship has a jump drive rated for its largest hull)' : 'only a jump point stabilised on the side the ship leaves from is crossed (the ship has no jump drive that carries it)',
+  ...(drive === null ? [] : [drive === 'drive' ? 'every explored jump point can be crossed (the ship has a jump drive rated for its largest hull)' : 'only a jump point stabilised on the side the ship leaves from is crossed (the ship has no jump drive that carries it)']),
   ...(drive === 'gates' && unknownGates ? [`${unknownGates} ${unknownGates === 1 ? 'jump point has' : 'jump points have'} no gate strength in the save and ${unknownGates === 1 ? 'is' : 'are'} not taken as stabilised`] : []),
   lagrange ? 'Lagrange point jumps are used inside a system when strictly shorter (the game\'s automatic Lagrange routing)' : 'no Lagrange point jumps are used',
 ]
@@ -122,7 +103,7 @@ const assumptionsOf = ({ drive, lagrange }, unknownGates) => [
 export const basisText = (basis, count = String) => {
   const { speed, drive, lagrange } = normaliseBasis(basis)
 
-  return [speed === null ? 'no speed' : `${count(speed)} km/s`, DRIVES.find((option) => option.id === drive).label.toLowerCase(), lagrange ? 'Lagrange points used' : 'no Lagrange points'].join(', ')
+  return [speed === null ? 'no speed' : `${count(speed)} km/s`, drive === null ? 'jump drive not known' : DRIVES.find((option) => option.id === drive).label.toLowerCase(), lagrange ? 'Lagrange points used' : 'no Lagrange points'].join(', ')
 }
 
 const missingEstimate = (state, missing, speedResult, assumptions) => {
@@ -132,7 +113,7 @@ const missingEstimate = (state, missing, speedResult, assumptions) => {
 }
 
 // An estimator for one basis: `estimate(body)` gives the trip of a representative ship from the race's nearest colony to a body ({ SystemID, Xcor, Ycor }):
-//   - `state`: 'routed', or why there is no route: 'no-origin' (no colony with people and a position), 'no-position' (the body has none in the save), 'needs-drive' (an explored route exists, but only through a jump point the ship cannot cross without a jump drive) or 'no-route' (no explored route from any colony);
+//   - `state`: 'routed', or 'no-origin' (no colony with people and a position), 'no-position' (the body has none), 'no-drive' (the shortest route needs a drive whose eligibility is unresolved), 'needs-drive' (the ship cannot fly the explored route without a jump drive), or 'no-route' (no explored route from any colony).
 //   - `km`, `au`, `jumps`, `from` (the colony the route starts at), `days` and `route` (the search's route, for `transitLegs`), all null when there is no route, and `days` null without a speed: an unknown figure is never 0;
 //   - `results`: { route, time }, provenance results; `route` carries { km, au, jumps, from }, and both name what is missing when unavailable.
 // `routes` is colonization-data.js `loadRoutes`, `lagrangePoints` its `loadLagrangePoints`; `basis` { speed (km/s or blank), drive, lagrange }. Only jump points of `routes` are ever crossed: the loader holds the ones the race has charted in the systems it knows, and a search crosses only the explored ones, so no basis reaches a system or a link the race does not know.
@@ -146,6 +127,7 @@ export const transitEstimator = (routes, lagrangePoints, basis) => {
   const own = searchRoutes(jumpPoints, colonies, chosen.drive === 'gates' ? { ...options, canTransit: hasGate } : options)
   const open = chosen.drive === 'gates' ? searchRoutes(jumpPoints, colonies, options) : own
   const speedResult = speedResultOf(chosen.speed)
+  let gateOnly
 
   return (body) => {
     if (!hasOrigin) {
@@ -154,10 +136,26 @@ export const transitEstimator = (routes, lagrangePoints, basis) => {
       return missingEstimate('no-position', 'the body\'s position', speedResult, assumptions)
     }
 
-    const found = own.toPlace(body)
+    let found = own.toPlace(body)
 
     if (!found) {
       return open.toPlace(body) ? missingEstimate('needs-drive', 'a route a ship without a jump drive can fly: the explored way crosses a jump point that is not stabilised', speedResult, assumptions) : missingEstimate('no-route', 'an explored route from a colony with people', speedResult, assumptions)
+    }
+
+    if (chosen.drive === null) {
+      for (let step = found.end; step; step = step.previous) {
+        if (step.kind === 'jump' && !hasGate(step.previous.at)) {
+          gateOnly ||= searchRoutes(jumpPoints, colonies, { ...options, canTransit: hasGate })
+          const gated = gateOnly.toPlace(body)
+
+          if (gated?.km === found.km) {
+            found = gated
+            break
+          }
+
+          return missingEstimate('no-drive', 'a jump drive for the shortest route, which crosses an unstabilised point', speedResult, assumptions)
+        }
+      }
     }
 
     const km = found.km

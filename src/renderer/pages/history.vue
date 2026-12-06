@@ -188,7 +188,6 @@
           <v-alert v-if="milestoneRead.error" type="warning" outlined dense data-milestone-error>The milestones cannot be read here: {{ milestoneRead.error.message }}</v-alert>
           <v-alert v-else-if="records && records.error" type="info" outlined dense data-milestone-error>The scenario records are not available in this window, so milestones are not kept: {{ records.error }}</v-alert>
           <div v-else-if="!milestoneScope" class="caption text--secondary" data-milestone-waiting>The campaign of this save is not settled yet, so milestones wait for it.</div>
-          <div v-else-if="!yearKnown" class="caption text--secondary" data-milestone-waiting>The start year of this game is not known, so a date cannot be turned into a game time.</div>
           <template v-else>
             <div v-guide-anchor="'history.milestones.form'" class="history-milestones__form" data-milestone-form>
               <v-text-field v-model="milestoneDraft.date" label="Game date and time" :placeholder="gameDateOfOpen" :error-messages="milestoneTime.ok ? [] : [milestoneTime.error]" :hint="milestoneTimeHint" persistent-hint dense outlined class="history-milestones__date" data-milestone-date />
@@ -227,7 +226,7 @@
                 <div class="caption text--secondary">{{ entry.policy === 'branch' ? 'Kept for this branch only' : 'Kept for every branch of the campaign' }}<template v-if="entry.otherBranch">, made on another branch</template> · {{ entry.drawnText }}</div>
                 <div v-if="entry.link && entry.link.status !== 'linked'" class="caption" data-milestone-link-note>{{ entry.link.reason }}<template v-if="entry.link.status === 'changed' || entry.link.status === 'missing'">. Edit the milestone to link it to another object, or leave it as it is.</template></div>
                 <div class="history-milestones__actions">
-                  <v-btn x-small text :disabled="milestoneBusy || !yearKnown" data-milestone-edit @click="editMilestone(entry)">Edit</v-btn>
+                  <v-btn x-small text :disabled="milestoneBusy" data-milestone-edit @click="editMilestone(entry)">Edit</v-btn>
                   <help-tooltip v-if="entry.ahead" prose="Keeps its time and counts the milestone as made in this save, so the charts can draw it"><template #activator="{ on, attrs }"><v-btn x-small text :disabled="milestoneBusy" data-milestone-move v-bind="attrs" v-on="on" @click="moveMilestoneHere(entry)">Move to this save</v-btn></template></help-tooltip>
                   <v-btn v-if="milestoneConfirm !== entry.uuid" x-small text color="error" :disabled="milestoneBusy" data-milestone-delete @click="milestoneConfirm = entry.uuid">Delete</v-btn>
                   <template v-else>
@@ -237,7 +236,7 @@
                 </div>
               </div>
             </div>
-            <div v-else-if="milestoneScope && yearKnown && !milestoneRead.error" class="caption text--secondary mt-3" data-milestone-empty>No milestones yet for the race{{ milestoneRead.notes.length ? ', apart from ' + milestoneRead.notes.length + ' that this version cannot read' : '' }}.</div>
+            <div v-else-if="milestoneScope && !milestoneRead.error" class="caption text--secondary mt-3" data-milestone-empty>No milestones yet for the race{{ milestoneRead.notes.length ? ', apart from ' + milestoneRead.notes.length + ' that this version cannot read' : '' }}.</div>
             <div v-for="note in milestoneRead.notes" :key="note.uuid" class="caption text--secondary mt-1" data-milestone-note>{{ note.reason }}</div>
             <div v-if="milestoneAttached.error" class="caption text--secondary mt-3" data-milestone-attached-error>The milestones of attached campaigns cannot be listed here: {{ milestoneAttached.error.message }}</div>
             <div v-else-if="milestoneAttached.entries.length || milestoneAttached.refused.length" class="mt-4" data-milestone-attached>
@@ -546,7 +545,7 @@ import { LINK_STATUS_TEXT, LINK_TYPES, LINK_TYPE_KEYS, MILESTONE_TYPES, TEXT_LEN
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { MINERAL_SCALES, compareMinerals, comparisonCsv, mineralStyle } from '../utilities/mineral-compare'
 import { MINERALS } from '../utilities/minerals'
-import { describeResultsRuns, isAvailable, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultsRuns, isAvailable, ofRule, valueOrNull } from '../utilities/provenance'
 import { withRegistry } from '../utilities/recording-owner'
 
 const SECONDS_PER_YEAR = 31536000
@@ -1030,7 +1029,7 @@ export default {
     },
 
     gameDateOfOpen() {
-      return this.milestoneScope && this.yearKnown ? gameDateText(this.StartYear, this.milestoneScope.gameTime) : ''
+      return this.milestoneScope ? gameDateText(this.StartYear, this.milestoneScope.gameTime) : ''
     },
 
     milestoneKindItems() {
@@ -1374,13 +1373,8 @@ export default {
       return { picked, current, text: `${consequence}${colonies} Samples that are already thinned are gone for good: a larger cap keeps the samples observed from now on and never brings them back.` }
     },
 
-    // Whether the game's start year is known, which the calendar year of a snapshot needs.
-    yearKnown() {
-      return isKnownNumber(this.StartYear)
-    },
-
     timeAxis() {
-      return this.yearKnown ? ofRule({ rule: 'history.timeAxis', value: Number(this.StartYear), inputs: { present: ['start year'] } }) : unavailable({ rule: 'history.timeAxis', missing: ['start year'] })
+      return ofRule({ rule: 'history.timeAxis', value: this.StartYear, inputs: { present: ['start year'] } })
     },
 
     tiles() {
@@ -1725,10 +1719,10 @@ export default {
     },
     // The calendar year of a game time; without a start year, the game years elapsed.
     year(seconds) {
-      return (this.yearKnown ? Number(this.StartYear) : 0) + seconds / SECONDS_PER_YEAR
+      return this.StartYear + seconds / SECONDS_PER_YEAR
     },
     date(seconds) {
-      return this.yearKnown ? gameTime(this.StartYear, seconds).format('YYYY-MM-DD') : `${roundToDecimal(seconds / SECONDS_PER_YEAR, 2)} y elapsed`
+      return gameTime(this.StartYear, seconds).format('YYYY-MM-DD')
     },
     duration(seconds) {
       return durationText(seconds)
@@ -1738,7 +1732,7 @@ export default {
     },
     options(axes, labelFormat = null) {
       const scales = {
-        x: { type: 'linear', title: { display: true, text: this.yearKnown ? 'Year' : 'Game years elapsed' }, ticks: { callback: (value) => `${roundToDecimal(value, 2)}` } },
+        x: { type: 'linear', title: { display: true, text: 'Year' }, ticks: { callback: (value) => `${roundToDecimal(value, 2)}` } },
         y: { ticks: { callback: axes.y } },
       }
 
@@ -1751,7 +1745,7 @@ export default {
         plugins: {
           tooltip: {
             callbacks: {
-              title: (items) => this.date((items[0].parsed.x - (this.yearKnown ? Number(this.StartYear) : 0)) * SECONDS_PER_YEAR),
+              title: (items) => this.date((items[0].parsed.x - this.StartYear) * SECONDS_PER_YEAR),
               label: (item) => `${item.dataset.label}: ${labelFormat ? labelFormat(item.parsed.y) : this.count(item.parsed.y, item.parsed.y < 100 ? 1 : 0)}`,
             },
           },
@@ -2014,7 +2008,7 @@ export default {
     },
     // A game time as a date and time to the second; without a start year, the game years elapsed.
     dateTimeText(seconds) {
-      return this.yearKnown ? gameDateText(this.StartYear, seconds) : `${roundToDecimal(seconds / SECONDS_PER_YEAR, 2)} y elapsed`
+      return gameDateText(this.StartYear, seconds)
     },
     // Opens a milestone in the form to edit: its exact time stays the time unless the date is retyped.
     editMilestone(entry) {

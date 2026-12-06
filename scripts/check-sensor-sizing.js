@@ -997,13 +997,13 @@ check('beam: a saved control names the axis that limits it, both when both fall 
     { id: 2, rangeKm: 100000, trackingKmS: 20000 },
     { id: 3, rangeKm: 100000, trackingKmS: 5000 },
     { id: 4, rangeKm: 1e6, trackingKmS: 20000 },
-    { id: 5, rangeKm: null, trackingKmS: 20000 },
+    { id: 5, rangeKm: 0, trackingKmS: 20000 },
     { id: 6, rangeKm: 1e6, trackingKmS: 0 },
   ]
   const result = m.sp.existingBeamControls({ controls, rangeKm: 200000, trackingKmS: 10000 })
 
   assert.deepEqual(result.map((entry) => [entry.row.id, entry.meets, entry.limiting]), [[1, false, 'tracking'], [2, false, 'range'], [3, false, 'both'], [4, true, null], [5, null, null], [6, null, null]])
-  unknown(result[4].range.result, 'a control with no stored range')
+  unknown(result[4].range.result, 'a control with a range of 0')
   unknown(result[5].tracking.result, 'a control with a tracking speed of 0')
   assert.deepEqual(m.sp.existingBeamControls({ controls, rangeKm: '', trackingKmS: 10000 }).map((entry) => [entry.meets, entry.limiting]), [[false, 'tracking'], [null, null], [false, 'tracking'], [null, null], [null, null], [null, null]], 'a blank range wanted leaves the range axis unknown')
 })
@@ -1996,7 +1996,7 @@ const MUTATIONS = [
   { name: 'every sensor obsolete flag is treated as set', file: 'design-data.js', find: 'const storedFlag = (value) => (value === null || value === undefined ? null : Boolean(value))', replace: 'const storedFlag = () => true', fails: ['loaders: the active', 'loaders: the beam'] },
   { name: 'the reach of a saved sensor table drops the design of a proposed one', file: 'sensor-planner.js', find: "...(source ? { 'sensor design': source } : {}) }", replace: '}', fails: ['target: a reach of a proposed sensor'] },
   { name: 'the curve drops the design of a proposed sensor', file: 'sensor-planner.js', find: "parts: { reach, 'sensor design': source }, compute: (values) => values.reach, units: 'km' }) : reach)", replace: "parts: { reach }, compute: (values) => values.reach, units: 'km' }) : reach)", fails: ['target: a reach of a proposed sensor'] },
-  { name: 'a stored beam range above the cap is not marked', file: 'sensor-planner.js', find: 'const aboveCap = cap !== null && known !== null && known > cap', replace: 'const aboveCap = false', fails: ['beam: a stored range above the cap'] },
+  { name: 'a stored beam range above the cap is not marked', file: 'sensor-planner.js', find: 'const aboveCap = cap !== null && stored > cap', replace: 'const aboveCap = false', fails: ['beam: a stored range above the cap'] },
   // eslint-disable-next-line no-template-curly-in-string
   { name: 'a stored beam range above the cap is cut to it', file: 'sensor-planner.js', find: 'value: known, inputs: { present: [`stored ${label}`] }, assumptions })', replace: 'value: cap !== null ? Math.min(known, cap) : known, inputs: { present: [`stored ${label}`] }, assumptions })', fails: ['beam: a stored range above the cap'] },
 ]

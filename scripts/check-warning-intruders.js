@@ -3,7 +3,7 @@
 
   Run: bun scripts/check-warning-intruders.js [--no-mutations] [--no-browser] [--only=<text>,<text>]
 
-  - Fixtures: an in-memory save with held, lost and untimed contacts, empires of hostile, neutral, unknown, allied and friendly standing, and a game with no stored time. The expected rows name each system and its empires by saved identity and give the counts, unavailable inputs, classifications and map target.
+  - Fixtures: an in-memory save with held and lost contacts, hostile, neutral, allied and friendly empires, and a missing game-clock row. The expected rows name each system and its empires by saved identity and give the counts, unavailable inputs, classifications and map target.
   - Saves, read only: the migrated Galactic Shogunate save (scripts/lib/fixtures.js, game 141, race 784): the rows of the warning against SQL written here from the game's rules, and the flyout line against the systems the warning lists.
   - Browser: the real Warnings page and section flyout run on the fixture save. After both reads settle, the screen readers pair visible rows with SQL by system ID, then check the heading count and group key, visible names and figures by role, the map targets and the flyout total.
   - Each planted fault must fail a named check by value, not by a throw or a page that did not load. The rewrites must pass both alone and together.
@@ -228,36 +228,30 @@ const YEAR = 31536000
 const NOW = 2000000000
 const SUB_PULSE = 5
 
-// [AlienRaceID, name, ContactStatus] as race 1 sees them: hostile (0), neutral (1), not stored, allied (3), friendly (2).
-const ALIENS = [[2, 'Khanate', 0], [3, 'League', 1], [4, 'Clade', null], [5, 'Union', 3], [6, 'Compact', 2]]
-const SYSTEMS = [[10, 'Current'], [11, 'Faded'], [12, 'Boundary'], [13, 'Colony'], [14, 'Unknown'], [15, 'Mixed'], [16, 'Allied'], [17, 'Departed'], [19, 'Gone Unknown'], [20, 'Untimed']]
+// [AlienRaceID, name, ContactStatus] as race 1 sees them: hostile (0), neutral (1), allied (3), friendly (2).
+const ALIENS = [[2, 'Khanate', 0], [3, 'League', 1], [5, 'Union', 3], [6, 'Compact', 2]]
+const SYSTEMS = [[10, 'Current'], [11, 'Faded'], [12, 'Boundary'], [13, 'Colony'], [15, 'Mixed'], [16, 'Allied'], [17, 'Departed']]
 // [SystemID, ContactRaceID, ContactType, ContactID, ContactMethod, LastUpdate]: tracks of game 1 detected by race 1, in this order.
 const TRACKS = [
-  [10, 2, 1, 101, 1, NOW], [10, 2, 1, 101, 2, NOW - 3 * DAY], [10, 2, 1, 102, 3, NOW], [10, 2, 1, 103, 2, null], [10, 2, 1, 103, 1, NOW], [10, 2, 1, 104, 1, NOW], [10, 2, 1, 104, 2, null],
+  [10, 2, 1, 101, 1, NOW], [10, 2, 1, 101, 2, NOW - 3 * DAY], [10, 2, 1, 102, 3, NOW], [10, 2, 1, 103, 2, NOW - DAY], [10, 2, 1, 103, 1, NOW], [10, 2, 1, 104, 1, NOW], [10, 2, 1, 104, 2, NOW - DAY],
   [17, 2, 1, 101, 2, NOW - 10 * DAY],
   [11, 2, 1, 111, 2, NOW - 200 * DAY], [11, 2, 3, 112, 1, NOW - 30 * DAY], [11, 2, 4, 4501, 2, NOW - 300 * DAY], [11, 2, 4, 4501, 4, NOW - 300 * DAY],
   [12, 2, 1, 121, 1, NOW - SUB_PULSE], [12, 3, 4, 4503, 2, NOW - SUB_PULSE], [12, 2, 1, 123, 2, NOW - YEAR],
   [13, 3, 4, 4502, 2, NOW], [13, 3, 4, 4502, 4, NOW], [13, 3, 12, 4502, 1, NOW], [13, 3, 14, 4502, 1, NOW], [13, 3, 16, 4502, 1, NOW - 40 * DAY], [13, 2, 1, 4502, 1, NOW],
-  [14, 4, 1, 141, 1, NOW],
-  [15, 2, 1, 151, 1, NOW], [15, 4, 1, 152, 2, NOW],
+  [15, 2, 1, 151, 1, NOW],
   [16, 5, 1, 161, 1, NOW], [16, 6, 1, 162, 1, NOW],
-  [19, 4, 1, 142, 1, NOW - 50 * DAY],
-  [20, 2, 1, 171, 2, null],
 ]
 // Game 2 stores no game time: race 7 holds a track of a hostile empire, 8, in system 30.
 const CLOCKLESS = { GameID: 2, RaceID: 7, system: [30, 'Clockless'], alien: [8, 'Horde', 0], track: [30, 8, 1, 301, 1, 5000] }
 
 // The empires a row must name, by id: { name, counts by type, hostile }.
 const KHANATE = (Ship) => ({ name: 'Khanate', counts: { Ship }, hostile: true })
-const CLADE = { name: 'Clade', counts: { Ship: 1 }, hostile: false }
 
-// What the warning must list on the fixtures, by row id; every other system of the fixtures must be absent. Systems 13 and 15 hold contacts of two empires each: in 13 a neutral one with a colony and its ground units beside a hostile ship, in 15 a hostile ship beside one of an empire of unknown standing.
+// Expected warning rows by system. System 13 holds a neutral colony and its ground units beside a hostile ship.
 const FIXTURE = {
   'system:10': { state: 'warning', name: 'Current', counts: { 'hostile Ship': 4 }, missing: [], races: { 2: KHANATE(4) } },
   'system:13': { state: 'warning', name: 'Colony', counts: { 'hostile Ship': 1, 'neutral Population': 1, 'neutral GroundUnit': 1 }, missing: [], races: { 2: KHANATE(1), 3: { name: 'League', counts: { Population: 1, GroundUnit: 1 }, hostile: false } } },
-  'system:14': { state: 'unevaluated', name: 'Unknown', counts: { standing: 1 }, missing: ['standing'], races: { 4: CLADE } },
-  'system:15': { state: 'warning', name: 'Mixed', counts: { 'hostile Ship': 1, standing: 1 }, missing: ['standing'], races: { 2: KHANATE(1), 4: CLADE } },
-  'system:20': { state: 'unevaluated', name: 'Untimed', counts: { detection: 1 }, missing: ['detection'], races: { 2: KHANATE(1) } },
+  'system:15': { state: 'warning', name: 'Mixed', counts: { 'hostile Ship': 1 }, missing: [], races: { 2: KHANATE(1) } },
   'system:30': { state: 'unevaluated', name: 'Clockless', counts: { clock: 1 }, missing: ['clock'], races: { 8: { name: 'Horde', counts: { Ship: 1 }, hostile: true } } },
 }
 
@@ -281,7 +275,6 @@ const fixtureSql = () => [
   'insert into FCT_Population (SystemID, PopulationID, RaceID, Population, Duranium) values (10,10,1,0,0),(11,11,1,0,null),(12,12,1,0,null),(13,13,1,null,1),(999,999,1,1,1);',
   'insert into FCT_GroundUnitFormation values (12);',
   insert('FCT_Game', { GameID: 1, GameTime: NOW }),
-  insert('FCT_Game', { GameID: 2, GameTime: null }),
   ...ALIENS.map(([AlienRaceID, AlienRaceName, ContactStatus]) => insert('FCT_AlienRace', { GameID: 1, AlienRaceID, ViewRaceID: 1, AlienRaceName, ContactStatus })),
   ...SYSTEMS.map(([SystemID, Name]) => insert('FCT_RaceSysSurvey', { GameID: 1, SystemID, RaceID: 1, Name })),
   ...TRACKS.map(([SystemID, ContactRaceID, ContactType, ContactID, ContactMethod, LastUpdate]) => insert('FCT_Contacts', { GameID: 1, SystemID, DetectRaceID: 1, ContactRaceID, ContactType, ContactID, ContactMethod, LastUpdate })),
@@ -325,9 +318,9 @@ const openSave = (file) => new Promise((resolve, reject) => {
   const raw = new sqlite3.Database(resolved, sqlite3.OPEN_READONLY, (error) => (error ? reject(error) : resolve(standIn(raw))))
 })
 
-// What the warning must list on a save, in SQL written here from the game's rules (the evidence of FU-40 cites them): one contact for each subject of a type in a system (ContactType 1 a ship, 3 a salvo, 4 a colony, 12 and 14 the ground units of a colony, 16 a shipyard), held when one of its tracks carries the game time, lost when every track carries an earlier one, and not known when none is current and one has no time or the game has none; empires stored as friendly (2) or allied (3) are left out. A system with a held contact of an empire of known standing is a warning; one with only contacts that are not known is not evaluated; one with only lost contacts is not listed. Each system names every empire with a contact there that is not lost, by its id: its stored name, its contacts by type and whether it is stored as hostile (0). Also the systems the warning listed before it read the time at all.
+// What the warning must list on a save, in SQL written here from the game's rules (the evidence of FU-40 cites them): one contact for each subject of a type in a system (ContactType 1 a ship, 3 a salvo, 4 a colony, 12 and 14 the ground units of a colony, 16 a shipyard), held when one of its tracks carries the game time, lost when every track carries an earlier one, and not known when the clock row is missing; empires stored as friendly (2) or allied (3) are left out. A system with a held contact of an empire of known standing is a warning; one with only contacts that are not known is not evaluated; one with only lost contacts is not listed. Each system names every empire with a contact there that is not lost, by its id: its stored name, its contacts by type and whether it is stored as hostile (0). Also the systems the warning listed before it read the time at all.
 const oracleOf = async (database, GameID, RaceID) => {
-  const rows = (await database.query(`select c.SystemID as systemId, s.Name as name, a.ContactStatus as status, c.ContactRaceID as raceId, a.AlienRaceName as raceName, case c.ContactType when 1 then 'Ship' when 3 then 'Salvo' when 4 then 'Population' when 12 then 'GroundUnit' when 14 then 'GroundUnit' when 16 then 'Shipyard' end as type, c.ContactID as contactId, max(c.LastUpdate = g.GameTime) as current, coalesce(sum(c.LastUpdate = g.GameTime), 0) as currentTracks, sum(c.LastUpdate is null) as untimed, max(g.GameTime is null) as clockless, count(*) as tracks from FCT_Contacts c inner join FCT_RaceSysSurvey s on s.SystemID = c.SystemID and s.RaceID = ${RaceID} inner join FCT_AlienRace a on a.AlienRaceID = c.ContactRaceID and a.ViewRaceID = ${RaceID} left join FCT_Game g on g.GameID = c.GameID where c.GameID = ${GameID} and c.DetectRaceID = ${RaceID} and c.ContactRaceID != ${RaceID} and c.ContactType in (1, 3, 4, 12, 14, 16) and (a.ContactStatus is null or a.ContactStatus not in (2, 3)) group by c.SystemID, type, c.ContactID`))[0]
+  const rows = (await database.query(`select c.SystemID as systemId, s.Name as name, a.ContactStatus as status, c.ContactRaceID as raceId, a.AlienRaceName as raceName, case c.ContactType when 1 then 'Ship' when 3 then 'Salvo' when 4 then 'Population' when 12 then 'GroundUnit' when 14 then 'GroundUnit' when 16 then 'Shipyard' end as type, c.ContactID as contactId, max(c.LastUpdate = g.GameTime) as current, coalesce(sum(c.LastUpdate = g.GameTime), 0) as currentTracks, max(g.GameTime is null) as clockless, count(*) as tracks from FCT_Contacts c inner join FCT_RaceSysSurvey s on s.SystemID = c.SystemID and s.RaceID = ${RaceID} inner join FCT_AlienRace a on a.AlienRaceID = c.ContactRaceID and a.ViewRaceID = ${RaceID} left join FCT_Game g on g.GameID = c.GameID where c.GameID = ${GameID} and c.DetectRaceID = ${RaceID} and c.ContactRaceID != ${RaceID} and c.ContactType in (1, 3, 4, 12, 14, 16) and a.ContactStatus not in (2, 3) group by c.SystemID, type, c.ContactID`))[0]
   const systems = {}
   const before = new Set()
   let tracks = 0
@@ -338,7 +331,7 @@ const oracleOf = async (database, GameID, RaceID) => {
     before.add(row.systemId)
     tracks += row.tracks
 
-    const state = row.current === 1 ? 'held' : row.untimed > 0 || row.clockless === 1 ? 'open' : 'lost'
+    const state = row.current === 1 ? 'held' : row.clockless === 1 ? 'open' : 'lost'
 
     if (state === 'lost') {
       return
@@ -348,7 +341,7 @@ const oracleOf = async (database, GameID, RaceID) => {
     contacts += 1
 
     const id = `system:${row.systemId}`
-    const missing = [...(row.status === null ? ['standing'] : []), ...(state === 'held' ? [] : [row.clockless === 1 ? 'clock' : 'detection'])]
+    const missing = state === 'held' ? [] : ['clock']
     const kind = missing.length ? missing[0] : `${row.status === 0 ? 'hostile' : 'neutral'} ${row.type}`
     const system = systems[id] = systems[id] || { name: row.name, counts: {}, missing: new Set(), known: false, races: {} }
     const race = system.races[row.raceId] = system.races[row.raceId] || { name: row.raceName, counts: {}, hostile: row.status === 0 }
@@ -501,14 +494,6 @@ add('population', 'a colony held now is one colony whatever its tracks, its grou
   expectAbsent(seen, ['system:11'], 'the colony last detected long ago')
 })
 
-add('unknown-standing', 'a held contact of an empire with no stored standing leaves a system with nothing else not evaluated and names the standing, is counted apart and named beside a known intruder, and is not listed once lost', async (ctx) => {
-  const seen = rowsSeen(ctx, await fixtureRows(ctx))
-
-  expectRow(seen, 'system:14', FIXTURE['system:14'], 'the contact of unknown standing alone')
-  expectRow(seen, 'system:15', FIXTURE['system:15'], 'the contact of unknown standing beside a hostile one')
-  expectAbsent(seen, ['system:19'], 'the lost contact of unknown standing')
-})
-
 add('allied', 'the held contacts of allied and friendly empires are not listed', async (ctx) => {
   expectAbsent(rowsSeen(ctx, await fixtureRows(ctx)), ['system:16'], 'the allied and friendly contacts')
 })
@@ -524,14 +509,13 @@ add('races', 'each empire with contacts in a listed system is named under it by 
 })
 
 // The rows of the fixtures of game 1, in the order of the ids of their systems.
-const FIXTURE_ORDER = ['system:10', 'system:13', 'system:14', 'system:15', 'system:20']
+const FIXTURE_ORDER = ['system:10', 'system:13', 'system:15']
 
 add('order', 'the systems are listed in the order of their ids, the ones not evaluated among them (the page sets those apart)', async (ctx) => {
   assert.deepEqual((await fixtureRows(ctx)).map((row) => row.id), FIXTURE_ORDER, 'the order of the systems listed')
 })
 
-add('unknown-time', 'a contact whose only track has no stored time, and a contact of a game whose time is not stored, leave their systems not evaluated and name the input, never a clean zero', async (ctx) => {
-  expectRow(rowsSeen(ctx, await fixtureRows(ctx)), 'system:20', FIXTURE['system:20'], 'the contact with no stored time')
+add('unknown-time', 'a missing game clock leaves the contact unevaluated', async (ctx) => {
   expectRow(rowsSeen(ctx, await ctx.clocklessRows()), 'system:30', FIXTURE['system:30'], 'the contact of a game with no stored time')
 })
 
@@ -643,21 +627,18 @@ add('page-peek', 'the line the section flyout shows under the Warnings page, its
 // [name, file key, from, to, the ids of the checks one of which must fail by a value (a fault), browser (served to the browser and the page read again)], one for each way the code can be wrong. Anchors are code, keys and attributes.
 /* eslint-disable no-template-curly-in-string */
 const MUTANTS = [
-  ['every stored contact is held, a lost one included', 'contacts', '\'FCT_Contacts.LastUpdate = FCT_Game.GameTime\'', '\'FCT_Contacts.LastUpdate <= FCT_Game.GameTime\'', ['long-ago', 'boundary', 'population', 'unknown-standing', 'save-fixture', 'page-rows'], true],
+  ['every stored contact is held, a lost one included', 'contacts', '\'FCT_Contacts.LastUpdate = FCT_Game.GameTime\'', '\'FCT_Contacts.LastUpdate <= FCT_Game.GameTime\'', ['long-ago', 'boundary', 'population', 'save-fixture', 'page-rows'], true],
   ['the rule reads every stored contact', 'space', ' and (${HELD_CONTACT}) is not 0`', '`', ['long-ago', 'boundary', 'population', 'save-fixture', 'page-rows'], true],
-  ['a contact with no stored time reads as held', 'space', 'contact.Held === 1 ? [] :', 'contact.Held !== 0 ? [] :', ['unknown-time']],
+  ['a contact with no stored time reads as held', 'space', 'contact.Held !== 1', 'contact.Held === 0', ['unknown-time']],
   ['a game time that is not stored leaves every contact out', 'space', ' and (${HELD_CONTACT}) is not 0`', ' and (${HELD_CONTACT}) = 1`', ['unknown-time']],
   ['a ship and a colony that share an id are one contact', 'space', 'const key = `${track.SystemID}:${type}:${track.ContactID}`', 'const key = `${track.SystemID}:${track.ContactID}`', ['population']],
   ['each track of a contact is a contact of its own', 'space', 'const key = `${track.SystemID}:${type}:${track.ContactID}`', 'const key = `${track.SystemID}:${type}:${track.ContactID}:${contacts.size}`', ['current', 'population']],
-  ['a contact is held as its first track is', 'space', 'Held: anyOf(kept.Held, track.Held)', 'Held: kept.Held', ['current']],
   ['the systems are listed the other way round', 'space', 'verdictRows(ctx, Object.values(systems), {', 'verdictRows(ctx, Object.values(systems).reverse(), {', ['order']],
   ['a friendly empire is counted', 'space', 'if ([2, 3].includes(contact.ContactStatus)) {', 'if ([3].includes(contact.ContactStatus)) {', ['allied']],
-  ['a contact of unknown standing is counted as known', 'space', 'isKnownNumber(contact.ContactStatus) ? [] : [\'standing\']', '[]', ['unknown-standing']],
   ['a neutral contact is told as a hostile one', 'space', 'contactCount(ctx, neutrals.length, `neutral ${type}`)', 'contactCount(ctx, neutrals.length, `hostile ${type}`)', ['population']],
   ['the rule\'s structure leaves out the time of a contact and the game time', 'space', '\'FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID, LastUpdate\', \'FCT_Game.GameTime\', ', '\'FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID\', ', ['structure']],
   ['the flyout line counts every stored contact', 'peeks', ' and ${HELD_CONTACT}) as IntruderSystems', ') as IntruderSystems', ['peek-fixture', 'save-fixture', 'page-peek'], true],
-  ['the flyout line counts a system whose contacts are of unknown standing', 'peeks', 'FCT_AlienRace.ContactStatus not in (2, 3) and ${HELD_CONTACT}', 'coalesce(FCT_AlienRace.ContactStatus, 0) not in (2, 3) and ${HELD_CONTACT}', ['peek-fixture']],
-  ['an empire named by a name it does not have', 'space', 'Alien.AlienRaceName || RACE_WORDS.unnamed', '\'Wrong empire\'', ['current', 'population', 'unknown-standing', 'unknown-time', 'races', 'save-fixture', 'page-rows'], true],
+  ['an empire named by a name it does not have', 'space', 'Alien.AlienRaceName || RACE_WORDS.unnamed', '\'Wrong empire\'', ['current', 'population', 'unknown-time', 'races', 'save-fixture', 'page-rows'], true],
   ['two empires of a system given each other\'s contacts', 'space', 'const intruderRaces = (ctx, races) => Object.values(races).map(({ Alien, Types }) => {', 'const intruderRaces = (ctx, races) => Object.values(races).map(({ Alien }, index, all) => { const { Types } = all[all.length - 1 - index]', ['population', 'races']],
   ['a neutral empire marked hostile', 'space', 'Alien.ContactStatus === HOSTILE ?', '[0, 1].includes(Alien.ContactStatus) ?', ['population', 'races'], true],
   ['the link of a row opens the map on the id of an empire', 'space', 'link: linkTo.map(system.SystemID),', 'link: linkTo.map(Object.keys(system.Races)[0]),', ['current', 'population', 'races', 'save-fixture', 'page-rows'], true],

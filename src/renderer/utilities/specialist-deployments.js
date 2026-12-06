@@ -55,13 +55,11 @@ export const geoTargets = (rows) => rows.map((row) => {
 })
 
 // The ruin states of the ruins on bodies the race has surveyed in systems it knows (`loadRuinSites` rows), counted: `found` (builders not identified, whatever the hidden count of installations), `identified`, `used` (identified, no installations left) and `unknown` (identified, the save does not give the installations left).
-const RUIN_STATES = Object.freeze(['found', 'identified', 'used'])
-
-const stateOfRuin = (row) => valueOrNull(ruinState({ factories: Number.isFinite(row.AbandonedFactories) ? row.AbandonedFactories : null, known: Boolean(row.Known) }))
+const stateOfRuin = (row) => valueOrNull(ruinState({ factories: row.AbandonedFactories, known: Boolean(row.Known) }))
 
 // The xenoarchaeology targets and the ruin counts from the ruin rows: `targets` is one per known ruin whose builders are not identified (and per colony of the race on it), { key, role: 'xeno', bodyId, systemId, systemName, name, colony, ruin, race: null, left: null (the game shows no count of installations before the builders are identified) }; `states` counts the known ruins by state, the colonies of one ruin counted once. A row is known when the race has surveyed its body in a system it knows (`Surveyed` and `SystemKnown`); the read also holds the ruins on colony bodies that are not, which are never a target or counted. `unseen` is the set of bodies the game may work with no known target: a colony body with a ruin the race has not surveyed (or in a system it does not know) and whose builders are not identified or whose installations left are not stored, and a known identified ruin whose installations left are not stored.
 export const ruinTargets = (rows) => {
-  const states = { found: 0, identified: 0, used: 0, unknown: 0 }
+  const states = { found: 0, identified: 0, used: 0 }
   const counted = new Set()
   const unseen = new Set()
   const targets = []
@@ -71,7 +69,7 @@ export const ruinTargets = (rows) => {
     const known = Boolean(row.Surveyed) && Boolean(row.SystemKnown)
 
     if (!known) {
-      if (isId(row.PopulationID) && (state === 'found' || !RUIN_STATES.includes(state))) {
+      if (isId(row.PopulationID) && state === 'found') {
         unseen.add(row.SystemBodyID)
       }
 
@@ -80,11 +78,7 @@ export const ruinTargets = (rows) => {
 
     if (!counted.has(row.SystemBodyID)) {
       counted.add(row.SystemBodyID)
-      states[RUIN_STATES.includes(state) ? state : 'unknown']++
-    }
-
-    if (!RUIN_STATES.includes(state) && isId(row.PopulationID)) {
-      unseen.add(row.SystemBodyID)
+      states[state]++
     }
 
     if (state === 'found') {

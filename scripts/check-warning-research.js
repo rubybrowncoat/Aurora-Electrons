@@ -112,9 +112,9 @@ const CASES = [
       assert.equal((await read(modules, 'idle-research-labs', { npr: 1 }))[0].cells.used, '0', 'non-player races use a different research branch and receive no player-project allocation')
       assert.equal((await read(modules, 'idle-research-labs', { special: 6 }))[0].cells.used, '0', 'Ancient colonies leave the production tick before research')
       assert.ok((await read(modules, 'idle-research-labs', { population: null }))[0].unevaluated, 'unknown surface population is not a known empty colony')
-      assert.ok((await read(modules, 'idle-research-labs', { npr: null }))[0].unevaluated, 'unknown race processing status cannot silently apply allocation')
+      assert.ok((await read(modules, 'idle-research-labs', {}, (raw) => raw.exec('delete from FCT_Race')))[0].unevaluated, 'unknown race processing status cannot silently apply allocation')
       assert.ok(!(await read(modules, 'idle-research-labs', { population: null, auto: 0 }))[0].unevaluated, 'an unused population input cannot withhold a decided idle count when no project takes new labs')
-      assert.ok(!(await read(modules, 'idle-research-labs', { population: 0, admin: null }))[0].unevaluated, 'a skipped colony needs no scientist rating to know that its labs remain idle')
+      assert.ok(!(await read(modules, 'idle-research-labs', { population: 0 }, (raw) => raw.exec('delete from FCT_Commander')))[0].unevaluated, 'a skipped colony needs no scientist rating to know that its labs remain idle')
     },
   },
   {
@@ -122,15 +122,12 @@ const CASES = [
     run: async (modules) => {
       assert.deepEqual(await read(modules, 'idle-research-labs', { population: 0 }, plantArk), [], 'a decided positive census permits automatic assignment and leaves no idle labs')
       const empty = await read(modules, 'idle-research-labs', { population: 0 })
-      const unknown = await read(modules, 'idle-research-labs', { population: 0 }, (raw) => { plantArk(raw); raw.exec('update FCT_ShipCargo set Amount = null') })
-      const unknownRace = await read(modules, 'idle-research-labs', {}, (raw) => raw.exec('update FCT_Population set RaceID = null'))
+      const unknown = await read(modules, 'idle-research-labs', { population: 0 }, (raw) => { plantArk(raw); raw.exec('delete from FCT_ShipDesignComponents') })
 
       assert.equal(empty[0].cells.used, '0', 'a decided empty census leaves all ten labs idle')
       assert.ok(!empty[0].unevaluated, 'zero population is a decided warning, not missing input')
       assert.ok(unknown[0].unevaluated, 'an undecided census leaves the automatic allocation unknown')
-      assert.ok(unknownRace[0]?.unevaluated, 'unknown colony race cannot claim selected-race processing from conditional population facts')
-      assert.ok((await read(modules, 'idle-research-labs', { population: 0, auto: 0 }, (raw) => raw.exec('update FCT_Population set RaceID = null')))[0]?.unevaluated, 'unknown colony ownership cannot create a definite selected-race warning even when zero population decides that allocation is skipped')
-      assert.ok(!(await read(modules, 'idle-research-labs', { population: 0, npr: 1 }, (raw) => { plantArk(raw); raw.exec('update FCT_ShipCargo set Amount = null') }))[0].unevaluated, 'a known non-player exclusion decides processing despite an unknown census')
+      assert.ok(!(await read(modules, 'idle-research-labs', { population: 0, npr: 1 }, (raw) => { plantArk(raw); raw.exec('delete from FCT_ShipDesignComponents') }))[0].unevaluated, 'a known non-player exclusion decides processing despite an unknown census')
     },
   },
   {
@@ -247,11 +244,11 @@ const CASES = [
   {
     name: 'missing-allocation',
     run: async (modules) => {
-      const unknown = await read(modules, 'idle-research-labs', { admin: null })
+      const unknown = await read(modules, 'idle-research-labs', {}, (raw) => raw.exec('delete from FCT_Commander'))
       const absent = await read(modules, 'idle-research-labs', {}, (raw) => raw.run('delete from FCT_CommanderBonuses'))
-      const disabled = await read(modules, 'idle-research-labs', { auto: 0, admin: null })
+      const disabled = await read(modules, 'idle-research-labs', { auto: 0 }, (raw) => raw.exec('delete from FCT_Commander'))
 
-      assert.ok(unknown[0].unevaluated, 'a stored null administration rating is unknown, not zero room')
+      assert.ok(unknown[0].unevaluated, 'a missing scientist is unknown, not zero room')
       assert.equal(absent[0].cells.used, '0', 'no Research Administration bonus row means a zero rating')
       assert.equal(disabled[0].cells.used, '0', 'a project that does not AssignNew needs no administration input')
       assert.ok(!disabled[0].unevaluated, 'disabled automatic allocation is decidable even without the unused rating')
@@ -277,15 +274,13 @@ const CASES = [
   {
     name: 'zero-administration-room',
     run: async (modules) => {
-      for (const auto of [null, 0, 1]) {
+      for (const auto of [0, 1]) {
         const rows = await read(modules, 'idle-research-labs', { auto, admin: 0 })
 
         assert.deepEqual(rows.map((row) => row.id), ['colony:1'], 'zero administration room leaves all ten labs idle regardless of the automatic-assignment flag')
         assert.equal(rows[0].cells.used, '0', 'enabling automatic assignment cannot allocate a lab without administration room')
         assert.ok(!rows[0].unevaluated, 'the unused automatic-assignment flag cannot obscure a decided zero allocation')
       }
-
-      assert.ok((await read(modules, 'idle-research-labs', { auto: null, admin: 10 }))[0].unevaluated, 'an unknown flag with positive administration room can still change allocation')
     },
   },
   {
@@ -309,12 +304,10 @@ const FAULTS = [
   { name: 'automatic allocation is omitted', from: 'room.known += availableRoom', to: 'room.known += 0', fails: 'idle-auto' },
   { name: 'the research-processing gate is bypassed', from: 'allOf(population.RaceMatches, counted?.hasPopulation.value, population.NPR === 0 ? 1 : population.NPR === 1 ? 0 : null, isKnownNumber(population.SpecialNPRID) ? population.SpecialNPRID !== 6 : null)', to: '1', fails: 'idle-processing-gate' },
   { name: 'the census input is dropped', from: 'const counted = census.get(population.PopulationID)', to: 'const counted = undefined', fails: 'census-wiring' },
-  { name: 'conditional colony race is promoted to selected race', from: 'counted?.raceMatches', to: 'true', fails: 'census-wiring' },
   { name: 'an undecided census is treated as empty', from: 'counted?.hasPopulation.value', to: '(counted?.hasPopulation.value ?? false)', fails: 'unknown-cargo-category' },
   { name: 'a readable census decision is discarded', from: 'counted?.hasPopulation.value', to: 'null', fails: 'readable-cargo-lower-bound' },
   { name: 'a decided empty census is treated as populated', from: 'counted?.hasPopulation.value', to: 'true', fails: 'decisive-berth-zero' },
   { name: 'a zero installation amount creates a type gap', from: 'if (installation.Amount === 0)', to: 'if (false)', fails: 'zero-installation' },
-  { name: 'a missing automatic-assignment flag obscures zero room', from: 'if (availableRoom !== 0)', to: 'if (availableRoom !== 0 || !isKnownNumber(project.AssignNew))', fails: 'zero-administration-room' },
   { name: 'idle capacity keeps fractions', from: 'capacity.Labs = wholeCount(capacity.Labs)', to: 'capacity.Labs = decimal.toNumber(capacity.Labs)', fails: 'idle-whole' },
   { name: 'idle capacity ignores ResearchValue weighting', from: 'decimal.multiply(decimal.fromDouble(installation.Amount), value)', to: 'decimal.fromDouble(installation.Amount)', fails: 'idle-whole' },
   { name: 'project capacity keeps fractions', from: 'capacity.Labs = wholeCount(capacity.Labs)', to: 'capacity.Labs = decimal.toNumber(capacity.Labs)', fails: 'project-whole' },

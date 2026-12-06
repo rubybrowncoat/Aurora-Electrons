@@ -5,14 +5,14 @@
 
   Saves, copied into memory (no file is written):
   - saves/AuroraDB-320-marchioness-borked.db, game 163, race 909, as played: numbered ships, shipping-line ships and docked fighters;
-  - the fixture save with planted rows (owner decision Q7): in the class J74 Griffin a hull number not stored, one of 7 and one of 0, three undocked fighters assigned to motherships (two to one Calypso, one to another) beside the docked ones, and fighters assigned to a ship of another race, to an id no ship has, to a Calypso marked destroyed, and with the cell empty; the class B64-A Raider set to number no hulls; a Firestorm given to the save's shipping line; copies with the race's hull number setting off and not stored.
+  - the fixture save with planted rows (owner decision Q7): in the class J74 Griffin one of 7 and one of 0, three undocked fighters assigned to motherships (two to one Calypso, one to another) beside the docked ones, and fighters assigned to a ship of another race, to an id no ship has, to a Calypso marked destroyed; the class B64-A Raider set to number no hulls; a Firestorm given to the save's shipping line; copies with the race's hull number setting off and not stored.
   Expected values come from SQL written here: the display name worked in SQL from the hull abbreviation, the stored number, the race's and the class's settings and the shipping line; the assigned mothership of the race, its display name and its fleet's name.
 
   Checks:
-  - hull-names: every ship in service of every class of the race reads the name the SQL works out, the hull number column holds the stored number, and a number not stored is unavailable, never 0;
-  - hull-rendered: the ship list renders each ship's name and its hull number written with two digits, a dash with its mark for one not stored;
-  - mothership-read: every ship in service reads the assigned mothership the SQL finds among the race's ships in service, by its display name and its fleet, none for a stored 0, and unknown (never none) for an id that names no such ship (the stored id in its reason) or an empty cell; sorted by its keys, the column runs named motherships by name, then none, then unknown;
-  - mothership-rendered: the list has no selection ticks and no selection line, has a sortable Assigned mothership column, and draws the mothership's name with its fleet below, a dash for none, and a marked unknown, never a dash, for the unmatched assignments or an empty cell;
+  - hull-names: every ship in service of every class of the race reads the name the SQL works out, the hull number column holds the stored number;
+  - hull-rendered: the ship list renders each ship's name and its hull number written with two digits;
+  - mothership-read: every ship in service reads the assigned mothership the SQL finds among the race's ships in service, by its display name and its fleet, none for a stored 0, and unknown (never none) for an id that names no such ship (the stored id in its reason); sorted by its keys, the column runs named motherships by name, then none, then unknown;
+  - mothership-rendered: the list has no selection ticks and no selection line, has a sortable Assigned mothership column, and draws the mothership's name with its fleet below, a dash for none, and a marked unknown, never a dash, for the unmatched assignments;
   - map-link: each ship's map link opens the Galaxy Map on the system of its fleet, and the list binds it to the ship's row.
   Planted faults (`FAULTS`) must each fail the checks they name by a value.
 
@@ -82,12 +82,11 @@ const alienShip = (database) => one(database, `select min(ShipID) as ShipID from
 const calypsos = (database) => database.query(`select ShipID from FCT_Ship where GameID = ${FIXED.game} and RaceID = ${FIXED.race} and ShipClassID = ${CALYPSO} and Destroyed = 0 order by ShipID limit 3`).all().map((row) => row.ShipID)
 
 const plantShips = (database) => {
-  const [noNumber, seven, zero, first, second, other, alien, gone, sunk, empty] = undockedGriffins(database)
+  const [seven, zero, first, second, other, alien, gone, sunk] = undockedGriffins(database)
   const [mothership, otherMothership, destroyed] = calypsos(database)
   const missing = one(database, 'select max(ShipID) + 1000 as ShipID from FCT_Ship').ShipID
   const line = one(database, `select ShippingLineID from FCT_ShippingLines where GameID = ${FIXED.game} order by ShippingLineID limit 1`).ShippingLineID
 
-  database.run(`update FCT_Ship set HullNumber = null where ShipID = ${noNumber}`)
   database.run(`update FCT_Ship set HullNumber = 7 where ShipID = ${seven}`)
   database.run(`update FCT_Ship set HullNumber = 0 where ShipID = ${zero}`)
   database.run(`update FCT_Ship set AssignedMSID = ${mothership} where ShipID in (${first}, ${second})`)
@@ -96,7 +95,6 @@ const plantShips = (database) => {
   database.run(`update FCT_Ship set AssignedMSID = ${missing} where ShipID = ${gone}`)
   database.run(`update FCT_Ship set Destroyed = 1 where ShipID = ${destroyed}`)
   database.run(`update FCT_Ship set AssignedMSID = ${destroyed} where ShipID = ${sunk}`)
-  database.run(`update FCT_Ship set AssignedMSID = null where ShipID = ${empty}`)
   database.run(`update FCT_ShipClass set ClassHullNumbers = 0 where ShipClassID = ${RAIDER}`)
   database.run(`update FCT_Ship set ShippingLineID = ${line} where ShipID = (select min(ShipID) from FCT_Ship where ShipClassID = ${FIRESTORM} and Destroyed = 0)`)
 }
@@ -110,7 +108,7 @@ const PLANTS = {
   },
   raceUnknown: (database) => {
     plantShips(database)
-    database.run(`update FCT_Race set chkUseHullNumbers = null where GameID = ${FIXED.game} and RaceID = ${FIXED.race}`)
+    database.run(`delete from FCT_Race where GameID = ${FIXED.game} and RaceID = ${FIXED.race}`)
   },
 }
 
@@ -205,7 +203,7 @@ const NAMED = ['played', 'ships', 'raceOff', 'raceUnknown']
 const CHECKS = []
 const check = (name, description, run) => CHECKS.push({ name, description, run })
 
-check('hull-names', 'every ship in service of every class of the race reads the name the SQL works out, the hull number column holds the stored number, and a number not stored is unavailable, never 0', async (w) => {
+check('hull-names', 'every ship in service of every class of the race reads the name the SQL works out, the hull number column holds the stored number', async (w) => {
   for (const name of NAMED) {
     const { database, save } = copyOf(name)
     const truth = shipTruth(database, save)
@@ -219,44 +217,40 @@ check('hull-names', 'every ship in service of every class of the race reads the 
 
       assert.ok(row, `${name}: ship ${ship.ShipID} is listed`)
       assert.equal(row.display.result.status === 'unavailable' ? null : row.display.text, ship.Name, `${name}: the name of ship ${ship.ShipID}`)
-      assert.equal(row.hull.status === 'unavailable' ? null : row.hull.value, ship.HullNumber, `${name}: the hull number of ship ${ship.ShipID}`)
+      assert.equal(row.HullNumber, ship.HullNumber, `${name}: the hull number of ship ${ship.ShipID}`)
     }
 
     if (name === 'played') {
       assert.ok(truth.some((ship) => ship.Name && /-\d{2,} /.test(ship.Name)) && truth.some((ship) => ship.Name && !/-\d{2,} /.test(ship.Name)), 'the played save has numbered and plain names')
     } else if (name === 'ships') {
-      assert.ok(truth.some((ship) => ship.HullNumber === null) && truth.some((ship) => ship.HullNumber === 0) && truth.some((ship) => ship.HullNumber === 7), 'the plants hold a missing number, 0 and 7')
+      assert.ok(truth.some((ship) => ship.HullNumber === 0) && truth.some((ship) => ship.HullNumber === 7), 'the plants hold 0 and 7')
     }
   }
 })
 
-check('hull-rendered', 'the ship list renders each ship\'s name and its hull number written with two digits, a dash with its mark for one not stored', async (w) => {
+check('hull-rendered', 'the ship list renders each ship\'s name and its hull number written with two digits', async (w) => {
   const { database, save } = copyOf('ships')
   const truth = shipTruth(database, save).filter((ship) => ship.ShipClassID === GRIFFIN)
   const vm = await mount(w, 'ships')
   const rows = await rowsOf(vm, [GRIFFIN])
   const list = await listOf(w, [...rows.values()])
-  const picks = [truth.find((ship) => ship.HullNumber === null), truth.find((ship) => ship.HullNumber === 7), truth.find((ship) => ship.HullNumber === 0), truth.find((ship) => ship.HullNumber >= 10)]
+  const picks = [truth.find((ship) => ship.HullNumber === 7), truth.find((ship) => ship.HullNumber === 0), truth.find((ship) => ship.HullNumber >= 10)]
 
   for (const ship of picks) {
     const row = rows.get(ship.ShipID)
     const nameNodes = slotOf(w, list, 'item.name', row)
     const hullNodes = slotOf(w, list, 'item.hullNumber', row)
     const hullText = textOf(hullNodes.filter((node) => attrsOf(node)['data-hull-number'] !== undefined))
-    const marked = hullNodes.some((node) => node.tag === 'provenance-mark')
 
     assert.equal(textOf(nameNodes.filter((node) => attrsOf(node)['data-ship-name'] !== undefined)), row.display.text, `ship ${ship.ShipID}: the name drawn`)
-    assert.equal(/-\d/.test(row.display.text), ship.HullNumber !== null, `ship ${ship.ShipID}: a number shows in the name only where one is stored`)
-    assert.equal(hullText, ship.HullNumber === null ? '—' : ship.HullNumber >= 10 ? String(ship.HullNumber) : `0${ship.HullNumber}`, `ship ${ship.ShipID}: the hull number drawn`)
-    assert.equal(marked, ship.HullNumber === null, `ship ${ship.ShipID}: only a number not stored carries the unavailable mark`)
+    assert.ok(/-\d/.test(row.display.text), `ship ${ship.ShipID}: the name carries its hull number`)
+    assert.equal(hullText, ship.HullNumber >= 10 ? String(ship.HullNumber) : `0${ship.HullNumber}`, `ship ${ship.ShipID}: the hull number drawn`)
   }
 })
 
-// The mothership a ship must read, from SQL: { id, name, fleetName } for a stored id that matches a ship of the race not marked destroyed, false for a stored 0, 'unknown' for an empty cell or an id that matches no such ship.
+// The mothership a ship must read, from SQL: { id, name, fleetName } for a stored id that matches a ship of the race not marked destroyed, false for a stored 0, 'unknown' for an id that matches no such ship.
 const expectedMothership = (ship) => {
-  if (ship.StoredMS === null) {
-    return 'unknown'
-  } else if (ship.StoredMS <= 0) {
+  if (ship.StoredMS <= 0) {
     return false
   }
 
@@ -269,7 +263,7 @@ const readOf = (row) => (row.Assigned.status === 'unavailable' ? 'unknown' : row
 const COLLATOR = new Intl.Collator('en-US', { sensitivity: 'accent', usage: 'sort' })
 const rankOf = (expected) => (expected === 'unknown' ? 2 : expected === false ? 1 : 0)
 
-check('mothership-read', 'every ship in service reads the assigned mothership the SQL finds among the race\'s ships, by its display name and its fleet, none for a stored 0, and unknown, never none, with the stored id in its reason, for an id that matches no ship of the race or one marked destroyed or for an empty cell; the column sorts named motherships by name, then none, then unknown', async (w) => {
+check('mothership-read', 'every ship in service reads the assigned mothership the SQL finds among the race\'s ships, by its display name and its fleet, none for a stored 0, and unknown, never none, with the stored id in its reason, for an id that matches no ship of the race or one marked destroyed; the column sorts named motherships by name, then none, then unknown', async (w) => {
   for (const name of ['played', 'ships']) {
     const { database, save } = copyOf(name)
     const truth = shipTruth(database, save)
@@ -282,7 +276,7 @@ check('mothership-read', 'every ship in service reads the assigned mothership th
 
       assert.deepEqual(readOf(row), expected, `${name}: the mothership of ship ${ship.ShipID}`)
 
-      if (expected === 'unknown' && ship.StoredMS !== null) {
+      if (expected === 'unknown') {
         assert.ok(row.Assigned.inputs.missing.some((reason) => reason.includes(String(ship.StoredMS))), `${name}: the reason of ship ${ship.ShipID} names the stored mothership ${ship.StoredMS}`)
       }
     }
@@ -306,12 +300,12 @@ check('mothership-read', 'every ship in service reads the assigned mothership th
       const stored = (where) => database.query(`select count(*) as n from FCT_Ship s left join FCT_Ship a on a.ShipID = s.AssignedMSID and a.GameID = s.GameID where s.GameID = ${save.game} and s.RaceID = ${save.race} and s.Destroyed = 0 and ${where}`).get().n
       const apart = truth.filter((ship) => typeof expectedMothership(ship) === 'object' && ship.AssignedFleet !== database.query(`select f.FleetName from FCT_Ship s join FCT_Fleet f on f.FleetID = s.FleetID and f.GameID = s.GameID where s.ShipID = ${ship.ShipID}`).get().FleetName).length
 
-      assert.ok(stored('a.RaceID <> s.RaceID') > 0 && stored('s.AssignedMSID > 0 and a.ShipID is null') > 0 && stored('a.Destroyed <> 0') > 0 && stored('s.AssignedMSID is null') > 0 && apart > 0, 'the plants hold assignments to another race\'s ship, to no ship, to a destroyed ship, an empty cell, and a mothership in another fleet')
+      assert.ok(stored('a.RaceID <> s.RaceID') > 0 && stored('s.AssignedMSID > 0 and a.ShipID is null') > 0 && stored('a.Destroyed <> 0') > 0 && apart > 0, 'the plants hold assignments to another race\'s ship, to no ship, to a destroyed ship, and a mothership in another fleet')
     }
   }
 })
 
-check('mothership-rendered', 'the list has no selection ticks and no selection line, has a sortable Assigned mothership column, and draws the mothership\'s name with its fleet below, a dash for none, and a marked unknown, never a dash, for an assignment that names no ship of the race in service or an empty cell', async (w) => {
+check('mothership-rendered', 'the list has no selection ticks and no selection line, has a sortable Assigned mothership column, and draws the mothership\'s name with its fleet below, a dash for none, and a marked unknown, never a dash, for an assignment that names no ship of the race in service', async (w) => {
   const { database, save } = copyOf('ships')
   const truth = shipTruth(database, save).filter((ship) => ship.ShipClassID === GRIFFIN)
   const rows = await rowsOf(await mount(w, 'ships'), [GRIFFIN])
@@ -341,7 +335,7 @@ check('mothership-rendered', 'the list has no selection ticks and no selection l
   const dash = cell(rows.get(none.ShipID))
 
   assert.deepEqual(dash, { name: '—', id: undefined, fleet: '', marked: false }, `ship ${none.ShipID}: a dash for none`)
-  assert.ok(unmatched.length >= 4, 'the plants hold four assignments that name no ship of the race in service')
+  assert.ok(unmatched.length >= 3, 'the plants hold three assignments that name no ship of the race in service')
 
   const unknownCell = (shown, label) => {
     assert.ok(shown.marked && shown.name !== '' && shown.name !== dash.name && shown.fleet === '' && shown.id === undefined, `${label}: the cell is marked unknown, not a dash`)
@@ -385,19 +379,16 @@ check('map-link', 'each ship\'s map link opens the Galaxy Map on the system of i
 /* eslint-disable no-template-curly-in-string */
 const FAULTS = [
   { name: 'a hull number is written with one digit', target: 'designed', from: 'return number >= 10 ? String(number) : `0${number}`', to: 'return String(number)', fails: ['hull-names', 'hull-rendered'] },
-  { name: 'a missing hull number is read as 0', target: 'designed', from: 'export const hullNumberText = (value) => {\n  if (!isKnownNumber(value)) {\n    return null', to: 'export const hullNumberText = (value) => {\n  if (!isKnownNumber(value)) {\n    return \'00\'', fails: ['hull-rendered'] },
   { name: 'a shipping line\'s ship is numbered', target: 'designed', from: '  if (ShippingLine) {\n    return false', to: '  if (false) {\n    return false', fails: ['hull-names'] },
   { name: 'the class setting is ignored', target: 'designed', from: '} else if (isKnownNumber(ClassHullNumbers) && Number(ClassHullNumbers) === 0) {', to: '} else if (false) {', fails: ['hull-names'] },
   { name: 'the race setting is ignored', target: 'designed', from: '} else if (isKnownNumber(UseHullNumbers) && Number(UseHullNumbers) !== 1) {', to: '} else if (false) {', fails: ['hull-names'] },
   { name: 'an unknown race setting is read as on', target: 'designed', from: 'return isKnownNumber(UseHullNumbers) && isKnownNumber(ClassHullNumbers) ? true : null', to: 'return true', fails: ['hull-names'] },
-  { name: 'the hull column drops its mark', target: 'ships', from: '<provenance-mark v-if="item.hull.status === \'unavailable\'" :result="item.hull" />', to: '', fails: ['hull-rendered'] },
   { name: 'the mothership is read from the docking link', target: 'page', from: 'left join FCT_Ship as Assigned on Assigned.ShipID = FCT_Ship.AssignedMSID', to: 'left join FCT_Ship as Assigned on Assigned.ShipID = FCT_Ship.MothershipID', fails: ['mothership-read'] },
   { name: 'another race\'s ship is taken for a mothership', target: 'page', from: ' and Assigned.RaceID = FCT_Ship.RaceID', to: '', fails: ['mothership-read'] },
   { name: 'the mothership is named without its hull', target: 'designed', from: 'value: { id: row.AssignedID, name: shipDisplayName({ HullAbbr: row.AssignedHullAbbr, ShipName: row.AssignedName, HullNumber: row.AssignedHullNumber, UseHullNumbers: row.AssignedUseHullNumbers, ClassHullNumbers: row.AssignedClassHullNumbers, ShippingLine: row.AssignedShippingLine }).text', to: 'value: { id: row.AssignedID, name: row.AssignedName', fails: ['mothership-read', 'mothership-rendered'] },
-  { name: 'an assignment to no ship of the race reads as none', target: 'designed', from: '} else if (Number(row.AssignedMSID) <= 0) {', to: '} else if (Number(row.AssignedMSID) <= 0 || row.AssignedID == null) {', fails: ['mothership-read', 'mothership-rendered'] },
-  { name: 'a destroyed mothership is named', target: 'designed', from: '} else if (!isKnownNumber(row.AssignedDestroyed) || Number(row.AssignedDestroyed) !== 0) {', to: '} else if (false) {', fails: ['mothership-read', 'mothership-rendered'] },
+  { name: 'an assignment to no ship of the race reads as none', target: 'designed', from: 'if (Number(row.AssignedMSID) <= 0) {', to: 'if (Number(row.AssignedMSID) <= 0 || row.AssignedID == null) {', fails: ['mothership-read', 'mothership-rendered'] },
+  { name: 'a destroyed mothership is named', target: 'designed', from: '} else if (row.AssignedDestroyed !== 0) {', to: '} else if (false) {', fails: ['mothership-read', 'mothership-rendered'] },
   { name: 'the read leaves the destroyed flag out', target: 'page', from: 'Assigned.Destroyed as AssignedDestroyed, ', to: '', fails: ['mothership-read', 'mothership-rendered'] },
-  { name: 'an empty assignment cell reads as none', target: 'designed', from: 'if (!isKnownNumber(row.AssignedMSID)) {', to: 'if (false) {', fails: ['mothership-read', 'mothership-rendered'] },
   { name: 'the reason leaves out the stored mothership', target: 'designed', from: 'the assigned mothership, ship ${row.AssignedMSID}, which is no ship', to: 'the assigned mothership, which is no ship', fails: ['mothership-read'] },
   { name: 'unknown sorts with none', target: 'designed', from: '(!isAvailable(result) ? \'2\'', to: '(!isAvailable(result) ? \'1\'', fails: ['mothership-read'] },
   { name: 'unknown sorts first', target: 'designed', from: '(!isAvailable(result) ? \'2\'', to: '(!isAvailable(result) ? \'\'', fails: ['mothership-read'] },

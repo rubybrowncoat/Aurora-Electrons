@@ -71,7 +71,7 @@ export const withColony = (entries, colony, since) => {
     throw new ColonyLimit()
   }
 
-  return [...entries, { id: colony.id, since, name: colony.name, bodyId: isKnownNumber(colony.bodyId) ? Number(colony.bodyId) : null, raceId: isKnownNumber(colony.raceId) ? Number(colony.raceId) : null }]
+  return [...entries, { id: colony.id, since, name: colony.name, bodyId: colony.bodyId, raceId: colony.raceId }]
 }
 
 // The entries after dropping the colony `id` at game time `until`: its series is kept, and no save after `until` adds to it.
@@ -145,7 +145,7 @@ export const readColonies = async (database, { GameID, ids }, options = {}) => {
   }
 }
 
-const figure = (value, scale) => (isKnownNumber(value) ? Math.round(Number(value) * scale) / scale : null)
+const figure = (value, scale) => Math.round(value * scale) / scale
 
 // The colonies of a snapshot, [[PopulationID, state, ...values]] in ID order: one for each colony of `entries` (those that apply at the save's time; the latest entry of an ID gives the stamp), from what `read` ({ rows } or { failed }) found. A colony the read does not show is gone, never 0; a read that failed leaves every colony not read.
 export const colonyRows = (entries, read) => {
@@ -166,16 +166,8 @@ export const colonyRows = (entries, read) => {
       return [entry.id, COLONY_STATES.GONE]
     }
 
-    if (isKnownNumber(entry.raceId) && !isKnownNumber(row.RaceID)) {
-      return [entry.id, COLONY_STATES.UNAVAILABLE]
-    }
-
     if (isKnownNumber(entry.raceId) && Number(row.RaceID) !== Number(entry.raceId)) {
       return [entry.id, COLONY_STATES.OTHER_RACE, Number(row.RaceID)]
-    }
-
-    if (isKnownNumber(entry.bodyId) && !isKnownNumber(row.SystemBodyID)) {
-      return [entry.id, COLONY_STATES.UNAVAILABLE]
     }
 
     if (isKnownNumber(entry.bodyId) && Number(row.SystemBodyID) !== Number(entry.bodyId)) {

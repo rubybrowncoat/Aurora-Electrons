@@ -93,27 +93,28 @@ const NOTHING = Object.freeze([])
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
-// What a body's cost reads: [column, name, must be positive]. A moon and a body on an eccentric orbit also read what the swing between periapsis and apoapsis needs; a body that is not a moon reads its tidal lock; every atmosphere row reads its pressure, share and gas properties (the terraforming plan reads the same ones).
-const BODY_INPUTS = [['Gravity', 'gravity'], ['SurfaceTemp', 'surface temperature'], ['AtmosPress', 'atmospheric pressure'], ['HydroExt', 'water extent'], ['HydroID', 'hydrosphere'], ['Radius', 'radius'], ['Eccentricity', 'orbital eccentricity'], ['FixedBody', 'fixed body flag'], ['BaseTemp', 'base temperature'], ['Albedo', 'albedo']]
-const TIDAL_INPUTS = [['TidalLock', 'tidal lock']]
+const BASE_TEMP = [['BaseTemp', 'base temperature']]
 const SWING_INPUTS = [['BaseTemp', 'base temperature', true], ['Albedo', 'albedo', true], ['StarLuminosity', 'star luminosity', true]]
 const ECCENTRIC_INPUTS = [...SWING_INPUTS, ['OrbitalDistance', 'orbital distance', true]]
 const MOON_INPUTS = [...SWING_INPUTS, ['ParentOrbitalDistance', 'planet orbital distance', true], ['ParentEccentricity', 'planet eccentricity']]
-const DUST_INPUTS = [['DustLevel', 'dust level']]
+const PARENT_YEAR = [['ParentYear', 'planet orbital year']]
 const DANGER_INPUTS = [['DangerousOxygen', 'danger to oxygen breathers'], ['DangerousPPMOxygen', 'danger level for oxygen breathers'], ['DangerousMethane', 'danger to methane breathers'], ['DangerousPPMMethane', 'danger level for methane breathers'], ['DangerousSulphur', 'danger to sulphur dioxide breathers'], ['DangerousPPMSulphur', 'danger level for sulphur dioxide breathers'], ['DangerousAmmonia', 'danger to ammonia breathers'], ['DangerousPPMAmmonia', 'danger level for ammonia breathers']]
-const GAS_INPUTS = [['AtmosGasID', 'gas'], ['GasAtm', 'gas pressure'], ['AtmosGasPercentage', 'gas share'], ['FrozenOut', 'frozen-out flag'], ['FreezingPoint', 'freezing point'], ['GHGas', 'greenhouse flag'], ['AntiGHGas', 'anti-greenhouse flag'], ...DANGER_INPUTS]
-const SPECIES_INPUTS = [['IdealTemperature', 'ideal temperature'], ['TemperatureDeviation', 'temperature deviation', true], ['IdealBreathePressure', 'breathing gas pressure'], ['BreathePressureDeviation', 'breathing gas deviation'], ['MaximumPressure', 'maximum pressure', true], ['IdealGravity', 'ideal gravity'], ['GravityDeviation', 'gravity deviation'], ['PopulationDensityModifier', 'population density', true], ['BreatheID', 'breathing gas']]
+const GAS_INPUTS = [['FreezingPoint', 'freezing point'], ['GHGas', 'greenhouse flag'], ['AntiGHGas', 'anti-greenhouse flag'], ...DANGER_INPUTS]
+const SPECIES_DIVISORS = [['TemperatureDeviation', 'temperature deviation'], ['MaximumPressure', 'maximum pressure'], ['PopulationDensityModifier', 'population density']]
 
 const usable = (source, [key, , positive]) => isNumber(source[key]) && (!positive || source[key] > 0)
 
 const lacking = (source, inputs, owner) => (inputs.every((input) => usable(source, input)) ? NOTHING : inputs.filter((input) => !usable(source, input)).map(([, name]) => `${owner} ${name}`))
 
-// The figures of a body that its colony cost and terraforming plan need and the save lacks, by name; the shared empty list when it has them all. A missing figure makes the cost unavailable, never a default (a missing tidal lock is not "not locked", a missing gas pressure is not 0).
+// Base temperature is computed, a moon's parent and a gas definition can be absent, and a swing needs positive orbital inputs.
 export const missingBodyInputs = (body) => {
   const isMoon = body.BodyClass === BODY_CLASS.MOON
   const atmosphere = body.Atmosphere || NOTHING
-  const dampens = (body.AtmosPress > 0 || body.HydroExt > 0) && (isMoon ? body.ParentEccentricity : body.Eccentricity) > 0
-  const missing = [...lacking(body, BODY_INPUTS, 'body'), ...(isMoon ? NOTHING : lacking(body, TIDAL_INPUTS, 'body')), ...(isMoon ? lacking(body, MOON_INPUTS, 'body') : body.Eccentricity > 0 ? lacking(body, ECCENTRIC_INPUTS, 'body') : NOTHING), ...(dampens ? isMoon ? lacking(body, [['ParentYear', 'planet orbital year']], 'body') : lacking(body, [['Year', 'orbital year']], 'body') : NOTHING), ...(atmosphere.length ? lacking(body, DUST_INPUTS, 'body') : NOTHING)]
+  const missing = [...lacking(body, isMoon ? MOON_INPUTS : body.Eccentricity > 0 ? ECCENTRIC_INPUTS : BASE_TEMP, 'body')]
+
+  if (isMoon && body.ParentEccentricity && (body.AtmosPress > 0 || body.HydroExt > 0)) {
+    missing.push(...lacking(body, PARENT_YEAR, 'body'))
+  }
 
   for (let index = 0; index < atmosphere.length; index += 1) {
     missing.push(...lacking(atmosphere[index], GAS_INPUTS, 'atmosphere'))
@@ -122,8 +123,7 @@ export const missingBodyInputs = (body) => {
   return missing.length ? [...new Set(missing)] : NOTHING
 }
 
-// The same for a species row (the names the loader gives it): the ranges and the density the cost divides by, which must be positive.
-export const missingSpeciesInputs = (species) => lacking(species, SPECIES_INPUTS, 'species')
+export const missingSpeciesInputs = (species) => SPECIES_DIVISORS.filter(([key]) => species[key] <= 0).map(([, name]) => `species ${name}`)
 
 export const FACTORS = [
   { key: 'temperature', label: 'Temperature' },
@@ -437,7 +437,7 @@ export const infrastructurePerMillionResult = (cost, species, lowGravity, assump
     missing.push('colony cost')
   }
 
-  if (!isNumber(species.PopulationDensityModifier) || species.PopulationDensityModifier <= 0) {
+  if (species.PopulationDensityModifier <= 0) {
     missing.push('species population density')
   }
 

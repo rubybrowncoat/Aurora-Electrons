@@ -5,7 +5,6 @@
 import { EVENT_FIELDS, coverageOf, endOf, fingerprint, gapsOf, mergeCapture, openStretchesOf, readRaceEvents, withFailure } from './event-archive'
 import { EVENT_ICONS } from './event-icons'
 import { categoryOfType } from './event-triage'
-import { isKnownNumber } from './math'
 import { envelope, failureWords, registerRule, unavailable } from './provenance'
 
 const VERSIONS = ['3.3.x']
@@ -132,7 +131,7 @@ const readListedTypes = async (database) => {
 // The event types the open save flags as interrupting the player (`DIM_EventType.PlayerInterrupt`), as a Set, or null when the table could not be read (unknown, never none). The flags are the save's own, so the save that carries a changed flag marks by it, and nothing is kept from a save the app has replaced.
 export const readInterruptTypes = async (database) => {
   try {
-    const [rows] = await database.query('select DIM_EventType.EventTypeID from DIM_EventType where coalesce(DIM_EventType.PlayerInterrupt, 0) = 1')
+    const [rows] = await database.query('select DIM_EventType.EventTypeID from DIM_EventType where DIM_EventType.PlayerInterrupt = 1')
 
     return new Set(rows.map((row) => Number(row.EventTypeID)))
   } catch (error) {
@@ -148,7 +147,7 @@ export const readDiagnostic = async (database, { GameID, RaceID, GameTime, windo
     readListedTypes(database),
   ])
 
-  return Object.freeze({ capture: read.capture || null, failed: read.failed || null, archive, hidden, listed, GameTime: isKnownNumber(GameTime) ? Number(GameTime) : null })
+  return Object.freeze({ capture: read.capture || null, failed: read.failed || null, archive, hidden, listed, GameTime })
 }
 
 // ---- Judging --------------------------------------------------------------------------------------------------------
@@ -217,14 +216,10 @@ const eventsResult = (coverage, reasons, value) => (coverage.state === 'unavaila
 
 const setResult = (set, rule, name, listed) => (set === null ? unavailable({ rule, missing: [name] }) : envelope({ value: listed, status: 'confirmed', rule, inputs: { present: [name] } }))
 
-// The checklist for a window of `seconds` ending at the newest increment the save holds: { window, state, reasons, verdict, observed, types, observations, results } or null when no window can be placed (no save time, no log). `verdict` is 'found', 'absent' (nothing of a watched type in what was observed of the window) or 'unavailable' (nothing observed of it); `absent` never means the thing did not happen. An event of a game-master-only row is never listed or counted.
+// The checklist for a window of `seconds` ending at the newest increment the save holds: { window, state, reasons, verdict, observed, types, observations, results }. `verdict` is 'found', 'absent' (nothing of a watched type in what was observed of the window) or 'unavailable' (nothing observed of it); `absent` never means the thing did not happen. An event of a game-master-only row is never listed or counted.
 export const diagnose = (inputs, seconds) => {
   const { capture, failed, hidden, listed, GameTime } = inputs
   const to = capture ? endOf(capture.to) : GameTime
-
-  if (!isKnownNumber(to)) {
-    return null
-  }
 
   const from = to - seconds
   const record = recordOf(inputs)

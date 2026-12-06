@@ -15,7 +15,7 @@ registerRule({
   units: 'km',
   verification: 'confirmed',
   structure: ['FCT_JumpPoint.Xcor, Ycor'],
-  note: 'The length of a jump link from star to star through its jump points: each end\'s distance from its star (the hypotenuse of the stored position) added together. Arithmetic on stored values. A jump point with no stored position makes the link\'s length unknown.',
+  note: 'The length of a jump link from star to star through its jump points: each end\'s distance from its star (the hypotenuse of the stored position) added together. Arithmetic on stored values.',
 })
 
 registerRule({
@@ -51,7 +51,7 @@ registerRule({
   units: 'systems',
   verification: 'estimated',
   structure: ['FCT_RaceSysSurvey.DiscoveredTime', 'FCT_Game.StartYear'],
-  note: 'The systems the race had found by the end of a year: the game time of each find against the end of that year counted from the game\'s start year. Systems with no stored discovery time are counted apart, not at the start.',
+  note: 'The systems the race had found by the end of a year: the game time of each find against the end of that year counted from the game\'s start year.',
 })
 
 registerRule({
@@ -60,7 +60,7 @@ registerRule({
   units: 'date',
   verification: 'estimated',
   structure: ['FCT_RaceSysSurvey.DiscoveredTime', 'FCT_Game.StartYear'],
-  note: 'The calendar date the race found a system: the game start year plus the stored discovery time in seconds. A system with no stored time, or a save with no start year, has no date.',
+  note: 'The calendar date the race found a system: the game start year plus the stored discovery time in seconds.',
 })
 
 registerRule({
@@ -172,7 +172,7 @@ export const farthestOf = (distances) => {
 // A system's jumps from the origin as a result of 'map.jumpsFromOrigin'; unavailable where no explored route reaches it.
 export const jumpsTo = (hops, id) => (hops[id] === undefined ? unavailable({ rule: 'map.jumpsFromOrigin', missing: ['an explored route from the origin'] }) : ofRule({ rule: 'map.jumpsFromOrigin', value: hops[id], inputs: { present: ['the explored links'] } }))
 
-// Kilometres from the origin's star to each system's on the shortest explored route: { km: { [SystemID as a string]: km }, left } with `left` the number of charted jump points with no stored position, which no route uses.
+// Kilometres from the origin's star to each system's on the shortest explored route, keyed by system ID.
 export const kmFromOrigin = (jumpPoints, rows, originId) => {
   const km = {}
 
@@ -194,10 +194,8 @@ export const kmFromOrigin = (jumpPoints, rows, originId) => {
   return { km, left: jumpPoints.length - positioned.length }
 }
 
-// A discovery time is the game time in seconds the race found the system; 0 is a system known from the start, and no stored time is unknown.
-export const discoveredAtStart = (time) => finite(time) && time <= 0
-
-export const discoveryUnknown = (time) => !finite(time)
+// A discovery time is the game time in seconds the race found the system; 0 is a system known from the start.
+export const discoveredAtStart = (time) => time <= 0
 
 // The first and last game time the race found a system after the game began: { first, last }, or null when it found none.
 export const discoveryRange = (rows) => {
@@ -205,7 +203,7 @@ export const discoveryRange = (rows) => {
   let last = null
 
   rows.forEach(({ DiscoveredTime: time }) => {
-    if (finite(time) && time > 0) {
+    if (time > 0) {
       first = first === null || time < first ? time : first
       last = last === null || time > last ? time : last
     }
@@ -220,14 +218,12 @@ const startKnown = (startYear) => finite(startYear) && startYear > 0
 // The calendar year of `year` in the game's calendar, as the date shows it (four digits).
 export const discoveryYearText = (startYear, year) => gameTime(startYear, 0).set('year', year).format('YYYY')
 
-// The date a system was found as a result of 'map.discoveredDate' (value 'YYYY-MM-DD'): unavailable without a stored time or a start year. A time of 0 is the game's start date, a real answer for a system known from the start.
+// The date a system was found as a result of 'map.discoveredDate' (value 'YYYY-MM-DD'): unavailable without a start year. A time of 0 is the game's start date, a real answer for a system known from the start.
 export const discoveredDate = (startYear, time) => {
-  const missing = [discoveryUnknown(time) && 'the time the system was found', !startKnown(startYear) && 'the game\'s start year'].filter(Boolean)
-
-  return missing.length ? unavailable({ rule: 'map.discoveredDate', missing }) : ofRule({ rule: 'map.discoveredDate', value: gameTime(startYear, time).format('YYYY-MM-DD'), inputs: { present: ['the time the system was found', 'the game\'s start year'] } })
+  return !startKnown(startYear) ? unavailable({ rule: 'map.discoveredDate', missing: ['the game\'s start year'] }) : ofRule({ rule: 'map.discoveredDate', value: gameTime(startYear, time).format('YYYY-MM-DD'), inputs: { present: ['the time the system was found', 'the game\'s start year'] } })
 }
 
-// The Discovery era's As of, a result of 'map.discoveryAsOf', or null when the race found no system after the game began (`range`, from `discoveryRange`). `chosen` is the year picked or null for the last. The value is { min, max, year, cutoff, known, dated, undated }: the years the slider spans, the year shown, the game time its end comes at (null at the last year), the systems found by then, the systems with a stored time and those without one, which are in neither of the others.
+// The Discovery era's As of, a result of 'map.discoveryAsOf', or null when the race found no system after the game began (`range`, from `discoveryRange`). `chosen` is the year picked or null for the last. The value is { min, max, year, cutoff, known, dated }: the slider limits, selected year and cutoff, and the known and total system counts.
 export const discoveryAsOf = (rows, range, startYear, chosen) => {
   if (!range) {
     return null
@@ -242,18 +238,13 @@ export const discoveryAsOf = (rows, range, startYear, chosen) => {
   const max = gameTime(startYear, range.last).year()
   const year = chosen === null ? max : Math.min(max, Math.max(min, chosen))
   const cutoff = year < max ? start.set('year', year + 1).diff(start, 'second') : null
-  const dated = rows.filter((row) => finite(row.DiscoveredTime))
-  const known = cutoff === null ? dated.length : dated.filter((row) => row.DiscoveredTime < cutoff).length
+  const known = cutoff === null ? rows.length : rows.filter((row) => row.DiscoveredTime < cutoff).length
 
-  return ofRule({ rule: 'map.discoveryAsOf', value: { min, max, year, cutoff, known, dated: dated.length, undated: rows.length - dated.length }, inputs: { present: ['the time each system was found', 'the game\'s start year'] } })
+  return ofRule({ rule: 'map.discoveryAsOf', value: { min, max, year, cutoff, known, dated: rows.length }, inputs: { present: ['the time each system was found', 'the game\'s start year'] } })
 }
 
-// How strong a system's Discovery shade is, from 0.15 for a system known from the start to 1 for the last one found, or null when its time is not stored. `range` is `discoveryRange`'s answer.
+// How strong a system's Discovery shade is, from 0.15 for a system known from the start to 1 for the last one found. `range` is `discoveryRange`'s answer.
 export const discoveryShade = (time, range) => {
-  if (discoveryUnknown(time)) {
-    return null
-  }
-
   if (time <= 0 || !range) {
     return START_SHADE
   }

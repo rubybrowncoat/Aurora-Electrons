@@ -891,23 +891,28 @@ const suite = (tree, saves, unsupported) => {
       const { vm } = env
       const colonies = vm.legacyColonies
       const tasks = vm.shipyardTasks
-      const refining = colonies.find((colony) => colony.Refineries > 0)
+      const refining = colonies.find((colony) => {
+        if (!(colony.Refineries > 0) || !colony.FuelProdStatus) return false
+        const stock = colony.NPR && !colony.Capital ? colonies.find((other) => other.Capital && other.RaceID === colony.RaceID) : colony
+
+        return stock?.Sorium > 0
+      })
       const running = tasks.findIndex((item) => !item.Paused && item.TaskTypeID !== 3)
       const sorium = () => vm.mineralRows.find((row) => row.name === 'Sorium')
       const row = (key) => vm.categoryTable.find((item) => item.key === key)
 
       if (!refining && running < 0) {
-        return skip(`${fallbackLabel}: no colony with refineries and no running shipyard task, so neither missing-input subcase is available`)
+        return skip(`${fallbackLabel}: no colony with refineries on and Sorium to refine, and no running shipyard task`)
       }
 
       try {
         if (refining) {
-          vm.legacyColonies = colonies.map((colony) => (colony === refining ? { ...colony, FuelProdStatus: null } : colony))
+          vm.legacyColonies = colonies.map((colony) => (colony === refining ? { ...colony, Refineries: null, RefineriesTerms: '[[null,null]]' } : colony))
 
           const fuel = row('fuel')
 
           if (fuel.coverage !== 'missing' || fuel.total !== null) {
-            return `a refining colony without its switch gives ${fuel.coverage}, total ${fuel.total}, reason "${fuel.reason}"`
+            return `a refining colony without a refinery capacity gives ${fuel.coverage}, total ${fuel.total}, reason "${fuel.reason}"`
           } else if (sorium().used !== null || sorium().runway !== null || sorium().status !== 'unknown') {
             return `the Sorium use is ${sorium().used}, runway ${sorium().runway}, status ${sorium().status} with a use unknown`
           } else if (row('maintenance').coverage !== 'modelled' || vm.mineralRows.find((item) => item.name === 'Duranium').used === null) {
@@ -923,7 +928,7 @@ const suite = (tree, saves, unsupported) => {
           vm.toggleCategory('fuel', true)
           vm.legacyColonies = colonies
         } else {
-          noteUnsupported(`${fallbackLabel}: no colony with refineries, so the missing fuel input subcase is unavailable`)
+          noteUnsupported(`${fallbackLabel}: no colony with refineries on and Sorium to refine, so the missing fuel input subcase is unavailable`)
         }
 
         if (running >= 0) {
@@ -977,9 +982,9 @@ const suite = (tree, saves, unsupported) => {
       return `${valueOrNull(sorium)} ${sorium.status}`
     }
 
-    const results = await Promise.all([colony({ FuelProdStatus: 0 }), colony({ Refineries: 0 }), colony({ Sorium: 0.5 }), colony({ Refineries: 0, FuelProdStatus: null })].map(async (item) => valueOrNull((await model({ colonies: [item] })).fuel.byMineral.Sorium)))
+    const results = await Promise.all([colony({ FuelProdStatus: 0 }), colony({ Refineries: 0 }), colony({ Sorium: 0.5 })].map(async (item) => valueOrNull((await model({ colonies: [item] })).fuel.byMineral.Sorium)))
 
-    return results.every((value, index) => near(value, [0, 0, 0.15, 0][index])) ? true : `status off, no refineries, little Sorium, no refineries and no switch: ${results.join(', ')}`
+    return results.every((value, index) => near(value, [0, 0, 0.15][index])) ? true : `status off, no refineries, little Sorium: ${results.join(', ')}`
   })
 
   synthetic('synthetic-maintenance', 'facilities with production on: 40 x 5 x 4 x 1.5 MSP a year at 0.1, 0.05 and 0.1 t of Duranium, Uridium and Gallicite; production off: 0', async () => {
@@ -1108,15 +1113,12 @@ const suite = (tree, saves, unsupported) => {
     return sorium.status === 'estimated' && duranium.status === 'estimated' ? true : `statuses ${sorium.status}, ${duranium.status}`
   })
 
-  synthetic('synthetic-unknown-status', 'a refining or maintaining colony whose switch is not in the save, or whose modifier or Sorium is missing, is unavailable and names it, and one unknown colony makes the total unknown, never the others\' sum', async () => {
+  synthetic('synthetic-unknown-status', 'missing production inputs leave the total unknown', async () => {
     const { provenance } = await model({})
     const cases = [
-      [{ colonies: [colony({ FuelProdStatus: null })] }, 'fuel', 'Sorium', modifiers()],
-      [{ colonies: [colony({ MaintProdStatus: null })] }, 'maintenance', 'Duranium', modifiers()],
       [{ colonies: [colony()] }, 'fuel', 'Sorium', {}],
-      [{ colonies: [colony({ Sorium: null })] }, 'fuel', 'Sorium', modifiers()],
       [{ colonies: [colony({ FuelProduction: null })] }, 'fuel', 'Sorium', modifiers()],
-      [{ colonies: [colony(), colony({ PopulationID: 2, FuelProdStatus: null })] }, 'fuel', 'Sorium', { ...modifiers(), 2: { OverallProductionModifier: 1 } }],
+      [{ colonies: [colony(), colony({ PopulationID: 2, Refineries: null })] }, 'fuel', 'Sorium', { ...modifiers(), 2: { OverallProductionModifier: 1 } }],
     ]
     const wrong = []
 
@@ -1154,9 +1156,8 @@ const suite = (tree, saves, unsupported) => {
     return near(provenance.valueOrNull(shipbuilding.byMineral.Duranium), 180) ? true : `${provenance.valueOrNull(shipbuilding.byMineral.Duranium)} of Duranium for one running task beside a scrap and a paused task`
   })
 
-  synthetic('synthetic-task-unknown', 'a task lacking the class size, the build points, the pause flag or a mineral column is unavailable and names it (the other minerals of the task stay known)', async () => {
-    const { provenance } = await model({})
-    const cases = [{ ClassSize: null }, { ClassCommercial: null }, { TotalBP: 0 }, { Paused: null }, { Duranium: null }]
+  synthetic('synthetic-task-unknown', 'an unresolved task class, zero build points or a missing modifier leaves shipbuilding unknown', async () => {
+    const cases = [{ ClassSize: null }, { ClassCommercial: null }, { TotalBP: 0 }]
     const wrong = []
 
     for (const over of cases) {
@@ -1167,11 +1168,10 @@ const suite = (tree, saves, unsupported) => {
       }
     }
 
-    const partial = (await model({ tasks: [task({ Duranium: null })] })).shipbuilding.byMineral
     const missingMod = (await model({ tasks: [task()] }, {})).shipbuilding.byMineral.Duranium
 
-    if (provenance.valueOrNull(partial.Neutronium) === null || missingMod.status !== 'unavailable') {
-      wrong.push('a missing Duranium column makes the other minerals unknown, or a missing modifier row is a number')
+    if (missingMod.status !== 'unavailable') {
+      wrong.push('a missing modifier row is a number')
     }
 
     return wrong.length ? wrong.join('; ') : true

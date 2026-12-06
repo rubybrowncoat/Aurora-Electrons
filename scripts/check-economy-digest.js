@@ -1475,7 +1475,7 @@ const recordedSave = ({ n, wealth, raced = true }) => {
         return [[{ GameTime: t, GameName: 'Campaign', RaceTitle: 'Race', WealthPoints: wealth, AnnualWealth: 0 }]]
       }
 
-      if (sql.startsWith('select (select case when count(FCT_TechSystem')) {
+      if (sql.includes(' as Research,')) {
         return [[{ Research: 0, Systems: 0, Commanders: 0 }]]
       }
 

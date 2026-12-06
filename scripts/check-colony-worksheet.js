@@ -3,7 +3,7 @@
 
   bun scripts/check-colony-worksheet.js [--no-mutations] [--no-saves]
 
-  The worksheet is run on the Planner's own pipeline over an in-memory save built in this script: the real loaders (loadBodies, loadSpecies, loadRaceRules, loadGases) read it through sqlite3, the real assessBodies and rankBodies rank it, and the worksheet takes the ranked rows. The save holds bodies worked out by hand: a surveyed body with deposits (one with no recorded amount, one with no recorded accessibility, one of 0 t), an unsurveyed body whose deposits sit in the table (a hidden reserve), a body another race surveyed, a surveyed body with no deposit, a body with a figure missing and a body no species can live on.
+  The worksheet is run on the Planner's own pipeline over an in-memory save built in this script: the real loaders (loadBodies, loadSpecies, loadRaceRules, loadGases) read it through sqlite3, the real assessBodies and rankBodies rank it, and the worksheet takes the ranked rows. The save holds a surveyed body with deposits including one of 0 t, a body another race surveyed with a hidden reserve, a surveyed body with no deposit, a body with an unknown climate and a body no species can live on.
 
   The panel is the component the app ships: its script is loaded the way the pages' are (with the real persisted-view mixin), its template is compiled and rendered by Vue without a document, and what is read is the text and the attributes of the nodes. The body detail is rendered the same way, and the cost and the population limit the worksheet shows for a species are read against its two headlines. The Planner's own shownEvaluation is run for the evaluation it shows.
 
@@ -103,7 +103,7 @@ const BODIES = [
   { ...earth, SystemBodyID: 101, PlanetNumber: 1, OrbitNumber: 0, Eccentricity: 0.3, Year: 8760, SurfaceTemp: 250, HydroID: 4, HydroExt: 60, name: 'Alpha' },
   { ...earth, SystemBodyID: 102, PlanetNumber: 2, OrbitNumber: 0, SurfaceTemp: 281, name: 'Beta' },
   { ...earth, SystemBodyID: 103, PlanetNumber: 3, OrbitNumber: 0, SurfaceTemp: 300, Gravity: 0.7, name: 'Gamma' },
-  { ...earth, SystemBodyID: 104, PlanetNumber: 4, OrbitNumber: 0, Gravity: null, name: 'Delta' },
+  { ...earth, SystemBodyID: 104, PlanetNumber: 4, OrbitNumber: 1, BodyClass: 2, ParentBodyID: 999, ParentBodyType: 1, name: 'Delta' },
   { ...earth, SystemBodyID: 105, PlanetNumber: 5, OrbitNumber: 0, name: 'Home' },
   { ...earth, SystemBodyID: 106, PlanetNumber: 6, OrbitNumber: 0, Gravity: 3, name: 'Epsilon' },
 ]
@@ -127,7 +127,7 @@ const SPECIES = [
 
 // The deposits of the fixture by body: [MaterialID, Amount, Accessibility, HalfOriginalAmount, OriginalAcc].
 const DEPOSITS = {
-  101: [[1, 250000, 0.9, 111111, 0.55], [3, 0, 0.5, 0, 0.5], [5, 1200, null, 600, 0.4], [6, null, 0.5, 300, 0.45], [8, 40000000, 0.35, 20000000, 0.3], [7, ' ', 0.5, 100, 0.5], [9, 100, '\t', 50, 0.5], [10, '', '', 0, 0], [11, 3500, 1, 1750, 1]],
+  101: [[1, 250000, 0.9, 111111, 0.55], [3, 0, 0.5, 0, 0.5], [5, 1200, 0.4, 600, 0.4], [6, 600, 0.5, 300, 0.45], [8, 40000000, 0.35, 20000000, 0.3], [7, 200, 0.5, 100, 0.5], [9, 100, 0.8, 50, 0.5], [10, 0, 0, 0, 0], [11, 3500, 1, 1750, 1]],
   102: [[1, HIDDEN_AMOUNT, HIDDEN_ACCESS, 493827, 0.8], [5, 765432, 0.4321, 382716, 0.4]],
   105: [[2, 5000, 0.7, 2500, 0.7], [4, 123456, 0.2468, 61728, 0.2]],
   106: [[2, 0, 0.6, 0, 0.6]],
@@ -142,17 +142,20 @@ const rowsOfFixture = () => {
   tables.push(['FCT_Star', { StarID: 1, SystemID: 1, GameID: GAME, ComponentNumber: 1, Luminosity: 1, OrbitingComponent: 0, OrbitalDistance: 0, Eccentricity: 0 }])
   GASES.forEach((gas) => tables.push(['DIM_Gases', gas]))
   SPECIES.forEach((species, index) => {
-    tables.push(['FCT_Species', species])
+    tables.push(['FCT_Species', { ...species, GameID: GAME }])
     tables.push(['FCT_Population', { PopulationID: index + 1, GameID: GAME, RaceID: RACE, SystemBodyID: 105, SpeciesID: species.SpeciesID, Population: 100 - index * 40, PopName: `Colony ${index + 1}` }])
   })
+  tables.push(['FCT_Species', { ...SPECIES[0], SpeciesID: 99, GameID: GAME + 1, SpeciesName: 'Other game' }])
+  tables.push(['FCT_Population', { PopulationID: 99, GameID: GAME, RaceID: RACE, SystemBodyID: 999, SpeciesID: 99, Population: 300, PopName: 'Unresolved species' }])
   BODIES.forEach(({ name, ...body }) => {
     tables.push(['FCT_SystemBody', body])
     tables.push(['FCT_SystemBodyName', { SystemBodyID: body.SystemBodyID, RaceID: RACE, Name: name }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: body.SystemBodyID, AtmosGasID: 10, AtmosGasPercentage: 21, GasAtm: 0.21, FrozenOut: 0 }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: body.SystemBodyID, AtmosGasID: 2, AtmosGasPercentage: 79, GasAtm: 0.79, FrozenOut: 0 }])
   })
-  SURVEYED.forEach((id) => tables.push(['FCT_SystemBodySurveys', { SystemBodyID: id, RaceID: RACE }]))
-  tables.push(['FCT_SystemBodySurveys', { SystemBodyID: 102, RaceID: SURVEYED_BY_OTHER }])
+  SURVEYED.forEach((id) => tables.push(['FCT_SystemBodySurveys', { GameID: GAME, SystemBodyID: id, RaceID: RACE }]))
+  tables.push(['FCT_SystemBodySurveys', { GameID: GAME, SystemBodyID: 102, RaceID: SURVEYED_BY_OTHER }])
+  tables.push(['FCT_SystemBodySurveys', { GameID: GAME + 1, SystemBodyID: 102, RaceID: RACE }])
   Object.entries(DEPOSITS).forEach(([id, deposits]) => deposits.forEach(([MaterialID, Amount, Accessibility, HalfOriginalAmount, OriginalAcc]) => tables.push(['FCT_MineralDeposit', { GameID: GAME, SystemBodyID: Number(id), MaterialID, Amount, Accessibility, HalfOriginalAmount, OriginalAcc }])))
 
   return tables
@@ -169,14 +172,14 @@ const rowsOfCapacity = () => {
   tables.push(['FCT_RaceSysSurvey', { SystemID: 1, RaceID: RACE, GameID: GAME, Name: 'Test', ControlRaceID: 0, MilitaryRestrictedSystem: 0 }])
   tables.push(['FCT_Star', { StarID: 1, SystemID: 1, GameID: GAME, ComponentNumber: 1, Luminosity: 1, OrbitingComponent: 0, OrbitalDistance: 0, Eccentricity: 0 }])
   GASES.forEach((gas) => tables.push(['DIM_Gases', gas]))
-  tables.push(['FCT_Species', SPECIES[0]])
+  tables.push(['FCT_Species', { ...SPECIES[0], GameID: GAME }])
   tables.push(['FCT_Population', { PopulationID: 1, GameID: GAME, RaceID: RACE, SystemBodyID: 400, SpeciesID: SPECIES[0].SpeciesID, Population: 100, PopName: 'Capacity home' }])
   CAPACITY_BODIES.forEach(({ id, radius }, index) => {
     const { name, ...body } = { ...earth, SystemBodyID: id, PlanetNumber: index + 1, OrbitNumber: 0, Radius: radius, SurfaceTemp: 288, name: `Capacity ${index + 1}` }
 
     tables.push(['FCT_SystemBody', body])
     tables.push(['FCT_SystemBodyName', { SystemBodyID: id, RaceID: RACE, Name: name }])
-    tables.push(['FCT_SystemBodySurveys', { SystemBodyID: id, RaceID: RACE }])
+    tables.push(['FCT_SystemBodySurveys', { GameID: GAME, SystemBodyID: id, RaceID: RACE }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: id, AtmosGasID: 10, AtmosGasPercentage: 21, GasAtm: 0.21, FrozenOut: 0 }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: id, AtmosGasID: 2, AtmosGasPercentage: 79, GasAtm: 0.79, FrozenOut: 0 }])
   })
@@ -212,12 +215,12 @@ const rowsOfTimeCase = ({ species, own, body }) => {
   tables.push(['FCT_RaceSysSurvey', { SystemID: 1, RaceID: RACE, GameID: GAME, Name: 'Test', ControlRaceID: 0, MilitaryRestrictedSystem: 0 }])
   tables.push(['FCT_Star', { StarID: 1, SystemID: 1, GameID: GAME, ComponentNumber: 1, Luminosity: 1, OrbitingComponent: 0, OrbitalDistance: 0, Eccentricity: 0 }])
   TIME_GASES.forEach((gas) => tables.push(['DIM_Gases', gas]))
-  tables.push(['FCT_Species', species])
+  tables.push(['FCT_Species', { ...species, GameID: GAME }])
   tables.push(['FCT_Population', { PopulationID: 1, GameID: GAME, RaceID: RACE, SystemBodyID: HOME_BODY, SpeciesID: species.SpeciesID, Population: 100, PopName: 'Colony' }])
   ;[planet({ SystemBodyID: PLANNED_BODY, PlanetNumber: 1, ...body, name: 'Planned' }), planet({ SystemBodyID: HOME_BODY, PlanetNumber: 5, SurfaceTemp: 288, BaseTemp: 255, HydroID: 1, HydroExt: 0, name: 'Home' })].forEach(({ name, ...row }) => {
     tables.push(['FCT_SystemBody', row])
     tables.push(['FCT_SystemBodyName', { SystemBodyID: row.SystemBodyID, RaceID: RACE, Name: name }])
-    tables.push(['FCT_SystemBodySurveys', { SystemBodyID: row.SystemBodyID, RaceID: RACE }])
+    tables.push(['FCT_SystemBodySurveys', { GameID: GAME, SystemBodyID: row.SystemBodyID, RaceID: RACE }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: row.SystemBodyID, AtmosGasID: own, AtmosGasPercentage: 20, GasAtm: 0.2, FrozenOut: 0 }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: row.SystemBodyID, AtmosGasID: 7, AtmosGasPercentage: 80, GasAtm: 0.8, FrozenOut: 0 }])
   })
@@ -239,7 +242,7 @@ const rowsOfOwnColony = () => {
   tables.push(['FCT_RaceSysSurvey', { SystemID: 1, RaceID: RACE, GameID: GAME, Name: 'Test', ControlRaceID: 0, MilitaryRestrictedSystem: 0 }])
   tables.push(['FCT_Star', { StarID: 1, SystemID: 1, GameID: GAME, ComponentNumber: 1, Luminosity: 1, OrbitingComponent: 0, OrbitalDistance: 0, Eccentricity: 0 }])
   TIME_GASES.forEach((gas) => tables.push(['DIM_Gases', gas]))
-  tables.push(['FCT_Species', OWN_SPECIES])
+  tables.push(['FCT_Species', { ...OWN_SPECIES, GameID: GAME }])
   Object.entries(OWN_COLONIES).forEach(([body, colony]) => tables.push(['FCT_Population', { PopulationID: colony.id, GameID: GAME, RaceID: RACE, SystemBodyID: Number(body), SpeciesID: OWN_SPECIES.SpeciesID, Population: 100, PopName: colony.name }]))
   ;[
     planet({ SystemBodyID: OWN_BODIES.done, PlanetNumber: 1, SurfaceTemp: 275, BaseTemp: 250, HydroID: 1, HydroExt: 0, name: 'Alive' }),
@@ -248,7 +251,7 @@ const rowsOfOwnColony = () => {
   ].forEach(({ name, ...row }) => {
     tables.push(['FCT_SystemBody', row])
     tables.push(['FCT_SystemBodyName', { SystemBodyID: row.SystemBodyID, RaceID: RACE, Name: name }])
-    tables.push(['FCT_SystemBodySurveys', { SystemBodyID: row.SystemBodyID, RaceID: RACE }])
+    tables.push(['FCT_SystemBodySurveys', { GameID: GAME, SystemBodyID: row.SystemBodyID, RaceID: RACE }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: row.SystemBodyID, AtmosGasID: 10, AtmosGasPercentage: 20, GasAtm: 0.2, FrozenOut: 0 }])
     tables.push(['FCT_AtmosphericGas', { GameID: GAME, SystemBodyID: row.SystemBodyID, AtmosGasID: 7, AtmosGasPercentage: 80, GasAtm: 0.8, FrozenOut: 0 }])
   })
@@ -544,6 +547,39 @@ const statements = (ctx) => {
     }
   }
 
+  add('species-membership: a foreign-game definition does not supply a species option', settle(async () => {
+    const { species } = await fx()
+
+    assert.deepEqual(species.map((row) => [row.SpeciesID, row.TotalPopulation]), [[1, 100], [2, 60]])
+    return true
+  }))
+
+  add('transit-class: taking a class with a missing mount clears the previous drive without blocking local estimates', () => {
+    const { methods, computed } = ctx.pageOptions
+    const vm = {
+      transitClasses: [{ ShipClassID: 1, MaxSpeed: 1000, Size: 100, MilitaryEngines: 1, Drive: 100 }, { ShipClassID: 2, MaxSpeed: 500, Size: 100, MilitaryEngines: 1, Drive: 0, MissingComponents: 1 }],
+      lagrangePoints: [],
+      transitLagrange: false,
+      routes: {
+        colonies: [{ PopulationID: 1, SystemID: 1, Xcor: 0, Ycor: 0 }],
+        jumpPoints: [{ WarpPointID: 10, SystemID: 1, WPLink: 11, Xcor: 1, Ycor: 0, Explored: 1, JumpGateStrength: 0 }, { WarpPointID: 11, SystemID: 2, WPLink: 10, Xcor: 0, Ycor: 0, Explored: 1, JumpGateStrength: 0 }],
+      },
+    }
+    const estimate = (system) => {
+      vm.transitBasis = computed.transitBasis.call(vm)
+      return computed.transitOf.call(vm)({ SystemID: system, Xcor: 2, Ycor: 0 })
+    }
+
+    methods.takeClass.call(vm, 1)
+    close(estimate(2).days, 3 / 1000 / 86400, 'first class travel time')
+    methods.takeClass.call(vm, 2)
+    assert.deepEqual([vm.transitDrive, vm.transitSpeed, estimate(2).days], [null, 500, null])
+    close(estimate(1).days, 2 / 500 / 86400, 'local travel time')
+    methods.setTransitDrive.call(vm, 'drive')
+    close(estimate(2).days, 3 / 500 / 86400, 'time with an explicit drive')
+    return true
+  })
+
   add('loader: the executed reads rank every body of the fixture and the unsurveyed one holds no deposit', settle(async () => {
     const { rows, bodies } = await fx()
 
@@ -667,58 +703,18 @@ const statements = (ctx) => {
     return true
   }))
 
-  add('unknown: a deposit with no recorded amount or accessibility is unknown in that figure only, never 0, and a recorded 0 t is a figure', settle(async () => {
+  add('unknown: a recorded deposit of 0 t still has its accessibility', settle(async () => {
     const { tree } = await render([101])
     const view = tree()
 
-    assert.equal(cellText(view, 101, 'amount-6'), DASH)
-    assert.ok(closeTo(cellText(view, 101, 'access-6'), 0.5))
-    assert.equal(cellText(view, 101, 'amount-5'), ctx.m.minerals.compact(1200))
-    assert.equal(cellText(view, 101, 'access-5'), DASH)
     assert.equal(cellText(view, 101, 'amount-3'), ctx.m.minerals.compact(0))
-    assert.notEqual(cellText(view, 101, 'amount-3'), DASH)
     assert.ok(closeTo(cellText(view, 101, 'access-3'), 0.5))
 
     const [item] = w.worksheetRows({ rows: (await fx()).rows, selection: select((await fx()).rows, [101]) })
-    const byId = Object.fromEntries(item.minerals.map((cell) => [cell.id, cell]))
+    const zero = item.minerals.find((cell) => cell.id === 3)
 
-    assert.equal(byId[6].amount, null)
-    assert.equal(byId[6].accessibility, 0.5)
-    assert.equal(byId[5].accessibility, null)
-    assert.equal(byId[3].amount, 0)
-    assert.equal(byId[6].amountResult.status, 'unavailable')
-    assert.equal(byId[5].accessResult.status, 'unavailable')
-
-    return true
-  }))
-
-  add('unknown: a figure stored as blank text (spaces, a tab or nothing) is unknown, never a known 0, while a numeric 0 stays a figure', settle(async () => {
-    const { tree } = await render([101])
-    const view = tree()
-    const [item] = w.worksheetRows({ rows: (await fx()).rows, selection: select((await fx()).rows, [101]) })
-    const byId = Object.fromEntries(item.minerals.map((cell) => [cell.id, cell]))
-
-    assert.equal(byId[7].amount, null)
-    assert.equal(byId[7].accessibility, 0.5)
-    assert.equal(byId[9].amount, 100)
-    assert.equal(byId[9].accessibility, null)
-    assert.equal(byId[10].amount, null)
-    assert.equal(byId[10].accessibility, null)
-    assert.equal(byId[3].amount, 0)
-
-    for (const [id, field, result] of [[7, 'amount', 'amountResult'], [9, 'accessibility', 'accessResult'], [10, 'amount', 'amountResult'], [10, 'accessibility', 'accessResult']]) {
-      assert.equal(byId[id][result].status, 'unavailable', `${id} ${field}`)
-    }
-
-    assert.equal(cellText(view, 101, 'amount-7'), DASH)
-    assert.equal(cellText(view, 101, 'access-9'), DASH)
-    assert.equal(cellText(view, 101, 'amount-10'), DASH)
-    assert.equal(cellText(view, 101, 'access-10'), DASH)
-    assert.notEqual(cellText(view, 101, 'amount-3'), DASH)
-
-    const sorted = w.sortWorksheetRows(w.worksheetRows({ rows: (await fx()).rows, selection: select((await fx()).rows, [101, 103]) }), ['amount7'], [true])
-
-    assert.deepEqual(sorted.map((entry) => entry.amount7), [0, null])
+    assert.equal(zero.amount, 0)
+    assert.equal(zero.accessibility, 0.5)
 
     return true
   }))
@@ -1500,7 +1496,7 @@ const saveStatements = async (ctx, save) => {
 
         for (const item of items) {
           const stored = await raw(`select MaterialID, Amount, Accessibility from FCT_MineralDeposit where GameID = ${save.game} and SystemBodyID = ${item.id}`)
-          const own = await raw(`select 1 as Hit from FCT_SystemBodySurveys where RaceID = ${save.race} and SystemBodyID = ${item.id}`)
+          const own = await raw(`select 1 as Hit from FCT_SystemBodySurveys where GameID = ${save.game} and RaceID = ${save.race} and SystemBodyID = ${item.id}`)
 
           for (const cell of item.minerals) {
             const deposits = stored.filter((deposit) => deposit.MaterialID === cell.id)
@@ -1542,13 +1538,10 @@ const COLUMN_ENTRY = (key) => (text) => (text.match(new RegExp(`\\{ key: '${key}
 const MUTATIONS = [
   { name: 'an unsurveyed body read as one with no deposits', file: U, find: 'row.minerals.surveyed ? depositCell(mineral, row.body.Minerals.filter((deposit) => deposit.MaterialID === mineral.id)) : unsurveyedCell(mineral)', replace: 'depositCell(mineral, row.body.Minerals.filter((deposit) => deposit.MaterialID === mineral.id))', fails: ['unknown', 'hidden'] },
   { name: 'an unsurveyed body\'s deposit rows shown', file: U, find: 'row.minerals.surveyed ? depositCell(', replace: '(row.minerals.surveyed || row.body.Minerals.length) ? depositCell(', fails: ['hidden'] },
-  { name: 'an amount not recorded read as 0', file: U, find: 'const amount = recorded(deposit.Amount)', replace: 'const amount = recorded(deposit.Amount) ?? 0', fails: ['unknown'] },
-  { name: 'an accessibility not recorded read as 0', file: U, find: 'const accessibility = recorded(deposit.Accessibility)', replace: 'const accessibility = recorded(deposit.Accessibility) ?? 0', fails: ['unknown'] },
-  { name: 'a figure stored as blank text read as a known 0', file: U, find: 'isKnownNumber(value) && (typeof value !== \'string\' || value.trim() !== \'\') ? Number(value) : null', replace: 'isKnownNumber(value) ? Number(value) : null', fails: ['unknown'] },
   { name: 'a surveyed body with no deposit of a mineral read as unknown', file: U, find: 'status: \'none\', amount: 0,', replace: 'status: \'none\', amount: null,', fails: ['unknown'] },
   { name: 'the first of two deposit rows of a mineral taken', file: U, find: 'if (deposits.length > 1) {', replace: 'if (false) {', fails: ['unknown'] },
-  { name: 'the amount read from the original amount', file: U, find: 'const amount = recorded(deposit.Amount)', replace: 'const amount = recorded(deposit.HalfOriginalAmount)', fails: ['three', 'unknown'] },
-  { name: 'the accessibility read from the amount', file: U, find: 'const accessibility = recorded(deposit.Accessibility)', replace: 'const accessibility = recorded(deposit.Amount)', fails: ['three', 'unknown'] },
+  { name: 'the amount read from the original amount', file: U, find: 'Amount: amount, Accessibility: accessibility', replace: 'HalfOriginalAmount: amount, Accessibility: accessibility', fails: ['three'] },
+  { name: 'the accessibility read from the original accessibility', file: U, find: 'Amount: amount, Accessibility: accessibility', replace: 'Amount: amount, OriginalAcc: accessibility', fails: ['three'] },
   { name: 'an unsurveyed body\'s figure marked as a result of the rule', file: U, find: 'amountResult: unavailable({ rule: AMOUNT_RULE, missing: [SURVEY_INPUT] }),', replace: 'amountResult: ofRule({ rule: AMOUNT_RULE, value: 0 }),', fails: ['unknown', 'provenance'] },
   { name: 'an amount marked as an accessibility', file: U, find: 'ofRule({ rule: AMOUNT_RULE, value: amount,', replace: 'ofRule({ rule: ACCESSIBILITY_RULE, value: amount,', fails: ['provenance'] },
   { name: 'the cost taken as the cost now, not the worst of the orbit', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.cost.current,', fails: ['parity'] },

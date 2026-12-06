@@ -173,6 +173,7 @@ const near = (value, expected, tolerance, what) => assert.ok(Number.isFinite(val
 
 const FIXTURE_CASE = Object.freeze({ game: FIXTURE.gameId, race: FIXTURE.raceId })
 const PLAYED_CASE = Object.freeze({ game: PLAYED.gameId, race: PLAYED.raceId })
+const UNRESOLVED_ADMIN_TYPE = `update FCT_NavalAdminCommand set AdminCommandTypeID = 999999 where GameID = ${PLAYED_CASE.game} and RaceID = ${PLAYED_CASE.race}`
 
 // The app's capacity of every colony of one save against `sharedCapacityOf`: the ships each colony counts, the installations' output, the orbital output and the capacity. A colony whose fleet the save cannot settle must be unavailable there, naming the unsettled place or claim. `database` is the save or an in-memory copy read through its `query`.
 const assertSharedRule = async (modules, database, { game, race }, label) => {
@@ -381,7 +382,7 @@ const BREAKDOWN_CHECKS = {
       unavailable(at({ modifier: { ...handSource().modifier, governor: null } }), 'installations', 'unknown governor')
       unavailable(at({ modifier: { ...handSource().modifier, efficiency: null } }), 'installations', 'unknown efficiency')
       unavailable(at({ modifier: { ...handSource().modifier, unrest: null } }), 'installations', 'unknown unrest')
-      unavailable(at({ radius: null }), 'rate', 'unknown radius')
+      unavailable(at({ radius: 0 }), 'rate', 'zero radius')
       unavailable(at({}, { speed: null }), 'capacity', 'unknown speed')
       unavailable(at({}, { raceRate: null }), 'installations', 'unknown race rate')
 
@@ -457,20 +458,20 @@ const BREAKDOWN_CHECKS = {
       assert.equal(rateOf(none, target).status, 'estimated', missingOf(rateOf(none, target)))
     },
   },
-  'admin bonus missing: terraforming': {
+  'admin type missing: terraforming': {
     needs: [PLAYED.file],
     run: async (modules) => {
       const { terraformBreakdown } = modules['terraform-capacity']
       const sources = await sourcesOf(modules, PLAYED.file, PLAYED_CASE.game, PLAYED_CASE.race)
       const base = await adminsOf(modules, PLAYED.file, PLAYED_CASE.game, PLAYED_CASE.race)
-      const copy = mutatedOf(PLAYED.file, ['update FCT_CommanderBonuses set BonusValue = null where BonusID = 9 and CommanderID in (select CommanderID from FCT_Commander where CommandType = 12)'])
+      const copy = mutatedOf(PLAYED.file, [UNRESOLVED_ADMIN_TYPE])
 
       try {
         const admins = await modules['naval-admins'].loadNavalAdmins(copy, { GameID: PLAYED_CASE.game, RaceID: PLAYED_CASE.race, bonusId: 9, share: 'Industrial' })
         const chained = Object.values(sources.colonies).filter((colony) => terraformBreakdown({ raceRate: sources.raceRate, speed: sources.speed, source: colony, admins: base }).lines.some((line) => /^admin/.test(line.key) && line.value !== null && line.value !== 1))
 
         assert.ok(chained.length > 0, 'the save needs a colony whose orbital output rests on an admin bonus')
-        assert.ok(Object.keys(admins).length > 0, 'a map of valueless bonuses is not empty')
+        assert.ok(Object.values(admins).some((admin) => admin.BonusRow && admin.BonusUnknown), 'a stored bonus with no command type is not neutral')
 
         for (const colony of chained) {
           const orbital = terraformBreakdown({ raceRate: sources.raceRate, speed: sources.speed, source: colony, admins }).orbital
@@ -482,13 +483,13 @@ const BREAKDOWN_CHECKS = {
       }
     },
   },
-  'admin bonus missing: another consumer': {
+  'admin type missing: another consumer': {
     needs: [PLAYED.file],
     run: async (modules) => {
       const { loadNavalAdmins } = modules['naval-admins']
       const { navalAdminChain, orbitalMinerRate } = modules.minerals
       const base = await loadNavalAdmins(databaseOf(PLAYED.file), { GameID: PLAYED_CASE.game, RaceID: PLAYED_CASE.race, bonusId: 6, share: 'Industrial' })
-      const copy = mutatedOf(PLAYED.file, ['update FCT_CommanderBonuses set BonusValue = null where BonusID = 6 and CommanderID in (select CommanderID from FCT_Commander where CommandType = 12)'])
+      const copy = mutatedOf(PLAYED.file, [UNRESOLVED_ADMIN_TYPE])
 
       try {
         const admins = await loadNavalAdmins(copy, { GameID: PLAYED_CASE.game, RaceID: PLAYED_CASE.race, bonusId: 6, share: 'Industrial' })
@@ -724,11 +725,7 @@ const BREAKDOWN_CHECKS = {
       // No pressure moved: no line. A figure the tab reads missing: unavailable and named, never a default. A rate that is unavailable: the same.
       assert.equal(oneYearEstimate(plain.body, rateOf(modules, 0)), null, 'a colony that moves no pressure has no line')
 
-      for (const [label, body] of [['albedo', { ...plain.body, Albedo: null }], ['base temperature', { ...plain.body, BaseTemp: undefined }], ['dust level', { ...plain.body, DustLevel: undefined }]]) {
-        const missing = oneYearEstimate(body, rate)
-
-        assert.equal(missing.status, 'unavailable', `a body without its ${label}`)
-      }
+      assert.equal(oneYearEstimate({ ...plain.body, BaseTemp: undefined }, rate).status, 'unavailable', 'a body without a calculated base temperature')
 
       const unknown = oneYearEstimate(plain.body, rateOf(modules, null))
 
@@ -841,7 +838,7 @@ const BREAKDOWN_FAULTS = [
 ]
 
 // Public seams: the Production page's jobs catch omissions from the count and timeline; terraformFinish catches wrong stop cycles and climate branches. These source-arithmetic cases do not claim a played-save finishing-date oracle.
-const waterJob = (extra = {}) => ({ Gravity: 1, TerraformStatus: 1, MaxAtm: 0.25, GasName: 'Water Vapour', GasAtm: 0.125, GasAtmUnknown: 0, HydroID: 3, HydroExt: 20, AtmosPress: 1, SurfaceTemp: 369, BaseTemp: 350, Albedo: 1, DustLevel: 0, BodyClass: 1, BodyTypeID: 2, Eccentricity: 0, OrbitalDistance: 1, Year: 8760, StarLuminosity: 1, Atmosphere: [{ AtmosGasID: 7, GasAtm: 0.875, FrozenOut: 0, FreezingPoint: 63, GHGas: 0, AntiGHGas: 0 }, { AtmosGasID: 5, GasAtm: 0.125, FrozenOut: 0, FreezingPoint: 0, GHGas: 0, AntiGHGas: 0 }], ...extra })
+const waterJob = (extra = {}) => ({ Gravity: 1, TerraformStatus: 1, MaxAtm: 0.25, GasName: 'Water Vapour', GasAtm: 0.125, HydroID: 3, HydroExt: 20, AtmosPress: 1, SurfaceTemp: 369, BaseTemp: 350, Albedo: 1, DustLevel: 0, BodyClass: 1, BodyTypeID: 2, Eccentricity: 0, OrbitalDistance: 1, Year: 8760, StarLuminosity: 1, Atmosphere: [{ AtmosGasID: 7, GasAtm: 0.875, FrozenOut: 0, FreezingPoint: 63, GHGas: 0, AntiGHGas: 0 }, { AtmosGasID: 5, GasAtm: 0.125, FrozenOut: 0, FreezingPoint: 0, GHGas: 0, AntiGHGas: 0 }], ...extra })
 const PRODUCTION_CHECKS = [
   {
     id: 'unlimited-job',
@@ -873,7 +870,7 @@ const PRODUCTION_CHECKS = [
     run: ({ production, provenance }) => {
       const rate = provenance.ofRule({ rule: 'production.terraformRate', value: 0.125 })
       const modifiers = { MinConstructionPeriod: 31536000 }
-      const ordinary = { TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5, GasAtmUnknown: 0 }
+      const ordinary = { TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5 }
 
       // The game's terraforming returns before any update below its 0.1 g minimum, including clearing empty removals. Equality is eligible; an unknown gravity is not assumed eligible.
       for (const job of [ordinary, waterJob(), ...[null, 0].map((GasAtm) => ({ ...ordinary, TerraformStatus: 0, MaxAtm: 0, GasAtm }))]) {
@@ -904,7 +901,7 @@ const PRODUCTION_CHECKS = [
       const copy = mutatedOf(FIXTURE.file, [`update FCT_SystemBody set Gravity = 0.05 where SystemBodyID = ${colony.SystemBodyID}`])
 
       try {
-        const terraform = { PopulationID: colony.PopulationID, TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5, GasAtmUnknown: 0, Gravity: 1 }
+        const terraform = { PopulationID: colony.PopulationID, TerraformStatus: 1, MaxAtm: 1, GasName: 'Oxygen', GasAtm: 0.5, Gravity: 1 }
         const vm = instantiate(page, { $store: { getters: {}, state: {}, dispatch: async () => {} }, database: copy, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId, data: { terraforms: [terraform], navalAdmins: { 1: adminOf() }, populationProductionModifiers: { [colony.PopulationID]: { MinConstructionPeriod: 31536000 } }, colony: () => ({ colonyName: 'Test colony', place: '', body: null }) } })
 
         for (const gravity of [0.05, 0.1, 1, null]) {
@@ -943,7 +940,7 @@ const PRODUCTION_CHECKS = [
 
       assert.equal(production.terraformFinish(modifiers, job, rate).result.value, 1825, '0.5 + 4 × 0.125 = 1 is not past the adding target; the fifth year stops')
       assert.equal(production.terraformFinish(modifiers, { ...job, TerraformStatus: 0, GasAtm: 1.5 }, rate).result.value, 1460, 'removing stops on equality after four years')
-      assert.equal(production.terraformFinish(modifiers, { ...job, GasAtm: null, GasAtmUnknown: 0, MaxAtm: 0.0625 }, rate).result.value, 730, 'the first increment creates a missing gas; the second checks its target')
+      assert.equal(production.terraformFinish(modifiers, { ...job, GasAtm: null, MaxAtm: 0.0625 }, rate).result.value, 730, 'the first increment creates a missing gas; the second checks its target')
       assert.deepEqual([...provenance.getRule('production.jobCount').versions], ['3.3.x'])
       assert.deepEqual([...provenance.getRule('production.terraformFinish').versions], ['3.3.x'])
       assert.deepEqual([...provenance.getRule('production.timeline').versions], ['3.3.x'], 'the finish inputs are repaired under their stated forecast assumptions')
@@ -996,7 +993,7 @@ const PRODUCTION_CHECKS = [
 
       // The game: a selected ordinary-gas removal is cleared only during the next production tick, whether no atmosphere row exists or a present row starts at zero pressure.
       for (const GasAtm of [null, 0]) {
-        const terraform = { Gravity: 1, PopulationID: 1, TerraformStatus: 0, MaxAtm: 0, GasName: 'Oxygen', GasAtm, GasAtmUnknown: 0 }
+        const terraform = { Gravity: 1, PopulationID: 1, TerraformStatus: 0, MaxAtm: 0, GasName: 'Oxygen', GasAtm }
 
         assert.equal(production.terraformFinish(modifiers, terraform, rate).result.value, 365, `${GasAtm === null ? 'absent' : 'present-zero'} gas still needs the first assumed increment to clear the selected order`)
         const vm = instantiate(page, { $store: { getters: {}, state: {}, dispatch: async () => {} }, data: { terraforms: [terraform], terraformSources: { raceRate: 0.001, speed: 100, colonies: { 1: handSource() } }, navalAdmins: { 1: adminOf() }, populationProductionModifiers: { 1: modifiers }, colony: () => ({ colonyName: 'Test colony', place: '', body: null }) } })

@@ -4,7 +4,7 @@
 // - Every formation row of the race is one entry, once. A row of another race or game is left out and counted in `summary.excluded`, and a formation of another race is never part of a total.
 // - A parent link that names no formation of the game is an orphan (`orphan-parent`), one that names a formation of another race or game is `foreign-parent`, and a parent that is not stored is `parent-unknown`. The formation stays unresolved: it is a top-level entry whose `anchor` says so and so is every formation below it.
 // - A parent link that loops (a formation that is its own parent, or two that are each other's) ends visibly: each loop is one entry of `cycles` naming its members, the member with the lowest id is where the loop is cut and shown as a top-level entry, and every member carries `parent-cycle`.
-// - A template id that names no template of the race is `template-missing` (a template of another race is `template-foreign`); an id of 0 is a formation with no template recorded, shown as the state `none`; an id that is not stored (null, absent, negative or not a whole number) is the state `unknown` with `template-unknown`, never `none`.
+// - A template id that names no template of the race is `template-missing` (a template of another race is `template-foreign`); an id of 0 is a formation with no template recorded, shown as the state `none`.
 // - A ship that is not found, a ship with no fleet found, a colony that is not found and a formation with no location are unresolved locations with their own problem kinds.
 // - A formation with no element rows has no known mass or capability (`no-elements`); an element whose class, size, units or equipment the save does not give leaves the figure it feeds unknown.
 //
@@ -175,14 +175,10 @@ const figure = (elements, classes, figures, pick) => {
   return { value: unknown.length ? null : value, from, unknown }
 }
 
-// The template a formation names, by its id: `none` (the id 0), `unknown` (the id is not stored as one), `missing`, `foreign` (of another race) or `found`. A found template lists its elements, each { classId, className, units, size, mass, sto } with the class's size per unit, the mass (units times size) and the STO flag of the class, each null where the save does not give it, and `mass`, the figure of the whole template (the same size and unknown rules as the mass of a formation's actual elements, so a class with no stored size, units that are not stored or a class that is not stored leaves it unknown). A template that lists no elements has no known mass. The other states have no element list and no mass. A found or foreign template also carries `settings`, its naming, symbol type and echelon as the save stores them (see settingsOf in ground-organisation.js): the game reads them from a template whatever race it belongs to.
+// The template a formation names, by its id: `none` (the id 0), `missing`, `foreign` (of another race) or `found`. A found template lists its elements, each { classId, className, units, size, mass, sto } with the class's size per unit, the mass (units times size) and the STO flag of the class, each null where the save does not give it, and `mass`, the figure of the whole template (the same size and unknown rules as the mass of a formation's actual elements, so a class with no stored size, units that are not stored or a class that is not stored leaves it unknown). A template that lists no elements has no known mass. The other states have no element list and no mass. A found or foreign template also carries `settings`, its naming, symbol type and echelon as the save stores them (see settingsOf in ground-organisation.js): the game reads them from a template whatever race it belongs to.
 const templateRef = (id, templates, templateElements, classes, figures, { RaceID, themes, counts }) => {
   if (id === 0) {
     return { id: 0, state: 'none', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }
-  }
-
-  if (!isId(id)) {
-    return { id: isNumber(id) ? id : null, state: 'unknown', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }
   }
 
   const row = templates.get(id)
@@ -191,7 +187,7 @@ const templateRef = (id, templates, templateElements, classes, figures, { RaceID
     return { id, state: 'missing', name: null, abbreviation: null, obsolete: null, elements: null, mass: null }
   }
 
-  const base = { id, name: row.Name ?? null, abbreviation: row.Abbreviation ?? null, obsolete: row.Obsolete === undefined || row.Obsolete === null ? null : Boolean(row.Obsolete), settings: settingsOf(row, themes, counts) }
+  const base = { id, name: row.Name ?? null, abbreviation: row.Abbreviation ?? null, obsolete: Boolean(row.Obsolete), settings: settingsOf(row, themes, counts) }
 
   if (row.RaceID !== RaceID) {
     return { ...base, state: 'foreign', raceId: row.RaceID ?? null, elements: null, mass: null }
@@ -318,7 +314,7 @@ const emptyTree = () => ({ formations: 0, mass: { value: 0, unknownFormations: 0
 const noElements = () => ({ value: null, from: [], unknown: [{ elementId: null, classId: null, reason: 'the formation has no element rows' }] })
 
 // The model of a race's ground formations from the rows of `groundFormationSql` (the arrays `formations`, `outsideParents`, `elements`, `classes`, `components`, `templates`, `templateElements`, `ships`, `fleets` and `populations`; one that is left out is empty) with, for the organisation of each formation, the arrays `ranks`, `themes` and `themeNames`, and, optionally, the `commanders` of `holderSql` for the ground formation post (left out, the posts are unread). Gives { GameID, RaceID, formations, byId, roots, cycles, problems, summary, holders }. Each formation entry has `organisation`, { role, symbol, echelon, template } of ground-organisation.js (each of the first three a result of its rule, unavailable when the save lacks what it starts from):
-// - `formations` is one entry per row of the race, by id: { id, name, abbreviation, parent: { id, state, ... }, children (ids), anchor: { kind, id } (the top-level entry it hangs from: 'root', 'orphan', 'foreign', 'unknown' or 'cycle'), resolved (whether that top is a formation with no parent), depth, location, post (the commander who serves in the formation: { state: 'held' | 'shared' | 'vacant' | 'unknown' | 'unread', holders: [{ id, name }], unsettled }, from the rows `commanders` of `holderSql`; without them every post is `unread`), elements, mass, geo, xeno (each { value, from, unknown }), tree (the formation with everything below it: { formations, mass, geo, xeno }, each figure { value, unknownFormations } where value adds the known formations and unknownFormations counts those whose figure is unknown), templates: { original, replacement } (each { id, state: 'none' | 'found' | 'missing' | 'foreign' | 'unknown', name, abbreviation, obsolete, elements, mass }: a found template's elements are { classId, className, units, size, mass, sto } and its `mass` a figure { value, from, unknown } summed as the mass of actual elements is), problems }.
+// - `formations` is one entry per row of the race, by id: { id, name, abbreviation, parent: { id, state, ... }, children (ids), anchor: { kind, id } (the top-level entry it hangs from: 'root', 'orphan', 'foreign', 'unknown' or 'cycle'), resolved (whether that top is a formation with no parent), depth, location, post (the commander who serves in the formation: { state: 'held' | 'shared' | 'vacant' | 'unread', holders: [{ id, name }] }, from the rows `commanders` of `holderSql`; without them every post is `unread`), elements, mass, geo, xeno (each { value, from, unknown }), tree (the formation with everything below it: { formations, mass, geo, xeno }, each figure { value, unknownFormations } where value adds the known formations and unknownFormations counts those whose figure is unknown), templates: { original, replacement } (each { id, state: 'none' | 'found' | 'missing' | 'foreign' | 'unknown', name, abbreviation, obsolete, elements, mass }: a found template's elements are { classId, className, units, size, mass, sto } and its `mass` a figure { value, from, unknown } summed as the mass of actual elements is), problems }.
 // - `roots` are the ids of the top-level entries: formations with no parent, then orphans, then the rest by id, each once. Every formation is under exactly one of them.
 // - `cycles` are { id, members, cutAt }. `problems` is every problem of every formation, each { formationId, kind, message, ... }.
 // - `summary` reconciles with the rows: `formations` is the number of rows kept, `excluded` the rows given that are not the race's, and the totals of the race only. `summary.posts` counts the formations by the state of their post and `summary.strayHolders` the serving commanders whose formation is not one of the race's.
@@ -432,8 +428,6 @@ export const buildGroundFormations = (rows, { GameID, RaceID }) => {
         problems.push({ kind: 'template-missing', which, templateId: refs[which].id, message: `The ${which} template ${refs[which].id} is not in the save` })
       } else if (refs[which].state === 'foreign') {
         problems.push({ kind: 'template-foreign', which, templateId: refs[which].id, message: `The ${which} template ${refs[which].id} belongs to another race` })
-      } else if (refs[which].state === 'unknown') {
-        problems.push({ kind: 'template-unknown', which, templateId: refs[which].id, message: `The ${which} template of the formation is not stored as a template id` })
       }
     })
 
@@ -536,7 +530,7 @@ export const buildGroundFormations = (rows, { GameID, RaceID }) => {
     cycles: cycles.length,
     cycleMembers: cycles.reduce((sum, cycle) => sum + cycle.members.length, 0),
     unresolved: list.filter((node) => !node.resolved).length,
-    templates: { missing: templateCount('missing'), foreign: templateCount('foreign'), none: templateCount('none'), unknown: templateCount('unknown'), found: templateCount('found') },
+    templates: { missing: templateCount('missing'), foreign: templateCount('foreign'), none: templateCount('none'), found: templateCount('found') },
     locations: { colony: list.filter((node) => node.location.kind === 'colony' && node.location.state === 'resolved').length, ship: list.filter((node) => node.location.kind === 'ship' && node.location.state === 'resolved').length, unresolved: list.filter((node) => node.location.state === 'unresolved').length },
     noElements: count('no-elements'),
     elements: list.reduce((sum, node) => sum + node.elements.length, 0),

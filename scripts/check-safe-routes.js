@@ -186,7 +186,7 @@ const SAVE_COLUMNS = {
 const survey = (id, name, over = {}) => ({ GameID: 1, RaceID: 2, SystemID: id, Name: name, Xcor: 0, Ycor: 0, DangerRating: 0, NoAutoRoute: 0, MilitaryRestrictedSystem: 0, ControlRaceID: 0, ...over })
 // Seven systems of race 2 (one of them rough, one flagged, one held by a race without a treaty, one by a race with one, one guarded, one with no known holder) and a system of another race.
 const SAVE_ROWS = {
-  FCT_RaceSysSurvey: [survey(1, 'Home'), survey(2, 'Rough', { DangerRating: 5 }), survey(3, 'Flag', { NoAutoRoute: 1 }), survey(4, 'Zeta', { ControlRaceID: 77 }), survey(5, 'Friend', { ControlRaceID: 78 }), survey(6, 'Guarded', { DangerRating: 5 }), survey(7, 'Unseen', { ControlRaceID: null }), survey(8, 'Other', { RaceID: 3, DangerRating: 5 })],
+  FCT_RaceSysSurvey: [survey(1, 'Home'), survey(2, 'Rough', { DangerRating: 5 }), survey(3, 'Flag', { NoAutoRoute: 1 }), survey(4, 'Zeta', { ControlRaceID: 77 }), survey(5, 'Friend', { ControlRaceID: 78 }), survey(6, 'Guarded', { DangerRating: 5 }), survey(7, 'Unseen', { ControlRaceID: 79 }), survey(8, 'Other', { RaceID: 3, DangerRating: 5 })],
   FCT_AlienRace: [{ GameID: 1, ViewRaceID: 2, AlienRaceID: 77, AlienRaceName: 'Zeta', TradeTreaty: 0 }, { GameID: 1, ViewRaceID: 2, AlienRaceID: 78, AlienRaceName: 'Friend', TradeTreaty: 1 }, { GameID: 1, ViewRaceID: 3, AlienRaceID: 77, AlienRaceName: 'Elsewhere', TradeTreaty: 1 }],
   FCT_Fleet: [{ FleetID: 1, GameID: 1, RaceID: 2, SystemID: 6 }, { FleetID: 2, GameID: 1, RaceID: 3, SystemID: 2 }],
   FCT_Ship: [{ ShipID: 1, FleetID: 1, ShipClassID: 1 }, { ShipID: 2, FleetID: 2, ShipClassID: 1 }],

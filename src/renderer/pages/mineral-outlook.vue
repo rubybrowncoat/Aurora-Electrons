@@ -309,8 +309,8 @@ const DEPOSIT_INPUTS = ['surfaceMining', 'orbitalMining', 'navalAdmins']
 const OPTIONAL_INPUTS = ['siteDeposits', 'deploymentSources']
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 
-// One column per mineral summing the table's rows, but only when every row records the mineral: a sum that leaves a missing amount out would read as complete (null here, so the holdings say which amount is missing).
-const completeSums = (table) => MINERALS.map((mineral) => `case when count(${table}.${mineral.name}) = count(*) then sum(${table}.${mineral.name}) end as ${mineral.name}`).join(', ')
+// An empty set of colonies or packets leaves each mineral sum NULL.
+const mineralSums = (table) => MINERALS.map((mineral) => `sum(${table}.${mineral.name}) as ${mineral.name}`).join(', ')
 
 const NO_FORECAST = Object.freeze({ yearsToHalf: null, yearsToDepletion: null, idle: false, unknown: true })
 const INCOME_GROUPS = FLOW_GROUPS.filter((group) => group.income).map((group) => group.key)
@@ -1251,7 +1251,7 @@ export default {
           return null
         }
 
-        return await this.database.query(`select ${completeSums('FCT_Population')} from FCT_Population where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`).then(([items]) => items[0] || null)
+        return await this.database.query(`select ${mineralSums('FCT_Population')} from FCT_Population where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`).then(([items]) => items[0] || null)
       }),
       default: null,
     },
@@ -1261,7 +1261,7 @@ export default {
           return {}
         }
 
-        const rows = await this.database.query(`select FCT_ShipCargo.CargoID as MaterialID, case when count(FCT_ShipCargo.Amount) = count(*) then sum(FCT_ShipCargo.Amount) end as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID where FCT_ShipCargo.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_ShipCargo.CargoTypeID = 3 group by FCT_ShipCargo.CargoID`).then(([items]) => items)
+        const rows = await this.database.query(`select FCT_ShipCargo.CargoID as MaterialID, sum(FCT_ShipCargo.Amount) as Amount from FCT_ShipCargo inner join FCT_Ship on FCT_Ship.ShipID = FCT_ShipCargo.ShipID where FCT_ShipCargo.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_ShipCargo.CargoTypeID = 3 group by FCT_ShipCargo.CargoID`).then(([items]) => items)
 
         return Object.fromEntries(rows.map((row) => [row.MaterialID, row.Amount]))
       }),
@@ -1273,7 +1273,7 @@ export default {
           return null
         }
 
-        return await this.database.query(`select ${completeSums('FCT_MassDriverPackets')}, count(*) as Packets from FCT_MassDriverPackets where FCT_MassDriverPackets.GameID = ${this.GameID} and FCT_MassDriverPackets.RaceID = ${this.RaceID}`).then(([items]) => items[0] || null)
+        return await this.database.query(`select ${mineralSums('FCT_MassDriverPackets')}, count(*) as Packets from FCT_MassDriverPackets where FCT_MassDriverPackets.GameID = ${this.GameID} and FCT_MassDriverPackets.RaceID = ${this.RaceID}`).then(([items]) => items[0] || null)
       }),
       default: null,
     },

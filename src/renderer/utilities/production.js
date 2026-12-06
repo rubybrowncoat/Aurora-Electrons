@@ -311,10 +311,6 @@ export const componentCredit = ({ classCost, parts, storedCost, storedMinerals }
     missing.push('the class\'s cost')
   }
 
-  if (!isNumber(storedCost)) {
-    missing.push('the project\'s stored cost a unit')
-  }
-
   if (!Array.isArray(parts) || !parts.length) {
     missing.push('the components of the class')
   }
@@ -382,12 +378,12 @@ export const creditLines = ({ credit, classCost, storedCost, units, perYear, for
 // Whether `creditLines` words the box of a project: the box is left out for a spied empire, whose research the save does not hold, and where the stored cost is below every cost the class's components give the one line says it is no stored one. A stored cost above the class's cost cannot be told of the box either, so that line carries the box rule's result too. The page marks the box line with `use.result`.
 export const boxLineShown = (use, npr = false) => !npr && (use.state === 'researched' || use.state === 'untold' || use.state === 'moot' || use.state === 'above')
 
-// A shipyard task's Use Components box as the save stores it, as { flag (true, false, or null where the save holds none), result } with the result of 'production.useComponents': the box as stored, never taken as ticked.
+// A shipyard task stores its Use Components flag.
 export const taskUseComponents = (task) => {
   const rule = 'production.useComponents'
-  const flag = flagOf(task.UseComponents)
+  const flag = Boolean(task.UseComponents)
 
-  return { flag, result: flag === null ? unavailable({ rule, missing: ['the task\'s Use Components box'], units: 'flag' }) : ofRule({ rule, value: flag ? 1 : 0, inputs: { present: ['FCT_ShipyardTask.UseComponents'] }, units: 'flag' }) }
+  return { flag, result: ofRule({ rule, value: flag ? 1 : 0, inputs: { present: ['FCT_ShipyardTask.UseComponents'] }, units: 'flag' }) }
 }
 
 // What the stored box decides, by shipyard task type: a construction task credits the components in stock when it is made and again for each task a repeat makes; a refit credits those it adds; an automatic refit credits those it adds and, with the box ticked, the same for the task it makes for the next ship. A repair and a scrap take none, so the box says nothing there.
@@ -407,7 +403,7 @@ export const boxLines = (task) => {
 
   const { flag } = taskUseComponents(task)
 
-  return [flag === null ? 'Use Components is not stored for the task' : `Use Components ${flag ? 'on' : 'off'}: ${flag ? words.on : words.off}`]
+  return [`Use Components ${flag ? 'on' : 'off'}: ${flag ? words.on : words.off}`]
 }
 
 const MODIFIER_TEXT = {
@@ -425,77 +421,15 @@ const modifierGaps = (modifiers, keys) => (modifiers ? keys.filter((key) => !isN
 // The capacity a project draws on (`capacityKind` of utilities/production-types.js): ordnance and light naval units have their own, and everything else, components, space stations and the Engineering, Ordnance and Ground Unit Projects included, uses construction capacity apart from the Ordnance Projects, which draw on ordnance capacity. A project with no production type in the save draws on a capacity not known: 'unknown', never construction.
 export const categoryOf = (productionType) => (!isNumber(productionType) ? 'unknown' : capacityKind(productionType))
 
-// The capacity of a project whose production type is not in the save: unavailable, naming the type, so the project's rate and finish are unavailable with it.
-export const unknownKindCapacity = () => unavailable({ rule: 'production.industryRate', missing: ['the project\'s production type'] })
-
-// Whether an industrial project is running now (not queued, not paused): true or false, null while its queue place or pause flag is not in the save. A project known to be queued or paused is not running whatever else is missing.
-const industryRunning = (project) => {
-  if ((isNumber(project.Queue) && project.Queue > 0) || flagOf(project.Paused) === true) {
-    return false
-  }
-
-  return isNumber(project.Queue) && flagOf(project.Paused) !== null ? true : null
-}
-
-// What each colony's projects with no production type leave undecided about its current shares, as { [PopulationID]: [text] }: a project of unknown category that is not known to be queued or paused may hold a share of any of the colony's capacities, so none of their shares can be told. A colony without such a project is not in the map. A paused or queued one draws nothing now; what it does to the starts behind it is `undecidedStarts`.
-export const undecidedKinds = (projects) => {
-  const undecided = {}
-
-  projects.forEach((project) => {
-    if (categoryOf(project.ProductionType) === 'unknown' && industryRunning(project) !== false) {
-      ;(undecided[project.PopulationID] = undecided[project.PopulationID] || []).push(`the production type of ${typeof project.Name === 'string' && project.Name ? `the project ${project.Name}` : 'a project'}, which may be running`)
-    }
-  })
-
-  return undecided
-}
-
-// What each colony's projects with no production type leave undecided about the schedules of its capacities, as { [PopulationID]: [{ text, project, ahead }] }: `project` the row itself, so `industryFigures` can try it as part of a group, and `ahead` the ProjectIDs of the colony's rows before it in the order given, so it takes its own place among them (the scheduler breaks a tie of finish or queue place by that order). A colony without such a project is not in the map.
-export const undecidedStarts = (projects) => {
-  const undecided = {}
-  const seen = {}
-
-  projects.forEach((project) => {
-    const ahead = (seen[project.PopulationID] = seen[project.PopulationID] || [])
-
-    if (categoryOf(project.ProductionType) === 'unknown') {
-      const state = isNumber(project.Queue) && project.Queue > 0 ? 'which is queued' : flagOf(project.Paused) === true ? 'which keeps its share while paused' : 'which may be running'
-
-      ;(undecided[project.PopulationID] = undecided[project.PopulationID] || []).push({ text: `the production type of ${typeof project.Name === 'string' && project.Name ? `the project ${project.Name}` : 'a project'}, ${state}`, project, ahead: new Set(ahead) })
-    }
-
-    ahead.push(project.ID)
-  })
-
-  return undecided
-}
-
-const CATEGORIES = ['construction', 'ordnance', 'fighter']
-
-// The share of each colony and category (key `<PopulationID>-<category>`) the running projects use, as { [key]: { used, missing } }; `missing` names what the save lacks of a project that may be running. A key with no project is not in the map: nothing uses it. A running project with no production type holds a share of a capacity not known, so every category of its colony names it as missing and none is charged.
+// The share of each colony's capacity held by its running industrial projects.
 export const industryUsage = (projects) => {
   const usage = {}
   const entryOf = (key) => (usage[key] = usage[key] || { used: 0, missing: [] })
 
-  Object.entries(undecidedKinds(projects)).forEach(([populationId, texts]) => {
-    CATEGORIES.forEach((category) => entryOf(`${populationId}-${category}`).missing.push(...texts))
-  })
-
   projects.forEach((project) => {
-    const category = categoryOf(project.ProductionType)
+    const entry = entryOf(`${project.PopulationID}-${capacityKind(project.ProductionType)}`)
 
-    if (category === 'unknown') {
-      return
-    }
-
-    const entry = entryOf(`${project.PopulationID}-${category}`)
-    const running = industryRunning(project)
-
-    if (running === null) {
-      entry.missing.push('whether a project is queued or paused')
-    } else if (running && !isNumber(project.Percentage)) {
-      entry.missing.push('a running project\'s share of the capacity')
-    } else if (running) {
+    if (!project.Queue && !project.Paused) {
       entry.used += project.Percentage
     }
   })
@@ -510,11 +444,7 @@ export const trainingUsage = (trainings) => {
   trainings.forEach((training) => {
     const entry = (usage[training.PopulationID] = usage[training.PopulationID] || { used: 0, missing: [] })
 
-    if (isNumber(training.TaskPercentage)) {
-      entry.used += training.TaskPercentage
-    } else {
-      entry.missing.push('a training task\'s share')
-    }
+    entry.used += training.TaskPercentage
   })
 
   return usage
@@ -523,7 +453,7 @@ export const trainingUsage = (trainings) => {
 // BP a year the colony's GFCCs train at 100%: the race's rate per GFCC with its bonuses, times the GFCCs. `facilities`: the colony's row with `TrainingFacilities`, undefined when the colony has none read.
 export const trainingCapacity = (modifiers, facilities) => {
   const rule = 'production.trainingCapacity'
-  const missing = [...modifierGaps(modifiers, ['OverallGroundUnitModifier']), ...(facilities && isNumber(facilities.TrainingFacilities) ? [] : ['the colony\'s ground force construction complexes'])]
+  const missing = [...modifierGaps(modifiers, ['OverallGroundUnitModifier']), ...(facilities ? [] : ['the colony\'s ground force construction complexes'])]
 
   if (missing.length) {
     return unavailable({ rule, missing })
@@ -578,11 +508,9 @@ export const totalOf = (rule, results, [one, many]) => {
 // A flag-aware reason a job is not making progress, for a finish that is not a date.
 const idle = (rule, reason, present = []) => ({ result: unavailable({ rule, missing: [reason], present }), idle: true })
 
-// A job's finish in days from now, as { result, idle }: `result` a 'production.<kind>Finish' (`rule`) result, unavailable when the job has no finish; `idle` that this is no input missing but a job that is not progressing (paused, nothing to work with, a start that never comes). `rate`: the job's rate result; `remaining`: the work left, `remainingName` its name; `paused`: true, false or null; `divisor` shares the work (the slipways of a retool); `ahead`: the finish of the job it waits for, a queued job's start.
+// A job's finish in days from now, as { result, idle }: `result` a 'production.<kind>Finish' (`rule`) result, unavailable when the job has no finish; `idle` that this is no input missing but a job that is not progressing (paused, nothing to work with, a start that never comes). `rate`: the job's rate result; `remaining`: the work left, `remainingName` its name; `paused`: whether the job is paused; `divisor` shares the work (the slipways of a retool); `ahead`: the finish of the job it waits for, a queued job's start.
 export const finishDays = ({ rule, rate, remaining, remainingName, paused = false, divisor = 1, ahead = null }) => {
-  if (paused === null) {
-    return { result: unavailable({ rule, missing: ['whether the job is paused'] }), idle: false }
-  } else if (paused) {
+  if (paused) {
     return idle(rule, 'a job that is making progress (it is paused)')
   } else if (ahead && !isAvailable(ahead.result)) {
     return ahead.idle ? idle(rule, 'a start (the job ahead makes no progress)') : { result: unavailable({ rule, missing: ahead.result.inputs.missing, present: ahead.result.inputs.present }), idle: false }
@@ -603,11 +531,9 @@ export const finishDays = ({ rule, rate, remaining, remainingName, paused = fals
   return { result: combine({ rule, parts, compute: (values) => (ahead ? values.ahead : 0) + (((rule === 'production.trainingFinish' ? Math.abs(remaining) : remaining) / values.rate) * DAYS_PER_YEAR) / divisor, inputs: { present: [remainingName] } }), idle: false }
 }
 
-// A job's status from its pause flag and its rate result (or, for work whose rate alone does not say, its finish `{ result, idle }`): paused, running, stalled (`stalled` is its { label, note }) or unknown while the pause flag or the rate is not known.
+// A job's status from its pause flag and its rate result (or, for work whose rate alone does not say, its finish `{ result, idle }`): paused, running, stalled (`stalled` is its { label, note }) or unknown while the rate is not known.
 export const jobStatus = ({ paused, rate, stalled, finish = null }) => {
-  if (paused === null) {
-    return { id: 'unknown', label: 'Not known', note: 'Whether it is paused is not in the save' }
-  } else if (paused) {
+  if (paused) {
     return { id: 'paused', label: 'Paused' }
   } else if (finish) {
     return isAvailable(finish.result) ? { id: 'running', label: 'Running' } : finish.idle ? { id: 'stalled', ...stalled } : { id: 'unknown', label: 'Not known', note: `Missing ${finish.result.inputs.missing.join(', ')}` }
@@ -624,18 +550,12 @@ export const researchRate = (project, bonuses = {}) => {
   const outputPerLab = researchOutputPerLab(project)
   const zeroOutput = (outputPerLab !== null && outputPerLab.m === 0n) || project.Facilities === 0
   const fieldBonus = zeroOutput ? 1 : project.ProjectField in bonuses ? bonuses[project.ProjectField] : 1
-  const missing = [...(outputPerLab === null ? ['the colony\'s research output per lab'] : []), ...(isNumber(project.Facilities) ? [] : ['the facilities the project holds']), ...(isNumber(project.ActualCommanderResearchBonus) ? [] : ['the scientist\'s research bonus']), ...(isNumber(project.ActualAnomalyBonus) ? [] : ['the anomaly bonus']), ...(isNumber(fieldBonus) && (zeroOutput || !('unknown' in bonuses)) ? [] : ['the racial research field bonus'])]
+  const missing = [...(outputPerLab === null ? ['the colony\'s research output per lab'] : []), ...(isNumber(fieldBonus) ? [] : ['the racial research field bonus'])]
   if (!zeroOutput) {
-    missing.push(...(bonuses.missing ? bonuses.missing[project.ProjectField] || [] : []), ...(bonuses.missing ? bonuses.missing.unknown || [] : []))
-  }
-  if (project.AnomalyID != null && !isNumber(project.AnomalyField)) {
-    missing.push('the colony\'s ancient construct field')
+    missing.push(...(bonuses.missing ? bonuses.missing[project.ProjectField] || [] : []))
   }
   if (!isNumber(project.ProjectField)) {
     missing.push('the research field of the tech')
-  }
-  if (project.ScientistCommandID != null && !isNumber(project.CommanderField)) {
-    missing.push('the scientist\'s research field')
   }
 
   if (missing.length) {
@@ -649,12 +569,12 @@ export const researchRate = (project, bonuses = {}) => {
 export const queuedResearch = (project, queue) => ({
   ...project,
   ProjectField: queue.ProjectField,
-  ActualCommanderResearchBonus: !isNumber(queue.ProjectField) || (project.ScientistCommandID != null && !isNumber(project.CommanderField)) ? null : isNumber(project.CommanderBonus) ? project.CommanderField === queue.ProjectField ? 4 * project.CommanderBonus - 3 : project.CommanderBonus : null,
-  ActualAnomalyBonus: !isNumber(queue.ProjectField) || (project.AnomalyID != null && !isNumber(project.AnomalyField)) ? null : project.AnomalyField === queue.ProjectField ? project.AnomalyBonus : 1,
+  ActualCommanderResearchBonus: project.CommanderField === queue.ProjectField ? 4 * project.CommanderBonus - 3 : project.CommanderBonus,
+  ActualAnomalyBonus: project.AnomalyField === queue.ProjectField ? project.AnomalyBonus : 1,
 })
 
-// The RP a queued tech still costs: its stored development cost less the points saved from cancelled research on it (none saved is 0), never below 0; null when the cost, or the points of a saved row, are not stored. The stored cost is used as the game set it: the game floors a computed development cost at the build cost before it is stored, so the figure is never recomputed here.
-export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) || !isNumber(queue.Saved) ? null : Math.max(0, queue.DevelopCost - queue.Saved))
+// The RP a queued tech still costs: its stored development cost less the points saved from cancelled research on it (none saved is 0), never below 0; null when the queued tech does not resolve. The stored cost is used as the game set it: the game floors a computed development cost at the build cost before it is stored, so the figure is never recomputed here.
+export const queuedRemaining = (queue) => (!isNumber(queue.DevelopCost) ? null : Math.max(0, queue.DevelopCost - queue.Saved))
 
 // When each industrial project of one colony and category starts and finishes, in days from now, as the game runs them. Every project out of the queue builds at its share of the capacity; a paused one keeps its share and builds nothing. When a project finishes, the queued ones start in queue order, each that fits in the share the running and paused ones leave, skipping any that don't, until none is left. Minerals aren't simulated. `capacity`: BP a year at 100%. Returns { [ProjectID]: { start, finish } }, null where that never happens.
 export const industrySchedule = (projects, capacity) => {
@@ -702,71 +622,28 @@ export const industrySchedule = (projects, capacity) => {
 const projectRate = (capacity, project) => {
   const rule = 'production.industryRate'
 
-  return !isNumber(project.Percentage) ? unavailable({ rule, missing: [...capacity.inputs.missing, 'the project\'s share of the capacity'], present: capacity.inputs.present }) : combine({ rule, parts: { capacity }, compute: (values) => (values.capacity * project.Percentage) / 100, inputs: { present: ['the project\'s share of the capacity'] } })
+  return combine({ rule, parts: { capacity }, compute: (values) => (values.capacity * project.Percentage) / 100, inputs: { present: ['the project\'s share of the capacity'] } })
 }
 
 const SCHEDULE_FIELDS = { Queue: 'a project\'s queue place', Paused: 'whether a project is paused', Percentage: 'a project\'s share of the capacity', Amount: 'a project\'s units left', ProdPerUnit: 'a project\'s build points per unit' }
 
-// The most unknown-category projects of a colony whose every resolution is tried; with more, every queued start of the colony is left unknown.
-const MAX_TRIED_UNDECIDED = 4
-
-// The industrial projects of one colony and category with their rate and finish, in the order given: [{ rate, finish, start }], `rate` a 'production.industryRate' result, `finish` a { result, idle } of 'production.industryFinish' and `start` the days until a queued project starts (null when it never does or is not known). `capacity`: the colony's 'production.populationCapacity' result for the category. A project that runs now needs only its own figures and the capacity; a queued one needs those of every project of the group, since the ones ahead of it set when it starts. `undecided`: the colony's projects of unknown category (from `undecidedStarts`). Each of them is in this group or in another capacity, so the schedule is run for every combination of those two outcomes (the real scheduler, which skips a project that does not fit and admits a later one) and a start or finish is kept only when it is the same in all of them; otherwise it is unavailable and names the projects whose resolution changes it. With more than `MAX_TRIED_UNDECIDED` such projects, or one without its own figures, every queued project of the group is unavailable and names them all. A project that runs now is the same in every combination.
-export const industryFigures = (group, capacity, undecided = []) => {
+// Rates and continuous finish times for the stored industrial projects sharing one capacity.
+export const industryFigures = (group, capacity) => {
   const finishRule = 'production.industryFinish'
-  const gaps = (project) => Object.keys(SCHEDULE_FIELDS).filter((key) => !isNumber(project[key])).map((key) => SCHEDULE_FIELDS[key])
-  const groupGaps = [...new Set(group.flatMap(gaps))]
-  const schedule = isAvailable(capacity) && !groupGaps.length ? industrySchedule(group, capacity.value) : null
-  const swayed = {}
-
-  if (schedule && undecided.length) {
-    if (undecided.length > MAX_TRIED_UNDECIDED || undecided.some((entry) => gaps(entry.project).length)) {
-      group.filter((project) => project.Queue > 0).forEach((project) => (swayed[project.ID] = undecided.map((entry) => entry.text)))
-    } else {
-      const withUnknown = (mask) => {
-        const chosen = undecided.filter((_entry, index) => mask & (2 ** index))
-        const placed = (index) => chosen.filter((entry) => group.filter((project) => entry.ahead.has(project.ID)).length === index).map((entry) => entry.project)
-
-        return [...group.flatMap((project, index) => [...placed(index), project]), ...placed(group.length)]
-      }
-      const runs = Array.from({ length: 2 ** undecided.length }, (_, mask) => industrySchedule(withUnknown(mask), capacity.value))
-
-      group.forEach((project) => {
-        const figure = (run) => JSON.stringify(run[project.ID])
-
-        if (!runs.every((run) => figure(run) === figure(runs[0]))) {
-          swayed[project.ID] = undecided.filter((_entry, index) => runs.some((run, mask) => !(mask & (2 ** index)) && figure(run) !== figure(runs[mask + 2 ** index]))).map((entry) => entry.text)
-        }
-      })
-    }
-  }
-
+  const schedule = isAvailable(capacity) ? industrySchedule(group, capacity.value) : null
   const stalled = (project) => (project.Paused ? 'a job that is making progress (it is paused)' : 'a rate above 0 (no capacity or share to work with)')
   const dated = (rate, days) => ({ result: combine({ rule: finishRule, parts: { rate }, compute: () => days, inputs: { present: ['the units left and the points a unit takes'] } }), idle: false })
 
   return group.map((project) => {
     const rate = projectRate(capacity, project)
 
-    const held = swayed[project.ID] || []
-
-    if (schedule && !held.length) {
+    if (schedule) {
       const { start, finish: days } = schedule[project.ID]
 
       return { rate, finish: days === null ? idle(finishRule, project.Queue > 0 ? 'a start (nothing ahead of it frees the share it needs)' : stalled(project), rate.inputs.present) : dated(rate, days), start }
-    } else if (!isAvailable(capacity)) {
-      return { rate, finish: { result: unavailable({ rule: finishRule, missing: capacity.inputs.missing, present: capacity.inputs.present }), idle: false }, start: null }
     }
 
-    const own = gaps(project)
-
-    if (project.Queue > 0 || own.length) {
-      const missing = own.length ? own : [...groupGaps.map((text) => `${text} (another project of the colony and category)`), ...held]
-
-      return { rate, finish: { result: unavailable({ rule: finishRule, missing, present: capacity.inputs.present }), idle: false }, start: null }
-    }
-
-    const { finish: days } = industrySchedule([project], capacity.value)[project.ID]
-
-    return { rate, finish: days === null ? idle(finishRule, stalled(project), rate.inputs.present) : dated(rate, days), start: 0 }
+    return { rate, finish: { result: unavailable({ rule: finishRule, missing: capacity.inputs.missing, present: capacity.inputs.present }), idle: false }, start: null }
   })
 }
 
@@ -1065,7 +942,7 @@ export const shipTaskFinish = ({ rate, task, paused }) => {
 // A shipyard activity's rate in BP a year at the yard's capacity (`capacity`, which the continual upgrade raises): the colony's build rate times a factor for the capacity. `shipyard`: { SYType }.
 export const shipyardUpgradeRate = (modifiers, shipyard, capacity = shipyard.Capacity) => {
   const rule = 'production.shipyardUpgradeRate'
-  const missing = [...modifierGaps(modifiers, ['ShipyardBuildRate']), ...(isNumber(capacity) ? [] : ['the yard\'s capacity']), ...(isNumber(shipyard.SYType) ? [] : ['the shipyard\'s type'])]
+  const missing = [...modifierGaps(modifiers, ['ShipyardBuildRate']), ...(isNumber(capacity) ? [] : ['the yard\'s capacity'])]
 
   if (missing.length) {
     return unavailable({ rule, missing })
@@ -1079,7 +956,7 @@ export const shipyardUpgradeRate = (modifiers, shipyard, capacity = shipyard.Cap
 // Days until a continual capacity upgrade reaches its target, as { result, idle } of 'production.shipyardContinual'; idle when the yard cannot grow (no build rate), which would never reach the target.
 export const shipyardContinualDays = (modifiers, shipyard) => {
   const rule = 'production.shipyardContinual'
-  const missing = [...modifierGaps(modifiers, ['ShipyardBuildRate', 'ShipyardOperations', 'MinConstructionPeriod']), ...['Capacity', 'CapacityTarget', 'Slipways', 'SYType'].filter((key) => !isNumber(shipyard[key])).map((key) => ({ Capacity: 'the yard\'s capacity', CapacityTarget: 'the capacity target', Slipways: 'the yard\'s slipways', SYType: 'the shipyard\'s type' }[key]))]
+  const missing = [...modifierGaps(modifiers, ['ShipyardBuildRate', 'ShipyardOperations', 'MinConstructionPeriod']), ...(isNumber(shipyard.CapacityTarget) ? [] : ['the capacity target'])]
 
   if (missing.length) {
     return { result: unavailable({ rule, missing }), idle: false }
@@ -1111,9 +988,9 @@ export const shipyardContinualDays = (modifiers, shipyard) => {
 
 // A shipyard activity's finish as { result, idle }: a continual upgrade by its stepping rule (approximate), a retool shared among the yard's slipways, any other by the remaining points over the rate. `rate`: `shipyardUpgradeRate`'s result.
 export const shipyardFinish = (modifiers, shipyard, rate) => {
-  const paused = flagOf(shipyard.Paused)
+  const paused = Boolean(shipyard.Paused)
 
-  if (paused === null || paused) {
+  if (paused) {
     return finishDays({ rule: 'production.shipyardUpgradeFinish', rate, remaining: shipyard.RemainingProduction, remainingName: 'the activity\'s remaining build points', paused })
   } else if (shipyard.UpgradeTaskType === 8) {
     return shipyardContinualDays(modifiers, shipyard)
@@ -1125,10 +1002,6 @@ export const shipyardFinish = (modifiers, shipyard, rate) => {
 // A training task's rate in BP a year: the colony's training capacity (a result) times the task's share.
 export const trainingRate = (capacity, training) => {
   const rule = 'production.trainingRate'
-
-  if (!isNumber(training.TaskPercentage)) {
-    return unavailable({ rule, missing: [...(capacity.inputs.missing || []), 'the task\'s share of the capacity'], present: capacity.inputs.present })
-  }
 
   return combine({ rule, parts: { capacity }, compute: (values) => (values.capacity * training.TaskPercentage) / 100, inputs: { present: ['the task\'s share of the capacity'] } })
 }
@@ -1262,11 +1135,11 @@ export const waterVapourCycles = (terraform, step, years) => {
   return null
 }
 
-// A terraforming job's finish as { result, idle, note }: the first uniform increment that satisfies the game's stopping comparison, with strategic water updates and evolving climate for water vapour. The flattened body row carries the shared climate fields and Atmosphere for water, and GasAtmUnknown distinguishes an absent selected gas (0) from a row with unknown pressure (1).
+// A terraforming job's finish as { result, idle, note }: the first uniform increment that satisfies the game's stopping comparison, with strategic water updates and evolving climate for water vapour. The flattened body row carries the shared climate fields and Atmosphere for water.
 export const terraformFinish = (modifiers, terraform, rate) => {
   const rule = 'production.terraformFinish'
   const waterOnSurface = terraform.GasName === 'Water Vapour'
-  const status = flagOf(terraform.TerraformStatus)
+  const status = Boolean(terraform.TerraformStatus)
 
   if (status && terraform.MaxAtm === 0) {
     const note = 'No stop target: addition continues'
@@ -1281,8 +1154,7 @@ export const terraformFinish = (modifiers, terraform, rate) => {
     return { result: unavailable({ rule, missing: ['body gravity of at least 0.1 g'], present: rate.inputs.present }), idle: true, note }
   }
 
-  const gasUnknown = !isNumber(terraform.GasAtm) && terraform.GasAtmUnknown !== 0
-  const missing = [...modifierGaps(modifiers, ['MinConstructionPeriod']), ...(isNumber(terraform.Gravity) ? [] : ['the body\'s gravity']), ...(status === null ? ['whether the colony adds or removes the gas'] : []), ...(isNumber(terraform.MaxAtm) ? [] : ['the target pressure']), ...(gasUnknown ? ['the pressure of the gas in the body\'s atmosphere'] : [])]
+  const missing = [...modifierGaps(modifiers, ['MinConstructionPeriod']), ...(isNumber(terraform.Gravity) ? [] : ['the body\'s gravity'])]
 
   if (waterOnSurface) {
     const climateFields = [['HydroID', 'water phase'], ['HydroExt', 'water extent'], ['AtmosPress', 'atmospheric pressure'], ['SurfaceTemp', 'surface temperature'], ['BaseTemp', 'base temperature'], ['BodyTypeID', 'body type'], ['Albedo', 'albedo'], ['DustLevel', 'dust level'], ['BodyClass', 'body class'], ['Eccentricity', 'orbital eccentricity']]
@@ -1301,8 +1173,8 @@ export const terraformFinish = (modifiers, terraform, rate) => {
 
     if (!Array.isArray(terraform.Atmosphere)) {
       missing.push('the body\'s atmosphere')
-    } else if (terraform.Atmosphere.some((gas) => ['AtmosGasID', 'GasAtm', 'FrozenOut', 'FreezingPoint', 'GHGas', 'AntiGHGas'].some((key) => !isNumber(gas[key])))) {
-      missing.push('the atmosphere\'s pressures, phases and greenhouse properties')
+    } else if (terraform.Atmosphere.some((gas) => ['FreezingPoint', 'GHGas', 'AntiGHGas'].some((key) => !isNumber(gas[key])))) {
+      missing.push('the atmosphere\'s gas definitions')
     }
   }
 

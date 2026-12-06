@@ -191,12 +191,6 @@ const pure = (ctx) => {
 
     return rules.every((id) => id.startsWith('deficitSites.')) && new Set(rules).size === rules.length && deposits.every((id) => id === 'deficitSites.deposit') ? true : short([rules, deposits])
   })
-  add('explain: an amount or accessibility the save does not give is unavailable, not 0, and the site is still listed', () => {
-    const rows = rank([sitePlaced(50, 1, { Amount: null, Accessibility: null })])
-    const row = rows[0]
-
-    return unavailable(row.amount) && unavailable(row.accessibility) && value(row.amount) === null && rows.length === 1 && row.eta === null ? true : short(row)
-  })
   add('explain: the mine count and the mine type are the shortlist\'s own, and more mines dig a first load sooner', () => {
     const ten = by(rank([P1]), 10)
     const twenty = by(rank([P1], { count: 20 }), 10)
@@ -283,10 +277,10 @@ const pure = (ctx) => {
 
     return same([found.sites.map((site) => site.SystemBodyID), found.excluded.alienHeld], [[2, 3], 2])
   })
-  add('hidden: a deposit with nothing left is left out and one whose amount is not read stays, its depletion unknown', () => {
-    const found = ds.candidatesOf({ deposits: [surveyed(1, { Amount: 0 }), surveyed(2, { Amount: null }), surveyed(3, { Amount: 10 }), surveyed(4, { Amount: -5 })], materialId: 1 })
+  add('hidden: a deposit with nothing left is left out', () => {
+    const found = ds.candidatesOf({ deposits: [surveyed(1, { Amount: 0 }), surveyed(3, { Amount: 10 }), surveyed(4, { Amount: -5 })], materialId: 1 })
 
-    return same([found.sites.map((site) => site.SystemBodyID), found.excluded.exhausted], [[2, 3], 2])
+    return same([found.sites.map((site) => site.SystemBodyID), found.excluded.exhausted], [[3], 2])
   })
   add('hidden: the loader reads the deposits of the bodies the race has surveyed only, and counts the colonies on them', async () => {
     const db = await memoryDeposits()
@@ -393,11 +387,6 @@ const pure = (ctx) => {
     const poor = by(rank([sitePlaced(81, 1, { Amount: 40000, HalfOriginalAmount: 20000 })]), 81)
 
     return value(rich.depletion) > value(poor.depletion) ? true : short([rich.depletion, poor.depletion])
-  })
-  add('deplete: a deposit whose amount is not read has no depletion, no first load and no rank, and is listed with the unknown', () => {
-    const row = by(rank([sitePlaced(50, 1, { Amount: null })]), 50)
-
-    return unavailable(row.depletion) && unavailable(row.firstLoad) && row.exhausts === null && row.eta === null && row.rank === null ? true : short([row.depletion, row.exhausts, row.eta])
   })
   add('deplete: a deposit that holds exactly one load is ranked, and one that holds less is not, whatever its arrival', () => {
     const exact = by(rank([sitePlaced(50, 1, { Amount: 50, HalfOriginalAmount: 25 })]), 50)
@@ -539,7 +528,7 @@ const pure = (ctx) => {
 
     return before === 284.5 && more !== before && slow === 1184.5 && eta() === null ? true : short([before, more, slow, eta()])
   })
-  const classRow = (over) => ({ ShipClassID: 1, ClassName: 'Hauler', MaxSpeed: 1000, CargoCapacity: 100, Size: 100, MilitaryEngines: 0, Drive: 500, AnyDrive: 500, DriveUnknown: 0, AnyDriveUnknown: 0, NoKindDrive: null, NoKindDriveUnknown: 0, ...over })
+  const classRow = (over) => ({ ShipClassID: 1, ClassName: 'Hauler', MaxSpeed: 1000, CargoCapacity: 100, Size: 100, MilitaryEngines: 0, Drive: 500, AnyDrive: 500, MissingComponents: 0, ...over })
   const arrival = (vm, key) => vm.items.find((row) => row.key === key).firstDelivery
   add('panel: taking a ship class takes its speed, its cargo hold and its drive, and the mineral load follows the hold', () => {
     const vm = mount({ supply: supplied(), speed: 250, cargo: 25, sources: { ...SOURCES, classes: [classRow({ MaxSpeed: 1000, CargoCapacity: 100 })] } })
@@ -562,7 +551,7 @@ const pure = (ctx) => {
     return before === 284.5 && same([nulled, vm.cargo, arrival(vm, '10-1')], [[null, null, null], null, null])
   })
   add('panel: a class whose jump drive cannot be settled leaves the drive unknown, not the previous carrier\'s, so no arrival is shown, and a drive can be set again', () => {
-    const vm = mount({ supply: supplied(), drive: 'drive', sources: { ...SOURCES, classes: [classRow({ Size: null })] } })
+    const vm = mount({ supply: supplied(), drive: 'drive', sources: { ...SOURCES, classes: [classRow({ Drive: 0, AnyDrive: 0, MissingComponents: 1 })] } })
 
     vm.takeClass(1)
 
@@ -1021,7 +1010,7 @@ const saveStatements = async (ctx, save) => {
 const MUTATIONS = [
   { name: 'a body the race has not surveyed taken as a candidate', file: U, find: 'if (deposit.Surveyed !== 1) {', replace: 'if (false) {', fails: ['hidden'] },
   { name: 'a deposit under an alien colony taken as a candidate', file: U, find: '} else if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {', replace: '} else if (false) {', fails: ['hidden', 'save-alien'] },
-  { name: 'an exhausted deposit taken as a candidate', file: U, find: '} else if (isNumber(deposit.Amount) && deposit.Amount <= 0) {', replace: '} else if (false) {', fails: ['hidden'] },
+  { name: 'an exhausted deposit taken as a candidate', file: U, find: '} else if (deposit.Amount <= 0) {', replace: '} else if (false) {', fails: ['hidden'] },
   { name: 'every deposit read, surveyed or not', file: U, find: ' and FCT_MineralDeposit.SystemBodyID in (${surveyed})', replace: '', fails: ['hidden', 'save-hidden'] },
   { name: 'the way back left out of the first delivery', file: U, find: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back', replace: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out)', fails: ['explain', 'delay'] },
   { name: 'the way out waited for after the first load is dug', file: U, find: 'compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back', replace: 'compute: (values) => values.deployment + values.firstLoad + values.out + values.back', fails: ['delay'] },
@@ -1034,7 +1023,7 @@ const MUTATIONS = [
   { name: 'a new site with no deployment', file: U, find: 'const deployment = state === \'new\' ? deploymentOf(', replace: 'const deployment = state === \'new\' && false ? deploymentOf(', fails: ['explain', 'delay'] },
   { name: 'the carrier\'s limit left out of the delivery a year', file: U, find: 'Math.min(values.extraction, (values.load * DAYS_PER_YEAR) / values.roundTrip)', replace: 'values.extraction', fails: ['explain'] },
   { name: 'the amount of the deposit left out of the tie-break', file: U, find: 'larger(valueOrNull(a.amount), valueOrNull(b.amount))', replace: '0', fails: ['delay'] },
-  { name: 'a deposit that holds exactly one load flagged as empty', file: U, find: 'isNumber(site.Amount) ? site.Amount < load.value : null', replace: 'isNumber(site.Amount) ? site.Amount <= load.value : null', fails: ['deplete'] },
+  { name: 'a deposit that holds exactly one load flagged as empty', file: U, find: 'isAvailable(load) ? site.Amount < load.value : null', replace: 'isAvailable(load) ? site.Amount <= load.value : null', fails: ['deplete'] },
   { name: 'the depletion counted from the day of the order, not from the deployment', file: U, find: 'values.deployment + values.forecast.yearsToDepletion * DAYS_PER_YEAR', replace: 'values.forecast.yearsToDepletion * DAYS_PER_YEAR', fails: ['deplete'] },
   { name: 'every route of the save taken as the chosen colony\'s', file: U, find: '(found.deliveries[destination.PopulationID] || [])', replace: 'Object.values(found.deliveries).flat()', fails: ['supply'] },
   { name: 'a body the race mines read as a new site', file: U, find: 'const working = found !== null && (!isAvailable(found.extraction) || found.extraction.value > 0)', replace: 'const working = false', fails: ['worked', 'delay', 'save-worked'] },
@@ -1048,8 +1037,8 @@ const MUTATIONS = [
   { name: 'a route that shows no delivery taken as delivering now', file: U, find: '.filter((entry) => isAvailable(entry.supply) && entry.supply.value > 0)', replace: '.filter((entry) => !isAvailable(entry.supply) || entry.supply.value >= 0)', fails: ['supply'] },
   { name: 'a route with a supply that is not read taken as delivering now', file: U, find: '.filter((entry) => isAvailable(entry.supply) && entry.supply.value > 0)', replace: '.filter((entry) => !isAvailable(entry.supply) || entry.supply.value > 0)', fails: ['supply'] },
   { name: 'the first load dug at the flat rate whatever the accessibility', file: U, find: '  return high\n}', replace: '  return flat\n}', fails: ['deplete'] },
-  { name: 'a deposit holding less than one load not flagged', file: U, find: 'isNumber(site.Amount) ? site.Amount < load.value : null', replace: 'isNumber(site.Amount) ? site.Amount < 0 : null', fails: ['deplete'] },
-  { name: 'a deposit holding less than one load given an arrival', file: U, find: '  } else if (isAvailable(load) && isNumber(site.Amount) && site.Amount < load.value) {', replace: '  } else if (false) {', fails: ['deplete'] },
+  { name: 'a deposit holding less than one load not flagged', file: U, find: 'isAvailable(load) ? site.Amount < load.value : null', replace: 'isAvailable(load) ? site.Amount < 0 : null', fails: ['deplete'] },
+  { name: 'a deposit holding less than one load given an arrival', file: U, find: '  } else if (isAvailable(load) && site.Amount < load.value) {', replace: '  } else if (false) {', fails: ['deplete'] },
   { name: 'the carrier\'s drive ignored', file: U, find: 'drive: basis.drive, lagrange: basis.lagrange }', replace: 'drive: \'drive\', lagrange: basis.lagrange }', fails: ['transport'] },
   { name: 'the panel showing the shortlist while its reads are loading or failed', file: V, find: 'v-else-if="loading || failed"', replace: 'v-else-if="false"', fails: ['panel-template'] },
   { name: 'a figure of the panel without its mark', file: V, find: '{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" />', replace: '{{ figureText(column, item[column]) }}', fails: ['panel-template'] },

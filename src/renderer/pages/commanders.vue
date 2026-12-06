@@ -69,7 +69,6 @@
                   <div>{{ item.post.post === 'science' ? 'Science officer' : 'Captain' }}</div>
                   <div class="caption text--secondary">{{ item.post.label }}<span v-if="declaredText(item.ship)"> (declared as {{ declaredText(item.ship) }})</span> · {{ rankName(item.post.level) }}<span v-if="item.post.seniorCO"> · one above the class</span><provenance-mark :result="item.postResult" /></div>
                   <div v-if="item.post.combat" class="caption warning--text">Ranked by Light Tactical, as the game orders its assignments. Over 20 hull spaces Light Tactical does not count in combat, which takes half of the captain's {{ item.post.combat.label }} instead.</div>
-                  <div v-else-if="item.post.share === null" class="caption warning--text">The size of the class is not stored, so whether Light Tactical counts in combat is not known.</div>
                 </template>
                 <template #[`item.holder`]="{ item }">
                   <div v-if="item.holder">
@@ -88,7 +87,7 @@
                   </div>
                   <span v-else class="text--secondary">None at this rank<provenance-mark :result="item.result" /></span>
                   <div v-if="item.otherRanks" class="caption text--secondary">{{ item.otherRanks }} better at other ranks</div>
-                  <div v-if="item.unknownCandidates" class="caption text--secondary">{{ item.unknownCandidates }} unassigned {{ item.unknownCandidates === 1 ? 'officer' : 'officers' }} cannot be compared: a bonus or rank is not stored</div>
+                  <div v-if="item.unknownCandidates" class="caption text--secondary">{{ item.unknownCandidates }} unassigned {{ item.unknownCandidates === 1 ? 'officer' : 'officers' }} cannot be compared: their rank is not known</div>
                 </template>
               </v-data-table>
               <div v-else class="panel-body caption text--secondary">{{ shipEmptyText }}</div>
@@ -178,7 +177,6 @@
             </template>
             <template #[`item.assignment`]="{ item }">
               <span v-if="item.CommandType === 0" class="text--secondary">Unassigned</span>
-              <span v-else-if="item.assignmentMark" class="text--secondary">—<provenance-mark :result="item.assignmentMark" /></span>
               <template v-else>
                 <div>{{ item.post }}</div>
                 <div class="caption text--secondary">{{ item.AssignmentName }}<span v-if="item.AssignmentSeniorCO === 1"> · Senior CO ship</span><page-link v-if="item.CommandType === 3" :to="colonyLink(item.CommandID)" :name="item.AssignmentName" class="ml-1" /></div>
@@ -204,7 +202,6 @@
               <span v-else class="text--secondary">—</span>
             </template>
           </v-data-table>
-          <div v-if="unassignedOnly && counts.noPost" class="panel-body caption text--secondary" data-guide-notice>{{ counted(counts.noPost, 'commander', 'commanders') }} with no stored post {{ counts.noPost === 1 ? 'is' : 'are' }} not shown: whether they are unassigned is not known.<provenance-mark :result="counts.idleResult" /></div>
           <div v-if="rosterNotRated.length" class="panel-body caption text--secondary" data-roster-not-rated><ui-prose :text="rosterNotRated" /></div>
           <div class="panel-body caption text--secondary" data-guide-notice><ui-prose text="[[ui:Health risk]] is the game's own figure (1 is the healthiest); its scale is not documented." /></div>
         </v-card>
@@ -272,7 +269,6 @@
             </template>
           </v-data-table>
           <div v-else class="panel-body caption text--secondary">No commander of the race is a prisoner, retired or dead in the save, and the race holds no prisoners.</div>
-          <div v-if="unsettled" class="panel-body caption text--secondary" data-guide-notice>{{ counted(unsettled, 'commander has', 'commanders have') }}<ui-prose text=" no stored retirement or prisoner flag, so they are in neither the [[ui:Roster]] nor these groups and the counts are lower bounds." /><provenance-mark :result="formerGroups[0].result" /></div>
         </v-card>
 
         <v-card is="page-section" section="commanders.structure" class="panel" data-summary="Review naval admin commands, fleets and ships or ground formations, with the commander in each post." elevation="1" data-structure>
@@ -341,7 +337,7 @@ import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
-import { COLONY_ADMINISTRATION, COMMANDER_TYPES, POSTS, RESEARCH_ADMINISTRATION, RETIRE_STATUSES, SERVING_COMMANDER, ageBound, ageResult, assignmentResult, bonusSuggestionCount, bonusValueResult, captainlessShips, commanderCounts, declaredFunction, formatBonus, formerGroupCounts, formerKind, governorReview, isLightNavalPost, killsResult, medalsResult, neutralBonus, parseBonuses, rankLabel, recordDate, researchSuggestions, rosterChoices, rosterFilter, rosterParts, shipSuggestions } from '../utilities/commanders'
+import { COLONY_ADMINISTRATION, COMMANDER_TYPES, POSTS, RESEARCH_ADMINISTRATION, RETIRE_STATUSES, SERVING_COMMANDER, ageBound, ageResult, bonusSuggestionCount, bonusValueResult, captainlessShips, commanderCounts, declaredFunction, formatBonus, formerGroupCounts, formerKind, governorReview, isLightNavalPost, killsResult, medalsResult, neutralBonus, parseBonuses, rankLabel, recordDate, researchSuggestions, rosterChoices, rosterFilter, rosterParts, shipSuggestions } from '../utilities/commanders'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { loadGroundFormationPosts } from '../utilities/ground-formations'
 import { COMMANDER_TOPICS } from '../utilities/guide/commanders'
@@ -365,7 +361,6 @@ const INPUT_LABELS = {
   former: 'the former commanders',
   formerHistory: 'their careers',
   held: 'the prisoners held',
-  unsettled: 'the commanders with no stored status',
   navalTree: 'the naval command structure',
   groundTree: 'the ground command structure',
   navalReview: 'the naval command review',
@@ -504,12 +499,8 @@ export default {
       return groups
     },
 
-    bonusNames() {
-      return Object.fromEntries(this.bonusTypes.map((bonus) => [bonus.BonusID, bonus.Description]))
-    },
-
     counts() {
-      return commanderCounts(this.people, this.unsettled)
+      return commanderCounts(this.people)
     },
 
     commanderTypes() {
@@ -517,7 +508,7 @@ export default {
     },
 
     governorAssessment() {
-      return governorReview(this.colonies, this.byType[2], this.bonusNames)
+      return governorReview(this.colonies, this.byType[2])
     },
 
     governorRows() {
@@ -533,13 +524,13 @@ export default {
       return this.ships.filter((ship) => isLightNavalPost(ship) === false)
     },
 
-    // The ships read for the light naval view that are, or may be, light naval ones: a class whose officers, size or declaration are not stored is kept, to be listed as one that cannot be rated.
+    // Include unnamed functions that may be Light Naval.
     lightNavalShips() {
       return this.lightShips.filter((ship) => isLightNavalPost(ship) !== false)
     },
 
     shipAssessment() {
-      return shipSuggestions(this.specialistShips, this.byType[0], this.bonusNames, this.shipClassLabel)
+      return shipSuggestions(this.specialistShips, this.byType[0], this.shipClassLabel)
     },
 
     shipRows() {
@@ -547,7 +538,7 @@ export default {
     },
 
     lightAssessment() {
-      return shipSuggestions(this.lightNavalShips, this.byType[0], this.bonusNames, this.shipClassLabel)
+      return shipSuggestions(this.lightNavalShips, this.byType[0], this.shipClassLabel)
     },
 
     lightRows() {
@@ -585,10 +576,9 @@ export default {
       const captainless = captainlessShips(this.specialistShips)
       const suggestions = bonusSuggestionCount(this.governorAssessment, this.shipAssessment, this.researchAssessment, this.lightAssessment)
       const tile = (value, results, fields) => ({ ...fields, value, titleProse: [{ text: `${value}. ` }, ...describeResultsRuns(results)] })
-      const captainNote = captainless.value ? `${this.counted(captainless.value, 'specialist ship', 'specialist ships')} without a captain` : captainless.unknown ? 'No specialist ship of a known class lacks a captain' : 'Every specialist ship has a captain'
-      const vacantNotes = [captainNote, captainless.unknown ? `${this.counted(captainless.unknown, 'captainless ship', 'captainless ships')} of unknown class` : '', stats.popGaps ? `${this.counted(stats.popGaps, 'colony', 'colonies')} without a governor and no stored population` : ''].filter(Boolean).join(', ')
-      const typeNote = [...counts.types.map((type) => this.counted(type.total, type.singular.toLowerCase(), type.plural.toLowerCase())), counts.untyped ? `${this.count(counts.untyped)} with no stored type` : '', counts.unsettled ? `${this.count(counts.unsettled)} with no stored status, not counted` : ''].filter(Boolean).join(', ')
-      const idleNote = [...counts.types.map((type) => this.counted(type.idle, type.singular.toLowerCase(), type.plural.toLowerCase())), counts.noPost ? `${this.count(counts.noPost)} with no stored post, not counted` : ''].filter(Boolean).join(', ')
+      const captainNote = captainless.value ? `${this.counted(captainless.value, 'specialist ship', 'specialist ships')} without a captain` : 'Every specialist ship has a captain'
+      const typeNote = counts.types.map((type) => this.counted(type.total, type.singular.toLowerCase(), type.plural.toLowerCase())).join(', ')
+      const idleNote = counts.types.map((type) => this.counted(type.idle, type.singular.toLowerCase(), type.plural.toLowerCase())).join(', ')
       const suggestionNote = `${this.counted(this.governorRows.length, 'governor improvement', 'governor improvements')}, ${this.counted(this.shipRows.length, 'specialist ship', 'specialist ships')}, ${this.counted(this.lightRows.length, 'light naval ship', 'light naval ships')}, ${this.counted(this.researchRows.length, 'research project', 'research projects')}${suggestions.unknown ? `, ${this.counted(suggestions.unknown, 'assignment', 'assignments')} cannot be rated` : ''}`
 
       return [
@@ -597,7 +587,7 @@ export default {
         tile(this.count(stats.vacant), [stats.results.vacant, captainless.result], {
           label: 'Colonies without a governor',
           hook: 'no-governor',
-          note: vacantNotes,
+          note: captainNote,
           icon: stats.vacant || captainless.value ? 'mdi-account-alert' : null,
           iconColor: 'warning',
         }),
@@ -632,7 +622,7 @@ export default {
     // The roster after its filters: { kept: [{ person, age }], notRated }. A linked commander is shown whatever the filters say. The rank filter applies only to a type whose commanders have ranks.
     rosterFiltered() {
       if (this.focusCommanderId) {
-        return { kept: this.people.filter((person) => person.CommanderID === this.focusCommanderId).map((person) => ({ person, age: ageResult(person, person.GameTime) })), notRated: { post: 0, rank: 0, age: 0 } }
+        return { kept: this.people.filter((person) => person.CommanderID === this.focusCommanderId).map((person) => ({ person, age: ageResult(person, person.GameTime) })), notRated: { rank: 0, age: 0 } }
       }
 
       return rosterFilter(this.byType[this.typeId], { search: this.search, unassignedOnly: this.unassignedOnly, fieldId: this.fieldId, typeId: this.typeId, bonusId: this.bonusId, post: this.postFilter, rank: this.rankItems.length ? this.rankFilter : null, ageMin: this.ageMin, ageMax: this.ageMax })
@@ -640,15 +630,12 @@ export default {
 
     rosterRows() {
       return this.rosterFiltered.kept.map(({ person, age }) => {
-        const known = isKnownNumber(person.CommandType)
-
         return {
           ...person,
           Age: valueOrNull(age),
           ageResult: age,
-          post: known ? POSTS[person.CommandType] || `Post ${person.CommandType}` : UNKNOWN_TEXT,
-          assignment: !known ? null : person.CommandType === 0 ? '' : `${POSTS[person.CommandType] || ''} ${person.AssignmentName || ''}`,
-          assignmentMark: known ? null : assignmentResult(person),
+          post: POSTS[person.CommandType] || `Post ${person.CommandType}`,
+          assignment: person.CommandType === 0 ? '' : `${POSTS[person.CommandType] || ''} ${person.AssignmentName || ''}`,
           rankLabel: rankLabel(person),
           rankSort: isKnownNumber(person.RankLevel) ? person.RankLevel : person.CommanderType === 2 || person.CommanderType === 3 ? 0 : null,
           selectedBonus: this.bonusId === null ? null : person.bonuses[this.bonusId] ?? null,
@@ -675,12 +662,11 @@ export default {
 
     // The commanders an active filter could not rate for a value the save does not store, in words; empty when none.
     rosterNotRated() {
-      const { post, rank, age } = this.rosterFiltered.notRated
+      const { rank, age } = this.rosterFiltered.notRated
 
       const runs = []
-      if (post) runs.push({ text: `${this.counted(post, 'commander', 'commanders')} with no stored post ${post === 1 ? 'is' : 'are'} not shown by the ` }, { label: 'Post' }, { text: ' filter.' })
-      if (rank) runs.push({ text: `${post ? ' ' : ''}${this.counted(rank, 'commander', 'commanders')} with no stored rank ${rank === 1 ? 'is' : 'are'} not shown by the ` }, { label: 'Rank' }, { text: ' filter.' })
-      if (age) runs.push({ text: `${post || rank ? ' ' : ''}${this.counted(age, 'commander', 'commanders')} whose age cannot be worked out ${age === 1 ? 'is' : 'are'} not shown by the age range.` })
+      if (rank) runs.push({ text: `${this.counted(rank, 'commander', 'commanders')} with no stored rank ${rank === 1 ? 'is' : 'are'} not shown by the ` }, { label: 'Rank' }, { text: ' filter.' })
+      if (age) runs.push({ text: `${rank ? ' ' : ''}${this.counted(age, 'commander', 'commanders')} whose age cannot be worked out ${age === 1 ? 'is' : 'are'} not shown by the age range.` })
 
       return runs
     },
@@ -781,13 +767,13 @@ export default {
           statusNote: kind !== 'prisoner' && person.Prisoner ? 'While a prisoner' : '',
           age: valueOrNull(age),
           ageResult: age,
-          lastTime: last && isKnownNumber(last.GameTime) ? last.GameTime : null,
+          lastTime: last ? last.GameTime : null,
           lastResult,
           lastDate: lastResult ? valueOrNull(lastResult) ?? UNKNOWN_TEXT : '',
           lastText: last ? last.HistoryText : '',
-          kills: valueOrNull(kills),
+          kills: kills.value,
           killsResult: kills,
-          medalTotal: valueOrNull(medals),
+          medalTotal: medals.value,
           medalsResult: medals,
           bonusList: this.topBonuses(parseBonuses(person.Bonuses)),
         }
@@ -804,7 +790,7 @@ export default {
     },
 
     formerGroups() {
-      const counts = formerGroupCounts(this.formerRows, this.heldRows, this.unsettled)
+      const counts = formerGroupCounts(this.formerRows, this.heldRows)
 
       return FORMER_GROUPS.map((group) => ({ ...group, count: counts[group.value].value, result: counts[group.value] }))
     },
@@ -947,10 +933,9 @@ export default {
 
       const proposed = stats.improvements ? `${this.counted(stats.improvements, 'improvement', 'improvements')}, naming ${this.counted(stats.candidates, 'distinct unassigned administrator', 'distinct unassigned administrators')}` : '0 improvements'
       const unknown = stats.unknown.assigned + stats.unknown.vacant
-      const gaps = [unknown ? `${this.count(unknown)} cannot be rated` : '', stats.popGaps ? `${this.count(stats.popGaps)} without a governor ${stats.popGaps === 1 ? 'has' : 'have'} no stored population` : ''].filter(Boolean).map((text) => ` · ${text}`).join('')
-      const noPost = stats.noPostAdmins ? `, and ${this.counted(stats.noPostAdmins, 'administrator has', 'administrators have')} no stored post` : ''
+      const gaps = unknown ? ` · ${this.count(unknown)} cannot be rated` : ''
 
-      return `${this.counted(stats.assigned, 'colony', 'colonies')} with a governor · ${this.count(stats.vacant)} vacant · ${proposed}${gaps} · ${this.counted(stats.idleAdmins, 'unassigned administrator', 'unassigned administrators')}, ${this.count(stats.eligibleIdle)} of them holding a bonus some colony requires${noPost}`
+      return `${this.counted(stats.assigned, 'colony', 'colonies')} with a governor · ${this.count(stats.vacant)} vacant · ${proposed}${gaps} · ${this.counted(stats.idleAdmins, 'unassigned administrator', 'unassigned administrators')}, ${this.count(stats.eligibleIdle)} of them holding a bonus some colony requires`
     },
 
     // Why the governor table is empty. A colony filter gets its own reason, never the empire-wide one.
@@ -1085,7 +1070,7 @@ export default {
     },
     // Ratings rank above multipliers, then the bigger bonus first.
     bonusWeight({ id, value }) {
-      return value === null ? -1 : id === COLONY_ADMINISTRATION || id === RESEARCH_ADMINISTRATION ? 10 + value : value
+      return id === COLONY_ADMINISTRATION || id === RESEARCH_ADMINISTRATION ? 10 + value : value
     },
     // The strongest bonuses as roster chips.
     topBonuses(bonuses) {
@@ -1111,7 +1096,7 @@ export default {
     rating(admin) {
       const value = admin.bonuses[COLONY_ADMINISTRATION]
 
-      return value === null ? 'unknown' : value ? Math.round(value) : '—'
+      return value ? Math.round(value) : '—'
     },
     rankName(level) {
       return this.navalRanks[level] || `rank ${level}`
@@ -1238,7 +1223,7 @@ export default {
 
         const parts = rosterParts({ GameID: this.GameID, RaceID: this.RaceID })
 
-        return await this.database.query(`select FCT_Commander.CommanderID, FCT_Commander.Name, FCT_Commander.CommanderType, FCT_Commander.CommandType, FCT_Commander.CommandID, FCT_Commander.ResSpecID, DIM_ResearchField.FieldName, FCT_Commander.HealthRisk, FCT_Commander.StoryCharacter, ${parts.rankColumns}, ${parts.rankLevel}, ${parts.ageColumn}, FCT_Commander.CareerStart, FCT_Game.GameTime, case when FCT_Commander.CommandType in (1, 8, 9, 10, 11, 15) then VIR_Ship.ShipName when FCT_Commander.CommandType in (3, 17) then VIR_Population.PopName when FCT_Commander.CommandType = 4 then FCT_SectorCommand.SectorName when FCT_Commander.CommandType = 5 then FCT_GroundUnitFormation.Name when FCT_Commander.CommandType = 12 then FCT_NavalAdminCommand.AdminCommandName when FCT_Commander.CommandType = 7 then FCT_TechSystem.Name end as AssignmentName, ${parts.shipFlag}, VIR_Bonuses.Bonuses, VIR_Traits.Traits from FCT_Commander inner join FCT_Game on FCT_Game.GameID = FCT_Commander.GameID ${parts.ageJoin} ${parts.rankJoin} ${parts.levelJoin} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_Commander.ResSpecID and FCT_Commander.CommanderType = 3 left join FCT_Ship as VIR_Ship on VIR_Ship.ShipID = FCT_Commander.CommandID and FCT_Commander.CommandType in (1, 8, 9, 10, 11, 15) left join FCT_Population as VIR_Population on VIR_Population.PopulationID = FCT_Commander.CommandID and FCT_Commander.CommandType in (3, 17) left join FCT_SectorCommand on FCT_SectorCommand.SectorCommandID = FCT_Commander.CommandID and FCT_Commander.CommandType = 4 left join FCT_GroundUnitFormation on FCT_GroundUnitFormation.FormationID = FCT_Commander.CommandID and FCT_Commander.CommandType = 5 left join FCT_NavalAdminCommand on FCT_NavalAdminCommand.NavalAdminCommandID = FCT_Commander.CommandID and FCT_Commander.CommandType = 12 left join FCT_ResearchProject on FCT_ResearchProject.ProjectID = FCT_Commander.CommandID and FCT_Commander.CommandType = 7 left join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_ResearchProject.TechID left join (select FCT_CommanderBonuses.CommanderID, group_concat(FCT_CommanderBonuses.BonusID || ':' || coalesce(FCT_CommanderBonuses.BonusValue, ''), ',') as Bonuses from FCT_CommanderBonuses inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderBonuses.CommanderID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderBonuses.CommanderID) as VIR_Bonuses on VIR_Bonuses.CommanderID = FCT_Commander.CommanderID left join (select FCT_CommanderTraits.CmdrID as CommanderID, group_concat(FCT_CommanderTraits.TraitID, ',') as Traits from FCT_CommanderTraits inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderTraits.CmdrID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderTraits.CmdrID) as VIR_Traits on VIR_Traits.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and ${SERVING_COMMANDER} order by FCT_Commander.CommanderType, FCT_Commander.Seniority`).then(([items]) => Object.freeze(items))
+        return await this.database.query(`select FCT_Commander.CommanderID, FCT_Commander.Name, FCT_Commander.CommanderType, FCT_Commander.CommandType, FCT_Commander.CommandID, FCT_Commander.ResSpecID, DIM_ResearchField.FieldName, FCT_Commander.HealthRisk, FCT_Commander.StoryCharacter, ${parts.rankColumns}, ${parts.rankLevel}, ${parts.ageColumn}, FCT_Commander.CareerStart, FCT_Game.GameTime, case when FCT_Commander.CommandType in (1, 8, 9, 10, 11, 15) then VIR_Ship.ShipName when FCT_Commander.CommandType in (3, 17) then VIR_Population.PopName when FCT_Commander.CommandType = 4 then FCT_SectorCommand.SectorName when FCT_Commander.CommandType = 5 then FCT_GroundUnitFormation.Name when FCT_Commander.CommandType = 12 then FCT_NavalAdminCommand.AdminCommandName when FCT_Commander.CommandType = 7 then FCT_TechSystem.Name end as AssignmentName, ${parts.shipFlag}, VIR_Bonuses.Bonuses, VIR_Traits.Traits from FCT_Commander inner join FCT_Game on FCT_Game.GameID = FCT_Commander.GameID ${parts.ageJoin} ${parts.rankJoin} ${parts.levelJoin} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_Commander.ResSpecID and FCT_Commander.CommanderType = 3 left join FCT_Ship as VIR_Ship on VIR_Ship.ShipID = FCT_Commander.CommandID and FCT_Commander.CommandType in (1, 8, 9, 10, 11, 15) left join FCT_Population as VIR_Population on VIR_Population.PopulationID = FCT_Commander.CommandID and FCT_Commander.CommandType in (3, 17) left join FCT_SectorCommand on FCT_SectorCommand.SectorCommandID = FCT_Commander.CommandID and FCT_Commander.CommandType = 4 left join FCT_GroundUnitFormation on FCT_GroundUnitFormation.FormationID = FCT_Commander.CommandID and FCT_Commander.CommandType = 5 left join FCT_NavalAdminCommand on FCT_NavalAdminCommand.NavalAdminCommandID = FCT_Commander.CommandID and FCT_Commander.CommandType = 12 left join FCT_ResearchProject on FCT_ResearchProject.ProjectID = FCT_Commander.CommandID and FCT_Commander.CommandType = 7 left join FCT_TechSystem on FCT_TechSystem.TechSystemID = FCT_ResearchProject.TechID left join (select FCT_CommanderBonuses.CommanderID, group_concat(FCT_CommanderBonuses.BonusID || ':' || FCT_CommanderBonuses.BonusValue, ',') as Bonuses from FCT_CommanderBonuses inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderBonuses.CommanderID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderBonuses.CommanderID) as VIR_Bonuses on VIR_Bonuses.CommanderID = FCT_Commander.CommanderID left join (select FCT_CommanderTraits.CmdrID as CommanderID, group_concat(FCT_CommanderTraits.TraitID, ',') as Traits from FCT_CommanderTraits inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderTraits.CmdrID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderTraits.CmdrID) as VIR_Traits on VIR_Traits.CommanderID = FCT_Commander.CommanderID where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and ${SERVING_COMMANDER} order by FCT_Commander.CommanderType, FCT_Commander.Seniority`).then(([items]) => Object.freeze(items))
       }),
       default: [],
     },
@@ -1269,7 +1254,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, FCT_Population.Importance, FCT_Population.BonusOne, FCT_Population.BonusTwo, FCT_Population.BonusThree, VIR_Governor.CommanderID as GovernorID from FCT_Population left join (select FCT_Commander.CommanderID, FCT_Commander.CommandID from FCT_Commander where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 3 and FCT_Commander.Deceased = 0) as VIR_Governor on VIR_Governor.CommandID = FCT_Population.PopulationID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID} and (FCT_Population.Population > 0 or FCT_Population.Population is null or VIR_Governor.CommanderID is not null) order by FCT_Population.Importance desc, FCT_Population.Population desc`).then(([items]) => Object.freeze(items))
+        return await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, FCT_Population.Importance, FCT_Population.BonusOne, FCT_Population.BonusTwo, FCT_Population.BonusThree, VIR_Governor.CommanderID as GovernorID from FCT_Population left join (select FCT_Commander.CommanderID, FCT_Commander.CommandID from FCT_Commander where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 3 and FCT_Commander.Deceased = 0) as VIR_Governor on VIR_Governor.CommandID = FCT_Population.PopulationID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID} and (FCT_Population.Population > 0 or VIR_Governor.CommanderID is not null) order by FCT_Population.Importance desc, FCT_Population.Population desc`).then(([items]) => Object.freeze(items))
       }),
       default: [],
     },
@@ -1282,11 +1267,11 @@ export default {
 
         const parts = rosterParts({ GameID: this.GameID, RaceID: this.RaceID })
 
-        return await this.database.query(`with VIR_ShipCommanders as materialized (select CommanderID, CommandID, CommandType, RaceID from FCT_Commander where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Deceased = 0 and CommandType in (1, 10) order by rowid) select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, ${parts.classRank}, FCT_ShipClass.Size as ClassSize, FCT_ShipClass.MainFunction, FCT_ShipClass.UserDefinedFunction, FCT_ShipClass.NoOfficers, FCT_ShipClass.Terraformers, FCT_ShipClass.MiningModules, FCT_ShipClass.Harvesters, FCT_ShipClass.GeoSurvey, FCT_ShipClass.GravSurvey, (select count(*) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.Name = 'Science Department') as SciencePosts, (select FCT_Commander.CommanderID from VIR_ShipCommanders as FCT_Commander where FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID limit 1) as CaptainID, (select FCT_Commander.CommanderID from VIR_ShipCommanders as FCT_Commander where FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 10 and FCT_Commander.RaceID = FCT_Ship.RaceID limit 1) as ScienceOfficerID from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Terraformers > 0 or FCT_ShipClass.MiningModules > 0 or FCT_ShipClass.Harvesters > 0 or FCT_ShipClass.GeoSurvey > 0 or FCT_ShipClass.GravSurvey > 0 or FCT_ShipClass.Terraformers is null or FCT_ShipClass.MiningModules is null or FCT_ShipClass.Harvesters is null or FCT_ShipClass.GeoSurvey is null or FCT_ShipClass.GravSurvey is null) order by FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Ship.ShipName`).then(([items]) => Object.freeze(items))
+        return await this.database.query(`with VIR_ShipCommanders as materialized (select CommanderID, CommandID, CommandType, RaceID from FCT_Commander where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Deceased = 0 and CommandType in (1, 10) order by rowid) select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, ${parts.classRank}, FCT_ShipClass.Size as ClassSize, FCT_ShipClass.MainFunction, FCT_ShipClass.UserDefinedFunction, FCT_ShipClass.NoOfficers, FCT_ShipClass.Terraformers, FCT_ShipClass.MiningModules, FCT_ShipClass.Harvesters, FCT_ShipClass.GeoSurvey, FCT_ShipClass.GravSurvey, (select count(*) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.Name = 'Science Department') as SciencePosts, (select FCT_Commander.CommanderID from VIR_ShipCommanders as FCT_Commander where FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID limit 1) as CaptainID, (select FCT_Commander.CommanderID from VIR_ShipCommanders as FCT_Commander where FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 10 and FCT_Commander.RaceID = FCT_Ship.RaceID limit 1) as ScienceOfficerID from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Terraformers > 0 or FCT_ShipClass.MiningModules > 0 or FCT_ShipClass.Harvesters > 0 or FCT_ShipClass.GeoSurvey > 0 or FCT_ShipClass.GravSurvey > 0) order by FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Ship.ShipName`).then(([items]) => Object.freeze(items))
       }),
       default: [],
     },
-    // The ships of a class whose main function is Light Naval, or is not stored or not one the game names so that it may be, with their captain: the ships whose captain the game ranks by Light Tactical (`isLightNavalPost`, utilities/commanders.js, tells which of them are, which are not and which cannot be told).
+    // The ships of a class whose main function is Light Naval, or not one the game names so that it may be, with their captain: the ships whose captain the game ranks by Light Tactical (`isLightNavalPost`, utilities/commanders.js, tells which of them are, which are not and which cannot be told).
     lightShips: {
       get: tracked('lightShips', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
@@ -1295,7 +1280,7 @@ export default {
 
         const parts = rosterParts({ GameID: this.GameID, RaceID: this.RaceID })
 
-        return await this.database.query(`with VIR_ShipCommanders as materialized (select CommanderID, CommandID, CommandType, RaceID from FCT_Commander where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Deceased = 0 and CommandType = 1 order by rowid) select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, ${parts.classRank}, FCT_ShipClass.MainFunction, FCT_ShipClass.UserDefinedFunction, FCT_ShipClass.NoOfficers, (select FCT_Commander.CommanderID from VIR_ShipCommanders as FCT_Commander where FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID limit 1) as CaptainID, FCT_ShipClass.Size as ClassSize from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction is null or FCT_ShipClass.MainFunction not in (${parts.namedFunctions})) order by FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Ship.ShipName`).then(([items]) => Object.freeze(items))
+        return await this.database.query(`with VIR_ShipCommanders as materialized (select CommanderID, CommandID, CommandType, RaceID from FCT_Commander where GameID = ${this.GameID} and RaceID = ${this.RaceID} and Deceased = 0 and CommandType = 1 order by rowid) select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, ${parts.classRank}, FCT_ShipClass.MainFunction, FCT_ShipClass.UserDefinedFunction, FCT_ShipClass.NoOfficers, (select FCT_Commander.CommanderID from VIR_ShipCommanders as FCT_Commander where FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID limit 1) as CaptainID, FCT_ShipClass.Size as ClassSize from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.MainFunction = 3 or FCT_ShipClass.MainFunction not in (${parts.namedFunctions})) order by FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_Ship.ShipName`).then(([items]) => Object.freeze(items))
       }),
       default: [],
     },
@@ -1327,8 +1312,8 @@ export default {
           left join FCT_Ship as VIR_HoldShip on VIR_HoldShip.ShipID = FCT_Commander.TransportShipID and VIR_HoldShip.RaceID <> FCT_Commander.RaceID
           left join FCT_Population as VIR_HoldColony on VIR_HoldColony.PopulationID = FCT_Commander.PopLocationID and VIR_HoldColony.RaceID <> FCT_Commander.RaceID
           left join FCT_AlienRace on FCT_AlienRace.GameID = FCT_Commander.GameID and FCT_AlienRace.ViewRaceID = FCT_Commander.RaceID and FCT_AlienRace.AlienRaceID = coalesce(VIR_HoldShip.RaceID, VIR_HoldColony.RaceID)
-          left join (select FCT_CommanderBonuses.CommanderID, group_concat(FCT_CommanderBonuses.BonusID || ':' || coalesce(FCT_CommanderBonuses.BonusValue, ''), ',') as Bonuses from FCT_CommanderBonuses inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderBonuses.CommanderID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderBonuses.CommanderID) as VIR_Bonuses on VIR_Bonuses.CommanderID = FCT_Commander.CommanderID
-          left join (select FCT_CommanderMedal.CommanderID, group_concat(coalesce(FCT_RaceMedals.MedalName, 'Medal') || case when FCT_CommanderMedal.NumAwarded > 1 then ' ×' || FCT_CommanderMedal.NumAwarded else '' end, ', ') as Medals, case when count(FCT_CommanderMedal.NumAwarded) = count(*) then sum(FCT_CommanderMedal.NumAwarded) end as MedalCount from FCT_CommanderMedal inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderMedal.CommanderID left join FCT_RaceMedals on FCT_RaceMedals.MedalID = FCT_CommanderMedal.MedalID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderMedal.CommanderID) as VIR_Medals on VIR_Medals.CommanderID = FCT_Commander.CommanderID
+          left join (select FCT_CommanderBonuses.CommanderID, group_concat(FCT_CommanderBonuses.BonusID || ':' || FCT_CommanderBonuses.BonusValue, ',') as Bonuses from FCT_CommanderBonuses inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderBonuses.CommanderID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderBonuses.CommanderID) as VIR_Bonuses on VIR_Bonuses.CommanderID = FCT_Commander.CommanderID
+          left join (select FCT_CommanderMedal.CommanderID, group_concat(coalesce(FCT_RaceMedals.MedalName, 'Medal') || case when FCT_CommanderMedal.NumAwarded > 1 then ' ×' || FCT_CommanderMedal.NumAwarded else '' end, ', ') as Medals, sum(FCT_CommanderMedal.NumAwarded) as MedalCount from FCT_CommanderMedal inner join FCT_Commander as VIR_Owner on VIR_Owner.CommanderID = FCT_CommanderMedal.CommanderID left join FCT_RaceMedals on FCT_RaceMedals.MedalID = FCT_CommanderMedal.MedalID where VIR_Owner.GameID = ${this.GameID} and VIR_Owner.RaceID = ${this.RaceID} group by FCT_CommanderMedal.CommanderID) as VIR_Medals on VIR_Medals.CommanderID = FCT_Commander.CommanderID
           where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and not (${SERVING_COMMANDER})`).then(([items]) => Object.freeze(items))
       }),
       default: [],
@@ -1369,19 +1354,6 @@ export default {
           where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID <> ${this.RaceID} and FCT_Commander.Prisoner = 1 and (VIR_Ship.ShipID is not null or VIR_Colony.PopulationID is not null)`).then(([items]) => Object.freeze(items))
       }),
       default: [],
-    },
-    // How many of the race's commanders are in neither the serving nor the former list because their retirement or prisoner flag is not stored.
-    unsettled: {
-      get: tracked('unsettled', async function () {
-        if (!this.database || !this.GameID || !this.RaceID) {
-          return 0
-        }
-
-        const [rows] = await this.database.query(`select count(*) as Unsettled from FCT_Commander where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and (${SERVING_COMMANDER}) is null`)
-
-        return rows[0].Unsettled
-      }),
-      default: 0,
     },
     // The roster does not wait for the command structure reads.
     navalTree: {

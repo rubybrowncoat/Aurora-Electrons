@@ -391,26 +391,26 @@ const unknownChecks = {
     assert.equal(reserve.status, 'unknown', 'reserves not read leave the run unknown')
     assert.equal(reserve.stocksAfter.get('colony:1'), null, 'the stock the undecided service may have drawn is not known')
 
-    const mixed = ledgerOf(ctx, { ships: [hauler(1, 5)], stops: [DEPOT, at(null, 'Far')], sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100001 }), tanker(502, { Fuel: null })])]) })
+    const mixed = ledgerOf(ctx, { ships: [hauler(1, 5)], stops: [DEPOT, at(null, 'Far')], sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100001 }), tanker(502, { Fuel: 100140, TransferSystems: null, UndamagedTransfer: null })])]) })
     const give = firstService(mixed)
 
-    assert.deepEqual({ permission: give.permission, reason: give.reason, received: give.received, status: mixed.status, held: mixed.stocksAfter.get('tanker:502') }, { permission: 'unknown', reason: 'donors-partial', received: null, status: 'unknown', held: null }, 'a tanker whose fuel is not in the save beside a known one leaves the service not known, with no litres received and the stock of both not known')
+    assert.deepEqual({ permission: give.permission, reason: give.reason, received: give.received, status: mixed.status, held: mixed.stocksAfter.get('tanker:502') }, { permission: 'unknown', reason: 'donors-partial', received: null, status: 'unknown', held: null }, 'a tanker with an unresolved mount beside a known one leaves the service not known, with no litres received and the stock of both not known')
 
     const far = { name: 'Far', PopulationID: null, SystemID: 2, Xcor: 5, Ycor: 5 }
     const lone = (name, id, shipId) => fleetOf(ctx, name, id, [hauler(shipId, 40)], [KM * 8], [DEPOT, far])
-    const followed = ctx.mod.netLedgers([lone('Alpha', 5, 11), lone('Bravo', 6, 21)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100060 }), tanker(502, { Fuel: null })])]), reserves: READ })
+    const followed = ctx.mod.netLedgers([lone('Alpha', 5, 11), lone('Bravo', 6, 21)], { sites: sitesOf([], [depotFleet([tanker(501, { Fuel: 100060 }), tanker(502, { Fuel: 100140, TransferSystems: null, UndamagedTransfer: null })])]), reserves: READ })
 
     assert.deepEqual(statusesOf(followed), [['Ship 11', 'unknown'], ['Ship 21', 'unknown']], 'the first fleet is not known from the stop with the tanker not decided; the second draws on a tanker that run touched, so it is not known either, not out of range')
     assert.equal(followed.stocks.get('tanker:502'), null, 'the stock of the tanker not decided is not known after the second fleet')
 
-    const oversized = (...fuels) => ledgerOf(ctx, { ships: [hauler(1, 5, { Size: 39.757 })], stops: [DEPOT, at(null, 'Far')], sites: sitesOf([], [depotFleet(fuels.map((fuel, index) => tanker(501 + index, { RefuellingRate: 15000, Fuel: fuel })))]) })
+    const oversized = (...fuels) => ledgerOf(ctx, { ships: [hauler(1, 5, { Size: 39.757 })], stops: [DEPOT, at(null, 'Far')], sites: sitesOf([], [depotFleet(fuels.map((fuel, index) => tanker(501 + index, { RefuellingRate: 15000, Fuel: fuel ?? 100140, TransferSystems: fuel === null ? null : 1, UndamagedTransfer: fuel === null ? null : 1 })))]) })
     const slowOnly = oversized(100001, null)
 
-    assert.deepEqual({ permission: firstService(slowOnly).permission, reason: firstService(slowOnly).reason, status: slowOnly.status }, { permission: 'unknown', reason: 'donors-partial', status: 'unknown' }, 'a tanker whose fuel is not in the save leaves the stop not known, whatever the tankers that are known could not serve')
+    assert.deepEqual({ permission: firstService(slowOnly).permission, reason: firstService(slowOnly).reason, status: slowOnly.status }, { permission: 'unknown', reason: 'donors-partial', status: 'unknown' }, 'a tanker whose mount is unresolved leaves the stop not known, whatever the tankers that are known could not serve')
 
-    const quickUndecided = ledgerOf(ctx, { ships: [hauler(1, 5, { Size: 39.757 })], stops: [DEPOT, at(null, 'Far')], sites: sitesOf([], [depotFleet([tanker(501, { RefuellingRate: 15000, Fuel: 100001 }), tanker(502, { RefuellingRate: 20000, Fuel: null })])]) })
+    const quickUndecided = ledgerOf(ctx, { ships: [hauler(1, 5, { Size: 39.757 })], stops: [DEPOT, at(null, 'Far')], sites: sitesOf([], [depotFleet([tanker(501, { RefuellingRate: 15000, Fuel: 100001 }), tanker(502, { RefuellingRate: 20000, Fuel: 100140, TransferSystems: null, UndamagedTransfer: null })])]) })
 
-    assert.deepEqual({ permission: firstService(quickUndecided).permission, reason: firstService(quickUndecided).reason, status: quickUndecided.status }, { permission: 'unknown', reason: 'donors-partial', status: 'unknown' }, 'a tanker of 20,000 L/h whose fuel is not in the save might serve that recipient, so the stop is not known')
+    assert.deepEqual({ permission: firstService(quickUndecided).permission, reason: firstService(quickUndecided).reason, status: quickUndecided.status }, { permission: 'unknown', reason: 'donors-partial', status: 'unknown' }, 'a tanker of 20,000 L/h whose mount is unresolved might serve that recipient, so the stop is not known')
 
     const carried = (changes) => ledgerOf(ctx, { ships: [hauler(1, 50), hauler(2, 10, { MothershipID: 1, CarrierFleetID: 5, CarrierMothershipID: 0, ...changes })], stops: [at(1, 'A'), at(null, 'Far')], sites: sitesOf([colonyRow(1)]) })
 
@@ -803,11 +803,11 @@ const nettingCycleChecks = {
   },
 }
 
-// The tanker stop's verdict for each gate `tankerService` applies by the state of the input of that gate, for one tanker and for a known tanker beside one whose fuel or rate is not in the save (the table of the evidence's section 6). The rule: a known failure wins; any input of the service that is not in the save, and any tanker that cannot be decided, leaves the service not known, with the receipt not counted. K holds 60 L above its minimum, K15 is the same of a class of 15,000 L/h, U has no fuel in the save, B has no transfer system.
+// The tanker stop's verdict for each gate `tankerService` applies by the state of the input of that gate, for one tanker and for a known tanker beside one whose mount is unresolved (the table of the evidence's section 6). The rule: a known failure wins; any input of the service that is not in the save, and any tanker that cannot be decided, leaves the service not known, with the receipt not counted. K holds 60 L above its minimum, K15 is the same of a class of 15,000 L/h, U has an unresolved mount, B has no transfer system.
 const K = () => tanker(501, { Fuel: 100060 })
 const U15 = () => U({ RefuellingRate: 15000 })
 const K15 = () => tanker(501, { Fuel: 100060, RefuellingRate: 15000 })
-const U = (changes = {}) => tanker(502, { Fuel: null, ...changes })
+const U = (changes = {}) => tanker(502, { Fuel: 100140, TransferSystems: null, UndamagedTransfer: null, ...changes })
 const B = () => tanker(503, { TransferSystems: 0 })
 const HELD = { ship: () => 100060, colony: () => null }
 

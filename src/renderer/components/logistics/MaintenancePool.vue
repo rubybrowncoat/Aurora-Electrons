@@ -232,10 +232,10 @@ export default {
           name: ship.ShipName,
           fleet: ship.FleetName,
           className: this.shipClassLabel(ship.ClassName, ship.ShipClassID),
-          state: isNumber(ship.MaintenanceState) ? POOL_WORDS.states[state] : UNKNOWN_TEXT,
+          state: POOL_WORDS.states[state],
           priority: isNumber(ship.MaintPriority) ? ship.MaintPriority : null,
-          tons: isNumber(ship.Size) ? ship.Size * 50 : null,
-          annual: ruled ? 0 : figures.AnnualUnknown ? null : figures.AnnualMSP,
+          tons: ship.Size * 50,
+          annual: ruled ? 0 : figures.MaintainedUnknown ? null : figures.AnnualMSP,
           fromColonies: ruled ? 0 : run ? run.fromColonies : null,
           fromSupply: ruled ? 0 : run ? run.fromSupply : null,
           fromOwn: ruled ? 0 : run ? run.fromOwn : null,
@@ -286,13 +286,13 @@ export default {
       return { key: `colony-${source.id}`, name: source.colony.PopName, kind: POOL_WORDS.sources.colony, detail: `${this.count(source.colony.MaintenanceFacilities)} maintenance facilities`, tons: source.tons, link: linkTo.colonyOutlook(source.id) }
     },
     moduleSource(source) {
-      return { key: `module-${source.id}`, name: source.ship.ShipName, kind: POOL_WORDS.sources.module, detail: `${source.ship.Modules === null ? UNKNOWN_TEXT : this.count(source.ship.Modules)} undamaged maintenance modules`, tons: source.tons, link: linkTo.routes({ from: placeKey.fleet(source.ship.FleetID) }) }
+      return { key: `module-${source.id}`, name: source.ship.ShipName, kind: POOL_WORDS.sources.module, detail: `${this.count(source.ship.Modules)} undamaged maintenance modules`, tons: source.tons, link: linkTo.routes({ from: placeKey.fleet(source.ship.FleetID) }) }
     },
     percent(fraction) {
       return isKnownNumber(fraction) ? `${roundToDecimal(fraction * 100, 1)}%` : UNKNOWN_TEXT
     },
     bayText(ship) {
-      return ship.Bays === null || ship.Bays === undefined ? POOL_WORDS.bay.unknown : Number(ship.Bays) > 0 ? POOL_WORDS.bay.yes : POOL_WORDS.bay.no
+      return Number(ship.Bays) > 0 ? POOL_WORDS.bay.yes : POOL_WORDS.bay.no
     },
   },
 }

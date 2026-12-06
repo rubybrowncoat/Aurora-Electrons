@@ -2,7 +2,7 @@
 //
 // A figure the save does not give is null, never 0: a stock that is not recorded has no run, a production that cannot be worked out is not counted, and a packet or a haul whose time is not known is listed as untimed and never counted. The days are those of the maintenance supply ledger: a packet takes its distance over its speed, a haul the days its freighters need for every trip (utilities/msp-supply.js `packetArrival`, `timeHauls`).
 
-import { LITRES_PER_TON, MSP_MINERALS, loadMspFacilities, loadMspPopulation, mspActiveProduction, mspOutput, refineryOutput, refineryYield, soriumLasts } from './logistics'
+import { LITRES_PER_TON, MSP_MINERALS, loadMspFacilities, loadMspPopulation, mspActiveProduction, mspOutput, refineryOutput, soriumLasts } from './logistics'
 import { MINERALS } from './minerals'
 import { capacitySum, capacityTerms } from './mining-data'
 import { packetArrival } from './msp-supply'
@@ -19,7 +19,7 @@ const CLASS_SQL = 'select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FC
 export const loadClassMinimums = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(CLASS_SQL, { replacements: { GameID, RaceID } })
 
-  return Object.freeze(rows.map((row) => Object.freeze({ ShipClassID: row.ShipClassID, ClassName: row.ClassName, MinimumFuel: isNumber(row.MinimumFuel) ? row.MinimumFuel : null, MinimumSupplies: isNumber(row.MinimumSupplies) ? row.MinimumSupplies : null, Ships: row.Ships })))
+  return Object.freeze(rows.map((row) => Object.freeze(row)))
 }
 
 const SUPPLY_SQL = `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, FCT_Population.SystemBodyID, FCT_Race.NPR, FCT_Population.MaintenanceStockpile, FCT_Population.MaintProdStatus, FCT_Population.FuelStockpile, FCT_Population.FuelProdStatus, FCT_Population.Sorium, FCT_Population.Duranium, FCT_Population.Uridium, FCT_Population.Gallicite, FCT_Race.MSPProduction, FCT_Race.FuelProduction, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Refineries end as Refineries, VIR_Installations.RefineriesTerms from FCT_Population inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID left join (select FCT_PopulationInstallations.PopID, ${capacitySum('DIM_PlanetaryInstallation.RefineryProductionValue', 'DIM_PlanetaryInstallation.RefineryProductionValue > 0')} as Refineries, ${capacityTerms('DIM_PlanetaryInstallation.RefineryProductionValue', 'DIM_PlanetaryInstallation.RefineryProductionValue > 0')} as RefineriesTerms from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = :GameID group by FCT_PopulationInstallations.PopID) as VIR_Installations on VIR_Installations.PopID = FCT_Population.PopulationID where FCT_Population.GameID = :GameID and FCT_Population.RaceID = :RaceID`
@@ -46,22 +46,21 @@ export const gameMinimumOf = (colony, resource) => {
   return isNumber(value) ? { applies: true, value, why: '' } : { applies: true, value: null, why: 'The save does not record the colony\'s reserve of this mineral.' }
 }
 
-// The most a ship class in service keeps back of fuel or of supplies, and the class that keeps it: `{ applies, value, className, shipClassId, classes, positive, unknown, why }`. A mineral has none; with the classes not read there is no figure, and one whose column is blank leaves the figure to the classes that have one.
+// The most a ship class in service keeps back of fuel or of supplies, and the class that keeps it: `{ applies, value, className, shipClassId, classes, positive, why }`. A mineral has none.
 export const classMinimumOf = (classes, resource) => {
   const column = SUPPLY_COLUMNS[resource]
 
   if (!column) {
-    return { applies: false, value: null, className: null, shipClassId: null, classes: 0, positive: 0, unknown: 0, why: 'A ship class has no mineral minimum.' }
+    return { applies: false, value: null, className: null, shipClassId: null, classes: 0, positive: 0, why: 'A ship class has no mineral minimum.' }
   }
 
   if (!classes) {
-    return { applies: true, value: null, className: null, shipClassId: null, classes: 0, positive: 0, unknown: 0, why: 'The ship classes were not read.' }
+    return { applies: true, value: null, className: null, shipClassId: null, classes: 0, positive: 0, why: 'The ship classes were not read.' }
   }
 
-  const known = classes.filter((shipClass) => isNumber(shipClass[column]))
-  const top = known.reduce((best, shipClass) => (!best || shipClass[column] > best[column] ? shipClass : best), null)
+  const top = classes.reduce((best, shipClass) => (!best || shipClass[column] > best[column] ? shipClass : best), null)
 
-  return { applies: true, value: top ? top[column] : null, className: top && top[column] > 0 ? top.ClassName : null, shipClassId: top && top[column] > 0 ? top.ShipClassID : null, classes: known.length, positive: known.filter((shipClass) => shipClass[column] > 0).length, unknown: classes.length - known.length, why: top ? '' : 'No ship class with ships records a minimum.' }
+  return { applies: true, value: top ? top[column] : null, className: top && top[column] > 0 ? top.ClassName : null, shipClassId: top && top[column] > 0 ? top.ShipClassID : null, classes: classes.length, positive: classes.filter((shipClass) => shipClass[column] > 0).length, why: top ? '' : 'No ship class with ships records a minimum.' }
 }
 
 const stockOf = (value) => (isNumber(value) && value >= 0 ? value : null)
@@ -69,16 +68,15 @@ const stockOf = (value) => (isNumber(value) && value >= 0 ? value : null)
 // The fuel and the maintenance supplies each colony holds and makes, one feed each. `colonies`: the Logistics page's rows, or `loadSupplyState`'s; `modifierOf(PopulationID)`: the colony's production modifier or null; `place(colony)`: where it is, for the list; `classes`: `loadClassMinimums` or null. The refineries make what their capacity gives (refineries x racial rate x modifier, whatever the Sorium held now, so a refinery that starts empty makes fuel once Sorium arrives) and the maintenance facilities at their own rate, each from the colony's mineral stocks: the feed names them (`productionInputs`: 1 t of Sorium for 2,000 L of fuel, the minerals behind 1 MSP) so the ledger takes them from the stock the plans and hauls draw on, tick by tick against the balance then, and while those stocks are not among the feeds the refineries run until the Sorium held now is spent (`productionLasts`, none at all under 1 t, as the page's own yield) and the facilities until the present stock of the scarcest input mineral is spent (`productionBudget`, the same stock the supplies' year output is capped by, as in utilities/msp-supply.js). An output that cannot be worked out is null and is not counted, and a colony whose Sorium stock is not in the save has no fuel output unless its refineries make nothing.
 export const supplyFeeds = ({ colonies, modifierOf, place = () => '', classes = null }) => colonies.flatMap((colony) => {
   const modifier = modifierOf(colony.PopulationID)
-  const capacity = refineryOutput(colony, modifier)
-  const fuel = isNumber(colony.Sorium) ? capacity : refineryYield(colony, modifier)
-  const lasts = soriumLasts(colony, capacity)
+  const fuel = refineryOutput(colony, modifier)
+  const lasts = soriumLasts(colony, fuel)
   const output = mspOutput(colony, modifier)
   const limits = MSP_MINERALS.map((mineral) => (isNumber(colony[mineral.name]) ? Math.max(0, colony[mineral.name]) / mineral.perMsp : null))
   const makes = isAvailable(output) ? valueOrNull(mspActiveProduction(colony, modifier)) : null
   const base = { sourceId: colony.PopulationID, sourceName: colony.PopName, place: place(colony), arrivals: [], withdrawals: [] }
 
   return [
-    { ...base, key: `${colony.PopulationID}:fuel`, resource: 'fuel', stock: stockOf(colony.FuelStockpile), production: valueOrNull(fuel), productionLasts: isNumber(colony.Sorium) && colony.Sorium < 1 ? 0 : isAvailable(lasts) && isNumber(lasts.value) ? Math.floor(lasts.value * DAYS_PER_YEAR) : null, productionBudget: null, productionInputs: [{ key: `${colony.PopulationID}:Sorium`, perUnit: 1 / LITRES_PER_TON }], minimums: { game: gameMinimumOf(colony, 'fuel'), class: classMinimumOf(classes, 'fuel') } },
+    { ...base, key: `${colony.PopulationID}:fuel`, resource: 'fuel', stock: stockOf(colony.FuelStockpile), production: valueOrNull(fuel), productionLasts: colony.Sorium < 1 ? 0 : isAvailable(lasts) && isNumber(lasts.value) ? Math.floor(lasts.value * DAYS_PER_YEAR) : null, productionBudget: null, productionInputs: [{ key: `${colony.PopulationID}:Sorium`, perUnit: 1 / LITRES_PER_TON }], minimums: { game: gameMinimumOf(colony, 'fuel'), class: classMinimumOf(classes, 'fuel') } },
     { ...base, key: `${colony.PopulationID}:msp`, resource: 'msp', stock: stockOf(colony.MaintenanceStockpile), production: makes, productionLasts: null, productionBudget: makes > 0 && limits.every(isNumber) ? Math.min(...limits) : null, productionInputs: MSP_MINERALS.map((mineral) => ({ key: `${colony.PopulationID}:${mineral.name}`, perUnit: mineral.perMsp })), minimums: { game: gameMinimumOf(colony, 'msp'), class: classMinimumOf(classes, 'msp') } },
   ]
 })

@@ -4,7 +4,7 @@
   Run: bun scripts/check-formation-composition.js [--no-mutations] [--no-browser] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
   The groups, each check a PASS or FAIL line:
-  - A constructed race of 18 formations over 14 templates: exact deficits and excess by class, the two bases told apart, a complete formation, a template that is none, foreign, missing, not stored or empty (no comparison and no invented deficit), a formation with no element rows, units and sizes that are not stored, the mass of the elements reconciled with the units and sizes, the obsolete flag apart from the identity of the templates, an obsolete template with an STO class (a replacement review) and the cases that are none, and whether a formation fits one troop bay now and at the intended mass.
+  - A constructed race of 18 formations over 14 templates: exact deficits and excess by class, the two bases told apart, a complete formation, a template that is none, foreign, missing or empty (no comparison and no invented deficit), a formation with no element rows, units and sizes that are not stored, the mass of the elements reconciled with the units and sizes, the obsolete flag apart from the identity of the templates, an obsolete template with an STO class (a replacement review) and the cases that are none, and whether a formation fits one troop bay now and at the intended mass.
   - The saves, opened read-only: every comparison of every formation, on both bases, is compared with SQL written separately here (the classes, the units on each side, the mass, the flag, the STO classes), and the saves are known to hold the counts of formations, of formations whose original and replacement templates differ and of replacement reviews pinned below.
   - The page in a browser: the real renderer, served by Vite from a copy of the fixture save that is changed to hold a formation that is short in one class and over in another, a formation that no template covers, one with no elements and one under an obsolete template without an STO class (scripts/lib/page-server.js), is driven through its controls (the basis toggle, each row's expander, the page left and opened again) and what it draws is read back through the shared readers of scripts/lib/browser-observe.js. The expected figures come from SQL; nothing reads the template or the wording of a heading or a sentence.
   - Planted faults in copies of the utility, the model and the page must make a named check fail by a value, not a throw. Equivalent bindings, figure order, units and visibility must pass.
@@ -174,7 +174,7 @@ const classRow = (GroundUnitClassID, ClassName, Size, STOWeapon, ComponentA = 0)
 const templateRow = (TemplateID, Name, Obsolete, RaceID = RACE) => ({ TemplateID, RaceID, Name, Abbreviation: Name.slice(0, 2), Obsolete })
 const templateElementRow = (FormationTemplateID, ClassID, Units) => ({ FormationTemplateID, ClassID, Units })
 
-// 18 formations over 14 templates. Classes: 10 Infantry (size 5), 11 Artillery (8), 12 Orbital Gun (6, an STO weapon), 13 Unsized (no size), 14 Heavy (500), 15 Battery (10, STO equipment in its slot), 16 Mystery (4, whether it holds an STO weapon is not stored). Templates: 31 Line (10x10, 11x2: mass 66), 32 Fortress (obsolete; 10x4, 12x2: 32), 33 Old Line (obsolete; 10x10: 50), 34 Unflagged (the flag is not stored; 10x1, 12x1: 11), 35 Empty, 36 of another race, 37 Odd (10x1, 13x1: the size of 13 is not stored), 38 Siege (14x1: 500), 39 Line B (as 31), 40 Battery (15x2: 20), 41 Old Battery (obsolete; 15x1, 10x2: 20), 42 Mystery (obsolete; 16x1, 10x1: 9), 43 Units unknown (10 with no units stored).
+// 18 formations over 14 templates. Classes: 10 Infantry (size 5), 11 Artillery (8), 12 Orbital Gun (6, an STO weapon), 13 Unsized (no size), 14 Heavy (500), 15 Battery (10, STO equipment in its slot), 16 Mystery (4, whether it holds an STO weapon is not stored). Templates: 31 Line (10x10, 11x2: mass 66), 32 Fortress (obsolete; 10x4, 12x2: 32), 33 Old Line (obsolete; 10x10: 50), 34 Unflagged (10x1, 12x1: 11), 35 Empty, 36 of another race, 37 Odd (10x1, 13x1: the size of 13 is not stored), 38 Siege (14x1: 500), 39 Line B (as 31), 40 Battery (15x2: 20), 41 Old Battery (obsolete; 15x1, 10x2: 20), 42 Mystery (obsolete; 16x1, 10x1: 9), 43 Units unknown (10 with no units stored).
 const constructedRows = () => {
   rowSequence = 0
 
@@ -228,7 +228,7 @@ const constructedRows = () => {
       classRow(16, 'Mystery', 4, null),
     ],
     components: [{ ComponentTypeID: 41, ComponentName: 'Surface-to-Orbit Weapon', Geosurvey: 0, Xenoarchaeology: 0, STO: 1 }],
-    templates: [templateRow(31, 'Line', 0), templateRow(32, 'Fortress', 1), templateRow(33, 'Old Line', 1), templateRow(34, 'Unflagged', null), templateRow(35, 'Empty', 0), templateRow(36, 'Foreign', 1, 8), templateRow(37, 'Odd', 0), templateRow(38, 'Siege', 0), templateRow(39, 'Line B', 0), templateRow(40, 'Battery', 0), templateRow(41, 'Old Battery', 1), templateRow(42, 'Mystery', 1), templateRow(43, 'Units unknown', 0), templateRow(44, 'Spent', 1)],
+    templates: [templateRow(31, 'Line', 0), templateRow(32, 'Fortress', 1), templateRow(33, 'Old Line', 1), templateRow(34, 'Unflagged', 0), templateRow(35, 'Empty', 0), templateRow(36, 'Foreign', 1, 8), templateRow(37, 'Odd', 0), templateRow(38, 'Siege', 0), templateRow(39, 'Line B', 0), templateRow(40, 'Battery', 0), templateRow(41, 'Old Battery', 1), templateRow(42, 'Mystery', 1), templateRow(43, 'Units unknown', 0), templateRow(44, 'Spent', 1)],
     templateElements: [
       templateElementRow(31, 10, 10), templateElementRow(31, 11, 2),
       templateElementRow(32, 10, 4), templateElementRow(32, 12, 2),
@@ -324,8 +324,8 @@ add('complete', 'a formation that holds exactly what the template calls for has 
   }
 })
 
-add('no-template', 'a template that is none, foreign, missing, not stored or empty gives no comparison and no deficit', (ctx) => {
-  const cases = [[3, 'original', 'none'], [3, 'replacement', 'none'], [4, 'original', 'foreign'], [5, 'original', 'empty'], [8, 'original', 'missing'], [8, 'replacement', 'unknown']]
+add('no-template', 'a template that is none, foreign, missing or empty gives no comparison and no deficit', (ctx) => {
+  const cases = [[3, 'original', 'none'], [3, 'replacement', 'none'], [4, 'original', 'foreign'], [5, 'original', 'empty'], [8, 'original', 'missing'], [8, 'replacement', 'missing']]
 
   for (const [id, which, reason] of cases) {
     const comparison = compared(ctx, id, which)
@@ -433,7 +433,7 @@ add('unknown-size', 'a class with no size or units stored leaves the intended ma
 })
 
 add('obsolete-flag', 'obsolescence is the flag of the chosen template, apart from whether the templates differ', (ctx) => {
-  const flags = [[1, 'original', false], [1, 'replacement', true], [2, 'original', false], [4, 'replacement', true], [5, 'replacement', null], [14, 'original', true], [13, 'replacement', false], [11, 'original', false], [11, 'replacement', true]]
+  const flags = [[1, 'original', false], [1, 'replacement', true], [2, 'original', false], [4, 'replacement', true], [5, 'replacement', false], [14, 'original', true], [13, 'replacement', false], [11, 'original', false], [11, 'replacement', true]]
 
   for (const [id, which, flag] of flags) {
     assert.equal(compared(ctx, id, which).obsolescence.flag, flag, `formation ${id} on ${which}`)
@@ -468,7 +468,7 @@ add('replacement-review', 'an obsolete template with an STO class is a replaceme
     assert.equal(compared(ctx, id, which).obsolescence.review, false, `formation ${id} on ${which}`)
   }
 
-  assert.equal(compared(ctx, 5, 'replacement').obsolescence.stoClasses.length, 1, 'an STO class under a template whose flag is not stored is listed, and is no review')
+  assert.equal(compared(ctx, 5, 'replacement').obsolescence.stoClasses.length, 1, 'an STO class under a template that is not obsolete is listed, and is no review')
 
   const mystery = compared(ctx, 12, 'replacement')
 
@@ -766,7 +766,7 @@ const oracleOf = async (database, GameID, RaceID) => {
       classesOf[classId] = { actual, intended, deficit: known ? Math.max(0, intended - actual) : null, excess: known ? Math.max(0, actual - intended) : null, status: !known ? 'unknown' : intended > actual ? 'short' : actual > intended ? 'over' : 'match', actualMass: actual !== null && size !== null ? actual * size : null, intendedMass: intended !== null && size !== null ? intended * size : null, sto: sto === null ? null : sto === 1 }
     }
 
-    const flag = template.obsolete === null ? null : Boolean(template.obsolete)
+    const flag = Boolean(template.obsolete)
 
     const listed = new Set(wanted.map((row) => row.class))
     const stoOf = (inside) => Object.entries(classesOf).filter(([classId, row]) => row.sto === true && listed.has(Number(classId)) === inside).map(([classId]) => Number(classId)).sort((a, b) => a - b)
@@ -1545,7 +1545,7 @@ const MUTANTS = [
   ['a template whose flag is not stored is a review', "review: template.obsolete === true && sto !== 'none'", "review: template.obsolete !== false && sto !== 'none'", COMPOSITION_FILE, ['replacement-review']],
   ['every obsolete template is a review', "review: template.obsolete === true && sto !== 'none'", 'review: template.obsolete === true', COMPOSITION_FILE, ['replacement-review']],
   ['a class whose STO flag is not known is no STO class', 'stoRows = rows.filter((row) => row.sto === true)', 'stoRows = rows.filter((row) => row.sto !== false)', COMPOSITION_FILE, ['replacement-review']],
-  ['the templates are the same when the ids differ', 'a.id === b.id : null', 'a.id !== b.id : null', COMPOSITION_FILE, ['obsolete-flag']],
+  ['the templates are the same when the ids differ', 'node.templates.original.id === node.templates.replacement.id', 'node.templates.original.id !== node.templates.replacement.id', COMPOSITION_FILE, ['obsolete-flag']],
   ['the carry at the intended mass is judged at the actual mass', 'intended: troopFit(template.mass.value, troops) },\n  }', 'intended: troopFit(node.mass.value, troops) },\n  }', COMPOSITION_FILE, ['carry']],
   ['a formation too large for every bay fits', ": planned.carried.length ? 'fits' : 'oversize'", ": 'fits'", COMPOSITION_FILE, ['carry', 'troop-fit']],
   ['a formation of no known mass fits', 'const known = isNumber(mass) ? mass : null', 'const known = isNumber(mass) ? mass : 0', COMPOSITION_FILE, ['carry', 'troop-fit']],

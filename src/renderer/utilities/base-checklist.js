@@ -147,12 +147,6 @@ export const rosterFigures = (roster) => {
 
     const figures = shipFigures(shipOfClass(line.cls))
 
-    if (figures.MaintainedUnknown || figures.TonsUnknown || figures.AnnualUnknown) {
-      unknown += 1
-
-      return
-    }
-
     tons += figures.MaintainedTons * line.count
     annual += figures.AnnualMSP * line.count
   })
@@ -182,7 +176,7 @@ const anyFlag = (maps, ids, key) => {
 // The maintenance item: the capacity of the location against the tonnage of the ships there and the roster together, at the race's economic modifier. Overhauls off: no ship draws upkeep or ages, so the capacity is not needed for overhaul.
 const maintenanceItem = ({ pool, nearby, roster, threshold, noOverhauls, economicModifier }) => {
   const capacity = pool ? pool.capacity : 0
-  const existing = pool ? pool.tons : sumOrNull(nearby.map((ship) => (shipFigures(ship).MaintainedUnknown || shipFigures(ship).TonsUnknown ? null : shipFigures(ship).MaintainedTons)))
+  const existing = pool ? pool.tons : sumOrNull(nearby.map((ship) => (shipFigures(ship).MaintainedUnknown ? null : shipFigures(ship).MaintainedTons)))
   const total = existing === null || roster.tons === null ? null : existing + roster.tons
   const modifier = numberOrNull(economicModifier)
   const coverage = total === null ? null : total === 0 ? 1 : capacity === null || modifier === null ? null : Math.min(1, Math.max(0, capacity * modifier / total))

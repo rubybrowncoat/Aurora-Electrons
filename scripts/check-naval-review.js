@@ -162,10 +162,10 @@ const plantedRows = ({ officers = OFFICERS, fleets = FLEETS, commands = COMMANDS
     rows.push(insert('FCT_Ship', { ShipID: id === 5 ? 50 : 10 * id, GameID: G, RaceID: R, FleetID: id, ShipName: `Ship${id}`, ShipClassID: survey ? 2 : 1, ShippingLineID: 0 }))
 
     if (captain !== null) {
-      rows.push(insert('FCT_Commander', { CommanderID: 1000 + id, GameID: G, RaceID: R, Name: `Captain${id}`, CommanderType: 0, CommandType: 1, CommandID: id === 5 ? 50 : 10 * id, RankID: captain === 'unranked' ? null : RANK(captain), RetireStatus: 0, Prisoner: 0 }))
+      rows.push(insert('FCT_Commander', { CommanderID: 1000 + id, GameID: G, RaceID: R, Name: `Captain${id}`, CommanderType: 0, CommandType: 1, CommandID: id === 5 ? 50 : 10 * id, RankID: captain === 'unranked' ? 0 : RANK(captain), RetireStatus: 0, Prisoner: 0 }))
     }
   })
-  officers.forEach(([id, rank, type, command]) => rows.push(insert('FCT_Commander', { CommanderID: id, GameID: G, RaceID: R, Name: `Officer${id}`, CommanderType: 0, CommandType: type, CommandID: command, RankID: rank === null ? null : RANK(rank), RetireStatus: 0, Prisoner: 0 })))
+  officers.forEach(([id, rank, type, command]) => rows.push(insert('FCT_Commander', { CommanderID: id, GameID: G, RaceID: R, Name: `Officer${id}`, CommanderType: 0, CommandType: type, CommandID: command, RankID: rank === null ? 0 : RANK(rank), RetireStatus: 0, Prisoner: 0 })))
   BONUSES.forEach(([commander, bonus, value]) => rows.push(insert('FCT_CommanderBonuses', { CommanderID: commander, BonusID: bonus, BonusValue: value })))
 
   return rows
@@ -201,7 +201,7 @@ const replaceCaptain = (fleet, rank) => FLEETS.map((row) => (row[0] === fleet ? 
 const oracleOf = async (database, game, race) => {
   const own = `GameID = ${game} and RaceID = ${race}`
   const commands = await database.all(`select NavalAdminCommandID as id, ParentAdminCommandID as parent, MinimumRankPriority as minimum from FCT_NavalAdminCommand where ${own} order by NavalAdminCommandID`)
-  const ladder = (await database.all(`select Priority from FCT_Ranks where RaceID = ${race} and RankType = 0 and Priority is not null`)).map((row) => row.Priority)
+  const ladder = (await database.all(`select Priority from FCT_Ranks where RaceID = ${race} and RankType = 0`)).map((row) => row.Priority)
   const captains = await database.all(`select f.ParentCommandID as command, f.FleetID as fleet, r.Priority as priority from FCT_Fleet f join FCT_Ship s on s.FleetID = f.FleetID join FCT_Commander c on c.CommandID = s.ShipID and c.CommandType = 1 and c.RaceID = s.RaceID left join FCT_Ranks r on r.RankID = c.RankID where f.GameID = ${game} and f.RaceID = ${race}`)
   const holders = await database.all(`select c.CommandID as command, r.Priority as priority from FCT_Commander c left join FCT_Ranks r on r.RankID = c.RankID where c.GameID = ${game} and c.RaceID = ${race} and c.CommandType = 12 and c.RetireStatus = 0 and c.Prisoner = 0`)
   const ids = new Set(commands.map((row) => row.id))

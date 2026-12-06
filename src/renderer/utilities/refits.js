@@ -107,7 +107,7 @@ const classOf = (row, counts, prototype) => Object.freeze({
   id: row.ShipClassID,
   name: row.ClassName,
   sizeHS: numberOf(row.Size),
-  cost: numberOf(row.Cost),
+  cost: row.Cost,
   commercial: row.Commercial === 1 ? true : row.Commercial === 0 ? false : null,
   obsolete: row.Obsolete === 1 ? true : row.Obsolete === 0 ? false : null,
   shippingLine: isNumber(row.ClassShippingLineID) ? row.ClassShippingLineID > 0 : null,
@@ -172,7 +172,7 @@ const taskOf = (row) => Object.freeze({
   completedBP: numberOf(row.CompletedBP),
   remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.TotalBP - row.CompletedBP : null,
   hulls: numberOf(row.NumShips),
-  paused: flagOf(row.Paused),
+  paused: Boolean(row.Paused),
   size: numberOf(row.Size),
   commercial: flagOf(row.Commercial),
   targetSize: numberOf(row.TargetSize),
@@ -193,19 +193,19 @@ export const loadYards = async (database, { GameID, RaceID }) => {
     populationId: row.PopulationID,
     colony: row.PopName || null,
     name: row.ShipyardName,
-    type: numberOf(row.SYType),
-    slipways: numberOf(row.Slipways),
+    type: row.SYType,
+    slipways: row.Slipways,
     capacity: numberOf(row.Capacity),
     tooledId: isNumber(row.BuildClassID) ? (row.BuildClassID > 0 ? row.BuildClassID : null) : undefined,
     retoolId: isNumber(row.RetoolClassID) && row.RetoolClassID > 0 ? row.RetoolClassID : null,
     taskType: numberOf(row.TaskType),
     requiredBP: numberOf(row.RequiredBP),
     completedBP: numberOf(row.CompletedBP),
-    paused: flagOf(row.PauseActivity),
+    paused: Boolean(row.PauseActivity),
     capacityTarget: numberOf(row.CapacityTarget),
     tasks: row.Tasks,
     taskRows: Object.freeze(taskRows[row.ShipyardID] || []),
-    shipBased: isNumber(row.ParentShipID) ? row.ParentShipID > 0 : null,
+    shipBased: row.ParentShipID > 0,
   })))
 }
 
@@ -324,7 +324,7 @@ export const refitCost = (source, target, components) => {
 // A refit's cost as a percentage of a class's cost: `base` is { name, cost } of the class named as the denominator. Unavailable while the refit's cost or the class's cost is unknown or the cost is not above 0.
 export const costShare = (total, base) => {
   const rule = 'refit.share'
-  const missing = isNumber(base.cost) && base.cost > 0 ? [] : [`the cost of ${base.name} above 0`]
+  const missing = base.cost > 0 ? [] : [`the cost of ${base.name} above 0`]
 
   if (missing.length) {
     return unavailable({ rule, missing, present: total.inputs.present, units: '%' })
@@ -333,13 +333,12 @@ export const costShare = (total, base) => {
   return combine({ rule, parts: { 'the refit\'s cost': total }, compute: (values) => values['the refit\'s cost'] / base.cost * 100, units: '%', inputs: { present: [`the cost of ${base.name}`] } })
 }
 
-// Whether a yard tooled for `tooling` builds, or refits to, `target` without retooling: true only for a class with the tooled class's own id, false for every other class (a retool is what admits it), null when the save does not give an id for one of them. The game's yard adds the class it is tooled for to its list and then the alternatives its filter passes; that filter compares each candidate with itself, so it passes nothing, and the 80–120% window with the at-most-a-fifth cost share (`withinSize`, `affordable` and `limit`, always null here) decides nothing. The earlier line's yard reads the same.
+// Whether a yard tooled for `tooling` builds, or refits to, `target` without retooling: true only for a class with the tooled class's own id, false for every other class (a retool is what admits it). The game's yard adds the class it is tooled for to its list and then the alternatives its filter passes; that filter compares each candidate with itself, so it passes nothing, and the 80–120% window with the at-most-a-fifth cost share (`withinSize`, `affordable` and `limit`, always null here) decides nothing. The earlier line's yard reads the same.
 export const noRetoolCheck = (tooling, target) => {
   const rule = 'refit.noRetool'
-  const known = tooling.id !== null && tooling.id !== undefined && target.id !== null && target.id !== undefined
-  const ok = known ? tooling.id === target.id : null
+  const ok = tooling.id === target.id
 
-  return { ok, withinSize: null, affordable: null, limit: null, result: ok === null ? unavailable({ rule, missing: ['the ids of the two classes'], units: 'yes or no' }) : ofRule({ value: ok, rule, inputs: { present: ['the class the yard is tooled for'] }, units: 'yes or no' }) }
+  return { ok, withinSize: null, affordable: null, limit: null, result: ofRule({ value: ok, rule, inputs: { present: ['the class the yard is tooled for'] }, units: 'yes or no' }) }
 }
 
 // The no-retool verdict of a class a Light yard lists, as `noRetoolCheck`'s members: true, with no size window and no cost test (`withinSize`, `affordable` and `limit` are null: a Light yard asks neither, and lists every class of the race within the yard's capacity). The caller has established that the class passes the yard's list (its race's, not obsolete, not a shipping line's or another race's, within the capacity); a refit to it is still priced by `refitTotal`, size-change surcharge and all.
@@ -363,7 +362,7 @@ export const retoolCost = ({ tooling, target, refit, slipways, operations }) => 
     return { kind: 'immediate', cost: figure({ rule, value: 0, present: ['the refit costs nothing'], units: 'BP' }) }
   }
 
-  const missing = [...(refitValue === null ? refit.inputs.missing : []), ...(isNumber(target.cost) ? [] : [`the cost of ${classLabel(target, 'target')}`]), ...(isNumber(slipways) ? [] : ['the yard\'s slipways']), ...(isNumber(operations) ? [] : ['the race\'s shipyard operations'])]
+  const missing = [...(refitValue === null ? refit.inputs.missing : []), ...(isNumber(operations) ? [] : ['the race\'s shipyard operations'])]
 
   if (missing.length) {
     return { kind: 'priced', cost: unavailable({ rule, missing: [...new Set(missing)], units: 'BP' }) }
@@ -729,7 +728,7 @@ export const checkRetoolTask = (task, classesById, components, operations) => {
   const source = classesById[task.SourceClassID] || null
   const target = classesById[task.TargetClassID] || null
   const refit = source && target ? refitCost(source, target, components) : null
-  const priced = target && refit ? retoolCost({ tooling: source, target, refit: refit.total, slipways: numberOf(task.Slipways), operations }) : null
+  const priced = target && refit ? retoolCost({ tooling: source, target, refit: refit.total, slipways: task.Slipways, operations }) : null
   const expected = priced ? valueOrNull(priced.cost) : null
   const stored = numberOf(task.RequiredBP)
 

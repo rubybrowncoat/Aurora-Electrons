@@ -91,7 +91,7 @@ export const loadSurveyShips = async (database, { GameID, RaceID }) => {
   return rows
 }
 
-// The officer factor of a ship's survey rate. A ship with no captain has 1, whatever else it has, and needs no class size. With one, the factor is the science officer's Survey bonus (only with an undamaged Science Department) times the captain's (only with an undamaged control component; a bonus an officer lacks is 1): in full for a class of `LIGHT_NAVAL_SIZE` hull spaces or less, halved for a larger one. A captain whose Survey bonus is 1 adds that at every size, the halved bonus being 1 too and no control component leaving 1, so the factor is known without a class size; any other bonus needs the size the limit and the control default rest on, and null when that size is not a number, since null is never a full bonus. `ship`: { HasCaptain, CaptainBonus, HasScienceOfficer, ScienceBonus, ScienceDepartments, ControlValue, ClassSize }.
+// The officer factor of a ship's survey rate. A ship with no captain has 1, whatever else it has, and needs no class size. With one, the factor is the science officer's Survey bonus (only with an undamaged Science Department) times the captain's (only with an undamaged control component; a bonus an officer lacks is 1): in full for a class of `LIGHT_NAVAL_SIZE` hull spaces or less, halved for a larger one. A captain whose Survey bonus is 1 adds that at every size, the halved bonus being 1 too and no control component leaving 1, so the factor is known without a class size. `ship`: { HasCaptain, CaptainBonus, HasScienceOfficer, ScienceBonus, ScienceDepartments, ControlValue, ClassSize }.
 export const officerFactor = (ship) => {
   if (!ship.HasCaptain) {
     return 1
@@ -102,10 +102,6 @@ export const officerFactor = (ship) => {
 
   if (bonus === 1) {
     return science
-  }
-
-  if (!Number.isFinite(ship.ClassSize)) {
-    return null
   }
 
   const controls = Math.trunc(ship.ControlValue) || (ship.ClassSize <= SMALL_CLASS_SIZE ? 1 : 0)
@@ -153,14 +149,6 @@ export const fleetSurveyRate = (ships, kind, { speed, admin = 1, adminGap = null
   }
 
   const sensors = ships.filter((ship) => ship[value] > 0).sort((a, b) => a.ShipID - b.ShipID)
-
-  if (sensors.some((ship) => crewFraction(ship) === null || !Number.isFinite(ship.CrewMorale))) {
-    missing.push('a ship\'s crew or morale')
-  }
-
-  if (sensors.some((ship) => officerFactor(ship) === null)) {
-    missing.push('a ship\'s class size')
-  }
 
   if ((adminGap || !Number.isFinite(admin)) && ships.some((ship) => ship[value] !== 0)) {
     missing.push(adminGap || 'the naval admin command chain\'s Survey bonus')

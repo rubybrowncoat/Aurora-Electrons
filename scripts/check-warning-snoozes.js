@@ -1068,7 +1068,7 @@ check('normalize', 'a row id the query gave twice keeps its raw id, marks both r
 check('sig-mock', 'a signature is the band or the category of a declared field: a figure that grows inside a band changes nothing, a crossing does, and an input that is not stored makes none, never band 0', 'unit', async ({ m }) => {
   const read = async (key, rows, extra = {}) => m.common.normalizeRows(await m.index.CHECKS.find((entry) => entry.key === key).read({ GameID: 1, RaceID: 1, RaceNPR: false, separator: ',', options: DEFAULT_OPTIONS, count: m.common.counter(','), database: { query: async () => [rows] }, ...extra }), m.index.CHECKS.find((entry) => entry.key === key))
   const colony = (PopulationID, Efficiency) => ({ PopulationID, PopName: `Colony ${PopulationID}`, Efficiency, Population: 5, Verdict: 1 })
-  const rows = await read('low-efficiency-populations', [colony(1, 0.5), colony(2, 0.6), colony(3, 0.8), colony(4, 0), colony(5, null), colony(6, 0.74), colony(7, 0.75)])
+  const rows = await read('low-efficiency-populations', [colony(1, 0.5), colony(2, 0.6), colony(3, 0.8), colony(4, 0), colony(6, 0.74), colony(7, 0.75)])
   const signatures = Object.fromEntries(rows.map((row) => [row.id, row.signature]))
 
   assert.equal(signatures['colony:1'], signatures['colony:2'])
@@ -1077,7 +1077,6 @@ check('sig-mock', 'a signature is the band or the category of a declared field: 
   assert.equal(signatures['colony:6'], signatures['colony:1'])
   assert.equal(signatures['colony:7'], signatures['colony:3'])
   assert.equal(typeof signatures['colony:1'], 'string')
-  assert.equal(signatures['colony:5'], null)
   assert.ok(rows.every((row) => !String(row.signature).includes('Colony')))
 })
 
@@ -1089,21 +1088,19 @@ check('material-set', 'exactly the 24 checks of the classes B, C and K declare w
   assert.ok(m.index.CHECKS.filter((entry) => !entry.material).every((entry) => entry.material === undefined))
 })
 
-check('rename-stable', 'the damaged-ships signature is made of component ids, not names: renaming a component, or listing the same ones in another order, changes nothing, another component ends a material snooze and an id that cannot be read gives no signature', 'unit', async ({ m }) => {
+check('rename-stable', 'the damaged-ships signature is made of component ids, not names: renaming a component, or listing the same ones in another order, changes nothing, another component ends a material snooze', 'unit', async ({ m }) => {
   const entry = m.index.CHECKS.find((item) => item.key === 'damaged-ships')
-  const rows = (items) => items.map(({ ComponentID, ComponentName }) => ({ ShipID: 7, FleetID: 1, ShipName: 'Ship', FleetName: 'Fleet', ShippingLineID: 0, Verdict: 1, ComponentID, ComponentName, ComponentCost: 10 }))
+  const rows = (items) => items.map(({ ComponentID, ComponentName }) => ({ ShipID: 7, FleetID: 1, ShipName: 'Ship', FleetName: 'Fleet', ShippingLineID: 0, Verdict: 1, ComponentID, ComponentName, ComponentCost: 10, ComponentNumber: 1 }))
   const read = async (items) => m.common.normalizeRows(await entry.read({ GameID: 1, RaceID: 1, RaceNPR: false, separator: ',', options: DEFAULT_OPTIONS, count: m.common.counter(','), database: { query: async () => [rows(items)] } }), entry)
   const [original] = await read([{ ComponentID: 5, ComponentName: 'Original engine' }, { ComponentID: 6, ComponentName: 'Gun' }])
   const [renamed] = await read([{ ComponentID: 5, ComponentName: 'Renamed engine' }, { ComponentID: 6, ComponentName: 'Gun' }])
   const [reordered] = await read([{ ComponentID: 6, ComponentName: 'Gun' }, { ComponentID: 5, ComponentName: 'Original engine' }])
   const [other] = await read([{ ComponentID: 5, ComponentName: 'Original engine' }, { ComponentID: 8, ComponentName: 'Gun' }])
-  const [unread] = await read([{ ComponentID: 5, ComponentName: 'Original engine' }, { ComponentID: null, ComponentName: 'Gun' }])
 
   assert.equal(typeof original.signature, 'string')
   assert.equal(original.signature, renamed.signature)
   assert.equal(original.signature, reordered.signature)
   assert.notEqual(original.signature, other.signature)
-  assert.equal(unread.signature, null)
 
   const record = rec({ id: 'b1|test-check|item|fleet:7', rowId: 'fleet:7', until: { kind: 'material', signature: original.signature } })
   const judged = (row) => m.snoozes.evaluate([record], Object.freeze({ ok: true, rows: [{ ...row, raw: 'fleet:7', id: 'fleet:7' }], GameTime: 1000, options: {} }))

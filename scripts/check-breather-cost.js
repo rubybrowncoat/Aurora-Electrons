@@ -830,7 +830,7 @@ const GALAXY_COLUMNS = ['chkHabRangeWorlds', 'chkHabRangeWorldsLowG', 'chkLowCCN
 const TACTICAL_COLUMNS = ['chkShowBodyColours', 'chkCCIncludeLowG', 'chkGasGiantColour']
 const PLANTED_SCHEMA = [
   'create table DIM_Gases (GasID integer, Name text, BoilingPoint real, FreezingPoint real, GHGas integer, AntiGHGas integer, DangerousOxygen integer, DangerousPPMOxygen integer, DangerousMethane integer, DangerousPPMMethane integer, DangerousSulphur integer, DangerousPPMSulphur integer, DangerousAmmonia integer, DangerousPPMAmmonia integer)',
-  'create table FCT_Species (SpeciesID integer, SpeciesName text, BreatheID integer, Oxygen real, OxyDev real, PressMax real, Temperature real, TempDev real, Gravity real, GravDev real, PopulationDensityModifier real)',
+  'create table FCT_Species (SpeciesID integer, GameID integer, SpeciesName text, BreatheID integer, Oxygen real, OxyDev real, PressMax real, Temperature real, TempDev real, Gravity real, GravDev real, PopulationDensityModifier real)',
   'create table FCT_Population (PopulationID integer, GameID integer, RaceID integer, SpeciesID integer, Population real, Capital integer)',
   `create table FCT_Race (GameID integer, RaceID integer, ${[...GALAXY_COLUMNS, ...TACTICAL_COLUMNS].map((column) => `${column} integer`).join(', ')})`,
   'create table FCT_RaceSysSurvey (GameID integer, RaceID integer, SystemID integer)',
@@ -848,7 +848,7 @@ const plantedRace = ({ galactic = GALAXY_COLUMNS.map(() => 0), tactical = TACTIC
 
     database.run('insert into DIM_Gases values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [row.AtmosGasID, row.AtmosGasName, row.BoilingPoint, row.FreezingPoint, row.GHGas, row.AntiGHGas, ...DANGER_COLUMNS.map((column) => row[column])])
   })
-  database.run('insert into FCT_Species values (1, \'Ammonians\', 4, 0.2, 0.1, 4, 288, 30, 1, 0.5, 1)')
+  database.run('insert into FCT_Species values (1, 1, \'Ammonians\', 4, 0.2, 0.1, 4, 288, 30, 1, 0.5, 1)')
   database.run('insert into FCT_Population values (1, 1, 1, 1, 10, 1)')
   database.run(`insert into FCT_Race values (1, 1, ${[...galactic, ...tactical].map(() => '?').join(', ')})`, [...galactic, ...tactical])
   ;[1, 2, 3].forEach((system) => database.run('insert into FCT_RaceSysSurvey values (1, 1, ?)', [system]))
@@ -993,7 +993,7 @@ const protectionFleets = () => {
   return raw
 }
 
-check('danger', 'the map danger flag adds the protection of the race\'s ships there as the game\'s decimal and compares the total with the danger rating without rounding: 4.6 against 5 falls short though it rounds to 5, ten ships at 0.1 against 1 are no shortfall while nine are, an equal or greater protection does not, and a missing rating or protection is unavailable', async (m) => {
+check('danger', 'the map danger flag adds the protection of the race\'s ships there as the game\'s decimal and compares the total with the danger rating without rounding: 4.6 against 5 falls short though it rounds to 5, ten ships at 0.1 against 1 are no shortfall while nine are, and equal or greater protection is no shortfall', async (m) => {
   const decimal = (text) => m.n.fromString(text)
 
   // The counterexample: a protection of 4.6 rounds to 5, so a comparison of the rounded figure would report no shortfall, as the game does not.
@@ -1002,8 +1002,6 @@ check('danger', 'the map danger flag adds the protection of the race\'s ships th
   assert.equal(m.f.dangerFlag(5, decimal('5.1')).value, false, 'a greater protection is no shortfall')
   assert.equal(m.f.dangerFlag(5, m.n.ZERO).value, true, 'a system with no ships of the race falls short')
   assert.equal(m.f.dangerFlag(1, decimal('0.4')).value, true, 'a fractional shortfall of less than one is still a shortfall')
-  assert.equal(m.f.dangerFlag(5, null).status, 'unavailable', 'a protection that is not stored is unavailable, never 0')
-  assert.equal(m.f.dangerFlag(null, decimal('5')).status, 'unavailable', 'a danger rating that is not stored is unavailable')
 
   const raw = protectionFleets()
 

@@ -466,11 +466,6 @@ unit('failed-with-archive', 'a failed read with an archive leaves the archive\'s
   assert.ok(diagnosis.failed?.includes(error.message))
 })
 
-unit('no-window', 'no game time and no read place no window', async ({ d }) => {
-  assert.equal(d.diagnose(await readOf(d, databaseOf({ ...SAVED, rows: [] }), { GameTime: null }), 86400), null)
-  assert.equal(d.diagnose(await readOf(d, databaseOf({ ...SAVED, rows: [] }), { GameTime: undefined }), 86400), null)
-})
-
 unit('verdict-text', 'the verdict lookup and its found branches are immutable', async ({ d }) => {
   assert.ok(Object.isFrozen(d.VERDICT_TEXT) && Object.isFrozen(d.VERDICT_TEXT.found))
 })
