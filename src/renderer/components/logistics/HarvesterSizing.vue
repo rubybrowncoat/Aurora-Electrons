@@ -25,7 +25,7 @@
         <tbody>
           <tr v-for="row in figures" :key="row.key" :data-sizing-figure="row.key">
             <td class="text--secondary">{{ row.label }}</td>
-            <td class="text-no-wrap font-weight-medium" :data-sizing-value="row.key">{{ row.value }}</td>
+            <td class="text-no-wrap font-weight-medium" :data-sizing-value="row.key"><provenance-mark v-if="row.hidden" :result="row.hidden" class="unlearnt" label data-unlearnt /><template v-else>{{ row.value }}</template></td>
             <td class="caption text--secondary">{{ row.note }}</td>
           </tr>
         </tbody>
@@ -110,7 +110,7 @@ export default {
     },
 
     bodyChoices() {
-      return (this.sizingBodies || []).map((body) => ({ value: body.SystemBodyID, text: `${body.SystemName} · ${systemBodyName(body, { Name: body.SystemName })}${body.Surveyed ? (body.SoriumAmount > 0 ? ` · ${compact(body.SoriumAmount)} t at ${roundToDecimal(body.SoriumAccessibility, 2)}` : ' · no Sorium') : ' · not surveyed'}` }))
+      return (this.sizingBodies || []).map((body) => ({ value: body.SystemBodyID, text: `${body.SystemName} · ${systemBodyName(body, { Name: body.SystemName })}${body.Surveyed ? (body.SoriumAmount > 0 ? ` · ${compact(body.SoriumAmount)} t at ${roundToDecimal(body.SoriumAccessibility, 2)}` : ' · no Sorium') : ' · Not learnt'}` }))
     },
 
     cls() {
@@ -198,7 +198,7 @@ export default {
         { key: 'surplus', label: s.surplus < 0 ? 'Shortfall' : 'Surplus', value: this.perYear(Math.abs(s.surplus)), note: '' },
         { key: 'fill', label: 'Storage fills in', value: s.fill.state === 'fills' ? this.yearsText(s.fill.years) : 'Never', note: s.fill.state === 'fills' ? '' : 'the output does not exceed the net demand' },
         { key: 'obtainable', label: `Fuel over ${this.yearsText(this.horizon)}`, value: this.litres(s.obtainable.litres), note: s.obtainable.limit ? LIMIT_WORDS[s.obtainable.limit] : '' },
-        { key: 'runway', label: 'Deposit lasts', value: s.runway === null ? UNKNOWN_TEXT : this.yearsText(s.runway), note: s.runway === null ? (this.hidden ? 'the deposit is hidden from the race' : this.existing.unknown ? 'a harvester already there has a rate that is not known' : 'nothing draws on it') : `with ${this.perYear(this.existing.litres)} taken by the harvesters already there` },
+        { key: 'runway', label: 'Deposit lasts', hidden: s.hiddenDeposit, value: s.hiddenDeposit ? null : s.runway === null ? UNKNOWN_TEXT : this.yearsText(s.runway), note: s.runway === null ? (this.hidden ? 'requires a geological survey' : this.existing.unknown ? 'a harvester already there has a rate that is not known' : 'nothing draws on it') : `with ${this.perYear(this.existing.litres)} taken by the harvesters already there` },
       ]
     },
   },

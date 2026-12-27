@@ -56,7 +56,7 @@
           <div class="overline">Why it ranks here</div>
           <template v-if="why">
             <div class="why-line"><span>People</span><span>{{ why.people }}</span></div>
-            <div class="why-line"><span>Deposits</span><span>{{ why.mining }}</span></div>
+            <div class="why-line"><span>Deposits</span><provenance-mark v-if="isUnlearnt(mineralsResult)" :result="mineralsResult" class="unlearnt" label data-unlearnt /><span v-else>{{ why.mining }}</span></div>
             <div class="why-line why-total"><span>Goal score</span><span>{{ why.prize }}</span></div>
             <div class="why-line"><span>× colony cost {{ cost(shown.raw) }}</span><span>{{ why.cost }}</span></div>
             <div class="why-line"><span>× {{ time(shown.years, shown.yearsBasis) }} to terraform</span><span>{{ why.time }}</span></div>
@@ -167,7 +167,7 @@
           Minerals
           <page-link v-if="deposits.length" class="ml-2" :to="mineralsLink" :name="bodyName" />
         </div>
-        <div v-if="!item.row.minerals.surveyed" class="text--secondary">Not surveyed by the race yet. Ground survey potential: {{ groundSurvey }}.</div>
+        <div v-if="isUnlearnt(mineralsResult)" class="text--secondary"><provenance-mark :result="mineralsResult" class="unlearnt" label data-unlearnt /> · Ground survey potential: {{ groundSurvey }}.</div>
         <div v-else-if="!deposits.length" class="text--secondary">The survey found nothing on this body.</div>
         <div v-else class="d-flex flex-wrap">
           <v-chip v-for="deposit in deposits" :key="deposit.id" small label outlined class="mr-2 mb-2" :class="{ 'text--disabled': deposit.value !== null && deposit.value <= 0 }">
@@ -195,7 +195,7 @@ import { people } from '../../utilities/colonies'
 import { cmcNote, rowProvenance } from '../../utilities/colonization'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../../utilities/math'
 import { compact } from '../../utilities/minerals'
-import { isAvailable, unavailable, valueOrNull } from '../../utilities/provenance'
+import { isAvailable, isUnlearnt, unavailable, valueOrNull } from '../../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, oneYearEstimate, terraformBreakdown } from '../../utilities/terraform-capacity'
 import { LEVER, MINIMUM_TIME_NOTE, OUTCOMES, PLAN_MODE, TIME_BASIS, assessTerraforming, planYears, plansDiffer, stepTimeBasis, timeWords } from '../../utilities/terraforming'
 import { terraformStages } from '../../utilities/terraform-limits'
@@ -477,6 +477,7 @@ export default {
     },
   },
   methods: {
+    isUnlearnt,
     people,
     // What a gravity class (LG, LGR or N) says.
     gravityText(name) {

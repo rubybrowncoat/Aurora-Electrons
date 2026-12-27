@@ -1,8 +1,8 @@
 // Danger and control preferences on the routes Transport and Hauling plan: the Route Finder's entry predicate (route-plan.js `avoidance`, with the danger and control the race knows) applied to the same search (jump-graph.js `searchRoutes`), so a run's distance, fuel, time and annual capacity come from one allowed path. The origin's own system is always left freely; every other system a run enters, the destination's too, is tested. Evidence: docs/plans/backlog/evidence/AE-084-01.md.
 
-import { routeLegs, routeResults, searchRoutes } from './jump-graph'
+import { ROUTE_REVEAL, routeLegs, routeObstacle, routeResults, searchRoutes } from './jump-graph'
 import { avoidance } from './route-plan'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable, unlearnt } from './provenance'
 
 // The preferences, as the Route Finder words them. `default` is the Route Finder's; a page that plans runs keeps them off until they are chosen, so its baseline route is the one it always gave.
 export const AVOID_OPTIONS = [
@@ -116,7 +116,10 @@ export const planRun = ({ jumpPoints, origin, destination, order = 'jumps', lagr
   const detour = guarded ? detourOf(baseline, route, avoid) : null
   const status = !baseline ? 'unreached' : route ? (detour ? 'detour' : 'open') : 'blocked'
 
-  return { baseline, route, status, detour, cutOff: status === 'blocked' ? cutOffOf({ jumpPoints, origin, destination, transit, avoid, baseline }) : [] }
+  const excluded = !route && (baseline || !transit.canEnter(destination.SystemID) || (guarded && !avoid.canEnter(destination.SystemID)))
+  const gap = route ? null : pathResult(null, avoid, excluded ? 'a route the transit and avoid settings allow' : routeObstacle(jumpPoints, [origin])(destination))
+
+  return { baseline, route, status, gap, detour, cutOff: status === 'blocked' ? cutOffOf({ jumpPoints, origin, destination, transit, avoid, baseline }) : [] }
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -145,12 +148,12 @@ export const detourRuns = (detour, distance) => [{ text: 'Avoids ' }, ...listOf(
 // What a blocked run says: the systems it is cut off by.
 export const cutOffRuns = (cutOff) => (cutOff.length ? [{ text: 'Cut off by ' }, ...listOf(cutOff), { text: '.' }] : [{ text: 'Cut off by the avoid settings.' }])
 
-// The route's distance as a result: the Route Finder's own when no preference is on, else the avoid rule's, which names the systems avoided on an assumption as what the save lacks. Unavailable, never 0, for no route.
-export const pathResult = (route, avoid) => {
+// Only an unrestricted failure to find an explored route is a knowledge gap.
+export const pathResult = (route, avoid, obstacle = null) => {
   if (!avoid || !avoid.active) {
-    return routeResults(route).km
+    return routeResults(route, obstacle).km
   } else if (!route) {
-    return unavailable({ rule: 'safeRoutes.path', missing: ['a route the avoid settings allow'] })
+    return obstacle ? unavailable({ rule: 'safeRoutes.path', missing: [obstacle] }) : unlearnt({ rule: 'safeRoutes.path', hidden: 'a route between the stops', reveal: ROUTE_REVEAL })
   }
 
   const missing = avoid.assumed ? [`the rating, holder or flag of ${plural(avoid.assumed, 'avoided system')}`] : []

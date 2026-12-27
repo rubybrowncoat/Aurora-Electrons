@@ -1313,7 +1313,7 @@ export default {
       }),
       default: [],
     },
-    // The deposits of the bodies the race has surveyed, for the sites of a deficit mineral. A body it has not surveyed is never read.
+    // The deposits of the bodies the race has surveyed, for the sites of a deficit mineral. The coverage count includes unsurveyed bodies, never their deposits.
     siteDeposits: {
       get: tracked('siteDeposits', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {

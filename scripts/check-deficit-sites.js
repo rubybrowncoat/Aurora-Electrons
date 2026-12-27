@@ -270,7 +270,7 @@ const pure = (ctx) => {
     const rows = [surveyed(1), surveyed(2, { Surveyed: 0 }), surveyed(3, { Surveyed: null }), { ...surveyed(4), Surveyed: undefined }, surveyed(5, { MaterialID: 2 }), surveyed(6, { Surveyed: '1' })]
     const found = ds.candidatesOf({ deposits: rows, materialId: 1 })
 
-    return same([found.sites.map((site) => site.SystemBodyID), found.excluded.unsurveyed], [[1], 4])
+    return same([found.sites.map((site) => site.SystemBodyID), found.excluded.unsurveyed], [[1], 0])
   })
   add('hidden: a deposit under a known alien colony is left out and one whose alien colonies are not read stays', () => {
     const found = ds.candidatesOf({ deposits: [surveyed(1, { AlienColonies: 1 }), surveyed(2, { AlienColonies: null }), surveyed(3, { AlienColonies: 0 }), surveyed(4, { AlienColonies: 3 })], materialId: 1 })
@@ -291,7 +291,7 @@ const pure = (ctx) => {
     const ids = loaded.deposits.map((row) => row.SystemBodyID).sort()
     const row = (id) => loaded.deposits.find((item) => item.SystemBodyID === id)
 
-    return same([ids, loaded.deposits.every((item) => item.Surveyed === 1), [row(1), row(4), row(5)].map((item) => [item.AlienColonies, item.OwnColonies]), row(1).SystemName, row(1).SystemBodyName, row(5).Xcor], [[1, 4, 5], true, [[0, 0], [1, 0], [0, 1]], 'Sol', 'Alpha I', 50])
+    return same([loaded.total, loaded.hidden, loaded.hiddenResult.status, ids, loaded.deposits.every((item) => item.Surveyed === 1), [row(1), row(4), row(5)].map((item) => [item.AlienColonies, item.OwnColonies]), row(1).SystemName, row(1).SystemBodyName, row(5).Xcor], [5, 2, 'unlearnt', [1, 4, 5], true, [[0, 0], [1, 0], [0, 1]], 'Sol', 'Alpha I', 50])
   })
   add('hidden: a shortlist built from the loader lists only surveyed bodies, and the alien-held one never ranks', async () => {
     const db = await memoryDeposits()
@@ -299,10 +299,10 @@ const pure = (ctx) => {
 
     await db.close()
 
-    const found = ds.candidatesOf({ deposits: loaded.deposits, materialId: 1 })
+    const found = ds.candidatesOf({ ...loaded, materialId: 1 })
     const rows = rank(found.sites)
 
-    return same([order(rows).sort(), found.excluded.alienHeld], [[1, 5], 1])
+    return same([order(rows).sort(), found.excluded.alienHeld, found.excluded.unsurveyed], [[1, 5], 1, 2])
   })
 
   // ----- what is unknown -----
@@ -310,7 +310,7 @@ const pure = (ctx) => {
     const rows = rank([sitePlaced(60, 0, { SystemID: 3 }), P1])
     const lost = by(rows, 60)
 
-    return lost.eta === null && lost.rank === null && lost.out.state === 'no-route' && unavailable(lost.firstDelivery) && lost.rankResult.status === 'unavailable' && order(rows)[0] === 10 && order(rows)[1] === 60 ? true : short(rows.map((row) => [row.SystemBodyID, row.eta, row.out.state]))
+    return lost.eta === null && lost.rank === null && lost.out.state === 'no-route' && lost.firstDelivery.status === 'unlearnt' && lost.rankResult.status === 'unlearnt' && order(rows)[0] === 10 && order(rows)[1] === 60 ? true : short(rows.map((row) => [row.SystemBodyID, row.eta, row.out.state]))
   })
   add('unknown: a way out that is explored with no explored way back leaves the arrival unknown and the way back named', () => {
     const blind = [jp(11, 1, 21, KM, 0), jp(21, 2, 11, 0, 0, { Explored: 0 })]
@@ -318,7 +318,7 @@ const pure = (ctx) => {
     const open = by(rank([far]), 30)
     const row = by(rank([far], { sources: { ...SOURCES, jumpPoints: blind } }), 30)
 
-    return open.eta === 290.5 && row.out.state === 'routed' && row.back.state === 'no-route' && row.eta === null && unavailable(row.roundTrip) && row.rank === null ? true : short([open.eta, row.out.state, row.back.state, row.eta])
+    return open.eta === 290.5 && row.out.state === 'routed' && row.back.state === 'no-route' && row.eta === null && row.roundTrip.status === 'unlearnt' && row.rank === null ? true : short([open.eta, row.out.state, row.back.state, row.eta])
   })
   add('unknown: a link that is not explored is never crossed, so a site beyond it has no route', () => {
     const closed = [jp(11, 1, 21, KM, 0, { Explored: 0 }), jp(21, 2, 11, 0, 0)]
@@ -797,6 +797,8 @@ const memoryDeposits = async () => {
     ...bodies.map((id) => `insert into FCT_MineralDeposit values (${GAME}, ${id}, 1, 1000, 1, 500, 1)`),
     ...[1, 4, 5, 6].map((id) => `insert into FCT_SystemBodySurveys values (${GAME}, ${id}, ${RACE})`),
     `insert into FCT_SystemBodySurveys values (${GAME}, 2, 6)`,
+    `insert into FCT_SystemBodySurveys values (${GAME + 1}, 3, ${RACE})`,
+    `insert into FCT_SystemBodySurveys values (${GAME}, 1, ${RACE})`,
     ...bodies.map((id) => `insert into FCT_SystemBody (GameID, SystemBodyID, SystemID, StarID, RadiationLevel, Xcor, Ycor) values (${GAME}, ${id}, ${id === 6 ? 2 : 1}, 1, 0, ${id * 10}, 0)`),
     `insert into FCT_RaceSysSurvey values (${GAME}, 1, ${RACE}, 'Sol')`,
     'insert into FCT_Star values (1, 1)',
@@ -876,6 +878,11 @@ const saveStatements = async (ctx, save) => {
     const [{ Total: total }] = await rowsOf(database, `select count(*) as Total from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID where FCT_MineralDeposit.GameID = ${save.game} and FCT_MineralDeposit.SystemBodyID in (select SystemBodyID from FCT_SystemBodySurveys where RaceID = ${save.race}) and FCT_SystemBody.SystemID in (select SystemID from FCT_RaceSysSurvey where GameID = ${save.game} and RaceID = ${save.race})`)
 
     return loaded.deposits.length === total && sources.problems.length === 0 && total > 0 ? true : `${loaded.deposits.length} rows of ${total}: ${short(sources.problems)}`
+  })
+  add('save-hidden: coverage counts known bodies independently of their deposits', async () => {
+    const [{ bodies, learnt }] = await rowsOf(database, `select count(distinct b.SystemBodyID) as bodies, count(distinct s.SystemBodyID) as learnt from FCT_SystemBody b join FCT_RaceSysSurvey r on r.SystemID = b.SystemID and r.RaceID = ${save.race} and r.GameID = b.GameID left join FCT_SystemBodySurveys s on s.SystemBodyID = b.SystemBodyID and s.RaceID = r.RaceID and s.GameID = r.GameID where b.GameID = ${save.game}`)
+
+    return same([loaded.total, loaded.hidden], [bodies, bodies - learnt])
   })
   add('save-hidden: no deposit is read of a body the race has not surveyed, whatever the mineral, and the shortlist never holds more than the save does', async () => {
     const [{ Total: every }] = await rowsOf(database, `select count(*) as Total from FCT_MineralDeposit where GameID = ${save.game}`)

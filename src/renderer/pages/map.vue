@@ -170,6 +170,7 @@
                         <span v-else class="text-no-wrap">{{ site.left.value === null ? 'Unknown' : count(site.left.value) }}<provenance-mark :result="site.left" /></span>
                       </div>
                     </template>
+                    <span v-else-if="isUnlearnt(fact.result)" class="unlearnt" data-unlearnt>Not learnt</span>
                     <template v-else>{{ fact.value }}</template>
                     <provenance-mark v-if="fact.result" :result="fact.result" />
                   </dd>
@@ -177,7 +178,7 @@
               </dl>
               <div v-if="selectedPoint" class="selected-point" data-map-point>
                 <div class="caption text--secondary mt-3 mb-1">Selected jump point</div>
-                <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far>{{ selectedPoint.far }}</span><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
+                <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far :class="{ unlearnt: isUnlearnt(selectedPoint.farResult) }" :data-unlearnt="isUnlearnt(selectedPoint.farResult) || null">{{ selectedPoint.far }}</span><provenance-mark v-if="selectedPoint.farResult" :result="selectedPoint.farResult" /><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
                 <div class="caption text--secondary" data-map-point-detail>{{ selectedPoint.subtitle }}</div>
                 <div v-if="pointBuoyText" class="caption text--secondary" data-map-point-buoy>{{ pointBuoyText }}</div>
                 <div class="side-actions">
@@ -311,7 +312,7 @@
           <v-btn icon dark aria-label="Close" @click="systemDialog = false">
             <v-icon>mdi-close</v-icon>
           </v-btn>
-          <v-toolbar-title data-system-title><span data-system-name>{{ systemDialogName }}</span><template v-if="viewedPoint"> · <span data-system-point-label>{{ viewedPoint.label }}</span>: <span data-system-point-far>{{ viewedPoint.far }}</span><span data-system-point-mark>{{ viewedPoint.mark }}</span></template></v-toolbar-title>
+          <v-toolbar-title data-system-title style="--ae-muted: currentColor"><span data-system-name>{{ systemDialogName }}</span><template v-if="viewedPoint"> · <span data-system-point-label>{{ viewedPoint.label }}</span>: <span data-system-point-far :class="{ unlearnt: isUnlearnt(viewedPoint.farResult) }" :data-unlearnt="isUnlearnt(viewedPoint.farResult) || null">{{ viewedPoint.far }}</span><provenance-mark v-if="viewedPoint.farResult" :result="viewedPoint.farResult" /><span data-system-point-mark>{{ viewedPoint.mark }}</span></template></v-toolbar-title>
         </v-toolbar>
         <section-guide topic="map.system-view" />
         <v-card-text v-if="systemDialog">
@@ -370,7 +371,7 @@ import { glyphFace } from '../utilities/glyph-faces'
 import { linkTo, place, queryId } from '../utilities/deep-links'
 import { FEATURES } from '../utilities/features'
 import { gridLayout, GRID_LAYOUT_DEFAULTS, layoutQuality } from '../utilities/grid-layout'
-import { loadJumpPoints } from '../utilities/jump-graph'
+import { brokenBoundary, loadJumpPoints } from '../utilities/jump-graph'
 import { buoyCoverage, loadOwnBuoys } from '../utilities/jump-infrastructure'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { bordersBox, drawBorders, groupBorders, placeLabels, showsLabels, TINT } from '../utilities/map-borders'
@@ -956,7 +957,7 @@ export default {
         const partner = byId[jumpPoint.WPLink]
 
         if (!partner || !(jumpPoint.Explored || partner.Explored)) {
-          unexplored[from] = (unexplored[from] || 0) + 1
+          if (jumpPoint.Explored === 0) unexplored[from] = (unexplored[from] || 0) + 1
 
           return
         }
@@ -1674,7 +1675,7 @@ export default {
       const bonuses = constructs.map((entry) => entry.bonus).filter(Boolean)
       const danger = system.danger === 0 ? null : this.dangerOf(system)
       const facts = [
-        { label: 'From the capital', value: hops === undefined ? 'No explored route' : hops === 0 ? 'Capital' : `${hops} ${hops === 1 ? 'jump' : 'jumps'}`, result: jumpsTo(this.hops, system.id) },
+        { label: 'From the capital', value: hops === undefined ? '—' : hops === 0 ? 'Capital' : `${hops} ${hops === 1 ? 'jump' : 'jumps'}`, result: jumpsTo(this.hops, system.id, hops === undefined && brokenBoundary(this.jumpPoints, (id) => this.hops[id] !== undefined)) },
         { label: 'Held by', value: this.controllerName(system) },
         { label: 'Colonies', value: people ? `${system.colonies}, ${isAvailable(people) ? people.value : 'population not stored'}` : 'None', result: people },
         { label: 'Geological', value: system.bodies ? `${this.count(system.surveyedBodies)} of ${this.count(system.bodies)} bodies surveyed (${geological.value}%)${system.groundSurveys ? `, ${system.groundSurveys} with ground survey potential` : ''}` : 'No bodies', result: geological },
@@ -1819,12 +1820,15 @@ export default {
         const farthest = travel ? this.farthestKm : this.farthestHop
         const far = farthest === null ? 'no other system reached' : travel ? `${this.count(farthest / 1e9, 1)} billion km` : `${farthest} ${farthest === 1 ? 'jump' : 'jumps'}`
         const distances = travel ? this.originKm : this.originHops
+        const gaps = origin ? systemsWhere((row) => distances[row.id] === undefined) : 0
+        const excluded = !gaps ? 0 : travel ? this.originDistances.excluded.size : brokenBoundary(this.jumpPoints, (id) => distances[id] !== undefined) ? gaps : 0
+        const hidden = gaps - excluded
 
         items.push(
           { kind: 'ring', color: colors.ink, label: origin ? `From ${origin.Name}${origin.id === this.capitalId ? ', the capital' : ''}` : 'From the capital' },
           { kind: 'dot', color: colors.colony, label: 'Near' },
           { kind: 'dot', color: blend(colors.colony, colors.surface, 0.25), label: `Far (${far})`, rule: travel ? 'map.kmFromOrigin' : 'map.jumpsFromOrigin' },
-          { kind: 'dot', color: colors.none, label: `No explored route (${systemsWhere((row) => distances[row.id] === undefined)})` },
+          { kind: 'dot', color: colors.none, label: origin ? `Route not learnt (${hidden})${excluded ? `, unavailable (${excluded})` : ''}` : 'No origin' },
           { kind: 'note', label: this.panelSystem ? 'Clear the selection to measure from the capital' : 'Select a system to measure from it' }
         )
 

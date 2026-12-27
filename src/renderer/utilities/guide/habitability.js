@@ -53,7 +53,7 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
       {
         title: 'Side-by-side figures',
         body: 'Compare raw colony cost, population limit, and every mineral\'s tonnage and accessibility for the selected bodies. Pick a [[ui:Species]] in the panel header to compare all selected bodies for that species.',
-        detail: 'Colony cost uses the worst point in each body\'s orbit, and deposits appear only for bodies the race has geologically surveyed. Every column sorts on its own, and the figures are never combined into a ranking score.',
+        detail: 'Colony cost uses the worst point in each body\'s orbit. [[ui:Not learnt]] means the race has not surveyed the body geologically. A surveyed body with no deposit shows 0 tonnes and no accessibility. Each column sorts separately. The comparison has no combined score.',
       },
     ],
     terms: ['colony-cost', 'body-capacity', 'deposit', 'accessibility'],

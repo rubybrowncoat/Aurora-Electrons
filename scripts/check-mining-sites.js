@@ -199,8 +199,8 @@ const warningsWorked = (common, mining) => {
   const gaps = needsCell(ctx, site({ Manned: 0, MineGaps: 1 }))
 
   check('worked: the cell of a site with unmet prerequisites is a warning without an unknown result', lacks.tone === 'warning' && lacks.result === undefined)
-  check('worked: the cell of a site with only unknown prerequisites carries the unknown result', unsure.result === unknown)
-  check('worked: unmet prerequisites beside unknown ones give both a warning tone and an unknown result', mixed.tone === 'warning' && mixed.result === unknown)
+  check('worked: the deposit of an unsurveyed site is not learnt; a missing survey status wins as unknown', unsure.result.status === 'unlearnt' && unsure.result.value === null && needsCell(ctx, site({ Surveyed: null })).result === unknown && needsCell(ctx, site({ Surveyed: 0, RadiationLevel: null })).result === unknown)
+  check('worked: a hidden deposit beside a radiation stop keeps both the warning and the hidden result', mixed.tone === 'warning' && mixed.result.status === 'unlearnt')
   check('worked: the cell for an installation that cannot be read carries the unknown result', gaps.result === unknown)
 }
 

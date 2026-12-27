@@ -2,8 +2,9 @@
 
 import { crewFraction } from './crew'
 import { forecastColony } from './industry-cycle'
+import { ROUTE_REVEAL } from './jump-graph'
 import { roundToDecimal, separatedNumber } from './math'
-import { combine, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
+import { combine, ofRule, registerRule, unavailable, unlearnt, valueOrNull } from './provenance'
 import { capacityKind } from './production-types'
 import { ZERO, add, floor, fromDouble, multiply, toNumber } from './decimal'
 
@@ -242,14 +243,16 @@ export const perMineResult = (mineProduction, deposits) => {
 }
 
 // A body's distance from the race's colonies as a result (value: { km, jumps, from } of `buildDistanceMap`). `route` is the route found or null; `origins` how many capitals and colonies the routes start from; `placed` whether the body has a position.
-export const miningDistanceResult = (route, { origins, placed }) => {
+export const miningDistanceResult = (route, { origins, placed, missing }) => {
   if (!placed) {
     return unavailable({ rule: 'minerals.distance', missing: ['the position of the body'] })
   } else if (!origins) {
     return unavailable({ rule: 'minerals.distance', missing: ['a capital or colony to route from'] })
   }
 
-  return route ? ofRule({ rule: 'minerals.distance', value: route, inputs: { present: ['explored jump routes', 'colonies to route from'] } }) : unavailable({ rule: 'minerals.distance', missing: ['an explored route from a colony'], present: ['colonies to route from'] })
+  if (missing) return unavailable({ rule: 'minerals.distance', missing: [missing] })
+
+  return route ? ofRule({ rule: 'minerals.distance', value: route, inputs: { present: ['explored jump routes', 'colonies to route from'] } }) : unlearnt({ rule: 'minerals.distance', hidden: 'a route from a colony', reveal: ROUTE_REVEAL, present: ['colonies to route from'] })
 }
 
 // Tonnes a year per mass driver.

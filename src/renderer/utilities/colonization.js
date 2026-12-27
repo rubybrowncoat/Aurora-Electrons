@@ -9,9 +9,9 @@
 
 import { bodyCapacity } from './colonies'
 import { routeFacts, stateOf } from './colonization-states'
-import { KM_PER_AU } from './jump-graph'
+import { KM_PER_AU, ROUTE_REVEAL } from './jump-graph'
 import { CMC_MINERAL_IDS, DEPOSIT_MINIMUM_AMOUNT, MINERALS, RICH_DEPOSIT_VALUE, WORTH_MINING_VALUE, depositValueResult, qualifiesForCmc, scarcityResult } from './minerals'
-import { combine, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
+import { combine, ofRule, registerRule, unavailable, unlearnt, valueOrNull } from './provenance'
 import { assessTerraforming, planYears, terraformCapacity, TIME_BASIS } from './terraforming'
 import { infrastructurePerMillion, infrastructurePerMillionResult, missingBodyInputs, missingSpeciesInputs, speciesLimits } from './habitability'
 
@@ -175,6 +175,10 @@ export const normaliseRanking = (stored) => {
 // What a body's deposits are worth to this race: each deposit by the game's own value (accessibility, raised for a big easy one, halved for a small one), times the mineral's weight and the race's scarcity of it (`outlook`, from minerals.js `mineralOutlook`). Civilian mining complex candidates per the game's deposit rule (minerals.js `qualifiesForCmc`).
 // A deposit with no recorded amount or accessibility, or of a mineral whose runway is unknown, has no value (`value` null on its line); a body with any such line has `value` null and `missing` naming what is lacking, never a sum that counts the line as 0. A mineral weighted 0 counts for nothing whatever its deposit. A line keeps the results it was worked out from (`baseResult`, `scarcityResult`) for `rowProvenance`.
 const mineralSummary = (body, ranking, outlook = NO_OUTLOOK) => {
+  if (!body.BodySurveyed) {
+    return { surveyed: false, deposits: null, lines: NOTHING, value: null, missing: NOTHING, rich: false, worthMining: false, total: null, cmc: NOTHING }
+  }
+
   const lines = body.Minerals.map((deposit) => {
     const mineral = MINERALS.find((candidate) => candidate.id === deposit.MaterialID)
     const weight = ranking.weights[mineral.id] || 0
@@ -193,13 +197,13 @@ const mineralSummary = (body, ranking, outlook = NO_OUTLOOK) => {
   const cmc = body.Minerals.filter((deposit) => CMC_MINERAL_IDS.includes(deposit.MaterialID) && qualifiesForCmc(deposit)).map((deposit) => MINERALS.find((mineral) => mineral.id === deposit.MaterialID).name)
 
   return {
-    surveyed: !!body.BodySurveyed,
+    surveyed: true,
     deposits: body.Minerals.length,
     lines,
     value,
     missing: unknown.length ? [...new Set(unknown.flatMap((line) => line.missing))] : NOTHING,
-    rich: !!body.BodySurveyed && value >= RICH_DEPOSIT_VALUE,
-    worthMining: !!body.BodySurveyed && value >= WORTH_MINING_VALUE,
+    rich: value >= RICH_DEPOSIT_VALUE,
+    worthMining: value >= WORTH_MINING_VALUE,
     total: body.Minerals.every((deposit) => isNumber(deposit.Amount)) ? body.Minerals.reduce((sum, deposit) => sum + deposit.Amount, 0) : null,
     cmc,
   }
@@ -455,6 +459,7 @@ export const rankBodies = async (assessed, { speciesId, goal, ranking, rules, te
       body,
       minerals,
       distance: distance ? { ...distance, au: distanceAU } : null,
+      distanceMissing: distance ? null : distanceOf.missing?.(body),
       capitalDistance: capital ? { ...capital, au: capital.km / KM_PER_AU } : null,
       evaluations,
       best,
@@ -517,8 +522,8 @@ export const rowProvenance = (row) => {
     infrastructure: lacking ? unavailable({ rule: 'habitability.infraPerMillion', missing: lacking }) : colonisable ? infrastructurePerMillionResult(best.assessment.cost.worst, best.species, best.assessment.cost.lowGravity, skill) : null,
     capacity: lacking ? unavailable({ rule: 'habitability.bodyCapacity', missing: lacking }) : colonisable ? ofRule({ rule: 'habitability.bodyCapacity', value: best.capacity, inputs: { present: CAPACITY_INPUTS } }) : null,
     score: row.unknown.length ? unavailable({ rule: 'habitability.score', missing: row.unknown }) : scored,
-    distance: row.distance ? ofRule({ rule: 'habitability.distance', value: row.distance, inputs: { present: ['charted jump points', 'colony places'] } }) : unavailable({ rule: 'habitability.distance', missing: [basis.origins.colonies ? 'a charted, explored route from a colony' : 'a capital or colony with people to measure from'] }),
-    minerals: row.minerals.surveyed ? mineralsResult(row.minerals, basis.outlookKnown ? [] : ['no mineral ledger in the save: every mineral counts once']) : null,
+    distance: row.distance ? ofRule({ rule: 'habitability.distance', value: row.distance, inputs: { present: ['charted jump points', 'colony places'] } }) : !basis.origins.colonies || row.distanceMissing ? unavailable({ rule: 'habitability.distance', missing: [row.distanceMissing || 'a capital or colony with people to measure from'] }) : unlearnt({ rule: 'habitability.distance', hidden: 'a route from a colony', reveal: ROUTE_REVEAL }),
+    minerals: row.minerals.surveyed ? mineralsResult(row.minerals, basis.outlookKnown ? [] : ['no mineral ledger in the save: every mineral counts once']) : unlearnt({ rule: 'habitability.mineralValue', hidden: 'the deposits of the body', reveal: 'the race completes a geological survey of the body' }),
   }
 }
 

@@ -451,6 +451,9 @@ const fixtures = (world) => {
     assert.equal(run.route.jumps, 3)
     assert.equal(plan(24, ON()).status, 'unreached', 'a destination behind an unexplored jump point has no route at all')
     assert.deepEqual(plan(24, settings).cutOff, [])
+    assert.equal(plan(24, settings).gap.status, 'unlearnt')
+    assert.equal(plan(24, ON()).gap.status, 'unlearnt')
+    assert.equal(plan(2, settings).gap.status, 'unavailable')
     assert.deepEqual(safe.cutOffOf({ jumpPoints: JUMP_POINTS, origin: ORIGIN, destination: place(24), avoid: rules(settings) }), [], 'a barred system behind an unexplored jump point is not named')
 
     for (const destination of [6, 8, 10, 12, 14, 24, 26]) {
@@ -598,6 +601,32 @@ const fixtures = (world) => {
 
     cleared.avoidDanger = false
     assert.deepEqual({ ...cleared.rows[0], provenance: null, estimate: null, handlingRows: null, limiting: null }, { ...base, provenance: null, estimate: null, handlingRows: null, limiting: null }, 'the cleared row is the baseline row')
+  })
+
+  add('figures: unexplored Transport hides the yearly throughput and fuel without masking a missing speed or counting the fleet as idle', () => {
+    const hidden = transportVm(ON(), { destination: 24 })
+    const [row] = hidden.rows
+
+    for (const field of ['trips', 'tonsYear', 'colonistsYear', 'fuel']) {
+      assert.equal(row.results[field].status, 'unlearnt', field)
+      assert.equal(row.results[field].value, null)
+    }
+    for (const tile of hidden.tiles.slice(0, 3)) {
+      assert.equal(tile.result.status, 'unlearnt')
+      assert.equal(tile.result.value, null)
+    }
+
+    const eligible = transportVm(ON()).rows[0]
+    const mixed = transportVm(ON(), { data: { rows: [eligible, row], civilianRuns: [row], CivilianShippingLinesActive: true } })
+
+    assert.equal(mixed.tiles[0].result.value, eligible.tonsYear)
+    assert.equal(mixed.tiles[0].result.inputs.hidden.length, 1)
+    assert.equal(mixed.tiles[3].result.status, 'unlearnt')
+    const missing = transportVm(ON(), { destination: 24, data: { groups: [GROUP([SHIP({ MaxSpeed: null })]), GROUP()] } })
+
+    assert.equal(missing.rows[0].provenance.status, 'unavailable')
+    assert.equal(missing.tiles[0].result.status, 'unavailable')
+    assert.equal(missing.tiles[0].result.value, null)
   })
 
   add('pending: while a setting is on and the systems it reads are not in, or the read failed, nothing is planned over a guess and the page says why; with nothing on the read is not waited for', () => {

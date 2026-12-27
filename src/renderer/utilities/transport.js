@@ -468,12 +468,8 @@ export const freightRunProblem = (ships, { origin, destination }) => {
   return problemAt(origin, false) || problemAt(destination, true)
 }
 
-// One group of ships (one class in one fleet) on a route of `km` one way: the round trip is 2 x km at top speed plus loading cargo and colonists at the origin and unloading them at the destination, each stop taking the slowest ship's time (`stopHandling`); `colonists: false` times the cargo alone. Ships are [{ ShipName, ClassName, CargoCapacity, ColonistCapacity, Size, ShuttleStrength, DesignedShuttleStrength, CurrentCrew, ClassCrew, MaxSpeed, EnginePower, FuelEfficiency, FuelCapacity }], the first one standing for the group's speed and fuel. `endpoints`: { origin, destination }, each a `colonyEndpoint` or `bareEndpoint`.
-// `timing` (`fleetTimingOf` of utilities/route-time.js with the route's `steps`): the fleet's crew, which adds the waits for the jump shock to the cycle; `jumps` is the transits one way of a class timed alone, which the result then names as left out.
-// `service` ({ origin, destination } in seconds, none by default): the time a refuelling at each end takes, which joins the stop's own handling in the cycle and in the trip's time; `serviceSeconds` and `service` are returned, and `handlingSeconds` stays the loading and unloading alone.
-// Returns `status`: 'ok', 'blocked' (a ship can't load or unload, `problems` says which ship and where), 'unknown' (a needed input is missing: `problems` says which), 'immobile' (the class has no speed), 'range' (the round trip needs more fuel than the tank holds) or 'none' (nothing to time); `problems`, each { where, status: 'blocked' | 'unsupported', code, text }; `stops`, each stop's `where`, `seconds`, `limiting` ship, its `strength` and `via` (what lets the ships load there); `limiting`, the longest stop's { where, ship, strength } (null when nothing is moved); and the times and fuel, null where they cannot be given: a trip that cannot run has no time of its own.
-export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists = true, support = null, timing = null, jumps = 0, service = NO_SERVICE, freightOrders = null } = {}) => {
-  const [shipClass] = ships
+// Loading and unloading can be decided before the flight distance is known.
+export const tripHandling = (ships, endpoints, shuttleTechnology, { colonists = true, support = null, freightOrders = null } = {}) => {
   // A single-hull manifest supplies the points each order times, with each timer truncated before the next order starts.
   const orders = freightOrders ? [...freightOrders.load.map((points) => ({ where: 'origin', order: LOAD_CARGO, points })), ...freightOrders.unload.map((points) => ({ where: 'destination', order: UNLOAD_CARGO, points }))] : STOPS.filter((stop) => colonists || !stop.colonists)
   const stops = orders.map((stop) => {
@@ -482,6 +478,13 @@ export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists =
     return { ...stop, ...result, seconds: freightOrders && result.seconds !== null ? Math.trunc(result.seconds) : result.seconds }
   })
   const problems = stops.flatMap((stop) => stop.eligibility.reasons.map((reason) => ({ where: stop.where, status: reason.status, code: reason.code, text: `${stopVerb(stop.where)}: ${reason.text}` }))).filter((problem, index, all) => all.findIndex((other) => other.text === problem.text) === index)
+  return { stops, problems }
+}
+
+// Time the round trip at the first ship's speed with the slowest handling at each end. A fleet's timing adds jump waits; a class timed alone does not count them. Service adds refuelling at each end.
+export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists = true, support = null, timing = null, jumps = 0, service = NO_SERVICE, freightOrders = null } = {}) => {
+  const [shipClass] = ships
+  const { stops, problems } = tripHandling(ships, endpoints, shuttleTechnology, { colonists, support, freightOrders })
   const blocked = problems.some((problem) => problem.status === 'blocked')
   const moves = shipClass.MaxSpeed > 0
   const handlingSeconds = problems.length ? null : stops.reduce((total, stop) => total + stop.seconds, 0)

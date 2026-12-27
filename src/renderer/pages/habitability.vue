@@ -278,9 +278,11 @@
               </help-tooltip>
               <span v-if="item.row.minerals.deposits" class="caption text--secondary d-block mineral-note">{{ item.row.minerals.total === null ? '—' : compactTons(item.row.minerals.total) }}<template v-if="scarceNames(item.row)"> · short of {{ scarceNames(item.row) }}</template></span>
             </div>
-            <help-tooltip v-else :text="groundSurveyText(item.body)" dedicated>
-              <template #activator="{ on, attrs }"><span :style="{ color: tone('unsurveyed') }" v-bind="attrs" v-on="on">Unsurveyed</span></template>
-            </help-tooltip>
+            <span v-else class="unlearnt" data-unlearnt>
+              <help-tooltip :text="groundSurveyText(item.body)" dedicated>
+                <template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">Not learnt</span></template>
+              </help-tooltip><provenance-mark :result="provenanceOf(item.row).minerals" />
+            </span>
           </template>
 
           <template #[`item.distanceValue`]="{ item }">
@@ -290,13 +292,18 @@
               </help-tooltip>
               <provenance-mark :result="provenanceOf(item.row).distance" />
             </div>
+            <span v-else-if="isUnlearnt(provenanceOf(item.row).distance)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="provenanceOf(item.row).distance" /></span>
             <template v-else>
               <span class="text--secondary">—</span><provenance-mark :result="provenanceOf(item.row).distance" />
             </template>
           </template>
 
           <template #[`item.transitValue`]="{ item }">
-            <div class="d-flex align-start">
+            <div v-if="isUnlearnt(item.transit.results.route)">
+              <span v-if="!isUnlearnt(item.transit.results.time)" class="text--secondary d-block">No speed<provenance-mark :result="item.transit.results.time" /></span>
+              <span class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.transit.results.route" /></span>
+            </div>
+            <div v-else class="d-flex align-start">
               <help-tooltip :text="transitTooltip(item.transit)" dedicated>
                 <template #activator="{ on, attrs }">
                   <span class="text-no-wrap" v-bind="attrs" v-on="on">
@@ -364,11 +371,11 @@ import { evaluationOf } from '../utilities/colony-worksheet'
 import { buildDistanceMap } from '../utilities/jump-graph'
 import { tracked } from '../utilities/load-tracking'
 import { derive } from '../utilities/query-cache'
-import { roundToDecimal, separatedNumber, thousandsSeparator } from '../utilities/math'
+import { NOT_LEARNT, roundToDecimal, separatedNumber, thousandsSeparator } from '../utilities/math'
 import { MINERALS, compact as compactTons } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { sectionById } from '../utilities/navigation'
-import { combine, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
+import { combine, isUnlearnt, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, loadTerraformSources } from '../utilities/terraform-capacity'
 import { PLAN_MODE, timeWords } from '../utilities/terraforming'
 
@@ -708,7 +715,7 @@ export default {
       return `${count(this.bodies.length, 'body', 'bodies')} in ${count(this.systemNames.length, 'system', 'systems')} · ${separatedNumber(this.filteredRows.length, this.separator)} shown`
     },
 
-    // Flat items for the table: the columns sort on plain fields. A figure that does not exist (N/A, unknown, unsurveyed, no route) is null and sorts last whichever way the column is sorted (`sortItems`), never as 0.
+    // Flat sort keys put figures before hidden values, then unknowns, in either direction.
     tableItems() {
       const { transitOf, transitSort } = this
 
@@ -727,8 +734,8 @@ export default {
           speciesName: row.best.strategy === 'none' ? null : row.best.species.SpeciesName,
           costValue: row.best.strategy === 'none' ? null : row.best.cost,
           capacityValue: row.best.strategy === 'none' ? null : row.best.capacity,
-          mineralValue: row.minerals.surveyed ? row.minerals.value : null,
-          distanceValue: row.distance ? row.distance.au : null,
+          mineralValue: row.minerals.surveyed ? row.minerals.value : NOT_LEARNT,
+          distanceValue: row.distance ? row.distance.au : row.distanceMissing || !row.basis.origins.colonies ? null : NOT_LEARNT,
           transit,
           transitValue: value,
           transitTie: tie,
@@ -785,6 +792,7 @@ export default {
     }
   },
   methods: {
+    isUnlearnt,
     // What a gravity class (LG, LGR or N) says.
     gravityText(name) {
       return GRAVITY_CLASSES[name]

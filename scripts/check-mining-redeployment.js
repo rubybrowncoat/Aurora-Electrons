@@ -462,7 +462,7 @@ const warningStatements = (m) => {
       const row = rows.find((item) => item.id === 'fleet:101')
 
       assert.equal(row.unevaluated?.status, 'unavailable')
-      assert.equal(rows.find((item) => item.id === 'colony:3').unevaluated?.status, 'unavailable')
+      assert.equal(rows.find((item) => item.id === 'colony:3').unevaluated?.status, 'unlearnt')
     }],
     ['warning: every row links the colony\'s body or the fleet and keeps the ids of the other mining warnings', async () => {
       const rows = await read()
@@ -837,7 +837,7 @@ const MUTATIONS = [
   { name: 'a colony with no mine row read as not counted', file: C, find: 'MannedMines: minesOf.has(row.PopulationID) ? minesOf.get(row.PopulationID).MannedMines : 0', replace: 'MannedMines: minesOf.has(row.PopulationID) ? 0 : 0', fails: ['warning'], real: ['real'] },
   { name: 'every queued row a warning', file: W, find: 'verdict: (item) => item.verdict,', replace: 'verdict: (item) => (item.verdict === null ? 1 : item.verdict),', fails: ['warning'] },
   { name: 'a fleet linked to the minerals', file: W, find: ': linkTo.routes({ from: place.fleet(item.id) }),\n            signature:', replace: ': linkTo.minerals({ bodies: [item.row] }),\n            signature:', fails: ['warning'] },
-  { name: 'a signature on a row with an input not stored', file: W, find: 'signature: item.unknown.stored.length ? null : signatureOf(', replace: 'signature: signatureOf(', fails: ['warning'] },
+  { name: 'a signature on a row with an input not stored', file: W, find: 'signature: hidden || item.unknown.stored.length ? null : signatureOf(', replace: 'signature: signatureOf(', fails: ['warning'] },
   { name: 'the largest mining assets listed last', file: W, find: '(size(alpha) === null) - (size(beta) === null) || size(beta) - size(alpha)', replace: '(size(alpha) === null) - (size(beta) === null) || size(alpha) - size(beta)', fails: ['warning'] },
 ]
 

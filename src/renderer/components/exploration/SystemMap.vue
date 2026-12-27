@@ -136,7 +136,7 @@ export default {
 
     routeLine() {
       const { positions } = this
-      const points = this.route.map((id) => positions[id]).filter(Boolean)
+      const points = this.route.map((id) => positions[id])
 
       return points.length > 1 ? points : null
     },
@@ -263,10 +263,11 @@ export default {
 
       if (this.routeLine) {
         context.beginPath()
-        this.routeLine.forEach((point, index) => {
+        this.routeLine.forEach((point, index, line) => {
+          if (!point) return
           const { x, y } = this.toScreen(point)
 
-          if (index) {
+          if (line[index - 1]) {
             context.lineTo(x, y)
           } else {
             context.moveTo(x, y)

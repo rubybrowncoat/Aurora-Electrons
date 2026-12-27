@@ -2,7 +2,7 @@ import { linkTo, place } from '../deep-links'
 import { isKnownNumber, roundToDecimal } from '../math'
 import { deliveryVerdict } from '../mining-sites'
 import { assessRedeployment, assetText, unknownInputs } from '../mining-redeployment'
-import { QUARTER, amount, anyOf, bandOf, bandWords, bodyText, categoriesOf, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, levelTone, needInputs, needsCell, needsSignature, needWords, readMiningSites, readRedeploymentSites, rowsOf, signatureOf, unknownCell, verdictRows } from './common'
+import { QUARTER, amount, anyOf, bandOf, bandWords, bodyText, categoriesOf, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, hiddenNeed, levelTone, needInputs, needsCell, needsSignature, needWords, readMiningSites, readRedeploymentSites, rowsOf, signatureOf, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'colonies', title: 'Colonies', summary: 'Review colonies that are inefficient, stockpiling minerals or wasting their mines and terraformers.' }
 
@@ -158,12 +158,12 @@ export const checks = checksOf([
     material: 'another prerequisite of mining being missing',
     captured: [needWords],
     title: (count) => amount(count, 'colony with wasted mining capacity', 'colonies with wasted mining capacity'),
-    rule: 'A colony has mines that can\'t work: no whole unit in any mining category, its body holds no mineral deposit, radiation stops mine output, the race has no mine production, or its manned mines have no workforce. Each missing prerequisite is named; a body the race has not surveyed is listed apart, as its deposits are not known.',
+    rule: 'A colony has mines that can\'t work: no whole unit in any mining category, its body holds no mineral deposit, radiation stops mine output, the race has no mine production, or its manned mines have no workforce. Each missing prerequisite is named. A geological survey reveals whether the body has deposits.',
     evidence: {
       verification: 'estimated',
       versions: ['3.3.x'],
       structure: ['FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue, Workers, CivilianInstallation', 'FCT_MineralDeposit.Amount', 'FCT_SystemBodySurveys', 'FCT_Population.Efficiency, Population', 'FCT_SystemBody.RadiationLevel', 'FCT_Race.MineProduction'],
-      note: 'The deposits and the survey are stored rows, so a surveyed body with no deposit left (empty or exhausted: the save does not tell them apart) is a confirmed fact, while a body the race has not surveyed is unknown, not empty. That manned mines need a workforce (the colony\'s stored efficiency above 0) and that radiation of 10000 or more stops all output are read from the game\'s rules and apply only to a save whose game rules are known, so on any other save they are unknown; a race mine production of 0 stops the mines whatever the version. A colony with an installation amount or type, a deposit amount, the efficiency, the radiation or the survey not stored is listed apart, as not evaluated; a mining total with an amount not stored shows a dash.',
+      note: 'The deposits and the survey are stored rows, so a surveyed body with no deposit left (empty or exhausted: the save does not tell them apart) is a confirmed fact, while a geological survey is needed to tell whether an unsurveyed body holds deposits. That manned mines need a workforce (the colony\'s stored efficiency above 0) and that radiation of 10000 or more stops all output are read from the game\'s rules and apply only to a save whose game rules are known, so on any other save they are unknown; a race mine production of 0 stops the mines whatever the version. A colony with an installation amount or type, a deposit amount, the efficiency, the radiation or the survey not stored is listed apart, as not evaluated; a mining total with an amount not stored shows a dash.',
       assumptions: ['A colony whose stored efficiency is 0 has no workforce for its manned mines.'],
     },
     columns: [
@@ -188,6 +188,7 @@ export const checks = checksOf([
             output: figure(ctx, site.capacity, 'the amount or the type of an installation of the colony', (known) => ctx.count(known, 1)),
           },
           link: linkTo.minerals({ bodies: [site.row] }),
+          ...(site.Verdict === null ? { unevaluated: hiddenNeed(site) } : {}),
           signature: needsSignature(site),
         }),
       })
@@ -231,20 +232,22 @@ export const checks = checksOf([
           const unstated = item.constraints.filter((need) => need.state === 'unknown')
           const current = item.current.length ? `Other current blockers, which a suitable destination cures: ${item.current.map((need) => need.text).join('; ')}` : ''
           const carried = item.carried.length ? `Also missing, which moving does not fix: ${item.carried.map((need) => need.text).join('; ')}` : ''
+          const hidden = !item.unknown.stored.length && item.undecided.find((need) => need.state === 'unlearnt')?.result
           const why = [item.reasons.map((reason) => reason.need.text).join('; '), current, carried].filter(Boolean).join('. ')
 
           return {
             id: `${item.kind}:${item.id}`,
             cells: {
               asset: item.kind === 'colony' ? colonyText(item.row) : item.row.FleetName,
-              reason: why ? { text: why, tone: 'warning', ...(item.undecided.length ? { result: ctx.unknown(item.unknown.stored) } : {}) } : unknownCell(ctx, item.unknown.stored),
+              reason: hidden ? { text: why, result: hidden } : why ? { text: why, tone: 'warning', ...(item.undecided.length ? { result: ctx.unknown(item.unknown.stored) } : {}) } : unknownCell(ctx, item.unknown.stored),
               assets: assets.lacking.length ? { text: assets.text, result: ctx.unknown(assets.lacking) } : assets.text,
               destination: { text: `Needs ${stated.map((need) => need.text).join('; ')}${unstated.length ? `. Not stated: ${unstated.map((need) => need.text).join('; ')}` : ''}`, ...(unstated.length ? { result: ctx.unknown([...new Set(unstated.flatMap((need) => need.inputs))]) } : {}) },
               unknown: { text: `Travel: ${item.unknown.travel.join('; ')}. Production: ${item.unknown.production.join('; ')}.${item.unknown.stored.length ? ` Stored: ${item.unknown.stored.join('; ')}.` : ''}`, result: ctx.unknown(unknownInputs(item)) },
             },
             ...(item.kind === 'fleet' ? { caption: bodyText(item.row) } : {}),
             link: item.kind === 'colony' ? linkTo.minerals({ bodies: [item.row] }) : linkTo.routes({ from: place.fleet(item.id) }),
-            signature: item.unknown.stored.length ? null : signatureOf(categoriesOf(item.reasons.map((reason) => `${item.kind}:${reason.need.key}`))),
+            ...(item.verdict === null && hidden ? { unevaluated: hidden } : {}),
+            signature: hidden || item.unknown.stored.length ? null : signatureOf(categoriesOf(item.reasons.map((reason) => `${item.kind}:${reason.need.key}`))),
           }
         },
       })
@@ -321,6 +324,7 @@ export const checks = checksOf([
           },
           ...(deliveryVerdict(site) === 1 ? { caption: 'The save shows no export set up here, so minerals leave only if a freighter collects them without a stored order' } : {}),
           link: linkTo.minerals({ bodies: [site.row] }),
+          ...(site.Verdict === null ? { unevaluated: hiddenNeed(site, { delivery: true }) } : {}),
           signature: needsSignature(site, { delivery: true }),
         }),
       })

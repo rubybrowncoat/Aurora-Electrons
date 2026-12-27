@@ -1,10 +1,11 @@
-// The readiness of the race's mining sites: a colony with mines (and the orbital miners assigned to it) and a fleet with orbital mining modules, each joined to its actual body, the race's own colony there and the deposits the race has surveyed. A site lists every prerequisite it lacks, separately, and the asset that owns it, so the Warnings page can link the colony or fleet to fix. A site that mines but has no export set up in the save is delivery-blocked, which is not the same as one that does not mine (a freighter can still collect minerals without a stored order). A prerequisite the save cannot decide (an unsurveyed body, an amount not stored) is unknown, never missing. Evidence: docs/plans/backlog/evidence/AE-053-01.md.
+// The readiness of the race's mining sites: a colony with mines (and the orbital miners assigned to it) and a fleet with orbital mining modules, each joined to its actual body, the race's own colony there and the deposits the race has surveyed. A site lists every prerequisite it lacks, separately, and the asset that owns it, so the Warnings page can link the colony or fleet to fix. A site that mines but has no export set up in the save is delivery-blocked, which is not the same as one that does not mine (a freighter can still collect minerals without a stored order). An unsurveyed body leaves the deposit prerequisite undecided, not unmet. Evidence: docs/plans/backlog/evidence/AE-053-01.md.
 
 import { STATED_FORMULA_VERSION } from './capabilities'
 import { TARGET_STATES, targetOf } from './cmc-policy'
 import { crewFraction } from './crew'
 import { countText } from './math'
 import { wholeCapacity, withinOrbitalReach } from './minerals'
+import { hiddenDeposits } from './deposit-survey'
 import { registerRule, ruleSupports } from './provenance'
 
 const SITE_VERSIONS = ['3.3.x']
@@ -15,7 +16,7 @@ registerRule({
   units: 'verdict',
   verification: 'confirmed',
   structure: ['FCT_SystemBodySurveys', 'FCT_MineralDeposit.Amount'],
-  note: 'A body the race has surveyed has a deposit when a stored row holds more than 0 t. A surveyed body with no row, or only rows at 0 t, has none left (never had a deposit, or exhausted: the save does not tell them apart). A body the race has not surveyed is unknown, not empty.',
+  note: 'A body the race has surveyed has a deposit when a stored row holds more than 0 t. A surveyed body with no row, or only rows at 0 t, has none left (never had a deposit, or exhausted: the save does not tell them apart). A geological survey reveals whether the body holds any deposits.',
 })
 
 registerRule({
@@ -86,7 +87,7 @@ const prerequisite = (key, owner, verdict, { missing, unknown, inputs, supported
 }
 
 const DEPOSIT_INPUT = 'the surveyed deposits of the body'
-const SURVEY_INPUT = 'the race\'s geological survey of the body'
+const undecided = (need) => need.state === 'unknown' || need.state === 'unlearnt'
 
 // The deposits of a body as the race knows them: 'present', 'exhausted' (rows at 0 t), 'empty' (no row), 'unsurveyed' or 'unknown' (the survey or its deposit counts are unavailable).
 export const depositState = (row) => {
@@ -103,12 +104,13 @@ export const depositState = (row) => {
 
 const depositNeed = (row, owner) => {
   const state = depositState(row)
+  if (state === 'unsurveyed') return { key: 'deposit', owner, state: 'unlearnt', text: null, inputs: [], result: hiddenDeposits('miningSites.deposit') }
   const verdict = state === 'present' ? 1 : state === 'empty' || state === 'exhausted' ? 0 : null
 
   return prerequisite('deposit', owner, verdict, {
     missing: state === 'exhausted' ? 'Every deposit on the body is exhausted' : 'No mineral deposit on the body',
-    unknown: state === 'unsurveyed' ? 'Body not surveyed: its deposits are not known' : 'The surveyed deposits of the body are not known',
-    inputs: [state === 'unsurveyed' ? SURVEY_INPUT : DEPOSIT_INPUT],
+    unknown: 'The surveyed deposits of the body are not known',
+    inputs: [DEPOSIT_INPUT],
   })
 }
 
@@ -227,7 +229,7 @@ const colonySites = (rows, fleets, options) => {
       orbital,
       capacity: total,
       capacityInputs: total === null ? [CAPACITY_INPUT] : [],
-      prerequisites: [...(surface ? surface.prerequisites : []), ...(output === null ? orbital.flatMap((fleet) => fleet.prerequisites.filter((need) => need.state === 'unknown')) : [])],
+      prerequisites: [...(surface ? surface.prerequisites : []), ...(output === null ? orbital.flatMap((fleet) => fleet.prerequisites.filter(undecided)) : [])],
       idle: surface ? surface.idle : 0,
       producing,
       output,
@@ -297,7 +299,7 @@ export const assessMiningSites = ({ colonies, fleets }, { RaceID, version = STAT
 // The prerequisites of a site that are lacking (`missingNeeds`) and those not known (`unknownNeeds`), with the delivery prerequisites of a colony site when `delivery` is true.
 export const missingNeeds = (site, { delivery = false } = {}) => [...site.prerequisites, ...(delivery && site.delivery ? site.delivery.prerequisites : [])].filter((need) => need.state === 'missing')
 
-export const unknownNeeds = (site, { delivery = false } = {}) => [...site.prerequisites, ...(delivery && site.delivery ? site.delivery.prerequisites : [])].filter((need) => need.state === 'unknown')
+export const unknownNeeds = (site, { delivery = false } = {}) => [...site.prerequisites, ...(delivery && site.delivery ? site.delivery.prerequisites : [])].filter(undecided)
 
 // A site's verdict for a check as the warnings read it: 1 (a warning), 0 (none) or null (not evaluated).
 export const deliveryVerdict = (site) => (site.output === 0 || !site.delivery ? 0 : all(site.output, site.delivery.state === 'blocked' ? 1 : site.delivery.state === 'unknown' ? null : 0))

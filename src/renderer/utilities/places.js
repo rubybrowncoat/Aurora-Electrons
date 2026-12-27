@@ -1,6 +1,7 @@
 // The places a route can start, stop at or end, as Route Finder and the Transport page offer them. Each option is { key, kind, group, name, subtitle, icon, SystemID, Xcor, Ycor } with the source row beside it, and `searchable` adds the lowercase words a search matches. `key` comes from utilities/deep-links.js `place` and `kind` is its prefix; `group` is the picker's heading, one of `PLACE_GROUPS`. Positions are in-system km from the star, a system's own place is its centre (0, 0). The places that need a read of their own (bodies, survey locations, waypoints, wrecks, contacts and the rest) come from utilities/place-data.js.
 
 import { place } from './deep-links'
+import { registerRule, unavailable, unlearnt } from './provenance'
 
 // The picker's headings, in the order it lists them.
 export const PLACE_GROUPS = Object.freeze([
@@ -85,17 +86,26 @@ export const jumpPointNumbers = (jumpPoints) => {
 // What the game calls a jump point by its number: JP1, JP2, …
 export const jumpPointLabel = (number) => `JP${number}`
 
-// What stands for the system beyond a jump point that is not explored.
-export const FAR_UNKNOWN_TEXT = 'Unex'
+registerRule({
+  id: 'route.farSystem',
+  versions: ['3.3.x'],
+  units: 'system',
+  verification: 'confirmed',
+  structure: ['FCT_RaceJumpPointSurvey.Explored', 'FCT_JumpPoint.WPLink'],
+  note: 'The system at the other end of a charted jump point, once the race has explored it.',
+})
 
-// The game names a jump point by the system beyond it, or "Unex" while it is unexplored. A stabilised one carries "(S)". `jumpPoints`: loadJumpPoints rows.
+export const FAR_UNKNOWN_TEXT = 'Not learnt'
+
+// Only a point explored from this end names the system beyond it. A stabilised one carries "(S)". `jumpPoints`: loadJumpPoints rows.
 export const jumpPointPlaces = (jumpPoints, systemName) => {
   const byId = Object.fromEntries(jumpPoints.map((jumpPoint) => [jumpPoint.WarpPointID, jumpPoint]))
   const numbers = jumpPointNumbers(jumpPoints)
 
   return jumpPoints.map((jumpPoint) => {
     const partner = jumpPoint.Explored ? byId[jumpPoint.WPLink] : null
-    const far = partner ? systemName(partner.SystemID) : FAR_UNKNOWN_TEXT
+    const farResult = partner ? null : jumpPoint.Explored === 0 ? unlearnt({ rule: 'route.farSystem', hidden: 'the system beyond the jump point', reveal: 'the race explores the jump point' }) : unavailable({ rule: 'route.farSystem', missing: ['a charted partner and a recorded exploration state'] })
+    const far = partner ? systemName(partner.SystemID) : jumpPoint.Explored === 0 ? FAR_UNKNOWN_TEXT : '—'
     const label = jumpPointLabel(numbers[jumpPoint.WarpPointID])
     const mark = jumpPoint.JumpGateStrength > 0 ? ' (S)' : ''
 
@@ -106,6 +116,7 @@ export const jumpPointPlaces = (jumpPoints, systemName) => {
       name: `${label}: ${far}${mark}`,
       label,
       far,
+      farResult,
       mark,
       subtitle: `Jump point in ${systemName(jumpPoint.SystemID)}${jumpPoint.JumpGateStrength > 0 ? ', stabilised' : ''}`,
       icon: GROUP_ICON.jump,

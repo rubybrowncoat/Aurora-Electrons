@@ -93,7 +93,7 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
       },
       {
         title: 'Site ranking and estimates',
-        body: 'Surveyed deposits (excluding exhausted sites and known alien colonies) rank by earliest [[ui:First delivery]], then larger yearly delivery, then larger deposit. Unranked rows either hold less than one carrier load or lack a required input.',
+        body: '[[ui:Not learnt]] counts bodies in known systems that lack a geological survey, whether or not they hold the mineral. Surveyed deposits (excluding exhausted sites and known alien colonies) rank by earliest [[ui:First delivery]], then larger yearly delivery, then larger deposit. Unranked rows either hold less than one carrier load or lack a required input.',
         detail: 'For an unworked site, the estimate includes time to build the mines at the selected colony and carry them to the site. [[ui:First load]] accounts for falling accessibility after half the deposit has been mined. The carrier starts free at the destination colony, flies out empty and returns loaded through explored jump points. If a mass driver already supplies the colony from the site, delivery is immediate. The estimate excludes loading, refuelling, acceleration and time to found a colony.',
         anchor: 'mineral-outlook.sites.table',
       },
