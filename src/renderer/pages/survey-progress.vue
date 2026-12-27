@@ -183,7 +183,10 @@
                   {{ item.stateLabel }}
                 </span>
                 <div v-if="item.workLabel" class="caption text--secondary" data-deploy-work>{{ item.workLabel }}</div>
-                <div v-for="reason in item.stateReasons" :key="reason.kind" class="caption text--secondary">{{ reason.message }}</div>
+                <div v-for="reason in item.stateReasons" :key="reason.kind" class="caption text--secondary">
+                  <span v-if="isUnlearnt(reason.result)" class="unlearnt" data-unlearnt>Ruin survey: Not learnt<provenance-mark :result="reason.result" /></span>
+                  <template v-else>{{ reason.message }}</template>
+                </div>
               </div>
             </template>
             <template #[`item.systemName`]="{ item }">
@@ -208,7 +211,8 @@
                     <span class="font-weight-medium">{{ candidate.target.name }}</span>
                     · {{ candidate.target.role === 'geo' ? 'Ground survey' : 'Ruins' }}
                     · {{ colonyText(candidate.target.colony) }}
-                    · {{ leftText({ role: candidate.target.role, left: candidate.target.left }) }}
+                    · <span v-if="isUnlearnt(candidate.target.left)" class="unlearnt" data-unlearnt>Installations not learnt<provenance-mark :result="candidate.target.left" /></span>
+                    <template v-else>{{ count(candidate.target.left) }} points</template>
                     <span v-if="candidate.sameSystem"> · In its system</span>
                     <span v-if="candidate.staffed"> · {{ count(candidate.staffed) }} {{ candidate.staffed === 1 ? 'formation works' : 'formations work' }} there</span>
                   </div>
@@ -229,13 +233,16 @@
             </span>
           </div>
           <section-guide topic="survey-progress.targets" />
-          <v-data-table v-guide-anchor="'survey-progress.targets.table'" :headers="targetHeaders" :items="targetList" item-key="key" :sort-by.sync="targetsTable.sortBy" :sort-desc.sync="targetsTable.sortDesc" :items-per-page.sync="targetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No known target matches the roles and the scope chosen">
+          <v-data-table v-guide-anchor="'survey-progress.targets.table'" :headers="targetHeaders" :items="targetList" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="targetsTable.sortBy" :sort-desc.sync="targetsTable.sortDesc" :items-per-page.sync="targetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No known target matches the roles and the scope chosen">
             <template #[`item.name`]="{ item }">
               <span class="font-weight-medium" :data-target-key="item.key">{{ item.name }}</span>
               <page-link v-if="item.systemId" class="ml-1" :to="linkTo.map(item.systemId)" :name="item.systemName || item.name" />
             </template>
             <template #[`item.colonyName`]="{ item }"><span :class="{ 'text--secondary': !item.colony }">{{ colonyText(item.colony) }}</span></template>
-            <template #[`item.left`]="{ item }">{{ leftText(item) }}</template>
+            <template #[`item.left`]="{ item }">
+              <span v-if="isUnlearnt(item.installations)" class="unlearnt" data-unlearnt>Installations not learnt<provenance-mark :result="item.installations" /></span>
+              <template v-else>{{ count(item.left) }} points</template>
+            </template>
             <template #[`item.status`]="{ item }"><span :class="{ 'text--secondary': item.status !== 'unstaffed' }">{{ targetStatus(item.status) }}</span></template>
           </v-data-table>
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>{{ ruinSummary }}</div>
@@ -247,7 +254,16 @@
             <v-chip small>{{ count(forecast.length) }} {{ forecast.length === 1 ? 'site' : 'sites' }}</v-chip>
           </div>
           <section-guide topic="survey-progress.forecast" />
-          <v-data-table v-guide-anchor="'survey-progress.forecast.table'" :headers="forecastHeaders" :items="forecast" item-key="key" :sort-by.sync="forecastTable.sortBy" :sort-desc.sync="forecastTable.sortDesc" :items-per-page.sync="forecastTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No known ruin, and no ancient construct on a colony body">
+          <div v-if="ruinTotal" class="px-4 pt-2 caption" data-ruin-total>
+            Installations left:
+            <span v-if="isUnlearnt(ruinTotal.result)" class="unlearnt" data-unlearnt>Not learnt for {{ count(ruinTotal.hidden) }} of {{ count(ruinTotal.sites) }} {{ ruinTotal.sites === 1 ? 'ruin' : 'ruins' }}</span>
+            <template v-else-if="isAvailable(ruinTotal.result)">
+              <template v-if="ruinTotal.hidden">At least </template><span data-figure="ruin-total">{{ count(ruinTotal.result.value) }}</span><template v-if="ruinTotal.hidden">; not learnt for {{ count(ruinTotal.hidden) }} of {{ count(ruinTotal.sites) }} ruins</template>
+            </template>
+            <template v-else>Unknown</template>
+            <provenance-mark :result="ruinTotal.result" />
+          </div>
+          <v-data-table v-guide-anchor="'survey-progress.forecast.table'" :headers="forecastHeaders" :items="forecast" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="forecastTable.sortBy" :sort-desc.sync="forecastTable.sortDesc" :items-per-page.sync="forecastTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No known ruin, and no ancient construct on a colony body">
             <template #[`item.name`]="{ item }">
               <div class="py-2" :data-forecast-site="item.key">
                 <span class="font-weight-medium">{{ item.name }}</span>
@@ -255,7 +271,13 @@
                 <div class="caption text--secondary">{{ siteText(item) }}</div>
               </div>
             </template>
-            <template #[`item.stateOrder`]="{ item }"><span :data-forecast-state="item.state">{{ forecastState(item) }}</span></template>
+            <template #[`item.stateOrder`]="{ item }">
+              <span :data-forecast-state="item.state">{{ forecastState(item) }}</span>
+              <div v-if="item.dig" class="caption text--secondary">
+                <span v-if="isUnlearnt(item.dig.left)" class="unlearnt" data-unlearnt>Installations not learnt<provenance-mark :result="item.dig.left" /></span>
+                <span v-else><span data-figure="ruin-left">{{ isAvailable(item.dig.left) ? count(item.dig.left.value) : 'Unknown' }}</span> installations left<provenance-mark :result="item.dig.left" /></span>
+              </div>
+            </template>
             <template #[`item.colonyCount`]="{ item }">
               <div class="py-2">
                 <div v-for="colony in item.colonies" :key="colony.id" class="caption text-no-wrap" :data-forecast-colony="colony.id">{{ forecastColony(item, colony) }}</div>
@@ -264,8 +286,12 @@
             </template>
             <template v-for="part in forecastParts" #[`item.${part}Sort`]="{ item }">
               <div :key="part" class="py-2">
-                <span :class="{ 'text--secondary': !item.cells[part].result }" :data-figure="`forecast-${part}`" :data-value="item.cells[part].value">{{ item.cells[part].text }}</span><provenance-mark v-if="item.cells[part].result" :result="item.cells[part].result" />
+                <span v-if="item.cells[part].text" :class="{ 'text--secondary': !item.cells[part].result }" :data-figure="`forecast-${part}`" :data-value="item.cells[part].value">{{ item.cells[part].text }}</span><provenance-mark v-if="item.cells[part].result" :result="item.cells[part].result" />
                 <div v-if="item.cells[part].note" class="caption text--secondary">{{ item.cells[part].note }}</div>
+                <div v-if="part === 'wait' && item.identify" class="caption">
+                  <span v-if="isUnlearnt(item.dig.time)" class="unlearnt" data-unlearnt>Dig: Not learnt<provenance-mark :result="item.dig.time" /></span>
+                  <span v-else>Dig: Unknown<provenance-mark :result="item.dig.time" /></span>
+                </div>
               </div>
             </template>
           </v-data-table>
@@ -451,10 +477,11 @@ import { cleanQuery, linkTo, place, queryId } from '../utilities/deep-links'
 import { SURVEY_PROGRESS_TOPICS } from '../utilities/guide/survey-progress'
 import { loadJumpLinks } from '../utilities/jump-graph'
 import { tracked } from '../utilities/load-tracking'
-import { roundToDecimal } from '../utilities/math'
+import { NOT_LEARNT, roundToDecimal } from '../utilities/math'
 import { navalAdminChain } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
-import { failureWords, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { sortNullLast } from '../utilities/production'
+import { failureWords, isAvailable, isUnlearnt, sumLearnt, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 import { bodyPointsSql, fleetSurveyRate, groundCommandMultipliers, groundSurveyRate, loadGroundCommand, loadSurveyShips, surveyShipSql } from '../utilities/survey'
 import { surveyDays } from '../utilities/survey-eta'
 import { decodeOrderPolicy, loadOrderPolicy } from '../utilities/order-explainer'
@@ -503,7 +530,7 @@ const TARGET_STATUS = { worked: 'A formation is working here', unstaffed: 'No fo
 // The construct column sorts active first, then inactive, then no construct.
 const CONSTRUCT_ORDER = { active: 0, inactive: 1 }
 // The order the forecast's state column sorts by, and the words of each state.
-const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['Identified', 1], used: ['No installations left', 2], inactive: ['Not active', 3], active: ['Active', 4], unknown: ['Not stored', 5] }
+const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['Identified', 1], used: ['Exhausted', 2], inactive: ['Not active', 3], active: ['Active', 4], unknown: ['Not stored', 5] }
 
 export default {
   name: 'SurveyProgressPage',
@@ -723,9 +750,20 @@ export default {
 
       return rows.map((row) => {
         const cells = this.forecastCells(row)
+        const waitSort = row.identify?.wait === null && isUnlearnt(row.dig.time) ? NOT_LEARNT : cells.wait.value < 0 ? null : cells.wait.value
 
-        return { ...row, cells, stateOrder: FORECAST_STATES[row.state][1], colonyCount: row.colonies.length, cycleSort: cells.cycle.value, yearSort: cells.year.value, waitSort: cells.wait.value }
+        return { ...row, cells, stateOrder: FORECAST_STATES[row.state][1], colonyCount: row.colonies.length, cycleSort: cells.cycle.value, yearSort: cells.year.value, waitSort }
       })
+    },
+
+    ruinTotal() {
+      if (!this.ruinSites) return null
+
+      const results = this.forecast.filter((site) => site.dig).map((site) => site.dig.left)
+
+      if (!results.length) return null
+
+      return { result: sumLearnt({ rule: 'map.ruinInstallations', results }), hidden: results.filter(isUnlearnt).length, sites: results.length }
     },
 
     forecastHeaders() {
@@ -777,7 +815,7 @@ export default {
       })
     },
 
-    // The specialist formations against the known targets (`specialistRows`): the geological targets are the ground survey rows above, the xenoarchaeology ones the known ruins whose builders are not identified. The ruins the race has not surveyed but a colony stands on are carried as the places the game may work (`unseen`), and a ruin read that failed leaves every place open (null).
+    // Only surveyed ruins are targets. An unsurveyed colony may have work (`unseen`); an unread list leaves every colony in doubt.
     deployment() {
       if (!this.formations) {
         return null
@@ -1177,14 +1215,9 @@ export default {
       return colony ? `${colony.name || `Colony ${colony.id}`}${colony.population === 0 ? ' (no residents)' : ''}` : 'No colony'
     },
 
-    // The work left at a target: the survey points left, or for a ruin whose builders are not yet identified, a count the game does not show until then.
-    leftText(target) {
-      if (target.role === 'geo') {
-        return `${this.count(target.left)} points`
-      }
-
-      return target.left === null ? 'Installations unknown until identified' : `${this.count(target.left)} installations`
-    },
+    isAvailable,
+    isUnlearnt,
+    sortNullLast,
 
     liftLabel(lift) {
       return liftText(lift, this.count)
@@ -1250,29 +1283,27 @@ export default {
     // The three figures of a forecast row as the table draws them: { text, value (the sort key, -1 for no figure), result (the provenance result, null for no figure), note }.
     forecastCells(row) {
       const none = (text, note = '') => ({ text, value: -1, result: null, note })
-      const known = (result) => result.status !== 'unavailable'
+      const known = isAvailable
       const percent = (result) => ({ text: known(result) ? `${this.count(result.value * 100, 2)}%` : 'Unknown', value: known(result) ? result.value : -1, result, note: '' })
       const wait = (result, note = '') => (result === null ? none('No success at this rating', note) : { text: known(result) ? this.duration(result.value * 365) : 'Unknown', value: known(result) ? result.value : -1, result, note })
       const installations = (result, decimals) => ({ text: known(result) ? `${this.count(result.value, decimals)} installations` : 'Unknown', value: known(result) ? result.value : -1, result, note: '' })
-      const odds = (found, note) => (found.none ? { cycle: none('No xenoarchaeology formation here'), year: none('—'), wait: none('—', note) } : { cycle: percent(found.cycle), year: percent(found.year), wait: wait(found.wait, note) })
+      const odds = (found, note) => (found.none ? { cycle: none('No xenoarchaeology formation here'), year: none('—'), wait: none(row.identify ? '' : '—', note) } : { cycle: percent(found.cycle), year: percent(found.year), wait: wait(found.wait, note) })
       const blank = (text) => ({ cycle: none(text), year: none('—'), wait: none('—') })
 
       if (row.kind === 'ruin') {
         if (row.state === 'found') {
-          return odds(row.identify, 'Recovery waits for identification')
+          return odds(row.identify, '')
         } else if (row.state === 'used') {
           return blank('Nothing left')
         } else if (row.state === 'unknown') {
           return blank('Installations left not stored')
         }
 
-        const left = `${this.count(row.dig.left)} installations left`
-
         if (row.dig.elements === 0 && known(row.dig.perCycle)) {
-          return { cycle: none('No construction formation counts'), year: none('—'), wait: none('—', left) }
+          return blank('No construction formation counts')
         }
 
-        return { cycle: installations(row.dig.perCycle, 2), year: installations(row.dig.perYear, 1), wait: row.dig.time === null ? none('Never at this rate', left) : wait(row.dig.time, left) }
+        return { cycle: installations(row.dig.perCycle, 2), year: installations(row.dig.perYear, 1), wait: row.dig.time === null ? none('Never at this rate') : wait(row.dig.time) }
       }
 
       if (row.state === 'inactive') {

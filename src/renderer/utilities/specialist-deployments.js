@@ -4,15 +4,16 @@
 // - `embarked`: aboard a ship, which holds no colony, so no survey or recovery work reaches it.
 // - `unresolved`: its place is not settled (no location stored, a ship, fleet or colony the save lacks, no system, or no body for the colony), so nothing is said of its work.
 // - `busy`: stationed at a colony on a body that has work for one of its roles: ground survey potential left for a geological formation, a ruin not yet identified or an ancient construct that is not active for a xenoarchaeology one (the game works a construct with no ruin, and a construct is no listed target). The game takes such a formation into the work by itself, with no order: the save stores no task for a formation, so busy is derived from its location.
-// - `unknown`: at a colony on a body with no known work for its roles, where the game may still put it to work. The game works a ruin without asking whether the race has surveyed the body, so a xenoarchaeology formation at a colony on a ruin outside the known targets (an unsurveyed body, a system the race does not know, no installations count stored, or ruins that could not be read) may be at work, and so may one at a colony whose ancient construct has no stored state or whose constructs could not be read; a rating the save leaves unknown may be doing work too. A geological formation is different: the game requires the body to be surveyed by the race, so an unsurveyed body is no work for it.
+// - `unknown`: no known work, but a missing rating, an unread site or a construct with no stored state leaves activity undecided. Xenoarchaeology can also work without a survey: treat all unsurveyed colonies alike so that the idle list cannot disclose a ruin. Geological work requires the survey.
 // - `idle`: at a colony on a body with no work for its roles, which nothing leaves in doubt.
 // A colony needs no minimum population for this: an outpost with no residents is a colony, and a formation there works. The population of a candidate colony is shown and never tested.
 
 import { systemBodyName } from './aurora'
 import { formationPlace, formationRoles } from './ground-formations'
-import { ruinState } from './map-features'
+import { ruinInstallations, ruinState } from './map-features'
+import { NOT_LEARNT } from './math'
 import { carryFormations } from './mine-bootstrap'
-import { valueOrNull } from './provenance'
+import { isUnlearnt, unlearnt, valueOrNull } from './provenance'
 import { formationRows } from './remote-formations'
 
 export const SPECIALIST_ROLES = Object.freeze(['geo', 'xeno'])
@@ -54,10 +55,10 @@ export const geoTargets = (rows) => rows.map((row) => {
   return { key: `geo:${row.SystemBodyID}:${isId(row.PopulationID) ? row.PopulationID : 0}`, role: 'geo', bodyId: row.SystemBodyID, systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, name: row.name, colony: colonyOf(row), potential: row.Potential, required: row.PointsRequired, done, left: Math.max(0, row.PointsRequired - done) }
 })
 
-// The ruin states of the ruins on bodies the race has surveyed in systems it knows (`loadRuinSites` rows), counted: `found` (builders not identified, whatever the hidden count of installations), `identified`, `used` (identified, no installations left) and `unknown` (identified, the save does not give the installations left).
+// Only surveyed ruins have a state. Identification, not the hidden count, decides whether the ruin is a target.
 const stateOfRuin = (row) => valueOrNull(ruinState({ factories: row.AbandonedFactories, known: Boolean(row.Known) }))
 
-// The xenoarchaeology targets and the ruin counts from the ruin rows: `targets` is one per known ruin whose builders are not identified (and per colony of the race on it), { key, role: 'xeno', bodyId, systemId, systemName, name, colony, ruin, race: null, left: null (the game shows no count of installations before the builders are identified) }; `states` counts the known ruins by state, the colonies of one ruin counted once. A row is known when the race has surveyed its body in a system it knows (`Surveyed` and `SystemKnown`); the read also holds the ruins on colony bodies that are not, which are never a target or counted. `unseen` is the set of bodies the game may work with no known target: a colony body with a ruin the race has not surveyed (or in a system it does not know) and whose builders are not identified or whose installations left are not stored, and a known identified ruin whose installations left are not stored.
+// One target per colony (one for a body without a colony), one state per surveyed ruin. Unseen bodies contribute neither.
 export const ruinTargets = (rows) => {
   const states = { found: 0, identified: 0, used: 0 }
   const counted = new Set()
@@ -65,16 +66,17 @@ export const ruinTargets = (rows) => {
   const targets = []
 
   rows.forEach((row) => {
-    const state = stateOfRuin(row)
     const known = Boolean(row.Surveyed) && Boolean(row.SystemKnown)
 
     if (!known) {
-      if (isId(row.PopulationID) && state === 'found') {
+      if (isId(row.PopulationID)) {
         unseen.add(row.SystemBodyID)
       }
 
       return
     }
+
+    const state = stateOfRuin(row)
 
     if (!counted.has(row.SystemBodyID)) {
       counted.add(row.SystemBodyID)
@@ -82,16 +84,28 @@ export const ruinTargets = (rows) => {
     }
 
     if (state === 'found') {
-      targets.push({ key: `xeno:${row.SystemBodyID}:${isId(row.PopulationID) ? row.PopulationID : 0}`, role: 'xeno', bodyId: row.SystemBodyID, systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, name: systemBodyName(row, { Name: row.SystemName }), colony: colonyOf(row), ruin: row.Ruin || 'Ruins', left: null })
+      targets.push({ key: `xeno:${row.SystemBodyID}:${isId(row.PopulationID) ? row.PopulationID : 0}`, role: 'xeno', bodyId: row.SystemBodyID, systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, name: systemBodyName(row, { Name: row.SystemName }), colony: colonyOf(row), ruin: row.Ruin || 'Ruins', left: ruinInstallations({ known: false }) })
     }
   })
 
   return { targets, states, unseen }
 }
 
-// The ruins on the bodies the race has surveyed in the systems it knows, and those on a colony body of the race whether or not it has surveyed them, one row per ruin and per colony of the race on its body, from the same join as the map's ruins (utilities/map-features.js) with the body and the colony added. `Surveyed` and `SystemKnown` say whether the race has surveyed the body and knows its system; a row with either missing is read only for its colony, since the game works a ruin at a colony without asking for the survey. `Known` is whether the race has identified the ruin's builders.
+// A surveyed ruin or an unsurveyed colony body. Suppress both the presence of ruins outside the survey and the names and counts of unidentified builders.
 export const loadRuinSites = async (database, { GameID, RaceID }) => {
-  const [rows] = await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, DIM_Ruin.Description as Ruin, FCT_SystemBody.AbandonedFactories, FCT_RuinRace.Name as RuinRaceName, FCT_KnownRuinRace.RuinRaceID is not null as Known, FCT_SystemBodySurveys.SystemBodyID is not null as Surveyed, FCT_RaceSysSurvey.SystemID is not null as SystemKnown, FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population as ColonyPopulation from FCT_SystemBody left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID} left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.GameID = ${GameID} and FCT_SystemBodySurveys.RaceID = ${RaceID} inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join DIM_Ruin on DIM_Ruin.RuinID = FCT_SystemBody.RuinID left join FCT_RuinRace on FCT_RuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_RuinRace.GameID = FCT_SystemBody.GameID left join FCT_KnownRuinRace on FCT_KnownRuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_KnownRuinRace.GameID = FCT_SystemBody.GameID and FCT_KnownRuinRace.RaceID = ${RaceID} left join FCT_Population on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} where FCT_SystemBody.GameID = ${GameID} and FCT_SystemBody.RuinID > 0 and ((FCT_SystemBodySurveys.SystemBodyID is not null and FCT_RaceSysSurvey.SystemID is not null) or FCT_Population.PopulationID is not null) order by FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_Population.PopulationID`)
+  const surveyed = 'FCT_SystemBodySurveys.SystemBodyID is not null and FCT_RaceSysSurvey.SystemID is not null'
+  const [rows] = await database.query(`select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_RaceSysSurvey.Name as SystemName, DIM_Ruin.Description as Ruin, case when FCT_KnownRuinRace.RuinRaceID is not null then FCT_SystemBody.AbandonedFactories end as AbandonedFactories, FCT_RuinRace.Name as RuinRaceName, FCT_KnownRuinRace.RuinRaceID is not null as Known, FCT_SystemBodySurveys.SystemBodyID is not null as Surveyed, FCT_RaceSysSurvey.SystemID is not null as SystemKnown, FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population as ColonyPopulation
+from FCT_SystemBody
+left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}
+left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.GameID = ${GameID} and FCT_SystemBodySurveys.RaceID = ${RaceID}
+inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID
+left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}
+left join DIM_Ruin on DIM_Ruin.RuinID = FCT_SystemBody.RuinID and ${surveyed}
+left join FCT_KnownRuinRace on FCT_KnownRuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_KnownRuinRace.GameID = ${GameID} and FCT_KnownRuinRace.RaceID = ${RaceID} and ${surveyed}
+left join FCT_RuinRace on FCT_RuinRace.RuinRaceID = FCT_KnownRuinRace.RuinRaceID and FCT_RuinRace.GameID = FCT_SystemBody.GameID
+left join FCT_Population on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}
+where FCT_SystemBody.GameID = ${GameID} and ((${surveyed} and FCT_SystemBody.RuinID > 0) or (not (${surveyed}) and FCT_Population.PopulationID is not null))
+order by FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_Population.PopulationID`)
 
   return rows
 }
@@ -188,14 +202,20 @@ export const deploymentState = (node, place, index) => {
   if (roles.xeno !== false) {
     if (index.unseen === null) {
       reasons.push({ kind: 'ruins-unread', message: 'The ruins could not be read from this save, so whether it works a ruin here is not known' })
-    } else if (index.unseen.has(bodyId)) {
-      reasons.push({ kind: 'ruin-unseen', message: 'A ruin here is not known to the race in full, and the game works a ruin whether or not the race has surveyed its body, so whether it works here is not known' })
     }
 
     if (index.constructs === null) {
       reasons.push({ kind: 'constructs-unread', message: 'The ancient constructs could not be read from this save, so whether it works a construct here is not known' })
     } else if (index.constructs.unknown.has(bodyId)) {
       reasons.push({ kind: 'construct-unknown', message: 'An ancient construct here has no stored state, so whether it works here is not known' })
+    }
+  }
+
+  if (!reasons.length && roles.xeno !== false && index.unseen && index.unseen.has(bodyId)) {
+    if (roles.xeno === null) {
+      reasons.push({ kind: 'rating-unknown', message: 'The xenoarchaeology rating is not stored' })
+    } else {
+      reasons.push({ kind: 'ruin-unseen', result: unlearnt({ rule: 'map.ruinState', hidden: 'whether there are ruins here', reveal: 'the race surveys this body in a known system' }) })
     }
   }
 
@@ -318,6 +338,9 @@ export const specialistRows = (model, targets, troops) => {
   return { rows, others, lifts: planned.lifts, index }
 }
 
+// Remaining survey points are nonnegative. Hidden installations tie below even a completed points balance.
+const workRank = (target) => isUnlearnt(target.left) ? -1 : target.left
+
 // The targets a formation could serve, nearest first: those of its roles other than the work it is at, each { target, sameSystem, staffed } with `staffed` the busy formations at the body. Colonies of the race come before bodies with none, those in the formation's own system first, the unstaffed before the staffed, the most work left first. `row` is a row of `specialistRows`, `rows` all of them.
 export const candidatesOf = (row, index, rows) => {
   const mine = new Set(row.work.map((item) => item.bodyId))
@@ -327,7 +350,7 @@ export const candidatesOf = (row, index, rows) => {
     other.work.forEach((item) => staffed.set(`${item.role}:${item.bodyId}`, (staffed.get(`${item.role}:${item.bodyId}`) || 0) + 1))
   })
 
-  return row.roleKeys.flatMap((role) => index.byRole[role]).filter((target) => !mine.has(target.bodyId)).map((target) => ({ target, sameSystem: row.systemId !== null && target.systemId === row.systemId, staffed: staffed.get(`${target.role}:${target.bodyId}`) || 0 })).sort((a, b) => Number(Boolean(b.target.colony)) - Number(Boolean(a.target.colony)) || Number(b.sameSystem) - Number(a.sameSystem) || a.staffed - b.staffed || b.target.left - a.target.left || a.target.name.localeCompare(b.target.name))
+  return row.roleKeys.flatMap((role) => index.byRole[role]).filter((target) => !mine.has(target.bodyId)).map((target) => ({ target, sameSystem: row.systemId !== null && target.systemId === row.systemId, staffed: staffed.get(`${target.role}:${target.bodyId}`) || 0 })).sort((a, b) => Number(Boolean(b.target.colony)) - Number(Boolean(a.target.colony)) || Number(b.sameSystem) - Number(a.sameSystem) || a.staffed - b.staffed || workRank(b.target) - workRank(a.target) || a.target.name.localeCompare(b.target.name))
 }
 
 const plural = (count, one, many) => (count === 1 ? one : many)
@@ -382,7 +405,7 @@ export const targetRows = (index, rows) => {
   return SPECIALIST_ROLES.flatMap((role) => index.byRole[role].map((target) => {
     const here = busy.get(`${role}:${target.bodyId}`) || 0
 
-    return { key: target.key, role, roleLabel: ROLE_CHOICES.find((choice) => choice.value === role).text, name: target.name, systemId: target.systemId, systemName: target.systemName, colony: target.colony, colonyName: target.colony ? target.colony.name || `Colony ${target.colony.id}` : 'No colony', left: target.left, busy: here, idle: idle[role], status: target.colony ? (here ? 'worked' : 'unstaffed') : 'no-colony' }
+    return { key: target.key, role, roleLabel: ROLE_CHOICES.find((choice) => choice.value === role).text, name: target.name, systemId: target.systemId, systemName: target.systemName, colony: target.colony, colonyName: target.colony ? target.colony.name || `Colony ${target.colony.id}` : 'No colony', left: isUnlearnt(target.left) ? NOT_LEARNT : target.left, installations: role === 'xeno' ? target.left : null, busy: here, idle: idle[role], status: target.colony ? (here ? 'worked' : 'unstaffed') : 'no-colony' }
   }))
 }
 

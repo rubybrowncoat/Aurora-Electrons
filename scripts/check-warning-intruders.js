@@ -260,6 +260,8 @@ const insert = (table, record) => `insert into ${table} (${Object.keys(record).j
 
 const fixtureSql = () => [
   'create table FCT_Game (GameID integer, GameTime real);',
+  'create table FCT_Race (GameID integer, RaceID integer);',
+  'insert into FCT_Race values (1,2),(1,3),(1,5),(1,6),(2,8),(3,2),(3,9),(4,10);',
   'create table FCT_RaceSysSurvey (GameID integer, SystemID integer, RaceID integer, Name text);',
   'create table FCT_AlienRace (GameID integer, AlienRaceID integer, ViewRaceID integer, AlienRaceName text, ContactStatus integer);',
   'create table FCT_Contacts (UniqueID integer primary key, GameID integer, SystemID integer, DetectRaceID integer, ContactRaceID integer, ContactType integer, ContactID integer, ContactMethod integer, LastUpdate real);',
@@ -275,6 +277,10 @@ const fixtureSql = () => [
   'insert into FCT_Population (SystemID, PopulationID, RaceID, Population, Duranium) values (10,10,1,0,0),(11,11,1,0,null),(12,12,1,0,null),(13,13,1,null,1),(999,999,1,1,1);',
   'insert into FCT_GroundUnitFormation values (12);',
   insert('FCT_Game', { GameID: 1, GameTime: NOW }),
+  insert('FCT_Game', { GameID: 3, GameTime: NOW }),
+  'insert into FCT_RaceSysSurvey values (3,40,1,\'Unidentified\'),(3,41,1,\'Mixed\'),(3,42,1,\'Dangling\'),(4,43,1,\'Another game\');',
+  'insert into FCT_AlienRace values (3,2,1,\'Khanate\',0),(3,9,2,\'League\',2);',
+  ...[[40, 9, 401, 1], [40, 9, 401, 2], [41, 9, 411, 1], [41, 2, 412, 1], [42, 10, 421, 1], [43, 2, 431, 1]].map(([SystemID, ContactRaceID, ContactID, ContactMethod]) => insert('FCT_Contacts', { GameID: 3, SystemID, DetectRaceID: 1, ContactRaceID, ContactType: 1, ContactID, ContactMethod, LastUpdate: NOW })),
   ...ALIENS.map(([AlienRaceID, AlienRaceName, ContactStatus]) => insert('FCT_AlienRace', { GameID: 1, AlienRaceID, ViewRaceID: 1, AlienRaceName, ContactStatus })),
   ...SYSTEMS.map(([SystemID, Name]) => insert('FCT_RaceSysSurvey', { GameID: 1, SystemID, RaceID: 1, Name })),
   ...TRACKS.map(([SystemID, ContactRaceID, ContactType, ContactID, ContactMethod, LastUpdate]) => insert('FCT_Contacts', { GameID: 1, SystemID, DetectRaceID: 1, ContactRaceID, ContactType, ContactID, ContactMethod, LastUpdate })),
@@ -320,7 +326,7 @@ const openSave = (file) => new Promise((resolve, reject) => {
 
 // What the warning must list on a save, in SQL written here from the game's rules (the evidence of FU-40 cites them): one contact for each subject of a type in a system (ContactType 1 a ship, 3 a salvo, 4 a colony, 12 and 14 the ground units of a colony, 16 a shipyard), held when one of its tracks carries the game time, lost when every track carries an earlier one, and not known when the clock row is missing; empires stored as friendly (2) or allied (3) are left out. A system with a held contact of an empire of known standing is a warning; one with only contacts that are not known is not evaluated; one with only lost contacts is not listed. Each system names every empire with a contact there that is not lost, by its id: its stored name, its contacts by type and whether it is stored as hostile (0). Also the systems the warning listed before it read the time at all.
 const oracleOf = async (database, GameID, RaceID) => {
-  const rows = (await database.query(`select c.SystemID as systemId, s.Name as name, a.ContactStatus as status, c.ContactRaceID as raceId, a.AlienRaceName as raceName, case c.ContactType when 1 then 'Ship' when 3 then 'Salvo' when 4 then 'Population' when 12 then 'GroundUnit' when 14 then 'GroundUnit' when 16 then 'Shipyard' end as type, c.ContactID as contactId, max(c.LastUpdate = g.GameTime) as current, coalesce(sum(c.LastUpdate = g.GameTime), 0) as currentTracks, max(g.GameTime is null) as clockless, count(*) as tracks from FCT_Contacts c inner join FCT_RaceSysSurvey s on s.SystemID = c.SystemID and s.RaceID = ${RaceID} inner join FCT_AlienRace a on a.AlienRaceID = c.ContactRaceID and a.ViewRaceID = ${RaceID} left join FCT_Game g on g.GameID = c.GameID where c.GameID = ${GameID} and c.DetectRaceID = ${RaceID} and c.ContactRaceID != ${RaceID} and c.ContactType in (1, 3, 4, 12, 14, 16) and a.ContactStatus not in (2, 3) group by c.SystemID, type, c.ContactID`))[0]
+  const rows = (await database.query(`select c.SystemID as systemId, s.Name as name, a.ContactStatus as status, c.ContactRaceID as raceId, a.AlienRaceName as raceName, case c.ContactType when 1 then 'Ship' when 3 then 'Salvo' when 4 then 'Population' when 12 then 'GroundUnit' when 14 then 'GroundUnit' when 16 then 'Shipyard' end as type, c.ContactID as contactId, max(c.LastUpdate = g.GameTime) as current, coalesce(sum(c.LastUpdate = g.GameTime), 0) as currentTracks, max(g.GameTime is null) as clockless, count(*) as tracks from FCT_Contacts c inner join FCT_RaceSysSurvey s on s.SystemID = c.SystemID and s.GameID = c.GameID and s.RaceID = ${RaceID} left join FCT_AlienRace a on a.GameID = c.GameID and a.AlienRaceID = c.ContactRaceID and a.ViewRaceID = ${RaceID} left join FCT_Game g on g.GameID = c.GameID where c.GameID = ${GameID} and c.DetectRaceID = ${RaceID} and c.ContactRaceID != ${RaceID} and c.ContactType in (1, 3, 4, 12, 14, 16) and (a.ContactStatus not in (2, 3) or (a.AlienRaceID is null and (c.ContactRaceID = 0 or c.ContactRaceID in (select RaceID from FCT_Race where GameID = ${GameID})))) group by c.SystemID, type, c.ContactID`))[0]
   const systems = {}
   const before = new Set()
   let tracks = 0
@@ -342,14 +348,15 @@ const oracleOf = async (database, GameID, RaceID) => {
 
     const id = `system:${row.systemId}`
     const missing = state === 'held' ? [] : ['clock']
-    const kind = missing.length ? missing[0] : `${row.status === 0 ? 'hostile' : 'neutral'} ${row.type}`
+    const kind = missing.length ? missing[0] : row.status === null ? 'unidentified' : `${row.status === 0 ? 'hostile' : 'neutral'} ${row.type}`
     const system = systems[id] = systems[id] || { name: row.name, counts: {}, missing: new Set(), known: false, races: {} }
-    const race = system.races[row.raceId] = system.races[row.raceId] || { name: row.raceName, counts: {}, hostile: row.status === 0 }
-
-    race.counts[row.type] = (race.counts[row.type] || 0) + 1
 
     system.counts[kind] = (system.counts[kind] || 0) + 1
     missing.forEach((name) => system.missing.add(name))
+    if (row.status === null) return
+    const race = system.races[row.raceId] = system.races[row.raceId] || { name: row.raceName, counts: {}, hostile: row.status === 0 }
+
+    race.counts[row.type] = (race.counts[row.type] || 0) + 1
     system.known = system.known || !missing.length
   })
 
@@ -515,6 +522,25 @@ add('order', 'the systems are listed in the order of their ids, the ones not eva
   assert.deepEqual((await fixtureRows(ctx)).map((row) => row.id), FIXTURE_ORDER, 'the order of the systems listed')
 })
 
+add('contact-knowledge', 'a valid contact without a race observation stays apart; another observer, a dangling race and a second track do not give it a standing', async (ctx) => {
+  const rows = await ctx.check.read({ database: ctx.fixture, GameID: 3, RaceID: 1, count: ctx.common.counter(SEPARATOR) })
+  const seen = rowsSeen(ctx, rows)
+
+  assert.deepEqual(rows.map((row) => row.id), ['system:40', 'system:41'], 'no warning for a dangling reference or for a survey from another game')
+  assert.deepEqual(rows.map((row) => row.unevaluated?.status), ['unlearnt', undefined], 'only the known hostile ship decides a warning')
+  assert.deepEqual(seen['system:40'].counts, { unidentified: 1 }, 'two tracks, one unidentified contact')
+  assert.deepEqual(seen['system:41'].counts, { 'hostile Ship': 1, unidentified: 1 }, 'an unidentified contact is neither neutral nor hostile')
+  for (const row of rows) {
+    const result = row.cells.contacts.result
+
+    assert.equal(result.status, 'unlearnt', 'a standing is hidden')
+    assert.deepEqual([result.value, result.inputs.missing.length, result.inputs.hidden.length], [null, 0, 1], 'no missing clock, no private value')
+    assert.equal(row.signature, null, 'the hidden standing is not a snooze category')
+    assert.ok(seen[row.id].races.every((race) => race.name === null || race.name === 'Khanate'), 'no name from the other viewer')
+  }
+  assert.equal(peekCount(GROUPING, await ctx.peekLine(ctx.fixture, 3, 1), 'mixed systems'), 1, 'the flyout counts only the system with a known hostile')
+})
+
 add('unknown-time', 'a missing game clock leaves the contact unevaluated', async (ctx) => {
   expectRow(rowsSeen(ctx, await ctx.clocklessRows()), 'system:30', FIXTURE['system:30'], 'the contact of a game with no stored time')
 })
@@ -601,7 +627,7 @@ add('page-rows', 'the Warnings page shows the rows of the check as SQL says: eac
     const drawn = regionRead(`the row ${id}`, line.cells, {
       system: [asShown(want.name), (text) => text],
       contacts: [JSON.stringify(sortedEntries(want.counts)), (text) => JSON.stringify(sortedEntries(countsOf(screen.grouping, text, `the contacts shown for ${id}`)))],
-      caption: [racesText(want.races), (text) => racesText(racesById(racesOf(screen.grouping, text, `the empires shown under ${id}`), want.races, `the empires shown under ${id}`, asShown))],
+      ...(Object.keys(want.races).length ? { caption: [racesText(want.races), (text) => racesText(racesById(racesOf(screen.grouping, text, `the empires shown under ${id}`), want.races, `the empires shown under ${id}`, asShown))] } : {}),
     })
     const links = line.links.filter((link) => link.on)
 

@@ -1,7 +1,7 @@
 // Intelligence: what one race knows about the others, decoded through the viewing race's own intelligence tables.
 // Every read goes through the viewing race's own intelligence tables. The `Actual*` columns (and alien ship or population IDs) point at the real objects, so they're never joined.
 
-import { STATUS, envelope, getRule, isAvailable, ofRule, registerRule, unavailable, valueOrNull, weakestStatus } from './provenance'
+import { STATUS, envelope, getRule, isAvailable, ofRule, registerRule, unavailable, unlearnt, valueOrNull, weakestStatus } from './provenance'
 
 const INTELLIGENCE_VERSIONS = ['3.3.x']
 const START_YEAR = 'the game\'s start year'
@@ -11,8 +11,8 @@ export const SECONDS_PER_YEAR = 31536000
 export const TONS_PER_SIZE = 50
 // A colony's population is shown above this much intelligence; a sensor's range and resolution above this many points; a ground unit's counters at this many.
 const POPULATION_SIZE_THRESHOLD = 100
-export const SENSOR_THRESHOLD = 100
-export const GROUND_THRESHOLD = 20
+const SENSOR_THRESHOLD = 100
+const GROUND_THRESHOLD = 20
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
 registerRule({
@@ -106,19 +106,28 @@ registerRule({
 })
 
 registerRule({
+  id: 'intelligence.installations',
+  versions: INTELLIGENCE_VERSIONS,
+  units: 'installations',
+  verification: 'confirmed',
+  structure: ['FCT_AlienPopulation.MaxIntelligence, Installations'],
+  note: 'The sum of the last installation counts observed at colonies of the selected alien race. Only colonies whose peak intelligence exceeds 100 points contribute.',
+})
+
+registerRule({
   id: 'intelligence.sensorReveal',
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
-  structure: ['FCT_AlienRaceSensor.IntelligencePoints'],
-  note: 'A sensor\'s range and resolution are known once its intelligence points are above 100.',
+  structure: ['FCT_AlienRaceSensor.IntelligencePoints, Strength, Resolution, Range'],
+  note: '[[ui:GPS]] is sensor strength times resolution. Before identification, a zero in the resolution field gives no usable signal figure. Range and resolution become visible above 100 intelligence points.',
 })
 
 registerRule({
   id: 'intelligence.groundReveal',
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
-  structure: ['FCT_AlienGroundUnitClass.Hits, Penetrated, Destroyed'],
-  note: 'Each of a ground unit class\'s three counters reveals its details at 20 points.',
+  structure: ['FCT_AlienGroundUnitClass.Hits, Penetrated, Destroyed, WeaponsKnown'],
+  note: 'At 20 observations, hits reveal the unit type, penetrations reveal armour and kills reveal hit points. Weapon identification is recorded separately.',
 })
 
 registerRule({
@@ -126,7 +135,7 @@ registerRule({
   versions: INTELLIGENCE_VERSIONS,
   verification: 'confirmed',
   structure: ['FCT_AlienRace.TradeTreaty, TechTreaty, GeoTreaty, GravTreaty'],
-  note: 'Which of the four treaties (trade, technology, geological, gravitational) each side grants, from the four flags of the race\'s own record and of the alien race\'s record of it. A race whose own record of the other is missing has no verdict, and is not read as having no treaty.',
+  note: 'The race records the trade, technology, geological and gravitational treaties it grants. Its records do not show which treaties the other side grants.',
 })
 
 registerRule({
@@ -471,28 +480,29 @@ export const standing = (points) => ofRule({ rule: 'intelligence.standing', valu
 // Race intelligence points buy one random discovery each time they pass this.
 export const REWARD_COST = 100
 
+const hiddenLevel = (level) => unlearnt({ rule: 'intelligence.populationLevel', hidden: `the ${level.label.toLowerCase()} of the colony`, reveal: `intelligence on the colony exceeds ${level.threshold} points`, present: ['the peak intelligence of the colony'] })
+
 // What a colony's intelligence points reveal, above (not at) each threshold.
 export const POPULATION_LEVELS = [
-  { threshold: 100, label: 'Population and installations', fields: ['PopulationAmount', 'Installations'] },
+  { threshold: POPULATION_SIZE_THRESHOLD, label: 'Population and installations', fields: ['PopulationAmount', 'Installations'] },
   { threshold: 200, label: 'Factories, mines, spaceport and cargo station', fields: ['Factories', 'Mines', 'Spaceport', 'CargoStation'] },
   { threshold: 300, label: 'Refineries, maintenance, refuelling and ordnance stations', fields: ['Refineries', 'MaintenanceFacilities', 'RefuellingStation', 'OrdnanceTransfer'] },
   { threshold: 500, label: 'Research, ground training, naval HQ and sector command', fields: ['ResearchFacilities', 'GFTF', 'NavalHeadquarters', 'SectorCommand'] },
-]
+].map((level) => ({ ...level, hidden: hiddenLevel(level) }))
 
-// The highest level a colony's intelligence has unlocked (0 when none), as a result of 'intelligence.populationLevel'.
-export const populationLevel = (population) => ofRule({ rule: 'intelligence.populationLevel', value: POPULATION_LEVELS.filter((level) => population.MaxIntelligence > level.threshold).length, inputs: { present: ['the peak intelligence of the colony'] } })
+// A signatures-only contact has not reached even the first level.
+export const populationLevel = (population) => {
+  const count = POPULATION_LEVELS.filter((level) => population.MaxIntelligence > level.threshold).length
 
-// One field of a known colony: `known` once intelligence has ever been above its threshold (the value is then the last one seen), `current` while it still is (the game shows it green, else red).
+  return count ? storedResult('intelligence.populationLevel', count, 'the peak intelligence of the colony') : POPULATION_LEVELS[0].hidden
+}
+
+// The peak unlocks a last observation; present intelligence decides whether it is still current.
 export const populationField = (population, field) => {
-  const rule = 'intelligence.populationLevel'
   const level = POPULATION_LEVELS.find((entry) => entry.fields.includes(field))
-  const peak = population.MaxIntelligence
-  const points = population.AlienPopulationIntelligencePoints
+  const result = population.MaxIntelligence > level.threshold ? storedResult('intelligence.populationLevel', population[field], 'the last observation of the colony') : level.hidden
 
-  const known = peak > level.threshold
-  const current = points > level.threshold
-
-  return { value: known ? population[field] : null, known, current, result: ofRule({ rule, value: known, inputs: { present: ['the peak intelligence of the colony'] } }) }
+  return { result, current: population.AlienPopulationIntelligencePoints > level.threshold }
 }
 
 // The colonies counted, and those whose peak intelligence is above the population threshold, as results of 'intelligence.coloniesObserved'.
@@ -503,10 +513,34 @@ export const sizedColonies = (populations) => {
   return ofRule({ rule, value: populations.filter((population) => population.MaxIntelligence > POPULATION_SIZE_THRESHOLD).length, inputs: { present: ['the peak intelligence of the colonies'] } })
 }
 
-// Whether a sensor's range and resolution are known (above the threshold), and whether a ground unit counter has revealed what it is about (at the threshold), as results of 'intelligence.sensorReveal' and 'intelligence.groundReveal' whose value is true or false.
-export const sensorReveal = (points) => ofRule({ rule: 'intelligence.sensorReveal', value: points > SENSOR_THRESHOLD, inputs: { present: ['the sensor\'s intelligence points'] } })
+export const sensorReveal = (sensor) => {
+  const rule = 'intelligence.sensorReveal'
 
-export const groundReveal = (points) => ofRule({ rule: 'intelligence.groundReveal', value: points >= GROUND_THRESHOLD, inputs: { present: ['the counter'] } })
+  const identified = sensor.IntelligencePoints > SENSOR_THRESHOLD
+  const reveal = `intelligence on the sensor exceeds ${SENSOR_THRESHOLD} points`
+  const range = identified ? storedResult(rule, sensor.Range, 'the observed range') : unlearnt({ rule, hidden: 'the sensor range and resolution', reveal })
+  const gps = identified || sensor.Resolution > 0 ? storedResult(rule, sensor.Strength * sensor.Resolution, 'the combined signal') : unlearnt({ rule, hidden: 'the sensor signal', reveal: 'an observation supplies the resolution needed to calculate it' })
+
+  return { range, gps }
+}
+
+export const groundReveal = (value, field) => {
+  const rule = 'intelligence.groundReveal'
+
+  if (field === 'WeaponsKnown') {
+    return value ? storedResult(rule, value, 'the weapon identification') : unlearnt({ rule, hidden: 'the weapons of the unit class', reveal: 'the race identifies them in combat' })
+  }
+
+  const [detail, observations] = GROUND_DETAILS[field]
+
+  return value >= GROUND_THRESHOLD ? storedResult(rule, value, observations) : unlearnt({ rule, hidden: detail, reveal: `the race records ${GROUND_THRESHOLD} ${observations}` })
+}
+
+const GROUND_DETAILS = {
+  Hits: ['the unit type', 'hits'],
+  Penetrated: ['the armour strength', 'armour penetrations'],
+  Destroyed: ['the hit points', 'kills'],
+}
 
 // The time a destroyed ship was lost: its last damage time, else its last contact, else null. A time of 0 is the save's blank.
 const lossTime = (ship) => [ship.GameTimeDamaged, ship.LastContactTime].find((time) => isNumber(time) && time > 0) ?? null
@@ -648,10 +682,10 @@ export const lastShipContact = (row, startYear) => {
   return contactTime(startYear, row.LastContact, 'the contact times of the tracked ships')
 }
 
-// What the viewing race knows about every alien race it has met (one row each), with the game time. Also the treaties each side grants: the alien's grants sit on its own record, which the game's Intelligence window reads too; nothing else of that record is used. A missing reciprocal record or ship class leaves its treaty flags or size unknown.
+// Only the viewing race's records, including the treaties it grants. Snapshots cannot represent a lower bound, so population is recorded only when every colony has a known size.
 const SHIPS_OF_RACE = 'FCT_AlienShip.GameID = FCT_AlienRace.GameID and FCT_AlienShip.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienShip.AlienRaceID = FCT_AlienRace.AlienRaceID'
 
-export const alienRacesSql = (GameID, RaceID) => `select FCT_AlienRace.AlienRaceID, FCT_AlienRace.AlienRaceName, FCT_AlienRace.Abbrev, FCT_AlienRace.ContactStatus, FCT_AlienRace.CommStatus, FCT_AlienRace.CommModifier, FCT_AlienRace.CommEstablished, FCT_AlienRace.DiplomaticPoints, FCT_AlienRace.AlienRaceIntelligencePoints, FCT_AlienRace.DamageCausedByAlienRace, FCT_AlienRace.FirstDetected, FCT_AlienRace.FixedRelationship, FCT_AlienRace.TradeTreaty, FCT_AlienRace.TechTreaty, FCT_AlienRace.GeoTreaty, FCT_AlienRace.GravTreaty, VIR_Theirs.AlienRaceID as TheirRecordID, VIR_Theirs.TradeTreaty as TheirTradeTreaty, VIR_Theirs.TechTreaty as TheirTechTreaty, VIR_Theirs.GeoTreaty as TheirGeoTreaty, VIR_Theirs.GravTreaty as TheirGravTreaty, FCT_Game.GameTime as Now, (select count(*) from FCT_AlienClass where FCT_AlienClass.GameID = FCT_AlienRace.GameID and FCT_AlienClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownClasses, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE}) as TrackedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownShips, (select sum(FCT_AlienClass.TCS) * ${TONS_PER_SIZE} from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownTons, (select count(FCT_AlienClass.TCS) from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as SizedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 1) as DestroyedShips, (select max(FCT_AlienShip.LastContactTime) from FCT_AlienShip where ${SHIPS_OF_RACE}) as LastContact, (select count(*) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownPopulations, (select sum(FCT_AlienPopulation.PopulationAmount) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID and FCT_AlienPopulation.MaxIntelligence > ${POPULATION_SIZE_THRESHOLD}) as KnownPopulation, (select count(*) from FCT_AlienSystem where FCT_AlienSystem.GameID = FCT_AlienRace.GameID and FCT_AlienSystem.DetectRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienSystem.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSystems, (select count(*) from FCT_AlienGroundUnitClass where FCT_AlienGroundUnitClass.GameID = FCT_AlienRace.GameID and FCT_AlienGroundUnitClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienGroundUnitClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as GroundClasses, (select count(*) from FCT_AlienRaceSensor where FCT_AlienRaceSensor.GameID = FCT_AlienRace.GameID and FCT_AlienRaceSensor.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienRaceSensor.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSensors from FCT_AlienRace inner join FCT_Game on FCT_Game.GameID = FCT_AlienRace.GameID left join FCT_AlienRace as VIR_Theirs on VIR_Theirs.GameID = FCT_AlienRace.GameID and VIR_Theirs.ViewRaceID = FCT_AlienRace.AlienRaceID and VIR_Theirs.AlienRaceID = FCT_AlienRace.ViewRaceID where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID = ${RaceID} order by FCT_AlienRace.FirstDetected`
+export const alienRacesSql = (GameID, RaceID) => `select FCT_AlienRace.AlienRaceID, FCT_AlienRace.AlienRaceName, FCT_AlienRace.Abbrev, FCT_AlienRace.ContactStatus, FCT_AlienRace.CommStatus, FCT_AlienRace.CommModifier, FCT_AlienRace.CommEstablished, FCT_AlienRace.DiplomaticPoints, FCT_AlienRace.AlienRaceIntelligencePoints, FCT_AlienRace.DamageCausedByAlienRace, FCT_AlienRace.FirstDetected, FCT_AlienRace.FixedRelationship, FCT_AlienRace.TradeTreaty, FCT_AlienRace.TechTreaty, FCT_AlienRace.GeoTreaty, FCT_AlienRace.GravTreaty, FCT_Game.GameTime as Now, (select count(*) from FCT_AlienClass where FCT_AlienClass.GameID = FCT_AlienRace.GameID and FCT_AlienClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownClasses, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE}) as TrackedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownShips, (select sum(FCT_AlienClass.TCS) * ${TONS_PER_SIZE} from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownTons, (select count(FCT_AlienClass.TCS) from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as SizedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 1) as DestroyedShips, (select max(FCT_AlienShip.LastContactTime) from FCT_AlienShip where ${SHIPS_OF_RACE}) as LastContact, (select count(*) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownPopulations, (select sum(FCT_AlienPopulation.PopulationAmount) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID having min(FCT_AlienPopulation.MaxIntelligence) > ${POPULATION_SIZE_THRESHOLD}) as KnownPopulation, (select count(*) from FCT_AlienSystem where FCT_AlienSystem.GameID = FCT_AlienRace.GameID and FCT_AlienSystem.DetectRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienSystem.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSystems, (select count(*) from FCT_AlienGroundUnitClass where FCT_AlienGroundUnitClass.GameID = FCT_AlienRace.GameID and FCT_AlienGroundUnitClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienGroundUnitClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as GroundClasses, (select count(*) from FCT_AlienRaceSensor where FCT_AlienRaceSensor.GameID = FCT_AlienRace.GameID and FCT_AlienRaceSensor.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienRaceSensor.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSensors from FCT_AlienRace inner join FCT_Game on FCT_Game.GameID = FCT_AlienRace.GameID where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID = ${RaceID} order by FCT_AlienRace.FirstDetected`
 
 // What the page adds to the races: the colour each alien race was given in the Diplomacy window (`colours`, one row per alien race the viewing race knows) and the hostile contact settings the game stores for the systems of the viewing race (`settings`, with the viewing race's name for each system). They are read apart from `alienRacesSql`, which the recorder takes its snapshots with.
 export const raceOptionsSql = (GameID, RaceID) => ({
@@ -661,21 +695,10 @@ export const raceOptionsSql = (GameID, RaceID) => ({
 
 const TREATY_FLAGS = ['TradeTreaty', 'TechTreaty', 'GeoTreaty', 'GravTreaty']
 
-// The treaties one side grants, as a result of 'intelligence.treaties' whose value is a bitmask (trade 1, technology 2, geological 4, gravitational 8), for compact snapshots. Unavailable for the alien race's side when it has no record of the race.
-const treatyMask = (row, prefix, name) => {
-  const rule = 'intelligence.treaties'
-  const flags = TREATY_FLAGS.map((flag) => row[`${prefix}${flag}`])
+// Bitmask for compact snapshots: trade 1, technology 2, geological 4, gravitational 8.
+export const treatiesGranted = (row) => storedResult('intelligence.treaties', TREATY_FLAGS.reduce((mask, flag, index) => mask + (row[flag] ? 2 ** index : 0), 0), 'the treaties the race grants')
 
-  if (prefix && !isNumber(row.TheirRecordID)) {
-    return unavailable({ rule, missing: ['the alien race\'s own record of the race'] })
-  }
-
-  return ofRule({ rule, value: flags.reduce((mask, flag, index) => mask + (flag ? 2 ** index : 0), 0), inputs: { present: [name] } })
-}
-
-export const treatiesGranted = (row) => treatyMask(row, '', 'the treaties the race grants')
-
-export const treatiesReceived = (row) => treatyMask(row, 'Their', 'the treaties the alien race grants')
+export const treatiesReceived = unlearnt({ rule: 'intelligence.treaties', hidden: 'the treaties the alien race grants', reveal: 'the granting race is selected and its own records are shown' })
 
 const round = (value, decimals = 0) => (isNumber(value) ? Math.round(value * 10 ** decimals) / 10 ** decimals : null)
 
@@ -688,7 +711,7 @@ export const intelSnapshot = (row) => ({
   points: round(row.DiplomaticPoints, 1),
   intel: round(row.AlienRaceIntelligencePoints, 1),
   granted: valueOrNull(treatiesGranted(row)),
-  received: valueOrNull(treatiesReceived(row)),
+  received: null,
   ships: valueOrNull(aliveShips(row)),
   tons: round(valueOrNull(trackedTons(row))),
   lost: valueOrNull(lostShips(row)),

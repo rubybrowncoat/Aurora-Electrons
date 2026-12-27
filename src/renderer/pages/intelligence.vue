@@ -72,7 +72,8 @@
                 <v-row dense>
                   <v-col v-for="fact in facts" :key="fact.label" cols="12" sm="6" md="4" lg="3">
                     <div class="caption text--secondary">{{ fact.label }}</div>
-                    <div><span v-if="fact.swatch" class="race-colour" :style="{ background: fact.swatch }" />{{ fact.value }}<provenance-mark v-for="(result, index) in fact.results" :key="index" :result="result" /></div>
+                    <div v-if="fact.hidden" class="unlearnt" data-unlearnt><provenance-mark :result="fact.hidden" label /></div>
+                    <div v-else><span v-if="fact.swatch" class="race-colour" :style="{ background: fact.swatch }" />{{ fact.value }}<provenance-mark v-for="(result, index) in fact.results" :key="index" :result="result" /></div>
                   </v-col>
                 </v-row>
               </div>
@@ -193,29 +194,39 @@
                       </div>
                     </template>
                     <template #[`item.intelligence`]="{ item }">
-                      <div>{{ count(item.AlienPopulationIntelligencePoints) }} <span class="caption text--secondary">/ peak {{ count(item.MaxIntelligence) }}</span></div>
-                      <div class="caption text--secondary">{{ item.levelText }}<provenance-mark :result="flagged(item.levelResult)" /></div>
+                      <div>{{ count(item.intelligence) }} <span class="caption text--secondary">/ peak {{ count(item.MaxIntelligence) }}</span></div>
+                      <div v-if="isUnlearnt(item.levelResult)" class="caption unlearnt" data-unlearnt="level"><provenance-mark :result="item.levelResult" label /></div>
+                      <div v-else class="caption text--secondary text-no-wrap">Level {{ item.levelResult.value }} of {{ POPULATION_LEVELS.length }}<provenance-mark :result="item.levelResult" /></div>
                     </template>
                     <template v-for="field in POPULATION_FIELDS" #[`item.${field.value}`]="{ item }">
-                      <span v-if="item.fields[field.value].known" :key="field.value">
+                      <span v-if="isUnlearnt(item.fields[field.value].result)" :key="field.value" class="unlearnt" :data-unlearnt="field.value"><provenance-mark :result="item.fields[field.value].result" label /></span>
+                      <span v-else :key="field.value">
                         <help-tooltip placement="bottom" :disabled="item.fields[field.value].current === true" prose="This is the last value seen; current intelligence no longer covers it." dedicated>
                           <template #activator="{ on, attrs }">
-                            <span :class="{ 'stale-value': item.fields[field.value].current !== true }" :tabindex="item.fields[field.value].current !== true ? 0 : undefined" v-bind="attrs" v-on="on">{{ fieldText(field, item.fields[field.value].value) }}</span>
+                            <span :class="{ 'stale-value': item.fields[field.value].current !== true }" :tabindex="item.fields[field.value].current !== true ? 0 : undefined" v-bind="attrs" v-on="on">{{ fieldText(field, item[field.value]) }}</span>
                           </template>
                         </help-tooltip><provenance-mark :result="flagged(item.fields[field.value].result)" />
                       </span>
-                      <span v-else :key="field.value"><span class="text--disabled">unknown</span><provenance-mark :result="flagged(item.fields[field.value].result)" /></span>
                     </template>
                   </v-data-table>
+                  <div v-if="selectedPopulations.length" class="px-4 pb-3 caption" data-installations-total>
+                    Installations:
+                    <template v-if="isAvailable(installationTotal)">{{ installationTotal.inputs.hidden.length ? 'at least ' : '' }}{{ count(installationTotal.value) }}<span v-if="installationTotal.inputs.hidden.length">; </span></template>
+                    <template v-else-if="!isUnlearnt(installationTotal)">Unknown</template>
+                    <span v-if="installationTotal.inputs.hidden.length" class="unlearnt" data-unlearnt="total">Not learnt for {{ count(installationTotal.inputs.hidden.length) }} of {{ count(selectedPopulations.length) }} {{ selectedPopulations.length === 1 ? 'colony' : 'colonies' }}</span><provenance-mark :result="installationTotal" />
+                  </div>
                   <div v-else class="panel-body caption text--secondary">No colonies observed.</div>
                 </template>
 
                 <template v-else-if="detailView === 'sensors'">
                   <v-data-table v-if="selectedSensors.length" :headers="sensorHeaders" :items="selectedSensors" item-key="AlienSensorID" :custom-sort="sortNullLast" :sort-by.sync="sensorsTable.sortBy" :sort-desc.sync="sensorsTable.sortDesc" :items-per-page.sync="sensorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
-                    <template #[`item.Strength`]="{ item }">{{ count(item.Strength) }}</template>
+                    <template #[`item.gps`]="{ item }">
+                      <span v-if="isUnlearnt(item.gpsResult)" class="unlearnt" data-unlearnt="gps"><provenance-mark :result="item.gpsResult" label /></span>
+                      <span v-else>{{ count(item.gps) }}</span>
+                    </template>
                     <template #[`item.Range`]="{ item }">
-                      <span v-if="item.reveal.value">{{ rangeText(item) }}<provenance-mark :result="flagged(item.reveal)" /></span>
-                      <span v-else><span class="text--disabled">unknown until {{ SENSOR_THRESHOLD }} points</span><provenance-mark :result="flagged(item.reveal)" /></span>
+                      <span v-if="isUnlearnt(item.rangeResult)" class="unlearnt" data-unlearnt="Range"><provenance-mark :result="item.rangeResult" label /></span>
+                      <span v-else>{{ rangeText(item) }}<provenance-mark :result="flagged(item.rangeResult)" /></span>
                     </template>
                     <template #[`item.IntelligencePoints`]="{ item }">{{ count(item.IntelligencePoints) }}</template>
                   </v-data-table>
@@ -225,9 +236,9 @@
                 <template v-else-if="detailView === 'ground'">
                   <v-data-table v-if="selectedGroundUnits.length" :headers="groundHeaders" :items="selectedGroundUnits" item-key="AlienGroundUnitClassID" :custom-sort="sortNullLast" :sort-by.sync="groundTable.sortBy" :sort-desc.sync="groundTable.sortDesc" :items-per-page.sync="groundTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: detailPageSizes }" dense>
                     <template v-for="counter in GROUND_COUNTERS" #[`item.${counter.value}`]="{ item }">
-                      <span :key="counter.value"><span :class="{ 'text--disabled': !item.reveals[counter.value].value }">{{ count(item[counter.value]) }}<span v-if="!item.reveals[counter.value].value"> / {{ GROUND_THRESHOLD }}</span></span><provenance-mark :result="flagged(item.reveals[counter.value])" /></span>
+                      <span v-if="isUnlearnt(item.reveals[counter.value])" :key="counter.value" class="unlearnt" :data-unlearnt="counter.value"><provenance-mark :result="item.reveals[counter.value]" label /></span>
+                      <span v-else :key="counter.value">{{ counter.value === 'WeaponsKnown' ? 'Known' : count(item[counter.value]) }}</span>
                     </template>
-                    <template #[`item.WeaponsKnown`]="{ item }">{{ item.WeaponsKnown ? 'Known' : 'Unknown' }}</template>
                   </v-data-table>
                   <div v-else class="panel-body caption text--secondary">No ground units observed.</div>
                 </template>
@@ -281,10 +292,11 @@ import { gameTime } from '../utilities/aurora'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { INTELLIGENCE_TOPICS } from '../utilities/guide/intelligence'
 import { branchStore } from '../utilities/history'
-import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IMPOSSIBLE, DIPLOMACY_LINES, ENGINE_TYPES, GROUND_THRESHOLD, NO_COMMUNICATION, POPULATION_LEVELS, PRISONER_STEP, REWARD_COST, SECONDS_PER_YEAR, SENSOR_THRESHOLD, SPECIES_STATUS, TONS_PER_SIZE, aliveByClass, aliveShips, alienRacesSql, attemptRows, classBranch, classTons, classType, coloniesObserved, colourText, communicationLabel, contactRatings, contactStatus, contactTime, diplomacyShipsSql, diplomaticPoints, gameYear, groundReveal, hostileSettings, hostileSummary, intelSnapshot, lastShipContact, lostShips, observed, populationField, populationLevel, prisonerRating, prisonersSql, raceColour, raceOptionsSql, rebuildFleet, rewardAttempts, sensorReveal, sizedColonies, snapshotSeries, standing, trackedTons, translationProgress, treatiesGranted, treatiesReceived, treatyNames } from '../utilities/intelligence'
+import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IMPOSSIBLE, DIPLOMACY_LINES, ENGINE_TYPES, NO_COMMUNICATION, POPULATION_LEVELS, PRISONER_STEP, REWARD_COST, SECONDS_PER_YEAR, SPECIES_STATUS, TONS_PER_SIZE, aliveByClass, aliveShips, alienRacesSql, attemptRows, classBranch, classTons, classType, coloniesObserved, colourText, communicationLabel, contactRatings, contactStatus, contactTime, diplomacyShipsSql, diplomaticPoints, gameYear, groundReveal, hostileSettings, hostileSummary, intelSnapshot, lastShipContact, lostShips, observed, populationField, populationLevel, prisonerRating, prisonersSql, raceColour, raceOptionsSql, rebuildFleet, rewardAttempts, sensorReveal, sizedColonies, snapshotSeries, standing, trackedTons, translationProgress, treatiesGranted, treatiesReceived, treatyNames } from '../utilities/intelligence'
 import { tracked } from '../utilities/load-tracking'
-import { roundToDecimal, separatedNumber } from '../utilities/math'
-import { describeResultRuns, describeResultsRuns, getRule, isAvailable, sumResults, valueOrNull } from '../utilities/provenance'
+import { NOT_LEARNT, roundToDecimal, separatedNumber } from '../utilities/math'
+import { sortNullLast } from '../utilities/production'
+import { describeResultRuns, describeResultsRuns, getRule, isAvailable, isUnlearnt, sumLearnt, sumResults, valueOrNull } from '../utilities/provenance'
 import { LOST_COLONIES, loadGameOption, lostColoniesStatement } from '../utilities/game-options'
 
 const INPUT_LABELS = {
@@ -316,12 +328,15 @@ const POPULATION_FIELDS = [
   { text: 'Naval HQ', value: 'NavalHeadquarters', kind: 'flag' },
 ]
 
-// A ground unit class's three observation counters, each revealing something at the ground threshold.
+// Three independent counters and the weapon identification flag.
 const GROUND_COUNTERS = [
   { text: 'Hits seen (type)', value: 'Hits' },
   { text: 'Penetrations seen (armour)', value: 'Penetrated' },
   { text: 'Kills seen (hit points)', value: 'Destroyed' },
+  { text: 'Weapons', value: 'WeaponsKnown' },
 ]
+
+const sortValue = (result) => isUnlearnt(result) ? NOT_LEARNT : valueOrNull(result)
 
 const DETAIL_VIEWS = ['classes', 'colonies', 'sensors', 'ground', 'places']
 const RACE_PAGE_SIZES = [15, 50, -1]
@@ -379,8 +394,7 @@ export default {
       detailPageSizes: DETAIL_PAGE_SIZES,
       POPULATION_FIELDS,
       GROUND_COUNTERS,
-      GROUND_THRESHOLD,
-      SENSOR_THRESHOLD,
+      POPULATION_LEVELS,
       RACE_RULES,
       FACT_RULES,
       COMMUNICATION_RULES,
@@ -523,8 +537,6 @@ export default {
     facts() {
       const race = this.selected
       const granted = treatiesGranted(race.source)
-      const received = treatiesReceived(race.source)
-      const treaties = (result) => (isAvailable(result) ? treatyNames(result.value).join(', ') || 'No treaties' : '—')
       const first = race.firstContact
       const last = race.lastContact
       const points = diplomaticPoints(race.DiplomaticPoints)
@@ -545,8 +557,8 @@ export default {
         { label: 'Last ship contact', value: last ? this.dateText(last) : last === null ? 'None' : '—', results: last ? [last] : [] },
         { label: 'Diplomatic points', value: `${this.count(points.value)} (${race.standingText.toLowerCase()})`, results: [points, race.standingResult] },
         { label: 'Communication', ...communication },
-        { label: 'Treaties granted', value: treaties(granted), results: [granted] },
-        { label: 'Treaties received', value: treaties(received), results: [received] },
+        { label: 'Treaties granted', value: treatyNames(granted.value).join(', ') || 'No treaties', results: [granted] },
+        { label: 'Treaties received', hidden: treatiesReceived },
         { label: 'Race intelligence', value: `${this.count(intelligence.value, 1)} points; a discovery each time it passes ${REWARD_COST}`, results: [intelligence] },
         { label: 'Damage received', value: this.count(valueOrNull(damage)), results: [damage] },
         { label: 'Race colour', value: colourText(race.colourResult), swatch: race.colourSwatch, results: [race.colourResult] },
@@ -690,24 +702,46 @@ export default {
 
     selectedPopulations() {
       return this.populations.filter((population) => population.AlienRaceID === this.selectedId).map((population) => {
-        const level = populationLevel(population)
+        const { PopulationID, PopulationName, ThermalSignature, EMSignature, AlienPopulationIntelligencePoints, MaxIntelligence } = population
+        const row = { PopulationID, PopulationName, ThermalSignature, EMSignature, MaxIntelligence, intelligence: AlienPopulationIntelligencePoints, levelResult: populationLevel(population), fields: {} }
 
-        return {
-          ...population,
-          intelligence: population.AlienPopulationIntelligencePoints,
-          levelResult: level,
-          levelText: level.value ? `Known: ${POPULATION_LEVELS.slice(0, level.value).map((entry) => entry.label.toLowerCase()).join('; ')}` : 'Only its signatures are known',
-          fields: Object.fromEntries(POPULATION_FIELDS.map((field) => [field.value, populationField(population, field.value)])),
+        for (const { value } of POPULATION_FIELDS) {
+          const field = populationField(population, value)
+
+          row.fields[value] = field
+          row[value] = sortValue(field.result)
         }
+
+        return row
       })
     },
 
+    installationTotal() {
+      return sumLearnt({ rule: 'intelligence.installations', results: this.selectedPopulations.map((row) => row.fields.Installations.result) })
+    },
+
     selectedSensors() {
-      return this.sensors.filter((sensor) => sensor.AlienRaceID === this.selectedId).sort((a, b) => (a.Name || '').localeCompare(b.Name || '', undefined, { numeric: true })).map((sensor) => ({ ...sensor, reveal: sensorReveal(sensor.IntelligencePoints) }))
+      return this.sensors.filter((sensor) => sensor.AlienRaceID === this.selectedId).sort((a, b) => (a.Name || '').localeCompare(b.Name || '', undefined, { numeric: true })).map((sensor) => {
+        const { AlienSensorID, Name, IntelligencePoints, Resolution } = sensor
+        const { range, gps } = sensorReveal(sensor)
+
+        return { AlienSensorID, Name, IntelligencePoints, gps: sortValue(gps), gpsResult: gps, Range: sortValue(range), rangeResult: range, Resolution: isAvailable(range) ? Resolution : null }
+      })
     },
 
     selectedGroundUnits() {
-      return this.groundUnits.filter((unit) => unit.AlienRaceID === this.selectedId).map((unit) => ({ ...unit, reveals: Object.fromEntries(GROUND_COUNTERS.map((counter) => [counter.value, groundReveal(unit[counter.value])])) }))
+      return this.groundUnits.filter((unit) => unit.AlienRaceID === this.selectedId).map((unit) => {
+        const row = { AlienGroundUnitClassID: unit.AlienGroundUnitClassID, Name: unit.Name, reveals: {} }
+
+        for (const { value } of GROUND_COUNTERS) {
+          const reveal = groundReveal(unit[value], value)
+
+          row.reveals[value] = reveal
+          row[value] = sortValue(reveal)
+        }
+
+        return row
+      })
     },
 
     selectedSystems() {
@@ -755,14 +789,14 @@ export default {
       return [
         { text: 'Colony', value: 'PopulationName' },
         { text: 'Intelligence', value: 'intelligence' },
-        ...POPULATION_FIELDS.map((field) => ({ text: field.text, value: field.value, align: field.kind === 'flag' ? 'center' : 'end', sortable: false })),
+        ...POPULATION_FIELDS.map((field) => ({ text: field.text, value: field.value, align: field.kind === 'flag' ? 'center' : 'end', class: 'px-1', cellClass: 'px-1' })),
       ]
     },
 
     sensorHeaders() {
       return [
         { text: 'Sensor', value: 'Name' },
-        { text: 'Strength', value: 'Strength', align: 'end' },
+        { text: 'GPS', value: 'gps', align: 'end' },
         { text: 'Range', value: 'Range' },
         { text: 'Intelligence points', value: 'IntelligencePoints', align: 'end' },
       ]
@@ -772,7 +806,6 @@ export default {
       return [
         { text: 'Unit class', value: 'Name' },
         ...GROUND_COUNTERS.map((counter) => ({ ...counter, align: 'end' })),
-        { text: 'Weapons', value: 'WeaponsKnown' },
       ]
     },
   },
@@ -840,20 +873,9 @@ export default {
     rangeText(sensor) {
       return `${this.count(this.scaled(sensor.Range, 1e6), 1)} M km, resolution ${this.count(sensor.Resolution)}`
     },
-    // Table rows with the figure missing go last, whichever way it sorts.
-    sortNullLast(items, sortBy, sortDesc) {
-      const [key] = sortBy
-
-      if (!key) {
-        return items
-      }
-
-      const direction = sortDesc[0] ? -1 : 1
-      const known = (item) => item[key] !== null && item[key] !== undefined
-      const sorted = items.filter(known).sort((a, b) => (typeof a[key] === 'string' ? a[key].localeCompare(b[key]) : a[key] - b[key]) * direction)
-
-      return sorted.concat(items.filter((item) => !known(item)))
-    },
+    isAvailable,
+    isUnlearnt,
+    sortNullLast,
     // The caption of a race in the races table while communication is not established: the prisoners processed and the rating they add (with attempts running) or would add (with another status, which runs none); empty for a race with none held.
     prisonerText(race, result) {
       if (race.CommStatus === COMMUNICATION_ESTABLISHED) {
@@ -1003,7 +1025,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_AlienPopulation.AlienRaceID, FCT_AlienPopulation.PopulationID, FCT_AlienPopulation.PopulationName, FCT_AlienPopulation.AlienPopulationIntelligencePoints, FCT_AlienPopulation.MaxIntelligence, FCT_AlienPopulation.PopulationAmount, FCT_AlienPopulation.Installations, FCT_AlienPopulation.Mines, FCT_AlienPopulation.Factories, FCT_AlienPopulation.Refineries, FCT_AlienPopulation.MaintenanceFacilities, FCT_AlienPopulation.ResearchFacilities, FCT_AlienPopulation.GFTF, FCT_AlienPopulation.Spaceport, FCT_AlienPopulation.CargoStation, FCT_AlienPopulation.RefuellingStation, FCT_AlienPopulation.OrdnanceTransfer, FCT_AlienPopulation.NavalHeadquarters, FCT_AlienPopulation.SectorCommand, FCT_AlienPopulation.ThermalSignature, FCT_AlienPopulation.EMSignature from FCT_AlienPopulation where FCT_AlienPopulation.GameID = ${this.GameID} and FCT_AlienPopulation.ViewingRaceID = ${this.RaceID} order by FCT_AlienPopulation.PopulationName`).then(([items]) => items)
+        return await this.database.query(`select FCT_AlienPopulation.AlienRaceID, FCT_AlienPopulation.PopulationID, FCT_AlienPopulation.PopulationName, FCT_AlienPopulation.AlienPopulationIntelligencePoints, FCT_AlienPopulation.MaxIntelligence, FCT_AlienPopulation.PopulationAmount, FCT_AlienPopulation.Installations, FCT_AlienPopulation.Mines, FCT_AlienPopulation.Factories, FCT_AlienPopulation.Refineries, FCT_AlienPopulation.MaintenanceFacilities, FCT_AlienPopulation.ResearchFacilities, FCT_AlienPopulation.GFTF, FCT_AlienPopulation.Spaceport, FCT_AlienPopulation.NavalHeadquarters, FCT_AlienPopulation.ThermalSignature, FCT_AlienPopulation.EMSignature from FCT_AlienPopulation where FCT_AlienPopulation.GameID = ${this.GameID} and FCT_AlienPopulation.ViewingRaceID = ${this.RaceID} order by FCT_AlienPopulation.PopulationName`).then(([items]) => items)
       }),
       default: [],
     },

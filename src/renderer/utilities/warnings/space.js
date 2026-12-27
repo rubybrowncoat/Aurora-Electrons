@@ -1,7 +1,7 @@
 import _partition from 'lodash/partition'
 
 import { systemBodyName } from '../aurora'
-import { HELD_CONTACT } from '../contacts'
+import { DANGLING_CONTACT_RACE, HELD_CONTACT } from '../contacts'
 import { linkTo } from '../deep-links'
 import { roundToDecimal } from '../math'
 import { loadOrbitalCensus } from '../orbital-census'
@@ -71,6 +71,7 @@ export const CONTACT_WORDS = Object.freeze({
   'hostile Other': ['Hostile Other Contact', 'Hostile Other Contacts'],
   'neutral Other': ['Other Contact', 'Other Contacts'],
   clock: ['contact not known to be detected now', 'contacts not known to be detected now'],
+  unidentified: ['contact, race:', 'contacts, race:'],
 })
 
 const plural = (count, one, many) => (count === 1 ? `${count} ${one}` : `${count} ${many}`)
@@ -79,7 +80,7 @@ const plural = (count, one, many) => (count === 1 ? `${count} ${one}` : `${count
 const contactCount = (ctx, count, kind) => `${ctx.count(count)} ${CONTACT_WORDS[kind][count === 1 ? 0 : 1]}`
 
 // What a system's contacts add up to by type, hostile ones first; tone is `error` when any is hostile. Contacts that lack an input are counted apart, by the first input each lacks, with the unavailable result naming every input missing.
-const intruderTotals = (ctx, { Totals, Unknown }) => {
+const intruderTotals = (ctx, { Totals, Unknown, Unidentified }) => {
   const parts = []
   let hostile = false
 
@@ -100,7 +101,10 @@ const intruderTotals = (ctx, { Totals, Unknown }) => {
     parts.push(contactCount(ctx, Unknown, 'clock'))
   }
 
-  return { text: parts.join(', '), tone: hostile ? 'error' : undefined, result: Unknown ? ctx.unknown([OPEN_INPUTS.clock]) : undefined }
+  const text = Unidentified ? [parts.join(', '), contactCount(ctx, Unidentified, 'unidentified')].filter(Boolean).join('; ') : parts.join(', ')
+  const result = Unknown ? ctx.unknown([OPEN_INPUTS.clock]) : Unidentified ? ctx.unlearnt('the race behind the contacts', 'the observing race identifies it') : undefined
+
+  return { text, tone: hostile ? 'error' : undefined, result }
 }
 
 // The words of the line under a system that names each empire with contacts there: the name shown for an empire whose name is not stored, and the mark of a hostile one.
@@ -141,8 +145,8 @@ export const checks = checksOf([
     rule: 'Another empire\'s ships, salvos, colonies, ground units or shipyards are detected now, on the last sensor pass before the save, in a system the race has surveyed, unless the race is allied with it or it is marked friendly; a contact lost earlier is left out, though the game keeps it for up to a year.',
     evidence: {
       verification: 'confirmed',
-      structure: ['FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID, LastUpdate', 'FCT_Game.GameTime', 'FCT_AlienRace.ContactStatus', 'FCT_RaceSysSurvey.Name'],
-      note: 'A presence check on the contacts the race holds now: a contact counts when one of its tracks (one for each way it is detected) carries the game time of the save, the time the game gives every track it still detects at each sensor pass. A lost contact keeps the time it was last detected and stays stored for up to a year; it is left out, whatever its type, colonies included. Each contact counts once, and empires stored as allied or friendly are left out. A contact whose game clock is unavailable is counted apart; a system whose only contacts are such is listed apart, as not evaluated.',
+      structure: ['FCT_Contacts.ContactType, ContactID, ContactRaceID, SystemID, LastUpdate', 'FCT_Game.GameTime', 'FCT_AlienRace.ContactStatus', 'FCT_Race.RaceID', 'FCT_RaceSysSurvey.Name'],
+      note: 'A presence check on the contacts the race holds now: a contact counts when one of its tracks (one for each way it is detected) carries the game time of the save, the time the game gives every track it still detects at each sensor pass. A lost contact keeps the time it was last detected and stays stored for up to a year; it is left out, whatever its type, colonies included. Each contact counts once, and empires stored as allied or friendly are left out. Contacts of unidentified races count separately. A system with only such contacts has no verdict, as does a system without a game clock.',
     },
     columns: [
       { key: 'system', text: 'System' },
@@ -152,7 +156,7 @@ export const checks = checksOf([
       const { GameID, RaceID } = ctx
 
       // The tracks of the contacts the race may hold now: those at the game time, and those with no matching game clock. A contact whose every track is older is lost and never read.
-      const tracks = await rowsOf(ctx, `select FCT_Contacts.ContactID, FCT_Contacts.SystemID, FCT_Contacts.ContactRaceID, FCT_Contacts.ContactType, (${HELD_CONTACT}) as Held, FCT_RaceSysSurvey.Name as SystemName, FCT_AlienRace.AlienRaceName, FCT_AlienRace.ContactStatus from FCT_Contacts inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Contacts.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} inner join FCT_AlienRace on FCT_AlienRace.AlienRaceID = FCT_Contacts.ContactRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} left join FCT_Game on FCT_Game.GameID = FCT_Contacts.GameID where FCT_Contacts.GameID = ${GameID} and FCT_Contacts.DetectRaceID = ${RaceID} and FCT_Contacts.ContactRaceID != ${RaceID} and FCT_Contacts.ContactType in (1, 3, 4, 12, 14, 16) and (${HELD_CONTACT}) is not 0`)
+      const tracks = await rowsOf(ctx, `select FCT_Contacts.ContactID, FCT_Contacts.SystemID, FCT_Contacts.ContactRaceID, FCT_Contacts.ContactType, (${HELD_CONTACT}) as Held, FCT_RaceSysSurvey.Name as SystemName, FCT_AlienRace.AlienRaceName, FCT_AlienRace.ContactStatus from FCT_Contacts inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Contacts.SystemID and FCT_RaceSysSurvey.GameID = FCT_Contacts.GameID and FCT_RaceSysSurvey.RaceID = ${RaceID} left join FCT_AlienRace on FCT_AlienRace.GameID = FCT_Contacts.GameID and FCT_AlienRace.AlienRaceID = FCT_Contacts.ContactRaceID and FCT_AlienRace.ViewRaceID = ${RaceID} left join FCT_Game on FCT_Game.GameID = FCT_Contacts.GameID where FCT_Contacts.GameID = ${GameID} and FCT_Contacts.DetectRaceID = ${RaceID} and FCT_Contacts.ContactRaceID != ${RaceID} and FCT_Contacts.ContactType in (1, 3, 4, 12, 14, 16) and not (${DANGLING_CONTACT_RACE}) and (${HELD_CONTACT}) is not 0`)
 
       // One contact for each type and subject in a system, held while one of its tracks is. A colony's ground units of both kinds are one contact.
       const contacts = new Map()
@@ -178,10 +182,19 @@ export const checks = checksOf([
             Races: {},
             Totals: Object.fromEntries(Object.values(CONTACT_TYPES).map((type) => [type, []])),
             Unknown: 0,
+            Unidentified: 0,
+            Verdict: null,
           }
         }
 
         const system = aggregate[contact.SystemID]
+
+        // Never group unidentified tracks by an empire id the observer has not learnt.
+        if (contact.ContactStatus === null) {
+          if (contact.Held === 1) system.Unidentified++
+          else system.Unknown++
+          return aggregate
+        }
 
         if (!system.Races[contact.ContactRaceID]) {
           system.Races[contact.ContactRaceID] = {
@@ -197,24 +210,25 @@ export const checks = checksOf([
           system.Unknown += 1
         } else {
           system.Totals[contact.Type].push(contact)
+          system.Verdict = 1
         }
 
         return aggregate
       }, {})
 
       return verdictRows(ctx, Object.values(systems), {
-        verdict: (system) => (Object.values(system.Totals).some((totals) => totals.length) ? 1 : null),
-        missing: () => [OPEN_INPUTS.clock],
-        build: (system) => ({
-          id: `system:${system.SystemID}`,
-          cells: {
-            system: systemText(system),
-            contacts: intruderTotals(ctx, system),
-          },
-          caption: intruderRaces(ctx, system.Races),
-          link: linkTo.map(system.SystemID),
-          signature: system.Unknown ? null : signatureOf(categoriesOf(Object.entries(system.Totals).flatMap(([type, contacts]) => [...(contacts.some((contact) => contact.ContactStatus === HOSTILE) ? [`hostile ${type}`] : []), ...(contacts.some((contact) => contact.ContactStatus !== HOSTILE) ? [`neutral ${type}`] : [])]))),
-        }),
+        build: (system) => {
+          const contacts = intruderTotals(ctx, system)
+
+          return {
+            id: `system:${system.SystemID}`,
+            cells: { system: systemText(system), contacts },
+            caption: intruderRaces(ctx, system.Races),
+            link: linkTo.map(system.SystemID),
+            unevaluated: system.Verdict === null ? contacts.result : undefined,
+            signature: system.Unknown || system.Unidentified ? null : signatureOf(categoriesOf(Object.entries(system.Totals).flatMap(([type, contacts]) => [...(contacts.some((contact) => contact.ContactStatus === HOSTILE) ? [`hostile ${type}`] : []), ...(contacts.some((contact) => contact.ContactStatus !== HOSTILE) ? [`neutral ${type}`] : [])]))),
+          }
+        },
       })
     },
   },

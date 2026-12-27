@@ -95,7 +95,7 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
       {
         title: 'Colony requirements and staffing status',
         body: 'The table lists the surveyed bodies with ground survey potential, the same ones as [[ui:Ground surveys]], and the surveyed ruins whose builders are not identified. [[ui:Without a formation only]] keeps the targets where no formation is working.',
-        detail: 'Unsurveyed bodies and ruins remain unlisted, and inactive ancient constructs do not appear here. Formations work only at a race colony on the target body, counting populated colonies and unpopulated outposts alike.',
+        detail: '[[ui:Work left]] shows survey points for geological targets. At a ruin, the installation count stays hidden until the race identifies the builders. Unsurveyed bodies and inactive ancient constructs are not targets. Formations can work at a colony even if it has no residents.',
         anchor: 'survey-progress.targets.table',
       },
     ],
@@ -114,7 +114,7 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
       },
       {
         title: 'Digging an identified ruin',
-        body: 'For an identified ruin the row gives the installations expected a cycle and a year, and the expected time to recover those left. A ruin whose builders are not identified shows that its dig waits for identification.',
+        body: 'After identification, the row shows the installations expected per cycle and per year, and the expected time to recover those left. Until then, the dig forecast and the installation count are hidden. The total counts each surveyed ruin once, even with several colonies. It is a lower bound if any counts remain hidden.',
         detail: 'Each construction element at a colony on the body rolls once a cycle and recovers at most one installation: its threshold is its morale times its commander\'s Xenoarchaeology bonus times 500 times the cycle\'s years times its units, construction rating and commander\'s Production bonus. A formation with Do not recover on, and a colony with No ruin recovery checked, add nothing. Each recovery may raise morale and the commander\'s bonus, so the pace drifts upward from what is shown. The installations left count only once the builders are identified; before that the game shows no count, and neither does this panel.',
         anchor: 'survey-progress.forecast.table',
       },

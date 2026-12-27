@@ -3,17 +3,17 @@
 import groupBy from 'lodash/groupBy'
 import { systemBodyName } from './aurora'
 import { loadSpecies } from './colonization-data'
-import { HELD_CONTACT } from './contacts'
+import { DANGLING_CONTACT_RACE, HELD_CONTACT } from './contacts'
 import { add, fromDouble, less, ZERO } from './decimal'
 import { BODY_CLASS, BODY_TYPE, costFactors, speciesLimits } from './habitability'
 import { separatedNumber } from './math'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable, unlearnt } from './provenance'
 
 const rows = (database, sql) => database.query(sql).then(([items]) => items)
 
 // A body the race has surveyed in a system it knows, with what its name needs.
 const surveyedBody = (GameID, RaceID) => `inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}
-inner join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${RaceID}
+inner join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.GameID = ${GameID} and FCT_SystemBodySurveys.RaceID = ${RaceID}
 inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID
 left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}`
 
@@ -28,7 +28,16 @@ registerRule({
   units: 'state',
   verification: 'confirmed',
   structure: ['FCT_SystemBody.AbandonedFactories, RuinRaceID', 'FCT_KnownRuinRace'],
-  note: 'The state of a ruin as the stored values give it: "found" while the race has not identified the builders, whatever installations are left, as the game shows no count before then; once identified, "used" when no abandoned installations are left and otherwise "identified". What each state means for play is read from the stored values, not checked in the game.',
+  note: 'A ruin counts as found until the race identifies its builders. After identification, a ruin with no installations left counts as used.',
+})
+
+registerRule({
+  id: 'map.ruinInstallations',
+  versions: FEATURE_VERSIONS,
+  units: 'installations',
+  verification: 'confirmed',
+  structure: ['FCT_SystemBody.AbandonedFactories, RuinRaceID', 'FCT_KnownRuinRace'],
+  note: 'Identifying the builders reveals the installations left at each surveyed ruin they built.',
 })
 
 registerRule({
@@ -50,7 +59,24 @@ registerRule({
 })
 
 // A ruin's state as a result of 'map.ruinState' (value 'used', 'identified' or 'found'): 'found' while its builders are not known, whatever its hidden count of installations. A ruin with ground forces to study it is identified once its builders are known; construction brigades recover its installations until none are left.
-export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: 'map.ruinState', value: 'found', inputs: { present: ['whether its builders are known'] } }) : ofRule({ rule: 'map.ruinState', value: ruin.factories <= 0 ? 'used' : 'identified', inputs: { present: ['the installations left', 'whether its builders are known'] } }))
+export const ruinState = (ruin) => {
+  const value = !ruin.known ? 'found' : ruin.factories === 0 ? 'used' : 'identified'
+  const present = ['whether its builders are known']
+
+  if (value === 'used') present.push('the installations left')
+
+  return ofRule({ rule: 'map.ruinState', value, inputs: { present } })
+}
+
+export const ruinInstallations = ({ known, factories }) => {
+  const rule = 'map.ruinInstallations'
+
+  if (!known) {
+    return unlearnt({ rule, hidden: 'the installations left on the ruin', reveal: 'the race identifies its builders' })
+  }
+
+  return Number.isFinite(factories) ? ofRule({ rule, value: factories, inputs: { present: ['the installations left'] } }) : unavailable({ rule, missing: ['the installations left'] })
+}
 
 // An active construct's research bonus as a result of 'map.constructBonus', in percent.
 export const constructBonus = (construct) => ofRule({ rule: 'map.constructBonus', value: Math.round((construct.bonus - 1) * 100), inputs: { present: ['the construct\'s research bonus'] } })
@@ -79,6 +105,17 @@ export const protectionText = (protection, separator = '\'') => {
 
   return `${protection.m < 0n ? '-' : ''}${separatedNumber(whole, separator)}${fraction ? `.${fraction}` : ''}`
 }
+
+registerRule({
+  id: 'map.contactIdentity',
+  versions: FEATURE_VERSIONS,
+  verification: 'confirmed',
+  structure: ['FCT_Contacts.ContactRaceID', 'FCT_AlienRace.ViewRaceID, ContactStatus', 'FCT_Race.RaceID'],
+  note: 'The map uses the observing race\'s own records to identify the empire behind a contact.',
+})
+
+export const contactIdentity = unlearnt({ rule: 'map.contactIdentity', hidden: 'the race behind the contact', reveal: 'the observing race identifies it' })
+const missingContact = unavailable({ rule: 'map.contactIdentity', missing: ['a valid race or standing for the contact'] })
 
 // Alien races as the race regards them, by FCT_AlienRace.ContactStatus, and the order a system with contacts of several shows them in: the most threatening first. A race not yet identified comes after the hostile.
 const CONTACT_STATUSES = ['hostile', 'neutral', 'friendly', 'allied', 'civilian']
@@ -134,12 +171,12 @@ where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID}
 group by FCT_Population.SystemID`),
     rows(database, `select FCT_Waypoint.SystemID, count(*) as Waypoints from FCT_Waypoint where FCT_Waypoint.GameID = ${GameID} and FCT_Waypoint.RaceID = ${RaceID} group by FCT_Waypoint.SystemID`),
     // Contacts the race holds now: the game updates each one it still detects to the current time. One contact can have a row for each way it is detected.
-    rows(database, `select FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus, count(distinct FCT_Contacts.ContactType || ':' || FCT_Contacts.ContactID) as Contacts
+    rows(database, `select FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus, (${DANGLING_CONTACT_RACE}) as Dangling, count(distinct FCT_Contacts.ContactType || ':' || FCT_Contacts.ContactID) as Contacts
 from FCT_Contacts
 inner join FCT_Game on FCT_Game.GameID = FCT_Contacts.GameID
 left join FCT_AlienRace on FCT_AlienRace.GameID = FCT_Contacts.GameID and FCT_AlienRace.ViewRaceID = ${RaceID} and FCT_AlienRace.AlienRaceID = FCT_Contacts.ContactRaceID
 where FCT_Contacts.GameID = ${GameID} and FCT_Contacts.DetectRaceID = ${RaceID} and FCT_Contacts.ContactRaceID != ${RaceID} and ${HELD_CONTACT}
-group by FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus`),
+group by FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus, Dangling`),
   ])
 
   const features = {}
@@ -164,7 +201,12 @@ group by FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus`),
   waypoints.forEach((row) => {
     of(row.SystemID).waypoints = row.Waypoints
   })
-  contacts.forEach((row) => of(row.SystemID).contacts.push({ status: CONTACT_STATUSES[row.ContactStatus] || 'unknown', count: row.Contacts }))
+  contacts.forEach((row) => {
+    const status = !row.Dangling && CONTACT_STATUSES[row.ContactStatus]
+    const identity = status ? null : row.Dangling || row.ContactStatus !== null ? missingContact : contactIdentity
+
+    of(row.SystemID).contacts.push({ status: status || 'unknown', count: row.Contacts, identity })
+  })
   Object.values(features).forEach((system) => system.contacts.sort((a, b) => CONTACT_ORDER.indexOf(a.status) - CONTACT_ORDER.indexOf(b.status)))
 
   return Object.freeze(features)

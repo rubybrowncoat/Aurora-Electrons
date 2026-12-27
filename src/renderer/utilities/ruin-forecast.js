@@ -6,7 +6,8 @@
 
 import { systemBodyName } from './aurora'
 import { equal, floor, fromDouble, fromString, less, multiply, toNumber } from './decimal'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { ruinInstallations } from './map-features'
+import { combine, isUnlearnt, ofRule, registerRule, unavailable } from './provenance'
 import { XENOARCHAEOLOGY_BONUS } from './xenoarchaeology'
 
 const VERSIONS = ['3.3.x']
@@ -213,9 +214,9 @@ export const forecastRows = ({ ruins, ledger, teams, recovery }) => {
   })
 
   sites.forEach(({ row, colonies }, bodyId) => {
-    const left = isNumber(row.AbandonedFactories) ? row.AbandonedFactories : null
     const known = Boolean(row.Known)
-    const state = !known ? 'found' : left === null ? 'unknown' : left <= 0 ? 'used' : 'identified'
+    const left = ruinInstallations({ known, factories: row.AbandonedFactories })
+    const state = isUnlearnt(left) ? 'found' : left.value === null ? 'unknown' : left.value <= 0 ? 'used' : 'identified'
     const rating = sum(colonies.map((colony) => colony.xeno))
     let identify = null
     let dig = null
@@ -227,21 +228,24 @@ export const forecastRows = ({ ruins, ledger, teams, recovery }) => {
       identify = { rating, none: rating === 0, ...oddsOf(usable ? rollChance(surveyThreshold(rating, cycleYears)) : null, cycleYears, missing) }
     }
 
-    if (state === 'found') {
-      dig = { waiting: true }
-    } else if (state === 'used') {
-      dig = { left: 0, nothing: true }
-    } else if (state === 'identified') {
+    if (state === 'used') {
+      dig = { left }
+    } else {
       const counted = colonies.filter((colony) => colony.recovers !== false)
       const unknown = !recovery || cycleYears === null || counted.some((colony) => colony.recovers === null || colony.dig === null || colony.dig.unknown)
-      const elements = counted.flatMap((colony) => (colony.dig ? colony.dig.elements : []))
-      const perCycle = unknown ? null : elements.reduce((total, element) => total + element.chance, 0)
-      const missing = unknown ? (recovery ? ['the morale, construction rating or commander bonus of an element, or a colony\'s No ruin recovery'] : cycleMissing) : []
-      const present = { present: ['the construction elements', 'the construction period', 'the installations left'] }
-      const perYear = perCycle === null ? unavailable({ rule: 'ruinForecast.digRate', missing }) : ofRule({ rule: 'ruinForecast.digRate', value: perCycle / cycleYears, inputs: present })
-      const time = perCycle === null ? unavailable({ rule: 'ruinForecast.digTime', missing }) : perCycle > 0 ? ofRule({ rule: 'ruinForecast.digTime', value: left / (perCycle / cycleYears), inputs: present }) : null
+      const rate = 'ruinForecast.digRate'
+      const parts = { left }
 
-      dig = { left, elements: elements.length, perCycle: perCycle === null ? unavailable({ rule: 'ruinForecast.digRate', missing }) : ofRule({ rule: 'ruinForecast.digRate', value: perCycle, inputs: present }), perYear, time }
+      if (unknown) {
+        parts.recovery = unavailable({ rule: rate, missing: cycleMissing.length ? cycleMissing : ['the morale, construction rating or commander bonus of an element, or a colony\'s No ruin recovery'] })
+      }
+
+      const elements = unknown || left.value === null ? null : counted.flatMap((colony) => colony.dig.elements)
+      const perCycle = combine({ rule: rate, parts, units: 'installations/cycle', inputs: unknown ? {} : { present: ['the construction elements', 'the construction period'] }, compute: () => elements.reduce((total, element) => total + element.chance, 0) })
+      const perYear = combine({ rule: rate, parts: { perCycle }, compute: ({ perCycle }) => perCycle / cycleYears })
+      const time = perYear.value === 0 ? null : combine({ rule: 'ruinForecast.digTime', parts: { perYear }, compute: ({ perYear }) => left.value / perYear })
+
+      dig = { left, elements: elements ? elements.length : null, perCycle, perYear, time }
     }
 
     rows.push({ key: `ruin:${bodyId}`, kind: 'ruin', bodyId, name: systemBodyName(row, { Name: row.SystemName }), systemId: row.SystemID ?? null, systemName: row.SystemName ?? null, label: row.Ruin || 'Ruins', builders: known ? row.RuinRaceName ?? null : null, state, colonies, identify, activate: null, dig, output: null })

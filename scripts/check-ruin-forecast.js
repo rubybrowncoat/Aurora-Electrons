@@ -244,7 +244,9 @@ check('forecast-played', 'the played sites have the figures SQL and the rules gi
     assert.equal(ruin && ruin.state, 'found', 'the ruin of race 914 waits for identification')
     assert.ok(near(valueOf(ruin.identify.cycle), truth.identify), 'with the identification chance a cycle SQL gives')
     assert.ok(near(valueOf(ruin.identify.year), 1 - (1 - truth.identify) ** (1 / truth.years)), 'and a year')
-    assert.deepEqual(ruin.dig, { waiting: true }, 'its dig waits for identification and draws no figure')
+    for (const result of [ruin.dig.left, ruin.dig.perCycle, ruin.dig.perYear, ruin.dig.time]) {
+      assert.deepEqual([result.status, result.value, result.inputs.hidden.length], ['unlearnt', null, 1], 'both the installations and the dig wait for identification')
+    }
     assert.equal(construct && construct.state, 'inactive', 'the construct on the same body is inactive')
     assert.ok(near(valueOf(construct.activate.cycle), truth.activate), 'with the activation chance SQL gives')
 
@@ -286,7 +288,7 @@ check('forecast-planted', 'planted colonies, flags and ruins', async (modules) =
 
   const nothing = site(await forecastOf(modules, await planted(NOTHING_LEFT), 917), 'ruin', DIG_BODY)
 
-  assert.deepEqual([nothing.state, nothing.dig], ['used', { left: 0, nothing: true }], 'a ruin with none left shows nothing left')
+  assert.deepEqual([nothing.state, nothing.dig.left.status, nothing.dig.left.value, nothing.dig.perCycle], ['used', 'confirmed', 0, undefined], 'a spent ruin shows a real zero and no dig')
 
   const unidentified = []
 
@@ -314,6 +316,9 @@ check('forecast-unknown', 'a figure whose input the save lacks is unknown, never
   const rows = await forecastOf(modules, period, 914)
 
   assert.deepEqual([valueOf(site(rows, 'ruin', RUIN_BODY).identify.cycle), valueOf(site(rows, 'construct', RUIN_BODY).activate.cycle)], ['unknown', 'unknown'], 'no construction period leaves the odds unknown')
+  const dig = site(rows, 'ruin', RUIN_BODY).dig
+
+  assert.deepEqual([dig.left.status, dig.time.status, dig.time.value, dig.time.inputs.hidden.length, dig.time.inputs.missing.length], ['unlearnt', 'unavailable', null, 1, 1], 'a missing cycle dominates hidden installations only for the dig')
 })
 
 // The ruins of one body as the map and the survey targets read them for `race`: the map's ruin entries of its system with their states, and the race's ruin targets and counts.
@@ -321,7 +326,7 @@ const elsewhereOf = async (modules, raw, race, body) => {
   const ids = { GameID: G, RaceID: race }
   const [{ system }] = await all(raw, `select SystemID as system from FCT_SystemBody where SystemBodyID = ${body}`)
   const features = await modules['map-features'].loadMapFeatures(adapter(raw), ids)
-  const ruins = (features[String(system)] || { ruins: [] }).ruins.map((ruin) => ({ ...ruin, state: valueOf(modules['map-features'].ruinState(ruin)) }))
+  const ruins = (features[String(system)] || { ruins: [] }).ruins.map((ruin) => ({ ...ruin, state: valueOf(modules['map-features'].ruinState(ruin)), left: modules['map-features'].ruinInstallations(ruin) }))
   const sites = await modules['specialist-deployments'].loadRuinSites(adapter(raw), ids)
   const { targets, states } = modules['specialist-deployments'].ruinTargets(sites)
 
@@ -338,12 +343,31 @@ check('hidden-elsewhere', 'the map and the survey targets keep an unidentified r
   const [first] = views.map((text) => JSON.parse(text))
   const unidentified = first.ruins.filter((ruin) => !ruin.known)
 
-  assert.ok(unidentified.length > 0 && unidentified.every((ruin) => ruin.state === 'found' && ruin.factories === null) && first.targets.length > 0 && first.targets.every((target) => target.left === null), 'race 914\'s unidentified ruin is found on the map and a target, with no count')
+  assert.ok(unidentified.length > 0 && unidentified.every((ruin) => ruin.state === 'found' && ruin.factories === null) && first.targets.length > 0, 'race 914\'s unidentified ruin is found on the map and a target, with no count')
+  assert.ok([...unidentified, ...first.targets].every(({ left }) => left?.status === 'unlearnt' && left.value === null && left.inputs.hidden.length === 1), 'the map and targets distinguish the hidden figure from missing data')
   assert.ok(views.every((text) => text === views[0]), 'and the map and the targets are the same at 0 and 7')
 
   const spent = await elsewhereOf(modules, await planted(NOTHING_LEFT), 917, DIG_BODY)
 
-  assert.ok(spent.ruins.some((ruin) => ruin.known && ruin.state === 'used' && ruin.factories === 0), 'race 917\'s identified ruin with none left reads used on the map')
+  assert.ok(spent.ruins.some((ruin) => ruin.known && ruin.state === 'used' && ruin.factories === 0 && ruin.left.status === 'confirmed' && ruin.left.value === 0), 'race 917\'s identified ruin with none left reads used on the map')
+})
+
+check('identified-missing', 'identification with no count does not establish exhaustion on the map or in the targets', (modules) => {
+  const ruin = { known: true, factories: null }
+  const map = modules['map-features']
+  const result = map.ruinInstallations(ruin)
+  const { states, targets } = modules['specialist-deployments'].ruinTargets([{ SystemBodyID: 1, Known: 1, Surveyed: 1, SystemKnown: 1, AbandonedFactories: null }])
+
+  assert.deepEqual([result.status, result.value, map.ruinState(ruin).value, states.used, states.identified, targets.length], ['unavailable', null, 'identified', 0, 1, 0])
+})
+
+check('survey-game', 'a body survey for another game reveals no ruins in the selected game', async (modules) => {
+  const raw = await planted([`update FCT_SystemBodySurveys set GameID = -1 where GameID = ${G} and RaceID = 914 and SystemBodyID = ${RUIN_BODY}`])
+  const [moved] = await all(raw, `select count(*) as surveys from FCT_SystemBodySurveys where GameID = -1 and RaceID = 914 and SystemBodyID = ${RUIN_BODY}`)
+  const [known] = await all(raw, `select count(*) as ruins from FCT_SystemBody b where b.GameID = ${G} and b.SystemID = (select SystemID from FCT_SystemBody where SystemBodyID = ${RUIN_BODY}) and b.RuinID > 0 and exists (select 1 from FCT_SystemBodySurveys s where s.GameID = b.GameID and s.RaceID = 914 and s.SystemBodyID = b.SystemBodyID)`)
+  const { ruins, targets } = await elsewhereOf(modules, raw, 914, RUIN_BODY)
+
+  assert.deepEqual([moved.surveys, ruins.length, targets.length], [1, known.ruins, 0])
 })
 
 // ---------- the faults ----------
@@ -353,10 +377,10 @@ const swap = (name, from, to) => (text) => plantedPatch(FILES[name], text, from,
 // [name, module, from, to, the checks that must fail]
 const FAULTS = [
   ['a roll at T counts', 'ruin-forecast', 'const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', 'const above = toNumber(whole) + 1', ['roll-boundaries', 'worked-examples']],
-  ['an unidentified ruin shows its hidden count', 'ruin-forecast', 'const state = !known ? \'found\' : left === null ? \'unknown\' : left <= 0 ? \'used\' : \'identified\'', 'const state = left === null ? \'unknown\' : left <= 0 ? \'used\' : known ? \'identified\' : \'found\'', ['forecast-planted']],
-  ['an unidentified ruin with none left is used on the map', 'map-features', 'export const ruinState = (ruin) => (!ruin.known ? ofRule({ rule: \'map.ruinState\', value: \'found\'', 'export const ruinState = (ruin) => (!ruin.known && ruin.factories !== 0 ? ofRule({ rule: \'map.ruinState\', value: \'found\'', ['hidden-elsewhere']],
+  ['an unidentified ruin shows a count', 'ruin-forecast', 'ruinInstallations({ known, factories: row.AbandonedFactories })', 'ruinInstallations({ known: true, factories: row.AbandonedFactories || 0 })', ['forecast-planted']],
+  ['an unidentified ruin with a masked count is used on the map', 'map-features', "const value = !ruin.known ? 'found'", "const value = !ruin.known ? 'used'", ['hidden-elsewhere']],
   ['the map carries the hidden count of an unidentified ruin', 'map-features', 'factories: row.Known ? row.AbandonedFactories : null', 'factories: row.AbandonedFactories', ['hidden-elsewhere']],
-  ['a survey target shows the hidden count of an unidentified ruin', 'specialist-deployments', 'ruin: row.Ruin || \'Ruins\', left: null })', 'ruin: row.Ruin || \'Ruins\', left: row.AbandonedFactories })', ['hidden-elsewhere']],
+  ['a survey target shows the hidden count of an unidentified ruin', 'specialist-deployments', 'left: ruinInstallations({ known: false })', 'left: row.AbandonedFactories', ['hidden-elsewhere']],
   ['T of 1 or less is not cut', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n', '', ['roll-boundaries']],
   ['T of 1 succeeds', 'ruin-forecast', '  if (!less(ONE, exact)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = equal(whole, exact) ? toNumber(whole) : toNumber(whole) + 1', '  if (less(exact, ONE)) {\n    return 0\n  }\n\n  if (less(LIMIT, exact)) {\n    return 1\n  }\n\n  const whole = floor(exact)\n  const above = toNumber(whole) + 1', ['roll-boundaries']],
   ['the dig threshold is worked in floating point', 'ruin-forecast', 'const construction = multiply(multiply(fromDouble(units), fromDouble(rating)), fromDouble(production))\n\n  return multiply(multiply(multiply(multiply(fromDouble(morale), fromDouble(xeno)), FIVE_HUNDRED), fromDouble(years)), construction)', 'return morale * xeno * 500 * years * units * rating * production', ['worked-examples']],
@@ -368,9 +392,9 @@ const FAULTS = [
   ['a year is the chance a cycle times the cycles', 'ruin-forecast', 'value: 1 - (1 - chance) ** (1 / cycleYears)', 'value: chance / cycleYears', ['compounding', 'forecast-played']],
   ['Do not recover is ignored', 'ruin-forecast', 'if (Number(row.DoNotRecover) !== 0) {\n      return\n    }', 'if (false) {\n      return\n    }', ['forecast-planted']],
   ['No ruin recovery is ignored', 'ruin-forecast', 'const counted = colonies.filter((colony) => colony.recovers !== false)', 'const counted = colonies', ['forecast-planted']],
-  ['the dig time is the installations a cycle', 'ruin-forecast', 'value: left / (perCycle / cycleYears)', 'value: left / perCycle', ['forecast-played']],
-  ['an unidentified ruin draws a dig', 'ruin-forecast', "if (state === 'found') {\n      dig = { waiting: true }", "if (state === 'never') {\n      dig = { waiting: true }", ['forecast-played']],
-  ['a ruin with none left shows a dig', 'ruin-forecast', "} else if (state === 'used') {\n      dig = { left: 0, nothing: true }", "} else if (state === 'never') {\n      dig = { left: 0, nothing: true }", ['forecast-planted']],
+  ['the dig time uses installations a cycle', 'ruin-forecast', 'left.value / perYear', 'left.value / (perYear * cycleYears)', ['forecast-played']],
+  ['an unidentified ruin draws a dig', 'ruin-forecast', 'const parts = { left }', 'const parts = isUnlearnt(left) ? { left: unavailable({ rule: rate }) } : { left }', ['forecast-played']],
+  ['a ruin with none left shows a dig', 'ruin-forecast', "if (state === 'used') {", "if (state === 'never') {", ['forecast-planted']],
   ['an unknown morale counts as 0', 'ruin-forecast', 'unknown = unknown || chance === null', 'unknown = unknown || false', ['forecast-unknown']],
   ['identification sums one colony only', 'ruin-forecast', 'const rating = sum(colonies.map((colony) => colony.xeno))', 'const rating = colonies.length ? colonies[0].xeno : 0', ['forecast-planted']],
 ]

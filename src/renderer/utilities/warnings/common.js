@@ -1,7 +1,7 @@
 import { populationName, systemBodyName } from '../aurora'
 import { UNKNOWN_TEXT, countText, isKnownNumber } from '../math'
 import { HAUL_ORDER_ACTIONS, ORBITAL_MINING_MODULE, assessMiningSites, missingNeeds, unknownNeeds } from '../mining-sites'
-import { registerRule, unavailable } from '../provenance'
+import { registerRule, unavailable, unlearnt } from '../provenance'
 import { capacityTerms, miningLocationsQuery } from '../mining-data'
 
 // Shared by the check modules of the Warnings page. A check is
@@ -12,11 +12,11 @@ import { capacityTerms, miningLocationsQuery } from '../mining-data'
 //
 //   { id, cells, caption?, link?, unevaluated?, signature? }
 //
-// `id` is stable and unique within the check, `cells` hold a column's text or `{ text, tone?, result? }` (`tone` being 'success', 'warning' or 'error'; `result` an unavailable provenance result naming the input a dash stands for), `caption` the line under the first cell and `link` a `linkTo` location. A row with `unevaluated` (an unavailable result naming the missing inputs) is one whose condition could not be decided because a stored value is missing: it is no warning, and the page lists it apart.
+// `id` is stable and unique within the check, `cells` hold a column's text or `{ text, tone?, result? }` (`tone` being 'success', 'warning' or 'error'; `result` names missing or hidden inputs), `caption` the line under the first cell and `link` a `linkTo` location. A row with `unevaluated` has no verdict: it is no warning, and the page lists it apart.
 //
 // `material` (on the 24 checks of the classes B, C and K of the snooze evidence, none on the 20 of class P) says in a few words what a material change of a row is, and is what lets a snooze be set "until it changes materially"; each row of such a check carries `signature`, the declared banded or categorical fields of its condition as text (`signatureOf`), or null while one of them is not known. A signature is never built from a shown figure that grows by itself, a name, a sort position or a stored float compared exactly: a band is the interval between the threshold the check applies and one quarter-step beyond it (`QUARTER`), a category is the reason the row is listed.
 //
-// `ctx` is { database, GameID, RaceID, RaceNPR, separator, count(value, decimals), options, GameTime?, unknown(missing) }; `unknown` is put there by `checksOf`.
+// `ctx` is { database, GameID, RaceID, RaceNPR, separator, count(value, decimals), options, GameTime?, unknown(missing), unlearnt(hidden, reveal) }; the result helpers are put there by `checksOf`.
 
 const WARNING_VERSIONS = ['3.3.x']
 
@@ -25,7 +25,7 @@ const ruleName = (key) => key.replace(/-(\w)/g, (_match, letter) => letter.toUpp
 const UNKNOWN_INPUT = 'an input the check reads'
 
 // The words of the line the Warnings page draws over the rows of a check it lists apart, after the number of them, by why they are apart.
-export const SEPARATOR_WORDS = Object.freeze({ snoozed: 'snoozed: out of the tiles until the snooze ends', unevaluated: 'not evaluated: a stored value the condition needs is missing' })
+export const SEPARATOR_WORDS = Object.freeze({ snoozed: 'snoozed: out of the tiles until the snooze ends', unevaluated: 'not evaluated: information is missing or not yet known to the race' })
 
 // Registers the rule behind each check of a module (`evidence` on the check: { verification, structure, note, assumptions?, versions? }, the versions defaulting to those of the line the Warnings page was written for) and gives the check its `provenance` id; its `read` gets `ctx.unknown(missing)`, an unavailable result of that rule naming `missing` (a list of the inputs a figure or a verdict lacks).
 export const checksOf = (checks) => checks.map(({ evidence, read, ...check }) => {
@@ -33,7 +33,10 @@ export const checksOf = (checks) => checks.map(({ evidence, read, ...check }) =>
 
   registerRule({ id: provenance, versions: evidence.versions || WARNING_VERSIONS, units: 'rows', verification: evidence.verification, structure: evidence.structure, note: evidence.note, assumptions: evidence.assumptions })
 
-  return { ...check, provenance, read: (ctx) => read({ ...ctx, unknown: (missing = []) => unavailable({ rule: provenance, missing: missing.length ? missing : [UNKNOWN_INPUT], units: 'rows' }) }) }
+  const unknown = (missing = []) => unavailable({ rule: provenance, missing: missing.length ? missing : [UNKNOWN_INPUT] })
+  const hiddenResult = (hidden, reveal) => unlearnt({ rule: provenance, hidden, reveal })
+
+  return { ...check, provenance, read: (ctx) => read({ ...ctx, unknown, unlearnt: hiddenResult }) }
 })
 
 registerRule({
@@ -42,7 +45,7 @@ registerRule({
   units: 'rows, checks',
   verification: 'confirmed',
   structure: ['the rows each check returns', 'the muted rows and checks of the race', 'the snoozes of the race on the open branch'],
-  note: 'Counts of the rows the checks return, by severity, less the muted and the snoozed rows and the muted checks. A snoozed row is counted apart, and a permanent mute outranks a snooze. A row whose condition could not be decided because a stored value is missing, and a check that could not be read, are counted apart and are in none of the warning counts.',
+  note: 'Counts of the rows the checks return, by severity, less the muted and the snoozed rows and the muted checks. A snoozed row is counted apart, and a permanent mute outranks a snooze. Rows with missing or unlearnt information that prevents a verdict and checks that could not be read are counted separately.',
 })
 
 // A dash for a value that is not known (null, undefined, NaN), never 0.
@@ -78,7 +81,11 @@ export const verdictRows = (ctx, items, { missing, build, verdict = (item) => it
 
   const row = build(item)
 
-  return [decided === null || decided === undefined ? { ...row, unevaluated: ctx.unknown(missing(item)) } : row]
+  if (decided === null || decided === undefined) {
+    return [{ ...row, unevaluated: row.unevaluated || ctx.unknown(missing(item)) }]
+  }
+
+  return [row]
 })
 
 // A dash standing for a figure that is not known, with the unavailable result naming the inputs (`names`, a list) it lacks.

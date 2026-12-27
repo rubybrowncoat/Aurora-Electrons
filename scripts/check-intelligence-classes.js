@@ -105,6 +105,22 @@ const DIPLOMACY_MODULE = 65902
 
 const PLANTS = {
   intact: () => [],
+  contacts: () => [
+    `update FCT_Contacts set ContactRaceID = ${OTHER_EMPIRE} where DetectRaceID = ${RACE} and ContactID = 196121`,
+    `update FCT_Contacts set ContactRaceID = 999999 where DetectRaceID = ${RACE} and ContactID = 196122`,
+  ],
+  observations: () => [
+    `create temp table specimen as select * from FCT_AlienPopulation where GameID = ${GAME} and ViewingRaceID = ${RACE} and AlienRaceID = ${KARACHI}`,
+    ...[0, 100, 200, 300, 500, 501].flatMap((peak, index) => [
+      `update specimen set PopulationID = ${97000 + index}, PopulationName = 'Sample ${index}', MaxIntelligence = ${peak}, AlienPopulationIntelligencePoints = ${peak}, Installations = ${[52, 4, 0, 27, 16, 8][index]}`,
+      'insert into FCT_AlienPopulation select * from specimen',
+    ]),
+    `update specimen set AlienRaceID = ${PRECURSORS}, MaxIntelligence = 0, AlienPopulationIntelligencePoints = 0, PopulationID = 98000`,
+    'insert into FCT_AlienPopulation select * from specimen',
+    `update FCT_AlienGroundUnitClass set Hits = 20, Penetrated = 19, Destroyed = 0, WeaponsKnown = 0 where AlienGroundUnitClassID = 22 and ViewRaceID = ${RACE}`,
+    `update FCT_AlienRaceSensor set IntelligencePoints = 100, Range = 900000000 where Name = 'AS #7' and ViewingRaceID = ${RACE}`,
+    `update FCT_AlienRaceSensor set IntelligencePoints = 101, Range = 0 where Name = 'AS #8' and ViewingRaceID = ${RACE}`,
+  ],
   // The saved type of every class the player's race has observed is the default, as for a class the window was never drawn for.
   stale: () => [`update FCT_AlienClass set AlienClassType = 0 where GameID = ${GAME} and ViewRaceID = ${RACE}`],
   // Two classes saved under each other's type.
@@ -335,6 +351,51 @@ const rendered = (source, vm) => {
   assert.deepEqual(errors, [], 'the extracted template compiles')
 
   return tree
+}
+
+// Render the selected table including its footer. Vue nests the dynamic slots of a v-for in an array.
+const observations = async (w, database, alien, view, input) => {
+  const page = await pageOf(w, database, alien)
+
+  await page.runAsync(input)
+  const block = templateBlock(w.texts.intelligencePage, `<template v-else-if="detailView === '${view}'"`)
+  const { tree, errors } = renderTree(`<template><div><div v-if="false" />${block}</div></template>`, page, {
+    detailView: view,
+    populationsTable: {},
+    sensorsTable: {},
+    groundTable: {},
+    _u: (slots) => Object.fromEntries(slots.flat().map((slot) => [slot.key, slot.fn])),
+  })
+
+  assert.deepEqual(errors, [], `the ${view} table compiles`)
+  const nodes = treeOf(tree)
+  const table = nodes.find((node) => node.tag === 'v-data-table')
+  const rows = attrsOf(table).items
+  const hidden = (field) => rows.filter((item) => {
+    const cell = table.data.scopedSlots[`item.${field}`]({ item })
+    const marked = treeOf(cell).find((node) => attrsOf(node)['data-unlearnt'] !== undefined)
+
+    if (!marked) return false
+    const result = attrsOf(treeOf(marked).find((node) => node.tag === 'provenance-mark')).result
+
+    assert.equal(result?.status, 'unlearnt', `${field}: the hidden cell is not missing`)
+    assert.equal(result.value, null, `${field}: no hidden value`)
+    assert.ok(result.inputs.hidden.length && !result.inputs.missing.length, `${field}: identification or intelligence, not missing data`)
+    assert.deepEqual(figuresIn(flat(cell)), [], `${field}: no number drawn for a hidden observation`)
+
+    return true
+  })
+  const checkSort = (field, id) => {
+    const hiddenIds = hidden(field).map((row) => row[id])
+
+    for (const desc of [false, true]) {
+      const sorted = attrsOf(table)['custom-sort'](rows, [field], [desc])
+
+      assert.deepEqual(sorted.slice(rows.length - hiddenIds.length).map((row) => row[id]), hiddenIds, `${field}: hidden last in original order, descending=${desc}`)
+    }
+  }
+
+  return { page, rows, hidden, checkSort, total: nodes.find((node) => 'data-installations-total' in attrsOf(node)) }
 }
 
 // ---- The checks ----------------------------------------------------------------------------------------------------
@@ -694,6 +755,72 @@ check('text', 'the classes table groups by branch and renders the branch and cou
 
   assert.ok(/^\s*prisoners:/m.test(labels) && /^\s*diplomacyShips:/m.test(labels), 'both read keys are registered')
   assert.ok(i.classType({ TCS: 5, EngineType: 1, AlienClassType: 3 }).rule.versions.join() === '3.3.x' && i.attemptOutcome(50, 1).rule.versions.join() === '3.3.x', 'each rule is registered for the line it was read from')
+})
+
+check('contact-identity', 'the map separates a held contact of an unidentified race from a dangling race and a known neutral race', async () => {
+  const { 'map-features': features } = await loadUtilities(['map-features'], { stubs: { ...STUBS, 'lodash/groupBy': `import { createRequire } from 'node:module'\nexport default createRequire(${JSON.stringify(path.join(root, 'package.json'))})('lodash/groupBy')` } })
+  const systems = await features.loadMapFeatures(loaderOf(copyOf('contacts')), { GameID: GAME, RaceID: RACE })
+  const contacts = systems[21836].contacts
+
+  assert.deepEqual(contacts.map((contact) => [contact.identity?.status || contact.status, contact.count]), [['unlearnt', 1], ['unavailable', 1], ['neutral', 2]], 'only the unidentified race can be learnt; the two tracks of the colony count once')
+})
+
+check('colony-knowledge', 'each colony cell and the installations subtotal agree with the known observations in SQL, including zero and all-hidden cases', async (w) => {
+  const db = copyOf('observations')
+
+  for (const race of [KARACHI, PRECURSORS]) {
+    const scope = `from FCT_AlienPopulation where GameID = ${GAME} and ViewingRaceID = ${RACE} and AlienRaceID = ${race}`
+    const sql = db.query(`select count(*) as colonies, count(case when MaxIntelligence <= 100 then 1 end) as hidden, sum(case when MaxIntelligence > 100 then Installations end) as total ${scope}`).get()
+    const { page, rows, hidden, checkSort, total } = await observations(w, db, race, 'colonies', 'populations')
+
+    assert.equal(rows.length, sql.colonies, 'all observed colonies of this alien race')
+    for (const [threshold, keys] of [[100, ['PopulationAmount', 'Installations']], [200, ['Factories', 'Mines', 'Spaceport']], [300, ['Refineries', 'MaintenanceFacilities']], [500, ['ResearchFacilities', 'GFTF', 'NavalHeadquarters']]]) {
+      const ids = db.query(`select PopulationID ${scope} and MaxIntelligence <= ${threshold} order by PopulationID`).all().map((row) => row.PopulationID)
+
+      for (const key of keys) {
+        assert.deepEqual(hidden(key).map((row) => row.PopulationID).sort((a, b) => a - b), ids, `${key}: hidden at and below ${threshold}`)
+        checkSort(key, 'PopulationID')
+      }
+    }
+
+    assert.equal(rows.filter((item) => item.levelResult.status === 'unlearnt').length, sql.hidden, 'signatures only below the first level')
+    assert.deepEqual(figuresIn(flat(total)), [...(sql.total === null ? [] : [sql.total]), sql.hidden, sql.colonies], 'rendered installations and coverage')
+    assert.equal(page.installationTotal.status, sql.total === null ? 'unlearnt' : 'confirmed', 'partial or no sum')
+    assert.equal(page.installationTotal.value, sql.total, 'no invented zero for all hidden')
+    assert.equal(page.installationTotal.inputs.hidden.length, sql.hidden, 'one hidden term per colony')
+    assert.equal(page.selected.KnownPopulation, null, 'a partial sum is not an exact history observation')
+    if (race === KARACHI) {
+      assert.equal(rows.find((row) => row.PopulationID === 97002).Installations, 0, 'zero after discovery is sortable')
+      assert.equal(rows.find((row) => row.PopulationID === 49011).fields.Installations.current, false, 'the last observation survives a fall in intelligence')
+    }
+  }
+})
+
+check('sensor-ground', 'range and resolution need over 100 points, ground counters need 20 observations each and weapon identification is independent', async (w) => {
+  const db = copyOf('observations')
+  const sensors = await observations(w, db, PRECURSORS, 'sensors', 'sensors')
+  const sensorRows = db.query(`select AlienSensorID, case when IntelligencePoints <= 100 and Resolution = 0 then null else Strength * Resolution end as GPS, case when IntelligencePoints > 100 then Range end as VisibleRange from FCT_AlienRaceSensor where GameID = ${GAME} and ViewingRaceID = ${RACE} and AlienRaceID = ${PRECURSORS}`).all()
+
+  assert.deepEqual(sensors.hidden('gps').map((row) => row.AlienSensorID).sort((a, b) => a - b), sensorRows.filter((row) => row.GPS === null).map((row) => row.AlienSensorID).sort((a, b) => a - b), 'no GPS from an unmeasured resolution')
+  assert.equal(sensors.hidden('Range').length, sensorRows.filter((row) => row.VisibleRange === null).length, 'hidden sensor count against SQL')
+  for (const row of sensorRows) {
+    const item = sensors.rows.find((sensor) => sensor.AlienSensorID === row.AlienSensorID)
+
+    assert.equal(item.gpsResult.value, row.GPS, 'a missing observation does not imply a silent sensor')
+    assert.equal(item.rangeResult.value, row.VisibleRange, 'a known zero range is not hidden')
+    if (row.VisibleRange === null) assert.equal(item.Resolution, null, 'no resolution on a hidden row')
+  }
+  sensors.checkSort('gps', 'AlienSensorID')
+  sensors.checkSort('Range', 'AlienSensorID')
+
+  const ground = await observations(w, db, PRECURSORS, 'ground', 'groundUnits')
+
+  for (const key of ['Hits', 'Penetrated', 'Destroyed', 'WeaponsKnown']) {
+    const ids = db.query(`select AlienGroundUnitClassID as id from FCT_AlienGroundUnitClass where GameID = ${GAME} and ViewRaceID = ${RACE} and AlienRaceID = ${PRECURSORS} and ${key} < ${key === 'WeaponsKnown' ? 1 : 20} order by id`).all().map((row) => row.id)
+
+    assert.deepEqual(ground.hidden(key).map((row) => row.AlienGroundUnitClassID).sort((a, b) => a - b), ids, `${key}: hidden rows against SQL`)
+    ground.checkSort(key, 'AlienGroundUnitClassID')
+  }
 })
 
 check('played', 'on the played 3.2.0 save, which has met no alien race, the class, prisoner and diplomacy-ship reads run and give nothing, the page shows no race, class or communication panel and the captains hold it as a multiplier', async (w) => {
