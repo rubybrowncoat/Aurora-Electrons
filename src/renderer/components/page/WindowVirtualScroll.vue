@@ -50,6 +50,18 @@ export default {
     this.observer.observe(document.documentElement)
     this.measure()
   },
+  // Vue can move a retained row with insertBefore when the window shifts. That blurs even a focused descendant which stays on screen.
+  beforeUpdate () {
+    const focused = document.activeElement
+    this.focusBeforePatch = this.$el.contains(focused) ? focused : null
+  },
+  updated () {
+    const focused = this.focusBeforePatch
+    this.focusBeforePatch = null
+    if (focused && document.activeElement === document.body && this.$el.contains(focused)) {
+      focused.focus({ preventScroll: true })
+    }
+  },
   beforeDestroy () {
     window.removeEventListener('scroll', this.measure)
     window.removeEventListener('resize', this.measure)

@@ -5,7 +5,7 @@
 
   The expected names, parents and counts come from SQL written here over the planted copy of the save, never from the modules. A row out of view is brought in by scrolling the window to it, as a reader does; a row under folded heads is reached by opening each head above it with its chevron.
   - copies-each-kind: the name of an admin command, of a fleet and of a ship, each selected by a click on a cell other than its name, is what the clipboard then holds, equal to the stored column;
-  - copies-by-keyboard: a name reached by the keyboard focus alone, with no click, copies;
+  - copies-by-keyboard: a name reached by keyboard focus alone, with no click, copies after the window scrolls by one row;
   - copies-raw-name: a fleet named with leading and trailing spaces and a doubled space copies exactly as stored, with no trimming, decoration or indent;
   - copies-selected-only: after one row is selected and then another, the clipboard holds the second row's name;
   - unnamed-copies-nothing: a fleet whose stored name is empty leaves the clipboard as it was and shows no invented name;
@@ -259,7 +259,15 @@ const checks = (truth) => [
 
       await page.evaluate((text) => navigator.clipboard.writeText(text), SENTINEL)
       await rowOf(page, key).focus()
-      assert.equal(await pressCopy(page), truth.ships[1].name)
+      const first = await page.evaluate(() => {
+        const row = document.querySelector('[data-structure-row]')
+        window.scrollBy(0, row.getBoundingClientRect().height)
+        return row.getAttribute('aria-rowindex')
+      })
+
+      await page.waitForFunction((previous) => document.querySelector('[data-structure-row]')?.getAttribute('aria-rowindex') !== previous, first, { timeout: 10000 })
+      assert.equal(await focusedRow(page), key, 'scrolling one row keeps the visible ship focused')
+      assert.equal(await pressCopy(page), truth.ships[1].name, 'Ctrl-C copies the focused ship after scrolling')
     },
   },
   {
