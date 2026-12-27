@@ -116,6 +116,8 @@ export default {
       doc.body.style.color = parent.color
       doc.body.style.backgroundColor = parent.getPropertyValue('--ae-card')
       doc.body.style.fontFamily = parent.fontFamily
+      doc.body.style.setProperty('--ae-font-scale', parent.getPropertyValue('--ae-font-scale'))
+      doc.body.style.setProperty('--ae-mono', parent.getPropertyValue('--ae-mono'))
       this.popup = popup
       this.initial = this.$refs.inline.scene
       this.detached = true

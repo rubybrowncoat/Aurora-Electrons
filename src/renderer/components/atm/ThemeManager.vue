@@ -488,7 +488,7 @@ export default {
   flex-wrap: wrap;
   gap: 4px 24px;
   margin-right: auto;
-  font-size: 14px;
+  font-size: calc(14px * var(--ae-font-scale));
   overflow-wrap: anywhere;
 }
 .theme-picker { flex: 1 1 260px; min-width: 0; }

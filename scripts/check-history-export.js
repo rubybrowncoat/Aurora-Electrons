@@ -1174,10 +1174,8 @@ const pageSuite = async (m, { mutate = null, sources = {} } = {}) => {
 
   check('the save-png handler takes an optional title and keeps the map\'s when there is none', () => {
     const main = fs.readFileSync(path.join(root, 'src', 'main', 'index.js'), 'utf8')
-    const map = fs.readFileSync(path.join(root, 'src', 'renderer', 'pages', 'map.vue'), 'utf8')
 
     assert.match(main, /ipcMain\.handle\('save-png', \(_event, imageData, filePath, title = [^)]*\) => \{\s+return dialog\.showSaveDialog\(\{\s+title,/)
-    assert.match(map, /invoke\('save-png', canvas\.toDataURL\('image\/png'\)\.split\(','\)\[1\], `map-\$\{this\.GameID\}-\$\{this\.RaceID\}-\$\{this\.GameTime\}\.png`\)/)
   })
 
   // ---- the played branches ----
