@@ -23,7 +23,7 @@
         <dl v-if="legendShown" class="page-index__legend">
           <div><dt><v-icon x-small>mdi-help-circle-outline</v-icon> Help button</dt><dd>Explains what it follows. In a section head it opens the guide of that section.</dd></div>
           <div><dt><span class="page-index__term">Dotted word</span></dt><dd>Has a definition. Point at it or focus it to read it.</dd></div>
-          <div><dt>Status mark</dt><dd>States how far a figure holds: confirmed, estimated, assumed or unavailable.</dd></div>
+          <div><dt>Status mark</dt><dd>Figure status: confirmed, estimated, assumed, not learnt or unavailable.</dd></div>
           <div><dt><span class="page-index__number">1</span></dt><dd>Marks the part that the matching item of an open guide explains.</dd></div>
         </dl>
       </div>

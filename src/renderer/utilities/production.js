@@ -3,6 +3,7 @@
 import { admitQueued, forecastColonySteps, FUEL, HORIZON_DAYS } from './industry-cycle'
 import { BODY_TYPE, GAS, HYDROSPHERE, hydrosphereAtTemperature, surfaceTemperature } from './habitability'
 import { TERMINATION, UNPACED } from './search-run'
+import { NOT_LEARNT } from './math'
 import { MINERALS, projectShortages } from './minerals'
 import { capacityKind } from './production-types'
 import { isFullCapacityYard } from './shipyard-types'
@@ -1271,26 +1272,24 @@ export const completionBins = (jobs, { years, bins }, ids) => {
   return { counts, later, total, binDays, skipped, result }
 }
 
-// A sort for a table whose figures may be unknown (null): an unavailable figure sorts after every number in either direction, never as 0. Sorts by each of `sortBy` in turn, a group column first when the table is grouped, as Vuetify's `custom-sort` calls it.
+// Vuetify passes the group key first. Only the figures reverse direction; hidden and then unknown figures follow them.
 export const sortNullLast = (items, sortBy, sortDesc) => {
   if (!sortBy.length) {
     return items
   }
 
-  const missing = (value) => value === null || value === undefined || Number.isNaN(value)
+  const rank = (value) => value === NOT_LEARNT ? 1 : value === null || value === undefined || Number.isNaN(value) ? 2 : 0
 
   return [...items].sort((a, b) => {
     for (let index = 0; index < sortBy.length; index++) {
       const x = a[sortBy[index]]
       const y = b[sortBy[index]]
 
-      if (missing(x) || missing(y)) {
-        if (missing(x) !== missing(y)) {
-          return missing(x) ? 1 : -1
-        }
+      const xRank = rank(x)
+      const yRank = rank(y)
 
-        continue
-      }
+      if (xRank !== yRank) return xRank - yRank
+      if (xRank) continue
 
       const order = typeof x === 'string' || typeof y === 'string' ? String(x).localeCompare(String(y)) : x - y
 

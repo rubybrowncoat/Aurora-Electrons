@@ -2217,6 +2217,7 @@ export default {
   .provenance-basis__legend-item {
     display: inline-flex;
     align-items: center;
+    gap: 4px;
   }
 
   .provenance-basis__line {

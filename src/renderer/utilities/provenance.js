@@ -1,9 +1,9 @@
 // Where a calculated figure stands: the envelope every calculation's result travels in, and the registry of the rules that produce them. A rule is registered once, by the module that holds its helper; a result names its rule by id, so a table, a comparison and an export carry the same status, versions, inputs and assumptions without each page restating them.
 //
-// The envelope is { value, status, rule: { id, versions, note }, inputs: { present, missing }, units, assumptions }.
-// - `status`: 'confirmed' (observed in the save, or reproduced exactly by a rule checked against saved data), 'estimated' (the rule is approximate or not checked against saved data), 'assumed' (the figure rests on a number the player entered or the planner chose) or 'unavailable' (a needed input is missing: the value is null, never 0).
-// - `rule`: `id` is `<area>.<name>`, `versions` the game versions the rule is known to hold for ('3.3.x' matches every 3.2 release), `note` a neutral verification note or public source.
-// - `inputs`: names of the inputs the calculation read that the save had (`present`) and had not (`missing`).
+// The envelope is { value, status, rule: { id, versions, note }, inputs: { present, missing, hidden }, units, assumptions }.
+// - `status`: confirmed, estimated or assumed for figures. Both unlearnt (hidden from the race) and unavailable (a needed input is missing) have a null value, never 0.
+// - `rule`: `id` is `<area>.<name>`, `versions` the game versions the rule is known to hold for, `note` a neutral verification note or public source.
+// - `inputs`: what was read (`present`), what could not be determined (`missing`) and what the race has not learnt, with what reveals it (`hidden`).
 // Three things stay apart: structural support (`structure` on the rule: the tables and columns it reads), formula verification (`verification` on the rule) and scenario assumptions (`assumptions`, on the rule as its standing ones and on the result for the ones this run made).
 // A registered note or standing assumption may name a visible label as `[[ui:…]]`. The registry and every result hold its plain words, so a field read directly never shows the markup; only the projections at the end of this file render the label. An assumption list carries its labels by identity: a list made by registerRule, envelope or joinAssumptions from registered text, or from lists that carry labels, keeps them, while a spread or filtered copy and any string passed loose are data.
 
@@ -14,21 +14,23 @@ export const STATUS = Object.freeze({
   CONFIRMED: 'confirmed',
   ESTIMATED: 'estimated',
   ASSUMED: 'assumed',
+  UNLEARNT: 'unlearnt',
   UNAVAILABLE: 'unavailable',
 })
 
 export const STATUSES = Object.freeze(Object.values(STATUS))
 
-// How a status reads on screen: a word and an icon whose shape differs from the others, so the four tell apart without colour.
+// Distinct shapes keep the marks legible without colour.
 export const STATUS_MARKS = Object.freeze({
   confirmed: Object.freeze({ label: 'Confirmed', icon: 'mdi-check-circle-outline', meaning: 'Observed in the save, or reproduced exactly by a rule checked against saved data.' }),
   estimated: Object.freeze({ label: 'Estimated', icon: 'mdi-approximately-equal', meaning: 'Worked out by a rule that is approximate or not yet checked against saved data.' }),
   assumed: Object.freeze({ label: 'Assumed', icon: 'mdi-tune-variant', meaning: 'Rests on a figure entered or chosen here rather than one the save holds.' }),
+  unlearnt: Object.freeze({ label: 'Not learnt', icon: 'mdi-eye-off-outline', meaning: 'A survey, identification or further intelligence can reveal this figure to the race.' }),
   unavailable: Object.freeze({ label: 'Unavailable', icon: 'mdi-minus-circle-outline', meaning: 'A needed input is missing, so no value is given. Unknown is not zero.' }),
 })
 
 // The weaker a status, the less a result built on it can be trusted: a figure resting on an assumption is exact given it, an estimate is not exact even then, and an unavailable input leaves nothing to compute.
-const WEAKNESS = Object.freeze({ confirmed: 0, assumed: 1, estimated: 2, unavailable: 3 })
+const WEAKNESS = Object.freeze({ confirmed: 0, assumed: 1, estimated: 2, unlearnt: 3, unavailable: 4 })
 
 const VERIFICATIONS = Object.freeze([STATUS.CONFIRMED, STATUS.ESTIMATED, STATUS.ASSUMED])
 
@@ -38,7 +40,8 @@ const noteSources = new Map()
 // A list's registered sources by entry words, with null for a conflict that must survive later joins.
 const origins = new WeakMap()
 
-const listOf = (value) => Object.freeze(Array.isArray(value) ? value.map(String) : [])
+const EMPTY = Object.freeze([])
+const listOf = (value) => (Array.isArray(value) && value.length ? Object.freeze(value.map(String)) : EMPTY)
 
 // Adds a label source for `words`; words given two different sources stay plain.
 const lend = (merged, words, source) => {
@@ -148,9 +151,10 @@ export const ruleSupports = (id, gameVersion) => {
   return rule.versions.some((pattern) => pattern.split('.').every((segment, index) => segment === 'x' || segment === parts[index]))
 }
 
-const inputsOf = ({ present = [], missing = [] } = {}) => Object.freeze({ present: listOf(present), missing: listOf(missing) })
+const inputsOf = ({ present, missing, hidden } = {}) => Object.freeze({ present: listOf(present), missing: listOf(missing), hidden: listOf(hidden) })
+const hasValue = (status) => status !== STATUS.UNAVAILABLE && status !== STATUS.UNLEARNT
 
-// A result: { value, status, rule (an id), inputs, units, assumptions }. A result that is not unavailable needs a value, and an unavailable one has none. A confirmed result cannot have missing inputs.
+// A confirmed subtotal may have hidden terms, but cannot have missing inputs.
 export const envelope = ({ value = null, status, rule, inputs, units, assumptions = [] }) => {
   const registered = requireRule(rule)
 
@@ -158,9 +162,9 @@ export const envelope = ({ value = null, status, rule, inputs, units, assumption
     throw new Error(`Unknown status ${status} for rule ${rule}`)
   }
 
-  const unavailable = status === STATUS.UNAVAILABLE
+  const available = hasValue(status)
 
-  if (!unavailable && (value === null || value === undefined || Number.isNaN(value))) {
+  if (available && (value === null || value === undefined || Number.isNaN(value))) {
     throw new Error(`A ${status} result of ${rule} needs a value; use unavailable() when an input is missing`)
   }
 
@@ -171,7 +175,7 @@ export const envelope = ({ value = null, status, rule, inputs, units, assumption
   }
 
   return Object.freeze({
-    value: unavailable ? null : value,
+    value: available ? value : null,
     status,
     rule: Object.freeze({ id: registered.id, versions: registered.versions, note: registered.note }),
     inputs: kept,
@@ -183,41 +187,84 @@ export const envelope = ({ value = null, status, rule, inputs, units, assumption
 // A result with no value, naming what is missing.
 export const unavailable = ({ rule, missing = [], present = [], units, assumptions = [] }) => envelope({ status: STATUS.UNAVAILABLE, rule, inputs: { present, missing }, units, assumptions })
 
+// `reveal` is the clause after "until", common to the hidden inputs of this observation.
+export const unlearnt = ({ rule, hidden = EMPTY, reveal, present, units, assumptions }) => {
+  const names = Array.isArray(hidden) ? hidden : [hidden]
+  const reasons = reveal ? names.map((name) => `${name}, until ${reveal}`) : names
+
+  return envelope({ status: STATUS.UNLEARNT, rule, inputs: { present, hidden: reasons }, units, assumptions })
+}
+
 // A result at the rule's own verification: confirmed or estimated as registered, and assumed for a planner policy.
 export const ofRule = ({ rule, value, inputs, units, assumptions = [] }) => envelope({ value, status: requireRule(rule).verification, rule, inputs, units, assumptions })
 
-export const isAvailable = (result) => Boolean(result) && result.status !== STATUS.UNAVAILABLE
+export const isUnlearnt = (result) => result?.status === STATUS.UNLEARNT
+
+export const isAvailable = (result) => Boolean(result) && hasValue(result.status)
 
 // The value, or null when the result is unavailable. Never 0 for a missing one.
 export const valueOrNull = (result) => (isAvailable(result) ? result.value : null)
 
 export const weakestStatus = (statuses) => statuses.reduce((weakest, status) => (WEAKNESS[status] > WEAKNESS[weakest] ? status : weakest), STATUS.CONFIRMED)
 
-const unique = (lists) => [...new Set(lists.flat())]
-
-// Builds a result of `rule` from named parts (results). Any unavailable part makes the result unavailable; otherwise `compute` gets the parts' values by name and the result takes the weakest of the parts' statuses and the rule's own verification, with every part's assumptions. Each part's own inputs carry over: the inputs an unavailable part lacks (or its name when it names none) are the result's missing ones, and the inputs an available part read, and any it lacked, stay with the result, so a derived figure keeps its inputs' provenance. `inputs` adds the ones the rule reads beyond its parts.
-export const combine = ({ rule, parts, compute, units, inputs: own = {}, assumptions = [] }) => {
+// Only a lower-bound sum may omit hidden parts. A missing part always wins, even if learning the rest would otherwise settle the result.
+const combined = ({ rule, parts, results, compute, units, inputs: own = {}, assumptions = [] }, learntOnly) => {
   const registered = requireRule(rule)
-  const names = Object.keys(parts)
-  const unavailableNames = names.filter((name) => !isAvailable(parts[name]))
-  const availableNames = names.filter((name) => isAvailable(parts[name]))
-  const inputsOfPart = (name, key) => (parts[name] && parts[name].inputs ? parts[name].inputs[key] : [])
-  const carried = joinAssumptions(...names.map((name) => (parts[name] ? parts[name].assumptions : [])), assumptions)
-  const present = unique([...availableNames.map((name) => (inputsOfPart(name, 'present').length ? inputsOfPart(name, 'present') : [name])), own.present || []])
-  const missing = unique([...unavailableNames.map((name) => (inputsOfPart(name, 'missing').length ? inputsOfPart(name, 'missing') : [name])), ...availableNames.map((name) => inputsOfPart(name, 'missing')), own.missing || []])
+  const names = results ? null : Object.keys(parts)
+  const count = results ? results.length : names.length
+  const present = new Set()
+  const missing = new Set()
+  const hidden = []
+  const carried = []
+  const values = results ? null : []
+  let status = registered.verification
+  let learnt = 0
+  let total = 0
 
-  if (unavailableNames.length) {
-    return unavailable({ rule, missing, present, units, assumptions: carried })
+  for (let index = 0; index < count; index++) {
+    const name = results ? `term ${index + 1}` : names[index]
+    const part = results ? results[index] : parts[name]
+    const inputs = part?.inputs
+    const available = isAvailable(part)
+    const unobserved = isUnlearnt(part)
+
+    if (available) {
+      learnt++
+      if (results) total += part.value
+      else values.push([name, part.value])
+    }
+    if (part) carried.push(part.assumptions)
+    if (inputs?.present.length) inputs.present.forEach((input) => present.add(input))
+    else if (available) present.add(name)
+    if (inputs?.missing.length) inputs.missing.forEach((input) => missing.add(input))
+    else if (!available && !unobserved) missing.add(name)
+    if (inputs?.hidden?.length) hidden.push(...inputs.hidden)
+    else if (unobserved) hidden.push(name)
+
+    if (learntOnly && unobserved) continue
+    const next = part ? part.status : STATUS.UNAVAILABLE
+    if (WEAKNESS[next] > WEAKNESS[status]) status = next
   }
 
-  const status = weakestStatus([registered.verification, ...names.map((name) => parts[name].status)])
-  const value = compute(Object.fromEntries(names.map((name) => [name, parts[name].value])))
+  if (own.present) own.present.forEach((input) => present.add(input))
+  if (own.missing) own.missing.forEach((input) => missing.add(input))
+  if (own.hidden) hidden.push(...own.hidden)
 
-  return envelope({ value, status, rule, inputs: { present, missing }, units, assumptions: carried })
+  // A subtotal can feed another lower-bound sum, but an arbitrary calculation cannot treat it as exact.
+  if (status !== STATUS.UNAVAILABLE && hidden.length && (!learntOnly || !learnt)) status = STATUS.UNLEARNT
+
+  const value = hasValue(status) ? (results ? total : compute(Object.fromEntries(values))) : null
+
+  return envelope({ value, status, rule, inputs: { present: [...present], missing: [...missing], hidden }, units, assumptions: joinAssumptions(...carried, assumptions) })
 }
 
-// The sum of results of one rule; unavailable when any is, never counting it as 0.
-export const sumResults = ({ rule, results, units, assumptions = [] }) => combine({ rule, parts: Object.fromEntries(results.map((result, index) => [`term ${index + 1}`, result])), compute: (values) => Object.values(values).reduce((total, value) => total + value, 0), units, assumptions })
+// A strict calculation needs every named part. Only call compute with the complete set of values.
+export const combine = ({ rule, parts, compute, units, inputs, assumptions }) => combined({ rule, parts, compute, units, inputs, assumptions }, false)
+
+export const sumResults = ({ rule, results, units, assumptions }) => combined({ rule, results, units, assumptions }, false)
+
+// For non-negative figures only. A value with hidden inputs is a lower bound; repeated hidden terms count separately.
+export const sumLearnt = ({ rule, results, units, assumptions }) => combined({ rule, results, units, assumptions }, true)
 
 // Whether a result meets a test: true or false, or null when the result is unavailable. A condition passes only on `true`, so an unknown result cannot satisfy it.
 export const satisfies = (result, test) => (isAvailable(result) ? Boolean(test(result.value)) : null)
@@ -340,13 +387,14 @@ const noteRuns = (rule) => {
   return rule.note ? [{ text: rule.note }] : []
 }
 
-// A result or a rule as runs for a rich surface: { status, note, assumptions, missing }, each list joined.
+// A result or a rule as runs for a rich surface, each list joined.
 // resultDescription(null) returns null; ruleDescription requires a registered id, and assumptionRuns requires a non-null result.
 export const resultDescription = (result) => result && {
   status: STATUS_MARKS[result.status].label,
   note: noteRuns(result.rule),
   assumptions: listRuns(result.assumptions, '; '),
   missing: listRuns(result.inputs.missing, ', '),
+  hidden: listRuns(result.inputs.hidden, '; '),
 }
 
 export const ruleDescription = (id) => {
@@ -357,6 +405,7 @@ export const ruleDescription = (id) => {
     note: noteRuns(rule),
     assumptions: listRuns(rule.assumptions, '; '),
     missing: [],
+    hidden: [],
   }
 }
 
@@ -371,6 +420,7 @@ const partsOf = (description, showNote, showStatusLabel = false) => {
 
   if (description.assumptions.length) parts.push([{ text: 'Assumes ' }, ...description.assumptions])
   if (description.missing.length) parts.push([{ text: 'Missing ' }, ...description.missing])
+  if (description.hidden.length) parts.push([{ text: 'Not learnt: ' }, ...description.hidden])
 
   return parts
 }
@@ -405,13 +455,14 @@ export const describeResultsRuns = (results) => {
 
 export const describeResults = (results) => labelRefWords(describeResultsRuns(results))
 
-// The fields an export carries beside a figure, so a copy keeps what a screen showed: status, rule id, assumptions and missing inputs, as plain text. An unavailable result exports an empty value, never 0.
+// A copy keeps the reasons for a blank or partial figure. Neither kind of blank exports as 0.
 export const exportFields = (result) => ({
   value: isAvailable(result) ? result.value : '',
   status: result ? result.status : '',
   rule: result ? result.rule.id : '',
   assumptions: result ? result.assumptions.join('; ') : '',
   missing: result ? result.inputs.missing.join(', ') : '',
+  hidden: result ? result.inputs.hidden.join('; ') : '',
 })
 
 // A registered rule in words, for a mark that stands for the rule rather than one result: its verification and note, then its standing assumptions.
