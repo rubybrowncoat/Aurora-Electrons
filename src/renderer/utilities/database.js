@@ -55,15 +55,19 @@ const guardQueries = (sequelize) => {
       const created = Object.entries(connectionManager.connections).find(([, handle]) => !before.has(handle))
 
       opening.add(attempt)
-      attempt.then(() => opening.delete(attempt), () => {
+      return attempt.then((connection) => {
+        opening.delete(attempt)
+        // Reject before Sequelize takes ownership. Refusing BEGIN instead makes it roll back a transaction that never started. The retiring manager closes this cached handle.
+        if (retired) throw new DatabaseRetired()
+        return connection
+      }, (error) => {
         opening.delete(attempt)
 
         if (created && connectionManager.connections[created[0]] === created[1]) {
           delete connectionManager.connections[created[0]]
         }
+        throw error
       })
-
-      return attempt
     },
   })
 
