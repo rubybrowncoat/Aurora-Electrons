@@ -1149,6 +1149,34 @@ const defineSuite = (m, fixtures, base) => {
         await lock.release()
       }
     })
+
+    // History reads use a transaction. Its retries never ask the connection manager for another connection.
+    await onCopy('aurora-locked-history-', async (database) => {
+      const { retireDatabase } = m['renderer/utilities/database']
+      const { isRetired } = m['renderer/utilities/retired']
+      let retiring
+      let endings = 0
+      let lock
+
+      try {
+        const error = await database.transaction(async (transaction) => {
+          lock = await lockOf(database.options.storage)
+          // The first SELECT has met the exclusive lock. Retire between attempts, not during BEGIN or at an arbitrary wall-clock offset.
+          database.addHook('afterQuery', (options) => {
+            if (options.transaction !== transaction) return
+            if (options.completesTransaction) endings++
+            else if (!retiring) retiring = retireDatabase(database)
+          })
+          return database.query('select RaceID from FCT_Race', { transaction })
+        }).then(() => null, (error) => error)
+
+        await retiring
+        assert.ok(error && isRetired(error), `the locked history read was answered as ${error ? error.message : 'a success'}`)
+        assert.equal(endings, 1, 'the transaction on the retired save must be rolled back exactly once')
+      } finally {
+        if (lock) await lock.release()
+      }
+    })
   })
 
   test('a file that stays unreadable is retried a bounded number of times, then waits for a manual retry, which starts the count again and recovers once the save is whole', async () => {
@@ -2424,7 +2452,7 @@ const MUTATIONS = [
   { name: 'a watcher that is not closed when the save changes', file: 'renderer/utilities/save-watcher.js', find: '    const closing = retire()\n', replace: '    const closing = Promise.resolve()\n', fails: ['one watcher follows the save shown'] },
   { name: 'a watcher that opens the save a second time on its first notification', file: 'renderer/utilities/save-watcher.js', find: 'if (!opened) {', replace: 'if (true) {', fails: ['one watcher follows the save shown'] },
   { name: 'a watcher that acts after it was closed', file: 'renderer/utilities/save-watcher.js', find: 'const alive = () => mine.live && current === mine && store.state.savePath === path', replace: 'const alive = () => true', fails: ['a late notification from the watcher'] },
-  { name: 'a database that sends the statements of a retired transaction on', file: 'renderer/utilities/database.js', find: '(retired && !ENDS_TRANSACTION.test(String(sql))) || ', replace: '', fails: ['a transaction open when its database is retired'] },
+  { name: 'a database that sends the statements of a retired transaction on', file: 'renderer/utilities/database.js', find: ['(retired && !ENDS_TRANSACTION.test(String(sql))) || ', 'if (open.has(transaction) && !completesTransaction) throw new DatabaseRetired()'], replace: ['', ''], fails: ['a transaction open when its database is retired', 'a read that is waiting on a lock'] },
   { name: 'a database that passes the error of an interrupted read on as it is', file: 'renderer/utilities/database.js', find: 'active.then(resolve, (error) => reject(asRetired(error))).then(finish)', replace: 'active.then(resolve, reject).then(finish)', fails: ['a read that is running when its database is retired'] },
   { name: 'a database that passes the error of an interrupted transaction statement on as it is', file: 'renderer/utilities/database.js', find: 'query(sql, options).catch((error) => { throw asRetired(error) })', replace: 'query(sql, options)', fails: ['a statement of a transaction that is running when'] },
   { name: 'a database that reports every failure as retired', file: 'renderer/utilities/database.js', find: '(retired && !isRetired(error) && interrupted(error) ? new DatabaseRetired(error) : error)', replace: '(isRetired(error) ? error : new DatabaseRetired(error))', fails: ['a statement that fails for its own reason', 'a genuine error of a', 'a failure to open the file'] },

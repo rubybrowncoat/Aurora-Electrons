@@ -1,6 +1,6 @@
 {
   "name": "aurora-electrons-new",
-  "version": "3.3.5",
+  "version": "3.3.6",
   "description": "Aurora Electrons",
   "main": "./out/main/index.js",
   "scripts": {
