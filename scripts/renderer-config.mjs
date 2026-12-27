@@ -6,8 +6,8 @@ import vue from '@vitejs/plugin-vue2'
 import { variantDefines } from './build-variant.mjs'
 import { iconSearch } from './icon-search.mjs'
 
-// Vite runs from the project root or, when its path contains '#', from a junction to it (scripts/run-vite.js). This file's own location can't tell which: electron-vite resolves the junction when it loads its config.
-export const PROJECT_ROOT = process.cwd()
+// The dev servers may need a hash-free module root distinct from the optimizer's working directory (scripts/run-vite.js).
+export const PROJECT_ROOT = process.env.AE_VITE_ROOT || process.cwd()
 export const RENDERER_DIR = path.join(PROJECT_ROOT, 'src', 'renderer')
 
 // Swaps modules in the browser bundle: `bare` maps import names (`electron`), `files` maps the absolute paths of renderer files to their stand-ins. Server-side loads (web mode's database middleware) keep the originals.

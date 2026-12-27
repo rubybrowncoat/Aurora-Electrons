@@ -11,14 +11,17 @@ const RENDERER_DIR = path.join(__dirname, '..', 'renderer')
 export const RENDERER_URL = DEV_SERVER_URL || `${APP_SCHEME}://./index.html`
 
 if (DEV_SERVER_URL) {
-  app.once('browser-window-created', (_event, browserWindow) => {
-    browserWindow.webContents.once('did-frame-finish-load', () => browserWindow.webContents.openDevTools())
-  })
+  // Isolated dev launches need neither the inspector window nor an extension download.
+  if (process.env.AE_NO_DEVTOOLS !== '1') {
+    app.once('browser-window-created', (_event, browserWindow) => {
+      browserWindow.webContents.once('did-frame-finish-load', () => browserWindow.webContents.openDevTools())
+    })
 
-  app.once('ready', () => {
-    // Downloaded on first use; offline, the app runs without it.
-    import('electron-devtools-installer').then(({ installExtension, VUEJS_DEVTOOLS }) => installExtension(VUEJS_DEVTOOLS)).catch((error) => console.log(`Vue devtools not installed: ${error.message}`))
-  })
+    app.once('ready', () => {
+      // Downloaded on first use; offline, the app runs without it.
+      import('electron-devtools-installer').then(({ installExtension, VUEJS_DEVTOOLS }) => installExtension(VUEJS_DEVTOOLS)).catch((error) => console.log(`Vue devtools not installed: ${error.message}`))
+    })
+  }
 } else {
   // The scheme must be registered before the app is ready.
   protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { secure: true, standard: true } }])
