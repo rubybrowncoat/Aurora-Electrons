@@ -181,8 +181,12 @@ export const baseGrowthRate = (population) => (population > 0 ? Math.min(0.1, 0.
 // Full growth up to a third of the body's capacity, then a linear fall to none at capacity. A capacity that is not positive has no crowding figure.
 export const crowdingFactor = (bodyPopulation, capacity) => (capacity > 0 ? (bodyPopulation <= capacity / 3 ? 1 : Math.max(0, (capacity - bodyPopulation) / (capacity * 0.6667))) : 0)
 
-// The game subtracts the rounded radiation penalty before crowding and never crowds a negative rate.
-export const growthRate = (colony, population, bodyPopulation, capacity, infrastructure = infrastructureOf(colony, null)) => {
+export const currentRequirement = (colony, population) => colony.CurrentColonyCost > 0 ? floorRatio(multiply(multiply(fromDouble(population), fromDouble(colony.CurrentColonyCost)), fromString(colony.LowGravity ? '200' : '100')), fromDouble(colony.PopulationDensityModifier)) : 0
+
+export const shortfallCost = (cost, requirement, infrastructure) => requirement > infrastructure ? cost * (infrastructure > 0 ? (requirement - infrastructure) / requirement : 1) : 0
+
+// Emigration pressure depends on the sign of growth before crowding can reduce it to zero.
+export const growthBeforeCrowding = (colony, population, shortfall) => {
   if (!(population > 0)) {
     return 0
   }
@@ -190,13 +194,15 @@ export const growthRate = (colony, population, bodyPopulation, capacity, infrast
     return -1
   }
 
-  const cost = colony.CurrentColonyCost
-  const requirement = cost > 0 ? floorRatio(multiply(multiply(fromDouble(population), fromDouble(cost)), fromString(colony.LowGravity ? '200' : '100')), fromDouble(colony.PopulationDensityModifier)) : 0
-  const shortfall = requirement > infrastructure ? cost * (infrastructure > 0 ? (requirement - infrastructure) / requirement : 1) : 0
-
   const growth = shortfall > 0 ? -shortfall * 0.25 : baseGrowthRate(population) * colony.PopulationGrowthBonus
   const radiation = toNumber(round(multiply(fromDouble(colony.RadiationLevel), fromString('0.0025')), 2)) / 100
-  const rate = (growth > 0 ? growth * colony.PopulationGrowthModifier : growth) - radiation
+
+  return (growth > 0 ? growth * colony.PopulationGrowthModifier : growth) - radiation
+}
+
+export const growthRate = (colony, population, bodyPopulation, capacity, infrastructure = infrastructureOf(colony, null)) => {
+  const shortfall = population > 0 ? shortfallCost(colony.CurrentColonyCost, currentRequirement(colony, population), infrastructure) : 0
+  const rate = growthBeforeCrowding(colony, population, shortfall)
 
   return rate > 0 ? rate * crowdingFactor(bodyPopulation, capacity) : rate
 }

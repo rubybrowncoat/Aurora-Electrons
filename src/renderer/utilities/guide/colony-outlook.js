@@ -64,6 +64,12 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
         detail: '[[ui:Can give]] follows the tighter limit and drops to zero if a colony is already short of workers. People living aboard Ark ships cannot be taken and are not counted as surface population. The emigrant pool only limits what civilian shipping lines can pick up, and they load only at an imperial colony that is marked as a source and not restricted to military use. What shipping lines will pick up later is not known, because it depends on ships not yet built or assigned, on loads already queued and on the colonization pressure at the next refresh.',
         anchor: 'colony-outlook.floor.table',
       },
+      {
+        title: 'Emigration pressure',
+        body: 'Expand a colony to compare the two calculations. Each starts at two percentage points plus the colony cost. A time increment uses the current cost. The Economics window uses the highest cost over the orbit. Only the stored pressure sets the pool ceiling shown here: that percentage of the surface population.',
+        detail: 'Radiation adds one point per 50 units. Multiply the fraction of infrastructure missing by 25 times the current cost. If growth is still positive before crowding, add the fraction of all surface residents above the body’s capacity. Outside the capital, player colonies above 10 million people need protection based on population, species militancy and political status. Divide the unmet fraction by ten for a time increment or multiply it by ten for the Economics window. A missing contribution leaves that total unknown. Neither calculation predicts pickups.',
+        anchor: 'colony-outlook.floor.pressure',
+      },
     ],
     terms: ['workers', 'infrastructure', 'ark', 'estimated-output'],
   },
@@ -95,6 +101,7 @@ export const COLONY_OUTLOOK_ANCHORS = freezeContent({
   'colony-outlook.ark.table': { component: 'pages/colony-outlook.vue', reason: 'Shown when colony outlook inputs load and the race has Ark ships.' },
   'colony-outlook.floor.batch': { component: 'components/colonies/ColonistFloor.vue', reason: 'Shown once colonist source inputs finish loading.' },
   'colony-outlook.floor.table': { component: 'components/colonies/ColonistFloor.vue', reason: 'Shown once colonist source inputs finish loading.' },
+  'colony-outlook.floor.pressure': { component: 'components/colonies/ColonistFloor.vue', reason: 'Shown when a colony row is expanded.' },
   'colony-outlook.bootstrap.controls': { component: 'pages/colony-outlook.vue', reason: 'Shown once colony outlook inputs finish loading.' },
   'colony-outlook.bootstrap.routes': { component: 'pages/colony-outlook.vue', reason: 'Shown when mine bootstrap inputs load and are not failing.' },
 })

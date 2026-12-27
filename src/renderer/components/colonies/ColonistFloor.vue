@@ -123,6 +123,43 @@
               <div class="caption text--secondary mt-2">{{ missingText(item.futureResult) }}</div>
             </v-col>
           </v-row>
+          <div v-guide-anchor="'colony-outlook.floor.pressure'" class="mt-3" data-pressure>
+            <div class="chart-title">Emigration pressure</div>
+            <load-state v-if="pressureState.loading || pressureState.failed" v-bind="pressureState" @retry="$emit('retry-pressure')" />
+            <template v-else>
+              <div v-for="pressure in [pressureOf(item)]" :key="pressure.limitation || pressure.increment.status">
+                <div v-if="pressure.limitation">{{ pressure.limitation }}</div>
+                <template v-else>
+                  <div class="caption mb-1">Stored pressure: <strong>{{ item.pressure === null ? 'Unknown' : `${figure(item.pressure)}%` }}</strong>. The save records neither the individual contributions nor which calculation set the pressure. Conditions may have changed since then.</div>
+                  <v-simple-table dense class="pressure-table">
+                    <thead>
+                      <tr>
+                        <th>Contributor</th>
+                        <th>Basis at save time</th>
+                        <th class="text-right">Time increment (pp)</th>
+                        <th class="text-right">Economics window (pp)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="term in pressure.terms" :key="term.key" :data-pressure-term="term.key">
+                        <td>{{ term.label }}</td>
+                        <td>{{ term.basis }}</td>
+                        <td class="text-right text-no-wrap">{{ pressureText(term.increment) }}<provenance-mark :result="term.increment" /></td>
+                        <td class="text-right text-no-wrap">{{ pressureText(term.economics) }}<provenance-mark :result="term.economics" /></td>
+                      </tr>
+                      <tr class="font-weight-medium">
+                        <td>Estimated pressure</td>
+                        <td class="caption">Contributions in percentage points (pp)</td>
+                        <td class="text-right text-no-wrap">{{ pressureText(pressure.increment, '%') }}<provenance-mark :result="pressure.increment" /></td>
+                        <td class="text-right text-no-wrap">{{ pressureText(pressure.economics, '%') }}<provenance-mark :result="pressure.economics" /></td>
+                      </tr>
+                    </tbody>
+                  </v-simple-table>
+                  <div v-if="pressure.growth > 0" class="caption mt-1">The Economics window can reuse a body capacity that the save does not record.</div>
+                </template>
+              </div>
+            </template>
+          </div>
           <v-row v-if="committedView" dense class="mt-2">
             <v-col cols="12">
               <div class="chart-title">With the queue<provenance-mark :result="item.committedResult" /></div>
@@ -159,8 +196,10 @@ import PageSection from '../page/PageSection.vue'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { people } from '../../utilities/colonies'
 import { assessColony, NO_COLONIST_SOURCES, parseAmount, presentSupportResult } from '../../utilities/colonist-floor'
+import { pressureBreakdown } from '../../utilities/emigration-pressure'
+import { countText } from '../../utilities/math'
 import { sortNullLast } from '../../utilities/production'
-import { valueOrNull } from '../../utilities/provenance'
+import { isUnlearnt, valueOrNull } from '../../utilities/provenance'
 
 const HEADERS = [
   { text: 'Colony', value: 'name' },
@@ -177,6 +216,8 @@ const HEADERS = [
 ]
 
 const PAGE_SIZES = [25, 50, -1]
+
+const figure = (value) => !Number.isFinite(value) ? 'unknown' : value !== 0 && Math.abs(value) < 0.00001 ? value.toExponential(2) : countText(value, 5)
 
 const ROLE_TEXT = { destination: 'Destination', source: 'Source', stable: 'Stable' }
 
@@ -212,6 +253,8 @@ export default {
     colonies: { type: Array, required: true },
     // What `loadColonistSources` reads.
     sources: { type: Object, default: () => NO_COLONIST_SOURCES },
+    pressureSources: { type: Object, default: () => ({}) },
+    pressureState: { type: Object, default: () => ({}) },
     // Whether the Outlook counts the queue in the workers needed.
     committedView: { type: Boolean, default: false },
     // True while the read behind the figures (`sources`) is in flight, and the words that name it with its message when it failed; the panel shows no figures from a read that is in flight or failed, never stale ones.
@@ -248,6 +291,8 @@ export default {
 
         return {
           key: colony.PopulationID,
+          colony,
+          pressure: pool ? pool.pressure : null,
           name: colony.name,
           place: colony.place,
           infrastructureCap: Number.isFinite(colony.infrastructureCap) ? colony.infrastructureCap : null,
@@ -322,6 +367,36 @@ export default {
   methods: {
     sortNullLast,
     people,
+    figure,
+    pressureText(result, suffix = '') {
+      if (isUnlearnt(result)) return 'Not learnt'
+
+      return result.value === null ? 'Unknown' : `${figure(result.value)}${suffix}`
+    },
+    pressureOf(item) {
+      const pressure = pressureBreakdown(item.colony, this.pressureSources[item.key])
+
+      if (pressure.limitation) return pressure
+
+      const { cost, worst, level, built, requirement, census, capacity, growth, protection, fleet } = pressure
+      const basis = {
+        start: ['Colony cost + 2', `Current cost ${figure(cost)} · orbital maximum ${figure(worst)}`],
+        radiation: ['Radiation', `Level ${figure(level)} ÷ 50`],
+        infrastructure: ['Infrastructure shortfall', `${figure(built)} built · ${figure(requirement)} required`],
+        capacity: ['Overcapacity', `${people(census)} surface residents · ${people(capacity)} capacity · ${growth === null ? 'unknown growth' : `${figure(growth * 100)}%/yr`} before crowding`],
+        protection: ['Protection shortfall', protection.exempt || `${figure(fleet)} protection points · ${figure(protection.required)} required`],
+      }
+
+      pressure.terms.forEach((term) => {
+        const [label, input] = basis[term.key]
+
+        term.label = label
+        term.basis = term.increment.status === 'unavailable' ? `${input} · ${this.missingText(term.increment)}` : isUnlearnt(term.increment) ? 'Not learnt' : input
+        term.economics = term.economics || term.increment
+      })
+
+      return pressure
+    },
     setFloor(id, text) {
       const rest = { ...this.floors }
 

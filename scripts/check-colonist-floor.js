@@ -30,7 +30,7 @@ const FILES = {
 const U = 'utility'
 const V = 'component'
 const P = 'page'
-const NAMES = ['colonist-floor', 'colonies', 'workforce-demand', 'provenance']
+const NAMES = ['colonist-floor', 'emigration-pressure', 'colonies', 'workforce-demand', 'provenance']
 const SAVES = [fixtureSave()]
 
 const STUBS = {
@@ -510,6 +510,81 @@ const pure = (ctx) => {
     return same(ids, wanted) === true && a.removable.status !== 'confirmed' ? true : short(ids)
   })
 
+  const { pressureBreakdown, loadPressureSources } = ctx.m.pressure
+  const snapshot = { Population: 20, BodyPopulation: 25, capacity: 20, Capital: 0, CurrentColonyCost: 2, MaximumColonyCost: 3, PopulationDensityModifier: 1, PopulationGrowthModifier: 1, PopulationGrowthBonus: 1, LowGravity: 1, Infrastructure: 6000, RadiationLevel: 100 }
+  const protection = { NPR: 0, SpecialNPRID: 0, Militancy: 50, ProtectionRequired: 2, FleetProtection: 5 }
+  const pressure = (changes = {}, more = {}) => pressureBreakdown({ ...snapshot, ...changes }, { ...protection, ...more })
+  const term = (p, key) => p.terms.find((row) => row.key === key).increment
+
+  add('pressure: quarter of the low-gravity requirement missing adds 12.5 points and excludes overcrowding; three quarters of protection missing adds 0.075 or 7.5', () => {
+    const p = pressure()
+
+    return p.requirement === 8000 && [4, 2, 12.5, 0, 0.075].every((expected, index) => near(p.terms[index].increment.value, expected)) && near(p.increment.value, 18.575) && near(p.economics.value, 27) && p.terms.every((row) => row.increment.units === 'percentage points' && row.increment.status === 'estimated' && row.increment.inputs.present.length) ? true : short(p)
+  })
+  add('pressure: all surface residents count before crowding stops growth, but the cached capacity cannot be inferred', () => {
+    const p = pressure({ Infrastructure: 8000, OrbitalPopulation: 100 })
+
+    return near(p.increment.value, 6.275) && term(p, 'capacity').value === 0.2 && p.economics.status === 'unavailable' && p.economics.value === null ? true : short(p)
+  })
+  add('pressure: a radiation penalty of ten points stops growth even on an overfull body, and protection exemptions override a missing status', () => {
+    const cases = [pressure({ Population: 10 }, { ProtectionRequired: null }), pressure({ Capital: 1 }), pressure({}, { NPR: 1 })]
+    const p = pressure({ Population: 8, Infrastructure: 8000, RadiationLevel: 4000 })
+
+    return cases.every((entry) => term(entry, 'protection').value === 0) && p.growth === 0 && p.increment.value === 84 && p.economics.value === 85 ? true : short(p)
+  })
+  add('pressure: missing inputs suppress sums, hidden climate stays unlearnt and unsupported refreshes produce no estimate', () => {
+    const cases = [pressure({}, { ProtectionRequired: null }), pressure({}, { FleetProtection: null }), pressure({}, { MissingInstallation: 1 }), pressure({ Infrastructure: 8000, capacity: null })]
+    const hidden = pressure({ CurrentColonyCost: null, MaximumColonyCost: null, EnvironmentCost: ctx.m.provenance.unlearnt({ rule: 'habitability.colonyCost', hidden: ['climate'] }) })
+    const outside = [pressureBreakdown(snapshot, protection, '2.7.1'), pressure({}, { SpecialNPRID: 6 })]
+
+    return cases.every((p) => p.increment.status === 'unavailable' && p.increment.value === null && p.economics.value === null && term(p, 'radiation').value === 2) && hidden.increment.status === 'unlearnt' && outside.every((p) => p.limitation && !p.increment) ? true : short(cases)
+  })
+  add('pressure: an initial zero is not a refreshed pressure or a zero pool, even with a known population', () => {
+    const a = assess(A, { batch: '1', sources: sources(source({ AvailableColonists: 0, ColonizationPressure: 0 })) })
+
+    return a.pool.status === 'unavailable' && a.civilian.status === 'unavailable' && a.staffing.value.population === 62.5 ? true : short(a)
+  })
+  add('pressure: only undamaged eligible weapons in the system protect the colony; broken references cannot silently reduce the total', async () => {
+    const raw = new sqlite3.Database(':memory:')
+    const db = { query: (sql) => allRows(raw, sql) }
+    const load = () => loadPressureSources(db, { GameID: GAME, RaceID: RACE })
+
+    try {
+      await execSql(raw, `
+        create table FCT_Population (GameID, RaceID, PopulationID, Population, SpeciesID, PoliticalStatus, SystemID);
+        insert into FCT_Population values (1,5,1,20,1,1,7),(1,5,2,15,1,9,8),(1,6,3,20,1,1,7),(2,5,4,20,1,1,7);
+        create table FCT_Race (GameID, RaceID, NPR, SpecialNPRID);
+        insert into FCT_Race values (1,5,0,0),(2,5,0,0),(1,6,0,0);
+        create table FCT_Species (GameID, SpeciesID, Militancy);
+        insert into FCT_Species values (1,1,50);
+        create table DIM_PopPoliticalStatus (StatusID, ProtectionRequired);
+        insert into DIM_PopPoliticalStatus values (1,2);
+        create table DIM_PlanetaryInstallation (PlanetaryInstallationID);
+        create table FCT_PopulationInstallations (GameID, PopID, PlanetaryInstallationID);
+        create table FCT_Fleet (GameID, RaceID, FleetID, CivilianFunction, SystemID);
+        insert into FCT_Fleet values (1,5,1,0,7),(1,5,2,1,7),(1,6,3,0,7),(2,5,4,0,7);
+        create table FCT_Ship (GameID, RaceID, FleetID, ShipID, ShipClassID);
+        insert into FCT_Ship values (1,5,1,1,1),(1,5,1,2,2),(1,5,2,3,1),(1,6,3,4,3),(2,5,4,5,1);
+        create table FCT_ShipClass (GameID, RaceID, ShipClassID, Commercial);
+        insert into FCT_ShipClass values (1,5,1,0),(1,5,2,1),(1,6,3,0);
+        create table FCT_ClassComponent (GameID, ClassID, ComponentID, NumComponent);
+        insert into FCT_ClassComponent values (1,1,1,3),(1,1,2,9),(1,1,3,9),(1,1,4,9),(1,2,1,9),(1,3,1,9);
+        create table FCT_ShipDesignComponents (GameID, SDComponentID, Size, ComponentTypeID, Weapon);
+        insert into FCT_ShipDesignComponents values (0,1,2.5,1,1),(1,2,9,51,1),(1,3,9,71,1),(1,4,9,1,0);
+        create table FCT_DamagedComponent (GameID, ShipID, ComponentID, Number);
+        insert into FCT_DamagedComponent values (1,1,1,1),(1,1,1,2);
+      `)
+      const good = await load()
+
+      await execSql(raw, 'update FCT_ShipDesignComponents set GameID=2 where SDComponentID=1; insert into FCT_PopulationInstallations values (1,1,99)')
+      const broken = await load()
+
+      return same(Object.keys(good), ['1', '2']) === true && good[1].FleetProtection === 5 && good[1].Militancy === 50 && good[1].ProtectionRequired === 2 && good[2].FleetProtection === 0 && good[2].ProtectionRequired === null && broken[1].FleetProtection === null && broken[1].MissingInstallation === 1 ? true : short([good, broken])
+    } finally {
+      await closeRaw(raw)
+    }
+  })
+
   // ----- the loader -----
   add('loader: reads each colony\'s source fields for the race and game selected', async () => {
     const db = await memorySources()
@@ -547,7 +622,7 @@ const panel = (ctx) => {
   const B = colony({ PopulationID: 2, PopName: 'Beta', Population: 100, InstallationWorkers: 5 })
   const C = costed(5, { PopulationID: 3, PopName: 'Gamma', Population: 200, InstallationWorkers: 10 })
   const SOURCES = sources(source(), source({ PopulationID: 2, ColonistDestination: 2, AvailableColonists: 9 }))
-  const mount = (data = {}) => instantiate(options, { $store: STORE, data: { colonies: [row(A), row(B), row(C)], sources: SOURCES, committedView: false, ...data } })
+  const mount = (data = {}) => instantiate(options, { $store: STORE, data: { colonies: [row(A), row(B), row(C)], sources: SOURCES, pressureState: {}, pressureSources: {}, committedView: false, ...data } })
   const itemOf = (vm, id) => vm.items.find((item) => item.key === id)
 
   add('panel: a row for each colony, from the Outlook\'s own rows, with its name and place', () => {
@@ -720,6 +795,15 @@ const panel = (ctx) => {
 
     return tables.length >= 3 && sections.length >= 3 && sections.every((section) => marksIn(section).length > 0) && marks.includes(item.futureResult) && item.futureResult.status === 'unavailable' && marks.includes(item.committedResult) && item.committedSides !== null && marks.includes(item.supportResult) && marks.includes(item.capResult) && item.supportResult !== item.capResult ? true : `${tables.length} tables, ${sections.length} sections, ${marks.length} marks, ${[item.futureResult, item.committedResult, item.supportResult, item.capResult].map((result) => marks.includes(result))}`
   })
+  add('panel-template: both pressure calculations follow the expanded colony and a missing political status suppresses each total without losing radiation or stored figures', () => {
+    const sample = row(A, { ...pageColony(), Population: 62.5, CurrentColonyCost: 0, MaximumColonyCost: 0, BodyPopulation: 62.5, capacity: 100, PopulationGrowthBonus: 1, RadiationLevel: 100 })
+    const vm = mount({ colonies: [sample], pressureSources: { 1: { NPR: 0, SpecialNPRID: 0, Militancy: 50, ProtectionRequired: null, FleetProtection: 12 } } })
+    const item = vm.items[0]
+    const marks = marksIn(drawn(vm).slots['expanded-item']({ headers: vm.headers, item }))
+    const values = (id) => marks.filter((mark) => mark.rule.id === `emigration.${id}`).map((mark) => mark.value)
+
+    return item.pool === 4 && item.pressure === 2 && same(values('radiation'), [2, 2]) === true && same(values('protection'), [null, null]) === true && same(values('pressure'), [null, null]) === true ? true : short(marks)
+  })
   add('panel-template: the table keys its rows, sorts the unknown last and has a column for each figure the rows hold', () => {
     const { table } = drawn(mount({ batchText: '10' }))
     const { items, headers } = table.data.attrs
@@ -754,7 +838,7 @@ const vm0 = (item) => item.removableData && item.removableData.alreadyShort === 
 // The reads of the page that are tracked (their loadErrors entry is written when each settles), found by running each async read of the page and of its mixins against a database that fails: what the page declares, not what its text says.
 const asyncNamesOf = (options) => [...(options.mixins || []).flatMap(asyncNamesOf), ...Object.keys(options.asyncComputed || {})]
 // The tracked reads that belong to one panel, which the page does not wait for: the colonist read, and the mine bootstrap panel's reads (scripts/check-mine-bootstrap.js). The others are the page's own.
-const PANEL_READS = ['colonistSources', 'bootstrapSources']
+const PANEL_READS = ['colonistSources', 'pressureSources', 'bootstrapSources']
 const READS = new WeakMap()
 const readsOf = async (ctx) => {
   if (!READS.has(ctx)) {
@@ -900,6 +984,13 @@ const optional = (ctx) => {
     const state = stateOf(vm)
 
     return thrown === 'boom' && vm.ready === true && vm.inputsLoaded === true && vm.failedInputs.length === 0 && vm.failedInputsText === '' && state.loading === false && state.error === 'boom' && state.failed.length > 0 && vm.loadErrors.colonistSources === 'boom' ? true : short([thrown, vm.ready, vm.failedInputs, state])
+  })
+  add('optional: a rejected pressure read leaves both the page and the stored emigrant pool usable', async () => {
+    const vm = await mountPage({ loadErrors: { ...await settledOf(), colonistSources: null } })
+
+    await vm.runAsync('pressureSources').catch(() => {})
+
+    return vm.ready && vm.pressureState.error === 'boom' && !vm.colonistState.loading && !vm.colonistState.failed ? true : short(vm.pressureState)
   })
   add('optional: a failure of another read still holds the page back, and is not the panel\'s', async () => {
     const [first] = await coreOf()
@@ -1139,7 +1230,7 @@ const contextOf = async (sources) => {
   const pageOptions = pageModules['pages/colony-outlook'].default
   const livePageOptions = await loadPage('pages/colony-outlook', { stubs: STUBS, modules: { 'components/charts/theme': THEME_STUB, 'mixins/load-state': null }, sources: pageSources })
 
-  return { m: { cf: loaded['colonist-floor'], col: loaded.colonies, provenance: loaded.provenance }, options, persisted, pageOptions, livePageOptions, componentText: sources[V], pageText: sources[P] }
+  return { m: { cf: loaded['colonist-floor'], pressure: loaded['emigration-pressure'], col: loaded.colonies, provenance: loaded.provenance }, options, persisted, pageOptions, livePageOptions, componentText: sources[V], pageText: sources[P] }
 }
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))
