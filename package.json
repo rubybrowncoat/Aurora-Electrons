@@ -1,6 +1,6 @@
 {
   "name": "aurora-electrons-new",
-  "version": "3.3.4",
+  "version": "3.3.5",
   "description": "Aurora Electrons",
   "main": "./out/main/index.js",
   "scripts": {
@@ -61,7 +61,7 @@
     "romanum": "^1.0.1",
     "sass": "^1.105.1",
     "typescript": "^4.9.5",
-    "vite": "^7.0.0",
+    "vite": "^7.3.8",
     "vue": "^2.7.16",
     "vue-async-computed": "^4.0.1",
     "vue-router": "^3.6.5",
