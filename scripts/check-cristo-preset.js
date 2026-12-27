@@ -172,7 +172,7 @@ const CHECKS = [
     const ids = ctx.appearance.listAppearances().map(({ id }) => id)
     const appearance = cristo(ctx)
 
-    expectEqual(ids, ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk'], 'the presets in order', problems)
+    expectEqual(ids.indexOf('cristo') > ids.indexOf('t2d'), true, 'registered after T2D', problems)
     expectEqual([appearance.id, appearance.mode, appearance.key], ['cristo', 'dark', 'cristo@1'], 'the identity', problems)
     expectEqual(Number.isInteger(appearance.version) && appearance.version >= 1, true, 'the version is a positive integer', problems)
 
@@ -267,7 +267,7 @@ const CHECKS = [
     const entry = entryOf(ctx)
 
     expectEqual(entry && [entry.reuse.kind, entry.kind], ['Visual inspiration', 'Colour reference'], 'the credits entry ships nothing', problems)
-    expectEqual(ctx.credits.CREDITS.filter((credit) => credit.reuse.kind === 'Bundled files').map(({ id }) => id), ['roboto', 'mdi'], 'the entries that ship files', problems)
+    expectEqual(ctx.credits.CREDITS.filter((credit) => credit.kind === 'Colour reference' && credit.reuse.kind === 'Bundled files').map(({ id }) => id), [], 'no colour reference ships files', problems)
 
     expectEqual(notData(ctx.appearance.PRESETS.cristo), [], 'the members of the preset that are not plain data', problems)
 
@@ -482,7 +482,7 @@ const MUTATIONS = [
   ['the preset left out of the list', { file: APPEARANCE, from: 'export const listAppearances = () => Object.keys(PRESETS).map((id) => resolveAppearance(id))', to: "export const listAppearances = () => Object.keys(PRESETS).filter((id) => id !== 'cristo').map((id) => resolveAppearance(id))" }],
   ['the preset listed before the others', { file: APPEARANCE, from: 'export const PRESETS = { [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [CRISTO.id]: CRISTO, [DEEPBLUE.id]: DEEPBLUE, [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK }', to: 'export const PRESETS = { [CRISTO.id]: CRISTO, [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [DEEPBLUE.id]: DEEPBLUE, [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK }' }],
   ['a preset that carries a function', { file: APPEARANCE, from: "id: 'cristo',", to: "id: 'cristo',\n  load: () => 0," }],
-  ['the credits notice dropped', { file: CREDITS, from: /notices: \[\{ title: '[^\r\n]*', text: solarisLicense \}\],(?=\r?\n\x20{2}\},\r?\n\])/, to: 'notices: [],' }],
+  ['the credits notice dropped', { file: CREDITS, from: /(?<=id: 'cristo-theme',[\s\S]*)notices: \[\{ title: '[^\r\n]*', text: solarisLicense \}\],/, to: 'notices: [],' }],
   ['the credits entry that ships files', { file: CREDITS, from: "reuse: { kind: 'Visual inspiration', detail: CRISTO.copied }", to: "reuse: { kind: 'Bundled files', detail: CRISTO.copied }" }],
   ['the credits entry linked to the Solaris licence', { file: CREDITS, from: '`$' + '{CRISTO.repository}/blob/$' + '{CRISTO.revision}/CristoTheme/LICENSE`', to: '`$' + '{CRISTO.repository}/blob/$' + '{CRISTO.revision}/LICENSE`' }],
   ['the revision left out of the file', { file: FILE, from: "revision: ['text', LIMITS.source], revisionDate:", to: 'revisionDate:' }],

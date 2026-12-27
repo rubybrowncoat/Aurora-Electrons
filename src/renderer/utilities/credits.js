@@ -4,7 +4,7 @@ import mdiLicense from '@mdi/font/LICENSE?raw'
 import { version as mdiVersion } from '@mdi/font/package.json'
 import apacheLicense from 'roboto-fontface/LICENSE?raw'
 import { version as robotoVersion } from 'roboto-fontface/package.json'
-import { resolveAppearance } from './appearance'
+import { PRESETS, resolveAppearance } from './appearance'
 import solarisLicense from './notices/solaris-theme-license.txt?raw'
 import t2dLicense from './notices/t2d-theme-license.txt?raw'
 
@@ -91,4 +91,20 @@ export const CREDITS = [
     modifications: 'The preset adapts the reference colours with surfaces, text, selection and state colours of its own, a lighter green in place of the planet green and an orbit colour of its own; Settings lists its changes. No license covers the colours that Cristotheme and DeepBlue added to the Solaris theme, and none is claimed: the notice is the one the repository keeps.',
     notices: [{ title: 'MIT License (Solaris theme, kept in Cristotheme)', text: solarisLicense }],
   },
+  ...Object.values(PRESETS).filter(({ reference }) => reference?.sample).map(({ id, reference }) => {
+    const { source } = reference
+
+    return {
+      id: `${id}-theme`,
+      name: source.name,
+      kind: 'Colour reference',
+      covers: `${reference.sample.name} colour preset`,
+      reuse: { kind: 'Visual inspiration', detail: source.copied },
+      author: source.author,
+      source: { label: `${source.revision.slice(0, 7)}, ${source.revisionDate}`, href: source.repository },
+      license: { label: source.license },
+      modifications: reference.modifications.join(' '),
+      notices: [],
+    }
+  }),
 ]

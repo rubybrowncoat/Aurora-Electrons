@@ -17,7 +17,7 @@ const { inParallel, runChild, lastJson } = require('./lib/check-pool')
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
 const NOW = Date.UTC(2026, 9, 13, 12, 0, 0)
-const IDS = ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk']
+const IDS = ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk', 'aurora-vb6', 'aurora-csharp', 'aurora-3-preview', 'aurora-331']
 
 let instance = 0
 
@@ -97,7 +97,7 @@ const fieldsOf = (result) => result.errors.map((error) => `${error.kind}:${error
 const SCANNED = ['src/renderer/utilities/appearance-file.js', 'src/renderer/utilities/appearance-contrast.js', 'src/renderer/utilities/appearance.js', 'src/renderer/components/settings/AppearanceFile.vue']
 
 const CHECKS = [
-  ['the roles of the table are the roles of the five presets, each with the kind of value the presets use', (ctx) => {
+  ['the roles of the table are the roles of the presets, each with the kind of value the presets use', (ctx) => {
     const { ROLES, ROLE_PATHS } = ctx.file
     const meta = ['id', 'name', 'version', 'key', 'mode', 'reference', 'file']
     const leaves = new Set()

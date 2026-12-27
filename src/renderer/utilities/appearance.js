@@ -2,8 +2,9 @@ import Vue from 'vue'
 import { buildAppearanceFile, contrastReport, parseAppearanceFile } from './appearance-file'
 import { ACCENT_MODES, DEFAULT_ACCENT_MODE } from './appearance-contrast'
 import { FONT_KEY, appliedFont, familyOf, loadFont } from './appearance-font'
+import { nativePresets } from './native-presets'
 
-// The appearance contract: one resolved object says what every colour in the app means, and every renderer (Vuetify's theme, the CSS custom properties on the root, Chart.js, Cytoscape, canvas, Pixi) reads its colours from it. A preset is the data for one such object; Light and Dark are the two baseline presets and reproduce the colours the app had before presets existed. Aurora Classic, Solaris, T2D, Cristo and DeepBlue are adaptations of a community reference (see `reference`), listed after them, and Browncoat's Bunk is a light palette of the owner's own, which has no reference and is listed last.
+// The appearance contract: one resolved object says what every colour in the app means, and every renderer (Vuetify's theme, the CSS custom properties on the root, Chart.js, Cytoscape, canvas, Pixi) reads its colours from it. Light and Dark are the baselines. Community adaptations, the owner's Browncoat's Bunk and dated Aurora samples follow them.
 //
 // A preset holds:
 // - `id`, `name`, `version` (raise it when a preset's colours change), `mode` ('light' or 'dark': what Vuetify's own components and the scrollbars take as the base).
@@ -362,6 +363,10 @@ const BROWNCOATS_BUNK = {
 
 // Every preset by id. A preset joins the app by being listed here.
 export const PRESETS = { [LIGHT.id]: LIGHT, [DARK.id]: DARK, [CLASSIC.id]: CLASSIC, [SOLARIS.id]: SOLARIS, [T2D.id]: T2D, [CRISTO.id]: CRISTO, [DEEPBLUE.id]: DEEPBLUE, [BROWNCOATS_BUNK.id]: BROWNCOATS_BUNK }
+
+for (const preset of nativePresets(LIGHT, BROWNCOATS_BUNK, CLASSIC, SOLARIS)) {
+  PRESETS[preset.id] = preset
+}
 
 export const DEFAULT_PRESET_ID = LIGHT.id
 

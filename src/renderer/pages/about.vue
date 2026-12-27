@@ -137,7 +137,7 @@
                     </td>
                     <td>{{ credit.author }}</td>
                     <td class="text-no-wrap"><external-link :href="credit.source.href">{{ credit.source.label }}</external-link></td>
-                    <td><external-link :href="credit.license.href">{{ credit.license.label }}</external-link></td>
+                    <td><external-link v-if="credit.license.href" :href="credit.license.href">{{ credit.license.label }}</external-link><span v-else>{{ credit.license.label }}</span></td>
                     <td>
                       <details>
                         <summary>Details and notices</summary>
