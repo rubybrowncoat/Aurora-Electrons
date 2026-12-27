@@ -1,8 +1,12 @@
 <template>
   <div>
     <v-container fluid class="settings-page">
-      <v-row>
-        <v-col cols="12" md="6" class="d-flex flex-column">
+      <v-alert v-if="settingsError" type="warning" outlined dense class="mt-5 mb-0" data-settings-error>
+        <div class="text--primary">{{ settingsError }}</div>
+        <div class="text--primary">Defaults are shown. Changes cannot be saved until the file is repaired.</div>
+      </v-alert>
+      <v-row class="my-0" :inert="settingsError ? '' : null">
+        <v-col cols="12" md="6" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.display-numbers" class="panel flex-grow-1" data-summary="Set number and ship class formats and choose which empires appear." elevation="1">
             <div class="panel-head"><span>Formats and computer-run empires</span></div>
             <section-guide topic="settings.format" />
@@ -32,7 +36,7 @@
           </v-card>
         </v-col>
 
-        <v-col cols="12" md="6" class="d-flex flex-column">
+        <v-col cols="12" md="6" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.remembered-views" class="panel flex-grow-1" data-summary="Reset the options, filters and table layouts that the pages remember." elevation="1">
             <div class="panel-head">
               <span>Remembered views</span>
@@ -59,8 +63,8 @@
         </v-col>
       </v-row>
 
-      <v-row>
-        <v-col cols="12" class="d-flex flex-column">
+      <v-row class="my-0" :inert="settingsError ? '' : null">
+        <v-col cols="12" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose the theme, section accents, colour preset, typeface and text size." elevation="1">
             <div class="panel-head"><span>Display</span></div>
             <section-guide topic="settings.display" />
@@ -153,8 +157,8 @@
         </v-col>
       </v-row>
 
-      <v-row>
-        <v-col cols="12" class="d-flex flex-column">
+      <v-row class="my-0" :inert="settingsError ? '' : null">
+        <v-col cols="12" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.preferences-io" class="panel flex-grow-1" data-summary="Export preferences for backup or transfer, and preview changes before importing them." elevation="1">
             <div class="panel-head">
               <span>Export and import preferences</span>
@@ -305,8 +309,8 @@
         </v-col>
       </v-row>
 
-      <v-row>
-        <v-col cols="12" class="d-flex flex-column">
+      <v-row class="my-0" :inert="settingsError ? '' : null">
+        <v-col cols="12" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.sections" class="panel flex-grow-1" data-summary="Show, hide, fold and order the sections of every page, page by page, as each page's Sections drawer does." elevation="1">
             <div class="panel-head"><span>Sections</span></div>
             <section-guide topic="settings.sections" />
@@ -411,6 +415,7 @@ export default {
       stored: {},
       guideTopics: SETTINGS_TOPICS,
       spyNPR: false,
+      settingsError: null,
       // The reset waiting for its confirmation: { scope, title, text }.
       pending: null,
       // The preferences panel: the categories to export; the file chosen to import (`errors` when it was rejected, else `bundle` and `entries`) with the categories to import from it and the confirmation of a source that can't be matched to this empire; whether a file is being read; and the undo kept from the last import.
@@ -760,8 +765,9 @@ export default {
     config: {
       immediate: true,
       handler(config) {
-        this.spyNPR = config.get('spyNPR', false)
         this.stored = config.store
+        this.spyNPR = this.stored.spyNPR ?? false
+        this.settingsError = config.readError
       },
     },
   },

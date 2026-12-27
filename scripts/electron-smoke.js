@@ -461,7 +461,11 @@ const run = async () => {
   })
 
   check('storage path IPC', GameID !== null, GameID !== null ? `loaded ${save}` : 'no game loaded')
-  check('settings in user data', path.dirname(settingsPath) === userData, settingsPath)
+  const configFile = path.join(userData, 'config.json')
+
+  const isolatedSettings = settingsPath === configFile
+  check('settings in user data', isolatedSettings, settingsPath)
+  if (!isolatedSettings) throw new Error('The renderer did not open the disposable settings file')
 
   const [found, missing, escaped, escapedBackslash, notAName] = await page.evaluate(() => Promise.all(['smoke-flag.png', 'missing-flag.png', '../secret.png', '..\\secret.png', null].map((name) => window.__aurora.electron.ipcRenderer.invoke('read-flag', name))))
 
@@ -633,6 +637,51 @@ const run = async () => {
     check('save recovery', false, error.message.split('\n')[0])
   } finally {
     expectLocked = false
+  }
+
+  // Damage only the disposable profile, after the normal settings and save checks. The host already has this file open.
+  try {
+    await page.evaluate(() => window.$app.$router.push('/'))
+    await page.locator('.empire-list__game').first().waitFor({ timeout: PAGE_TIMEOUT_MS })
+    const truncated = Buffer.from('{"spyNPR":true,\r\n  ')
+
+    fs.writeFileSync(configFile, truncated)
+    await page.reload()
+    await page.locator('.empire-list__game').first().waitFor({ timeout: PAGE_TIMEOUT_MS })
+    await page.evaluate(() => window.$app.$router.push('/settings'))
+    await page.locator('[data-section="settings.display-numbers"]').waitFor({ timeout: PAGE_TIMEOUT_MS })
+    const notice = page.locator('[data-settings-error]')
+    const diagnostic = await notice.isVisible() ? await notice.innerText() : ''
+    const reason = await page.evaluate((text) => {
+      try {
+        JSON.parse(text)
+      } catch (error) {
+        return error.message
+      }
+    }, truncated.toString())
+
+    check('damaged settings: file and parse reason visible', diagnostic.includes('config.json') && diagnostic.includes(reason), diagnostic)
+    await page.screenshot({ path: path.join(OUT, 'damaged-settings.png') })
+    await page.evaluate((expected) => {
+      const config = window.$app.$store.getters.config
+
+      if (config.path !== expected || !config.readError) throw new Error('Refusing to exercise writes outside the damaged smoke profile')
+      config.set('spyNPR', true)
+      config.delete('spyNPR')
+      for (const attempt of [() => config.clear(), () => { config.store = {} }, () => config.update(() => ({}))]) {
+        try {
+          attempt()
+        } catch (error) {
+          if (!error.message.includes('config.json')) throw error
+        }
+      }
+    }, configFile)
+    await page.evaluate(() => window.$app.$router.push('/about'))
+    await page.waitForFunction(pageLoading.arrived, '/about', { timeout: PAGE_TIMEOUT_MS })
+    await page.locator('.v-main .panel').first().waitFor({ timeout: PAGE_TIMEOUT_MS })
+    check('damaged settings: writes leave every byte intact', fs.readFileSync(configFile).equals(truncated), configFile)
+  } catch (error) {
+    check('damaged settings', false, error.message.split('\n')[0])
   }
 
   const reloadProblems = problems

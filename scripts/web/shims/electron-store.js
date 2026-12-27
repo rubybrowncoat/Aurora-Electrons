@@ -1,7 +1,8 @@
 // Web mode stand-in for `electron-store`: dot-path get/set/delete and the whole `store`, persisted in localStorage. Each store (`cwd` and `name`, default 'config' as in electron-store) gets its own key, like electron-store's separate files.
 
 // What the store holds, as a plain read. An absent value, storage the browser does not let the page read, or a value that is not valid JSON (or is JSON null, false or 0) reads as an empty store, which the app's settings and history readers depend on to start. A store opened with `strict: true` (a writer of whole files that must never replace one it could not read: utilities/scenario-records.js) reads as electron-store's does instead: a present value that is not valid JSON throws, naming the store, and a present value is returned as parsed, whatever it is, for the caller's own shape check to refuse; only an absent value, or storage the browser does not let the page read, is empty.
-const read = (storageKey, strict = false) => {
+const read = (storageKey, strict = false, settings) => {
+  if (settings) settings.readError = null
   let raw = null
 
   try {
@@ -22,6 +23,8 @@ const read = (storageKey, strict = false) => {
     if (strict) {
       throw new Error(`The settings file ${storageKey} is damaged and could not be read (${e.message})`)
     }
+
+    if (settings) settings.readError = `The settings file config.json is damaged and could not be read (${e.message})`
 
     return {}
   }
@@ -69,19 +72,22 @@ export default class Store {
     this.storageKey = `aurora-electrons:${options.cwd ? `${options.cwd}/` : ''}${options.name || 'config'}`
     this.path = `localStorage ${this.storageKey}`
     this.strict = options.strict === true
+    this.settings = this.storageKey === 'aurora-electrons:config'
+    this.readError = null
   }
 
   get store () {
-    return read(this.storageKey, this.strict)
+    return read(this.storageKey, this.strict, this.settings ? this : null)
   }
 
   set store (value) {
+    if (this.settings) read(this.storageKey, true)
     write(this.storageKey, value, { strict: true })
   }
 
   // A read-change-write of the whole store: `change(store)` returns the next one, and `companion(next)` may return { store, key, value } for a value of another store that goes with it. The app's `update`; the page's one thread makes it atomic here.
   update (change, companion) {
-    const next = change(this.store)
+    const next = change(this.settings ? read(this.storageKey, true) : this.store)
     const also = companion ? companion(next) : null
 
     this.store = next
@@ -94,20 +100,24 @@ export default class Store {
   }
 
   get (key, defaultValue) {
-    const value = getPath(read(this.storageKey, this.strict), key)
+    const value = getPath(this.store, key)
 
     return value === undefined ? defaultValue : value
   }
 
   set (key, value) {
-    const store = read(this.storageKey, this.strict)
+    const store = this.store
+
+    if (this.readError) return
 
     setPath(store, key, value)
     write(this.storageKey, store)
   }
 
   delete (key) {
-    const store = read(this.storageKey, this.strict)
+    const store = this.store
+
+    if (this.readError) return
 
     deletePath(store, key)
     write(this.storageKey, store)

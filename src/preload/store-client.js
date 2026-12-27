@@ -2,11 +2,13 @@
 
 const ATTEMPTS = 50
 
-// The store class over `send(request)`, which returns the host's answer. `options` of a store are `{ cwd, name }` as electron-store's: nothing else is supported.
+// The store class over `send(request)`, which returns the host's answer. Only the renderer's settings reader opts into defaults on a failed read.
 export const createStoreClient = (send) => class RemoteStore {
   constructor (options = {}) {
     this.target = { cwd: options.cwd, name: options.name }
     this.location = null
+    this.defaultsOnError = options.defaultsOnError === true
+    this.readError = null
   }
 
   call (op, ...args) {
@@ -21,26 +23,45 @@ export const createStoreClient = (send) => class RemoteStore {
 
   get path () {
     if (this.location === null) {
-      this.location = this.call('path')
+      this.location = this.read('path')
     }
 
     return this.location
   }
 
+  read (op, ...args) {
+    try {
+      const value = this.call(op, ...args)
+
+      if (op !== 'path') this.readError = null
+
+      return value
+    } catch (error) {
+      if (!this.defaultsOnError) throw error
+      this.readError = error.message
+
+      if (op === 'path') return null
+      if (op === 'has') return false
+
+      return op === 'get' ? args[1] : {}
+    }
+  }
+
   get (key, fallback) {
-    return this.call('get', key, fallback)
+    return this.read('get', key, fallback)
   }
 
   has (key) {
-    return this.call('has', key)
+    return this.read('has', key)
   }
 
+  // Pages save filters and other view choices automatically. Never write those over unreadable settings.
   set (key, value) {
-    this.call('set', key, value)
+    if (!this.readError) this.call('set', key, value)
   }
 
   delete (key) {
-    this.call('delete', key)
+    if (!this.readError) this.call('delete', key)
   }
 
   clear () {
@@ -48,7 +69,7 @@ export const createStoreClient = (send) => class RemoteStore {
   }
 
   get store () {
-    return this.call('read')
+    return this.read('read')
   }
 
   set store (value) {

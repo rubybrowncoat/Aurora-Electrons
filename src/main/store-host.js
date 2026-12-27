@@ -105,7 +105,14 @@ export const createStoreHost = (open) => {
         throw new Error(`The settings store has no operation ${String(request.op)}`)
       }
 
-      return { ok: true, value: operation(storeOf(request), Array.isArray(request.args) ? request.args : []) }
+      const store = storeOf(request)
+
+      // A cached store can outlive a good config.json. Unlike the other writes, clear and replacement do not require a successful read.
+      if (!request.cwd && (!request.name || request.name === 'config') && (request.op === 'clear' || request.op === 'write')) {
+        operations.read(store)
+      }
+
+      return { ok: true, value: operation(store, Array.isArray(request.args) ? request.args : []) }
     } catch (error) {
       return { ok: false, message: messageOf(error, request), code: error && error.code ? String(error.code) : undefined }
     }
