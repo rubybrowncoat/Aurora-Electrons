@@ -24,7 +24,7 @@
           </div>
           <div class="line-next caption">
             <template v-if="line.next">
-              <a class="tech-link font-weight-medium" @click="$emit('select-tech', line.next.id)">{{ line.next.name }}</a>
+              <a class="tech-link font-weight-medium" role="link" tabindex="0" @click="$emit('select-tech', line.next.id)" @keydown.enter.prevent="$event.currentTarget.click()">{{ line.next.name }}</a>
               <div class="text--secondary">{{ nextNote(line.next) }}<provenance-mark v-if="nextResult(line.next)" :result="nextResult(line.next)" /></div>
             </template>
             <span v-else class="text--secondary">Every level researched</span>

@@ -55,7 +55,7 @@
                 <div class="project-main">
                   <div class="project-name">
                     <v-icon small :color="statusColor('active')" class="mr-2">{{ project.running ? 'mdi-flask' : 'mdi-pause-circle-outline' }}</v-icon>
-                    <a class="tech-link" @click="$emit('select-tech', project.TechID)">{{ project.Name }}</a>
+                    <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', project.TechID)" @keydown.enter.prevent="$event.currentTarget.click()">{{ project.Name }}</a>
                     <span v-if="!project.running" class="caption warning--text ml-2">{{ pausedLabel(project) }}<provenance-mark v-if="pausedResult(project)" :result="pausedResult(project)" /></span>
                   </div>
                   <div class="caption text--secondary">
@@ -73,7 +73,7 @@
                 <div v-for="entry in project.queue" :key="`${entry.CurrentProjectID}-${entry.ResearchOrder}`" class="queued">
                   <div class="project-name">
                     <v-icon small :color="statusColor('queued')" class="mr-2">mdi-subdirectory-arrow-right</v-icon>
-                    <a class="tech-link" @click="$emit('select-tech', entry.TechID)">{{ entry.Name }}</a>
+                    <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', entry.TechID)" @keydown.enter.prevent="$event.currentTarget.click()">{{ entry.Name }}</a>
                   </div>
                   <div class="project-progress caption text--secondary">{{ count(entry.remaining) }} RP<provenance-mark v-if="entry.remaining === null" :result="entry.yearsResult" />, queued {{ entry.ResearchOrder }}</div>
                   <div class="project-eta caption">

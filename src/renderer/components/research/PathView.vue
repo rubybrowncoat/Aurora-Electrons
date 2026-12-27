@@ -59,7 +59,7 @@
             <ol v-else class="steps">
               <li v-for="step in order" :key="step.id" class="step">
                 <v-icon small :color="colors[step.status]">{{ icons[step.status] }}</v-icon>
-                <a class="tech-link" @click="$emit('select-tech', step.id)">{{ step.name }}</a>
+                <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', step.id)" @keydown.enter.prevent="$event.currentTarget.click()">{{ step.name }}</a>
                 <span class="caption text--secondary ml-auto text-no-wrap"><template v-if="step.remaining === null">—<provenance-mark :result="step.result" /></template><template v-else>{{ count(step.remaining) }} RP</template></span>
               </li>
             </ol>
@@ -75,7 +75,7 @@
             <ul v-else class="steps">
               <li v-for="step in opens" :key="step.id" class="step">
                 <v-icon small :color="colors[step.status]">{{ icons[step.status] }}</v-icon>
-                <a class="tech-link" @click="$emit('select-tech', step.id)">{{ step.name }}</a>
+                <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', step.id)" @keydown.enter.prevent="$event.currentTarget.click()">{{ step.name }}</a>
                 <span class="caption text--secondary ml-auto text-no-wrap">{{ step.note }}</span>
               </li>
             </ul>

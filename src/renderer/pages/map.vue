@@ -57,7 +57,7 @@
                   </div>
                 </div>
                 <div class="caption text--secondary mt-4">
-                  <template v-if="pinnedCount">{{ pinnedCount }} pinned {{ pinnedCount === 1 ? 'system stays' : 'systems stay' }} where {{ pinnedCount === 1 ? 'it is' : 'they are' }} (<a @click="unpinAll">unpin all</a>).</template>
+                  <template v-if="pinnedCount">{{ pinnedCount }} pinned {{ pinnedCount === 1 ? 'system stays' : 'systems stay' }} where {{ pinnedCount === 1 ? 'it is' : 'they are' }} (<a role="button" tabindex="0" @click="unpinAll" @keydown.enter.space.prevent="unpinAll">unpin all</a>).</template>
                   <template v-else>Pin a system from its panel to keep it where it is.</template>
                   Select several systems to make a cluster.
                 </div>
@@ -155,7 +155,7 @@
                 <template v-for="fact in panelFacts">
                   <dt :key="`${fact.label}-label`" class="text--secondary">{{ fact.label }}</dt>
                   <dd :key="`${fact.label}-value`">
-                    <help-tooltip v-if="fact.action" :prose="fact.prose" :disabled="!fact.prose"><template #activator="{ on, attrs }"><a v-bind="attrs" v-on="on" @click="fact.action">{{ fact.value }}</a></template></help-tooltip>
+                    <help-tooltip v-if="fact.action" :prose="fact.prose" :disabled="!fact.prose"><template #activator="{ on, attrs }"><a v-bind="attrs" role="link" tabindex="0" v-on="on" @click="fact.action" @keydown.enter.prevent="$event.currentTarget.click()">{{ fact.value }}</a></template></help-tooltip>
                     <template v-else>{{ fact.value }}</template>
                     <provenance-mark v-if="fact.result" :result="fact.result" />
                   </dd>
