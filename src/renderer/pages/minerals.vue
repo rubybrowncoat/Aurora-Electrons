@@ -164,7 +164,7 @@
             <v-btn small text @click="selectedRows = []">Clear</v-btn>
           </div>
           <div v-if="unreadableCount" class="selection-bar caption warning--text">{{ counted(unreadableCount, 'deposit', 'deposits') }} in view {{ unreadableCount === 1 ? 'has' : 'have' }} no recorded amount or accessibility and {{ unreadableCount === 1 ? 'is' : 'are' }} left out of the figures and tables.<provenance-mark :result="unreadableResult" /></div>
-          <v-data-table v-model="selectedRows" v-guide-anchor="'minerals.deposits.table'" :headers="depositHeaders" :items="depositRows" :custom-sort="sortNullLast" item-key="SystemBodyID" show-select show-expand single-expand :expanded.sync="depositExpanded" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="bodies.length ? 'No deposits match the systems, options and search.' : 'No surveyed body has deposits yet.'">
+          <v-data-table v-model="selectedRows" v-keyboard-rows v-guide-anchor="'minerals.deposits.table'" :headers="depositHeaders" :items="depositRows" :custom-sort="sortNullLast" item-key="SystemBodyID" show-select show-expand single-expand :expanded.sync="depositExpanded" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="bodies.length ? 'No deposits match the systems, options and search.' : 'No surveyed body has deposits yet.'" @click:row="expandRow">
             <template #[`item.nameSort`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div>
@@ -311,7 +311,7 @@
           <ul class="candidate-assumptions caption text--secondary">
             <li v-for="line in candidates.lines" :key="line.key"><span>{{ line.label }}: </span><strong>{{ line.value === null ? (line.note ? '' : '—') : `${count(line.value, 2)}${line.unit}` }}</strong><span v-if="line.note"><span v-if="line.value !== null"> · </span>{{ line.note }}</span><provenance-mark :result="line.result" /></li>
           </ul>
-          <v-data-table v-guide-anchor="'minerals.candidates.table'" :headers="candidateHeaders" :items="candidates.rows" item-key="key" show-expand single-expand :expanded.sync="candidateExpanded" disable-sort disable-pagination hide-default-footer :no-data-text="candidateEmptyText">
+          <v-data-table v-keyboard-rows v-guide-anchor="'minerals.candidates.table'" :headers="candidateHeaders" :items="candidates.rows" item-key="key" show-expand single-expand :expanded.sync="candidateExpanded" disable-sort disable-pagination hide-default-footer :no-data-text="candidateEmptyText" @click:row="expandRow">
             <template v-for="(rule, column) in candidateRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -430,7 +430,7 @@
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
           <section-guide topic="minerals.colonies" />
-          <v-data-table :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`">
+          <v-data-table v-keyboard-rows :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`" @click:row="expandRow">
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
@@ -579,6 +579,7 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import { expandRow } from '../directives/keyboard-rows'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -1587,6 +1588,7 @@ export default {
     },
   },
   methods: {
+    expandRow,
     cmcCandidateProse(mineral) {
       return [{ text: `This body could host a civilian mining complex: more than 10,000 t of ${mineral} at accessibility 0.7 or better, within reach of its star. The ` }, ...parseLabelRefs('[[ui:Colonization Planner]] shows the other founding checks.')]
     },

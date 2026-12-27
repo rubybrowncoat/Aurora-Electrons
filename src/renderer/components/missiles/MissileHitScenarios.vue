@@ -50,7 +50,7 @@
       <div class="caption text--secondary mt-1" data-guide-notice><ui-prose text="[[ui:Roll]] is an estimate (the game's rounding is not settled)" /><provenance-mark :rule="rules.roll" />. Expected hits are a planner figure without point defence or fuel limits. Staged missiles and ship decoys have no hit chance; an unstored stage count is not assumed single-stage.</div>
     </div>
 
-    <v-data-table v-guide-anchor="'designed-tech.hit-chance.table'" class="missile-hit__table" :headers="headers" :items="rows" item-key="key" :item-class="rowClass" :custom-sort="sortRows" :sort-by.sync="hitTable.sortBy" :sort-desc.sync="hitTable.sortDesc" :items-per-page.sync="hitTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No missile matches the filters and search, and no proposed missile is entered." @click:row="onRowClick">
+    <v-data-table v-keyboard-rows v-guide-anchor="'designed-tech.hit-chance.table'" class="missile-hit__table" :headers="headers" :items="rows" item-key="key" :item-class="rowClass" :custom-sort="sortRows" :sort-by.sync="hitTable.sortBy" :sort-desc.sync="hitTable.sortDesc" :items-per-page.sync="hitTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No missile matches the filters and search, and no proposed missile is entered." @click:row="onRowClick">
       <template v-for="column in markedColumns" #[`header.${column.value}`]="{ header }">
         <span :key="column.value">
           {{ header.text }}<help-marker :subject="header.text" :prose="column.hint" /><provenance-mark v-if="column.rule" :rule="column.rule" />

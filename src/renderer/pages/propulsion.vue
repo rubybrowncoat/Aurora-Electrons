@@ -134,7 +134,7 @@
             </span>
           </div>
           <section-guide topic="propulsion.sets" />
-          <v-data-table v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
+          <v-data-table v-keyboard-rows v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
             <template #[`item.rank`]="{ item }"><span v-if="item.pinned" class="text--secondary">—</span><span v-else>{{ item.rank }}</span></template>
             <template #[`item.name`]="{ item }">
               <div class="py-2">
@@ -301,7 +301,7 @@
               <div v-else class="caption text--secondary mt-2" data-pareto="note">{{ efficientNote }}</div>
             </template>
           </div>
-          <v-data-table v-if="efficientAxes.length && !searching && efficient" v-guide-anchor="'propulsion.efficient.table'" :headers="efficientHeaders" :items="efficientRows" item-key="key" show-expand :expanded.sync="paretoExpanded" :custom-sort="sortRows" :items-per-page="15" :footer-props="{ itemsPerPageOptions: setPageSizes }" :no-data-text="efficientEmpty" dense class="clickable-rows" data-pareto="table" @click:row="(row, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-if="efficientAxes.length && !searching && efficient" v-keyboard-rows v-guide-anchor="'propulsion.efficient.table'" :headers="efficientHeaders" :items="efficientRows" item-key="key" show-expand :expanded.sync="paretoExpanded" :custom-sort="sortRows" :items-per-page="15" :footer-props="{ itemsPerPageOptions: setPageSizes }" :no-data-text="efficientEmpty" dense class="clickable-rows" data-pareto="table" @click:row="(row, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.name`]="{ item }">{{ item.name }}</template>
             <template #[`item.count`]="{ item }"><span class="text-no-wrap">{{ count(item.count) }}</span></template>
             <template #[`item.cost`]="{ item }"><span class="text-no-wrap">{{ item.cost === null ? '—' : count(item.cost, 1) }}</span><provenance-mark :result="item.provenance.cost" /></template>

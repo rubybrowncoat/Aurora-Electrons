@@ -28,7 +28,7 @@
               <span>Known races<provenance-mark v-for="rule in RACE_RULES" :key="rule" :rule="rule" /></span>
             </div>
             <section-guide topic="intelligence.races" />
-            <v-data-table v-guide-anchor="'intelligence.races.table'" :headers="raceHeaders" :items="rows" item-key="AlienRaceID" :custom-sort="sortNullLast" :sort-by.sync="racesTable.sortBy" :sort-desc.sync="racesTable.sortDesc" :items-per-page.sync="racesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: racePageSizes }" :item-class="(item) => (item.AlienRaceID === selectedId ? 'selected-row' : '')" @click:row="(item) => select(item.AlienRaceID)">
+            <v-data-table v-keyboard-rows v-guide-anchor="'intelligence.races.table'" :headers="raceHeaders" :items="rows" item-key="AlienRaceID" :custom-sort="sortNullLast" :sort-by.sync="racesTable.sortBy" :sort-desc.sync="racesTable.sortDesc" :items-per-page.sync="racesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: racePageSizes }" :item-class="(item) => (item.AlienRaceID === selectedId ? 'selected-row' : '')" @click:row="(item) => select(item.AlienRaceID)">
               <template #[`item.AlienRaceName`]="{ item }">
                 <div class="py-2">
                   <div class="font-weight-medium"><help-tooltip v-if="item.colourSwatch" :text="`Race colour ${item.colourSwatch}`" dedicated><template #activator="{ on, attrs }"><span class="race-colour" :style="{ background: item.colourSwatch }" v-bind="attrs" v-on="on" /></template></help-tooltip>{{ item.AlienRaceName }}</div>

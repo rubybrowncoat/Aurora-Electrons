@@ -231,7 +231,7 @@
             </div>
             <section-guide topic="logistics.maintenance" />
             <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
-            <v-data-table v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+            <v-data-table v-keyboard-rows v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
                   <div class="font-weight-medium"><span data-location-name>{{ item.name }}</span><page-link v-if="item.PopulationID" :to="colonyLink(item.PopulationID)" :name="item.name" class="ml-1" /></div>

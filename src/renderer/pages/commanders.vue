@@ -214,7 +214,7 @@
             </v-btn-toggle>
           </div>
           <section-guide topic="commanders.former" />
-          <v-data-table v-if="formerShown.length" :key="formerGroup === 'held' ? 'held' : 'own'" v-guide-anchor="'commanders.former.table'" :headers="formerHeaders" :items="formerShown" item-key="CommanderID" :show-expand="formerGroup !== 'held'" :custom-sort="sortRows" :sort-by.sync="formerTable.sortBy" :sort-desc.sync="formerTable.sortDesc" :items-per-page.sync="formerTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: formerPageSizes }" class="roster-table">
+          <v-data-table v-if="formerShown.length" :key="formerGroup === 'held' ? 'held' : 'own'" v-keyboard-rows v-guide-anchor="'commanders.former.table'" :headers="formerHeaders" :items="formerShown" item-key="CommanderID" :show-expand="formerGroup !== 'held'" :custom-sort="sortRows" :sort-by.sync="formerTable.sortBy" :sort-desc.sync="formerTable.sortDesc" :items-per-page.sync="formerTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: formerPageSizes }" class="roster-table" v-on="formerGroup === 'held' ? {} : { 'click:row': expandRow }">
             <template #[`header.lastTime`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.recordDate" /></span></template>
             <template #[`header.age`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.age" /></span></template>
             <template #[`header.kills`]="{ header }"><span>{{ header.text }}<provenance-mark rule="commanders.kills" /></span></template>
@@ -325,6 +325,7 @@ import StructureTree from '../components/commanders/StructureTree.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import { expandRow } from '../directives/keyboard-rows'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -1032,6 +1033,7 @@ export default {
     },
   },
   methods: {
+    expandRow,
     applyLink(query) {
       this.focusCommanderId = queryId(query.commander)
       this.focusColonyId = this.focusCommanderId ? null : queryId(query.colony)

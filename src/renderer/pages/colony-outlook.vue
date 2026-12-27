@@ -48,7 +48,7 @@
             </span>
           </div>
           <section-guide topic="colony-outlook.colonies" />
-          <v-data-table v-guide-anchor="'colony-outlook.colonies.table'" :headers="headers" :items="visibleRows" item-key="PopulationID" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" :no-data-text="focusId ? 'This colony has no population, or does not belong to the race.' : undefined" class="colony-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-keyboard-rows v-guide-anchor="'colony-outlook.colonies.table'" :headers="headers" :items="visibleRows" item-key="PopulationID" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" :no-data-text="focusId ? 'This colony has no population, or does not belong to the race.' : undefined" class="colony-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.name`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div>
@@ -186,7 +186,7 @@
             <span class="caption text--secondary">{{ arkHeadline }}<provenance-mark :result="ark.totals.occupied" /></span>
           </div>
           <section-guide topic="colony-outlook.ark" />
-          <v-data-table v-guide-anchor="'colony-outlook.ark.table'" :headers="arkHeaders" :items="arkRows" item-key="SystemBodyID" :expanded.sync="arkExpanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="arkTable.sortBy" :sort-desc.sync="arkTable.sortDesc" :items-per-page.sync="arkTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" no-data-text="No Ark ship of the race is at a colony." class="ark-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-keyboard-rows v-guide-anchor="'colony-outlook.ark.table'" :headers="arkHeaders" :items="arkRows" item-key="SystemBodyID" :expanded.sync="arkExpanded" show-expand single-expand :custom-sort="sortRows" :sort-by.sync="arkTable.sortBy" :sort-desc.sync="arkTable.sortDesc" :items-per-page.sync="arkTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: colonyPageSizes }" no-data-text="No Ark ship of the race is at a colony." class="ark-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.name }}</div>
