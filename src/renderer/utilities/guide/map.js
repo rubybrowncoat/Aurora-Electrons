@@ -49,7 +49,7 @@ export const MAP_TOPICS = admitTopics('map', [
       {
         title: 'Show markers and name hierarchy',
         body: 'Open the binoculars button under the map to add indicators for [[ui:Habitable worlds]], [[ui:Ruins]], [[ui:Ancient constructs]], [[ui:Aether rifts]], [[ui:Wrecks]], [[ui:Ships]], [[ui:Shipyards]], [[ui:Waypoints]], [[ui:Remote ground formations]], [[ui:Alien contacts now]], [[ui:System flags]], [[ui:Tagged bodies]], [[ui:Danger and protection]], or [[ui:Discovery date]].',
-        detail: '[[ui:Dim systems with none of these]] fades the systems that have none of the chosen markers. Under [[ui:Hierarchy]], [[ui:Restrained]] lets links, grid dots and the names of systems with nothing to report recede, and [[ui:Emphasised]] draws them at full contrast.',
+        detail: '[[ui:Dim systems with none of these]] fades systems without a chosen marker. Under [[ui:Hierarchy]], [[ui:Restrained]] softens links, grid dots and unmarked names. [[ui:Emphasised]] restores full contrast. Under [[ui:Map background]], choose [[ui:Horsehead and Flame Nebula]] to replace the dots and border shading with a faint photograph. Clear it to restore the solid background. The map stays solid if the preset or hierarchy leaves too little contrast. [[ui:Export as PNG]] fits the same background to the whole map.',
         anchor: 'map.galaxy.tracker',
       },
     ],

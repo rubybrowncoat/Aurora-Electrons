@@ -23,16 +23,43 @@ const AREA_DOT = 8
 // The legend's items for the picture: as the screen lists them, but the discovery slider is a control, so it is written as the year it is set to.
 export const legendItems = (rows, asOf = null) => rows.map((row) => row.map((item) => (item.kind === 'slider' ? { kind: 'note', label: asOf || '' } : item)))
 
+// Maximum share of the photograph after the page-colour scrim, verified per preset revision and hierarchy. An unmeasured palette, including an imported one, stays solid.
+const IMAGE_LIMITS = {
+  'dark@5': { restrained: 0.055, emphasised: 0.06 },
+  'classic@2': { restrained: 0.08, emphasised: 0.095 },
+  'solaris@2': { restrained: 0.05, emphasised: 0.08 },
+  't2d@1': { restrained: 0, emphasised: 0.185 },
+  'cristo@1': { restrained: 0.035, emphasised: 0.035 },
+  'deepblue@1': { restrained: 0.085, emphasised: 0.18 },
+  'aurora-csharp@1': { restrained: 0.08, emphasised: 0.095 },
+  'aurora-3-preview@1': { restrained: 0.05, emphasised: 0.08 },
+  'aurora-331@1': { restrained: 0.05, emphasised: 0.08 },
+}
+
+export const imageLimit = (appearance, hierarchy) => IMAGE_LIMITS[appearance.key]?.[hierarchy] || 0
+
+// The stage centres the photograph with object-fit: cover. Fit the same way to the whole map, not the legend band.
+export const drawBackdrop = (context, { width, height }, { element, opacity }) => {
+  const scale = Math.max(width / element.naturalWidth, height / element.naturalHeight)
+  const w = element.naturalWidth * scale
+  const h = element.naturalHeight * scale
+
+  context.globalAlpha = opacity
+  context.drawImage(element, (width - w) / 2, (height - h) / 2, w, h)
+  context.globalAlpha = 1
+}
+
 // Everything the picture holds besides the raster cytoscape draws of the systems and their links (which carries the hierarchy through the page's stylesheet):
 // - `hierarchy`: the level the screen shows;
-// - `background` and `grid`: the page's background and the dots on it;
+// - `background`, `grid` and `image`: the page colour with either dots or a decoded photograph;
 // - `links`: the colour and width the links are drawn in, which the stylesheet takes from the same call;
 // - `names`: the ink and halo of the borders' names;
 // - `legend`: the colours of the legend's band and its rows of items; `iconPaths` is the SVG path of each icon the legend names.
-export const exportComposition = ({ hierarchy, appearance, theme, legendRows, asOf = null, iconPaths = {} }) => ({
+export const exportComposition = ({ hierarchy, appearance, theme, legendRows, image = null, asOf = null, iconPaths = {} }) => ({
   hierarchy,
   background: appearance.surfaces.background,
-  grid: { color: gridDotColor(hierarchy, { border: appearance.surfaces.border, background: appearance.surfaces.background }), spacing: GRID.spacing, radius: GRID.radius },
+  image,
+  grid: image ? null : { color: gridDotColor(hierarchy, { border: appearance.surfaces.border, background: appearance.surfaces.background }), spacing: GRID.spacing, radius: GRID.radius },
   links: linkStyle(hierarchy, theme),
   names: { ink: labelInk(hierarchy, theme, false), halo: theme.surface },
   legend: { surface: appearance.surfaces.card, ink: appearance.inks.text, muted: appearance.inks.textMuted, border: appearance.surfaces.border, glyphSurface: theme.surface, iconPaths, rows: legendItems(legendRows, asOf) },

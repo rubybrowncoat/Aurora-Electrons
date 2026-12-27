@@ -43,6 +43,18 @@ export const CREDITS = [
     notices: [{ title: 'Pictogrammers Free License', text: mdiLicense }, APACHE],
   },
   {
+    id: 'horsehead',
+    name: 'Horsehead and Flame Nebula in Orion',
+    kind: 'Photograph',
+    covers: 'Optional background for the Galaxy Map and its PNG export.',
+    reuse: BUNDLED,
+    author: 'Taavi Niittee',
+    source: { label: 'Wikimedia Commons, 2 February 2022', href: 'https://commons.wikimedia.org/wiki/File:Horsehead_flame_nebula_logoga.jpg' },
+    license: { label: 'CC0 1.0 Universal', href: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+    modifications: 'Cropped to a wide field and resized to 1920 × 1080 pixels.',
+    notices: [{ title: 'CC0 1.0 Universal', text: 'Taavi Niittee dedicated this photograph to the public domain under CC0 1.0 Universal. It may be copied, modified and distributed without permission.' }],
+  },
+  {
     id: 'solaris-theme',
     name: SOLARIS.name,
     kind: 'Colour reference',

@@ -4,7 +4,8 @@
 const ROOM = 26
 const BAND = 34
 const LINE = 3
-export const TINT = 0.14
+// Leave enough contrast for a restrained link and hollow marks inside even the brightest or darkest owner's border. On a photograph the line alone outlines the group.
+export const borderTint = (appearance, image) => image ? 0 : appearance.mode === 'light' ? 0.04 : 0.08
 // The group's name beside each shape, in map units. Like the systems' names, it shows once it would be 9 pixels tall on screen.
 const LABEL_SIZE = 16
 const LABEL_WEIGHT = 500
@@ -98,7 +99,7 @@ const tracePart = (path, part, { positionOf, sizeOf }, grow) => {
 }
 
 // Draws the parts on `context`, already transformed to map units, at `zoom` screen pixels to a map unit. Each shape gets a line of its group's colour and a light tint inside; later shapes lie over earlier ones where they meet. `positionOf(id)` and `sizeOf(id)` give a system's place and marker size; `places`, from `placeLabels`, puts the groups' names, and none are drawn without it; `type` is needed with `places`.
-export const drawBorders = (context, parts, { positionOf, sizeOf, zoom, ink, halo, places = null, type = null }) => {
+export const drawBorders = (context, parts, { positionOf, sizeOf, tint, zoom, ink, halo, places = null, type = null }) => {
   if (!parts.length) {
     return
   }
@@ -120,9 +121,12 @@ export const drawBorders = (context, parts, { positionOf, sizeOf, zoom, ink, hal
     context.globalCompositeOperation = 'destination-out'
     context.fill(inner)
     context.globalCompositeOperation = 'source-over'
-    context.globalAlpha = TINT
-    context.fill(inner)
-    context.globalAlpha = 1
+
+    if (tint) {
+      context.globalAlpha = tint
+      context.fill(inner)
+      context.globalAlpha = 1
+    }
   })
 
   if (!places || !showsLabels(zoom, type)) {

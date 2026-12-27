@@ -124,6 +124,7 @@
         <section-guide topic="map.galaxy" />
         <div class="map-body">
           <div ref="stage" class="map-stage" :style="stageStyle" v-guide-anchor="'map.galaxy.canvas'" @wheel.capture="shiftWheel">
+            <img v-if="showBackdrop" src="../assets/horsehead.jpg" alt="" class="map-backdrop" :style="{ opacity: backdropLayer ? backdropLayer.opacity : 0 }" @load="backdropImage = $event.target" @error="backdropMissing = true">
             <canvas ref="borders" class="map-borders" />
             <div ref="canvas" class="map-canvas" aria-label="Galactic map of the known systems and their jump links" />
             <div ref="minimap" class="map-minimap" @pointerdown="fitted = false" />
@@ -232,7 +233,7 @@
           </span>
           <!-- What the map marks, as a game's minimap tracking button: a disc for each mark that is on, and a list to turn them on and off. -->
           <span v-guide-anchor="'map.galaxy.tracker'" class="d-inline-flex">
-            <v-menu top left offset-y nudge-top="6" :close-on-content-click="false" content-class="tracker-menu">
+            <v-menu top left offset-y nudge-top="6" max-height="calc(100vh - 32px)" :close-on-content-click="false" content-class="tracker-menu">
               <template #activator="{ on: menuOn, attrs: menuAttrs }">
                 <help-tooltip :text="trackerLabel">
                   <template #activator="{ on: tipOn, attrs: tipAttrs }">
@@ -270,6 +271,16 @@
                   <v-list-item v-for="level in hierarchyLevels" :key="level.value" role="menuitemradio" :aria-checked="String(hierarchy === level.value)" @click="hierarchy = level.value">
                     <v-icon class="mr-3" :color="hierarchy === level.value ? 'primary' : undefined">{{ hierarchy === level.value ? 'mdi-radiobox-marked' : 'mdi-radiobox-blank' }}</v-icon>
                     <help-tooltip :prose="level.hint" placement="left"><template #activator="{ on, attrs }"><v-list-item-title v-bind="attrs" v-on="on">{{ level.text }}</v-list-item-title></template></help-tooltip>
+                  </v-list-item>
+                  <v-divider />
+                  <v-subheader>Map background</v-subheader>
+                  <v-list-item data-map-backdrop role="menuitemcheckbox" :aria-checked="String(backdrop === 'horsehead')" :disabled="!backdropLimit && backdrop !== 'horsehead'" @click="backdrop = backdrop === 'horsehead' ? 'solid' : 'horsehead'">
+                    <v-icon class="mr-3" :color="backdrop === 'horsehead' ? 'primary' : undefined">{{ backdrop === 'horsehead' ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline' }}</v-icon>
+                    <v-list-item-content>
+                      <v-list-item-title>Horsehead and Flame Nebula</v-list-item-title>
+                      <v-list-item-subtitle v-if="!backdropLimit">Solid only at this contrast</v-list-item-subtitle>
+                      <v-list-item-subtitle v-else-if="backdropMissing" role="status">Image unavailable. Showing solid.</v-list-item-subtitle>
+                    </v-list-item-content>
                   </v-list-item>
                 </v-list>
               </v-card>
@@ -374,8 +385,8 @@ import { gridLayout, GRID_LAYOUT_DEFAULTS, layoutQuality } from '../utilities/gr
 import { brokenBoundary, loadJumpPoints } from '../utilities/jump-graph'
 import { buoyCoverage, loadOwnBuoys } from '../utilities/jump-infrastructure'
 import { allLoaded, tracked } from '../utilities/load-tracking'
-import { bordersBox, drawBorders, groupBorders, placeLabels, showsLabels, TINT } from '../utilities/map-borders'
-import { drawGrid, drawLegend, exportComposition, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
+import { bordersBox, borderTint, drawBorders, groupBorders, placeLabels, showsLabels } from '../utilities/map-borders'
+import { drawBackdrop, drawGrid, drawLegend, exportComposition, imageLimit, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
 import { allBandCounts, bandBasisNote, bestBandIndex, bodiesByCost, COLONY_COST_BANDS, constructBonus, CONTACT_ORDER, contactIdentity, dangerFlag, legendCounts, loadHabitability, loadMapFeatures, NO_FEATURES, protectionText, ruinInstallations, ruinState } from '../utilities/map-features'
 import { loadGroundFormations, roleTotals } from '../utilities/ground-formations'
 import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAtStart, discoveredDate, discoveryAsOf, discoveryRange, discoveryShade, discoveryYearText, farthestOf, galacticDistance, galacticPosition, jumpsFromOrigin, jumpsTo, kmFromOrigin, linkDistance, markerSize, populationText, straightShare, surveyPercent, surveyShare, travelLength, weakestResult } from '../utilities/map-figures'
@@ -735,6 +746,7 @@ export default {
       dimUnmarked: { key: 'mapDim', default: false, scope: 'race' },
       // How strongly the secondary marks are drawn (utilities/map-hierarchy.js), shared with the system view and the charts.
       hierarchy: hierarchyView,
+      backdrop: { key: 'mapBackdrop', default: 'solid', valid: oneOf(['solid', 'horsehead']) },
       // The roles of the remote ground formations the map marks (utilities/remote-formations.js), shared with Survey Progress.
       remoteRoles: rolesView,
       // The tag the map is filtered to (mixins/world-tags.js), shared with the Notebook's tags but kept under a key of its own.
@@ -792,6 +804,8 @@ export default {
       keepTogetherOptions: KEEP_TOGETHER,
       markGroups: MARK_GROUPS,
       hierarchyLevels: HIERARCHY_LEVELS,
+      backdropImage: null,
+      backdropMissing: false,
 
       recoveryDialog: false,
       recoveryPurpose: OBSERVATION_PURPOSE,
@@ -855,14 +869,34 @@ export default {
       return linkStyle(this.hierarchy, this.theme)
     },
 
-    // The dots of the stage's grid at the level of the hierarchy, as the PNG's grid is drawn.
+    backdropLimit() {
+      return imageLimit(this.appearance, this.hierarchy)
+    },
+
+    showBackdrop() {
+      return this.backdrop === 'horsehead' && this.backdropLimit > 0
+    },
+
+    // Use the very element the stage loaded. Pending and failed loads keep the solid scene, including the grid.
+    backdropLayer() {
+      return this.showBackdrop && this.backdropImage ? { element: this.backdropImage, opacity: this.backdropLimit } : null
+    },
+
+    borderTint() {
+      return borderTint(this.appearance, this.backdropLayer)
+    },
+
     stageStyle() {
+      if (this.backdropLayer) {
+        return { backgroundImage: 'none' }
+      }
+
       return { '--map-grid': gridDotColor(this.hierarchy, { border: this.appearance.surfaces.border, background: this.appearance.surfaces.background }) }
     },
 
     // What the PNG takes from the screen's state besides the picture of the graph: the hierarchy, background, grid, names and legend (utilities/map-export.js).
     composition() {
-      return exportComposition({ hierarchy: this.hierarchy, appearance: this.appearance, theme: this.theme, legendRows: this.legendRows, asOf: this.discoveryAsOf && this.discoveryAsOf.text, iconPaths: { 'mdi-lock': LOCK_PATH } })
+      return exportComposition({ hierarchy: this.hierarchy, appearance: this.appearance, theme: this.theme, image: this.backdropLayer, legendRows: this.legendRows, asOf: this.discoveryAsOf && this.discoveryAsOf.text, iconPaths: { 'mdi-lock': LOCK_PATH } })
     },
 
     colors() {
@@ -1720,7 +1754,7 @@ export default {
       // Borders round the groups the layer colours by: those entries show the border's swatch too.
       const merged = this.borders === this.layer && (this.layer === 'sectors' || this.layer === 'control' || this.layer === 'groups')
       const shaped = new Set(this.borderLegend.map((entry) => entry.owner))
-      const group = (owner, label) => (merged && shaped.has(owner) ? { kind: 'area', dot: true, color: owner.color, clip: this.clipOf(owner.color), tint: rgba(owner.color, TINT), label } : { kind: 'dot', color: owner.color, clip: this.clipOf(owner.color), label })
+      const group = (owner, label) => (merged && shaped.has(owner) ? { kind: 'area', dot: true, color: owner.color, clip: this.clipOf(owner.color), tint: rgba(owner.color, this.borderTint), label } : { kind: 'dot', color: owner.color, clip: this.clipOf(owner.color), label })
       const systemsWhere = (test) => this.systemRows.filter(test).length
       const systemsText = (systems) => `${systems} ${systems === 1 ? 'system' : 'systems'}`
       // A system whose state the layer can't tell is drawn hollow with a dashed ring.
@@ -1861,7 +1895,7 @@ export default {
       if (this.borders !== 'none' && !merged) {
         if (this.borderLegend.length) {
           items.push({ kind: 'heading', label: 'Borders:' })
-          this.borderLegend.forEach(({ owner, systems }) => items.push({ kind: 'area', color: owner.color, tint: rgba(owner.color, TINT), label: `${owner.legend || owner.name} (${systems})`, title: owner.title }))
+          this.borderLegend.forEach(({ owner, systems }) => items.push({ kind: 'area', color: owner.color, tint: rgba(owner.color, this.borderTint), label: `${owner.legend || owner.name} (${systems})`, title: owner.title }))
         } else {
           items.push({ kind: 'heading', label: `Borders: ${BORDER_OPTIONS.find((option) => option.value === this.borders).empty}` })
         }
@@ -2083,6 +2117,20 @@ export default {
         if (this.minimap) {
           this.minimap.refresh()
         }
+      }
+    },
+
+    showBackdrop(show) {
+      if (!show) {
+        this.backdropImage = null
+        this.backdropMissing = false
+      }
+    },
+
+    borderTint() {
+      if (this.graph && this.borderParts.length) {
+        this.paintBorders()
+        this.minimap?.refresh()
       }
     },
 
@@ -2754,6 +2802,7 @@ export default {
     // Where the borders find a system: its place on the map now, or nothing before it is added, and its marker's size.
     borderGeometry() {
       return {
+        tint: this.borderTint,
         positionOf: (id) => {
           const node = this.graph.getElementById(id)
 
@@ -3581,6 +3630,8 @@ export default {
       const requestedScale = 2 * (window.devicePixelRatio || 1)
       const geometry = this.borderGeometry()
       const composition = this.composition
+      const type = this.typeface
+      const filename = `map-${this.GameID}-${this.RaceID}-${this.GameTime}.png`
 
       try {
         const image = new Image()
@@ -3610,7 +3661,7 @@ export default {
 
           x1 -= (wide - width) / 2
           width = wide
-          legend = legendLayout(document.createElement('canvas').getContext('2d'), composition.legend.rows, { width, type: this.typeface })
+          legend = legendLayout(document.createElement('canvas').getContext('2d'), composition.legend.rows, { width, type })
           scale = Math.min(requestedScale, 8192 / width, 8192 / (height + legend.height), Math.sqrt((32 * 1024 * 1024) / (width * (height + legend.height))))
           // max dimensions use output pixels, independently of display DPI. They also keep the graph raster at the same scale as the border canvas.
           image.src = graph.png({ full: true, maxWidth: Math.ceil(systems.w) * scale, maxHeight: Math.ceil(systems.h) * scale })
@@ -3624,22 +3675,29 @@ export default {
         canvas.height = Math.max(1, Math.floor((height + legend.height) * scale))
         const context = canvas.getContext('2d')
 
-        await image.decode()
+        // Geometry reads live node positions. Finish the border and background before decoding yields to another map or palette.
         context.setTransform(scale, 0, 0, scale, -x1 * scale, -y1 * scale)
-        drawBorders(context, this.borderParts, { ...geometry, zoom: 1, ink: composition.names.ink, halo: composition.names.halo, places, type: this.typeface })
+        drawBorders(context, this.borderParts, { ...geometry, zoom: 1, ink: composition.names.ink, halo: composition.names.halo, places, type })
         context.setTransform(scale, 0, 0, scale, 0, 0)
-        // Border painting cuts out its interiors. Fill behind the finished layer so its tint blends over the map's base colour (the appearance's page background, as the stage draws it), not transparency or the card surface. The page's dots lie on that colour, as the stage draws them, and the legend's band is drawn under the map, from the same state as the legend on screen.
+        // Border painting cuts out its interiors. Paint behind the finished shapes, with the page colour under the dots or photograph just as on the stage.
         context.globalCompositeOperation = 'destination-over'
-        drawGrid(context, { width, height }, composition.grid)
+
+        if (composition.image) {
+          drawBackdrop(context, { width, height }, composition.image)
+        } else {
+          drawGrid(context, { width, height }, composition.grid)
+        }
+
         context.fillStyle = composition.background
         context.fillRect(0, 0, width, height)
         context.globalCompositeOperation = 'source-over'
+        await image.decode()
         context.setTransform(1, 0, 0, 1, 0, 0)
         context.drawImage(image, Math.round((systems.x1 - x1) * scale), Math.round((systems.y1 - y1) * scale))
         context.setTransform(scale, 0, 0, scale, 0, 0)
-        drawLegend(context, legend, composition.legend, { top: height, width, type: this.typeface })
+        drawLegend(context, legend, composition.legend, { top: height, width, type })
 
-        const result = await ipcRenderer.invoke('save-png', canvas.toDataURL('image/png').split(',')[1], `map-${this.GameID}-${this.RaceID}-${this.GameTime}.png`)
+        const result = await ipcRenderer.invoke('save-png', canvas.toDataURL('image/png').split(',')[1], filename)
 
         if (!result?.canceled) {
           this.activateSnackbar({ color: 'success', text: `Map exported as PNG (${canvas.width} × ${canvas.height})` })
@@ -4009,6 +4067,15 @@ export default {
     background-color: var(--ae-bg);
     background-image: radial-gradient(var(--map-grid, var(--ae-border)) 1px, transparent 0);
     background-size: 20px 20px;
+  }
+
+  .map-backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
   }
 
   .map-borders {

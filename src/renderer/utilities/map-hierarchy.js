@@ -4,7 +4,7 @@
 //
 // The choice is one view preference, `mapHierarchy`, declared by the pages and components that draw (`hierarchyView`) and so kept, exported and imported with the other remembered views.
 
-import { hex, over, parseColor } from './appearance-contrast'
+import { hex, over, parseColor, ratio } from './appearance-contrast'
 
 export const HIERARCHY_KEY = 'mapHierarchy'
 export const DEFAULT_HIERARCHY = 'emphasised'
@@ -29,7 +29,7 @@ export const hierarchyView = { key: HIERARCHY_KEY, default: DEFAULT_HIERARCHY, v
 // - `chartGrid`: the opacity of a chart's gridlines.
 export const STRENGTHS = {
   emphasised: { link: 0.6, linkWidth: 3, gridDot: 1, secondaryInk: 'ink', labelMinPx: 9, orbit: 1, orbitWidth: 1, skyLabel: 1, chartGrid: 0.6 },
-  restrained: { link: 0.35, linkWidth: 2, gridDot: 0.5, secondaryInk: 'muted', labelMinPx: 11, orbit: 0.75, orbitWidth: 0.75, skyLabel: 0.7, chartGrid: 0.35 },
+  restrained: { link: 0.39, linkWidth: 2, gridDot: 0.5, secondaryInk: 'muted', labelMinPx: 11, orbit: 0.75, orbitWidth: 0.75, skyLabel: 0.7, chartGrid: 0.35 },
 }
 
 // What a secondary mark may not fall below at any level, as WCAG ratios against the surface it is drawn on. Orbit lines are held to the 3:1 of the sky's orbit line (GRAPHIC of appearance-contrast.js) and names to its 4.5:1 (TEXT); links, the grid dots and chart gridlines are decorative, so they only have to stay apart from their surface, and the figures are what every shipped preset can keep.
@@ -67,7 +67,23 @@ export const labelMinPx = (level, marked) => strengthOf(marked ? DEFAULT_HIERARC
 export const skyStyle = (level, space) => {
   const { orbit, orbitWidth, skyLabel } = strengthOf(level)
 
-  return { orbit: { alpha: orbit, starWidth: orbitWidth, bodyWidth: 2 * orbitWidth }, bodyLabel: skyLabel === 1 ? space.label : blendHex(space.label, space.background, skyLabel) }
+  let bodyLabel = space.label
+
+  // Keep the most subdued step the sky permits. A label with little headroom can need nearly its full ink.
+  if (skyLabel < 1) {
+    const background = parseColor(space.background)
+
+    for (let percent = skyLabel * 100; percent < 100; percent += 5) {
+      const candidate = blendHex(space.label, space.background, percent / 100)
+
+      if (ratio(parseColor(candidate), background) >= FLOORS.skyLabel) {
+        bodyLabel = candidate
+        break
+      }
+    }
+  }
+
+  return { orbit: { alpha: orbit, starWidth: orbitWidth, bodyWidth: 2 * orbitWidth }, bodyLabel }
 }
 
 // A chart's gridlines: the axis colour at the level's opacity, as `#rrggbbaa`.
