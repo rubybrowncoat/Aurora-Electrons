@@ -230,7 +230,7 @@ export const SECTION_PAGES = Object.freeze({
   settings: page('masonry', [
     section('settings.display-numbers', 'Formats and computer-run empires', half('md')),
     section('settings.remembered-views', 'Remembered views', half('md')),
-    section('settings.display', 'Display'),
+    section('settings.display', 'Theme Manager'),
     section('settings.preferences-io', 'Export and import preferences'),
     section('settings.sections', 'Sections'),
   ], { hostable: false, reason: 'app' }),

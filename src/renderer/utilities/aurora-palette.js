@@ -93,7 +93,7 @@ const decoded = (text, line) => text.replace(/&([^;&\s]{0,12});?/g, (whole, name
 })
 
 // The tree of the elements of the text: `{ name, attributes (a Map), children, text, line, parent }`, or a Malformed error that says where it went wrong.
-const readTree = (source) => {
+export const readTree = (source) => {
   const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source
   let index = 0
   let line = 1
@@ -259,7 +259,7 @@ const luminance = ({ r, g, b }) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0
 const channelOf = (value) => (value !== undefined && /^\s*[+-]?\d{1,9}\s*$/.test(value) && Number(value) >= 0 && Number(value) <= 255 ? Number(value) : null)
 
 // Reads a colour element: `{ rgba }` (channels 0 to 255) or `{ problem }`.
-const colourOf = (element) => {
+export const colourOf = (element) => {
   const read = Object.fromEntries(CHANNELS.map((channel) => [channel, element.attributes.get(channel)]))
   const missing = CHANNELS.slice(0, 3).filter((channel) => read[channel] === undefined)
 

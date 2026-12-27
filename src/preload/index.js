@@ -7,10 +7,13 @@ import * as chokidar from 'chokidar'
 
 import { createStoreClient } from './store-client'
 
-window.__aurora = {
-  electron: { ipcRenderer, shell },
-  sequelize,
-  chokidar,
-  // The app's settings and history files are read and written by the main process (src/main/store-host.js), one request at a time for every window.
-  ElectronStore: createStoreClient((request) => ipcRenderer.sendSync('aurora-store', request)),
+// The theme preview opens about:blank, which inherits the parent window's preload.
+if (window.location.href !== 'about:blank') {
+  window.__aurora = {
+    electron: { ipcRenderer, shell },
+    sequelize,
+    chokidar,
+    // The app's settings and history files are read and written by the main process (src/main/store-host.js), one request at a time for every window.
+    ElectronStore: createStoreClient((request) => ipcRenderer.sendSync('aurora-store', request)),
+  }
 }

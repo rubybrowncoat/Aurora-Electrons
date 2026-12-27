@@ -21,18 +21,18 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
       {
         title: 'Reset scope',
         body: 'Reset either what pages remember for the selected empire alone (chosen systems, colonies, fleets and searches) or every remembered view across the app.',
-        detail: 'Defaults take effect the next time each page opens. [[ui:Display]] settings, number formatting, computer-run empire visibility, [[ui:Warnings]] mutes, [[ui:Galaxy Map]] pins and clusters, last-visit markers, [[ui:Game Log]] presets, archived events and [[ui:Empire History]] data are left untouched.',
+        detail: 'Defaults take effect the next time each page opens. Themes, number formatting, computer-run empire visibility, [[ui:Warnings]] mutes, [[ui:Galaxy Map]] pins and clusters, last-visit markers, [[ui:Game Log]] presets, archived events and [[ui:Empire History]] data are left untouched.',
       },
     ],
   },
   {
     id: 'settings.display',
-    title: 'Display',
-    subtitle: 'Preview themes, accents, colour presets, typefaces and text scaling before keeping them.',
+    title: 'Theme Manager',
+    subtitle: 'Choose a theme for each app. Saving a theme does not apply it to either app.',
     cards: [
       {
         title: 'Themes and presets',
-        body: '[[ui:Light]], [[ui:Dark]] and [[ui:System]] apply immediately, as do [[ui:Section accents]]; [[ui:System]] follows the operating system. Selecting a [[ui:Colour preset]] previews it live across the app until [[ui:Apply]] saves it; [[ui:Cancel]], or leaving [[ui:Settings]], restores the previous look.',
+        body: '[[ui:Light]], [[ui:Dark]] and [[ui:System]] apply immediately, as do [[ui:Section accents]]. [[ui:System]] follows the operating system. Select an [[ui:Electrons theme]] to preview it across the app. [[ui:Apply]] keeps it. [[ui:Cancel]] or leaving [[ui:Settings]] restores the previous look.',
         detail: 'The app-bar theme toggle switches directly between light and dark mode, ending [[ui:System]] or any named preset. Typefaces and text sizes preview the same way and save under their own [[ui:Apply]] button; an uninstalled typeface falls back to the bundled font.',
       },
       {
@@ -44,6 +44,21 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         title: 'Aurora presets',
         body: 'Experimental presets use dated screenshots. The installation sample uses a recorded palette file. Select a preset to see its source and the colours that changed for readability.',
         detail: 'Open [[ui:Native colour fields and adjustments]] under the installation sample to compare the original values with the preset. To use a local file instead, choose it under [[ui:Aurora palette]].',
+      },
+      {
+        title: 'Shared library',
+        body: 'Choose [[ui:Edit themes]] and select a [[ui:Theme to edit]]. Use [[ui:New]] to start from Aurora defaults or [[ui:Duplicate]] to copy the current colours. [[ui:Save as]] keeps edits to a default as a separate theme. [[ui:Remove]] deletes a saved theme without changing the colours already in use.',
+        detail: 'Select a feature in the game preview to edit its colour. The [[ui:Electrons]] tab includes colours that have no Aurora equivalent. [[ui:Preview in Electrons]] checks contrast before [[ui:Apply to Electrons]] keeps the result.',
+      },
+      {
+        title: 'Copy game colours',
+        body: 'Use [[ui:Load XML]] to open an AuroraConfig.xml, or [[ui:Load from Aurora]] for the connected folder. [[ui:Copy Aurora colours to Electrons]] previews matching colours on the current Electrons theme. Unmatched roles and the typeface stay as they are.',
+        detail: '[[ui:Export AuroraConfig.xml]] writes a separate file. To change the installed file, close Aurora, open a save in its folder and choose [[ui:Edit Aurora folder]] in the desktop app. [[ui:Apply to Aurora]] changes only Aurora. The first edit keeps the previous file as AuroraConfig.xml.bak.',
+      },
+      {
+        title: 'Events, awards and pictures',
+        body: 'Use [[ui:Event colours]] and [[ui:Medals]] to export CSV files for import in the game. Choose [[ui:Toolbar icons]] to replace or restore toolbar artwork. Under [[ui:Images]], [[ui:Restore backup]] restores one folder and [[ui:Restore all originals]] covers all five.',
+        detail: 'Pictures are shared by every game in the folder. Connecting backs up the pictures and repairs missing images referenced by the save. Repairs are recorded in ATM/ATM.log. Neither the database nor the game program is edited.',
       },
       {
         title: 'Aurora palette',

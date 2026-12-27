@@ -561,6 +561,25 @@ export const importAppearanceFile = (text) => {
   return { ok: true, entry: imported.draft }
 }
 
+// A Theme Manager review can sit on top of a file preview in Settings. Restore that exact draft (including its identity and import report) only if the review still owns the preview.
+export const reviewAppearance = (document) => {
+  const { draft } = imported
+  const { id, previewing } = state
+  const result = importAppearanceFile(JSON.stringify(document))
+
+  if (!result.ok) throw new Error(result.errors.map(({ field, message }) => `${field}: ${message}`).join('; '))
+  return {
+    entry: result.entry,
+    cancel () {
+      if (imported.draft !== result.entry) return
+      imported.draft = draft
+      if (state.id !== DRAFT_ID) return
+      state.previewing = previewing
+      state.id = previewing ? id : state.applied
+    },
+  }
+}
+
 // The file of a preset or an imported appearance (an id of `custom` or `custom-draft`), as an object ready to be written as JSON, or null for an id that names none. `now` is the time of the export; the file names the typeface in force (utilities/appearance-font.js) unless it is an imported file that named one of its own.
 export const exportAppearanceFile = (id, now = Date.now()) => (isKnown(id) ? buildAppearanceFile(resolveAppearance(id), { now, typeface: familyOf(appliedFont().family).name }) : null)
 

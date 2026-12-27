@@ -289,6 +289,112 @@ const run = async () => {
       problems.push(`navigation: ${route} arrived, then the page on screen became ${await page.evaluate(() => window.$app.$route.path)}`)
     }
 
+    if (arrived && route === '/settings') {
+      await page.locator('[data-theme-manager]').click()
+      const config = path.join(work, 'AuroraConfig.xml')
+      const archive = path.join(work, 'ATM', 'Backups', 'Originals.zip')
+      const connect = page.locator('[data-atm-connect]')
+      const saveHash = () => crypto.createHash('sha256').update(fs.readFileSync(save)).digest('hex')
+      const originalHash = saveHash()
+      const tabs = page.locator('[data-atm-tabs] .v-tab')
+      const previousSize = page.viewportSize()
+      await page.setViewportSize({ width: 1280, height: 720 })
+      for (const [index, selector, name] of [[3, '.game-images', 'images'], [2, '.catalogue .tile', 'icons']]) {
+        await tabs.nth(index).click()
+        await page.locator(selector).first().waitFor()
+        await page.locator('[data-section="settings.display"]').evaluate((section) => section.scrollIntoView({ block: 'start' }))
+        await settle()
+        await page.screenshot({ path: path.join(OUT, `theme-${name}-offline.png`) })
+      }
+      await tabs.first().click()
+      if (previousSize) await page.setViewportSize(previousSize)
+
+      // Answer the native consent prompt only for this run's disposable installation.
+      await app.evaluate(({ dialog }, folder) => {
+        globalThis.__themeDialog = dialog.showMessageBox
+        globalThis.__themePrompts = 0
+        dialog.showMessageBox = async (_parent, options) => {
+          if (!options.detail.startsWith(`${folder}\n`)) throw new Error('Unexpected theme folder')
+
+          return { response: globalThis.__themePrompts++ }
+        }
+      }, work)
+      try {
+        await connect.click()
+        await page.waitForFunction(() => !document.querySelector('[data-atm-connect]').disabled)
+        check('theme manager: cancellation leaves the installation untouched', !fs.existsSync(config) && !fs.existsSync(archive) && await app.evaluate(() => globalThis.__themePrompts === 1))
+        await connect.click()
+        await page.locator('[data-atm-folder], [data-atm-error]').first().waitFor()
+        const problem = page.locator('[data-atm-error]')
+
+        if (await problem.count()) throw new Error(await problem.textContent())
+        const field = page.locator('[data-field="Background"] .theme-hex')
+        const reload = page.locator('[data-theme-reload]')
+        check('theme manager: permission alone does not create a configuration', !fs.existsSync(config))
+        await page.locator('[data-theme-initialize]').click()
+
+        await reload.click()
+        await page.locator('[data-theme-reload]:not([disabled])').waitFor()
+        const original = fs.readFileSync(config)
+        const replacement = '#4283ab'
+        const electrons = () => page.evaluate(() => window.$app.$store.state.config.get('appearance'))
+
+        const originalChoice = await electrons()
+        await field.fill(replacement)
+        await field.press('Enter')
+        check('theme manager: editing alone leaves Aurora unchanged', original.equals(fs.readFileSync(config)))
+        await page.locator('[data-apply-aurora]').click()
+        await page.locator('[data-theme-confirm]').click()
+        await reload.click()
+        await page.locator('[data-theme-discard]').click()
+        await page.locator('[data-theme-reload]:not([disabled])').waitFor()
+        check('theme manager: applying to Aurora leaves Electrons unchanged', await electrons() === originalChoice)
+        await page.waitForFunction((value) => document.querySelector('.theme-hex')?.value.toLowerCase() === value, replacement)
+        check('theme manager: first edit keeps original XML and a picture archive', fs.existsSync(archive) && fs.readFileSync(`${config}.bak`).equals(original) && !fs.readFileSync(config).equals(original))
+        const opened = app.waitForEvent('window')
+
+        await page.locator('.atm-preview-pop').click()
+        const preview = await opened
+
+        await preview.locator('body > *').first().waitFor()
+        check('theme manager: detached preview has no native bridge', preview.url() === 'about:blank' && await preview.evaluate(() => !window.__aurora))
+        await preview.screenshot({ path: path.join(OUT, 'theme-preview.png') })
+        await preview.close()
+        await page.screenshot({ path: path.join(OUT, 'theme-connected.png') })
+        const appliedXML = fs.readFileSync(config)
+        const chooseNamed = async () => {
+          await page.locator('input[data-theme-picker]').fill('DeepBlue')
+          await page.locator('.v-menu__content.menuable__content__active .v-list-item').first().click()
+        }
+        const applyToElectrons = async () => {
+          await page.locator('[data-preview-electrons]').click()
+          await page.locator('[data-apply-electrons]').waitFor()
+          if (await page.locator('[data-theme-acknowledge]').count()) await page.locator('.theme-manager .v-input--checkbox .v-input--selection-controls__input').first().click()
+          await page.locator('[data-apply-electrons]').click()
+          await page.locator('[data-preview-electrons]').waitFor()
+        }
+        const imported = () => page.evaluate(() => JSON.stringify(window.$app.$store.state.config.get('appearanceCustom')))
+
+        await chooseNamed()
+        await page.locator('[data-theme-duplicate]').click()
+        await page.locator('input[data-theme-name]').fill('Night watch')
+        await page.locator('[data-theme-confirm]').click()
+        await applyToElectrons()
+        const kept = await imported()
+        check('theme manager: applying a different Electrons theme leaves Aurora unchanged', await electrons() === 'custom' && JSON.parse(kept).name === 'Night watch' && fs.readFileSync(config).equals(appliedXML))
+        await chooseNamed()
+        await applyToElectrons()
+        check('theme manager: a named preset preserves its identity, the imported file and Aurora configuration', await electrons() === 'deepblue' && await imported() === kept && fs.readFileSync(config).equals(appliedXML))
+        await connect.click()
+        await page.locator('[data-atm-folder]').waitFor({ state: 'detached' })
+        await page.locator('[data-theme-close]').click()
+        await page.locator('[data-theme-editor]').waitFor({ state: 'detached' })
+        check('theme manager: save and flag remain intact', saveHash() === originalHash && fs.readFileSync(path.join(work, 'Flags', 'smoke-flag.png')).equals(FLAG_PNG))
+      } finally {
+        await app.evaluate(({ dialog }) => { dialog.showMessageBox = globalThis.__themeDialog })
+      }
+    }
+
     if (route === '/map' && process.env.SMOKE_MAP_EXPORT === '1') {
       // Each export has to leave the positions, zoom and marker sizes as it found them. The second runs at DPR 2 with sector borders. Their legend narrows the stage, which refits a map nobody has moved, so each snapshot is taken right around its own export.
       const exportOnce = () => page.evaluate(async () => {

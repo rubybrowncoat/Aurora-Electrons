@@ -7,6 +7,11 @@ import { version as robotoVersion } from 'roboto-fontface/package.json'
 import { PRESETS, resolveAppearance } from './appearance'
 import solarisLicense from './notices/solaris-theme-license.txt?raw'
 import t2dLicense from './notices/t2d-theme-license.txt?raw'
+import themeManagerLicense from './notices/aurora-theme-manager-license.txt?raw'
+import iconAuthors from './notices/game-icons-license.txt?raw'
+import courierLicense from './atm/ribbons-CourierPrime-OFL.txt?raw'
+import tiffLicense from './notices/utif-license.txt?raw'
+import zipLicense from './notices/fflate-license.txt?raw'
 
 const APACHE = { title: 'Apache License 2.0', text: apacheLicense }
 
@@ -18,6 +23,35 @@ const { source: CRISTO, compatibility: CRISTO_COMPATIBILITY } = resolveAppearanc
 const BUNDLED = { kind: 'Bundled files', detail: 'The files ship inside the app.' }
 
 export const CREDITS = [
+  {
+    id: 'aurora-theme-manager',
+    name: 'Aurora Theme Manager',
+    kind: 'Game appearance',
+    covers: 'The theme editor, map previews, event colours, artwork tools and medal generator adapt Aurora Theme Manager for Electrons.',
+    reuse: BUNDLED,
+    author: 'Scott Carter',
+    source: { label: 'Aurora Theme Manager 3c20362', href: 'https://github.com/TheAdminFitzgerald/Aurora-Theme-Manager/tree/3c2036259aab8047b0c503204fc5ce65fc3855b0' },
+    license: { label: 'MIT', href: 'https://github.com/TheAdminFitzgerald/Aurora-Theme-Manager/blob/3c2036259aab8047b0c503204fc5ce65fc3855b0/LICENSE' },
+    modifications: 'The controls and previews use Electrons’ own interface. The ribbon patterns include MIL-DTL-11589 data from ross-code/us-military-insignia (CC0).',
+    notices: [
+      { title: 'Aurora Theme Manager', text: themeManagerLicense },
+      { title: 'Courier Prime Bold, SIL Open Font License 1.1', text: courierLicense },
+      { title: 'UTIF.js, MIT', text: tiffLicense },
+      { title: 'fflate, MIT', text: zipLicense },
+    ],
+  },
+  {
+    id: 'game-icons',
+    name: 'Game-icons.net',
+    kind: 'Toolbar icons',
+    covers: 'Provides replacement icons for the Aurora toolbar. The catalogue names the artist for each icon.',
+    reuse: BUNDLED,
+    author: 'Game-icons.net and contributing artists',
+    source: { label: 'Game-icons.net 82d9488', href: 'https://github.com/game-icons/icons/tree/82d948812bfe3f269ef8f731dcdb07b08160edc4' },
+    license: { label: 'CC BY 3.0, with CC0 exceptions listed in the credits', href: 'https://creativecommons.org/licenses/by/3.0/' },
+    modifications: 'The backgrounds are transparent.',
+    notices: [{ title: 'Artists and licences', text: iconAuthors }],
+  },
   {
     id: 'roboto',
     name: 'Roboto',

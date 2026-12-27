@@ -1,0 +1,51 @@
+.atm-theme-preview, .atm-scene { min-width: 0; }
+.atm-scene { font: 14px/1.35 Roboto, 'Segoe UI', sans-serif; container-type: inline-size; }
+.atm-scene *, .atm-scene *::before, .atm-scene *::after { box-sizing: border-box; }
+.atm-scene button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; padding: 0; }
+.atm-scene button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.atm-scene button:hover { text-decoration: underline; }
+.atm-preview-switch { display: flex; flex-wrap: wrap; gap: 4px; }
+.atm-preview-switch button { padding: 7px 10px; border-bottom: 2px solid transparent; }
+.atm-preview-switch button[aria-pressed=true] { border-color: currentColor; font-weight: 600; }
+.atm-preview-switch .atm-preview-pop { margin-left: auto; border: 1px solid currentColor; border-radius: 4px; }
+.atm-preview-readout, .atm-preview-key button { display: flex; gap: 8px; align-items: center; }
+.atm-preview-readout { flex-wrap: wrap; min-height: 40px; padding: 6px 0; }
+.atm-preview-readout span:first-child { font-weight: 600; padding-right: 10px; border-right: 1px solid currentColor; }
+.atm-preview-readout small { font-size: 13px; overflow-wrap: anywhere; }
+.atm-preview-readout .atm-key-link { margin-left: auto; padding: 4px; text-decoration: underline; text-underline-offset: 3px; }
+.atm-preview-readout code { font: 13px monospace; color: inherit; }
+.atm-preview-readout i, .atm-preview-key i { flex: 0 0 16px; height: 16px; outline: 1px solid currentColor; outline-offset: -1px; }
+.atm-preview-body { max-height: max(360px, calc(100vh - 210px)); overflow: auto; }
+.atm-preview-body::-webkit-scrollbar { width: 10px; }
+.atm-preview-body::-webkit-scrollbar-track { background: rgba(128, 128, 128, 0.12); }
+.atm-preview-body::-webkit-scrollbar-thumb { background: #808080; border: 2px solid transparent; background-clip: padding-box; border-radius: 6px; }
+body > .atm-scene .atm-preview-body { max-height: max(360px, calc(100vh - 104px)); }
+.atm-preview-body [data-ink] { cursor: pointer; }
+.atm-preview-chart { overflow-x: auto; }
+.atm-preview-chart svg { display: block; min-width: 660px; width: 100%; font-size: 17px; }
+.atm-preview-chart text { user-select: none; }
+.atm-preview-chart .atm-marked text { text-decoration: underline; text-underline-offset: 3px; }
+.atm-preview-chart .atm-marked circle:last-child { outline: 1.5px dashed var(--mark-ink); outline-offset: 3px; }
+.atm-preview-chart .atm-marked path:last-child { filter: drop-shadow(0 1px 0 var(--mark-ink)); }
+.atm-preview-windows { font: 14px/1.3 'Segoe UI', sans-serif; padding: 16px; }
+.atm-preview-strip { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.atm-preview-strip > span { display: grid; place-items: center; min-height: 36px; padding: 4px 8px; }
+.atm-preview-strip > span[data-ink=ToolbarButtonColour] { min-width: 36px; padding: 4px; }
+.atm-preview-strip svg, .atm-preview-strip i { display: block; width: 22px; height: 22px; }
+.atm-preview-strip .atm-preview-input { display: flex; justify-content: center; border: 1px inset #999; min-width: 104px; }
+.atm-preview-boxes, .atm-preview-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 186px), 1fr)); gap: 4px 12px; margin: 8px 0 16px; }
+.atm-preview-boxes > div { display: flex; align-items: center; gap: 8px; }
+.atm-preview-boxes > div > span:first-child { border: 3px solid; }
+.atm-preview-boxes svg { display: block; width: 42px; height: 26px; }
+.atm-preview-samples { columns: 202px; column-gap: 16px; }
+.atm-preview-samples > div { break-inside: avoid; padding-bottom: 12px; }
+.atm-preview-samples strong { display: block; margin-bottom: 4px; }
+.atm-preview-samples button { display: block; min-height: 24px; }
+.atm-preview-samples button:focus-visible { outline: 2px solid white; outline-offset: 2px; box-shadow: 0 0 0 5px black; }
+.atm-preview-ink { display: inline-block; line-height: 1.1; outline: 1px solid var(--mark-ink); padding: 0 2px; margin: 0 7px 0 1px; }
+.atm-preview-samples [aria-current=true], .atm-preview-key [aria-current=true] { text-decoration: underline; text-underline-offset: 3px; }
+.atm-preview-key button { min-height: 30px; padding: 2px 4px; }
+@container (min-width: 1220px) {
+  .atm-preview-map { display: grid; grid-template-columns: minmax(0, 1fr) 404px; gap: 12px; align-items: start; }
+  .atm-preview-map .atm-preview-key { margin: 0; }
+}

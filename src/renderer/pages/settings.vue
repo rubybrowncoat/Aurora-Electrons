@@ -65,13 +65,19 @@
 
       <v-row class="my-0" :inert="settingsError ? '' : null">
         <v-col cols="12" class="d-flex flex-column py-0">
-          <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose the theme, section accents, colour preset, typeface and text size." elevation="1">
-            <div class="panel-head"><span>Display</span></div>
+          <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose separate themes for Electrons and Aurora, edit colours and manage game artwork." elevation="1">
+            <div class="panel-head">
+              <span>Theme Manager</span>
+              <v-spacer />
+              <v-btn v-if="!editingTheme" small outlined data-theme-manager @click="openManager"><v-icon left small>mdi-palette-outline</v-icon>Edit themes</v-btn>
+              <v-btn v-else small outlined data-theme-close @click="closeManager">Close editor</v-btn>
+            </div>
             <section-guide topic="settings.display" />
-            <div class="panel-body">
+            <theme-manager v-if="editingTheme" ref="manager" class="panel-body" :config="config" :initial="shown" :source-xml="sourceXML" @saved="reinstantiateConfig" />
+            <div v-show="!editingTheme" class="panel-body">
               <div class="setting" data-theme-policy>
                 <div class="setting__text">
-                  <div class="body-2">Theme</div>
+                  <div class="body-2">Electrons mode</div>
                   <div class="caption text--secondary"><ui-prose :text="themeNote" /></div>
                 </div>
                 <div class="setting__buttons" role="group" aria-label="Theme">
@@ -89,7 +95,7 @@
               </div>
               <div class="setting setting--block">
                 <div class="setting__text">
-                  <div class="body-2">Colour preset</div>
+                  <div class="body-2">Electrons theme</div>
                   <div class="caption text--secondary"><ui-prose :text="presetNote" /></div>
                 </div>
                 <div class="presets" role="group" aria-label="Colour presets">
@@ -347,6 +353,7 @@ import AuroraPalette from '../components/settings/AuroraPalette.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
+import { LIBRARY_KEY } from '../utilities/atm/library'
 import SectionsSettings from '../components/settings/SectionsSettings.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -377,7 +384,7 @@ const CLASS_NAME_OPTIONS = [
 ]
 
 // App settings and the Game Log's saved presets are not remembered views. A reset keeps them. `darkMode` is no longer written but kept where present.
-const APP_SETTINGS = [...APPEARANCE_SETTINGS, 'darkMode', 'spyNPR', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
+const APP_SETTINGS = [...APPEARANCE_SETTINGS, LIBRARY_KEY, 'darkMode', 'spyNPR', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
 
 // The theme policies as the Theme control offers them.
 const THEMES = POLICIES.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }))
@@ -407,13 +414,18 @@ const SHOWN_ERRORS = 12
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, SectionsSettings, UiProse },
+  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, SectionsSettings, ThemeManager: () => import('../components/atm/ThemeManager.vue'), UiProse },
   mixins: [countFormat, guideTopics],
+  async beforeRouteLeave(_to, _from, next) {
+    if (this.editingTheme && !await this.closeManager()) return next(false)
+    next()
+  },
   data() {
     return {
       // The settings file as last read; the counts come from it.
       stored: {},
       guideTopics: SETTINGS_TOPICS,
+      editingTheme: false,
       spyNPR: false,
       settingsError: null,
       // The reset waiting for its confirmation: { scope, title, text }.
@@ -577,6 +589,9 @@ export default {
     // The preset in force (the previewed one while a preview is open), resolved: the explanation of its reference is shown for it.
     shown() {
       return activeAppearance()
+    },
+    sourceXML() {
+      return this.aurora && this.aurora.key === this.shown.key ? this.aurora.xml : null
     },
 
     // The preset in force (the previewed one while a preview is open) and the kept one.
@@ -833,6 +848,17 @@ export default {
     preview(id) {
       previewPreset(id)
     },
+    openManager() {
+      this.appearanceRead++
+      this.editingTheme = true
+      this.$nextTick(() => this.$el.querySelector('[data-section="settings.display"]')?.scrollIntoView({ block: 'start' }))
+    },
+    async closeManager() {
+      if (this.$refs.manager && !await this.$refs.manager.canLeave()) return false
+      this.editingTheme = false
+      this.acknowledged = false
+      return true
+    },
 
     applyDraft() {
       const { draft } = this.imported
@@ -931,7 +957,7 @@ export default {
       if (result.ok) {
         this.fileProblem = null
         this.acknowledged = false
-        this.aurora = converted ? { key: result.entry.appearance.key, report: converted.report } : null
+        this.aurora = converted ? { key: result.entry.appearance.key, report: converted.report, xml: text } : null
         this.activateSnackbar({ prose: [{ text: `${result.entry.appearance.name} is previewed from ${file.name}. ` }, ...parseLabelRefs('[[ui:Apply]] keeps it.')], color: 'info' })
       } else {
         this.fileProblem = { source: aurora ? 'aurora' : 'file', fileName: file.name, errors: result.errors, omitted: result.omitted }
@@ -962,7 +988,7 @@ export default {
     },
 
     ask(scope) {
-      this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. The [[ui:Display]] settings, the number format and [[ui:Computer-run empires]], mutes, pinned systems and clusters stay.` }
+      this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. Themes, the number format and [[ui:Computer-run empires]], mutes, pinned systems and clusters stay.` }
     },
 
     reset() {
@@ -1200,6 +1226,9 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+[data-section="settings.display"] {
+  scroll-margin-top: 76px;
+}
 .setting {
   display: flex;
   align-items: center;
