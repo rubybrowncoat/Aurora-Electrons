@@ -1,86 +1,89 @@
 <template>
-  <v-card is="page-section" section="mineral-outlook.deficit-sites" class="panel deficit-sites" data-summary="Compare surveyed deposits of the selected mineral by how soon a first load could reach the chosen colony." elevation="1">
-    <div class="panel-head">
-      <span>Sites for a deficit mineral<provenance-mark rule="deficitSites.rank" label /></span>
-      <span class="d-flex align-center">
-        <v-chip v-if="runwayText" small outlined class="mr-2">{{ runwayText }}<provenance-mark v-if="runway && runway.result" :result="runway.result" /></v-chip>
-        <v-chip small>{{ mineralName }}</v-chip>
-      </span>
-    </div>
-    <section-guide topic="mineral-outlook.sites" />
-    <div v-if="!mineral" class="panel-body caption text--secondary">No mineral is selected.</div>
-    <div v-else-if="loading || failed" class="px-4 py-2">
-      <load-state :failed="failed" :error="error" :loading="loading" @retry="$emit('retry')" />
-    </div>
-    <template v-else>
-      <div v-guide-anchor="'mineral-outlook.sites.setup'" class="px-4 pt-2">
-        <v-row dense>
-          <v-col cols="12" sm="6" md="3">
-            <v-autocomplete :value="destination ? destination.PopulationID : null" :items="colonyItems" item-text="text" item-value="id" label="Deliver to colony" hint="Blank: no route and no arrival time" persistent-hint clearable dense outlined @change="setDestination" />
-          </v-col>
-          <v-col cols="12" sm="6" md="3">
-            <v-autocomplete :value="builder ? builder.colony.PopulationID : null" :items="builderItems" item-text="text" item-value="id" label="Build new mines at" hint="Idle construction capacity, BP/yr" persistent-hint dense outlined @change="setBuilder" />
-          </v-col>
-          <v-col cols="12" sm="6" md="3">
-            <v-autocomplete :value="type ? type.PlanetaryInstallationID : null" :items="typeItems" item-text="text" item-value="id" label="Mine type" :hint="typeItems.length ? 'For a site no mine works yet' : 'The save lists no mine the race can build'" persistent-hint :disabled="!typeItems.length" dense outlined @change="setType" />
-          </v-col>
-          <v-col cols="12" sm="6" md="3">
-            <v-text-field v-model="mineCount" label="Number of mines" type="number" min="1" hint="Blank: the new mines are not known" persistent-hint dense outlined :error="mines === null" />
-          </v-col>
-        </v-row>
-        <div class="caption font-weight-medium mt-2">Representative carrier<provenance-mark rule="deficitSites.load" /></div>
-        <v-row dense class="mt-0">
-          <v-col cols="12" sm="6" md="3">
-            <v-text-field :value="speed" type="number" min="0" label="Speed (km/s)" hint="Blank: no travel time" persistent-hint dense outlined @change="setSpeed" />
-          </v-col>
-          <v-col cols="12" sm="6" md="3">
-            <v-autocomplete :value="pickedClass" :items="classItems" item-text="text" item-value="id" label="Take from a ship class" :hint="classItems.length ? 'Its top speed, jump drive and cargo' : 'The race has no ship that moves'" persistent-hint :disabled="!classItems.length" dense outlined @change="takeClass" />
-          </v-col>
-          <v-col cols="12" sm="6" md="3">
-            <v-text-field :value="cargo" type="number" min="0" label="Cargo hold (points)" :hint="cargoHint" persistent-hint dense outlined @change="setCargo" />
-          </v-col>
-          <v-col cols="12" sm="6" md="3">
-            <v-btn-toggle :value="drive" dense @change="setDrive">
-              <help-tooltip v-for="option in drives" :key="option.id" :prose="option.hint">
-                <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
-              </help-tooltip>
-            </v-btn-toggle>
-            <v-switch v-model="lagrange" label="Lagrange jumps" dense hide-details class="mt-1" />
-            <div v-if="drive === null" class="caption warning--text">Jump drive not known: no route is flown.</div>
-          </v-col>
-        </v-row>
+  <div>
+    <v-card is="page-section" section="mineral-outlook.deficit-sites" class="panel deficit-sites" data-summary="Compare surveyed deposits of the selected mineral by how soon a first load could reach the chosen colony." elevation="1">
+      <div class="panel-head">
+        <span>Sites for a deficit mineral<provenance-mark rule="deficitSites.rank" label /></span>
+        <span class="d-flex align-center">
+          <v-chip v-if="runwayText" small outlined class="mr-2">{{ runwayText }}<provenance-mark v-if="runway && runway.result" :result="runway.result" /></v-chip>
+          <v-chip small>{{ mineralName }}</v-chip>
+        </span>
       </div>
-      <div class="px-4 pb-2 caption text--secondary"><template v-if="!candidates.excluded.unsurveyed || deposits.total > candidates.excluded.unsurveyed">{{ summaryText }}</template><span v-if="candidates.excluded.unsurveyed" class="ml-1">Deposits: <provenance-mark class="unlearnt" :result="deposits.hiddenResult" label data-unlearnt /> for {{ count(candidates.excluded.unsurveyed, 0) }} of {{ count(deposits.total, 0) }} {{ deposits.total === 1 ? 'body' : 'bodies' }} in known systems.</span></div>
-      <div v-for="text in problemTexts" :key="text" class="px-4 pb-2 caption warning--text" data-deficit-problem>Not read: {{ text }}.</div>
-      <v-data-table v-guide-anchor="'mineral-outlook.sites.table'" :headers="headers" :items="items" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" :items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No surveyed deposit of the mineral is left to list.">
-        <template #[`item.order`]="{ item }">
-          <span v-if="isUnlearnt(item.rankResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.rankResult" /></span>
-          <span v-else class="font-weight-medium text-no-wrap">{{ item.rank === null ? '—' : item.rank }}<provenance-mark :result="item.rankResult" /></span>
-        </template>
-        <template #[`item.name`]="{ item }">
-          <div class="py-1">
-            <div class="font-weight-medium">{{ item.name }}</div>
-            <div v-if="item.system" class="caption text--secondary">{{ item.system }}</div>
-            <v-chip x-small label class="text-no-wrap" :color="item.view.color || undefined"><v-icon x-small left>{{ item.view.icon }}</v-icon>{{ item.view.label }}</v-chip>
-            <v-chip v-if="item.exhausts" x-small label color="warning" class="text-no-wrap ml-1">Holds less than one load</v-chip>
-            <div v-for="text in item.notes" :key="text" class="caption text--secondary">{{ text }}</div>
-            <page-link v-if="item.outpost" :to="item.outpost" :name="`Plan outpost kit for ${item.name}`" />
-            <div v-if="item.gaps.length" class="caption warning--text">Not known: {{ item.gaps.join('; ') }}</div>
-          </div>
-        </template>
-        <template #[`item.km`]="{ item }">
-          <span v-if="isUnlearnt(item.distanceResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.distanceResult" /></span>
-          <span v-else-if="item.km !== null" class="text-no-wrap">{{ item.distanceText }}<provenance-mark :result="item.distanceResult" /></span>
-          <span v-else class="text--secondary text-no-wrap">—<provenance-mark :result="item.distanceResult" /></span>
-        </template>
-        <template v-for="column in figureColumns" #[`item.${column}`]="{ item }">
-          <span v-if="isUnlearnt(item[`${column}Result`])" :key="column" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item[`${column}Result`]" /></span>
-          <span v-else-if="item[column] !== null" :key="column" class="text-no-wrap">{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" /></span>
-          <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>
-        </template>
-      </v-data-table>
-    </template>
-  </v-card>
+      <section-guide topic="mineral-outlook.sites" />
+      <div v-if="!mineral" class="panel-body caption text--secondary">No mineral is selected.</div>
+      <div v-else-if="loading || failed" class="px-4 py-2">
+        <load-state :failed="failed" :error="error" :loading="loading" @retry="$emit('retry')" />
+      </div>
+      <template v-else>
+        <div v-guide-anchor="'mineral-outlook.sites.setup'" class="px-4 pt-2">
+          <v-row dense>
+            <v-col cols="12" sm="6" md="3">
+              <v-autocomplete :value="destination ? destination.PopulationID : null" :items="colonyItems" item-text="text" item-value="id" label="Deliver to colony" hint="Blank: no route and no arrival time" persistent-hint clearable dense outlined @change="setDestination" />
+            </v-col>
+            <v-col cols="12" sm="6" md="3">
+              <v-autocomplete :value="builder ? builder.colony.PopulationID : null" :items="builderItems" item-text="text" item-value="id" label="Build new mines at" hint="Idle construction capacity, BP/yr" persistent-hint dense outlined @change="setBuilder" />
+            </v-col>
+            <v-col cols="12" sm="6" md="3">
+              <v-autocomplete :value="type ? type.PlanetaryInstallationID : null" :items="typeItems" item-text="text" item-value="id" label="Mine type" :hint="typeItems.length ? 'For a site no mine works yet' : 'The save lists no mine the race can build'" persistent-hint :disabled="!typeItems.length" dense outlined @change="setType" />
+            </v-col>
+            <v-col cols="12" sm="6" md="3">
+              <v-text-field v-model="mineCount" label="Number of mines" type="number" min="1" hint="Blank: the new mines are not known" persistent-hint dense outlined :error="mines === null" />
+            </v-col>
+          </v-row>
+          <div class="caption font-weight-medium mt-2">Representative carrier<provenance-mark rule="deficitSites.load" /></div>
+          <v-row dense class="mt-0">
+            <v-col cols="12" sm="6" md="3">
+              <v-text-field :value="speed" type="number" min="0" label="Speed (km/s)" hint="Blank: no travel time" persistent-hint dense outlined @change="setSpeed" />
+            </v-col>
+            <v-col cols="12" sm="6" md="3">
+              <v-autocomplete :value="pickedClass" :items="classItems" item-text="text" item-value="id" label="Take from a ship class" :hint="classItems.length ? 'Its top speed, jump drive and cargo' : 'The race has no ship that moves'" persistent-hint :disabled="!classItems.length" dense outlined @change="takeClass" />
+            </v-col>
+            <v-col cols="12" sm="6" md="3">
+              <v-text-field :value="cargo" type="number" min="0" label="Cargo hold (points)" :hint="cargoHint" persistent-hint dense outlined @change="setCargo" />
+            </v-col>
+            <v-col cols="12" sm="6" md="3">
+              <v-btn-toggle :value="drive" dense @change="setDrive">
+                <help-tooltip v-for="option in drives" :key="option.id" :prose="option.hint">
+                  <template #activator="{ on, attrs }"><v-btn :value="option.id" small v-bind="attrs" v-on="on">{{ option.label }}</v-btn></template>
+                </help-tooltip>
+              </v-btn-toggle>
+              <v-switch v-model="lagrange" label="Lagrange jumps" dense hide-details class="mt-1" />
+              <div v-if="drive === null" class="caption warning--text">Jump drive not known: no route is flown.</div>
+            </v-col>
+          </v-row>
+        </div>
+        <div class="px-4 pb-2 caption text--secondary"><template v-if="!candidates.excluded.unsurveyed || deposits.total > candidates.excluded.unsurveyed">{{ summaryText }}</template><span v-if="candidates.excluded.unsurveyed" class="ml-1">Deposits: <provenance-mark class="unlearnt" :result="deposits.hiddenResult" label data-unlearnt /> for {{ count(candidates.excluded.unsurveyed, 0) }} of {{ count(deposits.total, 0) }} {{ deposits.total === 1 ? 'body' : 'bodies' }} in known systems.</span></div>
+        <div v-for="text in problemTexts" :key="text" class="px-4 pb-2 caption warning--text" data-deficit-problem>Not read: {{ text }}.</div>
+        <v-data-table v-guide-anchor="'mineral-outlook.sites.table'" :headers="headers" :items="items" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" :items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No surveyed deposit of the mineral is left to list.">
+          <template #[`item.order`]="{ item }">
+            <span v-if="isUnlearnt(item.rankResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.rankResult" /></span>
+            <span v-else class="font-weight-medium text-no-wrap">{{ item.rank === null ? '—' : item.rank }}<provenance-mark :result="item.rankResult" /></span>
+          </template>
+          <template #[`item.name`]="{ item }">
+            <div class="py-1">
+              <div class="font-weight-medium">{{ item.name }}</div>
+              <div v-if="item.system" class="caption text--secondary">{{ item.system }}</div>
+              <v-chip x-small label class="text-no-wrap" :color="item.view.color || undefined"><v-icon x-small left>{{ item.view.icon }}</v-icon>{{ item.view.label }}</v-chip>
+              <v-chip v-if="item.exhausts" x-small label color="warning" class="text-no-wrap ml-1">Holds less than one load</v-chip>
+              <div v-for="text in item.notes" :key="text" class="caption text--secondary">{{ text }}</div>
+              <page-link v-if="item.outpost" :to="item.outpost" :name="`Plan outpost kit for ${item.name}`" />
+              <div v-if="item.gaps.length" class="caption warning--text">Not known: {{ item.gaps.join('; ') }}</div>
+            </div>
+          </template>
+          <template #[`item.km`]="{ item }">
+            <span v-if="isUnlearnt(item.distanceResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.distanceResult" /></span>
+            <span v-else-if="item.km !== null" class="text-no-wrap">{{ item.distanceText }}<provenance-mark :result="item.distanceResult" /></span>
+            <span v-else class="text--secondary text-no-wrap">—<provenance-mark :result="item.distanceResult" /></span>
+          </template>
+          <template v-for="column in figureColumns" #[`item.${column}`]="{ item }">
+            <span v-if="isUnlearnt(item[`${column}Result`])" :key="column" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item[`${column}Result`]" /></span>
+            <span v-else-if="item[column] !== null" :key="column" class="text-no-wrap">{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" /></span>
+            <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>
+          </template>
+        </v-data-table>
+      </template>
+    </v-card>
+    <mining-investment v-if="mineral && sources.investment && !loading && !failed" :key="mineral.id" :mineral="mineral" :sites="newSites" :sources="sources" :destination="destination" :builder="builder" :basis="basis" :count-mines="mines" />
+  </div>
 </template>
 
 <script>
@@ -100,6 +103,7 @@ import { linkTo, place } from '../../utilities/deep-links'
 import { NOT_LEARNT } from '../../utilities/math'
 import { sortNullLast } from '../../utilities/production'
 import { isAvailable, isUnlearnt, valueOrNull } from '../../utilities/provenance'
+import MiningInvestment from './MiningInvestment.vue'
 
 const HEADERS = [
   { text: 'Rank', value: 'order' },
@@ -140,7 +144,7 @@ const idOf = (value) => (Number.isInteger(value) ? value : null)
 
 export default {
   name: 'DeficitSites',
-  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide },
+  components: { HelpTooltip, LoadState, MiningInvestment, PageLink, PageSection, ProvenanceMark, SectionGuide },
   mixins: [
     classLabels,
     countFormat,
@@ -263,6 +267,9 @@ export default {
         distanceResult: row.distance,
         ...Object.fromEntries([...TON_COLUMNS, ...DAY_COLUMNS].flatMap((column) => Object.entries(figure(row, column)))),
       }))
+    },
+    newSites() {
+      return this.ranked.filter((row) => row.state === 'new')
     },
     leftOutText() {
       const { exhausted, alienHeld } = this.candidates.excluded

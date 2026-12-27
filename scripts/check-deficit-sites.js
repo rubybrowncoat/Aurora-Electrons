@@ -27,7 +27,7 @@ const FILES = {
 const U = 'utility'
 const V = 'component'
 const P = 'page'
-const NAMES = ['deficit-sites', 'mineral-supply', 'mineral-outlook', 'minerals', 'colony-minerals', 'mining-data', 'provenance', 'jump-graph', 'colony-transit', 'production']
+const NAMES = ['deficit-sites', 'mining-investment', 'mineral-supply', 'mineral-outlook', 'minerals', 'colony-minerals', 'mining-data', 'provenance', 'jump-graph', 'colony-transit', 'production']
 const SAVES = [fixtureSave()]
 
 const STUBS = {
@@ -196,6 +196,19 @@ const pure = (ctx) => {
     const twenty = by(rank([P1], { count: 20 }), 10)
 
     return fig(twenty.extraction) === 200 && fig(twenty.firstLoad) === 91.25 && fig(twenty.deployment) === 201 && fig(ten.firstLoad) === 182.5 ? true : short([twenty.extraction, twenty.firstLoad, twenty.deployment])
+  })
+
+  add('investment: both new ground projects match the shortlist, including outbound waiting and a multi-trip deployment', () => {
+    const manned = { ...TYPE, Workers: 0.1, Cost: 5 }
+    const builder = { colony: HOME, rate: rate(365) }
+    const destination = { ...HOME, Xcor: 500 * KM }
+    const basis = { ...BASIS, cargo: 25 }
+    const sources = { ...SOURCES, types: [manned, TYPE] }
+    const projects = ctx.m.investment.investmentPlans({ site: P1, builder, destination, basis, sources, count: 10, support: 'colony', cargo: '0' })
+    const actual = projects.slice(0, 2).map(({ row, build, carry }) => [build, carry, row.firstLoad.value, row.eta])
+    const ranked = [manned, TYPE].map((type) => rank([P1], { type, basis, destination })[0].eta)
+
+    return same(actual, [[50, 3, 45.625, 998], [100, 3, 45.625, 998]]) === true && same(ranked, actual.map((figures) => figures[3]))
   })
 
   // ----- what changes the rank -----
@@ -784,7 +797,7 @@ const memoryDeposits = async () => {
   const tables = {
     FCT_MineralDeposit: 'create table FCT_MineralDeposit (GameID int, SystemBodyID int, MaterialID int, Amount real, Accessibility real, HalfOriginalAmount real, OriginalAcc real)',
     FCT_SystemBodySurveys: 'create table FCT_SystemBodySurveys (GameID int, SystemBodyID int, RaceID int)',
-    FCT_SystemBody: 'create table FCT_SystemBody (GameID int, SystemBodyID int, SystemID int, StarID int, RadiationLevel real, Xcor real, Ycor real, BodyClass int, PlanetNumber int, OrbitNumber int)',
+    FCT_SystemBody: 'create table FCT_SystemBody (GameID int, SystemBodyID int, SystemID int, StarID int, RadiationLevel real, Xcor real, Ycor real, BodyClass int, PlanetNumber int, OrbitNumber int, Radius real)',
     FCT_RaceSysSurvey: 'create table FCT_RaceSysSurvey (GameID int, SystemID int, RaceID int, Name text)',
     FCT_Star: 'create table FCT_Star (StarID int, ComponentNumber int)',
     FCT_SystemBodyName: 'create table FCT_SystemBodyName (SystemBodyID int, RaceID int, Name text)',
@@ -1026,7 +1039,7 @@ const MUTATIONS = [
   { name: 'an unknown arrival read as 0', file: U, find: 'eta: valueOrNull(firstDelivery),', replace: 'eta: valueOrNull(firstDelivery) ?? 0,', fails: ['unknown'] },
   { name: 'a site with an unknown arrival ranked with the others', file: U, find: 'const group = (row) => (row.exhausts === true ? 1 : row.eta === null ? 2 : 0)', replace: 'const group = (row) => (row.exhausts === true ? 1 : row.eta === null ? 0 : 0)', fails: ['unknown'] },
   { name: 'the carry left out of the deployment', file: U, find: 'compute: (values) => values.build + values.carry', replace: 'compute: (values) => values.build', fails: ['explain', 'delay'] },
-  { name: 'one trip to carry the mines whatever the hold', file: U, find: 'const trips = Math.ceil(tonnes.value / cargo)', replace: 'const trips = 1', fails: ['explain', 'transport', 'cargo'] },
+  { name: 'one trip to carry the mines whatever the hold', file: U, find: 'const trips = tow && !support ? 0 : Math.ceil(((tow ? 0 : points.value) + support) / cargo)', replace: 'const trips = 1', fails: ['explain', 'transport', 'cargo'] },
   { name: 'a new site with no deployment', file: U, find: 'const deployment = state === \'new\' ? deploymentOf(', replace: 'const deployment = state === \'new\' && false ? deploymentOf(', fails: ['explain', 'delay'] },
   { name: 'the carrier\'s limit left out of the delivery a year', file: U, find: 'Math.min(values.extraction, (values.load * DAYS_PER_YEAR) / values.roundTrip)', replace: 'values.extraction', fails: ['explain'] },
   { name: 'the amount of the deposit left out of the tie-break', file: U, find: 'larger(valueOrNull(a.amount), valueOrNull(b.amount))', replace: '0', fails: ['delay'] },
@@ -1049,7 +1062,7 @@ const MUTATIONS = [
   { name: 'the carrier\'s drive ignored', file: U, find: 'drive: basis.drive, lagrange: basis.lagrange }', replace: 'drive: \'drive\', lagrange: basis.lagrange }', fails: ['transport'] },
   { name: 'the panel showing the shortlist while its reads are loading or failed', file: V, find: 'v-else-if="loading || failed"', replace: 'v-else-if="false"', fails: ['panel-template'] },
   { name: 'a figure of the panel without its mark', file: V, find: '{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" />', replace: '{{ figureText(column, item[column]) }}', fails: ['panel-template'] },
-  { name: 'a second figure loop under the same slot name, which replaces the first', file: V, find: '        </template>\n      </v-data-table>', replace: '        </template>\n        <template v-for="column in [\'deployment\']" #[`item.${column}`]="{ item }"><span :key="column">{{ item[column] }}</span></template>\n      </v-data-table>', fails: ['panel-template'] },
+  { name: 'a second figure loop under the same slot name, which replaces the first', file: V, find: '          </template>\n        </v-data-table>', replace: '          </template>\n          <template v-for="column in [\'deployment\']" #[`item.${column}`]="{ item }"><span :key="column">{{ item[column] }}</span></template>\n        </v-data-table>', fails: ['panel-template'] },
   { name: 'the day columns drawn as tonnes', file: V, find: 'return DAY_COLUMNS.includes(column) ? this.duration(value) :', replace: 'return false ? this.duration(value) :', fails: ['panel-template'] },
   { name: 'the accessibility drawn to whole numbers', file: V, find: 'this.count(value, column === \'accessibility\' ? 2 : 0)', replace: 'this.count(value, 0)', fails: ['panel-template'] },
   { name: 'a figure cell marked with the distance\'s result', file: V, find: '{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" />', replace: '{{ figureText(column, item[column]) }}<provenance-mark :result="item.distanceResult" />', fails: ['panel-template'] },
@@ -1099,7 +1112,7 @@ const contextOf = async (sources) => {
   const pageOptions = pageModules['pages/mineral-outlook'].default
   const pageReal = await loadPage('pages/mineral-outlook', { stubs: STUBS, modules: { ...modules, 'mixins/load-state': null }, sources: { 'pages/mineral-outlook': sources[P], ...utilitySources } })
 
-  return { m: { ds: loaded['deficit-sites'], ms: loaded['mineral-supply'], outlook: loaded['mineral-outlook'], minerals: loaded.minerals, colony: loaded['colony-minerals'], mining: loaded['mining-data'], provenance: loaded.provenance, graph: loaded['jump-graph'] }, options, pageOptions, pageReal, componentText: sources[V], pageText: sources[P] }
+  return { m: { ds: loaded['deficit-sites'], investment: loaded['mining-investment'], ms: loaded['mineral-supply'], outlook: loaded['mineral-outlook'], minerals: loaded.minerals, colony: loaded['colony-minerals'], mining: loaded['mining-data'], provenance: loaded.provenance, graph: loaded['jump-graph'] }, options, pageOptions, pageReal, componentText: sources[V], pageText: sources[P] }
 }
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))

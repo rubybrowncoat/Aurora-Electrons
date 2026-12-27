@@ -62,6 +62,7 @@ export const SECTION_PAGES = Object.freeze({
     section('mineral-outlook.uses', 'Mineral uses'),
     section('mineral-outlook.supply', 'Extraction, export and delivered supply'),
     section('mineral-outlook.deficit-sites', 'Sites for a deficit mineral'),
+    section('mineral-outlook.investment', 'Mining investment'),
     section('mineral-outlook.deposits-mined', 'Deposits being mined'),
   ]),
   finances: page('flex', [
