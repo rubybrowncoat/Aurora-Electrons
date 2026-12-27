@@ -1903,13 +1903,21 @@ const defineSuite = (m, fixtures, base) => {
       },
     })
 
+    // The superseded pass can finish last and overwrite history.ended.
+    const ends = new Map()
+    const unsubscribe = w.store.subscribe(({ type, payload }) => {
+      if (type === 'history/ended') ends.set(payload.generation, payload.outcome)
+    })
+
     anotherLine = true
     await w.store.dispatch('saves/select', b)
     await until(() => w.store.getters['capabilities/refused'], 'the copy to be refused')
-    await until(() => w.store.state.history.ended !== null, 'the pass of the refused copy to end')
-    await sleep(500)
+    const { generation } = w.store.state.freshness
 
-    assert.equal(w.store.state.history.ended.outcome, 'held', 'the pass of a refused copy did not end as held')
+    await until(() => ends.has(generation), 'the pass of the refused copy to end')
+    unsubscribe()
+
+    assert.equal(ends.get(generation), 'held', 'the pass of a refused copy did not end as held')
     assert.deepEqual([...held], [], 'a pass of a refused copy claimed a recording lock')
     assert.equal(w.store.getters.campaignId, null, 'a campaign was settled on a refused copy')
     assert.deepEqual(Object.keys(w.store.state.history.campaigns), [], 'a refused copy was recorded')
