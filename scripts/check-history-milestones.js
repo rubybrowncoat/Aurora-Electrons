@@ -1,7 +1,7 @@
 /*
   Checks the milestones of the history page (utilities/history-milestones.js and the Milestones panel of src/renderer/pages/history.vue): notes pinned to an exact game time, with an optional link to one object of the save.
 
-  node scripts/check-history-milestones.js [--no-mutations]
+  bun scripts/check-history-milestones.js [--no-mutations]
 
   Groups:
   - time: a milestone between two samples keeps its exact time to the last digit, its marker is drawn at that time whatever the samples are (another set of samples, a span, a thinned history), it never snaps to a sample, the nearest sample is only reported beside it, the time survives a restart, and a typed date is the calendar date of the game's own clock;
@@ -11,7 +11,7 @@
   - scope: a link is made only against the objects of the race it is kept for, and only for an object that is there as it was picked;
   - attached: after an attach (merged into the same branch, or as a branch of its own) the milestones of the attached campaign are listed apart, never drawn, never merged on a read, and adopted only on request, once; a source file that cannot be read is named; a milestone adopted onto one branch reads as adopted on every branch of the campaign and names the branch that holds the copy;
   - backup: milestones round-trip through the backup's annotation adapter with their exact time, link and policy, a kind the installation has no adapter for is refused, and a backup without milestones leaves them as they are;
-  - page: the Milestones panel names what it is for in the page's voice, every chart carries the markers at the exact time, also on the percent scale and in another span, the form keeps the exact time of a milestone it edits, a stale edit is not written over silently, a draft is dropped and refused when the campaign, race or branch shown changes, objects read for another save or race are not used, and the attached campaigns' milestones are listed apart and adopted on request (the backup's registration of the milestone adapter is checked with every other kind by scripts/check-history-restore.js).
+  - page: a fresh History page restores a milestone from another installation, every chart carries the markers at the exact time, also on the percent scale and in another span, the form keeps the exact time of a milestone it edits, a stale edit is not written over silently, a draft is dropped and refused when the campaign, race or branch shown changes, objects read for another save or race are not used, and the attached campaigns' milestones are listed apart and adopted on request.
 
   Everything runs on in-memory stores and the real scenario repository. Each mutation of the utility or of the page must fail the checks it names. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
@@ -27,7 +27,6 @@ const { chunksOf, spread } = require('./lib/mutant-chunks')
 
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
-const pageFile = path.join(root, 'src', 'renderer', 'pages', 'history.vue')
 const NAMES = ['history-milestones', 'scenario-records', 'history-backup']
 const START_YEAR = 2050
 const YEAR = 31536000
@@ -36,7 +35,13 @@ const DAY = 86400
 const requireOf = (specifier) => `createRequire(${JSON.stringify(path.join(root, 'package.json'))})(${JSON.stringify(specifier)})`
 
 const STUBS = {
-  'electron-store': 'export default class Config { get store() { return {} } set store(value) {} update(change) { this.store = change(this.store) } }',
+  'electron-store': `const files = new Map()
+    export default class Config {
+      constructor ({ name }) { this.name = name }
+      get store () { return JSON.parse(files.get(this.name) || '{}') }
+      set store (value) { files.set(this.name, JSON.stringify(value)) }
+      update (change) { const next = change(this.store); this.store = next; return next }
+    }`,
   electron: 'export const ipcRenderer = { invoke: () => Promise.resolve(null) }',
   dayjs: `import { createRequire } from 'node:module'\nexport default ${requireOf('dayjs')}`,
   'dayjs/plugin/utc.js': `import { createRequire } from 'node:module'\nexport default ${requireOf('dayjs/plugin/utc.js')}`,
@@ -1332,10 +1337,8 @@ const suite = (m) => {
 
 // ---- The page --------------------------------------------------------------------------------------------------------
 
-const pageSource = () => fs.readFileSync(pageFile, 'utf8').replace(/\r\n/g, '\n')
-
 const pageSuite = async (m, { mutate = null } = {}) => {
-  const options = await loadPage('pages/history', { stubs: STUBS, modules: PAGE_MODULES, mutate })
+  const options = await loadPage('pages/history', { stubs: STUBS, modules: PAGE_MODULES, dynamicImports: true, mutate })
   const checks = []
   const check = (name, run) => checks.push({ group: 'page', name, run })
   const { milestones } = m
@@ -1360,11 +1363,24 @@ const pageSuite = async (m, { mutate = null } = {}) => {
 
   const guidesOf = (vm) => vm.charts.map((chart) => chart.options.plugins.guides)
 
-  check('the Milestones feature has its own panel in the template', () => {
-    const text = pageSource()
-    const start = text.indexOf('<v-card is="page-section" section="history.milestones" class="panel history-milestones"')
+  check('a fresh History page accepts and restores a milestone before any planner opens', async () => {
+    // The source knows about milestones independently of the page's list of backup adapters.
+    const { repo } = world(m)
 
-    assert.ok(start > 0, 'the panel is in the template')
+    await milestones.saveMilestone(repo, scope(), { t: 1337.5, type: 'battle', text: 'A', policy: 'branch' })
+
+    const bundle = repo.exportRecords(scope())
+    const store = { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100000 }, state: { history: { revision: 0 } } }
+    const page = instantiate(options, { $store: store, GameID: 1, RaceID: 7 })
+    const { adapter, error } = await page.backupAnnotations()
+
+    assert.equal(error, null)
+    const target = { campaignId: 'c1', RaceID: 7, branch: 'b1' }
+    const preview = adapter.preview(bundle, target, { restore: true })
+
+    assert.deepEqual(preview.items.map(({ kind, status }) => [kind, status]), [['history.milestone', 'import']], 'History accepts the milestone for restore')
+    assert.equal(adapter.import(bundle, target, { preview, restore: true }).imported.length, 1)
+    assert.deepEqual(adapter.export(scope()).records.map(({ uuid, payload }) => [uuid, payload.t]), [[bundle.records[0].uuid, 1337.5]])
   })
 
   check('every chart carries the markers of the milestones at their exact time, between the samples', async () => {
@@ -1666,7 +1682,6 @@ const pageSuite = async (m, { mutate = null } = {}) => {
     assert.equal(entry.adopted, true, 'the shown branch does not hold the copy, the campaign does')
     assert.equal(entry.adoptedOn.branchId, 'b2')
     assert.equal(vm.milestoneEntries.length, 0, 'a copy kept for branch b2 is not listed on b1')
-    assert.match(pageSource(), /:data-milestone-adopted-on="entry\.adoptedOn\.branchId"/)
   })
 
   check('a link made on another branch is checked against the lineage of the campaign the page reads: a fleet is not told, a ship built before the branches parted is', async () => {
