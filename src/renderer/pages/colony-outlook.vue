@@ -118,6 +118,7 @@
                 <div v-if="!focusId" class="mb-2">
                   <v-btn small text @click="focusId = item.PopulationID"><v-icon small left>mdi-filter-outline</v-icon>Only this colony</v-btn>
                 </div>
+                <orbit-support :colony="item" />
                 <v-row>
                   <v-col cols="12" md="7">
                     <div class="chart-title">Population over {{ horizon }} years<provenance-mark :result="item.r.projection" /></div>
@@ -250,7 +251,7 @@
           </div>
         </v-card>
 
-        <colonist-floor :key="`${GameID}-${RaceID}`" :colonies="rows" :sources="colonistSources" :committed-view="committedView" :loading="colonistState.loading" :failed="colonistState.failed" :error="colonistState.error" @retry="retryColonistSources" />
+        <colonist-floor :key="`${GameID}-${RaceID}`" :colonies="rows" :sources="colonistSources" :pressure-sources="pressureSources" :pressure-state="pressureState" :committed-view="committedView" :loading="colonistState.loading" :failed="colonistState.failed" :error="colonistState.error" @retry="retryColonistSources" @retry-pressure="$asyncComputed.pressureSources.update()" />
 
         <v-card is="page-section" section="colony-outlook.mine-bootstrap" class="panel mine-bootstrap" data-summary="Compare the three ways to add mining capacity at a colony." elevation="1">
           <div class="panel-head">
@@ -317,6 +318,7 @@ import classLabels from '../mixins/ship-class-label'
 
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import ColonistFloor from '../components/colonies/ColonistFloor.vue'
+import OrbitSupport from '../components/colonies/OrbitSupport.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, patternImage, seriesIdentity, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
@@ -351,6 +353,7 @@ import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 import { ROUTE_STATUS, builderOptions, compareRoutes, engineerCapacityGap, fullStaffModifiers, idleConstruction, mineRequirements, plural, withMappedEngineers } from '../utilities/mine-bootstrap'
 import { NO_BOOTSTRAP_SOURCES, loadBootstrapSources } from '../utilities/mine-bootstrap-data'
 import { NO_COLONIST_SOURCES, loadColonistSources } from '../utilities/colonist-floor'
+import { loadPressureSources } from '../utilities/emigration-pressure'
 
 const CAPACITY_KINDS = ['construction', 'ordnance', 'fighter']
 
@@ -378,11 +381,13 @@ const INPUT_LABELS = {
   installationTypes: 'the installation types',
   bootstrapSources: 'the mine bootstrap reads',
   colonistSources: 'the colonist source fields',
+  pressureSources: 'the emigration pressure inputs',
 }
 // The reads of single panels: the rest of the page never waits for them, so a colony picked in the mine bootstrap panel never takes the page back to its loading state, and a failure of one is shown on its panel with the panel's own Retry.
 const COLONIST_INPUTS = ['colonistSources']
 const BOOTSTRAP_INPUTS = ['bootstrapSources']
-const OPTIONAL_INPUTS = [...COLONIST_INPUTS, ...BOOTSTRAP_INPUTS]
+const PRESSURE_INPUTS = ['pressureSources']
+const OPTIONAL_INPUTS = [...COLONIST_INPUTS, ...PRESSURE_INPUTS, ...BOOTSTRAP_INPUTS]
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key))
 
 const stripHtml = (text) => text.replace(/&mdash;/g, '—')
@@ -394,7 +399,7 @@ const COLONY_PAGE_SIZES = [25, 50, -1]
 
 export default {
   name: 'ColonyOutlookPage',
-  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, OrbitSupport, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     deepLink,
@@ -446,6 +451,10 @@ export default {
     // The colonist panel's read and the mine bootstrap panel's reads: loading until they have settled, else the words naming them with the message. A panel shows no figures from a read that is in flight or failed.
     colonistState() {
       return this.optionalState(COLONIST_INPUTS)
+    },
+
+    pressureState() {
+      return this.optionalState(PRESSURE_INPUTS)
     },
 
     bootstrapState() {
@@ -1369,6 +1378,16 @@ export default {
       }),
       default: NO_COLONIST_SOURCES,
     },
+    pressureSources: {
+      get: tracked('pressureSources', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return {}
+        }
+
+        return await loadPressureSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: {},
+    },
   },
 }
 
@@ -1407,6 +1426,10 @@ function percent(fraction, decimals) {
 
   td {
     font-variant-numeric: tabular-nums;
+  }
+
+  .colony-table {
+    container-type: inline-size;
   }
 
   .colony-table,

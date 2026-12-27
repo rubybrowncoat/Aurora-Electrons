@@ -55,15 +55,19 @@ const guardQueries = (sequelize) => {
       const created = Object.entries(connectionManager.connections).find(([, handle]) => !before.has(handle))
 
       opening.add(attempt)
-      attempt.then(() => opening.delete(attempt), () => {
+      return attempt.then((connection) => {
+        opening.delete(attempt)
+        // Reject before Sequelize takes ownership. Refusing BEGIN instead makes it roll back a transaction that never started. The retiring manager closes this cached handle.
+        if (retired) throw new DatabaseRetired()
+        return connection
+      }, (error) => {
         opening.delete(attempt)
 
         if (created && connectionManager.connections[created[0]] === created[1]) {
           delete connectionManager.connections[created[0]]
         }
+        throw error
       })
-
-      return attempt
     },
   })
 
@@ -185,6 +189,12 @@ const guardQueries = (sequelize) => {
   // sqlite3 runs a close only after the open before it succeeds, and a statement on a connection that is still opening can't be interrupted. So retiring first lets the opens and the running statement settle (an open that fails drops its handle above, a transaction's next statement is refused so its callback ends and it rolls back), then closes; each wait is bounded by RETIRE_SETTLE_MS so retiring can't hang.
   guards.set(sequelize, async () => {
     retired = true
+    // A transactional SQLite lock retry reuses its connection, bypassing both query() above and getConnection(). Stop the next attempt before it can outlive the bounded wait and retry on a rolled-back transaction. Its actual commit or rollback must still run.
+    if (open.size) {
+      sequelize.addHook('beforeQuery', ({ transaction, completesTransaction }) => {
+        if (open.has(transaction) && !completesTransaction) throw new DatabaseRetired()
+      })
+    }
     waiting.splice(0).forEach(({ reject }) => reject(new DatabaseRetired()))
     interrupt(true)
 

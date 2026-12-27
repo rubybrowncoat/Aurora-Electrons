@@ -7,7 +7,10 @@ import envPaths from 'env-paths'
 
 // Before the window and its handlers, so their errors are reported too.
 import './sentry'
-import './boot'
+import { validateIcon } from '../renderer/utilities/atm/icons-svg'
+import { RENDERER_URL } from './boot'
+import { createThemeHost } from './theme-workspace'
+import { openThemeStorage, WATCH_AREAS } from './theme-storage'
 import { databaseOf, handleLaunch, launchDatabase, openWindow, windowRegistry } from './mainWindow'
 import { createRecent, createSaveService } from './saves'
 import { createStoreHost } from './store-host'
@@ -45,7 +48,65 @@ ipcMain.on('aurora-store', (event, request) => {
 
 // The saves a window can switch to (src/main/saves.js): the recent ones live in their own file beside config.json, opened when first needed so that a damaged one cannot stop the launch.
 const recentStore = { read: () => storeHost.store({ name: 'recent-saves' }).store, write: (value) => { storeHost.store({ name: 'recent-saves' }).store = value } }
-const saves = createSaveService({ windows: windowRegistry, recent: createRecent({ store: recentStore }), dialog, fs: fsPromises })
+const themes = createThemeHost({
+  windows: windowRegistry,
+  entry: RENDERER_URL,
+  openStorage: openThemeStorage,
+  areas: WATCH_AREAS,
+  validateIcon,
+  async confirm (parent, folder, write) {
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'question',
+      title: 'Theme Manager',
+      message: write ? 'Allow changes to Aurora’s appearance in this folder?' : 'Inspect Aurora’s appearance in this folder?',
+      detail: write ? `${folder}\n\nClose Aurora first. Changes to pictures, icons and AuroraConfig.xml affect every game in this folder. If automatic repairs are enabled for this installation, missing pictures may be added immediately. Theme Manager can also save backups, working files and local history here. Saves and the game program remain unchanged.` : `${folder}\n\nRead configuration, pictures, backups and picture references in local saves. Watch for changes until disconnection. Saving changes requires separate approval.`,
+      buttons: ['Cancel', write ? 'Allow changes' : 'Inspect folder'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+
+    return response === 1
+  },
+})
+
+// Electron only preserves the message of a rejected invoke. Return recovery details separately.
+ipcMain.handle('theme-folder', async (...args) => {
+  try {
+    return await themes.invoke(...args)
+  } catch ({ message, code = 'THEME', details }) {
+    return { themeError: { message, code, details } }
+  }
+})
+app.on('browser-window-created', (_event, window) => {
+  const contents = window.webContents
+  const id = contents.id
+
+  contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) themes.revoke(id)
+  })
+  contents.on('did-navigate-in-page', (_event, url, main) => {
+    if (main && new URL(url).hash.split('?')[0] !== '#/settings') themes.revoke(id)
+  })
+  contents.on('render-process-gone', () => themes.revoke(id))
+  contents.once('destroyed', () => themes.revoke(id))
+
+  // The preview uses its opener's DOM, never an external page or another app window.
+  contents.setWindowOpenHandler(({ url, frameName }) => windowRegistry.has(id) && new URL(contents.getURL()).hash.split('?')[0] === '#/settings' && url === 'about:blank' && frameName === 'atm-preview' ? { action: 'allow' } : { action: 'deny' })
+  contents.on('did-create-window', (child) => {
+    child.webContents.on('will-navigate', (event) => event.preventDefault())
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  })
+})
+
+const saveWindows = {
+  ...windowRegistry,
+  switchTo (id, database) {
+    themes.revoke(id)
+    windowRegistry.switchTo(id, database)
+  },
+}
+const saves = createSaveService({ windows: saveWindows, recent: createRecent({ store: recentStore }), dialog, fs: fsPromises })
 
 // The database of the window that asks: the one it was opened for, or the save it has switched to. It is the most recent save once the file proves to be one.
 ipcMain.handle('request-storage-path', async (event) => {

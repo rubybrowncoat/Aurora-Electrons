@@ -62,6 +62,7 @@ export const SECTION_PAGES = Object.freeze({
     section('mineral-outlook.uses', 'Mineral uses'),
     section('mineral-outlook.supply', 'Extraction, export and delivered supply'),
     section('mineral-outlook.deficit-sites', 'Sites for a deficit mineral'),
+    section('mineral-outlook.investment', 'Mining investment'),
     section('mineral-outlook.deposits-mined', 'Deposits being mined'),
   ]),
   finances: page('flex', [
@@ -229,7 +230,7 @@ export const SECTION_PAGES = Object.freeze({
   settings: page('masonry', [
     section('settings.display-numbers', 'Formats and computer-run empires', half('md')),
     section('settings.remembered-views', 'Remembered views', half('md')),
-    section('settings.display', 'Display'),
+    section('settings.display', 'Theme Manager'),
     section('settings.preferences-io', 'Export and import preferences'),
     section('settings.sections', 'Sections'),
   ], { hostable: false, reason: 'app' }),

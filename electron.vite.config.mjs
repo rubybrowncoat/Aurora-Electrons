@@ -3,7 +3,7 @@ import path from 'path'
 
 import { defineConfig } from 'electron-vite'
 
-import { RENDERER_DIR, rendererConfig } from './scripts/renderer-config.mjs'
+import { PROJECT_ROOT, RENDERER_DIR, rendererConfig } from './scripts/renderer-config.mjs'
 import { variantDefines } from './scripts/build-variant.mjs'
 
 const bridge = (name) => path.join(RENDERER_DIR, 'bridge', `${name}.js`)
@@ -25,6 +25,8 @@ export default defineConfig({
     resolve,
   },
   renderer: rendererConfig({
+    // A linked node_modules can serve several checkouts. Each needs its own optimizer output.
+    cacheDir: path.join(PROJECT_ROOT, 'out', '.vite-dev'),
     modules: {
       bare: {
         electron: bridge('electron'),

@@ -126,8 +126,8 @@ export const PLAN_STATES = [
     target: true,
     rule: 'The best route is to terraform first, and the plan makes the colony cost 0 at every point of the orbit, so it needs no infrastructure afterwards.',
     when: ({ route }) => terraforms(route) && route.plan.outcome === 'yes',
-    text: ({ route }) => `Terraforming takes ${planTime(route.plan)} with the terraformers and leaves the colony free, against ${perMillion(route.infrastructure)} now. It then holds ${people(route.plan.capacity)}.${minimumNote(route.plan)}`,
-    chip: ({ route }) => `To free · ${planTime(route.plan)}`,
+    text: ({ route }) => `Gas work takes ${planTime(route.plan)}. Once the surface settles, the colony holds ${people(route.plan.capacity)} with no infrastructure, against ${perMillion(route.infrastructure)} now.${minimumNote(route.plan)}`,
+    chip: ({ route }) => `To free · gas ${planTime(route.plan)}`,
   },
   {
     id: 'terraform-partial',
@@ -138,8 +138,8 @@ export const PLAN_STATES = [
     target: true,
     rule: 'The best route is to terraform first, but the plan frees the colony at part of an eccentric orbit only, so some of the year it still costs infrastructure.',
     when: ({ route }) => terraforms(route) && route.plan.outcome === 'partial',
-    text: ({ route }) => `Terraforming takes ${planTime(route.plan)} and makes it free at part of its orbit; the worst point still costs ${number(route.plan.cost, 2)}. It then holds ${people(route.plan.capacity)}.${minimumNote(route.plan)}`,
-    chip: ({ route }) => `Part free · ${planTime(route.plan)}`,
+    text: ({ route }) => `Gas work takes ${planTime(route.plan)}. The completed plan makes the colony free for part of its orbit. The worst point still costs ${number(route.plan.cost, 2)}. It then holds ${people(route.plan.capacity)}.${minimumNote(route.plan)}`,
+    chip: ({ route }) => `Part free · gas ${planTime(route.plan)}`,
   },
   {
     id: 'terraform-cheaper',
@@ -150,8 +150,8 @@ export const PLAN_STATES = [
     target: true,
     rule: 'The best route is to terraform first: the plan lowers the colony cost, but not to 0.',
     when: ({ route }) => terraforms(route),
-    text: ({ route }) => `Terraforming takes ${planTime(route.plan)} and lowers the cost from ${number(route.cost, 2)} to ${number(route.plan.cost, 2)}, ${perMillion(route.plan.infrastructure)} against ${route.infrastructure} now.${minimumNote(route.plan)}`,
-    chip: ({ route }) => `Cheaper · ${planTime(route.plan)}`,
+    text: ({ route }) => `Gas work takes ${planTime(route.plan)}. The completed plan lowers the cost from ${number(route.cost, 2)} to ${number(route.plan.cost, 2)}, ${perMillion(route.plan.infrastructure)} against ${route.infrastructure} now.${minimumNote(route.plan)}`,
+    chip: ({ route }) => `Cheaper · gas ${planTime(route.plan)}`,
   },
   {
     id: 'free',

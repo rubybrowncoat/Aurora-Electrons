@@ -4,9 +4,14 @@ import mdiLicense from '@mdi/font/LICENSE?raw'
 import { version as mdiVersion } from '@mdi/font/package.json'
 import apacheLicense from 'roboto-fontface/LICENSE?raw'
 import { version as robotoVersion } from 'roboto-fontface/package.json'
-import { resolveAppearance } from './appearance'
+import { PRESETS, resolveAppearance } from './appearance'
 import solarisLicense from './notices/solaris-theme-license.txt?raw'
 import t2dLicense from './notices/t2d-theme-license.txt?raw'
+import themeManagerLicense from './notices/aurora-theme-manager-license.txt?raw'
+import iconAuthors from './notices/game-icons-license.txt?raw'
+import courierLicense from './atm/ribbons-CourierPrime-OFL.txt?raw'
+import tiffLicense from './notices/utif-license.txt?raw'
+import zipLicense from './notices/fflate-license.txt?raw'
 
 const APACHE = { title: 'Apache License 2.0', text: apacheLicense }
 
@@ -18,6 +23,35 @@ const { source: CRISTO, compatibility: CRISTO_COMPATIBILITY } = resolveAppearanc
 const BUNDLED = { kind: 'Bundled files', detail: 'The files ship inside the app.' }
 
 export const CREDITS = [
+  {
+    id: 'aurora-theme-manager',
+    name: 'Aurora Theme Manager',
+    kind: 'Game appearance',
+    covers: 'The theme editor, map previews, event colours, artwork tools and medal generator adapt Aurora Theme Manager for Electrons.',
+    reuse: BUNDLED,
+    author: 'Scott Carter',
+    source: { label: 'Aurora Theme Manager 3c20362', href: 'https://github.com/TheAdminFitzgerald/Aurora-Theme-Manager/tree/3c2036259aab8047b0c503204fc5ce65fc3855b0' },
+    license: { label: 'MIT', href: 'https://github.com/TheAdminFitzgerald/Aurora-Theme-Manager/blob/3c2036259aab8047b0c503204fc5ce65fc3855b0/LICENSE' },
+    modifications: 'The controls and previews use Electrons’ own interface. The ribbon patterns include MIL-DTL-11589 data from ross-code/us-military-insignia (CC0).',
+    notices: [
+      { title: 'Aurora Theme Manager', text: themeManagerLicense },
+      { title: 'Courier Prime Bold, SIL Open Font License 1.1', text: courierLicense },
+      { title: 'UTIF.js, MIT', text: tiffLicense },
+      { title: 'fflate, MIT', text: zipLicense },
+    ],
+  },
+  {
+    id: 'game-icons',
+    name: 'Game-icons.net',
+    kind: 'Toolbar icons',
+    covers: 'Provides replacement icons for the Aurora toolbar. The catalogue names the artist for each icon.',
+    reuse: BUNDLED,
+    author: 'Game-icons.net and contributing artists',
+    source: { label: 'Game-icons.net 82d9488', href: 'https://github.com/game-icons/icons/tree/82d948812bfe3f269ef8f731dcdb07b08160edc4' },
+    license: { label: 'CC BY 3.0, with CC0 exceptions listed in the credits', href: 'https://creativecommons.org/licenses/by/3.0/' },
+    modifications: 'The backgrounds are transparent.',
+    notices: [{ title: 'Artists and licences', text: iconAuthors }],
+  },
   {
     id: 'roboto',
     name: 'Roboto',
@@ -41,6 +75,18 @@ export const CREDITS = [
     license: { label: 'Pictogrammers Free License: icons and fonts under the Apache License 2.0, the stylesheet under MIT', href: 'https://pictogrammers.com/docs/general/license/' },
     modifications: 'None. The files ship as published; the build only renames them with a content hash.',
     notices: [{ title: 'Pictogrammers Free License', text: mdiLicense }, APACHE],
+  },
+  {
+    id: 'horsehead',
+    name: 'Horsehead and Flame Nebula in Orion',
+    kind: 'Photograph',
+    covers: 'Optional background for the Galaxy Map and its PNG export.',
+    reuse: BUNDLED,
+    author: 'Taavi Niittee',
+    source: { label: 'Wikimedia Commons, 2 February 2022', href: 'https://commons.wikimedia.org/wiki/File:Horsehead_flame_nebula_logoga.jpg' },
+    license: { label: 'CC0 1.0 Universal', href: 'https://creativecommons.org/publicdomain/zero/1.0/' },
+    modifications: 'Cropped to a wide field and resized to 1920 × 1080 pixels.',
+    notices: [{ title: 'CC0 1.0 Universal', text: 'Taavi Niittee dedicated this photograph to the public domain under CC0 1.0 Universal. It may be copied, modified and distributed without permission.' }],
   },
   {
     id: 'solaris-theme',
@@ -91,4 +137,20 @@ export const CREDITS = [
     modifications: 'The preset adapts the reference colours with surfaces, text, selection and state colours of its own, a lighter green in place of the planet green and an orbit colour of its own; Settings lists its changes. No license covers the colours that Cristotheme and DeepBlue added to the Solaris theme, and none is claimed: the notice is the one the repository keeps.',
     notices: [{ title: 'MIT License (Solaris theme, kept in Cristotheme)', text: solarisLicense }],
   },
+  ...Object.values(PRESETS).filter(({ reference }) => reference?.sample).map(({ id, reference }) => {
+    const { source } = reference
+
+    return {
+      id: `${id}-theme`,
+      name: source.name,
+      kind: 'Colour reference',
+      covers: `${reference.sample.name} colour preset`,
+      reuse: { kind: 'Visual inspiration', detail: source.copied },
+      author: source.author,
+      source: { label: `${source.revision.slice(0, 7)}, ${source.revisionDate}`, href: source.repository },
+      license: { label: source.license },
+      modifications: reference.modifications.join(' '),
+      notices: [],
+    }
+  }),
 ]

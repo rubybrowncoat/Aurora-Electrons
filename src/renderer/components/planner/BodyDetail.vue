@@ -59,7 +59,7 @@
             <div class="why-line"><span>Deposits</span><provenance-mark v-if="isUnlearnt(mineralsResult)" :result="mineralsResult" class="unlearnt" label data-unlearnt /><span v-else>{{ why.mining }}</span></div>
             <div class="why-line why-total"><span>Goal score</span><span>{{ why.prize }}</span></div>
             <div class="why-line"><span>× colony cost {{ cost(shown.raw) }}</span><span>{{ why.cost }}</span></div>
-            <div class="why-line"><span>× {{ time(shown.years, shown.yearsBasis) }} to terraform</span><span>{{ why.time }}</span></div>
+            <div class="why-line"><span>× {{ time(shown.years, shown.yearsBasis) }} of gas work</span><span>{{ why.time }}</span></div>
             <div class="why-line"><span>× {{ distanceText }}</span><span>{{ why.distance }}</span></div>
             <div class="caption text--secondary mt-1">{{ rankText }}</div>
           </template>
@@ -94,13 +94,22 @@
                 <div v-if="step.lever" class="caption text--secondary text-wrap" data-detail="lever">{{ leverNote(step) }}</div>
               </v-list-item-content>
             </v-list-item>
-            <v-list-item v-if="plan.settling.years > 0.1" two-line>
-              <v-list-item-content>
-                <v-list-item-title class="text-wrap">Then wait for the surface to settle</v-list-item-title>
-                <v-list-item-subtitle>About {{ years(plan.settling.years) }} for natural {{ plan.settling.process === 'Evaporate' ? 'evaporation' : 'condensation' }} to bring the water to {{ round(plan.target.hydroExt, 1) }}%.</v-list-item-subtitle>
-                <div v-if="settleLever" class="caption text--secondary text-wrap" data-detail="lever">{{ settleLever }}</div>
-              </v-list-item-content>
-            </v-list-item>
+            <div v-if="water" v-guide-anchor="'habitability.bodies.water'" class="px-4 py-2" data-detail="water">
+              <dl class="water-times">
+                <dt>Gas work complete</dt>
+                <dd>{{ Number.isFinite(water.gas) ? time(water.gas, assessment.timeBasis) : 'Time unavailable' }}</dd>
+                <dt>{{ water.drain ? 'Evaporation' : 'Condensation takes' }}</dt>
+                <dd>{{ water.drain ? 'During the drain' : `${years(water.wait)} at full rate` }}</dd>
+                <dt class="font-weight-medium">{{ waterTarget }}</dt>
+                <dd class="font-weight-medium">{{ waterWindow }}</dd>
+              </dl>
+              <div v-if="water.drain" class="caption text--secondary">Evaporation can delay the drain. The minimum includes removal of the released vapour.</div>
+              <div v-else-if="water.earliest === null" class="caption text--secondary">No completion estimate without terraforming capacity.</div>
+              <div v-else-if="water.serial === null" class="caption text--secondary">The atmosphere after gas work cannot sustain condensation. The minimum assumes a change in climate. Completion is uncertain.</div>
+              <div v-else class="caption text--secondary">Time from the start at constant capacity. Condensation can overlap later gas work or follow it. Temperature and humidity can delay settling.</div>
+              <div v-if="water.seasonal && water.extent > 0" class="caption text--secondary">The phase shown is for the current orbital position. It changes along the orbit.</div>
+              <div v-if="settleLever" class="caption text--secondary" data-detail="lever">{{ settleLever }}</div>
+            </div>
           </v-list>
           <div v-if="plan.partial" class="caption text--secondary mt-1">A temperature limitation remains after this plan.</div>
           <div v-if="plan.dampening" class="caption text--secondary mt-1" data-detail="dampening">{{ dampeningNote }}</div>
@@ -190,7 +199,7 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import { activeAppearance, toneColor } from '../../utilities/appearance'
 import { systemBodyName } from '../../utilities/aurora'
 import { linkTo } from '../../utilities/deep-links'
-import { FACTORS, GRAVITY_CLASSES, infrastructurePerMillion, limitingFactors } from '../../utilities/habitability'
+import { FACTORS, GRAVITY_CLASSES, HYDROSPHERE, infrastructurePerMillion, limitingFactors } from '../../utilities/habitability'
 import { people } from '../../utilities/colonies'
 import { cmcNote, rowProvenance } from '../../utilities/colonization'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../../utilities/math'
@@ -198,7 +207,7 @@ import { compact } from '../../utilities/minerals'
 import { isAvailable, isUnlearnt, unavailable, valueOrNull } from '../../utilities/provenance'
 import { NO_TERRAFORM_SOURCES, hasTerraformers, oneYearEstimate, terraformBreakdown } from '../../utilities/terraform-capacity'
 import { LEVER, MINIMUM_TIME_NOTE, OUTCOMES, PLAN_MODE, TIME_BASIS, assessTerraforming, planYears, plansDiffer, stepTimeBasis, timeWords } from '../../utilities/terraforming'
-import { terraformStages } from '../../utilities/terraform-limits'
+import { terraformStages, waterMilestones } from '../../utilities/terraform-limits'
 
 const GROUND_SURVEY = { 0: 'completed', 1: 'minimal', 2: 'low', 3: 'good', 4: 'high', 5: 'excellent' }
 const INSTALLATION_YEARS = [5, 10, 25, 50]
@@ -300,6 +309,32 @@ export default {
       return this.plan ? terraformStages({ assessment: this.assessment, body: this.item.body, species: this.shown.species, skill: this.rules.ColonizationSkill, gasInfo: this.gasInfo }) : null
     },
 
+    water() {
+      return this.limits && waterMilestones(this.plan, this.limits.stages, this.terraformCapacity)
+    },
+    waterTarget() {
+      const { phase, extent } = this.water
+      const cover = phase === HYDROSPHERE.ICE_SHEET ? 'ice cover' : phase === HYDROSPHERE.LIQUID ? 'liquid water' : 'surface target (not liquid)'
+
+      return extent > 0 ? `${extent < 0.1 ? 'Under 0.1' : this.round(extent, 1)}% ${cover}` : 'Dry surface'
+    },
+    waterWindow() {
+      const { earliest, serial, drain } = this.water
+
+      if (earliest === null) {
+        return 'Time unavailable'
+      }
+
+      if (drain || serial === null || earliest === serial) {
+        return this.time(earliest, TIME_BASIS.MINIMUM)
+      }
+
+      const days = serial < 0.1
+      const format = (value) => rangeFigure(separatedNumber(roundToDecimal(days ? value * 365 : value, value < 10 ? 2 : 1), this.separator), { unit: days ? ' days' : ' years' })
+
+      return rangeText(earliest, serial, { format })
+    },
+
     stageRows() {
       if (!this.limits) {
         return []
@@ -353,7 +388,7 @@ export default {
     planSummary() {
       const total = this.time(planYears(this.assessment.work, this.terraformCapacity), this.assessment.timeBasis)
 
-      return `${total} with ${this.terraformCapacity > 0 ? 'the terraformers set by the race' : 'no terraformers'}, ${roundToDecimal(this.assessment.work, 3)} atm of Earth-equivalent work`
+      return `${this.water ? 'Gas work: ' : ''}${total} with ${this.terraformCapacity > 0 ? 'the terraformers set by the race' : 'no terraformers'}, ${roundToDecimal(this.assessment.work, 3)} atm of Earth-equivalent work`
     },
     // Whether the plan's years are a minimum: it drains surface water, and the evaporation that limits the drain is not modelled.
     minimumTime() {
@@ -364,7 +399,7 @@ export default {
     },
     // The installations are counted for the work, which a drain's evaporation can keep longer than any number of them.
     installationsTitle() {
-      return this.minimumTime ? 'Installations to move the work within' : 'Installations to finish within'
+      return this.water ? 'Installations to move the gas within' : 'Installations to finish within'
     },
 
     tiles() {
@@ -401,7 +436,7 @@ export default {
         const breakdown = terraformBreakdown({ raceRate, speed, source, admins: this.navalAdmins })
         const capacity = valueOrNull(breakdown.capacity)
 
-        return { id: population.PopulationID, name: source.PopName, lines: breakdown.lines, oneYear: this.oneYearLines(breakdown.rate), result: breakdown.capacity, yearsText: capacity === null ? 'time not known' : `${this.time(planYears(this.assessment.work, capacity), this.assessment.timeBasis)} for this plan` }
+        return { id: population.PopulationID, name: source.PopName, lines: breakdown.lines, oneYear: this.oneYearLines(breakdown.rate), result: breakdown.capacity, yearsText: capacity === null ? 'time not known' : `${this.time(planYears(this.assessment.work, capacity), this.assessment.timeBasis)} for ${this.water ? 'gas work' : 'this plan'}` }
       })
     },
 
@@ -613,6 +648,15 @@ export default {
 
   .blueprint {
     background: transparent;
+  }
+
+  .water-times {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) 1fr;
+    column-gap: 24px;
+    font-size: calc(13px * var(--ae-font-scale));
+    line-height: 1.65;
+    font-variant-numeric: tabular-nums;
   }
 
   .target-value {

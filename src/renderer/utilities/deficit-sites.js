@@ -143,7 +143,7 @@ export const loadSiteDeposits = async (database, { GameID, RaceID }) => {
   const surveyed = `select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.RaceID = ${RaceID} and FCT_SystemBodySurveys.GameID = ${GameID}`
   const starJoin = 'left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID'
   const nameJoin = `left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}`
-  const [rows] = await database.query(`select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.RadiationLevel, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, 1 as Surveyed, ${alienCount} as AlienColonies, ${ownCount} as OwnColonies from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBody.GameID = FCT_MineralDeposit.GameID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_MineralDeposit.GameID ${starJoin} ${nameJoin} where FCT_MineralDeposit.GameID = ${GameID} and FCT_MineralDeposit.SystemBodyID in (${surveyed})`)
+  const [rows] = await database.query(`select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.Radius * 2 as Diameter, FCT_SystemBody.RadiationLevel, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, 1 as Surveyed, ${alienCount} as AlienColonies, ${ownCount} as OwnColonies from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBody.GameID = FCT_MineralDeposit.GameID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_MineralDeposit.GameID ${starJoin} ${nameJoin} where FCT_MineralDeposit.GameID = ${GameID} and FCT_MineralDeposit.SystemBodyID in (${surveyed})`)
 
   const [[{ total, hidden }]] = await database.query(`select count(*) as total, count(*) - count(survey.SystemBodyID) as hidden ${surveyScope({ GameID, RaceID })}`)
 
@@ -174,9 +174,9 @@ const loadCarrierClasses = async (database, { GameID, RaceID }) => {
 
 // The race's mine production a mine equivalent a year at accessibility 1 (`MineProduction`, null where the save does not say).
 const loadMineProduction = async (database, { GameID, RaceID }) => {
-  const [[row]] = await database.query(`select FCT_Race.MineProduction from FCT_Race where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
+  const [[row]] = await database.query(`select FCT_Race.MineProduction, FCT_Race.MaximumOrbitalMiningDiameter from FCT_Race where FCT_Race.GameID = ${GameID} and FCT_Race.RaceID = ${RaceID}`)
 
-  return { MineProduction: row && isNumber(row.MineProduction) ? row.MineProduction : null }
+  return row || { MineProduction: null, MaximumOrbitalMiningDiameter: null }
 }
 
 export const NO_DEPLOYMENT_SOURCES = Object.freeze({ jumpPoints: Object.freeze([]), lagrangePoints: Object.freeze([]), classes: Object.freeze([]), types: Object.freeze([]), colonies: Object.freeze([]), projects: Object.freeze([]), race: Object.freeze({ MineProduction: null }), problems: Object.freeze([]) })
@@ -317,7 +317,7 @@ const newExtraction = ({ site, type, count, race }) => {
 const depositResult = (value, column) => ofRule({ rule: 'deficitSites.deposit', value, inputs: { present: [column] } })
 
 // The years until a deposit has given `load` at `rate` (t/yr at its accessibility now): the cumulative output of the shared decline model, exact while the output is flat and found by halving the interval once the accessibility falls. Null for a deposit that gives nothing or holds less than the load.
-const yearsToDig = (site, rate, load) => {
+export const yearsToDig = (site, rate, load) => {
   const forecast = depositForecast(site, rate)
   const start = depositStateAt(site, rate, 0).amount
   const dug = (years) => start - depositStateAt(site, rate, years).amount
@@ -325,6 +325,8 @@ const yearsToDig = (site, rate, load) => {
 
   if (forecast.idle || start < load) {
     return null
+  } else if (start === load) {
+    return forecast.yearsToDepletion
   } else if (Math.abs(dug(flat) - load) <= 1e-9 * Math.max(1, load)) {
     return flat
   }
@@ -335,6 +337,7 @@ const yearsToDig = (site, rate, load) => {
   for (let step = 0; step < 200; step++) {
     const middle = (low + high) / 2
 
+    if (middle === low || middle === high) break
     if (dug(middle) < load) {
       low = middle
     } else {
@@ -365,7 +368,7 @@ const firstLoadOf = ({ extraction, load, site }) => {
 }
 
 // Time to build and carry the mines, treating the hold and the mines' sizes as cargo points. A new colony is a prerequisite, not part of this estimate.
-const deploymentOf = ({ here, builder, build, requirement, cargo, flight, foundingNeeded }) => {
+const deploymentOf = ({ here, builder, build, requirement, cargo, flight, foundingNeeded, support, tow }) => {
   const rule = 'deficitSites.deployment'
   const assumptions = foundingNeeded ? ['a colony must be founded on the body first, and its founding is not counted'] : []
 
@@ -379,15 +382,18 @@ const deploymentOf = ({ here, builder, build, requirement, cargo, flight, foundi
     carry = standing(rule, 'the builder colony stands on the body', 'days')
   } else {
     const points = requirement?.cargoPoints
-    const missing = [...(points ? (isAvailable(points) ? [] : points.inputs.missing) : ['the cargo points of the mines']), ...(cargo ? [] : ['a cargo hold (none entered)'])]
+    const missing = []
+    if (!tow && !isAvailable(points)) missing.push(...(points ? points.inputs.missing : ['the cargo points of the mines']))
+    if (!cargo && (!tow || support > 0)) missing.push('a cargo hold (none entered)')
+    if (support === null) missing.push('the support cargo')
 
     if (missing.length) {
       carry = unavailable({ rule, missing, units: 'days' })
     } else {
-      const trips = Math.ceil(points.value / cargo)
-      const parts = { there: timeOf(flight(builder.colony, here)), ...(trips > 1 ? { back: timeOf(flight(here, builder.colony)) } : {}) }
+      const trips = tow && !support ? 0 : Math.ceil(((tow ? 0 : points.value) + support) / cargo)
+      const parts = { ...(tow ? { tow: timeOf(tow(builder.colony, here)) } : {}), ...(trips ? { there: timeOf(flight(builder.colony, here)) } : {}), ...(trips > 1 ? { back: timeOf(flight(here, builder.colony)) } : {}) }
 
-      carry = combine({ rule, parts, compute: (values) => values.there * trips + (trips > 1 ? values.back * (trips - 1) : 0), units: 'days' })
+      carry = combine({ rule, parts, compute: (values) => (tow ? values.tow : 0) + (trips ? values.there * trips : 0) + (trips > 1 ? values.back * (trips - 1) : 0), units: 'days' })
     }
   }
 
@@ -398,13 +404,16 @@ const defaultName = (site) => `Body ${site.SystemBodyID}`
 
 // The shortlist for one mineral. `basis` gives the representative carrier's `speed`, `drive`, `lagrange` and `cargo` in points; blank speed or cargo is unknown. `sources` comes from `loadDeploymentSources`, and `nameOf(site)` names the body.
 // Each row: { key, SystemBodyID, name, state ('delivering', 'worked' or 'new'), amount, accessibility, distance, deployment, extraction, firstLoad, out, back, roundTrip, depletion, firstDelivery, delivered, exhausts (true when the deposit holds less than one load), notes } with the figures as provenance results and `rank` (the place among the ranked, else null) and `order` (the place in the whole list). The ranked come first by first delivery; then the sites whose deposit holds less than a load; then those with no known arrival.
-export const rankSites = ({ candidates, mined = new Map(), destination = null, builder = null, type = null, count = null, basis, sources, nameOf = defaultName }) => {
+export const rankSites = ({ candidates, mined = new Map(), destination = null, builder = null, type = null, count = null, basis, sources, nameOf = defaultName, support = 0, platform = null }) => {
   const chosen = { speed: normaliseSpeed(basis.speed), drive: basis.drive, lagrange: basis.lagrange }
   const cargoValue = normaliseSpeed(basis.cargo)
   const load = loadResult(cargoValue)
-  const flight = sources.problems?.some((problem) => problem.source === 'jumps') ? () => noFlight('the jump points of the race') : flights(sources, chosen)
+  const routes = (carrier) => sources.problems?.some((problem) => problem.source === 'jumps' || (chosen.lagrange && problem.source === 'lagrange')) ? () => noFlight('the jump points or Lagrange points of the race') : flights(sources, carrier)
+  const flight = routes(chosen)
+  const towSpeed = platform && normaliseSpeed(platform.speed)
+  const tow = !platform ? null : towSpeed ? routes({ ...chosen, speed: towSpeed }) : () => noFlight('the platform deployment speed')
   const requirement = type && count ? mineRequirements(type, count) : null
-  const build = requirement ? buildDaysResult('mineBootstrap.localBuild', requirement.bp, builder ? builder.rate : null) : unavailable({ rule: 'mineBootstrap.localBuild', missing: [type ? 'a number of mines' : 'a mine type'], units: 'days' })
+  const build = platform ? platform.build : requirement ? buildDaysResult('mineBootstrap.localBuild', requirement.bp, builder ? builder.rate : null) : unavailable({ rule: 'mineBootstrap.localBuild', missing: [type ? 'a number of mines' : 'a mine type'], units: 'days' })
 
   const rows = candidates.map((site) => {
     const here = placeOf(site)
@@ -415,8 +424,8 @@ export const rankSites = ({ candidates, mined = new Map(), destination = null, b
     const out = destination ? flight(destination, here) : noFlight('a destination colony')
     const back = destination ? flight(here, destination) : noFlight('a destination colony')
     const roundTrip = combine({ rule: 'deficitSites.roundTrip', parts: { out: timeOf(out), back: timeOf(back) }, compute: (values) => values.out + values.back, units: 'days' })
-    const extraction = state === 'new' ? newExtraction({ site, type, count, race: sources.race }) : found.extraction
-    const deployment = state === 'new' ? deploymentOf({ here, builder, build, requirement, cargo: cargoValue, flight, foundingNeeded: site.OwnColonies === 0 }) : standing('deficitSites.deployment', 'mines already work the deposit', 'days')
+    const extraction = state === 'new' ? (platform ? platform.extraction : newExtraction({ site, type, count, race: sources.race })) : found.extraction
+    const deployment = state === 'new' ? deploymentOf({ here, builder, build, requirement, cargo: cargoValue, flight, foundingNeeded: site.OwnColonies === 0, support, tow }) : standing('deficitSites.deployment', 'mines already work the deposit', 'days')
     const firstLoad = state === 'delivering' ? standing('deficitSites.firstLoad', 'a mass-driver route the save names delivers now', 'days') : firstLoadOf({ extraction, load, site })
     const firstDelivery = state === 'delivering' ? standing('deficitSites.firstDelivery', 'a mass-driver route the save names delivers now', 'days') : combine({ rule: 'deficitSites.firstDelivery', parts: { deployment, firstLoad, out: timeOf(out), back: timeOf(back) }, compute: (values) => Math.max(values.deployment + values.firstLoad, values.out) + values.back, units: 'days' })
     const delivered = state === 'delivering' ? combine({ rule: 'deficitSites.delivered', parts: Object.fromEntries(supplying.map((entry, index) => [`supply ${index + 1}`, entry.supply])), compute: (values) => Object.values(values).reduce((total, value) => total + value, 0), units: 't/yr' }) : combine({ rule: 'deficitSites.delivered', parts: { extraction, load, roundTrip }, compute: (values) => Math.min(values.extraction, (values.load * DAYS_PER_YEAR) / values.roundTrip), units: 't/yr' })
@@ -440,7 +449,7 @@ export const rankSites = ({ candidates, mined = new Map(), destination = null, b
       notes.push('The deposit holds less than one load of the carrier.')
     }
 
-    return { key: `${site.SystemBodyID}-${site.MaterialID}`, SystemBodyID: site.SystemBodyID, name: nameOf(site), system: site.SystemName || '', state, site, amount: depositResult(site.Amount, 'the amount of the deposit'), accessibility: depositResult(site.Accessibility, 'the accessibility of the deposit'), distance: out.results.route, out, back, deployment, extraction, firstLoad, roundTrip, depletion, firstDelivery, delivered, exhausts, eta: valueOrNull(firstDelivery), notes, rank: null, order: 0 }
+    return { key: `${site.SystemBodyID}-${site.MaterialID}`, SystemBodyID: site.SystemBodyID, name: nameOf(site), system: site.SystemName || '', state, site, amount: depositResult(site.Amount, 'the amount of the deposit'), accessibility: depositResult(site.Accessibility, 'the accessibility of the deposit'), distance: out.results.route, out, back, deployment, extraction, firstLoad, roundTrip, depletion, firstDelivery, delivered, exhausts, eta: valueOrNull(firstDelivery), notes, rank: null, order: 0, load, build: state === 'new' ? build : null, requirement: state === 'new' ? requirement : null }
   })
 
   const group = (row) => (row.exhausts === true ? 1 : row.eta === null ? 2 : 0)

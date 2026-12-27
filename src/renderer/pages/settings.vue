@@ -1,6 +1,7 @@
 <template>
   <div>
     <v-container fluid class="settings-page">
+      <preview-guard v-if="outerPreview" outer :compact="!filePreview || editingTheme || $store.getters['sections/isHidden']('settings.display')" :report="filePreview && filePreview.report" @cancel="dismissPreview" @escape="dismissPreview" @jump="$refs.appearanceDetails.reveal()" />
       <v-alert v-if="settingsError" type="warning" outlined dense class="mt-5 mb-0" data-settings-error>
         <div class="text--primary">{{ settingsError }}</div>
         <div class="text--primary">Defaults are shown. Changes cannot be saved until the file is repaired.</div>
@@ -65,13 +66,19 @@
 
       <v-row class="my-0" :inert="settingsError ? '' : null">
         <v-col cols="12" class="d-flex flex-column py-0">
-          <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose the theme, section accents, colour preset, typeface and text size." elevation="1">
-            <div class="panel-head"><span>Display</span></div>
+          <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose separate themes for Electrons and Aurora, edit colours and manage game artwork." elevation="1">
+            <div class="panel-head">
+              <span>Theme Manager</span>
+              <v-spacer />
+              <v-btn v-if="!editingTheme" small outlined data-theme-manager @click="openManager"><v-icon left small>mdi-palette-outline</v-icon>Edit themes</v-btn>
+              <v-btn v-else small outlined data-theme-close @click="closeManager">Close editor</v-btn>
+            </div>
             <section-guide topic="settings.display" />
-            <div class="panel-body">
+            <theme-manager v-if="editingTheme" ref="manager" class="panel-body" :config="config" :initial="shown" :source-xml="sourceXML" @saved="reinstantiateConfig" />
+            <div v-show="!editingTheme" class="panel-body">
               <div class="setting" data-theme-policy>
                 <div class="setting__text">
-                  <div class="body-2">Theme</div>
+                  <div class="body-2">Electrons mode</div>
                   <div class="caption text--secondary"><ui-prose :text="themeNote" /></div>
                 </div>
                 <div class="setting__buttons" role="group" aria-label="Theme">
@@ -89,18 +96,17 @@
               </div>
               <div class="setting setting--block">
                 <div class="setting__text">
-                  <div class="body-2">Colour preset</div>
+                  <div class="body-2">Electrons theme</div>
                   <div class="caption text--secondary"><ui-prose :text="presetNote" /></div>
                 </div>
                 <div class="presets" role="group" aria-label="Colour presets">
                   <preset-card v-for="preset in presets" :key="preset.id" :appearance="preset" :active="preset.id === activeId" :applied="preset.id === appliedId" @select="preview" />
                 </div>
                 <div class="presets__actions">
-                  <v-btn small depressed color="primary" :disabled="applyBlocked" data-preset-action="apply" @click="applyDraft">Apply</v-btn>
-                  <v-btn small outlined :disabled="!previewing" data-preset-action="cancel" @click="cancelDraft">Cancel</v-btn>
+                  <v-btn v-if="!filePreview" small depressed color="primary" data-preset-action="apply" :disabled="applyBlocked" @click="applyDraft">Apply</v-btn>
+                  <v-btn v-if="!outerPreview" small outlined :disabled="!previewing" data-preset-action="cancel" @click="cancelDraft">Cancel</v-btn>
                   <v-btn small text :disabled="activeId === defaultId" data-preset-action="reset" @click="resetDraft">Reset to {{ defaultName }}</v-btn>
                 </div>
-                <v-checkbox v-if="needsAcknowledgement" v-model="acknowledged" :label="acknowledgementLabel" dense hide-details class="mt-0" data-appearance-confirm />
                 <preset-reference v-if="shown.reference" :appearance="shown" />
               </div>
               <div class="setting setting--block" data-appearance-file>
@@ -130,7 +136,12 @@
                   </ul>
                 </v-alert>
 
-                <appearance-file v-if="detail" :entry="detail" :kept="detailKept" @use-font="useFont" />
+                <appearance-file v-if="detail && !editingTheme" ref="appearanceDetails" :entry="detail" :kept="detailKept" @use-font="useFont">
+                  <template v-if="filePreview">
+                    <label v-if="needsAcknowledgement"><input v-model="acknowledged" type="checkbox" data-appearance-confirm>{{ acknowledgementLabel }}</label>
+                    <button type="button" :disabled="applyBlocked" data-preset-action="apply" @click="applyDraft">Apply</button>
+                  </template>
+                </appearance-file>
               </div>
               <div class="setting setting--block" data-aurora-palette>
                 <div class="setting__text">
@@ -343,19 +354,22 @@ import Config from 'electron-store'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import AppearanceFile from '../components/settings/AppearanceFile.vue'
+import PreviewGuard from '../components/settings/PreviewGuard.vue'
 import AuroraPalette from '../components/settings/AuroraPalette.vue'
 import FontChoice from '../components/settings/FontChoice.vue'
 import PresetCard from '../components/settings/PresetCard.vue'
 import PresetReference from '../components/settings/PresetReference.vue'
+import { LIBRARY_KEY } from '../utilities/atm/library'
 import SectionsSettings from '../components/settings/SectionsSettings.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import guideTopics from '../mixins/guide-topics'
 import { SETTINGS_TOPICS } from '../utilities/guide/settings'
 import { parseLabelRefs } from '../utilities/label-ref'
-import { ACCENTS_KEY, ACCENT_MODES, APPEARANCE_KEY, APPEARANCE_SETTINGS, BASELINE_POLICIES, CUSTOM_ID, DEFAULT_PRESET_ID, DRAFT_ID, NO_OVERRIDE, POLICIES, POLICY_KEY, accentMode, activeAppearance, adoptAppearance, appearanceOverride, appearancePolicy, appliedPresetId, applyAccents, applyPolicy, applyPreset, cancelPreview, exportAppearanceFile, importAppearanceFile, importedAppearances, isPreviewing, listAppearances, previewPreset, removeCustom, resolveAppearance, systemMode, unsupportedPresetId } from '../utilities/appearance'
+import { ACCENTS_KEY, ACCENT_MODES, APPEARANCE_KEY, APPEARANCE_SETTINGS, BASELINE_POLICIES, CUSTOM_ID, DEFAULT_PRESET_ID, DRAFT_ID, NO_OVERRIDE, POLICIES, POLICY_KEY, accentMode, activeAppearance, adoptAppearance, appearanceOverride, appearancePolicy, appliedPresetId, applyAccents, applyPolicy, applyPreset, cancelPreview, exportAppearanceFile, importAppearanceFile, importedAppearances, isPreviewing, isReviewing, listAppearances, previewPreset, removeCustom, resolveAppearance, systemMode, unsupportedPresetId } from '../utilities/appearance'
 import { KIND_LABELS, MAX_BYTES as FILE_BYTES, appearanceFileName } from '../utilities/appearance-file'
-import { CONFIG_NAME, MAX_CONFIG_BYTES, convertAuroraConfig } from '../utilities/aurora-palette'
+import { CONFIG_NAME, convertAuroraConfig } from '../utilities/aurora-palette'
+import { MAX_CONFIG_BYTES } from '../utilities/aurora-xml'
 import { ACKNOWLEDGEMENT_WORDS } from '../utilities/appearance-contrast'
 import { FONT_KEY, loadFont, previewFont, readFont } from '../utilities/appearance-font'
 import { separatedNumber, thousandsSeparator } from '../utilities/math'
@@ -377,7 +391,7 @@ const CLASS_NAME_OPTIONS = [
 ]
 
 // App settings and the Game Log's saved presets are not remembered views. A reset keeps them. `darkMode` is no longer written but kept where present.
-const APP_SETTINGS = [...APPEARANCE_SETTINGS, 'darkMode', 'spyNPR', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
+const APP_SETTINGS = [...APPEARANCE_SETTINGS, LIBRARY_KEY, 'toolbarIconFavourites', 'atmAutomaticRepairs', 'darkMode', 'spyNPR', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
 
 // The theme policies as the Theme control offers them.
 const THEMES = POLICIES.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }))
@@ -407,13 +421,18 @@ const SHOWN_ERRORS = 12
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, SectionGuide, SectionsSettings, UiProse },
+  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, PreviewGuard, SectionGuide, SectionsSettings, ThemeManager: () => import('../components/atm/ThemeManager.vue'), UiProse },
   mixins: [countFormat, guideTopics],
+  async beforeRouteLeave(_to, _from, next) {
+    if (this.editingTheme && !await this.closeManager()) return next(false)
+    next()
+  },
   data() {
     return {
       // The settings file as last read; the counts come from it.
       stored: {},
       guideTopics: SETTINGS_TOPICS,
+      editingTheme: false,
       spyNPR: false,
       settingsError: null,
       // The reset waiting for its confirmation: { scope, title, text }.
@@ -514,26 +533,30 @@ export default {
       return this.detail !== null && this.detail === this.imported.custom
     },
 
-    // The draft when it is the one in force, which Apply would keep.
-    draftInForce() {
-      return this.activeId === DRAFT_ID ? this.imported.draft : null
+    outerPreview() {
+      return this.previewing && !isReviewing()
+    },
+
+    // A previously kept file needs the same review as a new one when selected again.
+    filePreview() {
+      return this.outerPreview && (this.activeId === CUSTOM_ID || this.activeId === DRAFT_ID) ? this.detail : null
     },
 
     // Apply waits for a preview, and for a draft that can be read: not one that blocks, and one with contrast findings only once they are accepted.
     applyBlocked() {
-      const draft = this.draftInForce
+      const draft = this.filePreview
 
       return !this.previewing || Boolean(draft && (draft.report.blocking.length || (draft.report.findings.length && !this.acknowledged)))
     },
 
     needsAcknowledgement() {
-      const draft = this.draftInForce
+      const draft = this.filePreview
 
       return Boolean(draft && draft.report.findings.length && !draft.report.blocking.length)
     },
 
     acknowledgementLabel() {
-      const findings = this.draftInForce.report.findings.length
+      const findings = this.filePreview.report.findings.length
 
       return `${ACKNOWLEDGEMENT_WORDS.before} ${this.count(findings)} ${findings === 1 ? ACKNOWLEDGEMENT_WORDS.one : ACKNOWLEDGEMENT_WORDS.many}`
     },
@@ -577,6 +600,9 @@ export default {
     // The preset in force (the previewed one while a preview is open), resolved: the explanation of its reference is shown for it.
     shown() {
       return activeAppearance()
+    },
+    sourceXML() {
+      return this.aurora && this.aurora.key === this.shown.key ? this.aurora.xml : null
     },
 
     // The preset in force (the previewed one while a preview is open) and the kept one.
@@ -831,10 +857,24 @@ export default {
     },
 
     preview(id) {
+      this.acknowledged = false
+      this.previewTrigger = this.$el.querySelector(`[data-preset="${id}"]`)
       previewPreset(id)
+    },
+    openManager() {
+      this.appearanceRead++
+      this.editingTheme = true
+      this.$nextTick(() => this.$el.querySelector('[data-section="settings.display"]')?.scrollIntoView({ block: 'start' }))
+    },
+    async closeManager() {
+      if (this.$refs.manager && !await this.$refs.manager.canLeave()) return false
+      this.editingTheme = false
+      this.acknowledged = false
+      return true
     },
 
     applyDraft() {
+      if (this.applyBlocked || isReviewing()) return
       const { draft } = this.imported
       const fromAurora = Boolean(this.aurora && draft && this.activeId === DRAFT_ID && draft.appearance.key === this.aurora.key)
 
@@ -856,7 +896,17 @@ export default {
       this.reinstantiateConfig()
     },
 
+    dismissPreview() {
+      const trigger = this.editingTheme ? this.$el.querySelector('[data-theme-close]') : this.previewTrigger
+      this.cancelDraft()
+      this.$nextTick(() => {
+        const target = trigger?.getClientRects().length ? trigger : this.$el.querySelector('[data-theme-manager]')
+        target?.focus()
+      })
+    },
     cancelDraft() {
+      this.appearanceRead++
+      this.acknowledged = false
       cancelPreview()
     },
 
@@ -931,7 +981,8 @@ export default {
       if (result.ok) {
         this.fileProblem = null
         this.acknowledged = false
-        this.aurora = converted ? { key: result.entry.appearance.key, report: converted.report } : null
+        this.previewTrigger = this.$el.querySelector(aurora ? '[data-aurora-action="choose"]' : '[data-appearance-action="choose"]')
+        this.aurora = converted ? { key: result.entry.appearance.key, report: converted.report, xml: text } : null
         this.activateSnackbar({ prose: [{ text: `${result.entry.appearance.name} is previewed from ${file.name}. ` }, ...parseLabelRefs('[[ui:Apply]] keeps it.')], color: 'info' })
       } else {
         this.fileProblem = { source: aurora ? 'aurora' : 'file', fileName: file.name, errors: result.errors, omitted: result.omitted }
@@ -954,6 +1005,7 @@ export default {
 
     // The bundled default as a draft: Apply keeps it, and nothing but the `appearance` key is ever written.
     resetDraft() {
+      this.previewTrigger = this.$el.querySelector('[data-preset-action="reset"]')
       previewPreset(DEFAULT_PRESET_ID)
     },
 
@@ -962,7 +1014,7 @@ export default {
     },
 
     ask(scope) {
-      this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. The [[ui:Display]] settings, the number format and [[ui:Computer-run empires]], mutes, pinned systems and clusters stay.` }
+      this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. Themes, the number format and [[ui:Computer-run empires]], mutes, pinned systems and clusters stay.` }
     },
 
     reset() {
@@ -1200,6 +1252,9 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+[data-section="settings.display"] {
+  scroll-margin-top: 76px;
+}
 .setting {
   display: flex;
   align-items: center;

@@ -1283,11 +1283,57 @@ check('settle', 'the water extent changes only in the stage that settles it, any
 
   const short = await stagesOf(w, 'shortSettle')
 
-  assert.ok(short.assessment.plan.settling.years > 0 && short.assessment.plan.settling.years <= 0.1, 'a settling too short for the plan\'s wait text')
+  near(short.assessment.plan.settling.years, 0.05, '0.2 percentage points need 0.005 atm and half a tenth of a year')
   assert.equal(short.stages[short.stages.length - 1].kind, 'settle')
   assert.equal(short.stages[short.stages.length - 2].hydroExt, 19.8, 'the last operation leaves the water as saved')
   assert.ok(short.stages[short.stages.length - 2].cost.raw > 0, 'the water still limits before it settles')
   assert.equal(short.stages[short.stages.length - 1].cost.raw, 0)
+})
+
+check('water window', 'vapour transfer overlaps only eligible later work, leaving a separate liquid or ice target and the full serial wait', async (w) => {
+  const { limits } = await w.modules()
+  const { assessment, result } = await w.staged('airless')
+  const timeline = limits.waterMilestones(assessment.plan, result.stages, 1)
+  const { steps } = assessment.plan
+  const area = 4 * 3.1416 * 6371 ** 2 / 511187128
+  const work = steps.reduce((sum, step) => sum + Math.abs(step.to - step.from) * area, 0)
+
+  assert.equal(steps[0].gasId, 5)
+  assert.ok(steps[0].set > 0.5, 'the liquid target retains humidity')
+  near(timeline.gas, work, 'gas work is independent of settling')
+  near(timeline.wait, 5, 'only 0.5 atm reaches the surface')
+  near(timeline.earliest, area * steps[0].set + 5, 'condensation starts after the water operation in the overlap case')
+  near(timeline.serial, work + 5, 'serial end includes the full settling period once')
+  assert.deepEqual([timeline.phase, timeline.extent, timeline.seasonal], [3, 20, false])
+  const idle = limits.waterMilestones(assessment.plan, result.stages, 0)
+
+  assert.deepEqual([idle.earliest, idle.serial, idle.wait], [null, null, 5], 'no capacity gives no elapsed target')
+  assert.equal((await w.detail('thin')).water, null, 'unchanged surface needs no wait')
+  near((await w.detail('shortSettle')).water.wait, 0.05, 'a short transfer is visible')
+
+  const plan = { steps: [{ key: 'water', work: 1 }, { key: 'neutral', work: 3 }], work: 4, settling: { years: 5 } }
+  const stage = (SurfaceTemp, GasAtm) => ({ body: earthlike({ SurfaceTemp, Atmosphere: [gas(5, 'Water Vapour', GasAtm, 0)] }) })
+  const ice = { body: earthlike({ SurfaceTemp: 245, HydroID: 4 }), hydroExt: 70, extremes: { periapsis: 250, apoapsis: 230 } }
+  const window = (during, after) => limits.waterMilestones(plan, [{}, during, after, ice], 1)
+  const cool = stage(369, 0.505)
+  const hot = stage(370, 0.505)
+  const seasonal = window(cool, cool)
+
+  assert.deepEqual([seasonal.earliest, seasonal.serial, seasonal.phase, seasonal.seasonal], [6, 9, 4, true], '369 K allows condensation, with ice at the target and a seasonal thaw')
+  assert.equal(window(hot, cool).earliest, 9, 'no overlap above the temperature gate')
+  assert.equal(window(stage(300, 0.005), cool).earliest, 9, 'no overlap at liquid equilibrium')
+  assert.equal(window(cool, hot).serial, null, 'a hot last gas stage cannot establish a finish')
+
+  // At 2 atm and 19.8% liquid, humidity holds 0.00396 of the available 0.005 atm. Both operations see the same pre-settling inventory, so only 0.00104 atm can condense across them together. Cooling to ice releases the rest.
+  const partial = { steps: [{ key: 'water', work: 1 }, { key: 'neutral', work: 0.025 }, { key: 'antiGreenhouse', work: 0.025 }], work: 1.05, settling: { years: 0.05 } }
+  const humid = { body: earthlike({ HydroExt: 19.8, AtmosPress: 2, Atmosphere: [gas(5, 'Water Vapour', 0.005, 0.25), gas(7, 'Nitrogen', 1.995, 99.75)] }) }
+  const frozen = { body: { ...humid.body, HydroID: 4, SurfaceTemp: 240 } }
+  const target = { ...ice, hydroExt: 20 }
+  const bounded = limits.waterMilestones(partial, [{}, humid, humid, frozen, target], 1)
+
+  near(bounded.earliest, 1.0896, '0.0104 active years of excess cannot be spent twice before cooling')
+  near(bounded.serial, 1.1, 'no overlap still charges the full wait')
+  near(limits.waterMilestones(partial, [{}, humid, frozen, frozen, target], 1).earliest, 1.0646, 'the colder second operation can transfer another 0.025 active years')
 })
 
 check('conservation', 'every gas operation, the last included, is priced on the atmosphere the operations so far leave, the pressure the sum of the gases as set, and only a settling or a target stage moves to the plan\'s end state', async (w) => {
@@ -1639,6 +1685,8 @@ check('drain time', 'the body detail uses the lower-bound time basis for the ste
   assert.equal(assessment.timeBasis, terraforming.TIME_BASIS.MINIMUM, 'the probe\'s plan has a minimum')
   assert.ok(Math.abs(terraforming.planYears(assessment.work, 100) * 365 - 4.552490599924104) < 1e-9, 'the capacity bound is the reviewer\'s 4.55 days')
   expectFigures(vm.stepTime(water), [4.5])
+  assert.deepEqual([vm.water.drain, vm.water.extent, vm.water.wait, vm.water.serial], [true, 0, 0, null], 'evaporation is inside the drain, with no second wait or upper bound')
+  near(vm.water.earliest * 365, 4.552490599924104, 'drain completion cannot beat its removal capacity')
   expectFigures(vm.planSummary, [4.5, 1.247])
   assert.equal(terraforming.stepTimeBasis(water), terraforming.TIME_BASIS.MINIMUM)
   assert.equal(vm.minimumTime, true, 'the detail knows the time is a minimum')

@@ -192,6 +192,39 @@ const observeCases = (browser, url) => observe(browser, async ({ page, step }) =
   await readDone(page, 'snackbar.json')
   seen.snackbar = await screen(page)
 
+  step('a blocking file, with a second interaction over its preview')
+  await choose(page, upload('blocked.json', appearanceFile({ name: 'Blocked', mode: 'light', roles: { surfaces: { background: '#ffffff' }, inks: { body: '#f4f4f4' } } })))
+  await readDone(page, 'blocked.json')
+  seen.blocked = await page.evaluate(() => {
+    const cancel = document.querySelector('[data-preset-action="cancel"]')
+    const style = getComputedStyle(cancel)
+    return { ink: style.color, fill: style.backgroundColor, visible: window.__screen.visible(cancel), disabled: document.querySelector('[data-preset-action="apply"]').disabled, confirm: !!document.querySelector('[data-appearance-confirm]') }
+  })
+  await page.keyboard.press('Control+k')
+  await page.waitForSelector('.page-palette', { timeout: 10000 })
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.page-palette', { state: 'hidden', timeout: 10000 })
+  seen.dismissed = await screen(page)
+  await page.keyboard.press('Escape')
+  await page.evaluate(async () => { await window.$app.$nextTick() })
+  seen.cancelled = await screen(page)
+
+  step('a named built-in preview and a previously accepted appearance')
+  await page.click('[data-preset="solaris"]')
+  seen.named = await page.evaluate(() => [!!document.querySelector('[data-contrast-bar]'), !!document.querySelector('[data-appearance-confirm]'), document.querySelector('[data-preset-action="apply"]').disabled])
+  await page.keyboard.press('Escape')
+  seen.namedCancelled = await screen(page)
+  await choose(page, upload('keep.json', inksFile('Keep', { onSnackbar: TRANSPARENT })))
+  await readDone(page, 'keep.json')
+  await page.click('[data-appearance-confirm]')
+  await page.click('[data-preset-action="apply"]')
+  await page.click('[data-preset="light"]')
+  await page.click('[data-preset-action="apply"]')
+  await page.click('[data-preset="custom"]')
+  seen.kept = await page.evaluate(() => [!!document.querySelector('[data-contrast-bar]'), !!document.querySelector('[data-appearance-confirm]'), document.querySelector('[data-preset-action="apply"]').disabled])
+  await page.keyboard.press('Escape')
+  seen.keptCancelled = await screen(page)
+
   return seen
 })
 
@@ -311,6 +344,25 @@ add('snackbar-count', 'the transparent snackbar ink produces one visible finding
   assert.ok(showsCount(screen.confirm.text, screen.grouping, expected.length), `the confirmation "${screen.confirm.text}" does not show ${expected.length}`)
 })
 
+add('blocked-escape', 'a low-contrast file cannot be applied, its cancel control stays legible, and Escape dismisses the palette before dropping the preview', (ctx) => {
+  const { blocked, dismissed, cancelled, base, snackbar } = seenOf(ctx)
+  const { parseColor, ratio } = ctx.contrast
+  assert.ok(blocked.visible && blocked.disabled && !blocked.confirm, 'cancel visible and no acknowledgement bypass')
+  assert.ok(ratio(parseColor(blocked.ink), parseColor(blocked.fill)) >= 7, 'cancel text contrast on the rendered button')
+  expectDraft(dismissed, 'Blocked', 'after closing the palette')
+  assert.equal(cancelled.cards.some(({ id }) => id === DRAFT), false, 'second Escape drops the file')
+  assert.equal(cancelled.colour, base.colour, 'Escape restores the applied page')
+  assert.equal(cancelled.config, snackbar.config, 'Escape writes no settings')
+})
+
+add('preset-escape', 'a named preset needs no confirmation, reselecting a kept file requires its own acknowledgement and Escape cancels either preview', (ctx) => {
+  const { base, named, namedCancelled, kept, keptCancelled } = seenOf(ctx)
+  assert.deepEqual(named, [true, false, false], 'guard, confirmation and disabled Apply on the named preset')
+  assert.equal(namedCancelled.colour, base.colour, 'Escape restores the preset underneath')
+  assert.deepEqual(kept, [true, true, true], 'guard, confirmation and disabled Apply for the kept file')
+  assert.equal(keptCancelled.colour, base.colour, 'Escape restores the light appearance underneath')
+})
+
 add('no-page-error', 'no page error and no console error was raised', (ctx) => {
   assert.deepEqual(ctx.observation.unexpected, [], 'the errors the page raised')
 })
@@ -330,7 +382,7 @@ const MUTANTS = [
   ['the name of a card is drawn with no opacity', 'card', '<span class="preset__name" data-preset-name>', '<span class="preset__name" data-preset-name style="opacity: 0">', ['superseded-draft', 'superseded-failure', 'inks-apply']],
   ['the cards of the presets are drawn with no opacity', 'settings', '<div class="presets"', '<div style="opacity: 0" class="presets"', ['superseded-draft', 'superseded-failure', 'inks-apply']],
   ['a read that is no longer the latest is not ignored', 'settings', 'if (read !== this.appearanceRead) {', 'if (false) {', ['late-preview', 'superseded-draft']],
-  ['Apply does not wait for the confirmation', 'settings', ':disabled="applyBlocked" data-preset-action="apply"', ':disabled="false" data-preset-action="apply"', ['inks-apply']],
+  ['Apply does not wait for the confirmation', 'settings', '(draft.report.findings.length && !this.acknowledged)', 'false', ['inks-apply']],
   ['the confirmation names one finding more than there are, its hook kept', 'settings', 'this.count(findings)', 'this.count(findings + 1)', ['inks-apply']],
   ['a finding draws its fill instead of its ink', 'file', '<span data-check-finding="ink">{{ group.foreground }}</span>', '<span data-check-finding="ink">{{ group.surface }}</span>', ['inks-findings', 'snackbar-count']],
   ['a finding counted twice in the report', 'report', 'const findings = labelled.filter((row) => !row.pass).map(', 'const findings = labelled.filter((row) => !row.pass).flatMap((row, index) => (index === 0 ? [row, row] : [row])).map(', ['snackbar-count']],
@@ -340,7 +392,7 @@ const MUTANTS = [
 const BENIGN = [
   ['the name of a card drawn by v-text', 'card', '<span class="preset__name" data-preset-name>{{ appearance.name }}</span>', '<span class="preset__name" data-preset-name v-text="appearance.name" />', []],
   ['full opacity on the cards of the presets', 'settings', '<div class="presets"', '<div style="opacity: 1" class="presets"', []],
-  ['the confirmation copy contains an unrelated number', 'settings', ':label="acknowledgementLabel"', ':label="\'WCAG 2.1: \' + acknowledgementLabel"', []],
+  ['the confirmation copy contains an unrelated number', 'settings', '{{ acknowledgementLabel }}', 'WCAG 2.1: {{ acknowledgementLabel }}', []],
   ['a finding label contains a colour-looking token', 'file', 'data-appearance-finding>{{ group.label }}', 'data-appearance-finding>{{ group.label + \' #fff\' }}', []],
 ]
 

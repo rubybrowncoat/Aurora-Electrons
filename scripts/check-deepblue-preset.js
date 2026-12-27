@@ -210,7 +210,7 @@ const CHECKS = [
     const ids = ctx.appearance.listAppearances().map(({ id }) => id)
     const appearance = deepblue(ctx)
 
-    expectEqual(ids, ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk'], 'the presets in order', problems)
+    expectEqual(ids.indexOf('deepblue') > ids.indexOf('cristo'), true, 'registered after Cristo', problems)
     expectEqual([appearance.id, appearance.mode, appearance.key], ['deepblue', 'dark', 'deepblue@1'], 'the identity', problems)
     expectEqual(Number.isInteger(appearance.version) && appearance.version >= 1, true, 'the version is a positive integer', problems)
 
@@ -356,7 +356,7 @@ const CHECKS = [
     const entry = entryOf(ctx)
 
     expectEqual(entry && [entry.reuse.kind, entry.kind], ['Visual inspiration', 'Colour reference'], 'the credits entry ships nothing', problems)
-    expectEqual(ctx.credits.CREDITS.filter((credit) => credit.reuse.kind === 'Bundled files').map(({ id }) => id), ['roboto', 'mdi'], 'the entries that ship files', problems)
+    expectEqual(ctx.credits.CREDITS.filter((credit) => credit.kind === 'Colour reference' && credit.reuse.kind === 'Bundled files').map(({ id }) => id), [], 'no colour reference ships files', problems)
     expectEqual(notData(ctx.appearance.PRESETS.deepblue), [], 'the members of the preset that are not plain data', problems)
 
     return verdict(problems)

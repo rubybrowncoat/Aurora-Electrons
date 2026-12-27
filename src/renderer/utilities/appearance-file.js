@@ -434,8 +434,8 @@ export const fontNotice = (font) => (font.supported ? null : `The file names the
 // The contrast of a resolved appearance, measured with the tables scripts/check-contrast.js uses (utilities/appearance-contrast.js): `findings` are the measurements under their minimum (`{ label, foreground, surface, ratio, minimum }`), `blocking` the page's ink and Vuetify's text ink on the page background when under 3:1, which no one can read, and `checked` how many were measured. What needs the compiled stylesheet, the colour-vision simulation or the map's menu is left to that script.
 export const BLOCKING_MINIMUM = 3
 
-export const contrastReport = (appearance, { baseline = null } = {}) => {
-  const measured = measureAppearance(appearance, { baseline })
+export const contrastReport = (appearance, { baseline = null, includeMeasurements = false } = {}) => {
+  const measured = measureAppearance(appearance, { baseline, allUses: true })
   const labelled = [
     ...measured.text,
     ...measured.graphics,
@@ -450,17 +450,17 @@ export const contrastReport = (appearance, { baseline = null } = {}) => {
     ...measured.listText.map((row) => ({ ...row, label: `${row.ink} on the ${row.state} of a list` })),
     ...measured.sectionText.map((row) => ({ ...row, label: row.section === null ? 'Neutral section accent as text (accents off)' : `Section ${row.section + 1} accent as text (${row.mode})` })),
   ]
-  const findings = labelled.filter((row) => !row.pass).map(({ label, foreground, color, surface, ratio: value, minimum }) => ({ label, foreground: foreground ?? color, surface, ratio: value, minimum }))
+  const findings = labelled.filter((row) => !row.pass).map(({ label, foreground, color, surface, ratio: value, minimum, path, surfacePath, layers, state }) => ({ label, foreground: foreground ?? color, surface, ratio: value, minimum, path, surfacePath, layers, state }))
   const page = parseColor(appearance.surfaces.background)
   const blocking = [['Body text', 'inks.body'], ['Vuetify text', 'inks.text']].flatMap(([label, path]) => {
     const [group, key] = path.split('.')
     const ink = over(parseColor(appearance[group][key]), page)
     const value = ratio(ink, page)
 
-    return value < BLOCKING_MINIMUM ? [{ label: `${label} on the page background`, foreground: appearance[group][key], surface: appearance.surfaces.background, ratio: value, minimum: BLOCKING_MINIMUM }] : []
+    return value < BLOCKING_MINIMUM ? [{ label: `${label} on the page background`, path, surfacePath: 'surfaces.background', foreground: appearance[group][key], surface: appearance.surfaces.background, ratio: value, minimum: BLOCKING_MINIMUM }] : []
   })
 
-  return { checked: labelled.length, findings, blocking }
+  return { checked: labelled.length, findings, blocking, ...(includeMeasurements && { measurements: labelled }) }
 }
 
 // The file name an exported appearance is saved under; it names the app's own format and no game. An apostrophe is dropped, not made a hyphen, so "Browncoat's Bunk" is browncoats-bunk.

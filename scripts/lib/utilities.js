@@ -14,13 +14,20 @@ const { moduleTree } = require('./module-files')
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-const moduleUrl = (name, urls, stubs, read, sources, urlOfSource) => {
+const moduleUrl = (name, urls, stubs, read, sources, urlOfSource, base) => {
   if (!urls.has(name)) {
     const source = sources[name] !== undefined ? sources[name] : read(name)
-    const relative = source.replace(/from '(\.\.?\/[\w\-/]+)'/g, (_match, specifier) => `from '${moduleUrl(path.posix.join(path.posix.dirname(name), specifier), urls, stubs, read, sources, urlOfSource)}'`)
+    const relative = source.replace(/from '(\.\.?\/[\w\-/]+)'/g, (_match, specifier) => `from '${moduleUrl(path.posix.join(path.posix.dirname(name), specifier), urls, stubs, read, sources, urlOfSource, base)}'`)
     const stubbed = Object.entries(stubs).reduce((text, [specifier, stub]) => text.replace(new RegExp(`from '${escaped(specifier)}'`, 'g'), () => `from '${urlOfSource(stub, `package:${specifier}`)}'`), relative)
 
-    urls.set(name, urlOfSource(stubbed, `utility:${name}`))
+    const withNotices = stubbed.replace(/from '(\.\/[\w/-]+\.txt)\?raw'/g, (_match, specifier) => {
+      const file = path.resolve(base, path.dirname(name), specifier)
+      const notice = `export default ${JSON.stringify(fs.readFileSync(file, 'utf8'))}`
+
+      return `from '${urlOfSource(notice, `notice:${file}`)}'`
+    })
+
+    urls.set(name, urlOfSource(withNotices, `utility:${name}`))
   }
 
   return urls.get(name)
@@ -42,7 +49,7 @@ const loadUtilities = async (names, { stubs = {}, directory: base = directory, s
   }
 
   for (const name of names) {
-    modules[name] = await import(moduleUrl(path.posix.normalize(name), urls, stubs, read, sources, urlOfSource))
+    modules[name] = await import(moduleUrl(path.posix.normalize(name), urls, stubs, read, sources, urlOfSource, base))
   }
 
   return modules

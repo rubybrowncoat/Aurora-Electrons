@@ -301,6 +301,11 @@ export const poolResult = ({ row, population, batch }) => {
     return unavailable({ rule, missing: ['the colony\'s row in the colonist source read'] })
   }
 
+  // Even an uninhabitable body starts at one point. Zero is the initial value before the first refresh.
+  if (row.ColonizationPressure === 0) {
+    return unavailable({ rule, missing: ['a first refresh of the emigrant pool and pressure'] })
+  }
+
   const pressure = row.ColonizationPressure
   const known = finite(population)
   const usable = batch.state === 'ok' && finite(population) && batch.value <= population + EPSILON

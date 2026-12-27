@@ -1,0 +1,768 @@
+{
+  "conditions": [
+    {
+      "id": 4,
+      "type": 4,
+      "order": 50,
+      "description": "Destroy Hostile Ship"
+    },
+    {
+      "id": 9,
+      "type": 7,
+      "order": 100,
+      "description": "Destroy 10,000 tons of Military Shipping"
+    },
+    {
+      "id": 10,
+      "type": 7,
+      "order": 200,
+      "description": "Destroy 25,000 tons of Military Shipping"
+    },
+    {
+      "id": 40,
+      "type": 7,
+      "order": 250,
+      "description": "Destroy 50,000 tons of Military Shipping"
+    },
+    {
+      "id": 11,
+      "type": 7,
+      "order": 300,
+      "description": "Destroy 100,000 tons of Military Shipping"
+    },
+    {
+      "id": 41,
+      "type": 7,
+      "order": 320,
+      "description": "Destroy 250,000 tons of Military Shipping"
+    },
+    {
+      "id": 5,
+      "type": 5,
+      "order": 400,
+      "description": "Destroy 100,000 tons of Commercial Shipping"
+    },
+    {
+      "id": 6,
+      "type": 5,
+      "order": 500,
+      "description": "Destroy 250,000 tons of Commercial Shipping"
+    },
+    {
+      "id": 42,
+      "type": 5,
+      "order": 550,
+      "description": "Destroy 500,000 tons of Commercial Shipping"
+    },
+    {
+      "id": 7,
+      "type": 5,
+      "order": 600,
+      "description": "Destroy 1,000,000 tons of Commercial Shipping"
+    },
+    {
+      "id": 43,
+      "type": 5,
+      "order": 620,
+      "description": "Destroy 2,500,000 tons of Commercial Shipping"
+    },
+    {
+      "id": 15,
+      "type": 10,
+      "order": 650,
+      "description": "Destroy Hostile Ground Unit"
+    },
+    {
+      "id": 16,
+      "type": 10,
+      "order": 700,
+      "description": "Destroy 1000 tons of Hostile Ground Forces"
+    },
+    {
+      "id": 44,
+      "type": 10,
+      "order": 725,
+      "description": "Destroy 2500 tons of Hostile Ground Forces"
+    },
+    {
+      "id": 45,
+      "type": 10,
+      "order": 750,
+      "description": "Destroy 5000 tons of Hostile Ground Forces"
+    },
+    {
+      "id": 17,
+      "type": 10,
+      "order": 800,
+      "description": "Destroy 10,000 tons of Hostile Ground Forces"
+    },
+    {
+      "id": 46,
+      "type": 10,
+      "order": 820,
+      "description": "Destroy 25,000 tons of Hostile Ground Forces"
+    },
+    {
+      "id": 60,
+      "type": 10,
+      "order": 825,
+      "description": "Destroy 100,000 tons of Hostile Ground Forces"
+    },
+    {
+      "id": 34,
+      "type": 18,
+      "order": 830,
+      "description": "Participate in Combat Drop - Formation"
+    },
+    {
+      "id": 35,
+      "type": 18,
+      "order": 840,
+      "description": "Participate in Five Combat Drops - Formation"
+    },
+    {
+      "id": 31,
+      "type": 16,
+      "order": 850,
+      "description": "Capture Hostile Ship in Boarding Combat"
+    },
+    {
+      "id": 66,
+      "type": 16,
+      "order": 851,
+      "description": "Capture Three Hostile Ships in Boarding Combat"
+    },
+    {
+      "id": 36,
+      "type": 19,
+      "order": 860,
+      "description": "Participate in Combat Drop - Transport"
+    },
+    {
+      "id": 37,
+      "type": 19,
+      "order": 880,
+      "description": "Participate in Five Combat Drops - Transport"
+    },
+    {
+      "id": 8,
+      "type": 6,
+      "order": 900,
+      "description": "Destroy 25 Hostile Missiles"
+    },
+    {
+      "id": 12,
+      "type": 6,
+      "order": 1000,
+      "description": "Destroy 100 Hostile Missiles"
+    },
+    {
+      "id": 64,
+      "type": 6,
+      "order": 1001,
+      "description": "Destroy 250 Hostile Missiles"
+    },
+    {
+      "id": 72,
+      "type": 6,
+      "order": 1002,
+      "description": "Destroy 500 Hostile Missiles"
+    },
+    {
+      "id": 23,
+      "type": 6,
+      "order": 1100,
+      "description": "Destroy 1000 Hostile Missiles"
+    },
+    {
+      "id": 67,
+      "type": 6,
+      "order": 1105,
+      "description": "Destroy 2500 Hostile Missiles"
+    },
+    {
+      "id": 3,
+      "type": 3,
+      "order": 1200,
+      "description": "Survive Ship Destruction"
+    },
+    {
+      "id": 13,
+      "type": 8,
+      "order": 1300,
+      "description": "Suffer Armour Damage"
+    },
+    {
+      "id": 14,
+      "type": 9,
+      "order": 1400,
+      "description": "Suffer Internal Damage"
+    },
+    {
+      "id": 1,
+      "type": 1,
+      "order": 1500,
+      "description": "Discover New Star System"
+    },
+    {
+      "id": 22,
+      "type": 1,
+      "order": 1600,
+      "description": "Discover 10 New Star Systems"
+    },
+    {
+      "id": 58,
+      "type": 1,
+      "order": 1610,
+      "description": "Discover 25 New Star Systems"
+    },
+    {
+      "id": 59,
+      "type": 1,
+      "order": 1620,
+      "description": "Discover 100 New Star Systems"
+    },
+    {
+      "id": 32,
+      "type": 17,
+      "order": 1625,
+      "description": "Habitable World Discovered"
+    },
+    {
+      "id": 33,
+      "type": 17,
+      "order": 1650,
+      "description": "Three Habitable Worlds Discovered"
+    },
+    {
+      "id": 20,
+      "type": 12,
+      "order": 1700,
+      "description": "Discover 10 Jump Points"
+    },
+    {
+      "id": 68,
+      "type": 12,
+      "order": 1710,
+      "description": "Discover 25 Jump Points"
+    },
+    {
+      "id": 21,
+      "type": 12,
+      "order": 1800,
+      "description": "Discover 100 Jump Points"
+    },
+    {
+      "id": 69,
+      "type": 11,
+      "order": 1890,
+      "description": "Discover 50 System Bodies With Minerals"
+    },
+    {
+      "id": 18,
+      "type": 11,
+      "order": 1900,
+      "description": "Discover 100 System Bodies With Minerals"
+    },
+    {
+      "id": 65,
+      "type": 11,
+      "order": 1910,
+      "description": "Discover 250 System Bodies With Minerals"
+    },
+    {
+      "id": 19,
+      "type": 11,
+      "order": 2000,
+      "description": "Discover 1000 System Bodies With Minerals"
+    },
+    {
+      "id": 47,
+      "type": 22,
+      "order": 2010,
+      "description": "Stabilise 1 Jump Point or Lagrange Point"
+    },
+    {
+      "id": 48,
+      "type": 22,
+      "order": 2011,
+      "description": "Stabilise 3 Jump Points or Lagrange Points"
+    },
+    {
+      "id": 49,
+      "type": 22,
+      "order": 2012,
+      "description": "Stabilise 10 Jump Points or Lagrange Points"
+    },
+    {
+      "id": 71,
+      "type": 22,
+      "order": 2013,
+      "description": "Stabilise 25 Jump Points or Lagrange Points"
+    },
+    {
+      "id": 50,
+      "type": 21,
+      "order": 2020,
+      "description": "Salvage 25,000 tons (Commercial / 10)"
+    },
+    {
+      "id": 51,
+      "type": 21,
+      "order": 2021,
+      "description": "Salvage 100,000 tons (Commercial / 10)"
+    },
+    {
+      "id": 52,
+      "type": 21,
+      "order": 2022,
+      "description": "Salvage 250,000 tons (Commercial / 10)"
+    },
+    {
+      "id": 2,
+      "type": 2,
+      "order": 2050,
+      "description": "Discover Alien Ruins"
+    },
+    {
+      "id": 53,
+      "type": 2,
+      "order": 2051,
+      "description": "Discover Three Alien Ruins"
+    },
+    {
+      "id": 63,
+      "type": 2,
+      "order": 2052,
+      "description": "Discover Ten Alien Ruins"
+    },
+    {
+      "id": 61,
+      "type": 23,
+      "order": 2060,
+      "description": "Ancient Construct Discovered"
+    },
+    {
+      "id": 62,
+      "type": 23,
+      "order": 2061,
+      "description": "Three Ancient Constructs Discovered"
+    },
+    {
+      "id": 70,
+      "type": 23,
+      "order": 2062,
+      "description": "Ten Ancient Constructs Discovered"
+    },
+    {
+      "id": 26,
+      "type": 14,
+      "order": 2100,
+      "description": "Completed Research Project"
+    },
+    {
+      "id": 27,
+      "type": 14,
+      "order": 2200,
+      "description": "Completed Five Research Projects"
+    },
+    {
+      "id": 24,
+      "type": 13,
+      "order": 2300,
+      "description": "Generate 10,000 Research Points"
+    },
+    {
+      "id": 54,
+      "type": 13,
+      "order": 2310,
+      "description": "Generate 25,000 Research Points"
+    },
+    {
+      "id": 25,
+      "type": 13,
+      "order": 2400,
+      "description": "Generate 100,000 Research Points"
+    },
+    {
+      "id": 55,
+      "type": 13,
+      "order": 2410,
+      "description": "Generate 250,000 Research Points"
+    },
+    {
+      "id": 28,
+      "type": 15,
+      "order": 2500,
+      "description": "Ten Years of Service"
+    },
+    {
+      "id": 29,
+      "type": 15,
+      "order": 2600,
+      "description": "Twenty Years of Service"
+    },
+    {
+      "id": 30,
+      "type": 15,
+      "order": 2700,
+      "description": "Thirty Years of Service"
+    },
+    {
+      "id": 38,
+      "type": 20,
+      "order": 2800,
+      "description": "Recover 10 Abandoned Installations"
+    },
+    {
+      "id": 56,
+      "type": 20,
+      "order": 2810,
+      "description": "Recover 25 Abandoned Installations"
+    },
+    {
+      "id": 39,
+      "type": 20,
+      "order": 2900,
+      "description": "Recover 100 Abandoned Installations"
+    },
+    {
+      "id": 57,
+      "type": 20,
+      "order": 2910,
+      "description": "Recover 250 Abandoned Installations"
+    }
+  ],
+  "defaults": [
+    "Order of the Rebuilt Worlds,Recover 250 Abandoned Installations,ORW,2910,N,1.png,57",
+    "Restoration Cross,Recover 100 Abandoned Installations,RSC,2900,N,2.png,39",
+    "Industrial Recovery Medal,Recover 25 Abandoned Installations,IRM,2810,N,3.png,56",
+    "Reclamation Ribbon,Recover 10 Abandoned Installations,RCR,2800,N,4.png,38",
+    "Thirty Year Veteran's Star,Thirty Years of Service,TVS,2700,N,5.png,30",
+    "Meritorious Long Service Medal,Twenty Years of Service,MLS,2600,N,6.png,29",
+    "Decade Service Ribbon,Ten Years of Service,DSR,2500,N,7.png,28",
+    "Laureate Star,Generate 250000 Research Points,LST,2410,N,8.png,55",
+    "Distinguished Research Cross,Generate 100000 Research Points,DRC,2400,N,9.png,25",
+    "Academy Medal of Science,Generate 25000 Research Points,AMS,2310,N,10.png,54",
+    "Scientific Merit Ribbon,Generate 10000 Research Points,SMR,2300,N,11.png,24",
+    "Innovation Medal,Completed Five Research Projects,INM,2200,N,12.png,27",
+    "Breakthrough Ribbon,Completed Research Project,BTR,2100,N,13.png,26",
+    "Keeper of the Ancients,Ten Ancient Constructs Discovered,KOA,2062,N,14.png,70",
+    "Ancient Engineering Medal,Three Ancient Constructs Discovered,AEM,2061,N,15.png,62",
+    "Precursor Contact Ribbon,Ancient Construct Discovered,PCR,2060,N,16.png,61",
+    "Order of the Lost Civilizations,Discover Ten Alien Ruins,OLC,2052,N,17.png,63",
+    "Ruins Discovery Medal,Discover Three Alien Ruins,RDM,2051,N,18.png,53",
+    "Xenoarchaeology Ribbon,Discover Alien Ruins,XAR,2050,N,19.png,2",
+    "Golden Grapple,Salvage 250000 tons (Commercial / 10),GGR,2022,N,20.png,52",
+    "Recovery Service Medal,Salvage 100000 tons (Commercial / 10),RSM,2021,N,21.png,51",
+    "Salvage Operations Ribbon,Salvage 25000 tons (Commercial / 10),SOR,2020,N,22.png,50",
+    "Order of the Silent Gate,Stabilise 25 Jump Points or Lagrange Points,OSG,2013,N,23.png,71",
+    "Lagrange Cross,Stabilise 10 Jump Points or Lagrange Points,LGC,2012,N,24.png,49",
+    "Stabilization Service Medal,Stabilise 3 Jump Points or Lagrange Points,SSM,2011,N,25.png,48",
+    "Gravitic Engineering Ribbon,Stabilise 1 Jump Point or Lagrange Point,GER,2010,N,26.png,47",
+    "Order of the Rich Vein,Discover 1000 System Bodies With Minerals,ORV,2000,N,27.png,19",
+    "Geological Survey Star,Discover 250 System Bodies With Minerals,GSS,1910,N,28.png,65",
+    "Prospector's Medal,Discover 100 System Bodies With Minerals,PRM,1900,N,29.png,18",
+    "Survey Excellence Ribbon,Discover 50 System Bodies With Minerals,SER,1890,N,30.png,69",
+    "Master Navigator's Star,Discover 100 Jump Points,MNS,1800,N,31.png,21",
+    "Gatefinder Medal,Discover 25 Jump Points,GFM,1710,N,32.png,68",
+    "Navigator's Badge,Discover 10 Jump Points,NVB,1700,N,33.png,20",
+    "Colonial Founders' Star,Three Habitable Worlds Discovered,CFS,1650,N,34.png,33",
+    "New Horizons Medal,Habitable World Discovered,NHM,1625,N,35.png,32",
+    "Order of the Outer Reach,Discover 100 New Star Systems,OOR,1620,N,36.png,59",
+    "Distinguished Explorer's Cross,Discover 25 New Star Systems,DEX,1610,N,37.png,58",
+    "Deep Space Exploration Medal,Discover 10 New Star Systems,DSX,1600,N,38.png,22",
+    "Frontier Service Ribbon,Discover New Star System,FSR,1500,N,39.png,1",
+    "Crimson Star for Wounds,Suffer Internal Damage,CSW,1400,N,40.png,14",
+    "Battle Scarred Ribbon,Suffer Armour Damage,BSR,1300,N,41.png,13",
+    "Lifepod Survivor's Badge,Survive Ship Destruction,LSB,1200,N,42.png,3",
+    "Bulwark Star,Destroy 2500 Hostile Missiles,BWS,1105,N,43.png,67",
+    "Iron Curtain Cross,Destroy 1000 Hostile Missiles,ICC,1100,N,44.png,23",
+    "Shield of the Fleet,Destroy 500 Hostile Missiles,SOF,1002,N,45.png,72",
+    "Aegis Medal,Destroy 250 Hostile Missiles,AEG,1001,N,46.png,64",
+    "Interceptor's Badge,Destroy 100 Hostile Missiles,INT,1000,N,47.png,12",
+    "Point Defense Ribbon,Destroy 25 Hostile Missiles,PDR,900,N,48.png,8",
+    "Master Dropship Wings,Participate in Five Combat Drops Transport,MDW,880,N,49.png,37",
+    "Dropship Pilot Wings,Participate in Combat Drop Transport,DPW,860,N,50.png,36",
+    "Prize Crew Cross,Capture Three Hostile Ships in Boarding Combat,PCC,851,N,51.png,66",
+    "Boarding Action Medal,Capture Hostile Ship in Boarding Combat,BAM,850,N,52.png,31",
+    "Master Orbital Assault Badge,Participate in Five Combat Drops Formation,MOA,840,N,53.png,35",
+    "Orbital Assault Badge,Participate in Combat Drop Formation,OAB,830,N,54.png,34",
+    "Conqueror's Star,Destroy 100000 tons of Hostile Ground Forces,CQS,825,N,55.png,60",
+    "Planetary Liberation Medal,Destroy 25000 tons of Hostile Ground Forces,PLM,820,N,56.png,46",
+    "Silver Spear,Destroy 10000 tons of Hostile Ground Forces,SSP,800,N,57.png,17",
+    "Bronze Spear,Destroy 5000 tons of Hostile Ground Forces,BSP,750,N,58.png,45",
+    "Armored Assault Medal,Destroy 2500 tons of Hostile Ground Forces,AAM,725,N,59.png,44",
+    "Infantry Action Medal,Destroy 1000 tons of Hostile Ground Forces,IAM,700,N,60.png,16",
+    "Ground Combat Badge,Destroy Hostile Ground Unit,GCB,650,N,61.png,15",
+    "Grand Corsair's Star,Destroy 2500000 tons of Commercial Shipping,GCS,620,N,62.png,43",
+    "Order of the Black Pennant,Destroy 1000000 tons of Commercial Shipping,OBP,600,N,63.png,7",
+    "Raider's Cross,Destroy 500000 tons of Commercial Shipping,RDC,550,N,64.png,42",
+    "Blockade Service Medal,Destroy 250000 tons of Commercial Shipping,BSM,500,N,65.png,6",
+    "Commerce Interdiction Ribbon,Destroy 100000 tons of Commercial Shipping,CIR,400,N,66.png,5",
+    "Admiralty Star of Valor,Destroy 250000 tons of Military Shipping,ASV,320,N,67.png,41",
+    "Silver Lance,Destroy 100000 tons of Military Shipping,SLN,300,N,68.png,11",
+    "Bronze Lance,Destroy 50000 tons of Military Shipping,BLN,250,N,69.png,40",
+    "Fleet Combat Medal,Destroy 25000 tons of Military Shipping,FCM,200,N,70.png,10",
+    "Combat Action Ribbon,Destroy 10000 tons of Military Shipping,CAR,100,N,71.png,9",
+    "First Blood Commendation,Destroy Hostile Ship,FBC,50,N,72.png,4"
+  ],
+  "themes": {
+    "1": [
+      [
+        "Explorer's",
+        "Pathfinder",
+        "Star Voyager's",
+        "Far Horizon"
+      ],
+      [
+        "Distant Stars",
+        "Uncharted Void",
+        "Far Horizon"
+      ]
+    ],
+    "2": [
+      [
+        "Xenoarchaeology",
+        "Antiquities",
+        "Lost Civilizations"
+      ],
+      [
+        "Fallen Empires",
+        "Ancient Ones"
+      ]
+    ],
+    "3": [
+      [
+        "Survivor's",
+        "Lifeboat",
+        "Phoenix"
+      ],
+      [
+        "Phoenix",
+        "Unbroken Hull"
+      ]
+    ],
+    "4": [
+      [
+        "Combat Action",
+        "First Blood",
+        "Battle"
+      ],
+      [
+        "Drawn Sword",
+        "First Strike"
+      ]
+    ],
+    "5": [
+      [
+        "Commerce Raider",
+        "Blockade",
+        "Interdiction"
+      ],
+      [
+        "Iron Blockade",
+        "Silent Hunt"
+      ]
+    ],
+    "6": [
+      [
+        "Point Defense",
+        "Interception",
+        "Missile Shield"
+      ],
+      [
+        "Unbroken Shield",
+        "Iron Curtain"
+      ]
+    ],
+    "7": [
+      [
+        "Fleet Action",
+        "Warship",
+        "Line of Battle",
+        "Naval Valor"
+      ],
+      [
+        "Victorious Fleet",
+        "Burning Sky"
+      ]
+    ],
+    "8": [
+      [
+        "Wound",
+        "Battle Scar",
+        "Armored Hull"
+      ],
+      [
+        "Scarred Hull",
+        "Iron Skin"
+      ]
+    ],
+    "9": [
+      [
+        "Damage Control",
+        "Wound",
+        "Steadfast Crew"
+      ],
+      [
+        "Steadfast Heart",
+        "Sealed Bulkhead"
+      ]
+    ],
+    "10": [
+      [
+        "Ground Combat",
+        "Infantry Valor",
+        "Armored Assault"
+      ],
+      [
+        "Iron Legion",
+        "Unbroken Line"
+      ]
+    ],
+    "11": [
+      [
+        "Prospector's",
+        "Geological Survey",
+        "Survey"
+      ],
+      [
+        "Deep Vein",
+        "Rich Earth"
+      ]
+    ],
+    "12": [
+      [
+        "Navigator's",
+        "Jump Survey",
+        "Gate Finder"
+      ],
+      [
+        "Open Gate",
+        "Hidden Paths"
+      ]
+    ],
+    "13": [
+      [
+        "Scientific Merit",
+        "Academy",
+        "Research"
+      ],
+      [
+        "Enlightened Mind",
+        "Golden Lamp"
+      ]
+    ],
+    "14": [
+      [
+        "Innovation",
+        "Inventor's",
+        "Discovery"
+      ],
+      [
+        "Bright Spark",
+        "Open Book"
+      ]
+    ],
+    "15": [
+      [
+        "Long Service",
+        "Good Conduct",
+        "Veteran's"
+      ],
+      [
+        "Faithful Service",
+        "Old Guard"
+      ]
+    ],
+    "16": [
+      [
+        "Boarding Action",
+        "Prize Crew",
+        "Cutlass"
+      ],
+      [
+        "Grappling Hook",
+        "Taken Prize"
+      ]
+    ],
+    "17": [
+      [
+        "Colonial Survey",
+        "New World",
+        "Settler's"
+      ],
+      [
+        "Green Worlds",
+        "Promised Land"
+      ]
+    ],
+    "18": [
+      [
+        "Combat Drop",
+        "Orbital Assault",
+        "Airborne"
+      ],
+      [
+        "Falling Star",
+        "Burning Descent"
+      ]
+    ],
+    "19": [
+      [
+        "Drop Transport",
+        "Assault Lift",
+        "Dropship"
+      ],
+      [
+        "Iron Wing",
+        "Steady Descent"
+      ]
+    ],
+    "20": [
+      [
+        "Reclamation",
+        "Industrial Recovery",
+        "Restoration"
+      ],
+      [
+        "Rebuilt Worlds",
+        "Second Dawn"
+      ]
+    ],
+    "21": [
+      [
+        "Salvage",
+        "Wreck Recovery",
+        "Shipbreaker's"
+      ],
+      [
+        "Second Life",
+        "Iron Harvest"
+      ]
+    ],
+    "22": [
+      [
+        "Engineering",
+        "Stabilization",
+        "Gatewright's"
+      ],
+      [
+        "Steady Gate",
+        "Anchored Star"
+      ]
+    ],
+    "23": [
+      [
+        "Ancient Construct",
+        "Precursor",
+        "Artifact Recovery"
+      ],
+      [
+        "Silent Makers",
+        "First Builders"
+      ]
+    ]
+  }
+}

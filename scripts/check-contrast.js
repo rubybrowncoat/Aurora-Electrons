@@ -523,7 +523,7 @@ const format = (reports, verbose) => {
     lines.push(`\n== ${report.name} (${report.key}) ==`)
     lines.push('Text, minimum 4.5:1')
     report.text.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  ${row.label}: ${row.foreground} on ${row.surfacePath.split('.')[1]} ${row.surface}`))
-    lines.push('Essential graphics and state cues, minimum 3:1')
+    lines.push('Essential graphics and state cues, minimum 3:1 (map names 4.5:1, jump links 1.5:1, grid dots 1.1:1)')
     report.graphics.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  ${row.label}: ${row.foreground} on ${row.surfacePath.split('.')[1]} ${row.surface}`))
     lines.push('Text on table row washes (the card under the wash), minimum 4.5:1')
     report.rows.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  ${row.label}: ${row.foreground} on ${row.surface}`))
@@ -702,6 +702,57 @@ const vuetifyListStates = (mode) => {
   return { hover: of(':hover'), focus: of(':focus'), activated: of('--active'), pressed: of('--active:focus'), highlighted: of('.v-list-item--highlighted') }
 }
 
+// Galaxy Map: every owner colour can sit below every mark. For a photo, all allowed presets have lighter marks than the whole image range. White at the cap bounds each sRGB channel, hence luminance, even for saturated pixels. Allow two channel steps of rounding per blend.
+const measureMap = (appearance, borders, hierarchy, exporter) => {
+  const { parseColor, over, hex, ratio, at, GRAPHIC_CHECKS } = contrast
+  const { background, card, border } = appearance.surfaces
+  const surface = parseColor(background)
+  const theme = { surface: card, ink: appearance.inks.body, inkMuted: appearance.inks.muted }
+  const marks = new Set([...appearance.charts.categorical, ...Object.values(appearance.contacts), appearance.focus.primary, theme.ink, theme.inkMuted])
+  const limits = []
+  const raised = (color) => parseColor(hex({ r: color.r + 2, g: color.g + 2, b: color.b + 2 }))
+  const black = parseColor('#000000')
+  const measure = (label, foreground, below, minimum, lighter = false) => {
+    const ink = parseColor(foreground)
+    const value = ratio(ink, below)
+    const above = !lighter || ratio(ink, black) > ratio(below, black)
+
+    limits.push({ label, foreground, surface: hex(below), surfacePath: 'map.stage', ratio: value, minimum, pass: above && value >= minimum })
+  }
+
+  for (const level of ['restrained', 'emphasised']) {
+    const link = hierarchy.linkStyle(level, theme).color
+    const dot = parseColor(hierarchy.gridDotColor(level, { background, border }))
+    const name = hierarchy.labelInk(level, theme, false)
+
+    for (const owner of appearance.charts.categorical) {
+      const wash = { ...parseColor(owner), a: borders.borderTint(appearance, null) }
+      const below = parseColor(hex(over(wash, surface)))
+      const label = `Map ${level} in ${owner}`
+
+      marks.forEach((ink) => measure(`${label} mark`, ink, below, 3))
+      measure(`${label} link`, link, below, 1.5)
+      measure(`${label} grid`, hex(over(wash, dot)), below, 1.1)
+      measure(`${label} name`, name, over({ ...parseColor(card), a: 0.8 }, below), 4.5)
+    }
+
+    const opacity = exporter.imageLimit(appearance, level)
+
+    if (!opacity) continue
+    const below = raised(over({ r: 255, g: 255, b: 255, a: opacity }, surface))
+    const label = `Map ${level} photo at ${opacity}`
+    const graphics = new Set([...marks, ...GRAPHIC_CHECKS.filter(([, path]) => !path.startsWith('space.')).map(([, path]) => at(appearance, path))])
+
+    graphics.forEach((ink) => measure(`${label} mark`, ink, below, 3, true))
+    measure(`${label} link`, link, below, 1.5, true)
+    const plate = raised(over({ ...parseColor(card), a: 0.8 }, below))
+
+    for (const ink of [name, theme.ink]) measure(`${label} name`, ink, plate, 4.5, true)
+  }
+
+  return limits
+}
+
 const main = async () => {
   const argv = process.argv.slice(2)
   const options = { preset: null, verbose: false }
@@ -719,11 +770,12 @@ const main = async () => {
     }
   }
 
-  const { appearance, 'appearance-contrast': shared } = await loadUtilities(['appearance', 'appearance-contrast'], { stubs: { vue: 'export default { observable: (value) => value }' } })
+  const { appearance, 'appearance-contrast': shared, 'map-borders': borders, 'map-hierarchy': hierarchy, 'map-export': exporter } = await loadUtilities(['appearance', 'appearance-contrast', 'map-borders', 'map-hierarchy', 'map-export'], { stubs: { vue: 'export default { observable: (value) => value }' } })
 
   Object.assign(contrast, shared)
 
   const reports = analyse(appearance, options)
+  reports.forEach((report) => report.graphics.push(...measureMap(appearance.resolveAppearance(report.id), borders, hierarchy, exporter)))
   const problems = failures(reports)
 
   ;['light', 'dark'].forEach((mode) => {

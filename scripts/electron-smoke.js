@@ -289,6 +289,230 @@ const run = async () => {
       problems.push(`navigation: ${route} arrived, then the page on screen became ${await page.evaluate(() => window.$app.$route.path)}`)
     }
 
+    if (arrived && route === '/settings') {
+      await page.locator('[data-theme-manager]').click()
+      const config = path.join(work, 'AuroraConfig.xml')
+      const archive = path.join(work, 'ATM', 'Backups', 'Originals.zip')
+      const connect = page.locator('[data-atm-connect]')
+      const saveHash = () => crypto.createHash('sha256').update(fs.readFileSync(save)).digest('hex')
+      const originalHash = saveHash()
+      const tabs = page.locator('[data-atm-tabs] .v-tab')
+      const previousSize = page.viewportSize()
+      await page.setViewportSize({ width: 1280, height: 720 })
+      const zoom = (factor) => app.evaluate(({ BrowserWindow }, next) => {
+        const { webContents } = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().includes('#/settings'))
+        const previous = webContents.getZoomFactor()
+        webContents.setZoomFactor(next)
+        return previous
+      }, factor)
+      const normalZoom = await zoom(2)
+      try {
+        await page.locator('[data-preview-electrons]').click()
+        await page.locator('[data-cancel-electrons]').waitFor()
+        await page.locator('[data-section="settings.display"]').evaluate((section) => section.scrollIntoView({ block: 'start' }))
+        await page.waitForFunction(() => {
+          const cancel = document.querySelector('[data-cancel-electrons]')
+          const bounds = cancel.getBoundingClientRect()
+          return cancel.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))
+        })
+        for (const [key, selector, name] of [['Tab', '[data-jump-review]', 'theme-zoom-contrast'], ['Shift+Tab', '[data-cancel-electrons]', 'theme-zoom']]) {
+          await page.keyboard.press(key)
+          await page.locator(`${selector}:focus-visible`).waitFor()
+          await page.evaluate(async () => {
+            await document.fonts.ready
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          })
+          const image = await app.evaluate(async ({ BrowserWindow }) => {
+            const { webContents } = BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().includes('#/settings'))
+            return (await webContents.capturePage()).toPNG().toString('base64')
+          })
+          fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(image, 'base64'))
+        }
+        await page.keyboard.press('Escape')
+        await page.locator('[data-preview-electrons]').waitFor()
+        check('theme manager: Escape exits the live preview and returns focus at 200% zoom', await page.locator('[data-apply-electrons]').count() === 0 && await page.locator('[data-preview-electrons]:focus').count() === 1)
+      } finally {
+        await zoom(normalZoom)
+      }
+      for (const [index, selector, name] of [[3, '.game-images', 'images'], [2, '.catalogue .tile', 'icons']]) {
+        await tabs.nth(index).click()
+        await page.locator(selector).first().waitFor()
+        await page.locator('[data-section="settings.display"]').evaluate((section) => section.scrollIntoView({ block: 'start' }))
+        await settle()
+        await page.screenshot({ path: path.join(OUT, `theme-${name}-offline.png`) })
+      }
+      await tabs.first().click()
+      if (previousSize) await page.setViewportSize(previousSize)
+
+      // Answer the native consent prompt only for this run's disposable installation.
+      await app.evaluate(({ dialog }, folder) => {
+        globalThis.__themeDialog = dialog.showMessageBox
+        globalThis.__themePrompts = 0
+        dialog.showMessageBox = async (_parent, options) => {
+          if (!options.detail.startsWith(`${folder}\n`)) throw new Error('Unexpected theme folder')
+
+          return { response: globalThis.__themePrompts++ === 0 ? 0 : 1 }
+        }
+      }, work)
+      try {
+        await connect.click()
+        await page.waitForFunction(() => !document.querySelector('[data-atm-connect]').disabled)
+        check('theme manager: cancellation leaves the installation untouched', !fs.existsSync(config) && !fs.existsSync(archive) && await app.evaluate(() => globalThis.__themePrompts === 1))
+        await connect.click()
+        await page.locator('[data-atm-folder], [data-atm-error]').first().waitFor()
+        const problem = page.locator('[data-atm-error]')
+
+        if (await problem.count()) throw new Error(await problem.textContent())
+        const field = page.locator('[data-field="Background"] .theme-hex')
+        const command = async (id) => {
+          await page.locator('[data-theme-actions]').click()
+          await page.locator(`[data-theme-action="${id}"]`).click()
+        }
+        const ready = () => page.waitForFunction(() => !document.querySelector('[data-theme-actions]').disabled)
+        const authorize = page.locator('[data-atm-authorize]')
+        const initialize = page.locator('[data-theme-initialize]')
+        const firstRepair = page.locator('[data-repair-area="Flags"] input[type=checkbox]').first()
+        await tabs.nth(3).click()
+        await page.locator('[data-images-repairs]').click()
+        await firstRepair.waitFor()
+        await page.screenshot({ path: path.join(OUT, 'theme-inspect.png'), animations: 'disabled' })
+        const untouched = () => !fs.existsSync(config) && !fs.existsSync(path.join(work, 'ATM')) && fs.readdirSync(path.join(work, 'Flags')).length === 1
+        check('theme manager: inspection finds missing pictures without creating settings, archives or repairs', untouched() && await initialize.isDisabled())
+        await authorize.click()
+        await authorize.waitFor({ state: 'detached' })
+        check('theme manager: write permission alone leaves the installation untouched', untouched() && await app.evaluate(() => globalThis.__themePrompts === 3))
+        await tabs.first().click()
+        await initialize.click()
+        await page.locator('[data-theme-confirm]').click()
+        await ready()
+        await command('reload')
+        await ready()
+        const original = fs.readFileSync(config)
+        const replacement = '#4283ab'
+        const electrons = () => page.evaluate(() => window.$app.$store.state.config.get('appearance'))
+
+        const originalChoice = await electrons()
+        await field.fill(replacement)
+        await field.press('Enter')
+        check('theme manager: editing alone leaves Aurora unchanged', original.equals(fs.readFileSync(config)))
+        await page.locator('[data-apply-aurora]').click()
+        await page.locator('[data-theme-confirm]').click()
+        await command('reload')
+        await page.locator('[data-theme-discard]').click()
+        await ready()
+        check('theme manager: applying to Aurora leaves Electrons unchanged', await electrons() === originalChoice)
+        await page.waitForFunction((value) => document.querySelector('.theme-hex')?.value.toLowerCase() === value, replacement)
+        check('theme manager: XML edits preserve the original XML without backing up unrelated pictures', !fs.existsSync(archive) && fs.readFileSync(`${config}.bak`).equals(original) && !fs.readFileSync(config).equals(original))
+        await tabs.nth(3).click()
+        if (!await firstRepair.isVisible()) await page.locator('[data-images-repairs]').click()
+        await firstRepair.check()
+        await page.locator('[data-repair-selected]').click()
+        await page.locator('[data-image-cancel]').click()
+        check('theme manager: declining a reviewed repair creates no backup or picture', !fs.existsSync(archive) && fs.readdirSync(path.join(work, 'Flags')).length === 1)
+        await firstRepair.check()
+        await page.locator('[data-repair-selected]').click()
+        await page.locator('[data-image-confirm]').click()
+        await page.waitForFunction(() => !document.querySelector('[data-atm-connect]').disabled)
+        check('theme manager: confirmed repair captures a baseline and adds only the chosen flag', fs.existsSync(archive) && fs.readdirSync(path.join(work, 'Flags')).length === 2)
+        const closeReview = page.locator('[data-repair-close]')
+        if (await closeReview.isVisible()) await closeReview.click()
+        await page.locator('[data-image-name="smoke-flag.png"]').click()
+        await page.locator('[data-basket-review]').click()
+        await page.locator('[data-image-basket]').waitFor()
+        await page.screenshot({ path: path.join(OUT, 'theme-basket.png') })
+        await page.locator('[data-basket-clear]').click()
+        check('theme manager: clearing the basket never deletes files', fs.readdirSync(path.join(work, 'Flags')).length === 2)
+        await tabs.nth(4).click()
+        await page.getByRole('button', { name: 'Medal generator', exact: true }).click()
+        const generator = page.locator('.v-dialog__content--active').filter({ has: page.locator('.ribbon-editor') })
+        await generator.locator('input[max="500"]').fill('3')
+        await generator.getByRole('button', { name: 'Review batch' }).click()
+        const batch = page.locator('.v-dialog__content--active .review')
+        await batch.locator('.review-row').nth(2).waitFor()
+        await page.screenshot({ path: path.join(OUT, 'theme-ribbon-batch.png'), animations: 'disabled' })
+        await batch.getByRole('button', { name: 'Cancel' }).click()
+        await generator.getByRole('button', { name: 'Close', exact: true }).click()
+        check('theme manager: cancelling a batch leaves no generated medals', !fs.existsSync(path.join(work, 'Medals')) || !fs.readdirSync(path.join(work, 'Medals')).length)
+        await tabs.first().click()
+        const audit = page.locator('[data-atm-audit]')
+        await audit.click()
+        const archiveComparison = page.locator('[data-installation-audit] details').filter({ has: page.locator('[data-audit-xml]') })
+        await archiveComparison.locator('summary').click()
+        await page.locator('[data-audit-xml]').waitFor()
+        await page.locator('[data-section="settings.display"]').evaluate((section) => section.scrollIntoView({ block: 'start' }))
+        await page.screenshot({ path: path.join(OUT, 'theme-audit.png') })
+        await archiveComparison.evaluate((section) => section.scrollIntoView({ block: 'center' }))
+        await page.screenshot({ path: path.join(OUT, 'theme-audit-xml.png') })
+        await audit.click()
+
+        // An external writer changes one contested field and one field untouched in the draft.
+        await field.fill('#515253')
+        await field.press('Enter')
+        const disk = fs.readFileSync(config, 'utf8').replace(/<Background\b[^>]*\/>/, '<Background R="1" G="2" B="3" />').replace(/<HostileColour\b[^>]*\/>/, '<HostileColour R="42" G="96" B="160" />')
+        fs.writeFileSync(config, disk)
+        const comparison = page.locator('[data-config-preview]')
+        await comparison.waitFor()
+        check('theme manager: conflicting external edits prevent submission', await comparison.isDisabled() && await page.locator('[data-apply-aurora]').isDisabled())
+        await page.locator('[data-config-field="colors.Background"] [value="draft"]').check()
+        await comparison.click()
+        await page.locator('[data-config-result]').waitFor()
+        await page.locator('[data-config-conflict]').evaluate((section) => section.scrollIntoView({ block: 'center' }))
+        await page.screenshot({ path: path.join(OUT, 'theme-conflict.png') })
+        await page.locator('[data-config-accept]').click()
+        await page.locator('[data-config-conflict]').waitFor({ state: 'detached' })
+        check('theme manager: resolving the draft does not publish to disk', await field.inputValue() === '#515253' && fs.readFileSync(config, 'utf8') === disk)
+        await page.locator('[data-apply-aurora]').click()
+        await page.locator('[data-theme-confirm]').click()
+        await ready()
+        const merged = fs.readFileSync(config, 'utf8')
+        check('theme manager: separate confirmation publishes the chosen background and external hostile colour', /<Background R="81" G="82" B="83"/.test(merged) && /<HostileColour R="42" G="96" B="160"/.test(merged) && fs.readFileSync(`${config}.bak`).equals(original))
+        await command('reload')
+        await page.locator('[data-theme-discard]').click()
+        await ready()
+        const opened = app.waitForEvent('window')
+
+        await page.locator('.atm-preview-pop').click()
+        const preview = await opened
+
+        await preview.locator('body > *').first().waitFor()
+        check('theme manager: detached preview has no native bridge', preview.url() === 'about:blank' && await preview.evaluate(() => !window.__aurora))
+        await preview.screenshot({ path: path.join(OUT, 'theme-preview.png') })
+        await preview.close()
+        await page.screenshot({ path: path.join(OUT, 'theme-connected.png') })
+        const appliedXML = fs.readFileSync(config)
+        const chooseNamed = async () => {
+          await page.locator('input[data-theme-picker]').fill('DeepBlue')
+          await page.locator('.v-menu__content.menuable__content__active .v-list-item').first().click()
+        }
+        const applyToElectrons = async () => {
+          await page.locator('[data-preview-electrons]').click()
+          await page.locator('[data-apply-electrons]').waitFor()
+          if (await page.locator('[data-theme-acknowledge]').count()) await page.locator('[data-theme-acknowledge]').check()
+          await page.locator('[data-apply-electrons]').click()
+          await page.locator('[data-preview-electrons]').waitFor()
+        }
+        const imported = () => page.evaluate(() => JSON.stringify(window.$app.$store.state.config.get('appearanceCustom')))
+
+        await chooseNamed()
+        await command('duplicate')
+        await page.locator('input[data-theme-name]').fill('Night watch')
+        await page.locator('[data-theme-confirm]').click()
+        await applyToElectrons()
+        const kept = await imported()
+        check('theme manager: applying a different Electrons theme leaves Aurora unchanged', await electrons() === 'custom' && JSON.parse(kept).name === 'Night watch' && fs.readFileSync(config).equals(appliedXML))
+        await chooseNamed()
+        await applyToElectrons()
+        check('theme manager: a named preset preserves its identity, the imported file and Aurora configuration', await electrons() === 'deepblue' && await imported() === kept && fs.readFileSync(config).equals(appliedXML))
+        await connect.click()
+        await page.locator('[data-atm-folder]').waitFor({ state: 'detached' })
+        await page.locator('[data-theme-close]').click()
+        await page.locator('[data-theme-editor]').waitFor({ state: 'detached' })
+        check('theme manager: save and flag remain intact', saveHash() === originalHash && fs.readFileSync(path.join(work, 'Flags', 'smoke-flag.png')).equals(FLAG_PNG))
+      } finally {
+        await app.evaluate(({ dialog }) => { dialog.showMessageBox = globalThis.__themeDialog })
+      }
+    }
+
     if (route === '/map' && process.env.SMOKE_MAP_EXPORT === '1') {
       // Each export has to leave the positions, zoom and marker sizes as it found them. The second runs at DPR 2 with sector borders. Their legend narrows the stage, which refits a map nobody has moved, so each snapshot is taken right around its own export.
       const exportOnce = () => page.evaluate(async () => {

@@ -901,7 +901,7 @@ export default {
       const { state, best } = row
       const runs = [{ text: state.text(row.facts) }]
       if (row.rank) {
-        runs.push({ text: ` Ranked ${row.rank} of the targets, ${best.strategy === 'terraform' ? `after ${this.time(best.years, best.yearsBasis)} of terraforming` : 'settled as it is'}.` })
+        runs.push({ text: ` Ranked ${row.rank} of the targets, ${best.strategy === 'terraform' ? `counting ${this.time(best.years, best.yearsBasis)} of gas work` : 'settled as it is'}.` })
       } else if (state.target) {
         runs.push({ text: ' Not ranked: too small or poor to be worth the trip (see ' }, { label: 'Ranking' }, { text: ').' })
       }

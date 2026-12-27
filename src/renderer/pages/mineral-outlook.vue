@@ -265,6 +265,7 @@ import { loadPacketsInFlight } from '../utilities/colony-minerals'
 import { separatedNumber, roundToDecimal } from '../utilities/math'
 import { systemBodyName, populationName } from '../utilities/aurora'
 import { NO_DEPLOYMENT_SOURCES, NO_SITE_DEPOSITS, loadDeploymentSources, loadSiteDeposits } from '../utilities/deficit-sites'
+import { loadInvestmentSources } from '../utilities/mining-investment'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { MINERAL_OUTLOOK_TOPICS } from '../utilities/guide/mineral-outlook'
 import { CATEGORY_KEYS, industryBasis, legacyColoniesQuery, legacyModels, shipyardActivitiesQuery, shipyardTasksQuery } from '../utilities/legacy-consumption'
@@ -599,7 +600,14 @@ export default {
       const { colonies, projects } = this.deploymentSources
       const usage = projects ? industryUsage(projects) : null
 
-      return colonies.map((colony) => ({ colony, rate: usage ? idleConstruction(this.populationCapacityResult(colony.PopulationID, 'construction'), usage[`${colony.PopulationID}-construction`]) : unavailable({ rule: 'mineBootstrap.localBuild', missing: ['the running projects (they could not be read)'], units: 'BP/yr' }) }))
+      return colonies.map((colony) => {
+        const id = colony.PopulationID
+        const capacity = this.populationCapacityResult(id, 'construction')
+        const rate = usage ? idleConstruction(capacity, usage[`${id}-construction`]) : unavailable({ rule: 'mineBootstrap.localBuild', missing: ['the running projects (they could not be read)'], units: 'BP/yr' })
+        const factoryWorkers = this.deploymentSources.investment?.shops?.colonies[id]?.factories.workers
+
+        return { colony, capacity, rate, modifiers: this.populationProductionModifiers?.[id], factoryWorkers }
+      })
     },
 
     // The focused mineral's runway for the sites panel: the years the stock lasts and the result behind them.
@@ -1331,7 +1339,10 @@ export default {
           return NO_DEPLOYMENT_SOURCES
         }
 
-        return await loadDeploymentSources(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+        const ids = { GameID: this.GameID, RaceID: this.RaceID }
+        const [sources, investment] = await Promise.all([loadDeploymentSources(this.database, ids), loadInvestmentSources(this.database, ids)])
+
+        return { ...sources, investment }
       }),
       default: NO_DEPLOYMENT_SOURCES,
     },

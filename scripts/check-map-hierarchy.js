@@ -39,7 +39,6 @@ const FILES = {
   outlook: 'src/renderer/pages/mineral-outlook.vue',
 }
 
-const PRESET_IDS = ['light', 'dark', 'classic', 'solaris', 't2d', 'cristo', 'deepblue', 'browncoats-bunk']
 const LEVELS = ['restrained', 'emphasised']
 
 Vue.config.productionTip = false
@@ -172,15 +171,15 @@ const methodIdentity = (source, name) => source && codeIdentity(`({${source}})`,
 const fileTexts = new Map()
 
 const contextOf = async (texts) => {
-  const m = await loadUtilities(['appearance', 'appearance-contrast', 'map-hierarchy', 'map-export', 'preferences'], { sources: { 'map-hierarchy': texts.hierarchy, 'map-export': texts.exporter }, texts: fileTexts, stubs: UTILITY_STUBS })
+  const m = await loadUtilities(['appearance', 'appearance-contrast', 'map-hierarchy', 'map-export', 'map-borders', 'preferences'], { sources: { 'map-hierarchy': texts.hierarchy, 'map-export': texts.exporter }, texts: fileTexts, stubs: UTILITY_STUBS })
   const sources = { 'pages/map': texts.map, 'utilities/map-hierarchy': texts.hierarchy, 'utilities/map-export': texts.exporter }
   const options = await loadPage('pages/map', { sources, texts: fileTexts, stubs: PAGE_STUBS, modules: PAGE_MODULES })
   const persisted = await loadPage('pages/map', { sources, texts: fileTexts, stubs: PAGE_STUBS, modules: { ...PAGE_MODULES, 'mixins/persisted-view': `${unique(PERSISTED_VIEW)}\nglobalThis.__declaredViews = declaredViews\n` } })
   const declared = globalThis.__declaredViews()
   const view = await import(dataUrl(unique(PERSISTED_VIEW)))
-  const appearances = Object.fromEntries(PRESET_IDS.map((id) => [id, m.appearance.resolveAppearance(id)]))
+  const appearances = Object.fromEntries(m.appearance.listAppearances().map((appearance) => [appearance.id, appearance]))
 
-  return { m, options, persisted, declared, view, appearances, texts, cache: new Map() }
+  return { m, options, persisted, declared, view, appearances, presetIds: Object.keys(appearances), texts, cache: new Map() }
 }
 
 // ---------- the dense scene ----------
@@ -318,7 +317,7 @@ const excess = (value) => value - 1
 const everywhere = (ctx, look) => {
   const problems = []
 
-  PRESET_IDS.forEach((id) => LEVELS.forEach((level) => {
+  ctx.presetIds.forEach((id) => LEVELS.forEach((level) => {
     const found = look(id, level, evaluate(ctx, id, level))
 
     ;(Array.isArray(found) ? found : found ? [found] : []).forEach((problem) => problems.push(`${id}/${level}: ${problem}`))
@@ -332,7 +331,7 @@ const visibleChange = (ctx, measure, detail = '') => {
   const { VISIBLE_CHANGE } = ctx.m['map-hierarchy']
   const problems = []
 
-  PRESET_IDS.forEach((id) => {
+  ctx.presetIds.forEach((id) => {
     const [restrained, emphasised] = LEVELS.map((level) => measure(id, level, evaluate(ctx, id, level)))
 
     if (!(excess(restrained) <= VISIBLE_CHANGE * excess(emphasised))) {
@@ -414,7 +413,7 @@ const recordingContext = (log, perChar = 6) => {
         return (text) => ({ width: String(text).length * perChar })
       }
 
-      return (...args) => log.push({ op: name, args, fillStyle: state.fillStyle, composite: state.globalCompositeOperation })
+      return (...args) => log.push({ op: name, args, fillStyle: state.fillStyle, composite: state.globalCompositeOperation, alpha: state.globalAlpha ?? 1 })
     },
     set: (_target, name, value) => {
       state[name] = value
@@ -425,7 +424,21 @@ const recordingContext = (log, perChar = 6) => {
   })
 }
 
-const runExport = async (ctx, id, level, { data = {}, perChar = 6 } = {}) => {
+class MapPath {
+  constructor(d) {
+    this.d = d
+    this.discs = []
+  }
+
+  moveTo() {}
+  lineTo() {}
+  closePath() {}
+  arc(x, y, radius) {
+    this.discs.push([x, y, radius])
+  }
+}
+
+const runExport = async (ctx, id, level, { data = {}, perChar = 6, onDecode, appearance = ctx.appearances[id] } = {}) => {
   const canvases = []
   const sent = []
   const snackbars = []
@@ -442,18 +455,22 @@ const runExport = async (ctx, id, level, { data = {}, perChar = 6 } = {}) => {
   }
 
   globalThis.document = { createElement }
-  globalThis.Image = class { async decode() {} }
-  globalThis.Path2D = class { constructor(d) { this.d = d } }
+  let vm
+
+  globalThis.Image = class { async decode() { onDecode?.(vm) } }
+  globalThis.Path2D = MapPath
   globalThis.__ipc = async (...args) => {
     sent.push(args)
 
     return { canceled: false }
   }
-  globalThis.__appearance = ctx.appearances[id]
+  globalThis.__appearance = appearance
 
   try {
-    const graph = { elements: () => ({ boundingBox: () => ({ x1: 0, y1: 0, x2: 480, y2: 420, w: 480, h: 420 }) }), png: () => 'data:image/png;base64,', zoom: () => 1 }
-    const vm = instantiate(ctx.options, { $store: storeOf(), GameID: 1, RaceID: 7, data: sceneData(level, { graph, setZoomStyle: () => {}, markersReady: async () => {}, borderLabels: () => [], borderGeometry: () => ({ positionOf: () => null, sizeOf: () => 10 }), activateSnackbar: (message) => snackbars.push(message), ...data }) })
+    const graph = { elements: () => ({ boundingBox: () => ({ x1: 0, y1: 0, x2: 480, y2: 420, w: 480, h: 420 }) }), png: () => 'data:image/png;base64,', zoom: () => 1, getElementById: (id) => ({ nonempty: () => true, position: () => ({ x: SYSTEMS[id - 1].Xcor, y: SYSTEMS[id - 1].Ycor }) }) }
+
+    // A real cluster has one owner object across the parts and legend within a render.
+    vm = instantiate(ctx.options, { $store: storeOf(), GameID: 1, RaceID: 7, nested: true, data: sceneData(level, { graph, setZoomStyle: () => {}, markersReady: async () => {}, borderLabels: () => [], activateSnackbar: (message) => snackbars.push(message), ...data }) })
 
     await vm.exportPng()
 
@@ -623,7 +640,7 @@ check('V5', 'visible change: names of systems with nothing to report are muted a
 
 check('V6', 'visible change: orbit lines and names of bodies in the system view keep at most 70 % of the contrast (orbit lines) and are dimmer (names) at the restrained level', (ctx) => {
   const orbits = visibleChange(ctx, (id, level) => orbitContrast(ctx, ctx.appearances[id], level), 'orbits: ')
-  const names = PRESET_IDS.filter((id) => ctx.m['map-hierarchy'].skyStyle('restrained', ctx.appearances[id].space).bodyLabel === ctx.m['map-hierarchy'].skyStyle('emphasised', ctx.appearances[id].space).bodyLabel)
+  const names = ctx.presetIds.filter((id) => ctx.m['map-hierarchy'].skyStyle('restrained', ctx.appearances[id].space).bodyLabel === ctx.m['map-hierarchy'].skyStyle('emphasised', ctx.appearances[id].space).bodyLabel)
 
   return orbits === true ? (names.length ? `the names of bodies do not change in ${names.join(', ')}` : true) : orbits
 })
@@ -654,7 +671,7 @@ check('V9', 'visible change: the gridlines of the flow charts of Finances and Mi
 
   CALLERS.forEach((caller) => {
     const seen = visibleChange(ctx, (id, level) => contrast(ctx, callerGridAt(ctx, caller, ctx.appearances[id], level, 5), ctx.appearances[id].surfaces.card), `${caller.name}: `)
-    const changed = PRESET_IDS.filter((id) => callerGridAt(ctx, caller, ctx.appearances[id], 'emphasised', 5) !== `${ctx.appearances[id].charts.axis}99`)
+    const changed = ctx.presetIds.filter((id) => callerGridAt(ctx, caller, ctx.appearances[id], 'emphasised', 5) !== `${ctx.appearances[id].charts.axis}99`)
 
     if (seen !== true) problems.push(seen)
     if (changed.length) problems.push(`${caller.name}: at the emphasised level the gridline is not the axis colour at 60 % in ${changed.join(', ')}`)
@@ -670,7 +687,7 @@ check('E1', 'essential: the hazard, selection, contact and warning colours are t
   const gated = new Set(GRAPHIC_CHECKS.map(([, path]) => path))
   const problems = ESSENTIAL_PATHS.filter((path) => !gated.has(path)).map((path) => `${path} is not in GRAPHIC_CHECKS`)
 
-  PRESET_IDS.forEach((id) => {
+  ctx.presetIds.forEach((id) => {
     const appearance = ctx.appearances[id]
     const colors = [...ESSENTIAL_PATHS.map((path) => [path, at(appearance, path)]), ['danger (categorical 7)', appearance.charts.categorical[7]], ['rift (categorical 4)', appearance.charts.categorical[4]], ['stabilised link (categorical 6)', appearance.charts.categorical[6]]]
 
@@ -838,6 +855,48 @@ check('E12', 'essential: the zero line of the flow charts of Finances and Minera
   return problems
 }))
 
+// Measure the actual interior fill, not just the untinted stage or the swatch in the legend.
+check('E14', 'essential: glyphs, selection, rings, links, names and grid dots stay legible in every border interior', (ctx) => {
+  const saved = globalThis.Path2D
+
+  globalThis.Path2D = MapPath
+
+  try {
+    return everywhere(ctx, (_id, _level, { vm, colors, theme, appearance, composition, nodes }) => {
+      const problems = []
+      const marks = new Set([colors.ring, colors.ink, colors.primary, colors.gate, colors.danger, ...Object.values(vm.glyphStyles).map((glyph) => glyph.color)])
+      const inks = new Set(Object.values(nodes).map((node) => node.labelInk))
+
+      for (const color of appearance.charts.categorical) {
+        const log = []
+
+        ctx.m['map-borders'].drawBorders(recordingContext(log), [{ owner: { color }, ids: ['1'], links: [] }], { ...vm.borderGeometry(), zoom: 1, positionOf: () => ({ x: 0, y: 0 }), sizeOf: () => 10 })
+        const fill = log.filter((entry) => entry.op === 'fill').pop()
+
+        if (!fill || fill.composite !== 'source-over' || !fill.alpha) return `no tint for ${color}`
+        const tinted = (base) => laid(ctx, fill.fillStyle, fill.alpha, base)
+        const surface = tinted(composition.background)
+        const plate = laid(ctx, theme.surface, 0.8, surface)
+        const measure = (role, ink, below, floor) => {
+          const value = contrast(ctx, ink, below)
+
+          if (value < floor) problems.push(`${role} ${ink} inside ${color} is ${value.toFixed(3)} on ${below}, under ${floor}`)
+        }
+
+        marks.forEach((ink) => measure('mark', ink, surface, 3))
+        inks.forEach((ink) => measure('name', ink, plate, 4.5))
+        measure('link', colors.link, surface, 1.5)
+        measure('dot', tinted(composition.grid.color), surface, 1.1)
+      }
+
+      return problems
+    })
+  } finally {
+    if (saved === undefined) delete globalThis.Path2D
+    else globalThis.Path2D = saved
+  }
+})
+
 // --- the PNG, composed from the screen's state
 
 check('P1', 'png: the composition takes the hierarchy, links, grid, names and background from the state on screen', (ctx) => everywhere(ctx, (_id, level, scene) => {
@@ -920,7 +979,7 @@ check('P6', 'png: the names of the borders are drawn from the composition on scr
   const problems = []
 
   if (!/ink: this\.composition\.names\.ink, halo: this\.composition\.names\.halo/.test(script)) problems.push('paintBorders does not use the composition names')
-  if (!/ink: composition\.names\.ink, halo: composition\.names\.halo, places, type: this\.typeface/.test(script)) problems.push('exportPng does not use the composition names')
+  if (!/ink: composition\.names\.ink, halo: composition\.names\.halo, places, type \}/.test(script)) problems.push('exportPng does not use the composition names')
 
   const shown = await runExport(ctx, 'light', 'restrained')
 
@@ -1041,6 +1100,104 @@ check('P9', 'png: a legend label wider than the picture is wrapped by the font m
   if (!kept(log).includes(LONG_WORD)) problems.push('in the picture the long word is not drawn whole')
 
   return problems.length ? problems.join('; ') : true
+})
+
+// Independent maxima from the background study. Unverified combinations, including imported palettes, are solid only.
+const IMAGE_MAX = { 'dark@5': [0.055, 0.06], 'classic@2': [0.08, 0.095], 'solaris@2': [0.05, 0.08], 't2d@1': [0, 0.185], 'cristo@1': [0.035, 0.035], 'deepblue@1': [0.085, 0.18], 'aurora-csharp@1': [0.08, 0.095], 'aurora-3-preview@1': [0.05, 0.08], 'aurora-331@1': [0.05, 0.08] }
+const photoCluster = () => ({ borders: 'groups', groups: [[19, 20]], backdrop: 'horsehead', backdropImage: { naturalWidth: 1024, naturalHeight: 512 } })
+const borderPaint = (target) => target.log.filter((entry) => entry.op === 'fill' && entry.args[0]?.discs?.length)
+
+check('P10', 'png: the stage and picture share the bounded photograph, centred cover crop and solid fallback', async (ctx) => {
+  const problems = []
+  const element = { naturalWidth: 1024, naturalHeight: 512 }
+
+  for (const id of ctx.presetIds) {
+    for (const [index, level] of LEVELS.entries()) {
+      const max = IMAGE_MAX[ctx.appearances[id].key]?.[index] || 0
+      const { vm, composition, target, sent } = await runExport(ctx, id, level, { data: { ...photoCluster(), layer: index ? 'groups' : 'geological', backdropImage: element } })
+      const photo = target.log.find((entry) => entry.op === 'drawImage' && entry.args[0] === element)
+      const dots = target.log.some((entry) => entry.op === 'arc' && entry.args[2] === 1)
+
+      if (!sent.length) problems.push(`${id}/${level} did not save`)
+      if (!max) {
+        if (photo || composition.image || !dots || vm.showBackdrop) problems.push(`${id}/${level} should stay solid`)
+        continue
+      }
+
+      if (!photo || photo.composite !== 'destination-over' || !(photo.alpha > 0 && photo.alpha <= max) || photo.alpha !== vm.backdropLayer?.opacity || dots || vm.borderTint || composition.grid) problems.push(`${id}/${level} wrong image stack at ${photo?.alpha} (cap ${max})`)
+      if (photo && JSON.stringify(photo.args.slice(1)) !== '[-140,0,920,460]') problems.push(`${id}/${level} crop ${short(photo.args.slice(1))}`)
+      const fills = borderPaint(target)
+      const area = composition.legend.rows.flat().find((item) => item.kind === 'area')
+      const owner = ctx.appearances[id].charts.categorical[0]
+
+      if (fills.length !== 2 || fills[0].fillStyle !== owner || fills[0].alpha !== 1 || fills[0].composite !== 'source-over' || fills[1].composite !== 'destination-out' || fills[1].alpha !== 1 || fills[0].args[0].discs[0][2] <= fills[1].args[0].discs[0][2]) problems.push(`${id}/${level} photo border lost its outline or retained an interior wash`)
+      if (!area || area.color !== owner || ctx.m['appearance-contrast'].parseColor(area.tint).a !== 0 || !target.log.some((entry) => entry.op === 'fill' && entry.fillStyle === area.tint)) problems.push(`${id}/${level} photo legend did not paint the clear area`)
+    }
+  }
+
+  for (const data of [{ backdrop: 'horsehead', backdropImage: null, backdropMissing: true }, { backdrop: 'solid', backdropImage: element }]) {
+    const { composition, target, stage } = await runExport(ctx, 'dark', 'emphasised', { data })
+
+    if (composition.image || !stage['--map-grid'] || !target.log.some((entry) => entry.op === 'arc' && entry.args[2] === 1)) problems.push(`no solid grid after ${data.backdropMissing ? 'missing image' : 'reset'}`)
+  }
+
+  return problems.length ? problems.join('; ') : true
+})
+
+check('P11', 'png: changing the map during graph decoding cannot replace the exported borders or save identity', async (ctx) => {
+  const onDecode = (vm) => {
+    vm.borders = 'none'
+    vm.backdrop = 'solid'
+    vm.GameTime = 99999
+  }
+  const { target, sent } = await runExport(ctx, 'dark', 'emphasised', { data: photoCluster(), onDecode })
+  const paint = borderPaint(target)
+
+  if (paint.length !== 2 || paint[0].args[0].discs[0][0] !== 120 || paint[0].args[0].discs[0][1] !== 120) return 'the original cluster was lost during decoding'
+
+  return sent[0]?.[2] === 'map-1-7-12345.png' ? true : `save identity changed to ${sent[0]?.[2]}`
+})
+
+check('P12', 'png: imported palettes, drafts and unmeasured revisions cannot enable a photograph', async (ctx) => {
+  const api = ctx.m.appearance
+  const document = api.exportAppearanceFile('dark', 1700000000000)
+  const draft = api.importAppearanceFile(JSON.stringify(document))
+
+  if (!draft.ok) return 'dark palette did not import'
+  const config = new MemoryConfig()
+
+  config.update = (change) => Object.entries(change({})).forEach(([key, value]) => config.set(key, value))
+  api.applyPreset(config, api.DRAFT_ID)
+  const saved = api.importedAppearances().custom.appearance
+  const future = { ...ctx.appearances.dark, version: 999, key: 'dark@999' }
+
+  for (const appearance of [draft.entry.appearance, saved, future]) {
+    for (const level of LEVELS) {
+      const { vm, composition, target } = await runExport(ctx, 'dark', level, { appearance, data: photoCluster() })
+
+      if (vm.showBackdrop || composition.image || !composition.grid || !target.log.some((entry) => entry.op === 'arc' && entry.args[2] === 1)) return `${appearance.key}/${level} did not stay solid`
+    }
+  }
+
+  return true
+})
+
+check('S8', 'persistence: the app-wide background defaults and resets to solid, restores the asset id and refuses paths', async (ctx) => {
+  const config = new MemoryConfig()
+  const mixin = pageMixin(ctx)
+  const first = mountView(mixin, config)
+
+  if (first.backdrop !== 'solid') return 'not solid by default'
+  first.backdrop = 'horsehead'
+  await flush()
+  const next = mountView(mixin, config.reopened())
+
+  if (config.get('mapBackdrop') !== 'horsehead' || next.backdrop !== 'horsehead') return 'choice not restored'
+  next.backdrop = 'solid'
+  await flush()
+  if (mountView(mixin, next.$store.getters.config.reopened()).backdrop !== 'solid') return 'reset not kept'
+
+  return mountView(mixin, new MemoryConfig([['mapBackdrop', JSON.stringify('../other.jpg')]])).backdrop === 'solid' ? true : 'unlisted asset accepted'
 })
 
 // --- the choice is one view preference
@@ -1286,7 +1443,12 @@ check('C2', 'the danger line and the details write the protection as the game\'s
 })
 
 check('U3', 'unchanged: the borders\' label placement and the overview use the code of the commit before', () => {
-  const different = ['src/renderer/utilities/map-borders.js', 'src/renderer/utilities/map-minimap.js'].filter((file) => codeIdentity(fs.readFileSync(path.join(root, file), 'utf8')) !== codeIdentity(atBase(file)))
+  const placement = (source) => {
+    const tree = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module' })
+
+    return tree.body.filter((node) => !['TINT', 'borderTint', 'drawBorders'].includes((node.declaration || node).declarations?.[0]?.id.name)).map((node) => source.slice(node.start, node.end)).join('\n')
+  }
+  const different = ['src/renderer/utilities/map-borders.js', 'src/renderer/utilities/map-minimap.js'].filter((file) => codeIdentity(placement(fs.readFileSync(path.join(root, file), 'utf8'))) !== codeIdentity(placement(atBase(file))))
 
   return different.length ? `changed: ${different.join(', ')}` : true
 })
@@ -1294,7 +1456,7 @@ check('U3', 'unchanged: the borders\' label placement and the overview use the c
 check('U4', 'unchanged: a system\'s data differs between the levels only in the ink and size of its name; glyphs, dimming and selection do not', (ctx) => {
   const problems = []
 
-  PRESET_IDS.forEach((id) => {
+  ctx.presetIds.forEach((id) => {
     const restrained = evaluate(ctx, id, 'restrained')
     const emphasised = evaluate(ctx, id, 'emphasised')
 
@@ -1382,8 +1544,8 @@ check('U6', 'harness: a mutation that does not parse, or whose text is not there
 // ---------- the mutants ----------
 
 const MUTANTS = [
-  { name: 'restrained links as strong as the emphasised', patches: [['hierarchy', 'restrained: { link: 0.35, linkWidth: 2,', 'restrained: { link: 0.6, linkWidth: 3,']], fails: ['V2', 'V3'] },
-  { name: 'restrained links too faint to see', patches: [['hierarchy', 'restrained: { link: 0.35,', 'restrained: { link: 0.05,']], fails: ['E7'] },
+  { name: 'restrained links as strong as the emphasised', patches: [['hierarchy', 'restrained: { link: 0.39, linkWidth: 2,', 'restrained: { link: 0.6, linkWidth: 3,']], fails: ['V2', 'V3'] },
+  { name: 'restrained links too faint to see', patches: [['hierarchy', 'restrained: { link: 0.39,', 'restrained: { link: 0.05,']], fails: ['E7'] },
   { name: 'restrained grid dots as strong as the emphasised', patches: [['hierarchy', "gridDot: 0.5, secondaryInk: 'muted'", "gridDot: 1, secondaryInk: 'muted'"]], fails: ['V4'] },
   { name: 'restrained grid dots too faint to see', patches: [['hierarchy', "gridDot: 0.5, secondaryInk: 'muted'", "gridDot: 0.05, secondaryInk: 'muted'"]], fails: ['E8'] },
   { name: 'the level never changes the names', patches: [['hierarchy', "secondaryInk: 'muted'", "secondaryInk: 'ink'"]], fails: ['V2', 'V5'] },
@@ -1391,7 +1553,7 @@ const MUTANTS = [
   { name: 'a system Show marks is hidden at the smaller size as well', patches: [['hierarchy', 'strengthOf(marked ? DEFAULT_HIERARCHY : level).labelMinPx', 'strengthOf(level).labelMinPx']], fails: ['E3', 'E10'] },
   { name: 'orbit lines too faint at the restrained level', patches: [['hierarchy', 'orbit: 0.75, orbitWidth: 0.75,', 'orbit: 0.4, orbitWidth: 0.75,']], fails: ['E5'] },
   { name: 'orbit lines never change', patches: [['hierarchy', 'orbit: 0.75, orbitWidth: 0.75,', 'orbit: 1, orbitWidth: 1,']], fails: ['V6'] },
-  { name: 'names of bodies too faint at the restrained level', patches: [['hierarchy', 'skyLabel: 0.7,', 'skyLabel: 0.3,']], fails: ['E6'] },
+  { name: 'names of bodies too faint at the restrained level', patches: [['hierarchy', '>= FLOORS.skyLabel', '>= 2']], fails: ['E6'] },
   { name: 'gridlines of a chart too faint at the restrained level', patches: [['hierarchy', 'chartGrid: 0.35 }', 'chartGrid: 0.05 }']], fails: ['E9'] },
   { name: 'the chart ignores the level', patches: [['chart', 'chartGridColor(this.hierarchy, border)', "chartGridColor('emphasised', border)"]], fails: ['V7'] },
   { name: 'the chart draws its grid as it did, not through the level', patches: [['chart', 'chartGridColor(this.hierarchy, border)', '`$' + '{border}99`']], fails: ['V7'] },
@@ -1403,10 +1565,10 @@ const MUTANTS = [
   { name: 'the stage grid ignores the level', patches: [['map', "'--map-grid': gridDotColor(this.hierarchy,", "'--map-grid': gridDotColor('emphasised',"]], fails: ['P1', 'P2'] },
   { name: 'the PNG draws no grid', patches: [['map', 'drawGrid(context, { width, height }, composition.grid)', 'void 0']], fails: ['P2'] },
   { name: 'the PNG grid is its own colour', patches: [['map', 'drawGrid(context, { width, height }, composition.grid)', "drawGrid(context, { width, height }, { ...composition.grid, color: '#808080' })"]], fails: ['P2'] },
-  { name: 'the PNG draws no legend', patches: [['map', 'drawLegend(context, legend, composition.legend, { top: height, width, type: this.typeface })', 'void 0']], fails: ['P3', 'P4'] },
+  { name: 'the PNG draws no legend', patches: [['map', 'drawLegend(context, legend, composition.legend, { top: height, width, type })', 'void 0']], fails: ['P3', 'P4'] },
   { name: 'the PNG legend leaves the jump-link example out', patches: [['map', "items.push({ kind: 'line', color: colors.link, thickness: this.linkLook.width,", "void ({ kind: 'line', color: colors.link, thickness: this.linkLook.width,"]], fails: ['P3', 'P4'] },
   { name: 'the legend\'s jump-link example has a thickness of its own', patches: [['map', 'thickness: this.linkLook.width', 'thickness: 3']], fails: ['P4'] },
-  { name: 'the PNG names take the ink of the preset, not the level', patches: [['map', 'ink: composition.names.ink, halo: composition.names.halo, places, type: this.typeface', 'ink: this.theme.ink, halo: this.theme.surface, places, type: this.typeface']], fails: ['P6'] },
+  { name: 'the PNG names take the ink of the preset, not the level', patches: [['map', 'ink: composition.names.ink, halo: composition.names.halo, places, type', 'ink: this.theme.ink, halo: this.theme.surface, places, type']], fails: ['P6'] },
   { name: 'the PNG background is the card', patches: [['map', 'context.fillStyle = composition.background', 'context.fillStyle = this.appearance.surfaces.card']], fails: ['P2'] },
   { name: 'the PNG is as wide as the map even when the legend needs more', patches: [['map', 'const wide = Math.max(width, LEGEND_MIN_WIDTH)', 'const wide = width']], fails: ['P3'] },
   { name: 'the composition\'s links ignore the level', patches: [['exporter', 'links: linkStyle(hierarchy, theme),', "links: linkStyle('emphasised', theme),"]], fails: ['P1'] },

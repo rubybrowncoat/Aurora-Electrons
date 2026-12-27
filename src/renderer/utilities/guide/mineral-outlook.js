@@ -101,6 +101,32 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
     terms: ['deposit', 'accessibility', 'mining-rate', 'jump-point', 'mass-driver', 'estimated-output'],
   },
   {
+    id: 'mineral-outlook.investment',
+    title: 'Mining investment',
+    subtitle: 'Compare new mines and one mining platform on the same unworked deposit. Only full loads of the selected mineral at the destination repay the project.',
+    cards: [
+      {
+        title: 'Choose the deposit and platform',
+        body: 'Set the builder, destination, number of mines and carrier in [[ui:Sites for a deficit mineral]]. Choose an unworked [[ui:Deposit]], a [[ui:Platform class]] and a [[ui:Build path]] at that builder. The two ground rows use the same mine count. A forced labour camp appears separately if the race can build one.',
+        detail: 'A project needs its materials in stock at the builder. Industry uses the idle share of construction capacity, including any engineer contribution already in that capacity. No additional engineers are assigned. A shipyard needs a free slipway. Stored components reduce the new bill, assuming industry uses researched parts in stock. Retooling with an unpriced mineral bill rules out payback.',
+        anchor: 'mineral-outlook.investment.setup',
+      },
+      {
+        title: 'Set the scenario prices',
+        body: 'Each tonne of building material costs one tonne of the selected mineral in this comparison. Add an opportunity cost per BP, a labour price per million worker-years and a freight price per day in flight. These are scenario prices, not game rates. Enter 0 to waive a cost.',
+        detail: 'Builders count for the share of factory workers or one slipway during construction. Miners count from deployment and crew from launch through the paying delivery. [[ui:Colony ready]] assumes staffing is available. Enter the one-time value of the extra cargo in [[ui:Support cost (t)]]. The freight price covers every flight, including fuel, any tug and support deliveries. [[ui:Ark]] adds orbital housing, which has no verified price. Neither Ark support nor community valuations give a payback.',
+        anchor: 'mineral-outlook.investment.prices',
+      },
+      {
+        title: 'Read the delivery schedule',
+        body: 'Manufacture starts now. A separate ship carries the mines and support cargo in as many trips as needed. For a platform, enter the effective [[ui:Deployment speed (km/s)]] including any tow. The platform follows the same jump restrictions as the carrier. Its support cargo leaves after it arrives.',
+        detail: 'The mineral carrier leaves the destination now and waits for a full load at the site. Further loads wait for both the carrier and extraction as accessibility falls. Payback is the first arrival that covers all costs to date. Partial loads, other minerals, existing stock and internal transfers earn no credit. If no full load covers the cumulative cost, the project does not pay back.',
+        anchor: 'mineral-outlook.investment.schedule',
+      },
+    ],
+    terms: ['deposit', 'mining-rate', 'accessibility', 'estimated-output'],
+  },
+  {
     id: 'mineral-outlook.deposits',
     title: 'Deposits being mined',
     subtitle: 'Check remaining tonnage, extraction rate, and depletion dates for worked deposits.',
@@ -131,6 +157,9 @@ export const MINERAL_OUTLOOK_ANCHORS = freezeContent({
   'mineral-outlook.supply.destinations': { component: 'components/minerals/MineralSupply.vue', reason: 'Shown when a mineral is selected and supply inputs finish loading.' },
   'mineral-outlook.sites.setup': { component: 'components/minerals/DeficitSites.vue', reason: 'Shown when a mineral is selected and deficit site inputs finish loading.' },
   'mineral-outlook.sites.table': { component: 'components/minerals/DeficitSites.vue', reason: 'Shown when a mineral is selected and deficit site inputs finish loading.' },
+  'mineral-outlook.investment.setup': { component: 'components/minerals/MiningInvestment.vue', reason: 'Shown for an unworked surveyed deposit.' },
+  'mineral-outlook.investment.prices': { component: 'components/minerals/MiningInvestment.vue', reason: 'Shown for an unworked surveyed deposit.' },
+  'mineral-outlook.investment.schedule': { component: 'components/minerals/MiningInvestment.vue', reason: 'Shown for an unworked surveyed deposit.' },
   'mineral-outlook.deposits.filters': { component: 'pages/mineral-outlook.vue', reason: 'Shown once deposit mining inputs finish loading.' },
   'mineral-outlook.deposits.table': { component: 'pages/mineral-outlook.vue', reason: 'Shown once deposit mining inputs finish loading.' },
 })
