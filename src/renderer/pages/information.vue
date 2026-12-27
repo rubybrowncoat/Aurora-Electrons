@@ -97,9 +97,9 @@
           </div>
           <section-guide topic="information.classes" />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
-          <v-data-table v-guide-anchor="'information.classes.table'" :headers="classHeaders" :items="rows" item-key="key" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="noRowsText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-keyboard-rows v-guide-anchor="'information.classes.table'" :headers="classHeaders" :items="rows" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="noRowsText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
-              <div class="py-2">
+              <div class="py-2 text-no-wrap">
                 <div class="font-weight-medium">{{ item.FleetName }}</div>
                 <div class="caption text--secondary">{{ shipClassLabel(item.ClassName, item.ShipClassID) }}</div>
               </div>
@@ -107,7 +107,7 @@
             <template #[`item.ships`]="{ item }">{{ count(item.ships) }}</template>
             <template #[`item.cargo`]="{ item }"><span v-if="item.cargo !== null" class="text-no-wrap">{{ count(item.cargo) }} t</span><span v-else class="text--secondary">—</span></template>
             <template #[`item.colonists`]="{ item }"><span v-if="item.colonists !== null" class="text-no-wrap">{{ count(item.colonists) }}</span><span v-else class="text--secondary">—</span></template>
-            <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ count(item.speed) }} km/s</span></template>
+            <template #[`item.speed`]="{ item }"><span v-if="item.speed !== null" class="text-no-wrap">{{ count(item.speed) }} km/s</span><span v-else class="text--secondary">—</span></template>
             <template #[`item.tripDays`]="{ item }">
               <help-tooltip v-if="item.status === 'ok' || item.status === 'range'" :text="tripTitle(item)" :disabled="!tripTitle(item)" dedicated>
                 <template #activator="{ on, attrs }">
@@ -119,15 +119,16 @@
                   </div>
                 </template>
               </help-tooltip>
+              <span v-else-if="isUnlearnt(item.provenance)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.provenance" /></span>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark v-if="item.provenance" :result="item.provenance" /></span>
             </template>
-            <template #[`item.trips`]="{ item }"><span v-if="item.trips !== null" class="text-no-wrap">{{ count(item.trips, 1) }}<provenance-mark :result="item.results.trips" /></span><span v-else class="text--secondary">—</span></template>
-            <template #[`item.tonsYear`]="{ item }"><span v-if="item.tonsYear !== null" class="text-no-wrap">{{ count(item.tonsYear) }} t<provenance-mark :result="item.results.tonsYear" /></span><span v-else class="text--secondary">—</span></template>
-            <template #[`item.colonistsYear`]="{ item }"><span v-if="item.colonistsYear !== null" class="text-no-wrap">{{ count(item.colonistsYear) }}<provenance-mark :result="item.results.colonistsYear" /></span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.trips`]="{ item }"><span v-if="item.trips !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.trips)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.trips, 1) }}</template><provenance-mark :result="item.results.trips" /></span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.tonsYear`]="{ item }"><span v-if="item.tonsYear !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.tonsYear)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.tonsYear) }} t</template><provenance-mark :result="item.results.tonsYear" /></span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.colonistsYear`]="{ item }"><span v-if="item.colonistsYear !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.colonistsYear)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.colonistsYear) }}</template><provenance-mark :result="item.results.colonistsYear" /></span><span v-else class="text--secondary">—</span></template>
             <template #[`item.fuel`]="{ item }">
               <div v-if="item.fuel !== null" class="py-2 text-no-wrap">
-                <div>{{ count(item.fuel) }} L<provenance-mark :result="item.results.fuel" /></div>
-                <div class="caption text--secondary">{{ count(item.fuelShare * 100) }}% of a tank<provenance-mark :result="item.results.fuelShare" /></div>
+                <div><span v-if="isUnlearnt(item.results.fuel)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.fuel) }} L</template><provenance-mark :result="item.results.fuel" /></div>
+                <div v-if="item.fuelShare !== null" class="caption text--secondary">{{ count(item.fuelShare * 100) }}% of a tank<provenance-mark :result="item.results.fuelShare" /></div>
               </div>
               <span v-else class="text--secondary">—</span>
             </template>
@@ -135,7 +136,7 @@
               <div class="py-2">
                 <div class="text-no-wrap">
                   <v-icon small :color="STATUS[item.status].color" class="mr-1">{{ STATUS[item.status].icon }}</v-icon>
-                  <span>{{ STATUS[item.status].label }}</span>
+                  <span>{{ isUnlearnt(item.provenance) ? 'No explored route' : STATUS[item.status].label }}</span>
                 </div>
                 <div v-if="item.note && item.status !== 'noroute'" class="caption text--secondary">{{ item.note }}</div>
               </div>
@@ -161,9 +162,9 @@
           <div v-for="note in fuelNotes" :key="note.key" class="panel-body py-2 caption" :class="note.tone" data-fuel-note :data-fuel-input="note.key">{{ note.text }}<v-btn v-if="note.retry" x-small text class="ml-2" @click="note.retry()">Retry</v-btn></div>
           <div v-if="fleetShipsState.loading" class="panel-body py-2 caption text--secondary" data-fleet-note>Reading the ships of the fleets.</div>
           <div v-else-if="fleetShipsState.failed" class="panel-body py-2 caption warning--text" data-fleet-note>The ships of the fleets could not be read: {{ fleetShipsState.error }}<v-btn x-small text class="ml-2" @click="retryFleetShips">Retry</v-btn></div>
-          <v-data-table v-else v-guide-anchor="'information.fleets.table'" :headers="fleetHeaders" :items="fleetRuns" item-key="key" :expanded.sync="fleetsExpanded" show-expand single-expand :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" :items-per-page.sync="fleetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="destination ? 'No fleet carries cargo or colonists' : 'Pick a destination above'" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-else v-keyboard-rows v-guide-anchor="'information.fleets.table'" :headers="fleetHeaders" :items="fleetRuns" item-key="key" :expanded.sync="fleetsExpanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" :items-per-page.sync="fleetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="destination ? 'No fleet carries cargo or colonists' : 'Pick a destination above'" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
-              <div class="py-2">
+              <div class="py-2 text-no-wrap">
                 <div class="font-weight-medium" data-fleet-name :data-fleet-id="item.FleetID">{{ item.FleetName }}</div>
                 <div class="caption text--secondary">{{ item.independent }} of {{ item.ships }} under their own power<provenance-mark rule="transport.fleetSpeed" /></div>
               </div>
@@ -188,15 +189,16 @@
                   </div>
                 </template>
               </help-tooltip>
+              <span v-else-if="isUnlearnt(item.provenance)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.provenance" /></span>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark v-if="item.provenance" :result="item.provenance" /></span>
             </template>
-            <template #[`item.trips`]="{ item }"><span v-if="item.trips !== null" class="text-no-wrap">{{ count(item.trips, 1) }}<provenance-mark :result="item.results.trips" /></span><span v-else class="text--secondary">—</span></template>
-            <template #[`item.tonsYear`]="{ item }"><span v-if="item.tonsYear !== null" class="text-no-wrap">{{ count(item.tonsYear) }} t<provenance-mark :result="item.results.tonsYear" /></span><span v-else class="text--secondary">—</span></template>
-            <template #[`item.colonistsYear`]="{ item }"><span v-if="item.colonistsYear !== null" class="text-no-wrap">{{ count(item.colonistsYear) }}<provenance-mark :result="item.results.colonistsYear" /></span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.trips`]="{ item }"><span v-if="item.trips !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.trips)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.trips, 1) }}</template><provenance-mark :result="item.results.trips" /></span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.tonsYear`]="{ item }"><span v-if="item.tonsYear !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.tonsYear)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.tonsYear) }} t</template><provenance-mark :result="item.results.tonsYear" /></span><span v-else class="text--secondary">—</span></template>
+            <template #[`item.colonistsYear`]="{ item }"><span v-if="item.colonistsYear !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.colonistsYear)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.colonistsYear) }}</template><provenance-mark :result="item.results.colonistsYear" /></span><span v-else class="text--secondary">—</span></template>
             <template #[`item.fuel`]="{ item }">
               <div v-if="item.fuel !== null" class="py-2 text-no-wrap">
-                <div>{{ count(item.fuel) }} L<provenance-mark :result="item.results.fuel" /></div>
-                <div class="caption text--secondary">{{ count(item.fuelShare * 100) }}% of the tank of {{ item.fuelLimiting }}<provenance-mark :result="item.results.fuelShare" /></div>
+                <div><span v-if="isUnlearnt(item.results.fuel)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.fuel) }} L</template><provenance-mark :result="item.results.fuel" /></div>
+                <div v-if="item.fuelShare !== null" class="caption text--secondary">{{ count(item.fuelShare * 100) }}% of the tank of {{ item.fuelLimiting }}<provenance-mark :result="item.results.fuelShare" /></div>
                 <div v-if="item.ledger && item.returnShare !== null" class="caption text--secondary" data-fuel-return>returns with {{ count(item.returnShare * 100) }}% of the tank of {{ item.returnLimiting }}<provenance-mark :result="item.results.fuelReturn" /></div>
               </div>
               <span v-else class="text--secondary">—</span>
@@ -206,7 +208,7 @@
               <div class="py-2">
                 <div class="text-no-wrap" data-fleet-status>
                   <v-icon small :color="STATUS[item.status].color" class="mr-1">{{ STATUS[item.status].icon }}</v-icon>
-                  <span>{{ STATUS[item.status].label }}</span><provenance-mark v-if="item.ledger" :result="item.ledger.results.ledger" />
+                  <span>{{ isUnlearnt(item.provenance) ? 'No explored route' : STATUS[item.status].label }}</span><provenance-mark v-if="item.ledger" :result="item.ledger.results.ledger" />
                 </div>
                 <div v-if="item.note && item.status !== 'noroute'" class="caption text--secondary" data-fleet-note-text>{{ item.note }}</div>
                 <div v-if="item.status === 'range' && item.ledger" class="caption text--secondary" data-fleet-refuel-link>Fuel sites on the way in Route Finder<page-link class="ml-1" :to="refuelLink(item)" :name="`fuel sites for ${item.FleetName}`" /></div>
@@ -371,13 +373,14 @@ import { systemBodyName } from '../utilities/aurora'
 import { loadSiteDeposits } from '../utilities/deficit-sites'
 import { labelRefWords } from '../utilities/label-ref'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
-import { rangeFigure, rangeText } from '../utilities/math'
+import { NOT_LEARNT, rangeFigure, rangeText } from '../utilities/math'
 import { colonyPlaces, filterPlace, searchable, systemPlaces } from '../utilities/places'
-import { isAvailable } from '../utilities/provenance'
+import { sortNullLast } from '../utilities/production'
+import { combine, isAvailable, isUnlearnt, sumLearnt, unavailable } from '../utilities/provenance'
 import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 import { amountText, describeTariffVersion, payoutRows } from '../utilities/civilian-tariff'
 import { loadShippingTax } from '../utilities/shipping-runway'
-import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, bareEndpoint, colonyEndpoint, fleetCanTransit, freightRunProblem, handlingRows, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripResult } from '../utilities/transport'
+import { JUMP_DRIVE_COLUMNS, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, bareEndpoint, colonyEndpoint, fleetCanTransit, freightRunProblem, handlingRows, roundTrip, routeBlockers, shuttleServiceJoin, transitRule, tripHandling, tripResult } from '../utilities/transport'
 import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
 import { fleetProfile, fleetTrip, fleetTripResult, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, ledgerNote, ledgerRows, loadFuelSites, netLedgers, serviceSeconds, timingKnown } from '../utilities/fuel-ledger'
@@ -926,7 +929,7 @@ export default {
         return null
       }
 
-      const kms = this.civilianRuns.filter((run) => run.status !== 'noroute' && !run.pending).map((run) => run.km)
+      const kms = this.civilianRuns.filter((run) => run.status !== 'noroute' && !run.pending && Number.isFinite(run.km)).map((run) => run.km)
       const shippingTax = shippingTaxState.value
       const taxRate = shippingTax ? shippingTax.rate : null
       const npr = shippingTax ? shippingTax.npr : null
@@ -991,7 +994,7 @@ export default {
     tiles() {
       const working = this.rows.filter((row) => row.status === 'ok')
       const unknownRows = this.rows.filter((row) => row.status === 'unknown')
-      const idle = this.rows.filter((row) => row.status !== 'ok' && row.status !== 'unknown').reduce((total, row) => total + row.ships, 0)
+      const idle = this.rows.filter((row) => row.status !== 'ok' && row.status !== 'unknown' && !isUnlearnt(row.provenance)).reduce((total, row) => total + row.ships, 0)
       const unknown = unknownRows.reduce((total, row) => total + row.ships, 0)
       const sum = (list, field) => list.reduce((total, row) => total + row[field], 0)
       const trips = working.reduce((total, row) => total + row.ships * row.trips, 0)
@@ -1008,9 +1011,23 @@ export default {
       const tonsYear = sum(working, 'tonsYear')
       const colonistsYear = sum(working, 'colonistsYear')
       const civilianTonsYear = sum(civilian, 'tonsYear')
-      const yearOf = (runs, rule, value, units) => figureOf({ rule, results: runs.map((run) => run.provenance), value, units })
+      const gaps = (runs) => runs.filter((run) => isUnlearnt(run.provenance) || run.status === 'unknown')
+      const militaryGaps = gaps(this.rows)
+      const civilianGaps = gaps(this.civilianRuns)
+      const yearOf = (runs, rule, value, units) => {
+        const known = figureOf({ rule, results: runs.map((run) => run.provenance), value, units })
+        const missing = runs === civilian ? civilianGaps : militaryGaps
 
-      return [
+        if (!missing.length) return known
+
+        const results = missing.map((run) => run.provenance)
+
+        if (known) results.push(known)
+
+        return sumLearnt({ rule, results, units })
+      }
+
+      const tiles = [
         {
           label: 'Freight a year',
           hook: 'freight',
@@ -1040,6 +1057,25 @@ export default {
           note: this.CivilianShippingLinesActive === false ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
         },
       ]
+
+      for (const tile of tiles) {
+        const { result } = tile
+
+        if (!result) continue
+        if (result.status === 'unavailable') {
+          tile.value = '—'
+          tile.note = 'A required input is unavailable.'
+        } else if (result.inputs.hidden.length) {
+          const shipping = tile.hook === 'civilian-freight'
+          const missing = shipping ? civilianGaps : militaryGaps
+          const total = (shipping ? civilian : working).length + missing.length
+
+          tile.value = isUnlearnt(result) ? 'Not learnt' : `At least ${tile.value}`
+          tile.note = `Not learnt for ${missing.length} of ${total} ${total === 1 ? 'class' : 'classes'}`
+        }
+      }
+
+      return tiles
     },
 
     classHeaders() {
@@ -1133,6 +1169,35 @@ export default {
     },
   },
   methods: {
+    sortNullLast,
+    isUnlearnt,
+    unrouted(base, group, reach, ships, endpoints, profile = null) {
+      const gap = reach.safe && reach.safe.gap
+      const note = this.reachNote(group, reach)
+
+      if (!isUnlearnt(gap)) return { ...base, provenance: gap, note }
+      if (!ships.length) return { ...base, status: 'none', note: '' }
+      if (base.speed === 0) return { ...base, status: 'immobile', note: 'The class has no top speed.' }
+
+      const { problems } = tripHandling(ships, endpoints, ships[0].ShuttleTechnology, { support: this.officerSupport })
+      const blocked = problems.some((problem) => problem.status === 'blocked')
+      const missing = problems.map((problem) => problem.text)
+      const rule = profile ? 'transport.fleetTrip' : 'transport.roundTrip'
+
+      if (!(base.speed > 0)) missing.push('a speed above zero')
+      if (profile ? profile.participants.some((entry) => entry.role === 'independent' && !Number.isFinite(entry.ship.FuelCapacity)) : ![ships[0].EnginePower, ships[0].FuelEfficiency, ships[0].FuelCapacity].every(Number.isFinite)) missing.push('the fuel capacity and burn rate')
+      if (missing.length) return { ...base, km: null, jumps: null, status: blocked ? 'blocked' : 'unknown', statusSort: 1, provenance: unavailable({ rule, missing }), note: missing.join('; ') }
+
+      const figure = (rule, units) => combine({ rule, units, parts: { route: gap } })
+      const results = {
+        trips: figure('transport.tripsPerYear', 'trips/yr'),
+        tonsYear: figure('transport.freightPerYear', 't/yr'),
+        colonistsYear: figure('transport.freightPerYear', 'colonists/yr'),
+        fuel: figure(profile ? 'transport.fleetBurn' : 'transport.fuelPerTrip', 'L'),
+      }
+
+      return { ...base, km: null, jumps: null, provenance: figure(rule, 'days'), results, tripDays: NOT_LEARNT, trips: NOT_LEARNT, tonsYear: NOT_LEARNT, colonistsYear: NOT_LEARNT, fuel: NOT_LEARNT, note }
+    },
     filterPlace,
 
     filterOrder(_value, query, item) {
@@ -1218,7 +1283,7 @@ export default {
       if (reach.pending) {
         return { ...base, status: 'unknown', statusSort: 1, pending: true, provenance: unreadResult(), note: this.avoidNote.text }
       } else if (!reach.route) {
-        return { ...base, note: this.reachNote(group, reach) }
+        return this.unrouted(base, group, reach, shipClass.ships, endpoints)
       }
 
       const heldTrip = roundTrip(shipClass.ships, reach.route.km, endpoints, first.ShuttleTechnology, { colonists: true, support: this.officerSupport, jumps: reach.route.jumps })
@@ -1279,7 +1344,7 @@ export default {
     // Why a profile of ships can't sail from the origin to the destination.
     reachNote(group, { open, blockers, profile, safe }) {
       if (!open) {
-        return 'No explored jump route connects them.'
+        return isUnlearnt(safe?.gap) ? 'The race has not charted a route between the stops.' : 'The route cannot be determined from the recorded positions.'
       } else if (safe && safe.status === 'blocked') {
         return cutOffRuns(safe.cutOff)
       }
@@ -1417,10 +1482,10 @@ export default {
         return { ...base, status: profile.status, statusSort: 1, provenance: fleetTripResult(fleetTrip(profile, 0, endpoints)), note: base.reasons.join('; ') }
       } else if (reach.pending) {
         return { ...base, status: 'unknown', statusSort: 1, pending: true, provenance: unreadResult(), note: this.avoidNote.text }
-      } else if (!reach.route) {
-        return { ...base, note: this.reachNote(fleet, reach) }
       } else if (orderProblem) {
         return { ...base, ...orderProblem, statusSort: 1 }
+      } else if (!reach.route) {
+        return this.unrouted(base, fleet, reach, profile.cargo.ships, endpoints, profile)
       }
 
       const { heldTrip, first } = stage

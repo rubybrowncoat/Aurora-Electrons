@@ -119,7 +119,10 @@ const nameOf = (control) => {
   const labelledby = (control.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || '').join(' ')
   const native = control.labels ? [...control.labels].map((label) => label.textContent).join(' ') : ''
 
-  return normal([labelledby, control.getAttribute('aria-label'), native, control.textContent].find((source) => normal(source)) || '')
+  // A focusable table row does not inherit its cells' text as its accessible name.
+  const content = control.tagName === 'TR' ? '' : control.textContent
+
+  return normal([labelledby, control.getAttribute('aria-label'), native, content].find((source) => normal(source)) || '')
 }
 
 const place = ({ popup, root }) => {

@@ -103,7 +103,8 @@
               <td :colspan="headers.length" class="leg-group">
                 <v-btn icon x-small :aria-label="isOpen ? 'Collapse this leg' : 'Expand this leg'" class="mr-2" @click="toggle"><v-icon small>{{ isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
                 <span class="font-weight-medium">{{ group + 1 }}. {{ legTitle(group) }}</span>
-                <span class="text--secondary ml-3">{{ legFigures(group) }}<provenance-mark v-if="legTimeResult(group)" :result="legTimeResult(group)" /></span>
+                <span v-if="isUnlearnt(plan.legs[group].gap)" class="unlearnt ml-3" data-unlearnt>Not learnt<provenance-mark :result="plan.legs[group].gap" /></span>
+                <span v-else class="text--secondary ml-3">{{ legFigures(group) }}<provenance-mark v-if="legTimeResult(group)" :result="legTimeResult(group)" /></span>
               </td>
             </template>
             <template #[`item.SystemName`]="{ item }">
@@ -122,14 +123,16 @@
                 <div v-if="item.via" class="caption text--secondary">Lagrange jump from {{ item.via[0] }} to {{ item.via[1] }}</div>
               </div>
             </template>
-            <template #[`item.km`]="{ item }"><span class="text-no-wrap">{{ distance(item.km) }}</span><provenance-mark v-if="item.kmResult.status !== 'confirmed'" :result="item.kmResult" /></template>
-            <template #[`item.total`]="{ item }"><span class="text-no-wrap">{{ distance(item.total) }}</span><provenance-mark v-if="item.totalResult.status !== 'confirmed'" :result="item.totalResult" /></template>
-            <template #[`item.flight`]="{ item }"><span class="text-no-wrap" data-leg="flight">{{ flightText(item.flight, item.flightHi) }}</span></template>
-            <template #[`item.transit`]="{ item }"><span class="text-no-wrap" data-leg="transit">{{ item.transit === undefined ? '—' : span(item.transit) }}</span></template>
-            <template #[`item.wait`]="{ item }"><span class="text-no-wrap" data-leg="wait">{{ waitText(item.wait) }}</span><provenance-mark v-if="item.waitResult" :result="item.waitResult" /></template>
+            <template #[`item.km`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text-no-wrap">{{ distance(item.km) }}</span><provenance-mark v-if="item.kmResult.status !== 'confirmed'" :result="item.kmResult" /></template>
+            <template #[`item.total`]="{ item }"><span v-if="isUnlearnt(item.totalResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text-no-wrap">{{ bound(item.totalResult, distance) }}</span><provenance-mark v-if="item.totalResult.status !== 'confirmed' || item.totalResult.inputs.hidden.length" :result="item.totalResult" /><div v-if="item.coverage" class="caption text--secondary">{{ item.coverage }}</div></template>
+            <template #[`item.flight`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.kmResult" /></span><span v-else class="text-no-wrap" data-leg="flight">{{ flightText(item.flight, item.flightHi) }}</span></template>
+            <template #[`item.transit`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.kmResult" /></span><span v-else class="text-no-wrap" data-leg="transit">{{ item.transit === undefined ? '—' : span(item.transit) }}</span></template>
+            <template #[`item.wait`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.kmResult" /></span><span v-else class="text-no-wrap" data-leg="wait">{{ waitText(item.wait) }}</span><provenance-mark v-if="item.waitResult" :result="item.waitResult" /></template>
             <template #[`item.time`]="{ item }">
-              <template v-if="plan.time"><span class="text-no-wrap" data-leg="elapsed">{{ item.elapsed ? span(item.elapsed.hi) : '—' }}</span><span v-if="item.elapsed && item.elapsed.lo !== item.elapsed.hi" class="caption text--secondary ml-1 text-no-wrap">(from <span data-leg="elapsed-lo">{{ span(item.elapsed.lo) }}</span>)</span></template>
-              <span v-else class="text-no-wrap">{{ timeText(item.total) }}</span><provenance-mark :result="item.timeResult" />
+              <span v-if="isUnlearnt(item.timeResult)" class="unlearnt" data-unlearnt>Not learnt</span>
+              <span v-else-if="item.coverage" class="text-no-wrap">{{ bound(item.timeResult, elapsedDays) }}</span>
+              <template v-else-if="plan.time"><span class="text-no-wrap" data-leg="elapsed">{{ item.elapsed ? span(item.elapsed.hi) : '—' }}</span><span v-if="item.elapsed && item.elapsed.lo !== item.elapsed.hi" class="caption text--secondary ml-1 text-no-wrap">(from <span data-leg="elapsed-lo">{{ span(item.elapsed.lo) }}</span>)</span></template>
+              <span v-else class="text-no-wrap">{{ timeText(item.totalResult.value) }}</span><provenance-mark :result="item.timeResult" /><div v-if="item.coverage && item.timeResult.value !== null" class="caption text--secondary">{{ item.coverage }}</div>
             </template>
           </v-data-table>
           <div class="panel-body caption text--secondary" data-route-detail-note><span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out. </span>Times are for flying {{ speedText }}, counted from the first stop.<template v-if="shockFoot">{{ ' ' }}<ui-prose :text="shockFoot" /></template><provenance-mark :result="speedResult" /></div>
@@ -143,15 +146,16 @@
             <v-text-field v-model="search" v-guide-anchor="'routes.distances.search'" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
           <section-guide topic="routes.distances" />
-          <v-data-table v-guide-anchor="'routes.distances.table'" :headers="distanceHeaders" :items="distanceRows" item-key="SystemID" :search="search" :custom-filter="filterSystem" :custom-sort="sortNullLast" :sort-by.sync="distanceTable.sortBy" :sort-desc.sync="distanceTable.sortDesc" :items-per-page.sync="distanceTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: distancePageSizes }" class="clickable-rows" @click:row="(row) => insertStop(stopKeys.length, { key: `system:${row.SystemID}`, kind: 'system' })">
+          <v-data-table v-keyboard-rows v-guide-anchor="'routes.distances.table'" :headers="distanceHeaders" :items="distanceRows" item-key="SystemID" :search="search" :custom-filter="filterSystem" :custom-sort="sortNullLast" :sort-by.sync="distanceTable.sortBy" :sort-desc.sync="distanceTable.sortDesc" :items-per-page.sync="distanceTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: distancePageSizes }" class="clickable-rows" @click:row="(row) => insertStop(stopKeys.length, { key: `system:${row.SystemID}`, kind: 'system' })">
             <template #[`item.Name`]="{ item }">
               <span class="font-weight-medium" data-distance="name">{{ item.Name }}</span>
               <page-link class="ml-1" :to="linkTo.map(item.SystemID)" :name="item.Name" />
             </template>
-            <template #[`item.jumpsSort`]="{ item }"><span v-if="item.route">{{ item.route.jumps }}</span><span v-else class="text--secondary">—<provenance-mark :result="item.jumpsResult" /></span></template>
-            <template #[`item.kmSort`]="{ item }"><span v-if="item.route" class="text-no-wrap">{{ distance(item.route.km) }}</span><span v-else class="text--secondary">—</span><provenance-mark v-if="!item.route || item.kmResult.status !== 'confirmed'" :result="item.kmResult" /></template>
+            <template #[`item.jumpsSort`]="{ item }"><span v-if="item.route">{{ item.route.jumps }}</span><span v-else-if="isUnlearnt(item.jumpsResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.jumpsResult" /></span><span v-else class="text--secondary">—<provenance-mark :result="item.jumpsResult" /></span></template>
+            <template #[`item.kmSort`]="{ item }"><span v-if="item.route" class="text-no-wrap">{{ distance(item.route.km) }}</span><span v-else-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text--secondary">—</span><provenance-mark v-if="!item.route || item.kmResult.status !== 'confirmed'" :result="item.kmResult" /></template>
             <template #[`item.time`]="{ item }">
               <template v-if="item.timed"><span class="text-no-wrap" data-distance="elapsed">{{ item.elapsed === null ? '—' : span(item.elapsed.hi) }}</span><span v-if="item.elapsed !== null && item.elapsed.lo !== item.elapsed.hi" class="caption text--secondary ml-1 text-no-wrap">(from <span data-distance="elapsed-lo">{{ span(item.elapsed.lo) }}</span>)</span></template>
+              <span v-else-if="isUnlearnt(item.timeResult)" class="unlearnt" data-unlearnt>Not learnt</span>
               <span v-else class="text-no-wrap">{{ item.route ? timeText(item.route.km) : '—' }}</span><provenance-mark :result="item.timeResult" />
             </template>
             <template #[`item.status`]="{ item }">
@@ -194,12 +198,13 @@ import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
 import { ROUTES_TOPICS } from '../utilities/guide/routes'
-import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeResults, searchRoutes } from '../utilities/jump-graph'
+import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeObstacle, routeResults, searchRoutes } from '../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
-import { rangeText } from '../utilities/math'
+import { NOT_LEARNT, rangeText } from '../utilities/math'
 import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
 import { colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, PLACE_GROUPS, searchable, systemPlaces } from '../utilities/places'
-import { describeResultRuns, describeRuleRuns, failureWords, valueOrNull } from '../utilities/provenance'
+import { sortNullLast } from '../utilities/production'
+import { describeResultRuns, describeRuleRuns, failureWords, isUnlearnt, sumLearnt, valueOrNull } from '../utilities/provenance'
 import { fleetProfile, loadFleetShips } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, fuelLedger, fuelSiteCandidates, ledgerNote, ledgerRows, loadFuelSites } from '../utilities/fuel-ledger'
 import { avoidance, detailTotal, distanceResult, flightSpeed, planResults, planRoute, stepCounts, transitOptions, travelTime, withoutWaits } from '../utilities/route-plan'
@@ -840,7 +845,7 @@ export default {
           key,
           status: place ? 'ok' : reading ? 'loading' : 'missing',
           place,
-          leg: leg ? { closing: leg.closing, toName: leg.to.name, summary: this.figures(leg), note: this.legNotes[leg.index] || '', result: leg.route ? this.travelResult(leg.route.km, leg.positions) : routeResults(null).km } : null,
+          leg: leg ? { closing: leg.closing, toName: leg.to.name, summary: this.figures(leg), note: this.legNotes[leg.index] || '', result: leg.route ? this.travelResult(leg.route.km, leg.positions) : leg.gap } : null,
         }
       })
     },
@@ -849,10 +854,9 @@ export default {
     detailRows() {
       const rows = []
       const { speedResult } = this
-      const none = routeResults(null)
       const timed = this.plan.time || null
       let total = 0
-      let skipped = 0
+      const skipped = []
       let clock = { lo: 0, hi: 0 }
       const flown = []
       // The clock after a flight or a wait: null once a part of it is not known.
@@ -867,17 +871,23 @@ export default {
 
           found.timeResult = travelTime(found.totalResult, speedResult)
 
-          if (timed && found.total !== null) {
+          if (skipped.length) found.coverage = this.coverage(found.totalResult, leg.index + 1)
+
+          if (timed && found.totalResult.value !== null) {
             found.elapsed = clock
-            found.timeResult = clock ? withPositions(elapsedResult(clock, timed.missing), passed) : withoutWaits(found.timeResult, timed.missing)
+            const elapsed = elapsedResult(clock, timed.missing, skipped.length ? 'lo' : 'hi')
+
+            found.timeResult = skipped.length ? withPositions(sumLearnt({ rule: 'route.elapsedTime', results: [elapsed, ...skipped] }), passed) : clock ? withPositions(elapsed, passed) : withoutWaits(found.timeResult, timed.missing)
           }
 
           rows.push(found)
         }
 
         if (!leg.route) {
-          skipped += 1
-          row('none', { SystemID: leg.start ? leg.start.SystemID : null, SystemName: leg.start ? this.systemNameOf(leg.start.SystemID) : leg.from.name, note: `No explored route${this.legNotes[leg.index] ? `: ${this.legNotes[leg.index]}` : ''}`, km: null, total: null, kmResult: none.km, totalResult: none.km })
+          skipped.push(leg.gap)
+          const totalResult = skipped.length === leg.index + 1 ? sumLearnt({ rule: 'route.detailTotal', results: skipped }) : detailTotal(total, skipped, passed)
+
+          row('none', { SystemID: leg.start ? leg.start.SystemID : null, SystemName: leg.start ? this.systemNameOf(leg.start.SystemID) : leg.from.name, note: this.legNotes[leg.index] || 'No explored route', km: null, total: null, kmResult: leg.gap, totalResult })
 
           return
         }
@@ -926,6 +936,7 @@ export default {
     // Computed values are read once, outside the loop: each read inside it would subscribe this property to every dependency of theirs again.
     distanceRows() {
       const { routes, openRoutes, origin, avoidDetails, speedResult, positionRead } = this
+      const obstacle = routeObstacle(this.jumpPoints, [origin])
       // Under fastest time a system's time is the elapsed time of the route the search chose: the flights, the waits and the nebula caps, as the leg table walks them.
       const clock = this.planOrder === 'time' ? this.timing : null
 
@@ -939,7 +950,8 @@ export default {
         const found = isOrigin ? null : avoidDetails[system.SystemID] || null
         const reason = found ? found.reason : null
         const blocked = !route && !reason && Boolean(openRoutes.toSystem(system.SystemID))
-        const figures = routeResults(route, reason ? `a route into a system the options avoid (${reason})` : blocked ? 'a route the options allow' : 'an explored route from the first stop')
+        const figures = routeResults(route, reason ? `a route into a system the options avoid (${reason})` : blocked ? 'a route the options allow' : route ? null : obstacle({ kind: 'system', SystemID: system.SystemID }))
+        const gapKey = isUnlearnt(figures.km) ? NOT_LEARNT : null
         const positions = route ? routePositions([placeEndpoint(origin), ...viaEndpoints(route)], { facts: positionRead }) : null
         const kmResult = withPositions(figures.km, positions)
         const walk = clock && route ? walkEvents(routeEvents(routeLegs(route), clock), clock.shock, { startDelay: clock.startDelay, retry: clock.retry }) : null
@@ -957,9 +969,9 @@ export default {
           timeResult,
           timed: Boolean(walk),
           elapsed: walk ? walk.total : null,
-          jumpsSort: route ? route.jumps : null,
-          kmSort: route ? route.km : null,
-          status: isOrigin ? 'First stop' : route ? 'Reachable' : reason ? `Avoided: ${reason}` : blocked ? 'Cut off by the options' : 'Out of reach',
+          jumpsSort: route ? route.jumps : gapKey,
+          kmSort: route ? route.km : gapKey,
+          status: isOrigin ? 'First stop' : route ? 'Reachable' : reason ? `Avoided: ${reason}` : blocked ? 'Cut off by the options' : gapKey ? 'No explored route' : 'Route unavailable',
         }
       })
     },
@@ -1005,12 +1017,13 @@ export default {
       const reachable = this.distanceRows.filter((row) => row.route).length
       const avoided = this.distanceRows.filter((row) => row.reason).length
       const blocked = this.distanceRows.filter((row) => row.blocked).length
-      const out = this.distanceRows.length - reachable - avoided - blocked
+      const hidden = this.distanceRows.filter((row) => isUnlearnt(row.kmResult)).length
+      const out = this.distanceRows.length - reachable - avoided - blocked - hidden
       const steps = plan.legs.flatMap((leg) => leg.steps)
       const counts = stepCounts(steps)
       const lagrange = counts.lagrange.value
       const legs = plan.legs.length
-      const unrouted = this.readingStops ? 'reading the stops' : plan.missing ? `${plan.missing} of ${legs} legs ${plan.missing === 1 ? 'has' : 'have'} no explored route` : ''
+      const unrouted = this.readingStops ? 'Reading the stops' : plan.missing ? this.coverage(planFigures.km, legs) || `Route unavailable for ${plan.missing} of ${legs} legs` : ''
       const warn = plan.missing > 0 && !this.readingStops
       const jumps = planFigures && planFigures.jumps
       const km = planFigures && planFigures.km
@@ -1024,32 +1037,35 @@ export default {
         {
           label: 'Jumps',
           hook: 'jumps',
-          value: jumps && jumps.value !== null ? this.count(jumps.value) : '—',
+          value: this.bound(jumps, this.count),
+          result: plan.missing ? jumps : null,
           titleProse: jumps ? describeResultRuns(jumps) : describeRuleRuns('route.jumps'),
-          note: legs ? [stabilised, unrouted].filter(Boolean).join('; ') : 'Add a second stop below, or click a system on the map',
+          note: legs ? unrouted || stabilised : 'Add a second stop below, or click a system on the map',
           icon: warn ? 'mdi-alert-outline' : undefined,
           iconColor: warn ? 'warning' : undefined,
         },
         {
           label: 'Distance',
           hook: 'distance',
-          value: km && km.value !== null ? this.distance(km.value) : '—',
+          value: this.bound(km, this.distance),
+          result: plan.missing ? km : null,
           titleProse: km ? describeResultRuns(km) : describeRuleRuns('route.distanceKm'),
-          note: km && km.value !== null ? `${this.count(km.value / KM_PER_AU, 1)} AU${warn ? ', without the legs that have no route' : ''}${plan.static ? `; ${this.distance(plan.static.km)} on the saved positions` : ''}` : '',
+          note: unrouted || (km && km.value !== null ? `${this.count(km.value / KM_PER_AU, 1)} AU${plan.static ? `; ${this.distance(plan.static.km)} on the saved positions` : ''}` : ''),
         },
         {
           label: 'Travel time',
           hook: 'time',
-          value: time && time.value !== null ? (time === elapsed ? this.span(time.value * SECONDS_PER_DAY) : this.flyTime(time.value)) : '—',
+          value: this.bound(time, (value) => time === elapsed ? this.span(value * SECONDS_PER_DAY) : this.flyTime(value)),
+          result: plan.missing ? time : null,
           titleProse: time ? describeResultRuns(time) : describeRuleRuns('route.travelTime'),
-          note: this.timeNote(plan),
+          note: unrouted || this.timeNote(plan),
         },
         {
           label: 'Reachable systems',
           hook: 'reachable',
           value: this.origin ? `${this.count(reachable)} of ${this.count(this.distanceRows.length)}` : '—',
           titleProse: describeRuleRuns('route.reachableCount'),
-          note: this.origin ? `From ${this.origin.name}: ${avoided} avoided, ${blocked ? `${blocked} cut off by the options, ` : ''}${out} out of reach` : 'From the first stop',
+          note: this.origin ? `From ${this.origin.name}: ${avoided} avoided, ${blocked ? `${blocked} cut off by the options, ` : ''}${hidden} with no explored route${out ? `, ${out} unavailable` : ''}` : 'From the first stop',
         },
       ]
     },
@@ -1433,18 +1449,21 @@ export default {
       return leg && leg.route ? this.travelResult(leg.route.km, leg.positions) : null
     },
 
-    sortNullLast(items, sortBy, sortDesc) {
-      const [key] = sortBy
+    sortNullLast,
+    isUnlearnt,
+    elapsedDays(days) {
+      return this.span(days * SECONDS_PER_DAY)
+    },
+    bound(result, format) {
+      if (isUnlearnt(result)) return 'Not learnt'
+      if (!result || result.value === null) return '—'
 
-      if (!key) {
-        return items
-      }
+      return result.inputs.hidden.length ? `At least ${format(result.value)}` : format(result.value)
+    },
+    coverage(result, legs) {
+      const hidden = result.inputs.hidden.length
 
-      const direction = sortDesc[0] ? -1 : 1
-      const known = (item) => item[key] !== null && item[key] !== undefined
-      const sorted = items.filter(known).sort((a, b) => (typeof a[key] === 'string' ? a[key].localeCompare(b[key]) : a[key] - b[key]) * direction)
-
-      return sorted.concat(items.filter((item) => !known(item)))
+      return hidden && result.status !== 'unavailable' ? `Not learnt for ${hidden} of ${legs} ${legs === 1 ? 'leg' : 'legs'}` : ''
     },
 
     distance(km) {
@@ -1481,7 +1500,7 @@ export default {
     legFigures(index) {
       const leg = this.plan.legs[index]
 
-      return leg ? this.figures(leg) || 'No explored route' : ''
+      return leg ? this.figures(leg) || 'Route unavailable' : ''
     },
 
     systemNameOf(systemId) {
@@ -1491,7 +1510,7 @@ export default {
     // A jump point by the system it leads to, as the game names them; the leg's ends by their names. `end` is which end of a flight inside a system the point is: the route's searches are shared between legs that start in the same place, so a point is told by the end it is, not by being the leg's own start.
     pointName(point, leg, end) {
       if (point.WarpPointID) {
-        const partner = this.jumpPointById[point.WPLink]
+        const partner = point.Explored && this.jumpPointById[point.WPLink]
 
         return partner ? `Jump point to ${this.systemNameOf(partner.SystemID)}` : 'Jump point'
       }
@@ -1524,6 +1543,8 @@ export default {
         return stops.some((stop) => stop.reading) ? `${names} ${verb} being read` : `${names} ${verb} not available`
       }
 
+      if (isUnlearnt(leg.gap)) return ''
+
       const { to, start } = leg
       const reason = to.SystemID !== start.SystemID && this.avoidReasons[to.SystemID]
 
@@ -1535,7 +1556,7 @@ export default {
       const found = to.kind === 'system' ? open.toSystem(to.SystemID) : open.toPlace(to)
       const blockers = found ? this.blockers(found) : []
 
-      return blockers.length ? `kept out of reach by the options: ${blockers.length > 3 ? `${blockers.slice(0, 3).join(', ')} and ${blockers.length - 3} more` : joinLabels(blockers)}` : ''
+      return blockers.length ? `kept out of reach by the options: ${blockers.length > 3 ? `${blockers.slice(0, 3).join(', ')} and ${blockers.length - 3} more` : joinLabels(blockers)}` : leg.gap.inputs.missing.join('; ')
     },
 
     // What the options would stop on a route found without them: systems they avoid, and jump points they don't transit, in route order.

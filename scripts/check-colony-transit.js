@@ -21,7 +21,7 @@ const { fixtureSave } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
 const utilities = path.join(root, 'src', 'renderer', 'utilities')
-const NAMES = ['colony-transit', 'jump-graph', 'provenance', 'transport', 'colonization-data']
+const NAMES = ['colony-transit', 'jump-graph', 'provenance', 'transport', 'colonization-data', 'math', 'route-plan', 'places', 'map-figures']
 const DEFAULT_SAVES = [{ label: 'fixture', ...fixtureSave() }]
 // The parts run as children of the one that was started, so the saves given on its command line reach them through the environment.
 const SAVES = process.env.COLONY_TRANSIT_SAVES ? JSON.parse(process.env.COLONY_TRANSIT_SAVES) : DEFAULT_SAVES
@@ -259,7 +259,7 @@ const fixtures = (m) => {
     near(fewest.km, 31 * M)
   })
 
-  add('unknown: a body behind a link that is charted but not explored has no route: unknown figures, an unavailable result, never 0', () => {
+  add('unknown: a body beyond an unexplored point has unlearnt distance and time, never 0', () => {
     const h = estimator(base)(BODIES.H)
 
     assert.strictEqual(h.state, 'no-route')
@@ -268,7 +268,88 @@ const fixtures = (m) => {
     assert.strictEqual(isAvailable(h.results.time), false)
     assert.strictEqual(h.results.route.value, null)
     assert.strictEqual(h.results.time.value, null)
-    assert.ok(h.results.route.inputs.missing.length > 0)
+    same([h.results.route.status, h.results.time.status], ['unlearnt', 'unlearnt'])
+    assert.ok(h.results.route.inputs.hidden.length > 0)
+    const blank = estimator({ ...base, speed: null })(BODIES.H)
+
+    same([blank.results.route.status, blank.results.time.status], ['unlearnt', 'unavailable'])
+  })
+
+  add('unknown: the far system is hidden behind an unexplored point, but an explored dangling link lacks a record', () => {
+    const places = m.places.jumpPointPlaces(JUMP_POINTS, String)
+    const point = (id) => places.find((entry) => entry.jumpPoint.WarpPointID === id)
+
+    same([point(13).farResult.status, point(13).farResult.value, point(14).farResult.status, point(14).farResult.value], ['unlearnt', null, 'unavailable', null])
+    assert.equal(m.map.jumpsTo({ 1: 0 }, 8).status, 'unlearnt')
+    assert.equal(m.map.jumpsTo({}, 8).status, 'unavailable')
+    assert.equal(m.map.jumpsTo({ 1: 0 }, 1).value, 0)
+  })
+
+  add('unknown: distance exclusions and absent jump coordinates are not fog', () => {
+    const distance = m.graph.buildDistanceMap(JUMP_POINTS, [HOME])
+    const gap = m.graph.buildDistanceMap([jp(1, 1, 2, null, 0), jp(2, 2, 1, 0, 0)], [HOME])
+
+    assert.ok(distance.missing(BODIES.Y))
+    assert.ok(gap.missing(body(1, 2, 0, 0)))
+    assert.equal(distance.missing(BODIES.H), null)
+    const broken = jp(1, 1, 999, 0, 0)
+    const unexplored = jp(2, 1, null, 0, 0, { Explored: 0 })
+    const from = (jumpPoints) => estimator(base, [], { ...ROUTES, jumpPoints })(BODIES.H).results.route
+
+    assert.equal(from([broken]).status, 'unavailable')
+    assert.equal(from([broken, unexplored]).status, 'unlearnt')
+    assert.equal(from([{ ...broken, SystemID: 88 }, unexplored]).status, 'unlearnt')
+  })
+
+  add('unknown: route totals retain a known zero, hide a wholly unexplored plan and reject missing stops or barred paths', () => {
+    const stop = (SystemID) => ({ kind: 'system', SystemID, key: `system:${SystemID}`, name: String(SystemID) })
+    const plan = (stops, options = {}) => m.plan.planResults(m.plan.planRoute(stops, { jumpPoints: JUMP_POINTS, ...options }))
+    const hidden = plan([stop(1), stop(8)])
+    const mixed = plan([stop(1), stop(1), stop(8)])
+    const broken = plan([stop(1), stop(8), { unavailable: true }])
+    const barred = plan([stop(1), stop(2)], { canEnter: () => false })
+    const split = m.plan.planRoute([stop(1), stop(2), stop(8)], { jumpPoints: JUMP_POINTS })
+
+    same(split.systems, [1, 2, null, 8])
+
+    for (const field of ['km', 'jumps']) {
+      same([hidden[field].status, hidden[field].value], ['unlearnt', null])
+      same([mixed[field].value, mixed[field].inputs.hidden.length], [0, 1])
+      same([broken[field].status, broken[field].value], ['unavailable', null])
+      assert.equal(barred[field].status, 'unavailable')
+    }
+  })
+
+  add('unknown: an unexplored arrival does not hide a gate restriction on the return leg', () => {
+    const stops = [1, 8, 1].map((SystemID) => ({ kind: 'system', SystemID, key: `system:${SystemID}`, name: String(SystemID) }))
+    const trip = (gatesOnly) => m.plan.planRoute(stops, { jumpPoints: JUMP_POINTS, ...m.plan.transitOptions({ gatesOnly }, JUMP_POINTS) })
+    const restricted = trip(true)
+    const unrestricted = trip(false)
+
+    same(restricted.legs.map((leg) => leg.gap.status), ['unlearnt', 'unavailable'])
+    same(unrestricted.legs.map((leg) => leg.gap.status), ['unlearnt', 'unlearnt'])
+    for (const field of ['km', 'jumps']) {
+      assert.equal(m.plan.planResults(restricted)[field].status, 'unavailable')
+      assert.equal(m.plan.planResults(unrestricted)[field].status, 'unlearnt')
+    }
+  })
+
+  add('unknown: a hidden system arrival cannot contribute a flight from an invented system centre', () => {
+    const stop = (kind, id, system, x) => ({ kind, key: `${kind}:${id}`, name: String(id), SystemID: system, Xcor: x, Ycor: 0 })
+    const stops = [stop('system', 1, 1, 0), stop('system', 8, 8, 0), stop('body', 80, 8, 1000)]
+    const plan = (items) => m.plan.planRoute(items, { jumpPoints: JUMP_POINTS })
+    const hidden = plan(stops)
+
+    assert.equal(hidden.legs[1].route, null)
+    assert.equal(hidden.legs[1].gap.status, 'unlearnt')
+    assert.equal(m.plan.planResults(hidden).km.status, 'unlearnt')
+    const restarted = plan([...stops, stop('body', 81, 8, 1025)])
+    const total = m.plan.planResults(restarted).km
+
+    same([total.value, total.inputs.hidden.length], [25, 2])
+    const missing = plan([...stops.slice(0, 2), stop('body', 82, 8, null)])
+
+    assert.equal(m.plan.planResults(missing).km.status, 'unavailable')
   })
 
   add('unknown: a body in a system whose far side of a link is not charted has no route either', () => {
@@ -307,11 +388,15 @@ const fixtures = (m) => {
     assert.strictEqual(b0.results.time.value, 0)
   })
 
-  add('unknown: the sort values of an unknown estimate are null for every sort, never 0', () => {
-    const h = estimator(base)(BODIES.H)
+  add('unknown: unlearnt sorts between a known zero and a missing position in both directions', () => {
+    const estimate = estimator(base)
 
     for (const sort of ['time', 'distance', 'jumps']) {
-      same(transitSortValues(h, sort), { value: null, tie: null })
+      const items = ['N', 'H', 'B0'].map((id) => ({ id, transitValue: transitSortValues(estimate(BODIES[id]), sort).value }))
+
+      assert.strictEqual(items[1].transitValue, m.math.NOT_LEARNT)
+      assert.strictEqual(items[0].transitValue, null)
+      for (const desc of [true, false]) same(sortTableItems(items, ['transitValue'], [desc], () => 0).map((item) => item.id), ['B0', 'H', 'N'])
     }
   })
 
@@ -828,19 +913,24 @@ const saveStatements = (m, held) => {
 
       return [true, `${list.length} bodies at ${jumps} jumps, ${Math.round(short.estimate.km)} km against ${Math.round(long.estimate.km)} km`]
     }),
-    ...per('a body no route can fly is unknown, not 0, with the jump drive (nothing explored) and without (a point not stabilised): no figure, an unavailable result, a null sort value, and a state that says which', async (world) => {
+    ...per('unexplored routes and drive restrictions have no figures but distinct statuses and sort keys', async (world) => {
       const counts = {}
+      const origins = world.routes.colonies.filter((colony) => Number.isFinite(colony.Xcor) && Number.isFinite(colony.Ycor)).map((colony) => colony.SystemID)
+      const open = reachableSystems(world.routes.jumpPoints, origins, {})
 
       for (const drive of ['drive', 'gates']) {
         const unreached = estimatesOf(world, basisOf(drive, 1000, false)).filter(({ estimate }) => estimate.state !== 'routed')
 
-        for (const { estimate } of unreached) {
+        for (const { item, estimate } of unreached) {
           assert.strictEqual(estimate.km, null)
           assert.strictEqual(estimate.days, null)
           assert.strictEqual(estimate.jumps, null)
           assert.strictEqual(m.provenance.isAvailable(estimate.results.route), false)
-          assert.strictEqual(m.transit.transitSortValues(estimate, 'jumps').value, null)
-          assert.strictEqual(m.transit.transitSortValues(estimate, 'distance').value, null)
+          const hidden = origins.length && Number.isFinite(item.Xcor) && Number.isFinite(item.Ycor) && !open.has(item.SystemID)
+
+          assert.strictEqual(estimate.results.route.status, hidden ? 'unlearnt' : 'unavailable')
+          assert.strictEqual(m.transit.transitSortValues(estimate, 'jumps').value, hidden ? m.math.NOT_LEARNT : null)
+          assert.strictEqual(m.transit.transitSortValues(estimate, 'distance').value, hidden ? m.math.NOT_LEARNT : null)
           assert.ok(drive === 'drive' ? estimate.state === 'no-route' : ['needs-drive', 'no-route'].includes(estimate.state))
         }
 
@@ -928,7 +1018,7 @@ const MUTATIONS = [
   { name: 'Lagrange routing always on', file: T, find: 'lagrangePoints: chosen.lagrange ? lagrangePoints : [] }', replace: 'lagrangePoints }', fails: ['lagrange'] },
   { name: 'a ship without a jump drive crosses every explored point', file: T, find: 'const own = searchRoutes(jumpPoints, colonies, chosen.drive === \'gates\' ? { ...options, canTransit: hasGate } : options)', replace: 'const own = searchRoutes(jumpPoints, colonies, options)', fails: ['drive', 'hidden'] },
   { name: 'a gate on either side lets the ship through', file: T, find: 'canTransit: hasGate }', replace: 'canTransit: (point) => hasGate(point) || hasGate({ JumpGateStrength: Number(Boolean(jumpPoints.find((other) => other.WarpPointID === point.WPLink && other.JumpGateStrength > 0))) }) }', fails: ['drive'] },
-  { name: 'a needs-drive body read as having no route', file: T, find: 'return open.toPlace(body) ? missingEstimate(\'needs-drive\'', replace: 'return false ? missingEstimate(\'needs-drive\'', fails: ['drive'] },
+  { name: 'a needs-drive body read as having no route', file: T, find: 'if (open !== own && open.toPlace(body))', replace: 'if (false)', fails: ['drive'] },
   { name: 'the open search is the one the drive limits', file: T, find: 'const open = chosen.drive === \'gates\' ? searchRoutes(jumpPoints, colonies, options) : own', replace: 'const open = own', fails: ['drive'] },
   { name: 'a blank speed read as 0', file: T, find: 'return Number.isFinite(speed) && speed > 0 ? speed : null', replace: 'return Number.isFinite(speed) && speed > 0 ? speed : 0', fails: ['speed'] },
   { name: 'a blank speed given a result', file: T, find: 'const speedResultOf = (speed) => (speed === null ?', replace: 'const speedResultOf = (speed) => (speed === undefined ?', fails: ['speed'] },
@@ -938,8 +1028,8 @@ const MUTATIONS = [
   { name: 'a route nothing reaches read as 0 days', file: T, find: 'return Object.freeze({ state, route: null, km: null, au: null, jumps: null, from: null, days: null,', replace: 'return Object.freeze({ state, route: null, km: null, au: null, jumps: null, from: null, days: 0,', fails: ['unknown'] },
   { name: 'a sort value that is unknown read as 0', file: T, find: 'return { value: sort === \'distance\' ? estimate.km : estimate.days, tie:', replace: 'return { value: (sort === \'distance\' ? estimate.km : estimate.days) || 0, tie:', fails: ['unknown'] },
   { name: 'the jumps sort value that is unknown read as 0', file: T, find: 'return { value: estimate.jumps, tie: estimate.km }', replace: 'return { value: estimate.jumps || 0, tie: estimate.km }', fails: ['unknown'] },
-  { name: 'unknown figures sorted first when the sort runs down', file: T, find: '(x === null ? 1 : -1) : (typeof x', replace: '(x === null ? 1 : -1) * direction : (typeof x', fails: ['unknown'] },
-  { name: 'unknown figures sorted first', file: T, find: '(x === null ? 1 : -1) : (typeof x', replace: '(x === null ? -1 : 1) : (typeof x', fails: ['unknown'] },
+  { name: 'unknown figures sorted first when the sort runs down', file: T, find: '(x === null ? 1 : -1) : x === NOT_LEARNT', replace: '(x === null ? 1 : -1) * direction : x === NOT_LEARNT', fails: ['unknown'] },
+  { name: 'unknown figures sorted first', file: T, find: '(x === null ? 1 : -1) : x === NOT_LEARNT', replace: '(x === null ? -1 : 1) : x === NOT_LEARNT', fails: ['unknown'] },
   { name: 'a null table field compared as 0', file: T, find: 'const compare = (x, y) => (x === y ? 0 : x === null || y === null ?', replace: 'const compare = (x, y) => (x === y ? 0 : false ?', fails: ['unknown'] },
   { name: 'the sort direction ignored', file: T, find: ': x - y) * direction)', replace: ': x - y))', fails: ['unknown', 'sorts'] },
   { name: 'the time sort tie dropped', file: T, find: 'tie: sort === \'time\' ? estimate.km : estimate.jumps }', replace: 'tie: null }', fails: ['sorts'] },
@@ -977,7 +1067,7 @@ const sourcesOf = (mutant) => {
 const modulesOf = async (sources) => {
   const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources })
 
-  return { transit: loaded[T], graph: loaded[J], provenance: loaded.provenance, transport: loaded.transport, data: loaded['colonization-data'] }
+  return { transit: loaded[T], graph: loaded[J], provenance: loaded.provenance, transport: loaded.transport, data: loaded['colonization-data'], math: loaded.math, plan: loaded['route-plan'], places: loaded.places, map: loaded['map-figures'] }
 }
 
 const keyOf = (name) => name.slice(0, name.indexOf(':'))

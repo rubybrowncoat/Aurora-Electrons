@@ -22,7 +22,7 @@
           <span v-if="matches.length > MATCH_LIMIT" class="caption text--secondary">Showing the first {{ MATCH_LIMIT }}</span>
         </div>
         <section-guide topic="technologies.matches" />
-        <v-data-table v-guide-anchor="'technologies.matches.table'" :headers="matchHeaders" :items="matches.slice(0, MATCH_LIMIT)" item-key="id" dense :custom-sort="sortMatches" :sort-by.sync="matchesTable.sortBy" :sort-desc.sync="matchesTable.sortDesc" :items-per-page.sync="matchesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: MATCH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
+        <v-data-table v-keyboard-rows v-guide-anchor="'technologies.matches.table'" :headers="matchHeaders" :items="matches.slice(0, MATCH_LIMIT)" item-key="id" dense :custom-sort="sortMatches" :sort-by.sync="matchesTable.sortBy" :sort-desc.sync="matchesTable.sortDesc" :items-per-page.sync="matchesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: MATCH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
           <template #[`item.status`]="{ item }">
             <span class="status-chip"><v-icon x-small :color="statusColor(item.status)">{{ icons[item.status] }}</v-icon> {{ labels[item.status] }}</span>
           </template>
@@ -55,7 +55,7 @@
                 <div class="project-main">
                   <div class="project-name">
                     <v-icon small :color="statusColor('active')" class="mr-2">{{ project.running ? 'mdi-flask' : 'mdi-pause-circle-outline' }}</v-icon>
-                    <a class="tech-link" @click="$emit('select-tech', project.TechID)">{{ project.Name }}</a>
+                    <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', project.TechID)" @keydown.enter.prevent="$event.currentTarget.click()">{{ project.Name }}</a>
                     <span v-if="!project.running" class="caption warning--text ml-2">{{ pausedLabel(project) }}<provenance-mark v-if="pausedResult(project)" :result="pausedResult(project)" /></span>
                   </div>
                   <div class="caption text--secondary">
@@ -73,7 +73,7 @@
                 <div v-for="entry in project.queue" :key="`${entry.CurrentProjectID}-${entry.ResearchOrder}`" class="queued">
                   <div class="project-name">
                     <v-icon small :color="statusColor('queued')" class="mr-2">mdi-subdirectory-arrow-right</v-icon>
-                    <a class="tech-link" @click="$emit('select-tech', entry.TechID)">{{ entry.Name }}</a>
+                    <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', entry.TechID)" @keydown.enter.prevent="$event.currentTarget.click()">{{ entry.Name }}</a>
                   </div>
                   <div class="project-progress caption text--secondary">{{ count(entry.remaining) }} RP<provenance-mark v-if="entry.remaining === null" :result="entry.yearsResult" />, queued {{ entry.ResearchOrder }}</div>
                   <div class="project-eta caption">
@@ -91,7 +91,7 @@
             <v-expansion-panel-content>
               <div v-if="scientistNote" class="caption text--secondary mb-2">{{ scientistNote }}</div>
               <div v-if="!group.available.length" class="empty">Nothing to start here: every project is running, queued or waits on a prerequisite.</div>
-              <v-data-table v-else :headers="availableHeaders" :items="availableRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="availableTable.sortBy" :sort-desc.sync="availableTable.sortDesc" :items-per-page.sync="availableTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
+              <v-data-table v-else v-keyboard-rows :headers="availableHeaders" :items="availableRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="availableTable.sortBy" :sort-desc.sync="availableTable.sortDesc" :items-per-page.sync="availableTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.name`]="{ item }">
                   <div class="font-weight-medium">{{ item.name }}</div>
                   <div class="caption text--secondary">{{ item.line }}<span v-if="item.automatic"> · free with its prerequisite</span></div>
@@ -114,7 +114,7 @@
             </v-expansion-panel-header>
             <v-expansion-panel-content>
               <div v-if="!group.locked.length" class="empty">Nothing here waits on a prerequisite.</div>
-              <v-data-table v-else :headers="lockedHeaders" :items="lockedRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="lockedTable.sortBy" :sort-desc.sync="lockedTable.sortDesc" :items-per-page.sync="lockedTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
+              <v-data-table v-else v-keyboard-rows :headers="lockedHeaders" :items="lockedRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="lockedTable.sortBy" :sort-desc.sync="lockedTable.sortDesc" :items-per-page.sync="lockedTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.name`]="{ item }">
                   <div class="font-weight-medium">{{ item.name }}</div>
                   <div class="caption text--secondary">{{ item.line }}</div>
@@ -140,7 +140,7 @@
             </v-expansion-panel-header>
             <v-expansion-panel-content>
               <div v-if="!group.done.length" class="empty">Nothing researched in this field yet.</div>
-              <v-data-table v-else :headers="doneHeaders" :items="doneRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="doneTable.sortBy" :sort-desc.sync="doneTable.sortDesc" :items-per-page.sync="doneTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: DONE_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
+              <v-data-table v-else v-keyboard-rows :headers="doneHeaders" :items="doneRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="doneTable.sortBy" :sort-desc.sync="doneTable.sortDesc" :items-per-page.sync="doneTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: DONE_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.cost`]="{ item }">
                   <span class="text-no-wrap">{{ count(item.cost) }} RP</span>
                 </template>
@@ -154,7 +154,7 @@
             </v-expansion-panel-header>
             <v-expansion-panel-content>
               <div class="caption text--secondary mb-2"><ui-prose text="Techs the race has no way to research: found only in ruins, owned by another empire, behind a technology the game does not provide, or behind an unresearchable prerequisite. A tech with points saved from cancelled research stays in the game's list even so, and is shown here with those points, marked [[ui:Not researchable]]." /></div>
-              <v-data-table :headers="blockedHeaders" :items="blockedRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="blockedTable.sortBy" :sort-desc.sync="blockedTable.sortDesc" :items-per-page.sync="blockedTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
+              <v-data-table v-keyboard-rows :headers="blockedHeaders" :items="blockedRows" item-key="id" dense :custom-sort="sortNullLast" :sort-by.sync="blockedTable.sortBy" :sort-desc.sync="blockedTable.sortDesc" :items-per-page.sync="blockedTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: TECH_PAGE_SIZES }" class="clickable" @click:row="(item) => $emit('select-tech', item.id)">
                 <template #[`item.name`]="{ item }">
                   <div class="font-weight-medium">{{ item.name }}</div>
                   <div v-if="item.saved" class="caption text--secondary" data-saved>{{ item.saved }}</div>

@@ -13,6 +13,9 @@ export const roundToDecimal = (number, decimals = 0) => {
 // What a figure that is not known reads as: a dash, never 0.
 export const UNKNOWN_TEXT = '—'
 
+// A sort key only: a figure hidden from the race precedes an unknown one in either direction.
+export const NOT_LEARNT = Object.freeze({})
+
 // Whether a value is a number the save gave: not null, not undefined, not NaN, not infinite. A numeric string counts, as a stored column may hold one.
 export const isKnownNumber = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value))
 

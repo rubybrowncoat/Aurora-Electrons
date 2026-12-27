@@ -71,6 +71,7 @@
                 <router-link v-if="focus" :to="outlookLink" class="body-2">{{ focus.name }} runway in Mineral Outlook</router-link>
               </div>
               <section-guide topic="minerals.by-mineral" />
+              <div v-if="coverage.hidden" class="px-4 pb-2 caption text--secondary">Deposits not learnt for {{ count(coverage.hidden) }} of {{ counted(coverage.total, 'body', 'bodies') }}. Mining and site rankings cover surveyed bodies only.</div>
               <v-simple-table dense class="overview-table">
                 <thead>
                   <tr>
@@ -88,26 +89,30 @@
                     <td class="font-weight-medium">{{ row.name }}</td>
                     <td>
                       <div class="band-cell">
-                        <help-tooltip :text="bandTitle(row)" dedicated>
+                        <provenance-mark v-if="isUnlearnt(row.ground)" :result="row.ground" class="unlearnt" label data-unlearnt />
+                        <span v-else-if="!isAvailable(row.ground)">—<provenance-mark :result="row.ground" /></span>
+                        <help-tooltip v-else :text="bandTitle(row)" dedicated>
                           <template #activator="{ on, attrs }">
                             <div class="band-meter" v-bind="attrs" v-on="on">
                               <div v-for="band in bands" :key="band.id" class="band-meter__part" :style="{ width: `${row.amount ? (row.bands[band.id] / row.amount) * 100 : 0}%`, background: bandColors[band.id] }" />
                             </div>
                           </template>
                         </help-tooltip>
-                        <help-tooltip :text="`${count(row.amount)} t`" dedicated>
-                          <template #activator="{ on, attrs }"><span class="text-no-wrap" :class="{ 'text--secondary': !row.amount }" v-bind="attrs" v-on="on">{{ compact(row.amount) }}</span></template>
+                        <help-tooltip v-if="isAvailable(row.ground)" :text="`${coverage.hidden ? 'At least ' : ''}${count(row.amount)} t`" dedicated>
+                          <template #activator="{ on, attrs }"><span class="text-no-wrap" :class="{ 'text--secondary': !row.amount }" v-bind="attrs" v-on="on">{{ coverage.hidden ? 'at least ' : '' }}{{ compact(row.amount) }}</span></template>
                         </help-tooltip>
                       </div>
                     </td>
                     <td class="text-right">
-                      <div>{{ count(row.deposits) }}</div>
-                      <div class="caption text--secondary text-no-wrap">{{ row.worked === null ? 'Mining not known' : row.worked ? `${count(row.worked)} mined` : 'none mined' }}</div>
+                      <provenance-mark v-if="isUnlearnt(row.ground)" :result="row.ground" class="unlearnt" label data-unlearnt />
+                      <div v-else>{{ coverage.hidden ? 'at least ' : '' }}{{ count(row.deposits) }}</div>
+                      <div v-if="!isUnlearnt(row.ground)" class="caption text--secondary text-no-wrap">{{ row.worked === null ? 'Mining not known' : row.worked ? `${count(row.worked)} mined` : 'none mined' }}</div>
                     </td>
                     <td>
-                      <template v-if="row.best">
+                      <provenance-mark v-if="isUnlearnt(row.ground)" :result="row.ground" class="unlearnt" label data-unlearnt />
+                      <template v-else-if="row.best">
                         <div class="text-no-wrap">{{ row.best.name }}<provenance-mark :result="row.bestResult" /></div>
-                        <div class="caption text--secondary text-no-wrap">{{ compact(row.best.deposit.Amount) }} at {{ row.best.deposit.Accessibility }}<span v-if="row.best.distance"> · {{ distanceText(row.best.distance) }}</span><span v-else> · route —</span><provenance-mark v-if="!row.best.distance" :result="row.best.distanceResult" /></div>
+                        <div class="caption text--secondary text-no-wrap">{{ compact(row.best.deposit.Amount) }} at {{ row.best.deposit.Accessibility }} · <span v-if="row.best.distance">{{ distanceText(row.best.distance) }}</span><span v-else-if="isUnlearnt(row.best.distanceResult)" class="unlearnt" data-unlearnt>Route not learnt</span><span v-else>Route —</span><provenance-mark v-if="!row.best.distance" :result="row.best.distanceResult" /></div>
                       </template>
                       <template v-else>
                         <span class="text--secondary">—</span><provenance-mark v-if="row.bestResult" :result="row.bestResult" />
@@ -134,7 +139,7 @@
                 <span>Deposits by system</span>
                 <span class="legend">
                   <span v-for="band in bands" :key="band.id" class="legend-item"><span class="dot" :style="{ background: bandColors[band.id] }" />{{ band.label }}</span>
-                  <span class="legend-item"><span class="dot" :style="{ background: mutedColor }" />None or out of reach</span>
+                  <span class="legend-item"><span class="dot" :style="{ background: mutedColor }" />None surveyed or out of reach</span>
                   <span class="legend-item"><span class="dot dot-ring" :style="{ borderColor: theme.ink }" />Colonies</span>
                 </span>
               </div>
@@ -149,7 +154,7 @@
 
         <v-card is="page-section" section="minerals.bodies" class="panel" data-summary="Compare surveyed bodies by mineral deposits, accessibility and mining potential." elevation="1">
           <div class="panel-head">
-            <span>{{ depositTitle }}<provenance-mark rule="minerals.potential" /></span>
+            <span>{{ depositTitle }}<provenance-mark rule="minerals.potential" /><span v-if="coverage.hidden" class="ml-2 caption text--secondary">Deposits not learnt for {{ count(coverage.hidden) }} of {{ counted(coverage.total, 'body', 'bodies') }}</span></span>
             <span v-guide-anchor="'minerals.deposits.filters'" class="head-tools">
               <v-btn-toggle v-model="depositView" mandatory dense>
                 <v-btn v-for="view in depositViews" :key="view.id" :value="view.id" small>{{ view.label }}&nbsp;<span class="text--secondary">{{ count(viewCounts[view.id]) }}</span></v-btn>
@@ -164,7 +169,7 @@
             <v-btn small text @click="selectedRows = []">Clear</v-btn>
           </div>
           <div v-if="unreadableCount" class="selection-bar caption warning--text">{{ counted(unreadableCount, 'deposit', 'deposits') }} in view {{ unreadableCount === 1 ? 'has' : 'have' }} no recorded amount or accessibility and {{ unreadableCount === 1 ? 'is' : 'are' }} left out of the figures and tables.<provenance-mark :result="unreadableResult" /></div>
-          <v-data-table v-model="selectedRows" v-guide-anchor="'minerals.deposits.table'" :headers="depositHeaders" :items="depositRows" :custom-sort="sortNullLast" item-key="SystemBodyID" show-select show-expand single-expand :expanded.sync="depositExpanded" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="bodies.length ? 'No deposits match the systems, options and search.' : 'No surveyed body has deposits yet.'">
+          <v-data-table v-model="selectedRows" v-keyboard-rows v-guide-anchor="'minerals.deposits.table'" :headers="depositHeaders" :items="depositRows" :custom-sort="sortNullLast" item-key="SystemBodyID" show-select show-expand single-expand :expanded.sync="depositExpanded" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="bodies.length ? 'No deposits match the systems, options and search.' : 'No surveyed body has deposits yet.'" @click:row="expandRow">
             <template #[`item.nameSort`]="{ item }">
               <div class="py-2 d-flex align-center">
                 <div>
@@ -178,6 +183,7 @@
               <help-tooltip v-if="focus" :text="`${count(item.amount)} t`" dedicated>
                 <template #activator="{ on, attrs }"><div class="text-no-wrap" v-bind="attrs" v-on="on">{{ compact(item.amount) }}</div></template>
               </help-tooltip>
+              <provenance-mark v-else-if="item.amountResult" :result="item.amountResult" class="unlearnt" label data-unlearnt />
               <div v-else-if="item.body.bare" class="py-2 text--secondary">No mineral deposit recorded</div>
               <div v-else class="py-2">
                 <div class="mineral-strip">
@@ -209,13 +215,15 @@
               </div>
             </template>
             <template #[`item.perMine`]="{ item }">
-              <span class="text-no-wrap">{{ perYear(item.perMineResult) }}</span><provenance-mark v-if="unsure(item.perMineResult)" :result="item.perMineResult" />
+              <provenance-mark v-if="isUnlearnt(item.perMineResult)" :result="item.perMineResult" class="unlearnt" label data-unlearnt />
+              <template v-else><span class="text-no-wrap">{{ perYear(item.perMineResult) }}</span><provenance-mark v-if="unsure(item.perMineResult)" :result="item.perMineResult" /></template>
             </template>
             <template #[`item.potential`]="{ item }">
               <span v-if="item.potential === null" class="text--secondary">—</span>
+              <provenance-mark v-else-if="isUnlearnt(item.potentialResult)" :result="item.potentialResult" class="unlearnt" label data-unlearnt />
               <help-tooltip v-else :text="item.potentialTitle" dedicated>
                 <template #activator="{ on, attrs }"><span :class="{ 'success--text font-weight-medium': item.potential >= 7.5, 'text--secondary': item.potential <= 3 }" v-bind="attrs" v-on="on">{{ roundToDecimal(item.potential, 1) }}</span></template>
-              </help-tooltip><provenance-mark :result="item.potentialResult" />
+              </help-tooltip><provenance-mark v-if="!isUnlearnt(item.potentialResult)" :result="item.potentialResult" />
             </template>
             <template #[`header.potential`]="{ header }">
               <span>{{ header.text }}<help-marker subject="Potential" :prose="potentialHint" /><provenance-mark rule="minerals.potential" /></span>
@@ -257,6 +265,7 @@
                 <div class="text-no-wrap">{{ distanceText(item.body.distance) }}<provenance-mark :result="item.body.distanceResult" /></div>
                 <div class="caption text--secondary text-truncate">from {{ item.body.distance.from.PopName }}</div>
               </div>
+              <span v-else-if="isUnlearnt(item.body.distanceResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.body.distanceResult" /></span>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark :result="item.body.distanceResult" /></span>
             </template>
             <template #expanded-item="{ headers, item }">
@@ -273,6 +282,7 @@
                     </tr>
                   </thead>
                   <tbody>
+                    <tr v-if="item.body.bare"><td colspan="6"><provenance-mark v-if="item.amountResult" :result="item.amountResult" class="unlearnt" label data-unlearnt /><template v-else>No mineral deposit recorded</template></td></tr>
                     <tr v-for="deposit in item.body.depositList" :key="deposit.MaterialID" :class="{ 'text--disabled': !passesDeposit(deposit) }">
                       <td class="font-weight-medium">{{ mineralName(deposit.MaterialID) }}</td>
                       <td class="text-right"><help-tooltip :text="tonsTitle(deposit.Amount)" :disabled="!Number.isFinite(deposit.Amount)" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ tons(deposit.Amount) }}</span></template></help-tooltip></td>
@@ -311,7 +321,7 @@
           <ul class="candidate-assumptions caption text--secondary">
             <li v-for="line in candidates.lines" :key="line.key"><span>{{ line.label }}: </span><strong>{{ line.value === null ? (line.note ? '' : '—') : `${count(line.value, 2)}${line.unit}` }}</strong><span v-if="line.note"><span v-if="line.value !== null"> · </span>{{ line.note }}</span><provenance-mark :result="line.result" /></li>
           </ul>
-          <v-data-table v-guide-anchor="'minerals.candidates.table'" :headers="candidateHeaders" :items="candidates.rows" item-key="key" show-expand single-expand :expanded.sync="candidateExpanded" disable-sort disable-pagination hide-default-footer :no-data-text="candidateEmptyText">
+          <v-data-table v-keyboard-rows v-guide-anchor="'minerals.candidates.table'" :headers="candidateHeaders" :items="candidates.rows" item-key="key" show-expand single-expand :expanded.sync="candidateExpanded" disable-sort disable-pagination hide-default-footer :no-data-text="candidateEmptyText" @click:row="expandRow">
             <template v-for="(rule, column) in candidateRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>
             </template>
@@ -430,7 +440,7 @@
             <v-text-field v-model="colonySearch" label="Search" placeholder="Colony or system" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="search-field" />
           </div>
           <section-guide topic="minerals.colonies" />
-          <v-data-table :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`">
+          <v-data-table v-keyboard-rows :headers="colonyHeaders" :items="visibleColonyRows" :custom-sort="sortNullLast" item-key="key" show-expand single-expand :expanded.sync="colonyExpanded" :sort-by.sync="colonyTable.sortBy" :sort-desc.sync="colonyTable.sortDesc" :items-per-page.sync="colonyTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="colonyRows.length ? 'No colony matches the search.' : `No colony in the chosen systems holds, reserves, needs or expects ${focusName}.`" @click:row="expandRow">
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
@@ -515,14 +525,16 @@
             </template>
             <template #[`item.outputSort`]="{ item }">
               <div class="py-2">
-                <div class="text-no-wrap">{{ item.complexes === null ? '—' : counted(item.complexes, 'complex', 'complexes') }}<provenance-mark v-if="!isAvailable(item.production)" :result="item.production" /></div>
-                <div class="caption text--secondary text-no-wrap"><help-tooltip :text="`${count(item.output.value)} t a year`" :disabled="!isAvailable(item.output)" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ isAvailable(item.output) ? `${compact(item.output.value)} a year` : '—' }}</span></template></help-tooltip><provenance-mark :result="item.output" /></div>
+                <div class="text-no-wrap">{{ item.complexes === null ? '—' : counted(item.complexes, 'complex', 'complexes') }}<provenance-mark v-if="item.production.status === 'unavailable'" :result="item.production" /></div>
+                <provenance-mark v-if="isUnlearnt(item.output)" :result="item.output" label class="unlearnt" data-unlearnt />
+                <div v-else class="caption text--secondary text-no-wrap"><help-tooltip :text="`${count(item.output.value)} t a year`" :disabled="!isAvailable(item.output)" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" v-on="on">{{ isAvailable(item.output) ? `${compact(item.output.value)} a year` : '—' }}</span></template></help-tooltip><provenance-mark :result="item.output" /></div>
               </div>
             </template>
             <template #[`item.choiceSort`]="{ item }">
               <div class="py-2">
                 <div class="text-no-wrap">{{ choiceLabels[item.choice] || '—' }}<provenance-mark v-if="unsure(item.choiceResult)" :result="item.choiceResult" /></div>
-                <div class="caption text--secondary text-no-wrap">{{ wealthText(item.wealth) }}<provenance-mark :result="item.wealth" /></div>
+                <provenance-mark v-if="isUnlearnt(item.wealth)" :result="item.wealth" label class="unlearnt" data-unlearnt />
+                <div v-else class="caption text--secondary text-no-wrap">{{ wealthText(item.wealth) }}<provenance-mark :result="item.wealth" /></div>
               </div>
             </template>
             <template #[`item.targetSort`]="{ item }">
@@ -545,12 +557,14 @@
             </template>
             <template #[`item.throughput`]="{ item }">
               <div class="py-2 wrap-cell policy-wrap">
-                <div>{{ throughputText(item) }}<provenance-mark v-if="item.throughput.result" :result="item.throughput.result" /></div>
+                <provenance-mark v-if="isUnlearnt(item.throughput.result)" :result="item.throughput.result" label class="unlearnt" data-unlearnt />
+                <div v-else>{{ throughputText(item) }}<provenance-mark v-if="item.throughput.result" :result="item.throughput.result" /></div>
                 <div v-if="throughputNote(item)" class="caption text--secondary">{{ throughputNote(item) }}<provenance-mark v-if="item.throughput.state === 'stays' && unsure(item.held)" :result="item.held" /></div>
               </div>
             </template>
             <template #[`item.switchSort`]="{ item }">
               <div v-if="!item.switch" class="text--secondary text-no-wrap">{{ item.choice === 'npr' ? 'No choice for an NPR' : '—' }}<provenance-mark v-if="!item.choice" :result="item.choiceResult" /></div>
+              <provenance-mark v-else-if="isUnlearnt(item.switch)" :result="item.switch" label class="unlearnt" data-unlearnt />
               <div v-else-if="!isAvailable(item.switch)" class="text-no-wrap"><span class="text--secondary">—</span><provenance-mark :result="item.switch" /></div>
               <div v-else class="py-2">
                 <div class="text-no-wrap">{{ item.choice === 'buy' ? 'Taxed' : 'Bought' }}: {{ signed(item.switch.value.minerals, compact) }} a year<provenance-mark :result="item.switch" /></div>
@@ -559,7 +573,8 @@
             </template>
             <template #[`item.stateOrder`]="{ item }">
               <div class="py-2">
-                <div class="text-no-wrap"><v-icon small :color="policyStates[item.state].color" class="mr-1">{{ policyStates[item.state].icon }}</v-icon>{{ policyStates[item.state].label }}<provenance-mark v-if="item.unknownResult" :result="item.unknownResult" /></div>
+                <provenance-mark v-if="isUnlearnt(item.unknownResult)" :result="item.unknownResult" label class="unlearnt" data-unlearnt />
+                <div v-else class="text-no-wrap"><v-icon small :color="policyStates[item.state].color" class="mr-1">{{ policyStates[item.state].icon }}</v-icon>{{ policyStates[item.state].label }}<provenance-mark v-if="item.unknownResult" :result="item.unknownResult" /></div>
                 <v-btn v-if="item.acknowledgeable" x-small text class="px-1 acknowledge-button" :aria-label="`${item.acknowledged ? 'Withdraw the acknowledgement of' : 'Acknowledge as intended'} the taxation at ${item.name}`" @click="toggleAcknowledged(item)">{{ item.acknowledged ? 'Withdraw' : 'Acknowledge as intended' }}</v-btn>
               </div>
             </template>
@@ -579,6 +594,7 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpMarker from '../components/help/HelpMarker.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
+import { expandRow } from '../directives/keyboard-rows'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -604,11 +620,12 @@ import { linkTo, queryBodies, queryId, queryIds } from '../utilities/deep-links'
 import { PRESSING, STOCK_COLUMNS, STOCK_STATES, colonyMineralResults, loadPacketsInFlight, loadQueueNeeds, stockExporting, worstState } from '../utilities/colony-minerals'
 import { KM_PER_AU, buildDistanceMap, jumpLinks, searchRoutes } from '../utilities/jump-graph'
 import { tracked } from '../utilities/load-tracking'
-import { roundToDecimal } from '../utilities/math'
+import { NOT_LEARNT, roundToDecimal } from '../utilities/math'
+import { groundTotal, hiddenDeposits, surveyScope } from '../utilities/deposit-survey'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { ACCESSIBILITY_FLOOR, CMC_MINERAL_IDS, MASS_DRIVER_TONS, MINERALS, bestSiteResult, betterSite, bodyPotentialResult, compact, compactYears, depositPotential, depositPotentialResult, depositReadable, massDriverRateResult, miningDistanceResult, pastHalf, perMineResult, qualifiesForCmc, withinOrbitalReach } from '../utilities/minerals'
 import { normaliseRequired, passesPair, requiredDeposits, requiredIds } from '../utilities/mineral-require'
-import { describeResultRuns, isAvailable, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
+import { describeResultRuns, isAvailable, isUnlearnt, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
 import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 
 const INPUT_LABELS = {
@@ -616,6 +633,7 @@ const INPUT_LABELS = {
   systems: 'the known systems',
   routes: 'the jump routes',
   deposits: 'the mineral deposits',
+  surveys: 'the geological surveys',
   colonies: "the colonies' stockpiles",
   needs: 'the build queues',
   packets: 'the mass-driver packets',
@@ -659,6 +677,8 @@ const ORBITAL_OPTIONS = [
   { value: 'eligible', text: 'Only bodies orbital miners can work' },
   { value: 'ineligible', text: 'Only bodies too large for orbital miners' },
 ]
+
+const passesOrbital = (filter, eligible) => (filter === 'eligible') === eligible
 
 const ACCESSIBILITY_STEPS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]
 
@@ -905,6 +925,35 @@ export default {
       return buildDistanceMap(this.routes.jumpPoints, this.routes.colonies)
     },
 
+    selectedSurveys() {
+      const ids = this.selectedBodyIds
+      const selected = new Map()
+
+      if (ids.size) {
+        for (const body of this.surveys) {
+          if (ids.has(body.SystemBodyID)) selected.set(body.SystemBodyID, body)
+        }
+      }
+      return selected
+    },
+
+    coverage() {
+      const selection = this.selectedBodyIds.size > 0
+      const scope = selection ? this.selectedSurveys.values() : this.surveys
+      const systems = selection ? null : this.scopeSystemIds
+      const limit = this.raceRules.MaximumOrbitalMiningDiameter
+      let total = 0
+      let hidden = 0
+
+      for (const body of scope) {
+        if (systems && !systems.has(body.SystemID)) continue
+        if (this.orbital !== 'all' && !passesOrbital(this.orbital, withinOrbitalReach(Number.isFinite(body.Radius) ? body.Radius * 2 : null, limit))) continue
+        total++
+        if (!body.Surveyed) hidden++
+      }
+      return { total, hidden }
+    },
+
     // Every surveyed body with deposits: its place, its deposits by mineral, who mines it and how far it is.
     bodies() {
       const { raceRules, distanceTo } = this
@@ -934,9 +983,11 @@ export default {
       // A body picked by a link stays listed when the save records no deposit on it, so its colonies and miners remain reachable.
       this.selectedBodies.forEach((body) => {
         if (!bodies[body.SystemBodyID]) {
+          const survey = this.selectedSurveys.get(body.SystemBodyID)
+          if (!survey) return
           const [colony] = colonies[body.SystemBodyID] || []
 
-          bodies[body.SystemBodyID] = { ...body, SystemID: colony ? colony.SystemID : null, Xcor: colony ? colony.Xcor : null, Ycor: colony ? colony.Ycor : null, deposits: {}, bare: true }
+          bodies[body.SystemBodyID] = { ...body, ...survey, Xcor: colony ? colony.Xcor : null, Ycor: colony ? colony.Ycor : null, deposits: {}, bare: true }
         }
       })
 
@@ -951,7 +1002,8 @@ export default {
         const diameter = Number.isFinite(row.Radius) ? row.Radius * 2 : null
         const depositList = MINERALS.map((mineral) => row.deposits[mineral.id]).filter(Boolean)
         const placed = Number.isFinite(row.Xcor) && Number.isFinite(row.Ycor)
-        const distanceResult = miningDistanceResult(placed ? distanceTo(row) : null, { origins: this.routes.colonies.length, placed })
+        const route = placed ? distanceTo(row) : null
+        const distanceResult = miningDistanceResult(route, { origins: this.routes.colonies.length, placed, missing: route ? null : distanceTo.missing(row) })
         const inReach = cmcBodyInReach(row)
         const cmcMinerals = inReach ? CMC_MINERAL_IDS.filter((id) => qualifiesForCmc(row.deposits[id])).map((id) => this.mineralName(id)) : []
         // The colonies that keep a civilian mining complex off the body: the one rule of colonization.js `cmcBlocks`, which the Colonization Planner's site check reads too.
@@ -990,7 +1042,7 @@ export default {
     },
 
     bodiesPassingOrbital() {
-      return this.bodies.filter((body) => body.bare || this.orbital === 'all' || (this.orbital === 'eligible') === body.orbitalEligible)
+      return this.orbital === 'all' ? this.bodies : this.bodies.filter((body) => passesOrbital(this.orbital, body.orbitalEligible))
     },
 
     scopedBodies() {
@@ -1045,6 +1097,7 @@ export default {
       })
 
       Object.values(stats).forEach((stat) => {
+        stat.ground = groundTotal(stat.amount, stat.unreadable, this.coverage)
         stat.bestResult = bestSiteResult(stat.best, stat.best && depositPotentialResult(stat.best.deposit), stat.unranked)
       })
 
@@ -1092,8 +1145,8 @@ export default {
         return { site: stat.best, result: stat.bestResult, unranked: stat.unranked }
       }
 
-      const open = this.allMineralRows.filter((row) => !row.body.tapped)
-      const ranked = open.filter((row) => row.potential !== null && row.body.worked === false)
+      const open = this.allMineralRows.filter((row) => !row.body.bare && !row.body.tapped)
+      const ranked = open.filter((row) => row.body.untapped && Number.isFinite(row.potential))
       const site = ranked.reduce((best, row) => (!best || betterSite(row, best) > 0 ? row : best), null)
       const unranked = open.length - ranked.length
 
@@ -1109,11 +1162,14 @@ export default {
       const falling = sum(rows, 'falling')
       const unknownHalf = sum(rows, 'unknownHalf')
       const unreadable = sum(rows, 'unreadable')
+      const ground = groundTotal(sum(rows, 'amount'), unreadable, this.coverage)
+      const { hidden, total } = this.coverage
+      const coverageNote = hidden ? `Not learnt for ${this.count(hidden)} of ${this.counted(total, 'body', 'bodies')}` : ''
       const short = this.colonyRows.filter((row) => row.state === 'short').length
       const below = this.colonyRows.filter((row) => row.minerals.some((mineral) => mineral.state === 'below' && (!this.focus || mineral.id === this.focus.id))).length
       const unknownStates = this.colonyRows.filter((row) => row.state === 'unknown').length
       const free = sumResults({ rule: 'minerals.colonyStock', results: this.colonyRows.map((row) => row.results.free) })
-      const bestNote = site && [site.name.startsWith(site.SystemName) ? null : site.SystemName, this.focus ? `${compact(site.deposit.Amount)} at ${site.deposit.Accessibility}` : `potential ${roundToDecimal(site.potential, 1)} of 10`, site.distance ? this.distanceText(site.distance) : 'no charted route', unranked ? `${this.counted(unranked, 'deposit', 'deposits')} not ranked for want of a recorded amount, accessibility or mining` : null].filter(Boolean).join(' · ')
+      const bestNote = site && [site.name.startsWith(site.SystemName) ? null : site.SystemName, this.focus ? `${compact(site.deposit.Amount)} at ${site.deposit.Accessibility}` : `potential ${roundToDecimal(site.potential, 1)} of 10`, site.distance ? this.distanceText(site.distance) : isUnlearnt(site.distanceResult) ? 'route not learnt' : 'route unavailable', unranked ? `${this.counted(unranked, 'deposit', 'deposits')} not ranked for want of a recorded amount, accessibility or mining` : null].filter(Boolean).join(' · ')
       const bestMissing = bestResult ? 'No untapped deposit in view has a recorded amount, accessibility and mining to rank' : 'Everything in view is mined, or held by aliens'
       const minedNote = [falling ? `${this.count(falling)} past half and losing accessibility` : unknownHalf ? null : 'None past half yet; accessibility holds', unknownHalf ? `${this.counted(unknownHalf, 'deposit', 'deposits')} with no recorded original amount` : null].filter(Boolean).join(' · ')
 
@@ -1121,22 +1177,25 @@ export default {
         {
           label: `${this.focus ? this.focus.name : 'Minerals'} in the ground`,
           hook: 'in-ground',
-          value: compact(sum(rows, 'amount')),
-          title: `${this.count(sum(rows, 'amount'))} t`,
-          note: `${this.counted(sum(rows, 'deposits'), 'deposit', 'deposits')} on ${this.counted(bodyIds.size, 'body', 'bodies')} in ${this.counted(systemIds.size, 'system', 'systems')}${unreadable ? ` · ${this.counted(unreadable, 'deposit', 'deposits')} left out for want of an amount or accessibility` : ''}`,
+          value: isUnlearnt(ground) ? 'Not learnt' : isAvailable(ground) ? `${hidden ? 'At least ' : ''}${compact(ground.value)}` : '—',
+          result: hidden || unreadable ? ground : null,
+          title: isAvailable(ground) ? `${hidden ? 'At least ' : ''}${this.count(ground.value)} t` : null,
+          note: isUnlearnt(ground) ? coverageNote : `${coverageNote ? `${coverageNote}. ` : ''}${this.counted(sum(rows, 'deposits'), 'deposit', 'deposits')} on ${this.counted(bodyIds.size, 'body', 'bodies')} in ${this.counted(systemIds.size, 'system', 'systems')}${unreadable ? ` · ${this.counted(unreadable, 'deposit', 'deposits')} left out for want of an amount or accessibility` : ''}`,
         },
         {
           label: 'Best untapped site',
           hook: 'best-site',
-          value: site ? site.name : '—',
+          value: isUnlearnt(ground) ? 'Not learnt' : site ? site.name : '—',
+          result: isUnlearnt(ground) ? ground : null,
           titleProse: bestResult ? describeResultRuns(bestResult) : undefined,
-          note: site ? bestNote : bestMissing,
+          note: isUnlearnt(ground) ? coverageNote : site ? bestNote : bestMissing,
         },
         {
           label: 'Deposits mined',
           hook: 'deposits-mined',
-          value: worked === null ? '—' : this.count(worked),
-          note: worked === null ? 'Mining is not known at every deposit' : worked ? minedNote : 'No colony or orbital miner mines here',
+          value: isUnlearnt(ground) ? 'Not learnt' : worked === null ? '—' : `${hidden ? 'At least ' : ''}${this.count(worked)}`,
+          result: isUnlearnt(ground) ? ground : null,
+          note: [coverageNote, worked === null ? 'Mining is not known at every deposit' : worked ? minedNote : hidden ? null : 'No colony or orbital miner mines here'].filter(Boolean).join(' · '),
         },
         {
           label: 'Free to move',
@@ -1158,8 +1217,9 @@ export default {
           return null
         }
 
-        const potentialResult = body.bare ? unavailable({ rule: 'minerals.bodyPotential', missing: ['A recorded deposit'] }) : bodyPotentialResult(passing, body.unreadable)
-        const perMine = body.bare ? unavailable({ rule: 'minerals.perMine', missing: ['A recorded deposit'] }) : body.unreadable ? unavailable({ rule: 'minerals.perMine', missing: [`The amount or accessibility of ${this.counted(body.unreadable, 'deposit', 'deposits')}`] }) : perMineResult(raceRules.MineProduction, passing)
+        const hidden = body.bare && !body.Surveyed
+        const potentialResult = hidden ? hiddenDeposits('minerals.bodyPotential') : bodyPotentialResult(passing, body.unreadable)
+        const perMine = hidden && Number.isFinite(raceRules.MineProduction) ? hiddenDeposits('minerals.perMine') : body.unreadable ? unavailable({ rule: 'minerals.perMine', missing: [`The amount or accessibility of ${this.counted(body.unreadable, 'deposit', 'deposits')}`] }) : perMineResult(raceRules.MineProduction, passing)
         const potential = valueOrNull(potentialResult)
 
         return {
@@ -1170,16 +1230,17 @@ export default {
           SystemName: body.SystemName,
           distance: body.distance,
           nameSort: `${body.SystemName} ${body.name}`,
-          amount: sum(passing, 'Amount'),
+          amount: hidden ? NOT_LEARNT : sum(passing, 'Amount'),
+          amountResult: hidden ? hiddenDeposits('minerals.surveyedAmount') : null,
           accessibility: passing.length ? Math.max(...passing.map((deposit) => deposit.Accessibility)) : null,
-          minerals: passing.length,
+          minerals: hidden ? null : passing.length,
           unreadable: body.unreadable,
-          perMine: valueOrNull(perMine),
+          perMine: isUnlearnt(perMine) ? NOT_LEARNT : valueOrNull(perMine),
           perMineResult: perMine,
-          potential,
+          potential: hidden ? NOT_LEARNT : potential,
           potentialResult,
           potentialTitle: potential === null ? null : `${roundToDecimal(potential, 1)} of 10, the average over the 11 minerals: ${passing.map((deposit) => `${this.mineralName(deposit.MaterialID)} ${roundToDecimal(depositPotential(deposit), 1)}`).join(', ')}${passing.length < MINERALS.length ? `, ${MINERALS.length - passing.length} at 0` : ''}.`,
-          cells: MINERALS.map((mineral) => {
+          cells: body.bare ? [] : MINERALS.map((mineral) => {
             const deposit = body.deposits[mineral.id]
             const passes = !!deposit && this.passesDeposit(deposit)
 
@@ -1193,7 +1254,7 @@ export default {
             }
           }),
           workedSort: body.mining,
-          distanceSort: body.distance ? body.distance.km : null,
+          distanceSort: body.distance ? body.distance.km : isUnlearnt(body.distanceResult) ? NOT_LEARNT : null,
         }
       }).filter(Boolean)
     },
@@ -1229,7 +1290,7 @@ export default {
           potentialResult,
           potentialTitle: `${roundToDecimal(potential, 1)} of 10 for ${this.count(deposit.Amount)} t at accessibility ${deposit.Accessibility}`,
           workedSort: body.mining,
-          distanceSort: body.distance ? body.distance.km : null,
+          distanceSort: body.distance ? body.distance.km : isUnlearnt(body.distanceResult) ? NOT_LEARNT : null,
         }
       }).filter(Boolean)
     },
@@ -1459,18 +1520,19 @@ export default {
           destinationName: this.destinationName(row),
           held,
           unknownResult,
-          outputSort: valueOrNull(row.output),
+          outputSort: isUnlearnt(row.output) ? NOT_LEARNT : valueOrNull(row.output),
           choiceSort: row.choice,
           targetSort: row.target ? Object.keys(TARGET_STATES).indexOf(row.target) : null,
-          switchSort: isAvailable(row.switch) ? row.switch.value.wealth : null,
-          stateOrder: POLICY_STATES[row.state].order,
+          switchSort: isAvailable(row.switch) ? row.switch.value.wealth : isUnlearnt(row.switch) ? NOT_LEARNT : null,
+          stateOrder: isUnlearnt(unknownResult) ? NOT_LEARNT : POLICY_STATES[row.state].order,
         }
       })
     },
 
     // How many colonies are in each state, most pressing first.
     policySummary() {
-      return Object.entries(POLICY_STATES).map(([state, { label }]) => [this.policyRows.filter((row) => row.state === state).length, label]).filter(([count]) => count).map(([count, label]) => `${this.count(count)} ${label.toLowerCase()}`).join(' · ')
+      const hidden = this.policyRows.filter((row) => isUnlearnt(row.production)).length
+      return [...Object.entries(POLICY_STATES).map(([state, { label }]) => [this.policyRows.filter((row) => row.state === state && !isUnlearnt(row.production)).length, label]), [hidden, 'Not learnt']].filter(([count]) => count).map(([count, label]) => `${this.count(count)} ${label.toLowerCase()}`).join(' · ')
     },
 
     policyHasStockpiling() {
@@ -1512,6 +1574,7 @@ export default {
       const systems = {}
 
       this.bodiesPassingOrbital.forEach((body) => {
+        if (this.selectedBodyIds.size && !this.selectedBodyIds.has(body.SystemBodyID)) return
         if (this.depositView !== 'all' && (this.depositView === 'untapped' ? !body.untapped : !body.worked)) {
           return
         }
@@ -1552,7 +1615,7 @@ export default {
           color: shown ? bandColors[bandOf(deposits.best)] : mutedColor,
           ring: colonised ? theme.ink : null,
           label: colonised || system.SystemID === mapSelected,
-          title: deposits ? `${system.Name}: ${compact(deposits.amount)} of ${focusName} in ${this.counted(deposits.deposits, 'deposit', 'deposits')}, best accessibility ${deposits.best}${shown ? '' : ' (out of view)'}` : `${system.Name}: no ${focusName} deposits that pass`,
+          title: deposits ? `${system.Name}: ${compact(deposits.amount)} of ${focusName} surveyed in ${this.counted(deposits.deposits, 'deposit', 'deposits')}, best accessibility ${deposits.best}${shown ? '' : ' (out of view)'}` : `${system.Name}: no surveyed ${focusName} deposits that pass`,
           order: shown ? deposits.amount : -1,
         }
       }).sort((a, b) => a.order - b.order)
@@ -1587,6 +1650,7 @@ export default {
     },
   },
   methods: {
+    expandRow,
     cmcCandidateProse(mineral) {
       return [{ text: `This body could host a civilian mining complex: more than 10,000 t of ${mineral} at accessibility 0.7 or better, within reach of its star. The ` }, ...parseLabelRefs('[[ui:Colonization Planner]] shows the other founding checks.')]
     },
@@ -1609,6 +1673,7 @@ export default {
     compact,
     withAlpha,
     isAvailable,
+    isUnlearnt,
 
     setFocus(id) {
       this.focusId = id
@@ -1711,6 +1776,8 @@ export default {
         if (missing(x) || missing(y)) {
           return missing(x) ? (missing(y) ? 0 : 1) : -1
         }
+
+        if (x === NOT_LEARNT || y === NOT_LEARNT) return x === y ? 0 : x === NOT_LEARNT ? 1 : -1
 
         return (typeof x === 'string' || typeof y === 'string' ? String(x).toLowerCase().localeCompare(String(y).toLowerCase()) : x - y) * direction
       })
@@ -1930,6 +1997,16 @@ export default {
       default: { jumpPoints: [], capital: null, colonies: [] },
     },
 
+    surveys: {
+      get: tracked('surveys', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) return []
+        const [rows] = await this.database.query(`select body.SystemBodyID, body.SystemID, body.Radius, survey.SystemBodyID is not null as Surveyed ${surveyScope(this)}`)
+
+        return Object.freeze(rows)
+      }),
+      default: [],
+    },
+
     // The deposits on bodies the race has surveyed, in systems it knows, with each body's place and orbit.
     deposits: {
       get: tracked('deposits', async function () {
@@ -1937,7 +2014,7 @@ export default {
           return []
         }
 
-        const [deposits] = await this.database.query(`select FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_SystemBody.StarID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBody.BodyTypeID, FCT_SystemBody.Radius, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.GroundMineralSurvey, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.Eccentricity, FCT_SystemBody.RadiationLevel, VIR_Parent.OrbitalDistance as ParentOrbitalDistance, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_RaceSysSurvey.Name as SystemName, case when FCT_BannedBodies.SystemBodyID is null then 0 else 1 end as Banned from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBody as VIR_Parent on VIR_Parent.SystemBodyID = FCT_SystemBody.ParentBodyID and FCT_SystemBody.ParentBodyType = 1 left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${this.RaceID} left join FCT_BannedBodies on FCT_BannedBodies.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_BannedBodies.RaceID = ${this.RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID where FCT_MineralDeposit.GameID = ${this.GameID} and FCT_MineralDeposit.SystemBodyID in (select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.GameID = ${this.GameID} and FCT_SystemBodySurveys.RaceID = ${this.RaceID})`)
+        const [deposits] = await this.database.query(`select FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_SystemBody.StarID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBody.BodyTypeID, FCT_SystemBody.Radius, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.GroundMineralSurvey, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.Eccentricity, FCT_SystemBody.RadiationLevel, VIR_Parent.OrbitalDistance as ParentOrbitalDistance, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_RaceSysSurvey.Name as SystemName, case when FCT_BannedBodies.SystemBodyID is null then 0 else 1 end as Banned from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBody.GameID = FCT_MineralDeposit.GameID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBody as VIR_Parent on VIR_Parent.SystemBodyID = FCT_SystemBody.ParentBodyID and FCT_SystemBody.ParentBodyType = 1 left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${this.RaceID} left join FCT_BannedBodies on FCT_BannedBodies.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_BannedBodies.RaceID = ${this.RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID where FCT_MineralDeposit.GameID = ${this.GameID} and FCT_MineralDeposit.SystemBodyID in (select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.GameID = ${this.GameID} and FCT_SystemBodySurveys.RaceID = ${this.RaceID})`)
 
         return Object.freeze(deposits)
       }),

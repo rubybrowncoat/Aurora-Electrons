@@ -15,7 +15,7 @@
         <div v-for="problem in problems" :key="problem.text" class="caption warning--text" data-msp-problem>Not read: {{ problem.text }}.</div>
         <v-btn v-if="retryable" small text color="primary" class="mt-1" data-msp-retry @click="$emit('retry')">Retry</v-btn>
       </div>
-      <v-data-table v-guide-anchor="'logistics.msp-supply.table'" :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No colony makes maintenance supplies." class="msp-supply-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+      <v-data-table v-keyboard-rows v-guide-anchor="'logistics.msp-supply.table'" :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No colony makes maintenance supplies." class="msp-supply-table" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
         <template #[`item.name`]="{ item }">
           <div class="py-1">
             <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>

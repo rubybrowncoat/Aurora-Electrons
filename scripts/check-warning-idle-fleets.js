@@ -676,10 +676,14 @@ const observePage = (browser, url) => observe(browser, async ({ page, step }) =>
   await page.locator('.warnings-page .toolbar button').filter({ has: page.locator('.mdi-tune-variant') }).click({ timeout: TIMEOUT })
 
   // The switch has no per-option hook; it follows the muted and snoozed switches in the options menu.
-  const toggle = page.locator('.v-menu__content .v-input--switch').nth(2)
+  const toggle = page.locator('.v-menu__content .v-input--switch').nth(2).locator('input[type="checkbox"]')
 
+  // The menu mounts hidden. Pressing Space before the input can take focus toggles the menu button instead.
+  step('waiting for the idle fleets switch to be visible')
+  await toggle.waitFor({ state: 'visible', timeout: TIMEOUT })
   step('switching the option on')
-  await toggle.locator('input[type="checkbox"]').press('Space', { timeout: TIMEOUT })
+  await toggle.press('Space', { timeout: TIMEOUT })
+  step('waiting for idle fleets with the option on')
   await page.waitForFunction(settledOn, { uid, key: READ, on: true }, { timeout: TIMEOUT })
   await page.evaluate(async () => { await window.$app.$nextTick() })
   await showAll()

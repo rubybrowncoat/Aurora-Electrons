@@ -57,7 +57,7 @@
                   </div>
                 </div>
                 <div class="caption text--secondary mt-4">
-                  <template v-if="pinnedCount">{{ pinnedCount }} pinned {{ pinnedCount === 1 ? 'system stays' : 'systems stay' }} where {{ pinnedCount === 1 ? 'it is' : 'they are' }} (<a @click="unpinAll">unpin all</a>).</template>
+                  <template v-if="pinnedCount">{{ pinnedCount }} pinned {{ pinnedCount === 1 ? 'system stays' : 'systems stay' }} where {{ pinnedCount === 1 ? 'it is' : 'they are' }} (<a role="button" tabindex="0" @click="unpinAll" @keydown.enter.space.prevent="unpinAll">unpin all</a>).</template>
                   <template v-else>Pin a system from its panel to keep it where it is.</template>
                   Select several systems to make a cluster.
                 </div>
@@ -113,7 +113,8 @@
                     </template>
                     <span v-else-if="item.kind === 'area'" class="area" :style="{ borderColor: item.color, background: item.tint }"><span v-if="item.dot" class="dot" :style="{ background: item.color, clipPath: item.clip, borderRadius: item.clip && '0' }" /></span>
                     <span v-else-if="item.kind !== 'heading' && item.kind !== 'note'" class="dot" :style="{ background: item.color, clipPath: item.clip, borderRadius: item.clip && '0' }" />
-                    {{ item.label }}<provenance-mark v-if="item.rule || item.result" :rule="item.rule || ''" :result="item.result || null" />
+                    <template v-if="item.contactLabel">{{ item.contactLabel }}<span class="unlearnt" data-unlearnt><provenance-mark :result="item.result" label /></span></template>
+                    <template v-else>{{ item.label }}<provenance-mark v-if="item.rule || item.result" :rule="item.rule || ''" :result="item.result || null" /></template>
                   </span>
                 </template>
               </help-tooltip>
@@ -155,7 +156,21 @@
                 <template v-for="fact in panelFacts">
                   <dt :key="`${fact.label}-label`" class="text--secondary">{{ fact.label }}</dt>
                   <dd :key="`${fact.label}-value`">
-                    <help-tooltip v-if="fact.action" :prose="fact.prose" :disabled="!fact.prose"><template #activator="{ on, attrs }"><a v-bind="attrs" v-on="on" @click="fact.action">{{ fact.value }}</a></template></help-tooltip>
+                    <help-tooltip v-if="fact.action" :prose="fact.prose" :disabled="!fact.prose"><template #activator="{ on, attrs }"><a v-bind="attrs" role="link" tabindex="0" v-on="on" @click="fact.action" @keydown.enter.prevent="$event.currentTarget.click()">{{ fact.value }}</a></template></help-tooltip>
+                    <template v-else-if="fact.contacts">
+                      <div v-for="(contact, index) in fact.contacts" :key="index">
+                        <template v-if="isUnlearnt(contact.identity)">{{ count(contact.count) }} · Race:<span class="unlearnt" data-unlearnt><provenance-mark :result="contact.identity" label /></span></template>
+                        <template v-else>{{ count(contact.count) }} {{ contact.status }}<provenance-mark v-if="contact.identity" :result="contact.identity" /></template>
+                      </div>
+                    </template>
+                    <template v-else-if="fact.ruins">
+                      <div v-for="site in fact.ruins" :key="site.id">
+                        {{ site.name }} · Installations left:
+                        <span v-if="isUnlearnt(site.left)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="site.left" /></span>
+                        <span v-else class="text-no-wrap">{{ site.left.value === null ? 'Unknown' : count(site.left.value) }}<provenance-mark :result="site.left" /></span>
+                      </div>
+                    </template>
+                    <span v-else-if="isUnlearnt(fact.result)" class="unlearnt" data-unlearnt>Not learnt</span>
                     <template v-else>{{ fact.value }}</template>
                     <provenance-mark v-if="fact.result" :result="fact.result" />
                   </dd>
@@ -163,7 +178,7 @@
               </dl>
               <div v-if="selectedPoint" class="selected-point" data-map-point>
                 <div class="caption text--secondary mt-3 mb-1">Selected jump point</div>
-                <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far>{{ selectedPoint.far }}</span><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
+                <div class="body-2 font-weight-medium" data-map-point-name><span data-map-point-label>{{ selectedPoint.label }}</span>: <span data-map-point-far :class="{ unlearnt: isUnlearnt(selectedPoint.farResult) }" :data-unlearnt="isUnlearnt(selectedPoint.farResult) || null">{{ selectedPoint.far }}</span><provenance-mark v-if="selectedPoint.farResult" :result="selectedPoint.farResult" /><span data-map-point-mark>{{ selectedPoint.mark }}</span></div>
                 <div class="caption text--secondary" data-map-point-detail>{{ selectedPoint.subtitle }}</div>
                 <div v-if="pointBuoyText" class="caption text--secondary" data-map-point-buoy>{{ pointBuoyText }}</div>
                 <div class="side-actions">
@@ -297,7 +312,7 @@
           <v-btn icon dark aria-label="Close" @click="systemDialog = false">
             <v-icon>mdi-close</v-icon>
           </v-btn>
-          <v-toolbar-title data-system-title><span data-system-name>{{ systemDialogName }}</span><template v-if="viewedPoint"> · <span data-system-point-label>{{ viewedPoint.label }}</span>: <span data-system-point-far>{{ viewedPoint.far }}</span><span data-system-point-mark>{{ viewedPoint.mark }}</span></template></v-toolbar-title>
+          <v-toolbar-title data-system-title style="--ae-muted: currentColor"><span data-system-name>{{ systemDialogName }}</span><template v-if="viewedPoint"> · <span data-system-point-label>{{ viewedPoint.label }}</span>: <span data-system-point-far :class="{ unlearnt: isUnlearnt(viewedPoint.farResult) }" :data-unlearnt="isUnlearnt(viewedPoint.farResult) || null">{{ viewedPoint.far }}</span><provenance-mark v-if="viewedPoint.farResult" :result="viewedPoint.farResult" /><span data-system-point-mark>{{ viewedPoint.mark }}</span></template></v-toolbar-title>
         </v-toolbar>
         <section-guide topic="map.system-view" />
         <v-card-text v-if="systemDialog">
@@ -356,12 +371,12 @@ import { glyphFace } from '../utilities/glyph-faces'
 import { linkTo, place, queryId } from '../utilities/deep-links'
 import { FEATURES } from '../utilities/features'
 import { gridLayout, GRID_LAYOUT_DEFAULTS, layoutQuality } from '../utilities/grid-layout'
-import { loadJumpPoints } from '../utilities/jump-graph'
+import { brokenBoundary, loadJumpPoints } from '../utilities/jump-graph'
 import { buoyCoverage, loadOwnBuoys } from '../utilities/jump-infrastructure'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { bordersBox, drawBorders, groupBorders, placeLabels, showsLabels, TINT } from '../utilities/map-borders'
 import { drawGrid, drawLegend, exportComposition, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
-import { allBandCounts, bandBasisNote, bestBandIndex, bodiesByCost, COLONY_COST_BANDS, constructBonus, CONTACT_ORDER, dangerFlag, legendCounts, loadHabitability, loadMapFeatures, NO_FEATURES, protectionText, ruinState } from '../utilities/map-features'
+import { allBandCounts, bandBasisNote, bestBandIndex, bodiesByCost, COLONY_COST_BANDS, constructBonus, CONTACT_ORDER, contactIdentity, dangerFlag, legendCounts, loadHabitability, loadMapFeatures, NO_FEATURES, protectionText, ruinInstallations, ruinState } from '../utilities/map-features'
 import { loadGroundFormations, roleTotals } from '../utilities/ground-formations'
 import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAtStart, discoveredDate, discoveryAsOf, discoveryRange, discoveryShade, discoveryYearText, farthestOf, galacticDistance, galacticPosition, jumpsFromOrigin, jumpsTo, kmFromOrigin, linkDistance, markerSize, populationText, straightShare, surveyPercent, surveyShare, travelLength, weakestResult } from '../utilities/map-figures'
 import { gridDotColor, hierarchyView, HIERARCHY_LEVELS, labelInk, labelMinPx, linkStyle } from '../utilities/map-hierarchy'
@@ -369,7 +384,7 @@ import { createMinimap, wheelZoom } from '../utilities/map-minimap'
 import { placeUnplaced } from '../utilities/map-placement'
 import { positionsSql, savePositions } from '../utilities/map-positions'
 import { jumpPointPlaces } from '../utilities/places'
-import { failureWords, isAvailable, valueOrNull } from '../utilities/provenance'
+import { failureWords, isAvailable, isUnlearnt, valueOrNull } from '../utilities/provenance'
 import { OBSERVATION_PURPOSE, OBSERVATION_RULE } from '../utilities/recovery-ledger'
 import { REMOTE_LEGEND, remoteSystems, ROLE_OPTIONS, rolesView, systemText } from '../utilities/remote-formations'
 import { ALL_TAGS } from '../utilities/world-tags'
@@ -942,7 +957,7 @@ export default {
         const partner = byId[jumpPoint.WPLink]
 
         if (!partner || !(jumpPoint.Explored || partner.Explored)) {
-          unexplored[from] = (unexplored[from] || 0) + 1
+          if (jumpPoint.Explored === 0) unexplored[from] = (unexplored[from] || 0) + 1
 
           return
         }
@@ -1256,7 +1271,7 @@ export default {
       return {
         habitable: { path: EARTH_PATH, text: '2', color: colors.colony, label: `Habitable worlds, colony cost under ${COLONY_COST_BANDS[0]}${species ? ` for the ${species}` : ''}` },
         'ruins-identified': { path: PILLAR_PATH, color: colors.ruins, label: 'Ruins, their builders identified' },
-        'ruins-found': { path: PILLAR_PATH, color: colors.ruins, hollow: true, label: 'Ruins, builders unknown' },
+        'ruins-found': { path: PILLAR_PATH, color: colors.ruins, hollow: true, label: 'Ruins, builders not identified' },
         'ruins-used': { path: PILLAR_PATH, color: colors.ring, hollow: true, label: 'Ruins with nothing left to recover' },
         'constructs-active': { path: PYRAMID_PATH, color: colors.construct, label: 'Active ancient construct' },
         'constructs-dormant': { path: PYRAMID_PATH, color: colors.construct, hollow: true, label: 'Dormant ancient construct' },
@@ -1272,8 +1287,10 @@ export default {
           path: CONTACT_PATHS[status],
           color: colors.contacts[status],
           hollow: status === 'unknown',
-          label: status === 'unknown' ? 'Alien contacts now, of a race not yet identified' : `${status.charAt(0).toUpperCase()}${status.slice(1)} alien contacts now`,
+          label: status === 'unknown' ? 'Alien contacts now' : `${status.charAt(0).toUpperCase()}${status.slice(1)} alien contacts now`,
+          result: status === 'unknown' ? contactIdentity : null,
         }])),
+        'contacts-missing': { path: CONTACT_PATHS.unknown, color: colors.contacts.unknown, hollow: true, label: 'Alien contacts now, race unknown' },
         flags: { path: FLAG_PATH, offset: FLAG_OFFSET, color: colors.ring, label: 'Flagged system' },
         tags: { path: TAG_PATH, color: colors.yours, label: 'Systems with tagged bodies' },
         'tags-stale': { path: TAG_PATH, color: colors.yours, hollow: true, label: 'Systems whose tagged bodies are all gone' },
@@ -1392,7 +1409,13 @@ export default {
           const names = Object.keys(this.glyphStyles).filter((name) => name === mark.value || name.startsWith(`${mark.value}-`))
           const shown = names.filter((name) => counts[name])
 
-          shown.forEach((name) => items.push({ kind: 'glyph', ...this.glyphStyles[name], label: `${this.glyphStyles[name].label} (${counts[name]})`, rule }))
+          shown.forEach((name) => {
+            const glyph = this.glyphStyles[name]
+            const label = `${glyph.label} (${counts[name]})`
+            const contactLabel = glyph.result === contactIdentity ? `${label}, race:` : ''
+
+            items.push({ kind: 'glyph', ...glyph, label: contactLabel ? `${contactLabel} Not learnt` : label, contactLabel, rule })
+          })
 
           if (!shown.length) {
             items.push({ kind: 'note', label: `${mark.text}: none known` })
@@ -1647,12 +1670,12 @@ export default {
       const gravitational = system.locations ? surveyShare(system.surveyedLocations, system.locations) : null
       const discovered = discoveredDate(this.StartYear, system.DiscoveredTime)
       const costs = bodiesByCost(this.currentHabitability, system.id, { reason: this.habitabilityGap })
-      const ruins = features.ruins.map((ruin) => ({ ruin, state: ruinState(ruin) }))
+      const ruins = features.ruins.map((ruin, id) => ({ id, name: `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}`, left: ruinInstallations(ruin) }))
       const constructs = features.constructs.map((construct) => ({ construct, bonus: construct.active ? constructBonus(construct) : null }))
       const bonuses = constructs.map((entry) => entry.bonus).filter(Boolean)
       const danger = system.danger === 0 ? null : this.dangerOf(system)
       const facts = [
-        { label: 'From the capital', value: hops === undefined ? 'No explored route' : hops === 0 ? 'Capital' : `${hops} ${hops === 1 ? 'jump' : 'jumps'}`, result: jumpsTo(this.hops, system.id) },
+        { label: 'From the capital', value: hops === undefined ? '—' : hops === 0 ? 'Capital' : `${hops} ${hops === 1 ? 'jump' : 'jumps'}`, result: jumpsTo(this.hops, system.id, hops === undefined && brokenBoundary(this.jumpPoints, (id) => this.hops[id] !== undefined)) },
         { label: 'Held by', value: this.controllerName(system) },
         { label: 'Colonies', value: people ? `${system.colonies}, ${isAvailable(people) ? people.value : 'population not stored'}` : 'None', result: people },
         { label: 'Geological', value: system.bodies ? `${this.count(system.surveyedBodies)} of ${this.count(system.bodies)} bodies surveyed (${geological.value}%)${system.groundSurveys ? `, ${system.groundSurveys} with ground survey potential` : ''}` : 'No bodies', result: geological },
@@ -1663,7 +1686,7 @@ export default {
         system.star && { label: system.stars > 1 ? 'Stars' : 'Star', value: system.star },
         // Each band counts the bodies not already in a lower one. Unknown while the costs are not worked out, which the map does only while it shows them.
         (isAvailable(costs) || this.needsHabitability) && { label: 'Bodies by colony cost', value: isAvailable(costs) ? costs.value || `None under ${COLONY_COST_BANDS[COLONY_COST_BANDS.length - 1]}` : '—', result: costs },
-        ruins.length && { label: 'Ruins', value: ruins.map(({ ruin }) => `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}, ${!ruin.known ? 'installations left unknown until the builders are identified' : ruin.factories > 0 ? `${this.count(ruin.factories)} installations left` : 'nothing left'}`).join('; '), result: weakestResult(ruins.map((entry) => entry.state)) },
+        ruins.length && { label: 'Ruins', ruins },
         // As the game shows them, a dormant construct keeps its field and bonus hidden.
         constructs.length && { label: 'Ancient constructs', value: constructs.map(({ construct, bonus }) => `${construct.body}: ${!bonus ? 'dormant' : `${construct.field} research +${bonus.value}%`}`).join('; '), result: bonuses.length ? weakestResult(bonuses) : null },
         features.ownWrecks && { label: 'Own wrecks', value: this.count(features.ownWrecks) },
@@ -1674,7 +1697,7 @@ export default {
         features.shipyards && { label: 'Shipyards', value: this.count(features.shipyards) },
         features.waypoints && { label: 'Waypoints', value: this.count(features.waypoints) },
         this.remoteBySystem[system.id] && { label: 'Remote ground formations', value: systemText(this.remoteBySystem[system.id], this.count), prose: 'Open them in [[ui:Survey Progress]]', action: () => this.$router.push(linkTo.formations(system.SystemID)) },
-        features.contacts.length && { label: 'Alien contacts now', value: features.contacts.map((contact) => `${this.count(contact.count)} ${contact.status === 'unknown' ? 'unidentified' : contact.status}`).join(', ') },
+        features.contacts.length && { label: 'Alien contacts now', contacts: features.contacts },
         system.flags.length && { label: 'Flags', value: system.flags.join(', ') },
       ].filter(Boolean)
 
@@ -1797,12 +1820,15 @@ export default {
         const farthest = travel ? this.farthestKm : this.farthestHop
         const far = farthest === null ? 'no other system reached' : travel ? `${this.count(farthest / 1e9, 1)} billion km` : `${farthest} ${farthest === 1 ? 'jump' : 'jumps'}`
         const distances = travel ? this.originKm : this.originHops
+        const gaps = origin ? systemsWhere((row) => distances[row.id] === undefined) : 0
+        const excluded = !gaps ? 0 : travel ? this.originDistances.excluded.size : brokenBoundary(this.jumpPoints, (id) => distances[id] !== undefined) ? gaps : 0
+        const hidden = gaps - excluded
 
         items.push(
           { kind: 'ring', color: colors.ink, label: origin ? `From ${origin.Name}${origin.id === this.capitalId ? ', the capital' : ''}` : 'From the capital' },
           { kind: 'dot', color: colors.colony, label: 'Near' },
           { kind: 'dot', color: blend(colors.colony, colors.surface, 0.25), label: `Far (${far})`, rule: travel ? 'map.kmFromOrigin' : 'map.jumpsFromOrigin' },
-          { kind: 'dot', color: colors.none, label: `No explored route (${systemsWhere((row) => distances[row.id] === undefined)})` },
+          { kind: 'dot', color: colors.none, label: origin ? `Route not learnt (${hidden})${excluded ? `, unavailable (${excluded})` : ''}` : 'No origin' },
           { kind: 'note', label: this.panelSystem ? 'Clear the selection to measure from the capital' : 'Select a system to measure from it' }
         )
 
@@ -2146,6 +2172,8 @@ export default {
   },
   methods: {
     ...mapActions('snackbar', ['activateSnackbar']),
+    isAvailable,
+    isUnlearnt,
 
     mergeListeners(a, b) {
       const merged = { ...a }
@@ -2545,7 +2573,9 @@ export default {
       }
 
       if (marks.has('contacts') && features.contacts.length) {
-        names.push(`contacts-${features.contacts[0].status}`)
+        const contact = features.contacts[0]
+
+        names.push(contact.identity && !isUnlearnt(contact.identity) ? 'contacts-missing' : `contacts-${contact.status}`)
       }
 
       if (marks.has('flags') && row.flags.length) {

@@ -960,6 +960,37 @@ const page = (ctx) => {
   const attempt = (vm, name) => vm.runAsync(name).then(() => null, (error) => String(error.message))
   const failed = (message) => typeof message === 'string' && message.length > 0
 
+  add('read: linked surveyed, unsurveyed and foreign bodies keep a real zero, a lower bound and no unscoped deposit', () => over([], { FCT_SystemBodySurveys: [1, 2, 4, 5].map((SystemBodyID) => ({ GameID: 1, RaceID: 2, SystemBodyID })) }, async (vm) => {
+    for (const key of ['race', 'surveys', 'deposits']) await vm.runAsync(key)
+    const pick = (...ids) => { vm.selectedBodies = ids.map((SystemBodyID) => ({ SystemBodyID, SystemName: 'Sol', SystemBodyName: 'Body ' + SystemBodyID })) }
+    pick(1, 3, 4, 5)
+    const listed = vm.allMineralRows
+    const empty = listed.find((row) => row.SystemBodyID === 5)
+    const hidden = listed.find((row) => row.SystemBodyID === 3)
+    const mixed = vm.mineralStats[1].ground
+    const observed = [listed.map((row) => row.SystemBodyID).sort(), vm.coverage.total, vm.coverage.hidden, empty.amount, empty.perMine, empty.potential, hidden.amountResult.status, hidden.potentialResult.status, mixed.value, mixed.inputs.hidden.length]
+
+    pick(3)
+    const alone = vm.mineralStats[1].ground
+    return same([...observed, alone.status, alone.value], [[1, 3, 5], 3, 1, 0, 0, 0, 'unlearnt', 'unlearnt', 80000, 1, 'unlearnt', null])
+  }))
+  add('read: linked orbital limits apply to surveyed and hidden bodies before ranking and coverage', () => over([], {
+    FCT_SystemBody: [body(1, 1, { Radius: 101 }), body(3, 1), body(5, 1, { Radius: 105 })],
+    FCT_SystemBodySurveys: [1, 5].map((SystemBodyID) => ({ GameID: 1, RaceID: 2, SystemBodyID })),
+    FCT_Population: [{ PopulationID: 10, GameID: 1, RaceID: 2, SystemID: 1, SystemBodyID: 1, PopName: 'Worked', Population: 0 }],
+    FCT_PopulationInstallations: [{ GameID: 1, PopID: 10, PlanetaryInstallationID: 1, Amount: 1 }],
+  }, async (vm) => {
+    for (const key of ['race', 'surveys', 'deposits', 'colonies']) await vm.runAsync(key)
+    vm.selectedBodies = [1, 3, 5].map((SystemBodyID) => ({ SystemBodyID, SystemName: 'Sol', SystemBodyName: 'Body ' + SystemBodyID }))
+    const observed = ['all', 'eligible', 'ineligible'].map((filter) => {
+      vm.orbital = filter
+      const ground = vm.mineralStats[1].ground
+
+      return [vm.scopedBodies.map((row) => row.SystemBodyID).sort(), vm.coverage.total, vm.coverage.hidden, ground.value, vm.bestSite.site?.SystemBodyID ?? null]
+    })
+
+    return same(observed, [[[1, 3, 5], 3, 1, 80000, null], [[3], 1, 1, null, null], [[1, 5], 2, 0, 80000, null]])
+  }))
   add('read: the deposit read gives the deposits of the bodies the race has surveyed in the systems it knows, each with the radiation of its body', () => over([], {}, async (vm) => {
     const rows = [...(await vm.runAsync('deposits'))].sort((a, b) => a.SystemBodyID - b.SystemBodyID || a.MaterialID - b.MaterialID)
 

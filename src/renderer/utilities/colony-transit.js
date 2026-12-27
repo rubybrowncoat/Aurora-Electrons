@@ -7,8 +7,9 @@
 //   - positions are those at the save's time: planets, moons and the colonies on them keep moving, so every leg inside a system is a snapshot;
 //   - only what the race knows is searched: the systems it has surveyed and the jump points it has charted and explored. Changing the speed or the drive never adds a link.
 
-import { KM_PER_AU, routeLegs, searchRoutes } from './jump-graph'
-import { combine, ofRule, registerRule, unavailable } from './provenance'
+import { KM_PER_AU, ROUTE_REVEAL, routeLegs, routeObstacle, searchRoutes } from './jump-graph'
+import { NOT_LEARNT } from './math'
+import { combine, isUnlearnt, ofRule, registerRule, unavailable, unlearnt } from './provenance'
 import { hasGate } from './transport'
 
 const VERSIONS = ['3.3.x']
@@ -66,7 +67,7 @@ export const SORT_IDS = Object.freeze(TRANSIT_SORTS.map((sort) => sort.id))
 export const DEFAULT_BASIS = Object.freeze({ speed: null, drive: 'drive', lagrange: true })
 
 // What the Transit column says for a body that has no estimate.
-export const TRANSIT_STATE_TEXT = Object.freeze({ 'no-origin': 'No colony to fly from', 'no-position': 'No position', 'no-drive': 'Jump drive not known', 'needs-drive': 'Needs a jump drive', 'no-route': 'No explored route' })
+export const TRANSIT_STATE_TEXT = Object.freeze({ 'no-origin': 'No colony to fly from', 'no-position': 'No position', 'no-drive': 'Jump drive not known', 'needs-drive': 'Needs a jump drive', incomplete: 'Route unavailable', 'no-route': 'Not learnt' })
 
 // A speed as the page keeps it: a number above 0, else null. A blank or a figure that is not a speed is unknown.
 export const normaliseSpeed = (value) => {
@@ -107,7 +108,7 @@ export const basisText = (basis, count = String) => {
 }
 
 const missingEstimate = (state, missing, speedResult, assumptions) => {
-  const route = unavailable({ rule: 'habitability.transitRoute', missing: [missing], assumptions })
+  const route = missing ? unavailable({ rule: 'habitability.transitRoute', missing: [missing], assumptions }) : unlearnt({ rule: 'habitability.transitRoute', hidden: 'a route from a colony', reveal: ROUTE_REVEAL, assumptions })
 
   return Object.freeze({ state, route: null, km: null, au: null, jumps: null, from: null, days: null, results: Object.freeze({ route, time: combine({ rule: 'habitability.transitTime', parts: { route, speed: speedResult } }) }) })
 }
@@ -127,6 +128,7 @@ export const transitEstimator = (routes, lagrangePoints, basis) => {
   const own = searchRoutes(jumpPoints, colonies, chosen.drive === 'gates' ? { ...options, canTransit: hasGate } : options)
   const open = chosen.drive === 'gates' ? searchRoutes(jumpPoints, colonies, options) : own
   const speedResult = speedResultOf(chosen.speed)
+  const obstacle = routeObstacle(jumpPoints, colonies)
   let gateOnly
 
   return (body) => {
@@ -139,7 +141,10 @@ export const transitEstimator = (routes, lagrangePoints, basis) => {
     let found = own.toPlace(body)
 
     if (!found) {
-      return open.toPlace(body) ? missingEstimate('needs-drive', 'a route a ship without a jump drive can fly: the explored way crosses a jump point that is not stabilised', speedResult, assumptions) : missingEstimate('no-route', 'an explored route from a colony with people', speedResult, assumptions)
+      if (open !== own && open.toPlace(body)) return missingEstimate('needs-drive', 'a route a ship without a jump drive can fly: the explored way crosses a jump point that is not stabilised', speedResult, assumptions)
+      const missing = obstacle(body)
+
+      return missingEstimate(missing ? 'incomplete' : 'no-route', missing, speedResult, assumptions)
     }
 
     if (chosen.drive === null) {
@@ -167,8 +172,9 @@ export const transitEstimator = (routes, lagrangePoints, basis) => {
   }
 }
 
-// The two numbers a sort of the Transit column compares for an estimate, `value` then `tie`, each null when the estimate has no such figure: time by days, distance by kilometres, jumps by jumps with the kilometres breaking a tie.
+// Time sorts by days, distance by kilometres, jumps by jumps with kilometres breaking a tie. A hidden figure sorts after known values but before a missing one.
 export const transitSortValues = (estimate, sort) => {
+  if (isUnlearnt(sort === 'time' ? estimate.results.time : estimate.results.route)) return { value: NOT_LEARNT, tie: null }
   if (sort === 'jumps') {
     return { value: estimate.jumps, tie: estimate.km }
   }
@@ -188,7 +194,7 @@ export const sortTableItems = (items, sortBy, sortDesc, collate) => {
   }
 
   const direction = sortDesc[0] ? -1 : 1
-  const compare = (x, y) => (x === y ? 0 : x === null || y === null ? (x === null ? 1 : -1) : (typeof x === 'string' ? collate(x, y) : x - y) * direction)
+  const compare = (x, y) => (x === y ? 0 : x === null || y === null ? (x === null ? 1 : -1) : x === NOT_LEARNT || y === NOT_LEARNT ? (x === NOT_LEARNT ? 1 : -1) : (typeof x === 'string' ? collate(x, y) : x - y) * direction)
 
   return [...items].sort((a, b) => compare(a[by], b[by]) || (by === 'transitValue' && a[by] !== null ? compare(a.transitTie, b.transitTie) : 0))
 }
@@ -196,7 +202,7 @@ export const sortTableItems = (items, sortBy, sortDesc, collate) => {
 // What an estimate says in words for a tooltip: where from, the jumps and the kilometres of each system's leg, or why there is no route. `systemName(SystemID)` and `count(value, decimals)` write a name and a number.
 export const transitText = (estimate, { systemName, count }) => {
   if (estimate.state !== 'routed') {
-    return `No transit estimate: ${estimate.results.route.inputs.missing[0]}.`
+    return isUnlearnt(estimate.results.route) ? `No transit estimate until ${ROUTE_REVEAL}.` : `No transit estimate: ${estimate.results.route.inputs.missing[0]}.`
   }
 
   const legs = transitLegs(estimate)

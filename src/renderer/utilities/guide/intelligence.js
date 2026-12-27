@@ -28,7 +28,7 @@ export const INTELLIGENCE_TOPICS = admitTopics('intelligence', [
       {
         title: 'Standing, Race colour, and interrupt settings',
         body: 'Check current stance, communication standing, fixed-relationship lock, [[ui:Race colour]], and the count of systems where hostile contact interrupts are silenced.',
-        detail: 'A race with no stored colour reads as not set and; the game then writes its name in white on its 3D galactic map. Silencing hostile contact interrupts only stops a new or updated hostile contact in that system from interrupting the time advance; events are still logged and systems without a stored setting stay active.',
+        detail: '[[ui:Treaties granted]] lists the race\'s own grants. [[ui:Treaties received]] reads [[ui:Not learnt]] because the other race records those grants. With no colour set, the game writes the race name in white on its 3D galactic map. Silencing hostile contacts prevents interruptions but leaves events in the log. Systems without a stored setting stay active.',
         anchor: 'intelligence.selected.facts',
       },
     ],
@@ -86,7 +86,7 @@ export const INTELLIGENCE_TOPICS = admitTopics('intelligence', [
       {
         title: 'Classification, stale colony values, and interrupts',
         body: 'Observed classes are grouped as the game\'s Intelligence window draws them: Light Naval for a size above 0 and up to 20 hull spaces (1,000 tons), otherwise Military or Commercial by the engine seen, and Unknown when none was seen. A class whose saved type differs is marked with the saved type. A colony figure in faded italics is the last value seen, not a current one.',
-        detail: 'Sensor ranges and ground unit details are shown only once the intelligence points pass the game\'s threshold for them. [[ui:Hostile contact interrupts]] lists each system the race was seen in and whether its interrupt is silenced; a system with no stored setting is not silenced, and the event is logged either way.',
+        detail: '[[ui:Not learnt]] marks details that further observations can reveal. The installation total covers all observed colonies of the selected alien race, including those on other pages. It gives a lower bound if some counts are hidden. [[ui:GPS]] is sensor strength times resolution. An unidentified sensor with no measured resolution has no signal figure. Range and resolution appear above 100 intelligence points. Each ground unit counter appears at 20 observations. [[ui:Hostile contact interrupts]] lists each system the race was seen in and whether its interrupt is silenced.',
         anchor: 'intelligence.observed.content',
       },
     ],

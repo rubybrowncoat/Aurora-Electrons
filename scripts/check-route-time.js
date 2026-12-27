@@ -885,6 +885,17 @@ const fixtures = (world) => {
     near(fewest.plan.time.total.hi, 75000)
   })
 
+  add('page: only a complete plan uses the upper time and wait; an unexplored leg leaves the low end in both subtotals', () => {
+    const stops = [{ ...ORIGIN, key: 'body:1', kind: 'body', name: 'Origin' }, { ...FAR, key: 'body:6', kind: 'body', name: 'Far' }, { key: 'system:8', kind: 'system', SystemID: 8, name: 'Unreached' }]
+    const vm = pageOver({ data: { jumpPoints: RANGE, plannedStops: stops, timing: crewed(), order: 'km' } })
+
+    near(vm.planFigures.time.elapsed.value, 141 / 86400)
+    assert.equal(vm.planFigures.time.wait.value, 61)
+    assert.equal(vm.planFigures.time.elapsed.inputs.hidden.length, 1)
+    near(vm.detailRows.at(-1).timeResult.value, 141 / 86400)
+    near(vm.detailRows.at(-2).timeResult.value, 200 / 86400)
+  })
+
   add('page: without a fleet the time order is not ranked and says so, and the waits and elapsed time are unavailable while the flight stays', () => {
     const blind = pageOver({ data: { routeFleet: null, routeFleetShips: [] } })
 

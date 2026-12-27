@@ -409,8 +409,9 @@ const readMap = () => {
     return element ? { on: visible(element), text: visibleText(element) } : null
   }
   const view = document.querySelector('.system-view')
+  const hidden = document.querySelectorAll('[data-map-point-name] [data-unlearnt]').length
 
-  return { path: window.$app.$route.path, query: { ...window.$app.$route.query }, name: part('[data-map-point-name]'), label: part('[data-map-point-label]'), far: part('[data-map-point-far]'), mark: part('[data-map-point-mark]'), system: part('[data-map-system-name]'), detail: part('[data-map-point-detail]'), title: part('[data-system-title]'), pointLabel: part('[data-system-point-label]'), pointFar: part('[data-system-point-far]'), pointMark: part('[data-system-point-mark]'), systemName: part('[data-system-name]'), told: view && view.__vue__ ? view.__vue__.jumpPointId : null }
+  return { path: window.$app.$route.path, query: { ...window.$app.$route.query }, name: part('[data-map-point-name]'), label: part('[data-map-point-label]'), far: part('[data-map-point-far]'), hidden, mark: part('[data-map-point-mark]'), system: part('[data-map-system-name]'), detail: part('[data-map-point-detail]'), title: part('[data-system-title]'), pointLabel: part('[data-system-point-label]'), pointFar: part('[data-system-point-far]'), pointMark: part('[data-system-point-mark]'), systemName: part('[data-system-name]'), told: view && view.__vue__ ? view.__vue__.jumpPointId : null }
 }
 
 const openApp = async (page, url, step, ids) => {
@@ -692,7 +693,7 @@ const PAGE_CHECKS = [
     const row = t.points.get(t.dataset.point.unexplored)
     const map = o.unexplored
 
-    return (row.beyond === null && Boolean(map) && map.path === '/map' && map.query.system === String(row.system) && map.query.point === String(row.id) && map.label !== null && map.label.on && map.label.text === ENV.words.label(row.number) && map.far !== null && map.far.on && map.far.text === ENV.words.farUnknown) || short({ map, beyond: row.beyond })
+    return (row.beyond === null && Boolean(map) && map.hidden === Number(!row.explored) && o.map.hidden === 0 && map.path === '/map' && map.query.system === String(row.system) && map.query.point === String(row.id) && map.label !== null && map.label.on && map.label.text === ENV.words.label(row.number) && map.far !== null && map.far.on && map.far.text === ENV.words.farUnknown) || short({ map, beyond: row.beyond })
   }],
   ['map-reject', 'a point a link names that its system does not have is dropped from the route once the map has settled, and does not come back when the point\'s own system is picked on the map afterwards', (o, t) => {
     const row = t.points.get(t.dataset.point.awaiting)
@@ -787,7 +788,7 @@ const PAGE_FAULTS = [
   { name: 'the footer total is drawn with a mark after it', file: PAGE, change: swap('<span data-jump-total>{{ itemsLength }}</span>', '<span data-jump-total>{{ itemsLength }}x</span>'), fails: ['listed'] },
   { name: 'the footer total is one short', file: PAGE, change: swap('<span data-jump-total>{{ itemsLength }}</span>', '<span data-jump-total>{{ itemsLength - 1 }}</span>'), fails: ['listed'] },
   { name: 'the far side of a point not explored names a system in the table', file: PAGE, change: swap("beyondName: row.beyondSystemID ? systemName(row.beyondSystemID) : ''", 'beyondName: systemName(row.beyondSystemID || row.SystemID)'), fails: ['name'] },
-  { name: 'the far side of a point not explored names a system in the side panel', file: PLACES, change: swap('systemName(partner.SystemID) : FAR_UNKNOWN_TEXT', 'systemName(partner.SystemID) : systemName(jumpPoint.SystemID)'), fails: ['map-unexplored'], map: true },
+  { name: 'the far side of a point not explored names a system in the side panel', file: PLACES, change: swap('jumpPoint.Explored === 0 ? FAR_UNKNOWN_TEXT', 'jumpPoint.Explored === 0 ? systemName(jumpPoint.SystemID)'), fails: ['map-unexplored'], map: true },
   { name: 'the far side of a point with no system draws a system in its place', file: PAGE, change: swap("beyond: row.beyondSystemID ? '' : FAR_SIDE_TEXT[row.explored ? 'uncharted' : 'unexplored'],", 'beyond: row.beyondSystemID ? \'\' : `Beyond: ${systemName(row.SystemID)}`,'), fails: ['name'] },
   { name: 'a far side explored but not charted draws as not explored', file: PAGE, change: swap("FAR_SIDE_TEXT[row.explored ? 'uncharted' : 'unexplored']", "FAR_SIDE_TEXT[row.explored ? 'unexplored' : 'uncharted']"), fails: ['name'] },
   { name: 'the minefields cell is hidden with v-show', file: PAGE, change: swap('<span :class="{ \'text--secondary\': item.minefieldsSort === null }" data-jump-cell="minefields"', '<span v-show="false" :class="{ \'text--secondary\': item.minefieldsSort === null }" data-jump-cell="minefields"'), fails: ['counts'] },

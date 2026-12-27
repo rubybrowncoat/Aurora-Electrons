@@ -1082,11 +1082,15 @@ const labelRefChecks = async (sources) => {
     assert.deepEqual(shapeOf(tooltipNodes({ prose: [...parseLabelRefs(authored), { text: raw }] })), ['Before ', ['span', 'ae-label-ref', label], `, after.${raw}`])
     assert.deepEqual(shapeOf(tooltipNodes({ text: raw })), [raw])
   })
-  check('real provenance mark projects accessible names and binds notes, assumptions and missing data', () => {
-    const tree = render(provenanceMark, { result })
-    const popover = children(tree)[0]
-    const [noteNode, assumptionsNode, missingNode] = children(children(popover)[0])
-    const description = provenance.describeResult(result)
+  check('real provenance mark projects accessible names and binds notes, assumptions, missing and hidden data', () => {
+    const reveal = 'Survey [[ui:y]]'
+    const hidden = provenance.unlearnt({ rule: id, hidden: raw, reveal })
+    const mixed = provenance.combine({ rule: id, parts: { result, hidden } })
+    const tree = render(provenanceMark, { result: mixed })
+    const elements = (node) => children(node).filter((child) => child.tag)
+    const popover = elements(tree)[0]
+    const [noteNode, assumptionsNode, missingNode, hiddenNode] = elements(elements(popover)[0])
+    const description = provenance.describeResult(mixed)
 
     assert.notEqual(tree.data?.attrs?.role, 'img', 'the wrapper must not hide the interactive activator from assistive technology')
     assert.equal(popover.data.attrs.label, description)
@@ -1095,6 +1099,8 @@ const labelRefChecks = async (sources) => {
     assert.ok(assumptionShape.some((part) => Array.isArray(part) && part[0] === 'span' && part[1] === 'ae-label-ref' && part[2] === 'Setting'), 'missing Setting label binding')
     assert.ok(assumptionShape.some((part) => typeof part === 'string' && part.includes(raw)), 'missing synthetic assumption value')
     assert.ok(shapeOf(missingNode).some((part) => typeof part === 'string' && part.includes(raw)), 'the missing input stays literal')
+    assert.ok(hiddenNode && shapeOf(hiddenNode).some((part) => typeof part === 'string' && part.includes(raw) && part.includes(reveal)), 'the hidden input and its reveal stay literal')
+    assert.ok(popover.data.attrs.label.includes(reveal), 'the accessible name includes the reveal')
   })
   check('real diagnostic definitions bind to the term of each row', () => {
     const pointers = () => [{ id: 'a', term: 'A', definition: '[[ui:One]]' }, { id: 'b', term: 'B', definition: '[[ui:Two]]' }]

@@ -78,17 +78,20 @@
                           <template v-if="index === 0">
                             <div class="row-name">
                               <span :class="cellTone(row, column)" :data-cell="column.key">{{ cellText(row, column) }}</span>
-                              <provenance-mark v-if="cellResult(row, column)" :result="cellResult(row, column)" />
-                              <provenance-mark v-if="row.unevaluated" :result="row.unevaluated" />
+                              <provenance-mark v-if="cellResult(row, column)" v-bind="cellMark(cellResult(row, column))" />
+                              <provenance-mark v-if="row.unevaluated && !isUnlearnt(row.unevaluated)" :result="row.unevaluated" />
                               <span v-if="!row.unevaluated && isNew(section.check.key, row.id)" class="new-label">New</span>
                             </div>
                             <div v-if="row.caption" class="caption text--secondary" data-caption>{{ row.caption }}</div>
-                            <div v-if="row.unevaluated" class="caption text--secondary">{{ missingText(row) }}</div>
+                            <template v-if="row.unevaluated">
+                              <div v-if="!isUnlearnt(row.unevaluated)" class="caption text--secondary">{{ missingText(row) }}</div>
+                              <div v-else-if="!hasVerdictMark(row)" class="caption unlearnt" data-unlearnt>Not learnt<provenance-mark :result="row.unevaluated" /></div>
+                            </template>
                             <div v-if="section.snoozedIds.has(row.id)" class="caption text--secondary">{{ snoozeText(snoozeOf(section, row)) }}</div>
                             <div v-for="note in rowNotes(section, row)" :key="note" class="caption text--secondary">{{ note }}</div>
                           </template>
                           <template v-else>
-                            <span :class="cellTone(row, column)" :data-cell="column.key">{{ cellText(row, column) }}</span><provenance-mark v-if="cellResult(row, column)" :result="cellResult(row, column)" />
+                            <span :class="cellTone(row, column)" :data-cell="column.key">{{ cellText(row, column) }}</span><provenance-mark v-if="cellResult(row, column)" v-bind="cellMark(cellResult(row, column))" />
                             <div v-if="cellSub(row, column)" class="caption text--secondary" :data-cell-sub="column.key">{{ cellSub(row, column) }}</div>
                           </template>
                         </td>
@@ -199,6 +202,7 @@ import { campaignStorage } from '../utilities/history'
 import { branchLineage, gameDateText, gameSecondsOf } from '../utilities/history-milestones'
 import { joinLabels, tracked } from '../utilities/load-tracking'
 import { isKnownNumber } from '../utilities/math'
+import { isUnlearnt } from '../utilities/provenance'
 import { WARNING_TOPICS } from '../utilities/guide/warnings'
 import { CHECKS, GROUPS, IDLE_FLEETS_KEY, PARKED_PLACES, SEPARATOR_WORDS, SEVERITIES, checkByKey, checkLabel, describeSignature, normalizeRows } from '../utilities/warnings'
 import { withWarningClassLabel } from '../utilities/warnings/common'
@@ -654,6 +658,7 @@ export default {
     this.snoozeRun = 0
   },
   methods: {
+    isUnlearnt,
     checkLabel,
 
     maintenanceClassLabel(shipClass) {
@@ -1103,11 +1108,16 @@ export default {
       return cell !== null && typeof cell === 'object' && cell.tone ? `${cell.tone}--text` : ''
     },
 
-    // The unavailable result behind a cell's dash, if any.
     cellResult(row, column) {
-      const cell = row.cells[column.key]
+      return row.cells[column.key]?.result
+    },
 
-      return cell !== null && typeof cell === 'object' && cell.result ? cell.result : null
+    cellMark(result) {
+      return isUnlearnt(result) ? { result, label: true, class: 'unlearnt', 'data-unlearnt': true } : { result }
+    },
+
+    hasVerdictMark(row) {
+      return Object.values(row.cells).some((cell) => cell?.result === row.unevaluated)
     },
 
     // The smaller line under a cell's figure, when the cell has one.

@@ -1,6 +1,6 @@
 // Routes over the jump points a race has explored, as its fleets fly them: a straight line inside a system, no distance through a jump point. The game's auto-route takes the fewest transits and breaks ties by whichever path it meets first; here ties go to the shorter distance. The galactic map's distance is the shortest in kilometres, centre to centre.
 
-import { ofRule, registerRule, unavailable } from './provenance'
+import { ofRule, registerRule, unavailable, unlearnt } from './provenance'
 import { aged, carriedFlight, flyEvent, leaving } from './route-time'
 
 export const KM_PER_AU = 149600000
@@ -41,10 +41,55 @@ registerRule({
 
 const ROUTE_INPUTS = ['the explored jump points', 'their positions']
 
-// The jumps and kilometres of a found route, or unavailable results naming `missing` for a route nothing explored reaches: `route` is a `searchRoutes` route or null. A route never has 0 for a missing one.
-export const routeResults = (route, missing = 'an explored route') => {
+export const ROUTE_REVEAL = 'the race explores enough jump points to chart a route'
+
+// A dangling explored point does not identify a destination. Report a broken boundary only when the reached systems have no unexplored point to explain the gap. A broken link in a different component says nothing about this search.
+export const brokenBoundary = (jumpPoints, reached, ids) => {
+  if (jumpPoints.some((point) => point.Explored === 0 && reached(point.SystemID))) return false
+
+  const charted = ids || new Set(jumpPoints.map((point) => point.WarpPointID))
+
+  return jumpPoints.some((point) => reached(point.SystemID) && (point.Explored !== 1 || !charted.has(point.WPLink)))
+}
+
+// Call only after an unsuccessful search. Could the explored graph connect the stops without coordinate or routing restrictions? Never follow a link from an unexplored point to decide this.
+export const routeObstacle = (jumpPoints, origins) => {
+  let reachable
+  let broken
+
+  return (destination) => {
+    if (!destination.SystemID || (destination.kind !== 'system' && !hasPosition(destination))) return 'the destination and its position'
+    if (!reachable) {
+      reachable = new Set(origins.filter((origin) => origin.SystemID && hasPosition(origin)).map((origin) => origin.SystemID))
+      if (reachable.size) {
+        const byId = new Map(jumpPoints.map((point) => [point.WarpPointID, point.SystemID]))
+        const links = new Map()
+
+        for (const point of jumpPoints) {
+          if (!point.Explored || !byId.has(point.WPLink)) continue
+          if (!links.has(point.SystemID)) links.set(point.SystemID, [])
+          links.get(point.SystemID).push(byId.get(point.WPLink))
+        }
+        for (const id of reachable) {
+          for (const next of links.get(id) || []) reachable.add(next)
+        }
+        broken = brokenBoundary(jumpPoints, (id) => reachable.has(id), byId)
+      }
+    }
+    if (!reachable.size) return 'an origin with a position'
+
+    if (reachable.has(destination.SystemID)) return 'a route with recorded positions that the routing rules allow'
+
+    return broken ? 'a recorded exploration state and charted partner for each explored point' : null
+  }
+}
+
+// No explored path between known stops is a knowledge gap. An explicit obstacle (a missing stop or position, or a restriction) takes precedence.
+export const routeResults = (route, missing = null) => {
   if (!route) {
-    return { jumps: unavailable({ rule: 'route.jumps', missing: [missing] }), km: unavailable({ rule: 'route.distanceKm', missing: [missing] }) }
+    const gap = (rule) => missing ? unavailable({ rule, missing: [missing] }) : unlearnt({ rule, hidden: 'a route between the stops', reveal: ROUTE_REVEAL })
+
+    return { jumps: gap('route.jumps'), km: gap('route.distanceKm') }
   }
 
   return { jumps: ofRule({ rule: 'route.jumps', value: route.jumps, inputs: { present: ROUTE_INPUTS } }), km: ofRule({ rule: 'route.distanceKm', value: route.km, inputs: { present: ROUTE_INPUTS } }) }
@@ -377,9 +422,13 @@ export const routeRecords = (route) => (route ? routeLegs(route).flatMap((leg) =
 export const buildDistanceMap = (jumpPoints, origins) => {
   const routes = searchRoutes(jumpPoints.filter((jumpPoint) => !jumpPoint.IgnoreForDistance), origins, { order: 'km' })
 
-  return (body) => {
+  const distanceTo = (body) => {
     const found = routes.toPlace(body)
 
     return found && { km: found.km, jumps: found.jumps, from: found.from }
   }
+
+  distanceTo.missing = routeObstacle(jumpPoints, origins)
+
+  return distanceTo
 }

@@ -85,6 +85,25 @@ const define = (m, pageOf) => {
     assert.equal(m.logistics.refineryYield({ ...colony, Sorium: 0 }, 1.5).value, 0)
     assert.equal(m.logistics.refineryOutput({ ...colony, Refineries: 0.5 }, null).value, 0)
   })
+  test('warnings: a missing colony body needs a record, not a geological survey', async () => {
+    const rows = world()
+    rows.FCT_PopulationInstallations[0].PlanetaryInstallationID = 1
+    rows.FCT_SystemBodySurveys = []
+    await withWorld(rows, async ({ raw, database }) => {
+      const ctx = ctxOf(common, database)
+      const observe = async () => {
+        const [site] = (await common.readMiningSites(ctx)).colonies
+        const wasted = (await warnings['wasted-mining-capacity'].read(ctx)).find((item) => item.id === 'colony:1')
+        const move = (await warnings['mining-redeployment'].read(ctx)).find((item) => item.id === 'colony:1')
+        return [site.row.Surveyed, wasted.unevaluated.status, move.unevaluated.status, move.cells.reason.result.status]
+      }
+      assert.deepEqual(await observe(), [0, 'unlearnt', 'unlearnt', 'unlearnt'])
+      raw.exec('delete from FCT_SystemBody where SystemBodyID = 11')
+      assert.deepEqual(await observe(), [null, 'unavailable', 'unavailable', 'unavailable'])
+      raw.exec('insert into FCT_SystemBodySurveys (GameID, RaceID, SystemBodyID) values (1, 7, 11)')
+      assert.deepEqual(await observe(), [null, 'unavailable', 'unavailable', 'unavailable'])
+    })
+  })
   test('warnings: fractional categories stay physical assets but do not produce or require mineral export', () => {
     for (const values of [{ Manned: 0.5 }, { Manned: 0, Automated: 0.5 }, { Manned: 0, Civilian: 0.5 }, { Manned: 0.5, Automated: 0.5, Civilian: 0.5 }]) {
       const site = current({ colonies: [colony(values)], fleets: [] }).colonies[0]
@@ -583,7 +602,21 @@ const define = (m, pageOf) => {
       }
     }
   })
-  test('surveyed: a colony on a surveyed body with no deposits is a known idle colony, a colony on an unsurveyed body with deposits stays unknown, and no capacity is idle', async () => {
+  test('scope: a body survey outside known systems reveals neither civilian production nor idleness', async () => {
+    const outside = world()
+    outside.FCT_RaceSysSurvey[0].GameID = 2
+    await withWorld(outside, async ({ raw, database }) => {
+      const read = async () => policy.cmcPolicyRows(await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 }), options)
+      const report = await read()
+      const [row] = report.rows
+
+      assert.equal(report.idle, 0)
+      for (const result of [row.production, row.output, row.wealth, row.switch, row.throughput.result]) assert.deepEqual([result.status, result.value], ['unavailable', null])
+      raw.run('delete from FCT_MineralDeposit')
+      assert.deepEqual(await read(), report)
+    })
+  })
+  test('surveyed: a colony on a surveyed body with no deposits is a known idle colony, an unsurveyed body reveals neither presence nor absence, and no capacity is idle', async () => {
     const empty = world()
     empty.FCT_MineralDeposit = []
     await withWorld(empty, async ({ raw, database }) => {
@@ -597,7 +630,12 @@ const define = (m, pageOf) => {
       assert.deepEqual(raw.query('select (select count(*) from FCT_SystemBodySurveys where SystemBodyID = 11 and RaceID = 7) as surveys, (select count(*) from FCT_MineralDeposit where SystemBodyID = 11) as deposits').get(), { surveys: 0, deposits: 1 })
       const report = policy.cmcPolicyRows(await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 }), options)
       assert.equal(report.rows.length, 1)
-      assert.equal(report.rows[0].output.status, 'unavailable')
+      const row = report.rows[0]
+      assert.deepEqual([row.production.status, row.output.status, row.wealth.status, row.switch.status], ['unlearnt', 'unlearnt', 'unlearnt', 'unlearnt'])
+      assert.equal(row.acknowledgeable, false)
+      raw.run('delete from FCT_MineralDeposit where SystemBodyID = 11')
+      const bare = policy.cmcPolicyRows(await policy.loadCmcPolicy(database, { GameID: 1, RaceID: 7 }), options)
+      assert.deepEqual(bare, report)
     })
     const none = world()
     none.FCT_PopulationInstallations[0].Amount = 0.5

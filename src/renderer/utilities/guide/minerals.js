@@ -28,7 +28,7 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
     cards: [
       {
         title: 'Overview and shortcuts',
-        body: 'Each row shows surveyed deposits in scope, how many are being mined, the best untapped site, colony stock free to move, and colonies running short.',
+        body: '[[ui:Not learnt]] counts unsurveyed bodies, not deposits. Tonnage and deposit counts are lower bounds until every body in scope has a geological survey. Each row shows surveyed deposits in scope, how many are being mined, the best untapped site, colony stock free to move, and colonies running short.',
         detail: 'Click a mineral row to focus on it, or click again to return to all minerals. A deposit counts as mined when a colony mines it (including automated mines and civilian complexes) or orbital miners are present, and untapped when unmined and unoccupied by known alien colonies.',
       },
     ],
@@ -117,7 +117,7 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
     cards: [
       {
         title: 'Purchase vs. tax and throughput',
-        body: 'Bought civilian output fills local mineral reserves after other mining, then ships any excess in mass-driver packets; taxed output yields wealth instead of minerals.',
+        body: 'Until the race surveys the body, [[ui:Not learnt]] replaces output and any payments that depend on it. Bought civilian output fills local mineral reserves after other mining, then ships any excess in mass-driver packets; taxed output yields wealth instead of minerals.',
         detail: 'Buying costs 250 wealth/yr per complex while taxing collects 125 wealth/yr (a computer-run empire keeps the output at no charge). Use [[ui:Acknowledge as intended]] on a taxed colony to mark taxation as deliberate.',
       },
     ],

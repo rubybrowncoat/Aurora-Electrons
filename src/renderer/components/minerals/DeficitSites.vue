@@ -50,11 +50,12 @@
           </v-col>
         </v-row>
       </div>
-      <div class="px-4 pb-2 caption text--secondary">{{ summaryText }}</div>
+      <div class="px-4 pb-2 caption text--secondary"><template v-if="!candidates.excluded.unsurveyed || deposits.total > candidates.excluded.unsurveyed">{{ summaryText }}</template><span v-if="candidates.excluded.unsurveyed" class="ml-1">Deposits: <provenance-mark class="unlearnt" :result="deposits.hiddenResult" label data-unlearnt /> for {{ count(candidates.excluded.unsurveyed, 0) }} of {{ count(deposits.total, 0) }} {{ deposits.total === 1 ? 'body' : 'bodies' }} in known systems.</span></div>
       <div v-for="text in problemTexts" :key="text" class="px-4 pb-2 caption warning--text" data-deficit-problem>Not read: {{ text }}.</div>
       <v-data-table v-guide-anchor="'mineral-outlook.sites.table'" :headers="headers" :items="items" item-key="key" :custom-sort="sortNullLast" :sort-by.sync="sitesTable.sortBy" :sort-desc.sync="sitesTable.sortDesc" :items-per-page.sync="sitesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No surveyed deposit of the mineral is left to list.">
         <template #[`item.order`]="{ item }">
-          <span class="font-weight-medium text-no-wrap">{{ item.rank === null ? '—' : item.rank }}<provenance-mark :result="item.rankResult" /></span>
+          <span v-if="isUnlearnt(item.rankResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.rankResult" /></span>
+          <span v-else class="font-weight-medium text-no-wrap">{{ item.rank === null ? '—' : item.rank }}<provenance-mark :result="item.rankResult" /></span>
         </template>
         <template #[`item.name`]="{ item }">
           <div class="py-1">
@@ -68,11 +69,13 @@
           </div>
         </template>
         <template #[`item.km`]="{ item }">
-          <span v-if="item.km !== null" class="text-no-wrap">{{ item.distanceText }}<provenance-mark :result="item.distanceResult" /></span>
+          <span v-if="isUnlearnt(item.distanceResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.distanceResult" /></span>
+          <span v-else-if="item.km !== null" class="text-no-wrap">{{ item.distanceText }}<provenance-mark :result="item.distanceResult" /></span>
           <span v-else class="text--secondary text-no-wrap">—<provenance-mark :result="item.distanceResult" /></span>
         </template>
         <template v-for="column in figureColumns" #[`item.${column}`]="{ item }">
-          <span v-if="item[column] !== null" :key="column" class="text-no-wrap">{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" /></span>
+          <span v-if="isUnlearnt(item[`${column}Result`])" :key="column" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item[`${column}Result`]" /></span>
+          <span v-else-if="item[column] !== null" :key="column" class="text-no-wrap">{{ figureText(column, item[column]) }}<provenance-mark :result="item[`${column}Result`]" /></span>
           <span v-else :key="column" class="text--secondary text-no-wrap">—<provenance-mark :result="item[`${column}Result`]" /></span>
         </template>
       </v-data-table>
@@ -94,8 +97,9 @@ import { systemBodyName } from '../../utilities/aurora'
 import { DEFAULT_BASIS, DRIVES, DRIVE_IDS, TRANSIT_STATE_TEXT, driveOfClass, normaliseSpeed } from '../../utilities/colony-transit'
 import { CARGO_PER_MINERAL, candidatesOf, minedBodies, normaliseCount, rankSites } from '../../utilities/deficit-sites'
 import { linkTo, place } from '../../utilities/deep-links'
+import { NOT_LEARNT } from '../../utilities/math'
 import { sortNullLast } from '../../utilities/production'
-import { isAvailable, valueOrNull } from '../../utilities/provenance'
+import { isAvailable, isUnlearnt, valueOrNull } from '../../utilities/provenance'
 
 const HEADERS = [
   { text: 'Rank', value: 'order' },
@@ -127,7 +131,7 @@ const STATE_VIEW = {
   new: { label: 'New mines', icon: 'mdi-hammer-wrench', color: '' },
 }
 
-const numberOf = (result) => (result ? valueOrNull(result) : null)
+const numberOf = (result) => (isUnlearnt(result) ? NOT_LEARNT : valueOrNull(result))
 
 // The number of a row's figure, null when not known, and the result it came from.
 const figure = (row, column) => ({ [column]: numberOf(row[column]), [`${column}Result`]: row[column] || null })
@@ -228,7 +232,7 @@ export default {
       return found ? found.ShipClassID : null
     },
     candidates() {
-      return this.mineral ? candidatesOf({ deposits: this.deposits.deposits, materialId: this.mineral.id }) : { sites: [], excluded: { unsurveyed: 0, exhausted: 0, alienHeld: 0 } }
+      return this.mineral ? candidatesOf({ deposits: this.deposits.deposits, materialId: this.mineral.id, hidden: this.deposits.hidden }) : { sites: [], excluded: { unsurveyed: 0, exhausted: 0, alienHeld: 0 } }
     },
     mined() {
       return this.supply ? minedBodies(this.supply.sites) : new Map()
@@ -244,7 +248,7 @@ export default {
     items() {
       return this.ranked.map((row) => ({
         key: row.key,
-        order: row.order,
+        order: isUnlearnt(row.rankResult) ? NOT_LEARNT : row.rank === null ? null : row.order,
         rank: row.rank,
         rankResult: row.rankResult,
         name: row.name,
@@ -254,7 +258,7 @@ export default {
         exhausts: row.exhausts === true,
         notes: row.notes,
         gaps: isAvailable(row.firstDelivery) ? [] : [...new Set(row.firstDelivery.inputs.missing)].slice(0, 3),
-        km: row.out.km,
+        km: isUnlearnt(row.distance) ? NOT_LEARNT : row.out.km,
         distanceText: this.distanceText(row.out),
         distanceResult: row.distance,
         ...Object.fromEntries([...TON_COLUMNS, ...DAY_COLUMNS].flatMap((column) => Object.entries(figure(row, column)))),
@@ -277,6 +281,7 @@ export default {
     },
   },
   methods: {
+    isUnlearnt,
     sortNullLast,
     // A figure cell's text: a span of days for the day columns, tonnes otherwise, accessibility to two places.
     figureText(column, value) {

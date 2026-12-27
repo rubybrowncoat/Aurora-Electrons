@@ -887,7 +887,7 @@ const pageStatements = async (mutate, mods, sources = {}) => {
     })],
     ['no result has no rows', attempt(() => page({ result: null }).efficientRows.length === 0)],
     ['the CSV of the sets writes a name with a carriage return and an assumption that starts like a formula as the shared writer does', attempt(() => {
-      const figure = (assumptions) => ({ status: 'confirmed', value: 1, rule: { id: 'rule', versions: ['1'] }, assumptions, inputs: { missing: [] } })
+      const figure = (assumptions) => ({ status: 'confirmed', value: 1, rule: { id: 'rule', versions: ['1'] }, assumptions, inputs: { present: [], missing: [], hidden: [] } })
       const provenance = { speed: figure(['=HYPERLINK("x")']), burn: figure([]), rangeBn: figure([]), enduranceDays: figure([]), cost: figure([]), tanks: null }
       const row = { pinned: false, rank: 1, name: 'a\rb', count: 2, thrust: 1, power: 10, fuelPerEph: 1, propulsionHS: 5, share: 0.5, provenance, crew: 3, type: 'Commercial', tankPackage: null }
       const vm = page({ rows: [row] })

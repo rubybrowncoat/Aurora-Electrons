@@ -1,6 +1,14 @@
 <template>
   <span v-if="mark" class="provenance-mark" :class="`provenance-mark--${kind}`">
-    <help-popover v-if="result || rule" :label="text" :tab-index="tabIndex" compact :title="mark.label"><template #activator><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></template><div class="provenance-mark__popover"><div v-if="description.note.length"><ui-prose :text="description.note" /></div><div v-if="description.assumptions.length" class="provenance-mark__meta"><strong>Assumes:</strong> <ui-prose :text="description.assumptions" /></div><div v-if="description.missing.length" class="provenance-mark__meta"><strong>Missing:</strong> <ui-prose :text="description.missing" /></div></div></help-popover>
+    <help-popover v-if="result || rule" :label="text" :tab-index="tabIndex" compact :title="mark.label">
+      <template #activator><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></template>
+      <div class="provenance-mark__popover">
+        <div v-if="description.note.length"><ui-prose :text="description.note" /></div>
+        <div v-if="description.assumptions.length" class="provenance-mark__meta"><strong>Assumes:</strong> <ui-prose :text="description.assumptions" /></div>
+        <div v-if="description.missing.length" class="provenance-mark__meta"><strong>Missing:</strong> <ui-prose :text="description.missing" /></div>
+        <div v-if="description.hidden.length" class="provenance-mark__meta"><strong>Not learnt:</strong> <ui-prose :text="description.hidden" /></div>
+      </div>
+    </help-popover>
     <help-tooltip v-else :prose="mark.meaning" placement="bottom" dedicated><template #activator="{ on, attrs }"><span v-bind="attrs" role="img" :aria-label="mark.label" class="provenance-mark__status" :tabindex="tabIndex" v-on="on" @click.stop.prevent><v-icon x-small class="provenance-mark__icon">{{ mark.icon }}</v-icon><span v-if="label" class="provenance-mark__label">{{ mark.label }}</span></span></template></help-tooltip>
   </span>
 </template>
@@ -53,7 +61,7 @@ export default {
     tabIndex() {
       if (!this.inTableCell) return 0
       if (!this.result) return -1
-      if (this.result.inputs.missing.length) return 0
+      if (this.result.inputs.missing.length || this.result.inputs.hidden.length) return 0
       if (!this.result.assumptions.length) return -1
 
       const standing = getRule(this.result.rule.id)?.assumptions
@@ -75,6 +83,16 @@ export default {
   vertical-align: middle;
   opacity: 0.75;
   cursor: help;
+}
+
+.provenance-mark:has(.provenance-mark__label) {
+  opacity: 1;
+  white-space: nowrap;
+}
+
+td .provenance-mark--unlearnt .provenance-mark__label {
+  color: var(--ae-muted);
+  font-style: italic;
 }
 
 .provenance-mark__status:focus-visible {

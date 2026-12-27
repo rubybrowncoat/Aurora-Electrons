@@ -8,7 +8,8 @@ import { recordsHistory } from '../utilities/history'
 import { cacheQueries, dropQueryCache } from '../utilities/query-cache'
 import { releaseRecording } from '../utilities/recording-owner'
 
-const configConfiguration = {}
+// Only the app's preferences have usable defaults when the file cannot be read. History and other records must still fail closed.
+const configConfiguration = { defaultsOnError: true }
 
 // The window's settings store (src/preload/store-client.js), kept out of Vue's reactivity as the database is: the object keeps answers of its own (where its file is, once asked), and in the reactive state a read that fills one would be a change of the state outside a mutation, which the strict store refuses. Replacing it (`reinstantiateConfig`) is what the pages react to.
 const openConfig = () => markRaw(new Config(configConfiguration))

@@ -2,12 +2,13 @@
 
 import { transitEstimator, normaliseSpeed } from './colony-transit'
 import { loadLagrangePoints, loadTransitClasses } from './colonization-data'
+import { hiddenDeposits, surveyScope } from './deposit-survey'
 import { loadJumpPoints } from './jump-graph'
 import { buildDaysResult, mineRequirements } from './mine-bootstrap'
 import { loadBootstrapColonies, loadBootstrapProjects, loadMineTypes } from './mine-bootstrap-data'
 import { depositForecastResult, miningSum, surfaceRateResult } from './mineral-outlook'
 import { depositForecast, depositStateAt } from './minerals'
-import { combine, failureWords, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
+import { combine, failureWords, isAvailable, isUnlearnt, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 
 const VERSIONS = ['3.3.x']
 const DAYS_PER_YEAR = 365
@@ -142,9 +143,11 @@ export const loadSiteDeposits = async (database, { GameID, RaceID }) => {
   const surveyed = `select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.RaceID = ${RaceID} and FCT_SystemBodySurveys.GameID = ${GameID}`
   const starJoin = 'left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID'
   const nameJoin = `left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}`
-  const [rows] = await database.query(`select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.RadiationLevel, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, 1 as Surveyed, ${alienCount} as AlienColonies, ${ownCount} as OwnColonies from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_MineralDeposit.GameID ${starJoin} ${nameJoin} where FCT_MineralDeposit.GameID = ${GameID} and FCT_MineralDeposit.SystemBodyID in (${surveyed})`)
+  const [rows] = await database.query(`select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc, FCT_SystemBody.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_SystemBody.RadiationLevel, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName, 1 as Surveyed, ${alienCount} as AlienColonies, ${ownCount} as OwnColonies from FCT_MineralDeposit inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBody.GameID = FCT_MineralDeposit.GameID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = FCT_MineralDeposit.GameID ${starJoin} ${nameJoin} where FCT_MineralDeposit.GameID = ${GameID} and FCT_MineralDeposit.SystemBodyID in (${surveyed})`)
 
-  return { deposits: Object.freeze(rows.map((row) => Object.freeze(row))) }
+  const [[{ total, hidden }]] = await database.query(`select count(*) as total, count(*) - count(survey.SystemBodyID) as hidden ${surveyScope({ GameID, RaceID })}`)
+
+  return { deposits: Object.freeze(rows.map((row) => Object.freeze(row))), total, hidden, hiddenResult: hidden ? hiddenDeposits('deficitSites.deposit', 'the deposits on each unsurveyed body') : null }
 }
 
 // The mine types with the mining value of one installation (`Mining`, null when the save lacks it).
@@ -205,21 +208,24 @@ export const loadDeploymentSources = async (database, { GameID, RaceID }) => {
 }
 
 // The deposits of one mineral a mine could work: those on a body the race has surveyed (`Surveyed` 1; anything else, a null included, is not shown), not exhausted (an amount of 0 or less) and not under a known alien colony. Returns { sites, excluded: { unsurveyed, exhausted, alienHeld } }.
-export const candidatesOf = ({ deposits, materialId }) => {
-  const excluded = { unsurveyed: 0, exhausted: 0, alienHeld: 0 }
+export const candidatesOf = ({ deposits, materialId, hidden = 0 }) => {
+  // Coverage comes from all known bodies, never from counting rows of deposits hidden by the survey.
+  const excluded = { unsurveyed: hidden, exhausted: 0, alienHeld: 0 }
   const sites = []
 
-  deposits.filter((deposit) => deposit.MaterialID === materialId).forEach((deposit) => {
+  for (const deposit of deposits) {
     if (deposit.Surveyed !== 1) {
-      excluded.unsurveyed += 1
-    } else if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {
+      continue
+    }
+    if (deposit.MaterialID !== materialId) continue
+    if (isNumber(deposit.AlienColonies) && deposit.AlienColonies > 0) {
       excluded.alienHeld += 1
     } else if (deposit.Amount <= 0) {
       excluded.exhausted += 1
     } else {
       sites.push(deposit)
     }
-  })
+  }
 
   return { sites, excluded }
 }
@@ -278,7 +284,7 @@ const flights = ({ jumpPoints, lagrangePoints }, basis) => {
 // A flight that cannot be worked out for want of a place, with the same shape as an estimate.
 const noFlight = (missing, state = 'no-endpoint') => ({ state, km: null, au: null, jumps: null, days: null, results: { route: unavailable({ rule: 'deficitSites.route', missing: [missing] }), time: unavailable({ rule: 'deficitSites.route', missing: [missing], units: 'days' }) } })
 
-const timeOf = (flight) => (isAvailable(flight.results.time) ? ofRule({ rule: 'deficitSites.route', value: flight.results.time.value, inputs: { present: flight.results.time.inputs.present }, units: 'days', assumptions: flight.results.time.assumptions }) : unavailable({ rule: 'deficitSites.route', missing: flight.results.time.inputs.missing, present: flight.results.time.inputs.present, units: 'days', assumptions: flight.results.time.assumptions }))
+const timeOf = (flight) => combine({ rule: 'deficitSites.route', parts: { time: flight.results.time }, units: 'days', compute: ({ time }) => time })
 
 // Mineral tonnes a trip can carry, from the hold's cargo points (null when not entered).
 const loadResult = (cargo) => (cargo === null ? unavailable({ rule: 'deficitSites.load', missing: ['a cargo hold (none entered)'], units: 't' }) : ofRule({ rule: 'deficitSites.load', value: cargo / CARGO_PER_MINERAL, inputs: { present: ['the cargo hold entered or taken from a ship class'] }, units: 't', assumptions: [`each tonne of mineral takes ${CARGO_PER_MINERAL} cargo points`] }))
@@ -396,7 +402,7 @@ export const rankSites = ({ candidates, mined = new Map(), destination = null, b
   const chosen = { speed: normaliseSpeed(basis.speed), drive: basis.drive, lagrange: basis.lagrange }
   const cargoValue = normaliseSpeed(basis.cargo)
   const load = loadResult(cargoValue)
-  const flight = flights(sources, chosen)
+  const flight = sources.problems?.some((problem) => problem.source === 'jumps') ? () => noFlight('the jump points of the race') : flights(sources, chosen)
   const requirement = type && count ? mineRequirements(type, count) : null
   const build = requirement ? buildDaysResult('mineBootstrap.localBuild', requirement.bp, builder ? builder.rate : null) : unavailable({ rule: 'mineBootstrap.localBuild', missing: [type ? 'a number of mines' : 'a mine type'], units: 'days' })
 
@@ -444,7 +450,7 @@ export const rankSites = ({ candidates, mined = new Map(), destination = null, b
   ordered.forEach((row, index) => {
     row.order = index + 1
     row.rank = group(row) === 0 ? index + 1 : null
-    row.rankResult = row.rank === null ? unavailable({ rule: 'deficitSites.rank', missing: [row.exhausts === true ? 'a deposit that holds a full load' : 'a known first delivery'] }) : ofRule({ rule: 'deficitSites.rank', value: row.rank, inputs: { present: ['the first delivery', 'the delivery a year', 'the deposit amount'] } })
+    row.rankResult = isUnlearnt(row.firstDelivery) ? combine({ rule: 'deficitSites.rank', parts: { arrival: row.firstDelivery } }) : row.rank === null ? unavailable({ rule: 'deficitSites.rank', missing: [row.exhausts === true ? 'a deposit that holds a full load' : 'a known first delivery'] }) : ofRule({ rule: 'deficitSites.rank', value: row.rank, inputs: { present: ['the first delivery', 'the delivery a year', 'the deposit amount'] } })
   })
 
   return ordered

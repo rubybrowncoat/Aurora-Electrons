@@ -3,11 +3,12 @@
 import { systemBodyName } from './aurora'
 import { nowProvenance } from './colonization'
 import { sortTableItems } from './colony-transit'
+import { NOT_LEARNT } from './math'
 import { MINERALS } from './minerals'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { isUnlearnt, ofRule, registerRule, unavailable, unlearnt } from './provenance'
 
 const VERSIONS = ['3.3.x']
-const SURVEY_INPUT = 'a geological survey of the body by the race'
+const SURVEY_REVEAL = 'the race completes a geological survey of the body'
 const COLLATOR = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 export const AMOUNT_RULE = 'colonyWorksheet.depositAmount'
@@ -47,8 +48,8 @@ const unsurveyedCell = (mineral) => ({
   status: 'unsurveyed',
   amount: null,
   accessibility: null,
-  amountResult: unavailable({ rule: AMOUNT_RULE, missing: [SURVEY_INPUT] }),
-  accessResult: unavailable({ rule: ACCESSIBILITY_RULE, missing: [SURVEY_INPUT] }),
+  amountResult: unlearnt({ rule: AMOUNT_RULE, hidden: `the amount of ${mineral.name}`, reveal: SURVEY_REVEAL }),
+  accessResult: unlearnt({ rule: ACCESSIBILITY_RULE, hidden: `the accessibility of ${mineral.name}`, reveal: SURVEY_REVEAL }),
 })
 
 const depositCell = (mineral, deposits) => {
@@ -80,7 +81,7 @@ const mineralCells = (row) => MINERALS.map((mineral) => (row.minerals.surveyed ?
 
 const bodyName = (body) => `${body.SystemName} ${systemBodyName(body)}`
 
-const flat = (cells) => Object.fromEntries(cells.flatMap((cell) => [[amountKey(cell.id), cell.amount], [accessKey(cell.id), cell.accessibility]]))
+const flat = (cells) => Object.fromEntries(cells.flatMap((cell) => [[amountKey(cell.id), isUnlearnt(cell.amountResult) ? NOT_LEARNT : cell.amount], [accessKey(cell.id), isUnlearnt(cell.accessResult) ? NOT_LEARNT : cell.accessibility]]))
 
 const NO_FIGURES = { speciesId: null, speciesName: null, costValue: null, capacityValue: null, lowGravity: false, gravityClass: null, reason: null, missing: [], results: { cost: null, capacity: null } }
 
@@ -109,8 +110,8 @@ export const worksheetRows = ({ rows, selection, speciesId = null }) => {
     const row = byId.get(reference.SystemBodyID)
 
     if (!row) {
-      const cells = MINERALS.map(unsurveyedCell)
       const missing = ['the body among the Planner\'s ranked bodies']
+      const cells = MINERALS.map(({ id, name }) => ({ id, name, status: 'absent', amount: null, accessibility: null, amountResult: unavailable({ rule: AMOUNT_RULE, missing }), accessResult: unavailable({ rule: ACCESSIBILITY_RULE, missing }) }))
 
       return { ...NO_FIGURES, id: reference.SystemBodyID, name: bodyName(reference), state: 'absent', missing, results: { cost: unavailable({ rule: 'habitability.colonyCost', missing }), capacity: unavailable({ rule: 'habitability.bodyCapacity', missing }) }, minerals: cells, ...flat(cells) }
     }

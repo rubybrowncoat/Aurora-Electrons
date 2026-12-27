@@ -29,12 +29,14 @@
                   <div v-for="group in fuelBalance" :key="group.label" class="balance-group">
                     <div class="balance-head">
                       <span>{{ group.label }}</span>
-                      <span class="text-no-wrap">{{ group.total }}</span>
+                      <provenance-mark v-if="isUnlearnt(group.result)" :result="group.result" class="unlearnt" label data-unlearnt />
+                      <span v-else class="text-no-wrap">{{ group.total }}</span>
                     </div>
                     <div v-for="line in group.lines" :key="line.label" class="balance-row" :data-balance-line="line.key">
                       <span>{{ line.label }}</span>
                       <span class="balance-meter"><span class="balance-meter-fill" :class="line.color" :style="{ width: `${line.width}%` }" /></span>
-                      <span class="text-no-wrap balance-value">{{ litres(line.value) }}</span>
+                      <provenance-mark v-if="isUnlearnt(line.result)" :result="line.result" class="unlearnt" label data-unlearnt />
+                      <span v-else class="text-no-wrap balance-value">{{ line.atLeast ? 'at least ' : '' }}{{ litres(line.value) }}<provenance-mark v-if="line.result && line.result.inputs.hidden.length" :result="line.result" /></span>
                     </div>
                   </div>
                   <div class="caption text--secondary mt-3" data-guide-notice>
@@ -164,7 +166,7 @@
             </div>
             <section-guide topic="logistics.harvesters" />
             <load-state v-if="drainFleetState.failed" :failed="drainFleetState.failed" :error="drainFleetState.error" :loading="false" class="ma-3" @retry="retryDrains" />
-            <v-data-table v-guide-anchor="'logistics.harvesters.table'" :headers="harvesterHeaders" :items="harvesterRows" item-key="ShipID" :sort-by.sync="harvestersTable.sortBy" :sort-desc.sync="harvestersTable.sortDesc" :items-per-page.sync="harvestersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
+            <v-data-table v-guide-anchor="'logistics.harvesters.table'" :headers="harvesterHeaders" :custom-sort="sortNullLast" :items="harvesterRows" item-key="ShipID" :sort-by.sync="harvestersTable.sortBy" :sort-desc.sync="harvestersTable.sortDesc" :items-per-page.sync="harvestersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }">
               <template #[`item.ShipName`]="{ item }">
                 <div class="py-2" :data-harvester-ship="item.ShipID">
                   <div class="font-weight-medium" data-harvester-name>{{ item.ShipName }}</div>
@@ -176,12 +178,14 @@
                 <span v-if="item.modules === null" class="text--secondary">—<provenance-mark :result="item.rate" /></span>
                 <span v-else class="text-no-wrap">{{ item.modules === item.classModules ? item.modules : `${item.modules} of ${item.classModules}` }}</span>
               </template>
-              <template #[`item.perYear`]="{ item }">
-                <span v-if="item.perYear === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.rate" /></span>
+              <template #[`item.perYearSort`]="{ item }">
+                <provenance-mark v-if="isUnlearnt(item.rate)" :result="item.rate" class="unlearnt" label data-unlearnt />
+                <span v-else-if="item.perYear === null" class="text--secondary text-no-wrap">—<provenance-mark :result="item.rate" /></span>
                 <span v-else class="text-no-wrap">{{ litres(item.perYear) }}</span>
               </template>
-              <template #[`item.obtainableLitres`]="{ item }">
-                <template v-if="item.unknown">
+              <template #[`item.obtainableLitresSort`]="{ item }">
+                <provenance-mark v-if="isUnlearnt(item.obtainable)" :result="item.obtainable" class="unlearnt" label data-unlearnt />
+                <template v-else-if="item.obtainableLitres === null">
                   <span class="text--secondary text-no-wrap">—<provenance-mark :result="item.obtainable" /></span>
                   <div class="caption text--secondary">{{ item.idle }}</div>
                 </template>
@@ -209,15 +213,15 @@
                   <div class="caption text--secondary">{{ percent(item.tanks) }} full</div>
                 </template>
               </template>
-              <template #[`item.fillYears`]="{ item }">{{ item.fillYears === null ? '—' : item.fillYears === 0 ? 'Full' : years(item.fillYears) }}</template>
-              <template #[`item.SoriumAmount`]="{ item }">{{ item.SoriumAmount === null ? '—' : tons(item.SoriumAmount) }}</template>
-              <template #[`item.depositYears`]="{ item }">{{ item.depositYears === null ? '—' : years(item.depositYears) }}</template>
+              <template #[`item.fillYearsSort`]="{ item }"><provenance-mark v-if="item.fillYearsSort === notLearnt" :result="item.hiddenDeposit" class="unlearnt" label data-unlearnt /><template v-else>{{ item.fillYears === null ? '—' : item.fillYears === 0 ? 'Full' : years(item.fillYears) }}</template></template>
+              <template #[`item.SoriumAmountSort`]="{ item }"><provenance-mark v-if="item.SoriumAmountSort === notLearnt" :result="item.hiddenDeposit" class="unlearnt" label data-unlearnt /><template v-else>{{ item.SoriumAmount === null ? '—' : tons(item.SoriumAmount) }}</template></template>
+              <template #[`item.depositYearsSort`]="{ item }"><provenance-mark v-if="item.depositYearsSort === notLearnt" :result="item.hiddenDeposit" class="unlearnt" label data-unlearnt /><template v-else>{{ item.depositYears === null ? '—' : years(item.depositYears) }}</template></template>
               <template #[`item.service`]="{ item }">
                 <fuel-figures v-if="item.fuelDonor" :donor="item.fuelDonor" />
                 <span v-else class="text--secondary">—</span>
               </template>
             </v-data-table>
-            <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Where the race has not surveyed the deposit, output is unknown (—), not zero. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.</div>
+            <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>A geological survey reveals how much Sorium remains and the rate at which it can be harvested. Ships over one deposit share it, and the fall in accessibility once less than half remains is not applied.</div>
           </v-card>
 
           <harvester-sizing :key="`${GameID}-${RaceID}`" class="mt-3" :harvesters="harvesterYear.rows" :totals="fuelTotals" :horizon="harvesterHorizon" />
@@ -231,7 +235,7 @@
             </div>
             <section-guide topic="logistics.maintenance" />
             <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
-            <v-data-table v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+            <v-data-table v-keyboard-rows v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
                   <div class="font-weight-medium"><span data-location-name>{{ item.name }}</span><page-link v-if="item.PopulationID" :to="colonyLink(item.PopulationID)" :name="item.name" class="ml-1" /></div>
@@ -379,11 +383,12 @@ import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, harve
 import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
 import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
 import { fuelReserveOf } from '../utilities/resource-reserves'
-import { UNKNOWN_TEXT, isKnownNumber, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
+import { NOT_LEARNT, UNKNOWN_TEXT, isKnownNumber, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { wholeCapacity } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { sortNullLast, totalOf } from '../utilities/production'
-import { describeResultRuns, valueOrNull } from '../utilities/provenance'
+import { hiddenDeposits } from '../utilities/deposit-survey'
+import { describeResultRuns, isUnlearnt, sumLearnt, valueOrNull } from '../utilities/provenance'
 import { MSP_HORIZONS, loadMspSupply, mspSupplyRows } from '../utilities/msp-supply'
 import { SUMMARY_COLUMNS, loadSummarySources, summaryRows } from '../utilities/empire-logistics'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
@@ -460,6 +465,7 @@ export default {
       horizonOptions: HARVESTER_HORIZONS,
       mspHorizonOptions: MSP_HORIZONS,
       sortNullLast,
+      notLearnt: NOT_LEARNT,
       // The fuel reserves of ships and ship classes as the Fuel panel's records give them ({ ready, table }), null until the panel has read them.
       fuelReserves: null,
     }
@@ -604,6 +610,11 @@ export default {
       return harvesterReport(this.harvesters, { admins: this.navalAdmins, horizon: this.harvesterHorizon, drains: this.harvesterDrainMap }).rows.map((row) => ({
         ...row,
         body: row.SystemBodyID ? (row.SystemBodyName ? `${row.SystemName} · ${row.SystemBodyName}` : systemBodyName(row, { Name: row.SystemName })) : `${row.SystemName}, deep space`,
+        perYearSort: isUnlearnt(row.rate) ? NOT_LEARNT : row.perYear,
+        obtainableLitresSort: isUnlearnt(row.obtainable) ? NOT_LEARNT : row.obtainableLitres,
+        fillYearsSort: row.fillRoom > 0 && isUnlearnt(row.rate) ? NOT_LEARNT : row.fillYears,
+        SoriumAmountSort: row.hiddenDeposit ? NOT_LEARNT : row.SoriumAmount,
+        depositYearsSort: row.hiddenDeposit && row.obtainable.status !== 'unavailable' ? NOT_LEARNT : row.depositYears,
         tanks: row.capacity > 0 ? row.Fuel / row.capacity : 0,
         fuelDonor: this.donorByShip.has(row.ShipID) ? this.donorByShip.get(row.ShipID).donor : null,
         fuelRole: this.donorByShip.has(row.ShipID) ? this.donorByShip.get(row.ShipID).role : null,
@@ -642,23 +653,42 @@ export default {
       const lifetime = this.burnRows.reduce((sum, row) => sum + row.lifetime, 0)
       const moving = this.burnRows.reduce((sum, row) => sum + row.moving, 0)
 
-      return { colonies, tankers, ships, stock: valueOrNull(stockResult), stockResult, stockUnknown: colonyStock.unknown + tankerStock.unknown + shipStock.unknown, refineries, refineriesUnknown: this.refineryTotals.unknown, harvesters, harvestersKnown, harvestersUnknown: this.harvesterYear.unknown, harvestersGaps: this.harvesterYear.gaps, harvestersDrainUnknown: this.harvesterYear.drainUnknown, productionAtLeast: this.harvesterYear.drainUnknown > 0, harvestersFull: this.harvesterYear.fullRate.litres, harvestersFullKnown: this.harvesterYear.fullRate.knownLitres, harvestersFullUnknown: this.harvesterYear.fullRate.unknown, production: refineries === null || harvesters === null ? null : refineries + harvesters, low: Math.min(lifetime, moving), high: Math.max(lifetime, moving), lifetime, moving }
+      const high = Math.max(lifetime, moving)
+      const production = refineries === null || harvesters === null ? null : refineries + harvesters
+      const productionAtLeast = this.harvesterYear.drainUnknown > 0
+      const net = productionAtLeast || production === null || this.refineryTotals.unknown ? null : production - high
+      const stock = valueOrNull(stockResult)
+      const stockUnknown = colonyStock.unknown + tankerStock.unknown + shipStock.unknown
+      const stockYears = net !== null && net < 0 && stock > 0 && !stockUnknown ? stock / -net : null
+
+      return { colonies, tankers, ships, stock, stockResult, stockUnknown, refineries, refineriesUnknown: this.refineryTotals.unknown, harvesters, harvestersKnown, harvestersUnknown: this.harvesterYear.unknown, harvestersGaps: this.harvesterYear.gaps, harvestersDrainUnknown: this.harvesterYear.drainUnknown, productionAtLeast, harvestersFull: this.harvesterYear.fullRate.litres, harvestersFullKnown: this.harvesterYear.fullRate.knownLitres, harvestersFullUnknown: this.harvesterYear.fullRate.unknown, production, net, stockYears, low: Math.min(lifetime, moving), high, lifetime, moving }
     },
 
-    // The Made group: the refineries and the harvesters' fuel that fits, which make its total, and the harvesters' full rate beside them, which the total leaves out.
+    // Only the obtainable fuel contributes to production. A lower bound cannot determine a signed balance or a stock lifetime.
+    madeResult() {
+      if (!this.refineryRows.length) return this.harvesterYear.result
+      if (!this.harvesterYear.rows.length) return this.refineryTotals.result
+      return sumLearnt({ rule: 'logistics.harvesterObtainable', results: [this.refineryTotals.result, this.harvesterYear.result] })
+    },
     fuelBalance() {
       const totals = this.fuelTotals
-      const largest = Math.max((totals.refineries ?? 0) + totals.harvestersKnown, totals.harvestersFullKnown, totals.high) || 1
+      const largest = Math.max(this.madeResult.value ?? 0, this.harvesterYear.fullRate.result.value ?? 0, totals.high) || 1
       const line = (key, label, value, color) => ({ key, label, value, color, width: value ? (value / largest) * 100 : 0 })
-      const notes = (parts) => (parts.filter(Boolean).length ? ` (${parts.filter(Boolean).join('; ')})` : '')
-      const harvesterLines = this.harvesterRows.length ? [line('harvesters', `Harvesters, fit in tanks${notes([totals.harvestersUnknown ? `${totals.harvestersUnknown} unknown, those known only` : '', totals.harvestersDrainUnknown ? `drain not known for ${totals.harvestersDrainUnknown}` : ''])}`, totals.harvestersKnown, 'success'), line('harvesters-full', `Harvesters, full rate${notes([totals.harvestersFullUnknown ? `${totals.harvestersFullUnknown} unknown, those known only` : ''])}`, totals.harvestersFullKnown, 'grey')] : []
+      const harvestLine = (key, label, result, color, drain = 0) => {
+        const hidden = result.inputs.hidden.length
+        const notes = [hidden ? `not learnt for ${hidden} of ${this.harvesterYear.rows.length}` : '', result.inputs.missing.length ? 'missing inputs' : '', drain ? `drain not known for ${drain}` : ''].filter(Boolean)
+
+        return { ...line(key, notes.length ? `${label} (${notes.join('; ')})` : label, result.value, color), result, atLeast: (hidden > 0 || drain > 0) && result.value !== null }
+      }
+      const harvesterLines = this.harvesterYear.rows.length ? [harvestLine('harvesters', 'Harvesters, fit in tanks', this.harvesterYear.result, 'success', totals.harvestersDrainUnknown), harvestLine('harvesters-full', 'Harvesters, full rate', this.harvesterYear.fullRate.result, 'grey')] : []
 
       return [
         {
           label: 'Made',
+          result: this.madeResult,
           // A harvester whose drain is not known is held to its own tanks, so the total is a minimum while any is.
-          total: `${totals.productionAtLeast && totals.production !== null ? 'at least ' : ''}${this.litres(totals.production)}`,
-          atLeast: totals.productionAtLeast && totals.production !== null,
+          total: `${(totals.productionAtLeast || this.madeResult.inputs.hidden.length) && this.madeResult.value !== null ? 'at least ' : ''}${this.litres(this.madeResult.value)}`,
+          atLeast: (totals.productionAtLeast || this.madeResult.inputs.hidden.length > 0) && this.madeResult.value !== null,
           lines: [line('refineries', `Refineries${totals.refineriesUnknown ? ` (${totals.refineriesUnknown} unknown)` : ''}`, totals.refineries, 'success'), ...harvesterLines],
         },
         {
@@ -793,7 +823,10 @@ export default {
     tiles() {
       const fuel = this.fuelTotals
       const msp = this.mspTotals
-      const fuelNet = fuel.production === null ? null : fuel.production - fuel.high
+      const fuelNet = fuel.net
+      const hidden = this.madeResult.inputs.hidden.length
+      const netHidden = hidden && !this.madeResult.inputs.missing.length && !fuel.refineriesUnknown
+      const coverage = `not learnt for ${hidden} of ${this.harvesterYear.rows.length} harvesters`
       const mspNet = msp.production === null || msp.upkeepUnknown ? null : msp.production - msp.upkeep
       const mspStock = valueOrNull(msp.stockResult)
       const fuelDown = fuelNet !== null && fuelNet < 0
@@ -810,9 +843,10 @@ export default {
         {
           label: 'Fuel per year',
           hook: 'fuelPerYear',
-          value: this.signedLitres(fuelNet),
-          note: `Made ${fuel.productionAtLeast && fuel.production !== null ? 'at least ' : ''}${this.litres(fuel.production)}${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}${fuel.refineriesUnknown ? ` (${fuel.refineriesUnknown} ${fuel.refineriesUnknown === 1 ? 'colony' : 'colonies'} not counted)` : ''}${fuel.harvestersUnknown ? ` (${fuel.harvestersUnknown} harvesters have no figure, so the total and the balance are not given: ${fuel.harvestersGaps.join('; ')}; the known output of the rest is ${this.litres(fuel.refineries === null ? null : fuel.refineries + fuel.harvestersKnown)})` : ''}, burned about ${this.litresRange(fuel.low, fuel.high)}${fuelDown && fuel.stock > 0 && !fuel.stockUnknown ? `: stock lasts ${this.years(fuel.stock / -fuelNet)}` : ''}`,
-          titleProse: [{ text: 'Refineries: ' }, ...describeResultRuns(this.refineryTotals.result), { text: `.${this.harvesterRows.length ? ` Harvesters, fit in tanks: ${fuel.harvestersUnknown ? `${fuel.harvestersUnknown} of ${this.harvesterRows.length} have no figure, so the fuel made and the balance are not given.` : 'every harvester has a figure.'} Harvesters at their full rate would make ${this.litres(fuel.harvestersFull)} if every tank were emptied between harvests; that figure is not counted in the fuel made.` : ''} The balance takes the higher of the two burn estimates.` }],
+          value: netHidden ? 'Not learnt' : this.signedLitres(fuelNet),
+          result: netHidden ? hiddenDeposits('logistics.harvesterObtainable', 'the Sorium available to each harvester') : null,
+          note: netHidden ? `Made${this.madeResult.value === null ? '' : ` at least ${this.litres(this.madeResult.value)};`} ${coverage}. Burned about ${this.litresRange(fuel.low, fuel.high)}.` : `Made ${fuel.productionAtLeast && fuel.production !== null ? 'at least ' : ''}${this.litres(fuel.production)}${fuel.harvestersDrainUnknown ? ` (the drain of ${fuel.harvestersDrainUnknown} ${fuel.harvestersDrainUnknown === 1 ? 'harvester is not known, so it is held to its' : 'harvesters is not known, so they are held to their'} own tanks)` : ''}${fuel.refineriesUnknown ? ` (${fuel.refineriesUnknown} ${fuel.refineriesUnknown === 1 ? 'colony' : 'colonies'} not counted)` : ''}${fuel.harvestersUnknown ? ` (${fuel.harvestersUnknown} harvesters have no figure, so the total and the balance are not given: ${fuel.harvestersGaps.join('; ')}; the known output of the rest is ${this.litres(fuel.refineries === null ? null : fuel.refineries + fuel.harvestersKnown)})` : ''}, burned about ${this.litresRange(fuel.low, fuel.high)}${fuel.stockYears !== null ? `: stock lasts ${this.years(fuel.stockYears)}` : ''}`,
+          titleProse: [{ text: 'Refineries: ' }, ...describeResultRuns(this.refineryTotals.result), { text: `.${this.harvesterYear.rows.length ? ` Harvesters, fit in tanks: ${fuel.harvestersUnknown ? `${fuel.harvestersUnknown} of ${this.harvesterYear.rows.length} have no figure, so the fuel made and the balance are not given.` : 'every harvester has a figure.'} Harvesters at their full rate would make ${this.litres(fuel.harvestersFull)} if every tank were emptied between harvests; that figure is not counted in the fuel made.` : ''} The balance takes the higher of the two burn estimates.` }],
           icon: fuelNet === null ? null : fuelDown ? 'mdi-trending-down' : 'mdi-trending-up',
           iconColor: fuelDown ? 'error' : 'success',
         },
@@ -854,13 +888,13 @@ export default {
         { text: 'Ship', value: 'ShipName' },
         { text: 'At', value: 'body' },
         { text: 'Modules', value: 'modules', align: 'end' },
-        { text: 'Rate / yr (uncapped)', value: 'perYear', align: 'end' },
-        { text: `Fits in ${this.horizonLabel}`, value: 'obtainableLitres', align: 'end' },
+        { text: 'Rate / yr (uncapped)', value: 'perYearSort', align: 'end' },
+        { text: `Fits in ${this.horizonLabel}`, value: 'obtainableLitresSort', align: 'end' },
         { text: 'Drained into fleet', value: 'drainOrder' },
         { text: 'Tank room', value: 'room', align: 'end' },
-        { text: 'Tanks fill in', value: 'fillYears', align: 'end' },
-        { text: 'Sorium left (t)', value: 'SoriumAmount', align: 'end' },
-        { text: 'Deposit lasts', value: 'depositYears', align: 'end' },
+        { text: 'Tanks fill in', value: 'fillYearsSort', align: 'end' },
+        { text: 'Sorium left (t)', value: 'SoriumAmountSort', align: 'end' },
+        { text: 'Deposit lasts', value: 'depositYearsSort', align: 'end' },
         { text: 'Fuel service', value: 'service', sortable: false },
       ]
     },
@@ -907,6 +941,7 @@ export default {
     },
   },
   methods: {
+    isUnlearnt,
     applyLink(query) {
       const view = [].concat(query.view)[0]
 
@@ -1069,7 +1104,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_Fleet.SystemID, FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.Fuel, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.Harvesters end as Harvesters, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.ClassHarvesters end as ClassHarvesters, case when VIR_Parts.TankRows > 0 then VIR_Parts.FuelCapacity when FCT_ShipClass.FuelCapacity > 0 then null else 0 end as FuelCapacity, FCT_Race.FuelProduction, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyTypeID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, case when FCT_SystemBodySurveys.SystemBodyID is null then 0 else 1 end as Surveyed, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Amount, 0) end as SoriumAmount, case when FCT_SystemBodySurveys.SystemBodyID is null then null else coalesce(FCT_MineralDeposit.Accessibility, 0) end as SoriumAccessibility, coalesce(VIR_Commander.BonusValue, 1) as MiningBonus from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID left join (select VIR_Ship.ShipID, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then 1 else 0 end) as HarvesterRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent else 0 end) as ClassHarvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0) else 0 end) as Harvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then 1 else 0 end) as TankRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then (FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0)) * FCT_ShipDesignComponents.ComponentValue else 0 end) as FuelCapacity from FCT_Ship as VIR_Ship inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = VIR_Ship.ShipClassID and FCT_ClassComponent.GameID = VIR_Ship.GameID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID in (3, 32) left join (select FCT_DamagedComponent.ShipID, FCT_DamagedComponent.ComponentID, FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.rowid in (select min(VIR_First.rowid) from FCT_DamagedComponent as VIR_First where VIR_First.GameID = ${this.GameID} group by VIR_First.ShipID, VIR_First.ComponentID)) as VIR_Damage on VIR_Damage.ShipID = VIR_Ship.ShipID and VIR_Damage.ComponentID = FCT_ClassComponent.ComponentID where VIR_Ship.GameID = ${this.GameID} and VIR_Ship.RaceID = ${this.RaceID} and VIR_Ship.ShippingLineID = 0 and VIR_Ship.ShipClassID in (select VIR_Harvester.ClassID from FCT_ClassComponent as VIR_Harvester inner join FCT_ShipDesignComponents as VIR_Type on VIR_Type.SDComponentID = VIR_Harvester.ComponentID and VIR_Type.ComponentTypeID = 32 where VIR_Harvester.GameID = ${this.GameID}) group by VIR_Ship.ShipID) as VIR_Parts on VIR_Parts.ShipID = FCT_Ship.ShipID left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = (select VIR_Body.SystemBodyID from FCT_SystemBody as VIR_Body where VIR_Body.GameID = FCT_Ship.GameID and VIR_Body.BodyTypeID in (4, 5) and abs(VIR_Body.Xcor - FCT_Fleet.Xcor) < 1 and abs(VIR_Body.Ycor - FCT_Fleet.Ycor) < 1 order by VIR_Body.SystemBodyID limit 1) left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Ship.RaceID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = FCT_Ship.RaceID and FCT_SystemBodySurveys.GameID = FCT_Ship.GameID left join FCT_MineralDeposit on FCT_MineralDeposit.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_MineralDeposit.MaterialID = 8 and FCT_MineralDeposit.GameID = FCT_Ship.GameID left join (select FCT_Commander.CommandID, FCT_CommanderBonuses.BonusValue from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = 6 where FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 1) as VIR_Commander on VIR_Commander.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Harvesters > 0 or VIR_Parts.HarvesterRows > 0) order by FCT_Fleet.FleetName, FCT_Ship.ShipName`).then(([items]) => items)
+        return await this.database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_Fleet.SystemID, FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.Fuel, FCT_Ship.CurrentCrew, FCT_ShipClass.Crew as ClassCrew, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.Harvesters end as Harvesters, case when VIR_Parts.HarvesterRows > 0 then VIR_Parts.ClassHarvesters end as ClassHarvesters, case when VIR_Parts.TankRows > 0 then VIR_Parts.FuelCapacity when FCT_ShipClass.FuelCapacity > 0 then null else 0 end as FuelCapacity, FCT_Race.FuelProduction, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyTypeID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, case when FCT_SystemBodySurveys.SystemBodyID is null then 0 else 1 end as Surveyed, case when FCT_SystemBodySurveys.SystemBodyID is null then null when FCT_MineralDeposit.SystemBodyID is null then 0 else FCT_MineralDeposit.Amount end as SoriumAmount, case when FCT_SystemBodySurveys.SystemBodyID is null then null when FCT_MineralDeposit.SystemBodyID is null then 0 else FCT_MineralDeposit.Accessibility end as SoriumAccessibility, coalesce(VIR_Commander.BonusValue, 1) as MiningBonus from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID left join (select VIR_Ship.ShipID, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then 1 else 0 end) as HarvesterRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent else 0 end) as ClassHarvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 32 then FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0) else 0 end) as Harvesters, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then 1 else 0 end) as TankRows, sum(case when FCT_ShipDesignComponents.ComponentTypeID = 3 then (FCT_ClassComponent.NumComponent - coalesce(VIR_Damage.Number, 0)) * FCT_ShipDesignComponents.ComponentValue else 0 end) as FuelCapacity from FCT_Ship as VIR_Ship inner join FCT_ClassComponent on FCT_ClassComponent.ClassID = VIR_Ship.ShipClassID and FCT_ClassComponent.GameID = VIR_Ship.GameID inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID in (3, 32) left join (select FCT_DamagedComponent.ShipID, FCT_DamagedComponent.ComponentID, FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.rowid in (select min(VIR_First.rowid) from FCT_DamagedComponent as VIR_First where VIR_First.GameID = ${this.GameID} group by VIR_First.ShipID, VIR_First.ComponentID)) as VIR_Damage on VIR_Damage.ShipID = VIR_Ship.ShipID and VIR_Damage.ComponentID = FCT_ClassComponent.ComponentID where VIR_Ship.GameID = ${this.GameID} and VIR_Ship.RaceID = ${this.RaceID} and VIR_Ship.ShippingLineID = 0 and VIR_Ship.ShipClassID in (select VIR_Harvester.ClassID from FCT_ClassComponent as VIR_Harvester inner join FCT_ShipDesignComponents as VIR_Type on VIR_Type.SDComponentID = VIR_Harvester.ComponentID and VIR_Type.ComponentTypeID = 32 where VIR_Harvester.GameID = ${this.GameID}) group by VIR_Ship.ShipID) as VIR_Parts on VIR_Parts.ShipID = FCT_Ship.ShipID left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = (select VIR_Body.SystemBodyID from FCT_SystemBody as VIR_Body where VIR_Body.GameID = FCT_Ship.GameID and VIR_Body.BodyTypeID in (4, 5) and abs(VIR_Body.Xcor - FCT_Fleet.Xcor) < 1 and abs(VIR_Body.Ycor - FCT_Fleet.Ycor) < 1 order by VIR_Body.SystemBodyID limit 1) left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Ship.RaceID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Ship.RaceID and FCT_RaceSysSurvey.GameID = FCT_Ship.GameID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join (select distinct SystemBodyID from FCT_SystemBodySurveys where GameID = ${this.GameID} and RaceID = ${this.RaceID}) as FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID left join FCT_MineralDeposit on FCT_MineralDeposit.SystemBodyID = FCT_SystemBodySurveys.SystemBodyID and FCT_MineralDeposit.MaterialID = 8 and FCT_MineralDeposit.GameID = FCT_Ship.GameID left join (select FCT_Commander.CommandID, FCT_CommanderBonuses.BonusValue from FCT_Commander inner join FCT_CommanderBonuses on FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = 6 where FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommandType = 1) as VIR_Commander on VIR_Commander.CommandID = FCT_Ship.ShipID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and (FCT_ShipClass.Harvesters > 0 or VIR_Parts.HarvesterRows > 0) order by FCT_Fleet.FleetName, FCT_Ship.ShipName`).then(([items]) => items)
       }),
       default: [],
     },
@@ -1190,7 +1225,7 @@ export default {
 
   .balance-row {
     display: grid;
-    grid-template-columns: minmax(160px, 1fr) 2fr 84px;
+    grid-template-columns: minmax(160px, 1fr) minmax(16px, 2fr) minmax(84px, max-content);
     align-items: center;
     gap: 12px;
     padding: 4px 0;

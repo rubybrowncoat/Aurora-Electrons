@@ -651,7 +651,7 @@ check('same-gate', 'every dependent route output states the same positions: the 
   planned.positions.missing.forEach((missing) => assert.ok(figures.km.inputs.missing.includes(missing), 'the distance names what the positions lack'))
   planned.positions.assumptions.forEach((held) => assert.ok(figures.km.assumptions.includes(held)))
   assert.deepEqual(plan.distanceResult(KM, undefined, planned.positions).inputs.missing, figures.km.inputs.missing)
-  assert.deepEqual(plan.detailTotal(KM, 0, planned.positions).inputs.missing, figures.km.inputs.missing)
+  assert.deepEqual(plan.detailTotal(KM, [], planned.positions).inputs.missing, figures.km.inputs.missing)
 
   // Without the read every output holds the saved positions with their age unknown.
   const waiting = plan.planRoute([origin, target], { cycle: false, jumpPoints: LINKS, lagrangePoints: lagrange })
@@ -820,8 +820,8 @@ check('result-caveat', 'a result that rests on positions is an estimate that nam
   assert.equal(figures.km.status, 'estimated')
   assert.equal(figures.jumps.status, 'confirmed', 'the jumps do not rest on a position')
   assert.deepEqual(figures.jumps.inputs.missing, [])
-  assert.ok(plan.detailTotal(KM, 0, bodies.positions).status === 'estimated')
-  assert.ok(plan.detailTotal(KM, 0, flat.positions).status === 'confirmed')
+  assert.ok(plan.detailTotal(KM, [], bodies.positions).status === 'estimated')
+  assert.ok(plan.detailTotal(KM, [], flat.positions).status === 'confirmed')
 })
 
 check('waypoint-carried', 'a waypoint carried by a body or by a Lagrange point moves with the clock and switch of what carries it, one carried by none is fixed, and one whose association is not read is unknown, never fixed', async (w) => {

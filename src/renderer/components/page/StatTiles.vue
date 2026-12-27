@@ -6,7 +6,7 @@
           <v-card class="stat-tile" :class="{ 'stat-tile--selectable': tile.selectable, 'stat-tile--active': tile.selectable && tile.active }" :style="tile.selectable ? { '--stat-tile-accent': accentOf(tile) } : null" :ripple="false" elevation="1" v-bind="cardAttrs(tile, selectAttrs)" v-on="cardListeners(tile, selectOn)">
             <v-icon v-if="tile.selectable && tile.active" small class="stat-tile__pressed" aria-hidden="true">mdi-check-circle</v-icon>
             <div class="caption text--secondary"><router-link v-if="tile.to" :to="tile.to" class="stat-tile__link" data-tile-link>{{ tile.label }}</router-link><template v-else>{{ tile.label }}</template></div>
-            <div class="stat-value"><v-icon v-if="tile.icon" :color="tile.iconColor" class="mr-1">{{ tile.icon }}</v-icon><span class="stat-value__text" :data-tile="tile.hook">{{ tile.value }}</span><provenance-mark v-if="tile.result || tile.rule" :result="tile.result || null" :rule="tile.rule || ''" /><help-marker v-else-if="tile.titleProse || tile.title" :subject="tile.label" :text="tile.title || ''" :prose="tile.titleProse || null" /></div>
+            <div class="stat-value"><v-icon v-if="tile.icon" :color="tile.iconColor" class="mr-1">{{ tile.icon }}</v-icon><span class="stat-value__text" :class="{ unlearnt: isUnlearnt(tile.result) }" :data-unlearnt="isUnlearnt(tile.result) || null" :data-tile="tile.hook">{{ tile.value }}</span><provenance-mark v-if="tile.result || tile.rule" :result="tile.result || null" :rule="tile.rule || ''" /><help-marker v-if="tile.titleProse || tile.title" :subject="tile.label" :text="tile.title || ''" :prose="tile.titleProse || null" /></div>
             <div class="stat-note caption text--secondary" :data-tile-note="tile.hook"><ui-prose v-if="tile.noteProse" :text="tile.noteProse" /><template v-else-if="Array.isArray(tile.note)"><span v-for="(piece, index) in tile.note" :key="index" :data-part="piece.part"><ui-prose v-if="piece.prose" :text="piece.prose" /><template v-else>{{ piece.text }}</template></span></template><template v-else>{{ tile.note }}</template></div>
           </v-card>
         </template>
@@ -17,6 +17,7 @@
 
 <script>
 import { activeAppearance, vuetifyColors } from '../../utilities/appearance'
+import { isUnlearnt } from '../../utilities/provenance'
 import HelpMarker from '../help/HelpMarker.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
@@ -60,6 +61,7 @@ export default {
     }
   },
   methods: {
+    isUnlearnt,
     // The colour a selectable tile is drawn in: its icon's, a theme colour name resolved from the appearance in force, or the primary colour without one.
     accentOf(tile) {
       const color = tile.iconColor

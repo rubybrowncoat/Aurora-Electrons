@@ -46,7 +46,8 @@
           <v-icon x-small>{{ row.leg.closing ? 'mdi-repeat' : 'mdi-arrow-down' }}</v-icon>
           <span v-if="row.leg.closing" class="stop__leg-to">Back to {{ row.leg.toName }}:</span>
           <span v-if="row.leg.summary" class="text-no-wrap">{{ row.leg.summary }}</span>
-          <span v-else class="warning--text">No explored route{{ row.leg.note ? `: ${row.leg.note}` : '' }}</span>
+          <span v-else-if="isUnlearnt(row.leg.result)" class="unlearnt" data-unlearnt>Not learnt</span>
+          <span v-else class="warning--text">Route unavailable{{ row.leg.note ? `: ${row.leg.note}` : '' }}</span>
           <provenance-mark v-if="row.leg.result" :result="row.leg.result" />
         </div>
       </li>
@@ -55,6 +56,7 @@
 </template>
 
 <script>
+import { isUnlearnt } from '../../utilities/provenance'
 import SectionGuide from '../guide/SectionGuide.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import PageSection from '../page/PageSection.vue'
@@ -92,6 +94,7 @@ export default {
     }
   },
   methods: {
+    isUnlearnt,
     mergeListeners(first, second) {
       const merged = { ...(first || {}) }
 

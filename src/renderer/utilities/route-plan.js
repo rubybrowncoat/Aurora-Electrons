@@ -1,8 +1,8 @@
 // A route through several stops, as Route Finder plans it: each leg is the route from one stop to the next over the explored jump points (utilities/jump-graph.js `searchRoutes`), and a cycle adds one back to the first stop.
 
-import { flyRoute, routeLegs, routeRecords, routeResults, searchRoutes } from './jump-graph'
+import { flyRoute, routeLegs, routeObstacle, routeRecords, routeResults, searchRoutes } from './jump-graph'
 import { REASONS } from './orbit-propagation'
-import { combine, envelope, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, isAvailable, isUnlearnt, joinAssumptions, ofRule, registerRule, sumLearnt, unavailable, weakestStatus } from './provenance'
 import { NO_ADAPTERS, POSITION_BASIS, ROUTE_MODE, isServed, jumpEndpoint, lagrangeEndpoint, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions } from './route-position'
 import { NEBULA_GAP, carriedDelay, elapsedResult, routeEvents, searchTiming, timingGaps, waitResult, walkEvents } from './route-time'
 
@@ -30,13 +30,13 @@ export const offsetOrderPosition = (from, target, minimum) => {
 // `stops`: places ({ key, kind, name, SystemID, Xcor, Ycor }) in order, or for a stop that can't be told `{ key, name, unavailable: true }`. `options` are `searchRoutes`'s (`order`, `canTransit`, `canEnter`, `lagrangePoints`). A leg runs from where the fleet is after the one before: a place is its own position, but a system is where its route arrives, the jump point it comes in through (a leg that starts at a system centre is only the first). A leg into or out of an unavailable stop has no route, and neither joins the stops either side of it. Returns:
 // - `legs`: one per leg, { index, from, to, start, route, steps, unavailable, closing }, `index` being that of the stop it leaves, `start` the position it is flown from (null out of an unavailable stop), `route` { jumps, km, from, end } or null when no explored route joins them, and `steps` its `routeLegs`.
 // - `jumps` and `km`: the totals of the legs that have a route; `missing` counts the ones that haven't, those of unavailable stops too.
-// - `systems`: the SystemIDs the route passes through in order, for the map.
+// - `systems`: the SystemIDs the route passes through in order, with a break (null) at each gap so the map draws only explored legs.
 // - `positions`: the positions the plan's figures rest on (utilities/route-position.js `routePositions`), one summary for the whole plan and, on each leg, its own (null for a leg with no endpoints to state). A leg's endpoints are where it is flown from (the stop before it, or the jump point a system stop was reached at, or where the fleet already was when the system is the one it is in) and where it goes, with the Lagrange points it jumps between. `facts` is `loadPositionFacts`' read (null while it is not in); with none the age of a moving endpoint is unknown.
 // With no `adapters` the search and the distances use the positions the save stores, so the plan is static. With `adapters` (route-position.js `ADAPTERS`), the read clock and a `speed` (km/s) the plan is flown: each leg leaves at the time the one before arrives, the places that move are where they are when the fleet reaches them (`searchRoutes`' `motion`), a stop that moves is left from the position the fleet met it at, and the legs, the totals and the positions are those of that flight. The plan then also has `static` ({ jumps, km, missing, positions }, the same plan on the saved positions) and each leg its `staticKm`, so both read side by side; an endpoint no adapter moves keeps its saved position and states why in `positions`. Nothing changes without adapters or a read clock.
 export const planRoute = (stops, { cycle, jumpPoints, facts = null, adapters = NO_ADAPTERS, speed = null, timing = null, ...options }) => {
   const timed = options.order === 'time'
   const held = walkPlan(stops, { cycle, jumpPoints, facts, options, timing, flight: null })
-  const flight = timed || !flightClock(held, speed) ? null : flightOf({ facts, adapters, speed })
+  const flight = timed || held.missing || !flightClock(held, speed) ? null : flightOf({ facts, adapters, speed })
 
   if (!flight) {
     return held
@@ -108,6 +108,7 @@ export const motionOf = (flight, start) => (flight ? { speed: flight.speed || In
 
 // A gap restarts at the next available stop without advancing the flight clock.
 const restartDeparture = (departure, to, facts, flight, time) => {
+  departure.arrivalGap = null
   departure.start = to.unavailable ? null : positionOf(to)
   departure.origin = to.unavailable ? null : placeEndpoint(to)
   departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
@@ -199,13 +200,14 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
     const closing = Boolean(cycle) && index === targets.length - 1
 
     if (!start || to.unavailable) {
-      legs.push({ index, from: stops[index], to, start, route: null, steps: [], unavailable: true, closing, positions: null })
+      legs.push({ index, from: stops[index], to, start, route: null, gap: routeResults(null, 'both stops of the leg').km, steps: [], unavailable: true, closing, positions: null })
       missing += 1
 
       if (start) {
         systems.push(start.SystemID)
       }
 
+      systems.push(null)
       restartDeparture(departure, to, facts, flight, time)
       delay = null
       slow = []
@@ -213,8 +215,9 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
       return
     }
 
-    const search = searchFrom(start, time, delay, slow)
-    const route = to.kind === 'system' ? search.toSystem(to.SystemID) : search.toPlace(to)
+    // Only the first system stop starts at its centre. After a gap, a flight from a system depends on its unobserved entry point until a concrete stop restores a position.
+    const search = departure.arrivalGap ? null : searchFrom(start, time, delay, slow)
+    const route = !search ? null : to.kind === 'system' ? search.toSystem(to.SystemID) : search.toPlace(to)
     const steps = route ? routeLegs(route) : []
     const walk = timing && route ? walkEvents(routeEvents(steps, timing), timing.shock, { startDelay: delay, retry: timing.retry, slow }) : null
 
@@ -225,9 +228,30 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
       timeLegs.push(walk)
     }
 
-    const positions = flight ? flownLegPositions(originRecord, to, route, facts) : routePositions([origin, placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
+    const positions = flight ? flownLegPositions(originRecord, to, route, facts) : routePositions([origin, !route && to.kind === 'system' ? null : placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
+    let gap = null
 
-    legs.push({ index, from: stops[index], to, start, route, steps, unavailable: false, closing, positions, ...(flight && route ? { seconds: flight.speed ? route.km / flight.speed : null, departs: time } : {}), ...(timing ? { time: walk } : {}) })
+    if (!route) {
+      const absent = !to.SystemID || (to.kind !== 'system' && (!Number.isFinite(to.Xcor) || !Number.isFinite(to.Ycor)))
+      const barred = start.SystemID !== to.SystemID && options.canEnter && !options.canEnter(to.SystemID)
+
+      if (absent || barred) {
+        gap = routeResults(null, absent ? 'the destination and its position' : 'a destination the options allow').km
+      } else if (departure.arrivalGap) {
+        gap = departure.arrivalGap
+        if (isUnlearnt(gap) && start.SystemID !== to.SystemID) {
+          // A system centre can test connectivity, never the distance from an unobserved arrival.
+          const origin = positionOf(stops[index])
+          const reachable = searchRoutes(jumpPoints, [origin], { canEnter: options.canEnter, canTransit: options.canTransit }).toSystem(to.SystemID)
+
+          if (!reachable) gap = routeResults(null, routeObstacle(jumpPoints, [origin])(to)).km
+        }
+      } else {
+        gap = routeResults(null, routeObstacle(jumpPoints, [start])(to)).km
+      }
+    }
+
+    legs.push({ index, from: stops[index], to, start, route, gap, steps, unavailable: false, closing, positions, ...(flight && route ? { seconds: flight.speed ? route.km / flight.speed : null, departs: time } : {}), ...(timing ? { time: walk } : {}) })
 
     if (route) {
       jumps += route.jumps
@@ -238,7 +262,15 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
     }
 
     appendLegSystems(systems, steps, start)
-    advanceDeparture(departure, to, route, facts, flight)
+    if (!route) systems.push(null)
+    departure.arrivalGap = to.kind === 'system' ? gap : null
+    if (departure.arrivalGap) {
+      departure.start = { SystemID: to.SystemID, Xcor: null, Ycor: null }
+      departure.origin = null
+      departure.originRecord = null
+    } else {
+      advanceDeparture(departure, to, route, facts, flight)
+    }
   })
 
   if (targets.length) {
@@ -464,7 +496,7 @@ registerRule({
   units: 'km',
   verification: 'confirmed',
   structure: ['route.distanceKm'],
-  note: 'The distance flown so far along the plan, a running sum of the legs\' flights. After a leg that no explored route joins it counts only the legs that have a route.',
+  note: 'The distance flown so far. Where exploration is incomplete, the subtotal counts only the legs with a known route. A missing stop or an excluded leg leaves the total unavailable.',
 })
 
 registerRule({
@@ -584,38 +616,30 @@ export const avoidance = (system, options, number = String) => {
   return null
 }
 
-// The jumps and distance of a whole plan as { jumps, km } results, or null for a plan with no leg. A plan none of whose legs has a route is unavailable; one with some unrouted legs gives the totals of the routed ones as an estimate that names the missing legs. `assumptions` (the options' unknown flags) go on every result. The distance rests on the plan's positions (`plan.positions`), the jumps do not.
+// Only routed legs contribute to the lower bound. An unavailable leg invalidates it even when other legs are merely unexplored.
+const routeTotal = (rule, known, gaps, assumptions = []) => gaps.length ? sumLearnt({ rule, results: known ? [known, ...gaps] : gaps, assumptions }) : known
+
 export const planResults = (plan, assumptions = []) => {
-  const legs = plan.legs.length
+  if (!plan.legs.length) return null
 
-  if (!legs) {
-    return null
-  }
+  const gaps = plan.missing ? plan.legs.filter((leg) => !leg.route).map((leg) => leg.gap) : []
+  const routed = plan.legs.length > gaps.length
+  const made = (rule, value) => routeTotal(rule, routed ? ofRule({ rule, value, inputs: { present: ROUTE_INPUTS }, assumptions }) : null, gaps, routed ? [] : assumptions)
+  const jumps = made('route.jumps', plan.jumps)
+  const km = withPositions(made('route.distanceKm', plan.km), plan.positions)
 
-  const routed = legs - plan.missing
+  if (!plan.time) return { jumps, km }
 
-  if (!routed) {
-    const none = routeResults(null, 'an explored route for each leg')
+  const timed = (result) => withPositions(routeTotal(result.rule.id, routed ? result : null, gaps), plan.positions)
+  const time = plan.time
 
-    return { jumps: unavailable({ rule: 'route.jumps', missing: none.jumps.inputs.missing, assumptions }), km: unavailable({ rule: 'route.distanceKm', missing: none.km.inputs.missing, assumptions }) }
-  }
+  const end = gaps.length ? 'lo' : 'hi'
 
-  const made = (rule, value) => (plan.missing ? envelope({ value, status: 'estimated', rule, inputs: { present: ROUTE_INPUTS, missing: [`an explored route for ${plan.missing} of ${legs} legs`] }, assumptions: [...assumptions, 'only the legs with a route are counted'] }) : ofRule({ rule, value, inputs: { present: ROUTE_INPUTS }, assumptions }))
-
-  return { jumps: made('route.jumps', plan.jumps), km: withPositions(made('route.distanceKm', plan.km), plan.positions), ...(plan.time ? { time: timeResults(plan) } : {}) }
+  return { jumps, km, time: { wait: timed(waitResult(time.wait, time.missing, end)), elapsed: timed(elapsedResult(time.total, time.missing, end)) } }
 }
 
-// A flight time that a wait for the jump shock was meant to join but could not (the crew is not known): the figure stays, as an estimate that names what it lacks and says the waits are not counted. An unavailable result stays so.
-export const withoutWaits = (result, missing) => (!result || result.status === 'unavailable' ? result : envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...missing] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'the waits for the jump shock are not counted') }))
-
-// The waits and the elapsed time of a timed plan as results, each on the plan's positions (the timed order is on the saved ones): { wait (the longest, seconds), elapsed (days at the upper case) }. A plan with a leg that has no route counts only the legs that have one, as an estimate that says so.
-const timeResults = (plan) => {
-  const { time } = plan
-  const partial = (result) => (plan.missing && result.status !== 'unavailable' ? envelope({ value: result.value, status: 'estimated', rule: result.rule.id, inputs: { present: result.inputs.present, missing: [`an explored route for ${plan.missing} of ${plan.legs.length} legs`] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'only the legs with a route are counted') }) : result)
-  const made = (result) => withPositions(partial(result), plan.positions)
-
-  return { wait: made(waitResult(time.wait, time.missing)), elapsed: made(elapsedResult(time.total, time.missing)) }
-}
+// A flight without a known wait stays an estimate, with its hidden legs intact.
+export const withoutWaits = (result, missing) => (!isAvailable(result) ? result : envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { ...result.inputs, missing: [...result.inputs.missing, ...missing] }, units: result.units, assumptions: joinAssumptions(result.assumptions, 'the waits for the jump shock are not counted') }))
 
 // The route's stabilised jumps and Lagrange steps as results: `steps` are the plan's steps. A jump point with no gate strength in the save is not counted as stabilised, which the result of the count says.
 export const stepCounts = (steps) => {
@@ -628,5 +652,5 @@ export const stepCounts = (steps) => {
   return { stabilised: make(stabilised), lagrange: ofRule({ rule: 'route.stabilisedJumps', value: lagrange, inputs: { present: ['the Lagrange points'] } }) }
 }
 
-// The running distance after a flight as a result: `skipped` is the number of legs before it that no explored route joins, which the total then leaves out. `positions` are those of the legs flown so far.
-export const detailTotal = (total, skipped, positions = null) => withPositions(skipped ? envelope({ value: total, status: 'estimated', rule: 'route.detailTotal', inputs: { present: ROUTE_INPUTS, missing: [`an explored route for ${skipped} earlier ${skipped === 1 ? 'leg' : 'legs'}`] }, assumptions: ['only the legs with a route are counted'] }) : ofRule({ rule: 'route.detailTotal', value: total, inputs: { present: ROUTE_INPUTS } }), positions)
+// `skipped` holds the results of earlier legs that could not be flown.
+export const detailTotal = (total, skipped, positions = null) => withPositions(routeTotal('route.detailTotal', ofRule({ rule: 'route.detailTotal', value: total, inputs: { present: ROUTE_INPUTS } }), skipped), positions)

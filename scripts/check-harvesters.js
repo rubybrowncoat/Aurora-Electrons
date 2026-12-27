@@ -368,11 +368,11 @@ const reconcileShips = (world, read, app, reports, years) => {
     reports.status.compare(rowId, 'harvesting state', pageState(row), ruleState(state), 'exact')
 
     if (row.rate.status !== 'unavailable') {
-      reports.verification.compare(rowId, 'status of the rate', row.rate.status, app.registry.getRule('logistics.harvesterOutput').verification, 'exact')
+      reports.verification.compare(rowId, 'status of the rate', row.rate.status, state.body && !state.known ? 'unlearnt' : app.registry.getRule('logistics.harvesterOutput').verification, 'exact')
     }
 
     if (row.obtainable.status !== 'unavailable') {
-      reports.verification.compare(rowId, 'status of the obtainable fuel', row.obtainable.status, app.registry.getRule('logistics.harvesterObtainable').verification, 'exact')
+      reports.verification.compare(rowId, 'status of the obtainable fuel', row.obtainable.status, ruleState(state) === 'unknown' ? 'unlearnt' : app.registry.getRule('logistics.harvesterObtainable').verification, 'exact')
     }
 
     // The rate is compared wherever the race can see the deposit, tanks full or not; the unconstrained figure is the rate the harvester works at.
@@ -488,7 +488,7 @@ const workedCases = (app) => {
   add('page: crew at 50%: 200,000 L a year', page({ CurrentCrew: 50 }).basis.perYear, 200000)
   add('page: crew above the class crew: 400,000 L a year', page({ CurrentCrew: 150 }).basis.perYear, 400000)
   add('page: class crew 0: 400,000 L a year', page({ ClassCrew: 0, CurrentCrew: 0 }).basis.perYear, 400000)
-  add('page: uncharted body: the rate and the step are unknown (null), not 0', `${page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).basis.perYear} ${page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).taken.litres} ${page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).taken.result.status}`, 'null null unavailable')
+  add('page: uncharted body: the rate and the step are unknown (null), not 0', `${page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).basis.perYear} ${page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).taken.litres} ${page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).taken.result.status}`, 'null null unlearnt')
   add('page: uncharted body with full tanks: exactly 0, which needs no deposit', page({ Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null, Fuel: 1000000 }).taken.litres, 0)
   add('page: not at a gas giant: 0 litres, the rate unknown', `${page({ SystemBodyID: null, Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).taken.litres} ${page({ SystemBodyID: null, Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null }).basis.perYear}`, '0 null')
   add('page: unknown tank capacity (damaged-capacity data missing): the step is unknown, the rate and the fuel in the tanks stay', `${page({ FuelCapacity: null }).taken.litres} ${page({ FuelCapacity: null }).basis.perYear} ${page({ FuelCapacity: null }).basis.room}`, 'null 400000 null')
@@ -794,6 +794,10 @@ const plantDrain = (database, changes = {}) => {
     run(`update FCT_MineralDeposit set Amount = ${plan.sorium} where SystemBodyID = ${body.SystemBodyID} and MaterialID = ${SORIUM}`)
   }
 
+  if (plan.duplicateSurvey) run(`insert into FCT_SystemBodySurveys (GameID, RaceID, SystemBodyID) values (${game}, ${race}, ${body.SystemBodyID})`)
+  if (plan.blind) run(`delete from FCT_SystemBodySurveys where GameID = ${game} and RaceID = ${race} and SystemBodyID = ${body.SystemBodyID}`)
+  if (plan.absent) run(`delete from FCT_MineralDeposit where GameID = ${game} and SystemBodyID = ${body.SystemBodyID} and MaterialID = ${SORIUM}`)
+
   // The planted fleet's queued, standing and conditional orders as the copy holds them.
   const ordersIn = (table) => one(`select count(*) as n from ${table} where FleetID = ${PLANT.fleet}`).n
 
@@ -929,12 +933,12 @@ const loadedPanels = new WeakMap()
 const SIZING_TOTALS = { refineries: 1000, refineriesUnknown: 0, harvestersKnown: 2000, harvestersUnknown: 0, productionAtLeast: false, lifetime: 123456 }
 
 // The sizing panel on a planted copy, the planted harvester class and its gas giant picked with `fields` typed in, its three reads run, and `extra` rows beside the page's harvesters; beside it the page on the copy and, by SQL, the class's modules, tanks, rate and minimum, the race's rate, the construction cycle and the body's Sorium.
-const sizingCase = async (texts, app, fields = {}, extra = []) => {
+const sizingCase = async (texts, app, fields = {}, extra = [], changes = {}) => {
   const { loadPage, instantiate } = require('./lib/page-loader')
   const database = fixtureCopy()
 
   try {
-    const planted = plantDrain(database)
+    const planted = plantDrain(database, changes)
     const oracle = await plantedOracle(database, planted, app)
     const vm = await plantedPage(texts, database)
 
@@ -1150,13 +1154,57 @@ const PLANTED_CHECKS = [
     assert.equal(seen.row.drain && seen.row.drain.state, 'drained', 'drained')
     assert.ok(close(seen.row.obtainableLitres, litres), `the year's fuel is ${seen.row.obtainableLitres}, expected ${litres}`)
   }],
+  ['survey-cardinality', 'duplicate surveys do not add harvesters, sizing choices or fuel; a surveyed giant without Sorium is empty', async ({ texts, app, assert }) => {
+    const { vm, planted, panel, oracle } = await sizingCase(texts, app, {}, [], { duplicateSurvey: true })
+    const id = planted.body.SystemBodyID
+    const [litres] = drainedYear(oracle, planted)
+    const expected = balanceOracle(oracle, litres)
+
+    assert.equal(vm.harvesterRows.filter((ship) => ship.ShipID === PLANT.harvester).length, 1, 'one ship, not one row per survey')
+    assert.equal(panel.bodyChoices.filter((body) => body.value === id).length, 1, 'one choice per gas giant')
+    assert.ok(close(vm.harvesterYear.result.value, expected.made))
+    assert.ok(close(vm.harvesterYear.fullRate.result.value, expected.full))
+    const empty = await sizingCase(texts, app, {}, [], { absent: true })
+    const ship = empty.vm.harvesterRows.find((ship) => ship.ShipID === PLANT.harvester)
+    assert.deepEqual([empty.sql.deposit, empty.panel.body.Surveyed, empty.panel.body.SoriumAmount, empty.panel.body.SoriumAccessibility], [null, 1, 0, 0])
+    assert.deepEqual([ship.perYear, ship.obtainableLitres, ship.depositLitres], [0, 0, 0])
+  }],
+  ['hidden-drain', 'a drained full harvester needs the survey for the fill time of the tanks it feeds', async ({ texts, app, assert }) => {
+    const { renderTree, treeOf, attrsOf } = require('./lib/vue-render')
+    const { row, vm } = await plantedCase(texts, app, { fuel: 250000, blind: true })
+    assert.deepEqual([row.room, row.drain.pool, row.drained, row.obtainable.status, row.fillYears], [0, 25000000, true, 'unlearnt', null])
+    const { tree } = renderTree(texts.page, vm, { view: 'fuel' })
+    const key = 'item.fillYearsSort'
+    const table = treeOf(tree).find((node) => node.data?.scopedSlots?.[key])
+    const cells = treeOf(table.data.scopedSlots[key]({ item: row }))
+    assert.deepEqual(cells.filter((node) => attrsOf(node)['data-unlearnt'] !== undefined).map((node) => attrsOf(node).result.status), ['unlearnt'])
+  }],
+  ['drain-bound', 'a full ship with unknown drain has a zero minimum, not a signed balance or stock lifetime', async ({ texts, app, assert }) => {
+    const { vm, row } = await plantedCase(texts, app, { fuel: 250000, blind: true, status: 99 })
+    assert.deepEqual([row.drain.state, row.room, row.obtainableLitres, vm.fuelTotals.productionAtLeast], ['unknown', 0, 0, true])
+    assert.equal(vm.harvesterYear.fullRate.result.inputs.hidden.length, 1)
+    assert.equal(vm.fuelBalance[0].lines.find((line) => line.key === 'harvesters').atLeast, true)
+    vm.burn = [{ EnginePower: 1e6, FuelEfficiency: 1, DutyShips: 1, ShipsMoving: 0 }]
+    assert.ok(vm.fuelTotals.production > 0 && vm.fuelTotals.production < 8760000000 && vm.fuelTotals.stock > 0)
+    assert.equal(vm.fuelTotals.high, 8760000000)
+    assert.equal(vm.fuelTotals.net, null)
+    assert.equal(vm.fuelTotals.stockYears, null)
+    assert.equal(/\d/.test(vm.tiles.find((tile) => tile.hook === 'fuelPerYear').value), false)
+    const exact = await plantedCase(texts, app, { fuel: 250000, blind: true, status: 0 })
+    exact.vm.burn = vm.burn
+    const settled = exact.vm.fuelTotals
+    assert.equal(settled.productionAtLeast, false)
+    assert.equal(settled.production, vm.fuelTotals.production)
+    assert.equal(settled.net, settled.production - 8760000000)
+    assert.ok(close(settled.stockYears, settled.stock / (8760000000 - settled.production)))
+  }],
   ['null-deposit', 'a harvester whose deposit the save does not give has no figure, drained or not, never 0', async ({ texts, assert }) => {
     const { logistics } = await loadUtilities(['logistics'], { sources: { logistics: texts.util } })
     const row = { ClassCrew: 100, CurrentCrew: 100, Harvesters: 10, ClassHarvesters: 10, FuelProduction: 40000, MiningBonus: 1, SoriumAccessibility: 1, SoriumAmount: 1000, Surveyed: 1, SystemBodyID: 1, Fuel: 0, FuelCapacity: 1000000 }
     // A drained harvester with full tanks over a body the race has not surveyed: the game harvests there, the deposit is not visible.
     const hidden = logistics.harvesterBasis({ ...row, Fuel: 1000000, Surveyed: 0, SoriumAmount: null, SoriumAccessibility: null })
     // A working harvester whose deposit is not given, the rest known: the helper's own contract.
-    const working = { ...logistics.harvesterBasis(row), depositLitres: null }
+    const working = logistics.harvesterBasis({ ...row, Surveyed: null, SoriumAmount: null, SoriumAccessibility: null })
     const drain = { state: 'drained', pool: 1000000, rate: 30000, minimum: 0, cycleSeconds: 86400, recipients: [] }
     const drained = logistics.harvesterObtainable(hidden, 1, drain)
     const undrained = logistics.harvesterObtainable(working, 1)
@@ -1164,7 +1212,18 @@ const PLANTED_CHECKS = [
     assert.equal(hidden.idle, 'Tanks full', 'the case: full tanks, which a drain empties')
     assert.equal(hidden.depositLitres, null, 'the case: the deposit is not given')
     assert.equal(drained.litres, null, 'drained: no figure')
-    assert.equal(drained.result.status, 'unavailable', 'drained: unavailable')
+    assert.equal(drained.result.status, 'unlearnt')
+    assert.equal(hidden.rate.status, 'unlearnt')
+    const blind = { ...row, Surveyed: 0 }
+    const report = (rows) => logistics.harvesterReport(rows, { horizon: 1, admins: {} })
+    const allHidden = report([blind])
+    assert.deepEqual([allHidden.rows[0].SoriumAmount, allHidden.rows[0].SoriumAccessibility, allHidden.result.value, allHidden.result.status, allHidden.fullRate.result.status], [null, null, null, 'unlearnt', 'unlearnt'])
+    const mixed = report([blind, { ...row, SystemBodyID: 2 }])
+    assert.deepEqual([mixed.litres, mixed.result.value, mixed.result.inputs.hidden.length, mixed.fullRate.result.value], [null, 400000, 1, 400000])
+    assert.equal(report([{ ...blind, Harvesters: null }]).result.status, 'unavailable')
+    assert.equal(report([{ ...row, SoriumAmount: 0, SoriumAccessibility: 0 }]).result.value, 0)
+    assert.equal(working.rate.status, 'unavailable')
+    assert.equal(logistics.harvesterObtainable({ ...logistics.harvesterBasis(row), depositLitres: null }, 1).litres, null, 'an unavailable cap must not be coerced to zero')
     assert.equal(undrained.litres, null, 'not drained: no figure')
     assert.equal(undrained.result.status, 'unavailable', 'not drained: unavailable')
   }],
@@ -1222,6 +1281,7 @@ const PLANTED_CHECKS = [
     assert.ok(close(sizing.perShipHeld, 10000), `one harvester makes ${sizing.perShipHeld}, expected 10,000 at the accessibility entered`)
     assert.equal(sizing.required, 5, 'five harvesters')
     assert.equal(sizing.runway, null, 'no runway')
+    assert.equal(sizing.hiddenDeposit.status, 'unlearnt')
     assert.ok(sizing.obtainable.limit !== 'deposit', 'not held to a deposit')
   }],
   ['sizing-cadence', 'the transfer cadence: a class that is not a tanker is conditional and held to its tanks once per cycle; a rate under 20,000 LPH is conditional and held to its rate; the class minimum is kept each cycle', async ({ texts, assert }) => {
@@ -1369,12 +1429,12 @@ const PLANTED_FAULTS = [
   { name: 'the class minimum is not kept back each cycle', target: 'util', from: 'Math.max(0, basis.capacity - drain.minimum)', to: 'basis.capacity', fails: ['cycle-tanks'] },
   { name: 'the full rate is held to the tanks', target: 'util', from: 'body.full += basis.perYear * horizon', to: 'body.full += taken.litres', fails: ['full-rate'] },
   { name: 'the full rate is not held to the deposit', target: 'util', from: 'body.fullLitres = body.depositLitres === null ? body.full : Math.min(body.full, body.depositLitres)', to: 'body.fullLitres = body.full', fails: ['deposit'] },
-  { name: 'the Made total adds the full rate', target: 'page', from: 'production: refineries === null || harvesters === null ? null : refineries + harvesters,', to: 'production: refineries === null || harvesters === null ? null : refineries + harvesters + this.harvesterYear.fullRate.knownLitres,', fails: ['full-rate'] },
+  { name: 'the Made total adds the full rate', target: 'page', from: 'const production = refineries === null || harvesters === null ? null : refineries + harvesters', to: 'const production = refineries === null || harvesters === null ? null : refineries + harvesters + this.harvesterYear.fullRate.knownLitres', fails: ['full-rate'] },
   { name: 'the balance reads the harvesters as never drained', target: 'page', from: 'horizon: 1, drains: this.harvesterDrainMap })', to: 'horizon: 1, drains: null })', fails: ['drained'] },
   { name: 'the drain of a harvester whose drain is unknown is not counted', target: 'util', from: "drainUnknown: entries.filter(({ drain, taken }) => taken.litres !== null && (!drain || drain.state === 'unknown')).length,", to: 'drainUnknown: 0,', fails: ['unknown-status'] },
   { name: 'the drain cell draws no mark', target: 'page', from: '{{ drainText(item.drain).state }}<provenance-mark :result="item.drain.result" />', to: '{{ drainText(item.drain).state }}', fails: ['unknown-status'] },
-  { name: 'the fuel made is never a minimum', target: 'page', from: 'productionAtLeast: this.harvesterYear.drainUnknown > 0,', to: 'productionAtLeast: false,', fails: ['unknown-status'] },
-  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: totals.productionAtLeast && totals.production !== null,', to: 'atLeast: false,', fails: ['unknown-status'] },
+  { name: 'the fuel made is never a minimum', target: 'page', from: 'const productionAtLeast = this.harvesterYear.drainUnknown > 0', to: 'const productionAtLeast = false', fails: ['unknown-status'] },
+  { name: 'the Made total is not marked a minimum', target: 'page', from: 'atLeast: (totals.productionAtLeast || this.madeResult.inputs.hidden.length > 0) && this.madeResult.value !== null,', to: 'atLeast: false,', fails: ['unknown-status'] },
   { name: 'a working harvester with no deposit is held to 0', target: 'util', from: '  if (basis.depositLitres === null) {\n    return noDeposit()\n  }\n\n  const litres', to: '  const litres', fails: ['null-deposit'] },
   { name: 'a drained harvester with no deposit is held to 0', target: 'util', from: '    if (basis.depositLitres === null || basis.perYear === null) {\n      return noDeposit()\n    }\n\n    const transfer', to: '    const transfer', fails: ['null-deposit'] },
   { name: 'a rate of exactly 20,000 LPH is a low rate', target: 'donors', from: 'isNumber(rate) && rate > 0 && rate < LOW_RATE_LPH', to: 'isNumber(rate) && rate > 0 && rate <= LOW_RATE_LPH', fails: ['played-drain'] },

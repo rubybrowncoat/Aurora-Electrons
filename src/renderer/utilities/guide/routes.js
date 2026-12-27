@@ -48,7 +48,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Interactive system map',
         body: 'Click any system on the map to append it as the last stop of the route.',
-        detail: 'A system the game left at the centre of its map is drawn beside a system it links to, and a leg with no explored route is drawn as a straight line.',
+        detail: 'A system the game left at the centre of its map is drawn beside a system it links to. The route line breaks where no explored route joins two stops.',
         anchor: 'routes.map.canvas',
       },
     ],

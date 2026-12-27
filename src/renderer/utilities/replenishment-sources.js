@@ -9,7 +9,7 @@ import { planRun } from './safe-routes'
 import { SECONDS_PER_YEAR, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, fleetCanTransit, shuttleServiceJoin, transitRule } from './transport'
 import { colonyPlaceEndpoint, routePositions, withPositions } from './route-position'
 import { place } from './deep-links'
-import { ofRule, registerRule, unavailable } from './provenance'
+import { isUnlearnt, ofRule, registerRule, unavailable } from './provenance'
 
 const VERSIONS = ['3.3.x']
 const SECONDS_PER_HOUR = 3600
@@ -69,6 +69,7 @@ export const SOURCE_KINDS = Object.freeze({ colony: 'Colony', tankers: 'Stationa
 export const SOURCE_REASONS = Object.freeze({
   'no-position': 'The position of the source is not in the save',
   'no-route': 'No explored route reaches the source',
+  'route-unavailable': 'The route lacks a recorded position or link, or the fleet cannot take it',
   'cut-off': 'The avoid settings cut the source off',
   'out-of-range': 'The fuel aboard does not reach the source',
   'travel-unknown': 'Whether the fuel aboard reaches the source is not known',
@@ -314,7 +315,7 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
     const run = planRun({ jumpPoints, origin, destination: candidate, order: 'jumps', transit, avoid })
 
     if (run.status === 'unreached') {
-      reject('blocked', 'no-route')
+      reject('blocked', isUnlearnt(run.gap) ? 'no-route' : 'route-unavailable', { gap: run.gap })
       return
     } else if (run.status === 'blocked') {
       reject('blocked', 'cut-off', { km: run.baseline.km, cutOff: run.cutOff })

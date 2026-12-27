@@ -14,7 +14,7 @@ const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { inParallel, runChild } = require('./lib/check-pool')
 
 const rendererDirectory = path.resolve(__dirname, '..', 'src', 'renderer')
-const MODULES = ['glossary', 'navigation', 'provenance']
+const MODULES = ['glossary', 'navigation', 'provenance', 'math', 'production']
 const RULE_MODULES = ['logistics', 'research', 'colony-minerals', 'haul-plan', 'mineral-outlook', 'design-rules', 'minerals', 'colonization', 'commanders', 'route-time', 'colonies']
 const COPIED = ['utilities']
 
@@ -116,6 +116,78 @@ const synthetic = (m) => {
         ['a repeated status', marked(same, shown) === 1 ? '' : 'a repeated status is labelled again'],
         ['a status changed back', marked(back, shown) === 2 ? '' : `the return to ${label(shown)} on the third result is lost`],
         ['a changed status repeated', marked(stays, lacking) === 1 ? '' : `the ${label(lacking)} status is labelled again on the third result`],
+      ])
+    }],
+
+    ['a hidden figure has no value and retains the reveal in descriptions and exports', async () => {
+      const rule = 'mineral.stock'
+      const result = provenance.unlearnt({ rule, hidden: ['deposit'], reveal: 'survey', present: ['body'] })
+      const fields = provenance.exportFields(result)
+      const runs = provenance.resultDescription(result).hidden
+      const carries = (text) => text.includes('deposit') && text.includes('survey')
+
+      return firstProblem([
+        ['status', result.status === 'unlearnt' && provenance.isUnlearnt(result) && !provenance.isAvailable(result) ? '' : result.status],
+        ['value', result.value === null && provenance.valueOrNull(result) === null && provenance.atLeast(result, 0) === null ? '' : 'a hidden value participates in arithmetic'],
+        ['inputs', result.inputs.present.includes('body') && !result.inputs.missing.length && result.inputs.hidden.length === 1 && carries(result.inputs.hidden[0]) ? '' : 'lost the hidden input or treated it as missing'],
+        ['description', carries(runs.map((run) => run.text).join('')) && carries(provenance.describeResult(result)) ? '' : 'lost the reveal'],
+        ['export', fields.value === '' && fields.status === 'unlearnt' && fields.missing === '' && carries(fields.hidden) ? '' : 'exported a value or lost the reveal'],
+      ])
+    }],
+
+    ['a missing input outranks a hidden one and neither permits a calculation', async () => {
+      const rule = 'mineral.stock'
+      const hidden = provenance.unlearnt({ rule, hidden: 'deposit', reveal: 'survey' })
+      const missing = provenance.unavailable({ rule, missing: ['body'] })
+      const zero = provenance.ofRule({ rule, value: 0 })
+      let calls = 0
+      const derive = (parts) => provenance.combine({ rule, parts, compute: () => ++calls })
+      const delayed = derive({ zero, hidden })
+      const unknown = derive({ missing, delayed })
+      const strict = provenance.sumResults({ rule, results: [zero, hidden] })
+      const subtotal = provenance.sumLearnt({ rule, results: [provenance.ofRule({ rule, value: 3 }), hidden] })
+      const derived = derive({ subtotal })
+      const total = provenance.sumResults({ rule, results: [zero, subtotal] })
+
+      return firstProblem([
+        ['hidden', delayed.status === 'unlearnt' && delayed.value === null && !delayed.inputs.missing.length && delayed.inputs.hidden.length === 1 ? '' : 'lost the distinction from unknown'],
+        ['missing', unknown.status === 'unavailable' && unknown.inputs.missing.length === 1 && unknown.inputs.missing[0] === 'body' && unknown.inputs.hidden.length === 1 ? '' : 'lost the missing or hidden cause'],
+        ['strict sum', strict.status === 'unlearnt' && strict.value === null ? '' : 'silently summed a subset'],
+        ['subtotal as input', [derived, total].every((part) => part.status === 'unlearnt' && part.value === null && part.inputs.hidden.length === 1) ? '' : 'treated a lower bound as exact'],
+        ['compute', calls ? 'computed with an absent value' : ''],
+      ])
+    }],
+
+    ['a learnt subtotal keeps the weakest figure and every hidden term without counting unknowns as zero', async () => {
+      const rule = provenance.registerRule({ id: 'glossary.subtotal', verification: 'confirmed', note: 'fixture', versions: ['3.3.x'] }).id
+      const hidden = provenance.unlearnt({ rule, hidden: 'deposit', reveal: 'survey' })
+      const missing = provenance.unavailable({ rule, missing: ['body'] })
+      const known = (value) => provenance.ofRule({ rule, value })
+      const estimate = provenance.envelope({ rule, value: 7, status: 'estimated' })
+      const sum = (...results) => provenance.sumLearnt({ rule, results })
+      const partial = sum(hidden, known(3), estimate, hidden)
+      const zero = sum(known(0), hidden)
+      const none = sum(hidden, hidden)
+      const broken = sum(hidden, missing, known(1))
+      const nested = sum(known(2), partial)
+
+      return firstProblem([
+        ['lower bound', partial.value === 10 && partial.status === 'estimated' && partial.inputs.hidden.length === 2 && !partial.inputs.missing.length ? '' : 'expected 10 with two hidden terms'],
+        ['observed zero', zero.value === 0 && zero.status === 'confirmed' && zero.inputs.hidden.length === 1 ? '' : 'lost a real zero or its hidden term'],
+        ['all hidden', none.status === 'unlearnt' && none.value === null && none.inputs.hidden.length === 2 ? '' : 'no observed term gives no figure'],
+        ['unknown', broken.status === 'unavailable' && broken.value === null && broken.inputs.hidden.length === 1 ? '' : 'ignored an unknown term'],
+        ['nested', nested.value === 12 && nested.inputs.hidden.length === 2 && provenance.exportFields(nested).hidden.includes('survey') ? '' : 'lost the lower bound in a second sum'],
+        ['empty', sum().value === 0 ? '' : 'an empty set has no hidden terms'],
+      ])
+    }],
+
+    ['hidden figures follow real values and precede unknowns in both sort directions', async () => {
+      const rows = [null, m.math.NOT_LEARNT, 0, NaN, 5, undefined, m.math.NOT_LEARNT].map((value, id) => ({ value, id }))
+      const order = (descending) => m.production.sortNullLast(rows, ['value', 'id'], [descending, true]).map((row) => row.id).join(',')
+
+      return firstProblem([
+        ['ascending', order(false) === '2,4,6,1,5,3,0' ? '' : 'wrong ascending ranks or tie order'],
+        ['descending', order(true) === '4,2,6,1,5,3,0' ? '' : 'wrong descending ranks or tie order'],
       ])
     }],
 
@@ -348,6 +420,9 @@ const GLOSSARY = path.join('utilities', 'glossary.js')
 
 // The source text the mutations replace: [label, file, from, to, the checks it must break, each named by a part of the check's name]. A mutation counts as caught only when those checks fail, so a failure that has nothing to do with it cannot stand in for it.
 const MUTATIONS = [
+  ['a hidden value reads as zero', 'utilities/provenance.js', 'value: available ? value : null', 'value: available ? value : status === STATUS.UNLEARNT ? 0 : null', ['a hidden figure has no value']],
+  ['a hidden input outranks a missing one', 'utilities/provenance.js', 'unlearnt: 3, unavailable: 4', 'unlearnt: 4, unavailable: 3', ['a missing input outranks a hidden one']],
+  ['a subtotal drops its hidden terms', 'utilities/provenance.js', 'hidden.push(...inputs.hidden)', 'hidden.push(...(learntOnly ? [] : inputs.hidden))', ['a learnt subtotal keeps the weakest figure']],
   ['a planner page loses its entry', GLOSSARY, '\'/lagrange\': {', '\'/lagrange-gone\': {', ['no help is kept for a route']],
   ['a page names a term that is not defined', GLOSSARY, '[\'game-log\', \'production-cycle\', \'cease-fire\', \'fleet-cease-fire\', \'ship-open-fire\', \'game-events-window\']', '[\'game-log-missing\', \'production-cycle\', \'cease-fire\', \'fleet-cease-fire\', \'ship-open-fire\', \'game-events-window\']', ['every term a page names exists']],
   ['a term carries a review date', GLOSSARY, 'Object.freeze({ id, term: name, units, definition })', 'Object.freeze({ id, term: name, units, definition, reviewed: \'2026-10-13\' })', ['carries a review date or a version label']],

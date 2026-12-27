@@ -6,6 +6,7 @@ import 'roboto-fontface/css/roboto-condensed/roboto-condensed-fontface.css'
 import '../styles/appearance.scss'
 
 import { keyboardControls } from '../components/page/keyboard-controls'
+import { keyboardRows } from '../directives/keyboard-rows'
 import { activeAppearance, baselinePresetId, resolveAppearance, vuetifyColors } from '../utilities/appearance'
 
 Vue.use(Vuetify)
@@ -37,6 +38,7 @@ Vue.component('VAutocomplete', VAutocomplete.extend({
 }))
 
 Vue.mixin(keyboardControls)
+Vue.directive('keyboard-rows', keyboardRows)
 
 const vuetify = new Vuetify({
   theme: {

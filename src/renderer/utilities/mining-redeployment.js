@@ -73,7 +73,7 @@ const groundOf = (site, options) => {
   const gone = deposit.state === 'missing' ? 1 : deposit.state === 'met' ? 0 : null
   const verdict = all(present, gone)
   const counts = mineCounts(row)
-  const undecided = deposit.state === 'unknown' ? [deposit] : []
+  const undecided = gone === null ? [deposit] : []
   const stored = unique([...undecided.flatMap((need) => need.inputs), ...(present === null || counts.total === null ? [MINES_INPUT] : [])])
 
   return {
@@ -94,7 +94,7 @@ const orbitalOf = (site, options) => {
   const { row } = site
   const found = REDEPLOY.map((key) => site.prerequisites.find((need) => need.key === key)).filter(Boolean)
   const reasons = found.filter((need) => need.state === 'missing').map((need) => ({ key: reasonKey(need, row), need }))
-  const undecided = found.filter((need) => need.state === 'unknown')
+  const undecided = found.filter((need) => need.state === 'unknown' || need.state === 'unlearnt')
   const constraints = orbitalConstraints(row, options)
 
   return {

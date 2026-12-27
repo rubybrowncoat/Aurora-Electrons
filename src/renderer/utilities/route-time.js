@@ -371,16 +371,15 @@ const UNKNOWN_SPEED = 'a speed above 0 for the fleet'
 // What stands in the way of timing a route with the jumps in it, as a list of what is missing, empty when nothing does: the fleet's speed, the delay its ships draw and, unless the walk is a cycle, the delay it starts with.
 export const timingGaps = (timing, { cyclic = false } = {}) => [...(timing.speed > 0 ? [] : [UNKNOWN_SPEED]), ...(timing.shock ? [] : timing.shockMissing && timing.shockMissing.length ? timing.shockMissing : ['the crew of the fleet']), ...(cyclic || known(timing.startDelay) ? [] : [START_DELAY_GAP])]
 
-// A wait as { lo, hi } in seconds: a result of `route.jumpWait` at the upper case (the value is the longest wait) or unavailable naming `missing` (`timingGaps`).
-export const waitResult = (wait, missing) => (wait ? ofRule({ rule: 'route.jumpWait', value: wait.hi, inputs: { present: ['the fleet\'s crew', 'the flights'] }, units: 's' }) : unavailable({ rule: 'route.jumpWait', missing, units: 's' }))
+// Only the low end of a wait or elapsed range can contribute to a lower bound. Complete trips show the upper end.
+export const waitResult = (wait, missing, end = 'hi') => (wait ? ofRule({ rule: 'route.jumpWait', value: wait[end], inputs: { present: ['the fleet\'s crew', 'the flights'] }, units: 's' }) : unavailable({ rule: 'route.jumpWait', missing, units: 's' }))
 
-// A journey's time as a result of `route.elapsedTime` in days at the upper case: `total` is { lo, hi } in seconds or null (unavailable, naming `missing`).
-export const elapsedResult = (total, missing) => {
+export const elapsedResult = (total, missing, end = 'hi') => {
   if (!total) {
     return unavailable({ rule: 'route.elapsedTime', missing, units: 'days' })
   }
 
-  return ofRule({ rule: 'route.elapsedTime', value: total.hi / SECONDS_PER_DAY, inputs: { present: ['the explored jump points', 'the fleet\'s speed', 'the fleet\'s crew'] }, units: 'days' })
+  return ofRule({ rule: 'route.elapsedTime', value: total[end] / SECONDS_PER_DAY, inputs: { present: ['the explored jump points', 'the fleet\'s speed', 'the fleet\'s crew'] }, units: 'days' })
 }
 
 // Positive dust densities in systems surveyed by the race, keyed by SystemID.

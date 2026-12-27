@@ -1,6 +1,6 @@
 import { linkTo, place } from '../deep-links'
 import { isKnownNumber } from '../math'
-import { TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, anyOf, bodyText, checksOf, figure, needInputs, needsCell, needsSignature, needWords, readMiningSites, rowsOf, systemText, verdictRows } from './common'
+import { TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, anyOf, bodyText, checksOf, figure, hiddenNeed, needInputs, needsCell, needsSignature, needWords, readMiningSites, rowsOf, systemText, verdictRows } from './common'
 
 export const group = { key: 'fleets', title: 'Fleets', summary: 'Review fleets that sit idle, carry cargo with no orders or hold orders they cannot carry out.' }
 
@@ -230,12 +230,12 @@ export const checks = checksOf([
     material: 'another prerequisite of mining being missing',
     captured: [needWords],
     title: (count) => `${amount(count, 'orbital mining fleet')} that can't mine where they are`,
-    rule: 'A fleet with mining modules and no orders orbits a body where it can\'t mine: no colony of the race there to take the output, a body wider than the orbital mining limit, no mineral deposit, no mine production, no working module or no crew. Each missing prerequisite is named; a body the race has not surveyed is listed apart, as its deposits are not known.',
+    rule: 'A fleet with mining modules and no orders orbits a body where it can\'t mine: no colony of the race there to take the output, a body wider than the orbital mining limit, no mineral deposit, no mine production, no working module or no crew. Each missing prerequisite is named. A geological survey reveals whether the body has deposits.',
     evidence: {
       verification: 'estimated',
       versions: ['3.3.x'],
       structure: ['FCT_Fleet.Xcor, Ycor, AssignedPopulationID, MothershipID', 'FCT_Population.SystemBodyID', 'FCT_ShipClass.Crew', 'FCT_Ship.CurrentCrew', 'FCT_ClassComponent.NumComponent', 'FCT_DamagedComponent.Number', 'FCT_SystemBodySurveys', 'FCT_MineralDeposit.Amount', 'FCT_SystemBody.Radius', 'FCT_Race.MaximumOrbitalMiningDiameter, MineProduction'],
-      note: 'The surveyed state, the deposits, the body\'s diameter against the race\'s orbital mining limit, the working modules and the crew aboard are stored facts; a surveyed body with no deposit left (empty or exhausted: the save does not tell them apart) is confirmed, while a body the race has not surveyed is unknown, not empty. That the output goes to the race\'s colony on the body, or to the colony the fleet is assigned to, is read from the game\'s rules and applies only to a save whose game rules are known. A fleet with a deposit amount, a diameter, the limit, a class\'s modules or the crew not stored is listed apart, as not evaluated.',
+      note: 'The surveyed state, the deposits, the body\'s diameter against the race\'s orbital mining limit, the working modules and the crew aboard are stored facts; a surveyed body with no deposit left (empty or exhausted: the save does not tell them apart) is confirmed, while a geological survey is needed to tell whether an unsurveyed body holds deposits. That the output goes to the race\'s colony on the body, or to the colony the fleet is assigned to, is read from the game\'s rules and applies only to a save whose game rules are known. A fleet with a deposit amount, a diameter, the limit, a class\'s modules or the crew not stored is listed apart, as not evaluated.',
       assumptions: ['Orbital mining works on a body up to the race\'s stored maximum diameter, the body\'s diameter being twice its radius.', 'A fleet not assigned to a colony, or assigned to one that is gone, is assigned to the colony on its body.', 'A fleet crewed in part still mines; only a fleet with no crew aboard is listed.'],
     },
     columns: [
@@ -255,6 +255,7 @@ export const checks = checksOf([
           cells: { fleet: site.row.FleetName, reason: needsCell(ctx, site), modules: figure(ctx, site.modules, 'the mining modules of a ship class') },
           caption: bodyText(site.row),
           link: linkTo.routes({ from: place.fleet(site.id) }),
+          ...(site.Verdict === null ? { unevaluated: hiddenNeed(site) } : {}),
           signature: needsSignature(site),
         }),
       })

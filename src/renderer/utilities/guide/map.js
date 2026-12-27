@@ -43,7 +43,7 @@ export const MAP_TOPICS = admitTopics('map', [
       {
         title: 'System and multi-select side panel',
         body: 'Review survey shares, colonies, stars, ruins, wrecks, formations, and links for the selected system, or use [[ui:Pin in place]] and [[ui:Make a cluster]] when multiple systems are selected.',
-        detail: 'A system belongs to one cluster at a time, and a cluster left with one system ends. Remote ground formations are those stationed at no colony of the race, and a body tag stays with its body.',
+        detail: 'The installation count at each surveyed ruin stays hidden until the race identifies its builders. A system belongs to one cluster at a time, and a cluster left with one system ends. Remote ground formations are those stationed at no colony of the race, and a body tag stays with its body.',
         anchor: 'map.galaxy.side',
       },
       {

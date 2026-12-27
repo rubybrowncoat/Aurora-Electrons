@@ -545,7 +545,7 @@ export const withPositions = (result, positions) => {
     return envelope({ status: 'unavailable', rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions })
   }
 
-  return envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { present: result.inputs.present, missing: [...result.inputs.missing, ...positions.missing] }, units: result.units, assumptions })
+  return envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { ...result.inputs, missing: [...result.inputs.missing, ...positions.missing] }, units: result.units, assumptions })
 }
 
 // A figure worked out from the timed results of a route (a year's freight, the days a haul takes) as a result of its own: `rule`, `units` and `value` are the figure's, and its status, assumptions and inputs, the positions' unknowns among them, are those of the results it rests on. Null for no results or no value, and unavailable when one of the results is.

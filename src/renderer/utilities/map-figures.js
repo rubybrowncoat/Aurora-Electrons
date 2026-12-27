@@ -1,9 +1,9 @@
 // The figures the Galaxy Map works out from what the save stores, each with a registered rule (utilities/provenance.js). A figure whose input is missing is unavailable and says which input: the map draws it as unknown, never as zero, as the game's start, as a full score or as a neutral default. A real zero stays 0. Helpers that run for every marker give plain numbers (null when unknown) and the ones that feed a panel give results.
 
 import { gameTime } from './aurora'
-import { buildDistanceMap } from './jump-graph'
+import { buildDistanceMap, ROUTE_REVEAL } from './jump-graph'
 import { scaleValue } from './math'
-import { isAvailable, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
+import { isAvailable, ofRule, registerRule, unavailable, unlearnt, weakestStatus } from './provenance'
 
 const MAP_VERSIONS = ['3.3.x']
 
@@ -169,29 +169,39 @@ export const farthestOf = (distances) => {
   return farthest > 0 ? farthest : null
 }
 
-// A system's jumps from the origin as a result of 'map.jumpsFromOrigin'; unavailable where no explored route reaches it.
-export const jumpsTo = (hops, id) => (hops[id] === undefined ? unavailable({ rule: 'map.jumpsFromOrigin', missing: ['an explored route from the origin'] }) : ofRule({ rule: 'map.jumpsFromOrigin', value: hops[id], inputs: { present: ['the explored links'] } }))
+export const jumpsTo = (hops, id, broken = false) => {
+  const rule = 'map.jumpsFromOrigin'
+
+  if (hops[id] !== undefined) return ofRule({ rule, value: hops[id], inputs: { present: ['the explored links'] } })
+  if (!id || !Object.keys(hops).length) return unavailable({ rule, missing: ['an origin and a destination'] })
+  if (broken) return unavailable({ rule, missing: ['the far side of an explored jump point'] })
+
+  return unlearnt({ rule, hidden: 'a route from the origin', reveal: ROUTE_REVEAL })
+}
 
 // Kilometres from the origin's star to each system's on the shortest explored route, keyed by system ID.
 export const kmFromOrigin = (jumpPoints, rows, originId) => {
   const km = {}
 
   if (!originId) {
-    return { km, left: 0 }
+    return { km, left: 0, excluded: new Set() }
   }
 
-  const positioned = jumpPoints.filter((jumpPoint) => finite(jumpPoint.Xcor) && finite(jumpPoint.Ycor))
-  const distanceTo = buildDistanceMap(positioned, [{ SystemID: Number(originId), Xcor: 0, Ycor: 0 }])
+  const left = jumpPoints.reduce((count, point) => count + Number(!finite(point.Xcor) || !finite(point.Ycor)), 0)
+  const distanceTo = buildDistanceMap(jumpPoints, [{ SystemID: Number(originId), Xcor: 0, Ycor: 0 }])
+  const excluded = new Set()
 
   rows.forEach((row) => {
     const found = distanceTo({ SystemID: row.SystemID, Xcor: 0, Ycor: 0 })
 
     if (found) {
       km[row.id] = found.km
+    } else if (distanceTo.missing({ SystemID: row.SystemID, kind: 'system' })) {
+      excluded.add(row.id)
     }
   })
 
-  return { km, left: jumpPoints.length - positioned.length }
+  return { km, left, excluded }
 }
 
 // A discovery time is the game time in seconds the race found the system; 0 is a system known from the start.

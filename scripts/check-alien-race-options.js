@@ -91,6 +91,11 @@ const status = (alien, system, protection, viewer, silenced) => `insert into FCT
 
 const PLANTS = {
   intact: () => [],
+  treaties: () => [
+    `update FCT_AlienRace set TradeTreaty = 1, GeoTreaty = 1 where GameID = ${GAME} and ViewRaceID = ${RACE} and AlienRaceID = ${STARFARERS}`,
+    `update FCT_AlienRace set TechTreaty = 1, GravTreaty = 1 where GameID = ${GAME} and ViewRaceID = ${STARFARERS} and AlienRaceID = ${RACE}`,
+    `delete from FCT_AlienRace where GameID = ${GAME} and ViewRaceID = ${KARACHI} and AlienRaceID = ${RACE}`,
+  ],
   coloured: () => [`update FCT_AlienRace set AlienRaceColour = ${DODGER} where GameID = ${GAME} and ViewRaceID = ${RACE} and AlienRaceID = ${STARFARERS}`, `update FCT_AlienRace set AlienRaceColour = ${TRANSLUCENT} where GameID = ${GAME} and ViewRaceID = ${RACE} and AlienRaceID = ${KARACHI}`, `update FCT_AlienRace set AlienRaceColour = ${DODGER} where GameID = ${GAME} and ViewRaceID <> ${RACE} and AlienRaceID = ${STARFARERS}`],
   settings: ({ starfarers, karachi, unseen }) => [status(STARFARERS, starfarers[0], 0, RACE, 1), status(STARFARERS, unseen, 3, RACE, 0), status(KARACHI, karachi[0], 2, RACE, 1), status(PRECURSORS, starfarers[0], 1, OTHER_VIEWER, 1)],
 }
@@ -366,6 +371,27 @@ check('page', 'the page\'s own script reads the race options as an input of its 
   const precursors = await pageOf(w, copyOf('settings'), PRECURSORS)
 
   assert.ok(precursors.selectedSettings.every((setting) => setting.silenced === false && setting.stored === false), 'the setting another viewing race stored never shows for this one')
+})
+
+check('treaty-view', 'the viewing race sees its own grants only, whether or not a reciprocal record exists, with the same boundary in history', async (w) => {
+  const db = copyOf('treaties')
+  const { intelligence } = await w.modules()
+
+  for (const [viewer, alien, expected] of [[RACE, STARFARERS, 5], [STARFARERS, RACE, 10], [RACE, KARACHI, 0], [RACE, PRECURSORS, 0]]) {
+    const records = await intelligence.takeIntel(loaderOf(db), { GameID: GAME, RaceID: viewer })
+    const { snapshot } = records.find((row) => row.AlienRaceID === alien)
+
+    assert.equal(snapshot.granted, expected, 'only the selected side contributes a mask')
+    assert.equal(snapshot.received, null, 'a private record is not a recorded grant')
+    if (viewer !== RACE) continue
+    const page = await pageOf(w, db, alien)
+    const granted = page.facts.find((fact) => fact.results?.[0]?.rule.id === 'intelligence.treaties')
+    const received = page.facts.find((fact) => fact.hidden?.rule.id === 'intelligence.treaties')
+
+    assert.equal(granted.results[0].value, expected, 'a zero mask is known')
+    assert.deepEqual([received?.hidden.status, received?.hidden.value], ['unlearnt', null], 'the reverse direction has no public figure')
+    assert.equal(page.selected.source.TheirRecordID, undefined, 'no private record identity is disclosed')
+  }
 })
 
 check('text', 'the page draws the race name and colour swatch, renders the facts, and marks the silenced system chip', (w) => {

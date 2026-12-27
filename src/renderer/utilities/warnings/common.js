@@ -1,7 +1,7 @@
 import { populationName, systemBodyName } from '../aurora'
 import { UNKNOWN_TEXT, countText, isKnownNumber } from '../math'
 import { HAUL_ORDER_ACTIONS, ORBITAL_MINING_MODULE, assessMiningSites, missingNeeds, unknownNeeds } from '../mining-sites'
-import { registerRule, unavailable } from '../provenance'
+import { registerRule, unavailable, unlearnt } from '../provenance'
 import { capacityTerms, miningLocationsQuery } from '../mining-data'
 
 // Shared by the check modules of the Warnings page. A check is
@@ -12,11 +12,11 @@ import { capacityTerms, miningLocationsQuery } from '../mining-data'
 //
 //   { id, cells, caption?, link?, unevaluated?, signature? }
 //
-// `id` is stable and unique within the check, `cells` hold a column's text or `{ text, tone?, result? }` (`tone` being 'success', 'warning' or 'error'; `result` an unavailable provenance result naming the input a dash stands for), `caption` the line under the first cell and `link` a `linkTo` location. A row with `unevaluated` (an unavailable result naming the missing inputs) is one whose condition could not be decided because a stored value is missing: it is no warning, and the page lists it apart.
+// `id` is stable and unique within the check, `cells` hold a column's text or `{ text, tone?, result? }` (`tone` being 'success', 'warning' or 'error'; `result` names missing or hidden inputs), `caption` the line under the first cell and `link` a `linkTo` location. A row with `unevaluated` has no verdict: it is no warning, and the page lists it apart.
 //
 // `material` (on the 24 checks of the classes B, C and K of the snooze evidence, none on the 20 of class P) says in a few words what a material change of a row is, and is what lets a snooze be set "until it changes materially"; each row of such a check carries `signature`, the declared banded or categorical fields of its condition as text (`signatureOf`), or null while one of them is not known. A signature is never built from a shown figure that grows by itself, a name, a sort position or a stored float compared exactly: a band is the interval between the threshold the check applies and one quarter-step beyond it (`QUARTER`), a category is the reason the row is listed.
 //
-// `ctx` is { database, GameID, RaceID, RaceNPR, separator, count(value, decimals), options, GameTime?, unknown(missing) }; `unknown` is put there by `checksOf`.
+// `ctx` is { database, GameID, RaceID, RaceNPR, separator, count(value, decimals), options, GameTime?, unknown(missing), unlearnt(hidden, reveal) }; the result helpers are put there by `checksOf`.
 
 const WARNING_VERSIONS = ['3.3.x']
 
@@ -25,7 +25,7 @@ const ruleName = (key) => key.replace(/-(\w)/g, (_match, letter) => letter.toUpp
 const UNKNOWN_INPUT = 'an input the check reads'
 
 // The words of the line the Warnings page draws over the rows of a check it lists apart, after the number of them, by why they are apart.
-export const SEPARATOR_WORDS = Object.freeze({ snoozed: 'snoozed: out of the tiles until the snooze ends', unevaluated: 'not evaluated: a stored value the condition needs is missing' })
+export const SEPARATOR_WORDS = Object.freeze({ snoozed: 'snoozed: out of the tiles until the snooze ends', unevaluated: 'not evaluated: information is missing or not yet known to the race' })
 
 // Registers the rule behind each check of a module (`evidence` on the check: { verification, structure, note, assumptions?, versions? }, the versions defaulting to those of the line the Warnings page was written for) and gives the check its `provenance` id; its `read` gets `ctx.unknown(missing)`, an unavailable result of that rule naming `missing` (a list of the inputs a figure or a verdict lacks).
 export const checksOf = (checks) => checks.map(({ evidence, read, ...check }) => {
@@ -33,7 +33,10 @@ export const checksOf = (checks) => checks.map(({ evidence, read, ...check }) =>
 
   registerRule({ id: provenance, versions: evidence.versions || WARNING_VERSIONS, units: 'rows', verification: evidence.verification, structure: evidence.structure, note: evidence.note, assumptions: evidence.assumptions })
 
-  return { ...check, provenance, read: (ctx) => read({ ...ctx, unknown: (missing = []) => unavailable({ rule: provenance, missing: missing.length ? missing : [UNKNOWN_INPUT], units: 'rows' }) }) }
+  const unknown = (missing = []) => unavailable({ rule: provenance, missing: missing.length ? missing : [UNKNOWN_INPUT] })
+  const hiddenResult = (hidden, reveal) => unlearnt({ rule: provenance, hidden, reveal })
+
+  return { ...check, provenance, read: (ctx) => read({ ...ctx, unknown, unlearnt: hiddenResult }) }
 })
 
 registerRule({
@@ -42,7 +45,7 @@ registerRule({
   units: 'rows, checks',
   verification: 'confirmed',
   structure: ['the rows each check returns', 'the muted rows and checks of the race', 'the snoozes of the race on the open branch'],
-  note: 'Counts of the rows the checks return, by severity, less the muted and the snoozed rows and the muted checks. A snoozed row is counted apart, and a permanent mute outranks a snooze. A row whose condition could not be decided because a stored value is missing, and a check that could not be read, are counted apart and are in none of the warning counts.',
+  note: 'Counts of the rows the checks return, by severity, less the muted and the snoozed rows and the muted checks. A snoozed row is counted apart, and a permanent mute outranks a snooze. Rows with missing or unlearnt information that prevents a verdict and checks that could not be read are counted separately.',
 })
 
 // A dash for a value that is not known (null, undefined, NaN), never 0.
@@ -78,7 +81,11 @@ export const verdictRows = (ctx, items, { missing, build, verdict = (item) => it
 
   const row = build(item)
 
-  return [decided === null || decided === undefined ? { ...row, unevaluated: ctx.unknown(missing(item)) } : row]
+  if (decided === null || decided === undefined) {
+    return [{ ...row, unevaluated: row.unevaluated || ctx.unknown(missing(item)) }]
+  }
+
+  return [row]
 })
 
 // A dash standing for a figure that is not known, with the unavailable result naming the inputs (`names`, a list) it lacks.
@@ -205,9 +212,14 @@ export const classText = (row) => (row.ClassName ? `${row.ClassName} Class` : 'A
 const installationTotals = (GameID) => `select FCT_PopulationInstallations.PopID, sum(case when DIM_PlanetaryInstallation.MiningProductionValue > 0 and DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MiningProductionValue else 0 end) as Manned, sum(case when DIM_PlanetaryInstallation.MiningProductionValue > 0 and DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers = 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MiningProductionValue else 0 end) as Automated, sum(case when DIM_PlanetaryInstallation.MiningProductionValue > 0 and DIM_PlanetaryInstallation.CivilianInstallation = 1 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MiningProductionValue else 0 end) as Civilian, ${capacityTerms('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.MiningProductionValue > 0 and DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers > 0')} as MannedTerms, ${capacityTerms('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.MiningProductionValue > 0 and DIM_PlanetaryInstallation.CivilianInstallation = 0 and DIM_PlanetaryInstallation.Workers = 0')} as AutomatedTerms, ${capacityTerms('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.MiningProductionValue > 0 and DIM_PlanetaryInstallation.CivilianInstallation = 1')} as CivilianTerms, sum(case when DIM_PlanetaryInstallation.MassDriverValue > 0 then FCT_PopulationInstallations.Amount * DIM_PlanetaryInstallation.MassDriverValue else 0 end) as Drivers, ${capacityTerms('DIM_PlanetaryInstallation.MassDriverValue', 'DIM_PlanetaryInstallation.MassDriverValue > 0')} as DriverTerms, sum(case when (DIM_PlanetaryInstallation.ConstructionValue > 0 or DIM_PlanetaryInstallation.OrdnanceProductionValue > 0 or DIM_PlanetaryInstallation.FighterProductionValue > 0) and FCT_PopulationInstallations.Amount > 0 then 1 else 0 end) as Factories, sum(case when DIM_PlanetaryInstallation.PlanetaryInstallationID is null or DIM_PlanetaryInstallation.MiningProductionValue is null or (DIM_PlanetaryInstallation.MiningProductionValue > 0 and (DIM_PlanetaryInstallation.Workers is null or DIM_PlanetaryInstallation.CivilianInstallation is null)) then 1 else 0 end) as MineGaps, sum(case when DIM_PlanetaryInstallation.PlanetaryInstallationID is null or DIM_PlanetaryInstallation.MassDriverValue is null then 1 else 0 end) as DriverGaps, sum(case when DIM_PlanetaryInstallation.PlanetaryInstallationID is null or DIM_PlanetaryInstallation.ConstructionValue is null or DIM_PlanetaryInstallation.OrdnanceProductionValue is null or DIM_PlanetaryInstallation.FighterProductionValue is null then 1 else 0 end) as FactoryGaps, group_concat(case when DIM_PlanetaryInstallation.MiningProductionValue > 0 then FCT_PopulationInstallations.Amount || 'x ' || DIM_PlanetaryInstallation.Name end, ', ') as MineNames from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${GameID} group by FCT_PopulationInstallations.PopID`
 
 // How many deposit rows of a body (`body`, a column expression) hold an amount above 0 or are exhausted at 0 or less, and whether the race has surveyed the body: the columns `depositState` (mining-sites.js) reads.
-const depositColumns = (body, game, race) => `(select count(*) from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = ${body} and FCT_MineralDeposit.GameID = ${game} and FCT_MineralDeposit.Amount > 0) as Deposits, (select count(*) from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = ${body} and FCT_MineralDeposit.GameID = ${game} and FCT_MineralDeposit.Amount <= 0) as Depleted, (select count(*) > 0 from FCT_SystemBodySurveys where FCT_SystemBodySurveys.SystemBodyID = ${body} and FCT_SystemBodySurveys.RaceID = ${race} and FCT_SystemBodySurveys.GameID = ${game}) as Surveyed`
+const depositColumns = (body, game, race) => {
+  const surveyed = `case when ${body} is not null and FCT_SystemBody.GameID = ${game} then exists (select 1 from FCT_SystemBodySurveys where FCT_SystemBodySurveys.SystemBodyID = ${body} and FCT_SystemBodySurveys.RaceID = ${race} and FCT_SystemBodySurveys.GameID = ${game}) end`
+  const count = (test) => `case when ${surveyed} then (select count(*) from FCT_MineralDeposit where FCT_MineralDeposit.SystemBodyID = ${body} and FCT_MineralDeposit.GameID = ${game} and FCT_MineralDeposit.Amount ${test}) end`
 
-const miningColoniesQuery = ({ GameID, RaceID }) => `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.Population, FCT_Population.Efficiency, FCT_Population.Capital, FCT_Population.MassDriverDest, FCT_Race.MineProduction, FCT_SystemBody.RadiationLevel, ${depositColumns('FCT_Population.SystemBodyID', 'FCT_Population.GameID', 'FCT_Population.RaceID')}, coalesce(VIR_Own.Manned, 0) as Manned, coalesce(VIR_Own.Automated, 0) as Automated, coalesce(VIR_Own.Civilian, 0) as Civilian, VIR_Own.MannedTerms, VIR_Own.AutomatedTerms, VIR_Own.CivilianTerms, coalesce(VIR_Own.MineGaps, 0) as MineGaps, VIR_Own.MineNames, coalesce(VIR_Own.Drivers, 0) as Drivers, VIR_Own.DriverTerms, coalesce(VIR_Own.DriverGaps, 0) as DriverGaps, coalesce(VIR_Own.Factories, 0) as Factories, coalesce(VIR_Own.FactoryGaps, 0) as FactoryGaps, VIR_Destination.PopulationID as DestinationID, VIR_Destination.RaceID as DestinationRaceID, VIR_Destination.SystemID as DestinationSystemID, coalesce(VIR_DestinationOwn.Drivers, 0) as DestinationDrivers, VIR_DestinationOwn.DriverTerms as DestinationDriverTerms, coalesce(VIR_DestinationOwn.DriverGaps, 0) as DestinationGaps, (select count(*) from FCT_Population as VIR_Other where VIR_Other.SystemID = FCT_Population.SystemID and VIR_Other.RaceID = FCT_Population.RaceID and VIR_Other.GameID = FCT_Population.GameID and VIR_Other.PopulationID <> FCT_Population.PopulationID) as OtherColonies, (select count(*) from FCT_MoveOrders where FCT_MoveOrders.PopulationID = FCT_Population.PopulationID and FCT_MoveOrders.GameID = FCT_Population.GameID and FCT_MoveOrders.MoveActionID in (${HAUL_ORDER_ACTIONS.join(', ')})) as HaulOrders, ${COLONY_COLUMNS} from FCT_Population ${COLONY_JOINS} inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID and FCT_Race.GameID = FCT_Population.GameID left join (${installationTotals(GameID)}) as VIR_Own on VIR_Own.PopID = FCT_Population.PopulationID left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_Population.MassDriverDest and VIR_Destination.GameID = FCT_Population.GameID and FCT_Population.MassDriverDest > 0 left join (${installationTotals(GameID)}) as VIR_DestinationOwn on VIR_DestinationOwn.PopID = VIR_Destination.PopulationID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopName`
+  return `${count('> 0')} as Deposits, ${count('<= 0')} as Depleted, ${surveyed} as Surveyed`
+}
+
+const miningColoniesQuery = ({ GameID, RaceID }) => `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.Population, FCT_Population.Efficiency, FCT_Population.Capital, FCT_Population.MassDriverDest, FCT_Race.MineProduction, FCT_SystemBody.RadiationLevel, ${depositColumns('FCT_SystemBody.SystemBodyID', 'FCT_Population.GameID', 'FCT_Population.RaceID')}, coalesce(VIR_Own.Manned, 0) as Manned, coalesce(VIR_Own.Automated, 0) as Automated, coalesce(VIR_Own.Civilian, 0) as Civilian, VIR_Own.MannedTerms, VIR_Own.AutomatedTerms, VIR_Own.CivilianTerms, coalesce(VIR_Own.MineGaps, 0) as MineGaps, VIR_Own.MineNames, coalesce(VIR_Own.Drivers, 0) as Drivers, VIR_Own.DriverTerms, coalesce(VIR_Own.DriverGaps, 0) as DriverGaps, coalesce(VIR_Own.Factories, 0) as Factories, coalesce(VIR_Own.FactoryGaps, 0) as FactoryGaps, VIR_Destination.PopulationID as DestinationID, VIR_Destination.RaceID as DestinationRaceID, VIR_Destination.SystemID as DestinationSystemID, coalesce(VIR_DestinationOwn.Drivers, 0) as DestinationDrivers, VIR_DestinationOwn.DriverTerms as DestinationDriverTerms, coalesce(VIR_DestinationOwn.DriverGaps, 0) as DestinationGaps, (select count(*) from FCT_Population as VIR_Other where VIR_Other.SystemID = FCT_Population.SystemID and VIR_Other.RaceID = FCT_Population.RaceID and VIR_Other.GameID = FCT_Population.GameID and VIR_Other.PopulationID <> FCT_Population.PopulationID) as OtherColonies, (select count(*) from FCT_MoveOrders where FCT_MoveOrders.PopulationID = FCT_Population.PopulationID and FCT_MoveOrders.GameID = FCT_Population.GameID and FCT_MoveOrders.MoveActionID in (${HAUL_ORDER_ACTIONS.join(', ')})) as HaulOrders, ${COLONY_COLUMNS} from FCT_Population ${COLONY_JOINS} inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID and FCT_Race.GameID = FCT_Population.GameID left join (${installationTotals(GameID)}) as VIR_Own on VIR_Own.PopID = FCT_Population.PopulationID left join FCT_Population as VIR_Destination on VIR_Destination.PopulationID = FCT_Population.MassDriverDest and VIR_Destination.GameID = FCT_Population.GameID and FCT_Population.MassDriverDest > 0 left join (${installationTotals(GameID)}) as VIR_DestinationOwn on VIR_DestinationOwn.PopID = VIR_Destination.PopulationID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.PopName`
 
 // Undamaged orbital mining modules, or null if a definition is missing or there is no mining module to count. No damage rows means none damaged.
 export const WORKING_MODULES = `(case when exists (select 1 from FCT_ClassComponent left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID is null) then null when not exists (select 1 from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID = ${ORBITAL_MINING_MODULE} where FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID) then null else (select sum(max(FCT_ClassComponent.NumComponent - coalesce((select sum(FCT_DamagedComponent.Number) from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID), 0), 0)) from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID and FCT_ShipDesignComponents.ComponentTypeID = ${ORBITAL_MINING_MODULE} where FCT_ClassComponent.ClassID = FCT_Ship.ShipClassID) end)`
@@ -244,16 +256,24 @@ export const readRedeploymentSites = async (ctx) => {
 // The inputs a site's undecided prerequisites and unknown capacity wait on: what `verdictRows` lists as missing for a site not evaluated.
 export const needInputs = (site, options) => [...new Set(unknownNeeds(site, options).flatMap((need) => need.inputs)), ...(site.capacityInputs || [])]
 
+export const hiddenNeed = (site, options, needs = unknownNeeds(site, options)) => {
+  if (site.capacityInputs?.length || needs.some((need) => need.state === 'unknown')) return null
+  return needs[0]?.result
+}
+
 // The cell naming each prerequisite a site lacks, then those not known; when none is lacking, the unknown cell of what is undecided.
 export const needsCell = (ctx, site, options) => {
   const absent = missingNeeds(site, options)
   const undecided = unknownNeeds(site, options)
+  const hidden = hiddenNeed(site, options, undecided)
+
+  if (hidden) return { text: absent.map((need) => need.text).join('; '), tone: absent.length ? 'warning' : undefined, result: hidden }
 
   if (!absent.length) {
     return unknownCell(ctx, needInputs(site, options))
   }
 
-  return { text: [...absent, ...undecided].map((need) => need.text).join('; '), tone: 'warning', ...(undecided.length ? { result: ctx.unknown(needInputs(site, options)) } : {}) }
+  return { text: [...absent, ...undecided].map((need) => need.text).filter(Boolean).join('; '), tone: 'warning', ...(undecided.length ? { result: ctx.unknown(needInputs(site, options)) } : {}) }
 }
 
 // The signature of a mining site: the prerequisites it lacks, each by its owner and key, or null while one is undecided (a prerequisite not known is neither lacking nor met, so it is never read as either).

@@ -1,5 +1,15 @@
 // The chrome the redesigned pages share: the stat tiles (components/page/StatTiles.vue), panels with a head, a body and a foot, and legends of coloured dots. A page that departs from them overrides the rule under its own root class.
 
+.unlearnt {
+  color: var(--ae-muted);
+  font-style: italic;
+  white-space: nowrap;
+
+  .ae-help-popover__trigger {
+    gap: 3px;
+  }
+}
+
 .stat-tile {
   padding: 16px;
   height: 100%;

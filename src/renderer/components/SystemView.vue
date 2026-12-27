@@ -1,8 +1,9 @@
 <template>
   <div class="system-view">
-    <div id="pixi-container" style="width: 100vw; height: calc(100vh - 64px); position: absolute; top: 64px; left: 0" />
+    <div v-if="!webglAvailable" class="ui-overlay d-flex align-center justify-center pa-4 text-center text--primary" role="status">The system map cannot be drawn because WebGL is unavailable.</div>
+    <div v-else id="pixi-container" style="width: 100vw; height: calc(100vh - 64px); position: absolute; top: 64px; left: 0" />
 
-    <div class="ui-overlay">
+    <div v-if="webglAvailable" class="ui-overlay">
       <div class="chrome">
         <h1 class="title">
           {{ elements?.system?.Name }}
@@ -356,6 +357,7 @@ export default {
   },
   data() {
     return {
+      webglAvailable: PIXI.utils.isWebGLSupported(),
       userInteracted: false,
     }
   },
@@ -1979,7 +1981,7 @@ export default {
   asyncComputed: {
     elements: {
       async get() {
-        if (!this.database || !this.RaceID) {
+        if (!this.webglAvailable || !this.database || !this.RaceID) {
           return {}
         }
 

@@ -231,6 +231,10 @@ const routeChecks = {
     const barred = rankOf(ctx, { world, jumpPoints: JUMPS, avoid: BAR_TWO })
 
     assert.deepEqual(barred.rejected.map((row) => [row.key, row.reason]), [['colony:1', 'cut-off'], ['colony:2', 'out-of-range'], ['colony:3', 'no-route']], 'nearest first, the unreached last')
+    assert.equal(barred.rejected[2].gap.status, 'unlearnt')
+    const broken = rankOf(ctx, { world, jumpPoints: JUMPS.slice(0, 1) }).rejected.find((row) => row.key === 'colony:1')
+
+    assert.deepEqual([broken.reason, broken.gap.status, broken.km], ['route-unavailable', 'unavailable', null])
     assert.deepEqual(barred.rejected[0].cutOff.map((entry) => entry.SystemID), [2], 'the barred system is named')
     near(barred.rejected[0].km, 2 * KM, 'the distance of the route the settings bar')
     assert.deepEqual(barred.rejected[1].dry, ['Ship 1'], 'the ship that runs dry is named')

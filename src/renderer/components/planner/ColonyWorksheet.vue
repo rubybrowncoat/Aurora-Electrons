@@ -24,13 +24,13 @@
       </thead>
       <tbody>
         <tr v-for="item in sorted" :key="item.id" :data-body="item.id">
-          <td class="name-col"><span data-cell="name">{{ item.name }}</span><div v-if="unsurveyed(item)" class="caption text--secondary note" data-note="unsurveyed">Deposits not surveyed</div></td>
+          <td class="name-col"><span data-cell="name">{{ item.name }}</span></td>
           <td><span data-cell="species">{{ item.speciesName || unknown }}</span><div v-if="note(item)" class="caption text--secondary note" :data-note="item.state">{{ note(item) }}</div></td>
           <td class="num"><span data-cell="cost">{{ cost(item.costValue) }}</span><help-tooltip v-if="item.gravityClass" :text="gravityText(item.gravityClass)" dedicated><template #activator="{ on, attrs }"><span class="caption" data-cell="gravity-class" v-bind="attrs" v-on="on"> {{ item.gravityClass }}</span></template></help-tooltip><provenance-mark :result="item.results.cost" /></td>
           <td class="num"><span data-cell="capacity">{{ people(item.capacityValue) }}</span><provenance-mark :result="item.results.capacity" /></td>
           <template v-for="cell in item.minerals">
-            <td :key="`amount-${cell.id}`" class="num"><span :data-cell="`amount-${cell.id}`">{{ tons(cell.amount) }}</span><provenance-mark :result="cell.amountResult" /></td>
-            <td :key="`access-${cell.id}`" class="num"><span :data-cell="`access-${cell.id}`">{{ accessibility(cell.accessibility) }}</span><provenance-mark :result="cell.accessResult" /></td>
+            <td :key="`amount-${cell.id}`" class="num"><span :data-cell="`amount-${cell.id}`"><span v-if="isUnlearnt(cell.amountResult)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ tons(cell.amount) }}</template></span><provenance-mark :result="cell.amountResult" /></td>
+            <td :key="`access-${cell.id}`" class="num"><span :data-cell="`access-${cell.id}`"><span v-if="isUnlearnt(cell.accessResult)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ accessibility(cell.accessibility) }}</template></span><provenance-mark :result="cell.accessResult" /></td>
           </template>
         </tr>
       </tbody>
@@ -49,6 +49,7 @@ import { GRAVITY_CLASSES } from '../../utilities/habitability'
 import { AMOUNT_RULE, SORT_KEYS, accessKey, amountKey, sortWorksheetRows, worksheetRows } from '../../utilities/colony-worksheet'
 import { UNKNOWN_TEXT, roundToDecimal } from '../../utilities/math'
 import { MINERALS, compact } from '../../utilities/minerals'
+import { isUnlearnt } from '../../utilities/provenance'
 
 const UNKNOWN = UNKNOWN_TEXT
 
@@ -124,9 +125,7 @@ export default {
     accessibility(value) {
       return value === null ? UNKNOWN : roundToDecimal(value, 2).toString()
     },
-    unsurveyed(item) {
-      return item.minerals.every((cell) => cell.status === 'unsurveyed')
-    },
+    isUnlearnt,
     note(item) {
       switch (item.state) {
         case 'unknown':

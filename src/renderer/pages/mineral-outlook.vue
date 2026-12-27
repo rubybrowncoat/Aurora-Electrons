@@ -80,7 +80,7 @@
             <v-chip small>{{ coverageLabel }}</v-chip>
           </div>
           <section-guide topic="mineral-outlook.runway" />
-          <v-data-table v-guide-anchor="'mineral-outlook.runway.table'" :headers="runwayHeaders" :items="mineralRows" item-key="id" :custom-sort="sortNullLast" :sort-by.sync="runwayTable.sortBy" :sort-desc.sync="runwayTable.sortDesc" :item-class="(item) => (item.id === focusMineralId ? 'is-focus-row' : '')" disable-pagination hide-default-footer dense class="runway-table" @click:row="(item) => (focusMineralId = item.id)">
+          <v-data-table v-keyboard-rows v-guide-anchor="'mineral-outlook.runway.table'" :headers="runwayHeaders" :items="mineralRows" item-key="id" :custom-sort="sortNullLast" :sort-by.sync="runwayTable.sortBy" :sort-desc.sync="runwayTable.sortDesc" :item-class="(item) => (item.id === focusMineralId ? 'is-focus-row' : '')" disable-pagination hide-default-footer dense class="runway-table" @click:row="(item) => (focusMineralId = item.id)">
             <template #[`item.name`]="{ item }">
               <span class="font-weight-medium">{{ item.name }}</span>
             </template>
@@ -192,7 +192,7 @@
           </span>
         </div>
         <section-guide topic="mineral-outlook.deposits" />
-        <v-data-table v-guide-anchor="'mineral-outlook.deposits.table'" :headers="depositHeaders" :items="visibleDeposits" item-key="key" :expanded.sync="expandedDeposits" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: depositPageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+        <v-data-table v-keyboard-rows v-guide-anchor="'mineral-outlook.deposits.table'" :headers="depositHeaders" :items="visibleDeposits" item-key="key" :expanded.sync="expandedDeposits" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="depositTable.sortBy" :sort-desc.sync="depositTable.sortDesc" :items-per-page.sync="depositTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: depositPageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
           <template #[`item.place`]="{ item }">
             <div class="py-2">
               <div>{{ item.bodyName }}</div>
@@ -1313,7 +1313,7 @@ export default {
       }),
       default: [],
     },
-    // The deposits of the bodies the race has surveyed, for the sites of a deficit mineral. A body it has not surveyed is never read.
+    // The deposits of the bodies the race has surveyed, for the sites of a deficit mineral. The coverage count includes unsurveyed bodies, never their deposits.
     siteDeposits: {
       get: tracked('siteDeposits', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {

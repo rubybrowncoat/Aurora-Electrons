@@ -682,12 +682,12 @@ const statements = (ctx) => {
     return true
   }))
 
-  add('unknown: a body the race has not surveyed shows no deposit at all, only dashes, and a body another race surveyed is no different', settle(async () => {
+  add('unknown: only the selected race’s survey in this game reveals a deposit', settle(async () => {
     const { tree } = await render([102])
     const view = tree()
 
     for (const cell of CELLS) {
-      assert.equal(cellText(view, 102, cell), DASH, cell)
+      assert.equal(nodesOf(cellNode(view, 102, cell), withAttr('data-unlearnt')).length, 1, cell)
     }
 
     const [item] = w.worksheetRows({ rows: (await fx()).rows, selection: select((await fx()).rows, [102]) })
@@ -696,8 +696,8 @@ const statements = (ctx) => {
     item.minerals.forEach((cell) => {
       assert.equal(cell.amount, null)
       assert.equal(cell.accessibility, null)
-      assert.equal(cell.amountResult.status, 'unavailable')
-      assert.equal(cell.accessResult.status, 'unavailable')
+      assert.equal(cell.amountResult.status, 'unlearnt')
+      assert.equal(cell.accessResult.status, 'unlearnt')
     })
 
     return true
@@ -800,8 +800,8 @@ const statements = (ctx) => {
     const [item] = w.worksheetRows({ rows: [hidden], selection: select(fixture.rows, [102]) })
 
     assert.equal(JSON.stringify(item).includes('987654'), false)
-    assert.equal(item.amount1, null)
-    assert.equal(item.access1, null)
+    assert.equal(item.amount1, ctx.m.math.NOT_LEARNT)
+    assert.equal(item.access1, ctx.m.math.NOT_LEARNT)
 
     return true
   }))
@@ -1009,7 +1009,11 @@ const statements = (ctx) => {
       for (const desc of [false, true]) {
         const sorted = w.sortWorksheetRows(items, [key], [desc])
         const values = sorted.map((item) => item[key])
-        const known = values.filter((value) => value !== null)
+        const known = values.filter((value) => Number.isFinite(value))
+
+        if (key.startsWith('amount') || key.startsWith('access')) {
+          assert.equal(sorted[known.length].id, 102, `${key} ${desc}: hidden follows figures and precedes missing`)
+        }
 
         assert.deepEqual(values.slice(0, known.length), known, `${key} ${desc}`)
         assert.deepEqual([...known].sort((a, b) => (desc ? b - a : a - b)), known, `${key} ${desc} order`)
@@ -1136,7 +1140,11 @@ const statements = (ctx) => {
         const mark = markOf(view, id, cell)
         const result = mark ? mark.result : null
 
-        if (text === DASH) {
+        if (id === 102 && CELLS.includes(cell)) {
+          assert.equal(result.status, 'unlearnt')
+          assert.equal(result.value, null)
+          assert.ok(result.inputs.hidden.length)
+        } else if (text === DASH) {
           if (result) {
             assert.equal(result.status, 'unavailable', `${id} ${cell}`)
             assert.ok(result.inputs.missing.length > 0, `${id} ${cell} names what is missing`)
@@ -1483,7 +1491,7 @@ const saveStatements = async (ctx, save) => {
     close: () => db.close(),
     statements: [
       [`save-worksheet: ${save.file} race ${save.race}: the deposits of three bodies are the raw rows of the bodies the race surveyed, nothing of the others, and the cost and the limit are the assessment's`, async () => {
-        const { rows, assessed } = await pipelineOf()
+        const { rows, assessed, species } = await pipelineOf()
         const surveyed = rows.filter((row) => row.minerals.surveyed && row.body.Minerals.length)
         const unsurveyed = rows.filter((row) => !row.minerals.surveyed)
 
@@ -1491,12 +1499,15 @@ const saveStatements = async (ctx, save) => {
 
         const chosen = [surveyed[0], surveyed[surveyed.length - 1], unsurveyed[0]]
         const items = w.worksheetRows({ rows, selection: chosen.map(referenceOf) })
+        const { tree } = mount(ctx, { rows, selection: chosen.map(referenceOf), species })
+        const view = tree()
 
         assert.deepEqual(items.map((item) => item.id), chosen.map((row) => row.body.SystemBodyID))
 
         for (const item of items) {
           const stored = await raw(`select MaterialID, Amount, Accessibility from FCT_MineralDeposit where GameID = ${save.game} and SystemBodyID = ${item.id}`)
           const own = await raw(`select 1 as Hit from FCT_SystemBodySurveys where GameID = ${save.game} and RaceID = ${save.race} and SystemBodyID = ${item.id}`)
+          assert.equal(nodesOf(rowNode(view, item.id), withAttr('data-unlearnt')).length, own.length ? 0 : 22)
 
           for (const cell of item.minerals) {
             const deposits = stored.filter((deposit) => deposit.MaterialID === cell.id)
@@ -1542,7 +1553,7 @@ const MUTATIONS = [
   { name: 'the first of two deposit rows of a mineral taken', file: U, find: 'if (deposits.length > 1) {', replace: 'if (false) {', fails: ['unknown'] },
   { name: 'the amount read from the original amount', file: U, find: 'Amount: amount, Accessibility: accessibility', replace: 'HalfOriginalAmount: amount, Accessibility: accessibility', fails: ['three'] },
   { name: 'the accessibility read from the original accessibility', file: U, find: 'Amount: amount, Accessibility: accessibility', replace: 'Amount: amount, OriginalAcc: accessibility', fails: ['three'] },
-  { name: 'an unsurveyed body\'s figure marked as a result of the rule', file: U, find: 'amountResult: unavailable({ rule: AMOUNT_RULE, missing: [SURVEY_INPUT] }),', replace: 'amountResult: ofRule({ rule: AMOUNT_RULE, value: 0 }),', fails: ['unknown', 'provenance'] },
+  { name: 'an unsurveyed body\'s figure marked as a result of the rule', file: U, find: 'amountResult: unlearnt({ rule: AMOUNT_RULE,', replace: 'amountResult: ofRule({ rule: AMOUNT_RULE, value: 0,', fails: ['unknown', 'provenance'] },
   { name: 'an amount marked as an accessibility', file: U, find: 'ofRule({ rule: AMOUNT_RULE, value: amount,', replace: 'ofRule({ rule: ACCESSIBILITY_RULE, value: amount,', fails: ['provenance'] },
   { name: 'the cost taken as the cost now, not the worst of the orbit', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.cost.current,', fails: ['parity'] },
   { name: 'the cost taken after terraforming', file: U, find: 'costValue: assessment.cost.worst,', replace: 'costValue: assessment.plan && assessment.after ? assessment.after.worst : assessment.cost.worst,', fails: ['parity'] },

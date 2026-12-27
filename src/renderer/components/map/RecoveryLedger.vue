@@ -49,7 +49,7 @@
         </template>
         <template #[`item.system`]="{ item }">
           <span class="text-no-wrap">
-            <a class="recovery-ledger__system" :data-recovery-system="item.systemId" @click.prevent="$emit('show-system', item.systemId)">{{ item.systemName }}</a>
+            <a class="recovery-ledger__system" :data-recovery-system="item.systemId" role="link" tabindex="0" @click.prevent="$emit('show-system', item.systemId)" @keydown.enter.prevent="$event.currentTarget.click()">{{ item.systemName }}</a>
             <page-link v-if="item.routeLink" :to="item.routeLink" :name="item.label" />
           </span>
         </template>

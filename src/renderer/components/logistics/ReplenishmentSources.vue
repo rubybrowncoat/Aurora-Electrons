@@ -74,7 +74,7 @@
           <tbody>
             <tr v-for="item in ranking.nearby" :key="item.key" :data-replenish-rejected="item.key" :data-replenish-reason="item.reason" :data-replenish-permission="item.permission">
               <td><span class="font-weight-medium">{{ item.name }}</span><span class="caption text--secondary"> · {{ kindText(item) }}</span></td>
-              <td class="text-end text-no-wrap">{{ km(item.km) }}</td>
+              <td class="text-end text-no-wrap"><span v-if="isUnlearnt(item.gap)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ km(item.km) }}</template><provenance-mark v-if="item.gap" :result="item.gap" /></td>
               <td>
                 <span :class="item.permission === 'unknown' ? 'text--secondary' : 'warning--text'">{{ item.permission === 'unknown' ? 'Not known: ' : '' }}{{ reasonText(item) }}</span>
                 <span v-if="item.stock !== undefined && item.stock !== null" class="caption text--secondary"> · holds {{ amount(item.stock) }}</span>
@@ -110,6 +110,7 @@ import { loadJumpPoints } from '../../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../../utilities/load-tracking'
 import { compact } from '../../utilities/logistics'
 import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
+import { isUnlearnt } from '../../utilities/provenance'
 import { derive } from '../../utilities/query-cache'
 import { CONDITIONS, SERVICES, SOURCE_KINDS, SOURCE_REASONS, loadReplenishmentSources, loadResupplyPriorities, rankSources } from '../../utilities/replenishment-sources'
 import { colonyPlaceEndpoint } from '../../utilities/route-position'
@@ -244,6 +245,7 @@ export default {
     },
   },
   methods: {
+    isUnlearnt,
     amount(value) {
       return isKnownNumber(value) ? `${this.count(value)} ${this.unit}` : UNKNOWN_TEXT
     },

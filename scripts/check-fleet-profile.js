@@ -1237,7 +1237,6 @@ const markNumber = (value) => Number.isFinite(value) ? markFigure(value) : Strin
 const hasMarkedNumber = (text) => /⟦figure⟧[^⟦]*\d[^⟦]*⟦\/⟧/.test(text)
 // The names are defined on the scope itself: an assignment would reach the instance's proxy through the prototype and replace its own `count` with this wrapper.
 const componentScope = (vm, extra = {}) => Object.create(vm, Object.fromEntries(Object.entries({ _s: markNumber, count: (value, decimals) => Number.isFinite(value) ? markFigure(vm.count(value, decimals)) : vm.count(value, decimals), ...extra }).map(([key, value]) => [key, { value, writable: true, enumerable: true, configurable: true }])))
-const transportScope = (item) => ({ item, count: markNumber, duration: markNumber, distance: markNumber, tripTitle: String, propagationText: () => '', SECONDS_PER_DAY: 86400, _s: markNumber })
 
 const marksIn = (node, scope) => blocksOf(node, scope).flatMap((block) => (block.tag === 'provenance-mark' ? [block] : marksIn(block, scope)))
 
@@ -1405,6 +1404,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   const bare = { FleetName: 'Cycle', ships: 0, independent: 0, cargo: null, colonists: null, speed: null, savedSpeed: null, effectiveMax: null, tripSeconds: null, jumps: 0, km: 0, status: 'unknown', provenance: null, pathResult: null, trips: null, tonsYear: null, colonistsYear: null, fuel: null, fuelShare: null, fuelLimiting: '' }
 
   // The rows the page itself makes, with no avoid setting on (its distance has the route finder's own result) and for each way a run can come out.
+  const transportScope = (item) => ({ item, isUnlearnt: provenance.isUnlearnt, count: markNumber, duration: markNumber, distance: markNumber, tripTitle: String, propagationText: () => '', SECONDS_PER_DAY: 86400, _s: markNumber })
   const grown = (extra) => transportVmOf(transportOptions, null, extra).fleetRuns[0]
   const made = [grown({}), grown({ reachOf: () => ({ ...REACH, route: routeOf(1e14) }) }), grown({ reachOf: () => ({ ...REACH, route: null }) }), grown({ fleetShips: [barge()] }), grown({ fleetShips: [ship({ UndamagedEnginePower: 0 })] })]
   const items = [ready, bare, { ...ready, savedSpeed: 500, effectiveMax: 500 }, ...made]
