@@ -410,6 +410,9 @@ const CHECKS = [
       return `a body ink the colour of the page: ${short(bad.entry && bad.entry.report.blocking)}`
     }
 
+    const config = fakeConfig()
+    if (ctx.appearance.applyPreset(config, 'custom-draft') || config.writes.length || ctx.appearance.importedAppearances().draft !== bad.entry) return 'an unreadable appearance could be kept or displaced its own preview'
+
     const low = ctx.appearance.importAppearanceFile(JSON.stringify(document({ roles: { inks: { body: '#707070' } } })))
 
     if (!low.ok || !low.entry.report.findings.some((finding) => finding.foreground === '#707070' && finding.surface === dark.surfaces.background && finding.ratio < 4.5 && finding.ratio >= 3) || low.entry.report.blocking.length !== 0) {
@@ -581,6 +584,15 @@ const CHECKS = [
     if (other.appearance.appliedPresetId() !== 'dark' || other.appearance.importedAppearances().custom === null) {
       return 'the kept file is not there beside a built-in one that is chosen'
     }
+
+    const unreadable = fakeConfig({ appearance: 'custom', appearancePolicy: 'dark', appearanceCustom: document({ mode: 'light', roles: { inks: { body: '#f4f4f4' } } }) })
+    const restored = await ctx.fresh()
+    restored.appearance.loadAppearance(unreadable)
+    if (restored.appearance.activeAppearance().id !== 'dark' || restored.appearance.appearanceOverride() !== null) return 'startup drew unreadable kept text rather than the stored policy'
+    restored.appearance.previewPreset('custom')
+    if (!restored.appearance.isPreviewing() || restored.appearance.activeAppearance().id !== 'custom' || restored.appearance.applyPreset(unreadable, 'custom')) return 'a blocked file must remain previewable but not applicable'
+    restored.appearance.cancelPreview()
+    if (restored.appearance.activeAppearance().id !== 'dark' || unreadable.writes.length || unreadable.data.appearanceCustom.roles.inks.body !== '#f4f4f4') return 'recovery lost the prior policy or overwrote the file'
 
     const damaged = fakeConfig({ appearance: 'custom', appearanceCustom: { ...config.data.appearanceCustom, version: 2 } })
     const bad = await ctx.fresh()

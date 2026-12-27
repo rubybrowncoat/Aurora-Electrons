@@ -1,4 +1,5 @@
 import path from 'path'
+import { MAX_CONFIG_BYTES, readTree } from '../renderer/utilities/aurora-xml'
 
 export const IMAGE_AREAS = ['Flags', 'Races', 'Medals', 'ShipIcons', 'StationIcons']
 export const FOLDERS = Object.freeze({
@@ -12,6 +13,7 @@ export const FOLDERS = Object.freeze({
   Working: 'ATM',
 })
 
+export const themeError = (code, message, details) => Object.assign(new Error(message), { code, details })
 export const TEXT_LIMIT = 8 * 1024 * 1024
 export const IMAGE_LIMIT = 32 * 1024 * 1024
 export const SNAPSHOT_LIMIT = 256 * 1024 * 1024
@@ -72,6 +74,13 @@ export function checkImage (name, bytes) {
   throw new Error(`Image type does not match ${name}`)
 }
 
+export function configuration (bytes, source = text(bytes)) {
+  sizeCheck(bytes.length, MAX_CONFIG_BYTES)
+  const root = readTree(source)
+  if (root.name !== 'AuroraConfig') throw themeError('INVALID_CONFIG', 'Expected AuroraConfig XML.')
+  return root
+}
+
 export function checkContent (area, name, bytes, validateIcon) {
   sizeCheck(bytes.length, raster(area) ? IMAGE_LIMIT : TEXT_LIMIT)
   rejectDatabase(bytes)
@@ -87,13 +96,6 @@ export function checkContent (area, name, bytes, validateIcon) {
   } else if (area === 'Meta') {
     JSON.parse(source)
   } else if (area === 'Config' || area === 'Presets') {
-    const xml = source.trimStart().replace(/^<\?xml\s[^?]*\?>/, '').trimStart()
-    let root = xml
-    while (root.startsWith('<!--') && root.includes('-->')) {
-      root = root.slice(root.indexOf('-->') + 3).trimStart()
-    }
-    if (!/^<AuroraConfig(?=[\s/>])/.test(root) || /<!\s*(?:DOCTYPE|ENTITY)/i.test(source)) {
-      throw new Error('Expected AuroraConfig XML without external definitions')
-    }
+    configuration(bytes, source)
   }
 }

@@ -35,6 +35,7 @@ const root = path.resolve(__dirname, '..')
 const renderer = path.join(root, 'src', 'renderer')
 const FILES = {
   palette: path.join(renderer, 'utilities', 'aurora-palette.js'),
+  xml: path.join(renderer, 'utilities', 'aurora-xml.js'),
   appearance: path.join(renderer, 'utilities', 'appearance.js'),
   map: path.join(renderer, 'pages', 'map.vue'),
   view: path.join(renderer, 'components', 'SystemView.vue'),
@@ -271,7 +272,7 @@ const viewSource = (text) => {
 
 // The modules with the texts given (a planted fault changes one), and `fresh` for a new start of the app.
 const worldOf = async (texts) => {
-  const load = () => loadUtilities(['aurora-palette', 'appearance', 'map-hierarchy'], { sources: { 'aurora-palette': texts.palette, appearance: texts.appearance }, stubs: { vue: `export default { observable: (value) => value }\n// instance ${instance++}` } })
+  const load = () => loadUtilities(['aurora-palette', 'appearance', 'map-hierarchy'], { sources: { 'aurora-palette': texts.palette, 'aurora-xml': texts.xml, appearance: texts.appearance }, stubs: { vue: `export default { observable: (value) => value }\n// instance ${instance++}` } })
   const modules = await load()
   const map = await loadPage('pages/map', { sources: { 'pages/map': texts.map }, stubs: MAP_STUBS, modules: { 'utilities/appearance': APPEARANCE_STUB, 'utilities/appearance-font': FONT_STUB, 'components/charts/theme': THEME_STUB } })
   const view = await loadModule('components/SystemView', { sources: { 'components/SystemView': viewSource(texts.view) }, stubs: VIEW_STUBS, modules: { 'utilities/appearance': APPEARANCE_STUB, 'utilities/appearance-font': FONT_STUB, 'components/charts/theme': THEME_STUB } })
@@ -503,10 +504,10 @@ const FAULTS = [
   { name: 'a repeated colour replaces the first', target: 'palette', from: '    if (seen.has(field)) {\n      note(field, \'duplicate\')', to: '    if (false) {\n      note(field, \'duplicate\')', fails: ['unsupported-reported'] },
   { name: 'a channel over 255 is read', target: 'palette', from: 'Number(value) <= 255 ? Number(value) : null', to: 'Number(value) <= 999 ? Math.min(255, Number(value)) : null', fails: ['unsupported-reported'] },
   { name: 'an unknown field is not reported', target: 'palette', from: "        note(field, 'unknown')\n", to: '\n', fails: ['unsupported-reported'] },
-  { name: 'a document type declaration is skipped, not refused', target: 'palette', from: '      throw new Malformed(`line ${line}: a document type declaration is not read`)', to: "      advance(text.indexOf(']>', index) + 2)", fails: ['malformed-keeps'] },
+  { name: 'a document type declaration is skipped, not refused', target: 'xml', from: '      throw new Malformed(`line ${line}: a document type declaration is not read`)', to: "      advance(text.indexOf(']>', index) + 2)", fails: ['malformed-keeps'] },
   { name: 'any other root is read', target: 'palette', from: '  if (root.name !== ROOT) {', to: '  if (false) {', fails: ['malformed-keeps'] },
   { name: 'a declared version is not checked', target: 'palette', from: 'if (version !== null && !SUPPORTED_VERSION.test(version)) {', to: 'if (false) {', fails: ['version-keeps'] },
-  { name: 'the depth of the elements is not bounded', target: 'palette', from: '      if (stack.length >= MAX_DEPTH) {', to: '      if (false) {', fails: ['bounded'] },
+  { name: 'the depth of the elements is not bounded', target: 'xml', from: '      if (stack.length >= MAX_DEPTH) {', to: '      if (false) {', fails: ['bounded'] },
   { name: 'the Galaxy Map draws the hostile contacts in a chart colour', target: 'map', from: '        // Alien contacts by how the race regards their race.\n        contacts,', to: '        // Alien contacts by how the race regards their race.\n        contacts: { ...contacts, hostile: red },', fails: ['surfaces'] },
   { name: 'the Galaxy Map draws unexplored jump points in the ground survey colour', target: 'map', from: '        unexplored: survey.unexplored,', to: '        unexplored: survey.ground,', fails: ['surfaces'] },
   { name: 'the system view names its bodies in the orbit colour', target: 'view', from: '  label: hexInt(space.label),', to: '  label: hexInt(space.bodyOrbit),', fails: ['surfaces'] },

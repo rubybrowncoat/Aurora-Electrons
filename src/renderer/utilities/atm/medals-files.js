@@ -28,17 +28,22 @@ export async function ribbonBytes (workspace, file, area = 'Medals') {
   return bytes
 }
 
-export async function writeRibbons (workspace, changes) {
+export async function writeRibbons (workspace, changes, { working, progress } = {}) {
+  if (!workspace.writable) {
+    throw new Error('Enable changes before writing ribbons.')
+  }
   const written = []
   try {
     for (const change of changes) {
       if (!sameRibbon(change.before, change.after)) {
         const options = { previous: change.before }
-        if (change.unused) {
-          options.unused = true
-        }
+        if (working !== undefined) { options.working = working }
+        if (change.unused) { options.unused = true }
+        if (change.notFavorite) { options.notFavorite = true }
+        if (change.origin) { options.origin = change.origin }
         await workspace.write('Medals', change.file, change.after, options)
         written.push(change)
+        progress?.(written.length)
       }
     }
   } catch (error) {
@@ -50,12 +55,14 @@ export async function writeRibbons (workspace, changes) {
         continue
       }
       try {
-        await workspace.write('Medals', file, before, { previous: after })
+        await workspace.write('Medals', file, before, { previous: after, origin: { kind: 'rollback' } })
       } catch {
         remaining.push(file)
       }
     }
-    throw remaining.length ? new Error(`${error.message} Check the files left in Medals: ${remaining.join(', ')}.`) : error
+    const rollback = written.length - remaining.length
+    const detail = remaining.length ? ` Check the files left in Medals: ${remaining.join(', ')}.` : ''
+    throw new Error(`${error.message} ${written.length} written, ${rollback} rolled back.${detail}`)
   }
   return written
 }
@@ -78,10 +85,10 @@ export async function ribbonSwap (workspace, targets, source, picture, slots) {
       continue
     }
     if (before) {
-      changes.push({ file: source || slots.allocate(), before: source ? picture : null, after: before })
+      changes.push({ file: source || slots.allocate(), before: source ? picture : null, after: before, origin: { kind: 'move', originalName: file } })
       source = null
     }
-    changes.push({ file, before, after: picture })
+    changes.push({ file, before, after: picture, shared: true })
   }
   return changes
 }
@@ -95,7 +102,7 @@ export function ribbonHistory () {
   }
   return {
     record (changes, swap = false) {
-      const undo = changes.filter((change) => change.before || change.original).map(({ file, before, after, original }) => ({ file, before: after, after: before || original }))
+      const undo = changes.filter((change) => change.before || change.original).map(({ file, before, after, original }) => ({ file, before: after, after: before || original, origin: { kind: 'rollback' } }))
       for (const change of undo) {
         const key = ribbonKey(change.file)
         if (!stacks.has(key)) {

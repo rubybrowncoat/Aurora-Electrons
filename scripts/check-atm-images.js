@@ -1,6 +1,6 @@
 // Hand-worked image names, DIB bytes and folder inventories. All operations stay in memory, away from installs and saves.
 const { bitmap } = require('../src/renderer/utilities/atm/images-codec')
-const { importNames, playerDefault, repairImages, restoreImages, shuffleImages } = require('../src/renderer/utilities/atm/images')
+const { automaticRepairs, digest, executeImages, importImages, importNames, inspectImages, planImages, planImports, playerDefault, restoreImages, scanImages, selectionRange, setAutomaticRepairs, shuffleImages } = require('../src/renderer/utilities/atm/images')
 const assert = require('./lib/bounded-assert')
 
 const checks = []
@@ -12,10 +12,12 @@ function folder (inventory, used = []) {
   const logs = []
   return {
     logs,
+    writable: true,
+    files,
     contents: () => Object.fromEntries([...files].map(([key, bytes]) => [key, bytes[0]])),
     list: () => [...files.keys()],
     read: (_area, name) => files.get(name) || null,
-    references: () => used,
+    usage: () => ({ files: used.map((name) => ({ name, users: [{ save: 'a.db', game: 'A', race: 'Player' }] })), scanned: ['a.db'], unavailable: [] }),
     placeholders: () => [],
     log: (message) => logs.push(message),
     write (_area, name, bytes, { previous }) {
@@ -28,6 +30,13 @@ function folder (inventory, used = []) {
       files.delete(name)
     },
   }
+}
+
+async function review (workspace, area, names = []) {
+  const scan = await scanImages(workspace, area)
+  const files = []
+  for (const name of names) files.push({ name, hash: await digest(workspace.files.get(name)) })
+  return planImages(workspace, scan, files)
 }
 
 function allocate (area, names, open, sources) {
@@ -61,26 +70,43 @@ check('Numeric medal imports reserve their names across the whole batch; duplica
   assert.deepEqual(allocate('Medals', ['8.png', '10.png'], ['10.png', '8.png'], ['a.jpg', 'b.bmp', '1.jpg', '8.png', '8.gif']), ['10.png', '2.png', '1.png', '8.png', '3.png'])
 })
 
-check('Startup keeps mixed-case player and spoiler names, copies a spare without retiring it, then the watcher pass is idle', async () => {
+check('Manual repair keeps mixed-case player and protected names, copies a spare without retiring it, then the watcher pass is idle', async () => {
   const workspace = folder({ 'Race327.bmp': 1, 'Race087.bmp': 2, 'Race156.bmp': 3, 'Race028.bmp': 4, 'Race500.bmp': 5, 'Race555.bmp': 6 }, ['race555.bmp'])
-  assert.equal(await repairImages(workspace, 'Races'), 1)
+  const steps = await review(workspace, 'Races')
+  assert.equal((await executeImages(workspace, 'Races', steps)).add, 1)
   assert.deepEqual(workspace.contents(), { 'Race327.bmp': 1, 'Race087.bmp': 2, 'Race156.bmp': 3, 'Race028.bmp': 4, 'race356.bmp': 5, 'Race500.bmp': 5, 'Race555.bmp': 6 })
-  assert.equal(await repairImages(workspace, 'Races'), 0)
+  assert.deepEqual(await review(workspace, 'Races'), [])
   assert.equal(workspace.logs.length, 1)
 })
 
 check('Batch delete excludes the other selected image, a placeholder, and an in-use image from spares', async () => {
   const workspace = folder({ 'used.png': 1, 'idle.png': 2, 'reserved.png': 3, 'selected.png': 4, 'z.png': 5 }, ['USED.PNG', 'reserved.png'])
   workspace.placeholders = () => ['z.png']
-  await repairImages(workspace, 'ShipIcons', null, ['used.png', 'selected.png'])
-  assert.deepEqual(workspace.contents(), { 'used.png': 2, 'reserved.png': 3, 'z.png': 5 })
+  const steps = await review(workspace, 'ShipIcons', ['used.png', 'selected.png'])
+  const result = await executeImages(workspace, 'ShipIcons', steps)
+  assert.deepEqual([result.add, result.replace, result.remove], [0, 1, 1])
+  assert.deepEqual(workspace.contents(), { 'used.png': 2, 'idle.png': 2, 'reserved.png': 3, 'z.png': 5 })
+})
+
+check('A matching spare cannot be counted as a replacement of identical bytes', async () => {
+  const workspace = folder({ 'current.png': 3, 'a.png': 2, 'z.png': 3 }, ['current.png'])
+  const steps = await review(workspace, 'ShipIcons', ['current.png'])
+  assert.equal(steps[0].spare.name, 'a.png')
+  const result = await executeImages(workspace, 'ShipIcons', steps)
+  assert.equal(result.replace, 1)
+  assert.deepEqual(workspace.contents(), { 'current.png': 2, 'a.png': 2, 'z.png': 3 })
+  workspace.files.delete('z.png')
+  const again = await review(workspace, 'ShipIcons', ['current.png'])
+  assert.equal(again[0].spare, null)
 })
 
 check('A write failure while replacing a required file never removes the original or spare', async () => {
   const inventory = { 'flag0000.jpg': 1, 'flag0001.jpg': 2 }
   const workspace = folder(inventory)
   workspace.write = () => { throw new Error('disk full') }
-  await assert.rejects(repairImages(workspace, 'Flags', null, ['flag0000.jpg']), /disk full/)
+  const steps = await review(workspace, 'Flags', ['flag0000.jpg'])
+  const result = await executeImages(workspace, 'Flags', steps)
+  assert.deepEqual([result.replace, result.failed.length], [0, 1])
   assert.deepEqual(workspace.contents(), inventory)
 })
 
@@ -135,14 +161,151 @@ check('Shuffle displaces every eligible image, leaving only default and placehol
 check('An unreadable saved reference list blocks every destructive action, including whole-archive restore', async () => {
   const inventory = { 'flag0000.jpg': 1, 'flag0001.jpg': 2 }
   const workspace = folder(inventory)
-  workspace.references = () => { throw new Error('unreadable') }
+  workspace.usage = () => { throw new Error('unreadable') }
   workspace.restore = workspace.restoreOriginals = () => assert.fail('restore before checking references')
-  await assert.rejects(repairImages(workspace, 'Flags', null, ['flag0001.jpg']), /unreadable/)
+  await assert.rejects(review(workspace, 'Flags', ['flag0001.jpg']), /unreadable/)
   await assert.rejects(shuffleImages(workspace, 'Flags'), /unreadable/)
   await assert.rejects(playerDefault(workspace, 'Flags', 'flag0001.jpg'), /unreadable/)
   await assert.rejects(restoreImages(workspace, 'Flags'), /unreadable/)
   await assert.rejects(restoreImages(workspace, null), /unreadable/)
   assert.deepEqual(workspace.contents(), inventory)
+})
+
+check('One missing flag shared by two games has both users, a single proposed copy and no side effects on inspection or cancellation', async () => {
+  const workspace = folder({ 'flag0000.jpg': 0, 'extra.jpg': 8 })
+  const a = { save: 'A.db', game: 'First', race: 'Earth' }
+  const b = { save: 'B.db', game: 'Second', race: '' }
+  workspace.usage = () => ({ files: [{ name: 'East.jpg', users: [a] }, { name: 'east.JPG', users: [b] }], scanned: ['A.db', 'B.db'], unavailable: [] })
+  workspace.writable = false
+  const steps = await review(workspace, 'Flags')
+  assert.deepEqual(steps.map(({ name, spare, users }) => [name, spare.name, users]), [['east.jpg', 'extra.jpg', [a, b]]])
+  assert.deepEqual(workspace.contents(), { 'flag0000.jpg': 0, 'extra.jpg': 8 })
+  assert.deepEqual(workspace.logs, [])
+  await assert.rejects(executeImages(workspace, 'Flags', steps))
+  workspace.writable = true
+  workspace.files.set('east.jpg', image(11))
+  const result = await executeImages(workspace, 'Flags', steps)
+  assert.deepEqual([result.add, result.skipped], [0, 1])
+  assert.equal(workspace.contents()['east.jpg'], 11)
+})
+
+check('Preferences are per canonical folder; disabled and revoked work cannot publish a queued repair', async () => {
+  let store = {}
+  const config = { get: (name) => store[name], update: (fn) => { store = fn(store) } }
+  const a = 'C:/A/Aurora'
+  const b = 'C:/B/Aurora'
+  const workspace = folder({ 'extra.jpg': 9 })
+  const steps = await review(workspace, 'Flags')
+  const enabled = () => automaticRepairs(config, a)
+  assert.equal(enabled(), false)
+  setAutomaticRepairs(config, a, true)
+  assert.equal(enabled(), true)
+  assert.equal(automaticRepairs(config, b), false)
+  const usage = workspace.usage
+  workspace.usage = () => {
+    setAutomaticRepairs(config, a, false)
+    return usage()
+  }
+  await executeImages(workspace, 'Flags', steps, null, enabled)
+  assert.deepEqual(workspace.contents(), { 'extra.jpg': 9 })
+  workspace.usage = usage
+  setAutomaticRepairs(config, a, true)
+  workspace.writable = false
+  await assert.rejects(executeImages(workspace, 'Flags', steps, null, enabled))
+  workspace.writable = true
+  await executeImages(workspace, 'Flags', steps, null, enabled)
+  assert.deepEqual(workspace.contents(), { 'flag0000.jpg': 9, 'extra.jpg': 9 })
+})
+
+check('A spare changed after review or in use in another game cannot be copied', async () => {
+  const used = []
+  const workspace = folder({ 'extra.jpg': 8 }, used)
+  const steps = await review(workspace, 'Flags')
+  workspace.files.set('extra.jpg', image(7))
+  await assert.rejects(executeImages(workspace, 'Flags', steps))
+  workspace.files.set('extra.jpg', image(8))
+  used.push('extra.jpg')
+  await assert.rejects(executeImages(workspace, 'Flags', steps))
+  assert.deepEqual(workspace.contents(), { 'extra.jpg': 8 })
+})
+
+check('Partial writes count only published pictures and preserve both borrowed sources', async () => {
+  const workspace = folder({ 'a.png': 1, 'b.png': 2 }, ['c.png', 'd.png'])
+  const steps = await review(workspace, 'ShipIcons')
+  const write = workspace.write
+  workspace.write = (area, name, bytes, options) => {
+    if (name === 'd.png') throw new Error('disk full')
+    write(area, name, bytes, options)
+  }
+  const result = await executeImages(workspace, 'ShipIcons', steps)
+  assert.deepEqual([result.add, result.failed.length], [1, 1])
+  assert.deepEqual(workspace.contents(), { 'a.png': 1, 'b.png': 2, 'c.png': 2 })
+})
+
+check('Five files survive a filter, a range adds three more, a toggle removes one, no underlying list is altered', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  const first = selectionRange([], names, 'e', 'a', true, false)
+  const all = selectionRange(first, ['f', 'g', 'h'], 'h', 'f', true, false)
+  assert.deepEqual(all, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+  assert.deepEqual(selectionRange(all, names, 'b', 'f', false, false), ['a', 'c', 'd', 'e', 'f', 'g', 'h'])
+  assert.deepEqual(names, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'])
+})
+
+check('Inspection counts only live duplicates, distinguishes additions and modifications and never calls incomplete coverage unused', () => {
+  const usage = { files: [{ name: 'a.png', users: [] }, { name: 'lost.png', users: [] }], scanned: ['a.db'], unavailable: ['b.db'] }
+  const folder = {
+    area: 'ShipIcons',
+    usage,
+    files: [
+      { name: 'a.png', hash: '11', originalHash: '12', origin: { kind: 'repair', originalName: 'b.png' } },
+      { name: 'b.png', hash: '11' },
+      { name: 'c.png', hash: '13', originalHash: '13', placeholder: true },
+      { name: 'backup.png', hash: null, originalHash: '13' },
+      { name: 'unreadable.png', hash: null, unavailable: true },
+    ],
+  }
+  const rows = inspectImages(folder, { status: 'valid', complete: true })
+  const matches = (key) => rows.filter((file) => file[key]).map((file) => file.name)
+  assert.deepEqual(matches('used'), ['a.png', 'lost.png'])
+  assert.deepEqual(matches('duplicate'), ['a.png', 'b.png'])
+  assert.deepEqual(matches('modified'), ['a.png'])
+  assert.deepEqual(matches('added'), ['b.png'])
+  assert.deepEqual(matches('missing'), ['lost.png'])
+  assert.deepEqual(matches('repaired'), ['a.png', 'c.png'])
+  assert.deepEqual(matches('placeholder'), ['c.png'])
+  assert.deepEqual(matches('unreferenced'), [])
+  usage.unavailable = []
+  const unknown = inspectImages(folder, { status: 'absent' })
+  assert.deepEqual(unknown.filter((file) => file.unreferenced).map((file) => file.name), ['b.png', 'c.png'])
+  assert.equal(unknown.every((file) => file.unknown && !file.added && !file.modified), true)
+})
+
+check('The import review names the referenced placeholder and distinguishes new files, ignoring nested pictures', async () => {
+  const workspace = folder({ 'ship002.png': 2 }, ['ship002.png'])
+  const original = await digest(image(2))
+  const rows = [{ name: 'ship002.png', hash: original, placeholder: true }]
+  const scan = await scanImages(workspace, 'ShipIcons', workspace.usage(), rows)
+  const files = ['first.png', 'nested/second.png', 'third.jpg'].map((name) => ({ name, webkitRelativePath: `pictures/${name}` }))
+  const steps = planImports(scan, files)
+  assert.deepEqual(steps.map(({ name, file, hash, referenced }) => [name, file.name, hash, referenced]), [['ship002.png', 'first.png', original, true], ['ship001.png', 'third.jpg', null, false]])
+  assert.deepEqual(workspace.contents(), { 'ship002.png': 2 })
+  workspace.files.set('ship002.png', image(4))
+  await assert.rejects(importImages(workspace, 'ShipIcons', steps, { author: 'A', licence: 'B' }))
+  assert.deepEqual(workspace.contents(), { 'ship002.png': 4 })
+})
+
+check('A stale, missing or newly referenced second file aborts the basket before the first deletion', async () => {
+  const used = []
+  const workspace = folder({ 'a.png': 1, 'b.png': 2 }, used)
+  const steps = await review(workspace, 'ShipIcons', ['a.png', 'b.png'])
+  workspace.files.set('b.png', image(3))
+  await assert.rejects(executeImages(workspace, 'ShipIcons', steps))
+  workspace.files.delete('b.png')
+  await assert.rejects(executeImages(workspace, 'ShipIcons', steps))
+  workspace.files.set('b.png', image(2))
+  used.push('B.png')
+  await assert.rejects(executeImages(workspace, 'ShipIcons', steps))
+  assert.deepEqual(workspace.contents(), { 'a.png': 1, 'b.png': 2 })
 })
 
 async function main () {

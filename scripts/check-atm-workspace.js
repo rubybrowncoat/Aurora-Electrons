@@ -1,5 +1,6 @@
 // Exercise the real consent boundary, SQLite reference reads and serialized storage on disposable installations.
 const fs = require('fs')
+const io = require('node:fs/promises')
 const os = require('os')
 const path = require('path')
 const sqlite3 = require('sqlite3')
@@ -14,15 +15,45 @@ const save = async (file, first, second) => {
   const db = new sqlite3.Database(file)
   try {
     await new Promise((resolve, reject) => db.exec(`
-      CREATE TABLE FCT_Race (GameID, FlagPic, HullPic, SpaceStationPic);
-      INSERT INTO FCT_Race VALUES (1, 'Flags\\${first}', 'ship.png', 'port.png'), (2, ' ${second} ', 'ship.png', 'port.png');
-      CREATE TABLE FCT_Species (RacePic);
-      INSERT INTO FCT_Species VALUES ('Images/Portrait.jpg');
-      CREATE TABLE FCT_RaceMedals (MedalFileName);
-      INSERT INTO FCT_RaceMedals VALUES ('1.png');
+      CREATE TABLE FCT_Game (GameID, GameName);
+      INSERT INTO FCT_Game VALUES (1, 'First'), (2, 'Second');
+      CREATE TABLE FCT_Race (GameID, RaceID, RaceName, NPR, SpecialNPRID, FlagPic, HullPic, SpaceStationPic);
+      INSERT INTO FCT_Race VALUES (1, 10, 'Visible', 0, 0, 'Flags\\${first}', 'ship.png', 'port.png'), (2, 10, 'Hidden', 1, 0, ' ${second} ', 'ship.png', 'port.png'), (1, 11, 'Special', 0, 3, 'special.png', 'ship.png', 'port.png');
+      CREATE TABLE FCT_Species (GameID, RacePic);
+      INSERT INTO FCT_Species VALUES (2, 'Images/Portrait.jpg');
+      CREATE TABLE FCT_RaceMedals (GameID, RaceID, MedalFileName);
+      INSERT INTO FCT_RaceMedals VALUES (2, 10, '1.png');
     `, (error) => error ? reject(error) : resolve()))
   } finally {
     await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve()))
+  }
+}
+
+const tree = (folder) => fs.readdirSync(folder).sort().map((name) => {
+  const file = path.join(folder, name)
+  const info = fs.lstatSync(file)
+  return [name, info.mtimeMs, info.isDirectory() ? tree(file) : fs.readFileSync(file)]
+})
+
+// A tree comparison alone misses an attempted write that was denied or rolled back.
+const inspectOnly = async (root, work) => {
+  const before = tree(root)
+  const attempts = []
+  const methods = new Map()
+  for (const name of ['open', 'writeFile', 'mkdir', 'rename', 'unlink', 'link', 'rmdir']) {
+    const original = io[name]
+    methods.set(name, original)
+    io[name] = (...args) => {
+      if (name !== 'open' || args[1] !== 'r') attempts.push([name, args[0]])
+      return original(...args)
+    }
+  }
+  try {
+    await work()
+    assert.deepEqual(attempts, [], 'inspection attempted a filesystem write')
+    assert.deepEqual(tree(root), before, 'inspection changed the installation')
+  } finally {
+    for (const [name, original] of methods) io[name] = original
   }
 }
 
@@ -37,11 +68,11 @@ const run = async () => {
     parent: (id) => id,
     list: () => [...saves.values()].map((database) => ({ database })),
   }
+  let notify
   const event = (id) => {
     const senderFrame = { url: `${entry}#/settings` }
-    return { senderFrame, sender: { id, mainFrame: senderFrame, isDestroyed: () => false, send: (...args) => messages.push(args) } }
+    return { senderFrame, sender: { id, mainFrame: senderFrame, isDestroyed: () => false, send: (...args) => notify?.(...args) } }
   }
-  const messages = []
   const a = event(1)
   const b = event(2)
   let consent = () => false
@@ -74,26 +105,101 @@ const run = async () => {
     assert.deepEqual(fs.readdirSync(root), before)
     passed++
 
-    consent = () => true
-    const grant = await open(a)
+    consent = (_id, folder, write) => {
+      assert.equal(folder, root)
+      return !write
+    }
+    const config = ['Config', 'AuroraConfig.xml']
+    const filename = path.join(root, config[1])
+    const xml = Buffer.from('<AuroraConfig/>')
+    const next = Buffer.from('<AuroraConfig>new</AuroraConfig>')
+    let grant
     const call = (op, ...args) => host.invoke(a, op, grant.token, ...args)
-    await assert.rejects(open(b))
-    await assert.rejects(host.invoke(b, 'list', grant.token, 'Flags'))
-    await assert.rejects(call('constructor'))
-    assert.equal(fs.existsSync(path.join(root, 'ATM/Backups/Originals.zip')), true)
+    const blocked = async () => {
+      await assert.rejects(call('write', ...config, xml, { previous: null }), { code: 'READ_ONLY' })
+      for (const op of ['remove', 'restore', 'backup', 'log', 'restoreOriginals', 'recoverArchive']) {
+        await assert.rejects(call(op, 'Flags'), { code: 'READ_ONLY' })
+      }
+    }
+    await inspectOnly(root, async () => {
+      grant = await open(a)
+      await assert.rejects(open(b))
+      await assert.rejects(host.invoke(b, 'list', grant.token, 'Flags'))
+      await assert.rejects(call('constructor'))
+      assert.equal((await call('audit')).archive.status, 'absent')
+      await blocked()
+      assert.equal(await call('authorize'), false)
+      await blocked()
+      await call('close')
+    })
     passed++
 
-    assert.deepEqual((await call('references', 'Flags')).sort(), ['BETA.png', 'alpha.png', 'gamma.png'])
+    const archive = path.join(root, 'ATM', 'Backups', 'Originals.zip')
+    fs.mkdirSync(path.dirname(archive), { recursive: true })
+    fs.writeFileSync(archive, 'invalid')
+    fs.writeFileSync(filename, xml)
+    await inspectOnly(root, async () => {
+      grant = await open(a)
+      for (const area of Object.keys(WATCH_AREAS)) await call('list', area)
+      assert.deepEqual(await call('read', ...config), xml)
+      assert.equal((await call('audit')).archive.status, 'corrupt')
+      await blocked()
+    })
+    passed++
+
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Missing external change event')), 3000)
+      notify = (channel, token, area, name) => {
+        if (channel !== 'theme-folder:changed' || token !== grant.token || area !== 'Config' || name !== config[1]) return
+        clearTimeout(timer)
+        notify = null
+        resolve()
+      }
+      fs.writeFileSync(filename, next)
+    })
+    assert.deepEqual(await call('read', ...config), next)
+    await call('close')
+    fs.unlinkSync(filename)
+    fs.unlinkSync(archive)
+    grant = await open(a)
+    passed++
+
+    assert.deepEqual((await call('references', 'Flags')).sort(), ['BETA.png', 'alpha.png', 'gamma.png', 'special.png'])
     for (const [area, name] of [['Races', 'Portrait.jpg'], ['Medals', '1.png'], ['StationIcons', 'port.png'], ['ShipIcons', 'ship.png']]) {
       assert.deepEqual(await call('references', area), [name])
     }
     await assert.rejects(call('references', 'Config'))
     passed++
 
-    const config = ['Config', 'AuroraConfig.xml']
-    const filename = path.join(root, config[1])
-    const xml = Buffer.from('<AuroraConfig/>')
-    const next = Buffer.from('<AuroraConfig>new</AuroraConfig>')
+    const usage = await call('usage', 'Flags')
+    assert.deepEqual(usage.scanned, ['campaign.db', 'AuroraDB.db'])
+    assert.deepEqual(usage.files.find(({ name }) => name === 'BETA.png').users, [{ save: 'campaign.db', game: 'Second', race: '' }, { save: 'AuroraDB.db', game: 'First', race: 'Visible' }])
+    assert.deepEqual(usage.files.find(({ name }) => name === 'special.png').users.map(({ race }) => race), ['', ''])
+    assert.equal((await call('usage', 'Medals')).files[0].users[0].race, '')
+    saves.set(3, path.join(root, 'missing.db'))
+    const report = await call('audit')
+    assert.deepEqual(report.folders.find(({ area }) => area === 'Flags').usage.unavailable, ['missing.db'])
+    await assert.rejects(call('references', 'Flags'), { code: 'SAVE_UNAVAILABLE' })
+    saves.delete(3)
+    assert.deepEqual((await call('usage', 'Flags')).unavailable, [])
+    passed++
+
+    consent = (id, folder, write) => {
+      assert.equal(folder, root)
+      assert.equal(write, true)
+      host.revoke(id)
+      return true
+    }
+    await assert.rejects(call('authorize'), { code: 'REVOKED' })
+    await assert.rejects(call('write', ...config, xml, { previous: null }), { code: 'REVOKED' })
+    consent = () => true
+    await inspectOnly(root, async () => {
+      grant = await open(a)
+      await blocked()
+      assert.equal(await call('authorize'), true)
+    })
+    passed++
+
     const both = await Promise.allSettled([call('write', ...config, xml, { previous: null }), call('write', ...config, next, { previous: null })])
     assert.deepEqual(both.map((one) => one.status), ['fulfilled', 'rejected'])
     assert.deepEqual(fs.readFileSync(filename), xml)
@@ -107,6 +213,7 @@ const run = async () => {
     assert.deepEqual(fs.readFileSync(filename), xml)
     const replacement = await open(b)
     await assert.rejects(call('read', ...config))
+    await assert.rejects(host.invoke(b, 'write', replacement.token, ...config, next, { previous: xml }), { code: 'READ_ONLY' })
     await host.invoke(b, 'close', replacement.token)
     assert.deepEqual([first, other].map((file) => fs.readFileSync(file)), originals)
     passed++
@@ -114,7 +221,7 @@ const run = async () => {
     await host.revoke(1)
     await host.revoke(2)
     removeTree(root)
-    console.log(`${passed} of 6 workspace checks passed`)
+    console.log(`${passed} of 10 workspace checks passed`)
   }
 }
 

@@ -1,7 +1,9 @@
 import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'crypto'
-import { Database, OPEN_READONLY } from 'sqlite3'
+import { pathToFileURL } from 'url'
+import { Database, OPEN_READONLY, OPEN_URI } from 'sqlite3'
+import { accepts, key, themeError } from './theme-storage-policy'
 import { databaseKey } from './launch'
 
 // A picture can be in use by another game in this installation. No renderer-supplied SQL or table name reaches the live save.
@@ -13,25 +15,38 @@ const PICTURES = new Map([
   ['StationIcons', ['FCT_Race', 'SpaceStationPic']],
 ])
 
-export const pictureNames = async (file, area) => {
-  const fields = PICTURES.get(area)
+// Immutable connections never create WAL sidecars. Do not ignore a pending transaction or trust a moving save.
+async function saveVersion (file) {
+  const stat = await fs.promises.lstat(file, { bigint: true })
+  if (!stat.isFile() || stat.nlink !== 1n || keyOf(await fs.promises.realpath(file)) !== keyOf(file)) throw themeError('LINKED', 'Expected an independent save file.')
+  for (const suffix of ['-wal', '-journal']) {
+    if (fs.lstatSync(file + suffix, { throwIfNoEntry: false })) throw themeError('BUSY', 'Close Aurora before scanning this save.')
+  }
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
+}
 
-  if (!fields) throw new Error('Unknown image folder.')
-  const [table, column] = fields
+async function pictureUsers (file, area) {
+  const version = await saveVersion(file)
+  const [table, column] = PICTURES.get(area)
+  const race = area === 'Races' ? 'NULL' : 'CASE WHEN r.NPR = 0 AND r.SpecialNPRID = 0 THEN r.RaceName END'
+  const source = area === 'Medals' ? `${table} p LEFT JOIN FCT_Race r ON r.GameID = p.GameID AND r.RaceID = p.RaceID` : `${table} ${area === 'Races' ? 'p' : 'r'}`
+  const alias = table === 'FCT_Race' ? 'r' : 'p'
+  const query = `SELECT DISTINCT ${alias}.${column} AS picture, ${alias}.GameID AS id, g.GameName AS game, ${race} AS race FROM ${source} LEFT JOIN FCT_Game g ON ${alias}.GameID = g.GameID`
   const db = await new Promise((resolve, reject) => {
-    const handle = new Database(file, OPEN_READONLY, (error) => error ? reject(error) : resolve(handle))
+    const handle = new Database(`${pathToFileURL(file).href}?immutable=1`, OPEN_READONLY | OPEN_URI, (error) => error ? reject(error) : resolve(handle))
   })
 
   try {
-    const rows = await new Promise((resolve, reject) => db.all(`SELECT DISTINCT ${column} AS picture FROM ${table}`, (error, rows) => error ? reject(error) : resolve(rows)))
-
-    return rows.map(({ picture }) => path.win32.basename((picture || '').trim())).filter(Boolean)
+    const rows = await new Promise((resolve, reject) => db.all(query, (error, rows) => error ? reject(error) : resolve(rows)))
+    if (version !== await saveVersion(file)) throw themeError('STALE', 'Save changed during scan.')
+    return rows
   } finally {
     await new Promise((resolve, reject) => db.close((error) => error ? reject(error) : resolve()))
   }
 }
 
-const OPERATIONS = new Set(['read', 'list', 'write', 'remove', 'restore', 'backup', 'restoreOriginals', 'placeholders', 'log'])
+const READS = new Set(['read', 'list', 'readBackup', 'audit', 'planRestore', 'placeholders', 'references', 'usage'])
+const WRITES = new Set(['write', 'remove', 'restore', 'backup', 'restoreOriginals', 'recoverArchive', 'log'])
 const keyOf = (file) => databaseKey(file)
 const trusted = (url, entry) => {
   const target = new URL(url)
@@ -121,9 +136,13 @@ export const createThemeHost = ({ windows, entry, confirm, openStorage, areas, v
       if (sessions.has(id)) throw new Error('This window already has a theme folder open.')
       const database = windows.databaseOf(id)
       const folder = path.dirname(database)
-      const session = { token: randomUUID(), tail: Promise.resolve() }
+      const session = { token: randomUUID(), tail: Promise.resolve(), writable: false }
       const assertCurrent = () => {
-        if (sessions.get(id) !== session || !allowed() || windows.databaseOf(id) !== database) throw new Error('The active save or window changed. Open the theme folder again.')
+        if (sessions.get(id) !== session || !allowed() || windows.databaseOf(id) !== database) throw themeError('REVOKED', 'The active save or window changed. Open the theme folder again.')
+      }
+      const assertWritable = () => {
+        assertCurrent()
+        if (!session.writable) throw themeError('READ_ONLY', 'Enable changes for this folder first.')
       }
 
       sessions.set(id, session)
@@ -132,7 +151,7 @@ export const createThemeHost = ({ windows, entry, confirm, openStorage, areas, v
 
         assertCurrent()
         if (keyOf(root) !== keyOf(folder) || root === path.parse(root).root) throw new Error('Choose a save in an Aurora folder, not a linked folder or a drive root.')
-        if (!await confirm(windows.parent(id), root)) {
+        if (!await confirm(windows.parent(id), root, false)) {
           if (sessions.get(id) === session) revoke(id)
           return null
         }
@@ -141,30 +160,55 @@ export const createThemeHost = ({ windows, entry, confirm, openStorage, areas, v
         if (folders.has(session.key)) throw new Error('This Aurora folder is already in use by another Theme Manager window.')
         folders.set(session.key, session)
         const backupDatabases = () => windows.list().map((window) => window.database)
-        const references = async (area) => {
+        const usage = async (area) => {
           assertCurrent()
-          const files = new Set([database, ...backupDatabases().filter((file) => keyOf(path.dirname(file)) === session.key)])
+          if (!PICTURES.has(area)) throw new Error('Unknown image folder.')
+          const files = new Map([[keyOf(database), database]])
+          for (const file of backupDatabases()) {
+            if (keyOf(path.dirname(file)) === session.key) files.set(keyOf(file), file)
+          }
           const original = path.join(root, 'AuroraDB.db')
-
-          if (keyOf(original) !== keyOf(database) && fs.existsSync(original)) files.add(original)
+          if (fs.lstatSync(original, { throwIfNoEntry: false })) files.set(keyOf(original), original)
           const names = new Map()
-
-          for (const file of files) {
-            if (keyOf(await fs.promises.realpath(file)) !== keyOf(file)) throw new Error('Image references cannot be checked in a linked save.')
-            for (const name of await pictureNames(file, area)) {
-              const key = name.normalize('NFC').toUpperCase()
-
-              if (!names.has(key)) names.set(key, name)
+          const scanned = []
+          const unavailable = []
+          for (const file of files.values()) {
+            assertCurrent()
+            const save = path.basename(file)
+            let rows
+            try {
+              rows = await pictureUsers(file, area)
+            } catch {
+              unavailable.push(save)
+              continue
             }
+            let complete = true
+            for (const row of rows) {
+              const name = path.win32.basename(String(row.picture ?? '').trim())
+              if (!name) continue
+              if (!accepts(area, name)) {
+                complete = false
+                continue
+              }
+              const id = key(name)
+              if (!names.has(id)) names.set(id, { name, users: [] })
+              names.get(id).users.push({ save, game: String(row.game || row.id || ''), race: String(row.race || '') })
+            }
+            if (complete) scanned.push(save)
+            else unavailable.push(save)
           }
           assertCurrent()
-          return [...names.values()]
+          return { files: [...names.values()], scanned, unavailable }
+        }
+        const references = async (area) => {
+          const result = await usage(area)
+          if (result.unavailable.length) throw themeError('SAVE_UNAVAILABLE', `Cannot verify picture use in ${result.unavailable.join(', ')}. Close Aurora and retry.`, result)
+          return result.files.map(({ name }) => name)
         }
 
-        session.storage = await enqueue(session, () => openStorage({ root, assertCurrent, references, validateIcon, backupDatabases }))
+        session.storage = await enqueue(session, () => openStorage({ root, assertCurrent, assertWritable, references, usage, validateIcon, backupDatabases }))
         assertCurrent()
-        session.assertCurrent = assertCurrent
-        session.references = references
+        Object.assign(session, { assertCurrent, assertWritable, references, usage, root })
         const send = (area, name, error) => {
           if (sessions.get(id) === session && !sender.isDestroyed()) sender.send('theme-folder:changed', session.token, area, name, error)
         }
@@ -181,12 +225,24 @@ export const createThemeHost = ({ windows, entry, confirm, openStorage, areas, v
     }
     const session = sessions.get(id)
 
-    if (!session || token !== session.token || !session.storage) throw new Error('The theme folder is no longer open.')
+    if (!session || token !== session.token || !session.storage) throw themeError('REVOKED', 'The theme folder is no longer open.')
     if (op === 'close') return revoke(id)
-    if (!OPERATIONS.has(op) && op !== 'references') throw new Error('Unknown theme operation.')
+    if (WRITES.has(op)) session.assertWritable()
+    else if (!READS.has(op) && op !== 'authorize') throw new Error('Unknown theme operation.')
     return enqueue(session, async () => {
       session.assertCurrent()
-      const result = await (op === 'references' ? session.references(args[0]) : session.storage[op](...args))
+      if (op === 'authorize') {
+        if (!session.writable) {
+          const accepted = await confirm(windows.parent(id), session.root, true)
+          session.assertCurrent()
+          await session.storage.checkRoot()
+          session.assertCurrent()
+          session.writable = accepted === true
+        }
+        return session.writable
+      }
+      if (WRITES.has(op)) session.assertWritable()
+      const result = await (op === 'references' || op === 'usage' ? session[op](args[0]) : session.storage[op](...args))
 
       session.assertCurrent()
       return result

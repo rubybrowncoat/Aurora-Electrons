@@ -1,27 +1,54 @@
 <template>
   <div class="appearance-file" :data-appearance-details="kept ? 'kept' : 'draft'">
-    <div class="appearance-file__head">
-      <span class="body-2" data-appearance-name>{{ appearance.name }}</span>
-      <span class="caption text--secondary">{{ appearance.mode === 'dark' ? 'Dark mode' : 'Light mode' }} · <ui-prose :text="kept ? 'kept in the settings' : 'a draft, kept only by [[ui:Apply]]'" /></span>
+    <div ref="contrast" class="contrast" tabindex="-1">
+      <div v-if="$slots.default" class="review-actions"><slot /></div>
+      <div v-if="report.blocking.length" role="alert" data-appearance-blocking>
+        <strong>Application blocked.</strong> Page text must reach 3:1. Acknowledgement cannot override this limit.
+        <div v-for="finding in report.blocking" :key="finding.path">{{ finding.label }}: {{ ratioText(finding.ratio) }}:1</div>
+      </div>
+      <div v-if="report.findings.length" data-appearance-findings>
+        <div class="appearance-file__head">
+          <span><span data-appearance-count>{{ count(report.findings.length) }}</span> of {{ count(report.checked) }} contrasts below target{{ report.blocking.length ? '' : ' · acknowledgement required before applying' }}</span>
+          <button v-if="editable && repairable" type="button" class="adjust" :disabled="disabled" data-suggest-all @click="$emit('suggest', null)">Suggest repairs</button>
+        </div>
+        <ul class="appearance-file__list findings">
+          <li v-for="group in shownGroups" :key="group.label">
+            <div class="finding">
+              <span><span data-appearance-finding>{{ group.label }}</span><template v-if="group.state && !group.label.includes(group.state)"> · {{ group.state }}</template></span>
+              <span class="pair"><span class="sample" :style="{ backgroundColor: group.surface }"><span :style="{ backgroundColor: group.foreground }" /></span>{{ group.foreground }} on {{ group.surface }}</span>
+              <span>{{ ratioText(group.ratio) }}:1 · needs {{ group.minimum }}:1</span>
+              <button v-if="editable && group.suggest" type="button" class="adjust" :disabled="disabled" :data-suggest-ink="group.path" @click="$emit('suggest', group.path)">Suggest repair</button>
+            </div>
+            <contrast-sources :finding="group" :editable="editable" :disabled="disabled" @locate="$emit('locate', $event)" />
+            <details v-if="group.more.length">
+              <summary>{{ count(group.more.length) }} other {{ group.more.length === 1 ? 'use' : 'uses' }}</summary>
+              <div v-for="(use, index) in group.more" :key="index" class="other-use">
+                <span class="pair"><span class="sample" :style="{ backgroundColor: use.surface }"><span :style="{ backgroundColor: use.foreground }" /></span>{{ use.foreground }} on {{ use.surface }}</span>
+                <template v-if="use.state">{{ use.state }} · </template>{{ ratioText(use.ratio) }}:1 · needs {{ use.minimum }}:1
+                <contrast-sources :finding="use" :editable="editable" :disabled="disabled" @locate="$emit('locate', $event)" />
+              </div>
+            </details>
+          </li>
+        </ul>
+        <button v-if="groups.length > limit" type="button" class="adjust" :aria-expanded="String(expanded)" @click="expanded = !expanded">{{ expanded ? 'Show summary' : `Show all ${count(groups.length)} groups` }}</button>
+      </div>
+      <div v-else data-appearance-pass>All {{ count(report.checked) }} measured contrasts pass.</div>
     </div>
 
-    <div v-if="file.description" class="caption" data-appearance-description>{{ file.description }}</div>
-    <div v-if="file.author" class="caption text--secondary" data-appearance-author>Author: {{ file.author }}</div>
-
-    <ul class="appearance-file__facts caption text--secondary">
-      <li data-appearance-base>{{ baseText }}</li>
-      <li v-if="originText" data-appearance-origin>{{ originText }}</li>
-      <li v-if="referenceText" data-appearance-reference>{{ referenceText }}</li>
-      <li data-appearance-font><ui-prose :text="fontText" /> <v-btn v-if="usable" x-small text color="primary" data-appearance-use-font @click="$emit('use-font', file.font.choice)">Preview {{ file.font.family }}</v-btn></li>
-    </ul>
-
-    <v-alert v-if="notice" type="warning" text dense class="mb-0" data-appearance-font-notice>{{ notice }}</v-alert>
-
-    <v-alert :type="file.defaults.length ? 'info' : 'success'" text dense class="mb-0" data-appearance-defaults>
-      <template v-if="file.defaults.length">
-        <div>{{ count(file.defaults.length) }} of {{ count(total) }} roles are not in the file, and take the values of {{ baseName }}{{ file.base.explicit ? ', the base the file names' : `, the base of the ${appearance.mode} mode` }}.</div>
-        <details class="appearance-file__more">
-          <summary>List the roles taken from {{ baseName }}</summary>
+    <details class="appearance-file__more" :open="!editable">
+      <summary><span data-appearance-name>{{ appearance.name }}</span> · {{ appearance.mode === 'dark' ? 'Dark mode' : 'Light mode' }} · {{ kept ? 'kept in settings' : 'draft' }}</summary>
+      <div v-if="file.description" class="caption" data-appearance-description>{{ file.description }}</div>
+      <div v-if="file.author" class="caption text--secondary" data-appearance-author>Author: {{ file.author }}</div>
+      <ul class="appearance-file__facts caption text--secondary">
+        <li data-appearance-base>{{ baseText }}</li>
+        <li v-if="originText" data-appearance-origin>{{ originText }}</li>
+        <li v-if="referenceText" data-appearance-reference>{{ referenceText }}</li>
+        <li data-appearance-font><ui-prose :text="fontText" /> <v-btn v-if="usable" x-small text color="primary" data-appearance-use-font @click="$emit('use-font', file.font.choice)">Preview {{ file.font.family }}</v-btn></li>
+      </ul>
+      <v-alert v-if="notice" type="warning" text dense class="mb-0" data-appearance-font-notice>{{ notice }}</v-alert>
+      <div class="caption" data-appearance-defaults>
+        <details v-if="file.defaults.length" class="appearance-file__more">
+          <summary>{{ count(file.defaults.length) }} of {{ count(total) }} roles inherited from {{ baseName }}</summary>
           <ul class="appearance-file__list">
             <li v-for="item in file.defaults" :key="item.path">
               <span v-if="isColor(item.value)" class="appearance-file__swatch" :style="{ backgroundColor: item.value }" aria-hidden="true" />
@@ -29,25 +56,9 @@
             </li>
           </ul>
         </details>
-      </template>
-      <template v-else>Every role is in the file; no default is used.</template>
-    </v-alert>
-
-    <v-alert v-if="report.blocking.length" type="error" text dense class="mb-0" data-appearance-blocking>
-      <div><ui-prose text="[[ui:Apply]] is blocked: the text would be unreadable." /></div>
-      <ul class="appearance-file__list">
-        <li v-for="finding in report.blocking" :key="finding.label">{{ finding.label }}: {{ finding.foreground }} on {{ finding.surface }} is {{ ratioText(finding.ratio) }}:1, under the {{ finding.minimum }}:1 that is the least that can be read.</li>
-      </ul>
-    </v-alert>
-
-    <v-alert v-if="report.findings.length" type="warning" text dense class="mb-0" data-appearance-findings>
-      <div><span data-appearance-count>{{ count(report.findings.length) }}</span> of {{ count(report.checked) }} contrast measurements are under their minimum (4.5:1 for text, 3:1 for graphics and chart slots, 2.5:1 for disabled text), in {{ count(groups.length) }} {{ groups.length === 1 ? 'place' : 'places' }}. <ui-prose v-if="!report.blocking.length" text="[[ui:Apply]] asks for a confirmation first." /></div>
-      <ul class="appearance-file__list">
-        <li v-for="group in shownGroups" :key="group.label"><span data-appearance-finding>{{ group.label }}</span>: {{ group.foreground }} on {{ group.surface }} is {{ ratioText(group.ratio) }}:1, under {{ group.minimum }}:1{{ group.more ? ` (and ${count(group.more)} more of the same)` : '' }}.</li>
-      </ul>
-      <div v-if="hiddenGroups" class="caption">and {{ count(hiddenGroups) }} more</div>
-    </v-alert>
-    <div v-else class="caption text--secondary" data-appearance-pass>All {{ count(report.checked) }} measured contrasts pass.</div>
+        <template v-else>Every role is in the file; no default is used.</template>
+      </div>
+    </details>
 
     <div class="caption text--secondary" data-guide-notice><ui-prose text="Measured here: text, graphics, table row washes, filled chips and the nine chart slots, with the checks the built-in presets are held to. The colour-vision simulation, the [[ui:Galaxy Map]]'s menu and the stylesheet's own rules are not measured for a file." /></div>
   </div>
@@ -60,17 +71,24 @@ import { ROLE_PATHS, fontNotice } from '../../utilities/appearance-file'
 import { fontInForce } from '../../utilities/appearance-font'
 import { resolveAppearance } from '../../utilities/appearance'
 import { parseLabelRefs } from '../../utilities/label-ref'
+import ContrastSources from './ContrastSources.vue'
 
 const SHOWN_GROUPS = 12
 
 // What the imported appearance file says besides its colours, and how its colours measure: the kind of base it fills omitted roles from, the roles it did fill in, where it says it came from, the font it names and the contrast findings. `entry` is `{ appearance, report }` of `importedAppearances()`; `kept` says it is the one kept in the settings and not a draft. Reads only; it changes nothing.
 export default {
   name: 'AppearanceFile',
-  components: { UiProse },
+  components: { ContrastSources, UiProse },
   mixins: [countFormat],
   props: {
     entry: { type: Object, required: true },
+    editable: Boolean,
+    transferring: Boolean,
+    disabled: Boolean,
     kept: { type: Boolean, default: false },
+  },
+  data() {
+    return { expanded: false, limit: SHOWN_GROUPS }
   },
   computed: {
     appearance() {
@@ -138,7 +156,7 @@ export default {
     usable() {
       const { explicit, choice } = this.file.font
 
-      return explicit && choice !== null && choice !== fontInForce().family
+      return !this.transferring && explicit && choice !== null && choice !== fontInForce().family
     },
 
     notice() {
@@ -149,32 +167,35 @@ export default {
     groups() {
       const found = new Map()
 
-      this.report.findings.forEach((finding) => {
-        const known = found.get(finding.label)
-
-        if (!known) {
-          found.set(finding.label, { ...finding, more: 0 })
-        } else {
-          known.more++
-
-          if (finding.ratio < known.ratio) {
-            Object.assign(known, { foreground: finding.foreground, surface: finding.surface, ratio: finding.ratio, minimum: finding.minimum })
-          }
-        }
+      for (const finding of this.report.findings) {
+        if (!found.has(finding.label)) found.set(finding.label, [])
+        found.get(finding.label).push(finding)
+      }
+      const worstFirst = (a, b) => a.ratio - b.ratio
+      const offered = new Set()
+      return [...found.values()].map((uses) => {
+        const [first, ...more] = uses.sort(worstFirst)
+        return { ...first, more }
+      }).sort(worstFirst).map((group) => {
+        group.suggest = group.path && !offered.has(group.path)
+        offered.add(group.path)
+        return group
       })
+    },
 
-      return [...found.values()].sort((first, second) => first.ratio - second.ratio)
+    repairable() {
+      return this.groups.some((group) => group.suggest)
     },
 
     shownGroups() {
-      return this.groups.slice(0, SHOWN_GROUPS)
-    },
-
-    hiddenGroups() {
-      return Math.max(0, this.groups.length - SHOWN_GROUPS)
+      return this.expanded ? this.groups : this.groups.slice(0, SHOWN_GROUPS)
     },
   },
   methods: {
+    reveal() {
+      this.$refs.contrast.focus({ preventScroll: true })
+      this.$refs.contrast.scrollIntoView({ block: 'center' })
+    },
     isColor(value) {
       return typeof value === 'string' && /^(#|rgb)/i.test(value)
     },
@@ -184,13 +205,40 @@ export default {
     },
 
     ratioText(value) {
-      return value.toFixed(2)
+      return (Math.floor(value * 100) / 100).toFixed(2)
     },
   },
 }
 </script>
 
 <style lang="scss" scoped>
+.contrast {
+  color: #172635;
+  background: #fff;
+  border: 1px solid #536576;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  summary { cursor: pointer; min-height: 28px; }
+  &:focus-visible, :focus-visible { outline: 2px solid #153f63; outline-offset: 2px; }
+}
+.appearance-file__list.findings { list-style: none; padding: 0 4px; max-height: 32vh; overflow: auto; }
+.findings li { border-top: 1px solid #c6d1da; padding: 8px 0; }
+.finding { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; }
+.finding > :first-child { flex: 1 1 16em; font-weight: 500; }
+.pair { display: inline-flex; gap: 8px; align-items: center; }
+.sample { display: inline-flex; flex: none; padding: 4px; border: 1px solid #536576; }
+.sample span { width: 16px; height: 12px; }
+.adjust { color: #153f63; padding: 4px 8px; border: 1px solid #536576; border-radius: 3px; cursor: pointer; }
+.adjust:hover { background: #e4eef8; }
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; }
+.review-actions label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.review-actions input { width: 18px; height: 18px; flex: none; accent-color: #153f63; }
+.review-actions button { padding: 4px 8px; min-height: 32px; border: 1px solid #536576; border-radius: 3px; cursor: pointer; background: #153f63; color: #fff; }
+.review-actions button:hover { background: #172635; }
+.adjust:disabled, .review-actions button:disabled { cursor: not-allowed; background: #e7edf2; color: #475b6d; border-color: #778897; }
+.other-use { margin-left: 16px; }
 .appearance-file {
   display: flex;
   flex-direction: column;

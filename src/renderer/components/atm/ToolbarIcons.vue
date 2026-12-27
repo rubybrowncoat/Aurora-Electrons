@@ -11,16 +11,23 @@
       <div v-if="current" class="sample">
         <span v-if="current.url" class="button-face" :style="face"><span :style="mask(current.url)" /></span>
         <div>
-          <div class="caption">{{ current.original ? 'Installed · original' : 'Installed' }}</div>
+          <div class="caption">Installed · {{ states[current.state] }}</div>
           <strong>{{ current.name }}</strong>
+          <template v-if="installedDesign">
+            <div class="caption">{{ credit(installedDesign) }}</div>
+            <v-btn small text aria-label="Copy installed icon credit" @click="copyCredit(installedDesign)">Copy credit</v-btn>
+          </template>
+          <div v-else-if="current.url && icons.length" class="caption">Unknown rights</div>
           <div v-if="!current.url">{{ current.error || 'File missing.' }}</div>
           <div v-if="current.backupError" role="alert">Cannot read the backup. {{ current.backupError }}</div>
         </div>
       </div>
       <div v-else class="sample">
-        <span v-if="!workspace && desktop"><ui-prose text="Choose [[ui:Edit Aurora folder]] above the tabs to replace or restore toolbar icons." /></span>
+        <span v-if="!workspace && desktop">Connect an Aurora folder to compare installed toolbar icons.</span>
         <span v-else-if="!workspace">Preview only. Replacing and restoring icons requires the desktop app.</span>
-        <span v-else>{{ loading ? 'Reading toolbar icons…' : 'No SVG files in the Icons folder.' }}</span>
+        <span v-else-if="loading">Reading toolbar icons…</span>
+        <span v-else-if="visibleFiles.length">Select an installed toolbar icon.</span>
+        <span v-else-if="!loadError">{{ files.length ? 'No toolbar files match this status.' : 'No SVG files in the Icons folder.' }}</span>
       </div>
       <div class="sample" aria-live="polite">
         <template v-if="candidate">
@@ -28,7 +35,12 @@
           <div>
             <div class="caption">Replacement</div>
             <strong>{{ candidate.name }}</strong>
-            <div v-if="candidate.author" class="caption">{{ candidate.author }} · {{ candidate.license }}</div>
+            <div v-if="candidate.key" class="caption">{{ candidate.author }} · {{ candidate.license }}</div>
+            <div v-else class="caption">Custom SVG · Rights not verified</div>
+            <div v-if="candidate.key" class="candidate-actions">
+              <v-btn icon small aria-label="Favourite replacement" :aria-pressed="String(favourites.has(candidate.key))" @click="toggleFavourite"><v-icon small>{{ favourites.has(candidate.key) ? 'mdi-star' : 'mdi-star-outline' }}</v-icon></v-btn>
+              <v-btn small text aria-label="Copy replacement credit" @click="copyCredit(candidate)">Copy credit</v-btn>
+            </div>
           </div>
         </template>
         <span v-else>Choose a replacement from the catalogue or a custom SVG.</span>
@@ -36,8 +48,13 @@
       <div class="actions">
         <input ref="custom" type="file" hidden accept=".svg,image/svg+xml" @change="importFile">
         <v-btn outlined small :disabled="busy" @click="$refs.custom.click()">Choose custom SVG</v-btn>
-        <v-btn v-if="workspace" small depressed color="primary" :disabled="!current || !current.url || !!current.backupError || !candidate || busy || loading" @click="update">Update icon</v-btn>
+        <v-btn v-if="workspace" small depressed color="primary" :disabled="!canWrite || !current || !current.url || !!current.backupError || !candidate" @click="update">Update icon</v-btn>
       </div>
+    </div>
+    <div v-if="candidate && !candidate.key && workspace" class="tools feedback">
+      <strong>Local history</strong>
+      <v-text-field v-model="candidate.author" label="Author (optional)" dense outlined hide-details maxlength="2048" :disabled="busy" />
+      <v-text-field v-model="candidate.licence" label="Licence (optional)" dense outlined hide-details maxlength="2048" :disabled="busy" />
     </div>
     <div v-if="error || loadError" role="alert" class="feedback"><v-icon small color="error">mdi-alert-circle</v-icon> {{ error || loadError }}</div>
     <div v-if="busy || loading" role="status" class="feedback">{{ loading ? 'Refreshing toolbar icons…' : 'Processing icon files…' }}</div>
@@ -45,33 +62,35 @@
     <div class="collections" :class="{ connected: workspace }">
       <div v-if="workspace" class="installed">
         <div class="tools">
-          <strong>Toolbar files ({{ files.length }})</strong>
+          <v-select v-model="status" label="Toolbar files" :items="statusOptions" dense outlined hide-details :disabled="busy" @change="selectFile(null)" />
           <v-btn small text :disabled="busy || loading" @click="reload">Refresh</v-btn>
         </div>
         <div class="actions">
-          <v-btn small outlined :disabled="busy || loading || !current || !current.backupUrl" @click="restore(false)">Restore original</v-btn>
-          <v-btn small text :disabled="busy || loading || !restorable.length" @click="restore(true)">Restore all ({{ restorable.length }})</v-btn>
+          <v-btn small outlined :disabled="!canWrite || !current || !current.restorable" @click="restore(false)">Restore this icon</v-btn>
+          <v-btn small text :disabled="!canWrite || !restorable.length" @click="restore(true)">Restore all icons ({{ restorable.length }})</v-btn>
         </div>
-        <div class="file-list" role="group" aria-label="Installed toolbar icons" @keydown="moveFocus">
-          <button v-for="file in files" :key="file.name" type="button" class="choice file" :aria-pressed="file === current ? 'true' : 'false'" :tabindex="file === current ? 0 : -1" :disabled="busy" @click="selectFile(file)">
+        <div ref="fileList" class="file-list" role="group" aria-label="Installed toolbar icons" @keydown="moveFocus">
+          <button v-for="file in visibleFiles" :key="file.name" type="button" class="choice file" :aria-pressed="file === current ? 'true' : 'false'" :tabindex="file === (current || visibleFiles[0]) ? 0 : -1" :disabled="busy" @click="selectFile(file)">
             <span v-if="file.url" class="glyph" :style="mask(file.url)" />
-            <span>{{ file.name }}<span v-if="!file.url"> · {{ file.error ? 'Unavailable' : 'Missing' }}</span></span>
-            <span v-if="file.backup" class="caption">{{ file.backupError ? 'Backup error' : file.original ? 'Original' : file.bytes ? 'Modified' : 'Backup available' }}</span>
+            <v-icon v-else small>{{ file.error ? 'mdi-alert-circle-outline' : 'mdi-file-remove-outline' }}</v-icon>
+            <span>{{ file.name }}</span>
+            <span class="caption">{{ states[file.state] }}</span>
           </button>
         </div>
       </div>
       <div class="gallery">
         <div class="tools">
           <strong>Game-icons.net</strong>
-          <span v-if="icons.length" class="caption">{{ icons.length }} bundled icons</span>
           <v-text-field v-model="query" label="Icon name or artist" clearable dense outlined hide-details maxlength="120" />
+          <v-select v-model="license" class="licence" :items="['CC BY 3.0', 'CC0']" label="Licence" clearable dense outlined hide-details />
+          <v-btn small text :aria-pressed="String(onlyFavourites)" @click="onlyFavourites = !onlyFavourites"><v-icon left small>{{ onlyFavourites ? 'mdi-star' : 'mdi-star-outline' }}</v-icon>Favourites ({{ favourites.size }})</v-btn>
         </div>
         <div v-if="catalogueError" role="alert">
           {{ catalogueError }}
           <v-btn small outlined @click="loadIcons">Retry</v-btn>
         </div>
         <div v-else-if="!icons.length" role="status">Loading the local catalogue…</div>
-        <div v-else-if="!matches.length" role="status">No matching icons. Try a shorter name or clear the search.</div>
+        <div v-else-if="!matches.length" role="status">{{ onlyFavourites && !favourites.size ? 'No favourites yet. Select a catalogue icon and mark it with the star.' : 'No matching icons. Clear a filter or try another search.' }}</div>
         <template v-else>
           <div class="tools">
             <span class="caption" role="status">{{ start + 1 }}–{{ start + tiles.length }} of {{ matches.length }}</span>
@@ -80,6 +99,7 @@
           <div ref="grid" class="catalogue" role="group" aria-label="Replacement icons" @keydown="moveFocus" @mouseleave="hovered = null" @focusout="hovered = null">
             <button v-for="(item, index) in tiles" :key="item.key" type="button" class="choice tile" :disabled="busy" :aria-label="credit(item)" :aria-pressed="candidate && item.key === candidate.key ? 'true' : 'false'" :tabindex="index === tileIndex ? 0 : -1" @click="selectIcon(item)" @focus="hovered = item" @mouseenter="hovered = item">
               <span class="glyph" :style="mask(item.url)" />
+              <v-icon v-if="favourites.has(item.key)" small color="primary" class="saved-star">mdi-star</v-icon>
             </button>
           </div>
           <div class="caption credit">{{ hovered ? credit(hovered) : 'Icons made by Game-icons.net contributors · CC BY 3.0 or CC0 · Transparent backgrounds' }}</div>
@@ -90,11 +110,10 @@
 </template>
 
 <script>
-import UiProse from '../help/UiProse.vue'
 import { desktopThemes } from '../../utilities/atm/workspace'
 import persistedView from '../../mixins/persisted-view'
 import catalogueUrl from '../../utilities/atm/icons-catalogue.bin?url'
-import { catalogue, catalogueBytes, filterIcons, replaceIcon, restoreIcons, toolbarFiles } from '../../utilities/atm/icons'
+import { catalogue, catalogueBytes, filterIcons, filterToolbar, iconCredit, iconStates, matchIcon, readFavourites, replaceIcon, restoreIcons, setFavourite, toolbarFiles } from '../../utilities/atm/icons'
 import { ICON_LIMIT, iconUrl } from '../../utilities/atm/icons-svg'
 
 const pageSize = 96
@@ -114,28 +133,44 @@ function localCatalogue () {
 
 export default {
   name: 'ToolbarIcons',
-  components: { UiProse },
   mixins: [persistedView({ query: { key: 'themeManager.iconSearch', default: '', valid: (value) => typeof value === 'string' && value.length <= 120 } })],
   props: {
     workspace: { type: Object, default: null },
+    config: { type: Object, required: true },
     theme: { type: Object, required: true },
     active: Boolean,
   },
   data () {
-    return { desktop: desktopThemes, files: [], icons: [], selected: null, candidate: null, hovered: null, page: 1, busy: false, loading: false, dirty: true, error: '', notice: '', loadError: '', catalogueError: '' }
+    return { desktop: desktopThemes, files: [], icons: [], states: iconStates, status: 'all', license: null, favourites: readFavourites(this.config), onlyFavourites: false, selected: null, candidate: null, hovered: null, page: 1, busy: false, loading: false, dirty: true, error: '', notice: '', loadError: '', catalogueError: '' }
   },
   computed: {
+    canWrite () {
+      return this.workspace?.writable && !this.busy && !this.loading
+    },
+    statusOptions () {
+      const counts = { all: this.files.length }
+      for (const { state } of this.files) counts[state] = (counts[state] || 0) + 1
+      return Object.entries(iconStates).map(([value, label]) => ({ value, text: `${label} (${counts[value] || 0})` }))
+    },
+    visibleFiles () {
+      return filterToolbar(this.files, this.status)
+    },
     current () {
-      return this.files.find((file) => file.name === this.selected) || this.files[0]
+      if (!this.selected) return this.visibleFiles[0]
+      const key = this.selected.toLowerCase()
+      return this.visibleFiles.find((file) => file.name.toLowerCase() === key)
+    },
+    installedDesign () {
+      return matchIcon(this.icons, this.current?.bytes)
     },
     restorable () {
-      return this.files.filter((file) => file.backupUrl)
+      return this.files.filter((file) => file.restorable)
     },
     face () {
       return { backgroundColor: this.theme.colors.ToolbarButtonColour, color: this.theme.colors.IconColour.slice(0, 7) }
     },
     matches () {
-      return filterIcons(this.icons, this.query)
+      return filterIcons(this.icons, this.query, this.license, this.onlyFavourites ? this.favourites : null)
     },
     pages () {
       return Math.ceil(this.matches.length / pageSize)
@@ -160,9 +195,12 @@ export default {
         this.reload()
       }
     },
-    query () {
+    matches () {
       this.page = 1
       this.resetGrid()
+    },
+    status () {
+      if (this.$refs.fileList) this.$refs.fileList.scrollTop = 0
     },
     page () {
       this.resetGrid()
@@ -183,6 +221,41 @@ export default {
     this.unsubscribe?.()
   },
   methods: {
+    async reveal (filter) {
+      const name = typeof filter === 'string' && /\.svg$/i.test(filter) ? filter : filter?.name
+      this.status = typeof filter === 'string' && Object.hasOwn(iconStates, filter) ? filter : 'all'
+      this.error = this.notice = ''
+      this.selected = name || null
+      await this.$nextTick()
+      if (this.loading) {
+        this.focusAfterLoad = true
+      } else {
+        this.focusFile()
+      }
+    },
+    focusFile () {
+      if (!this.active) return
+      if (this.selected && !this.current && !this.loadError) this.error = `${this.selected} is no longer in the toolbar files.`
+      this.$refs.fileList?.querySelector('[tabindex="0"]')?.focus()
+    },
+    toggleFavourite () {
+      const { key } = this.candidate
+      this.error = this.notice = ''
+      try {
+        this.favourites = setFavourite(this.config, key, !this.favourites.has(key))
+      } catch (error) {
+        this.error = `Cannot save favourites. ${error.message}`
+      }
+    },
+    async copyCredit (icon) {
+      this.error = this.notice = ''
+      try {
+        await navigator.clipboard.writeText(iconCredit(icon))
+        this.notice = `Copied the credit for ${icon.name}.`
+      } catch {
+        this.error = `Cannot access the clipboard. ${iconCredit(icon)}`
+      }
+    },
     async canLeave () {
       return !this.busy
     },
@@ -211,6 +284,10 @@ export default {
         this.loadError = error.message
       } finally {
         this.loading = false
+        if (this.focusAfterLoad) {
+          this.focusAfterLoad = false
+          this.$nextTick(this.focusFile)
+        }
       }
     },
     moveFocus (event) {
@@ -239,7 +316,7 @@ export default {
     },
     selectFile (file) {
       this.error = this.notice = ''
-      this.selected = file.name
+      this.selected = file?.name || null
     },
     selectIcon (item) {
       this.error = this.notice = ''
@@ -260,7 +337,7 @@ export default {
         }
         const bytes = new Uint8Array(await file.arrayBuffer())
 
-        this.selectIcon({ name: file.name, bytes, url: iconUrl(bytes) })
+        this.selectIcon({ name: file.name, bytes, url: iconUrl(bytes), author: '', licence: '' })
       } catch (error) {
         this.error = `${file.name} was not used: ${error.message}`
       } finally {
@@ -276,8 +353,8 @@ export default {
       this.busy = true
       this.error = this.notice = ''
       try {
-        await replaceIcon(this.workspace, file, this.candidate.bytes)
-        this.notice = `Updated ${file.name}. The original is in ATM/Backups/Icons.`
+        const changed = await replaceIcon(this.workspace, file, this.candidate)
+        this.notice = changed ? `Updated ${file.name}. The original is in ATM/Backups/Icons.` : `${file.name} already contains this icon.`
       } catch (error) {
         this.error = error.message
       } finally {
@@ -288,7 +365,7 @@ export default {
     async restore (all) {
       const files = all ? this.restorable : [this.current]
 
-      if (!window.confirm(all ? `Restore all changed or missing toolbar icons with valid backups (${files.length})?` : `Replace ${this.current.name} with its backed-up original?`)) {
+      if (!window.confirm(all ? `Restore all toolbar icons with usable backups, including files outside the filter (${files.length})?\n\n${files.map((file) => file.name).join('\n')}` : `Replace ${this.current.name} with its backed-up original?`)) {
         return
       }
       this.busy = true
@@ -321,6 +398,9 @@ export default {
 .collections.connected { grid-template-columns: minmax(312px, 26%) minmax(0, 1fr); }
 .tools { justify-content: space-between; min-height: 48px; }
 .tools .v-input { flex: 1 1 208px; min-width: 0; }
+.tools .licence { flex: 1 1 144px; }
+.installed .tools .v-input { flex-basis: 180px; }
+.candidate-actions { display: flex; flex-wrap: wrap; align-items: center; }
 .actions { gap: 8px; min-height: 48px; }
 .gallery, .installed { min-width: 0; }
 .catalogue, .file-list { max-height: clamp(224px, 100vh - 440px, 960px); overflow-y: auto; margin-top: 8px; }
@@ -336,7 +416,8 @@ export default {
 .file { width: 100%; min-height: 48px; text-align: left; }
 .file .glyph { width: 32px; height: 32px; }
 .file .caption { margin-left: auto; flex: none; }
-.tile { display: grid; place-items: center; height: 60px; }
+.tile { display: grid; place-items: center; height: 60px; position: relative; }
+.saved-star { position: absolute; top: 4px; right: 4px; background: var(--ae-card); }
 .credit { margin-top: 8px; }
 @container (max-width: 760px) {
   .collections.connected { grid-template-columns: minmax(0, 1fr); }

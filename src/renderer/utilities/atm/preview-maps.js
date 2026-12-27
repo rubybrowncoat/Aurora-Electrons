@@ -107,8 +107,30 @@ const galactic = [
   ...[['ColonyCostLessThanTwoColour', 236, 84, 3], ['ColonyCostLessThanThreeColour', 243, 409, 2], ['ColonyCostLessThanFiveColour', 398, 176, 1], ['GalMapCometsColour', 695, 235, 4]].flatMap(([ink, x, y, n]) => [circle(ink, x + 36, y - 25, 13), label(standard, x + 36, y - 19, String(n))]),
 ]
 
-function plot (marks) {
-  return Object.freeze({ marks, inks: ['Background', ...new Set(marks.map((mark) => mark.ink))] })
+const sky = [
+  ...[64, 110, 208].map((r) => circle('space.bodyOrbit', 298, 256, r, 2)),
+  circle('space.label', 298, 256, 10),
+  label('space.label', 298, 234, 'Sol'),
+  circle('survey.done', 408, 256, 8),
+  label('space.label', 423, 263, 'Earth', 'start'),
+  circle('survey.left', 298, 48, 7),
+  label('space.label', 298, 31, 'Mars'),
+  circle('survey.ground', 128, 376, 6),
+  label('space.label', 115, 387, 'Station', 'end'),
+  line('space.jumpUnexplored', 'M57 78h28v28H57ZM64 92h14M71 85v14', 4),
+  label('space.label', 71, 139, 'JP 2 · ?'),
+  line('space.jumpExplored', 'M298 256L298 464M284 450h28v28h-28Z', 4),
+  label('space.label', 298, 510, 'JP 1 · Vega'),
+  ...contact('contacts.hostile', 615, 80, 'Raider', 47),
+  ...contact('contacts.unknown', 684, 146, 'Contact 9', 52),
+  ...contact('contacts.neutral', 580, 213, 'Tanker', 48),
+  ...contact('contacts.friendly', 672, 286, 'Escort', 45),
+  ...contact('contacts.allied', 700, 374, 'Cruiser', 57),
+  ...contact('contacts.civilian', 567, 460, 'Freighter', 40),
+]
+
+function plot (marks, background = 'Background') {
+  return Object.freeze({ marks, background, inks: [background, ...new Set(marks.map((mark) => mark.ink))] })
 }
 
-export const plots = { tactical: plot(tactical), galactic: plot(galactic) }
+export const plots = { tactical: plot(tactical), galactic: plot(galactic), sky: plot(sky, 'space.background') }

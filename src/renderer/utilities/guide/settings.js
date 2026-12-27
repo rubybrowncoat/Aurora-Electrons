@@ -47,18 +47,38 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
       },
       {
         title: 'Shared library',
-        body: 'Choose [[ui:Edit themes]] and select a [[ui:Theme to edit]]. Use [[ui:New]] to start from Aurora defaults or [[ui:Duplicate]] to copy the current colours. [[ui:Save as]] keeps edits to a default as a separate theme. [[ui:Remove]] deletes a saved theme without changing the colours already in use.',
-        detail: 'Select a feature in the game preview to edit its colour. The [[ui:Electrons]] tab includes colours that have no Aurora equivalent. [[ui:Preview in Electrons]] checks contrast before [[ui:Apply to Electrons]] keeps the result.',
+        body: 'Choose [[ui:Edit themes]] and select a [[ui:Theme to edit]]. Under [[ui:Theme actions]], use [[ui:New theme…]] for Aurora defaults or [[ui:Duplicate draft…]] for a copy including edits. Use [[ui:Save as…]] to keep changes to a built-in theme.',
+        detail: '[[ui:Discard draft]] returns to the selected source. Deleting a saved theme or XML preset does not change either applied theme. An XML preset holds Aurora settings only.',
       },
       {
         title: 'Copy game colours',
-        body: 'Use [[ui:Load XML]] to open an AuroraConfig.xml, or [[ui:Load from Aurora]] for the connected folder. [[ui:Copy Aurora colours to Electrons]] previews matching colours on the current Electrons theme. Unmatched roles and the typeface stay as they are.',
-        detail: '[[ui:Export AuroraConfig.xml]] writes a separate file. To change the installed file, close Aurora, open a save in its folder and choose [[ui:Edit Aurora folder]] in the desktop app. [[ui:Apply to Aurora]] changes only Aurora. The first edit keeps the previous file as AuroraConfig.xml.bak.',
+        body: 'Under [[ui:Theme actions]], use [[ui:Load XML…]] for a game configuration, including one saved as plain text, or [[ui:Load from Aurora]] for the installed file. [[ui:Copy Aurora colours to Electrons…]] lets each destination take the game colour independently. Expand a group to compare individual values.',
+        detail: 'A single Aurora colour can supply several roles. For a dark map with light tables, copy the sky background but not the page background. Translucent colours become opaque over the game background. [[ui:Keep changes]] updates the draft, not the applied theme.',
       },
       {
-        title: 'Events, awards and pictures',
-        body: 'Use [[ui:Event colours]] and [[ui:Medals]] to export CSV files for import in the game. Choose [[ui:Toolbar icons]] to replace or restore toolbar artwork. Under [[ui:Images]], [[ui:Restore backup]] restores one folder and [[ui:Restore all originals]] covers all five.',
-        detail: 'Pictures are shared by every game in the folder. Connecting backs up the pictures and repairs missing images referenced by the save. Repairs are recorded in ATM/ATM.log. Neither the database nor the game program is edited.',
+        title: 'Preview and contrast',
+        body: 'Choose a sample for either application. Select a feature or a colour key to locate its setting. Compare the same scene under different colour-vision simulations. Readability aids and simulations change only the sample.',
+        detail: '[[ui:Preview in Electrons]] changes the live display temporarily. Review contrast problems individually or together. Check the proposed changes before accepting them. Escape ends the preview after any open menu or dialog closes. Cancelling a transfer also undoes the transfer.',
+      },
+      {
+        title: 'Installed files',
+        body: 'Open a save in the intended installation. In the desktop app, [[ui:Inspect Aurora folder]] reads that folder without changing it. Close Aurora and choose [[ui:Enable changes]] before writing files. [[ui:Disconnect folder]] ends access without reverting saved changes.',
+        detail: '[[ui:Export AuroraConfig.xml]] downloads a copy. [[ui:Apply to Aurora…]] replaces the installed settings, including event retention. The first change each session backs up the previous file as AuroraConfig.xml.bak. If the file changed on disk, compare both versions and resolve competing edits before applying.',
+      },
+      {
+        title: 'Complete themes',
+        body: 'Choose [[ui:Import or export a complete theme…]] under [[ui:Theme actions]] to exchange both applications’ settings in one .aurora-theme.json file. Include event colours, medal definitions or ribbon designs as needed. Pictures are not included.',
+        detail: 'Import adds a new library theme. Applying either side and restoring optional sections to the working tools are separate actions. Supply any referenced artwork separately.',
+      },
+      {
+        title: 'Events and medals',
+        body: 'Under [[ui:Event colours]], compare player races or merge rows from a CSV. Replacement fills missing events with theme colours. Export the whole palette, changes from the loaded baseline or just the selection. Import the file in Aurora for the intended race.',
+        detail: 'Under [[ui:Medals]], check the ribbon at its output size before generating a batch. A medal CSV carries definitions, not pictures. A private copy leaves existing awards alone. Replacing shared artwork changes every game that uses the filename.',
+      },
+      {
+        title: 'Pictures and recovery',
+        body: 'Use [[ui:Installation audit]] to check backups, missing files and known uses. Review repairs before writing, or enable automatic repairs for this installation during authorized sessions. An unavailable save may still use a picture.',
+        detail: 'Under [[ui:Images]], the basket keeps selections across filters and pages. Review all selected files before deleting. Restoring one folder differs from restoring all five from the initial archive. Neither restores XML or toolbar artwork. [[ui:Toolbar icons]] has separate original backups and credits.',
       },
       {
         title: 'Aurora palette',

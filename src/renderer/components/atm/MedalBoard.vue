@@ -5,7 +5,7 @@
     <div v-if="!workspace">Export the CSV to keep medal edits. Saving a working set requires the game folder.</div>
     <div v-if="linked" class="line">
       <strong>{{ linked.label }}</strong>
-      <span><template v-if="workspace">Ribbon changes replace game images. </template>Import a CSV in Aurora to add medals with edited details.</span>
+      <span>Linked artwork changes every game sharing the file. Definition edits require an import in Aurora.</span>
       <v-btn small outlined :disabled="busy" @click="linked = null">Unlink game</v-btn>
     </div>
     <div class="line">
@@ -16,11 +16,17 @@
       <v-btn small outlined :disabled="busy || !conditions.length" @click="$refs.csv.click()">Import CSV</v-btn>
       <v-btn small outlined :disabled="busy || !conditions.length" @click="run(exportCSV)">Export CSV</v-btn>
       <template v-if="workspace">
-        <v-btn small outlined :disabled="busy || !conditions.length" @click="run(save)">Save working set</v-btn>
+        <v-btn small outlined :disabled="busy || !workspace.writable || !conditions.length" @click="run(save)">Save working set</v-btn>
         <v-btn small text :disabled="busy" @click="run(reload)">Reload</v-btn>
       </template>
       <span v-if="dirty">Unsaved changes</span>
     </div>
+    <div v-if="seeds.length" class="line">
+      <v-autocomplete v-model="restored" :items="seeds" item-text="file" item-value="file" label="Ribbon designs from theme" return-object dense outlined hide-details class="player" :disabled="busy" />
+      <v-btn small outlined :disabled="busy || !restored" @click="openSeed">Rebuild from theme</v-btn>
+      <span>{{ seeds.length }} in memory · No PNGs installed by import</span>
+    </div>
+    <div v-if="coverage && coverage.unavailable.length" role="status">Usage unknown in: {{ coverage.unavailable.join(', ') }}</div>
     <div v-if="conditions.length" class="desk" :inert="busy ? '' : null">
       <section>
         <div class="line">
@@ -38,7 +44,7 @@
                 <medal-picture :workspace="workspace" :file="awards[row.id].file" :revision="revision" />
                 <span>
                   <strong>{{ awards[row.id].name || 'Unnamed' }}</strong> {{ awards[row.id].abbreviation }}
-                  <span class="condition">{{ row.description }}<template v-if="linked"> · {{ linked.awards[row.id] ? 'In game' : 'Not in game' }}</template></span>
+                  <span class="condition">{{ row.description }} · {{ linked && linked.awards[row.id] ? 'Linked' : 'Working definition' }}</span>
                   <span v-if="workspace" class="condition filename">{{ awards[row.id].file }}</span>
                 </span>
                 <span class="points">{{ awards[row.id].points }} pt<template v-if="awards[row.id].multiple"> · repeat</template></span>
@@ -58,10 +64,19 @@
             <v-checkbox :input-value="current.multiple" dense hide-details class="ma-0 flex-grow-0" label="Multiple awards" @change="edit('multiple', $event)" />
           </div>
         </div>
+        <div v-if="current && workspace" class="inspection">
+          {{ usage({ area: 'Medals', file: current.file }) }}
+          <div>{{ recovery(current.file) }}</div>
+        </div>
+        <div v-if="selected.length && workspace" class="line">
+          <v-btn v-if="linkedCount" small outlined @click="unlinkSelection(selected)">Unlink selected ({{ linkedCount }})</v-btn>
+          <v-btn small text @click="run(checkRecovery)">Check backup coverage</v-btn>
+          <span>{{ linkedCount }} linked · {{ selected.length - linkedCount }} independent</span>
+        </div>
         <div class="line">
           <v-btn small text :disabled="!selected.length" @click="rename(selected)">New name</v-btn>
           <v-btn small text :disabled="!nameUndo" @click="undoNames">Undo names</v-btn>
-          <v-btn small text :disabled="!selected.length" @click="reset(selected)">Reset to defaults</v-btn>
+          <v-btn small text :disabled="!selected.length" @click="reset(selected)">Reset selected awards</v-btn>
         </div>
       </section>
       <section>
@@ -84,15 +99,16 @@
             </div>
           </div>
           <div class="line">
-            <v-btn small outlined :disabled="picked.length !== 1 || !selected.length" @click="use(chosen[0])">Use for selected medals</v-btn>
+            <v-btn small outlined :disabled="picked.length !== 1 || !selected.length" @click="use(chosen[0])">{{ chosen.length === 1 && chosen[0].area === 'Favorites' ? 'Restore favourite to selection' : 'Use for selected medals' }}</v-btn>
             <v-btn small text :disabled="!owners.length" @click="goToMedals">Go to medal</v-btn>
           </div>
-          <div v-if="inspection" class="inspection">{{ usage(inspection) }}</div>
+          <div v-if="inspection" class="inspection">{{ usage(inspection) }}<div v-if="inspection.area === 'Medals'">{{ recovery(inspection.file) }}</div></div>
           <div v-else-if="!items.length">No PNG files in the folder. Generate ribbons or add images.</div>
         </template>
         <template v-else>
           <div class="mt-2">Open the game folder to see available ribbons and favourites.</div>
           <ribbon-generator v-model="preview" />
+          <v-checkbox v-model="embed" dense hide-details label="Include generation date in PNG" />
         </template>
       </section>
     </div>
@@ -114,9 +130,9 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <v-dialog :value="!!editor" max-width="1120" persistent>
+    <v-dialog :value="!!editor" max-width="1120" scrollable persistent @keydown.esc="!busy && (editor = null)">
       <v-card v-if="editor">
-        <v-card-title>{{ editor.file ? `Edit ${editor.file}` : 'Medal generator' }}</v-card-title>
+        <v-card-title class="inspection">{{ editor.file ? `Edit ${editor.file}` : editor.download ? `Rebuild ${editor.download}` : 'Medal generator' }}</v-card-title>
         <v-card-text>
           <div v-if="editor.targets.length > 1">Only new devices apply to all {{ editor.targets.length }} ribbons. Each keeps its colours and layout.</div>
           <div :inert="busy ? '' : null"><ribbon-generator v-model="editor.design" :source="editor.source" :devices-only="editor.targets.length > 1" /></div>
@@ -124,24 +140,49 @@
             <v-text-field v-model.number="count" type="number" min="1" max="500" dense outlined hide-details label="Ribbons to generate" style="max-width: 180px" :disabled="busy" />
             <v-checkbox v-model="replace" dense hide-details class="ma-0" label="Replace unused images first" :disabled="busy" />
           </div>
+          <v-checkbox v-if="editor.design.base === 'generated'" v-model="embed" dense hide-details :disabled="busy" label="Include generation date in PNG" />
+          <div v-if="!editor.file && !validCount" role="alert">Enter a whole number from 1 to 500.</div>
           <div v-if="error" role="alert" class="error--text">{{ error }}</div>
           <div v-if="busy" role="status">{{ notice }}</div>
         </v-card-text>
-        <v-card-actions>
-          <v-spacer />
+        <v-card-actions class="line">
           <v-btn text :disabled="busy" @click="editor = null">Close</v-btn>
-          <v-btn v-if="workspace" outlined :disabled="busy || !editor.design || (!editor.file && !validCount) || (editor.targets.length > 1 && !editor.design.devices.length)" @click="run(applyEditor)">{{ editor.file ? 'Apply changes' : 'Generate PNG files' }}</v-btn>
+          <v-spacer />
+          <v-btn v-if="editor.targets.length <= 1" text :disabled="busy" @click="run(downloadRibbon)">Download PNG</v-btn>
+          <v-btn v-if="workspace" outlined :disabled="busy || !editor.design || (!editor.file && !validCount) || (editor.targets.length > 1 && !editor.design.devices.length)" @click="run(applyEditor)">{{ editor.file ? 'Review changes' : 'Review batch' }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <v-dialog :value="!!question" max-width="540" @input="answer(false)">
-      <v-card v-if="question">
+    <v-dialog :value="!!question" :max-width="question && question.review ? 880 : 540" scrollable @input="answer(false)">
+      <v-card v-if="question" class="review">
         <v-card-title>{{ question.title }}</v-card-title>
-        <v-card-text style="white-space: pre-line; overflow-wrap: anywhere">{{ question.message }}</v-card-text>
-        <v-card-actions>
-          <v-spacer />
+        <v-card-text tabindex="0">
+          <div class="summary">{{ question.message }}</div>
+          <template v-if="question.review">
+            <div v-if="question.review.writes && !workspace.writable" role="status">Read-only preview. Enable changes in the folder controls before writing.</div>
+            <template v-if="question.review.definitions">
+              <div v-for="(issue, i) of question.review.issues" :key="i">Line {{ issue.line }} · {{ issue.reason }} {{ issue.id }}</div>
+              <div v-for="row of question.review.definitions.rows" :key="`condition-${row.id}`" class="review-row">
+                <strong>{{ row.id }} · {{ row.description }} · {{ row.award.name || 'Unnamed' }}</strong>
+                <span v-if="row.defaulted"> · Default</span>
+                <span v-if="row.invalid" class="error--text"> · Invalid name, points or filename</span>
+                <span v-else> · {{ row.award.file }}{{ row.missing ? ' · Missing' : '' }}</span>
+                <div v-for="change of row.changes" :key="change">{{ change }}</div>
+              </div>
+            </template>
+            <div v-for="entry of question.review.art" :key="entry.file" class="review-row line">
+              <medal-picture v-if="entry.before" :file="entry.file" :bytes="entry.before" class="proof" />
+              <span v-if="entry.before">→</span>
+              <medal-picture :file="entry.file" :bytes="entry.after" class="proof" />
+              <div class="effect"><strong>{{ entry.file }} · {{ entry.action }}</strong><div>{{ entry.detail }}</div></div>
+            </div>
+          </template>
+        </v-card-text>
+        <v-card-actions class="line">
           <v-btn text @click="answer(false)">Cancel</v-btn>
-          <v-btn outlined @click="answer(true)">{{ question.action }}</v-btn>
+          <v-spacer />
+          <v-btn v-if="question.review && question.review.recipient" text @click="downloadList(question.review.definitions)">Picture list</v-btn>
+          <v-btn v-if="question.action" outlined :disabled="question.review && question.review.writes && !workspace.writable" @click="answer(true)">{{ question.action }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -150,10 +191,10 @@
 
 <script>
 import { downloadText } from '../../utilities/download'
-import { gameMedals, medalConditionsSQL, medalCSV, medalDefaults, medalFile, medalGroups, medalNames, medalPlayersSQL, playerMedalsSQL, readMedals } from '../../utilities/atm/medals'
-import { ribbonBytes, ribbonHistory, ribbonKey, ribbonOrder, sameRibbon, writeRibbons } from '../../utilities/atm/medals-files'
-import { assignRibbon, editRibbons, generateMedals, openDesign } from '../../utilities/atm/medals-ribbons'
-import { generateRibbon, ribbonPNG } from '../../utilities/atm/ribbons'
+import { gameMedals, medalConditionsSQL, medalCSV, medalDefaults, medalFile, medalGroups, medalNames, medalPlayersSQL, medalReview, playerMedalsSQL, readMedals } from '../../utilities/atm/medals'
+import { ribbonBytes, ribbonHistory, ribbonKey, ribbonOrder, writeRibbons } from '../../utilities/atm/medals-files'
+import { assignRibbon, editRibbons, favoriteCopies, openDesign, planMedals, recheckRibbons, ribbonUsers, workingRibbons } from '../../utilities/atm/medals-ribbons'
+import { generateRibbon, restoreRibbon, ribbonOrigin, ribbonPNG, ribbonSeed } from '../../utilities/atm/ribbons'
 import { focusFirst } from '../page/focus-first'
 import RibbonGenerator from './RibbonGenerator.vue'
 import MedalPicture from './MedalPicture.vue'
@@ -212,14 +253,22 @@ export default {
       revision: 0,
       editor: null,
       preview: this.workspace ? null : generateRibbon(),
+      previewFile: 'Ribbon.png',
       count: 48,
       replace: false,
+      embed: false,
+      coverage: null,
+      backups: null,
+      seeds: [],
+      restored: null,
     }
   },
   computed: {
     database () { return this.$store.state.database },
     conditions () { return this.groups.flatMap((group) => group.rows) },
     current () { return this.selected.length === 1 ? this.awards[this.selected[0]] : null },
+    linkedCount () { return this.selected.filter((id) => this.linked?.awards[id]).length },
+    users () { return this.coverage && ribbonUsers(this.coverage) },
     unnamed () { return this.conditions.filter((c) => !this.awards[c.id].name.trim() || this.awards[c.id].name === c.description.replace(/,/g, '')).map((c) => c.id) },
     items () { return this.shelves.flatMap((shelf) => shelf.files) },
     chosen () { return this.items.filter((item) => this.picked.includes(item.key)) },
@@ -260,19 +309,19 @@ export default {
         add('Paste ribbon', () => this.use(this.copied), !this.copied)
         add('New name', () => this.rename(this.selected))
         add('Undo names', this.undoNames, !this.nameUndo)
-        add('Reset to defaults', () => this.reset(this.selected))
+        add('Reset selected awards', () => this.reset(this.selected))
       } else {
         add('Use for selected medals', () => this.use(targets[0]), targets.length !== 1 || !this.selected.length)
         add('Go to medal', this.goToMedals, !this.owners.length)
       }
       const favorites = targets.filter((t) => t.area === 'Favorites')
       if (favorites.length) {
-        add('Remove from favourites', () => this.run(() => this.removeFavorites(favorites)))
+        add('Remove from favourites', () => this.run(() => this.removeFavorites(favorites)), !this.workspace.writable)
       } else if (this.workspace && targets.every((t) => png(t.file))) {
         add('Randomize colours', () => this.modify(targets, 'recolour'))
         add('Re-roll ribbon', () => this.modify(targets, 'reroll'))
         add('Devices and ribbon editor', () => this.run(() => this.openEditor(targets)))
-        add('Set as favourite', () => this.run(() => this.favorite(targets)))
+        add('Set as favourite', () => this.run(() => this.favorite(targets)), !this.workspace.writable)
         add('Undo ribbon edit', () => this.run(() => this.undo(targets)), !targets.some((t) => this.history.canUndo(t.file)))
       }
       return actions
@@ -292,7 +341,7 @@ export default {
   },
   created () {
     this.history = ribbonHistory()
-    this.run(this.initialize)
+    this.ready = this.run(this.initialize)
     this.loadPlayers()
     this.unsubscribe = this.workspace?.onChange((area) => {
       if (area === 'Medals' || area === 'Favorites') {
@@ -316,8 +365,9 @@ export default {
       this.error = this.notice = ''
       this.busy = true
       try {
-        await operation()
+        return await operation()
       } catch (error) {
+        this.notice = ''
         this.error = error.message
       } finally {
         this.busy = false
@@ -326,8 +376,9 @@ export default {
         }
       }
     },
-    ask (title, message, action) {
-      return new Promise((resolve) => { this.question = { title, message, action, resolve } })
+    ask (title, message, action, review) {
+      if (this.disposed) { return false }
+      return new Promise((resolve) => { this.question = { title, message, action, review, resolve } })
     },
     answer (result) {
       this.question?.resolve(result)
@@ -382,7 +433,10 @@ export default {
           const files = names.filter(png).sort(ribbonOrder).map((file) => ({ area, file, key: imageKey(area, file) }))
           return { area, label: area === 'Favorites' ? 'Favourite medals' : 'Medals folder', files }
         }))
+        const coverage = await this.workspace.usage('Medals')
         if (request === this.request) {
+          this.coverage = coverage
+          this.backups = null
           this.shelves = shelves
           this.picked = this.picked.filter((key) => this.items.some((item) => item.key === key))
           this.revision++
@@ -402,10 +456,12 @@ export default {
       }
     },
     async save () {
+      if (!this.workspace.writable || !await this.reviewDefinitions('Save working set', 'Save', { awards: this.awards }, { writes: true })) { return }
       const csv = medalCSV(this.awards, this.conditions)
       const bytes = new TextEncoder().encode(csv)
       await this.workspace.write('Working', workingFile, bytes, { previous: this.previous })
       this.previous = bytes
+      this.baseline = byId(this.conditions, (c) => ({ ...this.awards[c.id] }))
       this.dirty = false
       this.notice = 'Saved ATM/Medals.csv. Import the file in Aurora to add the medals to a race.'
     },
@@ -415,6 +471,9 @@ export default {
         throw new Error('No medals matched the known conditions.')
       }
       this.awards = byId(this.conditions, (c) => ({ ...(awards[c.id] || this.defaults[c.id]) }))
+      if (!dirty) {
+        this.baseline = byId(this.conditions, (c) => ({ ...this.awards[c.id] }))
+      }
       this.nameUndo = this.linked = null
       this.dirty = dirty
       if (dirty || skipped || duplicates) {
@@ -424,14 +483,12 @@ export default {
     async fromGame () {
       const db = this.database
       const player = this.player
-      if (!await this.ask('Read medals from game?', `Replace the working list with ${player.label}? Ribbon edits can change the images the game uses. The database stays read-only.`, 'Read medals')) {
-        return
-      }
       const [rows] = await db.query(playerMedalsSQL(player))
       if (this.database !== db) {
         return
       }
       const result = gameMedals(rows, this.conditions)
+      if (!await this.reviewDefinitions(`Link ${player.label}`, 'Read medals', result, { incoming: true }) || this.database !== db) { return }
       this.take(result)
       this.linked = { ...result, label: player.label }
     },
@@ -441,21 +498,42 @@ export default {
       if (file) {
         this.run(async () => {
           const result = readMedals(await file.text(), this.conditions)
-          if (!this.dirty || await this.ask('Replace working set?', 'Discard unsaved medal details and assignments?', 'Import')) {
+          if (await this.reviewDefinitions('Replace working definitions', 'Import', result, { incoming: true })) {
             this.take(result)
           }
         })
       }
     },
-    async exportCSV () {
-      const csv = medalCSV(this.awards, this.conditions)
+    async reviewDefinitions (title, action, result, { incoming, recipient, writes, art = [] }) {
+      let files
+      let unavailable = 'No folder connected.'
       if (this.workspace) {
-        const files = new Set((await this.workspace.list('Medals')).map(ribbonKey))
-        const missing = Object.values(this.awards).filter((a) => !files.has(ribbonKey(a.file)))
-        if (missing.length && !await this.ask('Missing ribbons', `Aurora stops importing at a missing file. ${missing.length} medals need images:\n${missing.map((a) => a.file).join(', ')}`, 'Export anyway')) {
-          return
+        try {
+          files = await this.workspace.list('Medals')
+        } catch (error) {
+          unavailable = error.message
         }
       }
+      const { awards, skipped = 0, duplicates = 0, issues = [] } = result
+      const definitions = medalReview(this.conditions, incoming ? this.awards : this.baseline, awards, this.defaults, files)
+      const { rows, pictures, missing, changed, filled, invalid } = definitions
+      const summary = [
+        `${changed} changed from the ${incoming ? 'current' : 'last loaded'} definitions · ${rows.length - changed} unchanged · ${filled} filled from defaults · ${invalid} invalid`,
+        `${skipped} invalid or unassigned entries skipped · ${duplicates} duplicate assignments (last valid entry wins)${issues.length < skipped + duplicates && issues.length ? ' · First 100 shown' : ''}`,
+        `${pictures.length} required pictures. ${missing ? `Missing in Medals: ${missing.length ? missing.join(', ') : 'none'}.` : `File check unavailable. ${unavailable}`}`,
+        incoming ? 'This replaces the working definitions, including unsaved edits. No pictures or game data change.' : 'The CSV contains filenames, not pictures. Supply the listed files in Medals before importing in Aurora. Import adds medals without updating existing ones.',
+      ]
+      if (art.length) { summary.push(`${art.length} designs replace the staged seeds. Rebuild and download each PNG separately.`) }
+      const blocked = !Object.keys(awards).length || (!incoming && invalid)
+      if (blocked) { summary.push('No valid exchange. Check names, points, filenames and conditions.') }
+      return await this.ask(title, summary.join('\n'), blocked ? null : action, { definitions, issues, recipient, writes, art })
+    },
+    downloadList ({ pictures }) {
+      downloadText(pictures.map((file) => `Medals/${file}`).join('\r\n'), 'Medal-pictures.txt', 'text/plain')
+    },
+    async exportCSV () {
+      if (!await this.reviewDefinitions('Export medal definitions', 'Export CSV', { awards: this.awards }, { recipient: true })) { return }
+      const csv = medalCSV(this.awards, this.conditions)
       downloadText(csv, workingFile, 'text/csv')
       if (!this.workspace) {
         this.dirty = false
@@ -492,7 +570,8 @@ export default {
       for (const id of ids) {
         this.$set(this.awards, id, { ...this.defaults[id] })
       }
-      this.nameUndo = this.linked = null
+      if (this.linked) { this.unlinkSelection(ids) }
+      this.nameUndo = null
       this.changed()
     },
     selectGroup (group, event) {
@@ -536,9 +615,29 @@ export default {
       }
       this.showMenu(event, available ? 'available' : 'active')
     },
-    usage (item) {
-      const names = this.assignments.get(item.key)
-      return names ? `${item.file}: ${names.join(', ')}` : item.file
+    unlinkSelection (ids) {
+      for (const id of ids) { this.$delete(this.linked.awards, id) }
+      if (!Object.keys(this.linked.awards).length) { this.linked = null }
+      this.notice = 'Independent edits use private copies of shared ribbons. Existing game medals keep their filenames.'
+    },
+    usage ({ area, file }) {
+      if (area === 'Favorites') { return `${file} · Favourite copy` }
+      const names = this.assignments.get(imageKey(area, file))
+      const users = this.users?.get(ribbonKey(file))
+      const status = users?.length ? users.join('; ') : this.coverage?.scanned.length ? 'No uses in checked saves' : 'Usage unknown'
+      return [file, names?.join(', '), status].filter(Boolean).join(' · ')
+    },
+    async checkRecovery () {
+      const { folders } = await this.workspace.audit()
+      const folder = folders.find((f) => f.area === 'Medals')
+      this.backups = folder && new Map(folder.files.map((file) => [ribbonKey(file.name), file]))
+      const selected = new Set(this.selected.map((id) => ribbonKey(this.awards[id].file)))
+      this.notice = [...selected].map((file) => `${file}: ${this.recovery(file)}`).join('; ')
+    },
+    recovery (file) {
+      const entry = this.backups?.get(ribbonKey(file))
+      const backup = !entry ? 'Backup coverage unknown' : [entry.originalHash && 'Original archive', entry.backupHash && 'Folder backup'].filter(Boolean).join(' · ') || 'No verified backup'
+      return `${backup} · ${this.history.canUndo(file) ? 'Session undo available' : 'No session undo'}`
     },
     goToMedals () {
       this.selected = this.owners.map((row) => row.id)
@@ -560,26 +659,40 @@ export default {
         this.modify([item], 'recolour')
       }
     },
-    async applyFiles (changes) {
-      const replaced = changes.filter((change) => change.before)
-      if (replaced.length) {
-        const refs = new Set((await this.workspace.references('Medals')).map(ribbonKey))
-        const used = replaced.filter((c) => refs.has(ribbonKey(c.file)))
-        if (used.length) {
-          const affected = used.map(({ file }) => [file, ...new Set(this.linked?.users[ribbonKey(file)] || [])].join(' · '))
-          if (!await this.ask('Replace game ribbons?', `All games and races sharing these files will show the new images. The database stays unchanged.\n\n${affected.join('\n')}`, 'Replace images')) {
-            return null
-          }
-        }
-        for (const change of replaced) {
-          change.unused = !refs.has(ribbonKey(change.file))
-        }
+    async applyFiles (changes, edits = {}, sources = [], batch = false) {
+      const usage = await this.workspace.usage('Medals')
+      this.coverage = usage
+      const assignments = Object.entries(edits)
+      const names = new Map(assignments.map(([id, file]) => [file, this.awards[id].name]))
+      const art = changes.map((change) => {
+        const { file, before, after, shared } = change
+        const users = this.users.get(ribbonKey(file)) || []
+        if (!users.length && !shared) { change.unused = true }
+        const affected = [...users, ...new Set(this.linked?.users[ribbonKey(file)] || [])]
+        const role = before ? shared || affected.length ? 'Replace shared artwork' : 'Replace picture' : shared ? 'Supply missing shared artwork' : names.has(file) ? 'New private copy' : 'New picture'
+        const detail = [names.get(file), this.assignments.get(imageKey('Medals', file))?.join(', '), affected.join('; '), before && this.recovery(file)].filter(Boolean).join(' · ')
+        return { file, before, after, action: role, detail }
+      })
+      const replaced = changes.filter((c) => c.before).length
+      const message = [
+        `${changes.length - replaced} new · ${replaced} replacements · ${assignments.length} working assignments`,
+        ...assignments.map(([id, file]) => `${this.awards[id].name}: ${this.awards[id].file} → ${file}`),
+        'Private assignments require a CSV import and cannot retarget an existing game medal. Shared artwork changes immediately for every game using that filename.',
+      ]
+      if (usage.unavailable.length) { message.push(`Usage unknown in: ${usage.unavailable.join(', ')}. Writing is blocked.`) }
+      if (!changes.length && !assignments.length) { return [] }
+      const action = usage.unavailable.length ? null : changes.length ? 'Write pictures' : 'Assign'
+      if (!await this.ask(batch ? 'Review ribbon batch' : 'Review ribbon changes', message.join('\n'), action, { writes: !!changes.length, art })) {
+        this.notice = ''
+        return null
       }
+      const working = await recheckRibbons(this.workspace, this.awards, changes, sources, usage)
+      if (!changes.length) { return [] }
       this.stale = true
-      return await writeRibbons(this.workspace, changes)
+      return await writeRibbons(this.workspace, changes, { working, progress: (done) => { this.notice = `${done} of ${changes.length} written.` } })
     },
-    async applyPlan ({ edits, changes, swap }) {
-      const written = await this.applyFiles(changes)
+    async applyPlan ({ edits, changes, swap, sources, batch }) {
+      const written = await this.applyFiles(changes, edits, sources, batch)
       if (!written) {
         return false
       }
@@ -590,12 +703,13 @@ export default {
         }
         this.changed()
       }
-      this.notice = `${written.length} ribbon files written. ${Object.keys(edits).length} assignments changed.`
+      this.notice = `${written.length} pictures written in Medals. ${Object.keys(edits).length} working assignments changed. Game definitions unchanged.`
       return true
     },
     use (item, ids = this.selected) {
       this.run(async () => {
         if (!this.workspace) {
+          if (!await this.ask('Change working assignments?', ids.map((id) => `${this.awards[id].name}: ${this.awards[id].file} → ${item.file}`).join('\n') + '\nNo picture files change. Game links will be removed.', 'Assign')) { return }
           this.linked = null
           for (const id of ids) {
             this.awards[id].file = item.file
@@ -607,41 +721,103 @@ export default {
       })
     },
     modify (targets, operation) {
-      this.run(async () => this.applyPlan(await editRibbons(this.workspace, this.awards, this.linked, targets, operation)))
+      this.run(async () => this.applyPlan(await editRibbons(this.workspace, this.awards, this.linked, targets, operation, null, this.embed)))
     },
     async undo (targets) {
       await this.history.undo(targets.map((t) => t.file), this.applyFiles)
     },
     async favorite (targets) {
-      this.stale = true
-      const files = new Set((await this.workspace.list('Favorites')).map(ribbonKey))
-      for (const file of new Set(targets.map((t) => t.file))) {
-        const bytes = await ribbonBytes(this.workspace, file)
-        let name = file
-        let index = 1
-        while (files.has(ribbonKey(name))) {
-          if (sameRibbon(bytes, await this.workspace.read('Favorites', name))) {
-            break
-          }
-          name = `${file.slice(0, -4)}-${++index}.png`
-        }
-        if (!files.has(ribbonKey(name))) {
-          await this.workspace.write('Favorites', name, bytes, { createOnly: true })
-          files.add(ribbonKey(name))
-        }
+      if (!this.workspace.writable) { return }
+      const art = await favoriteCopies(this.workspace, targets)
+      for (const entry of art) {
+        entry.action = 'New favourite'
+        entry.detail = entry.origin.originalName
+      }
+      if (!art.length) {
+        this.notice = 'These copies are already in favourites.'
+      } else if (await this.ask('Save favourite copies?', 'These pictures stay separate from the game files.', 'Save copies', { writes: true, art })) {
+        await this.publishFavorites(art, false)
       }
     },
     async removeFavorites (targets) {
-      if (await this.ask('Remove favourites?', targets.map((t) => t.file).join(', '), 'Remove')) {
-        this.stale = true
-        for (const { file } of targets) {
-          const previous = await ribbonBytes(this.workspace, file, 'Favorites')
-          await this.workspace.remove('Favorites', file, { previous })
-        }
+      if (!this.workspace.writable) { return }
+      const art = []
+      for (const { file } of targets) {
+        art.push({ file, after: await ribbonBytes(this.workspace, file, 'Favorites'), action: 'Remove favourite' })
+      }
+      if (await this.ask('Remove favourites?', 'Only the favourite copies will be removed. This cannot be undone.', 'Remove', { writes: true, art })) {
+        await this.publishFavorites(art, true)
       }
     },
+    async publishFavorites (art, remove) {
+      this.stale = true
+      let done = 0
+      try {
+        for (const { file, after, origin } of art) {
+          if (remove) {
+            await this.workspace.remove('Favorites', file, { previous: after })
+          } else {
+            await this.workspace.write('Favorites', file, after, { createOnly: true, origin })
+          }
+          done++
+        }
+      } catch (error) {
+        throw new Error(`${done} of ${art.length} favourites changed. ${error.message}`)
+      }
+      this.notice = `${done} favourites ${remove ? 'removed' : 'saved'}.`
+    },
+    async portableMedals ({ medals = true, ribbons = true } = {}) {
+      await this.ready
+      if (this.busy || this.disposed || !this.conditions.length) { throw new Error('Medal definitions are unavailable.') }
+      const result = {}
+      if (medals) { result.medals = medalCSV(this.awards, this.conditions) }
+      if (ribbons) { result.ribbons = await workingRibbons(this) }
+      return result
+    },
+    async importPortableMedals ({ medals, ribbons }) {
+      await this.ready
+      if (this.busy || this.disposed || !this.conditions.length || this.editor || this.question) { throw new Error('Finish the open medal operation first.') }
+      this.busy = true
+      try {
+        const result = medals == null ? null : readMedals(medals, this.conditions)
+        if (result && (result.skipped || result.duplicates || !Object.keys(result.awards).length)) { throw new Error('The theme contains invalid medal assignments.') }
+        const art = []
+        const known = new Set()
+        for (const { file, seed } of ribbons || []) {
+          const design = typeof seed === 'string' && restoreRibbon(seed)
+          if (!png(file) || known.has(ribbonKey(file)) || !design || ribbonSeed(design) !== seed || art.length >= 500) { throw new Error('The theme contains invalid ribbon designs.') }
+          known.add(ribbonKey(file))
+          art.push({ file, action: 'Rebuildable seed', detail: seed, after: await ribbonPNG(design) })
+        }
+        if (!result && !art.length) { return false }
+        const accepted = result ? await this.reviewDefinitions('Restore theme medals', 'Restore', result, { incoming: true, art }) : await this.ask('Restore ribbon designs?', `${art.length} designs replace the staged seeds. No files change.`, 'Restore', { art })
+        if (!accepted) { return false }
+        if (result) { this.take(result) }
+        if (art.length) {
+          this.seeds = ribbons.map(({ file, seed }) => ({ file, seed }))
+          this.restored = this.seeds[0]
+        }
+        return true
+      } finally {
+        this.busy = false
+      }
+    },
+    openSeed () {
+      this.error = ''
+      const design = restoreRibbon(this.restored.seed)
+      if (!this.workspace) {
+        this.preview = design
+        this.previewFile = this.restored.file
+        return
+      }
+      this.editor = { targets: [], design, source: null, download: this.restored.file }
+      this.count = 1
+      this.replace = false
+    },
     async downloadRibbon () {
-      downloadText(await ribbonPNG(this.preview), 'Ribbon.png', 'image/png')
+      const design = this.editor?.design || this.preview
+      const bytes = await ribbonPNG(design, this.editor?.source, this.embed && ribbonOrigin(design))
+      downloadText(bytes, this.editor?.download || this.editor?.file || this.previewFile, 'image/png')
     },
     openGenerator () {
       this.error = ''
@@ -659,17 +835,19 @@ export default {
     async applyEditor () {
       const { targets, design } = this.editor
       if (targets.length) {
-        const plan = await editRibbons(this.workspace, this.awards, this.linked, targets, 'edit', this.editor)
+        const plan = await editRibbons(this.workspace, this.awards, this.linked, targets, 'edit', this.editor, this.embed)
         if (!await this.applyPlan(plan)) {
           return
         }
       } else {
-        if (this.replace && !await this.ask('Replace unused images?', 'Replace unassigned PNG files in numerical order, then add new files. Game references and favourites are protected.', 'Generate')) {
-          return
+        const changes = await planMedals(this.workspace, this.awards, design, this.count, this.replace)
+        for (const [index, change] of changes.entries()) {
+          if (this.disposed) { return }
+          this.notice = `Preparing ${index + 1} of ${changes.length} pictures.`
+          change.after = await ribbonPNG(change.ribbon, null, this.embed && change.origin)
         }
-        this.stale = true
-        const first = await generateMedals(this.workspace, this.awards, design, this.count, this.replace, this.history, (done, replaced) => { this.notice = `${done} of ${this.count} ribbons written, ${replaced} replaced.` })
-        this.generated = imageKey('Medals', first)
+        if (!await this.applyPlan({ changes, edits: {}, batch: true })) { return }
+        this.generated = imageKey('Medals', changes[0].file)
         this.picked = [this.generated]
       }
       this.editor = null
@@ -679,7 +857,7 @@ export default {
 </script>
 
 <style scoped>
-.medals { display: grid; gap: 12px; font-size: calc(13px * var(--ae-font-scale)); }
+.medals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; font-size: calc(13px * var(--ae-font-scale)); }
 .line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .player { max-width: 24rem; min-width: min(100%, 16rem); }
 .desk { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; }
@@ -694,6 +872,12 @@ h3 { font-size: calc(16px * var(--ae-font-scale)); margin-right: auto; }
 .points { font-variant-numeric: tabular-nums; }
 .condition { display: block; font-size: calc(12px * var(--ae-font-scale)); }
 .inspection { overflow-wrap: anywhere; }
+.review, .review .v-card__title { overflow-wrap: anywhere; word-break: normal; }
+.summary { white-space: pre-line; margin-bottom: 12px; }
+.review-row { border-top: 1px solid var(--ae-border); padding: 8px 0; }
+.review-row .proof { width: 120px; }
+.review-row .proof ::v-deep img { width: auto; height: auto; max-width: 120px; max-height: 48px; }
+.effect { flex: 1 1 200px; min-width: 0; }
 .filename { color: var(--ae-muted); }
 .details { display: grid; gap: 12px; margin-bottom: 8px; }
 .details .wide { flex: 1 1 200px; min-width: 0; }

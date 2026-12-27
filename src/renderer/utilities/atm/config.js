@@ -1,4 +1,5 @@
-import { colourOf, MAX_CONFIG_BYTES, readTree } from '../aurora-palette'
+import { colourOf } from '../aurora-palette'
+import { MAX_CONFIG_BYTES, readTree } from '../aurora-xml'
 
 // Aurora Default palette from Aurora Theme Manager (Scott Carter, MIT). Where different, the second value is the game's fallback for a field missing from an existing file.
 const general = {
@@ -168,6 +169,41 @@ export const channelHex = (value) => value.toString(16).padStart(2, '0')
 export const validFont = (name) => Boolean(name && name.trim() && name.length <= 128 && !/^standard symbols ps$/i.test(name.trim()) && !/[\p{Cc}\p{Cs}]/u.test(name))
 export const equalTheme = (a, b) => a.font === b.font && a.days === b.days && Object.keys(a.buttons).every((key) => a.buttons[key].style === b.buttons[key].style && a.buttons[key].border === b.buttons[key].border) && Object.keys(a.colors).length === Object.keys(b.colors).length && Object.keys(a.colors).every((key) => a.colors[key] === b.colors[key])
 
+// A library entry has no known ancestry. Its differences need explicit choices, not a merge against the last installed theme.
+export const compareConfig = (draft, disk, base = null) => {
+  const rows = []
+  const add = (key, label, path) => {
+    const read = (theme) => path.reduce((value, part) => value[part], theme)
+    const local = read(draft)
+    const remote = read(disk)
+    if (local === remote) return
+    const original = base ? read(base) : undefined
+    // An extension absent from a preset is not a request to delete it from Aurora.
+    const choice = local === undefined || (base && local === original) ? 'disk' : base && remote === original ? 'draft' : null
+    rows.push({ id: path.join('.'), path, key, label, draft: local, disk: remote, base: original, choice })
+  }
+  for (const key of new Set([...Object.keys(draft.colors), ...Object.keys(disk.colors)])) add(key, colorLabel(key), ['colors', key])
+  for (const [name, label] of [['ButtonStyle', 'Window button'], ['ToolbarButtonStyle', 'Toolbar button']]) {
+    add(`${name}.style`, `${label} style`, ['buttons', name, 'style'])
+    add(`${name}.border`, `${label} border (px)`, ['buttons', name, 'border'])
+  }
+  add('font', 'Map font', ['font'])
+  add('days', 'Minimum days to save', ['days'])
+  return rows
+}
+
+export const resolveConfig = (disk, rows) => {
+  const theme = { ...disk, colors: { ...disk.colors }, buttons: { ButtonStyle: { ...disk.buttons.ButtonStyle }, ToolbarButtonStyle: { ...disk.buttons.ToolbarButtonStyle } } }
+  for (const { path, draft, choice } of rows) {
+    if (choice === 'disk') continue
+    if (choice !== 'draft' || draft === undefined) throw new Error('Choose a value for each difference.')
+    let parent = theme
+    for (let i = 0; i < path.length - 1; i++) parent = parent[path[i]]
+    parent[path[path.length - 1]] = draft
+  }
+  return theme
+}
+
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const encoder = new TextEncoder()
 export const configBytes = (text) => {
@@ -214,8 +250,9 @@ export const parseConfig = (bytes) => {
   if (root.name !== 'AuroraConfig') {
     throw new Error('Choose an AuroraConfig XML file.')
   }
-  const version = root.attributes.get('version') ?? root.attributes.get('Version') ?? setting(root, 'Version', null)
-  if (version !== null && !/^3(\.\d+){0,3}$/.test(version.trim())) {
+  const versions = [root.attributes.get('version'), root.attributes.get('Version'), setting(root, 'Version', undefined)].filter((value) => value !== undefined)
+  if (versions.length > 1) throw new Error('Duplicate configuration version.')
+  if (versions.length && !/^3(\.\d+){0,3}$/.test(versions[0].trim())) {
     throw new Error('Unrecognised configuration version.')
   }
   const document = new DOMParser().parseFromString(text, 'application/xml')
@@ -308,7 +345,11 @@ export const serializeConfig = (theme, template) => {
   const set = (parent, name, value) => {
     const node = child(parent, name, 2)
     if (node.textContent.trim() !== String(value)) {
-      node.textContent = value
+      // Replace only the setting text. Comments inside a changed setting belong to the disk template too.
+      for (const child of Array.from(node.childNodes)) {
+        if (child.nodeType === 3 || child.nodeType === 4) child.remove()
+      }
+      node.append(String(value))
     }
   }
   for (const [name, button] of Object.entries(theme.buttons)) {

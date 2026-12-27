@@ -36,7 +36,21 @@ const run = async () => {
     await guide.click()
     await capture('guide', page.locator('.section-guide__region'))
     await guide.click()
-    assert.equal(await page.locator('[data-theme-delete]').isDisabled(), true)
+    const actions = page.locator('[data-theme-actions]')
+    const action = async (id) => {
+      await actions.click()
+      await page.locator(`[data-theme-action="${id}"]`).click()
+    }
+    const canDelete = async () => {
+      await actions.click()
+      const item = page.locator('[data-theme-action="delete"]')
+      await item.waitFor()
+      const enabled = await item.getAttribute('aria-disabled') !== 'true' && !await item.evaluate((el) => el.classList.contains('v-list-item--disabled'))
+      await page.keyboard.press('Escape')
+      await item.waitFor({ state: 'hidden' })
+      return enabled
+    }
+    assert.equal(await canDelete(), false)
     await hex.fill('#e9e3df')
     await hex.press('Enter')
     await tab(1)
@@ -80,11 +94,12 @@ const run = async () => {
     passed++
 
     const confirm = page.locator('[data-theme-confirm]')
-    const named = async (selector, name) => {
-      await page.locator(selector).click()
+    const named = async (command, name) => {
+      await action(command)
       await page.locator('input[data-theme-name]').fill(name)
       await confirm.click()
-      await page.locator('[data-theme-delete]:not([disabled])').waitFor()
+      await page.locator('input[data-theme-name]').waitFor({ state: 'hidden' })
+      assert.equal(await canDelete(), true)
     }
     const edit = async (field, value) => {
       await field.fill(value)
@@ -96,10 +111,10 @@ const run = async () => {
       await page.locator('.v-menu__content.menuable__content__active .v-list-item').filter({ hasText: name }).first().click()
     }
 
-    await named('[data-theme-new]', 'Orion')
+    await named('new', 'Orion')
     await edit(hex, '#123456')
     await page.locator('[data-theme-save]').click()
-    await named('[data-theme-duplicate]', 'Perseus')
+    await named('duplicate', 'Perseus')
     await edit(hex, '#123457')
     await page.locator('[data-theme-save]').click()
     await back.click()
@@ -108,26 +123,33 @@ const run = async () => {
     await page.waitForFunction(() => document.querySelector('.theme-hex')?.value === '#123456')
     await pick('Perseus')
     await page.waitForFunction(() => document.querySelector('.theme-hex')?.value === '#123457')
-    await page.locator('[data-theme-delete]').click()
+    await action('delete')
     await confirm.click()
-    await page.locator('[data-theme-delete][disabled]').waitFor()
+    assert.equal(await canDelete(), false)
     assert.notEqual(await hex.inputValue(), '#123457')
     passed++
 
     const downloading = page.waitForEvent('download')
-    await page.locator('[data-theme-export]').click()
+    await action('export')
     const download = await downloading
     const file = await download.path()
     const content = require('fs').readFileSync(file, 'utf8')
-    const xml = content.replace(/<HostileColour\b[^>]*\/>/, '<HostileColour R="42" G="96" B="160" />')
-
-    assert.notEqual(xml, content)
-    await page.locator('[data-theme-xml]').setInputFiles({ name: 'AuroraConfig.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) })
+    const xml = content.replace(/<HostileColour\b[^>]*\/>/, '<HostileColour R="42" G="96" B="160" />').replace(/<TacMapOrbitColour\b[^>]*\/>/, '<TacMapOrbitColour R="128" G="128" B="128" A="128" />').replace(/<FontFamily>[^<]+/, '<FontFamily>Verdana')
+    const openXML = (text) => page.locator('[data-theme-xml]').setInputFiles({ name: 'AuroraConfig.xml.txt', mimeType: 'text/plain', buffer: Buffer.from(text) })
+    const background = await hex.inputValue()
+    await openXML('<AuroraConfig><Colours><Background R="0" G="0" B="0"/><Background R="1" G="2" B="3"/></Colours></AuroraConfig>')
+    await page.locator('[data-atm-error]').waitFor()
+    assert.equal(await hex.inputValue(), background)
+    await openXML(xml)
+    await page.locator('[data-atm-error]').waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => !document.querySelector('[data-theme-actions]').disabled)
     await page.locator('[data-theme-mode="3"]').click()
     const hostile = page.locator('[data-ink="contacts.hostile"] [data-ink-hex]')
     const focus = page.locator('[data-ink="focus.primary"] [data-ink-hex]')
+    await page.waitForFunction(() => document.querySelector('[data-ink="contacts.hostile"] [data-ink-hex]')?.value === '#2a60a0')
     await edit(focus, '#1864ad')
     await edit(hostile, '#123456')
+    passed++
     await page.locator('[data-theme-mode="0"]').click()
     await edit(hex, '#fefefe')
     await page.locator('[data-theme-mode="3"]').click()
@@ -135,13 +157,81 @@ const run = async () => {
     await page.locator('[data-copy-aurora]').click()
     assert.equal(await hostile.inputValue(), '#2a60a0')
     assert.equal(await focus.inputValue(), '#1864ad')
+    const ink = (role) => page.locator(`[data-ink="${role}"] [data-ink-hex]`)
+    const orbit = ink('space.bodyOrbit')
+    const surface = ink('surfaces.background')
+    const sky = ink('space.background')
+    assert.equal(await orbit.inputValue(), '#bfbfbf')
+    assert.equal(await page.locator('[data-contrast-review] [data-appearance-use-font]').count(), 0)
+    await page.locator('[data-transfer-group="0"]').click()
+    assert.equal(await surface.inputValue(), background)
+    assert.equal(await sky.inputValue(), '#fefefe')
+    await page.locator('[data-transfer-expand="1"]').click()
+    await page.locator('[data-transfer-role="space.background"]').click()
+    assert.equal(await sky.inputValue(), background)
+    assert.equal(await hostile.inputValue(), '#2a60a0')
+    await page.locator('[data-transfer-role="space.background"]').click()
+    assert.equal(await sky.inputValue(), '#fefefe')
+    await page.locator('[data-colour-transfer]').scrollIntoViewIfNeeded()
     await capture('transfer')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-colour-transfer]').waitFor({ state: 'detached' })
+    assert.equal(await page.locator('[data-copy-aurora]').evaluate((button) => button === document.activeElement), true, 'transfer escape returns to Copy')
+    assert.equal(await hostile.inputValue(), '#123456')
+    assert.equal(await focus.inputValue(), '#1864ad')
+    assert.equal(await sky.inputValue(), background)
+    passed++
+
+    await page.locator('[data-copy-aurora]').click()
+    await page.locator('[data-transfer-clear]').click()
+    assert.equal(await hostile.inputValue(), '#123456')
+    await page.locator('[data-transfer-group="2"]').click()
+    await page.locator('[data-keep-transfer]').click()
     await page.locator('[data-cancel-electrons]').click()
+    assert.equal(await hostile.inputValue(), '#2a60a0')
+    assert.equal(await surface.inputValue(), background)
+    assert.equal(await focus.inputValue(), '#1864ad')
     await capture('electron-fields', page.locator('.theme-fields'))
     await page.locator('[data-theme-mode="0"]').click()
+    assert.equal(await hex.inputValue(), '#fefefe')
     await back.click()
     await page.locator('[data-theme-discard]').click()
     await launch.waitFor()
+    passed++
+
+    await launch.click()
+    await action('portable')
+    await page.locator('[data-portable-review]').click()
+    const exported = page.waitForEvent('download')
+    await page.locator('[data-portable-download]').click()
+    const transferred = await exported
+    const portablePath = await transferred.path()
+    await page.locator('[data-portable-file]').setInputFiles({ name: transferred.suggestedFilename(), mimeType: 'application/json', buffer: require('fs').readFileSync(portablePath) })
+    await page.locator('input[data-portable-name]').fill('Shared dawn')
+    await page.locator('[data-portable-import]').click()
+    await page.locator('[data-portable]').waitFor({ state: 'hidden' })
+    assert.equal(await canDelete(), true)
+    await back.click()
+    await launch.click()
+    await pick('Shared dawn')
+    assert.equal(await hex.inputValue(), background)
+    await back.click()
+    passed++
+
+    await page.locator('[data-preset="deepblue"]').click()
+    await launch.click()
+    const preview = page.locator('[data-preview-electrons]')
+    await preview.press('Enter')
+    await page.locator('[data-cancel-electrons]').waitFor()
+    assert.equal(await page.locator('[data-cancel-electrons]').evaluate((button) => button === document.activeElement), true, 'preview starts on the enabled escape control')
+    await page.keyboard.press('Escape')
+    await preview.waitFor()
+    assert.equal(await preview.evaluate((button) => button === document.activeElement), true, 'inner escape returns to Preview')
+    await back.click()
+    const outer = page.locator('[data-contrast-bar] [data-preset-action="cancel"]')
+    await outer.press('Escape')
+    await outer.waitFor({ state: 'detached' })
+    assert.equal(await page.locator('[data-preset="deepblue"]').evaluate((button) => button === document.activeElement), true, 'outer escape returns to the preset')
     assert.deepEqual(errors, [])
     passed++
 
@@ -155,7 +245,7 @@ const run = async () => {
   } finally {
     await browser?.close()
     await server.stop()
-    console.log(`${passed} of 5 integrated editor checks passed`)
+    console.log(`${passed} of 9 integrated editor checks passed`)
   }
 }
 

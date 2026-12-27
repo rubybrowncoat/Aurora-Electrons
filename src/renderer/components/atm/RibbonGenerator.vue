@@ -5,21 +5,21 @@
       <div class="ribbon-columns">
         <div class="ribbon-preview">
           <div class="ribbon-line">
-            <img v-if="picture" :src="picture" alt="Ribbon at game size">
-            <span>{{ value.options.width }} × {{ height }} px</span>
+            <img v-if="picture" :src="picture" :width="value.options.width" :height="height" alt="Ribbon at output size">
+            <span>{{ value.options.width }} × {{ height }} px · {{ generated ? 'Rebuildable seed' : 'Flattened picture' }}</span>
           </div>
           <img v-if="picture" class="ribbon-detail" :src="picture" alt="Enlarged ribbon detail">
           <template v-if="!devicesOnly">
             <div class="ribbon-line">
               <v-btn small outlined @click="recolour">Randomize colours</v-btn>
               <v-btn small outlined @click="reroll">Re-roll ribbon</v-btn>
-              <v-btn small text :disabled="!history.length" @click="undo">Undo</v-btn>
+              <v-btn small text :disabled="!history.length" @click="undo">Undo preview</v-btn>
             </div>
             <div v-if="generated" class="ribbon-line ribbon-restore">
               <v-textarea v-model="code" label="Ribbon seed" dense outlined auto-grow rows="1" :hide-details="!seedError" :error-messages="seedError" spellcheck="false" class="ribbon-seed" maxlength="2048" @input="seedError = ''" @focus="$event.target.select()" @keydown.enter.prevent="restore" />
               <v-btn small text :disabled="!code.trim() || code === packed" @click="restore">Rebuild</v-btn>
             </div>
-            <div v-else>Devices and colour changes apply to the selected picture. Re-rolling replaces it with a generated ribbon.</div>
+            <div v-else>No seed can rebuild these pixels. Re-rolling replaces the picture with a generated ribbon.</div>
           </template>
         </div>
         <template v-if="!devicesOnly && generated">
@@ -198,7 +198,9 @@ export default {
 .ribbon-editor, .ribbon-preview, .ribbon-samples { display: grid; min-width: 0; gap: 12px; align-content: start; }
 .ribbon-columns, .ribbon-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ribbon-columns { align-items: flex-start; gap: 20px; }
-.ribbon-preview { flex: 1.4 1 312px; }
+.ribbon-preview .ribbon-line > .v-btn { padding-inline: 8px; }
+.ribbon-preview { flex: 1.4 1 312px; min-width: 0; }
+.ribbon-preview img { flex-shrink: 0; }
 .ribbon-detail { width: min(100%, 360px); image-rendering: pixelated; }
 .ribbon-options { display: grid; flex: 1 1 240px; gap: 4px; }
 .ribbon-options input { flex: 1; min-width: 80px; }

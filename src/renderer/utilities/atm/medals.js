@@ -30,27 +30,36 @@ export function readMedals (csv, conditions) {
   const awards = {}
   let skipped = 0
   let duplicates = 0
-  for (const line of csv.split(/\r\n?|\n/)) {
+  const issues = []
+  const report = (line, reason, id) => {
+    if (issues.length < 100) {
+      issues.push({ line, reason, id })
+    }
+  }
+  for (const [index, line] of csv.split(/\r\n?|\n/).entries()) {
     if (!line.trim()) {
       continue
     }
     const [name, description, abbreviation, points, multiple, file, ...ids] = line.split(',').map((field) => field.trim())
-    if (!name || !integer(points) || !medalFile(file) || !ids.length) {
+    if (!name || !integer(points) || !medalFile(file) || !/^[yn]$/i.test(multiple) || !ids.length) {
+      report(index + 1, 'Invalid definition')
       skipped++
       continue
     }
     for (const id of ids) {
       if (!integer(id) || !known.has(+id)) {
+        report(index + 1, 'Unknown condition', id.slice(0, 40))
         skipped++
         continue
       }
       if (awards[+id]) {
+        report(index + 1, 'Repeated condition', +id)
         duplicates++
       }
       awards[+id] = { name, description, abbreviation, points: +points, multiple: /^y$/i.test(multiple), file }
     }
   }
-  return { awards, skipped, duplicates }
+  return { awards, skipped, duplicates, issues }
 }
 
 export function medalDefaults (conditions, csv) {
@@ -64,11 +73,37 @@ export function medalDefaults (conditions, csv) {
   return defaults
 }
 
+const validAward = (award) => !!clean(award.name) && integer(award.points) && medalFile(award.file)
+const fields = { name: 'Name', description: 'Description', abbreviation: 'Abbreviation', points: 'Points', multiple: 'Multiple awards', file: 'Ribbon' }
+
+export function medalReview (conditions, current, incoming, defaults, files) {
+  const available = files && new Set(files.map((file) => file.toLowerCase()))
+  const required = new Map()
+  const rows = conditions.map(({ id, description }) => {
+    const award = incoming[id] || defaults[id]
+    const before = current[id]
+    const changes = []
+    for (const [key, label] of Object.entries(fields)) {
+      if (String(before[key]) !== String(award[key])) {
+        changes.push(`${label}: ${before[key]} → ${award[key]}`)
+      }
+    }
+    const key = award.file.toLowerCase()
+    const invalid = !validAward(award)
+    if (!invalid) {
+      required.set(key, award.file)
+    }
+    return { id, description, award, changes, invalid, defaulted: !incoming[id], missing: available ? !available.has(key) : null }
+  })
+  const pictures = [...required.values()].sort()
+  return { rows, pictures, missing: available && pictures.filter((file) => !available.has(file.toLowerCase())), changed: rows.filter((r) => r.changes.length).length, invalid: rows.filter((r) => r.invalid).length, filled: rows.filter((r) => r.defaulted).length }
+}
+
 export function medalCSV (awards, conditions) {
   const rows = conditions.filter((c) => awards[c.id]).sort((a, b) => awards[b.id].points - awards[a.id].points || a.id - b.id)
   return rows.map(({ id, description }) => {
     const award = awards[id]
-    if (!clean(award.name) || !integer(award.points) || !medalFile(award.file)) {
+    if (!validAward(award)) {
       throw new Error(`${description}: enter a name, whole points and a ribbon filename.`)
     }
     return [clean(award.name), clean(award.description), clean(award.abbreviation), +award.points, award.multiple ? 'Y' : 'N', award.file, id].join(',') + '\r\n'
@@ -78,7 +113,7 @@ export function medalCSV (awards, conditions) {
 export const medalConditionsSQL = 'SELECT MedalConditionID AS id, MeasurementType AS type, DisplayOrder AS `order`, Description AS description FROM DIM_MedalCondition'
 export const medalPlayersSQL = `SELECT g.GameID, r.RaceID, g.GameName, r.RaceName, COUNT(*) AS medals
   FROM FCT_Game g JOIN FCT_Race r ON g.GameID = r.GameID JOIN FCT_RaceMedals m ON m.GameID = r.GameID AND m.RaceID = r.RaceID
-  WHERE r.NPR = 0 GROUP BY g.GameID, r.RaceID ORDER BY g.GameName, r.RaceName`
+  WHERE r.NPR = 0 AND r.SpecialNPRID = 0 GROUP BY g.GameID, r.RaceID ORDER BY g.GameName, r.RaceName`
 
 export function playerMedalsSQL ({ GameID, RaceID }) {
   if (!Number.isSafeInteger(GameID) || !Number.isSafeInteger(RaceID)) {
@@ -87,7 +122,7 @@ export function playerMedalsSQL ({ GameID, RaceID }) {
   return `SELECT m.MedalID, m.MedalName, m.MedalDescription, m.Abbreviation, m.MedalPoints, m.MultipleAwards, m.MedalFileName, a.MedalConditionID
     FROM FCT_RaceMedals m JOIN FCT_Race r ON m.GameID = r.GameID AND m.RaceID = r.RaceID
     LEFT JOIN FCT_MedalConditionAssignment a ON m.GameID = a.GameID AND m.MedalID = a.MedalID
-    WHERE m.GameID = ${GameID} AND m.RaceID = ${RaceID} AND r.NPR = 0 ORDER BY m.MedalID`
+    WHERE m.GameID = ${GameID} AND m.RaceID = ${RaceID} AND r.NPR = 0 AND r.SpecialNPRID = 0 ORDER BY m.MedalID`
 }
 
 export function gameMedals (rows, conditions) {

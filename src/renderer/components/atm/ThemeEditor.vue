@@ -20,7 +20,7 @@
                 </label>
                 <input type="text" class="theme-hex" maxlength="7" :value="theme.colors[key].slice(0, 7)" :aria-label="colorLabel(key) + ' hex'" :disabled="disabled" @change="hex(key, $event.target)" @keydown.enter="$event.target.blur()">
                 <input v-if="alpha && key !== 'Background'" class="theme-alpha" type="number" min="0" max="255" :aria-label="colorLabel(key) + ' alpha'" :value="alphaOf(theme.colors[key])" :disabled="disabled" @change="opacity(key, $event.target)" @keydown.enter="$event.target.blur()">
-                <v-btn v-if="original.colors[key] && original.colors[key] !== theme.colors[key]" class="theme-default" small text :aria-label="'Restore default ' + colorLabel(key)" :disabled="disabled" @click="paint(key, original.colors[key])">Default</v-btn>
+                <v-btn v-if="original.colors[key] && original.colors[key] !== theme.colors[key]" class="theme-default" small text :aria-label="'Field default: ' + colorLabel(key)" :disabled="disabled" @click="paint(key, original.colors[key])">Field default</v-btn>
               </div>
             </div>
           </div>
@@ -40,7 +40,7 @@
           <v-text-field :key="numberRevision" type="number" label="Minimum days to save" min="0" max="2147483647" :value="theme.days" dense outlined hide-details :disabled="disabled" @change="number('days', $event)" />
         </div>
       </div>
-      <theme-preview class="theme-scene" :theme="theme" :workspace="workspace" :active="active" @edit="editColor" />
+      <theme-preview class="theme-scene" :theme="theme" :document="document" :electrons="section === 3" :workspace="workspace" :active="active" :disabled="disabled" @edit="editColor" @locate="locate" @theme="update" @document="$emit('document', $event)" />
     </div>
   </div>
 </template>
@@ -54,6 +54,7 @@ export default {
   props: {
     workspace: { type: Object, default: null },
     theme: { type: Object, required: true },
+    document: { type: Object, default: null },
     active: Boolean,
     disabled: Boolean,
   },
@@ -94,12 +95,19 @@ export default {
     scrollTop() {
       if (this.$refs.list) this.$refs.list.scrollTop = 0
     },
+    showElectrons() {
+      this.section = 3
+    },
+    locate(path) {
+      this.$emit('activate')
+      this.$emit('locate', path)
+    },
     editColor(key) {
       if (!Object.hasOwn(this.theme.colors, key)) return
       this.$emit('activate')
       this.section = colorGroups[1].some((group) => group.keys.includes(key)) ? 1 : 0
       this.$nextTick(() => {
-        const input = this.$refs.list.querySelector(`[data-field="${key}"] .theme-hex`)
+        const input = this.$refs.list.querySelector(`[data-field="${CSS.escape(key)}"] .theme-hex`)
         input.scrollIntoView({ block: 'center' })
         input.focus()
         input.select()
@@ -158,31 +166,45 @@ export default {
 </script>
 
 <style scoped>
-.theme-editor { font-size: calc(13px * var(--ae-font-scale)); container-type: inline-size; }
+.theme-editor { font-size: calc(13px * var(--ae-font-scale)); container: theme-editor / inline-size; }
 .theme-status { margin-bottom: 8px; overflow-wrap: anywhere; }
-.theme-workbench { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 16px; }
-.theme-fields { width: clamp(410px, 35%, 530px); max-width: 100%; }
+.theme-workbench { display: flex; flex-wrap: wrap; gap: 16px; }
+.theme-fields { width: clamp(410px, 35%, 530px); max-width: 100%; display: flex; flex-direction: column; container-type: inline-size; }
 .theme-scene { flex: 1 1 420px; min-width: 0; }
-.theme-mode { width: 100%; display: flex; flex-wrap: wrap; }
+.theme-mode { width: 100%; display: flex; flex-wrap: wrap; flex-shrink: 0; }
 .theme-mode .v-btn { flex: auto; padding: 0 6px; letter-spacing: normal; }
+@container (max-width: 31em) {
+  .theme-mode .v-btn { flex: 1 1 50%; text-transform: none; }
+}
+@container (max-width: 17em) {
+  .theme-mode .v-btn { flex-basis: 100%; }
+}
 .theme-list { overflow: auto; max-height: clamp(300px, 60vh, 760px); scrollbar-gutter: stable; }
 .theme-settings { display: grid; gap: 12px; }
 .theme-button { display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); gap: 12px; }
 h3 { font-size: inherit; font-weight: 500; border-bottom: 1px solid var(--ae-border); padding: 8px 0 4px; }
-.theme-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em 64px; gap: 6px; align-items: center; padding: 3px 4px; }
-.theme-row.has-alpha { grid-template-columns: minmax(0, 1fr) 5.5em 4.5em 64px; }
+.theme-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em 7em; gap: 6px; align-items: center; padding: 3px 4px; }
+.theme-row.has-alpha { grid-template-columns: minmax(0, 1fr) 5.5em 4.5em 7em; }
 .theme-row:focus-within { background: var(--ae-surface-alt); outline: 1px solid var(--ae-primary); outline-offset: -1px; }
 .theme-swatch { display: flex; align-items: center; gap: 8px; cursor: pointer; overflow-wrap: anywhere; }
 .theme-swatch input { width: 34px; height: 28px; flex-shrink: 0; cursor: pointer; }
 .theme-hex, .theme-alpha { border: 1px solid var(--ae-border); color: var(--ae-ink); background: var(--ae-bg); font: inherit; font-family: var(--ae-mono); width: 100%; height: 28px; padding: 0 3px; }
 .theme-hex { font-size: calc(12px * var(--ae-font-scale)); }
-.theme-default.v-btn { grid-column: -2; padding: 0 4px; }
+.theme-default.v-btn { grid-column: -2; padding: 0 4px; letter-spacing: normal; text-transform: none; }
 input:focus-visible { outline: 2px solid var(--ae-primary); outline-offset: 1px; }
 @container (max-width: 850px) {
   .theme-fields { width: 100%; }
 }
-@container (max-width: 400px) {
-  .theme-row.has-alpha, .theme-row { grid-template-columns: 1fr 64px 78px; }
+@container theme-editor (min-width: 851px) {
+  .theme-fields :deep(.electrons-colours) { display: flex; flex-direction: column; flex: 1; }
+  .theme-list, .theme-fields :deep(.ink-list) { flex: 1 1 0; min-height: 300px; max-height: none; }
+}
+@container (max-width: 29em) {
+  .theme-row.has-alpha .theme-swatch { grid-column: 1 / -1; }
+  .theme-row.has-alpha { grid-template-columns: minmax(0, 1fr) 4.5em 7em; }
+}
+@container (max-width: 23em) {
   .theme-swatch { grid-column: 1 / -1; }
+  .theme-row { grid-template-columns: minmax(0, 1fr) 7em; }
 }
 </style>

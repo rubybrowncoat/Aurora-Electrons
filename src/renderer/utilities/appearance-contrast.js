@@ -247,9 +247,10 @@ const backdropsOf = (appearance, color, base) => {
 }
 
 // Calls `visit` with each backdrop of the text colour `text` ({ state, surfacePath, background }, the ones that come out the same listed once, the first of them) in order, and stops at the first for which it returns false; true when it ran through them all. The backdrops that depend on the text colour are worked out only as far as the walk goes.
-const eachBackdrop = ({ rows, surfaces, hexes }, text, visit) => {
-  const seen = new Set()
+const eachBackdrop = ({ rows, surfaces, hexes }, text, visit, allUses = false) => {
+  const seen = allUses ? null : new Set()
   const take = (state, surfacePath, background) => {
+    if (allUses) return visit({ state, surfacePath, background })
     const key = `${surfacePath === 'surfaces.card' ? '' : surfacePath}:${hexes.get(background) ?? hex(background)}`
 
     return seen.has(key) || (seen.add(key), visit({ state, surfacePath, background }))
@@ -259,7 +260,7 @@ const eachBackdrop = ({ rows, surfaces, hexes }, text, visit) => {
 }
 
 // What a section colour drawn as text sits on, each as { state, surfacePath, background } composited into one opaque colour: the page, the card and the chrome (the tab strip and the breadcrumb, the flyout, the palette, the planner), each plain, under the hover wash (the palette's selected row), under Vuetify's overlay of an active tab in the text colour itself at the opacity of a hovered tab and of a focused one (`VUETIFY_TAB_STATES` of the appearance's mode), and the card under each wash of a table row (the planner's figures sit in tables). Backgrounds that come out the same are listed once.
-const sectionBackdrops = (appearance, color) => {
+const sectionBackdrops = (appearance, color, allUses) => {
   const { text, base } = backdropsOf(appearance, color)
   const listed = []
 
@@ -267,7 +268,7 @@ const sectionBackdrops = (appearance, color) => {
     listed.push(backdrop)
 
     return true
-  })
+  }, allUses)
 
   return listed
 }
@@ -364,14 +365,18 @@ export const sectionTexts = (appearance, mode = DEFAULT_ACCENT_MODE) => {
 export const sectionText = (appearance, section, mode = DEFAULT_ACCENT_MODE) => (section ? sectionTexts(appearance, mode)[section.accent] : sectionTexts(appearance, 'off')[0])
 
 // Measures a resolved appearance: `{ text, graphics, rows, disabled, fills, categorical, sections, sectionWashes, washText, listText, sectionText, named }`, each a list of `{ label, foreground, surface, ratio, minimum, pass }`. `extraRowStates` are more row states ([label, washes]) the caller found (the gate adds the ones its stylesheet leaves unsettled). `baseline` is the resolved baseline preset of the appearance's mode, for `named`. `listVeil` is the opacity the stylesheet holds a list entry's overlay to (`LIST_VEIL` of the mode when absent: the gate reads the stylesheet and gives the strongest of Vuetify's own when it finds none). A colour a measurement cannot read is a row that fails with ratio 0, so a damaged value is a finding and not an exception.
-export const measureAppearance = (appearance, { extraRowStates = [], baseline = null, listVeil = null } = {}) => {
+// File review keeps equal-looking uses separate. An edit of the chrome must not also move a finding on the card.
+export const measureAppearance = (appearance, { extraRowStates = [], baseline = null, listVeil = null, allUses = false } = {}) => {
   const card = parseColor(appearance.surfaces.card)
   const resolve = (path) => {
     const color = parseColor(at(appearance, path))
 
     return color.a < 1 ? over(color, card) : color
   }
-  const distinct = (surfaces) => surfaces.filter((surface, index) => surfaces.findIndex((other) => hex(resolve(other)) === hex(resolve(surface))) === index)
+  const distinct = (surfaces) => allUses ? surfaces : surfaces.filter((surface, index) => surfaces.findIndex((other) => hex(resolve(other)) === hex(resolve(surface))) === index)
+  const accentPaths = (mode, index) => mode === 'off' ? ['sections.neutral'] : mode === 'on' ? [`sections.accents.${index}`] : [`sections.accents.${index}`, 'sections.neutral']
+  const layerPaths = (layers) => layers.map((path) => path === LIST_VEIL_LAYER ? 'inks.text' : path)
+  const inkPaths = (path) => path === STATUS_TEXT ? { layers: [`charts.categorical.${AVAILABLE_STATUS_SLOT}`, 'inks.body', 'washes.sectionSoft', 'washes.sectionTint'] } : { path: path.split('@')[0] }
   const measured = { text: [], graphics: [], rows: [], disabled: [], fills: [], categorical: [], sections: [], sectionWashes: [], washText: [], listText: [], sectionText: [], named: [] }
   const veil = listVeil === null ? LIST_VEIL[appearance.mode] : listVeil
   const layerOf = (path, accent) => {
@@ -425,11 +430,12 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
   }
 
   TEXT_CHECKS.forEach(([label, path, surfaces]) => distinct(surfaces).forEach((surface) => {
-    guard(measured.text, { label, foreground: inkOf(path), surface: at(appearance, surface), surfacePath: surface, minimum: TEXT }, () => contrastOf(path, surface))
+    const tooltip = surface === 'charts.tooltip'
+    guard(measured.text, { label, ...inkPaths(path), foreground: inkOf(path), surface: tooltip ? hex(resolve(surface)) : at(appearance, surface), surfacePath: surface, ...(tooltip && { layers: ['surfaces.card'] }), minimum: TEXT }, () => contrastOf(path, surface))
   }))
 
   GRAPHIC_CHECKS.forEach(([label, path, surfaces]) => distinct(surfaces).forEach((surface) => {
-    guard(measured.graphics, { label, foreground: at(appearance, path), surface: at(appearance, surface), surfacePath: surface, minimum: GRAPHIC }, () => contrastOf(path, surface))
+    guard(measured.graphics, { label, path, foreground: at(appearance, path), surface: at(appearance, surface), surfacePath: surface, minimum: GRAPHIC }, () => contrastOf(path, surface))
   }))
 
   distinct(SURFACES).forEach((surface) => {
@@ -452,7 +458,7 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
     }
 
     ROW_TEXT.forEach(([label, path]) => {
-      guard(measured.rows, { label: `${label} on a ${state}`, foreground: at(appearance, path), surface: background ? hex(background) : 'unreadable', minimum: TEXT }, () => ratio(over(parseColor(at(appearance, path)), background), background))
+      guard(measured.rows, { label: `${label} on a ${state}`, path, layers: washes, surfacePath: 'surfaces.card', foreground: at(appearance, path), surface: background ? hex(background) : 'unreadable', minimum: TEXT }, () => ratio(over(parseColor(at(appearance, path)), background), background))
     })
   })
 
@@ -460,21 +466,21 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
     const background = over(parseColor(appearance.focus.hover), resolve(surface))
 
     HOVERED_ENTRY_TEXT.forEach((path) => {
-      guard(measured.rows, { label: `${washInkLabel(path)} on a hovered entry over the chrome`, foreground: inkOf(path), surface: hex(background), minimum: TEXT }, () => ratio(over(parseColor(inkOf(path)), background), background))
+      guard(measured.rows, { label: `${washInkLabel(path)} on a hovered entry over the chrome`, path, layers: ['focus.hover'], surfacePath: surface, foreground: inkOf(path), surface: hex(background), minimum: TEXT }, () => ratio(over(parseColor(inkOf(path)), background), background))
     })
   })
 
   const pressed = over(parseColor(appearance.rows.selected), parseColor(PRESSED_BUTTON[appearance.mode]))
 
-  guard(measured.graphics, { label: 'Pressed toggle button bar, focused, hovered or not (the selected-row wash over the button)', foreground: appearance.focus.primary, surface: hex(pressed), surfacePath: 'buttons.pressed', minimum: GRAPHIC }, () => ratio(parseColor(appearance.focus.primary), pressed))
+  guard(measured.graphics, { label: 'Pressed toggle button bar, focused, hovered or not (the selected-row wash over the button)', path: 'focus.primary', layers: ['rows.selected'], foreground: appearance.focus.primary, surface: hex(pressed), surfacePath: 'buttons.pressed', minimum: GRAPHIC }, () => ratio(parseColor(appearance.focus.primary), pressed))
 
   FILL_TONES.forEach((path) => {
-    guard(measured.fills, { label: path, foreground: appearance.inks.onFill, surface: at(appearance, path), minimum: TEXT }, () => ratio(parseColor(appearance.inks.onFill), resolve(path)))
+    guard(measured.fills, { label: path, path: 'inks.onFill', surfacePath: path, foreground: appearance.inks.onFill, surface: at(appearance, path), minimum: TEXT }, () => ratio(parseColor(appearance.inks.onFill), resolve(path)))
   })
 
   appearance.charts.categorical.forEach((color, slot) => {
     distinct(SURFACES).forEach((surface) => {
-      guard(measured.categorical, { slot, color, surface: at(appearance, surface), surfacePath: surface, minimum: GRAPHIC }, () => ratio(parseColor(color), resolve(surface)))
+      guard(measured.categorical, { slot, path: `charts.categorical.${slot}`, color, surface: at(appearance, surface), surfacePath: surface, minimum: GRAPHIC }, () => ratio(parseColor(color), resolve(surface)))
     })
   })
 
@@ -482,8 +488,10 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
     const colors = sectionAccents(appearance, mode)
 
     ;(mode === 'off' ? [colors[0]] : colors).forEach((color, index) => {
+      const accents = accentPaths(mode, index)
+      const path = accents.length === 1 ? accents[0] : null
       distinct(SURFACES).forEach((surface) => {
-        guard(measured.sections, { mode, section: mode === 'off' ? null : index, color, surface: at(appearance, surface), surfacePath: surface, minimum: GRAPHIC }, () => ratio(parseColor(color), resolve(surface)))
+        guard(measured.sections, { mode, path, layers: accents, section: mode === 'off' ? null : index, color, surface: at(appearance, surface), surfacePath: surface, minimum: GRAPHIC }, () => ratio(parseColor(color), resolve(surface)))
       })
 
       const washed = (layers, surface) => {
@@ -497,14 +505,15 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
       SECTION_WASHES.forEach(([state, layers, surfaces]) => distinct(surfaces).forEach((surface) => {
         const under = washed(layers, surface)
 
-        guard(measured.sectionWashes, { mode, section: mode === 'off' ? null : index, color, state, surface: under ? hex(under) : 'unreadable', surfacePath: surface, minimum: GRAPHIC }, () => ratio(parseColor(color), under))
+        guard(measured.sectionWashes, { mode, path, layers: accents.concat(layerPaths(layers)), section: mode === 'off' ? null : index, color, state, surface: under ? hex(under) : 'unreadable', surfacePath: surface, minimum: GRAPHIC }, () => ratio(parseColor(color), under))
       }))
 
       SECTION_WASH_TEXTS.forEach(([state, layers, surfaces, inks]) => distinct(surfaces).forEach((surface) => {
         const under = washed(layers, surface)
 
         inks.forEach((path) => {
-          guard(measured.washText, { mode, section: mode === 'off' ? null : index, color, state, ink: washInkLabel(path), foreground: inkOf(path), surface: under ? hex(under) : 'unreadable', surfacePath: surface, minimum: TEXT }, () => ratio(over(parseColor(inkOf(path)), under), under))
+          const ink = inkPaths(path)
+          guard(measured.washText, { mode, path: ink.path, layers: accents.concat(layerPaths(layers), ink.layers || []), section: mode === 'off' ? null : index, color, state, ink: washInkLabel(path), foreground: inkOf(path), surface: under ? hex(under) : 'unreadable', surfacePath: surface, minimum: TEXT }, () => ratio(over(parseColor(inkOf(path)), under), under))
         })
       }))
     })
@@ -523,7 +532,7 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
     }
 
     inks.forEach((path) => {
-      guard(measured.listText, { state, ink: washInkLabel(path), foreground: inkOf(path), overlay: at(appearance, overlayPath), opacity, surface: under ? hex(under) : 'unreadable', surfacePath: 'surfaces.card', minimum: TEXT }, () => ratio(over(parseColor(inkOf(path)), under), under))
+      guard(measured.listText, { state, path, layers: [overlayPath], ink: washInkLabel(path), foreground: inkOf(path), overlay: at(appearance, overlayPath), opacity, surface: under ? hex(under) : 'unreadable', surfacePath: 'surfaces.card', minimum: TEXT }, () => ratio(over(parseColor(inkOf(path)), under), under))
     })
   })
 
@@ -542,15 +551,17 @@ export const measureAppearance = (appearance, { extraRowStates = [], baseline = 
       under = null
     }
 
-    guard(measured.graphics, { label: `Chosen list entry bar under the overlay in the ${name}`, foreground: bar ? hex(bar) : 'unreadable', surface: under ? hex(under) : 'unreadable', surfacePath: 'surfaces.card', minimum: GRAPHIC }, () => ratio(bar, under))
+    guard(measured.graphics, { label: `Chosen list entry bar under the overlay in the ${name}`, layers: ['focus.primary', overlayPath], foreground: bar ? hex(bar) : 'unreadable', surface: under ? hex(under) : 'unreadable', surfacePath: 'surfaces.card', minimum: GRAPHIC }, () => ratio(bar, under))
   })
 
   ACCENT_MODES.forEach((mode) => {
     const colors = sectionTexts(appearance, mode)
 
     ;(mode === 'off' ? [colors[0]] : colors).forEach((color, index) => {
-      sectionBackdrops(appearance, color).forEach(({ state, surfacePath, background }) => {
-        guard(measured.sectionText, { mode, section: mode === 'off' ? null : index, color, state, surface: hex(background), surfacePath, minimum: TEXT }, () => ratio(parseColor(color), background))
+      const sources = [...accentPaths(mode, index), 'inks.body']
+      sectionBackdrops(appearance, color, allUses).forEach(({ state, surfacePath, background }) => {
+        const washes = state === 'hovered' ? ['focus.hover'] : ROW_STATES.find(([name]) => name === state)?.[1] || []
+        guard(measured.sectionText, { mode, layers: sources.concat(washes), section: mode === 'off' ? null : index, color, state, surface: hex(background), surfacePath, minimum: TEXT }, () => ratio(parseColor(color), background))
       })
     })
   })
@@ -598,7 +609,7 @@ export const measureNamedFills = (appearance, inksOf, resolveInk = (value) => va
         value = 0
       }
 
-      return { label: `${what} ${FILL_LABELS[name]}`, use, foreground: String(resolved), surface: hex(fill), ratio: value, minimum, pass: value >= minimum }
+      return { label: `${what} ${FILL_LABELS[name]}`, use, path: `inks.${USE_INKS[use]}`, surfacePath: path, foreground: String(resolved), surface: hex(fill), ratio: value, minimum, pass: value >= minimum }
     })
   })
 }

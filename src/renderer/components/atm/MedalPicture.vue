@@ -12,7 +12,8 @@ export default {
     workspace: { type: Object, default: null },
     file: { type: String, required: true },
     area: { type: String, default: 'Medals' },
-    revision: { type: Number, required: true },
+    revision: { type: Number, default: 0 },
+    bytes: { type: Uint8Array, default: null },
   },
   data () {
     return { url: '', failed: false, missing: false }
@@ -20,9 +21,10 @@ export default {
   watch: {
     file: 'refresh',
     revision: 'refresh',
+    bytes: 'refresh',
   },
   mounted () {
-    if (this.workspace) {
+    if (this.workspace || this.bytes) {
       this.observer = new IntersectionObserver(([entry]) => {
         this.visible = entry.isIntersecting
         this.refresh()
@@ -48,7 +50,7 @@ export default {
         return
       }
       this.failed = this.missing = false
-      const read = this.workspace.read(this.area, this.file)
+      const read = this.bytes || this.workspace.read(this.area, this.file)
       this.pending = read
       try {
         const bytes = await read

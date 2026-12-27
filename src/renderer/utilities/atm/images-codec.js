@@ -136,7 +136,7 @@ async function render (bytes, format, thumbnail) {
     const context = canvas.getContext('2d')
     if (['.bmp', '.jpg', '.gif'].includes(format)) context.fillRect(0, 0, canvas.width, canvas.height)
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return thumbnail ? blobFor(canvas, 'image/png') : encode(canvas, format)
+    return thumbnail ? { blob: await blobFor(canvas, 'image/png'), width: image.width, height: image.height, format: source } : encode(canvas, format)
   } finally {
     image.close()
   }
@@ -147,9 +147,10 @@ export const imageThumbnail = (bytes) => render(bytes, '.png', true)
 
 export async function makePlaceholder (area, name, theme) {
   if (area === 'Medals') {
-    const { generateRibbon, ribbonPNG } = await import('./ribbons')
-    const ribbon = await ribbonPNG(generateRibbon())
-    return extension(name) === '.png' ? ribbon : convertImage(ribbon, name)
+    const { generateRibbon, ribbonOrigin, ribbonPNG } = await import('./ribbons')
+    const design = generateRibbon()
+    const ribbon = await ribbonPNG(design)
+    return { bytes: extension(name) === '.png' ? ribbon : await convertImage(ribbon, name), origin: ribbonOrigin(design) }
   }
   const [width, height] = area === 'Flags' ? [490, 237] : area === 'Races' ? [215, 175] : [256, 256]
   const canvas = canvasFor(width, height)
@@ -163,5 +164,5 @@ export async function makePlaceholder (area, name, theme) {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText('PLACEHOLDER', 0, 0, Math.hypot(width, height) * 0.78)
-  return encode(canvas, extension(name))
+  return { bytes: await encode(canvas, extension(name)), origin: { kind: 'placeholder' } }
 }

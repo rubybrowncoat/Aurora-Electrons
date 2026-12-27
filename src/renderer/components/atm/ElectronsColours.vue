@@ -66,6 +66,16 @@ export default {
     },
   },
   methods: {
+    async locate(path) {
+      this.query = ''
+      await this.$nextTick()
+      const row = this.$refs.list?.querySelector(`[data-ink="${CSS.escape(path)}"]`)
+      const input = row?.querySelector('[data-ink-hex], [data-ink-alpha], [data-ink-line]')
+      if (!input) return false
+      input.focus({ preventScroll: true })
+      row.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return true
+    },
     commit(field, channel, input) {
       const checked = channel === 'checked'
       let next

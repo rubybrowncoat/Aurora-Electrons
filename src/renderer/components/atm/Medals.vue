@@ -13,6 +13,12 @@ export default {
     active: Boolean,
   },
   methods: {
+    async portableMedals (options) {
+      return await this.$refs.board.portableMedals(options)
+    },
+    async importPortableMedals (sections) {
+      return await this.$refs.board.importPortableMedals(sections)
+    },
     async canLeave () {
       return this.$refs.board.canLeave()
     },

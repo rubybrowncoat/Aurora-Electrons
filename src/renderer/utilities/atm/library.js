@@ -3,6 +3,7 @@ import { LIMITS, parseAppearanceFile } from '../appearance-file'
 import { appliedFont, familyByName, familyOf } from '../appearance-font'
 import { convertAuroraConfig, MAPPED_COLOURS } from '../aurora-palette'
 import { configBytes, defaultTheme, equalTheme, parseConfig, serializeConfig } from './config'
+import { checkCredits, portableFields, portableText, themeExtras } from './portable'
 
 export const LIBRARY_KEY = 'appearanceLibrary'
 
@@ -80,14 +81,39 @@ const parseXml = (xml) => {
   if (typeof xml !== 'string') throw new Error('Missing theme XML.')
   return parseConfig(configBytes(xml))
 }
+export const availableThemeName = (name, library) => {
+  const clean = cleanName(name)
+  checkCredits({ name: clean })
+  if (library.some((item) => nameKey(item.name) === nameKey(clean))) throw new Error('Choose a different name. A saved theme already has that name.')
+  return clean
+}
+
+const review = (bundle) => {
+  const fields = portableFields(bundle)
+  fields.document = complete(fields.document)
+  checkCredits(fields.document)
+  return freeze(fields)
+}
+
+export const readPortableTheme = (text) => review(JSON.parse(portableText(text)))
+
+export const exportPortableTheme = ({ document, xml, theme, extras }) => {
+  const format = 'aurora-theme'
+  const version = 1
+  const fields = review({ format, version, document, xml, extras })
+  if (!equalTheme(fields.theme, theme)) throw new Error('The XML does not match the current Aurora theme.')
+  const text = portableText(JSON.stringify({ format, version, document: fields.document, xml, extras: fields.extras }, null, 2))
+  return { fields, text }
+}
+
 const recordOf = (entry) => {
-  if (!entry || !entry.document || Object.keys(entry).length !== 4) throw new Error('Invalid saved theme.')
+  if (!entry || !entry.document || Object.keys(entry).length !== (Object.hasOwn(entry, 'extras') ? 5 : 4)) throw new Error('Invalid saved theme.')
   const { id, revision, document, xml } = entry
   const name = cleanName(document.name)
   if (typeof id !== 'string' || !idPattern.test(id) || !Number.isSafeInteger(revision) || revision < 1 || name !== document.name) {
     throw new Error('Invalid saved theme.')
   }
-  const record = freeze({ id, name, document: complete(document), theme: parseXml(xml).theme, xml })
+  const record = freeze({ id, name, document: complete(document), theme: parseXml(xml).theme, xml, extras: themeExtras(entry.extras) })
   revisions.set(record, revision)
   return record
 }
@@ -113,7 +139,7 @@ const change = (config, previous, replacement) => {
     const entries = store[LIBRARY_KEY] === undefined ? [] : store[LIBRARY_KEY]
     const current = records(entries)
     const index = previous === null ? entries.length : current.findIndex(({ id }) => id === previous.id)
-    if (previous !== null && (index < 0 || revisions.get(current[index]) !== revisions.get(previous) || previous.xml !== current[index].xml || JSON.stringify(previous.document) !== JSON.stringify(current[index].document))) {
+    if (previous !== null && (index < 0 || revisions.get(current[index]) !== revisions.get(previous) || previous.xml !== current[index].xml || JSON.stringify(previous.document) !== JSON.stringify(current[index].document) || JSON.stringify(previous.extras) !== JSON.stringify(current[index].extras))) {
       throw new Error('The saved theme changed. Reload the library before editing or removing it.')
     }
     if (replacement && current.some(({ id, name }, i) => i !== index && (id === replacement.id || nameKey(name) === nameKey(replacement.document.name)))) {
@@ -126,16 +152,18 @@ const change = (config, previous, replacement) => {
   })
 }
 
-export const saveTheme = (config, { name, document, theme, xml }, previous = null) => {
+export const saveTheme = (config, { name, document, theme, xml, extras }, previous = null) => {
   const entry = {
     id: previous === null ? `saved:${globalThis.crypto.randomUUID()}` : previous.id,
     revision: previous === null ? 1 : revisions.get(previous) + 1,
     document: { ...document, name: cleanName(name) },
+    extras: extras === undefined ? previous?.extras : extras,
     xml: serializeConfig(theme, xml === null && previous === null ? null : parseXml(xml === null ? previous.xml : xml)),
   }
   const saved = recordOf(entry)
   if (!equalTheme(saved.theme, theme)) throw new Error('The theme cannot be saved without changing its values.')
   entry.document = saved.document
+  entry.extras = saved.extras
   change(config, previous, entry)
   return saved
 }

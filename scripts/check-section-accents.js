@@ -180,7 +180,7 @@ const parseFile = (ctx, value) => ctx.file.parseAppearanceFile(typeof value === 
 
 const measurementKey = ({ foreground, color, surface, ratio, minimum }) => JSON.stringify([foreground ?? color, surface, ratio, minimum])
 const checkReport = (ctx, appearance, problems) => {
-  const measured = Object.values(ctx.contrast.measureAppearance(appearance)).flat()
+  const measured = Object.values(ctx.contrast.measureAppearance(appearance, { allUses: true })).flat()
   const report = ctx.file.contrastReport(appearance)
 
   expectEqual(report.checked, measured.length, `${appearance.id}: the number of measured contrasts in the report`, problems)

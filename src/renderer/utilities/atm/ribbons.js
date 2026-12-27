@@ -186,9 +186,28 @@ export function readRibbonPNG (bytes) {
   return design
 }
 
-export async function ribbonPNG (design, source) {
+export function ribbonOrigin (design, date = new Date().toISOString()) {
+  if (design.base !== 'generated') { return null }
+  return { kind: 'generated', seed: ribbonSeed(design), options: optionsFor(design.options), date }
+}
+
+export function readRibbonOrigin (bytes) {
+  const info = readMetadata(bytes)
+  if (typeof info?.generated !== 'string' || typeof info.code !== 'string' || info.base != null) { return null }
+  const time = Date.parse(info.generated)
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== info.generated) { return null }
+  const design = restoreRibbon(info.code, info.options)
+  return design && ribbonOrigin(design, info.generated)
+}
+
+export function ribbonMetadata (design, underlay, origin) {
+  const generated = design.base === 'generated' ? origin?.date : undefined
+  return { v: 2, code: encodeRibbon(design), options: optionsFor(design.options), base: underlay, hue: design.hue, generated }
+}
+
+export async function ribbonPNG (design, source, origin) {
   const { canvas, underlay } = await renderRibbon(design, source)
   const blob = await new Promise((resolve) => canvas.toBlob(resolve))
   if (!blob) { throw new Error('Could not encode the ribbon as a PNG.') }
-  return addMetadata(new Uint8Array(await blob.arrayBuffer()), { v: 2, code: encodeRibbon(design), options: design.options, base: underlay, hue: design.hue })
+  return addMetadata(new Uint8Array(await blob.arrayBuffer()), ribbonMetadata(design, underlay, origin))
 }

@@ -5,7 +5,7 @@ const assert = require('./lib/bounded-assert')
 
 const run = async () => {
   const root = 'src/renderer/utilities/atm'
-  const bundle = await Bun.build({ entrypoints: [`${root}/library.js`, `${root}/config.js`], target: 'browser', define: { 'process.env.NODE_ENV': '"production"' } })
+  const bundle = await Bun.build({ entrypoints: [`${root}/library.js`, `${root}/config.js`, `${root}/portable.js`], target: 'browser', define: { 'process.env.NODE_ENV': '"production"' } })
   const modules = new Map()
   for (const output of bundle.outputs) modules.set(output.path.split(/[\\/]/).pop(), await output.text())
   const browser = await chromium.launch()
@@ -16,8 +16,9 @@ const run = async () => {
       return file ? route.fulfill({ contentType: 'text/javascript', body: modules.get(file) }) : route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
     })
     await page.goto('https://theme.test/')
-    const checks = await page.evaluate(async ({ appearances, light }) => {
-      const { appearanceFromTheme, copyAuroraColours, themeFromAppearance, LIBRARY_KEY, readLibrary, saveTheme, removeTheme } = await import(`${location.origin}/library.js`)
+    const checks = await page.evaluate(async ({ appearances, light, presets }) => {
+      const { externalArtwork, workingSections } = await import(`${location.origin}/portable.js`)
+      const { appearanceFromTheme, availableThemeName, copyAuroraColours, exportPortableTheme, readPortableTheme, themeFromAppearance, LIBRARY_KEY, readLibrary, saveTheme, removeTheme } = await import(`${location.origin}/library.js`)
       const { configBytes, parseConfig } = await import(`${location.origin}/config.js`)
       const checks = []
       const check = (name, value, expected) => checks.push([name, value, expected])
@@ -89,6 +90,95 @@ const run = async () => {
       removeTheme(config, recoloured)
       refused('Deleted record cannot be recreated from a stale edit', () => saveTheme(config, input, recoloured))
       check('Only the duplicate remains; selection and unrelated settings survive', [readLibrary(config).map((record) => record.name), store.appearance, store.unrelated], [['Other'], 'light', 5])
+      const events = '1,-16777216,-1\r\n99999,-1,-16777216\r\n'
+      const medals = 'Star,First sortie,ST,7,Y,star.png,4\r\nCross,Second sortie,CR,9,N,other.bmp,9\r\n'
+      const ribbons = [{ file: 'Star.png', seed: '5H04J08NA25ZG.120.01' }]
+      const salvage = 'Golden Grapple,Salvage 250000 tons (Commercial / 10),GGR,2022,N,20.png,52\r\n'
+      check('Division in a bundled salvage condition is not a filesystem path', readPortableTheme(exportPortableTheme({ ...input, extras: { medals: salvage } }).text).extras.medals, salvage)
+      const sources = { events: 'working', medals: 'working', ribbons: 'saved' }
+      let finish
+      const loading = new Promise((resolve) => { finish = resolve })
+      const tool = (id) => id === 'events' ? { portableEvents: () => loading } : { portableMedals: () => ({ medals, ribbons }) }
+      const reading = workingSections(sources, tool, () => true)
+      sources.ribbons = 'working'
+      finish(events)
+      check('Working export awaits the initial CSV and keeps the original section selection', await reading, { events, medals })
+      let current = true
+      const opened = []
+      const interrupted = await workingSections(sources, (id) => {
+        opened.push(id)
+        return { portableEvents: async () => { current = false; return events } }
+      }, () => current)
+      check('Closing during an event read prevents a partial export and any subsequent tool mount', [interrupted, opened], [undefined, ['events']])
+      const failure = new Error('Working file unavailable')
+      const blocked = await workingSections(sources, () => ({ portableEvents: () => Promise.reject(failure) }), () => true).catch((error) => error)
+      check('An unavailable working palette aborts the export instead of using defaults', blocked === failure, true)
+      const credits = { version: '2.1', attribution: 'Studio A', references: ['https://example.org/theme'] }
+      const document = { ...custom, name: 'Other', description: 'Studio palette', author: 'A. Artist', provenance: { ...custom.provenance, reference: { title: 'Archive', source: { repository: 'https://example.org/archive', license: 'MIT' } } } }
+      const longXML = xml.replace('<Extension', `<!--${'retained text '.repeat(5100)}--><Extension`)
+      const bundle = { format: 'aurora-theme', version: 1, document, xml: longXML, extras: { ...credits, events, medals, ribbons } }
+      const before = writes
+      const reviewed = readPortableTheme(JSON.stringify(bundle))
+      check('A PNG seed covers the medal picture regardless of case, not the external bitmap', externalArtwork(reviewed.extras), ['other.bmp'])
+      for (const preset of presets) {
+        const exported = exportPortableTheme({ document: preset, theme, xml })
+        check(`Preset credits survive exchange: ${preset.id || preset.name}`, readPortableTheme(exported.text).document.provenance, preset.provenance)
+      }
+      check('Review reads the extension and large XML independently of the appearance limit without adding to the library', [reviewed.theme.days, reviewed.theme.colors.NewColour, reviewed.theme.colors.TacMapOrbitColour, reviewed.xml.length > 65536, writes], [6, '#040506', '#ff000080', true, before])
+      refused('Review reports a normalized name collision before saving', () => availableThemeName('Ｏther', readLibrary(config)))
+      refused('A portable file cannot replace its namesake', () => saveTheme(config, { ...reviewed, name: document.name }))
+      const imported = saveTheme(config, { ...reviewed, name: 'Visitor' })
+      const restarted = readLibrary(config).find((record) => record.id === imported.id)
+      check('A renamed import appends one independent entry without touching the active appearance', [writes, store.appearance, store.unrelated, restarted.name, restarted.document.roles.focus.primary, restarted.theme.font, restarted.extras, restarted.xml.includes('<Extension id="7"'), Object.isFrozen(restarted.extras.ribbons[0])], [before + 1, 'light', 5, 'Visitor', '#995577', 'Verdana', bundle.extras, true, true])
+      const savedAgain = saveTheme(config, { ...input, name: 'Visitor', document: restarted.document, xml: restarted.xml }, restarted)
+      const reexport = JSON.parse(exportPortableTheme(savedAgain).text)
+      check('A later edit retains the credits, sections and two independent documents without serializing local IDs', [Object.keys(reexport).sort(), reexport.format, reexport.version, reexport.document, reexport.extras, reexport.xml.includes('retained text'), reexport.xml.includes('A="128"')], [['document', 'extras', 'format', 'version', 'xml'], 'aurora-theme', 1, { ...document, name: 'Visitor' }, bundle.extras, true, true])
+      removeTheme(config, savedAgain)
+      for (const extras of [{}, { events }, { medals }, { ribbons }, { events, medals }, { events, ribbons }, { medals, ribbons }]) {
+        const { text } = exportPortableTheme({ ...input, document, extras })
+        check(`Only selected sections travel: ${Object.keys(extras).join(', ') || 'none'}`, readPortableTheme(text).extras, extras)
+      }
+      const rejectFile = (name, changes) => refused(name, () => saveTheme(config, { ...readPortableTheme(JSON.stringify({ ...bundle, xml, ...changes })), name: 'Unsafe' }))
+      rejectFile('Wrong envelope version', { version: 2 })
+      rejectFile('Foreign format', { format: 'aurora-electrons-appearance' })
+      rejectFile('No game or race identity in the envelope', { game: 7 })
+      rejectFile('Strict appearance version', { document: { ...document, version: 2 } })
+      rejectFile('No unrecognized appearance fields', { document: { ...document, pictures: [] } })
+      rejectFile('Malformed native colour', { xml: xml.replace('A="128"', 'A="256"') })
+      rejectFile('No identity in extension fields', { xml: xml.replace('<Extension', '<RaceID') })
+      rejectFile('No local paths in decoded XML', { xml: xml.replace('id="7"', 'id="C:&#92;folder"') })
+      rejectFile('No embedded pictures in extensions', { xml: xml.replace('<Extension', '<Extension content="data:image/png;base64,abc"') })
+      rejectFile('No absolute path in author', { document: { ...document, author: '/home/person' } })
+      rejectFile('No file URI in nested references', { document: { ...document, provenance: { reference: { source: { repository: 'file:///local' } } } } })
+      rejectFile('Bound XML by its encoded byte count', { xml: `<AuroraConfig><!--${'界'.repeat(90000)}--></AuroraConfig>` })
+      refused('Bound the envelope before parsing', () => readPortableTheme(' '.repeat(2097152) + JSON.stringify(bundle)))
+      for (const [label, extras] of Object.entries({
+        binary: { pictures: [137, 80, 78, 71] },
+        version: { version: 1 },
+        script: { references: ['javascript:alert(1)'] },
+        login: { references: ['https://user:pass@example.org'] },
+        traversal: { medals: medals.replace('star.png', '../star.png') },
+        root: { medals: salvage.replace(' / 10', ' /home/private') },
+        relative: { medals: salvage.replace(' / 10', ' ../private') },
+        drive: { medals: salvage.replace(' / 10', ' D:/private') },
+        encoded: { medals: salvage.replace(' / 10', ' D:%5Cprivate') },
+        doubleEncoded: { medals: salvage.replace(' / 10', ' %252Fhome') },
+        device: { medals: medals.replace('star.png', 'con.png') },
+        condition: { medals: medals.replace(',4\r', ',9999999\r') },
+        malformed: { medals: medals + 'bad,row' },
+        duplicates: { medals: medals + medals },
+        event: { events: events + '2,0,2147483648' },
+        surplus: { events: '1,0,0,1' },
+        repeated: { events: events + events },
+        checksum: { ribbons: [{ file: '1.png', seed: '5H04J08NA25ZH.120.01' }] },
+        width: { ribbons: [{ file: '1.png', seed: '5H04J08NA25ZG.121.01' }] },
+        artwork: { ribbons: [{ ...ribbons[0], base: 'data:image/png;base64,abc' }] },
+        path: { ribbons: [{ ...ribbons[0], file: '..\\star.png' }] },
+        encodedRibbon: { ribbons: [{ ...ribbons[0], file: 'dir%2Fstar.png' }] },
+        collision: { ribbons: [...ribbons, { ...ribbons[0], file: 'STAR.PNG' }] },
+      })) rejectFile(`No partial entry for invalid extras: ${label}`, { extras })
+      delete store[LIBRARY_KEY][0].extras
+      check('Records from before portable files remain editable', readLibrary(config)[0].extras, {})
       const [entry] = store[LIBRARY_KEY]
       for (const entries of [[{ ...entry, id: 'light' }], [entry, entry], [{ ...entry, xml: '<broken>' }], null]) {
         store[LIBRARY_KEY] = entries
@@ -97,7 +187,7 @@ const run = async () => {
         refused('Do not delete from a damaged library', () => removeTheme(config, duplicate))
       }
       return checks
-    }, { appearances: listAppearances(), light: exportAppearanceFile('light', 0) })
+    }, { appearances: listAppearances(), light: exportAppearanceFile('light', 0), presets: listAppearances().map(({ id }) => exportAppearanceFile(id, 0)) })
     let passed = 0
     for (const [name, value, expected] of checks) {
       assert.deepEqual(value, expected, name)

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { key, rejectDatabase, sizeCheck } from './theme-storage-policy'
+import { key, rejectDatabase, sizeCheck, themeError } from './theme-storage-policy'
 
 const options = { bigint: true }
 // Limit simultaneous file handles and avoid leaving ongoing work behind a rejected batch.
@@ -21,7 +21,7 @@ const missing = (error) => {
 }
 
 // Only the area policy supplies relative paths. Recheck every ancestor on the way to each commit, including staging and recovery paths.
-export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
+export async function themeFiles ({ root, assertCurrent, assertWritable, backupDatabases }) {
   const initial = await fs.lstat(root, options)
   const protectedFiles = new Map()
 
@@ -40,6 +40,10 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
 
   async function directory (relative, create = false) {
     assertCurrent()
+    return await resolveDirectory(relative, create)
+  }
+
+  async function resolveDirectory (relative, create = false) {
     let dir = root
     const parts = relative ? relative.split('/') : []
     for (let i = -1; i < parts.length; i++) {
@@ -47,13 +51,13 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
       let stat = await fs.lstat(dir, options).catch(missing)
       if (!stat && create && i >= 0) {
         await protect(dir)
-        assertCurrent()
+        assertWritable()
         await fs.mkdir(dir)
         stat = await fs.lstat(dir, options)
       }
       if (!stat && i >= 0) { return null }
       if (!stat?.isDirectory() || (i === -1 && identity(stat) !== identity(initial)) || key(await fs.realpath(dir)) !== key(dir)) {
-        throw new Error('Theme folder is linked, missing or has changed')
+        throw themeError('LINKED', 'Theme folder is linked, missing or has changed')
       }
     }
     return dir
@@ -63,7 +67,7 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
     const stat = await fs.lstat(file, options).catch(missing)
     await protect(file, stat)
     if (stat && (!stat.isFile() || stat.nlink !== 1n || key(await fs.realpath(file)) !== key(file))) {
-      throw new Error(`Not an independent theme file: ${path.basename(file)}`)
+      throw themeError('LINKED', `Not an independent theme file: ${path.basename(file)}`)
     }
     return stat
   }
@@ -75,7 +79,7 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
     const entries = []
     for (const child of children) {
       if (!matches(child.name)) { continue }
-      if (!child.isFile()) { throw new Error(`Not an independent theme file: ${child.name}`) }
+      if (!child.isFile()) { throw themeError('LINKED', `Not an independent theme file: ${child.name}`) }
       entries.push(child.name)
     }
     if (new Set(entries.map(key)).size !== entries.length) {
@@ -115,27 +119,27 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
     const destination = path.join(root, relative)
     const temp = path.join(root, staging)
     await directory(path.posix.dirname(relative), true)
-    assertCurrent()
+    assertWritable()
     await fs.mkdir(temp)
     const images = [...entries.keys()]
     await eachBatch(images, async (name) => {
       await directory(staging)
       const file = path.join(temp, name)
       await protect(file)
-      assertCurrent()
+      assertWritable()
       await fs.writeFile(file, entries.get(name), { flag: 'wx', mode: 0o600 })
     })
     await directory(staging)
     const names = await fs.readdir(temp)
     if (names.length !== entries.size || names.some((name) => !entries.has(name))) { throw new Error('Staged folder changed') }
     await eachBatch(names, async (name) => {
-      const stat = await inspect(path.join(temp, name))
-      if (Number(stat?.size) !== entries.get(name).length) { throw new Error(`Incomplete backup: ${name}`) }
+      const expected = entries.get(name)
+      if (!(await read(staging, name, expected.length))?.equals(expected)) { throw themeError('BACKUP', `Incomplete backup: ${name}`) }
       await protect(path.join(destination, name))
     })
     if (await directory(relative)) { throw new Error('Backup folder already exists') }
     await protect(destination)
-    assertCurrent()
+    assertWritable()
     await fs.rename(temp, destination)
   }
 
@@ -143,9 +147,10 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
     const dir = await directory(relative, true)
     const temp = path.join(dir, `.atm-${randomUUID()}.tmp`)
     await protect(temp)
-    assertCurrent()
+    assertWritable()
     const handle = await fs.open(temp, 'wx', 0o600)
     try {
+      assertWritable()
       await handle.writeFile(bytes)
       await handle.sync()
       return { temp, stat: await handle.stat(options) }
@@ -154,20 +159,20 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
     }
   }
 
+  // A published hard link is unreadable until its temporary name is retired. Finish only this private staging identity, still under the folder lock, even if the session has ended.
   async function discard (relative, staged) {
-    if (!staged) { return }
-    await directory(relative)
+    if (!staged) return
+    if (!await resolveDirectory(relative)) return
     const stat = await fs.lstat(staged.temp, options).catch(missing)
-    if (stat && identity(staged.stat) === identity(stat)) {
+    if (stat?.isFile() && identity(staged.stat) === identity(stat)) {
       await protect(staged.temp, stat)
-      assertCurrent()
       await fs.unlink(staged.temp)
     }
   }
 
   // prepare() and publish() are separate so a restore can finish every fallible write before touching a single live file.
   async function prepare (relative, name, bytes, previous, limit) {
-    const staged = bytes === null ? null : await stage(relative, bytes)
+    let staged = bytes === null ? null : await stage(relative, bytes)
     const file = path.join(root, relative, name)
     async function publish (guard) {
       if (guard) { await guard() }
@@ -180,20 +185,23 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
       }
       const current = await read(relative, name, limit)
       if (previous !== undefined && !(current === previous || (current && previous && current.equals(previous)))) {
-        throw new Error(`${name} changed outside the editor. Reload before saving.`)
+        throw themeError('STALE', `${name} changed outside the editor. Reload before saving.`)
       }
       if (!current && bytes !== null) {
         if (process.platform !== 'win32' && (await names(relative, (entry) => key(entry) === key(name))).length) {
           throw new Error(`Conflicting name: ${name}`)
         }
-        assertCurrent()
+        assertWritable()
         await fs.link(staged.temp, file)
+        await discard(relative, staged)
+        staged = null
       } else if (current && !bytes) {
-        assertCurrent()
+        assertWritable()
         await fs.unlink(file)
       } else if (current) {
-        assertCurrent()
+        assertWritable()
         await fs.rename(staged.temp, file)
+        staged = null
       }
     }
     return { publish, discard: () => discard(relative, staged) }
@@ -210,18 +218,16 @@ export async function themeFiles ({ root, assertCurrent, backupDatabases }) {
 
   async function stamp (relative, name) {
     const dir = await directory(relative)
-    const stat = dir && await inspect(path.join(dir, name))
+    const stat = dir && (name ? await inspect(path.join(dir, name)) : await fs.lstat(dir, options))
     return stat ? version(stat) : null
   }
 
-  async function removeEmpty (relative) {
+  async function info (relative, name) {
     const dir = await directory(relative)
-    if (dir && !(await fs.readdir(dir)).length) {
-      assertCurrent()
-      await fs.rmdir(dir)
-    }
+    const stat = dir && await inspect(path.join(dir, name))
+    return stat ? { size: Number(stat.size), date: new Date(Number(stat.mtimeMs)).toISOString(), stamp: version(stat) } : null
   }
 
   await directory('')
-  return { directory, names, read, prepare, save, stamp, removeEmpty, firstBackup }
+  return { directory, names, read, prepare, save, stamp, info, firstBackup }
 }

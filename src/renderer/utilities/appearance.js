@@ -434,7 +434,7 @@ const resolved = new WeakMap()
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 
 // The imported appearances, each `{ appearance, parsed, report }` (the resolved appearance, what the parser returned and its contrast report) and frozen, so that Vue leaves it alone. `problem` is what stopped the stored one from loading, or null.
-const imported = Vue.observable({ custom: null, draft: null, problem: null })
+const imported = Vue.observable({ custom: null, draft: null, problem: null, review: null })
 let revision = 0
 
 const freezeDeep = (value) => {
@@ -561,6 +561,8 @@ export const importAppearanceFile = (text) => {
   return { ok: true, entry: imported.draft }
 }
 
+export const isReviewing = () => imported.draft !== null && imported.draft === imported.review
+
 // A Theme Manager review can sit on top of a file preview in Settings. Restore that exact draft (including its identity and import report) only if the review still owns the preview.
 export const reviewAppearance = (document) => {
   const { draft } = imported
@@ -568,10 +570,12 @@ export const reviewAppearance = (document) => {
   const result = importAppearanceFile(JSON.stringify(document))
 
   if (!result.ok) throw new Error(result.errors.map(({ field, message }) => `${field}: ${message}`).join('; '))
+  imported.review = result.entry
   return {
     entry: result.entry,
     cancel () {
       if (imported.draft !== result.entry) return
+      imported.review = null
       imported.draft = draft
       if (state.id !== DRAFT_ID) return
       state.previewing = previewing
@@ -600,14 +604,16 @@ export const cancelPreview = () => {
 
 // Keeps a preset or an imported appearance: puts it in force, makes it the applied one and writes its id to the settings (`config` is the settings store). A baseline (`light`, `dark`) is the policy of that mode and ends any named appearance (`applyPolicy`); any other is the named appearance that replaces the theme, and the policy is kept as it is. An unknown id changes nothing and returns false. The settings are written first, so a failed write leaves the selection as it was. The draft of a file is kept as `custom` (replacing the one kept before): its document and the choice are written together, in one assignment of the store, so the settings hold both or neither.
 export const applyPreset = (config, id) => {
-  if (!isKnown(id)) {
+  if (!isKnown(id) || (id === CUSTOM_ID && imported.custom.report.blocking.length)) {
     return false
   }
 
   if (id === DRAFT_ID) {
     const entry = imported.draft
 
+    if (entry.report.blocking.length) return false
     config.update((store) => ({ ...store, [CUSTOM_KEY]: entry.parsed.document, [APPEARANCE_KEY]: CUSTOM_ID }))
+    imported.review = null
     imported.custom = register(CUSTOM_ID, entry.parsed)
     imported.draft = null
     imported.problem = null
@@ -720,7 +726,7 @@ export const adoptAppearance = (config) => {
       policy = legacy ? 'dark' : 'light'
       migrate = true
     }
-  } else if (stored !== NO_OVERRIDE && isKnown(stored)) {
+  } else if (stored !== NO_OVERRIDE && stored !== DRAFT_ID && isKnown(stored) && !(stored === CUSTOM_ID && imported.custom.report.blocking.length)) {
     override = stored
     policy = policy || resolveAppearance(stored).mode
   }

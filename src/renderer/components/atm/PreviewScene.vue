@@ -1,25 +1,10 @@
 <template>
-  <section class="atm-scene" aria-label="Theme preview">
-    <div class="atm-preview-switch">
-      <button v-for="(title, id) in scenes" :key="id" type="button" :data-scene="id" :aria-pressed="scene === id" @click="scene = id; ink = null">{{ title }}</button>
-      <slot />
-    </div>
-    <div class="atm-preview-readout">
-      <span>Sample</span>
-      <template v-if="inspected">
-        <i :style="swatch(inspected)" />
-        <span>{{ colorLabel(inspected) }}</span>
-        <code>{{ colors[inspected] }}</code>
-        <small>{{ inspected }}</small>
-      </template>
-      <span v-else>Choose a colour in the sample to edit it.</span>
-      <button v-if="plot" class="atm-key-link" type="button" @click="showKey">Colour key ({{ plot.inks.length }})</button>
-    </div>
-    <div :key="scene" class="atm-preview-body" :class="{ 'atm-preview-map': plot }" @mousemove="identify" @mouseleave="ink = null" @focusin="identify" @click="edit">
-      <div v-if="plot" class="atm-preview-chart" data-ink="Background" :style="surface">
+  <div class="atm-preview-sample" :data-lens="lens" :tabindex="plot ? -1 : 0" role="group" :aria-label="scenes[scene] + ' · ' + lens">
+    <div :style="{ filter: lens === 'normal' ? 'none' : `url(#atm-${lens})` }">
+      <div v-if="plot" class="atm-preview-chart" :data-ink="plot.background" :style="surface" tabindex="0" role="region" :aria-label="scenes[scene] + ' · ' + lens">
         <svg viewBox="0 0 900 530" :style="{ fontFamily: mapFont }" role="img" :aria-label="scenes[scene] + ' sample'">
           <g v-for="(mark, i) in plot.marks" :key="i" :data-ink="mark.ink" :class="{ 'atm-marked': inspected === mark.ink }" :style="{ color: colors[mark.ink] }">
-            <text v-if="mark.text" :x="mark.x" :y="mark.y" :text-anchor="mark.anchor" fill="currentColor" :stroke="lowContrast[mark.ink] ? opposite : colors.Background" :stroke-width="lowContrast[mark.ink] ? 2 : 4" paint-order="stroke" stroke-linejoin="round">{{ mark.text }}</text>
+            <text v-if="mark.text" :x="mark.x" :y="mark.y" :text-anchor="mark.anchor" fill="currentColor" :stroke="sky ? colors['space.labelShadow'] : lowContrast[mark.ink] ? opposite : colors.Background" :stroke-width="lowContrast[mark.ink] ? 2 : 4" paint-order="stroke" stroke-linejoin="round">{{ mark.text }}</text>
             <template v-else-if="mark.d">
               <path :d="mark.d" stroke="transparent" stroke-width="10" fill="none" />
               <path :d="mark.d" stroke="currentColor" :stroke-width="mark.width" fill="none" />
@@ -31,6 +16,7 @@
           </g>
         </svg>
       </div>
+      <electrons-sample v-else-if="scene !== 'windows'" :scene="scene" :colors="colors" :inspected="inspected" />
       <div v-else data-ink="Background" class="atm-preview-windows" :style="surface">
         <div class="atm-preview-strip">
           <span v-for="(drawing, index) in toolbar" :key="drawing" data-ink="ToolbarButtonColour" :style="toolbarStyle">
@@ -63,19 +49,16 @@
           </div>
         </div>
       </div>
-      <div ref="key" class="atm-preview-key" role="group" :aria-label="scenes[scene] + ' colours'">
-        <button v-for="key in plot ? plot.inks : controlKeys" :key="key" type="button" :data-ink="key" :aria-current="inspected === key">
-          <i :style="swatch(key)" />{{ colorLabel(key) }}
-        </button>
-      </div>
     </div>
-  </section>
+  </div>
 </template>
 
 <script>
 import { over, parseColor, ratio, TEXT } from '../../utilities/appearance-contrast'
 import { colorGroups, colorLabel } from '../../utilities/atm/config'
 import { plots } from '../../utilities/atm/preview-maps'
+import { scenes } from '../../utilities/atm/preview-vision'
+import ElectronsSample from './ElectronsSample.vue'
 
 const units = {
   OrgChartInfantryColour: 'M1 1L41 25M1 25L41 1',
@@ -102,23 +85,25 @@ const toolbar = [
   'M12 2A5 5 0 1 1 12 12A5 5 0 1 1 12 2M3 22Q3 14 12 14T21 22Z',
   'M2 5H8V11H2ZM16 14H22V20H16ZM8 8L16 17M16 3H20V7H16ZM8 8L16 5',
 ]
-const controlKeys = ['Background', 'ToolbarButtonColour', 'IconColour', 'ButtonColour', 'OrgChartIconColour', ...Object.keys(units).filter((key) => key !== 'NavalAdminCommandColour')]
+export const controlKeys = ['Background', 'ToolbarButtonColour', 'IconColour', 'ButtonColour', 'OrgChartIconColour', ...Object.keys(units).filter((key) => key !== 'NavalAdminCommandColour')]
 const groups = colorGroups.flat().map(({ title, keys }) => ({ title, keys: keys.filter((key) => !controlKeys.includes(key)) }))
 const knownRoles = new Set(colorGroups.flat().flatMap(({ keys }) => keys))
 const contrastingInk = (background) => ratio(parseColor('#fff'), background) >= TEXT ? '#fff' : '#000'
 
 export default {
+  components: { ElectronsSample },
   props: {
     theme: { type: Object, required: true },
     icons: { type: Array, required: true },
-    initial: { type: String, default: 'windows' },
-    selected: { type: String, default: null },
-  },
-  data () {
-    return { scene: this.initial, ink: null }
+    scene: { type: String, required: true },
+    colors: { type: Object, required: true },
+    inspected: { type: String, default: null },
+    aids: Boolean,
+    lens: { type: String, required: true },
   },
   computed: {
-    scenes: () => ({ windows: 'Game windows', tactical: 'Tactical map', galactic: 'Galactic map' }),
+    scenes: () => scenes,
+    sky () { return this.scene === 'sky' },
     plot () { return plots[this.scene] },
     groups () {
       const keys = Object.keys(this.colors).filter((key) => !knownRoles.has(key))
@@ -126,12 +111,10 @@ export default {
       return keys.length ? [...groups, { title: 'Additional colours', keys }] : groups
     },
     units: () => units,
-    controlKeys: () => controlKeys,
     toolbar: () => toolbar,
     actions: () => ['New class', 'Rename', 'Lock design', '5 seconds'],
-    colors () { return this.theme.colors },
-    inspected () { return this.ink || this.selected },
     lowContrast () {
+      if (!this.aids || this.sky) return {}
       const background = parseColor(this.colors.Background)
       const low = {}
       for (const [key, color] of Object.entries(this.colors)) {
@@ -142,27 +125,22 @@ export default {
     opposite () { return contrastingInk(parseColor(this.colors.Background)) },
     readable () { return this.lowContrast.StandardTextColour ? this.opposite : this.colors.StandardTextColour },
     caption () {
+      if (!this.aids) return this.colors.StandardTextColour
       const face = over(parseColor(this.colors.ButtonColour), parseColor(this.colors.Background))
       const text = this.colors.StandardTextColour
 
       return ratio(over(parseColor(text), face), face) >= TEXT ? text : contrastingInk(face)
     },
-    surface () { return { backgroundColor: this.colors.Background, color: this.readable, '--mark-ink': this.readable } },
-    mapFont () { return `"${CSS.escape(this.theme.font)}", sans-serif` },
+    surface () {
+      if (this.sky) return { backgroundColor: this.colors['space.background'], '--mark-ink': this.colors['space.label'] }
+      return { backgroundColor: this.colors.Background, color: this.readable, '--mark-ink': this.readable }
+    },
+    mapFont () { return this.sky ? 'inherit' : `"${CSS.escape(this.theme.font)}", sans-serif` },
     buttonStyle () { return this.face('ButtonStyle', this.colors.ButtonColour) },
     toolbarStyle () { return this.face('ToolbarButtonStyle', this.colors.ToolbarButtonColour) },
   },
   methods: {
     colorLabel,
-    showKey () {
-      this.$refs.key.firstElementChild.focus({ preventScroll: true })
-      this.$refs.key.scrollIntoView({ block: 'nearest' })
-    },
-    swatch (key) {
-      const color = this.colors[key]
-
-      return { backgroundColor: this.colors.Background, backgroundImage: `linear-gradient(${color}, ${color})` }
-    },
     face (key, backgroundColor) {
       const { style, border } = this.theme.buttons[key]
 
@@ -170,13 +148,6 @@ export default {
       if (style === 'Popup') return { backgroundColor, border: '1px solid currentColor' }
 
       return { backgroundColor, border: '2px outset #aaa', borderRadius: style === 'System' ? '4px' : '0' }
-    },
-    identify (event) {
-      this.ink = event.target.closest('[data-ink]')?.dataset.ink || null
-    },
-    edit (event) {
-      this.identify(event)
-      if (this.ink) this.$emit('edit', this.ink)
     },
   },
 }

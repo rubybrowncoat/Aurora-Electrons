@@ -69,14 +69,107 @@ export async function listImages (workspace, area) {
   return (await workspace.list(area)).filter(isImage).sort(compare)
 }
 
-async function requiredNames (workspace, area) {
+const preference = 'atmAutomaticRepairs'
+
+export function automaticRepairs (config, path) {
+  const paths = config.get(preference)
+  return Array.isArray(paths) && paths.includes(path)
+}
+
+export function setAutomaticRepairs (config, path, enabled) {
+  config.update((store) => {
+    const paths = new Set(Array.isArray(store[preference]) ? store[preference] : [])
+    if (enabled) paths.add(path)
+    else paths.delete(path)
+    return { ...store, [preference]: [...paths] }
+  })
+}
+
+export const completeUsage = (usage) => !!usage?.scanned.length && !usage.unavailable.length
+
+function references (area, usage) {
   const spec = imageFolders[area]
-  const names = new Set([...(spec.player ? [spec.player] : []), ...(spec.fixed || [])])
-  for (const name of await workspace.references(area)) {
+  const required = new Set([...(spec.player ? [spec.player] : []), ...(spec.fixed || [])])
+  const users = new Map()
+  for (const { name, users: known } of usage.files) {
     if (!isImage(name) || /[/\\:]/.test(name)) throw new Error('Unsupported file name in the save.')
-    names.add(lower(name))
+    const key = lower(name)
+    required.add(key)
+    if (!users.has(key)) users.set(key, [])
+    users.get(key).push(...known)
   }
-  return names
+  return { required, users, usage }
+}
+
+async function checkedUsage (workspace, area) {
+  const usage = await workspace.usage(area)
+  if (!completeUsage(usage)) throw new Error('The saved picture references are incomplete. Check the saves again.')
+  return references(area, usage)
+}
+
+function requireGrant (workspace, current) {
+  if (!workspace.writable || (current && !current())) throw new Error('Image changes are no longer enabled for this operation.')
+}
+
+function sameUsers (left, right) {
+  return JSON.stringify(left || []) === JSON.stringify(right || [])
+}
+
+// Both the audit and the contact sheet count only live, same-folder duplicates. A partial archive proves individual matches, not absence.
+export function inspectImages (folder, archive) {
+  const { area, files, usage } = folder
+  const { required, users } = references(area, usage)
+  const pending = new Set(required)
+  const counts = new Map()
+  for (const { name, hash, unavailable } of files) {
+    if (hash || unavailable) pending.delete(lower(name))
+    if (hash && !unavailable && isImage(name)) counts.set(hash, (counts.get(hash) || 0) + 1)
+  }
+  const complete = completeUsage(usage)
+  const baseline = archive.status === 'valid'
+  const result = []
+  function add (file, missing) {
+    const key = lower(file.name)
+    const used = users.has(key)
+    const known = baseline && !!file.originalHash
+    const readable = !!file.hash && !file.unavailable
+    const added = readable && baseline && !!archive.complete && !known
+    const repaired = !!file.placeholder || file.origin?.kind === 'repair' || (file.origin?.kind === 'generated' && !!file.origin.reason)
+    result.push({
+      ...file,
+      users: users.get(key) || [],
+      used,
+      required: required.has(key),
+      unreferenced: readable && complete && !used,
+      modified: readable && known && file.hash !== file.originalHash,
+      added,
+      placeholder: !!file.placeholder,
+      repaired,
+      player: key === imageFolders[area].player,
+      duplicate: readable && counts.get(file.hash) > 1,
+      missing,
+      unknown: !!file.unavailable || !complete || (!known && !added),
+    })
+  }
+  for (const file of files) {
+    if (!isImage(file.name)) continue
+    if (file.hash || file.unavailable) add(file, false)
+    else if (pending.delete(lower(file.name))) add(file, true)
+  }
+  for (const name of pending) add({ name, hash: null }, true)
+  return result
+}
+
+export function selectionRange (selected, names, name, anchor, extend, additive) {
+  const start = extend ? names.indexOf(anchor) : -1
+  if (start >= 0) {
+    const end = names.indexOf(name)
+    const range = names.slice(Math.min(start, end), Math.max(start, end) + 1)
+    if (additive) return [...new Set([...selected, ...range])]
+    const visible = new Set(names)
+    return selected.filter((item) => !visible.has(item)).concat(range)
+  }
+  return selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name]
 }
 
 async function readExisting (workspace, area, name) {
@@ -101,7 +194,8 @@ async function placeholders (workspace, area, names) {
     const key = lower(name)
     if (!hashes[key] && !legacy.has(key)) continue
     const bytes = await readExisting(workspace, area, name)
-    if (legacy.has(key) || hashes[key].includes(await digest(bytes))) open.set(name, bytes)
+    const hash = await digest(bytes)
+    if (legacy.has(key) || hashes[key].includes(hash)) open.set(name, hash)
   }
   async function remember (name, bytes) {
     const key = lower(name)
@@ -116,80 +210,162 @@ async function placeholders (workspace, area, names) {
   return { open, remember }
 }
 
-export async function importImages (workspace, area, files) {
+export function planImports (scan, files) {
+  const { area, names, placeholders, hashes, required, users } = scan
   const images = files.filter((file) => isImage(file.name) && (!file.webkitRelativePath || file.webkitRelativePath.split('/').length === 2))
   if (!images.length) throw new Error('No supported images in the selection. Subfolders are excluded.')
   if (images[0].webkitRelativePath) images.sort((a, b) => order.compare(a.name, b.name))
-  await requiredNames(workspace, area)
-  const names = await listImages(workspace, area)
-  const { open } = await placeholders(workspace, area, names)
-  const plan = importNames(area, names, open.keys(), images.map((file) => file.name))
-  const added = []
-  const failed = []
-  for (const file of images) {
-    const target = plan.target(file.name)
-    try {
-      if (file.size > sizeLimit) throw new Error('The image exceeds 32 MiB.')
-      const bytes = await convertImage(new Uint8Array(await file.arrayBuffer()), target)
-      await workspace.write(area, target, bytes, { previous: open.get(target) || null })
-      plan.commit(target)
-      added.push(target)
-    } catch (error) {
-      failed.push(`${file.name}: ${error.message}`)
-    }
-  }
-  return { added, failed }
+  const plan = importNames(area, names, placeholders, images.map((file) => file.name))
+  return images.map((file) => {
+    const name = plan.target(file.name)
+    plan.commit(name)
+    const key = lower(name)
+    return { area, file, name, hash: hashes.get(name) || null, required: required.has(key), referenced: users.has(key), users: users.get(key) || [] }
+  })
 }
 
-// Automatic repairs may borrow an image, not remove it: an unopened campaign may still refer to the original name. Only an explicit deletion consumes a spare.
-export async function repairImages (workspace, area, theme, deleting = [], repaired) {
-  const required = await requiredNames(workspace, area)
-  const names = await listImages(workspace, area)
-  const present = new Set(names.map(lower))
-  const selected = new Set(deleting)
-  const missing = [...required].filter((name) => !present.has(name))
-  for (const name of selected) {
-    if (!names.includes(name)) throw new Error(`${name} is no longer available. Refresh the folder.`)
-    if (required.has(lower(name))) missing.push(name)
-  }
-  if (missing.length) {
-    const { open, remember } = await placeholders(workspace, area, names)
-    const spare = names.filter((name) => !selected.has(name) && !required.has(lower(name)) && !open.has(name))
-    for (const name of missing) {
-      const previous = selected.has(name) ? await readExisting(workspace, area, name) : null
-      const index = spare.findLastIndex((source) => extension(source) === extension(name))
-      if (index >= 0) {
-        const source = spare.splice(index, 1)[0]
-        const bytes = await readExisting(workspace, area, source)
-        await workspace.write(area, name, bytes, { previous })
-        await repaired?.(area, name, bytes, source)
-        await workspace.log(`${area}: ${source} replaced ${name}.`)
-        if (selected.has(name)) await workspace.remove(area, source, { previous: bytes })
-      } else {
-        const bytes = await makePlaceholder(area, name, theme)
-        if (area !== 'Medals') await remember(name, bytes)
-        await workspace.write(area, name, bytes, { previous })
-        await repaired?.(area, name, bytes)
-        await workspace.log(`${area}: generated ${area === 'Medals' ? 'ribbon' : 'placeholder'} for ${name}.`)
+export async function importImages (workspace, area, steps, { author, licence }) {
+  requireGrant(workspace)
+  await validateBatch(workspace, area, steps)
+  let added = 0
+  let replaced = 0
+  let unchanged = 0
+  const failed = []
+  for (const step of steps) {
+    const { file, name } = step
+    try {
+      if (file.size > sizeLimit) throw new Error('The image exceeds 32 MiB.')
+      const bytes = await convertImage(new Uint8Array(await file.arrayBuffer()), name)
+      const previous = step.hash ? await checkedFile(workspace, area, step) : null
+      if (previous && await digest(bytes) === step.hash) {
+        unchanged++
+        continue
       }
+      requireGrant(workspace)
+      await workspace.write(area, name, bytes, { previous, origin: { kind: 'imported', originalName: file.name, author: author || undefined, licence: licence || undefined } })
+      if (previous) replaced++
+      else added++
+    } catch (error) {
+      failed.push(`${file.name}: ${error.message}`)
+      if (!workspace.writable) break
     }
   }
-  for (const name of selected) {
-    if (!required.has(lower(name))) await workspace.remove(area, name, { previous: await readExisting(workspace, area, name) })
+  return { added, replaced, unchanged, failed }
+}
+
+// Watchers use the small inventory. An open contact sheet can reuse the audit's hashes and scan instead.
+export async function scanImages (workspace, area, usage, rows) {
+  const refs = references(area, usage || await workspace.usage(area))
+  const names = rows ? rows.filter((row) => !row.missing).map((row) => row.name).sort(compare) : await listImages(workspace, area)
+  const present = new Set(names.map(lower))
+  const missing = [...refs.required].filter((name) => !present.has(name))
+  const open = rows ? rows.filter((row) => row.placeholder).map((row) => row.name) : (await placeholders(workspace, area, names)).open.keys()
+  return { ...refs, area, names, missing, placeholders: new Set(open), hashes: rows && new Map(rows.map(({ name, hash }) => [name, hash])) }
+}
+
+export async function planImages (workspace, scan, deleting = []) {
+  const { area, required, names, users, missing, usage } = scan
+  if (!deleting.length && !missing.length) return []
+  const targets = new Map(deleting.map((file) => [file.name, file]))
+  const spares = new Map()
+  for (const name of names) {
+    if (targets.has(name) || required.has(lower(name)) || scan.placeholders.has(name) || (scan.hashes && !scan.hashes.get(name))) continue
+    const format = extension(name)
+    if (!spares.has(format)) spares.set(format, [])
+    spares.get(format).push(name)
   }
-  return missing.length
+  const steps = []
+  for (const name of targets.size ? targets.keys() : missing) {
+    const key = lower(name)
+    const file = targets.get(name)
+    const action = !file ? 'add' : required.has(key) ? 'replace' : 'remove'
+    const candidates = action !== 'remove' && completeUsage(usage) && spares.get(extension(name))
+    let spare = null
+    while (candidates?.length) {
+      const source = candidates.pop()
+      const hash = scan.hashes?.get(source) || await digest(await readExisting(workspace, area, source))
+      if (file?.hash === hash) continue
+      spare = { name: source, hash }
+      break
+    }
+    steps.push({ area, name, action, hash: file?.hash || null, users: file?.users || users.get(key) || [], referenced: file?.used ?? users.has(key), spare })
+  }
+  return steps
+}
+
+async function checkedFile (workspace, area, { name, hash }) {
+  const bytes = await readExisting(workspace, area, name)
+  if (await digest(bytes) !== hash) throw new Error(`${name} changed. Review the folder again.`)
+  return bytes
+}
+
+async function validateBatch (workspace, area, steps) {
+  const { required, users } = await checkedUsage(workspace, area)
+  for (const step of steps) {
+    const key = lower(step.name)
+    const needed = step.required ?? (step.action !== 'remove')
+    if (needed !== required.has(key) || (step.referenced ?? step.used) !== users.has(key) || !sameUsers(step.users, users.get(key))) throw new Error(`References to ${step.name} changed. Review the folder again.`)
+    if (step.spare && required.has(lower(step.spare.name))) throw new Error(`${step.spare.name} is now required.`)
+    if (step.hash) await checkedFile(workspace, area, step)
+    if (step.spare) await checkedFile(workspace, area, step.spare)
+  }
+  return required
+}
+
+export async function executeImages (workspace, area, steps, theme, current) {
+  const result = { add: 0, replace: 0, remove: 0, skipped: 0, failed: [] }
+  if (!steps.length) return result
+  requireGrant(workspace, current)
+  await validateBatch(workspace, area, steps)
+  let metadata
+  for (const step of steps) {
+    const { name, spare, action } = step
+    try {
+      requireGrant(workspace, current)
+      if (action === 'add' && await workspace.read(area, name)) {
+        result.skipped++
+        continue
+      }
+      const previous = step.hash ? await checkedFile(workspace, area, step) : null
+      if (action === 'remove') {
+        requireGrant(workspace, current)
+        await workspace.remove(area, name, { previous })
+        result.remove++
+        continue
+      }
+      const reason = previous ? 'Required picture selected for deletion' : 'Missing required picture'
+      const { bytes, origin } = spare ? { bytes: await checkedFile(workspace, area, spare), origin: { kind: 'repair', originalName: spare.name } } : await makePlaceholder(area, name, theme)
+      if (previous && !spare && await digest(bytes) === step.hash) {
+        result.skipped++
+        continue
+      }
+      requireGrant(workspace, current)
+      await workspace.write(area, name, bytes, { previous, origin: { ...origin, reason }, ...(step.referenced ? { required: true } : {}), ...(spare ? { spare } : {}) })
+      result[action]++
+      if (origin.kind === 'placeholder') {
+        if (!metadata) metadata = await placeholders(workspace, area, [])
+        await metadata.remember(name, bytes)
+      }
+      await workspace.log(`${area}: ${action === 'add' ? 'added' : 'replaced'} ${name} (${spare ? `copy of ${spare.name}` : origin.kind}).`)
+    } catch (error) {
+      result.failed.push(`${name}: ${error.message}`)
+      if (!workspace.writable || (current && !current())) break
+    }
+  }
+  return result
 }
 
 // Match the native backup budget. Keep references to unchanged bytes, not a second copy of the folder.
 const snapshotLimit = 256 * 1024 * 1024
 
-async function permute (workspace, area, names, renamed = new Map()) {
+async function permute (workspace, area, names, renamed, reviewed) {
   const originals = new Map()
   const changes = []
   let inputSize = 0
   let outputSize = 0
+  const files = reviewed && new Map(reviewed.map((file) => [file.name, file]))
   for (const name of names) {
-    const bytes = await readExisting(workspace, area, name)
+    const bytes = files ? await checkedFile(workspace, area, files.get(name)) : await readExisting(workspace, area, name)
     inputSize += bytes.length
     if (inputSize > snapshotLimit) throw new Error('The images exceed the 256 MiB backup limit.')
     originals.set(name, bytes)
@@ -202,16 +378,16 @@ async function permute (workspace, area, names, renamed = new Map()) {
     const bytes = extension(source) === extension(target) ? input : await convertImage(input, target)
     outputSize += bytes.length
     if (bytes.length > sizeLimit || outputSize > snapshotLimit) throw new Error('Converted images exceed the 32 MiB file or 256 MiB backup limit.')
-    changes.push({ name: target, previous: originals.get(target) || null, bytes })
+    changes.push({ name: target, previous: originals.get(target) || null, bytes, origin: { kind: 'move', originalName: source } })
   }
   // Keep the nonstandard originals until every replacement exists. Undo removals before undoing replacements.
   for (const name of renamed.keys()) changes.push({ name, previous: originals.get(name), bytes: null })
 
-  const apply = (name, bytes, previous) => bytes ? workspace.write(area, name, bytes, { previous }) : workspace.remove(area, name, { previous })
+  const apply = (name, bytes, previous, origin) => bytes ? workspace.write(area, name, bytes, { previous, origin }) : workspace.remove(area, name, { previous })
   let applied = 0
   try {
-    for (const { name, bytes, previous } of changes) {
-      await apply(name, bytes, previous)
+    for (const { name, bytes, previous, origin } of changes) {
+      await apply(name, bytes, previous, origin)
       applied++
     }
   } catch (error) {
@@ -219,7 +395,7 @@ async function permute (workspace, area, names, renamed = new Map()) {
     while (applied) {
       const { name, bytes, previous } = changes[--applied]
       try {
-        await apply(name, previous, bytes)
+        await apply(name, previous, bytes, { kind: 'rollback' })
       } catch {
         failures.push(name)
       }
@@ -229,25 +405,29 @@ async function permute (workspace, area, names, renamed = new Map()) {
   }
 }
 
-export async function playerDefault (workspace, area, name) {
+export async function playerDefault (workspace, area, name, reviewed) {
+  requireGrant(workspace)
   const spec = imageFolders[area]
-  await requiredNames(workspace, area)
+  if (reviewed) await validateBatch(workspace, area, reviewed)
+  else await checkedUsage(workspace, area)
   const names = await listImages(workspace, area)
   const player = names.find((file) => lower(file) === spec.player)
   if (!player || player === name || !names.includes(name) || extension(name) !== spec.format) throw new Error('Select a different image of the same type as the player default.')
   const { open, remember } = await placeholders(workspace, area, [player, name])
   if (open.has(name)) throw new Error('Select a picture rather than a placeholder.')
-  if (open.has(player)) await remember(name, open.get(player))
-  await permute(workspace, area, [name, player])
+  if (open.has(player)) await remember(name, await checkedFile(workspace, area, { name: player, hash: open.get(player) }))
+  await permute(workspace, area, [name, player], new Map(), reviewed)
   return player
 }
 
-export async function shuffleImages (workspace, area) {
+export async function shuffleImages (workspace, area, reviewed) {
   const spec = imageFolders[area]
-  const required = await requiredNames(workspace, area)
+  requireGrant(workspace)
+  const required = reviewed ? await validateBatch(workspace, area, reviewed) : (await checkedUsage(workspace, area)).required
   const names = await listImages(workspace, area)
   const { open } = await placeholders(workspace, area, names)
   const movable = names.filter((name) => lower(name) !== spec.player && !open.has(name))
+  if (reviewed && (movable.length !== reviewed.length || reviewed.some((file, i) => file.name !== movable[i]))) throw new Error('The shuffle list changed. Review the folder again.')
   if (movable.length < 2) return 0
   const renamed = new Map()
   const plan = importNames(area, names, [], [])
@@ -267,14 +447,13 @@ export async function shuffleImages (workspace, area) {
     movable[i] = movable[j]
     movable[j] = item
   }
-  await permute(workspace, area, movable, renamed)
+  await permute(workspace, area, movable, renamed, reviewed)
   return movable.length
 }
 
-export async function restoreImages (workspace, area, theme, repaired) {
+export async function restoreImages (workspace, area, token) {
+  requireGrant(workspace)
   const areas = area ? [area] : Object.keys(imageFolders)
-  for (const folder of areas) await requiredNames(workspace, folder)
-  if (area) await workspace.restore(area)
-  else await workspace.restoreOriginals()
-  for (const folder of areas) await repairImages(workspace, folder, theme, [], repaired)
+  for (const folder of areas) await checkedUsage(workspace, folder)
+  return area ? workspace.restore(area, token) : workspace.restoreOriginals(token)
 }

@@ -32,34 +32,80 @@ const rgb = (n) => `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
 const argb = (colour) => parseInt(colour.slice(1), 16) | 0xff000000
 const integer = (field) => /^[+-]?\d+$/.test(field) && Number(field) >= -2147483648 && Number(field) <= 2147483647
 
-export function importEvents (text, ids, defaults) {
+const pair = (background, foreground) => ({ foreground: rgb(foreground), background: rgb(background) })
+
+// Keep absence distinct from an explicit override equal to the current theme.
+export async function playerPalettes (database) {
+  const [rows] = await database.query(`SELECT g.GameID, g.GameName, r.RaceID, r.RaceName, c.EventTypeID, c.AlertColour, c.TextColour
+    FROM FCT_Game g JOIN FCT_Race r ON g.GameID = r.GameID
+    LEFT JOIN FCT_EventColour c ON c.GameID = r.GameID AND c.RaceID = r.RaceID AND c.EventTypeID IN (SELECT EventTypeID FROM DIM_EventType)
+    WHERE r.NPR = 0 AND r.SpecialNPRID = 0
+    ORDER BY g.GameName, g.GameID, r.RaceName, r.RaceID`)
+  const palettes = new Map()
+  for (const { GameID, GameName, RaceID, RaceName, EventTypeID, AlertColour, TextColour } of rows) {
+    const value = `${GameID}:${RaceID}`
+    if (!palettes.has(value)) {
+      palettes.set(value, { value, text: `${GameName} (${GameID}) / ${RaceName} (${RaceID})`, colours: {} })
+    }
+    if (EventTypeID === null) continue
+    const palette = palettes.get(value)
+    if (![EventTypeID, AlertColour, TextColour].every((n) => Number.isInteger(n) && integer(n)) || palette.colours[EventTypeID]) {
+      palette.unavailable = true
+    } else {
+      palette.colours[EventTypeID] = pair(AlertColour, TextColour)
+    }
+  }
+  return [...palettes.values()]
+}
+
+export function importEvents (text, ids) {
   const colours = {}
-  let skipped = 0
+  const duplicates = []
+  const invalid = []
+  let number = 0
   for (const line of text.split(/\r\n?|\n/)) {
+    number++
     if (!line.trim()) {
       continue
     }
     const fields = line.split(',', 3).map((s) => s.trim())
     if (fields.length !== 3 || !fields.every(integer)) {
-      skipped++
+      invalid.push(number)
       continue
     }
     const [id, background, foreground] = fields.map(Number)
-    colours[id] = { foreground: rgb(foreground), background: rgb(background) }
+    if (colours[id]) duplicates.push({ id, line: number })
+    colours[id] = pair(background, foreground)
   }
   const known = ids.filter((id) => colours[id]).length
   if (!known) {
-    throw new Error('No matching event colours. Each row needs an event ID, a background and a foreground as signed integers.')
+    throw new Error(`No matching event colours. Unlisted IDs: ${Object.keys(colours).length}. Invalid lines: ${invalid.length}. Each row needs an event ID, a background and a foreground as signed integers.`)
   }
-  // Retain valid unlisted IDs, including continuation rows, for round trips.
-  for (const id of ids) {
-    colours[id] ??= defaults
-  }
-  return { colours, known, filled: ids.length - known, skipped }
+  const listed = new Set(ids)
+  const unlisted = Object.keys(colours).map(Number).filter((id) => !listed.has(id))
+  return { colours, known, filled: ids.length - known, skipped: invalid.length, invalid, duplicates, unlisted }
 }
 
-export function exportEvents (colours) {
-  return Object.keys(colours).sort((a, b) => a - b).map((id) => `${id},${argb(colours[id].background)},${argb(colours[id].foreground)}\r\n`).join('')
+export function compareEvents (events, from, against, defaults, targetDefaults = defaults) {
+  return events.map(({ id, name }) => {
+    const source = from[id] || defaults
+    const target = against[id] || targetDefaults
+    const foreground = source.foreground !== target.foreground
+    const background = source.background !== target.background
+    return { id, name, source, target, foreground, background, different: foreground || background, sourceDefault: !from[id], targetDefault: !against[id] }
+  })
+}
+
+export function changedEvents (colours, baseline, ids, defaults) {
+  const listed = new Set(ids)
+  return Object.keys(colours).map(Number).filter((id) => {
+    const previous = baseline[id] || (listed.has(id) && defaults)
+    return !previous || previous.foreground !== colours[id].foreground || previous.background !== colours[id].background
+  })
+}
+
+export function exportEvents (colours, ids = Object.keys(colours)) {
+  return Array.from(ids).sort((a, b) => a - b).map((id) => `${id},${argb(colours[id].background)},${argb(colours[id].foreground)}\r\n`).join('')
 }
 
 export function selectEvent (ids, selected, anchor, id, { ctrlKey, metaKey, shiftKey }) {

@@ -1,5 +1,5 @@
 // Public AMG seed specification (Aurora Theme Manager 3c203625); MIL-DTL-11589 sample layouts and device limits.
-const { generateRibbon, readRibbonPNG, recolourRibbon, rerollRibbon, restoreRibbon, ribbonFits, ribbonSeed } = require('../src/renderer/utilities/atm/ribbons')
+const { generateRibbon, readRibbonOrigin, readRibbonPNG, recolourRibbon, rerollRibbon, restoreRibbon, ribbonFits, ribbonMetadata, ribbonOrigin, ribbonSeed } = require('../src/renderer/utilities/atm/ribbons')
 const { addMetadata } = require('../src/renderer/utilities/atm/ribbons-code')
 const { deviceText, textDevices } = require('../src/renderer/utilities/atm/ribbons-devices')
 const { layouts, colorCounts } = require('../src/renderer/utilities/atm/ribbons-data.json')
@@ -41,6 +41,30 @@ check('A PNG keeps the seed and finish, but a broken metadata chunk cannot repla
   tagged[tagged.length - 13] ^= 1
   assert.equal(readRibbonPNG(tagged), null)
   assert.equal(readRibbonPNG(png), null)
+})
+
+check('Optional provenance leaves PNG image data and the exact reconstruction seed intact at three widths', () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  const date = '2026-04-15T12:00:00.000Z'
+  for (const width of [100, 110, 120]) {
+    const design = restoreRibbon(code + `.${width}.01`)
+    const origin = ribbonOrigin(design, date)
+    const plain = addMetadata(png, ribbonMetadata(design))
+    const marked = addMetadata(png, ribbonMetadata(design, undefined, { ...origin, save: 'private' }))
+    assert.equal(readRibbonOrigin(plain), null)
+    const info = readRibbonOrigin(marked)
+    assert.ok(info)
+    assert.deepEqual([info.kind, info.seed, info.date, info.options.width], ['generated', code + `.${width}.01`, date, width])
+    assert.equal(Buffer.from(marked).includes('private'), false)
+    assert.deepEqual(marked.subarray(0, png.length - 12), new Uint8Array(png.subarray(0, png.length - 12)))
+    assert.equal(ribbonSeed(readRibbonPNG(marked)), code + `.${width}.01`)
+    assert.equal(ribbonSeed(readRibbonPNG(plain)), code + `.${width}.01`)
+    const image = { ...design, base: 'image' }
+    assert.equal(ribbonOrigin(image), null)
+    const flat = addMetadata(png, ribbonMetadata(image, png.toString('base64'), origin))
+    assert.equal(readRibbonOrigin(flat), null)
+    assert.equal(readRibbonPNG(flat).base, 'image')
+  }
 })
 
 check('The 702 source ribbons supply every published unique stripe layout, including fractional widths', () => {

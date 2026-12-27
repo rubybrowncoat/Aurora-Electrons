@@ -11,7 +11,8 @@ const { FIXTURE } = require('./lib/fixtures')
 const host = `<template>
   <v-container fluid>
     <div class="panel-body">
-      <theme-editor ref="editor" active :theme="theme" :workspace="workspace" :disabled="disabled" @theme="theme = $event">
+      <config-conflict v-if="outside" :files="files" :theme="theme" :common="common" @resolved="resolve" />
+      <theme-editor ref="editor" active :theme="theme" :workspace="workspace" :document="document" :disabled="disabled" @theme="theme = $event">
         <template #electrons><output>{{ theme.colors.Background }}</output></template>
       </theme-editor>
     </div>
@@ -19,9 +20,13 @@ const host = `<template>
 </template>
 <script>
 import ThemeEditor from '../components/atm/ThemeEditor.vue'
+import ConfigConflict from '../components/atm/ConfigConflict.vue'
 import { defaultTheme, parseConfig, configBytes, serializeConfig } from '../utilities/atm/config'
 import { ThemeFiles } from '../utilities/atm/theme-files'
+import { appearanceFromTheme } from '../utilities/atm/library'
+import { portableFields } from '../utilities/atm/portable'
 const workspace = {
+  writable: false,
   list: window.listThemes, read: window.readTheme, write: window.writeTheme, remove: window.deleteTheme,
   onChange (callback) {
     const notify = event => callback(event.detail)
@@ -30,19 +35,32 @@ const workspace = {
   },
 }
 export default {
-  components: { ThemeEditor },
-  data () { return { theme: defaultTheme(), disabled: false, workspace: Object.freeze(workspace) } },
+  components: { ThemeEditor, ConfigConflict },
+  data () {
+    const theme = defaultTheme()
+    return { theme, document: appearanceFromTheme(theme), disabled: false, workspace, outside: false, common: true, files: new ThemeFiles(workspace) }
+  },
+  methods: {
+    resolve ({ files, theme, missing }) {
+      if (files !== this.files) throw new Error('Review for another installation')
+      this.theme = theme
+      this.missing = missing
+      this.outside = false
+    },
+  },
   mounted () {
-    const files = new ThemeFiles(this.workspace)
+    const files = this.files
     window.host = this
     window.files = files
+    window.reconnect = () => { this.files = new ThemeFiles(workspace) }
     window.readFile = async () => {
       const result = await files.open()
       this.theme = result.theme
-      return { names: result.names, backup: result.backup, missing: result.missing, background: result.theme.colors.Background }
+      return { names: result.names, missing: result.missing, background: result.theme.colors.Background }
     }
     window.createConfig = () => files.write(defaultTheme())
     window.parseTheme = xml => parseConfig(configBytes(xml))
+    window.parsePortable = xml => portableFields({ format: 'aurora-theme', version: 1, document: this.document, xml })
     window.exportTheme = serializeConfig
   },
 }
@@ -63,7 +81,9 @@ const run = async () => {
   }
   try {
     fs.writeFileSync(path.join(root, `${config}.bak`), planted)
-    const storage = await openThemeStorage({ root, assertCurrent: () => assert.ok(fs.statSync(root).isDirectory()), backupDatabases: () => [] })
+    let writable = false
+    let writes = 0
+    const storage = await openThemeStorage({ root, assertCurrent: () => assert.ok(fs.statSync(root).isDirectory()), assertWritable: () => assert.ok(writable), backupDatabases: () => [] })
     server.replace('src/renderer/pages/about.vue', host)
     browser = await chromium.launch()
     const page = await browser.newPage()
@@ -77,7 +97,10 @@ const run = async () => {
       const bytes = await storage.read(...args)
       return bytes && new Uint8Array(bytes)
     })
-    await page.exposeFunction('writeTheme', storage.write)
+    await page.exposeFunction('writeTheme', (...args) => {
+      writes++
+      return storage.write(...args)
+    })
     await page.exposeFunction('deleteTheme', storage.remove)
     const input = async (target, value) => {
       await target.fill(value)
@@ -97,9 +120,95 @@ const run = async () => {
 
     await page.goto(`${server.url}/#/about`)
     await page.waitForFunction(() => window.readFile !== undefined)
+    const replace = (xml) => fs.writeFileSync(path.join(root, config), xml)
+    const preview = page.locator('[data-config-preview]')
+    const accept = page.locator('[data-config-accept]')
+    const compare = page.locator('[data-config-compare]')
+    const alert = page.locator('[data-config-conflict] [role=alert]')
+    const result = page.locator('[data-config-result]')
+    const show = (common) => page.evaluate((common) => {
+      window.host.common = common
+      window.host.outside = true
+    }, common)
+    const keep = async () => {
+      await preview.click()
+      await accept.click()
+      await page.locator('[data-config-conflict]').waitFor({ state: 'detached' })
+    }
+    const base = '<AuroraConfig><Colours><Background R="1" G="2" B="3"/><TacMapOrbitColour R="10" G="20" B="30" A="128"/><TacMapFleetColour R="20" G="30" B="40"/></Colours><EventLog><MinimumSaveDays>90</MinimumSaveDays></EventLog></AuroraConfig>'
+    const disk = base.replace('A="128"', 'A="85"').replace('R="20"', 'R="200"').replace('</AuroraConfig>', '<!--new--><Extension id="19"/><ButtonStyle><BorderSize>3</BorderSize></ButtonStyle><ToolbarButtonStyle><FlatStyle>Popup</FlatStyle></ToolbarButtonStyle><MapDisplay><FontFamily>Consolas</FontFamily></MapDisplay></AuroraConfig>').replace('90</', '<!--retain-->30</')
+    replace(base)
+    await open()
+    await edit('Background', '#112233')
+    await page.evaluate(() => {
+      const draft = window.host.theme
+      window.host.theme = { ...draft, colors: { ...draft.colors, TacMapOrbitColour: '#0a141e00' }, days: 45, font: 'Consolas', buttons: { ButtonStyle: { style: 'System', border: 0 }, ToolbarButtonStyle: { style: 'Flat', border: 7 } } }
+    })
+    replace(disk)
+    await show(true)
+    const orbit = page.locator('[data-config-field="colors.TacMapOrbitColour"] input[value=draft]')
+    await orbit.waitFor()
+    check('Identical map fonts merge without a choice; divergent edits hold the draft', [await page.locator('[data-config-field="font"]').count(), await preview.isDisabled(), await page.locator('[data-config-field] input:checked').count()], [0, true, 6])
+    await orbit.press('Space')
+    await page.locator('[data-config-field="days"] input[value=draft]').press('Space')
+    await preview.press('Enter')
+    const proposed = await result.textContent()
+    check('Full preview combines disjoint edits, chosen transparency and retention, keeping disk extensions', ['<Background R="17" G="34" B="51"', '<TacMapFleetColour R="200"', '<TacMapOrbitColour R="10" G="20" B="30" A="0"', '<MinimumSaveDays><!--retain-->45</MinimumSaveDays>', '<!--new-->', '<Extension id="19"', '<FontFamily>Consolas'].map((fragment) => proposed.includes(fragment)), [true, true, true, true, true, true, true])
+    await page.locator('[data-config-field="days"] input[value=disk]').press('Space')
+    check('Changing a decision requires a fresh preview', await accept.isDisabled(), true)
+    await preview.click()
+    const newer = `${disk}\n`
+    replace(newer)
+    await accept.click()
+    await alert.waitFor()
+    check('A byte change during review preserves both versions', [file(), await page.evaluate(() => window.host.theme.days), writes], [newer, 45, 0])
+    await compare.click()
+    await orbit.press('Space')
+    await page.locator('[data-config-field="days"] input[value=draft]').press('Space')
+    await keep()
+    check('Acceptance in read-only mode changes only the draft; style and border merge independently', [await page.evaluate(() => {
+      const { colors, font, days, buttons } = window.host.theme
+      return [colors.Background, colors.TacMapFleetColour, colors.TacMapOrbitColour, font, days, buttons]
+    }), await rejected(apply), file(), writes], [['#112233', '#c81e28', '#0a141e00', 'Consolas', 45, { ButtonStyle: { style: 'System', border: 3 }, ToolbarButtonStyle: { style: 'Popup', border: 7 } }], true, newer, 0])
+    replace(base)
+    await page.evaluate(() => { window.host.workspace.writable = true })
+    check('An external change after acceptance blocks publication before a watcher notice', [await rejected(apply), writes, file()], [true, 0, base])
+    await page.evaluate(() => { window.host.workspace.writable = false })
+    await show(false)
+    await orbit.waitFor()
+    check('A library theme is not a base, even after loading a native file', [await page.locator('[data-config-field] input:checked').count(), await preview.isDisabled()], [0, true])
+    await page.locator('[data-config-all-draft]').click()
+    await preview.click()
+    await page.evaluate(() => window.reconnect())
+    await orbit.waitFor()
+    check('Changing the connected session invalidates the previous choices and preview', [await result.count(), await preview.isDisabled(), await accept.isDisabled()], [0, true, true])
+    await page.evaluate(() => { window.host.files = window.files })
+    await orbit.waitFor()
+    await page.locator('[data-config-all-draft]').click()
+    await keep()
+    replace('<AuroraConfig>')
+    await show(true)
+    await alert.waitFor()
+    check('Malformed disk XML has no path to acceptance', [await accept.count(), file(), writes], [0, '<AuroraConfig>', 0])
+    fs.unlinkSync(path.join(root, config))
+    fs.mkdirSync(path.join(root, config))
+    try {
+      await compare.click()
+      await alert.waitFor()
+      check('An unreadable path cannot be treated as an absent file', [await accept.count(), writes], [0, 0])
+    } finally {
+      fs.rmdirSync(path.join(root, config))
+    }
+    await compare.click()
+    await keep()
+    check('A deleted file stays absent after keeping the draft', [await page.evaluate(() => [window.host.missing, window.host.theme.days]), await storage.read('Config', config), writes], [[true, 45], null, 0])
     const absent = await open()
     check('Opening a missing configuration offers defaults without creating files or consuming the original backup', [absent.missing, absent.background, await storage.read('Config', config), await storage.read('Meta', 'theme.json'), await storage.list('Presets')], [true, '#0c0c0c', null, null, []])
-    await page.evaluate(() => window.createConfig())
+    writable = true
+    await page.evaluate(() => {
+      window.host.workspace.writable = true
+      return window.createConfig()
+    })
     const defaults = file()
     check('Explicit creation writes the published palette and button, map and event settings', await page.evaluate((xml) => {
       const root = new DOMParser().parseFromString(xml, 'application/xml')
@@ -113,23 +222,56 @@ const run = async () => {
         return true
       }
     })), [true, true, true, true, true, true])
+    check('Native and portable imports accept each version source alone but reject duplicates and conflicting versions', await page.evaluate(() => {
+      const cases = ['<AuroraConfig version="3"/>', '<AuroraConfig Version="3"/>', '<AuroraConfig><Version>3</Version></AuroraConfig>', '<AuroraConfig version="3" Version="4"/>', '<AuroraConfig version="3"><Version>3</Version></AuroraConfig>', '<AuroraConfig Version="3"><Version>4</Version></AuroraConfig>', '<AuroraConfig version="3"><Version>3</Version><Version>4</Version></AuroraConfig>']
+      return [window.parseTheme, window.parsePortable].map((parse) => cases.map((xml) => {
+        try {
+          parse(xml)
+          return true
+        } catch {
+          return false
+        }
+      }))
+    }), [[true, true, true, false, false, false, false], [true, true, true, false, false, false, false]])
     for (const blank of ['<AuroraConfig><Colours/></AuroraConfig>', '  \r\n']) {
       fs.writeFileSync(path.join(root, config), blank)
       const offered = await open()
       check('Opening a blank file does not initialize it or mark the first nonblank configuration as seen', [offered.missing, offered.background, file(), await storage.read('Meta', 'theme.json')], [true, '#0c0c0c', blank, null])
+      await page.evaluate(() => window.createConfig())
+      check('Initializing empty XML or whitespace leaves the session backup and first-edit marker untouched', [file(`${config}.bak`), await storage.read('Meta', 'theme.json'), await storage.list('Presets')], [planted, null, []])
     }
-    await page.evaluate(() => window.createConfig())
     const initialized = await open()
     check('Explicit initialization clears missing without replacing a previous backup', [initialized.missing, file() === defaults, file(`${config}.bak`)], [false, true, planted])
     await edit('Background', '#118811')
     check('Editing a draft has no side effect on the active configuration', [file(), file(`${config}.bak`)], [defaults, planted])
     await apply()
     check('First edit backs up the newly initialized defaults over an old backup', file(`${config}.bak`), defaults)
+    fs.writeFileSync(path.join(root, 'ATM/Electrons/theme.json'), '{')
+    replace('<AuroraConfig>')
+    check('Invalid XML cannot become a replacement base, even after an earlier valid open', [await rejected(open), await rejected(apply), file()], [true, true, '<AuroraConfig>'])
+    replace(defaults)
+    check('A repaired file can be reviewed without changing damaged preset metadata', [await page.evaluate(async () => !!(await window.files.open()).warning), file('ATM/Electrons/theme.json'), file()], [true, '{', defaults])
     fs.unlinkSync(path.join(root, 'ATM/Electrons/theme.json'))
     fs.writeFileSync(path.join(root, config), planted)
     await open()
-    const backups = await storage.list('Presets')
-    check('First connection preserves the non-default XML byte for byte', [backups.length, /^Backup - \d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.xml$/.test(backups[0]), file(`ATM/Presets/${backups[0]}`)], [1, true, planted])
+    const before = writes
+    await apply()
+    check('Opening and applying unchanged sparse XML do not normalize it or consume a backup', [writes, file(), await storage.list('Presets'), await storage.read('Meta', 'theme.json')], [before, planted, [], null])
+    const identities = await page.evaluate(async () => {
+      const names = []
+      const presets = []
+      for (const title of ['A', 'B']) {
+        const preset = await window.files.save(window.host.theme, title)
+        presets.push(preset)
+        const { changed } = await window.files.write(preset.theme)
+        await window.files.select(preset)
+        await window.readFile()
+        names.push([changed, window.files.selected.name])
+      }
+      for (const preset of presets) await window.files.remove(preset)
+      return names
+    })
+    check('Applying equal-value presets persists the latest name without rewriting XML or consuming the original backup', [identities, file(), file(`${config}.bak`), await storage.list('Presets')], [[[false, 'A.xml'], [false, 'B.xml']], planted, defaults, []])
     check('Sparse files use the native fallback, not the bundled theme', await page.evaluate(() => {
       const { colors, font, buttons, days } = window.host.theme
       return [colors.Background, colors.NewColour, colors.TacMapOrbitColour, font, buttons.ButtonStyle, buttons.ToolbarButtonStyle, days]
@@ -154,6 +296,8 @@ const run = async () => {
     await page.locator('[data-ink=TacMapFleetColour] text').first().click()
     check('A preview click from another editor returns to the matching native field', await page.evaluate(() => [document.activeElement.closest('[data-field]')?.dataset.field, window.host.theme.days]), ['TacMapFleetColour', 120])
     await apply()
+    const backups = await storage.list('Presets')
+    check('First substantive replacement preserves non-default XML byte for byte without creating an image archive', [backups.length, /^Backup - \d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.xml$/.test(backups[0]), file(`ATM/Presets/${backups[0]}`), fs.existsSync(path.join(root, 'ATM/Backups/Originals.zip'))], [1, true, planted, false])
     check('Toolbar and retention edits go to separate native settings', [file().includes('<ToolbarButtonStyle><FlatStyle>System</FlatStyle>'), file().includes('<BorderSize>6</BorderSize>'), file().includes('<MinimumSaveDays>120</MinimumSaveDays>')], [true, true, true])
     await page.locator('[data-theme-mode="0"]').click()
     check('Apply updates channels, omits background alpha, keeps comments, unknown fields and escaped text', [file().includes('<Background R="16" G="32" B="52"/>'), file().includes('<IconColour R="2" G="4" B="5" A="0"/>'), file().includes('<NewColour R="18" G="52" B="86"/>'), file().includes('<!--keep-->'), file().includes('<Unknown value="17"/>'), file().includes('A &amp; B')], [true, true, true, true, true, true])
@@ -179,7 +323,7 @@ const run = async () => {
     fs.writeFileSync(path.join(root, config), planted)
     check('Outside edit is detected and cannot be overwritten before the watcher runs', [await page.evaluate(() => window.files.changed()), await rejected(apply), file(), file(`${config}.bak`)], [true, true, planted, defaults])
     await open()
-    check('Reopening preserves the independent active file, last applied selection and just one startup backup', [await page.evaluate(() => [window.host.theme.colors.Background, window.files.selected.name]), (await storage.list('Presets')).length], [['#010203', 'Battle.xml'], 2])
+    check('Reopening preserves the independent active file, last applied selection and one initial preset backup', [await page.evaluate(() => [window.host.theme.colors.Background, window.files.selected.name]), (await storage.list('Presets')).length], [['#010203', 'Battle.xml'], 2])
     const imported = defaults.replace('<Colours>', '<!--imported--><Colours>').replace('<MinimumSaveDays>90', '<MinimumSaveDays>15')
     const exported = await page.evaluate(async (xml) => {
       const parsed = window.parseTheme(xml)
@@ -197,14 +341,14 @@ const run = async () => {
   } finally {
     await browser?.close()
     await server.stop()
-    for (const name of [config, `${config}.bak`, 'ATM/Electrons/theme.json', 'ATM/Backups/Originals.zip']) {
+    for (const name of [config, `${config}.bak`, 'ATM/Electrons/theme.json', 'ATM/Electrons/History/log.json', 'ATM/Backups/Originals.zip']) {
       if (fs.existsSync(path.join(root, name))) fs.unlinkSync(path.join(root, name))
     }
     const presets = path.join(root, 'ATM/Presets')
     if (fs.existsSync(presets)) {
       for (const name of fs.readdirSync(presets)) fs.unlinkSync(path.join(presets, name))
     }
-    for (const dir of ['ATM/Presets', 'ATM/Electrons', 'ATM/Backups', 'ATM', '.']) {
+    for (const dir of ['ATM/Presets', 'ATM/Electrons/History', 'ATM/Electrons', 'ATM/Backups', 'ATM', '.']) {
       if (fs.existsSync(path.join(root, dir))) fs.rmdirSync(path.join(root, dir))
     }
   }

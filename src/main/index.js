@@ -54,13 +54,13 @@ const themes = createThemeHost({
   openStorage: openThemeStorage,
   areas: WATCH_AREAS,
   validateIcon,
-  async confirm (parent, folder) {
+  async confirm (parent, folder, write) {
     const { response } = await dialog.showMessageBox(parent, {
       type: 'question',
       title: 'Theme Manager',
-      message: 'Allow changes to Aurora’s appearance in this folder?',
-      detail: `${folder}\n\nThe manager backs up the original images before editing, restores missing pictures used by the save and writes changes to AuroraConfig.xml, icons and image folders. These changes affect every game in this folder. Close Aurora first. The database and game program are not changed.`,
-      buttons: ['Cancel', 'Allow changes'],
+      message: write ? 'Allow changes to Aurora’s appearance in this folder?' : 'Inspect Aurora’s appearance in this folder?',
+      detail: write ? `${folder}\n\nClose Aurora first. Changes to pictures, icons and AuroraConfig.xml affect every game in this folder. If automatic repairs are enabled for this installation, missing pictures may be added immediately. Theme Manager can also save backups, working files and local history here. Saves and the game program remain unchanged.` : `${folder}\n\nRead configuration, pictures, backups and picture references in local saves. Watch for changes until disconnection. Saving changes requires separate approval.`,
+      buttons: ['Cancel', write ? 'Allow changes' : 'Inspect folder'],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
@@ -70,7 +70,14 @@ const themes = createThemeHost({
   },
 })
 
-ipcMain.handle('theme-folder', themes.invoke)
+// Electron only preserves the message of a rejected invoke. Return recovery details separately.
+ipcMain.handle('theme-folder', async (...args) => {
+  try {
+    return await themes.invoke(...args)
+  } catch ({ message, code = 'THEME', details }) {
+    return { themeError: { message, code, details } }
+  }
+})
 app.on('browser-window-created', (_event, window) => {
   const contents = window.webContents
   const id = contents.id

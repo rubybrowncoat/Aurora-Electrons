@@ -1,5 +1,6 @@
 // ATM README: first-run originals, editable folder backups, once-only icon backups, placeholder detection and preservation of referenced names. Real files in isolated scratch directories only.
 import fs from 'node:fs'
+import io from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { unzipSync, zipSync } from 'fflate'
@@ -28,6 +29,8 @@ function fixture () {
   const open = (extra = {}) => openThemeStorage({
     root,
     assertCurrent () {},
+    assertWritable () {},
+    usage: async () => ({ files: [], scanned: [], unavailable: [] }),
     references: async () => [],
     backupDatabases: () => [],
     validateIcon (bytes) {
@@ -48,25 +51,228 @@ async function check (title, run) {
   }
 }
 
+async function restore (store, area = null) {
+  const { token } = await store.planRestore(area)
+  return area ? await store.restore(area, token) : await store.restoreOriginals(token)
+}
+
 const cases = [
-  ['First open captures live images without rotating an existing folder backup', async ({ put, get, open }) => {
+  ['Revocation after hard-link publication leaves one independent file and no temporary names', async ({ open, at }) => {
+    let granted = true
+    const check = () => { if (!granted) throw Object.assign(new Error('Revoked'), { code: 'REVOKED' }) }
+    const store = await open({ assertCurrent: check, assertWritable: check })
+    const link = io.link
+    io.link = async (...args) => {
+      await link(...args)
+      granted = false
+    }
+    try {
+      await store.write('Config', 'AuroraConfig.xml', xml, { previous: null })
+    } finally {
+      io.link = link
+    }
+    assert.equal(granted, false)
+    assert.deepEqual(fs.readdirSync(at('')), ['AuroraConfig.xml'])
+    assert.equal(fs.statSync(at('AuroraConfig.xml')).nlink, 1)
+    assert.deepEqual(await (await open()).read('Config', 'AuroraConfig.xml'), xml)
+  }],
+  ['A missing legacy archive is not replaced on the first edit', async ({ open, put, at, get }) => {
+    put('ATM/Backups/Flags/a.gif', gif)
+    put('Flags/a.gif', alternate)
+    const store = await open()
+    await assert.rejects(store.write('Flags', 'a.gif', gif, { previous: alternate }), { code: 'ARCHIVE_MISSING' })
+    assert.deepEqual(get('Flags/a.gif'), alternate)
+    assert.deepEqual(get('ATM/Backups/Flags/a.gif'), gif)
+    assert.equal(fs.existsSync(at(original)), false)
+  }],
+  ['An empty, damaged or subsequently missing backup blocks picture replacement', async ({ open, put, at, get }) => {
+    put(original, zipSync({ 'Flags/a.gif': gif }))
+    put('Flags/a.gif', gif)
+    put('ATM/Backups/Flags/other.txt', 'preserve')
+    const store = await open()
+    const change = () => store.write('Flags', 'a.gif', alternate, { previous: gif })
+    await assert.rejects(change(), { code: 'BACKUP' })
+    put('ATM/Backups/Flags/a.gif', 'bad')
+    await assert.rejects(change(), { code: 'BACKUP' })
+    assert.deepEqual(get('Flags/a.gif'), gif)
+    put('ATM/Backups/Flags/a.gif', gif)
+    await change()
+    fs.renameSync(at('ATM/Backups/Flags'), at('removed'))
+    await assert.rejects(store.write('Flags', 'a.gif', gif, { previous: alternate }), { code: 'STALE' })
+    assert.deepEqual(get('Flags/a.gif'), alternate)
+  }],
+  ['Restore review binds every target, source bytes, use and installation session', async ({ open, put, get }) => {
+    put('Flags/a.gif', gif)
+    let used = []
+    const store = await open({ references: async () => used })
+    await store.backup('Flags')
+    put('Flags/a.gif', alternate)
+    put('Flags/new.gif', alternate)
+    const plan = await store.planRestore('Flags')
+    assert.deepEqual(plan.changes, [{ area: 'Flags', name: 'a.gif', action: 'replace' }, { area: 'Flags', name: 'new.gif', action: 'remove' }])
+    await assert.rejects(store.restore('Flags'), { code: 'STALE' })
+    await assert.rejects((await open()).restore('Flags', plan.token), { code: 'STALE' })
+    used = ['new.gif']
+    await assert.rejects(store.restore('Flags', plan.token), { code: 'STALE' })
+    used = []
+    put('ATM/Backups/Flags/a.gif', alternate)
+    await assert.rejects(store.restore('Flags', plan.token), { code: 'STALE' })
+    put('ATM/Backups/Flags/a.gif', gif)
+    put('Flags/hidden.gif', gif)
+    await assert.rejects(store.restore('Flags', plan.token), { code: 'STALE' })
+    assert.deepEqual(get('Flags/a.gif'), alternate)
+    assert.deepEqual(get('Flags/new.gif'), alternate)
+    assert.deepEqual(get('Flags/hidden.gif'), gif)
+  }],
+  ['A pending selection survives stale blank claims and still protects its first non-default preset', async ({ open, put, get }) => {
+    const initial = Buffer.from('<AuroraConfig><Test/></AuroraConfig>')
+    put('AuroraConfig.xml', initial)
+    put('ATM/Electrons/theme.json', '{"preset":"same.xml","pending":true}')
+    const store = await open()
+    await assert.rejects(store.write('Config', 'AuroraConfig.xml', xml, { previous: initial, blank: true }), { code: 'STALE' })
+    await store.write('Config', 'AuroraConfig.xml', xml, { previous: initial, origin: { backup: 'first.xml' } })
+    assert.deepEqual(get('ATM/Presets/first.xml'), initial)
+    assert.deepEqual(get('AuroraConfig.xml.bak'), initial)
+    assert.deepEqual(JSON.parse(get('ATM/Electrons/theme.json')), { preset: null })
+  }],
+  ['Unauthorised storage rejects every mutation even without a host', async ({ at, open }) => {
+    const store = await open({ assertWritable: undefined })
+    for (const [method, ...args] of [['write', 'Config', 'AuroraConfig.xml', xml, { previous: null }], ['remove', 'Flags', 'a.gif', { previous: gif }], ['backup', 'Flags'], ['restore', 'Flags'], ['restoreOriginals'], ['recoverArchive'], ['log', 'repair']]) {
+      await assert.rejects(store[method](...args), { code: 'READ_ONLY' })
+    }
+    assert.deepEqual(fs.readdirSync(at('')), [])
+  }],
+  ['No-op XML, icon and picture edits need neither backups nor history', async ({ at, put, open }) => {
+    put('Flags/a.gif', gif)
+    put('Icons/a.svg', svg)
+    put('AuroraConfig.xml', xml)
+    const store = await open()
+    for (const [area, name, bytes] of [['Config', 'AuroraConfig.xml', xml], ['Flags', 'a.gif', gif], ['Icons', 'a.svg', svg]]) {
+      await store.write(area, name, bytes, { previous: bytes })
+    }
+    assert.equal(fs.existsSync(at('ATM')), false)
+    assert.equal(fs.existsSync(at('AuroraConfig.xml.bak')), false)
+    const csv = Buffer.from('7,0,1')
+    await store.write('Working', 'events.csv', csv, { previous: null })
+    await assert.rejects(store.write('Working', 'events.csv', Buffer.from('8,0,1'), { previous: null }), { code: 'STALE' })
+    assert.equal(fs.existsSync(at(original)), false)
+  }],
+  ['A failed initial XML preset preserves live bytes, backup and earlier presets', async ({ put, get, open, at }) => {
+    const first = Buffer.from('<AuroraConfig><Test/></AuroraConfig>')
+    put('AuroraConfig.xml', first)
+    put('AuroraConfig.xml.bak', xml)
+    put('ATM/Presets/existing.xml', xml)
+    const store = await open()
+    await assert.rejects(store.write('Config', 'AuroraConfig.xml', xml, { previous: first, origin: { backup: 'existing.xml' } }), { code: 'STALE' })
+    assert.deepEqual(get('AuroraConfig.xml'), first)
+    assert.deepEqual(get('AuroraConfig.xml.bak'), xml)
+    assert.deepEqual(get('ATM/Presets/existing.xml'), xml)
+    assert.equal(fs.existsSync(at('ATM/Electrons/theme.json')), false)
+    await store.write('Config', 'AuroraConfig.xml', xml, { previous: first, origin: { backup: 'night.xml' } })
+    assert.deepEqual(get('ATM/Presets/night.xml'), first)
+    assert.deepEqual(get('AuroraConfig.xml.bak'), first)
+    assert.equal(fs.existsSync(at(original)), false)
+  }],
+  ['Damaged or lost archives require a reviewed baseline and do not block XML', async ({ put, get, open, at }) => {
+    put('Flags/a.gif', gif)
+    put(original, 'broken')
+    const store = await open()
+    assert.equal((await store.audit()).archive.status, 'corrupt')
+    await assert.rejects(store.write('Flags', 'a.gif', alternate, { previous: gif }), { code: 'ARCHIVE_CORRUPT' })
+    await store.write('Config', 'AuroraConfig.xml', xml, { previous: null })
+    assert.deepEqual(get('AuroraConfig.xml'), xml)
+    assert.deepEqual(get('Flags/a.gif'), gif)
+    put(original, 'other')
+    await assert.rejects(store.recoverArchive(), { code: 'STALE' })
+    assert.equal(get(original).toString(), 'other')
+    assert.equal((await store.audit()).archive.status, 'corrupt')
+    const { recovery } = await store.recoverArchive()
+    assert.equal(get(recovery).toString(), 'other')
+    assert.ok(gif.equals(unzipSync(get(original))['Flags/a.gif']))
+    const report = await store.audit()
+    assert.equal(report.archive.complete, true)
+    assert.equal(report.archive.coverage.Flags, 1)
+    assert.equal(report.recoveries[0].name, path.basename(recovery))
+    await assert.rejects(store.recoverArchive(), { code: 'ARCHIVE_VALID' })
+    fs.unlinkSync(at(original))
+    const reopened = await open()
+    await assert.rejects(reopened.write('Flags', 'a.gif', alternate, { previous: gif }), { code: 'ARCHIVE_MISSING' })
+    assert.equal((await reopened.audit()).archive.status, 'absent')
+    await reopened.recoverArchive()
+    assert.deepEqual(await reopened.readBackup('Flags', 'a.gif', true), gif)
+  }],
+  ['Audit reconciles imported bytes, changed icons, duplicates, placeholders and missing names', async ({ put, get, open }) => {
+    put('Flags/a.gif', gif)
+    put('Flags/b.gif', gif)
+    put('Icons/a.svg', svg)
+    put('ATM/Placeholders.txt', 'A82BA3A9D42148E9CF209DF13D8C3F3D')
+    const store = await open({ usage: async (area) => ({ files: area === 'Flags' ? [{ name: 'missing.gif', users: [] }] : [], scanned: ['one.db'], unavailable: ['two.db'] }) })
+    await store.write('Flags', 'c.gif', alternate, { previous: null, origin: { kind: 'imported', originalName: 'portrait.gif' } })
+    await store.write('Icons', 'a.svg', icon, { previous: svg, origin: { kind: 'custom' } })
+    const report = await store.audit()
+    const flags = report.folders.find((item) => item.area === 'Flags')
+    const find = (name) => flags.files.find((file) => file.name === name)
+    assert.deepEqual(flags.usage.unavailable, ['two.db'])
+    assert.equal(find('missing.gif').hash, null)
+    assert.equal(find('a.gif').placeholder, true)
+    assert.equal(find('b.gif').hash, find('a.gif').hash)
+    assert.equal(find('a.gif').hash, find('a.gif').originalHash)
+    assert.equal(find('a.gif').hash, find('a.gif').backupHash)
+    assert.equal(find('a.gif').origin.kind, 'installation')
+    assert.equal(find('c.gif').origin.originalName, 'portrait.gif')
+    assert.deepEqual(get('Flags/c.gif'), alternate)
+    assert.notEqual(report.icons[0].hash, report.icons[0].backupHash)
+    assert.equal(report.icons[0].backup.status, 'valid')
+    assert.deepEqual(report.history.filter(({ operation }) => operation === 'write').map(({ name }) => name), ['c.gif', 'a.svg'])
+    put('Flags/c.gif', gif)
+    const after = await store.audit()
+    assert.equal(after.folders.find(({ area }) => area === 'Flags').files.find(({ name }) => name === 'c.gif').origin, null)
+  }],
+  ['Failed hard link publication prevents the protected picture edit', async ({ at, put, get, open }) => {
+    put('Flags/a.gif', gif)
+    const store = await open()
+    const link = io.link
+    io.link = async () => { throw Object.assign(new Error('Unsupported'), { code: 'ENOTSUP' }) }
+    try {
+      await assert.rejects(store.write('Flags', 'a.gif', alternate, { previous: gif }), { code: 'ENOTSUP' })
+    } finally {
+      io.link = link
+    }
+    assert.equal(fs.existsSync(at(original)), false)
+    assert.deepEqual(get('Flags/a.gif'), gif)
+  }],
+  ['Newly required or favourite names and changed spares stop allocation', async ({ put, at, open }) => {
+    const png = Buffer.from('89504e470d0a1a0a', 'hex')
+    put('ATM/Extra Graphics/Medals/Favorites/2.png', png)
+    put('Medals/spare.gif', alternate)
+    const store = await open({ references: async () => ['1.png'] })
+    await assert.rejects(store.write('Medals', '1.png', png, { previous: null, unused: true }), { code: 'IN_USE' })
+    await assert.rejects(store.write('Medals', '2.png', png, { previous: null, notFavorite: true }), { code: 'FAVORITE' })
+    await assert.rejects(store.write('Medals', '3.gif', gif, { previous: null, spare: { name: 'spare.gif', hash: '0'.repeat(64) } }), { code: 'STALE' })
+    put('ATM/Medals.csv', 'x')
+    await assert.rejects(store.write('Medals', '4.gif', gif, { previous: null, working: null }), { code: 'STALE' })
+    assert.deepEqual(fs.readdirSync(at('Medals')), ['spare.gif'])
+  }],
+  ['First picture change captures live images without rotating an existing folder backup', async ({ put, get, open, at }) => {
     put('Flags/a.gif', gif)
     put('ATM/Backups/Flags/a.gif', alternate)
     put('Races/b.gif', alternate)
     put('Medals/medals.csv', '7')
     const store = await open()
+    assert.equal(fs.existsSync(at(original)), false)
+    await store.recoverArchive((await store.audit()).archive.revision)
+    await restore(store, 'Flags')
     const zip = get(original)
     const entries = unzipSync(zip)
     assert.deepEqual(Object.keys(entries).sort(), ['Flags/', 'Flags/a.gif', 'Medals/', 'Races/', 'Races/b.gif', 'ShipIcons/', 'StationIcons/'])
     assert.ok(gif.equals(entries['Flags/a.gif']))
     assert.deepEqual(get('ATM/Backups/Races/b.gif'), alternate)
     assert.deepEqual(get('ATM/Backups/Flags/a.gif'), alternate)
-    await store.restore('Flags')
     assert.deepEqual(get('Flags/a.gif'), alternate)
     await store.write('Races', 'b.gif', gif, { previous: alternate })
     await store.backup('Races')
     assert.deepEqual(get('ATM/Backups/Races/b.gif'), gif)
-    await (await open()).restoreOriginals()
+    await restore(await open())
     assert.deepEqual(get('Flags/a.gif'), gif)
     assert.deepEqual(get('Races/b.gif'), alternate)
     assert.deepEqual(get(original), zip)
@@ -79,6 +285,7 @@ const cases = [
   ['Backup and restore replace images only and keep extra files in use', async ({ put, at, get, open }) => {
     put('Medals/a.gif', gif)
     const store = await open({ references: async () => ['USED.GIF'] })
+    await store.backup('Medals')
     put('Medals/b.gif', gif)
     put('Medals/note.txt', 'live')
     put('ATM/Backups/Medals/note.txt', 'backup')
@@ -88,7 +295,7 @@ const cases = [
     put('Medals/used.gif', gif)
     put('Medals/extra.gif', gif)
     put('Medals/b.gif', alternate)
-    await store.restore('Medals')
+    await restore(store, 'Medals')
     assert.deepEqual((await store.list('Medals')).sort(), ['b.gif', 'used.gif'])
     assert.deepEqual(get('Medals/b.gif'), gif)
     assert.equal(get('Medals/note.txt').toString(), 'live')
@@ -154,10 +361,11 @@ const cases = [
   ['Linked parent cannot redirect the preset writer', async ({ at, put, open }) => {
     const store = await open()
     put('outside/keep', 'untouched')
+    fs.mkdirSync(at('ATM'))
     const junction = at('ATM/Presets')
     fs.symlinkSync(at('outside'), junction, 'junction')
     try {
-      await assert.rejects(store.write('Presets', 'a.xml', xml))
+      await assert.rejects(store.write('Presets', 'a.xml', xml, { previous: null }), { code: 'LINKED' })
       assert.deepEqual(fs.readdirSync(at('outside')), ['keep'])
     } finally {
       fs.unlinkSync(junction)
@@ -208,14 +416,18 @@ const cases = [
     put('ATM/Backups/Icons/b.svg', '<svg/>')
     put('Icons/a.svg', svg)
     const store = await open()
+    assert.equal(fs.existsSync(at('ATM/Backups/Icons/a.svg')), false)
+    assert.deepEqual(await store.read('IconBackups', 'a.svg'), svg)
+    await store.write('Icons', 'a.svg', icon, { previous: svg, backup: svg })
     assert.deepEqual(get('ATM/Backups/Icons/a.svg'), svg)
     assert.equal(fs.existsSync(at('ATM/IconBackups/a.svg')), false)
     assert.equal(get('ATM/Backups/Icons/b.svg').toString(), '<svg/>')
     await assert.rejects(store.remove('IconBackups', 'a.svg'))
     await assert.rejects(store.write('IconBackups', 'a.svg', svg, { createOnly: true }))
     await assert.rejects(store.write('Icons', 'a.svg', svg))
-    await assert.rejects(store.write('Icons', 'a.svg', xml, { previous: svg }))
-    assert.deepEqual(get('Icons/a.svg'), svg)
+    await assert.rejects(store.write('Icons', 'a.svg', xml, { previous: icon }))
+    assert.deepEqual(get('Icons/a.svg'), icon)
+    assert.equal(fs.existsSync(at(original)), false)
   }],
   ['Legacy placeholder lookup uses file bytes, not names', async ({ put, open }) => {
     put('ATM/Placeholders.txt', '# old\r\n A82BA3A9D42148E9CF209DF13D8C3F3D \r\n')
@@ -227,13 +439,13 @@ const cases = [
     put('ATM/Backups/Originals/Flags/a.gif', gif)
     put('Flags/a.gif', alternate)
     put('Races/b.gif', gif)
-    await assert.rejects(open())
+    await assert.rejects((await open()).restoreOriginals(), { code: 'ARCHIVE_INCOMPLETE' })
     assert.equal(fs.existsSync(at(original)), false)
     for (const area of ['Races', 'Medals', 'StationIcons', 'ShipIcons']) { fs.mkdirSync(at(`ATM/Backups/Originals/${area}`)) }
-    await assert.rejects(open())
+    await assert.rejects((await open()).restoreOriginals(), { code: 'ARCHIVE_INCOMPLETE' })
     assert.equal(fs.existsSync(at(original)), false)
     put('ATM/Backups/Originals/Races/b.gif', gif)
-    await (await open()).restoreOriginals()
+    await restore(await open())
     assert.deepEqual(get('Flags/a.gif'), gif)
     assert.deepEqual(get('ATM/Backups/Originals/Flags/a.gif'), gif)
     assert.deepEqual(get('Races/b.gif'), gif)
@@ -243,7 +455,7 @@ const cases = [
     put('Medals/medals.csv', 'current')
     put('Flags/spare.gif', alternate)
     put('ShipIcons/keep.gif', gif)
-    await (await open()).restoreOriginals()
+    await restore(await open())
     assert.deepEqual(get('Flags/a.gif'), gif)
     assert.deepEqual(get('Flags/spare.gif'), alternate)
     assert.deepEqual(get('ShipIcons/keep.gif'), gif)
@@ -258,7 +470,7 @@ const cases = [
     oversized.writeUInt32LE(40 * 1024 * 1024, oversized.readUInt32LE(oversized.length - 6) + 24)
     for (const bytes of [corrupt, oversized, sql, zipSync({ 'Flags/../a.gif': gif }), zipSync({ 'Flags/a.gif': gif, 'Flags/A.gif': alternate }), zipSync({ 'Flags/a.gif': sql }), zipSync({ 'Flags/a.exe': gif })]) {
       put(original, bytes)
-      await assert.rejects(open())
+      await assert.rejects((await open()).restoreOriginals())
       assert.ok(get(original).equals(bytes))
       assert.deepEqual(get('Flags/a.gif'), alternate)
     }
@@ -281,11 +493,18 @@ const cases = [
     let active = true
     const store = await open({
       assertCurrent () { if (!active) { throw new Error('Expired') } },
-      references: async () => { active = false; return [] },
+      references: async () => { active = !get('Flags/a.gif').equals(gif); return [] },
     })
+    await store.backup('Flags')
     put('Flags/a.gif', alternate)
     put('Flags/extra.gif', gif)
-    await assert.rejects(store.restore('Flags'))
+    await assert.rejects(restore(store, 'Flags'), (error) => {
+      assert.deepEqual(error.details.completed, ['Flags/a.gif'])
+      assert.deepEqual(error.details.failed, ['Flags/extra.gif'])
+      assert.ok(error.details.recovery)
+      if (error.code !== 'ROLLBACK') assert.deepEqual(error.details.reversed, ['Flags/a.gif'])
+      return true
+    })
     const recovery = fs.readdirSync(at('ATM/Backups')).find((file) => file.startsWith('Restore-recovery-'))
     const files = unzipSync(get(`ATM/Backups/${recovery}`))
     assert.ok(alternate.equals(files['Flags/a.gif']))
@@ -294,10 +513,22 @@ const cases = [
   }],
   ['Mid-restore refusal rolls back previously published replacements', async ({ put, get, open }) => {
     put('Flags/a.gif', gif)
-    const store = await open({ references: async () => { throw new Error('Unavailable') } })
+    const store = await open({
+      references: async () => {
+        if (get('Flags/a.gif').equals(gif)) throw new Error('Unavailable')
+        return []
+      },
+    })
+    await store.backup('Flags')
     put('Flags/a.gif', alternate)
     put('Flags/extra.gif', gif)
-    await assert.rejects(store.restore('Flags'))
+    await assert.rejects(restore(store, 'Flags'), (error) => {
+      assert.deepEqual(error.details.completed, ['Flags/a.gif'])
+      assert.deepEqual(error.details.failed, ['Flags/extra.gif'])
+      assert.ok(error.details.recovery)
+      if (error.code !== 'ROLLBACK') assert.deepEqual(error.details.reversed, ['Flags/a.gif'])
+      return true
+    })
     assert.deepEqual(get('Flags/a.gif'), alternate)
     assert.deepEqual(get('Flags/extra.gif'), gif)
   }],
