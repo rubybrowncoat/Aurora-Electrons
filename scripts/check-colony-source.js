@@ -8,6 +8,7 @@ const { loadUtilities } = require('./lib/utilities')
 const { patched } = require('./lib/mutant-source')
 const { mutating } = require('./lib/no-mutations')
 const { loadPage, instantiate } = require('./lib/page-loader')
+const { renderTree, treeOf } = require('./lib/vue-render')
 const { fixtureSave } = require('./lib/fixtures')
 
 const STUBS = { dayjs: 'const dayjs = () => ({}); dayjs.extend = () => {}; export default dayjs', 'dayjs/plugin/utc.js': 'export default {}', romanum: 'export default { toNumeral: String }', 'lodash/partition': 'export default (list, test) => list.reduce((parts, item) => { parts[test(item) ? 0 : 1].push(item); return parts }, [[], []])', 'lodash/groupBy': 'export default (list, key) => list.reduce((groups, row) => { (groups[row[key]] ||= []).push(row); return groups }, {})' }
@@ -52,7 +53,81 @@ const readArks = async (a, database, save) => {
   return { loaded, layer: a.arkLayer(loaded) }
 }
 
+const renderOrbit = async () => {
+  const name = 'components/colonies/OrbitSupport'
+  const component = await loadPage(name)
+  const template = fs.readFileSync(path.join(root, `src/renderer/${name}.vue`), 'utf8')
+
+  return (colony) => {
+    const vm = instantiate(component, { $store: STORE, data: { colony } })
+    const { tree } = renderTree(template, vm)
+    const cells = treeOf(tree).filter((node) => node.tag === 'td')
+
+    return { vm, figures: cells.map((node) => Number(node.children.join('').replace(/'/g, ''))), peaks: vm.cost?.colonisable ? vm.points.map((point) => point.peak) : [] }
+  }
+}
+
 const CASES = [
+  {
+    id: 'orbit-support',
+    run: async ({ colonies: c }) => {
+      const render = await renderOrbit()
+      // No bearing. The parent's apsides are 0.25 and 1.75 AU, giving 510 K and 192.76 K; the moon's own circular orbit is irrelevant.
+      const body = { BodyClass: 2, Gravity: 0.3, SurfaceTemp: 255, BaseTemp: 255, StarLuminosity: 1, ParentOrbitalDistance: 1, ParentEccentricity: 0.75, ParentYear: 8760, OrbitalDistance: 100000, Eccentricity: 0, Albedo: 1, Atmosphere: [], AtmosPress: 0, DustLevel: 0, HydroExt: 0, HydroID: 1, TidalLock: 1 }
+      const species = { MinimumTemperature: 230, MaximumTemperature: 280, TemperatureDeviation: 25, MinimumGravity: 0.5, MaximumGravity: 1.5, MaximumPressure: 4, BreatheID: 10, MinimumBreathablePressure: 0.1, MaximumBreathablePressure: 0.3, PopulationDensityModifier: 2.5 }
+      const show = (body, species) => render({ ...species, BodyClass: body.BodyClass, EnvironmentCost: c.environmentCostResult(body, species, 0.8) })
+      const hot = show(body, species)
+
+      // Raw costs 2, (510 - 280) / 25, 2. Skill ×0.8, then ×200 / 2.5 for low gravity and round infrastructure up.
+      assert.deepEqual(hot.figures, [1.6, 7.36, 1.6, 128, 589, 128], 'moon: parent orbit, race skill, species density and low gravity at all three points')
+      assert.deepEqual(hot.peaks, [false, true, false])
+      assert.equal(hot.vm.moon, true)
+      const cold = show(body, { ...species, MinimumTemperature: 375, MaximumTemperature: 425, MinimumGravity: 0.2 })
+
+      assert.deepEqual(cold.figures, [3.84, 2.72, 5.83, 154, 109, 234], 'same moon, warmer species, normal gravity and highest cost at apoapsis')
+      assert.deepEqual(cold.peaks, [false, false, true])
+      const now = show({ ...body, SurfaceTemp: 530 }, species)
+
+      assert.deepEqual(now.peaks, [true, false, false], 'current conditions can cost more than either extreme')
+      assert.equal(now.figures[3], 640)
+    },
+  },
+  {
+    id: 'orbit-support-states',
+    run: async ({ provenance: p }) => {
+      const render = await renderOrbit()
+      const rule = 'habitability.colonyCost'
+      const show = (EnvironmentCost) => render({ EnvironmentCost, PopulationDensityModifier: 1 })
+      const current = show(p.ofRule({ rule, value: { colonisable: true, current: 0, periapsis: 0, apoapsis: 0, worst: 0, lowGravity: false } }))
+
+      assert.deepEqual(current.figures, [0, 0, 0, 0, 0, 0])
+      assert.deepEqual(current.peaks, [true, true, true])
+      for (const result of [p.unavailable({ rule, missing: ['body'] }), p.unlearnt({ rule, hidden: ['body'] }), p.ofRule({ rule, value: { colonisable: false, reason: 'Too heavy' } })]) {
+        const { vm, figures } = show(result)
+
+        assert.deepEqual(figures, [], 'no numeric support for unknown or ineligible climates')
+        assert.equal(vm.hidden, result.status === p.STATUS.UNLEARNT)
+      }
+    },
+  },
+  {
+    id: 'orbit-support-save',
+    run: async (_, sources) => {
+      const render = await renderOrbit()
+
+      await withSnapshot(sources, async ({ database, vm, execute, seed, save }) => {
+        const [[species]] = await database.query(`select r.ColonizationSkill, s.Temperature, s.TempDev, s.PopulationDensityModifier, s.Gravity - s.GravDev as minimum from FCT_Population p join FCT_Species s using(GameID, SpeciesID) join FCT_Race r using(GameID, RaceID) where p.GameID=${save.game} and p.RaceID=${save.race} and p.PopulationID=${seed.PopulationID}`)
+        // A 1 AU axis and no air or surface water. The 2 for missing breathing gas competes with temperature; the species and skill come from the save.
+        const costs = [255, 510, 255 / Math.sqrt(1.75)].map((kelvin) => Math.round(Math.max(2, Math.abs(species.Temperature - kelvin) / species.TempDev - 1) * 10000) / 10000 * species.ColonizationSkill)
+        const rates = costs.map((cost) => Math.ceil(Math.round(cost * 1e8) * (species.minimum > 0.01 ? 2 : 1) / Math.round(species.PopulationDensityModifier * 1e6)))
+        await execute(`create temp table FCT_SystemBody as select * from main.FCT_SystemBody; update FCT_SystemBody set BodyClass=1, BodyTypeID=2, FixedBody=0, Gravity=0.01, TidalLock=0, AtmosPress=0, DustLevel=0, HydroExt=0, Albedo=1, OrbitalDistance=1, DistanceToParent=1, Eccentricity=0.75, SurfaceTemp=255 where SystemBodyID=${seed.SystemBodyID} and GameID=${save.game}; create temp table FCT_AtmosphericGas as select * from main.FCT_AtmosphericGas where SystemBodyID<>${seed.SystemBodyID}; create temp table FCT_Star as select * from main.FCT_Star; update FCT_Star set Luminosity=1 where StarID=(select StarID from FCT_SystemBody where SystemBodyID=${seed.SystemBodyID})`)
+        const row = (await vm.runAsync('colonies')).find((item) => item.PopulationID === seed.PopulationID)
+        const { figures } = render(row)
+
+        assert.deepEqual(figures, [...costs.map((cost) => Math.round(cost * 100) / 100), ...rates], 'three support columns from the selected population')
+      })
+    },
+  },
   {
     id: 'ark-dangling-cargo-species',
     run: async ({ arks }, sources) => {

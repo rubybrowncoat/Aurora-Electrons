@@ -118,6 +118,7 @@
                 <div v-if="!focusId" class="mb-2">
                   <v-btn small text @click="focusId = item.PopulationID"><v-icon small left>mdi-filter-outline</v-icon>Only this colony</v-btn>
                 </div>
+                <orbit-support :colony="item" />
                 <v-row>
                   <v-col cols="12" md="7">
                     <div class="chart-title">Population over {{ horizon }} years<provenance-mark :result="item.r.projection" /></div>
@@ -317,6 +318,7 @@ import classLabels from '../mixins/ship-class-label'
 
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import ColonistFloor from '../components/colonies/ColonistFloor.vue'
+import OrbitSupport from '../components/colonies/OrbitSupport.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme, patternImage, seriesIdentity, withAlpha } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
@@ -397,7 +399,7 @@ const COLONY_PAGE_SIZES = [25, 50, -1]
 
 export default {
   name: 'ColonyOutlookPage',
-  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, ColonistFloor, HelpTooltip, LoadState, OrbitSupport, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     deepLink,
@@ -1424,6 +1426,10 @@ function percent(fraction, decimals) {
 
   td {
     font-variant-numeric: tabular-nums;
+  }
+
+  .colony-table {
+    container-type: inline-size;
   }
 
   .colony-table,
