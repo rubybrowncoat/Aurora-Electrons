@@ -1159,6 +1159,34 @@ const main = async () => {
 
   await check('app capacity and plan years agree with the rules', async () => appOutputs(modules, ARITHMETIC))
 
+  // The six observed water orders. Compare net surface growth with elapsed strategic time, not the change of atmospheric vapour (gas delivery and settling overlap).
+  for (const [from, to, populations] of [[2713949950, 2740177930, [49263]], [2794985390, 2810693885, [49045, 49225, 49304]], [2904201340, 2930673230, [49026, 49045]]]) {
+    const files = [from, to].map((time) => `artifacts/falryx-sequential-and-rollback/AuroraDB-${time}.db`)
+    const name = `water ledger ${from} to ${to}`
+
+    if (!present(...files)) {
+      skip(name, files)
+      continue
+    }
+
+    await check(name, async () => {
+      for (const id of populations) {
+        const [start, end] = await Promise.all(files.map((file) => firstOf(file, 'select g.LastGrowthTime, b.HydroExt, b.HydroID, b.SurfaceTemp, b.AtmosPress from FCT_Game g join FCT_Population p on p.GameID = g.GameID join FCT_SystemBody b on b.GameID = g.GameID and b.SystemBodyID = p.SystemBodyID where g.GameID = 141 and p.RaceID = 791 and p.PopulationID = ? and p.TerraformingGasID = 5', id)))
+        const elapsed = (end.LastGrowthTime - start.LastGrowthTime) / 31536000
+        const wait = modules.terraforming.hydrosphereSettling(start.HydroExt, end.HydroExt)
+
+        assert.ok(end.HydroExt > start.HydroExt, `${id}: observed surface gain`)
+        near(wait.years, (end.HydroExt - start.HydroExt) / 4, 1e-10, `${id}: four percentage points per active year`)
+        assert.ok(wait.years <= elapsed + 1e-10, `${id}: active condensation time fits the observation`)
+        // The saved transition uses temperature alone. The planner also requires enough pressure for liquid water, a real difference in two observed endpoints.
+        assert.equal(modules.habitability.hydrosphereAtTemperature(end.SurfaceTemp), end.HydroID, `${id}: observed phase`)
+        const constrained = end.AtmosPress <= 0 || (end.AtmosPress < 0.006 && end.SurfaceTemp > 245) ? 1 : end.HydroID
+
+        assert.equal(modules.terraforming.hydrosphereState(end.SurfaceTemp, end.AtmosPress), constrained, `${id}: pressure-constrained surface`)
+      }
+    })
+  }
+
   for (const [label, file, from, to, fails] of mutating() ? APP_FAULTS : []) {
     await check(`app planted fault ${label} is caught`, async () => {
       refusePlanting(label)

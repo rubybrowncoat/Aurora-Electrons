@@ -6,9 +6,8 @@ import { PI_APPROX, bodyCapacity } from './colonies'
 import { GAS, HYDROSPHERE, MINIMUM_TERRAFORMING_GRAVITY, colonyCost, costPoints, dangerColumnsOf, gasDanger, hydrosphereAtTemperature, hydrosphereTypeAt, infrastructurePerMillion, isDangerousGas, orbitOf, surfaceTemperature, temperaturePoints, withAtmosphereShares } from './habitability'
 
 export const EARTH_SURFACE_AREA = 511187128
-// Water vapour condenses at this many atm a year and evaporates at this many; a hydro extent of 1 % is 1/40 atm of vapour.
+// Condensation is capped in atm per year. A surface drain removes replenished vapour inside the order, not at a fixed evaporation rate.
 export const CONDENSATION_RATE = 0.1
-export const EVAPORATION_RATE = 4
 export const HYDRO_PER_ATM = 40
 const HUMIDITY = 0.01
 // Absolute allowance for numerical residue in the final water balance, in atm; independent of the search tolerance.
@@ -430,28 +429,8 @@ const solveAtmosphere = (body, species, albedo, goal, keepNeutralGas) => {
   return { water, greenhouse, anti, neutral, total, temperature, hydrosphere, extent, albedo, supplied }
 }
 
-// The water step ends when the vapour is in the air; the surface then adjusts by itself, slowly. A drained surface adjusts inside the step instead: the terraformer removes the water the surface gives up, so nothing is left to settle.
-const hydrosphereSettling = (body, solution, drained) => {
-  const change = solution.extent - body.HydroExt
-
-  if (drained) {
-    return { process: 'Stable', years: 0 }
-  }
-
-  if (Math.abs(change) <= 0.1) {
-    return { process: 'Stable', years: 0 }
-  }
-
-  if (change > 0) {
-    const excess = solution.water - equilibriumVapour(solution.hydrosphere, solution.extent, solution.total)
-
-    return excess > TOLERANCE ? { process: 'Condense', years: excess / CONDENSATION_RATE } : { process: 'Stable', years: 0 }
-  }
-
-  const evaporating = Math.abs(change) / HYDRO_PER_ATM
-
-  return evaporating > TOLERANCE ? { process: 'Evaporate', years: evaporating / EVAPORATION_RATE } : { process: 'Stable', years: 0 }
-}
+// Only the extra surface inventory condenses. The settled atmosphere retains its equilibrium vapour. A smaller surface is accepted only with a drain, whose evaporation is inside the gas operation.
+export const hydrosphereSettling = (from, to) => to > from ? { process: 'Condense', years: (to - from) / HYDRO_PER_ATM / CONDENSATION_RATE } : { process: 'Stable', years: 0 }
 
 // The plan for one target mean, with the existing pressure, gas-multiplier and breathing limits. `hold` keeps the climate the air gives (the greenhouse and anti-greenhouse gases are left as they are) and `drain` takes the water off the surface down to the extent the plan aims for (`plainHydroExtent`): none for a breather other than oxygen, which the game's terraformer does by removing water vapour until the surface is dry, and 75 % for an oxygen breather's liquid ocean above that. `keepWater` holds that ocean at its extent instead (`plainHydroExtent`). Each trial solves its own atmosphere and albedo before pricing its swing; no ratio extrapolates an extreme from another trial.
 const planFor = (body, species, gasInfo, targetMean, hold, drain, lever = NO_LEVER, keepWater = false) => {
@@ -522,7 +501,7 @@ const planFor = (body, species, gasInfo, targetMean, hold, drain, lever = NO_LEV
   const neutralGas = role(summary.neutralLead, GAS_NITROGEN, 'Nitrogen')
   // The surface water a drain takes off, in percent of the surface: the terraformer removes it as vapour, 1 atm for every 40 %.
   const drained = drain ? Math.max(body.HydroExt - solution.extent, 0) : 0
-  const settling = hydrosphereSettling(body, solution, drained > 0)
+  const settling = hydrosphereSettling(body.HydroExt, solution.extent)
   // The levers this plan pulls: the surface water raised over what it would hold anyway, and the pressure held at the floor the lever sets (the neutral gas that fills the air up to it).
   const raisedWater = !drain && lever.hydroExt > 0 && solution.extent > plainHydroExtent(body.HydroExt, solution.hydrosphere, species, drain, keepWater) + TOLERANCE
   const raisedPressure = lever.pressure > 0 && solution.total <= lever.pressure + TOLERANCE
@@ -881,18 +860,21 @@ export const planGasGaps = (species, plan, gasInfo) => {
   return [...new Set(ids)].map((id) => `the properties of gas ${id}`)
 }
 
+const waterPressure = (body) => body.Atmosphere.reduce((sum, gas) => gas.AtmosGasID === GAS.WATER_VAPOUR ? sum + gas.GasAtm : sum, 0)
+export const condensableVapour = (body, vapour = waterPressure(body), humidity = equilibriumVapour(body.HydroID, body.HydroExt, body.AtmosPress)) => body.SurfaceTemp <= 369 && vapour - humidity > WATER_STATIONARITY_ALLOWANCE ? vapour - humidity : 0
+
 // At the refreshed held-position climate neither water process may move more than the numerical allowance. Hot vapour is one-sided: condensation is disabled, so an excess may remain.
 const waterIsStationary = (body) => {
   const extent = body.HydroExt
   const phase = body.HydroID
-  const vapour = body.Atmosphere.filter((gas) => gas.AtmosGasID === GAS.WATER_VAPOUR).reduce((sum, gas) => sum + gas.GasAtm, 0)
-  const liquidTarget = body.AtmosPress * (extent / 100) * HUMIDITY
+  const vapour = waterPressure(body)
+  const liquidTarget = equilibriumVapour(phase, extent, body.AtmosPress)
 
   if (phase === HYDROSPHERE.NONE && extent > 0) {
     return false
   }
 
-  if (body.SurfaceTemp <= 369 && vapour - (phase === HYDROSPHERE.LIQUID ? liquidTarget : 0) > WATER_STATIONARITY_ALLOWANCE) {
+  if (condensableVapour(body, vapour, liquidTarget) > 0) {
     return false
   }
 

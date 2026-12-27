@@ -6,8 +6,8 @@
 //
 // A stage that pulls a dampening lever (`LEVER`) names it and shows what it does to the dampening and to the temperatures at periapsis and apoapsis: more pressure acts in its own gas operation, more surface water in the stage that settles the added vapour, since the surface gains the water only when the vapour condenses.
 
-import { BODY_CLASS, BREATHING_PENALTY, FACTORS, breathingFails, costPoints, limitingFactors, orbitalTemperatureDampening, temperaturePoints } from './habitability'
-import { LEVER, bodyAfterTerraformStep, stepTimeBasis, terraformedBody } from './terraforming'
+import { BODY_CLASS, BREATHING_PENALTY, FACTORS, breathingFails, costPoints, hydrosphereTypeAt, limitingFactors, orbitalTemperatureDampening, temperaturePoints } from './habitability'
+import { CONDENSATION_RATE, LEVER, bodyAfterTerraformStep, condensableVapour, planYears, stepTimeBasis, terraformedBody } from './terraforming'
 import { ofRule, registerRule } from './provenance'
 
 const POINTS = ['current', 'periapsis', 'apoapsis']
@@ -33,6 +33,56 @@ registerRule({
   note: 'The colony cost factors of the colony cost rule, priced on the atmosphere and surface water the Planner\'s terraforming plan leaves after each completed gas operation. The water factor and the gases that count as dangerous are those of the species\' breathing gas. A drain is ordered only after a stage where the surface can evaporate, including a seasonal thaw; a frozen surface cannot drain. The stage of a completed drain and every later stage use the water that is left. Stages have no dates, because the time of a drain is only a minimum, the terraformers\' time for the work: the terraformer removes only the vapour in the air and the surface evaporates in small steps, which is not modelled. Every stage works out again whether the surface water is ice, liquid or vapour, the albedo and the dampened temperature swing over the orbit, from the state the operation before it leaves. A moon uses its parent\'s year. The gravity class is the same at every stage. Where the greenhouse and anti-greenhouse gases leave an extreme of an eccentric body outside the species\' range although a mean in the range can be reached, the plan may raise the dampening of the seasons by pressure or by surface water; the stage that does this shows which of the two it uses and its effect on the temperatures at periapsis and apoapsis, and the surface gains the water only once the added vapour has condensed. Other condensation or evaporation settles at the end. The first stage is the body as saved; later stages are estimates of the plan, not a played-out terraform.',
   assumptions: STAGE_ASSUMPTIONS,
 })
+
+// Two schedules for the same inventory, not a replay of gas stop orders. After the vapour step, each later operation can overlap condensation if its starting climate permits it. The serial schedule is the stage table's full wait. A blocked last climate leaves no supported finish.
+export const waterMilestones = (plan, stages, capacity) => {
+  const drain = plan.steps.findIndex((step) => step.drained > 0)
+  const wait = plan.settling.years
+
+  if (drain < 0 && !wait) {
+    return null
+  }
+
+  const gas = planYears(plan.work, capacity)
+  const end = stages[stages.length - 1]
+  const phase = end.body.HydroID
+  const seasonal = Object.values(end.extremes).some((temperature) => hydrosphereTypeAt(end.body, temperature) !== phase)
+  const result = { gas, phase, seasonal, extent: end.hydroExt, wait, drain: drain >= 0, earliest: null, serial: null }
+
+  if (!Number.isFinite(gas)) {
+    return result
+  }
+
+  if (drain >= 0) {
+    // Surface removal completes within the water order, possibly before later gas work. Its capacity time is a minimum, with no finite upper estimate.
+    let work = 0
+
+    for (let index = 0; index <= drain; index += 1) {
+      work += plan.steps[index].work
+    }
+
+    result.earliest = planYears(work, capacity)
+
+    return result
+  }
+
+  const lastGas = stages[plan.steps.length]
+  let overlap = 0
+
+  // The stage table holds all supplied vapour until the last row. Deduct earlier transfers from each stage's excess before crediting any more time.
+  for (let index = plan.steps.findIndex((step) => step.key === 'water') + 1; index < plan.steps.length && overlap < wait; index += 1) {
+    const available = condensableVapour(stages[index].body) / CONDENSATION_RATE - overlap
+
+    if (available > 0) {
+      overlap += Math.min(available, planYears(plan.steps[index].work, capacity))
+    }
+  }
+
+  result.earliest = gas + Math.max(0, wait - overlap)
+  result.serial = condensableVapour(lastGas.body) > 0 ? gas + wait : null
+
+  return result
+}
 
 // Replay completed operations on the state each predecessor leaves, using the same execution model that decides where a drain can finish.
 const bodyAfter = (body, plan, gasInfo, applied) => plan.steps.slice(0, applied).reduce((state, step) => bodyAfterTerraformStep(state, step, gasInfo), body)

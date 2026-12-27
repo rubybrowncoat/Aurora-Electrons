@@ -42,6 +42,12 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
         detail: 'A plan\'s time is its work over the colony\'s terraforming capacity. A plan that drains surface water has only a minimum time, since the water evaporates into the air at its own pace, so [[ui:Fastest]] takes a drain over another plan only when the drain\'s minimum is shorter than that plan\'s time. The two modes differ where people and time pull apart, as on an oxygen breather\'s ocean above 75 %: [[ui:Best]] drains it to 75 %, which holds more people, and [[ui:Fastest]] can keep it as it is, which takes less time. Neither mode ever leaves a higher colony cost than the other.',
         anchor: 'habitability.bodies.plan-mode',
       },
+      {
+        title: 'Water on the surface',
+        body: 'The ranking counts gas work. The blueprint also estimates when the surface reaches the planned coverage. After the vapour step, condensation can overlap later gas work. The other end of the range adds the full wait after the last gas. Both estimates assume constant capacity and the planned amount of vapour.',
+        detail: 'At most 0.1 atm condenses each year, enough for four percentage points of cover. Above 369 K condensation stops. Liquid water keeps some vapour in the air as humidity, which changes with pressure and coverage. Ice counts towards coverage without providing liquid water. A drain removes vapour as the surface evaporates, so its time already includes that work and has no known upper limit.',
+        anchor: 'habitability.bodies.water',
+      },
     ],
     terms: ['colony-cost', 'infrastructure', 'deposit', 'accessibility', 'estimated-output'],
   },
@@ -65,4 +71,5 @@ export const HABITABILITY_ANCHORS = freezeContent({
   'habitability.toolbar.ranking': { component: 'pages/habitability.vue', reason: 'Shown whenever the planner toolbar renders.' },
   'habitability.toolbar.filters': { component: 'pages/habitability.vue', reason: 'Shown whenever the planner toolbar renders.' },
   'habitability.bodies.plan-mode': { component: 'components/planner/BodyDetail.vue', reason: 'Shown in the detail of an expanded row whose Best and Fastest plans differ.' },
+  'habitability.bodies.water': { component: 'components/planner/BodyDetail.vue', reason: 'Shown when an expanded plan changes surface coverage.' },
 })
