@@ -47,6 +47,12 @@ export const MAP_TOPICS = admitTopics('map', [
         anchor: 'map.galaxy.side',
       },
       {
+        title: 'Construct surveys and settlement',
+        body: 'Select a system to inspect [[ui:Ancient constructs]] on surveyed bodies. Xenoarchaeology formations at a colony can activate a dormant construct by completing a survey. Activation requires no minimum population and reveals the research field and local bonus.',
+        detail: 'Matching local projects can benefit even before activation. The racial bonus requires an active construct and at least 1 million people at a single colony. Each qualifying colony adds a tenth of the local increase to the field. The estimated population includes eligible Ark occupants. The gap measures the shortfall at each colony, not survey progress.',
+        anchor: 'map.galaxy.side',
+      },
+      {
         title: 'Show markers and name hierarchy',
         body: 'Open the binoculars button under the map to add indicators for [[ui:Habitable worlds]], [[ui:Ruins]], [[ui:Ancient constructs]], [[ui:Aether rifts]], [[ui:Wrecks]], [[ui:Ships]], [[ui:Shipyards]], [[ui:Waypoints]], [[ui:Remote ground formations]], [[ui:Alien contacts now]], [[ui:System flags]], [[ui:Tagged bodies]], [[ui:Danger and protection]], or [[ui:Discovery date]].',
         detail: '[[ui:Dim systems with none of these]] fades systems without a chosen marker. Under [[ui:Hierarchy]], [[ui:Restrained]] softens links, grid dots and unmarked names. [[ui:Emphasised]] restores full contrast. Under [[ui:Map background]], choose [[ui:Horsehead and Flame Nebula]] to replace the dots and border shading with a faint photograph. Clear it to restore the solid background. The map stays solid if the preset or hierarchy leaves too little contrast. [[ui:Export as PNG]] fits the same background to the whole map.',

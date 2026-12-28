@@ -3,7 +3,7 @@
 import { gameTime } from './aurora'
 import { buildDistanceMap, ROUTE_REVEAL } from './jump-graph'
 import { scaleValue } from './math'
-import { isAvailable, ofRule, registerRule, unavailable, unlearnt, weakestStatus } from './provenance'
+import { isAvailable, ofRule, registerRule, unavailable, unlearnt } from './provenance'
 
 const MAP_VERSIONS = ['3.3.x']
 
@@ -317,17 +317,4 @@ export const markerSize = (colonies, population) => {
   const blended = people === null ? count : Math.exp(0.3 * Math.log(Math.max(1e-9, count)) + 0.7 * Math.log(Math.max(1e-9, people)))
 
   return Math.round(MARKER_BASE_SIZE + 60 * (blended / (1 + blended)))
-}
-
-// The result that stands for several: the first unavailable one, else the weakest, or null for none.
-export const weakestResult = (results) => {
-  const missing = results.find((result) => !isAvailable(result))
-
-  if (missing) {
-    return missing
-  }
-
-  const status = weakestStatus(results.map((result) => result.status))
-
-  return results.find((result) => result.status === status) || null
 }
