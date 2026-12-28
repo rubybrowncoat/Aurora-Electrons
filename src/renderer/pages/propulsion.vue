@@ -163,7 +163,8 @@
             <span class="d-flex align-center flex-wrap">
               <v-chip v-if="hullReady" small class="mr-2">Hull {{ count(hullHS, 2) }} HS · {{ count(hullHS * tonsPerHs) }} tons</v-chip>
               <v-chip v-if="existingEngine" small color="primary" outlined close @click:close="engineId = null">{{ existingEngine.name }}</v-chip>
-              <v-btn small text :disabled="!rows.length" aria-label="Download the sets as CSV" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
+              <design-comparison kind="propulsion" :build="comparisonReport" :columns="comparisonColumns" :summary-lines="propulsionSummaryLines" />
+              <v-btn small text :disabled="result ? !settledSearch : !rows.length || searching" aria-label="Download the sets as CSV" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
             </span>
           </div>
           <section-guide topic="propulsion.sets" />
@@ -496,6 +497,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import DesignComparison from '../components/planner/DesignComparison.vue'
 import EngineResearch from '../components/planner/EngineResearch.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import PageSection from '../components/page/PageSection.vue'
@@ -512,12 +514,13 @@ import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
 import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, enduranceHours, engineDesign, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
-import { SEARCH_BUDGET, engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
+import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
 import { PARETO_AXES, axesOf, describeEmpty, describeFront, normaliseChoice } from '../utilities/pareto'
 import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
+import { PROPULSION_COLUMNS, propulsionReport, propulsionSummaryLines } from '../utilities/propulsion-report'
 import { derive } from '../utilities/query-cache'
 import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE_SIZE_TECH_TYPE, MAX_THRUST_TECH_TYPE, MIN_THRUST_TECH_TYPE, PROPULSION_TECH_TYPES, SQUADRON_RADIUS_TECH_TYPE, SQUADRON_SIZE_TECH_TYPE, THERMAL_TECH_TYPE } from '../utilities/race-tech'
 import { RESPONSIVENESS, TERMINATION, countText, createRunSlot, describeOutcome } from '../utilities/search-run'
@@ -665,7 +668,7 @@ const setProvenance = (set, fraction, assumptions = EMPTY_LIST) => {
   const figures = {
     speed: speedResult,
     ...fuelFigures({ speedResult, power: set.power, burn: set.burnFull, noFuel: set.litres > 0 ? null : SETS_NO_FUEL, rangeKm: set.rangeKm, hours: set.enduranceHours, fraction }),
-    cost: ofRule({ rule: 'design.propulsionSetCost', value: set.cost, units: 'BP', inputs: { present: ['engine design', 'stock tank costs'] } }),
+    cost: set.costKnown === false ? unavailable({ rule: 'design.propulsionSetCost', missing: ['engine cost'] }) : ofRule({ rule: 'design.propulsionSetCost', value: set.cost, units: 'BP', inputs: { present: ['engine design', 'stock tank costs'] } }),
     tanks: set.tankPackage ? tankPackageResult({ feasible: true, sizeHS: set.tankHS, objective: 'lightest', status: set.tankPackage.status, reason: set.tankPackage.reason }) : null,
   }
 
@@ -675,6 +678,7 @@ const setProvenance = (set, fraction, assumptions = EMPTY_LIST) => {
 // The stored costs of the engines and tanks mounted on this class.
 const savedCostResult = (shipClass) => {
   const parts = [...shipClass.engines, ...shipClass.tanks]
+  if (parts.some((part) => !Number.isFinite(part.cost))) return unavailable({ rule: 'design.savedPropulsionCost', missing: ['engine or tank cost'] })
   return ofRule({ rule: 'design.savedPropulsionCost', value: sumBy(parts, (part) => part.cost * part.count), units: 'BP', inputs: { present: ['engine costs', 'tank costs'] } })
 }
 
@@ -721,7 +725,7 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, EngineResearch, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, DesignComparison, EngineResearch, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -748,6 +752,7 @@ export default {
   data() {
     return {
       guideTopics: PROPULSION_TOPICS,
+      comparisonColumns: PROPULSION_COLUMNS,
       // The race's own engine a link or the menu named, whose count alone is searched; null to design engines.
       engineId: null,
       // The search: its latest result, whether it runs, and how far.
@@ -1173,6 +1178,14 @@ export default {
       }
     },
 
+    // A cached result may have an equivalent input from another visit. Never pair a previous run with new targets while the watcher or the debounce timer is pending.
+    settledSearch() {
+      if (!this.result || this.searching || this.running || this.searchError || !this.searchInput) return false
+      const { run } = this.result
+
+      return !run.stale && !!run.termination && run.GameID === this.GameID && run.RaceID === this.RaceID && (run.descriptor.input === this.searchInput || JSON.stringify(run.descriptor.input) === JSON.stringify(this.searchInput))
+    },
+
     classBasis() {
       return this.selectedClass ? classPropulsionBasis(this.selectedClass) : null
     },
@@ -1235,7 +1248,7 @@ export default {
         rangeBn: valueOrNull(provenance.rangeBn),
         enduranceDays: valueOrNull(provenance.enduranceDays),
         cost: valueOrNull(provenance.cost),
-        crew: sumBy(shipClass.engines, (engine) => engine.crew * engine.count) + sumBy(shipClass.tanks, (tank) => tank.crew * tank.count),
+        crew: shipClass.engines.every((engine) => Number.isFinite(engine.crew)) && shipClass.tanks.every((tank) => Number.isFinite(tank.crew)) ? sumBy(shipClass.engines, (engine) => engine.crew * engine.count) + sumBy(shipClass.tanks, (tank) => tank.crew * tank.count) : null,
         type: !shipClass.engines.length ? '—' : commercial === shipClass.engines.length ? 'Commercial' : commercial ? 'Mixed' : 'Military',
         thermal: thermalSignature({ enginePower: heat, stealthRating: 1, fraction: this.fraction, hasMoveOrders: this.fraction > 0, hasEngine: shipClass.engines.length > 0, mountedPower: power, sizeHS: shipClass.sizeHS }),
         cards: shipClass.engines.map((engine) => engineCard(engine, engine.name, engine.count)),
@@ -1766,7 +1779,7 @@ export default {
         rangeBn: valueOrNull(provenance.rangeBn),
         enduranceDays: valueOrNull(provenance.enduranceDays),
         cost: valueOrNull(provenance.cost),
-        crew: set.crew,
+        crew: Number.isFinite(set.engine.crew) ? set.crew : null,
         type: set.commercial ? 'Commercial' : 'Military',
         thermal: set.thermal,
         cards: [engineCard(set.engine, name, set.count)],
@@ -1876,17 +1889,37 @@ export default {
       return parts.flatMap((part, index) => [...(index ? [{ text: ' · ' }] : []), ...part])
     },
 
+    propulsionSummaryLines,
+
+    comparisonReport() {
+      if (!this.settledSearch) return null
+
+      return propulsionReport({ outcome: this.result.run, rows: this.rows, selectedClass: this.selectedClass, techResolution: this.techResolution, assumptions: this.propulsionAssumptions, brief: this.briefCanSave ? this.briefDraft : null })
+    },
+
     // The saved class and every set listed, with the status beside each figure and the rules, assumptions and missing inputs of the row, so a copy keeps what the table showed. An unavailable figure is left empty, never 0.
     downloadCsv() {
-      const header = ['Row', 'Engine', 'Count', 'Thrust', 'Power (EP)', 'L / EP hour', 'Propulsion HS', 'Share (%)', ...BASIS_COLUMNS.flatMap(([label]) => [label, `${label} status`]), 'Crew', 'Type', 'Tank package', 'Rules', 'Assumptions', 'Missing inputs', 'Search']
+      if (this.searching || (this.result && !this.settledSearch)) return
+
+      const header = ['Row', 'Engine', 'Count', 'Thrust', 'Power (EP)', 'L / EP hour', 'Propulsion HS', 'Share (%)', ...BASIS_COLUMNS.flatMap(([label]) => [label, `${label} status`]), 'Crew', 'Type', 'Tank package', 'Rules', 'Assumptions', 'Missing inputs', 'Search', 'Candidate ID']
       const search = !this.result ? '' : `${this.result.run.incomplete ? `incomplete (${this.result.run.termination})` : 'complete'}: ${countText(this.result.counts)}`
       const lines = this.rows.map((row) => {
         const basis = BASIS_COLUMNS.map(([, key]) => row.provenance[key])
         const fields = basis.map(exportFields)
         const results = row.provenance.tanks ? [...basis, row.provenance.tanks] : basis
 
-        return [row.pinned ? 'Saved class (engine sum)' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), row.pinned ? '' : search]
+        const id = row.pinned ? `class:${this.selectedClass.id}` : row.set ? candidateId(row.set) : ''
+
+        return [row.pinned ? 'Saved class (engine sum)' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), search, id]
       })
+
+      if (!lines.length && search) {
+        const empty = Array(header.length).fill('')
+
+        empty[header.indexOf('Search')] = search
+        empty[header.indexOf('Assumptions')] = this.propulsionAssumptions.join('; ')
+        lines.push(empty)
+      }
 
       const csv = [header, ...lines].map((line) => line.map((value) => csvCell(value)).join(',')).join('\n')
       const link = document.createElement('a')
@@ -2002,7 +2035,12 @@ export default {
 
       const text = describeOutcome(outcome, (value) => this.count(value))
 
-      this.result = outcome.result ? Object.freeze({ ...outcome.result, input, run: Object.freeze({ status: outcome.status, incomplete: outcome.incomplete, termination: outcome.termination, elapsedMs: outcome.elapsedMs, text }) }) : null
+      const { descriptor, counts, status, stale, incomplete, termination, elapsedMs } = outcome
+      const run = Object.freeze({ descriptor, counts, status, stale, incomplete, termination, elapsedMs, text, GameID: this.GameID, RaceID: this.RaceID })
+      // Cancellation before the first yield has counts but no snapshot.
+      const snapshot = outcome.result || { sets: EMPTY_LIST, pareto: { speed: EMPTY_LIST, range: EMPTY_LIST, burn: EMPTY_LIST } }
+
+      this.result = Object.freeze({ ...snapshot, counts, input, run })
     },
 
     // Empties the draft and what hangs on it. The brief the race last opened stays remembered, so the briefs of the next save restore it.

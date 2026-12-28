@@ -2,7 +2,10 @@
   <v-card is="page-section" section="designed-tech.manual" class="panel manual-parts" data-summary="Budget the space, crew and cost of proposed fittings before designing them in the game." elevation="1">
     <div class="panel-head">
       <span>Manual components</span>
-      <span class="body-2 text--secondary">{{ dirty ? 'Unsaved changes' : entry ? `Saved locally · revision ${entry.revision}` : 'Local scenario' }}</span>
+      <span class="manual-parts__bar body-2 text--secondary">
+        {{ dirty ? 'Unsaved changes' : entry ? `Saved locally · revision ${entry.revision}` : 'Local scenario' }}
+        <design-comparison kind="manual" :build="comparisonReport" :columns="comparisonColumns" :summary-lines="summaryLines" :check-row="checkFit" />
+      </span>
     </div>
     <section-guide topic="designed-tech.manual" />
     <div class="panel-body">
@@ -120,13 +123,15 @@ import { mapGetters, mapState } from 'vuex'
 import countFormat from '../../mixins/count-format'
 import { gameTime } from '../../utilities/aurora'
 import { COMPONENT_TYPES } from '../../utilities/design-data'
-import { MANUAL_MINERALS, manualProblems, manualTotals } from '../../utilities/manual-components'
+import { manualProblems, manualTotals } from '../../utilities/manual-components'
+import { MANUAL_COLUMNS, checkManualFit, manualMinerals, manualReport, manualSummaryLines } from '../../utilities/manual-report'
 import { MANUAL_KIND, deleteManualScenario, importManualScenario, previewManualImport, readManualScenarios, registerManualScenarios, saveManualScenario } from '../../utilities/manual-scenarios'
 import { valueOrNull } from '../../utilities/provenance'
 import { scopeOf } from '../../utilities/tech-scenarios'
 import SectionGuide from '../guide/SectionGuide.vue'
 import PageSection from '../page/PageSection.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import DesignComparison from './DesignComparison.vue'
 import ManualComponentEditor from './ManualComponentEditor.vue'
 
 const initial = () => ({ name: '', rows: [], entry: null, preview: null, confirm: '', editor: null, notice: '', failed: false, busy: false })
@@ -134,9 +139,9 @@ const typeLabel = (key) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./,
 const types = Object.freeze(Object.entries(COMPONENT_TYPES).map(([id, type]) => ({ value: Number(id), text: typeLabel(type.key) })).sort((a, b) => a.text.localeCompare(b.text)))
 
 export default {
-  components: { ManualComponentEditor, PageSection, ProvenanceMark, SectionGuide },
+  components: { DesignComparison, ManualComponentEditor, PageSection, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
-  data: () => ({ ...initial(), types, figures: ['sizeHS', 'tons', 'cost', 'crew', 'powerDemand'], refresh: 0 }),
+  data: () => ({ ...initial(), types, comparisonColumns: MANUAL_COLUMNS, figures: ['sizeHS', 'tons', 'cost', 'crew', 'powerDemand'], refresh: 0 }),
   computed: {
     ...mapState('empires', ['games']),
     ...mapGetters(['database', 'RaceID', 'GameID', 'GameTime', 'StartYear']),
@@ -188,15 +193,7 @@ export default {
       return manualTotals(this.rows)
     },
     minerals() {
-      return MANUAL_MINERALS.map((name) => {
-        let amount = 0
-
-        for (const row of this.rows) {
-          if (row.minerals[name] === null) return { name, amount: null }
-          amount += row.minerals[name] * row.count
-        }
-        return { name, amount }
-      })
+      return manualMinerals(this.rows)
     },
   },
   watch: {
@@ -213,6 +210,11 @@ export default {
   },
   methods: {
     value: valueOrNull,
+    summaryLines: manualSummaryLines,
+    checkFit: checkManualFit,
+    comparisonReport() {
+      return manualReport({ entry: this.entry, entries: this.plans.entries, rows: this.rows, name: this.name, dirty: this.dirty, destination: this.destination })
+    },
     figure(n) {
       if (n === null) return 'Unknown'
       return n > 0 && n < 0.001 ? String(n) : this.count(n, 3)

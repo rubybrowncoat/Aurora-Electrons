@@ -60,13 +60,13 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Ranked sets and expanded details',
-        body: 'Click a row to select a set for the panels below, expand a row to inspect its engine and stock fuel tanks, or export the table to [[ui:CSV]].',
+        body: 'Select a set for the panels below or expand its row to inspect the engines and tanks. Open [[ui:Compare results]] to see how much each set changes the saved class’s speed, range and fuel burn.',
         detail: 'Sets rank by the least HS taken by engines and tanks, then the least BP cost, then higher speed. An engine of 25 HS or more at thrust 0.5 or less is commercial; any other is military. Speed is the total engine power divided by the size of the finished ship in HS, fuel tanks included, times 1,000, rounded down and capped at 270,000 km/s. The speed of a saved class is confirmed when the save stores the same figure.',
         anchor: 'propulsion.sets.table',
       },
       {
         title: 'Status basis',
-        body: 'See how far each figure of the selected set is confirmed.',
+        body: 'In [[ui:Compare results]], select a design name for its summary. [[ui:Export CSV]] includes every matching row across pages. [[ui:Export JSON]] keeps the full list and the search inputs. [[ui:Open JSON]] reads that comparison without changing the planner.',
         detail: 'The status mark beside speed, burn, range, endurance and BP says whether the value is confirmed, estimated, assumed or unavailable, and the CSV gives the same status in a column beside each.',
         anchor: 'propulsion.sets.basis',
       },

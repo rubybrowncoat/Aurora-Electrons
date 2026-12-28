@@ -43,7 +43,7 @@ const axisOf = (label, noun, goal, read) => Object.freeze({ label, noun, goal, r
 
 // The axes of the efficient front, in the form pareto.js takes for a design family. A figure that is not known (the hit chance of a missile with no speed, BP per warhead of a missile with none, the deviation from a reference there is none of) is null, and the set takes no part on that axis.
 const MISSILE_AXES = Object.freeze({
-  damage: axisOf('Damage', 'damage per warhead', 'max', (set) => finite(set.figures.damage)),
+  damage: axisOf('Damage', 'total warhead damage', 'max', (set) => finite(set.figures.damage)),
   speed: axisOf('Speed', 'speed', 'max', (set) => finite(set.figures.speed)),
   range: axisOf('Range', 'range', 'max', (set) => finite(set.figures.maxRange)),
   hitChance: axisOf('Hit chance', 'hit chance', 'max', (set) => finite(set.figures.hitChance)),
@@ -60,7 +60,7 @@ export const GOALS = Object.freeze({
   warhead: rank({
     id: 'warhead',
     label: 'Greatest warhead at a hit chance',
-    objective: 'The most damage per warhead among the missiles that reach the requested hit chance.',
+    objective: 'The greatest total warhead damage among missiles that reach the requested hit chance.',
     needs: Object.freeze(['hitChance']),
     ties: 'Ties go to the higher hit chance, then the lower BP, then the smaller size.',
     axes: Object.freeze([{ key: 'damage', goal: 'max' }, { key: 'hitChance', goal: 'max' }, { key: 'cost', goal: 'min' }]),
@@ -96,7 +96,7 @@ export const GOALS = Object.freeze({
   reference: rank({
     id: 'reference',
     label: 'Match a reference missile',
-    objective: 'The least greatest relative deviation from the reference missile\'s speed, range and damage per warhead among the missiles within the limits. A figure the reference lacks, or has as 0, is left out.',
+    objective: 'Minimise the largest percentage difference from the reference missile in speed, range or total warhead damage. Omit a reference figure that is unknown or zero.',
     needs: Object.freeze(['reference']),
     ties: 'Ties go to the lower sum of the deviations, then the lower BP, then the smaller size.',
     axes: Object.freeze([{ key: 'deviation', goal: 'min' }, { key: 'cost', goal: 'min' }, { key: 'size', goal: 'min' }]),
@@ -1037,7 +1037,7 @@ export const COLUMNS = Object.freeze([
   Object.freeze({ id: 'size', label: 'Size (MSP)' }),
   Object.freeze({ id: 'speed', label: 'Speed (km/s)' }),
   Object.freeze({ id: 'maxRange', label: 'Range (km)' }),
-  Object.freeze({ id: 'damage', label: 'Damage per warhead' }),
+  Object.freeze({ id: 'damage', label: 'Total warhead damage' }),
   Object.freeze({ id: 'hitChance', label: 'Hit chance (%)' }),
   Object.freeze({ id: 'cost', label: 'Cost (BP)' }),
   Object.freeze({ id: 'costPerWarhead', label: 'BP per warhead' }),

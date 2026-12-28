@@ -77,7 +77,7 @@ export const MISSILE_DESIGNER_TOPICS = admitTopics('missile-designer', [
       {
         title: 'Best candidates and efficient front',
         body: 'The best candidates are listed beside the efficient front, the candidates that no other beats on every compared figure. The best can be added as alternatives with [[ui:Nominate the best]], and the result exported with [[ui:Copy]] or [[ui:CSV]].',
-        detail: 'The efficient front keeps up to 2,000 candidates within the limits that no other candidate beats on every compared figure.',
+        detail: 'The efficient front keeps up to 2,000 candidates within the limits that no other candidate beats on every compared figure. Use [[ui:Compare results]] to check the ranked designs against the saved missile. [[ui:Export CSV]] includes all matching rows. [[ui:Export JSON]] keeps the complete list and the search inputs for [[ui:Open JSON]]. A stopped search stays incomplete.',
         anchor: 'missile-designer.optimiser.results',
       },
     ],

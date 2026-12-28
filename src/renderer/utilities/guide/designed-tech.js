@@ -92,7 +92,7 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
       {
         title: 'Local scenarios',
         body: 'Choose a [[ui:Saved scenario]] or enter a [[ui:Scenario name]] for a new one. [[ui:Save]] keeps the list for this race across branches of the campaign.',
-        detail: '[[ui:Export JSON]] downloads the saved version. [[ui:Import JSON]] previews one scenario before adding a separate copy to the open campaign. It never replaces an existing record.',
+        detail: '[[ui:Export JSON]] downloads the saved version. [[ui:Import JSON]] previews one scenario before adding a separate copy. In [[ui:Compare results]], the selected scenario stays at the top while the other fits and unsaved edits are compared with it. Files exported from the comparison open there with [[ui:Open JSON]], without adding any scenarios.',
         anchor: 'designed-tech.manual.scenario',
       },
       {

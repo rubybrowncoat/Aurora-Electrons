@@ -136,6 +136,8 @@ Pick a class to try a refit without changing the rest of the ship. The planner t
 
 **Propulsion sets** ranks the engines and tanks that meet your targets by how much space they take. If your hauler already keeps up with the convoy, switch **Trade-off** to **Burn** to see how much fuel you could save per hour by giving the engines more room. **Efficient sets** lets you compare other priorities, such as BP and speed.
 
+Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set’s figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
+
 **Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it’s worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
 
 ---
@@ -228,11 +230,11 @@ Saves you from running resolution squared-falloff, jammer/ECCM, and stealth dete
 
 ### Missile Designer *(WIP)*
 
-![Missile Designer bounded optimiser showing evaluated candidates and Pareto-efficient missile set](media/readme/19-missile-designer.png)
+![Missile optimiser limits and the resulting designs compared with a saved missile](media/readme/19-missile-designer.png)
 
 Pins a saved missile (**Baseline and scenario**) against target speed, missile jammer, tactical modifier, point-defence figure, and target signature, then compares custom or next-tech **Alternatives** side by side (**Comparison** and **Tech levels**). **Missile optimiser** runs a bounded search over engine, fuel, warhead, and guidance options to list top candidates and the Pareto-efficient set; **Launcher coverage** and **Sensor sizing for the target** check whether launching ships can lock the target at missile range (with one-click handoff to **Sensor Planner**); and **Saved comparisons** keeps named runs locally per race and branch.
 
-Helps you compare anti-ship, anti-FAC, and point-defence missile trade-offs before spending RP on prototype designs. Connects to **Sensor Planner**, **Designed Tech**, and **Tech Tree**.
+Open **Compare results** to see how much range you’d give up for a heavier warhead. Copy a missile’s figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven’t researched yet. See also **Sensor Planner**, **Designed Tech** and **Tech Tree**.
 
 ---
 
@@ -270,13 +272,13 @@ Keeps alien intel organized without spoiling hidden game state, and helps you tr
 
 ### Designed Tech
 
-![Active sensors compared side by side and the space and cost of a proposed sensor refit in Manual components](media/readme/22-designed-tech.png)
+![Active sensors compared side by side and the space and cost of a proposed long-range picket refit](media/readme/22-designed-tech.png)
 
 Lists known component designs by category (**Designs of the chosen category**) with obsolete, commercial, civilian, and unused filters plus per-HS columns. Tick 2 or 3 designs to open **Compare designs** (side-by-side diff with differing rows tinted and best/worst figures marked), inspect **Classes that mount the design** (full class component list and ships in service), or compare **Missile hit chance** across saved and proposed missiles.
 
 Before marking an old sensor obsolete, check which ships still use it. If the replacement hasn’t been designed yet, enter its size and cost in **Manual components** to see how much room and how many BP a pair would take. Leave the crew blank if you don’t know it yet. The size and cost still add up, but the crew total stays unknown.
 
-Save alternative fits for the campaign or exchange them as JSON. The list doesn’t change any design in the game. See also **Shipyard Planner**, **Sensor Planner** and **Missile Designer**.
+Save alternative fits for the campaign or exchange them as JSON. Open a saved fit, change a component and use **Compare results** to see the difference before saving. The list doesn’t change any design in the game. See also **Shipyard Planner**, **Sensor Planner** and **Missile Designer**.
 
 ---
 
