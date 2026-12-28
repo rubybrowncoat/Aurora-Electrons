@@ -12,7 +12,7 @@ Write release notes in a direct, natural developer-to-player voice modeled on th
 
 ## Structure
 
-- **No opening fluff.** Start straight with the changes — no install/guide line and no marketing hook paragraph.
+- **No opening fluff.** Start straight with the changes, with no install/guide line and no marketing hook paragraph.
 - **Group only when helpful.** Small releases need no section headers at all. For larger releases, use **bold section headers** to group related work naturally instead of splitting one feature across several small headers.
 - **Standard footer.** End with these two lines separated by a blank line:
 
@@ -40,11 +40,14 @@ Write release notes in a direct, natural developer-to-player voice modeled on th
   - 🔨 Behaviour changes
   - 🐛 Bug fixes
 - No trailing periods on single-clause lines.
-- List only fixes a user of the previous release would notice — omit fixes to features newly introduced in the same release. Check each fix's wording against its commit.
+- List only fixes a user of the previous release would notice; omit fixes to features newly introduced in the same release. Check each fix's wording against its commit.
 
 ## Anti-Patterns to Avoid
 
-- Dramatic contrast hooks at the top (*"X can be dark while Y stays light..."*).
-- Stamping a `Topic: verb, verb, verb` colon template onto every bullet.
-- Artificial "rule of three" micro-sections splitting one feature across multiple headers.
-- Clinical euphemisms in place of normal Aurora terms.
+These align with the project-wide prose guidelines in `AGENTS.md`:
+
+- Em-dashes (`—`). Use periods, commas, colons, or parentheses instead.
+- Dramatic contrast hooks at the top (*"X can be dark while Y stays light..."*, *"turns X into Y"*).
+- Stamping a `Topic: verb, verb, verb` colon template or identical multi-bullet structure onto every entry.
+- Artificial "rule of three" micro-sections splitting one feature across multiple headers, or rhythmic three-adjective padding.
+- Clinical euphemisms and marketing buzzwords in place of normal Aurora terms.
