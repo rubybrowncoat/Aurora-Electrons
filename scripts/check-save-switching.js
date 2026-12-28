@@ -5,7 +5,7 @@
 
   A copy that is refused as a save of another Aurora line (the schema answered with the seven columns Aurora 3.0 added left out) is held by the recorder: its pass ends as held, no campaign is settled and nothing is recorded (one case, and a mutation that leaves the hold out).
 
-  The 59 head cases run in six parts. With 78 mutation descriptors, a full run has 84 isolated variants and 137 checks; --no-mutations has six variants and 59 checks. Existing mutation indexes stay in place when a descriptor is appended.
+  The head cases run in six parts. Existing mutation indexes stay in place when a descriptor is appended.
 
   Each mutation breaks one rule in the text of one source; the named cases must fail, or the case that is meant to guard the rule does not. The suite is cut into parts, and at most four parts or mutations run side by side, each in a process of its own with its own fixtures. CHECK_JOBS budgets scripts, not this suite's isolated variants. Run: bun scripts/check-save-switching.js [--no-mutations] [--only=<start of a case name>] [--mutant=<start of a mutation name>]. Needs the fixture of scripts/lib/fixtures.js.
 */
@@ -570,6 +570,32 @@ const defineSuite = (m, fixtures, base) => {
       fs.mkdirSync(path.dirname(file))
       fs.copyFileSync(a, file)
       assert.equal((await w.ipc.invoke('saves:state')).active.state, 'available', 'a retry still finds it unavailable')
+    })
+  })
+
+  test('a launch skips missing and invalid recent files and opens the newest available save', async () => {
+    await scratch('aurora-resume-', async (root) => {
+      const fallback = path.join(root, 'AuroraDB.db')
+      const missing = path.join(root, 'gone.db')
+      const invalid = path.join(root, 'invalid.db')
+
+      fs.writeFileSync(invalid, 'not a save')
+
+      const { createRecent, createSaveService } = m['main/saves']
+      let stored = { saves: [missing, invalid, b, a].map((file) => ({ path: file })) }
+      const recent = createRecent({ store: { read: () => stored } })
+      const service = createSaveService({ recent, fs: fs.promises })
+
+      assert.equal(await service.latestAvailable(fallback), b, 'the newest readable save was not restored')
+      stored = { saves: [{ path: a }, { path: b }] }
+      assert.equal(await service.latestAvailable(fallback), a)
+      stored = { saves: [{ path: missing }, { path: invalid }] }
+      assert.equal(await service.latestAvailable(fallback), fallback)
+      stored = undefined
+      assert.equal(await service.latestAvailable(fallback), fallback)
+      stored = { saves: 'damaged' }
+      assert.equal(await service.latestAvailable(fallback), fallback)
+      assert.deepEqual(stored, { saves: 'damaged' })
     })
   })
 
@@ -2534,6 +2560,7 @@ const MUTATIONS = [
   // The exhausted count and cleared timer do not by themselves establish the terminal recovery state.
   { name: 'a watcher that reports a spent unreadable save as ok', file: 'renderer/utilities/save-watcher.js', find: "      recovery({ state: 'unreadable', attempt: mine.attempt, limit: retryMs.length, nextAt: null, message })", replace: "      recovery({ state: 'ok', attempt: mine.attempt, limit: retryMs.length, nextAt: null, message })", fails: ['a file that stays unreadable'] },
   { name: 'a database that lets a retried read ask the closed manager for a connection', file: 'renderer/utilities/database.js', find: ['      if (retired) {\n        return Promise.reject(new DatabaseRetired())\n      }\n\n      const before = new Set', '        if (retired) throw new DatabaseRetired()\n        return connection'], replace: ['      const before = new Set', '        return connection'], fails: ['a read that is waiting on a lock when its database is retired', 'a transaction acquiring its connection at retirement'] },
+  { name: 'a launch that always uses the installation folder', file: 'main/saves.js', find: 'if ((await probes[index]).ok) return file', replace: 'if ((await probes[index]).ok) return fallback', fails: ['a launch skips missing and invalid recent files'] },
 ]
 
 // Every named head must have a declared fault, and every declared case prefix must name a head. This is catalog validation only: quick runs still plant nothing, and native results must separately prove each edge by an own wrong value.

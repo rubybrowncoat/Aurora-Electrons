@@ -30,13 +30,14 @@ const linuxOS = {
   linux: {
     icon: ICONS_DIR,
     target: 'deb',
+    syncDesktopName: true,
   },
 }
 
 const macOS = {
   mac: {
     target: 'dmg',
-    icon: ICONS_DIR + 'con.icns',
+    icon: ICONS_DIR + 'icon.icns',
   },
   dmg: {
     contents: [
