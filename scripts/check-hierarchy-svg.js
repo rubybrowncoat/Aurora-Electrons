@@ -325,9 +325,11 @@ const main = async () => {
   await check('a text that begins right to left keeps the order of its letters and has that direction on all its lines, and no other text has', () => {
     const names = [['קידוד הצי הראשון של האימפריה המאוחדת והמושבות (7)', true], ['قيادة الأسطول الأول للإمبراطورية المتحدة (القطاع 7)', true], ['7. הצי (3)', true], ['Fleet הצי', false], ['第一艦隊 (7)', false]]
 
-    names.forEach(([name, rightToLeft]) => {
+    names.forEach(([name, rightToLeft], index) => {
       const svg = parsed(hierarchyExport(naval({ commands: [cmd(1, name, 0)], commanders: [holder(1, name, 12, 1)] }), 'naval', 'svg', EMPIRE).text)
 
+      // The first two are long enough for several lines, where a line's last space moves to the next.
+      assert.ok(index > 1 || svg.children.at(-1).children[1].children.length > 1, `${name} wraps`)
       svg.children.at(-1).children.slice(1).forEach((text) => {
         assert.equal(wordsOf(text), name)
         assert.deepEqual([text.attributes.direction, text.attributes['text-anchor']], rightToLeft ? ['rtl', 'end'] : [undefined, undefined], name)
