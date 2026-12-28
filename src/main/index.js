@@ -15,10 +15,13 @@ import { databaseOf, handleLaunch, launchDatabase, openWindow, windowRegistry } 
 import { createRecent, createSaveService } from './saves'
 import { createStoreHost } from './store-host'
 
-// One process per user-data folder, one window per database. The campaign registry and the history files are read, changed and written whole by the renderers, and windows of one process share the browser locks that serialise them (utilities/recording-owner.js), which a second process could not. A second launch therefore hands over to the running process with the database it was started for (the AuroraDB.db beside its executable): a database that has a window gets that window forward, another database gets a window of its own.
-if (!app.requestSingleInstanceLock({ database: launchDatabase() })) {
+// Only windows of the same process share the browser locks that protect the campaign registry and history. The installed Linux launcher names no save; other launches pass the database beside the executable.
+const resumeRecent = app.isPackaged && process.platform === 'linux'
+const primary = app.requestSingleInstanceLock(resumeRecent ? {} : { database: launchDatabase() })
+
+if (!primary) {
   app.quit()
-} else {
+} else if (!resumeRecent) {
   app.on('second-instance', (_event, _argv, _workingDirectory, additionalData) => handleLaunch(additionalData && additionalData.database))
   openWindow()
 }
@@ -107,6 +110,13 @@ const saveWindows = {
   },
 }
 const saves = createSaveService({ windows: saveWindows, recent: createRecent({ store: recentStore }), dialog, fs: fsPromises })
+
+if (primary && resumeRecent) {
+  // A second click during a slow file probe must not open another window on the installation folder.
+  const opening = saves.latestAvailable(launchDatabase()).then((database) => openWindow(database))
+
+  app.on('second-instance', () => opening.then(() => handleLaunch()))
+}
 
 // The database of the window that asks: the one it was opened for, or the save it has switched to. It is the most recent save once the file proves to be one.
 ipcMain.handle('request-storage-path', async (event) => {

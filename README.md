@@ -26,6 +26,8 @@ bun run lint
 
 The app reads `AuroraDB.db` from the project root in development. A sample save lives in `fixtures/AuroraDB.zip` (`unzip fixtures/AuroraDB.zip`): a United Earth Federation campaign of this line, saved in 2102.
 
+On Linux, the installed app reopens the most recent available save. On first launch, or if none of the recent saves are available, choose **Open a save…** on the Empires page. Launching the app again brings the open window to the front.
+
 ##### Galaxy Map positions: SQL file or direct write
 
 The app does not write to the save. On the Galaxy Map, **Save positions** saves the moved systems' places as an SQL file (`map-positions-<game>-<race>-<time>.sql`); apply it to `AuroraDB.db` with [DB Browser for SQLite](https://sqlitebrowser.org/) (Execute SQL, open the file, run it, Write Changes) or with `sqlite3 -bail AuroraDB.db ".read map-positions.sql"`. The map's guide lists the steps.

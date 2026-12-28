@@ -222,6 +222,26 @@ export const createSaveService = ({ windows, recent, dialog, fs, platform = proc
   return {
     state,
     select,
+    async latestAvailable (fallback) {
+      let entries
+
+      try {
+        entries = recent.list()
+      } catch (error) {
+        // The Save panel reports a damaged list. Leave it intact and let the window open.
+        return fallback
+      }
+
+      // Bound the wait to one probe timeout, but choose by recency, not by which disk answered first.
+      const files = entries.slice(0, RECENT_LIMIT).map((entry) => normalise(entry.path)).filter(Boolean)
+      const probes = files.map(probe)
+
+      for (const [index, file] of files.entries()) {
+        if ((await probes[index]).ok) return file
+      }
+
+      return fallback
+    },
     // The open dialog of window `id`, then the same as `select` for what is chosen. Closing it changes nothing.
     async choose (id) {
       if (!windows.has(id)) {

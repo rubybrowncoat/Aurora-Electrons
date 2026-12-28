@@ -30,6 +30,7 @@ const linuxOS = {
   linux: {
     icon: ICONS_DIR,
     target: 'deb',
+    syncDesktopName: true,
   },
 }
 
