@@ -66,7 +66,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Ranked sets and expanded details',
-        body: 'Select a set for the panels below or expand its row to inspect the engines and tanks. Open [[ui:Compare results]] to see how much each set changes the saved class’s speed, range and fuel burn.',
+        body: 'Select a set to compare it with the first-ranked set. Selecting the first compares it with the second, if available. Sorting the table leaves the ranks unchanged. Fuel needed uses the finished ship’s speed for a range target and cruise burn for an endurance target.',
         detail: 'Sets rank by the least HS taken by engines and tanks, then the least BP cost, then higher speed. An engine of 25 HS or more at thrust 0.5 or less is commercial; any other is military. Speed is the total engine power divided by the size of the finished ship in HS, fuel tanks included, times 1,000, rounded down and capped at 270,000 km/s. The speed of a saved class is confirmed when the save stores the same figure.',
         anchor: 'propulsion.sets.table',
       },

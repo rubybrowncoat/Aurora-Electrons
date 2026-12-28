@@ -172,6 +172,19 @@ check('a cancelled propulsion search still exports a pinned class, full size and
   assert.ok(comparisonCsv(report, []).includes('cancelled'))
 })
 
+check('a finished count sweep with unresolved tank sizing stays incomplete after export', () => {
+  const search = propulsionRun({ hullHS: 99, speed: 1, maxCount: 1, goal: { mode: 'range', value: 360000000 }, engine: { id: 8, sizeHS: 1, power: 100, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1 }, tanks: [{ id: 9, sizeHS: 1, litres: 100, cost: 1, crew: 0 }] })
+
+  while (search.running) search.advance(100)
+  const report = readReport(JSON.stringify(propulsionReport({ outcome: search.outcome(), rows: [] })), 'propulsion', PROPULSION_COLUMNS)
+
+  assert.equal(report.run.incomplete, true)
+  assert.equal(report.run.termination, 'sizing-budget')
+  assert.equal(report.run.counts.evaluated, 1)
+  assert.equal(report.run.counts.unexplored, 0)
+  assert.ok(comparisonCsv(report, []).includes('sizing-budget'))
+})
+
 check('capped comparison CSV separates the oversized baseline from both fitting alternatives', () => {
   const engine = { id: 8, sizeHS: 1, power: 12, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1, thrust: 1 }
   const run = propulsionRun({ hullTons: 200.078125, hullHS: 200.078125 / 50, maxTons: 300.078125, speed: 500, engine, maxCount: 3 })

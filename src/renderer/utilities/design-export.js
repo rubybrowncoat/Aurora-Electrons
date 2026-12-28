@@ -10,7 +10,7 @@ const RUN_KINDS = { propulsion: 'engine-search', missile: 'missile-search' }
 const REASONS = {
   [RUN_STATUS.COMPLETE]: [TERMINATION.EXHAUSTED],
   [RUN_STATUS.CANCELLED]: [TERMINATION.CANCELLED],
-  [RUN_STATUS.TRUNCATED]: [TERMINATION.CANDIDATE_BUDGET, TERMINATION.TIME_BUDGET],
+  [RUN_STATUS.TRUNCATED]: [TERMINATION.CANDIDATE_BUDGET, TERMINATION.TIME_BUDGET, TERMINATION.SIZING_BUDGET],
 }
 const text = (value) => typeof value === 'string' && value.trim() !== ''
 const texts = (value) => Array.isArray(value) && value.every(text)
@@ -42,6 +42,7 @@ const validateRun = (kind, run) => {
 
   check(descriptor.kind === RUN_KINDS[kind] && text(descriptor.id) && text(descriptor.inputKey) && object(descriptor.input) && object(descriptor.domain) && object(descriptor.budget), 'search inputs')
   check(Object.hasOwn(REASONS, status) && REASONS[status].includes(termination) && incomplete === (status !== RUN_STATUS.COMPLETE), 'search outcome')
+  if (termination === TERMINATION.SIZING_BUDGET) check(kind === 'propulsion' && !counts.unexplored, 'fuel sizing outcome')
   check(['evaluated', 'feasible', 'retained'].every((key) => count(counts[key])) && ['total', 'pruned', 'unexplored'].every((key) => counts[key] === null || count(counts[key])), 'candidate counts')
   check(counts.total === descriptor.domain.total && (counts.total === null || counts.evaluated + counts.pruned + counts.unexplored === counts.total) && (incomplete || !counts.unexplored), 'search coverage')
 }
@@ -132,7 +133,7 @@ export const searchStatus = (report, format = String) => {
   const progress = counts.total === null ? `${format(counts.evaluated)} evaluated` : `${format(counts.evaluated)} of ${format(counts.total)} evaluated`
   const pruned = counts.pruned ? ` · ${format(counts.pruned)} ruled out` : ''
 
-  const reason = termination === TERMINATION.CANCELLED ? 'cancelled' : termination === TERMINATION.CANDIDATE_BUDGET ? 'candidate limit reached' : 'time limit reached'
+  const reason = termination === TERMINATION.CANCELLED ? 'cancelled' : termination === TERMINATION.CANDIDATE_BUDGET ? 'candidate limit reached' : termination === TERMINATION.SIZING_BUDGET ? 'fuel sizing unresolved' : 'time limit reached'
 
   return `${incomplete ? `Incomplete: ${reason}` : 'Complete'} · ${progress}${pruned} · ${format(counts.feasible)} ${counts.feasible === 1 ? 'meets' : 'meet'} the targets`
 }

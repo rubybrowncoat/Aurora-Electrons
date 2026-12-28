@@ -497,6 +497,30 @@ const synthetic = (m) => {
     add(`the search and an unpruned enumeration agree on the feasible candidates, the best sets, the ranked list and the frontiers: ${label}`, () => agrees(m, make(m)))
   }
 
+  add('a lighter package wins even at higher BP, then cost and speed decide equal spaces without inventing a missing price', () => {
+    const first = { propulsionHS: 12, cost: 8, speed: 500 }
+
+    assert.equal(search.rankCriterion(first, { ...first, propulsionHS: 13, cost: 2, speed: 700 }), 'space')
+    assert.equal(search.rankCriterion(first, { ...first, propulsionHS: 12.00000000001, cost: 9, speed: 700 }), 'cost')
+    assert.equal(search.rankCriterion(first, { ...first, cost: 8.00000000001, speed: 450 }), 'speed')
+    assert.equal(search.rankCriterion(first, { ...first }), 'tie')
+    assert.equal(search.rankCriterion(first, { ...first, cost: null, speed: 450 }), 'unknown')
+    assert.equal(search.rankCriterion(first, { ...first, pinned: true, propulsionHS: 2 }), 'saved')
+    assert.equal(search.rankCriterion(first, null), 'only')
+    return true
+  })
+  add('goal fuel uses the speed after fitting and the throttle only for a timed trip', () => {
+    const row = { speed: 2000, burn: 15, litres: 200 }
+
+    assert.equal(search.goalFuel(row, { mode: 'range', value: 72000000 }, 0.5), 150)
+    assert.equal(search.goalFuel(row, { mode: 'endurance', value: 10 }, 0.5), 75)
+    assert.equal(search.goalFuel({ ...row, speed: 0 }, { mode: 'endurance', value: 10 }, 0.5), 75)
+    assert.equal(search.goalFuel({ ...row, speed: 0 }, { mode: 'range', value: 72000000 }, 0.5), null)
+    assert.equal(search.goalFuel(row, null, 0.5), null)
+    assert.equal(search.goalFuel({ ...row, burn: null }, { mode: 'endurance', value: 10 }, 0.5), null)
+    return true
+  })
+
   // Enumerate whole 5-ton tanks and 55-ton engines in tons, independently of the search's HS sums, fuel solver and count bounds.
   const fixed = { hullHS: 4.1, speed: 500, engine: { id: 8, sizeHS: 1.1, power: 12, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1 }, tanks: [{ id: 9, sizeHS: 0.1, litres: 100, cost: 1, crew: 0 }], maxCount: 6, keep: 2, axes: [{ key: 'speed', goal: 'max' }, { key: 'cost', goal: 'min' }] }
   for (const goal of [null, { mode: 'endurance', value: 10 }, { mode: 'range', value: 60000000 }]) {
@@ -540,6 +564,35 @@ const synthetic = (m) => {
     })
   }
 
+  add('a second engine can reduce tank count when rounded range speed rises from 1 to 3 km/s', () => {
+    const input = { ...fixed, hullHS: 600, speed: 1, share: 0.015, maxCount: 2, goal: { mode: 'range', value: 1.8e9 }, engine: { ...fixed.engine, sizeHS: 1, power: 1 }, tanks: [{ ...fixed.tanks[0], sizeHS: 1, litres: 50000 }] }
+    const { result, counts } = finish(runOf(m, input))
+
+    // One engine needs ten tanks: 11/611 fails. Two need seven: 9/609 fits.
+    assert.deepEqual(result.sets.map((set) => [set.count, set.speed, set.tankHS]), [[2, 3, 7]])
+    assert.equal(counts.evaluated, 2)
+    assert.deepEqual(search.searchExclusions(result), [['share', 1]])
+    return true
+  })
+  add('a count too large to represent keeps the exclusion reason without a fabricated zero', () => {
+    const { result } = finish(runOf(m, { ...OVERSIZED, speed: 300000 }))
+
+    assert.equal(result.counts.prunedBy, null)
+    assert.deepEqual(search.searchExclusions(result), [['speed', null]])
+    return true
+  })
+
+  add('empty searches distinguish engine-only bounds, lost speed after tank fitting and unavailable tanks', () => {
+    const exclusions = (options) => search.searchExclusions(finish(runOf(m, { ...fixed, ...options })).result)
+    const goal = { mode: 'endurance', value: 10 }
+
+    assert.deepEqual(exclusions({ speed: 100000 }), [['speed', 6]])
+    assert.deepEqual(exclusions({ share: 0.05 }), [['share', 6]])
+    assert.deepEqual(exclusions({ maxCount: 1, speed: 2250, goal }), [['fittedSpeed', 1]])
+    assert.deepEqual(exclusions({ tanks: [], goal }), [['tanks', 6]])
+    return true
+  })
+
   add('capped grid retains the ranked five even when later designs displace earlier fits', () => {
     const input = CASES.at(-1)[1](m)
     const { feasible, ranked } = reference(m, input)
@@ -558,6 +611,7 @@ const synthetic = (m) => {
     assert.equal(result.rejected.fittedTons, 1)
     assert.equal(result.rejected.tons, 1)
     assert.equal(counts.prunedBy.tons, 4)
+    assert.deepEqual(search.searchExclusions(result), [['tons', 5], ['fittedTons', 1]])
     assert.equal(counts.feasible, 0)
     assert.equal(counts.evaluated, Object.values(result.rejected).reduce((a, b) => a + b) + result.packages.infeasible + counts.feasible)
     assert.equal(counts.evaluated + counts.pruned + counts.unexplored, 6)
@@ -1363,6 +1417,16 @@ const checkPage = async () => {
 
   check('page: the completed search returns on reopening without waiting or searching again', !revisit.searching && !revisit.running && revisit.progress === 1 && revisit.result?.sets[0]?.speed === 1000 && revisit.result.sets === first.result.sets)
   check('page: another race or opened copy starts its own search', [queue(page(database, 3)), queue(page(open()))].every((vm) => vm.searching && !vm.result))
+
+  const replacement = queue(page())
+
+  queue(replacement, { ...input, minCount: 4, maxCount: 1 })
+  await replacement.runSearch()
+  check('page: a failed replacement cannot show a previous successful result', Boolean(replacement.searchError) && replacement.result === null && replacement.emptyNotice === null)
+  const unsettled = queue(page(), { hullHS: 99, speed: 1, maxCount: 1, goal: { mode: 'range', value: 360000000 }, engine: { id: 8, sizeHS: 1, power: 100, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1 }, tanks: [{ id: 9, sizeHS: 1, litres: 100, cost: 1, crew: 0 }] })
+
+  await unsettled.runSearch()
+  check('page: exhausting fuel passes leaves the empty answer unresolved even with no engine counts left', unsettled.result?.run.incomplete && unsettled.result.rejected.sizing === 1 && unsettled.result.counts.unexplored === 0 && unsettled.emptyNotice === 'unresolved')
 
   const faster = { ...input, speed: 1001 }
   const changed = queue(page(), faster)

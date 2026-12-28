@@ -153,10 +153,15 @@
         <v-alert v-else-if="!engineTechMissing && !hullReady" type="info" outlined dense class="mt-3">Enter a hull size, or pick a saved class, to search propulsion sets.</v-alert>
         <v-alert v-else-if="engineTechMissing" type="warning" outlined dense class="mt-3">The race has no engine or fuel consumption tech to design engines with. A saved class and the race's own engines can still be shown.</v-alert>
         <v-alert v-else-if="!speedReady" type="info" outlined dense class="mt-3">Enter a speed between 1 and {{ count(maxSpeed) }} km/s.</v-alert>
-        <v-alert v-else-if="emptyNotice === 'limit'" type="warning" outlined dense class="mt-3"><ui-prose text="No set meets the targets within [[ui:Finished limit]] and [[ui:Share]]. Raise or clear the tonnage limit to search larger ships." /></v-alert>
-        <v-alert v-else-if="emptyNotice === 'no-package'" type="warning" outlined dense class="mt-3">No tank package can hold the fuel of the targets: the race holds no fuel tank with known litres, size and cost, or a target asks for more fuel than the planner can size. Lower the range or endurance target, or research a fuel tank.</v-alert>
-        <v-alert v-else-if="emptyNotice === 'unreachable'" type="warning" outlined dense class="mt-3">No engine set reaches {{ count(speed) }} km/s{{ goalText }} within {{ Math.round(engineOptions.share * 100) }}% of the ship. Raise the share or the most engines, lower the targets, allow both kinds of engine, or pick a higher tech level.</v-alert>
-        <v-alert v-else-if="emptyNotice === 'so-far'" type="info" outlined dense class="mt-3" data-search="none-so-far">No matching set found so far. The search stopped before it explored the whole domain, so a set that meets the targets may still exist.</v-alert>
+        <v-alert v-else-if="emptyNotice && settledSearch" :type="emptyNotice === 'so-far' ? 'info' : 'warning'" outlined dense class="mt-3" :data-search="emptyNotice === 'so-far' ? 'none-so-far' : 'exclusions'">
+          <div v-if="emptyNotice === 'unresolved'">No confirmed match. Fuel requirements remain unresolved for some sets.</div>
+          <div v-else-if="emptyNotice === 'so-far'">No match found so far. Narrow the search or run it again and allow it to finish.</div>
+          <div v-else-if="emptyNotice === 'limit'">No set meets the targets. Some combinations exceed the finished tonnage limit.</div>
+          <div v-else-if="emptyNotice === 'no-package'">No set meets the targets. Some fuel requirements cannot be packed.</div>
+          <div v-else>No set meets the targets in this search.</div>
+          <div v-if="result.counts.prunedBy === null" class="body-2">Figures count evaluated sets only. The number ruled out before evaluation is unknown.</div>
+          <div v-for="[reason, amount] in exclusions" :key="`${reason}-${amount}`" class="body-2 mt-1" :data-exclusion="reason"><strong>{{ amount === null ? 'Not counted' : count(amount) }}</strong> · <ui-prose :text="exclusionText[reason]" /></div>
+        </v-alert>
         <v-alert v-else-if="result && result.sets.length && result.packages && result.packages.boundExhausted && !searching" type="info" outlined dense class="mt-3">{{ result.packages.boundExhausted }} of the {{ result.counts.feasible }} sets that meet the targets carry fuel tanks that hold the litres but are not proved the lightest. The mark beside the tanks of a set says so.</v-alert>
         <v-alert v-if="result && result.run.incomplete && !searching" type="warning" outlined dense class="mt-3" data-search="incomplete">Incomplete search. {{ result.run.text }}</v-alert>
         <div v-else-if="result && !searching" class="caption text--secondary mt-2" data-search="outcome">
@@ -182,6 +187,31 @@
             </span>
           </div>
           <section-guide topic="propulsion.sets" />
+          <div v-if="rankComparison" class="rank-comparison" data-search="ranking">
+            <div class="body-2"><strong>{{ result.run.incomplete ? 'Best so far' : selectedRow.pinned ? 'Saved class comparison' : 'Rank 1' }}</strong> · {{ rankText[rankComparison.reason] }} <span v-if="rankComparison.sorted" class="text--secondary">Sorting changes the table order only.</span></div>
+            <div class="caption text--secondary">
+              Full speed ≥ {{ count(speed) }} km/s<template v-if="goal"> · {{ goal.mode === 'range' ? `Range ≥ ${count(goal.value / 1e9, 4)} bn km` : `Endurance ≥ ${count(goal.value / 24, 4)} days at ${count(fraction * 100)}% power` }}</template>
+              <span v-if="pinnedRow && !selectedRow.pinned"> · The saved class stays above the ranked sets for comparison.</span>
+            </div>
+            <v-simple-table dense>
+              <thead>
+                <tr><th>Set</th><th class="text-right">Power (EP)</th><th class="text-right">Engines + tanks (HS)</th><th class="text-right">Cost (BP)</th><th class="text-right">Full speed (km/s)</th><th class="text-right">Finished (tons)</th><th v-if="goal" class="text-right">Fuel needed / fitted (L)</th><th v-if="goal" class="text-right">{{ goal.mode === 'range' ? 'Range (bn km)' : 'Endurance (days)' }}</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="line in rankComparison.lines" :key="line.row.key" :class="{ 'is-selected-row': line.row.key === selectedRow.key }">
+                  <td v-if="line.row.pinned">Saved · {{ line.row.name }} · {{ count(line.row.count) }} {{ line.row.count === 1 ? 'engine' : 'engines' }}<span v-if="line.row.overLimit" class="warning--text"> · over limit</span></td>
+                  <td v-else>#{{ line.row.rank }} · {{ count(line.row.count) }} × {{ line.row.name }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.power, 3) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.propulsionHS - line.row.tankHS, 4) }} + {{ fitFigure(line.row.tankHS, 4) }} = {{ fitFigure(line.row.propulsionHS, 4) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.cost, 4) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.speed) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.shipTons ?? line.row.totalHS * tonsPerHs, 3) }}</td>
+                  <td v-if="goal" class="text-right">{{ fitFigure(line.needed, 1) }} / {{ fitFigure(line.row.litres, 1) }}</td>
+                  <td v-if="goal" class="text-right">{{ fitFigure(goal.mode === 'range' ? line.row.rangeBn : line.row.enduranceDays, 4) }}</td>
+                </tr>
+              </tbody>
+            </v-simple-table>
+          </div>
           <v-data-table v-keyboard-rows v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
             <template #[`item.rank`]="{ item }"><span v-if="item.pinned" class="text--secondary">—</span><span v-else>{{ item.rank }}</span></template>
             <template #[`item.name`]="{ item }">
@@ -529,7 +559,7 @@ import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
 import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, enduranceHours, engineDesign, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
-import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, finishedTons, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
+import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, finishedTons, goalFuel, normaliseEngineOptions, propulsionRun, rankCriterion, searchExclusions } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
@@ -607,6 +637,26 @@ const designFor = (levels) => {
 }
 
 const EMPTY_LIST = Object.freeze([])
+const RANK_TEXT = Object.freeze({
+  space: 'The first set takes less space for engines and tanks combined.',
+  cost: 'Both sets take the same space. The first costs fewer BP.',
+  speed: 'Space and cost are equal. The first set is faster at full power.',
+  tie: 'Both sets have the same space, cost and speed. Neither has a ranking advantage.',
+  unknown: 'Both sets take the same space. The engine cost is unknown, so a cost advantage cannot be established.',
+  saved: 'The saved class uses the sum of its engines. It is not a ranked candidate.',
+  only: 'Only one matching set is listed.',
+})
+const EXCLUSION_TEXT = Object.freeze({
+  kind: 'Engine type excluded. Allow both types in [[ui:Engines]].',
+  speed: 'Below the target speed even without tanks. Lower [[ui:Full speed at least]] or increase [[ui:Most]] in [[ui:Engines]].',
+  share: 'Outside the allowed share of the ship. Raise [[ui:Share]] in [[ui:Engines]].',
+  tons: 'Over the tonnage limit before fitting tanks. Raise [[ui:Finished limit]] or reduce the bare hull.',
+  fittedTons: 'Over the tonnage limit with tanks fitted. Raise [[ui:Finished limit]] or reduce the fuel target.',
+  fittedSpeed: 'Below the target speed with tanks fitted. Lower the speed or fuel target.',
+  tanks: 'No suitable tank package found. Check the available tanks or lower the fuel target.',
+  sizing: 'Fuel sizing did not settle. Lower the range or endurance target.',
+  input: 'Invalid hull size. Enter a positive tonnage.',
+})
 
 // How many more candidate ids of the sets alike a set a row names after the sets it describes.
 const ALTERNATIVE_IDS_SHOWN = 40
@@ -1174,8 +1224,19 @@ export default {
       return this.rangeMode === 'range' ? { mode: 'range', value: value * 1e9 } : { mode: 'endurance', value: value * 24 }
     },
 
-    goalText() {
-      return this.goal ? (this.goal.mode === 'range' ? ` with a range of ${this.count(this.goal.value / 1e9, 2)} bn km` : ` with an endurance of ${this.count(this.goal.value / 24, 1)} days`) : ''
+    rankText: () => RANK_TEXT,
+    exclusionText: () => EXCLUSION_TEXT,
+    exclusions() {
+      return this.settledSearch && this.emptyNotice && this.result.rejected ? searchExclusions(this.result) : EMPTY_LIST
+    },
+    rankComparison() {
+      if (!this.settledSearch || !this.result.sets.length) return null
+
+      const first = this.rows.find((row) => row.rank === 1)
+      const other = this.selectedRow === first ? this.rows.find((row) => row.rank === 2) : this.selectedRow
+      const lines = (other ? [first, other] : [first]).map((row) => ({ row, needed: goalFuel(row, this.goal, this.fraction) }))
+
+      return { lines, reason: rankCriterion(first, other), sorted: this.setsTable.sortBy[0] !== 'rank' || this.setsTable.sortDesc[0] }
     },
 
     // Everything the search depends on, or null while it can't run.
@@ -1298,6 +1359,11 @@ export default {
       return this.pinnedRow ? [this.pinnedRow, ...sets] : sets
     },
 
+    // An uncached replacement clears the old figures while it runs, not the choice of engine set.
+    settledRows() {
+      return this.searching ? null : this.rows
+    },
+
     selectedRow() {
       return this.rows.find((row) => row.key === this.selectedKey) || this.rows.find((row) => !row.pinned) || this.rows[0] || null
     },
@@ -1382,18 +1448,19 @@ export default {
         return null
       }
 
+      if (result.run.termination === TERMINATION.SIZING_BUDGET) return 'unresolved'
       if (result.run.incomplete) {
         return 'so-far'
       }
 
-      if (this.maxTons != null && (this.noRoom || result.rejected?.tons || result.rejected?.fittedTons)) return 'limit'
+      if (this.maxTons != null && (result.rejected?.tons || result.rejected?.fittedTons)) return 'limit'
 
       return result.packages && result.packages.infeasible ? 'no-package' : 'unreachable'
     },
 
     // The note of a tile with no set.
     noSetNote() {
-      return this.searching ? 'Searching…' : this.result && this.result.run.incomplete ? 'No set found so far' : 'No set meets the targets'
+      return this.searching ? 'Searching…' : !this.result || this.searchError ? 'No search result' : this.result.run.incomplete ? 'No set found so far' : 'No set meets the targets'
     },
 
     tiles() {
@@ -1403,16 +1470,18 @@ export default {
       const describe = (set) => `${this.count(set.count)} × ${this.setName(set)}${partial}`
       const tile = (hook, label, set, figure) => ({ label, hook, ...(set ? { value: figure(set), note: describe(set) } : none) })
       const tech = this.designTech
-      const cheapest = tile('cheapest', 'Cheapest set', result && result.cheapest, (set) => `${this.count(set.cost, 1)} BP`)
+      const cheapest = tile('cheapest', 'Cheapest set', result && result.cheapest, (set) => (set.costKnown === false ? '—' : `${this.count(set.cost, 1)} BP`))
 
-      if (result && result.cheapest) {
+      if (result?.cheapest?.costKnown === false) {
+        cheapest.note = 'Engine cost unknown'
+      } else if (result && result.cheapest) {
         const cost = setProvenance(result.cheapest, this.fraction, this.propulsionAssumptions).cost
 
         Object.assign(cheapest, { icon: STATUS_MARKS[cost.status].icon, titleProse: [{ text: `${cheapest.value}. ` }, ...describeResultRuns(cost)], note: `${cheapest.note} · cost ${cost.status}` })
       }
 
       return [
-        tile('fastest', 'Fastest set within the share', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
+        tile('fastest', 'Fastest set within the limits', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
         tile('lightest', 'Lightest set for the targets', result && result.lightest, (set) => `${this.count(set.propulsionHS, 2)} HS (${this.count(set.tons)} tons)`),
         cheapest,
         { label: 'Engine and fuel tech', hook: 'engine-tech', value: tech ? `${this.count(tech.engineTech, 2)} EP/HS` : '—', note: tech ? `Fuel ${tech.fuelTech} L per EP hour · thrust × ${tech.minThrust} to × ${tech.maxThrust}${this.propulsionAssumptions.length ? ' · hypothetical level' : ''}` : 'None researched' },
@@ -1620,8 +1689,8 @@ export default {
       }
     },
 
-    rows(rows) {
-      if (!rows.some((row) => row.key === this.selectedKey)) {
+    settledRows(rows) {
+      if (rows && this.selectedKey && !rows.some((row) => row.key === this.selectedKey)) {
         this.selectedKey = null
       }
     },
@@ -1861,6 +1930,10 @@ export default {
       expand(!isExpanded)
     },
 
+    fitFigure(value, decimals = 0) {
+      return Number.isFinite(value) ? this.count(value, decimals) : '—'
+    },
+
     rowClass(row) {
       return this.selectedRow && row.key === this.selectedRow.key ? 'is-selected-row' : ''
     },
@@ -1912,14 +1985,16 @@ export default {
     },
 
     tankPackageRuns(row) {
-      const { status, requestedLitres, excessLitres } = row.tankPackage
-      const litres = `${this.count(requestedLitres)} L`
+      const { status, requestedLitres } = row.tankPackage
+      const needed = goalFuel(row, this.goal, this.fraction)
+      const fuel = needed === null ? '' : `The finished ship needs ${this.count(needed, 1)} L, leaving ${this.count(row.litres - needed, 1)} L spare. `
+      const request = `${this.count(requestedLitres, 1)} L`
 
       if (status === 'optimal') {
-        return [{ text: `The lightest package that holds the ${litres} this set needs, proved against every other combination of the tanks; ${this.count(excessLitres)} L of it is spare. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
+        return [{ text: `${fuel}This is the lightest package for the packing request of ${request}. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
       }
 
-      return [{ text: `A package that holds the ${litres} this set needs, but not proved the lightest, so the mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
+      return [{ text: `${fuel}The package holds the requested ${request} but is not proved the lightest. The mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
     },
 
     // A result's rule note, assumptions and missing inputs on one line, as runs whose registered labels stay marked.
@@ -2021,7 +2096,7 @@ export default {
 
       derive(this.database, 'propulsion.revision', [revision], () => true)
 
-      if (this.result && (this.result.input.maxTons != null || input.maxTons != null)) this.result = null
+      this.result = null
       this.searchRequest = { key, input, revision }
       this.searching = true
       this.progress = 0
@@ -2473,6 +2548,16 @@ export default {
 
   .provenance-basis__line {
     padding-top: 2px;
+  }
+
+  .rank-comparison {
+    padding: 8px 16px 12px;
+    border-bottom: 1px solid var(--ae-border);
+
+    th, td {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
   }
 
   .clickable-rows tbody tr {
