@@ -1,7 +1,7 @@
 /*
   Checks the shared component contract (src/renderer/utilities/design-data.js) against saves, read-only.
 
-  node scripts/check-components.js [--stock <save.db> <GameID> <RaceID>] [--modded <save.db> <GameID> <RaceID>] [--pair <save.db> <GameID> <RaceID>]
+  bun scripts/check-components.js [--stock <save.db> <GameID> <RaceID>] [--modded <save.db> <GameID> <RaceID>] [--pair <save.db> <GameID> <RaceID>]
 
   With no options it runs on the fixture of scripts/lib/fixtures.js (the migrated Galactic Shogunate save, game 141, race 784, standing for the modded save), a copy of the fixture read with one anchor system altered, which shares its game and race but is another campaign, two temporary copies of the fixture made here for the same campaign in other files (one byte-identical, one with its last increments removed), and the shipped 3.1 save in saves/ (AuroraDB_310_shipped.db, game 160, race 903) for the template game; a stock save is read only when --stock names one; a save that is not there is reported as not run.
 
@@ -106,7 +106,7 @@ const openSave = (file, rewrite = null) => new Promise((resolve, reject) => {
 
         raw.all(sql, parameters, (queryError, rows) => (queryError ? reject(queryError) : resolve([rewrite ? rewrite(sql, rows) : rows])))
       }),
-      close: () => raw.close(),
+      close: () => new Promise((resolve, reject) => raw.close((closeError) => (closeError ? reject(closeError) : resolve()))),
     })
   })
 })
@@ -363,6 +363,99 @@ const run = async () => {
   const COMPONENT_READ = 'from FCT_RaceTech t inner join FCT_ShipDesignComponents c'
   const refused = (promise) => promise.then(() => false, () => true)
 
+  const checkClasses = async ({ database, context, source }, { file }) => {
+    const designs = await data.loadClassDesigns(database, context, { source })
+    const [classes] = await database.query('select * from FCT_ShipClass where GameID = :GameID and RaceID = :RaceID order by ClassName, ShipClassID', { replacements: context })
+    const [rows] = await database.query('select p.*, c.*, exists(select 1 from FCT_RaceTech where RaceID = :RaceID and GameID = :GameID and TechID = p.ComponentID) as researched from FCT_ClassComponent p left join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID and (c.GameID = 0 or c.GameID = p.GameID) where p.GameID = :GameID and p.ClassID in (select ShipClassID from FCT_ShipClass where RaceID = :RaceID and GameID = :GameID)', { replacements: context })
+    const byClass = new Map(classes.map((row) => [row.ShipClassID, []]))
+
+    for (const row of rows) {
+      byClass.get(row.ClassID).push(row)
+    }
+
+    for (const parts of byClass.values()) {
+      parts.sort((a, b) => a.ChanceToHit - b.ChanceToHit || (b.ComponentTypeID === 11) - (a.ComponentTypeID === 11) || a.ComponentID - b.ComponentID)
+    }
+
+    check('only the selected race’s classes, with saved hull, deployment and maintenance figures', designs.length === classes.length && designs.every((design, index) => {
+      const row = classes[index]
+
+      return design.id === row.ShipClassID && design.name === row.ClassName && design.sizeHS === row.Size && design.cost === row.Cost && design.crew === row.Crew && design.plannedDeployment === row.PlannedDeployment && design.crewQuartersHS === row.CrewQuartersHS && design.crewDesignEfficiency === row.CrewDesignEfficiency && design.requiredPower === row.RequiredPower && design.armourThickness === row.ArmourThickness && design.armourWidth === row.ArmourWidth && design.noArmour === Boolean(row.NoArmour) && design.commercial === Boolean(row.Commercial) && design.baseFailureChance === row.BaseFailureChance && design.maintSupplies === row.MaintSupplies && design.maxDacRoll === row.MaxDACRoll && design.source === source && Object.isFrozen(design) && Object.isFrozen(design.entries)
+    }), `${classes.length} classes`)
+
+    check('each mounted part keeps its saved identity, multiplicity and threshold, including designs outside the research catalogue', designs.length === classes.length && designs.every((design) => {
+      const parts = byClass.get(design.id)
+
+      return parts && design.entries.length === parts.length && design.entries.every(({ componentId, component, count, chanceToHit }, index) => {
+        const row = parts[index]
+
+        return componentId === row.ComponentID && count === row.NumComponent && chanceToHit === row.ChanceToHit && (row.SDComponentID === null ? component === null : component && component.id === row.SDComponentID && component.type.id === row.ComponentTypeID && component.size.value === row.Size && component.cost === row.Cost && component.flags.noMaintFailure === Boolean(row.NoMaintFailure) && component.source.raceId === context.RaceID && component.source.openId === source.openId && (row.researched || component.tech.obsolete === null))
+      })
+    }), `${rows.length} entries, ${rows.filter((row) => !row.researched).length} outside the catalogue`)
+
+    const families = new Set(rows.map((row) => row.ComponentTypeID))
+
+    check('mounted ship families declare HS and a damage slice except for armour', families.size > 0 && [...families].every((id) => {
+      const type = data.COMPONENT_TYPES[id]
+
+      return type && type.sizeFamily === 'hs' && type.damageAllocation === (id === 11 ? 'armour' : 'slice')
+    }) && data.COMPONENT_TYPES[56].sizeFamily === 'msp' && data.COMPONENT_TYPES[56].damageAllocation === null, `${families.size} families`)
+
+    const armour = rows.find((row) => row.ComponentTypeID === 11 && !Number.isInteger(row.NumComponent))
+    const ordinary = rows.find((row) => row.ComponentTypeID !== 11 && row.SDComponentID !== null)
+    const findEntry = (list, row) => list.find((design) => design.id === row.ClassID).entries.find((entry) => entry.componentId === row.ComponentID)
+
+    if (armour) {
+      const totals = data.componentTotals([findEntry(designs, armour)])
+
+      check('fractional armour contributes its exact hull space, cost and mineral vector', totals.count === armour.NumComponent && totals.results.sizeHS.value === armour.Size * armour.NumComponent && totals.results.cost.value === armour.Cost * armour.NumComponent && MINERALS.every((name) => totals.results.minerals.value[name] === armour[name] * armour.NumComponent))
+    } else {
+      console.log('SKIP  no fractional armour on these classes')
+    }
+
+    if (!ordinary) {
+      console.log('SKIP  no ordinary class component to test a broken link or count')
+      return
+    }
+
+    const mounted = findEntry(designs, ordinary)
+    const invalid = (entry, count) => {
+      try {
+        data.componentTotals([{ component: entry.component, count }])
+        return false
+      } catch (error) {
+        return error instanceof Error
+      }
+    }
+
+    check('a fractional ordinary part and negative or non-finite quantities cannot contribute to totals', invalid(mounted, 1.5) && [-1, Infinity, NaN].every((count) => invalid(armour ? findEntry(designs, armour) : mounted, count)))
+
+    const captured = rows.find((row) => !row.researched && row.SDComponentID !== null)
+
+    if (captured) {
+      const changed = await openSave(file, (_sql, result) => result.map((row) => (row.SDComponentID === captured.SDComponentID ? { ...row, Cost: row.Cost + 1 } : row)))
+      const revised = await data.loadComponentSource(changed, context)
+
+      check('a change confined to a mounted part outside the research catalogue prevents combining revisions', data.compareSources(source, revised) === 'other-revision')
+      await changed.close()
+    }
+
+    const altered = await openSave(file, (_sql, result) => result.filter((row) => row.SDComponentID !== ordinary.SDComponentID).map((row) => (row.ComponentTypeID === 11 ? { ...row, ComponentTypeID: 9999 } : row)))
+    const broken = await data.loadClassDesigns(altered, context)
+    const lost = findEntry(broken, ordinary)
+
+    check('a missing mounted part retains its link and makes every sum unknown, even without a count', lost && lost.component === null && lost.count === ordinary.NumComponent && lost.chanceToHit === ordinary.ChanceToHit && [lost, { ...lost, count: null }].every((entry) => Object.values(data.componentTotals([mounted, entry]).results).every((result) => result.status === STATUS.UNAVAILABLE && result.value === null)))
+
+    if (armour) {
+      const unknown = findEntry(broken, armour).component
+
+      check('an undeclared mounted type retains its id without claiming a size family', unknown.type.id === 9999 && unknown.type.key === null && unknown.size.family === null && data.quantityOf(unknown, 'sizeHS').status === STATUS.UNAVAILABLE)
+    }
+
+    check('class designs reject a source from another open, game or race', await refused(data.loadClassDesigns(altered, context, { source })) && await refused(data.loadClassDesigns(database, { ...context, GameID: context.GameID + 1 }, { source })) && await refused(data.loadClassDesigns(database, { ...context, RaceID: context.RaceID + 1 }, { source })))
+    await altered.close()
+  }
+
   const checkReview = async (label, saved, { file }) => {
     const { database, context, source, own, tanks } = saved
     const original = own.find((component) => component.type.id === 3)
@@ -505,7 +598,7 @@ const run = async () => {
       const part = (await data.loadFixedParts(database, context, { types: [3] })).find((candidate) => candidate.id === mine.id)
 
       rows.push({ file, part, relation: data.compareSources(mine.source, part.source), shared: data.relateFingerprints(mine.source.fingerprint, part.source.fingerprint), totals: data.componentTotals([{ component: mine, count: 1 }, { component: part, count: 1 }]) })
-      database.close()
+      await database.close()
     }
 
     rows.forEach(({ file, part, relation, shared, totals }) => {
@@ -514,7 +607,8 @@ const run = async () => {
       check(`${path.basename(file)}: component ${part.id} is ${identical ? 'combined' : 'refused'} with the open save's (fingerprints ${shared}, sources ${relation}, ${part.source.revision.increments} against ${mine.source.revision.increments} increments)`, identical ? relation === 'same' && totals.conflicts.length === 0 : relation === 'other-revision' && totals.conflicts[0].reason === 'other-revision' && totals.results.sizeHS.value === null)
     })
 
-    fs.rmSync(folder, { recursive: true, force: true })
+    REVISION_FILES.forEach((file) => fs.unlinkSync(file))
+    fs.rmdirSync(folder)
 
     const altered = { ...mine.source, fingerprint: mine.source.fingerprint.map((system, index) => (index === 3 ? { ...system, Stars: system.Stars + 1 } : system)), openId: -1 }
     const forged = data.manualComponent({ id: 'forged', sizeHS: 1 }, altered)
@@ -553,6 +647,7 @@ const run = async () => {
 
   for (const [label, saved, spec] of [['modded save', modded, options.modded], ['stock save', stock, options.stock]]) {
     if (saved) {
+      await checkClasses(saved, spec)
       await checkUnknown(label, spec)
       await checkEquivalence(label, saved)
       await checkRaces(label, saved)

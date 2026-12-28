@@ -145,9 +145,9 @@ const all = (database, sql, parameters = []) => new Promise((resolve, reject) =>
 })
 
 const loadRules = async () => {
-  const { 'design-rules': rules, provenance: registry } = await loadUtilities(['design-rules', 'design-data', 'provenance'])
+  const { 'design-rules': rules, 'design-data': data, 'class-maintenance': maintenance, provenance: registry } = await loadUtilities(['design-rules', 'design-data', 'class-maintenance', 'provenance'])
 
-  return { ...rules, registry, isAvailable: registry.isAvailable }
+  return { ...rules, registry, isAvailable: registry.isAvailable, loadClassDesigns: data.loadClassDesigns, classMaintenance: maintenance.classMaintenance }
 }
 
 const close = (stored, computed) => Math.abs(stored - computed) <= Math.max(ABSOLUTE_TOLERANCE, RELATIVE_TOLERANCE * Math.max(Math.abs(stored), Math.abs(computed)))
@@ -469,24 +469,141 @@ const checkJumpDrives = async (context) => {
   return report
 }
 
-// Per class: its rows of components as the save stores them, joined to their design components. `missing` counts class rows whose design component is not in the save.
+const CLASS_MINERALS = ['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite']
+const CLASS_TOTALS = { Size: 'sizeHS', Cost: 'cost', Crew: 'crew', PowerRequirement: 'powerDemand' }
+const CLASS_FIELDS = { Size: 'sizeHS', Cost: 'cost', Crew: 'crew', Commercial: 'commercial', PlannedDeployment: 'plannedDeployment', CrewQuartersHS: 'crewQuartersHS', CrewDesignEfficiency: 'crewDesignEfficiency', RequiredPower: 'requiredPower', ArmourThickness: 'armourThickness', ArmourWidth: 'armourWidth', NoArmour: 'noArmour', MaintSupplies: 'maintSupplies', BaseFailureChance: 'baseFailureChance', MaxDACRoll: 'maxDacRoll' }
+
+// A class can still carry a component its race does not research. Only a stock design or a design of the same game can supply its figures.
 const classComponentRows = async (database, parameters) => {
-  const rows = await all(database, 'select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent, FCT_ClassComponent.ChanceToHit, FCT_ShipDesignComponents.SDComponentID, FCT_ShipDesignComponents.Name, FCT_ShipDesignComponents.ComponentTypeID, FCT_ShipDesignComponents.Size, FCT_ShipDesignComponents.ComponentValue, FCT_ShipDesignComponents.Cost, FCT_ShipDesignComponents.NoMaintFailure from FCT_ClassComponent inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_ClassComponent.ClassID left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ShipClass.GameID = :game and FCT_ShipClass.RaceID = :race order by FCT_ClassComponent.ClassID, FCT_ClassComponent.ChanceToHit, FCT_ClassComponent.ComponentID', parameters)
+  const rows = await all(database, `select p.ClassID, p.ComponentID, p.NumComponent, p.ChanceToHit, d.SDComponentID, d.ComponentTypeID, d.Size, d.Cost, d.Crew, d.PowerRequirement, d.ComponentValue, d.NoMaintFailure, ${CLASS_MINERALS.map((name) => `d.${name}`).join(', ')} from FCT_ShipClass s join FCT_ClassComponent p on p.ClassID = s.ShipClassID and p.GameID = s.GameID left join FCT_ShipDesignComponents d on d.SDComponentID = p.ComponentID and d.GameID in (0, s.GameID) where s.GameID = :game and s.RaceID = :race order by p.ClassID, p.ChanceToHit, d.ComponentTypeID = 11 desc, p.ComponentID`, parameters)
   const classes = new Map()
 
   for (const row of rows) {
-    const entry = classes.get(row.ClassID) || { rows: [], missing: 0 }
-
-    if (row.SDComponentID === null) {
-      entry.missing++
-    } else {
-      entry.rows.push(row)
+    if (!classes.has(row.ClassID)) {
+      classes.set(row.ClassID, [])
     }
 
-    classes.set(row.ClassID, entry)
+    classes.get(row.ClassID).push(row)
   }
 
   return classes
+}
+
+const checkClassInputs = (report, identity, row, rows, design) => {
+  const compare = (field, stored, loaded) => {
+    if (stored === null && loaded === null) {
+      report.skip(identity, `${field} is NULL in the save`)
+    } else {
+      report.compare(identity, field, stored, loaded, 'integer')
+    }
+  }
+
+  compare('class component rows', rows.length, design.entries.length)
+
+  for (const [field, key] of Object.entries(CLASS_FIELDS)) {
+    compare(`loaded ${field}`, row[field], design[key])
+  }
+
+  rows.forEach((part, index) => {
+    const entry = design.entries[index]
+    const component = entry?.component
+    const field = `component ${part.ComponentID}`
+
+    compare(`component id at ${index}`, part.ComponentID, entry?.componentId)
+    compare(`${field} count`, part.NumComponent, entry?.count)
+    compare(`${field} observed threshold`, part.ChanceToHit, entry?.chanceToHit)
+    compare(`${field} present`, part.SDComponentID !== null, Boolean(component))
+
+    if (!component || part.SDComponentID === null) {
+      return
+    }
+
+    compare(`${field} linked design`, part.SDComponentID, component.id)
+    compare(`${field} type`, part.ComponentTypeID, component.type.id)
+    compare(`${field} Size`, part.Size, component.size.value)
+    compare(`${field} Cost`, part.Cost, component.cost)
+    compare(`${field} Crew`, part.Crew, component.crew)
+    compare(`${field} PowerRequirement`, part.PowerRequirement, component.powerDemand)
+    compare(`${field} NoMaintFailure`, part.NoMaintFailure, component.flags.noMaintFailure)
+
+    if (part.ComponentTypeID === 31 || part.ComponentTypeID === 47) {
+      compare(`${field} ComponentValue`, part.ComponentValue, part.ComponentTypeID === 31 ? component.quantities.engineeringHS : component.quantities.maintenanceMSP)
+    }
+
+    for (const name of CLASS_MINERALS) {
+      compare(`${field} ${name}`, part[name], component.minerals[name])
+    }
+  })
+}
+
+// Count the saved armour quantity as it stands. The additive crew figure is before any adjustment for deployment.
+const checkClassTotals = (report, identity, row, rows, totals) => {
+  const { results } = totals
+  const sum = (field) => rows.reduce((total, part) => total + part.NumComponent * part[field], 0)
+
+  report.compare(identity, 'component count', rows.reduce((total, part) => total + part.NumComponent, 0), totals.count, 'decimal')
+
+  for (const [field, key] of Object.entries(CLASS_TOTALS)) {
+    if (rows.some((part) => part[field] === null)) {
+      report.compare(identity, `${field} total unavailable`, true, results[key].value === null, 'flag')
+    } else {
+      report.compare(identity, `additive ${field}`, sum(field), results[key].value, 'decimal')
+    }
+  }
+
+  if (rows.some((part) => CLASS_MINERALS.some((name) => part[name] === null))) {
+    report.compare(identity, 'mineral total unavailable', true, results.minerals.value === null, 'flag')
+  } else {
+    for (const name of CLASS_MINERALS) {
+      report.compare(identity, `additive ${name}`, sum(name), results.minerals.value?.[name], 'decimal')
+    }
+  }
+
+  for (const [field, key] of [['Size', 'sizeHS'], ['Cost', 'cost']]) {
+    if (row[field] !== null && !rows.some((part) => part[field] === null)) {
+      report.compare(identity, `class ${field}`, row[field], results[key].value, 'decimal')
+    }
+  }
+
+  if (isKnown(row.PlannedDeployment) && row.PlannedDeployment < 3 && isKnown(results.crew.value) && isKnown(row.Crew) && results.crew.value !== row.Crew) {
+    report.notes.push(`${identity.id} "${identity.name}": ${results.crew.value} additive crew, ${row.Crew} stored after the short deployment adjustment (${row.PlannedDeployment} months)`)
+  }
+}
+
+const checkObservedAllocation = (report, identity, row, rows, result, basis) => {
+  report.compare(identity, `${basis} basis`, true, result.basis === basis, 'flag')
+  report.compare(identity, `${basis} observed roll`, row.MaxDACRoll, result.storedAllocation.maxDacRoll, 'integer')
+  report.compare(identity, `${basis} observed thresholds`, rows.length, result.storedAllocation.chanceToHit.length, 'integer')
+  rows.forEach((part, index) => report.compare(identity, `${basis} observed threshold of ${part.ComponentID}`, part.ChanceToHit, result.storedAllocation.chanceToHit[index], 'integer'))
+}
+
+// Remove the first positive slice. Its observed upper bound is its width, so every later threshold must fall by exactly that much. The entries still carry their old thresholds.
+const checkClassRemoval = (rules, report, identity, row, rows, design) => {
+  const index = rows.findIndex((part) => part.ChanceToHit > 0)
+
+  if (index < 0 || rows[index].ChanceToHit >= row.MaxDACRoll) {
+    return false
+  }
+
+  const width = rows[index].ChanceToHit
+  const result = rules.classMaintenance(design, design.entries.filter((_, position) => position !== index))
+  const remaining = rows.filter((_, position) => position !== index)
+  const maxDacRoll = row.MaxDACRoll - width
+  const components = remaining.map((part) => ({ chanceToHit: part.ChanceToHit > 0 ? part.ChanceToHit - width : 0, cost: part.Cost, noMaintFailure: part.NoMaintFailure }))
+  const repair = rules.averageRepairCost({ components, maxDacRoll })
+
+  checkObservedAllocation(report, identity, row, rows, result, 'hypothetical')
+  report.compare(identity, 'edited roll', maxDacRoll, result.allocation.value?.maxDacRoll, 'integer')
+  report.compare(identity, 'edited thresholds', remaining.length, result.allocation.value?.chanceToHit.length, 'integer')
+  components.forEach((part, i) => report.compare(identity, `edited threshold of ${remaining[i].ComponentID}`, part.chanceToHit, result.allocation.value?.chanceToHit[i], 'integer'))
+
+  if (rules.isAvailable(repair)) {
+    report.compare(identity, 'edited repair cost', repair.value, result.repair.value, 'decimal')
+  } else {
+    report.compare(identity, 'edited repair unavailable', true, !rules.isAvailable(result.repair), 'flag')
+  }
+
+  return true
 }
 
 // A stored figure the rule cannot give for a reason in the class itself is explained by that reason; the rule's own unavailable result names it.
@@ -494,31 +611,63 @@ const unavailableReason = (result) => result.inputs.missing.join('; ')
 
 const checkMaintenance = async (context) => {
   const { database, rules, parameters } = context
-  const report = new Report('maintenance', RULE_IDS.maintenance)
-  const classes = await all(database, 'select ShipClassID, ClassName, Size, Cost, Commercial, MaintSupplies, BaseFailureChance, MaxDACRoll from FCT_ShipClass where GameID = :game and RaceID = :race order by ShipClassID', parameters)
+  const report = new Report('maintenance', [...RULE_IDS.maintenance, 'component.imported', 'component.additiveTotals'])
+  const classes = await all(database, `select ShipClassID, ClassName, ${Object.keys(CLASS_FIELDS).join(', ')} from FCT_ShipClass where GameID = :game and RaceID = :race order by ShipClassID`, parameters)
   const components = await classComponentRows(database, parameters)
-  const branches = { commercial: 0, military: 0, noEngineering: 0, noStorage: 0 }
+  const loaded = await rules.loadClassDesigns(appDatabase(database), { GameID: parameters[':game'], RaceID: parameters[':race'] })
+  const designs = new Map(loaded.map((design) => [design.id, design]))
+  const branches = { commercial: 0, military: 0, noEngineering: 0, noStorage: 0, rows: 0, edited: 0, differentPower: 0 }
   const lives = []
 
   for (const row of classes) {
     const identity = { id: row.ShipClassID, name: row.ClassName }
-    const entry = components.get(row.ShipClassID) || { rows: [], missing: 0 }
+    const rows = components.get(row.ShipClassID) || []
+    const design = designs.get(row.ShipClassID)
 
     report.checked++
+    branches.rows += rows.length
+    report.compare(identity, 'loaded class id', row.ShipClassID, design?.id, 'integer')
 
-    if (entry.missing) {
-      report.skip(identity, `${entry.missing} of the class's component rows have no design component in the save`)
+    if (!design) {
       continue
     }
 
-    const ofType = (type) => entry.rows.filter((component) => component.ComponentTypeID === type)
-    const engineeringValue = ofType(rules.ENGINEERING_COMPONENT_TYPE).reduce((total, component) => total + component.NumComponent * component.ComponentValue, 0)
+    checkClassInputs(report, identity, row, rows, design)
+    const result = rules.classMaintenance(design)
+
+    checkObservedAllocation(report, identity, row, rows, result, 'saved')
+    const missing = rows.filter((part) => part.SDComponentID === null)
+
+    if (missing.length) {
+      report.skip(identity, `no stock or same-game design component for ${missing.map((part) => part.ComponentID).join(', ')}`)
+
+      for (const [name, figure] of Object.entries(result.totals.results)) {
+        report.compare(identity, `${name} total unavailable`, true, !rules.isAvailable(figure), 'flag')
+      }
+
+      for (const name of ['allocation', 'repair', 'afr', 'supplies', 'life', 'storage', 'engineeringMsp']) {
+        report.compare(identity, `${name} unavailable`, true, !rules.isAvailable(result[name]), 'flag')
+      }
+
+      continue
+    }
+
+    checkClassTotals(report, identity, row, rows, result.totals)
+    const demand = result.totals.results.powerDemand
+
+    if (rules.isAvailable(demand) && isKnown(row.RequiredPower) && !close(row.RequiredPower, demand.value)) {
+      branches.differentPower++
+    }
+
+    const ofType = (type) => rows.filter((component) => component.ComponentTypeID === type)
+    const engineering = ofType(rules.ENGINEERING_COMPONENT_TYPE)
+    const engineeringValue = engineering.some((part) => part.ComponentValue === null) ? null : engineering.reduce((total, component) => total + component.NumComponent * component.ComponentValue, 0)
     const storage = ofType(rules.MAINTENANCE_STORAGE_COMPONENT_TYPE).map((component) => ({ value: component.ComponentValue, count: component.NumComponent }))
     const sizeHS = row.Size
     const failureRate = rules.annualFailureRate({ sizeHS, engineeringValue })
     const supplies = rules.classMaintenanceSupplies({ sizeHS, cost: row.Cost, engineeringValue, storage })
     // Armour first at threshold 0, then each component by its stored threshold: the order the game's table has, so the rule's thresholds are comparable one for one.
-    const ordered = [...entry.rows].sort((a, b) => (b.ComponentTypeID === rules.ARMOUR_COMPONENT_TYPE) - (a.ComponentTypeID === rules.ARMOUR_COMPONENT_TYPE) || a.ChanceToHit - b.ChanceToHit)
+    const ordered = [...rows].sort((a, b) => (b.ComponentTypeID === rules.ARMOUR_COMPONENT_TYPE) - (a.ComponentTypeID === rules.ARMOUR_COMPONENT_TYPE) || a.ChanceToHit - b.ChanceToHit)
     const allocation = rules.damageAllocation({ components: ordered.map((component) => ({ sizeHS: component.Size, count: component.NumComponent, armour: component.ComponentTypeID === rules.ARMOUR_COMPONENT_TYPE })) })
 
     branches[row.Commercial ? 'commercial' : 'military']++
@@ -531,14 +680,23 @@ const checkMaintenance = async (context) => {
       branches.noStorage++
     }
 
+    if (engineeringValue === null) {
+      report.compare(identity, 'engineering value unavailable', true, result.engineeringValue === null, 'flag')
+    } else {
+      report.compare(identity, 'engineering value', engineeringValue, result.engineeringValue, 'decimal')
+    }
+
     if (rules.isAvailable(failureRate)) {
       report.compare(identity, 'baseFailureChance', row.BaseFailureChance, failureRate.value, 'decimal', null)
+      report.compare(identity, 'component AFR', row.BaseFailureChance, result.afr.value, 'decimal')
     } else {
       report.skip(identity, `no annual failure rate: ${unavailableReason(failureRate)}`)
     }
 
     if (rules.isAvailable(supplies)) {
       report.compare(identity, 'maintSupplies', row.MaintSupplies, supplies.value, 'integer', null)
+      report.compare(identity, 'component MSP', row.MaintSupplies, result.supplies.value, 'integer')
+      report.compare(identity, 'component storage', rules.maintenanceStorage({ components: storage }).value, result.storage.value, 'integer')
     } else {
       report.skip(identity, `no maintenance supplies: ${unavailableReason(supplies)}`)
     }
@@ -546,22 +704,43 @@ const checkMaintenance = async (context) => {
     if (rules.isAvailable(allocation)) {
       report.compare(identity, 'maxDacRoll', row.MaxDACRoll, allocation.value.maxDacRoll, 'integer', null)
       ordered.forEach((component, index) => report.compare(identity, `chanceToHit of ${component.SDComponentID}`, component.ChanceToHit, allocation.value.chanceToHit[index], 'integer', null))
-    } else {
-      report.skip(identity, `no damage allocation: ${unavailableReason(allocation)}`)
-    }
+      report.compare(identity, 'component roll', row.MaxDACRoll, result.allocation.value?.maxDacRoll, 'integer')
+      report.compare(identity, 'component thresholds', rows.length, result.allocation.value?.chanceToHit.length, 'integer')
+      rows.forEach((part, index) => report.compare(identity, `reconstructed threshold of ${part.ComponentID}`, part.ChanceToHit, result.allocation.value?.chanceToHit[index], 'integer'))
 
-    if (!row.Commercial && rules.isAvailable(allocation)) {
-      const repairCost = rules.averageRepairCost({ components: entry.rows.map((component) => ({ chanceToHit: component.ChanceToHit, cost: component.Cost, noMaintFailure: component.NoMaintFailure })), maxDacRoll: row.MaxDACRoll })
+      if (checkClassRemoval(rules, report, identity, row, rows, design)) {
+        branches.edited++
+      }
+
+      const repairCost = rules.averageRepairCost({ components: rows.map((component) => ({ chanceToHit: component.ChanceToHit, cost: component.Cost, noMaintFailure: component.NoMaintFailure })), maxDacRoll: row.MaxDACRoll })
       const life = rules.maintenanceLifeSeries({ commercial: row.Commercial, baseFailureChance: row.BaseFailureChance, averageRepairCost: repairCost.value, maintSupplies: row.MaintSupplies })
 
-      if (rules.isAvailable(life)) {
-        lives.push({ ...identity, repairCost: repairCost.value, supplies: row.MaintSupplies, life: life.value })
+      if (rules.isAvailable(repairCost)) {
+        report.compare(identity, 'repair cost from observed thresholds', repairCost.value, result.repair.value, 'decimal')
       } else {
+        report.compare(identity, 'repair unavailable', true, !rules.isAvailable(result.repair), 'flag')
+      }
+
+      report.compare(identity, 'life available', rules.isAvailable(life), rules.isAvailable(result.life), 'flag')
+
+      if (rules.isAvailable(life)) {
+        report.compare(identity, 'maintenance life', life.value.life, result.life.value?.life, 'decimal')
+        lives.push({ ...identity, repairCost: repairCost.value, supplies: row.MaintSupplies, life: life.value })
+      } else if (!row.Commercial) {
         report.notes.push(`${identity.id} "${identity.name}" has no maintenance life: ${unavailableReason(life)}`)
       }
+    } else {
+      report.skip(identity, `no damage allocation: ${unavailableReason(allocation)}`)
+      report.compare(identity, 'allocation unavailable', true, !rules.isAvailable(result.allocation), 'flag')
     }
   }
 
+  report.compare({ id: parameters[':race'], name: 'race' }, 'class count', classes.length, loaded.length, 'integer')
+  if (branches.differentPower) {
+    report.notes.unshift(`RequiredPower differs from additive PowerRequirement on ${branches.differentPower} of ${classes.length} classes: the class figure counts weapon recharge rates`)
+  }
+
+  report.notes.unshift(`inputs: ${branches.rows} component rows, ${CLASS_MINERALS.length} minerals; ${branches.edited} classes checked after removing the first damage slice`)
   report.notes.unshift(`classes: ${branches.military} military, ${branches.commercial} commercial; ${branches.noEngineering} without engineering, ${branches.noStorage} without maintenance storage`)
 
   for (const row of [...lives].sort((a, b) => b.supplies - a.supplies).slice(0, 3)) {

@@ -1,6 +1,6 @@
 // The race's ship classes and the parts the propulsion planner starts from: the classes with the engines, fuel tanks and jump drives they mount, the stock fuel tanks the race may fit, and the race's own engine designs; then the shared component contract every planner builds on (a component record with its quantities, flags and provenance, the loaders that read the race's own components, and additive totals that refuse to mix saves or races). Sizes are in hull spaces (HS), power in engine power (EP), fuel in litres, as in design-rules.js.
 
-import { MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
+import { ARMOUR_COMPONENT_TYPE, ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE, MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
 import { combine, getRule, ofRule, registerRule, satisfies, unavailable } from './provenance'
 import { STATED_FORMULA_VERSION } from './capabilities'
 
@@ -134,8 +134,8 @@ registerRule({
   id: ORIGIN_RULES.imported,
   versions: ['3.3.x'],
   verification: 'confirmed',
-  structure: ['FCT_ShipDesignComponents', 'FCT_RaceTech.TechID = FCT_ShipDesignComponents.SDComponentID'],
-  note: 'Component specifications read as stored in the save for designs known by the race.',
+  structure: ['FCT_ShipDesignComponents', 'FCT_RaceTech.TechID = FCT_ShipDesignComponents.SDComponentID', 'FCT_ClassComponent.ComponentID = FCT_ShipDesignComponents.SDComponentID'],
+  note: 'Component specifications read as stored for parts the race has researched or its classes mount.',
 })
 
 registerRule({
@@ -170,20 +170,67 @@ const definition = (name, label, units, column) => Object.freeze({ name, label, 
 const SENSOR_STRENGTH = definition('sensorStrength', 'sensor strength', '', 'ComponentValue')
 const ENGINE_POWER = definition('enginePower', 'engine power', 'EP', 'ComponentValue')
 
-// The component types whose stored `ComponentValue` (and companion columns) have a documented meaning, each with the named quantities a record of the type carries and, where the type's stored `Size` is not in hull spaces, its `sizeFamily`. A missile engine stores its size in MSP (2.5 t each, as Designed Tech shows it), every other listed type in hull spaces. A type not listed still loads with its additive figures, in hull spaces, and no typed capability.
+// A ship component takes a slice of the damage roll even if it cannot suffer maintenance failures. Armour contributes to the hull but takes no slice. Missile engines belong to ordnance, not the ship's damage table. An unrecognised type has no declared size family.
+const shipPart = (key, quantities = [], damageAllocation = 'slice') => Object.freeze({ key, quantities: Object.freeze(quantities), sizeFamily: 'hs', damageAllocation })
+
 export const COMPONENT_TYPES = Object.freeze({
-  [COMPONENT_ENGINE]: Object.freeze({ key: 'engine', quantities: [ENGINE_POWER] }),
-  2: Object.freeze({ key: 'crewQuarters', quantities: [definition('crewHoused', 'crew housed', 'crew', 'ComponentValue')] }),
-  [COMPONENT_FUEL_TANK]: Object.freeze({ key: 'fuelStorage', quantities: [definition('fuelLitres', 'fuel capacity', 'L', 'ComponentValue')] }),
-  [COMPONENT_CARGO_HOLD]: Object.freeze({ key: 'cargoHold', quantities: [definition('cargoPoints', 'cargo capacity', 'cargo points', 'ComponentValue')] }),
-  8: Object.freeze({ key: 'thermalSensor', quantities: [SENSOR_STRENGTH] }),
-  [COMPONENT_JUMP_DRIVE]: Object.freeze({ key: 'jumpDrive', quantities: [definition('jumpCapacityHS', 'jump capacity', 'HS', 'ComponentValue'), definition('jumpSquadronSize', 'jump squadron size', '', 'JumpRating'), definition('jumpRadius', 'jump radius', '', 'JumpDistance')] }),
-  18: Object.freeze({ key: 'reactor', quantities: [definition('powerOutput', 'power output', '', 'ComponentValue')] }),
-  24: Object.freeze({ key: 'activeSensor', quantities: [SENSOR_STRENGTH, definition('sensorRange', 'sensor range', 'km', 'MaxSensorRange'), definition('sensorResolution', 'sensor resolution', '', 'Resolution')] }),
-  31: Object.freeze({ key: 'engineering', quantities: [definition('engineeringHS', 'engineering space', 'HS', 'ComponentValue')] }),
-  41: Object.freeze({ key: 'emSensor', quantities: [SENSOR_STRENGTH] }),
-  47: Object.freeze({ key: 'maintenanceStorage', quantities: [definition('maintenanceMSP', 'maintenance storage', 'MSP', 'ComponentValue')] }),
-  56: Object.freeze({ key: 'missileEngine', sizeFamily: 'msp', quantities: [ENGINE_POWER] }),
+  [COMPONENT_ENGINE]: shipPart('engine', [ENGINE_POWER]),
+  2: shipPart('crewQuarters', [definition('crewHoused', 'crew housed', 'crew', 'ComponentValue')]),
+  [COMPONENT_FUEL_TANK]: shipPart('fuelStorage', [definition('fuelLitres', 'fuel capacity', 'L', 'ComponentValue')]),
+  [COMPONENT_CARGO_HOLD]: shipPart('cargoHold', [definition('cargoPoints', 'cargo capacity', 'cargo points', 'ComponentValue')]),
+  5: shipPart('magazine'),
+  6: shipPart('gravitationalSurvey'),
+  7: shipPart('geologicalSurvey'),
+  8: shipPart('thermalSensor', [SENSOR_STRENGTH]),
+  10: shipPart('commandAndControl'),
+  [ARMOUR_COMPONENT_TYPE]: shipPart('armour', [], 'armour'),
+  12: shipPart('shield'),
+  14: shipPart('cargoTransfer'),
+  15: shipPart('laser'),
+  [COMPONENT_JUMP_DRIVE]: shipPart('jumpDrive', [definition('jumpCapacityHS', 'jump capacity', 'HS', 'ComponentValue'), definition('jumpSquadronSize', 'jump squadron size', '', 'JumpRating'), definition('jumpRadius', 'jump radius', '', 'JumpDistance')]),
+  17: shipPart('colonistTransport'),
+  18: shipPart('reactor', [definition('powerOutput', 'power output', '', 'ComponentValue')]),
+  19: shipPart('beamFireControl'),
+  20: shipPart('electronicWarfare'),
+  22: shipPart('missileLauncher'),
+  24: shipPart('activeSensor', [SENSOR_STRENGTH, definition('sensorRange', 'sensor range', 'km', 'MaxSensorRange'), definition('sensorResolution', 'sensor resolution', '', 'Resolution')]),
+  25: shipPart('missileFireControl'),
+  26: shipPart('militaryDamageControl'),
+  27: shipPart('troopTransport'),
+  29: shipPart('jumpPointStabilisation'),
+  30: shipPart('particleBeam'),
+  [ENGINEERING_COMPONENT_TYPE]: shipPart('engineering', [definition('engineeringHS', 'engineering space', 'HS', 'ComponentValue')]),
+  32: shipPart('soriumHarvester'),
+  33: shipPart('terraformingModule'),
+  34: shipPart('mesonCannon'),
+  35: shipPart('railgun'),
+  36: shipPart('plasmaCarronade'),
+  37: shipPart('tractorBeam'),
+  38: shipPart('orbitalMiningModule'),
+  39: shipPart('salvageModule'),
+  41: shipPart('emSensor', [SENSOR_STRENGTH]),
+  43: shipPart('militaryHangar'),
+  44: shipPart('highPowerMicrowave'),
+  45: shipPart('gaussCannon'),
+  46: shipPart('cloakingDevice'),
+  [MAINTENANCE_STORAGE_COMPONENT_TYPE]: shipPart('maintenanceStorage', [definition('maintenanceMSP', 'maintenance storage', 'MSP', 'ComponentValue')]),
+  48: shipPart('maintenanceModule'),
+  50: shipPart('passengerTransport'),
+  51: shipPart('ciws'),
+  56: Object.freeze({ key: 'missileEngine', sizeFamily: 'msp', damageAllocation: null, quantities: Object.freeze([ENGINE_POWER]) }),
+  57: shipPart('recreationalModule'),
+  58: shipPart('commercialHangar'),
+  59: shipPart('commercialDamageControl'),
+  61: shipPart('fuelTransfer'),
+  63: shipPart('ordnanceTransfer'),
+  64: shipPart('ordnanceTransferHub'),
+  66: shipPart('elintSensor'),
+  67: shipPart('diplomacyModule'),
+  68: shipPart('bioEnergyStorage'),
+  69: shipPart('miscellaneous'),
+  70: shipPart('mobileRepairBay'),
+  71: shipPart('decoyMissileLauncher'),
+  72: shipPart('ordnanceFactoryModule'),
 })
 
 // The baseline parts a planner packs rather than designs: crew quarters, fuel storage, engineering spaces, maintenance storage and the maintenance module.
@@ -310,7 +357,7 @@ const buildComponent = ({ id, name, typeId = null, stock = null, family = null, 
     throw new Error('A component needs an id')
   }
 
-  const type = COMPONENT_TYPES[typeId] || null
+  const type = Number.isInteger(typeId) ? COMPONENT_TYPES[typeId] : null
   const typedNames = additiveOnly || !type ? [] : type.quantities.map((quantity) => quantity.name)
 
   return Object.freeze({
@@ -386,14 +433,14 @@ export const recomputedComponent = (spec, { rule, source }) => {
 }
 
 const importedComponent = (row, source) => {
-  const type = COMPONENT_TYPES[row.ComponentTypeID]
+  const type = Number.isInteger(row.ComponentTypeID) ? COMPONENT_TYPES[row.ComponentTypeID] : null
 
   return buildComponent({
     id: row.SDComponentID,
     name: row.Name,
     typeId: row.ComponentTypeID,
     stock: row.GameID === 0,
-    family: type && type.sizeFamily ? type.sizeFamily : 'hs',
+    family: type ? type.sizeFamily : null,
     size: numberOf(row.Size),
     cost: numberOf(row.Cost),
     crew: numberOf(row.Crew),
@@ -552,11 +599,80 @@ const componentsSql = (types, scope) => {
   return `select ${COMPONENT_SELECT}, t.Obsolete from FCT_RaceTech t inner join FCT_ShipDesignComponents c on c.SDComponentID = t.TechID and ${scopeTest} where t.GameID = :GameID and t.RaceID = :RaceID${typeTest} order by c.ComponentTypeID, c.Name, c.SDComponentID`
 }
 
-// A digest of every component row the race holds, in query order.
-const loadComponentState = async (database, GameID, RaceID) => {
-  const [rows] = await database.query(componentsSql(null, 'any'), { replacements: { GameID, RaceID } })
+const MOUNTED_FROM = 'from FCT_ClassComponent p inner join FCT_ShipClass s on s.ShipClassID = p.ClassID and s.GameID = p.GameID'
+const OWN_CLASSES = 's.GameID = :GameID and s.RaceID = :RaceID'
+const MOUNTED_IDS = `select p.ComponentID ${MOUNTED_FROM} where ${OWN_CLASSES}`
+const MOUNTED_ONLY_SQL = `select ${COMPONENT_SELECT}, null as Obsolete from FCT_ShipDesignComponents c where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS} except select TechID from FCT_RaceTech where GameID = :GameID and RaceID = :RaceID) order by c.SDComponentID`
 
-  return digestOf(JSON.stringify(rows.map((row) => Object.values(row))))
+// Include parts fitted to captured classes even when the race cannot choose them for a new design.
+const loadComponentState = async (database, GameID, RaceID) => {
+  const options = { replacements: { GameID, RaceID } }
+  const [[rows], [mountedOnly]] = await Promise.all([database.query(componentsSql(null, 'any'), options), database.query(MOUNTED_ONLY_SQL, options)])
+
+  return digestOf(JSON.stringify([rows.map((row) => Object.values(row)), mountedOnly.map((row) => Object.values(row))]))
+}
+
+const requireSource = (database, { GameID, RaceID }, source) => {
+  if (source && (source.gameId !== GameID || source.raceId !== RaceID)) {
+    throw new Error('The source belongs to another game or race than the one being read')
+  }
+
+  if (source && source.openId !== openIdOf(database)) {
+    throw new Error('The source was read from another opened copy of the save, so it does not describe this one; load a new one with loadComponentSource')
+  }
+}
+
+const DESIGN_CLASSES_SQL = 'select ShipClassID, ClassName, Size, Cost, Crew, Commercial, PlannedDeployment, CrewQuartersHS, CrewDesignEfficiency, RequiredPower, ArmourThickness, ArmourWidth, NoArmour, BaseFailureChance, MaintSupplies, MaxDACRoll from FCT_ShipClass where GameID = :GameID and RaceID = :RaceID order by ClassName, ShipClassID'
+const DESIGN_ENTRIES_SQL = `select p.ClassID, p.ComponentID, p.NumComponent, p.ChanceToHit ${MOUNTED_FROM} left join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID and c.GameID in (0, :GameID) where ${OWN_CLASSES} order by p.ClassID, p.ChanceToHit, case when c.ComponentTypeID = ${ARMOUR_COMPONENT_TYPE} then 0 else 1 end, p.ComponentID`
+const DESIGN_COMPONENTS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS})`
+
+// Keep one component record per mounted design and one entry per saved row, including a broken link. ChanceToHit records the observed order, not a weight to reuse after an edit.
+export const loadClassDesigns = async (database, { GameID, RaceID }, { source = null } = {}) => {
+  const context = { GameID, RaceID }
+  const options = { replacements: context }
+
+  requireSource(database, context, source)
+
+  const [resolved, [classes], [links], [parts]] = await Promise.all([source || loadComponentSource(database, context), database.query(DESIGN_CLASSES_SQL, options), database.query(DESIGN_ENTRIES_SQL, options), database.query(DESIGN_COMPONENTS_SQL, options)])
+  const components = new Map()
+  const byClass = new Map()
+
+  for (const row of parts) {
+    components.set(row.SDComponentID, importedComponent(row, resolved))
+  }
+
+  for (const row of links) {
+    const component = components.get(row.ComponentID) || null
+    const entry = Object.freeze({ componentId: row.ComponentID, component, count: numberOf(row.NumComponent), chanceToHit: numberOf(row.ChanceToHit) })
+    const entries = byClass.get(row.ClassID)
+
+    if (entries) {
+      entries.push(entry)
+    } else {
+      byClass.set(row.ClassID, [entry])
+    }
+  }
+
+  return Object.freeze(classes.map((row) => Object.freeze({
+    id: row.ShipClassID,
+    name: row.ClassName,
+    source: resolved,
+    sizeHS: numberOf(row.Size),
+    cost: numberOf(row.Cost),
+    crew: numberOf(row.Crew),
+    commercial: booleanOf(row.Commercial),
+    plannedDeployment: numberOf(row.PlannedDeployment),
+    crewQuartersHS: numberOf(row.CrewQuartersHS),
+    crewDesignEfficiency: numberOf(row.CrewDesignEfficiency),
+    requiredPower: numberOf(row.RequiredPower),
+    armourThickness: numberOf(row.ArmourThickness),
+    armourWidth: numberOf(row.ArmourWidth),
+    noArmour: booleanOf(row.NoArmour),
+    baseFailureChance: numberOf(row.BaseFailureChance),
+    maintSupplies: numberOf(row.MaintSupplies),
+    maxDacRoll: numberOf(row.MaxDACRoll),
+    entries: Object.freeze(byClass.get(row.ShipClassID) || []),
+  })))
 }
 
 // `identify: false` skips the save's identity (fingerprint and revision), for a caller that keeps only plain figures and never the component records.
@@ -573,13 +689,7 @@ const readComponents = async (database, { GameID, RaceID }, { types = null, scop
     throw new Error(`Unknown component scope ${scope}; choose any or stock`)
   }
 
-  if (source && (source.gameId !== GameID || source.raceId !== RaceID)) {
-    throw new Error('The source belongs to another game or race than the one being read')
-  }
-
-  if (source && source.openId !== openIdOf(database)) {
-    throw new Error('The source was read from another opened copy of the save, so it does not describe this one; load a new one with loadComponentSource')
-  }
+  requireSource(database, { GameID, RaceID }, source)
 
   const saveSource = source || (identify ? loadComponentSource(database, { GameID, RaceID }) : { ...PORTABLE_SOURCE, gameId: GameID, raceId: RaceID, formulaVersion: STATED_FORMULA_VERSION })
   const [resolvedSource, [rows]] = await Promise.all([saveSource, database.query(componentsSql(types, scope), { replacements: { GameID, RaceID } })])
@@ -642,9 +752,9 @@ const scopeConflicts = (components) => {
   return bound.flatMap((a, index) => bound.slice(index + 1).map((b) => ({ a, b, reason: compareSources(a.source, b.source) }))).filter(({ reason }) => reason !== 'same').map(({ a, b, reason }) => Object.freeze({ a: Object.freeze({ id: a.id, name: a.name }), b: Object.freeze({ id: b.id, name: b.name }), reason }))
 }
 
-const totalOf = (items, conflicts, name, units, start, add) => {
-  if (conflicts.length) {
-    return unavailable({ rule: TOTALS_RULE, missing: conflicts.map(describeConflict), units })
+const totalOf = (items, missing, name, units, start, add) => {
+  if (missing.length) {
+    return unavailable({ rule: TOTALS_RULE, missing, units })
   }
 
   const labels = items.map(({ component }, index) => `${index + 1}. ${component.name}`)
@@ -657,26 +767,38 @@ const addMinerals = (total, vector, count) => Object.fromEntries(MINERALS.map((m
 
 // The basic totals of a set of components, `[{ component, count }]`: `results` has an envelope each for `sizeHS`, `tons`, `cost`, `crew`, `powerDemand` and `minerals`, so one unknown cost leaves the size total standing. Components bound to different races or saves (or to revisions of one save) do not combine: every total is then unavailable and `conflicts` names the pairs. `components` keeps what each term was, with its origin, stock mark and source revision, so a total built from imported and manual parts still shows which was which.
 export const componentTotals = (entries) => {
-  const items = entries.map(({ component, count }) => {
-    if (!Number.isInteger(count) || count < 0) {
-      throw new Error(`The count of ${component.name} is a whole number of 0 or more`)
+  const items = []
+  const missing = []
+
+  for (const entry of entries) {
+    const { component, count } = entry
+
+    if (!component) {
+      missing.push(`component ${entry.componentId}`)
+      continue
     }
 
-    return { component, count }
-  })
+    if (!Number.isFinite(count) || count < 0 || (!Number.isInteger(count) && component.type.id !== ARMOUR_COMPONENT_TYPE)) {
+      throw new Error(`The count of ${component.name} must be non-negative and whole except for armour`)
+    }
+
+    items.push(entry)
+  }
 
   const conflicts = scopeConflicts(items.map(({ component }) => component))
+
+  conflicts.forEach((conflict) => missing.push(describeConflict(conflict)))
   const mineralsStart = () => Object.fromEntries(MINERALS.map((mineral) => [mineral, 0]))
 
   return Object.freeze({
-    count: items.reduce((total, { count }) => total + count, 0),
+    count: entries.reduce((total, { count }) => total === null || !Number.isFinite(count) ? null : total + count, 0),
     results: Object.freeze({
-      sizeHS: totalOf(items, conflicts, 'sizeHS', 'HS', () => 0, addScalar),
-      tons: totalOf(items, conflicts, 'tons', 't', () => 0, addScalar),
-      cost: totalOf(items, conflicts, 'cost', 'BP', () => 0, addScalar),
-      crew: totalOf(items, conflicts, 'crew', 'crew', () => 0, addScalar),
-      powerDemand: totalOf(items, conflicts, 'powerDemand', 'power', () => 0, addScalar),
-      minerals: totalOf(items, conflicts, 'minerals', 'units', mineralsStart, addMinerals),
+      sizeHS: totalOf(items, missing, 'sizeHS', 'HS', () => 0, addScalar),
+      tons: totalOf(items, missing, 'tons', 't', () => 0, addScalar),
+      cost: totalOf(items, missing, 'cost', 'BP', () => 0, addScalar),
+      crew: totalOf(items, missing, 'crew', 'crew', () => 0, addScalar),
+      powerDemand: totalOf(items, missing, 'powerDemand', 'power', () => 0, addScalar),
+      minerals: totalOf(items, missing, 'minerals', 'units', mineralsStart, addMinerals),
     }),
     components: Object.freeze(items.map(({ component, count }) => Object.freeze({ id: component.id, name: component.name, typeId: component.type.id, origin: component.source.origin, rule: component.source.rule, stock: component.stock, count, capabilities: component.capabilities, gameId: component.source.gameId, raceId: component.source.raceId, campaignId: component.source.campaignId, branchId: component.source.branchId, formulaVersion: component.source.formulaVersion, revision: component.source.revision }))),
     conflicts: Object.freeze(conflicts),
