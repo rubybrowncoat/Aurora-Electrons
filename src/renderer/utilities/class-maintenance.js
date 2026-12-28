@@ -1,4 +1,4 @@
-import { PACKAGE_CLASS, classifyClass, packageClassifier } from './class-classification'
+import { CLASSIFICATION_CLAUSE, PACKAGE_CLASS, classifyClass, packageClassifier } from './class-classification'
 import { ZERO, add, compare, fromDouble, toNumber } from './decimal'
 import { COMPONENT_TYPES, compareSources, componentTotals } from './design-data'
 import { ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE, annualFailureRate, averageRepairCost, classMaintenanceSupplies, damageAllocation, engineeringMsp, maintenanceLifeSeries, maintenanceStorage } from './design-rules'
@@ -147,8 +147,8 @@ export const classMaintenance = (shipClass, entries, { plannedDeployment = shipC
 const isServicePart = (component) => component?.type.id === ENGINEERING_COMPONENT_TYPE || component?.type.id === MAINTENANCE_STORAGE_COMPONENT_TYPE
 const DEFAULT_BUDGET = { candidates: 20000, ms: 5000 }
 
-// Why no package of a finished answer can win: every fit is commercial, which has no maintenance life, or is military only for lack of engineering. The first also covers a mix of the two.
-export const ENGINEERING_REASON = Object.freeze({ COMMERCIAL: 'commercial', SHORTFALL: 'engineeringShortfall' })
+// Why no package of a finished answer can win: every fit is commercial, which has no maintenance life, or is military only for lack of engineering. The first also covers a mix of the two. LARGEST_FIRST marks a finished search of largestFirstRun, which proves nothing.
+export const ENGINEERING_REASON = Object.freeze({ COMMERCIAL: 'commercial', SHORTFALL: 'engineeringShortfall', LARGEST_FIRST: 'largestFirst' })
 
 // Visit each multiset once. A larger package might shorten life, so prune only on size, never on a maintenance estimate. Recursion depth is the number of designs, not the number of parts.
 function* combinations(catalogue, picks, best, remaining, size = ZERO, from = 0) {
@@ -263,14 +263,168 @@ function* searchEngineering({ shipClass, entries = shipClass.entries, plannedDep
   return snapshot(TERMINATION.EXHAUSTED)
 }
 
+const requireLimits = ({ maxParts, targetYears }) => {
+  if (!Number.isSafeInteger(maxParts) || maxParts < 0 || !Number.isFinite(targetYears) || targetYears <= 0) throw new RangeError('Set a whole non-negative component limit and a positive target life in years.')
+}
+
 // Replace all engineering and maintenance storage with up to maxParts items from the supplied researched catalogue. Minimise package HS, then BP. A stopped search or a smaller package with unknown life cannot certify an optimum. An infeasible result has a `reason` (ENGINEERING_REASON) when the hull itself rules out every package, however much was explored.
 export const engineeringRun = (input, { budget = DEFAULT_BUDGET, now } = {}) => {
   const { catalogue, maxParts, targetYears } = input
 
-  if (!Number.isSafeInteger(maxParts) || maxParts < 0 || !Number.isFinite(targetYears) || targetYears <= 0) throw new RangeError('Set a whole non-negative component limit and a positive target life in years.')
+  requireLimits(input)
 
   const total = packageCount(maxParts, catalogue.length)
   const domain = { signature: `engineering:${catalogue.length}:${maxParts}`, total, maxParts, targetYears }
 
   return createRun({ kind: 'engineering', input, domain, budget, now, search: (pace) => searchEngineering(input, total, budget.candidates, pace) })
+}
+
+const COARSE_STEPS = 16
+const MAX_REMAINDERS = 4096
+const rounded = (sizeHS) => Number(sizeHS.toFixed(9))
+
+// The amounts a type can add in the fewest parts, by index from none upwards: whole copies of its largest design and one mix of smaller ones for the rest. Only the designs that give most for each HS take part. Null when the type has none.
+const ladderOf = (catalogue, type, quantity) => {
+  const density = ({ quantities, size }) => quantities[quantity] / size.value
+  const usable = catalogue.filter((component) => component.type.id === type && component.size.value > 0 && density(component) > 0)
+  const most = Math.max(...usable.map(density))
+  const [large, ...smaller] = usable.filter((component) => density(component) >= most * (1 - 1e-9)).sort((a, b) => b.size.value - a.size.value)
+
+  if (!large) return null
+  let rests = [{ size: 0, parts: 0, picks: [] }]
+
+  for (const component of smaller) {
+    const next = new Map()
+
+    for (const rest of rests) {
+      for (let count = 0; rounded(rest.size + count * component.size.value) < large.size.value; count++) {
+        const size = rounded(rest.size + count * component.size.value)
+        const parts = rest.parts + count
+
+        if (!next.has(size) || parts < next.get(size).parts) next.set(size, { size, parts, picks: count ? [...rest.picks, { component, count }] : rest.picks })
+      }
+    }
+    if (next.size > MAX_REMAINDERS) break
+    rests = [...next.values()]
+  }
+  rests.sort((a, b) => a.size - b.size)
+
+  const at = (index) => {
+    const count = Math.floor(index / rests.length)
+    const rest = rests[index % rests.length]
+
+    return { size: rounded(count * large.size.value + rest.size), parts: count + rest.parts, picks: count ? [{ component: large, count }, ...rest.picks] : rest.picks }
+  }
+
+  return { rungs: rests.length, at }
+}
+
+// More storage is taken to lengthen the life, so each amount of engineering needs one least amount of storage, and the lightest pair is found by narrowing the steps.
+function* searchLargestFirst({ shipClass, entries, plannedDeployment, catalogue, maxParts, targetYears }, fitOf, limit) {
+  const engineering = ladderOf(catalogue, ENGINEERING_COMPONENT_TYPE, 'engineeringHS')
+  const storage = ladderOf(catalogue, MAINTENANCE_STORAGE_COMPONENT_TYPE, 'maintenanceMSP')
+  const tried = new Set()
+  let evaluated = 0
+  let feasible = 0
+  let best = null
+  let missing = []
+  const spent = () => limit != null && evaluated >= limit
+  const counts = () => ({ total: null, evaluated, pruned: null, unexplored: null, feasible, retained: best ? 1 : 0, prunedBy: null })
+  const answer = (status, reason, termination) => ({ status, reason, package: best && best.package, missing: best ? [] : missing, counts: counts(), termination })
+  const step = () => ({ progress: 0, counts: counts(), snapshot: () => answer('incomplete', null, null) })
+  // A fit of { life, reaches }, or null when unknown or military only for lack of engineering. Supplies that outlast the life rule have no figure but are enough.
+  const judge = (picks) => {
+    const fit = fitOf(picks)
+
+    evaluated++
+    missing = fit.missing || fit.maintenance.classification.missing
+    if (!fit.maintenance?.classification.reasons.some(({ clause }) => clause !== CLASSIFICATION_CLAUSE.ENGINEERING)) return null
+    const { life, afr, repair, supplies } = fit.maintenance
+    const enough = life.value === null && afr.value > 0 && repair.value > 0 && supplies.value !== null
+
+    missing = enough || life.value ? [] : life.inputs.missing
+    return { maintenance: fit.maintenance, life: life.value?.life ?? null, reaches: enough || life.value?.life >= targetYears }
+  }
+  const pair = (part, index) => {
+    const more = storage?.at(index)
+
+    return more ? { size: rounded(part.size + more.size), parts: part.parts + more.parts, picks: [...part.picks, ...more.picks] } : part
+  }
+
+  // Tries one amount of engineering with the least storage that reaches the target in less than the best size so far.
+  function* tryEngineering(index) {
+    if (index < 0 || tried.has(index) || spent()) return
+    tried.add(index)
+    const part = engineering ? engineering.at(index) : { size: 0, parts: 0, picks: [] }
+    const allowed = ({ size, parts }) => parts <= maxParts && (!best || size < best.size)
+    let high = storage ? (maxParts - part.parts + 1) * storage.rungs - 1 : 0
+
+    if (storage && best) high = Math.min(high, Math.ceil((best.size - part.size) / storage.at(storage.rungs).size) * storage.rungs)
+
+    while (high >= 0 && !allowed(pair(part, high))) high--
+    if (high < 0) return
+    const top = judge(pair(part, high).picks)
+
+    yield step()
+    if (!top?.reaches) return
+    let low = 0
+    let end = high
+
+    while (low < end && !spent()) {
+      const middle = Math.floor((low + end) / 2)
+
+      if (judge(pair(part, middle).picks)?.reaches) end = middle
+      else low = middle + 1
+      yield step()
+    }
+    while (!allowed(pair(part, end))) end++
+    const found = pair(part, end)
+    const fit = judge(found.picks)
+
+    if (fit?.life >= targetYears) {
+      feasible++
+      best = { index, size: found.size, package: { picks: found.picks, sizeHS: found.size, cost: found.picks.reduce((sum, { component, count }) => sum + component.cost * count, 0), fit: fit.maintenance } }
+    }
+    yield step()
+  }
+
+  if (packageClassifier(shipClass, { entries: entries.filter(({ component }) => !isServicePart(component)), plannedDeployment, catalogue }).neverMilitary) return answer('infeasible', ENGINEERING_REASON.COMMERCIAL, TERMINATION.EXHAUSTED)
+
+  const rungs = engineering?.rungs ?? 1
+  const last = engineering ? maxParts : 0
+  let stride = Math.max(1, Math.ceil(last / COARSE_STEPS))
+
+  for (let count = 0; count <= last; count += stride) yield * tryEngineering(count * rungs)
+  // Without a match so far, every whole count is tried with as much storage as the parts allow.
+  if (!best) for (let count = 0; count <= last; count++) yield * tryEngineering(count * rungs)
+  while (best && stride > 1) {
+    stride = Math.ceil(stride / 2)
+    for (let from = -1; from !== best.index;) {
+      from = best.index
+      yield * tryEngineering(from - stride * rungs)
+      yield * tryEngineering(from + stride * rungs)
+    }
+  }
+  if (best && engineering) {
+    for (let from = -1; from !== best.index;) {
+      from = best.index
+      for (let away = 1; away <= rungs; away++) {
+        yield * tryEngineering(from - away)
+        yield * tryEngineering(from + away)
+      }
+    }
+  }
+
+  return spent() ? answer('incomplete', null, TERMINATION.CANDIDATE_BUDGET) : answer('incomplete', ENGINEERING_REASON.LARGEST_FIRST, TERMINATION.EXHAUSTED)
+}
+
+// The search for a domain too large for engineeringRun, with the same input and result. It uses the largest design of each type and one mix of smaller ones for the rest, so its package reaches the target but is never proved the lightest, and finding none proves nothing. `fitOf(picks)` gives { maintenance } of the class with a package, or { missing }, for a caller whose hull changes with it. By default the other entries stay as they are.
+export const largestFirstRun = (input, { budget = DEFAULT_BUDGET, now, fitOf } = {}) => {
+  const { shipClass, entries = shipClass.entries, plannedDeployment = shipClass.plannedDeployment, catalogue, maxParts, targetYears } = input
+  const fixed = entries.filter(({ component }) => !isServicePart(component))
+  const onFixedHull = (picks) => ({ maintenance: classMaintenance(shipClass, fixed.concat(picks), { plannedDeployment }) })
+
+  requireLimits(input)
+
+  return createRun({ kind: 'engineeringLargestFirst', input, domain: { signature: `engineeringLargestFirst:${catalogue.length}:${maxParts}`, total: null, maxParts, targetYears }, budget, now, search: () => searchLargestFirst({ shipClass, entries, plannedDeployment, catalogue, maxParts, targetYears }, fitOf || onFixedHull, budget.candidates) })
 }

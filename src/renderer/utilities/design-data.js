@@ -682,6 +682,23 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
   })))
 }
 
+const DESIGN_RACE_SQL = 'select r.CrewDesignEfficiency, r.SpecialNPRID, r.BioShips from FCT_Race r where r.GameID = :GameID and r.RaceID = :RaceID'
+
+// What a class of the race takes from the race itself when it is first created.
+export const loadDesignRace = async (database, { GameID, RaceID }) => {
+  const [[row = {}]] = await database.query(DESIGN_RACE_SQL, { replacements: { GameID, RaceID } })
+
+  return Object.freeze({ crewDesignEfficiency: numberOf(row.CrewDesignEfficiency), specialNprId: numberOf(row.SpecialNPRID), bioShips: booleanOf(row.BioShips) })
+}
+
+// Components by id, researched or not: the ones the game fits by itself.
+export const loadComponentsById = async (database, { GameID, RaceID }, ids, source) => {
+  requireSource(database, { GameID, RaceID }, source)
+  const [rows] = await database.query(`select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${ids.map(Number).join(', ')})`, { replacements: { GameID, RaceID } })
+
+  return Object.freeze(rows.map((row) => importedComponent(row, source)))
+}
+
 // `identify: false` skips the save's identity (fingerprint and revision), for a caller that keeps only plain figures and never the component records.
 const readComponents = async (database, { GameID, RaceID }, { types = null, scope = 'any', source = null, identify = true }) => {
   if (types && !types.every((type) => Number.isInteger(type))) {
