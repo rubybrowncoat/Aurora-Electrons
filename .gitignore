@@ -11,7 +11,8 @@ AuroraDB*.db
 docs/
 CLAUDE.md
 AGENTS.md
-.agents/
+.agents/*
+!.agents/skills/
 .claude/
 artifacts/
 saves/
