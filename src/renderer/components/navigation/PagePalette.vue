@@ -1,7 +1,7 @@
 <template>
   <v-dialog :value="value" max-width="620" content-class="page-palette" @input="$emit('input', $event)">
     <v-card>
-      <v-text-field ref="query" v-model="query" solo flat hide-details prepend-inner-icon="mdi-magnify" placeholder="Go to page" autocomplete="off" class="pt-1" @keydown="onKeydown" />
+      <v-text-field ref="query" v-model="query" solo flat hide-details prepend-inner-icon="mdi-magnify" placeholder="Find a page, section or task" aria-label="Go to page" autocomplete="off" class="pt-1" @keydown="onKeydown" />
       <v-divider />
 
       <div ref="list" class="page-palette__list">
@@ -18,7 +18,8 @@
             <div class="page-palette__section">{{ row.section }}</div>
           </div>
         </template>
-        <div v-if="!rows.length" class="page-palette__empty">No page matches “{{ query }}”.</div>
+        <div v-if="!rows.length" class="page-palette__empty">No results for “{{ query }}”.</div>
+        <div v-if="matches && matches.omitted" class="page-palette__locked">Hidden sections are not listed.</div>
         <div v-if="locked" class="page-palette__locked"><v-icon x-small>mdi-lock-outline</v-icon> Pick a game and an empire to open the other pages.</div>
       </div>
 
@@ -36,29 +37,10 @@ import { mapGetters } from 'vuex'
 
 import { activeAppearance } from '../../utilities/appearance'
 import { categoryTitleOf, sectionById } from '../../utilities/navigation'
+import { findPages } from '../../utilities/page-finder'
 import { sectionStyle } from './section-style'
 
 const RECENT_COUNT = 4
-
-// A substring hit in the title, tab, section or keywords ranks by how early it starts; failing that, the query's letters in order within the title.
-const score = (page, query) => {
-  const haystack = [page.title, page.tab, categoryTitleOf(page), page.keywords || ''].join(' ').toLowerCase()
-  const at = haystack.indexOf(query)
-
-  if (at >= 0) {
-    return 1000 - at
-  }
-
-  let matched = 0
-
-  for (const letter of page.title.toLowerCase()) {
-    if (letter === query[matched]) {
-      matched++
-    }
-  }
-
-  return matched === query.length ? 10 : -1
-}
 
 export default {
   props: {
@@ -92,7 +74,7 @@ export default {
       const query = this.query.trim().toLowerCase()
 
       if (query) {
-        return this.pages.map((page) => ({ page, score: score(page, query) })).filter((match) => match.score >= 0).sort((a, b) => b.score - a.score).map(({ page }) => page)
+        return findPages(this.pages, query, this.$store.getters['sections/isHidden'])
       }
 
       return null
@@ -102,7 +84,7 @@ export default {
       const describe = (page, index) => ({ page, index, style: sectionStyle(activeAppearance(), sectionById[page.section]), section: categoryTitleOf(page) })
 
       if (this.matches) {
-        return this.matches.map(describe)
+        return this.matches.pages.map(describe)
       }
 
       const recent = this.recents.map((path) => this.pages.find(({ route }) => route === path)).filter(Boolean).slice(0, RECENT_COUNT)
@@ -149,7 +131,8 @@ export default {
       } else if (event.key === 'ArrowUp') {
         event.preventDefault()
         this.selected = (this.selected - 1 + count) % count
-      } else if (event.key === 'Enter') {
+      } else if (event.key === 'Enter' && this.selectable[this.selected]) {
+        event.preventDefault()
         this.$emit('go', this.selectable[this.selected].page.route)
       }
     },

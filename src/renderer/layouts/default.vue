@@ -81,10 +81,10 @@
         <unsupported-save v-if="refusedHere" />
         <template v-else>
           <wip-notice v-if="page.wip" :title="page.title" />
-          <router-view :key="routeKey" />
+          <router-view ref="activePage" :key="routeKey" />
           <section-grid :key="`grid-${routeKey}`" :page="sectionPage" />
         </template>
-        <section-nav :style="pageStyle" />
+        <section-nav ref="sectionNav" :style="pageStyle" />
       </v-container>
     </v-main>
 
@@ -382,6 +382,9 @@ export default {
 
       if (path !== this.$route.fullPath) {
         this.$router.push(path)
+      } else if (this.$route.query.find || this.$route.query.chart) {
+        this.$refs.activePage?.reopenLink?.()
+        this.$refs.sectionNav.findSection()
       }
     },
     // Back to the last page used in the section, or its first page. Until a race is picked, to the Empires page instead.

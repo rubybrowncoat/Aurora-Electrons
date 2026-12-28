@@ -347,7 +347,8 @@ export default {
         this.view = 'fields'
         this.fieldId = fieldId
       } else if (STORED_VIEWS.includes(view)) {
-        this.view = view
+        if (query.find) this.setUnsaved('view', view)
+        else this.view = view
       }
 
       this.pathOpen = !!techId

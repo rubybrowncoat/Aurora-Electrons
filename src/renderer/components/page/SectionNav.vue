@@ -163,6 +163,9 @@ export default {
     },
   },
   watch: {
+    '$route.query.find' () {
+      this.findSection()
+    },
     routeKey () {
       this.panels = []
       this.pin = null
@@ -198,6 +201,7 @@ export default {
       window.addEventListener(type, this.unpin, { passive: true })
     }
 
+    this.findSection()
     this.scan()
     this.registerFallbackGuide()
   },
@@ -217,6 +221,17 @@ export default {
     cancelAnimationFrame(this.trackFrame)
   },
   methods: {
+    // A task can arrive before the save finishes loading. Consume it once the regular panel scan sees its real host.
+    findSection () {
+      const key = this.$route.query.find
+
+      this.pendingSection = null
+      if (!key || !this.sectionPage || !sectionsOf(this.sectionPage).some((section) => section.key === key) || this.$store.getters['sections/isHidden'](key)) return
+
+      this.pendingSection = key
+      if (this.$store.getters['sections/isFolded'](key) || key === 'log.checklist') this.$store.dispatch('sections/fold', { key, folded: false })
+      this.scanSoon()
+    },
     registerFallbackGuide () {
       publishOverview(this.$store, { owner: OVERVIEW_OWNER, key: this.$route.path })
     },
@@ -246,6 +261,18 @@ export default {
       }
 
       this.active = this.current()
+      if (this.pendingSection) {
+        const index = this.sections.findIndex(({ key }) => key === this.pendingSection)
+
+        if (index >= 0) {
+          this.pendingSection = null
+          this.go(index, true)
+          const head = partOf(this.panels[index], 'panel-head')
+
+          head.tabIndex = -1
+          head.focus({ preventScroll: true })
+        }
+      }
     },
 
     track () {
@@ -256,8 +283,9 @@ export default {
         })
       }
     },
-    unpin () {
+    unpin (event) {
       this.pin = null
+      if (!event.target.closest?.('.page-palette')) this.pendingSection = null
     },
     settle () {
       if (this.pin && this.pin.at === null) {
@@ -290,7 +318,7 @@ export default {
       return Math.max(0, panels.findLastIndex((panel) => panel.getBoundingClientRect().top <= line))
     },
 
-    go (index) {
+    go (index, instant = false) {
       const scroller = document.scrollingElement
       const { bar, top } = this.$vuetify.application
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -299,7 +327,7 @@ export default {
 
       this.pin = { index, at: null }
       this.active = index
-      window.scrollTo({ top: destination, behavior: reduce ? 'auto' : 'smooth' })
+      window.scrollTo({ top: destination, behavior: instant || reduce ? 'auto' : 'smooth' })
 
       // Already there, or jumped there: no scroll is left to end.
       if (Math.abs(window.scrollY - destination) < 1) {
@@ -334,6 +362,7 @@ export default {
 // The buttons of the column take the help button's light round border.
 .section-nav__action.v-btn.v-btn--icon { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); }
 .section-nav__action.v-btn.v-btn--icon:hover { color: var(--ae-ink); }
+.section-nav__action ::v-deep .v-badge__badge { transform: translateX(-12px); }
 .section-nav__action--pressed.v-btn.v-btn--icon { color: var(--help-accent-text, var(--ae-primary)); border-color: var(--help-accent, var(--ae-primary)); }
 .section-nav__help ::v-deep .ae-help-popover__trigger { width: 24px; height: 24px; background: var(--ae-bg); color: var(--ae-muted); border: 1px solid var(--ae-border); border-radius: 50%; }
 // A definite width keeps the popover from being squeezed against the right edge of the window; the popover itself scrolls when the index is taller than the window.

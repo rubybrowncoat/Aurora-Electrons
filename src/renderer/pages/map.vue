@@ -29,7 +29,7 @@
                 <v-btn color="primary" depressed :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on"><v-icon small left>mdi-grid</v-icon>Arrange</v-btn>
               </template>
               <v-card class="pa-4">
-                <div class="subtitle-2">Arrange on a grid</div>
+                <div ref="arrangeTitle" class="subtitle-2 arrange-title" tabindex="-1" @keydown.esc.stop="arrangeMenu = false">Arrange on a grid</div>
                 <div class="caption text--secondary mb-3">As players lay out the galactic map: one system to a cell, links straight or at 45°, dead ends beside their system, and no link crossing another or running over a system wherever the jump network allows.</div>
                 <v-btn-toggle v-model="arrange.mode" mandatory dense>
                   <v-btn v-for="option in arrangeModes" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
@@ -846,6 +846,9 @@ export default {
   computed: {
     ...mapGetters(['database', 'GameID', 'RaceID', 'StartYear', 'GameTime']),
     ...mapState('empires', ['games']),
+    arrangeRequested() {
+      return this.$route.query.find === 'map.arrange' && this.loaded && this.systemRows.length > 0 && !this.busy
+    },
 
     // The reads behind the ledger feed the ledger alone: the page never waits for them, and a failure of one is shown in the ledger.
     failedInputs() {
@@ -2007,6 +2010,21 @@ export default {
     },
   },
   watch: {
+    arrangeRequested: {
+      immediate: true,
+      handler(ready) {
+        if (!ready) return
+
+        this.arrangeMenu = true
+        // The menu mounts lazily and positions its content on the next frame.
+        this.$nextTick(() => requestAnimationFrame(() => requestAnimationFrame(() => this.$refs.arrangeTitle?.focus())))
+      },
+    },
+    arrangeMenu(open) {
+      if (!open && this.$route.path === '/map' && this.$route.query.find === 'map.arrange') {
+        this.$router.replace({ path: '/map', query: this.linkQuery || {} })
+      }
+    },
     // The map's settings are kept per campaign and race; another race starts a fresh map.
     RaceID: {
       immediate: true,
@@ -3343,6 +3361,10 @@ export default {
       this.graph.animate({ zoom, pan: { x: this.graph.width() / 2 - position.x * zoom, y: this.graph.height() / 2 - position.y * zoom } }, { duration: 400, complete: () => { this.centring = null } })
     },
 
+    leaveTask(previous) {
+      if (previous.find === 'map.arrange') this.arrangeMenu = false
+    },
+
     // The map shows the system the link names, or none, and selects the jump point it names in that system.
     applyLink(query) {
       const id = queryId(query.system)
@@ -3850,6 +3872,7 @@ export default {
 </script>
 
 <style lang="scss">
+.arrange-title:focus-visible { outline-offset: 3px; }
 .map-page {
   display: flex;
   flex-direction: column;

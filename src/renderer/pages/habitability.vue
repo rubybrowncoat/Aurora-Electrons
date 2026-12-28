@@ -424,10 +424,11 @@ const RANKING_FIELDS = [
   { key: 'distanceScale', label: 'Distance scale (AU)', hint: 'Worth halves at this distance from a colony' },
 ]
 
-// Which bodies the table lists. A body is in the first view that its rank and plan state fit.
+// Zero cost cuts across the rank and settlement groups. A plan that would reach zero after terraforming does not qualify.
 const VIEWS = [
   { id: 'best', label: 'Best targets', hint: `Places to settle next that are worth at least ${BEST_TARGET_SCORE}% of the best one`, has: (row) => !!row.rank && row.score >= BEST_TARGET_SCORE },
   { id: 'ranked', label: 'All ranked', hint: 'Every ranked place to settle, from the best down', has: (row) => !!row.rank },
+  { id: 'free', label: 'Zero cost', hint: 'Bodies with zero colony cost throughout the orbit, before terraforming, including settled worlds', has: ({ best }) => !best.missing.length && best.assessment.cost.colonisable && best.assessment.cost.worst === 0 },
   { id: 'colonies', label: 'Colonies', hint: 'Bodies where the race already has a colony or outpost', has: (row) => row.settled },
   { id: 'other', label: 'Other bodies', hint: 'Everything else: alien colonies, bodies nobody can live on, bodies too small or poor to be worth the trip, and bodies whose state is unknown for lack of figures', has: (row) => !row.rank && !row.settled },
 ]
@@ -813,8 +814,22 @@ export default {
       return toneColor(this.appearance, name)
     },
 
+    leaveTask(previous) {
+      if (previous.free !== '1') return
+
+      for (const name of ['view', 'stateFilter', 'bodyClasses', 'systems', ...FILTERS.map(({ field }) => field)]) this[name] = this.restoredView(name, this.persistedViewPrefix)
+      if (!this.systems.length) this.setUnsaved('systems', this.systemNames.map((system) => system.SystemID))
+    },
+
     applyLink(query) {
       const bodies = queryBodies(query.bodies)
+
+      if (query.free === '1') {
+        this.setUnsaved('view', 'free')
+        this.setUnsaved('stateFilter', [])
+        this.setUnsaved('bodyClasses', this.bodyClassOptions.map((option) => option.value))
+        for (const { field } of FILTERS) this.setUnsaved(field, false)
+      }
 
       this.filterBySelectedBodies = bodies.length > 0
 

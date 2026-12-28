@@ -88,8 +88,20 @@ export default {
     },
   },
   watch: {
+    '$route.query.find': {
+      immediate: true,
+      handler(key, previous) {
+        if (key === 'commanders.profiles') {
+          this.view = 'ranks'
+          this.opened = true
+        } else if (previous === 'commanders.profiles') {
+          this.view = 'scores'
+        }
+      },
+    },
     view(value) {
       if (value === 'ranks') this.opened = true
+      else if (this.$route.path === '/commanders' && this.$route.query.find === 'commanders.profiles') this.$router.push('/commanders')
     },
     filtered() {
       this.page = 1
