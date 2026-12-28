@@ -4,7 +4,7 @@ import { annualFailureRate, averageRepairCost, classMaintenanceSupplies, mainten
 import assert from './lib/bounded-assert'
 
 const source = { gameId: 1, raceId: 2, openId: 3 }
-const part = (id, typeId, sizeHS, cost, quantities = {}, noMaintFailure = false, origin = source) => recomputedComponent({ id, typeId, sizeHS, cost, crew: 0, powerDemand: 0, quantities, flags: { noMaintFailure } }, { source: origin, rule: 'component.recomputed' })
+const part = (id, typeId, sizeHS, cost, quantities = {}, noMaintFailure = false, origin = source) => recomputedComponent({ id, typeId, sizeHS, cost, crew: 0, powerDemand: 0, quantities, flags: { noMaintFailure, military: typeId === 1 } }, { source: origin, rule: 'component.recomputed' })
 const row = (component, count = 1, chanceToHit = null) => Object.freeze({ component, count, chanceToHit })
 const armour = part(11, 11, 2, 10)
 const core = part(1, 1, 95, 70)
@@ -109,7 +109,8 @@ check('Missing parts, missing repair flags and a replacement from another race n
   const unverified = part(9, 2, 5, 1, {}, null)
   const foreign = part(1, 1, 100, 10, {}, false, { ...source, raceId: 7 })
 
-  assert.equal(classMaintenance(saved, [row(unverified), row(spaces)]).life.status, 'unavailable')
+  assert.equal(classMaintenance(saved, [row(core), row(unverified), row(spaces)]).life.status, 'unavailable')
+  assert.notEqual(classMaintenance(saved, [row(core), row(part(9, 2, 5, 1)), row(spaces)]).life.status, 'unavailable')
   assert.equal(classMaintenance(saved, [row(foreign)]).repair.status, 'unavailable')
   assert.equal(classMaintenance({ ...saved, commercial: true }).life.status, 'unavailable')
 })

@@ -1,10 +1,11 @@
+import { PACKAGE_CLASS, classifyClass, packageClassifier } from './class-classification'
 import { ZERO, add, compare, fromDouble, toNumber } from './decimal'
 import { COMPONENT_TYPES, compareSources, componentTotals } from './design-data'
 import { ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE, annualFailureRate, averageRepairCost, classMaintenanceSupplies, damageAllocation, engineeringMsp, maintenanceLifeSeries, maintenanceStorage } from './design-rules'
 import { STATUS, envelope, joinAssumptions, unavailable, weakestStatus } from './provenance'
 import { TERMINATION, createRun, packageCount } from './search-run'
 
-const EDIT = 'Hypothetical fit: the component counts include the specified armour and quarters. The class type is held fixed.'
+const EDIT = 'Hypothetical fit: the component counts include the specified armour and quarters. The class type follows from the fittings and planned deployment.'
 
 // A second copy of the same design enlarges one damage slice. Rounding two separate slices up would change the repair weights and storage truncation.
 const grouped = (entries) => {
@@ -113,11 +114,13 @@ const scenario = (result, edited, missing, sourceStatus) => {
   return edited || status !== result.status ? envelope({ ...result, rule, status, assumptions }) : result
 }
 
-// Only the original rows have observed thresholds. Passing a replacement list is an edit even when it contains entries copied directly from the save.
-export const classMaintenance = (shipClass, entries) => {
-  const edited = entries !== undefined
-  const { rows, totals, inputs, missing } = prepare(shipClass, edited ? entries : shipClass.entries)
-  const { allocation, afr, supplies, repair, life } = evaluate(inputs, shipClass.commercial)
+// Only the original rows have observed thresholds. Passing a replacement list is an edit even when it contains entries copied directly from the save. The stored class type belongs to the saved fit alone, so an edit is judged by its own classification, returned as `classification` (null for the saved fit).
+export const classMaintenance = (shipClass, entries, { plannedDeployment = shipClass.plannedDeployment } = {}) => {
+  const edited = entries !== undefined || plannedDeployment !== shipClass.plannedDeployment
+  const fitted = entries === undefined ? shipClass.entries : entries
+  const { rows, totals, inputs, missing } = prepare(shipClass, fitted)
+  const classification = edited ? classifyClass(shipClass, { entries: fitted, plannedDeployment }) : null
+  const { allocation, afr, supplies, repair, life } = evaluate(inputs, edited ? classification.commercial : shipClass.commercial)
   const sourceStatus = rows.reduce((status, { component }) => component && component.source.origin !== 'imported' ? STATUS.ASSUMED : status, STATUS.CONFIRMED)
   const adapt = (result) => scenario(result, edited, missing, sourceStatus)
   const storedAllocation = { maxDacRoll: shipClass.maxDacRoll, chanceToHit: shipClass.entries.map((entry) => entry.chanceToHit) }
@@ -125,6 +128,7 @@ export const classMaintenance = (shipClass, entries) => {
 
   return {
     basis: edited ? 'hypothetical' : 'saved',
+    classification,
     entries: rows,
     totals,
     storedAllocation,
@@ -142,6 +146,9 @@ export const classMaintenance = (shipClass, entries) => {
 
 const isServicePart = (component) => component?.type.id === ENGINEERING_COMPONENT_TYPE || component?.type.id === MAINTENANCE_STORAGE_COMPONENT_TYPE
 const DEFAULT_BUDGET = { candidates: 20000, ms: 5000 }
+
+// Why no package of a finished answer can win: every fit is commercial, which has no maintenance life, or is military only for lack of engineering. The first also covers a mix of the two.
+export const ENGINEERING_REASON = Object.freeze({ COMMERCIAL: 'commercial', SHORTFALL: 'engineeringShortfall' })
 
 // Visit each multiset once. A larger package might shorten life, so prune only on size, never on a maintenance estimate. Recursion depth is the number of designs, not the number of parts.
 function* combinations(catalogue, picks, best, remaining, size = ZERO, from = 0) {
@@ -166,22 +173,27 @@ function* combinations(catalogue, picks, best, remaining, size = ZERO, from = 0)
   }
 }
 
-function* searchEngineering({ shipClass, entries = shipClass.entries, catalogue, maxParts, targetYears }, total, limit, pace) {
+function* searchEngineering({ shipClass, entries = shipClass.entries, plannedDeployment = shipClass.plannedDeployment, catalogue, maxParts, targetYears }, total, limit, pace) {
   const fixed = entries.filter(({ component }) => !isServicePart(component))
+  const { classOf, neverMilitary } = packageClassifier(shipClass, { entries: fixed, plannedDeployment, catalogue })
   const { inputs, missing } = prepare(shipClass, fixed)
   const source = shipClass.source || fixed.find(({ component }) => component?.source.pinned)?.component.source
   const best = { size: null, package: null }
   let evaluated = 0
   let feasible = 0
   let unknown = 0
+  let commercial = 0
+  let engineeringShortfall = 0
   let smallestUnknown = null
   const snapshot = (termination = null) => {
     const done = termination === TERMINATION.EXHAUSTED
     const pruned = total === null ? null : done ? total - evaluated : 0
-    const incomplete = !done || missing.length || (smallestUnknown && (!best.size || compare(smallestUnknown, best.size) <= 0))
-    const counts = { total, evaluated, pruned, unexplored: total === null ? null : total - evaluated - pruned, feasible, retained: best.package ? 1 : 0, prunedBy: pruned === null ? null : { [missing.length ? 'input' : 'size']: pruned } }
+    // Nothing left unexplored can win on a hull that no package makes military.
+    const incomplete = missing.length || (!neverMilitary && (!done || (smallestUnknown && (!best.size || compare(smallestUnknown, best.size) <= 0))))
+    const reason = incomplete || !neverMilitary ? null : done && !commercial ? ENGINEERING_REASON.SHORTFALL : ENGINEERING_REASON.COMMERCIAL
+    const counts = { total, evaluated, pruned, unexplored: total === null ? null : total - evaluated - pruned, feasible, commercial, engineeringShortfall, retained: best.package ? 1 : 0, prunedBy: pruned === null ? null : { [missing.length ? 'input' : 'size']: pruned } }
 
-    return { status: incomplete ? 'incomplete' : best.package ? 'optimal' : 'infeasible', package: best.package, unknown, missing, counts, termination }
+    return { status: incomplete ? 'incomplete' : best.package ? 'optimal' : 'infeasible', reason, package: best.package, unknown, missing, counts, termination }
   }
 
   const options = []
@@ -205,6 +217,17 @@ function* searchEngineering({ shipClass, entries = shipClass.entries, catalogue,
   for (const size of combinations(options, picks, best, maxParts)) {
     if (limit != null && evaluated >= limit) return snapshot(TERMINATION.CANDIDATE_BUDGET)
 
+    const kind = classOf(picks)
+
+    evaluated++
+    // Neither kind can win or leave the optimum in doubt: a commercial fit has no maintenance life, and a shortfall would only trade the commercial class for one.
+    if (kind === PACKAGE_CLASS.COMMERCIAL || kind === PACKAGE_CLASS.SHORTFALL) {
+      if (kind === PACKAGE_CLASS.COMMERCIAL) commercial++
+      else engineeringShortfall++
+      if (pace.expired()) yield { counts: snapshot().counts, progress: total ? evaluated / total : 0, snapshot }
+      continue
+    }
+
     const added = maintenanceInputs(picks)
     const sizeHS = toNumber(size)
     // Add each row in the same order as componentTotals so a truncation boundary cannot move when the chosen package is applied.
@@ -219,9 +242,7 @@ function* searchEngineering({ shipClass, entries = shipClass.entries, catalogue,
     }
 
     const parts = inputs.parts.concat(added.parts)
-    const { life } = evaluate({ parts, sizeHS: hull, cost: bp, engineeringValue: inputs.engineeringValue === null ? null : added.engineeringValue, storage: added.storage }, shipClass.commercial)
-
-    evaluated++
+    const { life } = evaluate({ parts, sizeHS: hull, cost: bp, engineeringValue: inputs.engineeringValue === null ? null : added.engineeringValue, storage: added.storage }, kind === PACKAGE_CLASS.UNKNOWN ? null : false)
 
     if (!life.value) {
       unknown++
@@ -232,7 +253,7 @@ function* searchEngineering({ shipClass, entries = shipClass.entries, catalogue,
         const chosen = picks.map(({ component, count }) => ({ component, count }))
 
         best.size = size
-        best.package = { picks: chosen, sizeHS, cost, fit: classMaintenance(shipClass, fixed.concat(chosen)) }
+        best.package = { picks: chosen, sizeHS, cost, fit: classMaintenance(shipClass, fixed.concat(chosen), { plannedDeployment }) }
       }
     }
 
@@ -242,7 +263,7 @@ function* searchEngineering({ shipClass, entries = shipClass.entries, catalogue,
   return snapshot(TERMINATION.EXHAUSTED)
 }
 
-// Replace all engineering and maintenance storage with up to maxParts items from the supplied researched catalogue. Minimise package HS, then BP. A stopped search or a smaller package with unknown life cannot certify an optimum.
+// Replace all engineering and maintenance storage with up to maxParts items from the supplied researched catalogue. Minimise package HS, then BP. A stopped search or a smaller package with unknown life cannot certify an optimum. An infeasible result has a `reason` (ENGINEERING_REASON) when the hull itself rules out every package, however much was explored.
 export const engineeringRun = (input, { budget = DEFAULT_BUDGET, now } = {}) => {
   const { catalogue, maxParts, targetYears } = input
 
