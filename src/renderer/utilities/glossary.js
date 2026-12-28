@@ -130,6 +130,7 @@ const PAGE_HELP = Object.freeze({
     overview: '[[ui:Finances]] adds up the wealth income and spending that the game logs each production cycle, and shows them beside the treasury balance and the treasury snapshots recorded on this branch. Unlogged transactions are excluded from totals, and shipping scenarios are estimates.',
     usage: [
       '[[ui:Window]] selects [[ui:30 d]], [[ui:90 d]], [[ui:180 d]] or [[ui:365 d]] of wealth history.',
+      '[[ui:Wealth history]] opens the treasury and annual income chart in [[ui:Empire History]] for this campaign branch. It uses local snapshots, not the reconstructed balance.',
       'Switch Income and spending between bar chart and table views to inspect per-cycle income, spending and net change.',
       '[[ui:Income and spending by source]] groups annual flows by category, and [[ui:Treasury]] charts the reconstructed balance worked back from the current treasury.',
       '[[ui:Treasury against the log]] compares recorded branch snapshots against logged wealth flows to show unlogged changes.',

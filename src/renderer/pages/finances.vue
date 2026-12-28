@@ -8,6 +8,11 @@
             <v-btn v-for="days in windowOptions" :key="days" :value="days" small>{{ days }} d</v-btn>
           </v-btn-toggle>
         </v-col>
+        <v-col v-if="historyRecorded" cols="auto" class="d-flex align-center flex-wrap">
+          <v-btn small text :to="wealthHistory"><v-icon small left>mdi-chart-line</v-icon>Wealth history</v-btn>
+          <span class="caption text--secondary ml-2">{{ snapshotNote }}</span>
+        </v-col>
+        <v-col v-else class="caption text--secondary">No local wealth history for special factions.</v-col>
       </v-row>
 
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" class="mt-3" @retry="retryFailedInputs" />
@@ -221,6 +226,7 @@ import { gameTime } from '../utilities/aurora'
 import { ledgerSql } from '../utilities/campaign'
 import { STATED_FORMULA_VERSION } from '../utilities/capabilities'
 import { CATEGORIES, amountText, civilianCategories, describeTariffVersion, netCostResult, payoutEstimate, rateOf, receiptEstimate, treasuryMapping } from '../utilities/civilian-tariff'
+import { linkTo } from '../utilities/deep-links'
 import { HISTORY_DAYS, SECONDS_PER_DAY, buildLedger, reasonText, statusText } from '../utilities/finances'
 import { FINANCE_NOTICES, FINANCE_TOPICS } from '../utilities/guide/finances'
 import { branchStore } from '../utilities/history'
@@ -284,6 +290,7 @@ export default {
   data() {
     return {
       windowOptions: WINDOW_DAYS,
+      wealthHistory: linkTo.history('wealth'),
       stepPageSizes: STEP_PAGE_SIZES,
       anchorPageSizes: ANCHOR_PAGE_SIZES,
       tariffCategories: CATEGORIES,
@@ -346,6 +353,18 @@ export default {
     // The campaign and branch the recorder settled the open save to, null until it has.
     resolved() {
       return this.$store.getters['history/campaign']
+    },
+
+    snapshotNote() {
+      const failure = this.$store.state.history.failures.find(({ GameID }) => GameID === null || GameID === Number(this.GameID))
+
+      if (failure) return failure.stage === 'readonly' ? 'Recording in another window' : 'Latest save not recorded'
+
+      if (!this.resolved) return 'Matching the save to a campaign'
+
+      const count = this.recordedAnchorList.length
+
+      return count === 0 ? 'No local snapshots yet' : count === 1 ? '1 local snapshot' : `${count} local snapshots`
     },
 
     // The recorded snapshots of this race on that branch with the witness each carries of the ledger it was taken on, read again whenever the recorder writes.

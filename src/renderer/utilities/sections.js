@@ -158,7 +158,7 @@ export const SECTION_PAGES = Object.freeze({
   ]),
   history: page('flex', [
     section('history.campaign', 'Campaign'),
-    section('history.rivals', 'Rivals'),
+    section('history.rivals', 'Rivals', { view: { field: 'view', value: 'charts' } }),
     section('history.chart', 'History chart', { ...half('lg'), view: { field: 'view', value: 'charts' }, family: family(HISTORY_CHARTS) }),
     section('history.snapshot-table', 'Snapshot table', { view: { field: 'view', value: 'table' } }),
     section('history.milestones', 'Milestones'),

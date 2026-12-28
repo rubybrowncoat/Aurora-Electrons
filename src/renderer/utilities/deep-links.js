@@ -11,6 +11,7 @@
 // | `/survey-progress` | `system=<SystemID>` (a system's survey row), or `formations=<SystemID>` (the ground formations table, of one system) |
 // | `/lagrange`        | `system=<SystemID>`                                                      |
 // | `/intelligence`    | `race=<AlienRaceID>`                                                     |
+// | `/history`         | `chart=<chart key>` on the current branch                                 |
 // | `/technologies`    | `tech=<TechSystemID>` (Path view), `field=<ResearchFieldID>` (Fields view) or `view=lines|goals|allocation` |
 // | `/colony-outlook`  | `colony=<PopulationID>`                                                  |
 // | `/production`      | `colony=<PopulationID>`                                                  |
@@ -240,6 +241,7 @@ export const linkTo = Object.freeze({
   formations: (systemId) => link('/survey-progress', { formations: systemId }),
   lagrange: (systemId) => link('/lagrange', { system: systemId }),
   intelligence: (alienRaceId) => link('/intelligence', { race: alienRaceId }),
+  history: (chart) => link('/history', { chart }),
   techTree: ({ tech, field, view } = {}) => link('/technologies', { tech, field, view }),
   colonyOutlook: (populationId) => link('/colony-outlook', { colony: populationId }),
   production: (populationId) => link('/production', { colony: populationId }),
