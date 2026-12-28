@@ -51,13 +51,14 @@ const finish = (iterations, value, rating, edited) => {
   return { status: result.value ? 'resolved' : 'unresolved', iterations, result }
 }
 
-// jumpDrive and quarters are pure functions of the previous { sizeHS, entries }. Each returns all its replacement entries, [] to fit none or null when unknown. Neither sees the saved fittings it replaces. maxPasses counts armour updates, excluding the initial subtotal.
+// jumpDrive, quarters and cloak are pure functions of the previous { sizeHS, entries }. Each returns all its replacement entries, [] to fit none or null when unknown. None sees the saved fittings it replaces, but each sees what the others fitted on the previous pass. maxPasses counts armour updates, excluding the initial subtotal.
 export const sizeClassHull = (shipClass, options = {}) => {
-  const { entries = shipClass.entries, layers: requested = shipClass.armourThickness, maxPasses = DEFAULT_LIMIT, jumpDrive, quarters } = options
+  const { entries = shipClass.entries, layers: requested = shipClass.armourThickness, maxPasses = DEFAULT_LIMIT, jumpDrive, quarters, cloak } = options
   const providers = []
 
   if (jumpDrive !== undefined) providers.push({ key: 'jumpDrive', fit: jumpDrive })
   if (quarters !== undefined) providers.push({ key: 'crewQuarters', fit: quarters })
+  if (cloak !== undefined) providers.push({ key: 'cloakingDevice', fit: cloak })
   if (providers.some(({ fit }) => typeof fit !== 'function')) return unresolved(0, 'replacement fittings')
   if (!Number.isInteger(requested) || requested > MAX_INT || !Number.isSafeInteger(maxPasses) || maxPasses < 1) return unresolved(0, 'whole armour layers and a positive pass limit')
   if (!Array.isArray(entries)) return unresolved(0, 'class components')

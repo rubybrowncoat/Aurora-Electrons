@@ -134,6 +134,22 @@ check('Jump drive and quarters replace their originals and react to each other o
   assert.deepEqual(value.entries.filter(({ component }) => component.type.id !== 11), [row(hull), row(drive), row(berth, 2)])
 })
 
+check('A cloak replaces the saved one, grows with the hull that carries it and is seen by the quarters', () => {
+  const cloakOf = (sizeHS) => part(`cloak ${sizeHS}`, 46, sizeHS, sizeHS, { cloakCapacityHS: sizeHS * 6 })
+  const cloaked = { ...ship, entries: [...ship.entries, row(cloakOf(90))] }
+  const cloak = ({ sizeHS }) => [row(cloakOf(Math.ceil(sizeHS / 6)))]
+  const quarters = ({ entries }) => [row(berth, entries.some(({ component }) => component.type.id === 46) ? 2 : 1)]
+  const { value } = sizeClassHull(cloaked, { cloak, quarters }).result
+  // 100 HS and two berths of 2 HS. A cloak of 22 HS covers 132 but the hull is 133.91. One of 23 HS covers 138 and the hull is 134.95, the root of S = 127 + π (3 S / 4π)^(2/3) / 4.
+  const fitted = value.entries.filter(({ component }) => component.type.id === 46)
+
+  near(value.sizeHS, 134.95213952326486)
+  assert.deepEqual(fitted.map(({ component, count }) => [component.size.value, count]), [[23, 1]])
+  near(value.cost, 50 + 23 + 6 + value.armourCost)
+  unknown(sizeClassHull(cloaked, { cloak: () => null }), 1)
+  unknown(sizeClassHull(cloaked, { cloak: () => [row(berth)] }), 1)
+})
+
 check('A cycle in jump capacity does not settle even when HS and BP stay fixed', () => {
   const jumpDrive = ({ entries }) => {
     const fitted = entries.find(({ component }) => component.type.id === 16)

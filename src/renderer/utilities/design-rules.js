@@ -192,32 +192,54 @@ export const tankPackageResult = (pack) => {
   return envelope({ value: pack.sizeHS, status: STATUS.ESTIMATED, rule: 'design.packTanks', units: 'HS', inputs, assumptions: [`The package holds the litres but is not proved the ${pack.objective}: ${PACKAGE_REASONS[pack.reason] || pack.reason}`] })
 }
 
-// A jump drive as the game designs it for ships up to `shipSizeHS`, from the jump drive efficiency tech (`efficiency`) and the cost multipliers of the squadron size and radius techs. A commercial drive is five times the size and moves five times the ships. Returns { sizeHS, capacityHS, cost, crew, htk, commercial, modifiedEfficiency }.
+// A jump drive as the game designs it for ships up to `shipSizeHS`, from the jump drive efficiency tech (`efficiency`) and the cost multipliers of the squadron size and radius techs. A commercial drive is five times the size and moves five times the ships. Returns { sizeHS, capacityHS, cost, crew, htk, minerals, commercial, modifiedEfficiency }.
 export const jumpDriveDesign = ({ shipSizeHS, efficiency, squadronSizeCost = 1, squadronRadiusCost = 1, commercial = false }) => {
   const scaling = Math.max(1, (shipSizeHS / 20) ** 0.25)
   const modifiedEfficiency = efficiency * scaling
   const sizeHS = shipSizeHS / modifiedEfficiency
+  const cost = shipSizeHS / efficiency * squadronSizeCost * squadronRadiusCost * 5
 
   return {
     sizeHS: commercial ? roundHalfEven(sizeHS * COMMERCIAL_JUMP_MULTIPLIER, 2) : sizeHS,
     capacityHS: commercial ? shipSizeHS * COMMERCIAL_JUMP_MULTIPLIER : shipSizeHS,
-    cost: shipSizeHS / efficiency * squadronSizeCost * squadronRadiusCost * 5,
+    cost,
     crew: roundHalfEven(sizeHS * 2),
     htk: floorExact(Math.sqrt(sizeHS)),
+    minerals: { Duranium: cost * 0.2, Sorium: cost * 0.8 },
     commercial,
     modifiedEfficiency,
   }
 }
 
-// The jump drive the game adds to a class of `hullHS` without one: it designs a drive for the class's size, rounded up (a fifth of it for a commercial drive), and grows it by 1 HS until the drive moves the class with the drive aboard. The drive grows slower than what it moves, so a race with any efficiency tech gets there. The game also re-sizes the armour as the class grows; this keeps the rest of the hull as it is. Returns the drive with `designHS` (the size it was designed for) and `totalHS` (the hull with it), or null without an efficiency tech.
+// The design window lists a drive's capacity in tons as 1 to 999 steps of 10, 100, 1,000 or 10,000 t, for both kinds of drive.
+const JUMP_CAPACITY_STEPS = [10, 100, 1000, 10000]
+const JUMP_CAPACITY_COUNT = 999
+
+// The least capacity (HS) the design window lists that holds a ship of `shipSizeHS`, or null past the largest it lists.
+export const listedJumpCapacityHS = (shipSizeHS) => {
+  for (const step of JUMP_CAPACITY_STEPS) {
+    // Converting to tons and back can move the last digit, so the count is settled in HS.
+    let count = Math.max(1, Math.floor(shipSizeHS * TONS_PER_HS / step))
+
+    if (count * step / TONS_PER_HS < shipSizeHS) count++
+    if (count <= JUMP_CAPACITY_COUNT) return count * step / TONS_PER_HS
+  }
+
+  return null
+}
+
+const SELF_JUMP_PASSES = 1000
+
+// The jump drive the game adds to a class of `hullHS` without one: the smallest whole design size, from the class's size rounded up (a fifth of it for a commercial drive), whose drive moves the class with the drive aboard. Each pass goes straight to the size the last total needs, which no smaller drive can meet. The game also re-sizes the armour as the class grows; this keeps the rest of the hull as it is (class-jump.js settles the whole class). Returns the drive with `designHS` (the size it was designed for) and `totalHS` (the hull with it), or null without an efficiency tech or when no drive is found within the pass limit.
 export const selfJumpDrive = ({ hullHS, efficiency, squadronSizeCost = 1, squadronRadiusCost = 1, commercial = false }) => {
   if (!(efficiency > 0)) {
     return null
   }
 
-  let designHS = commercial ? Math.ceil(hullHS / COMMERCIAL_JUMP_MULTIPLIER) : Math.ceil(hullHS)
+  const multiplier = commercial ? COMMERCIAL_JUMP_MULTIPLIER : 1
+  let designHS = Math.ceil(hullHS / multiplier)
 
-  for (;;) {
+  for (let pass = 0; pass < SELF_JUMP_PASSES; pass++) {
     const drive = jumpDriveDesign({ shipSizeHS: designHS, efficiency, squadronSizeCost, squadronRadiusCost, commercial })
     const totalHS = hullHS + drive.sizeHS
 
@@ -225,8 +247,10 @@ export const selfJumpDrive = ({ hullHS, efficiency, squadronSizeCost = 1, squadr
       return { ...drive, designHS, totalHS }
     }
 
-    designHS += 1
+    designHS = Math.max(designHS + 1, Math.ceil(totalHS / multiplier))
   }
+
+  return null
 }
 
 // Ship maintenance: the class window's own figures, from a design alone. Component type ids as the game stores them in FCT_ShipDesignComponents.ComponentTypeID.

@@ -56,7 +56,7 @@ const FAMILY_LIST = [
   family(MAX_ENGINE_SIZE_TECH_TYPE, 'Maximum Engine Size', 'propulsion', 'higher', 'the largest engine (HS)'),
   family(JUMP_EFFICIENCY_TECH_TYPE, 'Jump Drive Efficiency', 'jump', 'higher', 'the drive\'s efficiency: the ship size it moves per HS of drive, before the size scaling'),
   family(SQUADRON_SIZE_TECH_TYPE, 'Max Jump Squadron Size', 'jump', 'higher', 'ships a squadron jump carries', 'the factor on the drive\'s BP cost'),
-  family(SQUADRON_RADIUS_TECH_TYPE, 'Max Squadron Jump Radius', 'jump', 'higher', 'the radius of a squadron jump (km)', 'the factor on the drive\'s BP cost'),
+  family(SQUADRON_RADIUS_TECH_TYPE, 'Max Squadron Jump Radius', 'jump', 'higher', 'the radius of a squadron jump (thousands of km)', 'the factor on the drive\'s BP cost'),
   family(MISSILE_LAUNCHER_SIZE_TECH_TYPE, 'Missile Launcher Size', 'missile', 'higher', 'the largest missile a launcher takes'),
   family(REDUCED_SIZE_LAUNCHER_TECH_TYPE, 'Reduced Size Launchers', 'missile', 'lower', 'the launcher\'s size as a share of a standard launcher', 'the reload rate as a multiple of a standard launcher\'s'),
   family(MISSILE_WARHEAD_TECH_TYPE, 'Missile Warhead Strength', 'missile', 'higher', 'warhead strength per MSP of warhead'),

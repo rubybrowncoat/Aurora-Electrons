@@ -7,6 +7,8 @@
 
   Zero mismatches means the rules reproduce every stored row. A row the rules cannot reproduce for a reason outside them (a modded tech, a missing tech row, a design made under older rules) is counted as explained, with its reason; any other difference is a mismatch and sets exit code 1. The race's components are the FCT_ShipDesignComponents rows of its game that it holds through FCT_RaceTech (TechID = SDComponentID), the way the Propulsion Planner selects them; --all-game checks every component of the game instead, other races' designs included. Each check is printed under the id, verification and game versions of the rules it checks, read from the rule registry (utilities/provenance.js, filled by design-rules.js), and a registered rule that no check run covers is listed at the end. The save is opened read-only through the same sqlite3 module the app uses.
 
+  The jump check rebuilds each jump drive from its own techs, then settles a replacement and a tender drive for every class of the race. It finds the expected drive by trying the listed capacities in turn against a hull solved by bisection from SQL figures.
+
   The missile check rebuilds every missile design (FCT_MissileType) from the engine component it names, the sizes it allots and the technology levels its race held when it was designed, and compares size in MSP, the cost in BP with each mineral, the speed, endurance, range and fuel with what the game stored, at 1e-9 relative. The levels are not stored with a design: each is the held level that reproduces the stored figure (utilities/design-data.js `resolveMissileLevels`; the rules are the design.missile* ones of utilities/design-rules.js, the comparison is scripts/lib/missile-reconcile.js). A figure the save lacks, or whose level the race does not hold, is counted as unknown and never as 0; a case the rules do not cover (a ground attack pod, an enhanced radiation warhead) is counted as unsupported and never as agreement; neither is a match. --all-game checks the missiles of every race with the techs of the race that researched each; --ledger prints the size, cost and levels of each contribution of each design.
 
   The sensor check rebuilds every active sensor, missile fire control, passive sensor and beam fire control the race owns from the techs its components name, each tech found by its tech type and never by the slot it sits in, and compares the strength, range, cost with its Uridium and Corbomite, crew, HTK, ECCM and CTD and, for a beam fire control, the size, range, tracking and special function with what the game stored (utilities/design-data.js `loadSensorFixture`; the rules are the design.*Sensor* and design.beamFireControl* ones of utilities/design-rules.js, the comparison is scripts/lib/sensor-reconcile.js). A figure whose tech the component does not name, names twice or names by a row the save lacks is counted as unknown and never as 0. A difference is explained only by an alternative of the reconciliation that fits (the techs the stored figures imply, a tenth of the cost, an uncapped range) or by a row of KNOWN_SENSOR_ROWS pinned to its stored and computed figures; any other is a mismatch.
@@ -34,7 +36,7 @@ const { plantLurker } = require('./lib/planted-lurker')
 const RULES = ['engine', 'speed', 'range', 'jump', 'maintenance', 'armour', 'crew', 'reactor', 'missile', 'sensor']
 
 // The registered rules whose formulas each check compares with stored values. The range check compares only the stored fuel efficiency with the class's engines, an input of the burn and range formulas, so it names no rule: design.burnPerHour and design.fullPowerRangeKm stay in the list of rules no check covers.
-const RULE_IDS = { engine: ['design.engineDesign'], speed: ['design.classSpeed'], range: [], jump: ['design.jumpDriveDesign'], maintenance: ['design.engineeringMsp', 'design.maintenanceStorage', 'design.classMaintenanceSupplies', 'design.annualFailureRate', 'design.damageAllocation'], armour: ['design.classHull'], crew: ['design.classCrew'], reactor: ['design.shipReactor'], power: ['design.classPower'], missile: ['design.missileEngineDesign', 'design.missileAccounting', 'design.missileLevels'], sensor: ['design.activeSensorDesign', 'design.passiveSensorDesign', 'design.beamFireControlDesign', 'design.beamFireControlLimits', 'design.sensorDetection', 'design.sensorInverseSizing'] }
+const RULE_IDS = { engine: ['design.engineDesign'], speed: ['design.classSpeed'], range: [], jump: ['design.jumpDriveDesign', 'design.selfJumpDrive', 'design.jumpDriveProposal', 'design.jumpCover', 'design.jumpFigures'], maintenance: ['design.engineeringMsp', 'design.maintenanceStorage', 'design.classMaintenanceSupplies', 'design.annualFailureRate', 'design.damageAllocation'], armour: ['design.classHull'], crew: ['design.classCrew'], reactor: ['design.shipReactor'], power: ['design.classPower'], missile: ['design.missileEngineDesign', 'design.missileAccounting', 'design.missileLevels'], sensor: ['design.activeSensorDesign', 'design.passiveSensorDesign', 'design.beamFireControlDesign', 'design.beamFireControlLimits', 'design.sensorDetection', 'design.sensorInverseSizing'] }
 const INPUT_ONLY = { range: 'input check only: the stored fuel efficiency against the class\'s engines; the burn and range formulas are not compared with a stored value' }
 const MISSILE_LIBRARY = path.resolve(__dirname, 'lib')
 const MISSILE_FIXTURES = path.join(MISSILE_LIBRARY, 'missile-fixtures.json')
@@ -147,9 +149,9 @@ const all = (database, sql, parameters = []) => new Promise((resolve, reject) =>
 })
 
 const loadRules = async () => {
-  const { 'design-rules': rules, 'design-data': data, 'class-maintenance': maintenance, 'class-hull': hull, 'class-crew': crew, 'class-power': power, provenance: registry } = await loadUtilities(['design-rules', 'design-data', 'class-maintenance', 'class-hull', 'class-crew', 'class-power', 'provenance'])
+  const { 'design-rules': rules, 'design-data': data, 'class-maintenance': maintenance, 'class-hull': hull, 'class-crew': crew, 'class-power': power, 'class-jump': jump, 'tech-scenarios': scenarios, provenance: registry } = await loadUtilities(['design-rules', 'design-data', 'class-maintenance', 'class-hull', 'class-crew', 'class-power', 'class-jump', 'tech-scenarios', 'provenance'])
 
-  return { ...rules, registry, isAvailable: registry.isAvailable, loadClassDesigns: data.loadClassDesigns, classMaintenance: maintenance.classMaintenance, sizeClassHull: hull.sizeClassHull, classCrew: crew.classCrew, classPower: power.classPower }
+  return { ...rules, registry, isAvailable: registry.isAvailable, loadClassDesigns: data.loadClassDesigns, classMaintenance: maintenance.classMaintenance, sizeClassHull: hull.sizeClassHull, classCrew: crew.classCrew, classPower: power.classPower, recomputedComponent: data.recomputedComponent, classJumpOptions: jump.classJumpOptions, jumpDriveProvider: jump.jumpDriveProvider, loadTechChoices: scenarios.loadTechChoices }
 }
 
 const close = (stored, computed) => Math.abs(stored - computed) <= Math.max(ABSOLUTE_TOLERANCE, RELATIVE_TOLERANCE * Math.max(Math.abs(stored), Math.abs(computed)))
@@ -435,10 +437,251 @@ const jumpExplainer = (rules, commercial, shipSizeHS, design) => (field, stored)
   return close(stored, rules.roundHalfEven(unrounded, 1)) ? 'commercial drive size rounded to 1 decimal: designed under the older rule (the game now rounds to 2)' : null
 }
 
+// The four size settings of the design window, 999 steps each.
+const LISTED_JUMP_HS = [...new Set([10, 100, 1000, 10000].flatMap((step) => Array.from({ length: 999 }, (_, index) => (index + 1) * step / 50)))].sort((a, b) => a - b)
+
+// The finished hull of a given fit by bisection: S = bare + plating × the surface of a sphere of volume S, with `plating` in HS of armour per unit of surface.
+const settledHull = (bareHS, plating) => {
+  const excess = (size) => size - bareHS - plating * 4 * Math.PI * (3 * size / (4 * Math.PI)) ** (2 / 3)
+  let low = bareHS
+  let high = bareHS * 2
+
+  while (excess(high) < 0) high *= 2
+  for (let step = 0; step < 100; step++) {
+    const middle = (low + high) / 2
+
+    if (excess(middle) < 0) low = middle
+    else high = middle
+  }
+
+  return high
+}
+
+// The first listed capacity that holds `atLeastHS` and, unless `stays`, the hull with that drive, its armour and `extraHS(drive)` more. The techs are { efficiency, sizeCost, radiusCost, ships, radius }.
+const expectedJumpDrive = (techs, commercial, { bareHS, plating }, { atLeastHS = 0, stays = false, extraHS = () => 0 } = {}) => {
+  const times = commercial ? 5 : 1
+
+  for (const capacity of LISTED_JUMP_HS) {
+    if (capacity < atLeastHS || (!stays && capacity < bareHS)) continue
+    const design = capacity / times
+    const single = design / techs.efficiency / Math.max(1, Math.sqrt(Math.sqrt(design / 20)))
+    const drive = { capacity, size: commercial ? Number((single * 5).toFixed(2)) : single, cost: 5 * design / techs.efficiency * techs.sizeCost * techs.radiusCost, crew: Math.round(single * 2), htk: Math.floor(Math.sqrt(single)), ships: techs.ships, radiusKm: techs.radius * 1000 }
+    const hull = settledHull(bareHS + drive.size + extraHS(drive), plating)
+
+    if (stays || hull <= capacity) return { ...drive, hull }
+  }
+
+  return null
+}
+
+const compareJumpOption = (report, identity, label, option, expected) => {
+  report.checked++
+  const figures = option.figures
+
+  // Some stations are larger than the largest drive in the list.
+  if (!expected) {
+    report.compare(identity, `${label} unresolved`, true, option.status === 'unresolved' && figures === null, 'flag')
+    return
+  }
+
+  for (const [field, stored, computed, kind] of [['capacity HS', expected.capacity, figures?.capacityHS.value, 'decimal'], ['drive HS', expected.size, figures?.sizeHS.value, 'decimal'], ['BP', expected.cost, figures?.cost.value, 'decimal'], ['crew', expected.crew, figures?.crew.value, 'integer'], ['HTK', expected.htk, figures?.htk.value, 'integer'], ['hull HS', expected.hull, figures?.hullHS.value, 'decimal'], ['share', expected.size / expected.hull, figures?.share.value, 'decimal'], ['Duranium', expected.cost / 5, figures?.minerals.value?.Duranium, 'decimal'], ['Sorium', expected.cost * 4 / 5, figures?.minerals.value?.Sorium, 'decimal'], ['squadron size', expected.ships, figures?.squadronSize.value, 'integer'], ['radius km', expected.radiusKm, figures?.radiusKm.value, 'integer']]) {
+    report.compare(identity, `${label} ${field}`, stored, computed, kind)
+  }
+}
+
+const jumpLevel = (id, typeId, info, info2) => ({ id, typeId, name: `Level ${id}`, info, info2, cost: id })
+
+// Cases worked from the stated rules on a made-up hull, with a level of each line held and one efficiency level still to research.
+const checkJumpCases = (report, rules) => {
+  const source = { gameId: 1, raceId: 2, openId: 3 }
+  const part = (id, typeId, sizeHS, quantities = {}, more = {}) => rules.recomputedComponent({ id, typeId, sizeHS, cost: 1, crew: 0, powerDemand: 0, quantities, ...more }, { source, rule: 'component.recomputed' })
+  const row = (component, count = 1) => ({ component, componentId: component.id, count })
+  const plate = part(11, 11, 1, { armourRating: 4 })
+  const berth = part(2, 2, 2, { crewHoused: 10 })
+  const shipOf = (name, military, sizeHS, specialNprId = 0) => ({ name, source, sizeHS, specialNprId, armourThickness: 2, entries: [row(part(1, 1, 300, {}, { flags: { military } })), row(plate)] })
+  const line = (typeId, level, candidates = []) => ({ typeId, levels: [level], pick: level, candidates, excluded: [] })
+  const next = { ...jumpLevel(82, 8, 6, 0), status: 'available', missing: [] }
+  const tech = { lines: { 8: line(8, jumpLevel(81, 8, 4, 0), [next]), 7: line(7, jumpLevel(71, 7, 4, 1.1)), 6: line(6, jumpLevel(61, 6, 100, 1.2)) }, known: {} }
+  const techs = { efficiency: 4, sizeCost: 1.1, radiusCost: 1.2, ships: 4, radius: 100 }
+  const hull = { bareHS: 300, plating: 2 / 4 / 4 }
+  const warship = shipOf('warship', true, 320)
+  const freighter = shipOf('freighter', false, 900)
+  const tell = (name, field, expected, actual, kind = 'flag') => {
+    report.checked++
+    report.compare({ id: 'case', name }, field, expected, actual, kind)
+  }
+
+  // The drive's crew takes quarters, which take armour, which can take a larger drive.
+  const quarters = ({ entries }) => [row(berth, 1 + Math.ceil((entries.find(({ component }) => component.type.id === 16)?.component.crew || 0) / 10))]
+  const coupled = rules.classJumpOptions(warship, { tech, quarters })
+
+  for (const commercial of [false, true]) {
+    compareJumpOption(report, { id: 'case', name: 'coupled quarters' }, commercial ? 'commercial' : 'military', coupled.self[commercial ? 'commercial' : 'military'], expectedJumpDrive(techs, commercial, hull, { extraHS: ({ crew }) => 2 + 2 * Math.ceil(crew / 10) }))
+  }
+
+  // One HS of cloak hides 10 HS of finished hull, so the cloak and the drive size each other.
+  const cloak = ({ sizeHS }) => [row(part(46, 46, Math.ceil(sizeHS / 10)))]
+  const cloaked = rules.classJumpOptions(warship, { tech, cloak }).self
+
+  for (const kind of ['military', 'commercial']) {
+    const cloakHS = ({ size }) => {
+      let needed = 1
+
+      while (settledHull(hull.bareHS + size + needed, hull.plating) > needed * 10) needed++
+      return needed
+    }
+
+    compareJumpOption(report, { id: 'case', name: 'coupled cloak' }, kind, cloaked[kind], expectedJumpDrive(techs, kind === 'commercial', hull, { extraHS: cloakHS }))
+  }
+
+  const mounting = { ...warship, entries: [...warship.entries, row(part(46, 46, 30))] }
+  const assumed = (options) => rules.classJumpOptions(mounting, { tech, ...options }).self.military.figures.cost.assumptions.length
+
+  tell('a mounted cloak', 'assumptions added when it stays as fitted', 1, assumed({}) - assumed({ cloak }), 'integer')
+
+  const choice = rules.jumpDriveProvider(warship, { tech, selection: { 8: { techId: 82, name: next.name, source: 'scenario' } } })
+
+  tell('provider alone', 'hull HS', expectedJumpDrive({ ...techs, efficiency: 6 }, false, hull).hull, rules.sizeClassHull(warship, { jumpDrive: choice.provider }).result.value?.sizeHS, 'decimal')
+  tell('provider alone', 'level to research reported', true, choice.techs.efficiency.hypothetical && choice.assumptions.some((text) => text.includes(next.name)))
+  let turn = 0
+  tell('quarters that never settle', 'unresolved', true, rules.classJumpOptions(warship, { tech, maxPasses: 60, quarters: () => [row(berth, 1 + turn++ % 2)] }).self.military.figures === null)
+  tell('no efficiency level', 'unresolved', true, rules.classJumpOptions(warship, { tech: { ...tech, lines: { ...tech.lines, 8: { ...tech.lines[8], levels: [], pick: null } } } }).self.military.status === 'unresolved')
+  tell('a class past the largest listed drive', 'unresolved', true, rules.classJumpOptions(warship, { tech, largest: { ...freighter, sizeHS: 200000 } }).tender.commercial.status === 'unresolved')
+  tell('an unknown class size', 'unresolved', true, rules.classJumpOptions(warship, { tech, largest: { ...freighter, sizeHS: null } }).tender.commercial.status === 'unresolved')
+
+  // Which drive serves which engines, by tender and largest class.
+  for (const [name, ship, largest, kind, own, other] of [['warship for freighter', warship, freighter, 'military', true, true], ['warship for freighter', warship, freighter, 'commercial', false, true], ['freighter for warship', freighter, warship, 'military', true, true], ['freighter for warship', freighter, warship, 'commercial', true, false]]) {
+    const option = rules.classJumpOptions(ship, { tech, largest }).tender[kind]
+
+    tell(name, `${kind} drive moves the tender`, own, option.ship.covers.value)
+    tell(name, `${kind} drive moves the largest class`, other, option.largest.covers.value)
+  }
+
+  const small = { ...freighter, sizeHS: 50 }
+  const staying = rules.classJumpOptions(freighter, { tech, largest: small, tenderStays: true }).tender.military
+
+  tell('a tender that stays', 'capacity HS', 50, staying.figures.capacityHS.value, 'decimal')
+  tell('a tender that stays', 'fits its own drive', false, staying.ship.fits.value)
+  tell('engines of an unknown kind', 'cover known', false, rules.isAvailable(rules.classJumpOptions(shipOf('hulk', null, 300), { tech }).self.commercial.ship.covers))
+
+  const [plain, swarm] = [0, 2].map((specialNprId) => rules.classJumpOptions(shipOf('ship', true, 320, specialNprId), { tech }).self.military.figures)
+
+  tell('squadron', 'ships', 4, plain.squadronSize.value, 'integer')
+  tell('squadron', 'Swarm ships', 7, swarm.squadronSize.value, 'integer')
+  tell('squadron', 'radius km', 100000, plain.radiusKm.value, 'integer')
+
+  const picked = (choice) => rules.classJumpOptions(warship, { tech, selection: { 8: { techId: 82, name: next.name, ...choice } } }).self.military
+  const hypothetical = picked({ source: 'scenario' })
+  const refused = picked({ source: 'preference' })
+
+  compareJumpOption(report, { id: 'case', name: 'level to research' }, 'hypothetical', hypothetical, expectedJumpDrive({ ...techs, efficiency: 6 }, false, hull))
+  tell('level to research', 'marked', true, hypothetical.techs.efficiency.hypothetical && [...Object.values(hypothetical.figures), hypothetical.hull.result].every(({ status, assumptions }) => status === 'assumed' && assumptions.some((text) => text.includes(next.name))))
+  tell('level to research', 'used without the mark', false, refused.techs.efficiency.id === 82)
+
+  // The smallest whole size by trying each in turn.
+  for (const hullHS of [0.4, 19.2, 120, 731.6, 2700]) {
+    for (const efficiency of [0.8, 4, 3200]) {
+      for (const commercial of [false, true]) {
+        const times = commercial ? 5 : 1
+        let designHS = Math.ceil(hullHS / times)
+        const sizeOf = (design) => {
+          const size = times * design / efficiency / Math.max(1, Math.sqrt(Math.sqrt(design / 20)))
+
+          return commercial ? Number(size.toFixed(2)) : size
+        }
+
+        while (hullHS + sizeOf(designHS) > designHS * times) designHS++
+        tell(`fixed hull of ${hullHS} HS at ${efficiency}`, commercial ? 'commercial design HS' : 'military design HS', designHS, rules.selfJumpDrive({ hullHS, efficiency, commercial })?.designHS, 'integer')
+      }
+    }
+  }
+  tell('a hull that is not a number', 'no drive', true, rules.selfJumpDrive({ hullHS: NaN, efficiency: 4 }) === null)
+}
+
+// Every class of the race against drives found from SQL figures alone. A saved drive that is the smallest for its class must also come back from its own techs, with the class at its stored size and cost.
+const checkClassJumps = async (report, context) => {
+  const { database, rules, parameters } = context
+  const picks = await all(database, 'select t.TechTypeID as type, t.TechSystemID as id, t.AdditionalInfo as info, t.AdditionalInfo2 as info2 from FCT_RaceTech r join FCT_TechSystem t on t.TechSystemID = r.TechID where r.GameID = :game and r.RaceID = :race and t.TechTypeID in (6, 7, 8) order by t.DevelopCost desc, t.TechSystemID', parameters)
+  const [radius, squadron, efficiency] = [6, 7, 8].map((type) => picks.find((pick) => pick.type === type))
+
+  if (!radius || !squadron || !efficiency) {
+    report.notes.push('classes: the race lacks a level of a jump line, so no drive is proposed')
+    return
+  }
+
+  const rows = await all(database, `select s.ShipClassID as id, s.ClassName as name, s.Size, s.Cost, s.MilitaryEngines as military, max(1, s.ArmourThickness) as layers,
+    sum(case when d.ComponentTypeID not in (11, 16) then p.NumComponent * d.Size else 0 end) as bareHS,
+    max(case when d.ComponentTypeID = 11 then d.Size end) as plateHS, max(case when d.ComponentTypeID = 11 then d.ComponentValue end) as rating,
+    max(case when d.ComponentTypeID = 16 then d.SDComponentID end) as driveId
+    from FCT_ShipClass s join FCT_ClassComponent p on p.ClassID = s.ShipClassID join FCT_ShipDesignComponents d on d.SDComponentID = p.ComponentID and d.GameID in (0, s.GameID)
+    where s.GameID = :game and s.RaceID = :race group by s.ShipClassID order by s.ShipClassID`, parameters)
+  const drives = new Map((await all(database, 'select * from FCT_ShipDesignComponents where ComponentTypeID = 16 and GameID in (0, :game)', { ':game': parameters[':game'] })).map((drive) => [drive.SDComponentID, drive]))
+  const designs = await mountedClasses(context)
+  const tech = await rules.loadTechChoices(appDatabase(database), { GameID: parameters[':game'], RaceID: parameters[':race'] })
+  const [{ special }] = await all(database, 'select SpecialNPRID as special from FCT_Race where GameID = :game and RaceID = :race', parameters)
+  // The Swarm takes three more ships than its tech says.
+  const techsOf = (drive, ships, distance) => ({ efficiency: drive.info, sizeCost: ships.info2, radiusCost: distance.info2, ships: Math.trunc(ships.info) + (special === 2 ? 3 : 0), radius: Math.trunc(distance.info) })
+  const techs = techsOf(efficiency, squadron, radius)
+  const largestRow = rows.reduce((largest, row) => (row.Size > largest.Size ? row : largest))
+  let matched = 0
+  let saved = 0
+
+  for (const row of rows) {
+    const design = designs.get(row.id)
+    const hull = { bareHS: row.bareHS, plating: row.layers / 4 / Math.trunc(row.rating) * row.plateHS }
+    const options = rules.classJumpOptions(design, { tech, largest: designs.get(largestRow.id) })
+
+    for (const commercial of [false, true]) {
+      const kind = commercial ? 'commercial' : 'military'
+      const self = options.self[kind]
+      const expected = expectedJumpDrive(techs, commercial, hull)
+
+      compareJumpOption(report, row, `${kind} replacement`, self, expected)
+      const expectedTender = expectedJumpDrive(techs, commercial, hull, { atLeastHS: largestRow.Size })
+
+      compareJumpOption(report, row, `${kind} tender`, options.tender[kind], expectedTender)
+      if (expected) report.compare(row, `${kind} replacement covers`, !commercial || !row.military, self.ship?.covers.value, 'flag')
+      if (expectedTender) report.compare(row, `${kind} tender covers the largest class`, !commercial || !largestRow.military, options.tender[kind].largest?.covers.value, 'flag')
+    }
+
+    const drive = drives.get(row.driveId)
+
+    report.compare(row, 'mounts a drive', Boolean(drive), options.saved !== null, 'flag')
+    if (!drive) continue
+    saved++
+    const { kind, ship, figures } = options.saved
+
+    report.compare(row, 'saved drive is commercial', drive.SpecialFunction === 2, kind && kind === 'commercial', 'flag')
+    report.compare(row, 'saved drive covers', drive.ComponentValue >= row.Size && (drive.SpecialFunction !== 2 || !row.military), ship?.covers.value, 'flag')
+    report.compare(row, 'saved squadron size', drive.JumpRating, figures?.squadronSize.value, 'integer')
+    report.compare(row, 'saved radius km', drive.JumpDistance * 1000, figures?.radiusKm.value, 'integer')
+    report.compare(row, 'saved share', drive.Size / row.Size, figures?.share.value, 'decimal')
+
+    const own = [drive.BGTech1, drive.BGTech2, drive.BGTech3].map((id) => picks.find((pick) => pick.id === id))
+
+    if (own.some((pick) => !pick)) continue
+    const commercial = drive.SpecialFunction === 2
+    const smallest = expectedJumpDrive(techsOf(...own), commercial, hull)
+
+    if (smallest?.capacity !== drive.ComponentValue) continue
+    matched++
+    const rebuilt = rules.classJumpOptions(design, { tech, selection: Object.fromEntries(own.map(({ type, id }) => [type, { techId: id, source: 'preference' }])) }).self[commercial ? 'commercial' : 'military']
+
+    report.compare(row, 'stored drive HS', drive.Size, rebuilt.figures?.sizeHS.value, 'decimal')
+    report.compare(row, 'stored squadron size with the same techs', drive.JumpRating, rebuilt.figures?.squadronSize.value, 'integer')
+    report.compare(row, 'stored radius with the same techs', drive.JumpDistance * 1000, rebuilt.figures?.radiusKm.value, 'integer')
+    report.compare(row, 'stored hull HS with the same drive', row.Size, rebuilt.figures?.hullHS.value, 'decimal')
+    report.compare(row, 'stored class BP with the same drive', row.Cost, rebuilt.hull?.result.value?.cost, 'decimal')
+  }
+
+  report.notes.push(`classes: ${rows.length}, ${saved} with a saved drive, ${matched} of them the smallest for the class and rebuilt; tenders cover "${largestRow.name}" at ${format(largestRow.Size)} HS`)
+}
+
 const checkJumpDrives = async (context) => {
   const { database, rules, techs, parameters, allGame } = context
   const report = new Report('jump', RULE_IDS.jump)
   const rows = await all(database, componentsSql(allGame, 16), componentParameters(parameters, allGame))
+  const [{ player }] = await all(database, 'select NPR = 0 as player from FCT_Race where GameID = :game and RaceID = :race', parameters)
 
   report.notes.push(`scope: ${allGame ? 'every jump drive of the game' : 'the race\'s jump drives, held through FCT_RaceTech'}`)
 
@@ -466,7 +709,16 @@ const checkJumpDrives = async (context) => {
     report.compare(identity, 'crew', row.Crew, design.crew, 'integer', explain)
     report.compare(identity, 'htk', row.HTK, design.htk, 'integer', explain)
     report.compare(identity, 'capacity', row.ComponentValue, design.capacityHS, 'decimal', explain)
+    report.compare(identity, 'Duranium', row.Duranium, design.minerals.Duranium, 'decimal', explain)
+    report.compare(identity, 'Sorium', row.Sorium, design.minerals.Sorium, 'decimal', explain)
+    report.compare(identity, 'squadron size', row.JumpRating, Math.trunc(squadronSize.AdditionalInfo), 'integer', explain)
+    report.compare(identity, 'radius', row.JumpDistance, Math.trunc(squadronRadius.AdditionalInfo), 'integer', explain)
+    if (player && !allGame) report.compare(identity, 'capacity listed in the design window', row.ComponentValue, rules.listedJumpCapacityHS(row.ComponentValue), 'decimal')
   }
+
+  checkJumpCases(report, rules)
+  await checkClassJumps(report, context)
+  report.notes.push(`${report.checked} jump cases: ${rows.length} stored drives, the rest worked cases and class options`)
 
   return report
 }
