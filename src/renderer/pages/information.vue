@@ -1054,7 +1054,7 @@ export default {
           hook: 'civilian-freight',
           value: this.CivilianShippingLinesActive === false ? 'Off in this game' : civilian.length ? `${this.count(civilianTonsYear)} t` : '—',
           result: this.CivilianShippingLinesActive !== false ? yearOf(civilian, 'transport.civilianFreight', civilianTonsYear, 't/yr') : null,
-          note: this.CivilianShippingLinesActive === false ? 'Shipping lines are not run here' : !this.destination ? 'Pick a destination above' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
+          note: this.CivilianShippingLinesActive === false ? 'Shipping lines are not run here' : !this.destination ? 'No destination selected' : civilian.length ? `${this.count(sum(civilian, 'colonistsYear'))} colonists a year, from ${this.count(sum(civilian, 'ships'))} of ${this.count(civilianShips)} ships` : civilianShips ? (civilianUnknown ? 'None of the shipping line ships is known to work the route' : 'None of the shipping line ships can work the route') : 'The shipping lines have no ships',
         },
       ]
 

@@ -46,6 +46,7 @@ export const PARETO_AXES = Object.freeze({
   cost: Object.freeze({ label: 'BP', noun: 'BP', goal: 'min', read: (set) => (set.costKnown === false ? null : known(set.cost)) }),
   tons: Object.freeze({ label: 'Propulsion tonnage', noun: 'propulsion tonnage', goal: 'min', read: (set) => known(set.tons) }),
   speed: Object.freeze({ label: 'Speed', noun: 'speed', goal: 'max', read: (set) => (set.power > 0 && set.totalHS > 0 ? known(set.speed) : null) }),
+  burn: Object.freeze({ label: 'Full-power burn', noun: 'full-power burn', goal: 'min', read: (set) => (set.power > 0 && set.burnFull > 0 ? known(set.burnFull) : null) }),
   range: Object.freeze({ label: 'Range', noun: 'range', goal: 'max', read: (set) => (burns(set) ? known(set.rangeKm) : null) }),
   endurance: Object.freeze({ label: 'Endurance', noun: 'endurance', goal: 'max', read: (set) => (burns(set) && set.burnCruise > 0 ? known(set.enduranceHours) : null) }),
   payload: Object.freeze({ label: 'Payload', noun: 'payload', goal: 'max', read: (set) => (set.hullHS > 0 ? known(set.hullHS) : null) }),

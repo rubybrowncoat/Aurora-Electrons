@@ -6,18 +6,11 @@ import { loadSpecies } from './colonization-data'
 import { DANGLING_CONTACT_RACE, HELD_CONTACT } from './contacts'
 import { add, fromDouble, less, ZERO } from './decimal'
 import { BODY_CLASS, BODY_TYPE, costFactors, speciesLimits } from './habitability'
-import { separatedNumber } from './math'
+import { roundToDecimal, separatedNumber } from './math'
 import { ofRule, registerRule, unavailable, unlearnt } from './provenance'
+import { BODY_COLUMNS, loadConstructChecklist, surveyedBody } from './surveyed-sites'
 
 const rows = (database, sql) => database.query(sql).then(([items]) => items)
-
-// A body the race has surveyed in a system it knows, with what its name needs.
-const surveyedBody = (GameID, RaceID) => `inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.GameID = ${GameID} and FCT_RaceSysSurvey.RaceID = ${RaceID}
-inner join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.GameID = ${GameID} and FCT_SystemBodySurveys.RaceID = ${RaceID}
-inner join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID
-left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}`
-
-const BODY_COLUMNS = 'FCT_SystemBody.SystemID, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_Star.ComponentNumber, FCT_SystemBodyName.Name as SystemBodyName'
 
 // The rules this module implements, each registered once with the game versions it holds for and how far it is checked (utilities/provenance.js).
 const FEATURE_VERSIONS = ['3.3.x']
@@ -79,7 +72,14 @@ export const ruinInstallations = ({ known, factories }) => {
 }
 
 // An active construct's research bonus as a result of 'map.constructBonus', in percent.
-export const constructBonus = (construct) => ofRule({ rule: 'map.constructBonus', value: Math.round((construct.bonus - 1) * 100), inputs: { present: ['the construct\'s research bonus'] } })
+export const constructBonus = ({ active, bonus }) => {
+  const rule = 'map.constructBonus'
+  if (active === false) return unlearnt({ rule, hidden: 'the research field and bonus', reveal: 'a xenoarchaeological survey activates the construct' })
+  if (active === null) return unavailable({ rule, missing: ['the activation state of the construct'] })
+  if (bonus === null) return unavailable({ rule, missing: ['the research bonus of the construct'] })
+
+  return ofRule({ rule, value: roundToDecimal((bonus - 1) * 100, 6), inputs: { present: ['the construct\'s research bonus'] } })
+}
 
 // Compare the system's danger rating with its ships' total protection.
 export const dangerFlag = (danger, protection) => ofRule({ rule: 'map.dangerFlag', value: less(protection, fromDouble(danger)), inputs: { present: ['the danger rating', 'the protection of the ships there'] } })
@@ -146,12 +146,7 @@ left join DIM_Ruin on DIM_Ruin.RuinID = FCT_SystemBody.RuinID
 left join FCT_RuinRace on FCT_RuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_RuinRace.GameID = FCT_SystemBody.GameID
 left join FCT_KnownRuinRace on FCT_KnownRuinRace.RuinRaceID = FCT_SystemBody.RuinRaceID and FCT_KnownRuinRace.GameID = FCT_SystemBody.GameID and FCT_KnownRuinRace.RaceID = ${RaceID}
 where FCT_SystemBody.GameID = ${GameID} and FCT_SystemBody.RuinID > 0`),
-    rows(database, `select ${BODY_COLUMNS}, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchBonus, DIM_ResearchField.FieldName
-from FCT_AncientConstruct
-inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_AncientConstruct.SystemBodyID
-${surveyedBody(GameID, RaceID)}
-left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_AncientConstruct.ResearchField
-where FCT_AncientConstruct.GameID = ${GameID}`),
+    loadConstructChecklist(database, { GameID, RaceID }),
     rows(database, `select FCT_AetherRift.SystemID, count(*) as Rifts
 from FCT_AetherRift
 inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_AetherRift.SystemID and FCT_RaceSysSurvey.GameID = FCT_AetherRift.GameID and FCT_RaceSysSurvey.RaceID = ${RaceID}
@@ -189,7 +184,7 @@ group by FCT_Contacts.SystemID, FCT_AlienRace.ContactStatus, Dangling`),
   }
 
   ruins.forEach((row) => of(row.SystemID).ruins.push({ body: systemBodyName(row), ruin: row.Ruin || 'Ruins', race: row.Known ? row.RuinRaceName : null, known: Boolean(row.Known), factories: row.Known ? row.AbandonedFactories : null }))
-  constructs.forEach((row) => of(row.SystemID).constructs.push({ body: systemBodyName(row), active: Boolean(row.Active), field: row.FieldName || 'an unknown field', bonus: row.ResearchBonus }))
+  constructs.forEach((site) => of(site.systemId).constructs.push(site))
   rifts.forEach((row) => {
     of(row.SystemID).rifts = row.Rifts
   })

@@ -106,6 +106,7 @@
           <div class="panel-head">
             <span>Jump point infrastructure<provenance-mark rule="jumpInfrastructure.stabilisation" label /></span>
             <span class="d-flex align-center flex-wrap controls">
+              <v-chip v-if="ungatedOnly" small close @click:close="ungatedOnly = false">No gate</v-chip>
               <v-chip v-if="selectedSystem" small close @click:close="selectedSystemId = null">{{ selectedSystem.Name }}</v-chip>
             </span>
           </div>
@@ -291,6 +292,7 @@ export default {
     return {
       guideTopics: LAGRANGE_TOPICS,
       selectedSystemId: null,
+      ungatedOnly: false,
       viewOptions: VIEW_OPTIONS,
       stateTexts: STATE_TEXTS,
       bodyPageSizes: BODY_PAGE_SIZES,
@@ -451,7 +453,7 @@ export default {
     },
 
     linkQuery() {
-      return linkTo.lagrange(this.selectedSystemId).query
+      return this.ungatedOnly ? { ...linkTo.lagrange(this.selectedSystemId).query, gates: 'none' } : linkTo.lagrange(this.selectedSystemId).query
     },
 
     linkLabel() {
@@ -609,7 +611,7 @@ export default {
     },
 
     visibleInfrastructure() {
-      return this.infrastructureRows.filter((row) => !this.selectedSystemId || row.SystemID === this.selectedSystemId)
+      return this.infrastructureRows.filter((row) => (!this.selectedSystemId || row.SystemID === this.selectedSystemId) && (!this.ungatedOnly || row.gate === 'none'))
     },
 
     // The race's buoys in systems another race controls, with the words of the table (utilities/buoy-risk.js).
@@ -674,8 +676,21 @@ export default {
     },
   },
   methods: {
+    leaveTask(previous) {
+      if (previous.stabilise === '1') {
+        for (const name of ['view', 'colonySystemsOnly', 'search']) this[name] = this.restoredView(name, this.persistedViewPrefix)
+      }
+      this.ungatedOnly = false
+    },
+
     applyLink(query) {
       this.selectedSystemId = queryId(query.system)
+      this.ungatedOnly = query.gates === 'none'
+      if (query.stabilise === '1') {
+        this.setUnsaved('view', 'candidates')
+        this.setUnsaved('colonySystemsOnly', false)
+        this.setUnsaved('search', '')
+      }
     },
 
     selectSystem(systemId) {

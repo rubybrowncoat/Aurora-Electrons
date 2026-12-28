@@ -130,6 +130,7 @@ const PAGE_HELP = Object.freeze({
     overview: '[[ui:Finances]] adds up the wealth income and spending that the game logs each production cycle, and shows them beside the treasury balance and the treasury snapshots recorded on this branch. Unlogged transactions are excluded from totals, and shipping scenarios are estimates.',
     usage: [
       '[[ui:Window]] selects [[ui:30 d]], [[ui:90 d]], [[ui:180 d]] or [[ui:365 d]] of wealth history.',
+      '[[ui:Wealth history]] opens the treasury and annual income chart in [[ui:Empire History]] for this campaign branch. It uses local snapshots, not the reconstructed balance.',
       'Switch Income and spending between bar chart and table views to inspect per-cycle income, spending and net change.',
       '[[ui:Income and spending by source]] groups annual flows by category, and [[ui:Treasury]] charts the reconstructed balance worked back from the current treasury.',
       '[[ui:Treasury against the log]] compares recorded branch snapshots against logged wealth flows to show unlogged changes.',
@@ -163,7 +164,7 @@ const PAGE_HELP = Object.freeze({
     overview: '[[ui:Colonization Planner]] ranks known bodies as settlement candidates for each species by population capacity, mineral deposits, colony cost, terraforming work, and distance. The ranking is the planner\'s own scoring.',
     usage: [
       'Select a [[ui:Species]], scoring [[ui:Goal]], [[ui:Terraformers]] count, and [[ui:Active systems]] in the toolbar, or tune [[ui:Ranking]], [[ui:Filters]], and [[ui:Transit]].',
-      'Use [[ui:Best targets]], [[ui:All ranked]], [[ui:Colonies]], and [[ui:Other bodies]] along with body-class chips and [[ui:Plan states]] to narrow the candidate table.',
+      'Use the view buttons, body classes and [[ui:Plan states]] to narrow the candidate table. [[ui:Zero cost]] includes settled worlds and excludes bodies that still need terraforming to reach zero colony cost.',
       'Expand any row in [[ui:Colonization candidates]] to inspect per-species suitability, orbital seasons, limiting factors, terraforming stages, and mineral deposits.',
       'Select bodies with the add icon at the start of each row to open [[ui:Colony comparison]] above the table and sort raw colony cost, population limit, and surveyed mineral deposits side by side.',
     ],
@@ -230,6 +231,7 @@ const PAGE_HELP = Object.freeze({
       '[[ui:Survey map]] shades each known system by the work left; click a system to show its details in [[ui:Systems]].',
       '[[ui:Systems]] lists each system\'s gravitational and geological progress, points left and estimated completion time; [[ui:Show fully surveyed]] includes finished systems and [[ui:Search systems]] filters by name.',
       '[[ui:Survey fleets]] lists each survey fleet\'s location, activity and points per day. The chip above the table gives the game\'s survey speed, and the link beside a fleet name opens [[ui:Route Finder & Distances]].',
+      'Select a fleet in [[ui:Saved survey queue]] to compare flight and work through the last saved survey. The system estimate still measures work alone.',
       '[[ui:Ground surveys]], shown where bodies still have potential mineral deposits to uncover, lists the bodies a ground survey team can inspect with progress and time remaining; [[ui:Specialist deployments]] tracks each geosurvey and xenoarchaeology formation with its state.',
       '[[ui:Survey targets]] lists the surveyed bodies and ruins that still have work for a formation, and [[ui:Without a formation only]] keeps those where none is working. [[ui:Ground formations]] compares each formation with its [[ui:Original template]] or [[ui:Replacement template]], and [[ui:Observe formations]] records since when each has been seen where it is. Travel between targets is omitted from duration estimates.',
     ],
@@ -271,18 +273,21 @@ const PAGE_HELP = Object.freeze({
     usage: [
       '[[ui:Better assignments]] switches between [[ui:Governor improvements]], [[ui:Specialist ships]], [[ui:Light naval ships]] and [[ui:Research]], listing posts where an unassigned officer scores higher than the current holder; rows are independent alternatives rather than a single allocation plan.',
       '[[ui:Roster]] filters active commanders by type, unassigned status, bonus, [[ui:Research field]], [[ui:Post]], [[ui:Rank]] and age; a commander opened from a link on another page is shown alone, with the filters switched off.',
+      'In [[ui:Officer suitability]], adjust the weights to compare the new order with the preset. Use [[ui:Rank preview]] to review a proposed distribution and the posts it affects. Both views include serving officers regardless of the roster filters.',
       '[[ui:Former commanders]] lists [[ui:Prisoners]], [[ui:Retired]] and [[ui:Dead]] with expandable career histories, and [[ui:Alien prisoners]] with where each is held.',
       '[[ui:Command structure]] lays out [[ui:Naval]] admin chains, fleets and ships or [[ui:Ground]] formations with their commanders, optional [[ui:Shipping lines]], and [[ui:CSV]] or [[ui:Markdown]] export.',
     ],
     terms: ['commander-bonus', 'research-project', 'estimated-output'],
   },
   '/technologies': {
-    overview: '[[ui:Tech Tree]] displays technologies by research field, upgrade lines level by level, and prerequisite paths to any target technology, with estimated finish times for running projects.',
+    overview: '[[ui:Tech Tree]] shows what the race can research, which technologies it needs for a set of goals and how lab assignments affect completion times.',
     usage: [
-      'The view toggle switches between [[ui:Fields]], [[ui:Lines]] and [[ui:Path]], and [[ui:Search technologies]] matches names across every field in [[ui:Fields]] and [[ui:Lines]].',
+      '[[ui:Search technologies]] matches names across all fields in [[ui:Fields]] and [[ui:Lines]].',
       'In [[ui:Fields]], choose a research field to view [[ui:In progress]] projects, [[ui:Available now]], [[ui:Waiting on a prerequisite]], [[ui:Researched]] and [[ui:Out of reach]] technologies, or search across all fields and click a row to inspect it.',
       'In [[ui:Lines]], review upgrade lines level by level, hide completed lines with [[ui:Hide finished lines]], and follow shipyard links to the [[ui:Shipyard Planner]].',
       'In [[ui:Path]], pick a [[ui:Technology]] to graph its prerequisites, review [[ui:Research in this order]] for remaining steps, and check [[ui:Opens]] for the technologies that need it.',
+      'In [[ui:Goals]], select technologies to see their combined research cost and export the steps. Shared prerequisites count once.',
+      'In [[ui:Allocation]], compare proposed lab assignments with running projects and reserve replacement scientists. Plans stay local to the campaign branch.',
     ],
     terms: ['research-project', 'research-points', 'component-design', 'estimated-output'],
   },
@@ -292,6 +297,7 @@ const PAGE_HELP = Object.freeze({
       'The table shows the designs of the [[ui:Category]] chosen and can be searched by name or type. [[ui:Filters]] can hide obsolete, commercial and civilian designs or show only the unused ones, and can add [[ui:Per hull space figures]] to the table.',
       'Expand any design row to see the ship classes carrying it and ships in service, or follow sensor and missile links to their planners.',
       'Tick two or three designs to compare them side by side. Rows that differ are tinted, and the best and worst values are marked when the designs are of one component type.',
+      'Use [[ui:Manual components]] to total proposed fittings and save them as a local scenario. The designs in the game stay unchanged.',
       'A figure the save does not hold is shown as a dash, never as 0, and a pick is dropped when its design is no longer known.',
     ],
     terms: ['component-design', 'hull-space', 'build-points', 'estimated-output'],
@@ -299,9 +305,10 @@ const PAGE_HELP = Object.freeze({
   '/propulsion': {
     overview: '[[ui:Propulsion Planner]] searches engine and fuel-tank combinations that meet a hull\'s target speed and range or endurance using the race\'s researched technologies, and ranks them by the share of the ship they take, smallest first.',
     usage: [
-      'Set [[ui:Hull without engines and fuel]] (or pick a [[ui:Saved class]]), [[ui:Speed at least]], the [[ui:Goal]] of [[ui:Range]] or [[ui:Endurance]], and [[ui:Cruise power]]; use [[ui:Engines]] to filter engine kinds, counts, ship share, or one [[ui:Engine]], and [[ui:Stop]] to halt a long search.',
+      'Set [[ui:Bare hull]] or pick a [[ui:Saved class]]. [[ui:Finished limit]] caps the ship with engines and tanks fitted. Set [[ui:Full speed at least]], then choose [[ui:Range]] or [[ui:Endurance]] at the selected [[ui:Cruise power]]. Use [[ui:Engines]] to filter by kind, count, share or a single [[ui:Engine]], and [[ui:Stop]] to halt the search.',
+      'Choose a hypothetical engine level in [[ui:Tech]] to see [[ui:Engine research]]. Compare its prerequisites and a new design project at a chosen colony, scientist and lab count.',
       'In [[ui:Propulsion sets]], the engine and tank sets found are ranked by least HS; any row can be expanded for its engine and fuel tanks, and the table can be exported with [[ui:CSV]]. In [[ui:Mission brief]], a ship\'s requirements and preferences are written down, and a saved brief is kept on every branch of the campaign.',
-      '[[ui:Trade-off]] plots the share of the ship the propulsion takes against [[ui:Speed]] or [[ui:Range]], as a chart or a table, and [[ui:Efficient sets]] lists the sets that no other set beats on all the axes picked, with no weighting between them.',
+      'Use [[ui:Trade-off]] to compare [[ui:Speed]], [[ui:Range]] or full-power [[ui:Burn]] with the share of the ship taken by engines and tanks. [[ui:Efficient sets]] compares designs on any combination of the selected axes.',
       '[[ui:Fuel tanks]], [[ui:Burn and endurance]], and [[ui:Jump drive]] follow the set selected in the table: the stock tanks that hold its fuel, its burn and endurance at full power, half power and [[ui:Cruise power]], and the jump drives sized for the finished ship. A dash means a value is not available, not that it is zero.',
     ],
     terms: ['engine-power', 'fuel-litres', 'speed', 'range-endurance', 'hull-space', 'build-points', 'maintenance-supply', 'estimated-output'],
@@ -330,7 +337,8 @@ const PAGE_HELP = Object.freeze({
   '/shipyards': {
     overview: '[[ui:Shipyard Planner]] lists every shipyard\'s active tasks and expansion costs, prices refits between classes, and identifies which yards can build, refit or repair a class now or after retooling. Costs and times are estimates.',
     usage: [
-      'Switch [[ui:View]] between [[ui:Yards]], [[ui:Growth]], [[ui:Refits]], and [[ui:Class to yards]] to inspect active tasks, upgrade pricing, refit costs, and class build or repair eligibility.',
+      'Use [[ui:Yards]] and [[ui:Growth]] to inspect active tasks and expansion costs. [[ui:Refits]] prices conversions and [[ui:Class to yards]] checks which yards can take the class.',
+      'Use [[ui:Bridging]] to find a class that fits the tooling limits for several target classes and compare the cost of preparing a yard. The tonnage range alone does not establish that a new design would qualify.',
       'Under [[ui:Yards]], expand a yard to list its tasks and upgrade prices. Under [[ui:Growth]], compare the cost of adding a slipway, of each capacity step and of a [[ui:Continual target (t)]] for one yard; a light yard can only add slipways, and a ship-based yard cannot be upgraded.',
       'Under [[ui:Refits]], browse the [[ui:Refit matrix]], pick a cell to inspect cost breakdown, minerals, and component changes in [[ui:Selected refit]], and monitor [[ui:Running refits and retools]].',
       'Under [[ui:Class to yards]], judge every shipyard on [[ui:Build]], [[ui:Refit to]], or [[ui:Repair]] work alongside [[ui:Platform production paths]] for station versus shipyard construction; each section guide states the pricing and eligibility rules.',

@@ -1,11 +1,8 @@
 import _partition from 'lodash/partition'
 
-import { systemBodyName } from '../aurora'
 import { DANGLING_CONTACT_RACE, HELD_CONTACT } from '../contacts'
 import { linkTo } from '../deep-links'
-import { roundToDecimal } from '../math'
-import { loadOrbitalCensus } from '../orbital-census'
-import { valueOrNull } from '../provenance'
+import { loadConstructChecklist } from '../surveyed-sites'
 import { amount, anyOf, bodyText, categoriesOf, checksOf, figure, listWords, rowsOf, signatureOf, systemText, tokenWords, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'space', title: 'Contacts and space', summary: 'Review intruders, hazards and finds in surveyed space that may need a response.' }
@@ -384,68 +381,38 @@ export const checks = checksOf([
     async read(ctx) {
       const { GameID, RaceID } = ctx
 
-      const populationsById = await loadOrbitalCensus(ctx.database, { GameID, RaceID })
-
-      const rows = await rowsOf(ctx, `select FCT_AncientConstruct.AncientConstructID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchBonus, DIM_ResearchField.FieldName, FCT_SystemBody.SystemBodyID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber, FCT_RaceSysSurvey.Name as SystemName, FCT_Population.PopulationID from FCT_AncientConstruct inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_AncientConstruct.SystemBodyID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_SystemBody.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} inner join FCT_SystemBodySurveys on FCT_SystemBodySurveys.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodySurveys.RaceID = ${RaceID} left join DIM_ResearchField on DIM_ResearchField.ResearchFieldID = FCT_AncientConstruct.ResearchField left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID left join FCT_Population on FCT_Population.SystemBodyID = FCT_SystemBody.SystemBodyID and (FCT_Population.RaceID = ${RaceID} or FCT_Population.RaceID is null) where FCT_AncientConstruct.GameID = ${GameID} group by FCT_AncientConstruct.AncientConstructID, FCT_Population.PopulationID order by FCT_AncientConstruct.AncientConstructID`)
-
-      const constructs = new Map()
-
-      for (const row of rows) {
-        if (!constructs.has(row.AncientConstructID)) {
-          constructs.set(row.AncientConstructID, { construct: row, populations: [], missing: [] })
+      const sites = await loadConstructChecklist(ctx.database, { GameID, RaceID })
+      const missing = (site) => {
+        const inputs = site.active === null ? ['the activation state of the construct'] : []
+        for (const colony of site.colonies) {
+          if (colony.eligible === null) inputs.push(...colony.result.inputs.missing)
         }
-
-        if (row.PopulationID !== null) {
-          const census = populationsById.get(row.PopulationID)
-          const gate = census ? valueOrNull(census.millionEligible) : null
-          const population = gate === false ? 0 : census && census.raceMatches === true && gate === true ? 1 : null
-          const entry = constructs.get(row.AncientConstructID)
-
-          entry.populations.push(population)
-          if (population === null) {
-            entry.missing.push(...(census ? [...census.millionEligible.inputs.missing, ...(census.raceMatches === true ? [] : ['the race of a colony on the construct\'s body'])] : ['the population of a colony on the construct\'s body']))
-          }
-        }
+        return [...new Set(inputs)]
       }
 
-      // The racial contribution requires Active and at least 1 million at one colony, not 10 million and not an aggregate over colonies.
-      const verdictOf = ({ construct, populations }) => {
-        const dormant = Number(!construct.Active)
-        const unknown = populations.filter((population) => population === null).length
-        const populated = populations.some((population) => population !== null && population >= 1)
-        const blocked = populated ? 0 : unknown ? null : 1
+      return verdictRows(ctx, sites, {
+        verdict: ({ active, colonies }) => {
+          const populated = anyOf(...colonies.map((colony) => colony.eligible))
 
-        return anyOf(dormant, blocked)
-      }
-
-      return verdictRows(ctx, [...constructs.values()], {
-        verdict: verdictOf,
-        missing: ({ missing }) => [...new Set(missing)],
-        build: ({ construct, populations }) => {
-          const known = populations.filter((population) => population !== null)
-          const unknown = populations.length - known.length
-          const base = known.some((population) => population >= 1) ? '' : known.length ? 'Lacking 1 million population at any colony on the body' : unknown ? '' : 'No population on the body'
-          const blocker = [construct.Active === 0 ? 'Dormant' : '', base, unknown ? plural(unknown, 'colony of unknown population', 'colonies of unknown population') : ''].filter(Boolean).join(', ')
+          return anyOf(active === null ? null : !active, populated === null ? null : !populated)
+        },
+        missing,
+        build: (site) => {
+          const { active, colonies } = site
+          const unknown = colonies.filter((colony) => colony.eligible === null).length
+          const populated = colonies.some((colony) => colony.eligible)
+          const base = !colonies.length ? 'No colony on the body' : populated || unknown ? '' : 'Fewer than 1 million people at each colony'
+          const blocker = [active === false ? 'Dormant' : active === null ? 'Activation unknown' : '', base, unknown ? plural(unknown, 'colony of unknown eligibility', 'colonies of unknown eligibility') : ''].filter(Boolean).join(', ')
 
           return {
-            id: `construct:${construct.AncientConstructID}`,
-            signature: signatureOf(construct.Active ? 'active' : 'dormant', unknown ? null : !known.length ? 'unpopulated' : known.some((population) => population >= 1) ? 'populated' : 'lacking'),
+            id: `construct:${site.id}`,
+            signature: signatureOf(active === null ? null : active ? 'active' : 'dormant', unknown ? null : !colonies.length ? 'unpopulated' : populated ? 'populated' : 'lacking'),
             cells: {
-              construct: `${systemText(construct)} — ${systemBodyName(construct)}`,
-              bonus: construct.Active ? figure(ctx, construct.ResearchBonus, 'the research bonus of the ancient construct', (bonus) => `${roundToDecimal((bonus - 1) * 10)}% field-wide ${construct.FieldName || 'of an unknown field'}`) : 'Dormant',
-              blocker: unknown ? { text: blocker, result: ctx.unknown(['the population of a colony on the construct\'s body']) } : blocker,
+              construct: `${systemText(site.location)} — ${site.body}`,
+              bonus: active === null ? unknownCell(ctx, ['the activation state of the construct']) : active ? figure(ctx, site.racialPercent, 'the research bonus of the ancient construct', (percent) => `${percent}% field-wide ${site.field || 'of an unknown field'}`) : 'Dormant',
+              blocker: unknown || active === null ? { text: blocker, result: ctx.unknown(missing(site)) } : blocker,
             },
-            link: linkTo.planner({
-              bodies: [{
-                SystemBodyID: construct.SystemBodyID,
-                SystemBodyName: construct.SystemBodyName,
-                SystemName: construct.SystemName,
-                BodyClass: construct.BodyClass,
-                ComponentNumber: construct.ComponentNumber,
-                PlanetNumber: construct.PlanetNumber,
-                OrbitNumber: construct.OrbitNumber,
-              }],
-            }),
+            link: linkTo.planner({ bodies: [site.location] }),
           }
         },
       })

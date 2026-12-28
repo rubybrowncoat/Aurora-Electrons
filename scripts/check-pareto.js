@@ -96,6 +96,7 @@ const FIGURES = {
   cost: (set) => (set.costKnown === false ? null : set.cost),
   tons: (set) => set.tons,
   speed: (set) => set.speed,
+  burn: (set) => set.power * set.engine.fuelPerEph,
   range: (set) => (set.litres > 0 ? set.rangeKm : null),
   endurance: (set) => (set.litres > 0 ? set.enduranceHours : null),
   payload: (set) => set.hullHS,
@@ -375,6 +376,18 @@ const pure = (m) => [
 
     return equal(result.members.map((member) => member.name), ['z', 'y', 'b']) && same(flipped.members.map((member) => member.name), ['b', 'y', 'z'])
   }],
+  ['full-power burn without tanks distinguishes dominated sets and groups ties regardless of cruise power', () => {
+    const sets = [example('bare', { litres: 0, burnFull: 4, burnCruise: 0 }), example('tied', { burnFull: 4, burnCruise: 3 }), example('worse', { burnFull: 5, burnCruise: 1 }), example('faster', { speed: 1100, burnFull: 6 })]
+    const result = frontOf(m, [['burn', 'min'], ['speed', 'max']], sets).result({ explored: true, feasible: sets.length })
+
+    return equal(heldOf(result), ['bare', 'faster', 'tied']) && result.members.length === 2 && result.source.compared === 4 && same(result.members[0].identities, ['tied'])
+  }],
+  ['absent power or invalid full-power burn is never a fuel saving', () => {
+    const sets = [example('unpowered', { power: 0 }), example('missing', { burnFull: null }), example('zero', { burnFull: 0 }), example('negative', { burnFull: -1 }), example('infinite', { burnFull: Infinity }), example('known', { burnFull: 20 })]
+    const result = frontOf(m, [['burn', 'min']], sets).result({ explored: true, feasible: sets.length })
+
+    return result.unknown.byAxis.burn === 5 && result.source.compared === 1 && same(heldOf(result), ['known'])
+  }],
   ['a set with no fuel has no range or endurance, and takes no part in a comparison on them', () => {
     const front = frontOf(m, [['cost', 'min'], ['endurance', 'max']], [example('fuelled', { cost: 50 }), example('bare', { cost: 1, litres: 0, enduranceHours: 0 }), example('rich', { cost: 60, enduranceHours: 500 })])
     const result = front.result({ explored: true, feasible: 3 })
@@ -510,6 +523,7 @@ const COMBINATIONS = [
   [['cost', 'max'], ['speed', 'min']],
   [['cost', 'min'], ['endurance', 'max'], ['range', 'max']],
   [['cost', 'min'], ['tons', 'min'], ['speed', 'max'], ['range', 'max'], ['endurance', 'max']],
+  [['burn', 'min'], ['speed', 'max']],
 ]
 
 // A figure made when first asked for, so a check that is not run costs nothing.
@@ -594,6 +608,17 @@ const searched = (m) => {
 
   for (const [label, input] of CASES) {
     const every = lazy(() => everySet(m, input))
+
+    checks.push([`the burn plot covers every feasible set with only one ranked row: ${label}`, () => {
+      const result = drain(m.search.searchPropulsion({ ...input, keep: 1 }))
+      const points = result.pareto.burn
+      const all = every()
+      const ordered = points.every((point, index) => !index || (point.share > points[index - 1].share && point.burnFull < points[index - 1].burnFull))
+      const covered = all.every((set) => points.some((point) => point.share <= set.share && point.burnFull <= set.power * set.engine.fuelPerEph))
+      const held = new Set([...result.sets, ...result.pareto.speed, ...result.pareto.range, ...points, result.fastest, result.cheapest])
+
+      return ordered && covered && points.length > 1 && points.every((point) => all.some((set) => m.search.candidateId(set) === m.search.candidateId(point) && set.share === point.share && set.power * set.engine.fuelPerEph === point.burnFull)) && held.size === result.counts.retained ? true : short([ordered, covered, points.length, held.size, result.counts.retained])
+    }])
 
     for (const pairs of COMBINATIONS) {
       checks.push([`the front of ${pairs.map(([key, goal]) => `${goal} ${key}`).join(', ')} equals the oracle over every set that meets the targets: ${label}`, () => frontVerdict(m, withFront(m, input, pairs).efficient, oracle(every(), axesOf(pairs)), every().length)])
@@ -702,6 +727,13 @@ const searched = (m) => {
     const complete = withFront(m, range, SPEED_COST)
 
     return complete.efficient.members.length > 2 && cut.efficient.members.length <= 2 && cut.efficient.status === 'provisional' && equal(cut.efficient.reasons, ['limit']) && cut.efficient.overflow.count > 0 && cut.efficient.overflow.names.length > 0 && cut.termination === 'exhausted' ? true : short([complete.efficient.members.length, cut.efficient.members.length, cut.efficient.reasons])
+  }])
+
+  checks.push(['a stored engine with no burn rate produces no burn points or efficient sets', () => {
+    const engine = { id: 7, power: 100, sizeHS: 2, cost: 10, crew: 1, fuelPerEph: null, thermalRating: 1 }
+    const result = withFront(m, { hullHS: 20, speed: 100, maxCount: 2, engine }, [['burn', 'min'], ['speed', 'max']])
+
+    return result.counts.feasible === 2 && !result.pareto.burn.length && !result.efficient.members.length && result.efficient.unknown.byAxis.burn === 2
   }])
 
   checks.push(['a search with no fuel to size has no range or endurance to compare: no set takes part, and each is counted', () => {
@@ -823,7 +855,11 @@ const pageStatements = async (mutate, mods, sources = {}) => {
   return [
     ['no axis picked compares nothing, and one axis compares nothing either', attempt(() => page().efficientAxes.length === 0 && page({ paretoAxes: { speed: 'max' } }).efficientAxes.length === 0)],
     ['two axes or more are the axes of the search, in the order the axes are offered and with the direction picked', attempt(() => same(page({ paretoAxes: { speed: 'max', cost: 'min', range: 'min' } }).efficientAxes, [{ key: 'cost', goal: 'min' }, { key: 'speed', goal: 'max' }, { key: 'range', goal: 'min' }]))],
-    ['each axis offered shows whether it is off, least or most', attempt(() => same(page({ paretoAxes: { cost: 'min', speed: 'max' } }).paretoChoices.map(({ key, pick }) => `${key}:${pick}`), ['cost:min', 'tons:off', 'speed:max', 'range:off', 'endurance:off', 'payload:off']))],
+    ['each axis offered shows whether it is off, least or most', attempt(() => {
+      const choices = { burn: 'min', speed: 'max' }
+
+      return same(page({ paretoAxes: choices }).paretoChoices.map(({ key, pick }) => `${key}:${pick}`), Object.keys(mods.pareto.PARETO_AXES).map((key) => `${key}:${choices[key] || 'off'}`))
+    })],
     ['an axis turned on, turned the other way and turned off', attempt(() => {
       const vm = page()
 
@@ -966,7 +1002,7 @@ const MUTATIONS = [
   { name: 'the same axis chosen twice accepted', file: 'pareto.js', find: 'if (chosen.has(axis.key)) {', replace: 'if (false) {', fails: ['the axes are checked in words'] },
   { name: 'an axis the registry does not have accepted', file: 'pareto.js', find: '!Object.prototype.hasOwnProperty.call(catalogue, axis.key)', replace: '!catalogue[axis.key]', fails: ['the axes are checked in words'] },
   { name: 'the front built from the sets the table lists alone', file: 'design-search.js', find: '    if (front) {\n      front.offer(set)', replace: '    if (front && wantsRank) {\n      front.offer(set)', fails: ['the front is the same whether the table lists 3 sets', 'the sets the table lists do not limit the front'] },
-  { name: 'a set that is not wanted by the ranking or the frontiers not offered to the front', file: 'design-search.js', find: 'wantsRangeFrontier || front)) {', replace: 'wantsRangeFrontier)) {', fails: ['the front of min cost, max speed equals the oracle'] },
+  { name: 'a set that is not wanted by the ranking or the frontiers not offered to the front', file: 'design-search.js', find: 'wantsBurnFrontier || front)) {', replace: 'wantsBurnFrontier)) {', fails: ['the front of min cost, max speed equals the oracle'] },
   { name: 'a front of a search that stopped taken for a whole domain', file: 'design-search.js', find: 'explored: termination === TERMINATION.EXHAUSTED', replace: 'explored: true', fails: ['a search that stopped at its candidate budget', 'the front of a step is provisional'] },
   { name: 'the work of the front not counted against a step', file: 'design-search.js', find: 'const FRONT_WORK = 0.01', replace: 'const FRONT_WORK = 0', fails: ['the front of a step counts against the step'] },
   { name: 'the sets of the front not retained', file: 'design-search.js', find: '      for (const set of front.sets()) {\n        held.add(set)\n      }\n', replace: '', fails: ['the sets the front holds count as retained results'] },
@@ -994,7 +1030,7 @@ const ANCHORS = {
   [`${path.basename(FIXTURE.file)}:${FIXTURE.gameId}:${FIXTURE.raceId}`]: { evaluated: 181995, matched: 151846, digest: 'c99ce21b99e53ccc' },
 }
 
-const digest = ({ sets, lightest, fastest, cheapest, pareto, packages, counts }) => crypto.createHash('sha256').update(JSON.stringify({ sets, lightest, fastest, cheapest, pareto, packages, evaluated: counts.evaluated, matched: counts.feasible })).digest('hex').slice(0, 16)
+const digest = ({ sets, lightest, fastest, cheapest, pareto: { speed, range }, packages, counts }) => crypto.createHash('sha256').update(JSON.stringify({ sets, lightest, fastest, cheapest, pareto: { speed, range }, packages, evaluated: counts.evaluated, matched: counts.feasible })).digest('hex').slice(0, 16)
 
 const DEFAULT_TECH = { minThrust: 0.5, maxThrust: 1, maxSize: 25, thermalTech: 1, thermalCost: 1 }
 

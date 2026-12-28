@@ -20,7 +20,7 @@ const compiler = require('vue/compiler-sfc')
 const { Database } = require('bun:sqlite')
 const { assert, subjectModule, runChecks, judged, caughtAll } = require('./lib/fault-credit')
 const { loadUtilities } = require('./lib/utilities')
-const { loadPage, instantiate } = require('./lib/page-loader')
+const { loadModules, loadPage, instantiate } = require('./lib/page-loader')
 const { plantedPatch } = require('./lib/mutant-source')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 
@@ -122,9 +122,9 @@ const worldOf = (text) => {
   const pageSources = { 'utilities/terraforming': text.terraforming, 'utilities/colonization': text.colonization }
   const detail = memo(() => loadPage('components/planner/BodyDetail', { stubs: STUBS, modules: MODULES, sources: { ...pageSources, 'components/planner/BodyDetail': text.vue } }))
   const page = memo(async () => {
-    const options = await loadPage('pages/habitability', { stubs: STUBS, modules: { ...MODULES, 'mixins/persisted-view': `${PERSISTED_VIEW}\nglobalThis.__terraformModeViews = declaredViews\n// ${Math.random()}\n` }, sources: { ...pageSources, 'pages/habitability': text.page } })
+    const loaded = await loadModules(['pages/habitability', 'utilities/query-cache'], { stubs: STUBS, modules: { ...MODULES, 'mixins/persisted-view': `${PERSISTED_VIEW}\nglobalThis.__terraformModeViews = declaredViews\n// ${Math.random()}\n` }, sources: { ...pageSources, 'pages/habitability': text.page } })
 
-    return { options, declared: globalThis.__terraformModeViews() }
+    return { options: loaded['pages/habitability'].default, cache: loaded['utilities/query-cache'], declared: globalThis.__terraformModeViews() }
   })
 
   return { text, modules, detail, page }
@@ -450,6 +450,68 @@ check('switch', 'the page assesses by its plan mode, so a switch re-ranks from t
   assert.equal(scope.planMode, t.PLAN_MODE.FASTEST, 'and keeps the mode the body detail emits')
 })
 
+check('large revisit', 'large campaigns retain assessments in order, refresh changed inputs and lose the results on a write', async (w) => {
+  const { save, body, row } = await reported(w)
+  const { options, cache } = await w.page()
+  const { t } = await w.modules()
+  const database = cache.cacheQueries({ query: async () => [[], {}] })
+  const bodies = Array.from({ length: 5000 }, (_, index) => ({ SystemBodyID: index, Name: 'x'.repeat(3600), OwnPopulations: [], AlienPopulations: [], CmcBlockers: [] }))
+  const target = { ...body, OwnPopulations: [], AlienPopulations: [] }
+
+  bodies.push(target)
+  assert.ok(cache.estimateBytes(bodies) > cache.ENTRY_BYTES)
+
+  const vm = { database, ready: true, bodies, species: [row], raceRules: save.rules, gases: save.gases, planMode: t.PLAN_MODE.BEST, $nextTick: async () => {} }
+  const assess = () => options.asyncComputed.assessed.get.call(vm)
+  const first = await assess()
+  const again = await assess()
+
+  assert.deepEqual(again.map((item) => item.body.SystemBodyID), bodies.map((item) => item.SystemBodyID))
+  assert.ok(first.every((item, i) => item.byspecies === again[i].byspecies), 'the unchanged assessment was recomputed')
+  assert.ok(cache.queryCacheStats(database).derived.bytes < cache.ENTRY_BYTES, 'retaining the large body inputs twice evicts other pages')
+
+  const work = (result) => result[result.length - 1].byspecies[0].assessment.work
+
+  vm.planMode = t.PLAN_MODE.FASTEST
+  const fastest = await assess()
+
+  assert.ok(work(fastest) < work(first), 'the last body kept the old plan mode')
+  vm.bodies = bodies.slice()
+  vm.bodies[0] = { ...target, SystemBodyID: 0 }
+  const changed = await assess()
+
+  assert.equal(changed[0].byspecies[0].assessment.work, work(fastest))
+  assert.equal(changed[changed.length - 1].byspecies, fastest[fastest.length - 1].byspecies, 'changing one body discarded unrelated assessments')
+
+  // Two identical targets, one in the last group. A nearer target entering the first group must move the old leader to second place.
+  const { z } = await w.modules()
+  const rank = (assessed) => options.asyncComputed.rows.get.call({ ...vm, assessed, activeSpeciesId: row.SpeciesID, goal: 'people', ranking: z.normaliseRanking(null), routes: { colonies: [{}], capital: true }, terraformers: 10, distanceOf: (item) => ({ km: item.SystemBodyID ? 1.496e9 : 0 }), capitalDistanceOf: () => null })
+  const before = await rank(fastest)
+  const ranked = await rank(changed)
+
+  assert.equal(before[before.length - 1].rank, 1)
+  assert.equal(ranked[0].rank, 1)
+  assert.equal(ranked[ranked.length - 1].rank, 2)
+  assert.ok(ranked[ranked.length - 1].score < 100)
+  await database.query('UPDATE FCT_SystemBody SET Gravity = 1')
+  const after = await assess()
+
+  assert.ok(after.every((item, i) => item.byspecies !== changed[i].byspecies), 'the write left an old assessment in use')
+  cache.dropQueryCache(database)
+
+  const pending = cache.cacheQueries({ query: async () => [[], {}] })
+
+  vm.database = pending
+  const started = assess()
+
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.ok(cache.queryCacheStats(pending).derived.pending > 0)
+  await pending.query('UPDATE FCT_SystemBody SET Gravity = 1')
+  await started
+  assert.equal(cache.queryCacheStats(pending).derived.entries, 0, 'later parts of the old assessment survived a write during the calculation')
+  cache.dropQueryCache(pending)
+})
+
 check('toggle', 'the body detail offers the Best or Fastest toggle only for a body whose two plans differ: on Tau Cephei A I it is shown in either mode, the other mode\'s plan it offers is that mode\'s plan, and switching gives the other plan; on a body whose two plans are the same it is not shown', async (w) => {
   const { save, body, species, skill, info } = await reported(w)
   const { t } = await w.modules()
@@ -502,8 +564,8 @@ const faults = [
 
 const main = async () => {
   if (!(await saved())) {
-    console.log(`SKIP best, fastest, never costlier, agreement, switch, toggle: ${REPORTED.file} is absent`)
-    ;['best', 'fastest', 'never costlier', 'agreement', 'switch', 'toggle'].forEach((id) => SKIP.add(id))
+    console.log(`SKIP best, fastest, never costlier, agreement, switch, large revisit, toggle: ${REPORTED.file} is absent`)
+    ;['best', 'fastest', 'never costlier', 'agreement', 'switch', 'large revisit', 'toggle'].forEach((id) => SKIP.add(id))
   }
 
   const active = checks.filter(({ id }) => !SKIP.has(id))

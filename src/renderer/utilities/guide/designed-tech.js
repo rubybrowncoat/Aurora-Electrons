@@ -85,6 +85,26 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
     terms: ['component-design', 'hull-space'],
   },
   {
+    id: 'designed-tech.manual',
+    title: 'Manual components',
+    subtitle: 'Estimate the space and cost of fittings that are missing from the save.',
+    cards: [
+      {
+        title: 'Local scenarios',
+        body: 'Choose a [[ui:Saved scenario]] or enter a [[ui:Scenario name]] for a new one. [[ui:Save]] keeps the list for this race across branches of the campaign.',
+        detail: '[[ui:Export JSON]] downloads the saved version. [[ui:Import JSON]] previews one scenario before adding a separate copy. In [[ui:Compare results]], the selected scenario stays at the top while the other fits and unsaved edits are compared with it. Files exported from the comparison open there with [[ui:Open JSON]], without adding any scenarios.',
+        anchor: 'designed-tech.manual.scenario',
+      },
+      {
+        title: 'Fittings and totals',
+        body: 'Choose [[ui:Add component]] and enter the figures for one unit. The table multiplies them by the count. Leave an unknown figure blank, or enter 0 when a part needs none.',
+        detail: 'Only missile engines use MSP for size. The totals convert 20 MSP to 1 HS. Power per shot is the recharge debt, not the rate of recharge. A manual classification does not establish whether the whole ship is commercial.',
+        anchor: 'designed-tech.manual.fittings',
+      },
+    ],
+    terms: ['component-design', 'hull-space', 'build-points', 'estimated-output'],
+  },
+  {
     id: 'designed-tech.hit-chance',
     title: 'Missile hit chance',
     subtitle: 'Test saved and proposed missiles against target speed, missile jammer strength, and tactical modifier.',
@@ -121,6 +141,8 @@ export const DESIGNED_TECH_ANCHORS = freezeContent({
   'designed-tech.class.components': { component: 'pages/designed-tech.vue', reason: 'Shown when a class is picked and its components are read.' },
   'designed-tech.class.summary': { component: 'pages/designed-tech.vue', reason: 'Shown when a class is picked and its components are read.' },
   'designed-tech.class.ships': { component: 'pages/designed-tech.vue', reason: 'Shown when a class is picked and its components are read.' },
+  'designed-tech.manual.scenario': { component: 'components/planner/ManualComponents.vue', reason: 'Shown in the manual component section.' },
+  'designed-tech.manual.fittings': { component: 'components/planner/ManualComponents.vue', reason: 'Shown in the manual component section.' },
   'designed-tech.hit-chance.inputs': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
   'designed-tech.hit-chance.table': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
   'designed-tech.hit-chance.focus': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles and at least one saved or proposed missile is listed.' },

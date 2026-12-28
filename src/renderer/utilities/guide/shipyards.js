@@ -148,6 +148,26 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
     ],
     terms: ['refit', 'retool', 'build-points', 'estimated-output'],
   },
+  {
+    id: 'shipyards.bridging',
+    title: 'Bridging',
+    subtitle: 'Find one class to tool a yard for so it can build several designs.',
+    cards: [
+      {
+        title: 'Which classes qualify?',
+        body: 'Choose [[ui:Target classes]]. Each target must be 80% to 120% of the bridge size, with a refit from the bridge costing at most a fifth of the bridge class cost.',
+        detail: 'Only added components cost BP. Reversing the direction can change both the cost and the limit. The bridge can itself be a target. The test covers tooling, not whether a ship is present or a refit task can start. If no class fits, a hypothetical whole-ton range checks size alone.',
+        anchor: 'shipyards.bridging.targets',
+      },
+      {
+        title: 'Preparing a yard',
+        body: 'Expand a bridge to compare yards. Each change of tooling or increase in capacity counts once. [[ui:Setup]] adds the direct retool cost to the estimated continual growth cost for the largest hull.',
+        detail: 'The comparison prices tooling for the bridge itself. A yard that can already build the bridge as an alternative might not cover its targets. A light yard needs no tooling but cannot expand. A commercial yard requires commercial targets. Work in progress and travel time do not enter the price.',
+        anchor: 'shipyards.bridging.results',
+      },
+    ],
+    terms: ['refit', 'retool', 'build-points', 'slipway', 'estimated-output'],
+  },
 ])
 
 export const SHIPYARDS_ANCHORS = freezeContent({
@@ -166,4 +186,6 @@ export const SHIPYARDS_ANCHORS = freezeContent({
   'shipyards.platform-paths.comparison': { component: 'components/shipyards/PlatformPaths.vue', reason: 'Shown in the Class to yards view when a platform class is selected.' },
   'shipyards.platform-paths.table': { component: 'components/shipyards/PlatformPaths.vue', reason: 'Shown in the Class to yards view when colonies exist.' },
   'shipyards.running.table': { component: 'pages/shipyards.vue', reason: 'Shown in Refits or Class to yards when any refit or retool is running.' },
+  'shipyards.bridging.targets': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown in the Bridging view.' },
+  'shipyards.bridging.results': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown when target classes are selected.' },
 })

@@ -94,9 +94,13 @@ const FIXTURES = {
   'economy.note': { payload: { title: 'a', status: 'idea', next: '', target: { ...body } } },
   'fleet.station': { policy: 'branch', payload: { fleet: { type: 'fleet', id: 30, name: 'N', systemId: 1, systemName: 'Sol', origin: ORIGIN, confirmed: { fingerprint: 'fleet|1', name: 'N', classes: [5], gameTime: 10 } }, station: null, base: null, note: '' } },
   'history.milestone': { payload: { t: 0, type: 'other', text: 'a' } },
+  'planner.manualComponents': { payload: { name: 'Fittings', rows: [{ id: 'a', name: 'Tank', typeId: null, unit: 'hs', size: 2, count: 3, cost: 0, crew: null, powerDemand: 0, military: false, minerals: { Duranium: 0, Neutronium: null, Corbomite: null, Tritanium: null, Boronide: null, Mercassium: null, Vendarite: null, Sorium: null, Uridium: null, Corundium: null, Gallicite: null } }] } },
   'planner.missileDesign': { policy: 'branch', payload: { name: 'Anti-ship', baselineId: null, alternatives: [], scenario: { targetSpeed: '10000', jammer: '0', modifier: '1', pd: '0', targetSignature: '' }, tech: { choices: {} } } },
   'planner.missionBrief': { payload: { name: 'Blank', preset: null, requirements: { maxSizeHS: null, minSpeedKmS: null, minRangeKm: null, minEnduranceDays: null, minPayloadHS: null, minCargoTons: null, minHangarHS: null, minDeploymentMonths: null, classification: null }, cruiseShare: null, axes: [], unmodelled: [] } },
+  'planner.rankPreview': { policy: 'branch', payload: { name: 'Even', type: 0, profileId: 'naval', weights: [3, 2, 1], rankIds: [9, 10], shares: [1, 1] }, links: [{ type: 'rank', id: 9, fingerprint: '[0,1,"Captain","Capt"]' }, { type: 'rank', id: 10, fingerprint: '[0,2,"Lieutenant","Lt"]' }] },
   'planner.techChoice': { policy: 'branch', payload: { choices: {} } },
+  'planner.researchGoals': { policy: 'branch', payload: { goals: [{ id: 1, name: 'Engine' }] } },
+  'research-allocation': { policy: 'branch', payload: { name: 'Research plan', assignments: [{ projectId: 1, scientistId: 2, labs: 3, successorId: 4, after: 1 }] } },
   'resource.reserve': { policy: 'branch', payload: { source: { type: 'colony', id: 1, name: 'Colony', systemId: 1, systemName: 'Sol', origin: ORIGIN, confirmed: { fingerprint: 'colony|1|1|1', name: 'Colony', classes: null, gameTime: 0 } }, scenario: 'Plan', reserves: {}, plans: [], note: '' } },
   'route.desire': { payload: { name: 'A', cargo: 'minerals', yearly: null, note: '', from: { id: 101, name: 'Alpha', systemId: 1, systemName: 'System 1', origin: ORIGIN }, to: { id: 102, name: 'Beta', systemId: 2, systemName: 'System 2', origin: ORIGIN } } },
   'recovery.status': { policy: 'branch', payload: { ref: { type: 'wreck', id: 1, label: 'Wreck of Unknown class #1: 100 tons', systemId: 1, systemName: 'Sol', own: false, origin: ORIGIN, copies: 1 }, status: 'acknowledged', observed: null } },
@@ -252,7 +256,7 @@ const warm = () => {
         }
 
         try {
-          made[kind] = repository.create(SCOPE, { kind, payload: FIXTURES[kind].payload, links: [], policy: FIXTURES[kind].policy || 'campaign' })
+          made[kind] = repository.create(SCOPE, { kind, ...FIXTURES[kind] })
         } catch (error) {
           refused[kind] = String(error && error.message).split('\n')[0]
         }

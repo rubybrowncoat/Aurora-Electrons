@@ -207,6 +207,7 @@
           </div>
         </v-card>
 
+        <manual-components />
         <missile-hit-scenarios v-if="isMissileCategory" :missiles="rows" />
       </template>
     </v-container>
@@ -226,6 +227,7 @@ import ClassSummary from '../components/designed-tech/ClassSummary.vue'
 import DesignMarks from '../components/designed-tech/DesignMarks.vue'
 import LoadState from '../components/page/LoadState.vue'
 import MissileHitScenarios from '../components/missiles/MissileHitScenarios.vue'
+import ManualComponents from '../components/planner/ManualComponents.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -289,7 +291,7 @@ const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mi
 
 export default {
   name: 'DesignedTechPage',
-  components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, MissileHitScenarios, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, ManualComponents, MissileHitScenarios, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     classLabels,

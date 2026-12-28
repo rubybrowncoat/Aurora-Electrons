@@ -4,15 +4,55 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
   {
     id: 'technologies.toolbar',
     title: 'Tech Tree views and search',
-    subtitle: 'Switch between Fields, Lines, and Path views or search technologies across fields.',
+    subtitle: 'Find technologies, compare research goals or plan lab assignments.',
     cards: [
       {
         title: 'View toggle and search',
-        body: 'Switch between [[ui:Fields]] (status groups per field), [[ui:Lines]] (upgrade tracks level by level), and [[ui:Path]] (prerequisite graph and research order), or type in [[ui:Search technologies]] to filter [[ui:Fields]] and [[ui:Lines]] by technology or line name.',
+        body: 'Filter [[ui:Fields]] or [[ui:Lines]] by name in [[ui:Search technologies]]. Open [[ui:Path]] for a single technology, [[ui:Goals]] for shared prerequisites or [[ui:Allocation]] to compare scientists and lab assignments.',
         anchor: 'technologies.toolbar.controls',
       },
     ],
     terms: ['research-project', 'research-points'],
+  },
+  {
+    id: 'technologies.goals',
+    title: 'Research goals',
+    subtitle: 'Count shared work once across all selected technologies.',
+    cards: [
+      {
+        title: 'Choose goals',
+        body: 'Use [[ui:Add goal]] to find a technology or [[ui:Add from Path]] to include the last target. The selection stays with this campaign, race and branch.',
+        detail: 'A goal that no longer matches the save stays on the list for review. Remove it or choose its replacement before relying on the total.',
+        anchor: 'technologies.goals.selection',
+      },
+      {
+        title: 'Read the research order',
+        body: 'Each unfinished technology appears once, before the goals that need it. Points already earned reduce the cost. [[ui:Export CSV]] includes the goals, the steps and the assumptions.',
+        detail: 'The ideal duration uses current output across all active labs. It does not predict when the saved queue will finish.',
+        anchor: 'technologies.goals.order',
+      },
+    ],
+    terms: ['research-project', 'research-points', 'estimated-output'],
+  },
+  {
+    id: 'technologies.allocation',
+    title: 'Research allocation',
+    subtitle: 'Compare lab assignments and reserve successors for running projects.',
+    cards: [
+      {
+        title: 'Assign labs and scientists',
+        body: 'Choose a [[ui:Project]], a [[ui:Lead scientist]] and the number of [[ui:Labs]]. A scientist cannot lead two overlapping projects. A reservation sets someone aside for a later handover.',
+        detail: 'Check the number of labs at the colony and the scientist’s administration limit. Age and health risk inform the choice, not the date of a handover.',
+        anchor: 'technologies.allocation.assignments',
+      },
+      {
+        title: 'Compare the estimates',
+        body: 'Change [[ui:Reserve successor]] or [[ui:Handover after (years)]] to see how a change of lead affects the estimate. The comparison assumes uninterrupted work under the stated conditions.',
+        detail: '[[ui:Save plan]] stores the comparison locally for this campaign branch. It does not change the game’s assignments.',
+        anchor: 'technologies.allocation.comparison',
+      },
+    ],
+    terms: ['research-project', 'research-points', 'estimated-output'],
   },
   {
     id: 'technologies.matches',
@@ -80,6 +120,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
       {
         title: 'Ordered steps',
         body: 'Lists remaining prerequisites before the selected technology along with each step\'s remaining RP; click any entry to switch focus to that technology.',
+        detail: 'A missing prerequisite, cycle, unreachable technology, invalid balance or unsupported custom project leaves the total and ideal duration unknown. Disabled research or no known positive output also rules out a duration.',
         anchor: 'technologies.order.list',
       },
     ],
@@ -102,6 +143,10 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
 
 export const TECHNOLOGY_ANCHORS = freezeContent({
   'technologies.toolbar.controls': { component: 'pages/technologies.vue', reason: 'Shown at the top of Tech Tree to switch views and search.' },
+  'technologies.goals.selection': { component: 'components/research/GoalsView.vue', reason: 'Shown in Goals view.' },
+  'technologies.goals.order': { component: 'components/research/GoalsView.vue', reason: 'Shown in Goals view for a selection of technologies.' },
+  'technologies.allocation.assignments': { component: 'components/research/AllocationView.vue', reason: 'Shown in Allocation view with projects to assign.' },
+  'technologies.allocation.comparison': { component: 'components/research/AllocationView.vue', reason: 'Shown in Allocation view for the proposed assignments.' },
   'technologies.matches.table': { component: 'components/research/FieldsView.vue', reason: 'Shown in Fields view while a search query is entered.' },
   'technologies.fields.panels': { component: 'components/research/FieldsView.vue', reason: 'Shown in Fields view when no search query is entered and a field is selected.' },
   'technologies.lines.rows': { component: 'components/research/LinesView.vue', reason: 'Shown in Lines view for each field with matching upgrade lines.' },

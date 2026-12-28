@@ -133,6 +133,7 @@ export const SECTION_PAGES = Object.freeze({
     section('survey-progress.map', 'Survey map'),
     section('survey-progress.systems', 'Systems'),
     section('survey-progress.fleets', 'Survey fleets'),
+    section('survey-progress.queue', 'Saved survey queue'),
     section('survey-progress.ground-surveys', 'Ground surveys'),
     section('survey-progress.deployments', 'Specialist deployments'),
     section('survey-progress.targets', 'Survey targets'),
@@ -157,7 +158,7 @@ export const SECTION_PAGES = Object.freeze({
   ]),
   history: page('flex', [
     section('history.campaign', 'Campaign'),
-    section('history.rivals', 'Rivals'),
+    section('history.rivals', 'Rivals', { view: { field: 'view', value: 'charts' } }),
     section('history.chart', 'History chart', { ...half('lg'), view: { field: 'view', value: 'charts' }, family: family(HISTORY_CHARTS) }),
     section('history.snapshot-table', 'Snapshot table', { view: { field: 'view', value: 'table' } }),
     section('history.milestones', 'Milestones'),
@@ -169,6 +170,7 @@ export const SECTION_PAGES = Object.freeze({
   commanders: page('flex', [
     section('commanders.assignments', 'Better assignments'),
     section('commanders.roster', 'Roster'),
+    section('commanders.profiles', 'Officer suitability'),
     section('commanders.former', 'Former commanders'),
     section('commanders.structure', 'Command structure'),
     section('commanders.naval-review', 'Naval command review'),
@@ -178,9 +180,11 @@ export const SECTION_PAGES = Object.freeze({
     section('designed-tech.category', 'Designs of the chosen category'),
     section('designed-tech.compare', 'Compare designs'),
     section('designed-tech.class', 'Classes that mount the design'),
+    section('designed-tech.manual', 'Manual components'),
     section('designed-tech.missile-hit', 'Missile hit chance'),
   ]),
   propulsion: page('flex', [
+    section('propulsion.research', 'Engine research'),
     section('propulsion.sets', 'Propulsion sets'),
     section('propulsion.mission-brief', 'Mission brief'),
     section('propulsion.trade-off', 'Trade-off'),
@@ -223,6 +227,7 @@ export const SECTION_PAGES = Object.freeze({
     section('shipyards.class-yards', 'Yards for the class'),
     section('shipyards.platform-paths', 'Platform production paths', { view: { field: 'view', value: 'classes' } }),
     section('shipyards.running', 'Running refits and retools'),
+    section('shipyards.bridging', 'Bridging', { view: { field: 'view', value: 'bridging' } }),
   ]),
   empires: page('flex', [
     section('empires.save', 'Save'),

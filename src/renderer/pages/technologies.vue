@@ -3,7 +3,7 @@
     <v-container fluid class="tech-page" :style="rootStyle">
       <div data-guide-host="toolbar-center">
         <div v-guide-anchor="'technologies.toolbar.controls'">
-          <v-row dense align="center" class="mb-1">
+          <v-row dense align="center" class="tech-toolbar mb-1">
             <v-col cols="auto" class="mr-4">
               <v-btn-toggle :value="shownView" mandatory dense @change="setView">
                 <v-btn v-for="option in viewOptions" :key="option.value" :value="option.value" small>
@@ -11,7 +11,7 @@
                 </v-btn>
               </v-btn-toggle>
             </v-col>
-            <v-col v-if="shownView !== 'path'" cols="12" sm="auto" class="search-field">
+            <v-col v-if="shownView === 'fields' || shownView === 'lines'" cols="12" sm="auto" class="search-field">
               <v-text-field v-model="search" label="Search technologies" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable />
             </v-col>
           </v-row>
@@ -37,6 +37,8 @@
         <div class="mt-4">
           <fields-view v-if="shownView === 'fields'" :research="research" :field-id="activeFieldId" :search="search || ''" @select-field="(id) => (fieldId = id)" @select-tech="selectTech" />
           <lines-view v-else-if="shownView === 'lines'" :research="research" :search="search || ''" :hide-finished="hideFinished" @set-hide-finished="(value) => (hideFinished = value)" @select-tech="selectTech" />
+          <goals-view v-else-if="shownView === 'goals'" :research="research" :target-id="targetId" @select-tech="selectTech" />
+          <allocation-view v-else-if="shownView === 'allocation'" :research="research" :projects="projects" :labs="labs" :constructs="constructs" :scientists="scientists" :queue="queue" :no-research="noResearch" />
           <path-view v-else :research="research" :target-id="activeTargetId" @select-tech="selectTech" />
         </div>
       </template>
@@ -53,7 +55,9 @@ import LoadState from '../components/page/LoadState.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import RuleNotice from '../components/page/RuleNotice.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import AllocationView from '../components/research/AllocationView.vue'
 import FieldsView from '../components/research/FieldsView.vue'
+import GoalsView from '../components/research/GoalsView.vue'
 import LinesView from '../components/research/LinesView.vue'
 import PathView from '../components/research/PathView.vue'
 import { statusStyle } from '../components/research/status-style'
@@ -71,8 +75,9 @@ import { TECHNOLOGY_TOPICS } from '../utilities/guide/technologies'
 import { tracked } from '../utilities/load-tracking'
 import { isKnownNumber, UNKNOWN_TEXT } from '../utilities/math'
 import { sectionById } from '../utilities/navigation'
-import { isAvailable } from '../utilities/provenance'
-import { ACTIVE, AVAILABLE, availableResult, BLOCKED, buildLines, buildTechGraph, countStatuses, DONE, durationLabel, evaluateResearch, fieldBonuses, freeScientistsResult, groupTechs, labsResults, loadResearchConstructs, LOCKED, nextLandingResult, outputResult, QUEUED, researchedResults, researchState, scheduleProjects, startPointsResult } from '../utilities/research'
+import { isAvailable, valueOrNull } from '../utilities/provenance'
+import { ACTIVE, AVAILABLE, availableResult, BLOCKED, buildLines, buildTechGraph, countStatuses, DONE, durationLabel, evaluateResearch, fieldBonuses, freeScientistsResult, groupTechs, labsResults, loadResearchConstructs, LOCKED, nextLandingResult, outputResult, QUEUED, researchedResults, researchCensus, researchState, scheduleProjects, startPointsResult } from '../utilities/research'
+import { loadFreeScientists, loadLabCapacity } from '../utilities/research-allocation'
 import { NO_RESEARCH_UNREAD, NO_RESEARCH_WORDS, loadNoResearchProjects } from '../utilities/research-data'
 
 const INPUT_LABELS = {
@@ -92,11 +97,11 @@ const INPUT_LABELS = {
 const SECONDS_PER_YEAR = 31536000
 
 // The views a visit leaves behind; the path view opens on a tech and is never the remembered one.
-const STORED_VIEWS = ['fields', 'lines']
+const STORED_VIEWS = ['fields', 'lines', 'goals', 'allocation']
 
 export default {
   name: 'TechnologiesPage',
-  components: { FieldsView, LinesView, LoadState, PathView, ProvenanceMark, RuleNotice, SectionGuide, StatTiles },
+  components: { AllocationView, FieldsView, GoalsView, LinesView, LoadState, PathView, ProvenanceMark, RuleNotice, SectionGuide, StatTiles },
   mixins: [
     countFormat,
     deepLink,
@@ -117,8 +122,12 @@ export default {
         { value: 'fields', label: 'Fields', icon: 'mdi-view-list' },
         { value: 'lines', label: 'Lines', icon: 'mdi-stairs' },
         { value: 'path', label: 'Path', icon: 'mdi-graph-outline' },
+        { value: 'goals', label: 'Goals', icon: 'mdi-format-list-checks' },
+        { value: 'allocation', label: 'Allocation', icon: 'mdi-flask-outline' },
       ],
       pathOpen: false,
+      linkPending: false,
+      pendingView: null,
     }
   },
   computed: {
@@ -177,6 +186,7 @@ export default {
         // The Path view's "every lab on it" rate: the whole output, so none while a running project's rate is unknown (a short sum would read as a rate it is not).
         totalRate: isAvailable(output.result) && !output.unknown ? output.result.value : null,
         scientists: this.summariseScientists(),
+        noResearch: this.noResearch.value,
         game: this.game,
       }
     },
@@ -221,10 +231,17 @@ export default {
       return first ? first[0].id : null
     },
 
-    // What is on show: the Fields view's field, the Lines view, or the Path view's target. Null while the field or target is still being worked out.
+    recorderEnded() {
+      const { ended } = this.$store.state.history
+
+      return Boolean(ended) && ended.generation === this.$store.state.freshness.generation
+    },
+
     linkQuery() {
-      if (this.shownView === 'lines') {
-        return linkTo.techTree({ view: 'lines' }).query
+      if (this.linkPending) return null
+
+      if (this.shownView !== 'fields' && this.shownView !== 'path') {
+        return linkTo.techTree({ view: this.shownView }).query
       }
 
       if (this.shownView === 'fields') {
@@ -242,10 +259,9 @@ export default {
       return this.targetId ? linkTo.techTree({ tech: this.targetId }).query : null
     },
 
-    // The history menus and the trail name the field, the Lines view or the technology on show.
     linkLabel() {
-      if (this.shownView === 'lines') {
-        return 'Lines'
+      if (this.shownView !== 'fields' && this.shownView !== 'path') {
+        return this.viewOptions.find((option) => option.value === this.shownView).label
       }
 
       if (!this.research) {
@@ -298,26 +314,48 @@ export default {
   watch: {
     RaceID() {
       this.pathOpen = false
+      this.linkPending = false
+      this.pendingView = null
+    },
+    // The race's saved preferences can arrive after the initial link. Apply the link over them, not the other way round.
+    persistedViewPrefix(prefix, previous) {
+      if (prefix && !previous) {
+        if (this.pendingView) this.setView(this.pendingView)
+        else if (this.linkPending) this.applyLink(this.linkedQuery())
+      }
+    },
+    recorderEnded(ended) {
+      if (ended) {
+        this.linkPending = false
+        this.pendingView = null
+      }
     },
   },
   methods: {
-    // A tech in the query opens its path, a field the Fields view on that field, and `view=lines` the Lines view; without any the page shows the view it remembers. A field or view from Back or Forward is remembered as if picked, a linked tech only for the visit.
+    // Back and Forward remember a field or view as if picked, but a linked tech only for this visit.
     applyLink(query) {
       const techId = queryId(query.tech)
       const fieldId = queryId(query.field)
+      const view = [].concat(query.view)[0]
+
+      this.linkPending = !this.persistedViewPrefix && !this.recorderEnded && Object.keys(query).length > 0
+      this.pendingView = null
 
       if (techId) {
         this.setUnsaved('targetId', techId)
       } else if (fieldId) {
         this.view = 'fields'
         this.fieldId = fieldId
-      } else if ([].concat(query.view)[0] === 'lines') {
-        this.view = 'lines'
+      } else if (STORED_VIEWS.includes(view)) {
+        if (query.find) this.setUnsaved('view', view)
+        else this.view = view
       }
 
       this.pathOpen = !!techId
     },
     setView(view) {
+      this.linkPending = false
+      this.pendingView = this.persistedViewPrefix || this.recorderEnded ? null : view
       this.pathOpen = view === 'path'
 
       if (view !== 'path') {
@@ -326,6 +364,8 @@ export default {
     },
     // Looking at a tech anywhere opens its path.
     selectTech(techId) {
+      this.linkPending = false
+      this.pendingView = null
       this.targetId = techId
       this.pathOpen = true
     },
@@ -371,7 +411,7 @@ export default {
         const [categories] = await this.database.query('select DIM_ResearchCategories.CategoryID, DIM_ResearchCategories.Name from DIM_ResearchCategories')
         const eligible = await this.database.query(`select FCT_EligibleProjects.TechSystemID from FCT_EligibleProjects where FCT_EligibleProjects.GameID = ${this.GameID} and FCT_EligibleProjects.RaceID = ${this.RaceID}`).then(([rows]) => rows.map((row) => row.TechSystemID))
         // The techs the game loads: the baseline (GameID 0) and those of the game, of which the race's own designs belong to its list beside the baseline and the alien projects it is eligible for.
-        const [techs] = await this.database.query(`select FCT_TechSystem.TechSystemID, FCT_TechSystem.Name, FCT_TechSystem.TechDescription, FCT_TechSystem.DevelopCost, FCT_TechSystem.RaceID, FCT_TechSystem.CategoryID, FCT_TechSystem.Prerequisite1, FCT_TechSystem.Prerequisite2, FCT_TechSystem.RuinOnly, FCT_TechSystem.AutomaticResearch, FCT_TechSystem.StartingSystem, FCT_TechSystem.ConventionalSystem, FCT_TechSystem.TechTypeID, DIM_TechType.Description as TypeName, DIM_TechType.FieldID from FCT_TechSystem inner join DIM_TechType on DIM_TechType.TechTypeID = FCT_TechSystem.TechTypeID where FCT_TechSystem.GameID = 0 or (FCT_TechSystem.GameID = ${this.GameID} and FCT_TechSystem.RaceID = ${this.RaceID})${eligible.length ? ` or FCT_TechSystem.TechSystemID in (${eligible.join(', ')})` : ''}`)
+        const [techs] = await this.database.query(`select FCT_TechSystem.TechSystemID, FCT_TechSystem.GameID, FCT_TechSystem.AdditionalInfo, FCT_TechSystem.AdditionalInfo2, FCT_TechSystem.Name, FCT_TechSystem.TechDescription, FCT_TechSystem.DevelopCost, FCT_TechSystem.RaceID, FCT_TechSystem.CategoryID, FCT_TechSystem.Prerequisite1, FCT_TechSystem.Prerequisite2, FCT_TechSystem.RuinOnly, FCT_TechSystem.AutomaticResearch, FCT_TechSystem.StartingSystem, FCT_TechSystem.ConventionalSystem, FCT_TechSystem.TechTypeID, DIM_TechType.Description as TypeName, DIM_TechType.FieldID from FCT_TechSystem inner join DIM_TechType on DIM_TechType.TechTypeID = FCT_TechSystem.TechTypeID where FCT_TechSystem.GameID = 0 or (FCT_TechSystem.GameID = ${this.GameID} and FCT_TechSystem.RaceID = ${this.RaceID})${eligible.length ? ` or FCT_TechSystem.TechSystemID in (${eligible.join(', ')})` : ''}`)
 
         return Object.freeze({ fields, categories, techs: Object.freeze(techs), eligible })
       }),
@@ -398,7 +438,8 @@ export default {
           return []
         }
 
-        const [rows] = await this.database.query(`select FCT_ResearchProject.ProjectID, FCT_ResearchProject.PopulationID, FCT_ResearchProject.TechID, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResSpecID as FieldID, FCT_ResearchProject.ResearchPointsRequired, FCT_ResearchProject.Pause, FCT_ResearchProject.AssignNew, FCT_TechSystem.Name, FCT_TechSystem.DevelopCost, FCT_Population.PopName, FCT_Commander.CommanderID, FCT_Commander.Name as ScientistName, FCT_Commander.ResSpecID as ScientistField, case when JOI_Research.CommanderID is null then 1 else JOI_Research.BonusValue end as ResearchBonus, case when JOI_Admin.CommanderID is null then 0 else JOI_Admin.BonusValue end as MaxLabs, FCT_Species.ResearchRateModifier, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, FCT_AncientConstruct.ResearchField as LocalConstructField, FCT_AncientConstruct.ResearchBonus as LocalConstructBonus from FCT_ResearchProject
+        const { database, GameID, RaceID } = this
+        const [rows] = await database.query(`select FCT_ResearchProject.ProjectID, FCT_ResearchProject.PopulationID, FCT_ResearchProject.TechID, FCT_ResearchProject.Facilities, FCT_ResearchProject.ResSpecID as FieldID, FCT_ResearchProject.ResearchPointsRequired, FCT_ResearchProject.Pause, FCT_ResearchProject.AssignNew, FCT_TechSystem.Name, FCT_TechSystem.DevelopCost, FCT_Population.PopName, FCT_Commander.CommanderID, FCT_Commander.Name as ScientistName, FCT_Commander.ResSpecID as ScientistField, FCT_Commander.CareerStart as ScientistCareerStart, ScientistSpecies.GraduationAge as ScientistGraduationAge, FCT_Commander.HealthRisk as ScientistHealth, (FCT_Commander.CommanderType = 3 and ${SERVING_COMMANDER}) as ScientistServing, case when JOI_Research.CommanderID is null then 1 else JOI_Research.BonusValue end as ResearchBonus, case when JOI_Admin.CommanderID is null then 0 else JOI_Admin.BonusValue end as MaxLabs, FCT_Species.ResearchRateModifier, FCT_Race.NPR, FCT_Race.Research as ResearchBase, FCT_Race.EconomicProdModifier, FCT_Population.Efficiency, FCT_SystemBody.RadiationLevel, FCT_Population.UnrestPoints, DIM_PopPoliticalStatus.ProductionMod, FCT_Game.ResearchSpeed, FCT_AncientConstruct.AncientConstructID as AnomalyID, FCT_AncientConstruct.ResearchField as LocalConstructField, FCT_AncientConstruct.ResearchBonus as LocalConstructBonus from FCT_ResearchProject
           inner join FCT_Population on FCT_Population.PopulationID = FCT_ResearchProject.PopulationID
           inner join FCT_Race on FCT_Race.RaceID = FCT_ResearchProject.RaceID
           inner join FCT_Game on FCT_Game.GameID = FCT_ResearchProject.GameID
@@ -408,9 +449,20 @@ export default {
           left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus
           left join FCT_AncientConstruct on FCT_AncientConstruct.SystemBodyID = FCT_Population.SystemBodyID and FCT_AncientConstruct.GameID = FCT_ResearchProject.GameID
           left join FCT_Commander on FCT_Commander.GameID = FCT_ResearchProject.GameID and FCT_Commander.RaceID = FCT_ResearchProject.RaceID and FCT_Commander.CommandType = 7 and FCT_Commander.CommandID = FCT_ResearchProject.ProjectID and FCT_Commander.Deceased = 0
+          left join FCT_Species as ScientistSpecies on ScientistSpecies.SpeciesID = FCT_Commander.SpeciesID
           left join FCT_CommanderBonuses as JOI_Research on JOI_Research.CommanderID = FCT_Commander.CommanderID and JOI_Research.BonusID = 3
           left join FCT_CommanderBonuses as JOI_Admin on JOI_Admin.CommanderID = FCT_Commander.CommanderID and JOI_Admin.BonusID = 27
-          where FCT_ResearchProject.GameID = ${this.GameID} and FCT_ResearchProject.RaceID = ${this.RaceID}`)
+          where FCT_ResearchProject.GameID = ${GameID} and FCT_ResearchProject.RaceID = ${RaceID}`)
+
+        if (rows.length) {
+          const census = await researchCensus(database, { GameID, RaceID })
+
+          for (const project of rows) {
+            const colony = census.get(project.PopulationID)
+
+            project.Populated = colony?.raceMatches ? valueOrNull(colony.hasPopulation) : null
+          }
+        }
 
         return rows
       }),
@@ -454,13 +506,7 @@ export default {
           return []
         }
 
-        const [rows] = await this.database.query(`select FCT_Population.PopulationID, sum(FCT_PopulationInstallations.Amount) as Labs from FCT_PopulationInstallations
-          inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID and DIM_PlanetaryInstallation.ResearchValue > 0
-          inner join FCT_Population on FCT_Population.PopulationID = FCT_PopulationInstallations.PopID
-          where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}
-          group by FCT_Population.PopulationID`)
-
-        return rows
+        return loadLabCapacity(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },
@@ -472,12 +518,7 @@ export default {
           return []
         }
 
-        const [rows] = await this.database.query(`select FCT_Commander.CommanderID, FCT_Commander.Name, FCT_Commander.ResSpecID, case when JOI_Research.CommanderID is null then 1 else JOI_Research.BonusValue end as ResearchBonus, case when JOI_Admin.CommanderID is null then 0 else JOI_Admin.BonusValue end as MaxLabs from FCT_Commander
-          left join FCT_CommanderBonuses as JOI_Research on JOI_Research.CommanderID = FCT_Commander.CommanderID and JOI_Research.BonusID = 3
-          left join FCT_CommanderBonuses as JOI_Admin on JOI_Admin.CommanderID = FCT_Commander.CommanderID and JOI_Admin.BonusID = 27
-          where FCT_Commander.GameID = ${this.GameID} and FCT_Commander.RaceID = ${this.RaceID} and FCT_Commander.CommanderType = 3 and FCT_Commander.CommandType = 0 and ${SERVING_COMMANDER}`)
-
-        return Object.freeze(rows)
+        return loadFreeScientists(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },
@@ -549,6 +590,10 @@ export default {
 
 <style lang="scss">
 .tech-page {
+  .tech-toolbar {
+    min-height: 48px;
+  }
+
   .search-field {
     min-width: 260px;
   }

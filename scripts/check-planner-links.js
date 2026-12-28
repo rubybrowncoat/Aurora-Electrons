@@ -985,11 +985,26 @@ const pageStatements = async ({ utilities = {}, sensors = null, missile = null, 
 
       return when(linked === ORDINARY && vm.baselineId === null && short(vm.linkQuery) === '{}' && vm.baselineLink === null, [linked, vm.baselineId, vm.linkQuery])
     }],
-    ['designer: a bare page opened first keeps the baseline it restored, as the mixin applies a query only when it has keys or the route changes', () => {
-      const mixin = fs.readFileSync(path.join(utilitiesDirectory, '..', 'mixins', 'deep-link.js'), 'utf8')
+    ['designer: a bare visit or section jump keeps a restored baseline, navigating back to a bare query clears it', async () => {
+      const mixin = await loadPage('mixins/deep-link', { stubs: STUBS, modules: { 'mixins/deep-link': null, 'plugins/navigation': 'export const userActed = () => false' } })
       const vm = designerPage({ baselineId: ORDINARY })
+      const route = { path: '/missile-designer', query: {} }
+      const page = { ...mixin.methods, $route: route, $router: { replace: ({ query }) => { route.query = query } }, applyLink: (query) => vm.applyLink(query), get linkQuery() { return vm.linkQuery } }
 
-      return when(/beforeMount \(\) \{\s*const query = this\.linkedQuery\(\)\s*if \(Object\.keys\(query\)\.length\) \{\s*this\.applyLink/.test(mixin) && /linkedQuery \(\) \{\s*return this\.sectionHost \? this\.sectionHost\.pins : this\.\$route\.query/.test(mixin) && /'\$route\.query' \(query\) \{[^}]*this\.applyLink\(query\)/.test(mixin) && vm.baselineId === ORDINARY && short(vm.linkQuery) === `{"missile":"${ORDINARY}"}`, vm.linkQuery)
+      mixin.beforeCreate.call(page)
+      mixin.beforeMount.call(page)
+      const restored = vm.baselineId
+      const linked = route.query
+      const section = { find: 'missile-designer.design' }
+
+      route.query = section
+      mixin.watch['$route.query'].call(page, section, linked)
+      const focused = vm.baselineId
+
+      route.query = {}
+      mixin.watch['$route.query'].call(page, route.query, section)
+
+      return when(restored === ORDINARY && linked.missile === String(ORDINARY) && focused === ORDINARY && vm.baselineId === null, [restored, linked, focused, vm.baselineId])
     }],
     ['designer: a standing read that ends after the race, game or database changed, or the link was applied again, publishes nothing', async () => {
       const held = [[{ Name: 'Hawk', Size: 12.5, MaxRange: 4000000, OwnerID: STOCK.race, Held: 1 }]]

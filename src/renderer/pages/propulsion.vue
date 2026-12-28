@@ -7,15 +7,19 @@
         <div data-guide-host="toolbar">
           <div v-guide-anchor="'propulsion.toolbar.inputs'" class="toolbar">
             <div class="tool tool--hull">
-              <div class="tool__label caption text--secondary">Hull without engines and fuel</div>
+              <div class="tool__label caption text--secondary">Bare hull</div>
               <v-text-field :value="hullTonsField" :type="selectedClass ? 'text' : 'number'" min="1" suffix="tons" :disabled="!!selectedClass" aria-label="Hull in tons" dense outlined hide-details @input="setHullTons" />
             </div>
             <div class="tool tool--class">
               <div class="tool__label caption text--secondary">Saved class</div>
               <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Saved class to take the hull from" clearable dense outlined hide-details @change="pickClass" />
             </div>
+            <div class="tool tool--limit">
+              <div class="tool__label caption text--secondary">Finished limit</div>
+              <v-text-field :value="limitDraft ?? maxTons" inputmode="decimal" placeholder="None" suffix="tons" aria-label="Finished limit in tons including engines and tanks" clearable dense outlined hide-details :error="limitDraft !== null" @input="setLimit" />
+            </div>
             <div class="tool tool--speed">
-              <div class="tool__label caption text--secondary">Speed at least</div>
+              <div class="tool__label caption text--secondary">Full speed at least</div>
               <v-text-field :value="speed" type="number" min="1" suffix="km/s" aria-label="Speed in km/s" dense outlined hide-details @input="setSpeed" />
             </div>
             <div class="tool">
@@ -51,7 +55,7 @@
                     </v-row>
                     <div class="caption text--secondary mt-1"><ui-prose text="The [[ui:Share]] is the most of the finished ship the engines and their fuel tanks may take." /></div>
                     <v-autocomplete :value="engineId" :items="engineItems" item-text="text" item-value="value" label="Engine" placeholder="Design new engines" prepend-inner-icon="mdi-engine-outline" clearable dense outlined hide-details class="mt-3" @change="(value) => (engineId = value || null)" />
-                    <div class="caption text--secondary mt-1">An engine of the race's own fixes the size, thrust and fuel of the set, and only its count is searched.</div>
+                    <div class="caption text--secondary mt-1">A saved engine fixes the size, design thrust and fuel rate of each engine. Only the number of engines varies.</div>
                     <div v-if="sweepPreview" class="sweep-detail mt-3" data-sweep="detail">
                       <div class="d-flex align-center justify-space-between">
                         <div class="subtitle-2">Sweep</div>
@@ -93,6 +97,46 @@
             </div>
           </div>
           <section-guide topic="propulsion.toolbar" />
+          <div v-guide-anchor="'propulsion.toolbar.cruise'" class="caption mt-2" data-search="basis">
+            <div v-if="limitDraft !== null" class="error--text"><ui-prose text="Enter a positive number of tons for [[ui:Finished limit]] or clear it. If the number is too precise, use fewer digits." /></div>
+            <div v-else>
+              <ui-prose :text="`[[ui:Bare hull]] excludes engines and fuel tanks. [[ui:Finished limit]]${maxTons === null ? '' : ` (${limitHS} HS)`} includes both.${maxTons === null ? ' Leave it blank for no limit.' : ''}`" />
+              <span v-if="noRoom" class="warning--text"> No room for engines.</span>
+            </div>
+            <div><ui-prose :text="`The finished ship must reach the target speed at full power. [[ui:Cruise power]] sets the throttle, not the engine's design thrust. ${rangeMode === 'range' ? 'At 50%, speed and hourly burn halve. The same fuel lasts twice as long and covers the same distance.' : 'Lower power reduces hourly burn, so the same trip duration may need fewer tanks.'}`" /></div>
+          </div>
+          <div v-if="selectedClass" v-guide-anchor="'propulsion.toolbar.class'" class="class-fit mt-3">
+            <div class="class-fit__hull">
+              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS · {{ count(pinnedRow.shipTons, 3) }} tons</div>
+              <div v-if="pinnedRow.overLimit" class="warning--text">Saved class over the limit. Shown for comparison only.</div>
+              <div>Removed: {{ count(selectedClass.engineCount) }} {{ selectedClass.engineCount === 1 ? 'engine' : 'engines' }} ({{ count(selectedClass.engineHS, 3) }} HS) and {{ count(classBasis.tankCount) }} fuel {{ classBasis.tankCount === 1 ? 'tank' : 'tanks' }} ({{ count(selectedClass.tankHS, 3) }} HS).</div>
+              <div><ui-prose text="[[ui:Bare hull]]:" /> {{ count(hullHS, 3) }} HS ({{ hullTonsField }} tons)<template v-if="classBasis.driveCount">, including {{ count(classBasis.driveCount) }} jump {{ classBasis.driveCount === 1 ? 'drive' : 'drives' }} ({{ count(selectedClass.driveHS, 3) }} HS). The rest of the hull takes {{ count(classBasis.otherHS, 3) }} HS</template><template v-else> with all other fittings</template>.</div>
+            </div>
+            <div v-if="selectedClass.engineCount" class="class-fit__figures">
+              <v-simple-table dense>
+                <thead>
+                  <tr><th>Full power</th><th class="text-right">EP</th><th class="text-right">L / EP hour</th><th class="text-right">Burn (L/h)</th><th class="text-right">Speed (km/s)</th><th class="text-right">Range (bn km)</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="line in classComparison" :key="line.label">
+                    <th scope="row">{{ line.label }}</th>
+                    <td class="text-right">{{ count(line.power, 4) }}</td>
+                    <td class="text-right">{{ count(line.rate, 6) }}</td>
+                    <td class="text-right">{{ count(line.burn, 3) }}</td>
+                    <td class="text-right">{{ count(line.speed) }}</td>
+                    <td class="text-right">{{ count(line.range, 3) }}</td>
+                  </tr>
+                </tbody>
+              </v-simple-table>
+              <div class="caption text--secondary mt-1">
+                <span v-if="classBasis.powerMatches === false" class="warning--text">The engine total differs from the saved power even after truncation.</span>
+                <span v-else-if="classBasis.powerMatches && selectedClass.stored.enginePower === classBasis.truncatedPower && classBasis.summedPower !== classBasis.truncatedPower">The save drops fractional EP.</span>
+                <span v-if="classBasis.mixed">The engines have different designs.</span>
+                Movement uses current EP at the saved class rate. The planner adds up the engines’ individual burns. <template v-if="selectedClass.fuel != null">Fuel capacity: {{ count(selectedClass.fuel) }} L.</template><template v-else>Fuel capacity unknown.</template>
+              </div>
+            </div>
+            <div v-else class="text--secondary">No engines fitted. There is no powered flight to compare.</div>
+          </div>
         </div>
 
         <div v-if="sweepPreview && sweepPreview.ok" class="sweep-summary caption text--secondary mt-2" data-sweep="summary">
@@ -109,9 +153,15 @@
         <v-alert v-else-if="!engineTechMissing && !hullReady" type="info" outlined dense class="mt-3">Enter a hull size, or pick a saved class, to search propulsion sets.</v-alert>
         <v-alert v-else-if="engineTechMissing" type="warning" outlined dense class="mt-3">The race has no engine or fuel consumption tech to design engines with. A saved class and the race's own engines can still be shown.</v-alert>
         <v-alert v-else-if="!speedReady" type="info" outlined dense class="mt-3">Enter a speed between 1 and {{ count(maxSpeed) }} km/s.</v-alert>
-        <v-alert v-else-if="emptyNotice === 'no-package'" type="warning" outlined dense class="mt-3">No tank package can hold the fuel of the targets: the race holds no fuel tank with known litres, size and cost, or a target asks for more fuel than the planner can size. Lower the range or endurance target, or research a fuel tank.</v-alert>
-        <v-alert v-else-if="emptyNotice === 'unreachable'" type="warning" outlined dense class="mt-3">No engine set reaches {{ count(speed) }} km/s{{ goalText }} within {{ Math.round(engineOptions.share * 100) }}% of the ship. Raise the share or the most engines, lower the targets, allow both kinds of engine, or pick a higher tech level.</v-alert>
-        <v-alert v-else-if="emptyNotice === 'so-far'" type="info" outlined dense class="mt-3" data-search="none-so-far">No matching set found so far. The search stopped before it explored the whole domain, so a set that meets the targets may still exist.</v-alert>
+        <v-alert v-else-if="emptyNotice && settledSearch" :type="emptyNotice === 'so-far' ? 'info' : 'warning'" outlined dense class="mt-3" :data-search="emptyNotice === 'so-far' ? 'none-so-far' : 'exclusions'">
+          <div v-if="emptyNotice === 'unresolved'">No confirmed match. Fuel requirements remain unresolved for some sets.</div>
+          <div v-else-if="emptyNotice === 'so-far'">No match found so far. Narrow the search or run it again and allow it to finish.</div>
+          <div v-else-if="emptyNotice === 'limit'">No set meets the targets. Some combinations exceed the finished tonnage limit.</div>
+          <div v-else-if="emptyNotice === 'no-package'">No set meets the targets. Some fuel requirements cannot be packed.</div>
+          <div v-else>No set meets the targets in this search.</div>
+          <div v-if="result.counts.prunedBy === null" class="body-2">Figures count evaluated sets only. The number ruled out before evaluation is unknown.</div>
+          <div v-for="[reason, amount] in exclusions" :key="`${reason}-${amount}`" class="body-2 mt-1" :data-exclusion="reason"><strong>{{ amount === null ? 'Not counted' : count(amount) }}</strong> · <ui-prose :text="exclusionText[reason]" /></div>
+        </v-alert>
         <v-alert v-else-if="result && result.sets.length && result.packages && result.packages.boundExhausted && !searching" type="info" outlined dense class="mt-3">{{ result.packages.boundExhausted }} of the {{ result.counts.feasible }} sets that meet the targets carry fuel tanks that hold the litres but are not proved the lightest. The mark beside the tanks of a set says so.</v-alert>
         <v-alert v-if="result && result.run.incomplete && !searching" type="warning" outlined dense class="mt-3" data-search="incomplete">Incomplete search. {{ result.run.text }}</v-alert>
         <div v-else-if="result && !searching" class="caption text--secondary mt-2" data-search="outcome">
@@ -124,22 +174,51 @@
 
         <stat-tiles :tiles="tiles" class="mt-1" :class="{ 'is-searching': searching }" />
 
+        <engine-research v-if="researchChoices.length" :research="tech.research" :choices="researchChoices" :engine="researchEngine" :baseline="baselineEngine" :searching="searching" />
+
         <v-card is="page-section" section="propulsion.sets" class="panel" data-summary="Compare propulsion sets meeting the targets, ranked by the share of the ship they occupy." elevation="1">
           <div class="panel-head">
             <span>Propulsion sets<v-chip v-if="result && result.run.incomplete && !searching" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="propulsionAssumptions.length" x-small color="warning" outlined class="ml-2" data-tech="hypothetical-chip">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
-              <v-chip v-if="hullReady" small class="mr-2">Hull {{ count(hullHS, 2) }} HS · {{ count(hullHS * tonsPerHs) }} tons</v-chip>
+              <v-chip v-if="hullReady" small class="mr-2">Bare hull {{ count(hullHS, 3) }} HS · {{ count(hullHS * tonsPerHs, 3) }} tons</v-chip>
               <v-chip v-if="existingEngine" small color="primary" outlined close @click:close="engineId = null">{{ existingEngine.name }}</v-chip>
-              <v-btn small text :disabled="!rows.length" aria-label="Download the sets as CSV" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
+              <design-comparison kind="propulsion" :build="comparisonReport" :columns="comparisonColumns" :summary-lines="propulsionSummaryLines" />
+              <v-btn small text :disabled="result ? !settledSearch : !rows.length || searching" aria-label="Download the sets as CSV" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
             </span>
           </div>
           <section-guide topic="propulsion.sets" />
+          <div v-if="rankComparison" class="rank-comparison" data-search="ranking">
+            <div class="body-2"><strong>{{ result.run.incomplete ? 'Best so far' : selectedRow.pinned ? 'Saved class comparison' : 'Rank 1' }}</strong> · {{ rankText[rankComparison.reason] }} <span v-if="rankComparison.sorted" class="text--secondary">Sorting changes the table order only.</span></div>
+            <div class="caption text--secondary">
+              Full speed ≥ {{ count(speed) }} km/s<template v-if="goal"> · {{ goal.mode === 'range' ? `Range ≥ ${count(goal.value / 1e9, 4)} bn km` : `Endurance ≥ ${count(goal.value / 24, 4)} days at ${count(fraction * 100)}% power` }}</template>
+              <span v-if="pinnedRow && !selectedRow.pinned"> · The saved class stays above the ranked sets for comparison.</span>
+            </div>
+            <v-simple-table dense>
+              <thead>
+                <tr><th>Set</th><th class="text-right">Power (EP)</th><th class="text-right">Engines + tanks (HS)</th><th class="text-right">Cost (BP)</th><th class="text-right">Full speed (km/s)</th><th class="text-right">Finished (tons)</th><th v-if="goal" class="text-right">Fuel needed / fitted (L)</th><th v-if="goal" class="text-right">{{ goal.mode === 'range' ? 'Range (bn km)' : 'Endurance (days)' }}</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="line in rankComparison.lines" :key="line.row.key" :class="{ 'is-selected-row': line.row.key === selectedRow.key }">
+                  <td v-if="line.row.pinned">Saved · {{ line.row.name }} · {{ count(line.row.count) }} {{ line.row.count === 1 ? 'engine' : 'engines' }}<span v-if="line.row.overLimit" class="warning--text"> · over limit</span></td>
+                  <td v-else>#{{ line.row.rank }} · {{ count(line.row.count) }} × {{ line.row.name }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.power, 3) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.propulsionHS - line.row.tankHS, 4) }} + {{ fitFigure(line.row.tankHS, 4) }} = {{ fitFigure(line.row.propulsionHS, 4) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.cost, 4) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.speed) }}</td>
+                  <td class="text-right">{{ fitFigure(line.row.shipTons ?? line.row.totalHS * tonsPerHs, 3) }}</td>
+                  <td v-if="goal" class="text-right">{{ fitFigure(line.needed, 1) }} / {{ fitFigure(line.row.litres, 1) }}</td>
+                  <td v-if="goal" class="text-right">{{ fitFigure(goal.mode === 'range' ? line.row.rangeBn : line.row.enduranceDays, 4) }}</td>
+                </tr>
+              </tbody>
+            </v-simple-table>
+          </div>
           <v-data-table v-keyboard-rows v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
             <template #[`item.rank`]="{ item }"><span v-if="item.pinned" class="text--secondary">—</span><span v-else>{{ item.rank }}</span></template>
             <template #[`item.name`]="{ item }">
               <div class="py-2">
                 <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
                 <div class="caption text--secondary text-no-wrap">{{ item.detail }}</div>
+                <div v-if="maxTons !== null && limitDraft === null" class="caption text-no-wrap" :class="{ 'warning--text': item.overLimit }">Finished: {{ count(item.shipTons, 3) }} tons</div>
               </div>
             </template>
             <template #[`item.count`]="{ item }"><span class="text-no-wrap">{{ count(item.count) }}</span></template>
@@ -241,13 +320,14 @@
 
         <mission-brief-panel :draft="briefDraft" :identity="briefOpening" :saved="briefSaved" :ahead="briefAhead" :selected="briefEntry ? briefEntry.uuid : null" :dirty="briefDirty" :can-save="briefCanSave" :problems="briefProblems" :evaluation="briefEvaluation" :preview="briefPreview" :accepted="briefAccepted" :presets="briefPresets" :size-unit="briefSizeUnit" :message="briefNotice" :conflict="briefConflict" :pending="pendingBrief" @select="selectBrief" @new="newBrief" @preset="previewBriefPreset" @field="setBriefField" @axes="setBriefAxes" @invalid="setBriefInvalid" @size-unit="briefSizeUnit = $event" @toggle="toggleBriefItem" @apply="applyBriefPreview" @cancel-preview="cancelBriefPreview" @save="saveBriefDraft(false)" @save-over="saveBriefDraft(true)" @remove="removeBrief" @move="moveBriefHere" @discard="discardPendingBrief" @keep="keepPendingBrief" />
 
-        <v-card is="page-section" section="propulsion.trade-off" class="panel" data-summary="Compare efficient trade-offs between propulsion's share of the finished ship and speed or range." elevation="1">
-          <div class="panel-head">
-            <span>Trade-off</span>
+        <v-card is="page-section" section="propulsion.trade-off" class="panel" data-summary="Compare speed, range or fuel burn against the share of the ship used by engines and tanks." elevation="1">
+          <div class="panel-head flex-wrap">
+            <span>Trade-off<v-chip v-if="propulsionAssumptions.length && tradeRows.length" x-small color="warning" outlined class="ml-2">Hypothetical designs</v-chip><v-chip v-if="result && result.run.incomplete" x-small color="warning" outlined class="ml-2">Incomplete</v-chip></span>
             <span v-guide-anchor="'propulsion.trade-off.controls'" class="d-flex align-center flex-wrap">
               <v-btn-toggle v-model="tradeMetric" mandatory dense class="mr-2">
                 <v-btn value="speed" small>Speed</v-btn>
                 <v-btn value="range" small>Range</v-btn>
+                <v-btn value="burn" small>Burn</v-btn>
               </v-btn-toggle>
               <v-btn-toggle v-model="tradeView" mandatory dense>
                 <v-btn value="chart" small aria-label="Chart"><v-icon small>mdi-chart-scatter-plot</v-icon></v-btn>
@@ -257,17 +337,19 @@
           </div>
           <section-guide topic="propulsion.trade-off" />
           <div v-guide-anchor="'propulsion.trade-off.view'" class="panel-body">
-            <div v-if="!tradeRows.length && !tradeSaved" class="caption text--secondary">No sets to compare yet.</div>
+            <div v-if="searching" class="caption text--secondary">Searching…</div>
+            <div v-else-if="!tradeRows.length && !tradeSaved" class="caption text--secondary">No sets to compare yet.</div>
             <template v-else-if="tradeView === 'chart'">
               <div class="legend">
                 <span class="legend-item"><series-key :color="kindColors.military" kind="point" />Military</span>
                 <span class="legend-item"><series-key :color="kindColors.commercial" kind="point" />Commercial</span>
-                <span v-if="tradeSaved" class="legend-item"><series-key :color="kindColors.saved" kind="point" />Saved class</span>
+                <span v-if="tradeSaved" class="legend-item"><series-key :color="kindColors.saved" kind="point" />{{ tradeSaved.name }} · {{ tradeSaved.detail }}</span>
               </div>
-              <chart-canvas type="line" :data="tradeChart.data" :options="tradeChart.options" :height="340" :label="`Share of the ship the propulsion takes against ${tradeMetric === 'speed' ? 'speed' : 'range'}`" />
+              <chart-canvas type="line" :data="tradeChart.data" :options="tradeChart.options" :height="340" :label="`${tradeAxis.title} against propulsion share (%)`" />
             </template>
             <v-data-table v-else :headers="tradeHeaders" :items="tradeTable" item-key="key" :custom-sort="sortRows" disable-pagination hide-default-footer dense>
-              <template #[`item.name`]="{ item }">{{ item.name }}<span v-if="item.pinned" class="caption text--secondary"> · saved class</span></template>
+              <template #[`item.name`]="{ item }">{{ item.name }}<span v-if="item.pinned" class="caption text--secondary"> · {{ item.detail }}</span></template>
+              <template #[`item.burn`]="{ item }"><span class="text-no-wrap">{{ litres(item.burn) }}</span><provenance-mark :result="item.provenance.burn" /></template>
               <template #[`item.share`]="{ item }"><span class="text-no-wrap">{{ percent(item.share) }}</span></template>
               <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span><provenance-mark :result="item.provenance.speed" /></template>
               <template #[`item.rangeBn`]="{ item }"><span class="text-no-wrap">{{ item.rangeBn === null ? '—' : count(item.rangeBn, 2) }}</span><provenance-mark :result="item.provenance.rangeBn" /></template>
@@ -306,6 +388,7 @@
             <template #[`item.count`]="{ item }"><span class="text-no-wrap">{{ count(item.count) }}</span></template>
             <template #[`item.cost`]="{ item }"><span class="text-no-wrap">{{ item.cost === null ? '—' : count(item.cost, 1) }}</span><provenance-mark :result="item.provenance.cost" /></template>
             <template #[`item.tons`]="{ item }"><span class="text-no-wrap">{{ count(item.tons) }}</span></template>
+            <template #[`item.burn`]="{ item }"><span class="text-no-wrap">{{ litres(item.burn) }}</span><provenance-mark :result="item.provenance.burn" /></template>
             <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span><provenance-mark :result="item.provenance.speed" /></template>
             <template #[`item.rangeBn`]="{ item }"><span class="text-no-wrap">{{ item.rangeBn === null ? '—' : count(item.rangeBn, 2) }}</span><provenance-mark :result="item.provenance.rangeBn" /></template>
             <template #[`item.enduranceDays`]="{ item }"><span class="text-no-wrap">{{ item.enduranceDays === null ? '—' : count(item.enduranceDays, 1) }}</span><provenance-mark :result="item.provenance.enduranceDays" /></template>
@@ -387,7 +470,7 @@
                 <tbody>
                   <tr v-for="level in burnLevels" :key="level.fraction">
                     <td>{{ percent(level.fraction) }}{{ level.fraction === fraction ? ' (cruise)' : '' }}</td>
-                    <td class="text-right text-no-wrap">{{ level.speed === null ? '—' : count(level.speed) }}</td>
+                    <td class="text-right text-no-wrap">{{ level.speed === null ? '—' : count(level.speed, 2) }}</td>
                     <td class="text-right text-no-wrap">{{ level.burn === null ? '—' : litres(level.burn) }}<provenance-mark :result="level.provenance.burn" /></td>
                     <td class="text-right text-no-wrap">{{ level.days === null ? '—' : count(level.days, 1) }}<provenance-mark :result="level.provenance.days" /></td>
                     <td class="text-right text-no-wrap">{{ level.rangeBn === null ? '—' : count(level.rangeBn, 2) }}<provenance-mark :result="level.provenance.rangeBn" /></td>
@@ -459,6 +542,8 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import DesignComparison from '../components/planner/DesignComparison.vue'
+import EngineResearch from '../components/planner/EngineResearch.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -468,17 +553,19 @@ import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
+import { classPropulsionBasis } from '../utilities/class-propulsion'
 import { csvCell } from '../utilities/csv-cell'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
-import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, classSpeed, enduranceHours, fullPowerRangeKm, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
-import { engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
+import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, enduranceHours, engineDesign, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
+import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, finishedTons, goalFuel, normaliseEngineOptions, propulsionRun, rankCriterion, searchExclusions } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
 import { PARETO_AXES, axesOf, describeEmpty, describeFront, normaliseChoice } from '../utilities/pareto'
 import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
+import { PROPULSION_COLUMNS, propulsionReport, propulsionSummaryLines } from '../utilities/propulsion-report'
 import { derive } from '../utilities/query-cache'
 import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE_SIZE_TECH_TYPE, MAX_THRUST_TECH_TYPE, MIN_THRUST_TECH_TYPE, PROPULSION_TECH_TYPES, SQUADRON_RADIUS_TECH_TYPE, SQUADRON_SIZE_TECH_TYPE, THERMAL_TECH_TYPE } from '../utilities/race-tech'
 import { RESPONSIVENESS, TERMINATION, countText, createRunSlot, describeOutcome } from '../utilities/search-run'
@@ -507,6 +594,11 @@ const KINDS = [
 const KIND_VALUES = KINDS.map((option) => option.value)
 const SET_PAGE_SIZES = [15, 30, -1]
 const TRADE_VIEWS = ['chart', 'table']
+const TRADE_AXES = {
+  speed: { key: 'speed', title: 'Speed (km/s)' },
+  range: { key: 'rangeBn', title: 'Range (bn km)' },
+  burn: { key: 'burn', title: 'Full-power burn (L/h)' },
+}
 const RANGE_MODES = ['range', 'endurance']
 const SWEEP_UNITS = ['hs', 'tons']
 
@@ -526,13 +618,51 @@ const TECH_LINES = [
 // The race's starting techs, for a line the race has no level of.
 const DEFAULTS = { minThrust: 0.5, maxThrust: 1, maxSize: 25, thermalTech: 1, thermalCost: 1 }
 
+const designFor = (levels) => {
+  const engine = levels[ENGINE_TECH_TYPE]
+  const fuel = levels[FUEL_TECH_TYPE]
+
+  if (!engine || !fuel) return null
+  const level = (type, key, fallback) => (levels[type] ? levels[type][key] : fallback)
+
+  return {
+    engineTech: engine.info,
+    fuelTech: fuel.info,
+    thermalTech: level(THERMAL_TECH_TYPE, 'info', DEFAULTS.thermalTech),
+    thermalCost: level(THERMAL_TECH_TYPE, 'info2', DEFAULTS.thermalCost),
+    minThrust: level(MIN_THRUST_TECH_TYPE, 'info', DEFAULTS.minThrust),
+    maxThrust: level(MAX_THRUST_TECH_TYPE, 'info', DEFAULTS.maxThrust),
+    maxSize: level(MAX_ENGINE_SIZE_TECH_TYPE, 'info', DEFAULTS.maxSize),
+  }
+}
+
 const EMPTY_LIST = Object.freeze([])
+const RANK_TEXT = Object.freeze({
+  space: 'The first set takes less space for engines and tanks combined.',
+  cost: 'Both sets take the same space. The first costs fewer BP.',
+  speed: 'Space and cost are equal. The first set is faster at full power.',
+  tie: 'Both sets have the same space, cost and speed. Neither has a ranking advantage.',
+  unknown: 'Both sets take the same space. The engine cost is unknown, so a cost advantage cannot be established.',
+  saved: 'The saved class uses the sum of its engines. It is not a ranked candidate.',
+  only: 'Only one matching set is listed.',
+})
+const EXCLUSION_TEXT = Object.freeze({
+  kind: 'Engine type excluded. Allow both types in [[ui:Engines]].',
+  speed: 'Below the target speed even without tanks. Lower [[ui:Full speed at least]] or increase [[ui:Most]] in [[ui:Engines]].',
+  share: 'Outside the allowed share of the ship. Raise [[ui:Share]] in [[ui:Engines]].',
+  tons: 'Over the tonnage limit before fitting tanks. Raise [[ui:Finished limit]] or reduce the bare hull.',
+  fittedTons: 'Over the tonnage limit with tanks fitted. Raise [[ui:Finished limit]] or reduce the fuel target.',
+  fittedSpeed: 'Below the target speed with tanks fitted. Lower the speed or fuel target.',
+  tanks: 'No suitable tank package found. Check the available tanks or lower the fuel target.',
+  sizing: 'Fuel sizing did not settle. Lower the range or endurance target.',
+  input: 'Invalid hull size. Enter a positive tonnage.',
+})
 
 // How many more candidate ids of the sets alike a set a row names after the sets it describes.
 const ALTERNATIVE_IDS_SHOWN = 40
 
 // The column of the efficient sets table for each axis of the comparison: its heading and the field of the row it reads.
-const PARETO_COLUMNS = { cost: ['BP', 'cost'], tons: ['Propulsion tons', 'tons'], speed: ['Speed (km/s)', 'speed'], range: ['Range (bn km)', 'rangeBn'], endurance: ['Endurance (d)', 'enduranceDays'], payload: ['Payload (HS)', 'payload'] }
+const PARETO_COLUMNS = { cost: ['BP', 'cost'], tons: ['Propulsion tons', 'tons'], speed: ['Speed (km/s)', 'speed'], burn: ['Burn (L/h)', 'burn'], range: ['Range (bn km)', 'rangeBn'], endurance: ['Endurance (d)', 'enduranceDays'], payload: ['Payload (HS)', 'payload'] }
 
 // A new task as soon as the browser has had its turn, which still comes in a hidden window.
 const nextTask = () => new Promise((resolve) => {
@@ -566,7 +696,7 @@ const cruiseAssumption = (fraction) => `The engines run at ${Math.round(fraction
 // A saved class's top speed: unavailable without engines or a size, estimated when the save stores another speed than the rule gives, otherwise confirmed.
 const classSpeedResult = ({ power, sizeHS, speed, check }) => {
   if (!(power > 0 && sizeHS > 0)) {
-    return unavailable({ rule: 'design.classSpeed', units: 'km/s', missing: [power > 0 ? 'ship size' : NO_ENGINES] })
+    return unavailable({ rule: 'design.classSpeed', units: 'km/s', missing: [power === null ? 'engine power' : power > 0 ? 'ship size' : NO_ENGINES] })
   }
 
   if (check && !check.matches) {
@@ -578,7 +708,7 @@ const classSpeedResult = ({ power, sizeHS, speed, check }) => {
 
 // The burn, range and endurance of one row. All three are unavailable when the engines are missing or burn nothing, and range and endurance when `noFuel` says no fuel is known; a figure is never 0 for want of an input. The range is built from the speed and burn results, so it is as weak as they are and keeps their assumptions and inputs. The endurance is assumed: it rests on the share of power the player chose.
 const fuelFigures = ({ speedResult, power, burn, noFuel, rangeKm, hours, fraction }) => {
-  const stopped = !(power > 0) ? NO_ENGINES : !(burn > 0) ? 'fuel consumption: the engines burn none' : null
+  const stopped = power === null ? 'engine power' : !(power > 0) ? NO_ENGINES : burn === null ? 'engine fuel rate' : !(burn > 0) ? 'fuel consumption: the engines burn none' : null
 
   if (stopped) {
     return { burn: unavailable({ rule: 'design.burnPerHour', units: 'L/h', missing: [stopped] }), rangeBn: unavailable({ rule: 'design.fullPowerRangeKm', units: 'bn km', missing: [stopped] }), enduranceDays: unavailable({ rule: 'design.enduranceHours', units: 'days', missing: [stopped] }) }
@@ -603,7 +733,7 @@ const setProvenance = (set, fraction, assumptions = EMPTY_LIST) => {
   const figures = {
     speed: speedResult,
     ...fuelFigures({ speedResult, power: set.power, burn: set.burnFull, noFuel: set.litres > 0 ? null : SETS_NO_FUEL, rangeKm: set.rangeKm, hours: set.enduranceHours, fraction }),
-    cost: ofRule({ rule: 'design.propulsionSetCost', value: set.cost, units: 'BP', inputs: { present: ['engine design', 'stock tank costs'] } }),
+    cost: set.costKnown === false ? unavailable({ rule: 'design.propulsionSetCost', missing: ['engine cost'] }) : ofRule({ rule: 'design.propulsionSetCost', value: set.cost, units: 'BP', inputs: { present: ['engine design', 'stock tank costs'] } }),
     tanks: set.tankPackage ? tankPackageResult({ feasible: true, sizeHS: set.tankHS, objective: 'lightest', status: set.tankPackage.status, reason: set.tankPackage.reason }) : null,
   }
 
@@ -613,6 +743,7 @@ const setProvenance = (set, fraction, assumptions = EMPTY_LIST) => {
 // The stored costs of the engines and tanks mounted on this class.
 const savedCostResult = (shipClass) => {
   const parts = [...shipClass.engines, ...shipClass.tanks]
+  if (parts.some((part) => !Number.isFinite(part.cost))) return unavailable({ rule: 'design.savedPropulsionCost', missing: ['engine or tank cost'] })
   return ofRule({ rule: 'design.savedPropulsionCost', value: sumBy(parts, (part) => part.cost * part.count), units: 'BP', inputs: { present: ['engine costs', 'tank costs'] } })
 }
 
@@ -659,7 +790,7 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, DesignComparison, EngineResearch, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -668,6 +799,7 @@ export default {
     loadState(INPUT_LABELS),
     persistedView({
       target: { key: 'propulsionTarget', default: { kind: 'tonnage', value: 5000 }, scope: 'race', valid: (value) => value && ['tonnage', 'class'].includes(value.kind) && Number(value.value) > 0 },
+      maxTons: { key: 'propulsionMaxTons', default: null, scope: 'race', valid: (value) => value === null || (Number.isFinite(value) && value > 0) },
       speed: { key: 'propulsionSpeed', default: 2500, scope: 'race', valid: (value) => typeof value === 'number' && value >= 0 },
       range: { key: 'propulsionRange', default: { range: 5, endurance: 30 }, scope: 'race', valid: (value) => value && value.range >= 0 && value.endurance >= 0 },
       rangeMode: { key: 'propulsionRangeMode', default: 'range', scope: 'race', valid: oneOf(RANGE_MODES) },
@@ -675,6 +807,7 @@ export default {
       engineOptions: { key: 'propulsionEngines', default: { kind: 'either', min: 1, max: 100, share: 0.5, exactLimits: false }, scope: 'race', normalise: normaliseEngineOptions, valid: (value) => value && KIND_VALUES.includes(value.kind) && Number.isInteger(value.min) && Number.isInteger(value.max) && value.min >= 1 && value.max >= value.min && value.share >= 0.01 && value.share <= 1 && typeof value.exactLimits === 'boolean' },
       techChoice: { key: 'propulsionTech', default: {}, scope: 'race', valid: (value) => value && typeof value === 'object' && !Array.isArray(value) },
       setsTable: { ...tableView('propulsionSetsTable', { sortBy: ['rank'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: SET_PAGE_SIZES }), scope: 'race' },
+      tradeMetric: { key: 'propulsionTradeMetric', default: 'speed', valid: oneOf(Object.keys(TRADE_AXES)) },
       tradeView: { key: 'propulsionTradeView', default: 'chart', valid: oneOf(TRADE_VIEWS) },
       paretoAxes: { key: 'propulsionParetoAxes', default: {}, normalise: normaliseChoice, valid: (value) => value !== null && typeof value === 'object' && !Array.isArray(value) },
       sweepUnit: { key: 'propulsionSweepUnit', default: 'hs', valid: oneOf(SWEEP_UNITS) },
@@ -685,6 +818,7 @@ export default {
   data() {
     return {
       guideTopics: PROPULSION_TOPICS,
+      comparisonColumns: PROPULSION_COLUMNS,
       // The race's own engine a link or the menu named, whose count alone is searched; null to design engines.
       engineId: null,
       // The search: its latest result, whether it runs, and how far.
@@ -695,11 +829,11 @@ export default {
       searchError: '',
       // What the count and share fields hold as typed while a value is not accepted, by field ('min', 'max', 'share'); the stored value stays as it was until every field is right.
       sweepDrafts: {},
+      limitDraft: null,
       // The row whose fuel and jump drive the panels show, by its key; the rows open in the table.
       selectedKey: null,
       expanded: [],
       paretoExpanded: [],
-      tradeMetric: 'speed',
       kinds: KINDS,
       setPageSizes: SET_PAGE_SIZES,
       maxSpeed: MAX_SPEED,
@@ -782,6 +916,14 @@ export default {
       return this.selectedClass ? this.count(this.hullHS * TONS_PER_HS, 1) : this.target.kind === 'tonnage' ? this.target.value : ''
     },
 
+    limitHS() {
+      return Number((this.maxTons / TONS_PER_HS).toPrecision(15))
+    },
+
+    noRoom() {
+      return this.maxTons !== null && (this.selectedClass ? finishedTons(this.hullHS) : finiteNumber(this.target.value)) >= this.maxTons
+    },
+
     speedReady() {
       return this.speed > 0 && this.speed <= MAX_SPEED
     },
@@ -854,6 +996,33 @@ export default {
     // The hypothetical tech lines the sets are designed with, as assumptions of their results; none when an engine of the race's own fixes the design.
     propulsionAssumptions() {
       return this.existingEngine ? EMPTY_LIST : hypotheticalOf(this.techResolution, PROPULSION_TECH_TYPES).assumptions
+    },
+
+    currentLevels() {
+      const current = resolveChoices(this.tech, selectionOf(this.techChoice))
+
+      return Object.fromEntries(PROPULSION_TECH_TYPES.map((type) => [type, current[type].level]))
+    },
+
+    researchChoices() {
+      if (this.existingEngine || !this.tech.research) return EMPTY_LIST
+
+      const changed = PROPULSION_TECH_TYPES.map((type) => this.techResolution[type]).filter((item) => item.hypothetical || item.unresolved)
+
+      return changed.map((item) => ({ type: item.typeId, id: item.requested, name: item.unresolved ? item.unresolved.name : item.level.name, issue: item.unresolved?.reason, current: this.currentLevels[item.typeId]?.name }))
+    },
+
+    researchEngine() {
+      return !this.searching && !this.searchError && this.selectedRow && !this.selectedRow.pinned && !this.researchChoices.some((item) => item.issue) ? this.selectedRow.set.engine : null
+    },
+
+    // Compare the same physical design, not the best set from a second search with different constraints.
+    baselineEngine() {
+      if (!this.researchEngine) return null
+      const { sizeHS, thrust } = this.researchEngine
+      const current = designFor(this.currentLevels)
+
+      return current && sizeHS <= current.maxSize && thrust >= current.minThrust && thrust <= current.maxThrust ? engineDesign({ ...current, sizeHS, thrust }) : null
     },
 
     // The hypothetical tech the jump drive figures rest on: a hypothetical jump efficiency, and a hypothetical propulsion set whose size is the hull they start from (a saved class's own row is not marked).
@@ -936,7 +1105,7 @@ export default {
         const line = this.tech.lines[type]
         const resolved = this.techResolution[type]
         const text = (item) => `${figure ? `${figure(item)} · ` : ''}${item.name}`
-        const format = (value) => this.count(value)
+        const format = (value) => this.count(value, 2)
         const unresolved = resolved.unresolved
 
         return {
@@ -962,24 +1131,7 @@ export default {
 
     // What the search designs with, or null without an engine and a fuel consumption tech.
     designTech() {
-      const engine = this.techLevels[ENGINE_TECH_TYPE]
-      const fuel = this.techLevels[FUEL_TECH_TYPE]
-
-      if (!engine || !fuel) {
-        return null
-      }
-
-      const level = (type, key, fallback) => (this.techLevels[type] ? this.techLevels[type][key] : fallback)
-
-      return {
-        engineTech: engine.info,
-        fuelTech: fuel.info,
-        thermalTech: level(THERMAL_TECH_TYPE, 'info', DEFAULTS.thermalTech),
-        thermalCost: level(THERMAL_TECH_TYPE, 'info2', DEFAULTS.thermalCost),
-        minThrust: level(MIN_THRUST_TECH_TYPE, 'info', DEFAULTS.minThrust),
-        maxThrust: level(MAX_THRUST_TECH_TYPE, 'info', DEFAULTS.maxThrust),
-        maxSize: level(MAX_ENGINE_SIZE_TECH_TYPE, 'info', DEFAULTS.maxSize),
-      }
+      return designFor(this.techLevels)
     },
 
     engineTechMissing() {
@@ -1072,18 +1224,30 @@ export default {
       return this.rangeMode === 'range' ? { mode: 'range', value: value * 1e9 } : { mode: 'endurance', value: value * 24 }
     },
 
-    goalText() {
-      return this.goal ? (this.goal.mode === 'range' ? ` with a range of ${this.count(this.goal.value / 1e9, 2)} bn km` : ` with an endurance of ${this.count(this.goal.value / 24, 1)} days`) : ''
+    rankText: () => RANK_TEXT,
+    exclusionText: () => EXCLUSION_TEXT,
+    exclusions() {
+      return this.settledSearch && this.emptyNotice && this.result.rejected ? searchExclusions(this.result) : EMPTY_LIST
+    },
+    rankComparison() {
+      if (!this.settledSearch || !this.result.sets.length) return null
+
+      const first = this.rows.find((row) => row.rank === 1)
+      const other = this.selectedRow === first ? this.rows.find((row) => row.rank === 2) : this.selectedRow
+      const lines = (other ? [first, other] : [first]).map((row) => ({ row, needed: goalFuel(row, this.goal, this.fraction) }))
+
+      return { lines, reason: rankCriterion(first, other), sorted: this.setsTable.sortBy[0] !== 'rank' || this.setsTable.sortDesc[0] }
     },
 
     // Everything the search depends on, or null while it can't run.
     searchInput() {
-      if (!this.ready || !this.hullReady || !this.speedReady || (!this.existingEngine && !this.designTech) || this.sweepHasErrors) {
+      if (!this.ready || !this.hullReady || !this.speedReady || this.limitDraft !== null || (!this.existingEngine && !this.designTech) || this.sweepHasErrors) {
         return null
       }
 
       return {
         hullHS: this.hullHS,
+        ...(this.maxTons === null ? {} : { maxTons: this.maxTons, hullTons: this.selectedClass ? null : finiteNumber(this.target.value) }),
         speed: this.speed,
         fraction: this.fraction,
         goal: this.goal,
@@ -1101,6 +1265,30 @@ export default {
       }
     },
 
+    // A cached result may have an equivalent input from another visit. Never pair a previous run with new targets while the watcher or the debounce timer is pending.
+    settledSearch() {
+      if (!this.result || this.searching || this.running || this.searchError || !this.searchInput) return false
+      const { run } = this.result
+
+      return !run.stale && !!run.termination && run.GameID === this.GameID && run.RaceID === this.RaceID && (run.descriptor.input === this.searchInput || JSON.stringify(run.descriptor.input) === JSON.stringify(this.searchInput))
+    },
+
+    classBasis() {
+      return this.selectedClass ? classPropulsionBasis(this.selectedClass) : null
+    },
+
+    classComparison() {
+      if (!this.selectedClass) return EMPTY_LIST
+
+      const { stored } = this.selectedClass
+      const basis = this.classBasis
+
+      return [
+        { label: 'Saved class', power: stored.enginePower, rate: stored.fuelPerEph, burn: basis.savedBurn, speed: stored.speed, range: basis.savedRangeKm === null ? null : basis.savedRangeKm / 1e9 },
+        { label: 'Engine sum', power: basis.summedPower, rate: basis.summedEfficiency, burn: basis.summedBurn, speed: basis.summedSpeed, range: this.pinnedRow.rangeBn },
+      ]
+    },
+
     // The saved class as a row, from the engines it mounts.
     pinnedRow() {
       const shipClass = this.selectedClass
@@ -1109,16 +1297,15 @@ export default {
         return null
       }
 
-      const power = shipClass.enginePower
-      const burnFull = shipClass.burnFull
-      const fuelPerEph = power > 0 ? burnFull / power : 0
-      const speed = classSpeed({ enginePower: power, sizeHS: shipClass.sizeHS })
+      const { summedPower: power, summedBurn: burnFull, summedEfficiency: fuelPerEph, summedSpeed: speed, summedRangeKm } = this.classBasis
       const propulsionHS = shipClass.engineHS + shipClass.tankHS
       const commercial = shipClass.engines.filter((engine) => engine.commercial).length
       const heat = sumBy(shipClass.engines, (engine) => engine.thermal * engine.count)
       const single = shipClass.engines.length === 1 ? shipClass.engines[0] : null
-      const check = power > 0 ? { stored: shipClass.stored.speed, matches: shipClass.stored.speed === speed } : null
+      const check = power > 0 && Number.isFinite(shipClass.stored.speed) ? { stored: shipClass.stored.speed, matches: shipClass.stored.speed === speed } : null
       const tankCost = sumBy(shipClass.tanks, (tank) => tank.cost * tank.count)
+      const shipTons = finishedTons(shipClass.sizeHS)
+      const overLimit = this.limitDraft === null && this.maxTons !== null && shipTons > this.maxTons
 
       const provenance = classProvenance({
         shipClass,
@@ -1126,7 +1313,7 @@ export default {
         speed,
         check,
         burn: burnFull,
-        rangeKm: fullPowerRangeKm({ fuel: shipClass.fuel, enginePower: power, fuelPerEph, speed }),
+        rangeKm: summedRangeKm,
         hours: enduranceHours({ fuel: shipClass.fuel, enginePower: power, fuelPerEph, fraction: this.fraction }),
         fraction: this.fraction,
       })
@@ -1136,7 +1323,9 @@ export default {
         pinned: true,
         rank: null,
         name: this.shipClassLabel(shipClass.name, shipClass.id),
-        detail: `Saved class: ${this.count(shipClass.engineHS, 2)} HS of engines, ${this.count(shipClass.tankHS, 2)} HS of tanks`,
+        detail: overLimit ? 'Saved class · engine sum · over limit' : 'Saved class · engine sum',
+        shipTons,
+        overLimit,
         count: shipClass.engineCount,
         thrust: single ? single.thrust : null,
         power,
@@ -1150,7 +1339,7 @@ export default {
         rangeBn: valueOrNull(provenance.rangeBn),
         enduranceDays: valueOrNull(provenance.enduranceDays),
         cost: valueOrNull(provenance.cost),
-        crew: sumBy(shipClass.engines, (engine) => engine.crew * engine.count) + sumBy(shipClass.tanks, (tank) => tank.crew * tank.count),
+        crew: shipClass.engines.every((engine) => Number.isFinite(engine.crew)) && shipClass.tanks.every((tank) => Number.isFinite(tank.crew)) ? sumBy(shipClass.engines, (engine) => engine.crew * engine.count) + sumBy(shipClass.tanks, (tank) => tank.crew * tank.count) : null,
         type: !shipClass.engines.length ? '—' : commercial === shipClass.engines.length ? 'Commercial' : commercial ? 'Mixed' : 'Military',
         thermal: thermalSignature({ enginePower: heat, stealthRating: 1, fraction: this.fraction, hasMoveOrders: this.fraction > 0, hasEngine: shipClass.engines.length > 0, mountedPower: power, sizeHS: shipClass.sizeHS }),
         cards: shipClass.engines.map((engine) => engineCard(engine, engine.name, engine.count)),
@@ -1168,6 +1357,11 @@ export default {
       const sets = this.result ? this.result.sets.map((set, index) => this.rowOfSet(set, index + 1)) : EMPTY_LIST
 
       return this.pinnedRow ? [this.pinnedRow, ...sets] : sets
+    },
+
+    // An uncached replacement clears the old figures while it runs, not the choice of engine set.
+    settledRows() {
+      return this.searching ? null : this.rows
     },
 
     selectedRow() {
@@ -1237,7 +1431,7 @@ export default {
 
         return {
           fraction,
-          speed: row.speed === null ? null : Math.floor(row.speed * fraction),
+          speed: row.speed === null ? null : row.speed * fraction,
           burn,
           days,
           rangeBn: row.rangeBn,
@@ -1254,16 +1448,19 @@ export default {
         return null
       }
 
+      if (result.run.termination === TERMINATION.SIZING_BUDGET) return 'unresolved'
       if (result.run.incomplete) {
         return 'so-far'
       }
+
+      if (this.maxTons != null && (result.rejected?.tons || result.rejected?.fittedTons)) return 'limit'
 
       return result.packages && result.packages.infeasible ? 'no-package' : 'unreachable'
     },
 
     // The note of a tile with no set.
     noSetNote() {
-      return this.searching ? 'Searching…' : this.result && this.result.run.incomplete ? 'No set found so far' : 'No set meets the targets'
+      return this.searching ? 'Searching…' : !this.result || this.searchError ? 'No search result' : this.result.run.incomplete ? 'No set found so far' : 'No set meets the targets'
     },
 
     tiles() {
@@ -1273,16 +1470,18 @@ export default {
       const describe = (set) => `${this.count(set.count)} × ${this.setName(set)}${partial}`
       const tile = (hook, label, set, figure) => ({ label, hook, ...(set ? { value: figure(set), note: describe(set) } : none) })
       const tech = this.designTech
-      const cheapest = tile('cheapest', 'Cheapest set', result && result.cheapest, (set) => `${this.count(set.cost, 1)} BP`)
+      const cheapest = tile('cheapest', 'Cheapest set', result && result.cheapest, (set) => (set.costKnown === false ? '—' : `${this.count(set.cost, 1)} BP`))
 
-      if (result && result.cheapest) {
+      if (result?.cheapest?.costKnown === false) {
+        cheapest.note = 'Engine cost unknown'
+      } else if (result && result.cheapest) {
         const cost = setProvenance(result.cheapest, this.fraction, this.propulsionAssumptions).cost
 
         Object.assign(cheapest, { icon: STATUS_MARKS[cost.status].icon, titleProse: [{ text: `${cheapest.value}. ` }, ...describeResultRuns(cost)], note: `${cheapest.note} · cost ${cost.status}` })
       }
 
       return [
-        tile('fastest', 'Fastest set within the share', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
+        tile('fastest', 'Fastest set within the limits', result && result.fastest, (set) => `${this.count(set.speed)} km/s`),
         tile('lightest', 'Lightest set for the targets', result && result.lightest, (set) => `${this.count(set.propulsionHS, 2)} HS (${this.count(set.tons)} tons)`),
         cheapest,
         { label: 'Engine and fuel tech', hook: 'engine-tech', value: tech ? `${this.count(tech.engineTech, 2)} EP/HS` : '—', note: tech ? `Fuel ${tech.fuelTech} L per EP hour · thrust × ${tech.minThrust} to × ${tech.maxThrust}${this.propulsionAssumptions.length ? ' · hypothetical level' : ''}` : 'None researched' },
@@ -1310,21 +1509,25 @@ export default {
       ]
     },
 
+    tradeAxis() {
+      return TRADE_AXES[this.tradeMetric]
+    },
+
     tradeFrontier() {
-      return this.result ? (this.tradeMetric === 'speed' ? this.result.pareto.speed : this.result.pareto.range) : EMPTY_LIST
+      return this.result ? this.result.pareto[this.tradeMetric] : EMPTY_LIST
     },
 
     tradeRows() {
       return this.tradeFrontier.map((set) => {
         const provenance = setProvenance(set, this.fraction, this.propulsionAssumptions)
 
-        return { key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`, set, share: set.share, speed: valueOrNull(provenance.speed), rangeBn: valueOrNull(provenance.rangeBn), propulsionHS: set.propulsionHS, cost: valueOrNull(provenance.cost), name: this.setName(set), count: set.count, type: set.commercial ? 'Commercial' : 'Military', provenance }
+        return Object.freeze({ key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`, set, share: set.share, speed: valueOrNull(provenance.speed), burn: valueOrNull(provenance.burn), rangeBn: valueOrNull(provenance.rangeBn), propulsionHS: set.propulsionHS, cost: valueOrNull(provenance.cost), name: this.setName(set), count: set.count, type: set.commercial ? 'Commercial' : 'Military', provenance })
       })
     },
 
     // The saved class as a point of the chart.
     tradeSaved() {
-      return this.pinnedRow && this.pinnedRow.power > 0 ? this.pinnedRow : null
+      return this.pinnedRow && this.pinnedRow[this.tradeAxis.key] !== null ? this.pinnedRow : null
     },
 
     tradeHeaders() {
@@ -1335,6 +1538,7 @@ export default {
         { text: 'Share', value: 'share', align: 'end' },
         { text: 'Propulsion HS', value: 'propulsionHS', align: 'end' },
         { text: 'Speed (km/s)', value: 'speed', align: 'end' },
+        { text: 'Burn (L/h)', value: 'burn', align: 'end' },
         { text: 'Range (bn km)', value: 'rangeBn', align: 'end' },
         { text: 'BP', value: 'cost', align: 'end' },
       ]
@@ -1345,25 +1549,25 @@ export default {
     },
 
     tradeChart() {
-      const speed = this.tradeMetric === 'speed'
+      const { key, title } = this.tradeAxis
       const { military, commercial, saved } = this.kindColors
-      const value = (row) => (speed ? row.speed : row.rangeBn)
-      const plotted = (rows) => rows.filter((row) => value(row) !== null)
-      const point = (row, label) => ({ x: roundToDecimal(row.share * 100, 2), y: roundToDecimal(value(row), speed ? 0 : 2), label })
+      const point = (row, label) => ({ x: row.share * 100, y: row[key], label })
       const series = (label, color, data, style = 'circle') => ({ label, data, showLine: false, pointRadius: 5, pointHoverRadius: 8, pointStyle: style, backgroundColor: color, borderColor: color })
       const status = (result) => STATUS_MARKS[result.status].label.toLowerCase()
       const shown = (figure, digits, unit, result) => (figure === null ? `${unit} unavailable` : `${this.count(figure, digits)} ${unit} (${status(result)})`)
-      const figures = (row) => `${this.count(row.propulsionHS, 2)} HS, ${shown(row.speed, 0, 'km/s', row.provenance.speed)}, ${shown(row.rangeBn, 2, 'bn km', row.provenance.rangeBn)}, ${shown(row.cost, 1, 'BP', row.provenance.cost)}`
-      const describe = (row) => `${row.count} × ${row.name}: ${figures(row)}`
-      const datasets = [
-        series('Military', military, plotted(this.tradeRows.filter((row) => row.type === 'Military')).map((row) => point(row, describe(row)))),
-        series('Commercial', commercial, plotted(this.tradeRows.filter((row) => row.type === 'Commercial')).map((row) => point(row, describe(row)))),
-      ]
+      const figures = (row) => [`${this.percent(row.share)} · ${this.count(row.propulsionHS, 2)} HS`, shown(row.speed, 0, 'km/s', row.provenance.speed), row.burn === null ? 'L/h unavailable' : `${this.litres(row.burn)} L/h (${status(row.provenance.burn)})`, shown(row.rangeBn, 2, 'bn km', row.provenance.rangeBn), shown(row.cost, 1, 'BP', row.provenance.cost)]
+      const datasets = [series('Military', military, []), series('Commercial', commercial, [])]
 
-      if (this.tradeSaved && value(this.tradeSaved) !== null) {
+      for (const row of this.tradeRows) {
+        if (row[key] !== null) {
+          datasets[row.set.commercial ? 1 : 0].data.push(point(row, [`${row.count} × ${row.name}`, ...figures(row)]))
+        }
+      }
+
+      if (this.tradeSaved) {
         const row = this.tradeSaved
 
-        datasets.push(series('Saved class', saved, [point(row, `${row.name} (saved): ${figures(row)}`)], 'rectRot'))
+        datasets.push(series('Saved class', saved, [point(row, [`${row.name} · ${row.detail}`, ...figures(row)])], 'rectRot'))
       }
 
       return {
@@ -1372,7 +1576,7 @@ export default {
           interaction: { mode: 'nearest', intersect: true },
           scales: {
             x: { type: 'linear', min: 0, title: { display: true, text: 'Share of the ship the propulsion takes (%)' } },
-            y: { type: 'linear', title: { display: true, text: speed ? 'Speed (km/s)' : 'Range (bn km)' } },
+            y: { type: 'linear', title: { display: true, text: title } },
           },
           plugins: {
             guides: { crosshair: false },
@@ -1435,7 +1639,7 @@ export default {
       return this.efficient.members.map((member) => {
         const named = member.alternatives.map(({ set }) => `${this.count(set.count)} × ${this.setName(set)}`)
 
-        return { ...this.rowOfSet(member.set, null), key: member.name, payload: member.set.hullHS, alternativeCount: member.alternativeCount, alternatives: named, alternativesMore: member.alternativeCount - named.length, alternativeIds: member.identities.slice(named.length, named.length + ALTERNATIVE_IDS_SHOWN) }
+        return Object.freeze({ ...this.rowOfSet(member.set, null), key: member.name, payload: member.set.hullHS, alternativeCount: member.alternativeCount, alternatives: named, alternativesMore: member.alternativeCount - named.length, alternativeIds: member.identities.slice(named.length, named.length + ALTERNATIVE_IDS_SHOWN) })
       })
     },
 
@@ -1451,8 +1655,9 @@ export default {
   watch: {
     context() {
       this.searchSlot.invalidate(TERMINATION.SAVE_CHANGED)
-      this.startSearch(this.searchInput)
+      this.startSearch(null)
       this.sweepDrafts = {}
+      this.limitDraft = null
       this.heldChoices = {}
       this.scenarioMessage = ''
       this.clearBrief()
@@ -1460,7 +1665,7 @@ export default {
 
     database() {
       this.searchSlot.invalidate(TERMINATION.SAVE_CHANGED)
-      this.startSearch(this.searchInput)
+      this.startSearch(null)
       this.heldChoices = {}
       this.scenarioMessage = ''
       this.clearBrief()
@@ -1484,8 +1689,8 @@ export default {
       }
     },
 
-    rows(rows) {
-      if (!rows.some((row) => row.key === this.selectedKey)) {
+    settledRows(rows) {
+      if (rows && this.selectedKey && !rows.some((row) => row.key === this.selectedKey)) {
         this.selectedKey = null
       }
     },
@@ -1493,6 +1698,7 @@ export default {
   beforeCreate() {
     // Not reactive: the run slot holds live generators, and the immediate `searchInput` watcher needs it before `data` is read.
     this.searchSlot = createRunSlot()
+    this.pendingChoices = new Map()
   },
   beforeDestroy() {
     clearTimeout(this.searchTimer)
@@ -1516,6 +1722,21 @@ export default {
 
     pickClass(id) {
       this.target = id ? { kind: 'class', value: id } : { kind: 'tonnage', value: Math.max(1, Math.round(this.hullHS * TONS_PER_HS)) }
+    },
+
+    setLimit(value) {
+      const text = (value ?? '').trim()
+      const tons = Number(text)
+
+      // An over-precise ceiling must not silently round up to a size the player meant to exclude.
+      const decimal = text.replace(/^0+(?=\d)/, '').replace(/^\./, '0.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+      if (text && (!Number.isFinite(tons) || tons <= 0 || decimal !== String(tons))) {
+        this.limitDraft = value
+        return
+      }
+
+      this.limitDraft = null
+      this.maxTons = text ? tons : null
     },
 
     setSpeed(value) {
@@ -1578,18 +1799,19 @@ export default {
     async chooseNextTech(type, id) {
       const techId = id === undefined ? null : id
 
-      if (techId === null && !this.scenario.selection[type] && !this.heldChoices[type]) {
-        return
-      }
+      this.pendingChoices.delete(type)
+      if (techId === null && !this.scenario.selection[type] && !this.heldChoices[type]) return
 
-      if (techId !== null) {
-        const choice = { ...this.techChoice }
+      // File ownership can settle after a newer pick, a branch change or another save. Check before writing as well as before applying a page-only fallback.
+      const { database, GameID, RaceID, scope, tech } = this
+      const token = Symbol('propulsion.techChoice')
+      const current = () => !this._isDestroyed && this.pendingChoices.get(type) === token && database === this.database && GameID === this.GameID && RaceID === this.RaceID && tech === this.tech && scope?.campaignId === this.scope?.campaignId && scope?.branchId === this.scope?.branchId
 
-        delete choice[type]
-        this.techChoice = choice
-      }
+      this.pendingChoices.set(type, token)
+      const outcome = await saveChoice(this.records ? this.records.repository : null, scope, tech, this.scenario, { typeId: type, techId }, current)
 
-      const outcome = await saveChoice(this.records ? this.records.repository : null, this.scope, this.tech, this.scenario, { typeId: type, techId })
+      if (!current()) return
+      this.pendingChoices.delete(type)
       const held = { ...this.heldChoices }
 
       if (outcome.ok) {
@@ -1611,6 +1833,7 @@ export default {
 
     // Removes the hypothetical choice of a line, from the record and from this page.
     async dropScenarioChoice(type) {
+      this.pendingChoices.delete(type)
       if (this.heldChoices[type]) {
         const held = { ...this.heldChoices }
 
@@ -1652,13 +1875,14 @@ export default {
       const name = this.setName(set)
       const provenance = setProvenance(set, this.fraction, this.propulsionAssumptions)
 
-      return {
+      // Rows can enter reactive table selections. Keep Vue observers out of the shared sets.
+      return Object.freeze({
         key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`,
         pinned: false,
         rank,
         set,
         name,
-        detail: `${this.count(set.engine.sizeHS, 2)} HS each, ${set.tankHS > 0 ? `${this.count(set.tankHS, 2)} HS of tanks` : 'no tanks'}`,
+        detail: `${this.count(set.engine.sizeHS, 2)} HS each, ${set.tankHS > 0 ? `${this.count(set.tankHS, 6)} HS of tanks` : 'no tanks'}`,
         count: set.count,
         thrust: set.engine.thrust,
         power: set.power,
@@ -1672,7 +1896,7 @@ export default {
         rangeBn: valueOrNull(provenance.rangeBn),
         enduranceDays: valueOrNull(provenance.enduranceDays),
         cost: valueOrNull(provenance.cost),
-        crew: set.crew,
+        crew: Number.isFinite(set.engine.crew) ? set.crew : null,
         type: set.commercial ? 'Commercial' : 'Military',
         thermal: set.thermal,
         cards: [engineCard(set.engine, name, set.count)],
@@ -1682,8 +1906,9 @@ export default {
         tankCost: set.tanks.reduce((total, tank) => total + tank.cost * tank.count, 0),
         litres: set.litres,
         totalHS: set.totalHS,
+        shipTons: set.totalTons,
         provenance,
-      }
+      })
     },
 
     // Turns an axis of the comparison off or sets its direction; the search runs again for the new axes.
@@ -1703,6 +1928,10 @@ export default {
     selectRow(row, { expand, isExpanded }) {
       this.selectedKey = row.key
       expand(!isExpanded)
+    },
+
+    fitFigure(value, decimals = 0) {
+      return Number.isFinite(value) ? this.count(value, decimals) : '—'
     },
 
     rowClass(row) {
@@ -1756,14 +1985,16 @@ export default {
     },
 
     tankPackageRuns(row) {
-      const { status, requestedLitres, excessLitres } = row.tankPackage
-      const litres = `${this.count(requestedLitres)} L`
+      const { status, requestedLitres } = row.tankPackage
+      const needed = goalFuel(row, this.goal, this.fraction)
+      const fuel = needed === null ? '' : `The finished ship needs ${this.count(needed, 1)} L, leaving ${this.count(row.litres - needed, 1)} L spare. `
+      const request = `${this.count(requestedLitres, 1)} L`
 
       if (status === 'optimal') {
-        return [{ text: `The lightest package that holds the ${litres} this set needs, proved against every other combination of the tanks; ${this.count(excessLitres)} L of it is spare. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
+        return [{ text: `${fuel}This is the lightest package for the packing request of ${request}. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
       }
 
-      return [{ text: `A package that holds the ${litres} this set needs, but not proved the lightest, so the mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
+      return [{ text: `${fuel}The package holds the requested ${request} but is not proved the lightest. The mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
     },
 
     // A result's rule note, assumptions and missing inputs on one line, as runs whose registered labels stay marked.
@@ -1782,17 +2013,40 @@ export default {
       return parts.flatMap((part, index) => [...(index ? [{ text: ' · ' }] : []), ...part])
     },
 
+    propulsionSummaryLines,
+
+    comparisonReport() {
+      if (!this.settledSearch) return null
+
+      return propulsionReport({ outcome: this.result.run, rows: this.rows, selectedClass: this.selectedClass, techResolution: this.techResolution, assumptions: this.propulsionAssumptions, brief: this.briefCanSave ? this.briefDraft : null })
+    },
+
     // The saved class and every set listed, with the status beside each figure and the rules, assumptions and missing inputs of the row, so a copy keeps what the table showed. An unavailable figure is left empty, never 0.
     downloadCsv() {
-      const header = ['Row', 'Engine', 'Count', 'Thrust', 'Power (EP)', 'L / EP hour', 'Propulsion HS', 'Share (%)', ...BASIS_COLUMNS.flatMap(([label]) => [label, `${label} status`]), 'Crew', 'Type', 'Tank package', 'Rules', 'Assumptions', 'Missing inputs', 'Search']
+      if (this.searching || (this.result && !this.settledSearch)) return
+
+      const header = ['Row', 'Engine', 'Count', 'Thrust', 'Power (EP)', 'L / EP hour', 'Propulsion HS', 'Share (%)', ...BASIS_COLUMNS.flatMap(([label]) => [label, `${label} status`]), 'Crew', 'Type', 'Tank package', 'Rules', 'Assumptions', 'Missing inputs', 'Search', 'Candidate ID']
+      const capped = this.maxTons != null && this.limitDraft === null
+      if (capped) header.push('Finished tons', 'Maximum tons', 'Over limit')
       const search = !this.result ? '' : `${this.result.run.incomplete ? `incomplete (${this.result.run.termination})` : 'complete'}: ${countText(this.result.counts)}`
       const lines = this.rows.map((row) => {
         const basis = BASIS_COLUMNS.map(([, key]) => row.provenance[key])
         const fields = basis.map(exportFields)
         const results = row.provenance.tanks ? [...basis, row.provenance.tanks] : basis
 
-        return [row.pinned ? 'Saved class' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), row.pinned ? '' : search]
+        const id = row.pinned ? `class:${this.selectedClass.id}` : row.set ? candidateId(row.set) : ''
+
+        return [row.pinned ? 'Saved class (engine sum)' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), search, id, ...(capped ? [row.shipTons, this.maxTons, !!row.overLimit] : [])]
       })
+
+      if (!lines.length && search) {
+        const empty = Array(header.length).fill('')
+
+        empty[header.indexOf('Search')] = search
+        if (capped) empty[header.indexOf('Maximum tons')] = this.maxTons
+        empty[header.indexOf('Assumptions')] = this.propulsionAssumptions.join('; ')
+        lines.push(empty)
+      }
 
       const csv = [header, ...lines].map((line) => line.map((value) => csvCell(value)).join(',')).join('\n')
       const link = document.createElement('a')
@@ -1803,9 +2057,16 @@ export default {
       URL.revokeObjectURL(link.href)
     },
 
-    // Ends the search running and, for an input that can be searched, starts it after a short wait. An input that changes meanwhile takes over.
+    // The descriptor's full serialisable input, not its hash: fresh reads and changes to unrelated tech can rebuild the same sweep. Never restart an equivalent pending search.
     startSearch(input) {
+      const key = input && JSON.stringify([this.GameID, this.RaceID, input, SEARCH_BUDGET])
+
+      if (input && this.searchRequest && this.searchRequest.key === key) {
+        return
+      }
+
       clearTimeout(this.searchTimer)
+      this.searchRequest = null
       this.searchSlot.invalidate(TERMINATION.INPUT_CHANGED)
       this.running = false
       this.searchError = ''
@@ -1818,8 +2079,28 @@ export default {
         return
       }
 
+      const kept = derive(this.database, 'propulsion.search', [key])
+
+      if (kept) {
+        this.searchSlot.clear()
+
+        if (this.searching || !this.result || this.result.sets !== kept.result.sets) {
+          this.showOutcome(kept, input)
+        }
+
+        return
+      }
+
+      // A newer search (even on another page), a write or an eviction retires the right to publish. Never retain a timer, generator or page.
+      const revision = Symbol('propulsion.revision')
+
+      derive(this.database, 'propulsion.revision', [revision], () => true)
+
+      this.result = null
+      this.searchRequest = { key, input, revision }
       this.searching = true
-      this.searchTimer = setTimeout(() => this.runSearch(input), SEARCH_DELAY_MS)
+      this.progress = 0
+      this.searchTimer = setTimeout(() => this.runSearch(), SEARCH_DELAY_MS)
     },
 
     // Stops the search running where it is; the best sets so far stay, labelled incomplete.
@@ -1827,12 +2108,12 @@ export default {
       this.searchSlot.cancel()
     },
 
-    // Runs the search of `input` a slice at a time, then keeps its outcome with the input it was for. A run that is replaced, or whose save changed, is dropped without a word.
-    async runSearch(input) {
+    // Runs the search a slice at a time. A run that is replaced, or whose save changed, is dropped without a word.
+    async runSearch() {
+      const { input, key, revision } = this.searchRequest
+
       try {
         const run = this.searchSlot.start(propulsionRun(input))
-
-        this.progress = 0
         this.running = true
 
         while (run.running) {
@@ -1854,23 +2135,40 @@ export default {
           return
         }
 
-        this.running = false
-        this.searching = false
+        this.searchRequest = null
+        this.showOutcome(outcome, input)
 
-        if (outcome.error) {
-          this.searchError = outcome.error
-
-          return
+        if (!outcome.incomplete && derive(this.database, 'propulsion.revision', [revision])) {
+          derive(this.database, 'propulsion.search', [key], () => outcome)
         }
-
-        const text = describeOutcome(outcome, (value) => this.count(value))
-
-        this.result = outcome.result ? Object.freeze({ ...outcome.result, input, run: Object.freeze({ status: outcome.status, incomplete: outcome.incomplete, termination: outcome.termination, elapsedMs: outcome.elapsedMs, text }) }) : null
       } catch (error) {
+        this.searchRequest = null
         this.running = false
         this.searching = false
         this.searchError = error.message
       }
+    },
+
+    // Keep formatting, assumptions and exports local to the page even when reusing the search.
+    showOutcome(outcome, input) {
+      this.running = false
+      this.searching = false
+      this.progress = outcome.progress
+
+      if (outcome.error) {
+        this.searchError = outcome.error
+
+        return
+      }
+
+      const text = describeOutcome(outcome, (value) => this.count(value))
+
+      const { descriptor, counts, status, stale, incomplete, termination, elapsedMs } = outcome
+      const run = Object.freeze({ descriptor, counts, status, stale, incomplete, termination, elapsedMs, text, GameID: this.GameID, RaceID: this.RaceID })
+      // Cancellation before the first yield has counts but no snapshot.
+      const snapshot = outcome.result || { sets: EMPTY_LIST, pareto: { speed: EMPTY_LIST, range: EMPTY_LIST, burn: EMPTY_LIST } }
+
+      this.result = Object.freeze({ ...snapshot, counts, input, run })
     },
 
     // Empties the draft and what hangs on it. The brief the race last opened stays remembered, so the briefs of the next save restore it.
@@ -2050,7 +2348,7 @@ export default {
           return NO_TECH_CHOICES
         }
 
-        return await loadTechChoices(this.database, this.context)
+        return await loadTechChoices(this.database, this.context, { includeResearch: true })
       }),
       default: NO_TECH_CHOICES,
     },
@@ -2140,7 +2438,7 @@ export default {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 8px 16px;
+    gap: 8px;
   }
 
   .tool {
@@ -2159,24 +2457,25 @@ export default {
 
   // One row from 1280 px up: the numbers keep their size, the class field takes what is left up to 280 px and the buttons lose their labels below 1500 px. Narrower windows wrap.
   .tool--hull {
-    flex: 0 0 180px;
+    flex: 0 0 120px;
   }
 
   .tool--class {
-    flex: 1 1 160px;
+    flex: 1 1 180px;
     max-width: 280px;
   }
 
-  .tool--speed {
-    flex: 0 0 150px;
+  .tool--limit {
+    flex: 0 0 146px;
   }
 
+  .tool--speed,
   .tool--goal {
-    flex: 0 0 150px;
+    flex: 0 0 134px;
   }
 
   .tool--cruise {
-    flex: 0 0 120px;
+    flex: 0 0 96px;
   }
 
   @media (max-width: 1499px) {
@@ -2204,6 +2503,33 @@ export default {
     height: 40px !important;
   }
 
+  [data-guide-host="toolbar"]:has(> .section-guide) > [data-search="basis"] {
+    flex: 1 1 100%;
+  }
+
+  [data-guide-host="toolbar"]:has(> .section-guide) > .class-fit {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .class-fit__hull {
+    flex: 1 1 300px;
+  }
+
+  .class-fit__figures {
+    flex: 2 1 660px;
+    min-width: 0;
+
+    th,
+    td {
+      white-space: nowrap;
+    }
+  }
+
   .is-searching {
     opacity: 0.6;
   }
@@ -2222,6 +2548,16 @@ export default {
 
   .provenance-basis__line {
     padding-top: 2px;
+  }
+
+  .rank-comparison {
+    padding: 8px 16px 12px;
+    border-bottom: 1px solid var(--ae-border);
+
+    th, td {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
   }
 
   .clickable-rows tbody tr {

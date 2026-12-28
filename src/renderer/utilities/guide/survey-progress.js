@@ -60,6 +60,26 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     terms: ['survey-progress', 'commander-bonus', 'estimated-output'],
   },
   {
+    id: 'survey-progress.queue',
+    title: 'Saved survey queue',
+    subtitle: 'Compare flight time with the work left in each saved survey order.',
+    cards: [
+      {
+        title: 'Orders and remaining targets',
+        body: 'Select a [[ui:Survey fleet]] to follow the saved orders through the last survey. The count beside each fleet includes surveys already in progress. The save does not identify who issued an order.',
+        detail: 'The counts outside the queues exclude each distinct open target with a saved survey order. An order for a target already surveyed still carries its own work. The time in [[ui:Systems]] remains an optimal split of all local work without travel, not the time for a fleet to fly a route.',
+        anchor: 'survey-progress.queue.fleet',
+      },
+      {
+        title: 'Flight and work',
+        body: 'An arrived survey has no flight left. Divide the remaining points by the current fleet rate for the survey kind. A fleet with both sensors completes one order at a time. The next flight starts at the transit exit or where the fleet finishes work.',
+        detail: 'Static positions come from the save. Fixed points need no clock. Ages compare saved positions with game time, even when the estimate advances a body to departure or arrival. Propagation uses half-hour steps for flight and an estimated update schedule. An unknown leg prevents a queue total, but later fixed legs can still have distances and flight times.',
+        anchor: 'survey-progress.queue.legs',
+      },
+    ],
+    terms: ['survey-progress', 'speed', 'estimated-output'],
+  },
+  {
     id: 'survey-progress.ground',
     title: 'Ground surveys',
     subtitle: 'Review the surveyed bodies where a ground survey could still find minerals, with the time left.',

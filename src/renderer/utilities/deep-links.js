@@ -11,7 +11,8 @@
 // | `/survey-progress` | `system=<SystemID>` (a system's survey row), or `formations=<SystemID>` (the ground formations table, of one system) |
 // | `/lagrange`        | `system=<SystemID>`                                                      |
 // | `/intelligence`    | `race=<AlienRaceID>`                                                     |
-// | `/technologies`    | `tech=<TechSystemID>` (Path view), `field=<ResearchFieldID>` (Fields view) or `view=lines` |
+// | `/history`         | `chart=<chart key>` on the current branch                                 |
+// | `/technologies`    | `tech=<TechSystemID>` (Path view), `field=<ResearchFieldID>` (Fields view) or `view=lines|goals|allocation` |
 // | `/colony-outlook`  | `colony=<PopulationID>`                                                  |
 // | `/production`      | `colony=<PopulationID>`                                                  |
 // | `/commanders`      | `commander=<CommanderID>`, or `colony=<PopulationID>` for its governor   |
@@ -22,7 +23,7 @@
 // | `/sensors`         | `mode=active`, `passive` or `beam`, `sensor=<SDComponentID>` (an existing sensor or fire control design), or in Active mode a missile as the target (the missile target keys below) |
 // | `/missile-designer` | `missile=<MissileID>` (a saved missile of the race, pinned as the baseline) and `name=<its name>` (a link from another page names it, so a missile that changed is told) |
 // | `/designed-tech`   | `design=<SDComponentID>` (a component design: its category opens with the design picked) or `missile=<MissileID>` (a missile design: the Missiles category opens with it picked) |
-// | `/shipyards`       | `view=yards`, `growth`, `refits` or `classes` (a link with none opens Yards for `yard` or `colony`, else Refits); `yard=<ShipyardID>` (the yard picked: expanded in Yards, priced in Growth), `colony=<PopulationID>` (the yards of one colony); `from=<ShipClassID>` and `to=<ShipClassID>` (the refit from one saved class to another), or in the Class to yards view `operation=build`, `refit` or `repair` with `to=<ShipClassID>` (`from` for a refit) |
+// | `/shipyards`       | `view=yards`, `growth`, `refits`, `classes` or `bridging` (a link with none opens Yards for `yard` or `colony`, else Refits); `yard=<ShipyardID>` (the yard picked: expanded in Yards, priced in Growth), `capacity=<tons>` (absolute whole-ton target for this visit to a named yard in Growth), `colony=<PopulationID>` (the yards of one colony); `from=<ShipClassID>` and `to=<ShipClassID>` (the refit from one saved class to another), or in the Class to yards view `operation=build`, `refit` or `repair` with `to=<ShipClassID>` (`from` for a refit) |
 //
 // The missile target of `/sensors` is what the Missile Designer hands over (`linkTo.sensors({ target })`): `msp=<size in MSP>` and `range=<evaluated range in km>` (the missile is the target and the range the wanted range), `src=saved`, `researched`, `hypothetical` or `manual` (where the figures come from), `missile=<MissileID>` (for `src=saved` only: a candidate is never a saved ID), `name=<the missile's name>`, `sig=<HS>` (the target signature the missile was evaluated against), `res=best` or one of the sensor resolutions in HS (design-rules.js `SENSOR_RESOLUTIONS_HS`) and `jam=<level>` (the resolution and the target's sensor jammer the sizing starts from) and `tech=<type>:<TechSystemID>:<r or h>,…` (the tech levels the design is built on, by line, id and kind: `r` researched, `h` hypothetical; a line is named once). `msp`, `range` and `src` are required; a missile target with a missing or unreadable part, a resolution the window does not offer or a line named twice is refused whole, with the reason shown on the page, and never applied in part.
 //
@@ -240,6 +241,7 @@ export const linkTo = Object.freeze({
   formations: (systemId) => link('/survey-progress', { formations: systemId }),
   lagrange: (systemId) => link('/lagrange', { system: systemId }),
   intelligence: (alienRaceId) => link('/intelligence', { race: alienRaceId }),
+  history: (chart) => link('/history', { chart }),
   techTree: ({ tech, field, view } = {}) => link('/technologies', { tech, field, view }),
   colonyOutlook: (populationId) => link('/colony-outlook', { colony: populationId }),
   production: (populationId) => link('/production', { colony: populationId }),
@@ -251,5 +253,5 @@ export const linkTo = Object.freeze({
   designedTech: ({ design, missile } = {}) => link('/designed-tech', { design, missile }),
   sensors: ({ mode, sensor, target } = {}) => link('/sensors', { mode: target && !mode ? 'active' : mode, sensor, ...missileTargetValues(target) }),
   missileDesigner: ({ missile, name } = {}) => link('/missile-designer', { missile, name: missile ? name : undefined }),
-  shipyards: ({ view, yard, colony, class: classId, operation, from, to } = {}) => link('/shipyards', classId ? { view: 'classes', operation, from, to: classId } : { view, yard, colony, operation, from, to }),
+  shipyards: ({ view, yard, capacity, colony, class: classId, operation, from, to } = {}) => link('/shipyards', classId ? { view: 'classes', operation, from, to: classId } : { view, yard, capacity: view === 'growth' && yard ? capacity : null, colony, operation, from, to }),
 })

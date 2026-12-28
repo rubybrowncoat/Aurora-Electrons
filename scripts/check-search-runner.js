@@ -10,8 +10,9 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const assert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
-const { instantiate, loadPage, replacing } = require('./lib/page-loader')
+const { instantiate, loadModules, loadPage, replacing } = require('./lib/page-loader')
 const { endSection, runSections, printSection } = require('./lib/check-sections')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { FIXTURE, fixtureTriple } = require('./lib/fixtures')
@@ -202,6 +203,8 @@ const reference = (m, input) => {
       const totalHS = hullHS + propulsionHS
       const propulsionShare = totalHS > 0 ? propulsionHS / totalHS : 1
 
+      // The capped grid uses tenths of HS for engines and hundredths for stock tanks. Compare integral hundredths rather than the search's running sum.
+      if (input.maxTons != null && Math.round(totalHS * 100) > 2 * input.maxTons) continue
       if (propulsionShare > share + EPSILON) {
         continue
       }
@@ -334,6 +337,7 @@ const CASES = [
   ['a range target and no tanks', () => ({ hullHS: 40, speed: 2500, goal: { mode: 'range', value: 2e9 }, share: 0.5, maxCount: 20, tech: TECH, tanks: [] })],
   ['a hull of no HS', () => ({ hullHS: 0, speed: 2500, share: 0.5, maxCount: 10, tech: TECH })],
   ['a speed above the fastest a ship can go', () => ({ hullHS: 40, speed: 270001, share: 0.5, maxCount: 10, tech: TECH })],
+  ['a capped grid with more matches than retained rows', () => ({ hullHS: 40, speed: 800, maxTons: 2350, share: 0.4, maxCount: 10, goal: { mode: 'endurance', value: 100 }, tech: TECH, tanks: STOCK_TANKS })],
 ]
 
 // The inputs the bounds on a step are measured on: designs that rule out every count, candidates rejected at once, candidates that pack tanks in several passes.
@@ -493,6 +497,167 @@ const synthetic = (m) => {
     add(`the search and an unpruned enumeration agree on the feasible candidates, the best sets, the ranked list and the frontiers: ${label}`, () => agrees(m, make(m)))
   }
 
+  add('a lighter package wins even at higher BP, then cost and speed decide equal spaces without inventing a missing price', () => {
+    const first = { propulsionHS: 12, cost: 8, speed: 500 }
+
+    assert.equal(search.rankCriterion(first, { ...first, propulsionHS: 13, cost: 2, speed: 700 }), 'space')
+    assert.equal(search.rankCriterion(first, { ...first, propulsionHS: 12.00000000001, cost: 9, speed: 700 }), 'cost')
+    assert.equal(search.rankCriterion(first, { ...first, cost: 8.00000000001, speed: 450 }), 'speed')
+    assert.equal(search.rankCriterion(first, { ...first }), 'tie')
+    assert.equal(search.rankCriterion(first, { ...first, cost: null, speed: 450 }), 'unknown')
+    assert.equal(search.rankCriterion(first, { ...first, pinned: true, propulsionHS: 2 }), 'saved')
+    assert.equal(search.rankCriterion(first, null), 'only')
+    return true
+  })
+  add('goal fuel uses the speed after fitting and the throttle only for a timed trip', () => {
+    const row = { speed: 2000, burn: 15, litres: 200 }
+
+    assert.equal(search.goalFuel(row, { mode: 'range', value: 72000000 }, 0.5), 150)
+    assert.equal(search.goalFuel(row, { mode: 'endurance', value: 10 }, 0.5), 75)
+    assert.equal(search.goalFuel({ ...row, speed: 0 }, { mode: 'endurance', value: 10 }, 0.5), 75)
+    assert.equal(search.goalFuel({ ...row, speed: 0 }, { mode: 'range', value: 72000000 }, 0.5), null)
+    assert.equal(search.goalFuel(row, null, 0.5), null)
+    assert.equal(search.goalFuel({ ...row, burn: null }, { mode: 'endurance', value: 10 }, 0.5), null)
+    return true
+  })
+
+  // Enumerate whole 5-ton tanks and 55-ton engines in tons, independently of the search's HS sums, fuel solver and count bounds.
+  const fixed = { hullHS: 4.1, speed: 500, engine: { id: 8, sizeHS: 1.1, power: 12, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1 }, tanks: [{ id: 9, sizeHS: 0.1, litres: 100, cost: 1, crew: 0 }], maxCount: 6, keep: 2, axes: [{ key: 'speed', goal: 'max' }, { key: 'cost', goal: 'min' }] }
+  for (const goal of [null, { mode: 'endurance', value: 10 }, { mode: 'range', value: 60000000 }]) {
+    add(`finished tons before ranking, best sets and both kinds of frontier: ${goal ? goal.mode : 'no tanks'}`, () => {
+      for (const fraction of [0.5, 1]) {
+        for (const share of [0.4, 1]) {
+          for (const maxTons of [205, 259.999999999, 260, 265, 269.999999999, 270, 335, 430, null]) {
+            const expected = []
+            for (let count = 1; count <= 6; count++) {
+              for (let tanks = 0; tanks <= 12; tanks++) {
+                const tons = 205 + 55 * count + 5 * tanks
+                const speed = Math.floor(600000 * count / tons)
+                const litres = tanks * 100
+
+                if (maxTons !== null && tons > maxTons) break
+                if (tons - 205 > share * tons || speed < 500) break
+                if (goal && (goal.mode === 'range' ? litres * speed * 3600 < goal.value * 12 * count : litres < goal.value * 12 * count * fraction)) continue
+                expected.push({ count, litres, speed })
+                break
+              }
+            }
+            const result = finish(runOf(m, { ...fixed, fraction, goal, share, maxTons })).result
+            const figures = ({ count, litres, speed }) => ({ count, litres, speed })
+            const label = JSON.stringify({ maxTons, fraction, share })
+
+            assert.deepEqual(result.sets.map(figures), expected.slice(0, 2), label)
+            assert.equal(result.counts.feasible, expected.length, label)
+            assert.equal(result.output.omitted, Math.max(0, expected.length - 2), label)
+            assert.deepEqual(result.efficient.members.map(({ set }) => figures(set)).sort((a, b) => a.count - b.count), expected, label)
+            assert.deepEqual(result.pareto.speed.map(figures), expected, label)
+            assert.deepEqual(result.pareto.burn.map(figures), expected.slice(0, 1), label)
+            const ranges = expected.map((set) => set.litres * set.speed / set.count)
+            assert.deepEqual(result.pareto.range.map(figures), expected.filter((_set, i) => ranges[i] > Math.max(...ranges.slice(0, i))), label)
+            assert.equal(result.fastest?.count, expected.at(-1)?.count, label)
+            assert.equal(result.cheapest?.count, expected[0]?.count, label)
+            assert.equal(result.lightest?.count, expected[0]?.count, label)
+          }
+        }
+      }
+      return true
+    })
+  }
+
+  add('a second engine can reduce tank count when rounded range speed rises from 1 to 3 km/s', () => {
+    const input = { ...fixed, hullHS: 600, speed: 1, share: 0.015, maxCount: 2, goal: { mode: 'range', value: 1.8e9 }, engine: { ...fixed.engine, sizeHS: 1, power: 1 }, tanks: [{ ...fixed.tanks[0], sizeHS: 1, litres: 50000 }] }
+    const { result, counts } = finish(runOf(m, input))
+
+    // One engine needs ten tanks: 11/611 fails. Two need seven: 9/609 fits.
+    assert.deepEqual(result.sets.map((set) => [set.count, set.speed, set.tankHS]), [[2, 3, 7]])
+    assert.equal(counts.evaluated, 2)
+    assert.deepEqual(search.searchExclusions(result), [['share', 1]])
+    return true
+  })
+  add('a count too large to represent keeps the exclusion reason without a fabricated zero', () => {
+    const { result } = finish(runOf(m, { ...OVERSIZED, speed: 300000 }))
+
+    assert.equal(result.counts.prunedBy, null)
+    assert.deepEqual(search.searchExclusions(result), [['speed', null]])
+    return true
+  })
+
+  add('empty searches distinguish engine-only bounds, lost speed after tank fitting and unavailable tanks', () => {
+    const exclusions = (options) => search.searchExclusions(finish(runOf(m, { ...fixed, ...options })).result)
+    const goal = { mode: 'endurance', value: 10 }
+
+    assert.deepEqual(exclusions({ speed: 100000 }), [['speed', 6]])
+    assert.deepEqual(exclusions({ share: 0.05 }), [['share', 6]])
+    assert.deepEqual(exclusions({ maxCount: 1, speed: 2250, goal }), [['fittedSpeed', 1]])
+    assert.deepEqual(exclusions({ tanks: [], goal }), [['tanks', 6]])
+    return true
+  })
+
+  add('capped grid retains the ranked five even when later designs displace earlier fits', () => {
+    const input = CASES.at(-1)[1](m)
+    const { feasible, ranked } = reference(m, input)
+    const { result } = finish(runOf(m, { ...input, keep: 5 }))
+
+    assert.ok(feasible.length > 5)
+    assert.ok(ranked.slice(0, 5).some((entry) => !feasible.slice(0, 5).includes(entry)))
+    assert.ok(result.counts.prunedBy.tons > 0)
+    assert.deepEqual(result.sets.map(search.candidateId), ranked.slice(0, 5).map((entry) => entry.id))
+    return true
+  })
+
+  add('a 265-ton limit rejects the fitted first count and bare second count before pruning the remaining four', () => {
+    const { result, counts } = finish(runOf(m, { ...fixed, goal: { mode: 'endurance', value: 10 }, maxTons: 265 }))
+
+    assert.equal(result.rejected.fittedTons, 1)
+    assert.equal(result.rejected.tons, 1)
+    assert.equal(counts.prunedBy.tons, 4)
+    assert.deepEqual(search.searchExclusions(result), [['tons', 5], ['fittedTons', 1]])
+    assert.equal(counts.feasible, 0)
+    assert.equal(counts.evaluated, Object.values(result.rejected).reduce((a, b) => a + b) + result.packages.infeasible + counts.feasible)
+    assert.equal(counts.evaluated + counts.pruned + counts.unexplored, 6)
+    return true
+  })
+
+  for (const [hullTons, tankHS, limit] of [[200.078125, 0, 250.078125], [200.078125, 0.03, 251.578125], [200.0002, 0.03, 251.5002]]) {
+    add(`an off-grid hull fits exactly at ${limit} tons but not one representable step below`, () => {
+      const input = { ...fixed, engine: { ...fixed.engine, sizeHS: 1 }, hullHS: hullTons / 50, hullTons, tanks: [{ ...fixed.tanks[0], sizeHS: tankHS }], goal: tankHS ? { mode: 'endurance', value: 5 } : null }
+      const exact = finish(runOf(m, { ...input, maxTons: limit }))
+      const below = finish(runOf(m, { ...input, maxTons: limit - 2 ** -45 }))
+
+      assert.equal(exact.counts.feasible, 1)
+      assert.equal(exact.result.lightest.totalTons, limit)
+      assert.equal(below.counts.feasible, 0)
+      return true
+    })
+  }
+
+  add('half cruise keeps the full-power speed target and range but halves burn, doubles endurance and can save a tank', () => {
+    const fit = (mode, value, fraction) => finish(runOf(m, { ...fixed, goal: { mode, value }, fraction, speed: 2000, maxCount: 1 })).result.lightest
+    const full = fit('range', 60000000, 1)
+    const half = fit('range', 60000000, 0.5)
+
+    assert.deepEqual([full.speed, half.speed, full.burnCruise, half.burnCruise], [2264, 2264, 12, 6])
+    assert.equal(full.rangeKm, 67920000)
+    assert.equal(half.rangeKm, full.rangeKm)
+    assert.equal(half.enduranceHours, full.enduranceHours * 2)
+    assert.equal(fit('endurance', 10, 1).litres, 200)
+    assert.equal(fit('endurance', 10, 0.5).litres, 100)
+    return true
+  })
+
+  add('a stopped capped search keeps only fits and clearing the cap restores the unrestricted run', () => {
+    const input = { ...fixed, goal: { mode: 'endurance', value: 10 } }
+    const original = finish(runOf(m, input))
+    const stopped = finish(runOf(m, { ...input, maxTons: 325 }, { budget: { candidates: 2, ms: null } }))
+
+    assert.equal(stopped.incomplete, true)
+    assert.equal(stopped.result.efficient.status, 'provisional')
+    assert.deepEqual(stopped.result.sets.map((set) => set.count), [1])
+    assert.equal(stopped.result.fastest.count, 1)
+    assert.deepEqual(finish(runOf(m, { ...input, maxTons: null })).result, original.result)
+    return true
+  })
+
   add('a search of the default shape finds sets in the cases that have a feasible candidate (the comparison is not empty)', () => {
     const found = CASES.map(([, make]) => finish(runOf(m, make(m))).counts.feasible)
 
@@ -531,7 +696,7 @@ const synthetic = (m) => {
       const { counts, status } = finish(runOf(m, make(m)))
       const by = counts.prunedBy
 
-      if (status !== 'complete' || counts.evaluated + counts.pruned !== counts.total || counts.unexplored !== 0 || counts.pruned !== by.kind + by.speed + by.share + by.input || Object.values(counts).some((value) => typeof value === 'number' && value < 0)) {
+      if (status !== 'complete' || counts.evaluated + counts.pruned !== counts.total || counts.unexplored !== 0 || counts.pruned !== by.kind + by.speed + by.share + by.input + by.tons || Object.values(counts).some((value) => typeof value === 'number' && value < 0)) {
         return `${label}: ${short(counts)}`
       }
     }
@@ -1017,7 +1182,7 @@ const MUTATIONS = [
   ['the work of a candidate not counted against a slice', 'design-search.js', 'work++', 'work += 0', (m) => worstStep(m, REJECTING).candidates > REJECTING.slice],
   ['the work of a tank package not counted against a slice', 'design-search.js', 'const TANK_WORK = 6', 'const TANK_WORK = 0', (m) => worstStep(m, PACKING).packs > Math.floor((PACKING.slice - 1) / PACK_WORK) + 1],
   ['a step that ends inside the tank passes of a candidate counting it as evaluated', 'design-search.js', 'if (range && due()) {\n        work = 0\n\n        yield stepOf(1)', 'if (range && due()) {\n        work = 0\n\n        yield stepOf(0)', (m) => snapshotDisagrees(m, SHORT)],
-  ['the candidates dropped for the share not counted', 'design-search.js', 'pruned.share += perDesign - below - (evaluated - entered)', 'pruned.share += perDesign - below', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
+  ['the candidates dropped for the share not counted', 'design-search.js', 'pruned.share += remaining', 'pruned.share += perDesign - below', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
   ['the candidates below the speed not counted as dropped', 'design-search.js', 'pruned.speed += below', 'pruned.speed += 0', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
   ['a domain above the fastest speed not counted as dropped', 'design-search.js', "pruned[floorKm > MAX_SPEED ? 'speed' : 'input'] = total", "pruned[floorKm > MAX_SPEED ? 'speed' : 'input'] = 0", (m) => finish(runOf(m, { hullHS: 40, speed: 270001, tech: TECH, maxCount: 10 })).counts.unexplored !== 0],
   ['the designs of the other kind not counted as dropped', 'design-search.js', 'pruned.kind += perDesign', 'pruned.kind += 0', (m) => finish(runOf(m, CASES[6][1](m))).counts.unexplored !== 0],
@@ -1114,7 +1279,7 @@ const ANCHORS = {
   [`${path.basename(FIXTURE.file)}:${FIXTURE.gameId}:${FIXTURE.raceId}`]: { evaluated: 181995, matched: 151846, digest: 'c99ce21b99e53ccc', total: 3014900 },
 }
 
-const digest = ({ sets, lightest, fastest, cheapest, pareto, packages, counts }) => crypto.createHash('sha256').update(JSON.stringify({ sets, lightest, fastest, cheapest, pareto, packages, evaluated: counts.evaluated, matched: counts.feasible })).digest('hex').slice(0, 16)
+const digest = ({ sets, lightest, fastest, cheapest, pareto: { speed, range }, packages, counts }) => crypto.createHash('sha256').update(JSON.stringify({ sets, lightest, fastest, cheapest, pareto: { speed, range }, packages, evaluated: counts.evaluated, matched: counts.feasible })).digest('hex').slice(0, 16)
 
 const DEFAULT_TECH = { minThrust: 0.5, maxThrust: 1, maxSize: 25, thermalTech: 1, thermalCost: 1 }
 
@@ -1232,6 +1397,77 @@ const checkPage = async () => {
   for (const [statement, held] of await pageStatements(null)) {
     check(`page: ${statement}`, held)
   }
+
+  const { 'pages/propulsion': { default: options }, 'utilities/query-cache': { cacheQueries, queryCacheStats } } = await loadModules(['pages/propulsion', 'utilities/query-cache'], { stubs: PAGE_STUBS })
+  const open = () => cacheQueries({ query: async () => [[], {}] })
+  const database = open()
+  const page = (db = database, RaceID = 2) => instantiate(options, { $store: { getters: {} }, database: db, GameID: 1, RaceID, data: { count: String } })
+  // One 1 HS, 10 EP engine on a 9 HS hull: exactly 1,000 km/s. Drive the queued search directly, without waiting on the debounce timer.
+  const input = { hullHS: 9, speed: 1000, tech: { ...TECH, minThrust: 1, maxSize: 1 }, minCount: 1, maxCount: 1, tanks: [], engineTechName: 'Test' }
+  const queue = (vm, request = input) => {
+    vm.startSearch(request)
+    clearTimeout(vm.searchTimer)
+
+    return vm
+  }
+  const first = queue(page())
+
+  await first.runSearch()
+  const revisit = queue(page(), { ...input, tech: { ...input.tech }, tanks: [] })
+
+  check('page: the completed search returns on reopening without waiting or searching again', !revisit.searching && !revisit.running && revisit.progress === 1 && revisit.result?.sets[0]?.speed === 1000 && revisit.result.sets === first.result.sets)
+  check('page: another race or opened copy starts its own search', [queue(page(database, 3)), queue(page(open()))].every((vm) => vm.searching && !vm.result))
+
+  const replacement = queue(page())
+
+  queue(replacement, { ...input, minCount: 4, maxCount: 1 })
+  await replacement.runSearch()
+  check('page: a failed replacement cannot show a previous successful result', Boolean(replacement.searchError) && replacement.result === null && replacement.emptyNotice === null)
+  const unsettled = queue(page(), { hullHS: 99, speed: 1, maxCount: 1, goal: { mode: 'range', value: 360000000 }, engine: { id: 8, sizeHS: 1, power: 100, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1 }, tanks: [{ id: 9, sizeHS: 1, litres: 100, cost: 1, crew: 0 }] })
+
+  await unsettled.runSearch()
+  check('page: exhausting fuel passes leaves the empty answer unresolved even with no engine counts left', unsettled.result?.run.incomplete && unsettled.result.rejected.sizing === 1 && unsettled.result.counts.unexplored === 0 && unsettled.emptyNotice === 'unresolved')
+
+  const faster = { ...input, speed: 1001 }
+  const changed = queue(page(), faster)
+
+  check('page: a changed target cannot reuse the slower set', changed.searching && !changed.result)
+  await changed.runSearch()
+  check('page: the completed empty answer is reusable for the higher speed only', queue(page(), faster).emptyNotice === 'unreachable' && queue(page()).searching)
+
+  const shared = open()
+  const earlier = queue(page(shared))
+  const later = queue(page(shared), faster)
+
+  await later.runSearch()
+  await earlier.runSearch()
+  check('page: a late answer from another page cannot evict the newer completed search', earlier.result?.sets[0]?.speed === 1000 && queue(page(shared), faster).emptyNotice === 'unreachable')
+
+  const waiting = queue(page())
+
+  await database.query('update FCT_Race set RaceID = 1')
+  await waiting.runSearch()
+  check('page: a write overtaking a queued search leaves its result out of the cache', waiting.result?.sets[0]?.speed === 1000 && queue(page()).searching)
+
+  const long = { ...SHORT, slice: 1 }
+  const stopped = queue(page(), long)
+  const start = stopped.searchSlot.start
+
+  // Stop after exactly the first yield, independent of how fast the host runs.
+  stopped.searchSlot.start = (run) => {
+    const advance = run.advance
+
+    run.advance = () => {
+      advance(0)
+      queue(stopped, { ...long, tech: { ...long.tech } })
+      check('page: rebuilding equivalent inputs mid-search preserves progress and the ability to stop', run.running && stopped.running)
+      stopped.cancelSearch()
+    }
+
+    return start(run)
+  }
+  await stopped.runSearch()
+  check('page: a stopped answer stays incomplete on its page and is not offered on reopening', stopped.result?.run.termination === 'cancelled' && stopped.result.run.incomplete && queue(page(), long).searching && queryCacheStats(database).derived.pending === 0)
 }
 
 const checkPageMutation = async ([label, from, to]) => {

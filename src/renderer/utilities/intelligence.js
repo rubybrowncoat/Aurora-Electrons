@@ -560,7 +560,7 @@ export const rebuildFleet = (ships, now) => {
       return
     }
 
-    const sized = isNumber(ship.Tons)
+    const sized = isNumber(ship.Tons) && ship.Tons > 0
 
     counts.unsized += sized ? 0 : 1
     events.push({ t: ship.FirstDetected, alive: 1, tons: sized ? ship.Tons : 0, unsized: sized ? 0 : 1, lost: 0 })
@@ -671,7 +671,7 @@ export const trackedTons = (row) => {
 }
 
 // The tons of an observed class from its size, as a result of 'intelligence.tonsTracked'.
-export const classTons = (size) => withInputs('intelligence.tonsTracked', [[size, 'the class size']], () => size * TONS_PER_SIZE)
+export const classTons = (size) => withInputs('intelligence.tonsTracked', [[size > 0 ? size : null, 'the class size']], () => size * TONS_PER_SIZE)
 
 // The time of an alien race's last ship contact (the latest contact time over its tracked ships), as a result of 'intelligence.contactDate' whose value is the seconds; null when the race has no tracked ship, which is an absence and not an unknown.
 export const lastShipContact = (row, startYear) => {
@@ -682,10 +682,54 @@ export const lastShipContact = (row, startYear) => {
   return contactTime(startYear, row.LastContact, 'the contact times of the tracked ships')
 }
 
+// A weapon belongs to one game and observed class. Only the Intelligence table resolves its type label. Scenarios read the observations themselves, without consulting designs.
+const CLASS_FIELDS = 'FCT_AlienClass.AlienClassID, FCT_AlienClass.AlienRaceID, FCT_AlienClass.ClassName, nullif(FCT_AlienClass.TCS, 0) as TCS, FCT_AlienClass.MaxSpeed, FCT_AlienClass.EngineType, FCT_AlienClass.AlienClassRole, FCT_AlienClass.ArmourStrength, FCT_AlienClass.ShieldStrength, FCT_AlienClass.ShipCount, FCT_AlienClass.FirstDetected, FCT_AlienClass.DiplomaticShip, FCT_AlienClass.ObservedMissileDefence'
+const WEAPON_JOIN = 'FCT_AlienClassWeapon.GameID = FCT_AlienClass.GameID and FCT_AlienClassWeapon.AlienClassID = FCT_AlienClass.AlienClassID'
+// Combine designs of the same type without exposing their split. A missing amount makes that type's total unknown.
+const WEAPON_TYPES = `select DIM_ComponentType.TypeDescription as WeaponType, case when count(*) = count(case when FCT_AlienClassWeapon.Amount > 0 then 1 end) then sum(FCT_AlienClassWeapon.Amount) end as Quantity from FCT_AlienClassWeapon left join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_AlienClassWeapon.WeaponID and FCT_ShipDesignComponents.GameID in (0, FCT_AlienClassWeapon.GameID) left join DIM_ComponentType on DIM_ComponentType.ComponentTypeID = FCT_ShipDesignComponents.ComponentTypeID where ${WEAPON_JOIN} group by DIM_ComponentType.TypeDescription`
+const WEAPON_LABELS = `(select group_concat(coalesce(WeaponType, 'Unknown') || ' ×' || coalesce(Quantity, '?'), ', ') from (${WEAPON_TYPES})) as Weapons`
+const WEAPON_FIELDS = 'FCT_AlienClassWeapon.AlienClassID as WeaponClassID, FCT_AlienClassWeapon.WeaponID, FCT_AlienClassWeapon.Amount, FCT_AlienClassWeapon.Range, FCT_AlienClassWeapon.ROF, FCT_AlienClassWeapon.LastFired'
+
+export const loadObservedClasses = async (database, { GameID, RaceID }, { labels = false } = {}) => {
+  if (!Number.isInteger(GameID) || !Number.isInteger(RaceID)) {
+    throw new TypeError('An observed class needs a game and viewing race')
+  }
+
+  const join = labels ? '' : ` left join FCT_AlienClassWeapon on ${WEAPON_JOIN}`
+  const details = labels ? `FCT_AlienClass.AlienClassType, ${WEAPON_LABELS}` : WEAPON_FIELDS
+  const [rows] = await database.query(`select ${CLASS_FIELDS}, ${details} from FCT_AlienClass${join} where FCT_AlienClass.GameID = ${GameID} and FCT_AlienClass.ViewRaceID = ${RaceID} order by FCT_AlienClass.FirstDetected, FCT_AlienClass.AlienClassID`)
+
+  if (labels) {
+    return rows
+  }
+
+  const classes = []
+  let current
+
+  for (const { WeaponClassID, WeaponID, Amount, Range, ROF, LastFired, ...row } of rows) {
+    if (!current || current.AlienClassID !== row.AlienClassID) {
+      current = row
+      current.weapons = []
+      classes.push(current)
+    }
+
+    if (WeaponClassID !== null) {
+      current.weapons.push({ WeaponID, Amount, Range, ROF, LastFired })
+    }
+  }
+
+  return classes
+}
+
 // Only the viewing race's records, including the treaties it grants. Snapshots cannot represent a lower bound, so population is recorded only when every colony has a known size.
 const SHIPS_OF_RACE = 'FCT_AlienShip.GameID = FCT_AlienRace.GameID and FCT_AlienShip.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienShip.AlienRaceID = FCT_AlienRace.AlienRaceID'
 
-export const alienRacesSql = (GameID, RaceID) => `select FCT_AlienRace.AlienRaceID, FCT_AlienRace.AlienRaceName, FCT_AlienRace.Abbrev, FCT_AlienRace.ContactStatus, FCT_AlienRace.CommStatus, FCT_AlienRace.CommModifier, FCT_AlienRace.CommEstablished, FCT_AlienRace.DiplomaticPoints, FCT_AlienRace.AlienRaceIntelligencePoints, FCT_AlienRace.DamageCausedByAlienRace, FCT_AlienRace.FirstDetected, FCT_AlienRace.FixedRelationship, FCT_AlienRace.TradeTreaty, FCT_AlienRace.TechTreaty, FCT_AlienRace.GeoTreaty, FCT_AlienRace.GravTreaty, FCT_Game.GameTime as Now, (select count(*) from FCT_AlienClass where FCT_AlienClass.GameID = FCT_AlienRace.GameID and FCT_AlienClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownClasses, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE}) as TrackedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownShips, (select sum(FCT_AlienClass.TCS) * ${TONS_PER_SIZE} from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownTons, (select count(FCT_AlienClass.TCS) from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as SizedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 1) as DestroyedShips, (select max(FCT_AlienShip.LastContactTime) from FCT_AlienShip where ${SHIPS_OF_RACE}) as LastContact, (select count(*) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownPopulations, (select sum(FCT_AlienPopulation.PopulationAmount) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID having min(FCT_AlienPopulation.MaxIntelligence) > ${POPULATION_SIZE_THRESHOLD}) as KnownPopulation, (select count(*) from FCT_AlienSystem where FCT_AlienSystem.GameID = FCT_AlienRace.GameID and FCT_AlienSystem.DetectRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienSystem.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSystems, (select count(*) from FCT_AlienGroundUnitClass where FCT_AlienGroundUnitClass.GameID = FCT_AlienRace.GameID and FCT_AlienGroundUnitClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienGroundUnitClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as GroundClasses, (select count(*) from FCT_AlienRaceSensor where FCT_AlienRaceSensor.GameID = FCT_AlienRace.GameID and FCT_AlienRaceSensor.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienRaceSensor.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSensors from FCT_AlienRace inner join FCT_Game on FCT_Game.GameID = FCT_AlienRace.GameID where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID = ${RaceID} order by FCT_AlienRace.FirstDetected`
+// A class without a measured size contributes neither a tonnage nor a sized ship to a fleet total.
+const SHIP_CLASS_JOIN = 'left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID and FCT_AlienClass.GameID = FCT_AlienShip.GameID and FCT_AlienClass.ViewRaceID = FCT_AlienShip.ViewRaceID and FCT_AlienClass.TCS > 0'
+
+export const alienShipsSql = (GameID, RaceID) => `select FCT_AlienShip.AlienRaceID, FCT_AlienShip.AlienClassID, FCT_AlienShip.FirstDetected, FCT_AlienShip.Destroyed, FCT_AlienShip.GameTimeDamaged, FCT_AlienShip.LastContactTime, FCT_AlienClass.TCS * ${TONS_PER_SIZE} as Tons from FCT_AlienShip ${SHIP_CLASS_JOIN} where FCT_AlienShip.GameID = ${GameID} and FCT_AlienShip.ViewRaceID = ${RaceID}`
+
+export const alienRacesSql = (GameID, RaceID) => `select FCT_AlienRace.AlienRaceID, FCT_AlienRace.AlienRaceName, FCT_AlienRace.Abbrev, FCT_AlienRace.ContactStatus, FCT_AlienRace.CommStatus, FCT_AlienRace.CommModifier, FCT_AlienRace.CommEstablished, FCT_AlienRace.DiplomaticPoints, FCT_AlienRace.AlienRaceIntelligencePoints, FCT_AlienRace.DamageCausedByAlienRace, FCT_AlienRace.FirstDetected, FCT_AlienRace.FixedRelationship, FCT_AlienRace.TradeTreaty, FCT_AlienRace.TechTreaty, FCT_AlienRace.GeoTreaty, FCT_AlienRace.GravTreaty, FCT_Game.GameTime as Now, (select count(*) from FCT_AlienClass where FCT_AlienClass.GameID = FCT_AlienRace.GameID and FCT_AlienClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownClasses, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE}) as TrackedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownShips, (select sum(FCT_AlienClass.TCS) * ${TONS_PER_SIZE} from FCT_AlienShip ${SHIP_CLASS_JOIN} where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as KnownTons, (select count(FCT_AlienClass.TCS) from FCT_AlienShip ${SHIP_CLASS_JOIN} where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 0) as SizedShips, (select count(*) from FCT_AlienShip where ${SHIPS_OF_RACE} and FCT_AlienShip.Destroyed = 1) as DestroyedShips, (select max(FCT_AlienShip.LastContactTime) from FCT_AlienShip where ${SHIPS_OF_RACE}) as LastContact, (select count(*) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownPopulations, (select sum(FCT_AlienPopulation.PopulationAmount) from FCT_AlienPopulation where FCT_AlienPopulation.GameID = FCT_AlienRace.GameID and FCT_AlienPopulation.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienPopulation.AlienRaceID = FCT_AlienRace.AlienRaceID having min(FCT_AlienPopulation.MaxIntelligence) > ${POPULATION_SIZE_THRESHOLD}) as KnownPopulation, (select count(*) from FCT_AlienSystem where FCT_AlienSystem.GameID = FCT_AlienRace.GameID and FCT_AlienSystem.DetectRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienSystem.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSystems, (select count(*) from FCT_AlienGroundUnitClass where FCT_AlienGroundUnitClass.GameID = FCT_AlienRace.GameID and FCT_AlienGroundUnitClass.ViewRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienGroundUnitClass.AlienRaceID = FCT_AlienRace.AlienRaceID) as GroundClasses, (select count(*) from FCT_AlienRaceSensor where FCT_AlienRaceSensor.GameID = FCT_AlienRace.GameID and FCT_AlienRaceSensor.ViewingRaceID = FCT_AlienRace.ViewRaceID and FCT_AlienRaceSensor.AlienRaceID = FCT_AlienRace.AlienRaceID) as KnownSensors from FCT_AlienRace inner join FCT_Game on FCT_Game.GameID = FCT_AlienRace.GameID where FCT_AlienRace.GameID = ${GameID} and FCT_AlienRace.ViewRaceID = ${RaceID} order by FCT_AlienRace.FirstDetected`
 
 // What the page adds to the races: the colour each alien race was given in the Diplomacy window (`colours`, one row per alien race the viewing race knows) and the hostile contact settings the game stores for the systems of the viewing race (`settings`, with the viewing race's name for each system). They are read apart from `alienRacesSql`, which the recorder takes its snapshots with.
 export const raceOptionsSql = (GameID, RaceID) => ({

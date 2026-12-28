@@ -6,7 +6,7 @@
 
 export const RUN_STATUS = Object.freeze({ RUNNING: 'running', COMPLETE: 'complete', TRUNCATED: 'truncated', CANCELLED: 'cancelled', INVALIDATED: 'invalidated', FAILED: 'failed' })
 
-export const TERMINATION = Object.freeze({ EXHAUSTED: 'exhausted', CANDIDATE_BUDGET: 'candidate-budget', TIME_BUDGET: 'time-budget', CANCELLED: 'cancelled', INPUT_CHANGED: 'input-changed', SAVE_CHANGED: 'save-changed', CLOSED: 'closed', ERROR: 'error' })
+export const TERMINATION = Object.freeze({ EXHAUSTED: 'exhausted', CANDIDATE_BUDGET: 'candidate-budget', TIME_BUDGET: 'time-budget', SIZING_BUDGET: 'sizing-budget', CANCELLED: 'cancelled', INPUT_CHANGED: 'input-changed', SAVE_CHANGED: 'save-changed', CLOSED: 'closed', ERROR: 'error' })
 
 // The reasons a running run is invalidated for.
 export const INVALIDATIONS = Object.freeze([TERMINATION.INPUT_CHANGED, TERMINATION.SAVE_CHANGED, TERMINATION.CLOSED])
@@ -18,6 +18,7 @@ const STATUS_OF = Object.freeze({
   [TERMINATION.EXHAUSTED]: RUN_STATUS.COMPLETE,
   [TERMINATION.CANDIDATE_BUDGET]: RUN_STATUS.TRUNCATED,
   [TERMINATION.TIME_BUDGET]: RUN_STATUS.TRUNCATED,
+  [TERMINATION.SIZING_BUDGET]: RUN_STATUS.TRUNCATED,
   [TERMINATION.CANCELLED]: RUN_STATUS.CANCELLED,
   [TERMINATION.INPUT_CHANGED]: RUN_STATUS.INVALIDATED,
   [TERMINATION.SAVE_CHANGED]: RUN_STATUS.INVALIDATED,
@@ -49,6 +50,18 @@ const hash = (text) => {
   second = Math.imul(second ^ (second >>> 16), 2246822507) ^ Math.imul(first ^ (first >>> 13), 3266489909)
 
   return (4294967296 * (2097151 & second) + (first >>> 0)).toString(16)
+}
+
+// Multisets of at most n components from k designs, including the empty package.
+export const packageCount = (n, k) => {
+  let total = 1n
+
+  for (let i = 1; i <= k; i++) {
+    total = total * (BigInt(n) + BigInt(i)) / BigInt(i)
+    if (total > Number.MAX_SAFE_INTEGER) return null
+  }
+
+  return Number(total)
 }
 
 const emptyCounts = (total) => Object.freeze({ total, evaluated: 0, pruned: total === null ? null : 0, unexplored: total, feasible: 0, retained: 0, prunedBy: total === null ? null : Object.freeze({}) })
@@ -267,6 +280,9 @@ export const describeOutcome = (outcome, format = String) => {
   }
 
   if (status === RUN_STATUS.TRUNCATED) {
+    if (termination === TERMINATION.SIZING_BUDGET) {
+      return `Fuel sizing did not settle for every candidate: ${explored}, ${format(counts.feasible)} meet the targets. Unresolved fuel requirements could change the ranking.`
+    }
     const budget = termination === TERMINATION.CANDIDATE_BUDGET ? `its budget of ${format(descriptor.budget.candidates)} candidates` : `its budget of ${format(descriptor.budget.ms / 1000)} seconds`
 
     return `Stopped at ${budget}: ${explored}${unexplored}, ${format(counts.feasible)} meet the targets. ${partial}`

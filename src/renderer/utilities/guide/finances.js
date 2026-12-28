@@ -44,7 +44,7 @@ export const FINANCE_TOPICS = admitTopics('finances', [
     cards: [
       {
         title: 'Reconstructed balance',
-        body: 'Trace earlier balances worked backward from the current treasury using each logged cycle\'s net change.',
+        body: 'Earlier balances are worked back from the current treasury using each logged cycle\'s net change. For recorded balances and annual income on this branch, open [[ui:Wealth history]].',
         detail: 'Because Aurora does not store past treasury totals, this series reflects logged flows only. Unlogged transfers or treasury caps are captured in [[ui:Treasury against the log]].',
       },
     ],

@@ -136,7 +136,7 @@ const CATALOGUE = [
 
 const RESEARCH = { raceId: RACE, researched: [9, 10, 61, 62, 63, 80], eligible: [16], projects: [{ TechID: 18, ResearchPointsRequired: 120 }], queued: [19], paused: [] }
 
-const worldOf = (m, { catalogue = CATALOGUE, researched = RESEARCHED_ROWS, research = RESEARCH } = {}) => m.ts.withCandidates(m.rt.buildRaceTech(researched), { catalogue, ...research })
+const worldOf = (m, { catalogue = CATALOGUE, researched = RESEARCHED_ROWS, research = RESEARCH } = {}) => m.ts.withCandidates(m.rt.buildRaceTech(researched), { catalogue, ...research, includeResearch: true })
 
 const candidate = (world, typeId, id) => world.lines[typeId].candidates.find((item) => item.id === id)
 
@@ -626,6 +626,41 @@ const pageStatements = async (mutate, m, result) => {
 
       return vm.techLevels[ENGINE].id === 9 && vm.techChoiceCount === 1 && vm.propulsionAssumptions.length === 0 && vm.techLines[0].selected === 9 && vm.techLines[0].candidate === null ? true : short([vm.techLevels[ENGINE], vm.techChoiceCount])
     }],
+    ['page: clearing a next engine restores the chosen lower researched level', async () => {
+      const vm = page({ techChoice: { [ENGINE]: 9 } })
+
+      await vm.chooseNextTech(ENGINE, 11)
+      const during = vm.researchChoices.map(({ id, current }) => [id, current])
+
+      await vm.chooseNextTech(ENGINE, null)
+
+      return same([during, vm.techLevels[ENGINE].id, vm.researchChoices], [[[11, 'Engine 0']], 9, []])
+    }],
+    ['page: a delayed refusal does not install a held engine on another race or save', async () => {
+      for (const change of [{ RaceID: RACE + 1 }, { database: {} }]) {
+        const mem = memory()
+        const vm = page({ records: { repository: repositoryOf(m, mem) } })
+
+        mem.owner.value = false
+        const pending = vm.chooseNextTech(ENGINE, 11)
+
+        Object.assign(vm, change)
+        await pending
+        if (vm.researchChoices.length || vm.techLevels[ENGINE].id !== 10 || mem.writes()) return short(vm.researchChoices)
+      }
+
+      return true
+    }],
+    ['page: a researched selection supersedes an engine still waiting for storage', async () => {
+      const mem = memory()
+      const vm = page({ records: { repository: repositoryOf(m, mem) } })
+      const pending = vm.chooseNextTech(ENGINE, 11)
+
+      await vm.setTech(ENGINE, 9)
+      await pending
+
+      return same([vm.techLevels[ENGINE].id, vm.researchChoices, mem.writes()], [9, [], 0])
+    }],
     ['page: a hypothetical next tech is the level the line designs with, marked on the line and in the notice', () => {
       const vm = page(held)
       const first = vm.techLines[0]
@@ -646,6 +681,17 @@ const pageStatements = async (mutate, m, result) => {
       const plain = page({ result })
 
       return vm.tradeRows.length > 0 && vm.tradeRows.every((row) => hypothetical(row.provenance)) && words(tile).includes(marker) && plain.tradeRows.every((row) => clean(row.provenance)) && !words(plain.tiles[2]).includes(marker) ? true : short([vm.tradeRows.length, words(tile)])
+    }],
+    ['page: the burn plot keeps the mixed class on its own engine rates when a new design uses hypothetical tech', () => {
+      const engine = (id, power, fuelPerEph) => ({ classId: 1, count: 1, engine: { id, power, fuelPerEph, fuelPerHour: power * fuelPerEph, sizeHS: 2, thermal: power, cost: 1, crew: 1 } })
+      const classes = [{ id: 1, name: 'Mixed', sizeHS: 20, enginePower: 15, fuelPerEph: 1, speed: 775, fuel: 80 }]
+      const classParts = [engine(1, 10.5, 2), engine(2, 5, 1)]
+      const vm = page({ ...held, classes, classParts, target: { kind: 'class', value: 1 }, result, tradeMetric: 'burn' })
+      const plotted = vm.tradeChart.data.datasets
+      const saved = vm.tradeTable[0]
+      const designs = vm.tradeRows
+
+      return saved.pinned && saved.burn === 26 && vm.classComparison[0].burn === 15 && clean(saved.provenance) && same(plotted[2].data.map(({ x, y }) => [x, y]), [[20, 26]]) === true && designs.length > 0 && designs.every((row) => hypothetical(row.provenance) && plotted[row.set.commercial ? 1 : 0].data.some(({ x, y }) => x === row.share * 100 && y === row.burn)) ? true : short([saved.burn, plotted[2]?.data, designs.length])
     }],
     ['page: the burn and endurance levels of a hypothetical set stay hypothetical at full power, half power and the cruise share, and those of a researched set are confirmed at full power', () => {
       const marked = page({ ...held, result }).burnLevels

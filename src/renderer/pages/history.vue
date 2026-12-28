@@ -1,8 +1,8 @@
 <template>
   <div>
     <v-container v-if="!historyRecorded" fluid class="history-page">
-      <v-alert type="info" outlined dense>
-        The app doesn't keep Empire History for the race. It's one of Aurora's special factions (such as the Precursors, Invaders or Rakhas), which have no empire to chart. History is kept for player races and NPR empires.
+      <v-alert type="info" outlined dense tabindex="-1" data-history-notice>
+        Local snapshots cover player races and NPR empires. The app does not record special factions such as the Precursors, Invaders or Rakhas.
       </v-alert>
     </v-container>
 
@@ -12,7 +12,7 @@
           <v-row dense align="center" class="mb-1">
             <v-col class="caption text--secondary">
               <template v-if="recording">{{ recording.headline }}<provenance-mark rule="history.recordedSpan" /></template>
-              The app records a snapshot each time Aurora saves while the app is open, for every player race and NPR empire in the save.<provenance-mark :result="timeAxis" />
+              <template v-if="!failure">The app records local snapshots for every player race and NPR empire when it reads a save.<provenance-mark :result="timeAxis" /></template>
               <div v-if="recording" class="history-recording-note" data-recording-sampling>{{ recording.sampling }}</div>
               <div v-if="recording && recording.note" class="history-recording-note">{{ recording.note }}</div>
             </v-col>
@@ -20,7 +20,7 @@
               <v-btn-toggle v-model="span" mandatory dense class="mr-2">
                 <help-tooltip v-for="option in spanOptions" :key="option.value" placement="bottom" :text="option.title"><template #activator="{ on, attrs }"><v-btn :value="option.value" small v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
               </v-btn-toggle>
-              <v-btn-toggle v-model="view" mandatory dense>
+              <v-btn-toggle v-model="view" mandatory dense @change="linkedTarget = null">
                 <help-tooltip placement="bottom" prose="Charts view"><template #activator="{ on, attrs }"><v-btn value="charts" small aria-label="Charts view" v-bind="attrs" v-on="on"><v-icon small>mdi-chart-line</v-icon></v-btn></template></help-tooltip>
                 <help-tooltip placement="bottom" prose="Table view"><template #activator="{ on, attrs }"><v-btn value="table" small aria-label="Table view" v-bind="attrs" v-on="on"><v-icon small>mdi-table</v-icon></v-btn></template></help-tooltip>
               </v-btn-toggle>
@@ -33,7 +33,7 @@
       </div>
 
       <v-alert v-if="failure && failure.stage === 'readonly'" type="info" outlined dense class="mt-3">
-        Another window or tab of this app records this database's history and campaigns, so this one shows what is stored and writes nothing: no save is matched to a campaign here, and race settings are not remembered. Recording starts here when the other one is closed.
+        Recording is unavailable here while another window or tab records this database. No campaign is matched or race settings saved here until the other window closes.
       </v-alert>
       <v-alert v-else-if="failure && failure.stage === 'registry'" type="warning" outlined dense class="mt-3">
         The campaign registry in the history folder is damaged, so no save was matched to a campaign and nothing was recorded. The file was left as it is, so it can be recovered; the console has the details.
@@ -42,7 +42,21 @@
         The latest snapshot couldn't be written to the history file, so this history has stopped growing: the disk or browser storage may be full, or the file locked. The app tries again at the next save. The console has the details.
       </v-alert>
       <v-alert v-else-if="failure" type="warning" outlined dense class="mt-3">
-        The latest save couldn't be read for a snapshot (the game may have been writing it), so this history is missing it. The app tries again at the next save. The console has the details.
+        The latest save could not be read for a snapshot (the game may have been writing it), so this history is missing it. The app tries again at the next save. The console has the details.
+      </v-alert>
+
+      <v-alert v-if="awaitingSnapshot" type="info" outlined dense class="mt-3">
+        Reading local snapshots for this save.
+      </v-alert>
+      <v-alert v-else-if="!allSnapshots.length" type="info" outlined dense class="mt-3" tabindex="-1" data-history-notice>
+        <template v-if="failure">No local snapshots are available here for this race.</template>
+        <template v-else>No local snapshots for this race on this branch yet. Keep the app open as Aurora saves to record new game dates. Earlier dates are not filled in.</template>
+        For income and spending from the save, see <router-link to="/finances">Finances</router-link>.
+      </v-alert>
+      <v-alert v-else-if="chartHidden || (linkedChart === 'rivals' && !rivals)" type="info" outlined dense class="mt-3" tabindex="-1" data-history-notice>
+        <ui-prose v-if="chartHidden" :text="`[[ui:${linkLabel}]] is hidden. Open [[ui:Sections]] to show it.`" />
+        <template v-else>Comparing races requires spy mode and snapshots for at least two races.</template>
+        <div v-if="allSnapshots.length === 1">{{ singleSnapshotNote }}</div>
       </v-alert>
 
       <v-card is="page-section" v-if="campaignView" section="history.campaign" class="panel history-campaign" data-summary="Review this save's campaign, its branches and attached saves." elevation="1">
@@ -96,18 +110,14 @@
         </div>
       </v-card>
 
-      <v-alert v-if="!allSnapshots.length" type="info" outlined dense class="mt-3">
-        No history for the race yet. A snapshot is taken as soon as the app reads the save, and another each time Aurora saves the game. For the past year of income and spending, see <router-link to="/finances">Finances</router-link>.
-      </v-alert>
-
-      <template v-else>
+      <template v-if="allSnapshots.length">
         <stat-tiles :tiles="tiles" class="mt-1" />
 
-        <v-alert v-if="allSnapshots.length === 1" type="info" outlined dense class="mt-4">
-          History starts here. Charts fill in as Aurora saves: each save while the app is open adds a point.
+        <v-alert v-if="allSnapshots.length === 1 && !linkedChart" type="info" outlined dense class="mt-4">
+          {{ singleSnapshotNote }}
         </v-alert>
 
-        <v-card is="page-section" v-if="view === 'charts' && rivals" section="history.rivals" class="panel" data-summary="Compare every recorded race in the game on the selected measure over time." elevation="1">
+        <v-card is="page-section" v-if="view === 'charts' && rivals" section="history.rivals" class="panel history-chart" tabindex="-1" role="region" aria-label="Rivals" data-summary="Compare every recorded race in the game on the selected measure over time." elevation="1">
           <div class="panel-head">
             <span>Rivals<provenance-mark :rule="rivals.rule" /> <span class="caption text--secondary ml-2">Spy mode: every race recorded in this game</span></span>
             <span class="legend">
@@ -116,6 +126,8 @@
           </div>
           <section-guide topic="history.rivals" />
           <div v-guide-anchor="'history.rivals.controls'" class="panel-body">
+            <div v-if="linkedChart === 'rivals' && allSnapshots.length === 1" class="caption mb-2">{{ singleSnapshotNote }}</div>
+            <div v-if="linkedChart === 'rivals' && laterSnapshotNote" class="caption mb-2">{{ laterSnapshotNote }}</div>
             <v-btn-toggle v-model="rivalMetric" mandatory dense class="mb-2 flex-wrap">
               <v-btn v-for="metric in rivalMetrics" :key="metric.value" :value="metric.value" small>{{ metric.text }}</v-btn>
             </v-btn-toggle>
@@ -129,7 +141,7 @@
 
         <v-row v-if="view === 'charts'">
           <v-col v-for="chart in charts" :key="chart.key" cols="12" lg="6">
-            <v-card is="page-section" :section="`history.chart.${chart.key}`" class="panel" :data-summary="chart.summary" elevation="1">
+            <v-card is="page-section" :section="`history.chart.${chart.key}`" class="panel history-chart" tabindex="-1" role="region" :aria-label="chart.title" :data-summary="chart.summary" elevation="1">
               <div class="panel-head">
                 <span>{{ chart.title }}<provenance-mark v-for="rule in chart.rules" :key="rule" :rule="rule" /></span>
                 <span class="legend">
@@ -138,6 +150,11 @@
               </div>
               <section-guide topic="history.charts" :label="chart.title" />
               <div class="panel-body">
+                <template v-if="chart.key === linkedChart">
+                  <div v-if="failure" class="caption mb-2">The latest save could not be recorded. Only stored snapshots are shown.</div>
+                  <div v-if="allSnapshots.length === 1" class="caption mb-2">{{ singleSnapshotNote }}</div>
+                </template>
+                <div v-if="(chart.key === 'wealth' || chart.key === linkedChart) && laterSnapshotNote" class="caption mb-2">{{ laterSnapshotNote }}</div>
                 <div v-if="chart.compare" v-guide-anchor="'history.charts.compare'" class="mb-2 history-compare">
                   <v-btn-toggle v-model="mineralScale" mandatory dense class="mr-2">
                     <help-tooltip v-for="option in chart.compare.scales" :key="option.value" :prose="option.title"><template #activator="{ on, attrs }"><v-btn :value="option.value" small v-bind="attrs" v-on="on">{{ option.text }}</v-btn></template></help-tooltip>
@@ -526,8 +543,10 @@ import UiProse from '../components/help/UiProse.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
+import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
+import { userActed } from '../plugins/navigation'
 import { HISTORY_TOPICS } from '../utilities/guide/history'
 import { activeAppearance } from '../utilities/appearance'
 import { whenFontsReady } from '../utilities/appearance-font'
@@ -536,6 +555,7 @@ import { readRegistry } from '../utilities/campaign'
 import { attach, keepSeparate, previewAttach } from '../utilities/campaign-attach'
 import { COLONY_BYTES, chosenNow, colonyEstimate, colonyWish } from '../utilities/colony-series'
 import { csvCell } from '../utilities/csv-cell'
+import { linkTo } from '../utilities/deep-links'
 import { EVENT_BYTES, EVENT_CAP, EVENT_CAPS, archiveOn, capRecord, eventEstimate, eventFileProblem, gapsOf, recordDepth, recordEvents } from '../utilities/event-archive'
 import { CAPTURES_KEPT, CAPTURE_BYTES, OBJECT_BYTES, OBSERVED_KINDS, observationEstimate, observationEverChosen, observationFileProblem, observedKinds, raceObservations } from '../utilities/observations'
 import { CLEAR_WORDS, DEFAULT_RETENTION, RETENTION_PROFILES, SNAPSHOT_FIELDS, SPAN_YEARS, branchStore, bytesText, campaignStorage, changeResult, clearPlan, clearRaceHistory, colonyStore, durationText, eventStore, installationResult, measuredBytes, mineralResult, observationStore, predictRetention, recordedSpan, retentionNote, retentionProfile, retentionStats, samplingText, seriesOverCap, shownBranch, snapshotResult, sparseColumns, thinningStatus, thinningText, totalResult } from '../utilities/history'
@@ -547,6 +567,7 @@ import { MINERAL_SCALES, compareMinerals, comparisonCsv, mineralStyle } from '..
 import { MINERALS } from '../utilities/minerals'
 import { describeResultsRuns, isAvailable, ofRule, valueOrNull } from '../utilities/provenance'
 import { withRegistry } from '../utilities/recording-owner'
+import { sectionOf } from '../utilities/sections'
 
 const SECONDS_PER_YEAR = 31536000
 // How far back the tiles, charts and table reach, in years before the latest snapshot; 0 is all.
@@ -626,6 +647,7 @@ export default {
   name: 'HistoryPage',
   components: { ChartCanvas, ColonySeries, HelpTooltip, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, StockRates, UiProse },
   mixins: [
+    deepLink,
     guideTopics,
     persistedView({
       view: { key: 'historyView', default: 'charts', valid: oneOf(['charts', 'table']) },
@@ -642,6 +664,7 @@ export default {
   data() {
     return {
       guideTopics: HISTORY_TOPICS,
+      linkedTarget: null,
       confirmClear: false,
       // The choice in the Clear dialog, in years; 0 is everything. Not remembered: each opening starts at everything.
       clearYears: 0,
@@ -709,6 +732,35 @@ export default {
 
     theme() {
       return chartTheme(this.appearance)
+    },
+
+    linkQuery() {
+      if (!this.linkedTarget) return {}
+
+      return this.linkedChart ? linkTo.history(this.linkedChart).query : { view: this.view }
+    },
+
+    linkedChart() {
+      return this.linkedTarget && this.linkedTarget.chart
+    },
+
+    linkLabel() {
+      return this.linkedTarget && this.linkedTarget.section.title
+    },
+
+    chartHidden() {
+      return this.linkedChart && this.$store.getters['sections/isHidden'](this.linkedTarget.section.key)
+    },
+
+    // The recorder can settle a branch before it writes the first snapshot. An empty history after a completed pass (for example after Clear) is a real destination.
+    awaitingSnapshot() {
+      const { history, freshness } = this.$store.state
+
+      return this.linkedChart && this.historyRecorded && !this.allSnapshots.length && !this.failure && history.passes[this.GameID] !== freshness.generation
+    },
+
+    chartLanding() {
+      return this.linkedTarget && this.linkedTarget.pending && !this.awaitingSnapshot ? this.linkedTarget : null
     },
 
     // The campaign and branch the recorder settled this game to, null until it has.
@@ -855,6 +907,20 @@ export default {
     // Every snapshot recorded for the race; the CSV and Clear work on these.
     allSnapshots() {
       return this.record && Array.isArray(this.record.snapshots) ? this.record.snapshots : []
+    },
+
+    laterSnapshotNote() {
+      const latest = this.allSnapshots[this.allSnapshots.length - 1]
+
+      if (!latest || !Number.isFinite(this.GameTime) || latest.t <= this.GameTime) return ''
+
+      const stamp = (time) => gameTime(this.StartYear, time).format('YYYY-MM-DD HH:mm:ss')
+
+      return `The open save is at ${stamp(this.GameTime)}. Branch ${this.shownBranchId} retains later snapshots up to ${stamp(latest.t)}.`
+    },
+
+    singleSnapshotNote() {
+      return `One local snapshot (${this.date(this.allSnapshots[0].t)}). Keep the app open as Aurora saves to record later dates.`
     },
 
     // What the Clear dialog says for the chosen option: the snapshots it removes and keeps (`clearPlan`, from the race's latest snapshot) and what happens to the records kept with them.
@@ -1666,6 +1732,33 @@ export default {
     },
   },
   watch: {
+    chartLanding(target) {
+      if (!target) return
+
+      // Consume the navigation before unfolding. Clearing, recording or changing section visibility must not take focus a second time.
+      target.pending = false
+      if (userActed() || this.$route.query.chart !== target.chart) return
+
+      const key = target.section.key
+      const notice = !this.historyRecorded || !this.allSnapshots.length || this.chartHidden || (target.chart === 'rivals' && !this.rivals)
+
+      if (!notice && this.$store.getters['sections/isFolded'](key)) {
+        this.$store.dispatch('sections/fold', { key, folded: false })
+      }
+
+      this.$nextTick(() => requestAnimationFrame(() => {
+        if (!this.onLinkPath() || target !== this.linkedTarget || userActed()) return
+
+        const element = document.querySelector(notice ? '.history-page [data-history-notice]' : `[data-section="${key}"]`)
+
+        if (!element) return
+
+        const { bar, top } = this.$vuetify.application
+
+        element.focus({ preventScroll: true })
+        window.scrollTo(0, notice && this.failure ? 0 : window.scrollY + element.getBoundingClientRect().top - bar - top - 12)
+      }))
+    },
     // Another campaign or branch: the picked branch belonged to the last one.
     'resolved.campaignId'() {
       this.branchChoice = null
@@ -1688,6 +1781,22 @@ export default {
   methods: {
     ...mapActions('snackbar', ['activateSnackbar']),
 
+    applyLink(query) {
+      if (this.sectionHost) return
+
+      const chart = typeof query.chart === 'string' ? query.chart : null
+      const view = query.find === 'history.snapshot-table' ? 'table' : query.find === 'history.rivals' ? 'charts' : null
+      const section = chart ? sectionOf(chart === 'rivals' ? 'history.rivals' : `history.chart.${chart}`) : view && view === query.view ? sectionOf(query.find) : null
+
+      if (section) {
+        this.linkedTarget = { chart, section, pending: Boolean(chart) }
+        this.branchChoice = null
+        this.setUnsaved('view', chart ? 'charts' : view)
+      } else if (this.linkedTarget) {
+        this.linkedTarget = null
+        this.setUnsaved('view', this.restoredView('view', this.persistedViewPrefix))
+      }
+    },
     count(value, decimals = 0) {
       return countText(value, decimals, this.separator)
     },
@@ -2470,6 +2579,11 @@ export default {
 </script>
 
 <style lang="scss">
+.history-chart:focus {
+  outline: 2px solid var(--ae-primary);
+  outline-offset: 2px;
+}
+
 .history-page {
   td {
     font-variant-numeric: tabular-nums;

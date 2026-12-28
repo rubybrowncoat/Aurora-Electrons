@@ -1,7 +1,7 @@
 /*
   Checks the directional refit and retool arithmetic (src/renderer/utilities/refits.js) against worked examples and against the refit tasks and retool activities saves hold, read-only.
 
-  node scripts/check-refits.js [--save <save.db> <GameID> <RaceID>]...
+  bun scripts/check-refits.js --no-mutations [--save <save.db> <GameID> <RaceID>]...
 
   With no options it runs on the fixture of scripts/lib/fixtures.js (the migrated Galactic Shogunate save, game 141, race 784); `--save` names others.
 
@@ -47,7 +47,9 @@ const parseArguments = (argv) => {
   const saves = []
 
   for (let index = 0; index < argv.length; index++) {
-    if (argv[index] === '--save') {
+    if (argv[index] === '--no-mutations') {
+      continue
+    } else if (argv[index] === '--save') {
       saves.push({ file: argv[++index], game: Number(argv[++index]), race: Number(argv[++index]) })
     } else {
       console.error(`Unknown option ${argv[index]}`)
@@ -131,14 +133,14 @@ const worked = (refits, provenance) => {
   check('worked: the share of the source class\'s cost is 42%, of the target\'s 8.4%', near(valueOrNull(share), 42) && near(valueOrNull(costShare(ab.total, { name: 'B', cost: 500 })), 8.4) && !isAvailable(costShare(ab.total, { name: 'Z', cost: 0 })))
   note(share)
 
-  const noRetool = noRetoolCheck(A, B)
+  const noRetool = noRetoolCheck(A, B, ab.total)
   const cheap = make('C', 11, 500, { 1: 2, 2: 1, 3: 0.5 })
   const cheapRefit = refitCost(A, cheap, components)
   const W = make('W', 12.5, 500, { 1: 2, 2: 1 })
   note(noRetool.result)
-  check('worked: only the class a yard is tooled for needs no retool: a yard tooled for A takes A and needs a retool for B, whatever the refit\'s cost', noRetoolCheck(A, A).ok === true && noRetool.ok === false)
-  check('worked: a class within 80% to 120% of the tooled class\'s size (11 against 10, a refit of 13, under a fifth of the cost) is not admitted, and neither is one at 12.5: the window and the cost share are no test the game makes', near(valueOrNull(cheapRefit.total), 13) && noRetoolCheck(A, cheap).ok === false && noRetoolCheck(A, W).ok === false)
-  check('worked: the no-retool check\'s size window and cost share are null, never a figure the game does not test', [noRetool, noRetoolCheck(A, cheap)].every((test) => test.withinSize === null && test.affordable === null && test.limit === null))
+  check('worked: A tooling refuses B at 42 BP against 20, but B tooling takes A at 41 against 100', noRetoolCheck(A, A).ok === true && noRetool.ok === false && noRetoolCheck(B, A, ba.total).ok === true)
+  check('worked: a class within 80% to 120% of the tooled size and under the cost limit is admitted, but not one outside even at zero cost', near(valueOrNull(cheapRefit.total), 13) && noRetoolCheck(A, cheap, cheapRefit.total).ok === true && noRetoolCheck(A, W, refitTotal(A, W, components).total).ok === false)
+  check('worked: size at the upper end is allowed, but only a fifth of the tooled cost is available', noRetool.withinSize === true && noRetool.affordable === false && noRetool.limit === 20)
 
   const priced = retoolCost({ tooling: A, target: B, refit: ab.total, slipways: 2, operations: 0.5 })
   const capped = retoolCost({ tooling: A, target: make('T', 12, 30, {}), refit: ab.total, slipways: 2, operations: 0.5 })
@@ -170,11 +172,11 @@ const worked = (refits, provenance) => {
   const farSize = W
   const unassigned = yardEligibility({ ...naval, tooledId: null }, B, 'build', contextOf())
 
-  check('worked: a yard tooled for A needs a retool for a class of 11 within the old window and for one of 12.5 outside it alike: the yard offers the class it is tooled for alone', nearBy.state === 'retool' && nearBy.tooling.kind === 'retool' && nearBy.tooling.tooled === A && nearBy.tooling.check.ok === false && near(valueOrNull(nearBy.tooling.refit), 13) && stateOf(tooledA, farSize, 'build', null, contextOf(farSize)) === 'retool')
+  check('worked: tooling for A covers the class of 11 but not the class of 12.5', nearBy.state === 'capable' && nearBy.tooling.kind === 'compatible' && nearBy.tooling.tooled === A && nearBy.tooling.check.ok === true && near(valueOrNull(nearBy.tooling.refit), 13) && stateOf(tooledA, farSize, 'build', null, contextOf(farSize)) === 'retool')
   check('worked: the class the yard is tooled for itself is taken, where a class whose refit costs 42 needs a retool', stateOf(tooledA, A, 'build', null, contextOf()) === 'capable' && needsRetool.state === 'retool' && needsRetool.tooling.tooled === A && near(valueOrNull(needsRetool.tooling.refit), 42))
   check('worked: a yard with no tooled class takes any class it may be tooled for after a free retool', unassigned.state === 'retool' && unassigned.tooling.kind === 'unassigned' && unassigned.tooling.tooled === null && stateOf({ ...naval, tooledId: null }, make('Big', 12.1, 1, {})) === 'ineligible')
   check('worked: a yard whose tooled class the save does not give, or does not hold, is unknown for a class it is not tooled for', stateOf({ ...naval, tooledId: undefined }, A) === 'unknown' && stateOf({ ...naval, tooledId: 'Gone' }, A) === 'unknown')
-  check('worked: a tooled class whose cost the save does not give still needs a retool for another class: the no-retool test no longer reads a cost', stateOf({ ...naval, capacity: 1000, tooledId: 'Z' }, cheap, 'build', null, contextOf(make('Z', 10, null, { 1: 2, 2: 1 }), cheap)) === 'retool' && stateOf({ ...naval, capacity: 1000, tooledId: 'Z' }, farSize, 'build', null, contextOf(make('Z', 10, null, { 1: 2, 2: 1 }), farSize)) === 'retool')
+  check('worked: a missing tooling cost leaves an in-band target unknown but an out-of-band target needs a retool', stateOf({ ...naval, capacity: 1000, tooledId: 'Z' }, cheap, 'build', null, contextOf(make('Z', 10, null, { 1: 2, 2: 1 }), cheap)) === 'unknown' && stateOf({ ...naval, capacity: 1000, tooledId: 'Z' }, farSize, 'build', null, contextOf(make('Z', 10, null, { 1: 2, 2: 1 }), farSize)) === 'retool')
   check('worked: a class that is obsolete, a shipping line\'s or has prototype components cannot be taken or retooled for, and another race\'s class needs a retool', stateOf(tooledA, make('Old', 11, 1, {}, { obsolete: true })) === 'ineligible' && stateOf(tooledA, make('Line', 11, 1, {}, { shippingLine: true })) === 'ineligible' && stateOf(tooledA, make('Proto', 11, 1, {}, { prototype: true })) === 'ineligible' && stateOf(tooledA, make('Other', 11, 1, { 1: 2, 2: 1 }, { otherRace: true })) === 'retool')
 
   const busy = yardEligibility({ ...tooledB, tasks: 2 }, B, 'build', contextOf())
@@ -197,8 +199,12 @@ const worked = (refits, provenance) => {
   const ninety = make('Ninety', 90, 4000, { 1: 2 })
   const bandAt = (tooledSize, sourceSize) => sourceWithinBand(make('T', tooledSize, 1, {}), make('S', sourceSize, 1, {}))
 
-  check('worked: a refit from A to a class of 11 at a yard tooled for A needs a retool, the target not being the class the yard is tooled for, and the refit time is the page\'s business', refitFrom(tooledA, A, cheap, refitContext).state === 'retool')
-  check('worked: a refit\'s source class is measured by the yard\'s capacity and the size band: a source of 12 hull spaces to a target of 11 needs the retool, a source of 20 is refused for the band, and a source over the capacity is refused', refitFrom({ ...tooledA, capacity: 5000 }, twelve, cheap).state === 'retool' && refitFrom({ ...tooledA, capacity: 5000 }, wide, cheap).state === 'ineligible' && refitFrom({ ...tooledA, capacity: 550 }, twelve, cheap).state === 'ineligible')
+  check('worked: tooling for A takes a refit from A to the compatible class of 11', refitFrom(tooledA, A, cheap, refitContext).state === 'capable')
+  check('worked: compatible tooling keeps the source band of A for a 9 HS source but a 13 HS source needs the target tooling', refitFrom(tooledA, make('Nine', 9, 100, {}), cheap).state === 'capable' && refitFrom(tooledA, make('Thirteen', 13, 100, {}), cheap).state === 'retool')
+  const fixed = { ...tooledA, shipBased: true }
+  check('worked: a ship-based yard can keep the current class and compatible designs but cannot assign or change tooling', stateOf(fixed, A) === 'capable' && stateOf(fixed, cheap) === 'capable' && stateOf(fixed, B) === 'ineligible' && stateOf({ ...fixed, tooledId: null }, A) === 'ineligible')
+  check('worked: a compatible target at a ship-based yard needs a source within the existing band', refitFrom(fixed, make('Nine', 9, 100, {}), cheap).state === 'capable' && refitFrom(fixed, make('Thirteen', 13, 100, {}), cheap).state === 'ineligible')
+  check('worked: a refit\'s source class is measured by the yard\'s capacity and the size band: a source of 12 hull spaces to a target of 11 fits, a source of 20 is refused for the band, and a source over the capacity is refused', refitFrom({ ...tooledA, capacity: 5000 }, twelve, cheap).state === 'capable' && refitFrom({ ...tooledA, capacity: 5000 }, wide, cheap).state === 'ineligible' && refitFrom({ ...tooledA, capacity: 550 }, twelve, cheap).state === 'ineligible')
   check('worked: a naval yard tooled for a 100 hull space class refuses a 50 hull space source for the tooled class\'s size band', refitFrom(bandYard, fifty, hundred, contextOf(hundred, fifty)).state === 'ineligible')
   check('worked: the same yard takes a 90 hull space source, within the band', refitFrom(bandYard, ninety, hundred, contextOf(hundred, ninety)).state === 'capable')
   check('worked: the band\'s ends are the game\'s own, both included: a 12 hull space tooled class takes a source of 10 and refuses 9.99, a 10 hull space tooled class takes a source of 12.5 and refuses 12.51, and a size the save lacks leaves the band unknown', bandAt(12, 10) === true && bandAt(12, 9.99) === false && bandAt(10, 12.5) === true && bandAt(10, 12.51) === false && bandAt(null, 10) === null && bandAt(10, null) === null)
@@ -209,7 +215,7 @@ const worked = (refits, provenance) => {
   check('worked: a refit from a class over the yard\'s capacity, or at a commercial yard from a military class, is ineligible', refitFrom({ ...tooledA, capacity: 450 }, A, cheap).state === 'ineligible' && refitFrom({ ...commercial, tooledId: 'Merchant' }, A, merchant, contextOf(A, merchant)).state === 'ineligible')
   check('worked: a refit to the same class, or one that costs nothing, is ineligible', refitFrom(tooledA, A, A).state === 'ineligible' && refitFrom({ ...tooledA, tooledId: 'Same' }, A, sameCost, contextOf(A, sameCost)).state === 'ineligible')
   check('worked: a refit to a class other than the tooled one needs a retool, and the same refit to the class the yard is tooled for is taken with a source within the band', refitFrom(tooledA, A, B).state === 'retool' && refitFrom({ ...tooledA, tooledId: 'B' }, A, B).state === 'capable' && refitFrom({ ...tooledA, tooledId: 'B' }, twelve, B).state === 'capable')
-  check('worked: the source decides a refit a target alone would allow: a source of a shipping line or one over the capacity is refused, so a verdict without the source is not the refit\'s', yardEligibility(tooledA, cheap, 'refit', contextOf(cheap)).state === 'retool' && yardEligibility(tooledA, B, 'refit', contextOf()).state === 'retool' && refitFrom(tooledA, make('Line', 12, 100, { 1: 2 }, { shippingLine: true }), B).state === 'ineligible' && refitFrom({ ...tooledA, capacity: 600 }, make('Over', 12.1, 100, { 1: 2 }), B).state === 'ineligible' && refitFrom({ ...tooledA, capacity: 600 }, twelve, B).state === 'retool')
+  check('worked: the source decides a refit a target alone would allow: a source of a shipping line or one over the capacity is refused, so a verdict without the source is not the refit\'s', yardEligibility(tooledA, cheap, 'refit', contextOf(cheap)).state === 'capable' && yardEligibility(tooledA, B, 'refit', contextOf()).state === 'retool' && refitFrom(tooledA, make('Line', 12, 100, { 1: 2 }, { shippingLine: true }), B).state === 'ineligible' && refitFrom({ ...tooledA, capacity: 600 }, make('Over', 12.1, 100, { 1: 2 }), B).state === 'ineligible' && refitFrom({ ...tooledA, capacity: 600 }, twelve, B).state === 'retool')
   const merchantRefit = make('Merchant', 12, 1, { 1: 3 }, { commercial: true })
 
   check('worked: a refit across the commercial flag at a naval yard tooled for the target is capable', refitFrom({ ...naval, tooledId: 'Merchant' }, A, merchantRefit, contextOf(A, merchantRefit)).state === 'capable')
@@ -482,7 +488,7 @@ const runSave = async (utilities, save, label) => {
         return
       }
 
-      // The game's list offers the class a yard is tooled for alone, so a stored task for another class is a limit of the model, not a rule to test: a task outlives the retool that changed the yard's class.
+      // A stored task may use compatible tooling or outlive a retool.
       offending.push(`yard ${yard.id}: ${source.name} tooled, task for ${target.name}`)
     })
 
@@ -496,7 +502,6 @@ const runSave = async (utilities, save, label) => {
 
 // The faults planted in refits.js, each caught by the worked statement it names: the source is patched in memory and the utilities load from it, so no copy of the folder is made. `fails` is text the failing statement's name holds, and it must match exactly one statement that fails.
 const MUTANTS = [
-  { name: 'the 80% to 120% window restored in place of the class a yard is tooled for', find: 'const ok = tooling.id === target.id', replace: 'const ok = inBand(tooling, target) === true', fails: 'a class within 80% to 120% of the tooled class' },
   { name: 'a Light yard made to ask the no-retool test', find: 'return { ok: true, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true,', replace: 'return { ok: false, withinSize: null, affordable: null, limit: null, result: ofRule({ value: true,', fails: 'lists a class of 900 t without tooling' },
   { name: 'a commercial target weighted in full in the refit\'s rate', find: 'CommercialModifier: commercialSizeFactor(target.commercial)', replace: 'CommercialModifier: 1', fails: 'a refit\'s rate counts a commercial target class' },
   { name: 'the refit source\'s size band dropped', find: 'const within = sourceWithinBand(tooled, source)', replace: 'const within = true', fails: 'refuses a 50 hull space source for the tooled class' },

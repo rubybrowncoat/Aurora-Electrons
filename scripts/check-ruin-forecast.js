@@ -232,6 +232,37 @@ check('compounding', 'two rolls compound, a year of cycles compounds, the wait i
   assert.deepEqual([valueOf(forecast.oddsOf(null, 0.25).cycle), valueOf(forecast.oddsOf(0.5, null).year)], ['unknown', 'unknown'], 'an unknown chance or cycle leaves the odds unknown')
 })
 
+check('recovery-bonuses', 'each ground commander contributes one roll per element with the maximum of each stored bonus', async ({ 'ruin-forecast': forecast }) => {
+  const raw = await open(':memory:', sqlite3.OPEN_READWRITE)
+
+  try {
+    await run(raw, 'create table FCT_Game (GameID, MinConstructionPeriod)')
+    await run(raw, 'create table FCT_Population (GameID, RaceID, PopulationID, NoRuinRecovery)')
+    await run(raw, 'create table FCT_GroundUnitFormation (GameID, RaceID, FormationID, Name, PopulationID, DoNotRecover)')
+    await run(raw, 'create table FCT_GroundUnitFormationElement (FormationID, ClassID, Units, Morale)')
+    await run(raw, 'create table FCT_GroundUnitClass (GroundUnitClassID, ConstructionRating)')
+    await run(raw, 'create table FCT_Commander (GameID, RaceID, CommandType, CommandID, CommanderID)')
+    await run(raw, 'create table FCT_CommanderBonuses (CommanderID, BonusID, BonusValue)')
+    await run(raw, "insert into FCT_GroundUnitFormation values (1, 2, 20, 'B', 1, 0), (1, 2, 10, 'A', 1, 0)")
+    await run(raw, 'insert into FCT_GroundUnitFormationElement values (20, 1, 1, 100), (10, 1, 1, 100), (10, 2, 1, 100), (10, 3, 1, 100)')
+    await run(raw, 'insert into FCT_GroundUnitClass values (1, 1), (2, 0)')
+    await run(raw, 'insert into FCT_Commander values (1, 2, 5, 10, 7), (1, 2, 5, 10, 8), (2, 2, 5, 20, 9), (1, 3, 5, 20, 10), (1, 2, 4, 20, 11)')
+    await run(raw, 'insert into FCT_CommanderBonuses values (7, 16, 1.2), (7, 16, 1.5), (7, 16, null), (7, 5, null), (8, 5, 0), (8, 5, -1), (8, 6, 9), (null, 16, 9)')
+
+    const { elements } = await forecast.loadRecoveryElements(adapter(raw), { GameID: 1, RaceID: 2 })
+
+    assert.deepEqual(elements.map((row) => row.RowID), [2, 2, 4, 4, 1], 'formation and element order, including both commanders and the missing class')
+    for (const id of [2, 4]) {
+      const bonuses = elements.filter((row) => row.RowID === id).map((row) => [row.XenoBonus, row.ProductionBonus]).sort((a, b) => a[0] - b[0])
+
+      assert.deepEqual(bonuses, [[1, 0], [1.5, null]], 'missing, zero, duplicate and unknown bonuses stay distinct')
+    }
+    assert.deepEqual([elements[4].XenoBonus, elements[4].ProductionBonus], [1, 1], 'no ground commander for this game and race')
+  } finally {
+    await new Promise((resolve) => raw.close(resolve))
+  }
+})
+
 check('forecast-played', 'the played sites have the figures SQL and the rules give', async (modules) => {
   const raw = await open(SAVE)
 

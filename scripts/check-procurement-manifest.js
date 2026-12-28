@@ -924,7 +924,7 @@ const TABLES = {
   FCT_ShipClass: ['ShipClassID', 'Cost'],
   FCT_ShipyardTask: ['TaskID', 'GameID', 'RaceID', 'PopulationID', 'TaskTypeID', 'ClassID', 'RefitID', 'Paused', 'UseComponents', 'TotalBP', 'CompletedBP', 'NumShips'],
   FCT_IndustrialProjects: ['ProjectID', 'GameID', 'RaceID', 'PopulationID', 'SpeciesID', 'ProductionType', 'ProductionID', 'WealthUse', 'Amount', 'PartialCompletion', 'Percentage', 'Queue', 'Description', 'Pause'],
-  FCT_ShipDesignComponents: ['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'PowerRequirement', 'HTK', 'MilitarySystem', 'ShippingLineSystem', 'NoMaintFailure', 'SingleSystemOnly', 'ShipyardRepairOnly', 'BGTech1', 'BGTech2', 'BGTech3', 'BGTech4', 'BGTech5', 'BGTech6', 'BGTech7', 'ComponentValue', 'JumpRating', 'JumpDistance', 'MaxSensorRange', 'Resolution', 'Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'],
+  FCT_ShipDesignComponents: ['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'PowerRequirement', 'RechargeRate', 'ExplosionChance', 'MaxExplosionSize', 'HTK', 'MilitarySystem', 'ShippingLineSystem', 'NoMaintFailure', 'SingleSystemOnly', 'ShipyardRepairOnly', 'BGTech1', 'BGTech2', 'BGTech3', 'BGTech4', 'BGTech5', 'BGTech6', 'BGTech7', 'ComponentValue', 'JumpRating', 'JumpDistance', 'MaxSensorRange', 'Resolution', 'Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'],
   FCT_RaceTech: ['GameID', 'TechID', 'RaceID', 'Obsolete'],
   FCT_Race: ['RaceID', 'GameID'],
   FCT_Species: ['SpeciesID', 'GameID'],

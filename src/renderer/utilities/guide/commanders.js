@@ -54,6 +54,37 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
     terms: ['commander-bonus'],
   },
   {
+    id: 'commanders.profiles',
+    title: 'Officer suitability',
+    subtitle: 'Compare the same serving officers under the preset and edited weights.',
+    cards: [
+      {
+        title: 'Weights',
+        body: 'Choose a [[ui:Profile]] and set whole weights from 0 to 100. At least one must be positive. The naval and ground reference profiles use the public 3/2/1 and 5/4/3/2/1 weights. The other four profiles favour a particular ground role.',
+        detail: 'These are planning preferences, not promotion rules. A stored multiplier of 1 is neutral. A missing bonus stays marked. The naval comparison substitutes 1 and the ground comparisons substitute 0.',
+        anchor: 'commanders.profiles.weights',
+      },
+      {
+        title: 'Reading the order',
+        body: '[[ui:Preset]] shows the original position. [[ui:Order]] uses the edited weights. Each bonus column shows its contribution above the stored multiplier and weight. [[ui:Score]] is the sum of those contributions.',
+        detail: 'Ties favour the higher sum of all saved bonuses, then the lower officer ID. [[ui:Find officer]] matches a name or exact ID without changing positions. [[ui:Reset weights]] restores the preset.',
+        anchor: 'commanders.profiles.order',
+      },
+      {
+        title: 'Preview a rank distribution',
+        body: 'Switch from [[ui:Scores]] to [[ui:Rank preview]]. In [[ui:Rank targets]], choose a [[ui:Target shape]] or edit the shares. Each rank receives its whole share of the roster first. Leftover places go to the largest remainders, with the junior rank first on a tie.',
+        detail: 'The highest scores fill the most senior ranks. The comparison includes assigned officers and ignores automatic promotion preferences. It does not change the save.',
+        anchor: 'commanders.profiles.views',
+      },
+      {
+        title: 'Review posts and keep a scenario',
+        body: 'In [[ui:Officer changes]], compare current and proposed ranks. A captain’s promotion can raise a command’s requirement even when its holder stays at the same rank. Fixed post shortages show targets that cannot accommodate existing requirements. No warning does not guarantee a legal assignment.',
+        detail: '[[ui:Save scenario]] keeps the profile, weights and shares on this branch. [[ui:Load scenario]] recalculates them for the current roster of the same service. [[ui:CSV]] exports all officers, regardless of the displayed filter.',
+      },
+    ],
+    terms: ['commander-bonus'],
+  },
+  {
     id: 'commanders.former',
     title: 'Former commanders',
     subtitle: 'Inspect the race\'s prisoners and its retired and dead commanders with their career records, and the alien prisoners it holds.',
@@ -126,6 +157,9 @@ export const COMMANDER_ANCHORS = freezeContent({
   'commanders.roster.type': { component: 'pages/commanders.vue', reason: 'Shown in the Roster header once commander inputs finish loading.' },
   'commanders.roster.filters': { component: 'pages/commanders.vue', reason: 'Shown in Roster once commander inputs finish loading.' },
   'commanders.roster.table': { component: 'pages/commanders.vue', reason: 'Shown in Roster once commander inputs finish loading.' },
+  'commanders.profiles.views': { component: 'components/commanders/OfficerProfiles.vue', reason: 'Available whenever the officer panel is expanded.' },
+  'commanders.profiles.weights': { component: 'components/commanders/OfficerProfiles.vue', reason: 'The profile controls appear with the serving roster.' },
+  'commanders.profiles.order': { component: 'components/commanders/OfficerProfiles.vue', reason: 'Shown when the bonus descriptions, units and weights resolve.' },
   'commanders.former.group': { component: 'pages/commanders.vue', reason: 'Shown in the Former commanders header once commander inputs finish loading.' },
   'commanders.former.table': { component: 'pages/commanders.vue', reason: 'Shown in Former commanders when the chosen group contains at least one commander.' },
   'commanders.structure.controls': { component: 'pages/commanders.vue', reason: 'Shown in the Command structure header once commander inputs finish loading.' },

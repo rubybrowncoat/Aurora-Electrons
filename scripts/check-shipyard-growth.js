@@ -998,8 +998,16 @@ const page = (ctx) => {
   add('links: a pair opens Refits as it did, and view=classes keeps its operation and class (from only for a refit)', () => same([shape(apply({ from: '100', to: '101' })), shape(apply({ view: 'classes', operation: 'repair', to: '101' })), shape(apply({ view: 'classes', operation: 'bogus', to: '101' }))], [['refits', null, null, 100, 101, 'build', []], ['classes', null, null, null, 101, 'repair', []], ['classes', null, null, null, 101, 'build', []]]))
   add('links: a named view wins over a yard (view=refits with a yard is Refits), a repeated or unknown view is read as the router gives it', () => same([apply({ view: 'refits', yard: '3' }).view, apply({ view: ['growth', 'yards'] }).view, apply({ view: 'nonsense' }).view, apply({ view: 'nonsense', yard: '3' }).view], ['refits', 'growth', 'refits', 'yards']))
   add('links: an id that is not a whole number above 0 is no yard, no colony and no class', () => same(shape(apply({ yard: 'x', colony: '-1', from: '0', to: '1.5' })), ['refits', null, null, null, null, 'build', []]))
+  add('links: a bridge quote targets the absolute capacity, including the commercial discount, and ignores invalid or unscoped values', () => {
+    const link = m.deepLinks.linkTo.shipyards({ view: 'growth', yard: 2, capacity: 6500 })
+    const vm = apply(link.query, { growthTarget: 12000 })
+    const step = vm.growth.rows.find((row) => row.key === 'continual')
+    const invalid = [{ view: 'growth', capacity: '6500' }, { view: 'growth', yard: '2', capacity: '12.1' }, { view: 'growth', yard: '2', capacity: '-5' }, { view: 'yards', yard: '2', capacity: '6500' }]
+
+    return same([vm.linkQuery.capacity, step.tons, near(value(step.price), 57.6), invalid.map((query) => apply(query, { growthTarget: 12000 }).activeTarget)], [6500, 1500, true, [12000, 12000, 12000, 12000]])
+  })
   add('links: each view writes its own query and applying it gives the view back with its focus', () => {
-    const cases = [{ view: 'yards', yardId: 2, colonyId: 7 }, { view: 'growth', yardId: 3 }, { view: 'refits', fromId: 100, toId: 101 }, { view: 'classes', operation: 'refit', fromId: 100, toId: 101 }]
+    const cases = [{ view: 'yards', yardId: 2, colonyId: 7 }, { view: 'growth', yardId: 3 }, { view: 'refits', fromId: 100, toId: 101 }, { view: 'classes', operation: 'refit', fromId: 100, toId: 101 }, { view: 'bridging' }]
     const bad = cases.filter((data) => {
       const written = make(data).linkQuery
       const back = apply(m.deepLinks.cleanQuery(written), { yardId: null })
@@ -1018,10 +1026,10 @@ const page = (ctx) => {
   })
 
   // These comparisons read the real renderer, not the spelling of its template.
-  add('page-template: Yards opens by default and the four view controls are in order', async () => {
+  add('page-template: Yards opens by default and each control switches to its view', async () => {
     const seen = await screenOf(ctx, 'yards')
 
-    return same([seen.defaultView, seen.views], ['yards', ['yards', 'growth', 'refits', 'classes']])
+    return same([seen.defaultView, seen.views], ['yards', ['yards', 'growth', 'refits', 'classes', 'bridging']])
   })
   add('page-template: the eligibility panel is absent from Yards and Growth and shown for Refits and Class to yards', async () => {
     const seen = await screenOf(ctx, 'yards')
@@ -1104,6 +1112,27 @@ const page = (ctx) => {
 
     return config
   }
+  add('page-persist: a linked capacity does not replace the saved target or follow a yard switch; subsequent typed values persist', async () => {
+    const config = await left((vm) => { vm.growthTarget = 12000 })
+    const { vm } = mountPersisted({ config })
+    const link = { view: 'growth', yard: '1', capacity: '6500' }
+    const saved = () => config.get(`${KEY}.shipyardsGrowthTarget`)
+
+    vm.applyLink(link)
+    await flush()
+    const quote = [vm.activeTarget, saved()]
+
+    vm.yardId = 2
+    await flush()
+    const changed = vm.activeTarget
+
+    vm.applyLink(link)
+    await flush()
+    vm.setTarget('9000')
+    await flush()
+
+    return same([quote, changed, vm.activeTarget, saved()], [[6500, 12000], 12000, 9000, 9000])
+  })
   const picks = (vm) => [vm.fromId, vm.toId]
   const storedPicks = (config, prefix = KEY) => [config.get(`${prefix}.shipyardsFromClass`, 'none'), config.get(`${prefix}.shipyardsToClass`, 'none')]
 
@@ -1567,7 +1596,7 @@ const MUTATIONS = [
   { name: 'the tech lines swapped between the views', file: G, find: '{ 30: \'yards\', [OPERATIONS_TECH_TYPE]: \'growth\' }', replace: '{ 30: \'growth\', [OPERATIONS_TECH_TYPE]: \'yards\' }', fails: ['techtree'] },
   { name: 'a task\'s balance taken the wrong way round', file: R, find: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.TotalBP - row.CompletedBP : null', replace: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.CompletedBP - row.TotalBP : null', fails: ['loader'] },
   { name: 'a class link that opens Refits', file: D, find: 'classId ? { view: \'classes\', operation, from, to: classId }', replace: 'classId ? { view: \'refits\', operation, from, to: classId }', fails: ['links'] },
-  { name: 'the yard key left out of the link', file: D, find: '{ view, yard, colony, operation, from, to }', replace: '{ view, colony, operation, from, to }', fails: ['links'] },
+  { name: 'the yard key left out of the link', file: D, find: '{ view, yard, capacity:', replace: '{ view, capacity:', fails: ['links'] },
   { name: 'a yard link that opens Refits', file: P, find: 'yardId || this.colonyId ? \'yards\' : \'refits\'', replace: '\'refits\'', fails: ['links'] },
   { name: 'the yard of a link not taken', file: P, find: 'this.setUnsaved(\'yardId\', yardId)', replace: 'void yardId', fails: ['links'] },
   { name: 'a colony link that keeps the stored colony', file: P, find: 'this.colonyId = queryId(query.colony)', replace: 'this.colonyId = this.colonyId', fails: ['links'] },

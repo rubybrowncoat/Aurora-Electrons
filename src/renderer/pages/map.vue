@@ -29,7 +29,7 @@
                 <v-btn color="primary" depressed :disabled="!!busy || !systemRows.length" v-bind="attrs" v-on="on"><v-icon small left>mdi-grid</v-icon>Arrange</v-btn>
               </template>
               <v-card class="pa-4">
-                <div class="subtitle-2">Arrange on a grid</div>
+                <div ref="arrangeTitle" class="subtitle-2 arrange-title" tabindex="-1" @keydown.esc.stop="arrangeMenu = false">Arrange on a grid</div>
                 <div class="caption text--secondary mb-3">As players lay out the galactic map: one system to a cell, links straight or at 45°, dead ends beside their system, and no link crossing another or running over a system wherever the jump network allows.</div>
                 <v-btn-toggle v-model="arrange.mode" mandatory dense>
                   <v-btn v-for="option in arrangeModes" :key="option.value" :value="option.value" small>{{ option.text }}</v-btn>
@@ -155,13 +155,41 @@
               </div>
               <dl class="facts">
                 <template v-for="fact in panelFacts">
-                  <dt :key="`${fact.label}-label`" class="text--secondary">{{ fact.label }}</dt>
-                  <dd :key="`${fact.label}-value`">
+                  <dt :key="`${fact.label}-label`" class="text--secondary" :class="{ 'construct-row': fact.constructs }">{{ fact.label }}</dt>
+                  <dd :key="`${fact.label}-value`" :class="{ 'construct-row': fact.constructs }">
                     <help-tooltip v-if="fact.action" :prose="fact.prose" :disabled="!fact.prose"><template #activator="{ on, attrs }"><a v-bind="attrs" role="link" tabindex="0" v-on="on" @click="fact.action" @keydown.enter.prevent="$event.currentTarget.click()">{{ fact.value }}</a></template></help-tooltip>
                     <template v-else-if="fact.contacts">
                       <div v-for="(contact, index) in fact.contacts" :key="index">
                         <template v-if="isUnlearnt(contact.identity)">{{ count(contact.count) }} · Race:<span class="unlearnt" data-unlearnt><provenance-mark :result="contact.identity" label /></span></template>
                         <template v-else>{{ count(contact.count) }} {{ contact.status }}<provenance-mark v-if="contact.identity" :result="contact.identity" /></template>
+                      </div>
+                    </template>
+                    <template v-else-if="fact.constructs">
+                      <div v-for="{ site, bonus } in fact.constructs" :key="site.id" class="construct-site" :data-map-construct="site.id">
+                        <div class="font-weight-medium">
+                          {{ site.body }} · {{ site.active === null ? 'Activation unknown' : site.active ? 'Active' : 'Dormant' }}
+                        </div>
+                        <div v-if="site.active === false" class="primary--text">Xenoarchaeological survey required</div>
+                        <div v-if="isUnlearnt(bonus)" class="unlearnt" data-unlearnt>Field and bonus not learnt<provenance-mark :result="bonus" /></div>
+                        <template v-else>
+                          <div>{{ site.field || 'Unknown field' }}</div>
+                          <div>Local bonus {{ bonus.value === null ? 'unknown' : `${bonus.value > 0 ? '+' : ''}${bonus.value}%` }}<provenance-mark :result="bonus" /></div>
+                        </template>
+                        <div class="text--secondary">Racial bonus · 1 m people per colony</div>
+                        <template v-if="!site.colonies.length">
+                          <div>Population 0 m · Gap 1 m</div>
+                          <div class="primary--text">No colony</div>
+                        </template>
+                        <div v-for="colony in site.colonies" :key="colony.id">
+                          <div v-if="site.colonies.length > 1">{{ colony.name || `Colony #${colony.id}` }}</div>
+                          <span class="text-no-wrap">Population {{ constructPopulation(colony.population) }}<provenance-mark :result="colony.result" /></span>
+                          ·
+                          <span class="text-no-wrap">Gap {{ constructPopulation(colony.gap) }}</span>
+                          <div v-if="colony.eligible === null">Eligibility unknown</div>
+                          <div v-else-if="!colony.eligible" class="primary--text">Below threshold</div>
+                          <div v-else-if="site.field && site.racialPercent !== null">Field-wide {{ site.racialPercent > 0 ? '+' : '' }}{{ site.racialPercent }}%</div>
+                          <div v-else>Population threshold met</div>
+                        </div>
                       </div>
                     </template>
                     <template v-else-if="fact.ruins">
@@ -389,7 +417,7 @@ import { bordersBox, borderTint, drawBorders, groupBorders, placeLabels, showsLa
 import { drawBackdrop, drawGrid, drawLegend, exportComposition, imageLimit, legendLayout, LEGEND_MIN_WIDTH } from '../utilities/map-export'
 import { allBandCounts, bandBasisNote, bestBandIndex, bodiesByCost, COLONY_COST_BANDS, constructBonus, CONTACT_ORDER, contactIdentity, dangerFlag, legendCounts, loadHabitability, loadMapFeatures, NO_FEATURES, protectionText, ruinInstallations, ruinState } from '../utilities/map-features'
 import { loadGroundFormations, roleTotals } from '../utilities/ground-formations'
-import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAtStart, discoveredDate, discoveryAsOf, discoveryRange, discoveryShade, discoveryYearText, farthestOf, galacticDistance, galacticPosition, jumpsFromOrigin, jumpsTo, kmFromOrigin, linkDistance, markerSize, populationText, straightShare, surveyPercent, surveyShare, travelLength, weakestResult } from '../utilities/map-figures'
+import { COLONY_FULL_MILLIONS, colonyFillPercent, colonyPopulation, discoveredAtStart, discoveredDate, discoveryAsOf, discoveryRange, discoveryShade, discoveryYearText, farthestOf, galacticDistance, galacticPosition, jumpsFromOrigin, jumpsTo, kmFromOrigin, linkDistance, markerSize, populationText, straightShare, surveyPercent, surveyShare, travelLength } from '../utilities/map-figures'
 import { gridDotColor, hierarchyView, HIERARCHY_LEVELS, labelInk, labelMinPx, linkStyle } from '../utilities/map-hierarchy'
 import { createMinimap, wheelZoom } from '../utilities/map-minimap'
 import { placeUnplaced } from '../utilities/map-placement'
@@ -818,6 +846,9 @@ export default {
   computed: {
     ...mapGetters(['database', 'GameID', 'RaceID', 'StartYear', 'GameTime']),
     ...mapState('empires', ['games']),
+    arrangeRequested() {
+      return this.$route.query.find === 'map.arrange' && this.loaded && this.systemRows.length > 0 && !this.busy
+    },
 
     // The reads behind the ledger feed the ledger alone: the page never waits for them, and a failure of one is shown in the ledger.
     failedInputs() {
@@ -1309,6 +1340,7 @@ export default {
         'ruins-used': { path: PILLAR_PATH, color: colors.ring, hollow: true, label: 'Ruins with nothing left to recover' },
         'constructs-active': { path: PYRAMID_PATH, color: colors.construct, label: 'Active ancient construct' },
         'constructs-dormant': { path: PYRAMID_PATH, color: colors.construct, hollow: true, label: 'Dormant ancient construct' },
+        'constructs-unknown': { path: PYRAMID_PATH, color: colors.ring, hollow: true, label: 'Ancient construct, activation unknown' },
         rifts: { path: HURRICANE_PATH, color: colors.rift, label: 'Aether rift' },
         wrecks: { path: SKULL_CROSSBONES_PATH, color: colors.ring, label: 'Wrecks' },
         'ships-military': { path: ROCKET_PATH, color: colors.yours, label: 'Military ships' },
@@ -1705,8 +1737,7 @@ export default {
       const discovered = discoveredDate(this.StartYear, system.DiscoveredTime)
       const costs = bodiesByCost(this.currentHabitability, system.id, { reason: this.habitabilityGap })
       const ruins = features.ruins.map((ruin, id) => ({ id, name: `${ruin.body}: ${ruin.ruin}${ruin.race ? ` built by ${ruin.race}` : ''}`, left: ruinInstallations(ruin) }))
-      const constructs = features.constructs.map((construct) => ({ construct, bonus: construct.active ? constructBonus(construct) : null }))
-      const bonuses = constructs.map((entry) => entry.bonus).filter(Boolean)
+      const constructs = features.constructs.map((site) => ({ site, bonus: constructBonus(site) }))
       const danger = system.danger === 0 ? null : this.dangerOf(system)
       const facts = [
         { label: 'From the capital', value: hops === undefined ? '—' : hops === 0 ? 'Capital' : `${hops} ${hops === 1 ? 'jump' : 'jumps'}`, result: jumpsTo(this.hops, system.id, hops === undefined && brokenBoundary(this.jumpPoints, (id) => this.hops[id] !== undefined)) },
@@ -1721,8 +1752,7 @@ export default {
         // Each band counts the bodies not already in a lower one. Unknown while the costs are not worked out, which the map does only while it shows them.
         (isAvailable(costs) || this.needsHabitability) && { label: 'Bodies by colony cost', value: isAvailable(costs) ? costs.value || `None under ${COLONY_COST_BANDS[COLONY_COST_BANDS.length - 1]}` : '—', result: costs },
         ruins.length && { label: 'Ruins', ruins },
-        // As the game shows them, a dormant construct keeps its field and bonus hidden.
-        constructs.length && { label: 'Ancient constructs', value: constructs.map(({ construct, bonus }) => `${construct.body}: ${!bonus ? 'dormant' : `${construct.field} research +${bonus.value}%`}`).join('; '), result: bonuses.length ? weakestResult(bonuses) : null },
+        constructs.length && { label: 'Ancient constructs', constructs },
         features.ownWrecks && { label: 'Own wrecks', value: this.count(features.ownWrecks) },
         features.wrecks - (features.ownWrecks || 0) > 0 && { label: 'Foreign wrecks', value: this.count(features.wrecks - (features.ownWrecks || 0)) },
         features.rifts && { label: 'Aether rifts', value: this.count(features.rifts) },
@@ -1980,6 +2010,21 @@ export default {
     },
   },
   watch: {
+    arrangeRequested: {
+      immediate: true,
+      handler(ready) {
+        if (!ready) return
+
+        this.arrangeMenu = true
+        // The menu mounts lazily and positions its content on the next frame.
+        this.$nextTick(() => requestAnimationFrame(() => requestAnimationFrame(() => this.$refs.arrangeTitle?.focus())))
+      },
+    },
+    arrangeMenu(open) {
+      if (!open && this.$route.path === '/map' && this.$route.query.find === 'map.arrange') {
+        this.$router.replace({ path: '/map', query: this.linkQuery || {} })
+      }
+    },
     // The map's settings are kept per campaign and race; another race starts a fresh map.
     RaceID: {
       immediate: true,
@@ -2222,6 +2267,15 @@ export default {
     ...mapActions('snackbar', ['activateSnackbar']),
     isAvailable,
     isUnlearnt,
+    constructPopulation(value) {
+      if (value === null) return 'Unknown'
+      if (value > 0 && value < 0.000001) return '<0.000001 m'
+      if (value > 0.999999 && value < 1) return '>0.999999 m'
+      if (value > 1 && value < 1.000001) return '<1.000001 m'
+      const decimals = value < 0.01 || Math.abs(value - 1) < 0.01 ? 6 : value < 10 ? 2 : 1
+
+      return `${this.count(value, decimals)} m`
+    },
 
     mergeListeners(a, b) {
       const merged = { ...a }
@@ -2593,7 +2647,7 @@ export default {
       }
 
       if (marks.has('constructs') && features.constructs.length) {
-        names.push(features.constructs.some((construct) => construct.active) ? 'constructs-active' : 'constructs-dormant')
+        names.push(features.constructs.some((site) => site.active) ? 'constructs-active' : features.constructs.some((site) => site.active === null) ? 'constructs-unknown' : 'constructs-dormant')
       }
 
       if (marks.has('rifts') && features.rifts) {
@@ -3307,6 +3361,10 @@ export default {
       this.graph.animate({ zoom, pan: { x: this.graph.width() / 2 - position.x * zoom, y: this.graph.height() / 2 - position.y * zoom } }, { duration: 400, complete: () => { this.centring = null } })
     },
 
+    leaveTask(previous) {
+      if (previous.find === 'map.arrange') this.arrangeMenu = false
+    },
+
     // The map shows the system the link names, or none, and selects the jump point it names in that system.
     applyLink(query) {
       const id = queryId(query.system)
@@ -3814,6 +3872,7 @@ export default {
 </script>
 
 <style lang="scss">
+.arrange-title:focus-visible { outline-offset: 3px; }
 .map-page {
   display: flex;
   flex-direction: column;
@@ -4131,6 +4190,7 @@ export default {
   .map-side {
     flex: 0 0 300px;
     min-width: 0;
+    min-height: 0;
     overflow-y: auto;
     padding: 12px 16px 16px;
     border-left: 1px solid var(--ae-border);
@@ -4157,6 +4217,24 @@ export default {
     dd {
       margin: 0;
       font-variant-numeric: tabular-nums;
+    }
+
+    .construct-row {
+      grid-column: 1 / -1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    dt.construct-row {
+      margin-top: 8px;
+    }
+
+    dd.construct-row {
+      margin-bottom: 8px;
+    }
+
+    .construct-site + .construct-site {
+      margin-top: 12px;
     }
   }
 

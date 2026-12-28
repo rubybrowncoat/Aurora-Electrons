@@ -115,6 +115,7 @@
             <span class="d-flex align-center flex-wrap">
               <v-btn small text :disabled="!optimiserOutcome" aria-label="Copy the optimisation result as text" data-action="optimiser-copy" @click="copyOptimised"><v-icon small left>mdi-content-copy</v-icon>Copy</v-btn>
               <v-btn small text :disabled="!optimiserOutcome" aria-label="Download the optimisation result as CSV" data-action="optimiser-csv" @click="downloadOptimised"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
+              <design-comparison kind="missile" :build="comparisonReport" :columns="comparisonColumns" :summary-lines="missileSummaryLines" />
             </span>
           </div>
           <section-guide topic="missile-designer.optimiser" />
@@ -243,6 +244,7 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
+import DesignComparison from '../components/planner/DesignComparison.vue'
 import ActiveSizingPanel from '../components/sensors/ActiveSizingPanel.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -259,6 +261,7 @@ import { tracked } from '../utilities/load-tracking'
 import { DESIGN_LINES, DESIGN_LINE_TYPES, LINE_LABELS, MAX_ALTERNATIVES, NO_DESIGNS, addAlternative, carryOf, compareDesigns, deleteDesign, designerContext, emptyDraft, loadDesigns, moveDesign, payloadOf, pdProblem, problemsOf, readDesigns, registerDesigner, removeAlternative, saveDesign, savedAlternative, savedChoices, scenarioOf, seedAlternative, summaryText, techChoicesOf, techFigures, techLinksOf } from '../utilities/missile-designer'
 import { entered } from '../utilities/missile-hit'
 import { AXIS_ORDER, COLUMNS, GOALS, GOAL_IDS, OPTION_LABELS, SWEEP_AXES, describeMissileFront, describeStatus, domainAround, exportOutcome, frontTable, missileRun, nominations, normaliseFields, readRequest, referenceOfColumn, stageOfDraft, tableOf, techNotesOf } from '../utilities/missile-optimizer'
+import { MISSILE_COLUMNS, missileContext, missileReport, missileSummaryLines } from '../utilities/missile-report'
 import { STANDING, beginRead, isCurrentRead, loadMissileStanding, missileHandoff, missileLinkState } from '../utilities/planner-links'
 import { STATUS, envelope, unavailable } from '../utilities/provenance'
 import { RESPONSIVENESS, TERMINATION, createRunSlot } from '../utilities/search-run'
@@ -300,7 +303,7 @@ const validAlternatives = (value) => Array.isArray(value) && problemsOf({ name: 
 // A page for the missile designer: the researched missiles of the race and the missiles it could design, side by side under one scenario (utilities/missile-designer.js).
 export default {
   name: 'MissileDesignerPage',
-  components: { ActiveSizingPanel, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, PageSection, SectionGuide, UiProse },
+  components: { ActiveSizingPanel, DesignComparison, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, PageSection, SectionGuide, UiProse },
   mixins: [
     countFormat,
     deepLink,
@@ -353,6 +356,8 @@ export default {
       linkCarry: [],
       // The optimiser: the outcome of the last run that was kept (frozen, with its descriptor), whether a run is going and how far, and what is to be said beside it.
       optimiserOutcome: null,
+      optimiserContext: null,
+      comparisonColumns: MISSILE_COLUMNS,
       optimiserRunning: false,
       optimiserProgress: 0,
       optimiserError: '',
@@ -828,6 +833,7 @@ export default {
     },
 
     database() {
+      this.resetOptimiser()
       this.readLinkStanding()
     },
 
@@ -840,9 +846,7 @@ export default {
 
     // Another save, or another race of it, has no use for a result made from the last.
     context() {
-      this.stopOptimiser(TERMINATION.SAVE_CHANGED)
-      this.optimiserOutcome = null
-      this.optimiserMessage = ''
+      this.resetOptimiser()
       this.readLinkStanding()
     },
   },
@@ -1243,6 +1247,15 @@ export default {
       return this.optimiserSlot
     },
 
+    resetOptimiser() {
+      this.stopOptimiser(TERMINATION.SAVE_CHANGED)
+      this.optimiserOutcome = null
+      this.optimiserContext = null
+      this.optimiserError = ''
+      this.optimiserMessage = ''
+      this.optimiserCopyMessage = ''
+    },
+
     stopOptimiser(why) {
       if (this.optimiserSlot) {
         this.optimiserSlot.invalidate(why)
@@ -1267,6 +1280,7 @@ export default {
       const slot = this.optimiserSlotOf()
 
       try {
+        const context = missileContext(this.optimiserBaseline, this.techResolution, this.optimiserFieldsRead, this.optimiserBaseDraft)
         const run = slot.start(missileRun(request.input))
 
         this.optimiserProgress = 0
@@ -1303,10 +1317,17 @@ export default {
         }
 
         this.optimiserOutcome = outcome
+        this.optimiserContext = context
       } catch (error) {
         this.optimiserRunning = false
         this.optimiserError = error.message
       }
+    },
+
+    missileSummaryLines,
+
+    comparisonReport() {
+      return this.optimiserOutcome && !this.optimiserRunning && !this.optimiserStale && !this.optimiserError ? missileReport({ outcome: this.optimiserOutcome, ...this.optimiserContext }) : null
     },
 
     async copyOptimised() {

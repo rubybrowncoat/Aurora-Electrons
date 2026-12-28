@@ -310,28 +310,33 @@ export const cacheQueries = (database) => {
 const sameInputs = (a, b) => a.length === b.length && a.every((input, index) => Object.is(input, b[index]))
 
 // What `compute()` works out from reads of `database`, kept in `slot` until a write to the save, or until `inputs` (compared one by one, by identity) differ, so a page opened again with the save unchanged gets it back at once instead of working it out again. Everyone who asks gets the very same result, so it must be treated as read-only. `slot` holds one result, the latest asked for, and it counts in the same budget as the reads: a result is estimated as a graph (a promise's once it settles), is not kept when it is over `ENTRY_BYTES`, and a promise that rejects, or settles after the save closed or a write or another call retired its slot, is not kept. A save without a cache works it out every time.
+// Omit `compute` to look up a result without replacing it. A hit still refreshes its place; a miss returns undefined and counts only when the caller actually computes.
 export const derive = (database, slot, inputs, compute) => {
   const cache = database && caches.get(database)
 
   if (!cache || cache.closed) {
-    return compute()
+    return compute ? compute() : undefined
   }
 
   const key = `${DERIVED}${slot}`
   const known = cache.entries.get(key)
 
-  if (known) {
-    if (sameInputs(known.inputs, inputs)) {
-      cache.deriveHits += 1
+  if (known && sameInputs(known.inputs, inputs)) {
+    cache.deriveHits += 1
 
-      if (known.settled) {
-        cache.entries.delete(key)
-        cache.entries.set(key, known)
-      }
-
-      return known.result
+    if (known.settled) {
+      cache.entries.delete(key)
+      cache.entries.set(key, known)
     }
 
+    return known.result
+  }
+
+  if (!compute) {
+    return undefined
+  }
+
+  if (known) {
     release(cache, key, known)
   }
 

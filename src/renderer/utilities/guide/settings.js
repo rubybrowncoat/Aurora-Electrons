@@ -126,6 +126,12 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
         detail: 'A fold made on the page lasts until the app closes; the fold mark is the choice that is kept.',
       },
       {
+        title: 'Turn review',
+        anchor: 'settings.sections.turn',
+        body: '[[ui:Preview turn review]] shows the layout before adding a custom page to [[ui:Command]]. A name already in use gets a number. The page reads the current empire when opened.',
+        detail: 'The tile labels open the full tools. On the custom page, use [[ui:Edit the page]] to change the layout or remove a section. The original pages keep their own folds and order.',
+      },
+      {
         title: 'Custom categories',
         anchor: 'settings.sections.categories',
         body: '[[ui:New category]] with an [[ui:Icon]] and [[ui:Add]] makes a sidebar category for custom pages, drawn after the app\'s own in the sidebar while a page is in it. Each category\'s [[ui:Name]] and [[ui:Icon]] change in place.',

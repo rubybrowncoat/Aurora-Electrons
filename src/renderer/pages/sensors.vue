@@ -1612,7 +1612,8 @@ export default {
       const mode = Array.isArray(query.mode) ? query.mode[0] : query.mode
 
       if (MODE_VALUES.includes(mode)) {
-        this.mode = mode
+        if (query.find) this.setUnsaved('mode', mode)
+        else this.mode = mode
       }
 
       this.focusSensorId = queryId(query.sensor)

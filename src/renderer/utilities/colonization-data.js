@@ -8,9 +8,10 @@ import { loadJumpPoints } from './jump-graph'
 import { MINERALS, PRODUCTION_TYPES, SECONDS_PER_DAY, mineralOutlook, unloggedMining } from './minerals'
 import { loadOrbitalMining, loadSurfaceMining } from './mining-data'
 import { loadNavalAdmins } from './naval-admins'
+import { derive } from './query-cache'
 import { WORKING_MODULES } from './warnings/common'
 
-const rows = (database, sql) => database.query(sql).then(([items]) => items)
+const rows = (database, sql, options) => database.query(sql, options).then(([items]) => items)
 
 // The colonies the game's exclusion of a civilian mining complex reads, and which of them keep one off their body (`BlocksCmc`: colonization.js `cmcBlocks`, the one rule the Minerals page and the Planner share). The game tests every race's colony records; the race's own are read, and so are the alien colonies its intelligence knows (FCT_AlienPopulation), by their stored record: the people and installations of the colony, and the undamaged orbital mining modules of the fleets of its race (WORKING_MODULES: the modules of the class less the damaged ones; a ship whose count cannot be read counts at the full modules of its class). A colony the race has no record of is not read. A fleet carries the modules of its ships whose class has orbital mining modules, with its position, its orbit and its assignment (`AssignedExists` says whether the colony it is assigned to is still there).
 export const loadCmcBlocks = async (database, { GameID, RaceID }) => {
@@ -31,7 +32,8 @@ group by FCT_Fleet.FleetID`),
 }
 
 // Every colonisable-looking body of a known system, with the atmosphere, the deposits of a surveyed body and the colonies on it. Gas giants and jump points never appear; asteroids and comets do. Each body also gets `CmcStarInReach` (colonization.js `cmcStarInReach` for its star) and `CmcBlockers`, the colonies on it that keep a civilian mining complex off (loadCmcBlocks).
-export const loadBodies = async (database, { GameID, RaceID }) => {
+// Both the planner and the colony environment read this snapshot. Keep the assembled bodies once; the private body, gas and deposit queries use raw mode so their source rows don't also occupy the save's cache.
+export const loadBodies = (database, { GameID, RaceID }) => derive(database, 'planner.bodies', [GameID, RaceID], async () => {
   const [bodies, gases, deposits, own, alien, stars, lagrangePoints, blocks] = await Promise.all([
     rows(database, `select FCT_SystemBody.SystemBodyID, FCT_SystemBody.SystemID, FCT_SystemBody.StarID, FCT_SystemBody.ParentBodyID, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBody.BodyTypeID, FCT_SystemBody.GroundMineralSurvey, FCT_SystemBody.Radius, FCT_SystemBody.Gravity, FCT_SystemBody.BaseTemp, FCT_SystemBody.SurfaceTemp, FCT_SystemBody.HydroID, FCT_SystemBody.HydroExt, FCT_SystemBody.Albedo, FCT_SystemBody.AtmosPress, FCT_SystemBody.TidalLock, FCT_SystemBody.DustLevel, FCT_SystemBody.OrbitalDistance, FCT_SystemBody.DistanceToParent, FCT_SystemBody.Eccentricity, FCT_SystemBody.Year, FCT_SystemBody.FixedBody, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_Star.ComponentNumber, FCT_Star.Luminosity as StarLuminosity, FCT_RaceSysSurvey.Name as SystemName, FCT_RaceSysSurvey.ControlRaceID, FCT_RaceSysSurvey.MilitaryRestrictedSystem, FCT_SystemBodyName.Name as SystemBodyName, VIR_Parent.OrbitalDistance as ParentOrbitalDistance, VIR_Parent.DistanceToParent as ParentDistanceToParent, VIR_Parent.Eccentricity as ParentEccentricity, VIR_Parent.Year as ParentYear, case when FCT_SystemBodySurveys.SystemBodyID is null then 0 else 1 end as BodySurveyed, case when FCT_BannedBodies.SystemBodyID is null then 0 else 1 end as Banned
 from FCT_SystemBody
@@ -41,14 +43,14 @@ left join (select distinct SystemBodyID from FCT_SystemBodySurveys where GameID 
 left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_SystemBodyName.RaceID = ${RaceID}
 left join FCT_SystemBody as VIR_Parent on VIR_Parent.SystemBodyID = FCT_SystemBody.ParentBodyID and FCT_SystemBody.ParentBodyType = 1
 left join FCT_BannedBodies on FCT_BannedBodies.SystemBodyID = FCT_SystemBody.SystemBodyID and FCT_BannedBodies.RaceID = ${RaceID}
-where FCT_SystemBody.GameID = ${GameID} and FCT_SystemBody.BodyClass in (1, 2, 3, 5) and FCT_SystemBody.BodyTypeID not in (0, 4, 5)`),
+where FCT_SystemBody.GameID = ${GameID} and FCT_SystemBody.BodyClass in (1, 2, 3, 5) and FCT_SystemBody.BodyTypeID not in (0, 4, 5)`, { raw: true }),
     rows(database, `select FCT_AtmosphericGas.SystemBodyID, FCT_AtmosphericGas.AtmosGasID, FCT_AtmosphericGas.AtmosGasPercentage, FCT_AtmosphericGas.GasAtm, FCT_AtmosphericGas.FrozenOut, DIM_Gases.Name as AtmosGasName, DIM_Gases.FreezingPoint, DIM_Gases.GHGas, DIM_Gases.AntiGHGas, DIM_Gases.DangerousOxygen, DIM_Gases.DangerousPPMOxygen, DIM_Gases.DangerousMethane, DIM_Gases.DangerousPPMMethane, DIM_Gases.DangerousSulphur, DIM_Gases.DangerousPPMSulphur, DIM_Gases.DangerousAmmonia, DIM_Gases.DangerousPPMAmmonia
 from FCT_AtmosphericGas
 left join DIM_Gases on DIM_Gases.GasID = FCT_AtmosphericGas.AtmosGasID
-where FCT_AtmosphericGas.GameID = ${GameID}`),
+where FCT_AtmosphericGas.GameID = ${GameID}`, { raw: true }),
     rows(database, `select FCT_MineralDeposit.SystemBodyID, FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility, FCT_MineralDeposit.HalfOriginalAmount, FCT_MineralDeposit.OriginalAcc
 from FCT_MineralDeposit
-where FCT_MineralDeposit.GameID = ${GameID} and exists (select 1 from FCT_SystemBodySurveys where FCT_SystemBodySurveys.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBodySurveys.GameID = FCT_MineralDeposit.GameID and FCT_SystemBodySurveys.RaceID = ${RaceID})`),
+where FCT_MineralDeposit.GameID = ${GameID} and exists (select 1 from FCT_SystemBodySurveys where FCT_SystemBodySurveys.SystemBodyID = FCT_MineralDeposit.SystemBodyID and FCT_SystemBodySurveys.GameID = FCT_MineralDeposit.GameID and FCT_SystemBodySurveys.RaceID = ${RaceID})`, { raw: true }),
     rows(database, `select FCT_Population.PopulationID, FCT_Population.SystemBodyID, FCT_Population.SpeciesID, FCT_Population.Population, FCT_Population.PopName
 from FCT_Population
 where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
@@ -75,7 +77,8 @@ where FCT_LagrangePoint.GameID = ${GameID}`),
   const byId = new Map()
 
   for (let index = 0; index < bodies.length; index += 1) {
-    const body = bodies[index]
+    // Normalise the native SQLite row before adding planner fields. Repeated climate calculations on an extended native row are much slower than on a plain copy.
+    const body = { ...bodies[index] }
 
     body.StoredBaseTemp = body.BaseTemp
     body.BaseTemp = climateBaseTemp(body)
@@ -97,8 +100,8 @@ where FCT_LagrangePoint.GameID = ${GameID}`),
   alien.forEach((population) => byId.has(population.SystemBodyID) && byId.get(population.SystemBodyID).AlienPopulations.push(population))
   blocks.forEach((colony) => colony.BlocksCmc && byId.has(colony.SystemBodyID) && byId.get(colony.SystemBodyID).CmcBlockers.push(colony))
 
-  return [...byId.values()]
-}
+  return Object.freeze([...byId.values()])
+})
 
 // The species the race lives as (one row per species with a colony of its own), with what the game derives its colony cost from.
 export const loadSpecies = (database, { GameID, RaceID }) => rows(database, `select FCT_Population.SpeciesID, FCT_Species.SpeciesName, sum(FCT_Population.Population) as TotalPopulation, FCT_Species.BreatheID, DIM_Gases.Name as BreatheName, FCT_Species.Oxygen as IdealBreathePressure, FCT_Species.OxyDev as BreathePressureDeviation, FCT_Species.PressMax as MaximumPressure, FCT_Species.Temperature as IdealTemperature, FCT_Species.TempDev as TemperatureDeviation, FCT_Species.Gravity as IdealGravity, FCT_Species.GravDev as GravityDeviation, FCT_Species.PopulationDensityModifier

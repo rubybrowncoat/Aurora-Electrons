@@ -323,10 +323,6 @@ export const yardPath = ({ shipClass, components, researched = null, recipe, qua
     return empty(base, eligibility.state)
   }
 
-  if (eligibility.state === 'retool' && yard.shipBased === true) {
-    return empty({ ...base, reasons: [...base.reasons, 'the class needs a retool, and a yard that belongs to a ship cannot be retooled'] }, 'ineligible')
-  }
-
   const admission = admissionOf({ shipClass, components, researched, stock: colony.stock, hulls: quantity, wording: (name, held, needed) => `the race has not researched ${name}, and the colony holds ${held} of the ${needed} that ${quantity} platforms need: a shipyard task takes its alien components from the colony's stock` })
 
   if (admission.blockers.length) {

@@ -1,6 +1,9 @@
 import { userActed } from '../plugins/navigation'
 import { cleanQuery, sameQuery } from '../utilities/deep-links'
 
+// Finding a section alone must not clear the page's restored selections. A page may also need a specific view or filter to show the section.
+const sectionOnly = (query) => query.find && Object.keys(query).length === 1
+
 // Keeps a page's focus, the one thing it is open on, and its route's query (utilities/deep-links.js) in step.
 //
 // The page provides:
@@ -19,13 +22,18 @@ export default {
     },
   },
   watch: {
-    '$route.query' (query) {
-      if (this.onLinkPath() && (this.linkQuery === null || !sameQuery(query, this.linkQuery))) {
+    '$route.query' (query, previous) {
+      if (!this.onLinkPath()) return
+
+      if (previous.find && previous.find !== query.find) this.leaveTask?.(previous)
+      if (!sectionOnly(query) && (this.linkQuery === null || !sameQuery(query, this.linkQuery))) {
         this.applyLink(query)
         this.followFocus(this.linkQuery, false)
       }
     },
     linkQuery (query, previous) {
+      if (this.$route.query.find && query && previous && sameQuery(query, previous)) return
+
       this.followFocus(query, previous !== null && userActed())
     },
     linkStep: {
@@ -43,7 +51,7 @@ export default {
   beforeMount () {
     const query = this.linkedQuery()
 
-    if (Object.keys(query).length) {
+    if (Object.keys(query).length && !sectionOnly(query)) {
       this.applyLink(query)
     }
 
@@ -57,8 +65,15 @@ export default {
     linkedQuery () {
       return this.sectionHost ? this.sectionHost.pins : this.$route.query
     },
+    // Picking the current URL again does not trigger a route watcher. Reapply the explicit task, not a bare section jump.
+    reopenLink () {
+      const query = this.linkedQuery()
+
+      if (!sectionOnly(query)) this.applyLink(query)
+    },
     followFocus (query, step) {
-      if (query && this.onLinkPath() && !sameQuery(query, this.$route.query)) {
+      // Keep the task and its transient controls on Back and Forward. A later choice by hand starts a normal focus entry.
+      if (query && this.onLinkPath() && (step || !this.$route.query.find) && !sameQuery(query, this.$route.query)) {
         const location = { path: this.linkPath, query: cleanQuery(query) }
 
         if (step) {

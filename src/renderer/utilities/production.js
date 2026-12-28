@@ -8,7 +8,7 @@ import { MINERALS, projectShortages } from './minerals'
 import { capacityKind } from './production-types'
 import { isFullCapacityYard } from './shipyard-types'
 import { combine, isAvailable, ofRule, registerRule, sumResults, unavailable } from './provenance'
-import { researchAnnualRate, researchOutputPerLab } from './research'
+import { fieldBonusFor, researchAnnualRate, researchOutputPerLab, unknownLocalField } from './research'
 
 const PRODUCTION_VERSIONS = ['3.3.x']
 // The versions the rules hold for: the credit of stored components and the cycle forecast's mineral floor.
@@ -550,10 +550,15 @@ export const researchRate = (project, bonuses = {}) => {
   const rule = 'production.researchRate'
   const outputPerLab = researchOutputPerLab(project)
   const zeroOutput = (outputPerLab !== null && outputPerLab.m === 0n) || project.Facilities === 0
-  const fieldBonus = zeroOutput ? 1 : project.ProjectField in bonuses ? bonuses[project.ProjectField] : 1
+  const fieldBonus = zeroOutput ? 1 : fieldBonusFor(bonuses, project.ProjectField)
   const missing = [...(outputPerLab === null ? ['the colony\'s research output per lab'] : []), ...(isNumber(fieldBonus) ? [] : ['the racial research field bonus'])]
   if (!zeroOutput) {
     missing.push(...(bonuses.missing ? bonuses.missing[project.ProjectField] || [] : []))
+    if (bonuses.unknownField) missing.push('the field of a contributing construct')
+    if (unknownLocalField(project.AnomalyID, project.AnomalyField, project.AnomalyBonus)) missing.push('the local construct field')
+    if (!isNumber(project.ActualAnomalyBonus)) missing.push('the local construct bonus')
+    if (!isNumber(project.ActualCommanderResearchBonus)) missing.push('the scientist’s research bonus')
+    if (project.ScientistCommandID != null && !isNumber(project.CommanderField)) missing.push('the scientist’s specialty')
   }
   if (!isNumber(project.ProjectField)) {
     missing.push('the research field of the tech')
@@ -563,7 +568,9 @@ export const researchRate = (project, bonuses = {}) => {
     return unavailable({ rule, missing })
   }
 
-  return ofRule({ rule, value: researchAnnualRate({ outputPerLab, facilities: project.Facilities, scientist: project.ActualCommanderResearchBonus, local: project.ActualAnomalyBonus, racial: fieldBonus }), inputs: { present: ['the colony\'s research output per lab', 'the project\'s facilities and bonuses', 'the racial research field bonus'] }, assumptions: project.ScientistCommandID != null ? [] : ['No scientist is assigned, so the project takes no research bonus (×1)'] })
+  const value = zeroOutput ? 0 : researchAnnualRate({ outputPerLab, facilities: project.Facilities, scientist: project.ActualCommanderResearchBonus, local: project.ActualAnomalyBonus, racial: fieldBonus })
+
+  return ofRule({ rule, value, inputs: { present: ['the colony\'s research output per lab', 'the project\'s facilities and bonuses', 'the racial research field bonus'] }, assumptions: project.ScientistCommandID != null ? [] : ['No scientist is assigned, so the project takes no research bonus (×1)'] })
 }
 
 // A queued tech keeps the labs and scientist, but selects specialty and the local construct by its own field.

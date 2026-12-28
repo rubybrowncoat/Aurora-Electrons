@@ -452,10 +452,10 @@ check('fixture', 'on the fixture the 18 classes of the race sit one each under a
 
   assert.deepEqual(counts, { Military: 8, Commercial: 2, 'Light Naval': 1, Unknown: 7 }, 'every class is under one of the four branches and all four have a class')
 
-  const text = w.texts.intelligencePage
-  const query = text.slice(text.indexOf('    classes: {\n      get: tracked(\'classes\''), text.indexOf('    populations: {'))
+  const page = await pageOf(w, database)
+  const storedTypes = new Map(classes.map((row) => [row.AlienClassID, row.AlienClassType]))
 
-  assert.ok(/FCT_AlienClass\.AlienClassType/.test(query), 'the page\'s classes read names the saved type')
+  assert.deepEqual(new Map(page.classes.map((row) => [row.AlienClassID, row.AlienClassType])), storedTypes, 'the page reads the saved type of each class')
 
   const other = database.query(`select count(*) as N from FCT_AlienClass where GameID = ${GAME} and ViewRaceID <> ${RACE}`).get().N
   const stored = database.query(`select count(*) as N from FCT_AlienClass where GameID = ${GAME} and ViewRaceID <> ${RACE} and AlienClassType <> 0`).get().N
@@ -488,6 +488,14 @@ check('page', 'the page\'s own script groups the classes of each alien race by t
   assert.deepEqual(swapped.filter((row) => row.typeResult.value?.differs).map((row) => [row.ClassName, row.typeResult.value.storedLabel, row.branch]).sort(), [['Allman', 'Light Naval', 'Military'], ['Micah', 'Military', 'Light Naval']], 'the two changed classes have distinct stored and computed classifications')
 
   const limits = branchOf(await everyClass(copyOf('limits')))
+  const mixed = await pageOf(w, copyOf('limits'), PRECURSORS)
+  const unsized = mixed.selectedClasses.find((row) => row.ClassName === 'Elric')
+  const race = mixed.races.find((row) => row.AlienRaceID === PRECURSORS)
+
+  assert.equal(unsized.tons, null, 'an unsized class has no tonnage')
+  assert.ok(race.SizedShips > 0 && race.SizedShips < race.KnownShips, 'only ships with a measured size count towards fleet coverage')
+  assert.equal(mixed.selected.KnownTons, null, 'a mixed fleet does not display its sized ships as the full tonnage')
+  assert.equal(mixed.selectedClasses.find((row) => row.ClassName === 'Hillman').tons, 25, 'a measured fraction still contributes tonnage')
 
   assert.deepEqual([limits.Allman, limits.Comigan, limits.Elric, limits.Hillman, limits.Manticore, limits.Nuernberg, limits.Berlin, limits.Unna, limits.Micah], ['Light Naval', 'Military', 'Military', 'Light Naval', 'Light Naval', 'Commercial', 'Light Naval', 'Unknown', 'Unknown'], 'at 20 hull spaces a class is Light Naval whatever its engine, just above it its engine decides, and a size of nothing leaves it to the engine')
   const page = await pageOf(w, copyOf('intact'), PRECURSORS)
@@ -862,7 +870,7 @@ const FAULTS = [
   { name: 'a class saved under another type is not marked', target: 'intelligence', from: 'differs: stored !== type }', to: 'differs: false }', fails: ['type', 'page'] },
   { name: 'a branch the game draws first is drawn last', target: 'intelligence', from: 'export const CLASS_BRANCHES = [\'Military\', \'Commercial\', \'Light Naval\', \'Unknown\']', to: 'export const CLASS_BRANCHES = [\'Unknown\', \'Military\', \'Commercial\', \'Light Naval\']', fails: ['type', 'page'] },
   { name: 'the branch is the saved type\'s', target: 'intelligencePage', from: 'branch: classBranch(type),', to: 'branch: { 0: \'Unknown\', 1: \'Commercial\', 2: \'Military\', 3: \'Light Naval\' }[shipClass.AlienClassType] || \'Unknown\',', fails: ['page'] },
-  { name: 'the classes read leaves the saved type out', target: 'intelligencePage', from: 'FCT_AlienClass.EngineType, FCT_AlienClass.AlienClassType, FCT_AlienClass.AlienClassRole', to: 'FCT_AlienClass.EngineType, FCT_AlienClass.AlienClassRole', fails: ['fixture', 'page'] },
+  { name: 'the classes read leaves the saved type out', target: 'intelligence', from: '`FCT_AlienClass.AlienClassType, ${WEAPON_LABELS}`', to: 'WEAPON_LABELS', fails: ['fixture', 'page'] },
   { name: 'the branches sort alphabetically', target: 'intelligencePage', from: 'CLASS_BRANCHES.indexOf(a.branch) - CLASS_BRANCHES.indexOf(b.branch)', to: 'a.branch.localeCompare(b.branch)', fails: ['page'] },
   { name: 'the classes of a branch ignore the column picked', target: 'intelligencePage', from: 'const sorted = keys.length ? this.sortNullLast(items, keys, sortDesc.slice(1)) :', to: 'const sorted = keys.length ? items.slice() :', fails: ['page'] },
   { name: 'the class table is not grouped', target: 'intelligencePage', from: 'item-key="AlienClassID" group-by="branch" :custom-sort="sortClasses"', to: 'item-key="AlienClassID" :custom-sort="sortNullLast"', fails: ['text'] },

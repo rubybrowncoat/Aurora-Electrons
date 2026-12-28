@@ -22,7 +22,7 @@
               <div class="py-2">
                 <div class="font-weight-medium">{{ item.from.PopName }} → {{ item.to.PopName }}<page-link :to="item.transportLink" :name="item.linkName" class="ml-1" /><page-link :to="item.routesLink" :name="item.linkName" /></div>
                 <div class="caption text--secondary">{{ item.reasonText }}</div>
-                <div v-if="item.deliveredText" class="caption text--secondary">{{ item.deliveredText }}</div>
+                <div v-if="mineralDeliveries[item.to.PopulationID]" class="caption text--secondary">The routes already bring {{ tons(mineralDeliveries[item.to.PopulationID]) }} of minerals here a year</div>
               </div>
             </template>
             <template #[`item.mineralsText`]="{ item }">
@@ -106,7 +106,7 @@
               </div>
             </template>
             <template #[`item.route`]="{ item }">
-              <div class="caption route-cell" data-route-stops>{{ item.stopsText || 'No stops, only moves' }}</div>
+              <div class="caption route-cell" data-route-stops>{{ stopsByFleet[item.FleetID] || 'No stops, only moves' }}</div>
             </template>
             <template #[`item.kmSort`]="{ item }">
               <span v-if="item.route.km !== null" class="text-no-wrap" data-haul="round-trip">{{ gkm(item.route.km) }}<provenance-mark v-if="item.distanceResult" :result="item.distanceResult" /></span>
@@ -264,6 +264,7 @@ import { timeHauls } from '../utilities/msp-supply'
 import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, unreadResult } from '../utilities/safe-routes'
 import { ofRule, unavailable } from '../utilities/provenance'
 import { allLoaded, tracked } from '../utilities/load-tracking'
+import { derive } from '../utilities/query-cache'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { orderPlaceKey } from '../utilities/places'
@@ -340,6 +341,11 @@ const placeOf = (order) => {
 // The places a cycle visits, in order: where each order goes, leaving out transits (they only cross a jump point or Lagrange point), unnamed places and repeats, and the last when it is the first again (`cycleStopsOf`).
 const cycleStops = (orders, raceId) => cycleStopsOf(orders.filter((order) => !order.Jumps).map((order) => orderPlaceKey(order, raceId)))
 
+// The read-only inputs of a repeating cycle need stable identities across visits. Track each page's request separately, including cache hits and failures.
+const cycleInput = (key, read) => tracked(key, function () {
+  return derive(this.database, `hauling.${key}`, [this.GameID, this.RaceID], () => read.call(this).then(Object.freeze))
+})
+
 export default {
   name: 'HaulingPage',
   components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse, WipNotice },
@@ -364,6 +370,8 @@ export default {
   data() {
     return {
       guideTopics: HAULING_TOPICS,
+      // Adding keys later wakes every computed value that depends on any read's status.
+      loadErrors: Object.fromEntries(Object.keys(INPUT_LABELS).map((key) => [key, undefined])),
       cargoUnsettled: CARGO_UNSETTLED,
       expanded: [],
       planExpanded: [],
@@ -450,8 +458,33 @@ export default {
       return byFleet
     },
 
-    routeRows() {
-      return this.fleets.map((fleet) => {
+    // Names arrive separately from the orders and do not change the route or its timing.
+    stopsByFleet() {
+      const bodies = this.loadErrors.orderBodies === null ? this.orderBodies : {}
+
+      return Object.fromEntries(this.fleets.map(({ FleetID }) => {
+        const stops = (this.ordersByFleet[FleetID] || []).filter((order) => !order.Jumps && order.MoveActionID !== MOVE_TO_LOCATION).map((order) => {
+          const body = orderBodyName(order, bodies)
+
+          return `${order.label}${body ? ` (${body})` : ''}: ${order.ActionName}`
+        })
+
+        return [FleetID, stops.join(' → ')]
+      }))
+    },
+
+    // The position mixin builds a fresh snapshot on each read. Compare its plain saved values once, not once per simulation, and keep a partial read separate from a complete one.
+    flightFacts() {
+      const facts = this.positionRead
+
+      return facts && this.database ? derive(this.database, facts.orbits ? 'hauling.orbits' : 'hauling.positions', [this.GameID, this.RaceID, JSON.stringify(facts)], () => Object.freeze(facts)) : facts
+    },
+
+    // Everything fixed by the saved fleet and queue, independent of officers and projected arrivals.
+    routeCycles() {
+      const { database, GameID, RaceID, fleets, orders, fleetShips, systemDust } = this
+
+      return derive(database, 'hauling.cycles', [GameID, RaceID, fleets, orders, fleetShips, systemDust], () => fleets.map((fleet) => {
         const orders = this.ordersByFleet[fleet.FleetID] || []
         const offset = orders.some((order) => order.MinDistance > 0)
         const route = walkRoute(orders)
@@ -459,9 +492,17 @@ export default {
         const profile = fleetProfile(ships, fleet, { basis: 'saved' })
         const sailing = hauledFleet(fleet, profile)
         const cargo = cycleCargo(orders, sailing)
-        const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { support: this.officerSupport })
         const delay = orders.reduce((sum, order) => sum + (order.OrderDelay || 0), 0)
-        const timing = fleetTimingOf(profile.participants, this.systemDust, { holdsSpeed: profile.useMaximumSpeed === false })
+        const timing = fleetTimingOf(profile.participants, systemDust, { holdsSpeed: profile.useMaximumSpeed === false })
+
+        return { fleet, orders, offset, route, profile, sailing, cargo, delay, timing }
+      }))
+    },
+
+    routeRows() {
+      const { routeCycles, officerSupport, flightFacts, separator } = this
+      const rows = () => routeCycles.map(({ fleet, orders, offset, route, profile, sailing, cargo, delay, timing }) => {
+        const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { support: this.officerSupport })
         const heldWalk = cycleWalk(orders, sailing, route, handling, timing)
         const held = routeYear(sailing, route, cargo, handling, delay, heldWalk)
         const first = this.simulateRoute(orders, sailing, handling, held, heldWalk)
@@ -481,8 +522,6 @@ export default {
         const legPositions = route.legs.map((_leg, index) => routePositions([orderExitEndpoint(orders[index]), orderEndpoint(orders[(index + 1) % orders.length])], { facts: this.positionRead }))
         const found = routeResults(route, year, handling, walk)
         const results = found && Object.fromEntries(Object.entries(found).map(([name, result]) => [name, withPositions(result, positions)]))
-        // A stop does something where it goes: transits and plain moves only pass through.
-        const stops = orders.filter((order) => !order.Jumps && order.MoveActionID !== MOVE_TO_LOCATION).map((order) => { const body = orderBodyName(order, this.orderBodies); return `${placeOf(order)}${body ? ` (${body})` : ''}: ${order.ActionName}` })
         const freightText = year ? [year.minerals ? `${this.tons(year.minerals)} minerals` : null, year.installations ? `${this.tons(year.installations)} installations` : null].filter(Boolean).join(', ') : ''
         const colonistsText = year && year.colonists ? `${this.count(year.colonists)} colonists` : ''
         const componentsText = year && cargo.deliveries.some((delivery) => delivery.kind === 'components' && delivery.amount > 0) ? 'Components delivered, not counted in tonnage' : ''
@@ -490,7 +529,7 @@ export default {
         const routesLink = this.routesLink(fleet, orders)
         const shock = fleetJumpShock(profile.participants)
 
-        return {
+        return Object.freeze({
           ...fleet,
           Speed: sailing.Speed,
           profile,
@@ -510,7 +549,6 @@ export default {
           waitText,
           delayHours: delay / 3600,
           propagationText: offset ? `Saved positions kept: ${CONDITIONS['order-offset']}.` : simulation ? this.routeNote(simulation, year, held) : '',
-          stopsText: stops.join(' → '),
           routesLink: routesLink.to,
           routesName: routesLink.name,
           handlingHours: handling.seconds === null ? null : handling.seconds / 3600,
@@ -535,8 +573,11 @@ export default {
           tripsSort: year ? year.trips : -1,
           movedSort: year ? year.minerals + year.installations + year.colonists / 1000 : -1,
           fuelSort: year ? year.fuel : -1,
-        }
+        })
       })
+
+      // A retry or a new visit may still be waiting on either optional input. Don't evict the completed rows for a temporary estimate.
+      return officerSupport && flightFacts && flightFacts.orbits ? derive(this.database, 'hauling.rows', [routeCycles, officerSupport, flightFacts, separator], rows) : rows()
     },
 
     deliveryRows() {
@@ -612,7 +653,7 @@ export default {
 
     // Each haul with every freighter class timed on it, those that can carry it first and the quickest single ship before the others.
     planRows() {
-      const { freighters, shuttleTechnology, mineralDeliveries } = this
+      const { freighters, shuttleTechnology } = this
       const reasons = (item) => Object.keys(HAUL_REASONS).filter((reason) => item[reason] >= 1).map((reason) => `${this.tons(item[reason])} ${HAUL_REASONS[reason].label}`).join(', ')
       const searches = new Map()
       // The haul's route searched from the giving colony, the way the cargo sails, once per colony.
@@ -642,7 +683,6 @@ export default {
           return { ...estimate, timed, note, result, oneShipResult: days(estimate.oneShipDays), classResult: days(estimate.classDays), flown, heldDays: flown && flown.annual.status === 'propagated' ? held.tripDays : null, propagationText: this.haulNote(shipClass, held, estimate, flown, timed) }
         }).sort((a, b) => Number(b.status === 'ok') - Number(a.status === 'ok') || Number(b.timed) - Number(a.timed) || (a.oneShipDays ?? 0) - (b.oneShipDays ?? 0))
         const best = estimates.find((estimate) => estimate.status === 'ok') || null
-        const delivered = mineralDeliveries[haul.to.PopulationID]
         const ends = { from: place.colony(haul.from.PopulationID), to: place.colony(haul.to.PopulationID) }
         const flights = estimates.filter((estimate) => estimate.flown)
         const positionRecords = flights.length ? flights.flatMap((estimate) => estimate.flown.annual.positions.records) : positions.records
@@ -662,7 +702,6 @@ export default {
           pathResult: this.avoid.active || positions.caveat ? withPositions(this.avoid.active ? pathResult({ km: haul.km }, this.avoid) : distanceResult(haul.km), positions) : null,
           jumpsResult: routeFigures({ jumps: haul.jumps, km: haul.km }).jumps,
           mineralDetail: `${haul.minerals.map((mineral) => `${mineral.name}: ${reasons(mineral)}`).join('. ')}.`,
-          deliveredText: delivered ? `The routes already bring ${this.tons(delivered)} of minerals here a year` : '',
           transportLink: linkTo.transport(ends),
           routesLink: linkTo.routes(ends),
         }
@@ -834,7 +873,7 @@ export default {
 
     // A route's cycle flown cycle after cycle for a year with the bodies moved on to each arrival (utilities/route-plan.js `simulateCycles`): from each order's exit to the next order's destination, the stop's loading and unloading as the wait there and its delay before the flight to it, the next leg leaving from the arrival position. Null while the positions are not read, for a route that is not timed, or one that reaches no body, colony or Lagrange point. A cycle whose walk is not the flight's own clock (`flightOnly`: a jump shock to wait for, a nebula cap) states the saved positions and why. Kept per save, speed and route.
     simulateRoute(orders, sailing, handling, held, walk) {
-      const { positionRead } = this
+      const positionRead = this.flightFacts
 
       if (!positionRead || !held || !(sailing.Speed > 0) || !orders.length || orders.some((order) => !Number.isFinite(order.MinDistance) || order.MinDistance > 0)) {
         return null
@@ -853,14 +892,14 @@ export default {
       }
 
       const timed = !flightOnly(walk, sailing.Speed)
-      const scenario = JSON.stringify([...cycle.map((hop) => [hop.from.key, hop.to.key, hop.leave.key, hop.action, hop.delay, hop.wait]), timed])
+      const scenario = JSON.stringify([...cycle.map((hop) => [hop.to, hop.leave, hop.action, hop.delay, hop.wait]), timed])
 
-      return cachedPropagation(this.database, 'hauling-route', { facts: positionRead, profile: sailing.Speed, scenario }, () => simulateCycles({ hops: cycle, facts: positionRead, adapters: ADAPTERS, speed: sailing.Speed, timed }))
+      return cachedPropagation(this.database, positionRead.orbits ? 'hauling-route' : 'hauling-route-static', { facts: positionRead, profile: sailing.Speed, scenario }, () => simulateCycles({ hops: cycle, facts: positionRead, adapters: ADAPTERS, speed: sailing.Speed, timed }))
     },
 
     // A haul's round trip flown cycle after cycle for a year by one freighter class (`simulateCycles`): out loaded, back empty on the same jump points, loading at the giving colony and unloading at the short one as waits. Null while the positions are not read, when the route searched from the giving colony is not the planned haul's, or for a class that is not timed.
     flyHaul(haul, route, shipClass, trip) {
-      const { positionRead } = this
+      const positionRead = this.flightFacts
 
       if (!positionRead || !route || Math.abs(route.km - haul.km) > 1 || !(shipClass.MaxSpeed > 0) || trip.tripSeconds === null) {
         return null
@@ -871,14 +910,14 @@ export default {
       const destination = colonyPlaceEndpoint(haul.to)
       const steps = routeLegs(route)
       const hops = [{ steps, from: origin, to: destination, wait: wait('destination') }, { steps: reverseSteps(steps), from: destination, to: origin, wait: wait('origin') }]
-      const scenario = JSON.stringify([origin.key, destination.key, route.jumps, route.km, pathKey(steps), wait('origin'), wait('destination')])
+      const scenario = JSON.stringify([origin, destination, route.jumps, route.km, pathKey(steps), hops[1].wait, hops[0].wait])
 
-      return cachedPropagation(this.database, 'hauling-haul', { facts: positionRead, profile: shipClass.MaxSpeed, scenario }, () => simulateCycles({ hops, facts: positionRead, adapters: ADAPTERS, speed: shipClass.MaxSpeed }))
+      return cachedPropagation(this.database, positionRead.orbits ? 'hauling-haul' : 'hauling-haul-static', { facts: positionRead, profile: shipClass.MaxSpeed, scenario }, () => simulateCycles({ hops, facts: positionRead, adapters: ADAPTERS, speed: shipClass.MaxSpeed }))
     },
 
     // What the flight changed against the saved positions for one class on a haul, or why they stand: the propagated and saved round trip with the throughput of one ship between them.
     haulNote(shipClass, held, used, flown, timed) {
-      const { positionRead } = this
+      const positionRead = this.flightFacts
 
       if (!positionRead || !timed || (flown && !flown.annual.compared)) {
         return ''
@@ -928,7 +967,7 @@ export default {
     },
     // Fleets on repeat (FCT_Fleet.CycleMoves) with cargo or colonist space. Speed is the set speed.
     fleets: {
-      get: tracked('fleets', async function () {
+      get: cycleInput('fleets', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
@@ -939,7 +978,7 @@ export default {
     },
     // Their ships whole (`loadFleetShips`): the strength of their undamaged cargo shuttle bays, size and crew (for loading time), and what the fleet's speed, burn and counted cargo come from (engines, overhaul, hangars and tows).
     fleetShips: {
-      get: tracked('fleetShips', async function () {
+      get: cycleInput('fleetShips', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
@@ -950,7 +989,7 @@ export default {
     },
     // Those fleets' orders with where each one goes (SystemID, X, Y) and where the fleet is after it (ExitSystemID, ExitX, ExitY), as the game measures a fleet's orders: the destination's stored place, whatever kind it is, and for a jump point or Lagrange point the far side when the order goes through it. Only a transit (DIM_MoveAction TransitOrder) or an Intra-system Jump (124) comes out on the far side (`Jumps`); any other order leaves the fleet where it went. A survey location is numbered within the system the order starts in; a contact is the row with the order's UniqueID.
     orders: {
-      get: tracked('orders', async function () {
+      get: cycleInput('orders', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return []
         }
@@ -1027,7 +1066,7 @@ export default {
           return null
         }
 
-        return await loadHandlingSupport(database, { GameID, RaceID })
+        return await derive(database, 'hauling.handlingSupport', [GameID, RaceID], () => loadHandlingSupport(database, { GameID, RaceID }).then(Object.freeze))
       }),
       default: null,
     },
@@ -1044,7 +1083,7 @@ export default {
     },
     // The nebula density of the systems the race has surveyed that have dust (`loadSystemDust`): what caps a fleet's speed in a system, which the cycle's flights are timed with.
     systemDust: {
-      get: tracked('systemDust', async function () {
+      get: cycleInput('systemDust', async function () {
         if (!this.database || !this.GameID || !this.RaceID) {
           return {}
         }

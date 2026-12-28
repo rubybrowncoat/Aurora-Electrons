@@ -504,7 +504,7 @@ const savedDesign = (fixture, design) => {
   return { id: design.id, race: design.race, row, lines, tech, engine: savedEngineOf(fixture, design), enhancedRadiation, free, built, limited, excess }
 }
 
-const lineNote = 'The levels behind the recomputed figures are the held levels whose figure reproduces the stored one, so agreement shows that some held level gives the figure, not that the rule gives it independently (design.missileLevels).'
+const lineNote = 'Some tech levels were inferred by matching the saved figures. Agreement on those figures is not an independent check.'
 
 // Whether the stored figure and the recomputed one agree: 'unsupported' when the rules do not cover the design (never agreement), 'unknown' when either is missing (never zero), 'agree' or 'differ' at the reproduction tolerance (exactly, for a whole-number figure).
 export const judgeFigure = ({ stored, computed, unsupported = false, integer = false }) => {

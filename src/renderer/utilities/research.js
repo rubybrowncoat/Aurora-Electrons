@@ -7,6 +7,7 @@ import * as decimal from './decimal'
 import { countText, isKnownNumber, UNKNOWN_TEXT } from './math'
 import { loadOrbitalCensus } from './orbital-census'
 import { combine, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
+import { derive } from './query-cache'
 
 export const DONE = 'done'
 export const ACTIVE = 'active'
@@ -165,7 +166,10 @@ export const buildTechGraph = (rows, categories = []) => {
 
   rows.forEach((row) => techs.set(row.TechSystemID, {
     id: row.TechSystemID,
+    gameId: row.GameID ?? null,
     name: row.Name,
+    info: row.AdditionalInfo ?? null,
+    info2: row.AdditionalInfo2 ?? null,
     description: row.TechDescription || '',
     cost: row.DevelopCost,
     fieldId: row.FieldID,
@@ -199,6 +203,7 @@ export const researchState = ({ raceId, researched, eligible = [], projects = []
   researched: new Set(researched),
   eligible: new Set(eligible),
   projects: new Map(projects.map((project) => [project.TechID, project.ResearchPointsRequired])),
+  pausedProjects: new Set(projects.filter((project) => toBoolean(project.Pause)).map((project) => project.TechID)),
   queued: new Set(queued),
   paused: new Map(paused.map((row) => [row.TechSystemID, row.PointsAccumulated])),
   noShieldTechnology: noShieldTechnology === true,
@@ -218,6 +223,7 @@ export const evaluateResearch = (graph, state) => {
   const { raceId, researched, eligible, projects, queued, paused, noShieldTechnology } = state
   const info = new Map()
   const visiting = new Set()
+  const backEdges = new Set()
 
   const remainingOf = (tech) => {
     if (projects.has(tech.id)) {
@@ -241,9 +247,11 @@ export const evaluateResearch = (graph, state) => {
     for (const id of tech.prerequisites) {
       const prerequisite = techs.get(id)
 
+      if (researched.has(id)) continue
+
       if (!prerequisite) {
-        return researched.has(id) ? null : 'no-prerequisite'
-      } else if (!researched.has(id) && visit(prerequisite).status === BLOCKED) {
+        return 'no-prerequisite'
+      } else if (visit(prerequisite).status === BLOCKED) {
         return 'prerequisite'
       }
     }
@@ -258,6 +266,8 @@ export const evaluateResearch = (graph, state) => {
 
     // A prerequisite cycle in a hand-edited save: treat the repeat as out of reach rather than recurse forever.
     if (visiting.has(tech.id)) {
+      backEdges.add(tech.id)
+
       return { status: BLOCKED, remaining: 0, missing: [] }
     }
 
@@ -306,6 +316,25 @@ export const evaluateResearch = (graph, state) => {
   }
 
   techs.forEach((tech) => visit(tech))
+
+  // A visit that hit a back edge could only see part of the loop. Complete those paths after every node has a balance, including goals downstream of the loop.
+  if (backEdges.size) {
+    for (const [id, entry] of info) {
+      if (!entry.missing.some((key) => backEdges.has(key))) continue
+
+      const closure = new Set(entry.missing)
+
+      for (const key of closure) {
+        for (const prerequisite of techs.get(key).prerequisites) {
+          if (techs.has(prerequisite) && !researched.has(prerequisite)) closure.add(prerequisite)
+        }
+      }
+
+      entry.cycle = closure.has(id)
+      entry.missing = [...closure]
+      entry.pathRp = null
+    }
+  }
 
   return info
 }
@@ -374,7 +403,7 @@ export const countStatuses = (graph, info, visible = () => true) => {
 // A target's prerequisite chain as layers for drawing: the target, its unresearched prerequisites, and the researched techs it leans on directly, each in a column by its longest path from the left. Returns { nodes: [{ id, layer, row }], edges: [{ from, to }], layers }.
 export const prerequisiteChain = (graph, info, targetId) => {
   const target = graph.techs.get(targetId)
-  const open = [targetId, ...info.get(targetId).missing]
+  const open = new Set([targetId, ...info.get(targetId).missing])
   const ids = new Set(open)
   const edges = []
 
@@ -394,6 +423,8 @@ export const prerequisiteChain = (graph, info, targetId) => {
       return layer.get(id)
     }
 
+    // A back edge in a malformed catalogue has no depth. Keep the cycle visible without following it again.
+    layer.set(id, -1)
     const incoming = edges.filter((edge) => edge.to === id).map((edge) => edge.from)
     const depth = incoming.length ? 1 + Math.max(...incoming.map(depthOf)) : 0
 
@@ -436,11 +467,13 @@ export const prerequisiteChain = (graph, info, targetId) => {
   }
 }
 
+export const researchCensus = (database, { GameID, RaceID }) => derive(database, 'research.census', [GameID, RaceID], () => loadOrbitalCensus(database, { GameID, RaceID }))
+
 // One row per colony contributing a racial construct bonus; eligibility comes only from the shared population census.
 export const loadResearchConstructs = async (database, { GameID, RaceID }) => {
   const [totals, [constructs]] = await Promise.all([
-    loadOrbitalCensus(database, { GameID, RaceID }),
-    database.query(`select FCT_Population.PopulationID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField as FieldID, FCT_AncientConstruct.ResearchBonus from FCT_AncientConstruct inner join FCT_Population on FCT_Population.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_Population.GameID = FCT_AncientConstruct.GameID where FCT_AncientConstruct.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`),
+    researchCensus(database, { GameID, RaceID }),
+    database.query(`select FCT_Population.PopulationID, FCT_AncientConstruct.Active, FCT_AncientConstruct.ResearchField as FieldID, FCT_AncientConstruct.ResearchBonus from FCT_AncientConstruct inner join FCT_Population on FCT_Population.SystemBodyID = FCT_AncientConstruct.SystemBodyID and FCT_Population.GameID = FCT_AncientConstruct.GameID where FCT_AncientConstruct.GameID = ${GameID} and (FCT_Population.RaceID = ${RaceID} or FCT_Population.RaceID is null)`),
   ])
 
   return constructs.flatMap((row) => {
@@ -449,7 +482,10 @@ export const loadResearchConstructs = async (database, { GameID, RaceID }) => {
     const eligible = gate === false ? false : population && population.raceMatches === true ? gate : null
     const missing = eligible === null ? population ? [...population.millionEligible.inputs.missing, ...(population.raceMatches === true ? [] : ['the race of a colony on the construct\'s body'])] : ['the population of a colony on the construct\'s body'] : []
 
-    return row.Active === 0 || eligible === false ? [] : [{ ...row, ResearchBonus: eligible === true || row.ResearchBonus === 1 ? row.ResearchBonus : null, CensusMissing: row.ResearchBonus === 1 ? [] : missing }]
+    if (row.Active === 0 || eligible === false) return []
+    if (row.Active !== 1) missing.push('the activation state of the construct')
+
+    return [{ ...row, ResearchBonus: !missing.length || row.ResearchBonus === 1 ? row.ResearchBonus : null, CensusMissing: row.ResearchBonus === 1 ? [] : missing }]
   })
 }
 
@@ -495,6 +531,14 @@ export const fieldBonuses = (constructs) => {
       return
     }
     const key = row.FieldID
+
+    if (!Number.isInteger(key) || key <= 0) {
+      // No project can exclude this non-neutral contribution until its field is known.
+      bonuses.unknownField = true
+
+      return
+    }
+
     const current = key in bonuses ? bonuses[key] : 1
 
     bonuses[key] = current === null || !isKnownNumber(row.ResearchBonus) ? null : current + (row.ResearchBonus - 1) / 10
@@ -507,6 +551,11 @@ export const fieldBonuses = (constructs) => {
   return bonuses
 }
 
+export const fieldBonusFor = (bonuses, fieldId) => bonuses.unknownField || !Number.isInteger(fieldId) || fieldId <= 0 ? null : fieldId in bonuses ? bonuses[fieldId] : 1
+
+// A missing site is neutral. A site with a missing field could match any project, even before activation.
+export const unknownLocalField = (id, field, bonus) => (id != null || bonus != null) && bonus !== 1 && (!Number.isInteger(field) || field <= 0)
+
 // RP a year the project's labs make on a tech of `fieldId`, as the game's research list shows it, as a result of `research.projectRate`. A project with no scientist has no rate (it makes none), and neither does a project with an unresolved rate input.
 export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
   if (!project.CommanderID) {
@@ -517,16 +566,24 @@ export const annualResearchPointsResult = (project, fieldId, bonuses = {}) => {
   const outputPerLab = researchOutputPerLab(project)
   const onConstruct = known && project.LocalConstructField === fieldId
   const zeroOutput = (outputPerLab !== null && outputPerLab.m === 0n) || project.Facilities === 0
-  const fieldBonus = zeroOutput ? 1 : known && fieldId in bonuses ? bonuses[fieldId] : 1
+  const fieldBonus = zeroOutput ? 1 : fieldBonusFor(bonuses, fieldId)
   const needed = [
     ['the research field of the tech', fieldId],
+    ['the labs assigned', project.Facilities],
     ['the ancient construct bonus of the field', fieldBonus],
+    ...(!zeroOutput && bonuses.unknownField ? [['the field of a contributing construct', null]] : []),
+    ...(!zeroOutput && unknownLocalField(project.AnomalyID, project.LocalConstructField, project.LocalConstructBonus) ? [['the local construct field', null]] : []),
+    ...(!zeroOutput ? [['the scientist’s research bonus', project.ResearchBonus], ['the scientist’s specialty', project.ScientistField], ['the local construct bonus', onConstruct ? project.LocalConstructBonus : 1]] : []),
     ...(!zeroOutput && bonuses.missing ? (bonuses.missing[fieldId] || []).map((name) => [name, null]) : []),
   ]
   const missing = [...(outputPerLab === null ? ['the colony\'s research output per lab'] : []), ...needed.filter(([, value]) => !isKnownNumber(value)).map(([name]) => name)]
 
   if (missing.length) {
     return unavailable({ rule: RATE_RULE, missing, present: [...(outputPerLab === null ? [] : ['the colony\'s research output per lab']), ...needed.filter(([, value]) => isKnownNumber(value)).map(([name]) => name)] })
+  }
+
+  if (zeroOutput) {
+    return ofRule({ rule: RATE_RULE, value: 0, inputs: { present: ['the project’s scientist', 'the colony’s research output per lab', 'the labs assigned'] } })
   }
 
   const local = onConstruct ? project.LocalConstructBonus : 1
@@ -540,7 +597,7 @@ const projectName = (project) => project.Name || 'a project'
 export const remainingResult = (entry) => ofRule({ rule: 'research.remaining', value: entry.remaining, inputs: { present: ['development cost, RP left and banked points'] } })
 
 // The RP to get to a tech, prerequisites included, as a result of `research.pathRp`.
-export const pathRpResult = (entry) => ofRule({ rule: 'research.pathRp', value: entry.pathRp, inputs: { present: ['RP left on the tech and on each prerequisite'] } })
+export const pathRpResult = (entry) => isKnownNumber(entry.pathRp) ? ofRule({ rule: 'research.pathRp', value: entry.pathRp, inputs: { present: ['RP left on the tech and on each prerequisite'] } }) : unavailable({ rule: 'research.pathRp', missing: ['a complete prerequisite path'] })
 
 // Years to pay `remaining` RP at a rate result: unavailable when the RP left or the rate is not known, or the rate is not above 0.
 const yearsToPay = (remaining, remainingName, rateResult) => {

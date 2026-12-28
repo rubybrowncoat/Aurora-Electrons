@@ -744,9 +744,9 @@ const unknownChecks = (m) => [
     const hidden = { ...outcome, result: { ...outcome.result, entries: [{ ...entry, figures: { ...entry.figures, damage: null, costPerWarhead: null, hitChance: null } }] } }
     const exported = m.opt.exportOutcome(hidden)
     const rows = parseCsv(exported.csv)
-    const at = (label) => rows[0].indexOf(label)
+    const at = (id) => m.opt.COLUMNS.findIndex((column) => column.id === id)
 
-    return rows[1][at('Damage per warhead')] === '' && rows[1][at('Hit chance (%)')] === '' && rows[1][at('BP per warhead')] === '' && rows[1][at('Planner figure')] === '' ? true : short([rows[1], exported.text.slice(-300)])
+    return ['damage', 'hitChance', 'costPerWarhead', 'planner'].every((id) => rows[1][at(id)] === '') ? true : short([rows[1], exported.text.slice(-300)])
   }],
   ['unknown: a base with an option outside the rules evaluates nothing and says so', () => {
     const draft = m.md.emptyDraft('')
@@ -1385,6 +1385,17 @@ const pageStatements = async (mutate, m) => {
       const data = rows.slice(1)
 
       return outcome && outcome.status === 'cancelled' && vm.optimiserIncomplete && !vm.optimiserRunning && vm.optimiserTable.incomplete && data.length > 0 && data.every((row) => row[searchAt] === exported.status) && exported.text.includes(outcome.termination) && exported.status.includes(outcome.termination) ? true : short([outcome && outcome.status, vm.optimiserIncomplete, vm.optimiserStatus, data.length, data[0] && data[0][searchAt], vm.optimiserError])
+    }],
+    ['page: a database replacement with unchanged game and race IDs discards the old comparison and baseline', async () => {
+      const vm = ready()
+
+      await vm.runOptimiser()
+      const before = vm.comparisonReport()
+
+      vm.database = {}
+      options.watch.database.call(vm)
+
+      return before?.baseline?.id === `saved:${ORDINARY}` && vm.comparisonReport() === null && vm.optimiserExport === null && !vm.canNominate ? true : short([before?.baseline?.id, vm.optimiserOutcome?.status, vm.canNominate])
     }],
     ['page: an input changed after a run marks the kept result out of date and stops nominating from it', async () => {
       const vm = ready()
