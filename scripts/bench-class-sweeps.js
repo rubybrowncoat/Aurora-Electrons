@@ -286,8 +286,6 @@ const coupledEvaluator = ({ hull, crew, packing }, shipClass, quarterDesigns, { 
     stats,
     passes: 0,
     last: null,
-    // The size the last pass started from, for a hull that never settled.
-    lastHS: null,
     get hulls() {
       return finished.size
     },
@@ -300,11 +298,7 @@ const coupledEvaluator = ({ hull, crew, packing }, shipClass, quarterDesigns, { 
       const known = home && finished.get(Math.round((partsHS + home.sizeHS) * 1e7))
 
       if (known) {
-        if (known.unsettledHS !== undefined) {
-          evaluator.lastHS = known.unsettledHS
-
-          return false
-        }
+        if (known.unsettled) return false
         out.sizeHS = known.sizeHS
         out.cost = partsCost + home.cost + known.armourCost
         out.crew = home.crew
@@ -318,8 +312,6 @@ const coupledEvaluator = ({ hull, crew, packing }, shipClass, quarterDesigns, { 
       people = null
 
       const quarters = (state) => {
-        evaluator.lastHS = state.sizeHS
-
         if (people === null || !steady) {
           people = crew.classCrew(shipClass, { entries: state.entries })
           rows = rowsFor(people.quarters.value)
@@ -345,7 +337,7 @@ const coupledEvaluator = ({ hull, crew, packing }, shipClass, quarterDesigns, { 
 
         stats.unresolved++
         stats.reasons[reason] = (stats.reasons[reason] || 0) + 1
-        if (quartersHS !== null) finished.set(Math.round((partsHS + quartersHS) * 1e7), { unsettledHS: evaluator.lastHS })
+        if (quartersHS !== null) finished.set(Math.round((partsHS + quartersHS) * 1e7), { unsettled: true })
 
         return false
       }
@@ -377,7 +369,7 @@ const FRONT = Object.freeze(Object.entries(AXES).map(([key, { goal }]) => ({ key
 const SLICE = 2000
 const FRONT_WORK = 0.01
 
-function* searchClassFits({ rules, pareto, runs }, { domain, evaluator, need, maxCandidates = null, unsound = {}, compare = true, frontLimit = pareto.FRONT_LIMIT, seen = null, unsettled = null, slice = SLICE, pace = runs.UNPACED }) {
+function* searchClassFits({ rules, pareto, runs }, { domain, evaluator, need, maxCandidates = null, unsound = {}, compare = true, frontLimit = pareto.FRONT_LIMIT, seen = null, slice = SLICE, pace = runs.UNPACED }) {
   const { engines, counts, fuels, fits } = domain
   const { classSpeed, fullPowerRangeKm } = rules
   const { baseHS, baseCost, slack, coupled } = evaluator
@@ -548,7 +540,6 @@ function* searchClassFits({ rules, pareto, runs }, { domain, evaluator, need, ma
           // An unresolved hull says nothing about its neighbours.
           if (!known) {
             rejected.unresolved++
-            if (unsettled) unsettled.push({ name: `${engineIndex}:${count}:${fuelIndex}:${fitIndex}`, sizeHS: evaluator.lastHS })
             continue
           }
 
@@ -726,8 +717,7 @@ const singleNeeds = (sets, random) => {
 
 const compareWithOracle = (modules, { shipClass, quarters, domain, need, coupled, share = false, unsound, slice = 7 }, all = enumerate(shipClass, quarters, domain, coupled), { feasibleOnly = false, evaluator = coupled ? coupledEvaluator(modules, shipClass, quarters, { share }) : plainEvaluator(shipClass) } = {}) => {
   const seen = []
-  const unsettled = []
-  const run = classRun(modules, { classId: shipClass.id, domain, evaluator, need, unsound, seen, unsettled, slice, frontLimit: 20000 })
+  const run = classRun(modules, { classId: shipClass.id, domain, evaluator, need, unsound, seen, slice, frontLimit: 20000 })
   let steady = true
 
   while (run.running) {
@@ -739,10 +729,7 @@ const compareWithOracle = (modules, { shipClass, quarters, domain, need, coupled
 
   if (!outcome.result) throw new Error(`The search failed: ${outcome.error}`)
 
-  // A hull the shared rule cannot settle is reported as unresolved, not as rejected, so it is left out of both sides and its size is checked instead.
-  const open = new Set(unsettled.map(({ name }) => name))
-  const sizes = new Map(all.map(({ name, sizeHS }) => [name, sizeHS]))
-  const expected = all.filter((set) => !open.has(set.name) && meets(set, need))
+  const expected = all.filter((set) => meets(set, need))
   const front = outcome.result.front.members.flatMap(({ name, identities }) => [name, ...identities]).sort()
   const sameList = (a, b) => a.length === b.length && a.every((value, index) => value === b[index])
 
@@ -753,8 +740,7 @@ const compareWithOracle = (modules, { shipClass, quarters, domain, need, coupled
     front: feasibleOnly ? null : sameList(front, oracleFront(expected).sort()),
     found: seen.length,
     expected: expected.length,
-    unresolved: open.size,
-    cycling: unsettled.every(({ name, sizeHS }) => alike(sizeHS, sizes.get(name))),
+    unresolved: outcome.result.rejected.unresolved,
   }
 }
 
@@ -917,7 +903,7 @@ const runSyntheticChecks = (modules) => {
       check(`${part}, random classes: the enumeration notices ${rule}`, differ > 0, `with rule ${rule} on, ${differ} of ${results.length} domains differ`)
       sensitivity.push({ rule, part: letter, differ, domains: results.length })
     })
-    if (coupled) check(`${part}, random classes: a hull that never settles stands at the independent root`, results.every(({ cycling }) => cycling), `${results.reduce((total, { unresolved }) => total + unresolved, 0)} of ${whole(results.reduce((total, { counts }) => total + counts.evaluated, 0))} evaluated`)
+    if (coupled) check(`${part}, random classes: every hull settles`, results.every(({ unresolved }) => unresolved === 0), `${whole(results.reduce((total, { counts }) => total + counts.evaluated, 0))} evaluated`)
   }
 
   heading('Rules that were tried and dropped')
@@ -939,9 +925,9 @@ const runSyntheticChecks = (modules) => {
 const PLATES = Object.freeze([[1, 1], [4, 1], [5, 1], [6, 2], [8, 1], [8, 4], [10, 4], [25, 18], [90, 36], [270, 36]])
 const PLAIN_HULLS = 3000
 
-// How many plain hulls, every 0.2 HS up to 600 under each plate, never settle.
-const countSwinging = (modules, make) => {
-  const found = []
+// Every plain hull, 0.2 HS apart up to 600 under each plate, settles at the root found without the shared rule.
+const checkPlainHulls = (modules, make) => {
+  const missed = []
 
   for (const [rating, layers] of PLATES) {
     const plated = make.shipClass({ hullHS: 1, layers, rating, plateCost: rating })
@@ -949,25 +935,13 @@ const countSwinging = (modules, make) => {
 
     for (let step = 1; step <= PLAIN_HULLS; step++) {
       const bareHS = step / 5
-      const entries = [{ component: make.part(69, bareHS, 1), count: 1 }, plate]
-      let lastHS = null
+      const { status, result } = modules.hull.sizeClassHull(plated, { entries: [{ component: make.part(69, bareHS, 1), count: 1 }, plate] })
 
-      if (modules.hull.sizeClassHull(plated, { entries }).status === 'resolved') continue
-
-      const watch = ({ sizeHS }) => {
-        lastHS = sizeHS
-
-        return []
-      }
-
-      modules.hull.sizeClassHull(plated, { entries, quarters: watch })
-      found.push({ rating, layers, bareHS, atRoot: alike(lastHS, finishedHull(bareHS, plate.component, layers).sizeHS) })
+      if (status !== 'resolved' || !alike(result.value.sizeHS, finishedHull(bareHS, plate.component, layers).sizeHS)) missed.push(`${bareHS} HS, ${layers} layers, rating ${rating}`)
     }
   }
 
-  check('plain hulls: those that never settle stand at the independent root', found.every(({ atRoot }) => atRoot), `${found.length} of ${whole(PLATES.length * PLAIN_HULLS)} hulls over ${PLATES.length} plates never settle${found.map(({ bareHS, layers, rating }) => `; ${bareHS} HS, ${layers} layers, rating ${rating}`).join('')}`)
-
-  return { hulls: PLATES.length * PLAIN_HULLS, found }
+  check('plain hulls settle at the independent root', !missed.length, `${whole(PLATES.length * PLAIN_HULLS)} hulls over ${PLATES.length} plates${missed.map((hull) => `; ${hull}`).join('')}`)
 }
 
 // ---------- the runner ----------
@@ -996,22 +970,8 @@ const runLifecycleChecks = (modules) => {
   const starved = coupledEvaluator(modules, made.shipClass, made.quarters, { maxPasses: 2 })
   const unresolved = finish(classRun(modules, spec(starved)))
 
-  // 466.2 HS under 36 layers of a plate rated 270: the last digit of the armour count swings between two values, and the shared rule asks for an exact repeat.
-  const swinging = make.shipClass({ hullHS: 466.2, layers: 36, rating: 270, plateCost: 150 })
-  const plate = swinging.entries.find((row) => typeOf(row) === ARMOUR).component
-  let lastHS = null
-  const plates = []
-  const noQuarters = ({ sizeHS, entries }) => {
-    lastHS = sizeHS
-    plates.push(entries.filter((row) => typeOf(row) === ARMOUR).map(({ count }) => count)[0])
+  checkPlainHulls(modules, make)
 
-    return []
-  }
-  const swing = modules.hull.sizeClassHull(swinging, { quarters: noQuarters })
-
-  check('a hull that never settles is unresolved, although it stands at the independent root', swing.status === 'unresolved' && alike(lastHS, finishedHull(466.2, plate, 36).sizeHS), `${swing.iterations} updates, ${lastHS} HS, armour counts ${plates.slice(-4).join(', ')}`)
-
-  const plainHulls = countSwinging(modules, make)
   let refused = null
 
   try {
@@ -1025,8 +985,6 @@ const runLifecycleChecks = (modules) => {
   check('a time budget ends the run with the rest unexplored', timed.termination === TERMINATION.TIME_BUDGET && timed.counts.unexplored > 0 && balanced(timed.counts))
   check('a cancelled run keeps its counts', stopped.status === 'cancelled' && counts.unexplored > 0 && balanced(counts))
   check('unresolved hulls are never feasible, never prune and leave the run incomplete', unresolved.incomplete && unresolved.counts.feasible === 0 && unresolved.counts.evaluated === made.domain.total && starved.stats.unresolved === made.domain.total, `${whole(starved.stats.unresolved)} hulls held to 2 updates`)
-
-  return plainHulls
 }
 
 // ---------- the saves ----------
@@ -1538,7 +1496,7 @@ const measurePairs = (modules, catalogue, domain, needs) => {
     agreed = agreed && known === knownAgain && (!known || (out.sizeHS === again.sizeHS && out.cost === again.cost && out.crew === again.crew))
 
     if (!known) {
-      worst = Math.max(worst, Math.abs(steady.lastHS / figures(...candidate).sizeHS - 1))
+      worst = Infinity
       continue
     }
 
@@ -1696,7 +1654,8 @@ const main = async () => {
   console.log(`Tried and dropped: ${UNSOUND.join(', ')}`)
 
   const { cases: dropped, sensitivity } = runSyntheticChecks(modules)
-  const plainHulls = runLifecycleChecks(modules)
+
+  runLifecycleChecks(modules)
   heading('Catalogues')
   console.log('A sensor count changes size, BP, crew and redundancy. The range is that of the design: a class takes the strength of its strongest sensor and adds nothing for a further copy.')
 
@@ -1738,7 +1697,7 @@ const main = async () => {
   console.log(`\nTook ${fmt(totalMs / 1000, 0)} s`)
   console.log(`${checks - failures} of ${checks} checks passed`)
 
-  if (options.json) fs.writeFileSync(path.resolve(options.json), `${JSON.stringify({ quick: options.quick, budgetMs: options.budgetMs, node: process.version, cpu: os.cpus()[0].model.trim(), date: new Date().toISOString(), totalMs, checks, failures, dropped, sensitivity, plainHulls, manyCopies, host, families, catalogues: measured }, null, 2)}\n`)
+  if (options.json) fs.writeFileSync(path.resolve(options.json), `${JSON.stringify({ quick: options.quick, budgetMs: options.budgetMs, node: process.version, cpu: os.cpus()[0].model.trim(), date: new Date().toISOString(), totalMs, checks, failures, dropped, sensitivity, manyCopies, host, families, catalogues: measured }, null, 2)}\n`)
 
   process.exit(failures ? 2 : 0)
 }

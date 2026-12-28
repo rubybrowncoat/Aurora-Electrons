@@ -89,6 +89,28 @@ check('The first total counts towards the summary passes. A small hull needs mor
   unknown(sizeClassHull(ship, { maxPasses: 1 }), 1)
 })
 
+check('An armour count whose last digit swings between two values is settled, and one more pass does not move the hull', () => {
+  const heavy = part(20, 11, 1, 150, { armourRating: 270 })
+  const shipClass = { ...ship, armourThickness: 36, entries: [row(part(21, 1, 466.2, 50)), row(heavy)] }
+  const counts = []
+  const watched = sizeClassHull(shipClass, {
+    quarters: ({ entries }) => {
+      counts.push(entries.find(({ component }) => component === heavy)?.count)
+
+      return []
+    },
+  })
+  const { status, iterations, result } = sizeClassHull(shipClass)
+
+  // Bisection of S = 466.2 + 36 / 4 / 270 × 4π (3 S / 4π)^(2/3).
+  assert.equal(status, 'resolved')
+  near(result.value.sizeHS, 476.0276800153877)
+  assert.equal(result.value.armourWidth, 73)
+  assert.equal(iterations, 107)
+  assert.equal(watched.status, 'resolved')
+  assert.ok(counts.at(-1) !== counts.at(-2) && counts.at(-1) === counts.at(-3), 'the case still swings')
+})
+
 const drive = part(16, 16, 6, 10, { jumpCapacityHS: 120 })
 const berth = part(2, 2, 2, 3, { crewHoused: 10 })
 const old = { ...ship, entries: [...ship.entries, row(drive, 12), row(berth, 14)] }

@@ -98,6 +98,8 @@ export const sizeClassHull = (shipClass, options = {}) => {
     const unitCost = fromDouble(armour.cost)
     let size = bare.size
     let count = ZERO
+    let before = null
+    let steady = false
     let variable = []
     let previous = fixed
 
@@ -127,10 +129,13 @@ export const sizeClassHull = (shipClass, options = {}) => {
       const volume = layers * (surfaceArea / 4)
       const armourWidth = Math.max(1, Math.trunc(volume / layers))
       const nextCount = fromDouble(volume / divisor)
-      const settled = unchanged && equal(nextCount, count)
+      // The size follows from the armour count while the fittings stay the same, so a count that returns after two passes swings for good. More armour never asks for less, which leaves only the rounding of the last digit to swing.
+      const settled = unchanged && (equal(nextCount, count) || (steady && equal(nextCount, before)))
 
       if (armourWidth > MAX_INT) return unresolved(iterations, 'armour width in range')
+      before = count
       count = nextCount
+      steady = unchanged
       const armourSize = multiply(unitSize, count)
 
       size = add(fittings.size, armourSize)
