@@ -1029,7 +1029,7 @@ const page = (ctx) => {
   add('page-template: Yards opens by default and each control switches to its view', async () => {
     const seen = await screenOf(ctx, 'yards')
 
-    return same([seen.defaultView, seen.views], ['yards', ['yards', 'growth', 'refits', 'classes', 'bridging']])
+    return same([seen.defaultView, seen.views], ['yards', ['yards', 'growth', 'refits', 'classes', 'readiness', 'bridging']])
   })
   add('page-template: the eligibility panel is absent from Yards and Growth and shown for Refits and Class to yards', async () => {
     const seen = await screenOf(ctx, 'yards')

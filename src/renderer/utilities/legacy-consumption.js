@@ -206,7 +206,9 @@ const maintenancePools = (colonies) => {
 const TASK_TYPE_SCRAP = 3
 const ACTIVITY_RETOOL = 7
 const ACTIVITY_CONTINUAL = 8
-const ACTIVITY_MINERALS = ['Duranium', 'Neutronium']
+// What a shipyard activity takes from the colony's stock: half its build points of each of these two.
+export const ACTIVITY_MINERALS = Object.freeze(['Duranium', 'Neutronium'])
+export const activityMineralUse = (buildPoints) => buildPoints / 2
 
 const byName = (names, build) => Object.fromEntries(names.map((name) => [name, build(name)]))
 
@@ -256,7 +258,7 @@ const activityByMineral = (yard, modifiers) => {
     assumptions: continual ? ['a continual upgrade is held at the yard\'s capacity today, though the upgrade raises it'] : [],
   })
 
-  return byName(ACTIVITY_MINERALS, () => combine({ rule: SHIPBUILDING, parts: { 'the build points of the year': points }, compute: (values) => values['the build points of the year'] / 2 }))
+  return byName(ACTIVITY_MINERALS, () => combine({ rule: SHIPBUILDING, parts: { 'the build points of the year': points }, compute: (values) => activityMineralUse(values['the build points of the year']) }))
 }
 
 // The modelled uses of a race's fuel refineries, maintenance facilities and shipyards, `{ fuel, maintenance, shipbuilding }`, each `{ byMineral, basis }`: `byMineral` the result of 'legacy.*Use' of every mineral the use takes (a mineral it does not take has no entry), `basis` a line saying what the figures stand on. A colony, task or yard that lacks an input makes the minerals it takes unavailable, naming it. `colonies`, `tasks`, `activities`: rows of the queries above; `modifiers`: the page's `populationProductionModifiers`.

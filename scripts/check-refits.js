@@ -183,6 +183,8 @@ const worked = (refits, provenance) => {
 
   check('worked: a yard whose slipways all hold tasks is busy, with a free slipway it is capable, and the free count is slipways less tasks', busy.state === 'busy' && busy.slipways.free === 0 && stateOf({ ...tooledB, tasks: 1 }, B) === 'capable' && yardEligibility({ ...tooledB, tasks: 1 }, B, 'build', contextOf()).slipways.free === 1)
   check('worked: a slipway count the save lacks leaves a capable yard unknown, not busy and not capable', stateOf({ ...tooledB, slipways: null }, B) === 'unknown' && yardEligibility({ ...tooledB, slipways: null }, B, 'build', contextOf()).slipways.total === null)
+  const sided = (yard, target) => { const { blockers, yardBlockers } = yardEligibility(yard, target, 'build', contextOf(target)); return `${yardBlockers.length} of ${blockers.length}` }
+  check('worked: a capacity too small and a repair yard are the yard\'s own blockers, an obsolete class and a military one at a commercial yard are the class\'s', sided({ ...tooledA, capacity: 100 }, B) === '1 of 1' && sided({ ...naval, type: 3 }, B) === '1 of 1' && sided(tooledA, { ...B, id: 'Gone', obsolete: true }) === '0 of 1' && sided({ ...commercial, tooledId: null }, B) === '0 of 1')
   check('worked: a retool verdict stands with every slipway working', yardEligibility({ ...tooledA, tasks: 2 }, B, 'build', contextOf()).state === 'retool')
   check('worked: a retool in progress does not change the current eligibility', stateOf({ ...tooledB, taskType: 7, retoolId: 'A' }, B) === 'capable')
 

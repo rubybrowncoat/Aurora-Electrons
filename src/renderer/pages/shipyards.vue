@@ -13,7 +13,7 @@
           </v-col>
         </v-row>
 
-        <stat-tiles v-if="view !== 'bridging'" :tiles="tiles" />
+        <stat-tiles v-if="view !== 'bridging' && view !== 'readiness'" :tiles="tiles" />
 
         <v-card is="page-section" v-if="view === 'yards'" section="shipyards.yards" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
           <div class="panel-head">
@@ -454,6 +454,8 @@
           </v-data-table>
         </v-card>
 
+        <class-readiness v-if="view === 'readiness'" :class-id.sync="toId" :classes="classOptions" :components="components" :yards="yards" :parents="yardParents" :colonies="platformSources.colonies" :researched="platformSources.researched" :modifiers="modifiersOf" :operations="operations" :context="eligibilityContext" :lines-for="timelineOf" />
+
         <shipyard-bridging v-if="view === 'bridging'" :classes="classes" :yards="yards" :context="eligibilityContext" :operations="operations" />
       </template>
     </v-container>
@@ -471,6 +473,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import ClassReadiness from '../components/shipyards/ClassReadiness.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
 import ShipyardBridging from '../components/shipyards/ShipyardBridging.vue'
 import PageSection from '../components/page/PageSection.vue'
@@ -482,6 +485,7 @@ import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import productionModifiers from '../mixins/production-modifiers'
 import { linkTo, queryId } from '../utilities/deep-links'
+import { loadYardParents } from '../utilities/forward-repair'
 import { SHIPYARDS_TOPICS } from '../utilities/guide/shipyards'
 import { tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT } from '../utilities/math'
@@ -499,12 +503,13 @@ const INPUT_LABELS = {
   platformSources: 'the colonies\' component stock, industrial projects and installations',
   shipCounts: 'the ships',
   yards: 'the shipyards',
+  yardParents: 'the ships that carry shipyards',
   refitTasks: 'the running refits',
   retoolTasks: 'the running retools',
   populationProductionModifiers: 'the colonies\' production rates',
   shipyardOperationsHeld: 'the race\'s Shipyard Operations levels',
 }
-const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }, { value: 'bridging', label: 'Bridging' }]
+const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }, { value: 'readiness', label: 'Readiness' }, { value: 'bridging', label: 'Bridging' }]
 // The tons the Growth view's continual target starts above the yard's capacity until a target is typed.
 const DEFAULT_GROWTH_TONS = 10000
 const INVENTORY_HEADERS = [
@@ -549,7 +554,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, ShipyardBridging, StatTiles, UiProse },
+  components: { ClassReadiness, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, ShipyardBridging, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -1203,6 +1208,8 @@ export default {
         return { view: 'growth', yard: this.growthYard ? this.growthYard.id : this.yardId, capacity: this.linkedCapacity }
       } else if (this.view === 'classes') {
         return { view: 'classes', operation: this.operation, from: this.operation === 'refit' ? this.fromId : null, to: this.toId }
+      } else if (this.view === 'readiness') {
+        return { view: 'readiness', to: this.toId }
       }
 
       return linkTo.shipyards({ from: this.fromId, to: this.toId }).query
@@ -1219,6 +1226,10 @@ export default {
         const target = this.classById[this.toId]
 
         return target ? `${OPERATION_VERBS[this.operation]} ${target.name}` : null
+      } else if (this.view === 'readiness') {
+        const target = this.classById[this.toId]
+
+        return target ? `Readiness for ${target.name}` : 'Readiness'
       }
 
       return this.pair ? `${this.pair.from.name} to ${this.pair.to.name}` : null
@@ -1301,6 +1312,11 @@ export default {
         this.linkedClassIds = [fromId, toId].filter((id) => id)
         this.setUnsaved('fromId', fromId)
         this.setUnsaved('toId', toId)
+      } else if (this.view === 'readiness') {
+        const toId = queryId(query.to)
+
+        this.linkedClassIds = toId ? [toId] : []
+        this.setUnsaved('toId', toId)
       } else {
         this.linkedClassIds = []
       }
@@ -1362,6 +1378,20 @@ export default {
       }
 
       return { label: SHIPYARD_UPGRADE_TYPES[yard.taskType] || `Activity ${yard.taskType}`, detail: parts.join(' · '), paused: yard.paused === true, approx: yard.taskType === CONTINUAL_ACTIVITY, days: valueOrNull(finish.result), result: finish.result, idle: finish.idle }
+    },
+
+    // What holds a yard's slipways and the yard itself, for the Readiness view: the task lines and the activity of the Yards view, one line each.
+    timelineOf(yard) {
+      const modifiers = this.modifiersOf[yard.populationId]
+      const lines = yard.taskRows.map((task) => this.taskLineOf(task, modifiers)).map((line) => ({ key: line.id, activity: false, text: `${line.label} · ${line.subject}${line.hullsText ? ` (${line.hullsText})` : ''}`, days: line.days, time: this.taskTime(line), result: line.result }))
+
+      if (!yard.taskType) {
+        return lines
+      }
+
+      const activity = this.activityOf(yard, modifiers)
+
+      return [...lines, { key: 'activity', activity: true, text: [activity.label, activity.detail].filter(Boolean).join(' · '), days: activity.days, time: this.activityTime(activity), result: activity.result }]
     },
 
     daysText(days, approx = false) {
@@ -1549,6 +1579,17 @@ export default {
         return await loadYards(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
+    },
+    // The ships that carry the ship-based yards, with the colony their fleet is assigned to.
+    yardParents: {
+      get: tracked('yardParents', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return new Map()
+        }
+
+        return await loadYardParents(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: () => new Map(),
     },
     // The Shipyard Operations levels the race holds: the multiplier on the price of every yard upgrade.
     shipyardOperationsHeld: {

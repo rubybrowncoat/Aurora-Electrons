@@ -16,13 +16,15 @@ const survey = 'left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.GameID = FCT_Fl
 const place = 'FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_RaceSysSurvey.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Fleet.Xcor, FCT_Fleet.Ycor'
 const inGame = 'FCT_Ship.GameID = :GameID and FCT_Ship.RaceID = :RaceID and FCT_Ship.Destroyed = 0'
 
+// The ships that carry the race's ship-based yards, with their fleet and place, by ShipyardID. A yard whose ship is gone keeps a row of nulls.
+export const loadYardParents = async (database, ids) => byId(await rows(database, ids, `select FCT_Shipyard.ShipyardID, FCT_Ship.ShipName, FCT_Ship.MothershipID, FCT_Ship.TractorParentShipID, FCT_Fleet.AssignedPopulationID, ${place} from FCT_Shipyard left join FCT_Ship on FCT_Ship.ShipID = FCT_Shipyard.ParentShipID and FCT_Ship.GameID = FCT_Shipyard.GameID and FCT_Ship.RaceID = FCT_Shipyard.RaceID and FCT_Ship.Destroyed = 0 ${ownFleet} ${survey} where FCT_Shipyard.GameID = :GameID and FCT_Shipyard.RaceID = :RaceID and FCT_Shipyard.ParentShipID > 0`), 'ShipyardID')
+
 export const loadRepairSites = async (database, ids) => {
-  const [yards, providers, ships] = await Promise.all([
+  const [yards, parents, ships] = await Promise.all([
     loadYards(database, ids),
-    rows(database, ids, `select FCT_Shipyard.ShipyardID, FCT_Ship.ShipName, FCT_Ship.MothershipID, FCT_Ship.TractorParentShipID, FCT_Fleet.AssignedPopulationID, ${place} from FCT_Shipyard left join FCT_Ship on FCT_Ship.ShipID = FCT_Shipyard.ParentShipID and FCT_Ship.GameID = FCT_Shipyard.GameID and FCT_Ship.RaceID = FCT_Shipyard.RaceID and FCT_Ship.Destroyed = 0 ${ownFleet} ${survey} where FCT_Shipyard.GameID = :GameID and FCT_Shipyard.RaceID = :RaceID and FCT_Shipyard.ParentShipID > 0`),
+    loadYardParents(database, ids),
     rows(database, ids, `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Commercial, FCT_Ship.ShipClassID, ${place}, FCT_Fleet.ShippingLine, FCT_Fleet.AvoidDanger, FCT_Fleet.AvoidAlienSystems, FCT_Race.NPR, exists(select 1 from FCT_ShipyardTask where FCT_ShipyardTask.GameID = :GameID and FCT_ShipyardTask.RaceID = :RaceID and FCT_ShipyardTask.ShipID = FCT_Ship.ShipID) as HasTask from (select FCT_DamagedComponent.ShipID from FCT_DamagedComponent where FCT_DamagedComponent.GameID = :GameID union select FCT_ArmourDamage.ShipID from FCT_ArmourDamage where FCT_ArmourDamage.GameID = :GameID) damaged join FCT_Ship on FCT_Ship.ShipID = damaged.ShipID left join FCT_ShipClass on FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID and FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID left join FCT_Race on FCT_Race.GameID = :GameID and FCT_Race.RaceID = :RaceID ${ownFleet} ${survey} where ${inGame} order by FCT_Ship.ShipName`),
   ])
-  const parents = byId(providers, 'ShipyardID')
   const occupiedFleets = new Set(yards.filter((yard) => yard.shipBased && yard.tasks > 0).map((yard) => parents.get(yard.id)?.FleetID).filter(known))
   return Object.freeze({ yards, parents, ships, occupiedFleets })
 }
@@ -74,13 +76,17 @@ export const loadRepairRoutes = async (database, ids, ship) => {
 const positioned = (place) => place && [place.SystemID, place.Xcor, place.Ycor].every(known)
 const local = (a, b) => positioned(a) && positioned(b) && a.SystemID === b.SystemID && Math.abs(a.Xcor - b.Xcor) < 1 && Math.abs(a.Ycor - b.Ycor) < 1
 
+// Whether the fleet of the ship that carries a ship-based yard is assigned to the yard's colony, without which the yard does no work: 'assigned', 'elsewhere' (another colony, or none) or 'unknown'. `parent`: the yard's row of loadYardParents.
+export const platformAssignment = (yard, parent) => (!parent || !known(parent.AssignedPopulationID) || !known(yard.populationId) ? 'unknown' : yard.populationId && parent.AssignedPopulationID === yard.populationId ? 'assigned' : 'elsewhere')
+
 export const repairSite = ({ yard, parent, occupiedFleets, ship, colony, facts, routes }) => {
   const target = { name: ship.ClassName, sizeHS: ship.Size, commercial: flagOf(ship.Commercial) }
   const fit = yardEligibility(yard, target, 'repair')
   const gap = known(ship.Size) && known(yard.capacity) ? Math.max(0, ship.Size - yard.capacity / 50) * 50 : null
   const site = yard.shipBased === true ? parent : yard.shipBased === false ? colony : null
   const position = positioned(site) ? site : null
-  const unassigned = yard.shipBased === true && known(yard.populationId) && (yard.populationId === 0 || (known(parent?.AssignedPopulationID) && parent.AssignedPopulationID !== yard.populationId))
+  const assignment = yard.shipBased === true ? platformAssignment(yard, parent) : null
+  const unassigned = assignment !== null && (assignment === 'elsewhere' || yard.populationId === 0)
   const routeKnown = Boolean(!unassigned && routes && position && positioned(ship))
   const route = routeKnown ? routes.toPlace(position) : null
   const populated = colony?.MspPopulated ? valueOrNull(colony.MspPopulated) : null
@@ -97,8 +103,8 @@ export const repairSite = ({ yard, parent, occupiedFleets, ship, colony, facts, 
   if (ship.NPR !== 0) note('unknown', 'Player repair rules not established for this selection')
   if (!position) note('unknown', 'Site position not known')
   if (yard.shipBased === true) {
-    if (!parent || !known(parent.AssignedPopulationID) || !known(yard.populationId)) note('unknown', 'Platform assignment not known')
-    else if (!yard.populationId || parent.AssignedPopulationID !== yard.populationId) note('blocked', 'No matching colony assignment')
+    if (assignment === 'unknown') note('unknown', 'Platform assignment not known')
+    else if (assignment === 'elsewhere') note('blocked', 'No matching colony assignment')
     else if (position && positioned(colony) && !local(position, colony)) note('conditional', 'Platform away from assigned colony')
     if (parent) {
       if (![parent.MothershipID, parent.TractorParentShipID].every(known)) note('unknown', 'Carrier or tow not known')

@@ -149,6 +149,31 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
     terms: ['refit', 'retool', 'build-points', 'estimated-output'],
   },
   {
+    id: 'shipyards.readiness',
+    title: 'Class readiness',
+    subtitle: 'Compare the ways each shipyard can start building a class, by day, cost and ships a year.',
+    cards: [
+      {
+        title: 'Class and extra slipways',
+        body: 'Choose the [[ui:Class]] to build and how many [[ui:Extra slipways]] that alternative adds. [[ui:Hide yards that cannot take it]] keeps only the yards that can build it now or after some work.',
+        detail: 'Extra slipways are added one after another, since a yard has one activity at a time.',
+        anchor: 'shipyards.readiness.controls',
+      },
+      {
+        title: 'Start days and blockers',
+        body: 'Each yard shows whether it can start [[ui:As it stands]] and its [[ui:Earliest start]]. Expand a yard to compare the alternatives and see what holds its slipways.',
+        detail: 'A free slipway counts only at a yard that takes the class. A paused task keeps its slipway, and an automatic refit keeps taking ships, so neither has a day it frees. If a step has no known end, the alternative shows [[ui:No known day]] and names the step. [[ui:Ships a year]] counts only the slipways with a known release.',
+        anchor: 'shipyards.readiness.table',
+      },
+      {
+        title: 'Yard work and running tasks',
+        body: 'Slipway tasks run at full rate during any growth or retool, and new ones can start. The old tooling holds until the retool completes.',
+        detail: 'Work on the yard waits for its activity in progress. The times listed under an alternative add up to its start day. Later marks work the start does not wait for, whenever it completes. Growth comes before a retool, which lists only classes that fit. A retool ends a running batch early if the yard no longer lists its class: the ship in hand is finished and the rest are not started. Yard work takes as much wealth as BP, and half as much each of Duranium and Neutronium.',
+      },
+    ],
+    terms: ['slipway', 'retool', 'build-points', 'estimated-output'],
+  },
+  {
     id: 'shipyards.bridging',
     title: 'Bridging',
     subtitle: 'Find one class to tool a yard for so it can build several designs.',
@@ -186,6 +211,8 @@ export const SHIPYARDS_ANCHORS = freezeContent({
   'shipyards.platform-paths.comparison': { component: 'components/shipyards/PlatformPaths.vue', reason: 'Shown in the Class to yards view when a platform class is selected.' },
   'shipyards.platform-paths.table': { component: 'components/shipyards/PlatformPaths.vue', reason: 'Shown in the Class to yards view when colonies exist.' },
   'shipyards.running.table': { component: 'pages/shipyards.vue', reason: 'Shown in Refits or Class to yards when any refit or retool is running.' },
+  'shipyards.readiness.controls': { component: 'components/shipyards/ClassReadiness.vue', reason: 'Shown in the Readiness view.' },
+  'shipyards.readiness.table': { component: 'components/shipyards/ClassReadiness.vue', reason: 'Shown in the Readiness view when a class is selected.' },
   'shipyards.bridging.targets': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown in the Bridging view.' },
   'shipyards.bridging.results': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown when target classes are selected.' },
 })

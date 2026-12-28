@@ -94,8 +94,8 @@ export const stationEligibility = (shipClass, noArmour) => {
   return { state: blockers.length ? 'ineligible' : missing.length ? 'unknown' : 'capable', blockers, missing }
 }
 
-// What a colony's stock must hold before a class can be made there, for `hulls` hulls: components the race has not researched (alien ones) must be in the colony's own stock, whatever the way of making. `researched`: { [componentId]: 1, 0 or null } as loadPlatformSources reads it, null when not read; `stock`: { [componentId]: units held } or null when the colony is absent from the read. Returns { blockers, missing }.
-const admissionOf = ({ shipClass, components, researched, stock, hulls, wording }) => {
+// What a colony's stock must hold before a class can be made there, for `hulls` hulls (the class readiness of utilities/shipyard-readiness.js asks it for one): components the race has not researched (alien ones) must be in the colony's own stock, whatever the way of making. `researched`: { [componentId]: 1, 0 or null } as loadPlatformSources reads it, null when not read; `stock`: { [componentId]: units held } or null when the colony is absent from the read. Returns { blockers, missing }.
+export const admissionOf = ({ shipClass, components, researched, stock, hulls, wording }) => {
   const blockers = []
   const missing = []
 
@@ -235,8 +235,8 @@ export const recipeOf = (shipClass, components) => {
 
 const mineralsOf = (recipe, quantity, credit) => (recipe.minerals === null || credit === null ? null : Object.fromEntries(MINERALS.map(({ name }) => [name, Math.max(0, recipe.minerals[name] * quantity - credit.minerals[name])])))
 
-// The minerals a path needs that the colony's stock does not hold: { [mineral]: tonnes short } for the minerals short, null where the need or the stock is not known.
-const shortOf = (needed, stock) => {
+// The minerals a path needs that the colony's stock does not hold: { [mineral]: tonnes short } for the minerals short, null where the need or the stock is not known. `needed` names every mineral, 0 for one it does not take.
+export const shortOf = (needed, stock) => {
   if (needed === null) {
     return null
   }

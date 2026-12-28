@@ -351,6 +351,7 @@ const PAGE_HELP = Object.freeze({
     overview: '[[ui:Shipyard Planner]] lists every shipyard\'s active tasks and expansion costs, prices refits between classes, and identifies which yards can build, refit or repair a class now or after retooling. Costs and times are estimates.',
     usage: [
       'Use [[ui:Yards]] and [[ui:Growth]] to inspect active tasks and expansion costs. [[ui:Refits]] prices conversions and [[ui:Class to yards]] checks which yards can take the class.',
+      'Use [[ui:Readiness]] to see when each shipyard can start building a class, and what extra slipways, more capacity or a retool would cost and change.',
       'Use [[ui:Bridging]] to find a class that fits the tooling limits for several target classes and compare the cost of preparing a yard. The tonnage range alone does not establish that a new design would qualify.',
       'Under [[ui:Yards]], expand a yard to list its tasks and upgrade prices. Under [[ui:Growth]], compare the cost of adding a slipway, of each capacity step and of a [[ui:Continual target (t)]] for one yard; a light yard can only add slipways, and a ship-based yard cannot be upgraded.',
       'Under [[ui:Refits]], browse the [[ui:Refit matrix]], pick a cell to inspect cost breakdown, minerals, and component changes in [[ui:Selected refit]], and monitor [[ui:Running refits and retools]].',

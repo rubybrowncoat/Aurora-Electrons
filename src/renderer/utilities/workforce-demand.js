@@ -2,6 +2,7 @@
 
 import { WORKER_TOLERANCE, workerSplit } from './colonies'
 import { FUEL } from './industry-cycle'
+import { activityMineralUse } from './legacy-consumption'
 import { combine, isAvailable, registerRule, unavailable } from './provenance'
 import { flagOf, shipyardFinish, shipyardUpgradeRate } from './production'
 import { isFullCapacityYard } from './shipyard-types'
@@ -210,7 +211,7 @@ const yardEvent = ({ yard, delta, modifiers, months }) => {
   const day = finish.result.value
   const from = monthOfDay(day)
   const approximate = type === 8
-  const needed = type === 8 ? 0 : yard.RemainingProduction / 2
+  const needed = type === 8 ? 0 : activityMineralUse(yard.RemainingProduction)
   const stocks = [yard.StockDuranium, yard.StockNeutronium]
   const dated = { earliest: day, latest: day, approximate }
 

@@ -429,14 +429,21 @@ export const refitOf = (from, to, { components, cache }) => {
   return total
 }
 
+// Marks a blocker as the yard's own (its capacity or its kind) rather than the class's, and returns its text.
+const yardBlocker = (assessment, text) => {
+  assessment.yardBlockers.add(text)
+
+  return text
+}
+
 // A capacity comparison is unknown if either measurement is missing.
 const yardCapacityFit = (capacity, sizeHS) => (isNumber(capacity) && isNumber(sizeHS) ? sizeHS <= capacity / TONS_PER_HS : null)
 
 // Only commercial yards restrict the class's commercial flag.
 const yardCommercialFit = (yard, shipClass) => (yard.type === SHIPYARD_TYPE.COMMERCIAL ? shipClass.commercial : true)
 
-// Record size and type separately so a known blocker still counts alongside a gap.
-const recordSizeAndType = (yard, shipClass, role, blockers, gaps) => {
+// Record size and type separately so a known blocker still counts alongside a gap. A capacity too small is the yard's blocker, a commercial flag the class's.
+const recordSizeAndType = (yard, shipClass, role, blockers, gaps, assessment) => {
   const { capacity } = yard
   const { sizeHS } = shipClass
   const subject = role === 'source' ? 'The source class' : 'The class'
@@ -451,7 +458,13 @@ const recordSizeAndType = (yard, shipClass, role, blockers, gaps) => {
       gaps.push(`the size of ${classLabel(shipClass, role)}`)
     }
   } else if (fits === false) {
-    blockers.push(`${subject} (${Math.ceil(sizeHS * TONS_PER_HS)} t) is larger than the yard's capacity (${Math.round(capacity)} t)`)
+    const text = `${subject} (${Math.ceil(sizeHS * TONS_PER_HS)} t) is larger than the yard's capacity (${Math.round(capacity)} t)`
+
+    blockers.push(yardBlocker(assessment, text))
+
+    if (role !== 'source') {
+      assessment.capacityBlocker = text
+    }
   }
 
   const commercial = yardCommercialFit(yard, shipClass)
@@ -489,7 +502,7 @@ const recordLightTooling = (fits, gaps, assessment) => {
   const { blockers, info } = assessment
 
   if (fits === false) {
-    blockers.push('A light yard can be neither retooled nor given more capacity')
+    blockers.push(yardBlocker(assessment, 'A light yard can be neither retooled nor given more capacity'))
   }
 
   if (blockers.length || gaps.length) {
@@ -561,7 +574,7 @@ const recordTargetTooling = (yard, target, context, classesById, assessment) => 
   const gaps = []
 
   flagged(blockers, missing, target.prototype, 'The class has prototype components', `whether ${label} has prototype components`)
-  const fits = recordSizeAndType(yard, target, 'target', hard, gaps)
+  const fits = recordSizeAndType(yard, target, 'target', hard, gaps, assessment)
   flagged(hard, gaps, target.obsolete, 'The class is obsolete', `whether ${label} is obsolete`)
   flagged(hard, gaps, target.shippingLine, 'The class belongs to a shipping line', `whether ${label} belongs to a shipping line`)
 
@@ -651,7 +664,7 @@ const recordRefitSource = (yard, target, source, context, classesById, assessmen
     blockers.push('A refit needs a source class other than its target')
   }
 
-  recordSizeAndType(yard, source, 'source', blockers, missing)
+  recordSizeAndType(yard, source, 'source', blockers, missing, assessment)
   flagged(blockers, missing, source.shippingLine, 'The source class belongs to a shipping line', `whether ${own} belongs to a shipping line`)
 
   if (yard.type !== null && yard.type !== SHIPYARD_TYPE.LIGHT) {
@@ -675,7 +688,7 @@ const recordRefitSource = (yard, target, source, context, classesById, assessmen
   }
 }
 
-// Whether `yard` can do `operation` ('build', 'refit' or 'repair') on `target`, with `source` the class being refitted from (only a refit has one): { operation, state (one of YARD_STATES), reasons (every blocker, every gap and the facts that decided it, as sentences), blockers, missing, notes (what does not change the state), slipways { total, tasks, free }, tooling, result }. `tooling` is { kind ('tooled', 'retool', 'unassigned', 'listed' (a Light yard's, which needs no tooling) or 'unknown'), tooled (the class record, null for none), refit (the total result of tooled to target), check (the no-retool check), failed (why a retool is needed) }, null for a repair or a class that cannot be taken. `result` is a result of 'refit.yardEligibility' whose value is the state, unavailable for 'unknown' (naming the gaps) and for 'unsupported'. A figure the save lacks never reads as a pass: it leaves the state unknown unless a known blocker decides it. A refit's source class is judged by its own selector: the yard's capacity, the class's flags and, at a yard with a tooled class, the size band of the tooled class (`sourceWithinBand`), which a Light yard does not ask. `context` is { classesById, components, cache (an optional Map for the refits between classes) }.
+// Whether `yard` can do `operation` ('build', 'refit' or 'repair') on `target`, with `source` the class being refitted from (only a refit has one): { operation, state (one of YARD_STATES), reasons (every blocker, every gap and the facts that decided it, as sentences), blockers, yardBlockers (the blockers that are the yard's own, its capacity or its kind, the others being the class's), capacityBlocker (the one that says the target is too large for the yard, null for none), missing, notes (what does not change the state), slipways { total, tasks, free }, tooling, result }. `tooling` is { kind ('tooled', 'retool', 'unassigned', 'listed' (a Light yard's, which needs no tooling) or 'unknown'), tooled (the class record, null for none), refit (the total result of tooled to target), check (the no-retool check), failed (why a retool is needed) }, null for a repair or a class that cannot be taken. `result` is a result of 'refit.yardEligibility' whose value is the state, unavailable for 'unknown' (naming the gaps) and for 'unsupported'. A figure the save lacks never reads as a pass: it leaves the state unknown unless a known blocker decides it. A refit's source class is judged by its own selector: the yard's capacity, the class's flags and, at a yard with a tooled class, the size band of the tooled class (`sourceWithinBand`), which a Light yard does not ask. `context` is { classesById, components, cache (an optional Map for the refits between classes) }.
 export const yardEligibility = (yard, target, operation, context = {}, source = null) => {
   if (!YARD_OPERATIONS.includes(operation)) {
     throw new Error(`Unknown yard operation ${operation}`)
@@ -686,7 +699,7 @@ export const yardEligibility = (yard, target, operation, context = {}, source = 
   const total = numberOf(yard.slipways)
   const tasks = yard.tasks
   const slipways = { total, tasks, free: total !== null ? total - tasks : null }
-  const assessment = { blockers: [], missing: [], info: [], notes: [], tooling: null, state: 'capable' }
+  const assessment = { blockers: [], yardBlockers: new Set(), capacityBlocker: null, missing: [], info: [], notes: [], tooling: null, state: 'capable' }
   const { blockers, missing, info, notes } = assessment
 
   const finish = (final) => Object.freeze({
@@ -694,6 +707,8 @@ export const yardEligibility = (yard, target, operation, context = {}, source = 
     state: final,
     reasons: Object.freeze([...blockers, ...[...new Set(missing)].map((item) => `Not known: ${item}`), ...(final === 'unknown' || final === 'ineligible' ? [] : info)]),
     blockers: Object.freeze(blockers),
+    yardBlockers: Object.freeze(blockers.filter((blocker) => assessment.yardBlockers.has(blocker))),
+    capacityBlocker: assessment.capacityBlocker,
     missing: Object.freeze([...new Set(missing)]),
     notes: Object.freeze(notes),
     slipways: Object.freeze(slipways),
@@ -708,7 +723,7 @@ export const yardEligibility = (yard, target, operation, context = {}, source = 
   }
 
   if (yard.type === SHIPYARD_TYPE.REPAIR && operation !== 'repair') {
-    blockers.push('A repair yard neither builds nor refits ships')
+    blockers.push(yardBlocker(assessment, 'A repair yard neither builds nor refits ships'))
 
     return finish('ineligible')
   }
@@ -718,7 +733,7 @@ export const yardEligibility = (yard, target, operation, context = {}, source = 
   }
 
   if (operation === 'repair') {
-    recordSizeAndType(yard, target, 'target', blockers, missing)
+    recordSizeAndType(yard, target, 'target', blockers, missing, assessment)
   } else {
     recordTargetTooling(yard, target, context, classesById, assessment)
 
@@ -729,7 +744,7 @@ export const yardEligibility = (yard, target, operation, context = {}, source = 
 
   // The chosen source can force a retool even for an otherwise compatible target.
   if (yard.shipBased === true && assessment.state === 'retool') {
-    blockers.push('A ship-based yard cannot change its tooling')
+    blockers.push(yardBlocker(assessment, 'A ship-based yard cannot change its tooling'))
   }
 
   let final = blockers.length ? 'ineligible' : missing.length ? 'unknown' : assessment.state
