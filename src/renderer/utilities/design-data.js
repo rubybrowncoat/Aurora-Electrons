@@ -169,13 +169,14 @@ const TECH_COLUMNS = Object.freeze(['BGTech1', 'BGTech2', 'BGTech3', 'BGTech4', 
 const definition = (name, label, units, column) => Object.freeze({ name, label, units, column })
 const SENSOR_STRENGTH = definition('sensorStrength', 'sensor strength', '', 'ComponentValue')
 const ENGINE_POWER = definition('enginePower', 'engine power', 'EP', 'ComponentValue')
+const HANGAR_SPACE = definition('hangarHS', 'hangar capacity', 'HS', 'ComponentValue')
 
 // A ship component takes a slice of the damage roll even if it cannot suffer maintenance failures. Armour contributes to the hull but takes no slice. Missile engines belong to ordnance, not the ship's damage table. An unrecognised type has no declared size family.
 const shipPart = (key, quantities = [], damageAllocation = 'slice') => Object.freeze({ key, quantities: Object.freeze(quantities), sizeFamily: 'hs', damageAllocation })
 
 export const COMPONENT_TYPES = Object.freeze({
   [COMPONENT_ENGINE]: shipPart('engine', [ENGINE_POWER]),
-  2: shipPart('crewQuarters', [definition('crewHoused', 'crew housed', 'crew', 'ComponentValue')]),
+  2: shipPart('crewQuarters', [definition('crewHoused', 'quarters capacity', 't', 'ComponentValue')]),
   [COMPONENT_FUEL_TANK]: shipPart('fuelStorage', [definition('fuelLitres', 'fuel capacity', 'L', 'ComponentValue')]),
   [COMPONENT_CARGO_HOLD]: shipPart('cargoHold', [definition('cargoPoints', 'cargo capacity', 'cargo points', 'ComponentValue')]),
   5: shipPart('magazine'),
@@ -183,7 +184,7 @@ export const COMPONENT_TYPES = Object.freeze({
   7: shipPart('geologicalSurvey'),
   8: shipPart('thermalSensor', [SENSOR_STRENGTH]),
   10: shipPart('commandAndControl'),
-  [ARMOUR_COMPONENT_TYPE]: shipPart('armour', [], 'armour'),
+  [ARMOUR_COMPONENT_TYPE]: shipPart('armour', [definition('armourRating', 'armour rating', '', 'ComponentValue')], 'armour'),
   12: shipPart('shield'),
   14: shipPart('cargoTransfer'),
   15: shipPart('laser'),
@@ -209,7 +210,7 @@ export const COMPONENT_TYPES = Object.freeze({
   38: shipPart('orbitalMiningModule'),
   39: shipPart('salvageModule'),
   41: shipPart('emSensor', [SENSOR_STRENGTH]),
-  43: shipPart('militaryHangar'),
+  43: shipPart('militaryHangar', [HANGAR_SPACE]),
   44: shipPart('highPowerMicrowave'),
   45: shipPart('gaussCannon'),
   46: shipPart('cloakingDevice'),
@@ -219,7 +220,7 @@ export const COMPONENT_TYPES = Object.freeze({
   51: shipPart('ciws'),
   56: Object.freeze({ key: 'missileEngine', sizeFamily: 'msp', damageAllocation: null, quantities: Object.freeze([ENGINE_POWER]) }),
   57: shipPart('recreationalModule'),
-  58: shipPart('commercialHangar'),
+  58: shipPart('commercialHangar', [HANGAR_SPACE]),
   59: shipPart('commercialDamageControl'),
   61: shipPart('fuelTransfer'),
   63: shipPart('ordnanceTransfer'),
@@ -622,7 +623,7 @@ const requireSource = (database, { GameID, RaceID }, source) => {
   }
 }
 
-const DESIGN_CLASSES_SQL = 'select ShipClassID, ClassName, Size, Cost, Crew, Commercial, PlannedDeployment, CrewQuartersHS, CrewDesignEfficiency, RequiredPower, ArmourThickness, ArmourWidth, NoArmour, BaseFailureChance, MaintSupplies, MaxDACRoll from FCT_ShipClass where GameID = :GameID and RaceID = :RaceID order by ClassName, ShipClassID'
+const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
 const DESIGN_ENTRIES_SQL = `select p.ClassID, p.ComponentID, p.NumComponent, p.ChanceToHit ${MOUNTED_FROM} left join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID and c.GameID in (0, :GameID) where ${OWN_CLASSES} order by p.ClassID, p.ChanceToHit, case when c.ComponentTypeID = ${ARMOUR_COMPONENT_TYPE} then 0 else 1 end, p.ComponentID`
 const DESIGN_COMPONENTS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS})`
 
@@ -664,6 +665,8 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
     plannedDeployment: numberOf(row.PlannedDeployment),
     crewQuartersHS: numberOf(row.CrewQuartersHS),
     crewDesignEfficiency: numberOf(row.CrewDesignEfficiency),
+    raceCrewDesignEfficiency: numberOf(row.RaceCrewDesignEfficiency),
+    specialNprId: numberOf(row.SpecialNPRID),
     requiredPower: numberOf(row.RequiredPower),
     armourThickness: numberOf(row.ArmourThickness),
     armourWidth: numberOf(row.ArmourWidth),
