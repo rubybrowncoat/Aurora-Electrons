@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { extension } from '../renderer/utilities/atm/image-format'
 import { backupFolder, BACKUPS, CONFIG_BACKUP, digest, inspectTheme, LEGACY, ORIGINALS, unpack } from './theme-audit'
 import { createHistory } from './theme-history'
 import { eachBatch, themeFiles } from './theme-storage-files'
@@ -43,6 +44,8 @@ export async function openThemeStorage ({ root, assertCurrent, assertWritable = 
   let reviewedStamp
   let prepared = false
   const verified = new Map()
+  // Only a picture actually displaced at this path in this session may be put back with a nonmatching extension.
+  const displaced = new Map()
   const sessionId = randomUUID()
   let configSaved = false
   let configStamp = await initialStamp('', CONFIG_BACKUP)
@@ -157,7 +160,9 @@ export async function openThemeStorage ({ root, assertCurrent, assertWritable = 
     const limit = raster(area) ? IMAGE_LIMIT : TEXT_LIMIT
     if (bytes === null && ['Config', 'Icons', 'IconBackups'].includes(area)) throw new Error('Cannot remove this file')
     if (area === 'IconBackups' || (area === 'Config' && key(name) === key(CONFIG_BACKUP))) throw new Error('Backups are read-only')
-    if (bytes !== null) checkContent(area, name, bytes, validateIcon)
+    const picture = image && `${area}/${key(name)}`
+    const undoOriginal = picture && bytes && opts.origin?.kind === 'rollback' && displaced.has(picture) && displaced.get(picture) === digest(bytes)
+    if (bytes !== null) checkContent(area, name, bytes, validateIcon, undoOriginal)
     if (bytes === null && !opts.previous) throw new Error('Reload the file before deleting.')
     const supplied = expected(opts)
     if (supplied === undefined && !raster(area)) throw themeError('EXPECTED_BYTES', 'Reload the file before saving.')
@@ -165,6 +170,7 @@ export async function openThemeStorage ({ root, assertCurrent, assertWritable = 
     if (previous) sizeCheck(previous.length, limit)
     if (!same(await read(area, name), previous)) throw stale(name)
     if (same(bytes, previous)) return
+    const keepOriginal = previous && image && checkImage(name, previous) !== extension(name)
     const operation = opts.origin?.kind === 'rollback' ? 'rollback' : bytes === null ? 'remove' : opts.origin?.kind === 'restore' ? 'restore' : 'write'
     async function guard () {
       if (bytes === null || opts.unused || opts.spare || opts.required) {
@@ -192,6 +198,8 @@ export async function openThemeStorage ({ root, assertCurrent, assertWritable = 
       if (error.details?.completed || operation === 'rollback') await history.record({ operation, area, name, outcome: error.code === 'ROLLBACK' ? 'partial' : 'failed', details: error.details })
       throw error
     }
+    if (keepOriginal) displaced.set(picture, digest(previous))
+    else if (undoOriginal) displaced.delete(picture)
     return await history.record({ operation, area, name, previous, bytes, origin: area === 'Config' ? null : opts.origin, outcome: operation === 'rollback' ? 'reversed' : 'success' })
   }
 

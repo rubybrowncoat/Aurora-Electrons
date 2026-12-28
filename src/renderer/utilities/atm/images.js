@@ -1,4 +1,5 @@
-import { convertImage, extension, isImage, makePlaceholder } from './images-codec'
+import { extension, imageFormat } from './image-format'
+import { convertImage, copyImage, isImage, makePlaceholder } from './images-codec'
 
 export const imageFolders = {
   Flags: { title: 'Flags', prefix: 'flag', digits: 4, format: '.jpg', player: 'flag0000.jpg' },
@@ -211,7 +212,7 @@ async function placeholders (workspace, area, names) {
 }
 
 export function planImports (scan, files) {
-  const { area, names, placeholders, hashes, required, users } = scan
+  const { area, names, placeholders, inventory, required, users } = scan
   const images = files.filter((file) => isImage(file.name) && (!file.webkitRelativePath || file.webkitRelativePath.split('/').length === 2))
   if (!images.length) throw new Error('No supported images in the selection. Subfolders are excluded.')
   if (images[0].webkitRelativePath) images.sort((a, b) => order.compare(a.name, b.name))
@@ -220,7 +221,7 @@ export function planImports (scan, files) {
     const name = plan.target(file.name)
     plan.commit(name)
     const key = lower(name)
-    return { area, file, name, hash: hashes.get(name) || null, required: required.has(key), referenced: users.has(key), users: users.get(key) || [] }
+    return { area, file, name, hash: inventory.get(name)?.hash || null, required: required.has(key), referenced: users.has(key), users: users.get(key) || [] }
   })
 }
 
@@ -260,16 +261,16 @@ export async function scanImages (workspace, area, usage, rows) {
   const present = new Set(names.map(lower))
   const missing = [...refs.required].filter((name) => !present.has(name))
   const open = rows ? rows.filter((row) => row.placeholder).map((row) => row.name) : (await placeholders(workspace, area, names)).open.keys()
-  return { ...refs, area, names, missing, placeholders: new Set(open), hashes: rows && new Map(rows.map(({ name, hash }) => [name, hash])) }
+  return { ...refs, area, names, missing, placeholders: new Set(open), inventory: rows && new Map(rows.map((row) => [row.name, row])) }
 }
 
 export async function planImages (workspace, scan, deleting = []) {
-  const { area, required, names, users, missing, usage } = scan
+  const { area, required, names, users, missing, usage, inventory } = scan
   if (!deleting.length && !missing.length) return []
   const targets = new Map(deleting.map((file) => [file.name, file]))
   const spares = new Map()
   for (const name of names) {
-    if (targets.has(name) || required.has(lower(name)) || scan.placeholders.has(name) || (scan.hashes && !scan.hashes.get(name))) continue
+    if (targets.has(name) || required.has(lower(name)) || scan.placeholders.has(name) || (inventory && !inventory.get(name).hash)) continue
     const format = extension(name)
     if (!spares.has(format)) spares.set(format, [])
     spares.get(format).push(name)
@@ -283,7 +284,11 @@ export async function planImages (workspace, scan, deleting = []) {
     let spare = null
     while (candidates?.length) {
       const source = candidates.pop()
-      const hash = scan.hashes?.get(source) || await digest(await readExisting(workspace, area, source))
+      // Repairs must copy the exact spare. Watcher scans have no audit, so read only candidates actually considered.
+      const row = inventory?.get(source)
+      const bytes = row?.format ? null : await readExisting(workspace, area, source)
+      if ((row?.format || imageFormat(bytes)) !== extension(name)) continue
+      const hash = row?.hash || await digest(bytes)
       if (file?.hash === hash) continue
       spare = { name: source, hash }
       break
@@ -375,7 +380,7 @@ async function permute (workspace, area, names, renamed, reviewed) {
     const target = renamed.get(names[i]) || names[i]
     const source = names[(i + 1) % names.length]
     const input = originals.get(source)
-    const bytes = extension(source) === extension(target) ? input : await convertImage(input, target)
+    const bytes = await copyImage(input, target)
     outputSize += bytes.length
     if (bytes.length > sizeLimit || outputSize > snapshotLimit) throw new Error('Converted images exceed the 32 MiB file or 256 MiB backup limit.')
     changes.push({ name: target, previous: originals.get(target) || null, bytes, origin: { kind: 'move', originalName: source } })

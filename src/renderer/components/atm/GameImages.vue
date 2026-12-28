@@ -129,7 +129,8 @@
 import UiProse from '../help/UiProse.vue'
 import { desktopThemes } from '../../utilities/atm/workspace'
 import { automaticRepairs, completeUsage, executeImages, imageFolders, importImages, inspectImages, planImages, planImports, playerDefault, restoreImages, scanImages, selectionRange, setAutomaticRepairs, shuffleImages } from '../../utilities/atm/images'
-import { extension, imageAccept, imageThumbnail } from '../../utilities/atm/images-codec'
+import { extension } from '../../utilities/atm/image-format'
+import { imageAccept, imageThumbnail } from '../../utilities/atm/images-codec'
 
 const pageSize = 36
 const areas = Object.keys(imageFolders)

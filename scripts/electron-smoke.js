@@ -222,6 +222,29 @@ const run = async () => {
   try {
     await page.waitForFunction(() => window.$app && window.$app.$store && window.$app.$store.state.database, null, { timeout: PAGE_TIMEOUT_MS })
     await page.evaluate(instrument)
+
+    // A JPEG can still decode at full size after line-ending conversion damages its pixels. Compare the emitted files, not the source tree, with the original assets.
+    const assets = path.join(builds, 'renderer', 'assets')
+    const files = fs.readdirSync(assets)
+    for (const [name, expected] of [
+      ['horsehead.jpg', 'aab88f0e4e18eec2b43839e80ada40bb3bb23e748d1de80057f93a5c199de6a9'],
+      ['icons-catalogue.bin', '579533b26a5b735aec40d495a7a830ca8ce8b9e1bdcc473d84dc4472214e30ee'],
+      ['ribbons-CourierPrime-Bold.ttf', 'ff1f38786c849d1c41fa8e447960abdb2bd75fdfb0cfcdeb524fad65a5af3638'],
+    ]) {
+      const { name: stem, ext } = path.parse(name)
+      const matches = files.filter((file) => file === name || (file.startsWith(`${stem}-`) && file.endsWith(ext)))
+      const digest = matches.length === 1 ? crypto.createHash('sha256').update(fs.readFileSync(path.join(assets, matches[0]))).digest('hex') : `${matches.length} files`
+      check(`renderer asset: ${name}`, digest === expected, digest)
+      if (name === 'horsehead.jpg' && matches.length === 1) {
+        const size = await page.evaluate(async (file) => {
+          const image = new Image()
+          image.src = `./assets/${file}`
+          await image.decode()
+          return `${image.naturalWidth}×${image.naturalHeight}`
+        }, matches[0])
+        check('map: bundled photograph decodes', size === '1920×1080', size)
+      }
+    }
     // The Empires page shows dated game headings and each race's title. A game with one visible race selects that race from its heading.
     const picker = page.locator('.empire-list').first()
 
@@ -334,9 +357,16 @@ const run = async () => {
       } finally {
         await zoom(normalZoom)
       }
-      for (const [index, selector, name] of [[3, '.game-images', 'images'], [2, '.catalogue .tile', 'icons']]) {
+      for (const [index, selector, name] of [[3, '.game-images', 'images'], [2, '.toolbar-art .gallery', 'icons']]) {
         await tabs.nth(index).click()
-        await page.locator(selector).first().waitFor()
+        await page.locator(selector).waitFor()
+        if (name === 'icons') {
+          const gallery = page.locator(selector)
+          await gallery.locator('input[maxlength="120"]').fill('')
+          await gallery.locator('.catalogue .tile, [role=alert]').first().waitFor()
+          const count = await page.locator('.toolbar-art').evaluate((art) => art.__vue__.icons.length)
+          check('theme manager: Game-icons catalogue loads and draws tiles', count === 4239 && await gallery.locator('.catalogue .tile .glyph').first().isVisible(), `${count} icons`)
+        }
         await page.locator('[data-section="settings.display"]').evaluate((section) => section.scrollIntoView({ block: 'start' }))
         await settle()
         await page.screenshot({ path: path.join(OUT, `theme-${name}-offline.png`) })
@@ -431,6 +461,24 @@ const run = async () => {
         await batch.locator('.review-row').nth(2).waitFor()
         await page.screenshot({ path: path.join(OUT, 'theme-ribbon-batch.png'), animations: 'disabled' })
         await batch.getByRole('button', { name: 'Cancel' }).click()
+        const ribbon = generator.locator('.ribbon-editor')
+        const before = await ribbon.locator('.ribbon-detail').getAttribute('src')
+        const roman = await ribbon.evaluate((editor) => editor.__vue__.types.findIndex((type) => type.value === 'roman'))
+        await ribbon.locator('.ribbon-type .v-input__slot').click()
+        await page.locator('.v-menu__content.menuable__content__active .v-list-item').nth(roman).click()
+        const number = ribbon.locator('.ribbon-text input')
+        await number.fill('42')
+        await number.press('Enter')
+        await page.waitForFunction((previous) => {
+          const editor = document.querySelector('.v-dialog__content--active .ribbon-editor')
+          const image = editor.querySelector('.ribbon-detail')
+          return editor.querySelector('[role=alert]') || (image && image.src !== previous && image.complete)
+        }, before)
+        const rendered = await ribbon.evaluate((editor) => {
+          const device = editor.__vue__.value.devices[0]
+          return device?.kind === 'roman' && device.value === 42 && editor.querySelector('.ribbon-detail')?.naturalWidth > 0 && !editor.querySelector('[role=alert]') && [...document.fonts].some((face) => face.family === 'RibbonPrime' && face.status === 'loaded')
+        })
+        check('theme manager: Roman numeral ribbon renders with Courier Prime', rendered)
         await generator.getByRole('button', { name: 'Close', exact: true }).click()
         check('theme manager: cancelling a batch leaves no generated medals', !fs.existsSync(path.join(work, 'Medals')) || !fs.readdirSync(path.join(work, 'Medals')).length)
         await tabs.first().click()

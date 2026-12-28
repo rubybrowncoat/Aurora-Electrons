@@ -1,6 +1,7 @@
+import { extension, imageFormat } from './image-format'
+
 export const imageAccept = '.bmp,.jpg,.jpeg,.png,.gif,.tif,.tiff'
 const extensions = imageAccept.split(',')
-export const extension = (name) => name.slice(name.lastIndexOf('.')).toLowerCase().replace(/\.jpeg$/, '.jpg').replace(/\.tiff$/, '.tif')
 export const isImage = (name) => extensions.includes(extension(name))
 
 function canvasFor (width, height) {
@@ -85,16 +86,8 @@ async function encode (canvas, format) {
   return new Uint8Array(UTIF.encodeImage(pixels.buffer, width, height))
 }
 
-function identify (bytes) {
-  if (bytes[0] === 66 && bytes[1] === 77) return '.bmp'
-  if (bytes[0] === 255 && bytes[1] === 216) return '.jpg'
-  if (bytes[0] === 137 && bytes[1] === 80) return '.png'
-  if (bytes[0] === 71 && bytes[1] === 73) return '.gif'
-  if ((bytes[0] === 73 || bytes[0] === 77) && bytes[1] === bytes[0]) return '.tif'
-  throw new Error('Unrecognised image data.')
-}
-
 async function decode (bytes, format) {
+  if (!format) throw new Error('Unrecognised image data.')
   if (bytes.length > 33554432) throw new Error('The image exceeds 32 MiB.')
   if (format !== '.tif') return createImageBitmap(new Blob([bytes]))
   // Broken TIFF streams may lack an end marker. Bound their decoder lifetime off the UI thread.
@@ -124,10 +117,9 @@ async function checkedImage (bytes, source) {
 }
 
 // The caller owns the returned bitmap and must close it after drawing.
-export const decodeImage = async (bytes) => checkedImage(bytes, identify(bytes))
+export const decodeImage = async (bytes) => checkedImage(bytes, imageFormat(bytes))
 
-async function render (bytes, format, thumbnail) {
-  const source = identify(bytes)
+async function render (bytes, format, thumbnail, source = imageFormat(bytes)) {
   const image = await checkedImage(bytes, source)
   try {
     if (!thumbnail && source === format) return bytes
@@ -140,6 +132,13 @@ async function render (bytes, format, thumbnail) {
   } finally {
     image.close()
   }
+}
+
+// Installed pictures can have misleading names. Preserve matching bytes (including metadata) without decoding; imports still require a full decode.
+export async function copyImage (bytes, name) {
+  const format = extension(name)
+  const source = imageFormat(bytes)
+  return source === format ? bytes : render(bytes, format, false, source)
 }
 
 export const convertImage = (bytes, name) => render(bytes, extension(name), false)

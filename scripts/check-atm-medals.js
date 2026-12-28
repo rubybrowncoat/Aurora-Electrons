@@ -87,7 +87,8 @@ const run = async () => {
     assert.deepEqual([slots.allocate(), slots.allocate(), slots.allocate()], ['6.png', '7.png', '8.png'])
   })
   // Model the compare-and-swap boundary with a byte store. Deliberately change a file between planning and publication.
-  const files = new Map([['1.png', Uint8Array.of(1)], ['2.png', Uint8Array.of(2)], ['3.png', Uint8Array.of(3)]])
+  const picture = (value) => Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, value])
+  const files = new Map([['1.png', picture(1)], ['2.png', picture(2)], ['3.png', picture(3)]])
   const workspace = {
     writable: true,
     list: (area) => area === 'Favorites' ? [] : [...files.keys()],
@@ -102,7 +103,7 @@ const run = async () => {
     const awards = { 7: { file: '1.png' }, 8: { file: '3.png' } }
     const { changes, edits } = await assignRibbon(workspace, awards, [7, 8], null, { area: 'Medals', file: '2.png' })
     assert.deepEqual(edits, { 7: '4.png', 8: '5.png' })
-    assert.deepEqual(changes.map((c) => [c.file, c.before, c.after[0]]), [['4.png', null, 2], ['5.png', null, 2]])
+    assert.deepEqual(changes.map((c) => [c.file, c.before, c.after]), [['4.png', null, picture(2)], ['5.png', null, picture(2)]])
   })
   await check('A mixed selection keeps the chosen picture on both the independent and linked awards', async () => {
     const awards = { 7: { file: '1.png' }, 8: { file: '2.png' } }
@@ -111,9 +112,9 @@ const run = async () => {
     for (const change of plan.changes) {
       after.set(change.file, change.after)
     }
-    assert.equal(after.get(plan.edits[7] || awards[7].file)[0], 1)
-    assert.equal(after.get(awards[8].file)[0], 1)
-    assert.equal(after.get('1.png')[0], 2)
+    assert.deepEqual(after.get(plan.edits[7] || awards[7].file), picture(1))
+    assert.deepEqual(after.get(awards[8].file), picture(1))
+    assert.deepEqual(after.get('1.png'), picture(2))
   })
   await check('A swap rejects incompatible extensions before any bytes move, including a copied non-PNG source', async () => {
     const awards = { 7: { file: '1.png' }, 8: { file: 'other.bmp' } }
@@ -123,20 +124,50 @@ const run = async () => {
     await assert.rejects(() => assignRibbon(source, awards, [7], linked, { area: 'Medals', file: 'other.bmp' }))
     await assert.rejects(() => assignRibbon(source, awards, [7, 8], null, { area: 'Medals', file: 'other.jpg' }))
   })
+  await check('Private copies, favourites and both sides of a swap refuse unrecognised pictures named PNG', async () => {
+    const awards = { 7: { file: '1.png' } }
+    const source = { ...workspace, read: (area, name) => name === '2.png' ? Uint8Array.of(137, 80) : workspace.read(area, name) }
+    const item = { area: 'Medals', file: '2.png' }
+    await assert.rejects(assignRibbon(source, awards, [7], null, item))
+    await assert.rejects(favoriteCopies(source, [item]))
+    await assert.rejects(assignRibbon(source, awards, [7], { awards }, item))
+    await assert.rejects(ribbonSwap(source, ['2.png'], '1.png', picture(1), ribbonSlots([...files.keys()], [], [])))
+  })
+  await check('A failed replacement and a later undo restore the original BMP under its saved PNG name', async () => {
+    const original = Buffer.from([66, 77, 9])
+    const local = new Map([['1.png', original]])
+    const target = {
+      writable: true,
+      write (_, name, bytes, options) {
+        if (name === '2.png') throw new Error('conflict')
+        assert.equal(local.get(name), options.previous)
+        if (bytes === original) assert.equal(options.origin.kind, 'rollback')
+        local.set(name, bytes)
+      },
+    }
+    const change = { file: '1.png', before: original, after: picture(7) }
+    await assert.rejects(writeRibbons(target, [change, { file: '2.png', before: null, after: picture(8) }]), /conflict/)
+    assert.equal(local.get('1.png'), original)
+    const history = ribbonHistory()
+    history.record(await writeRibbons(target, [change]))
+    assert.equal(local.get('1.png'), change.after)
+    await history.undo(['1.png'], (changes) => writeRibbons(target, changes))
+    assert.equal(local.get('1.png'), original)
+  })
   await check('A linked swap keeps both filenames and rolls back if another editor intervenes', async () => {
     const plan = await ribbonSwap(workspace, ['1.png'], '2.png', files.get('2.png'), ribbonSlots([...files.keys()], [], []))
-    files.set('1.png', Uint8Array.of(4))
+    files.set('1.png', picture(4))
     await assert.rejects(() => writeRibbons(workspace, plan), /conflict/)
-    assert.deepEqual([...files.values()].map((a) => a[0]), [4, 2, 3])
+    assert.deepEqual([...files.values()], [picture(4), picture(2), picture(3)])
   })
   await check('Undo from either end restores a swap together and leaves unrelated edits intact', async () => {
     const history = ribbonHistory()
     const plan = await ribbonSwap(workspace, ['1.png', '1.PNG'], '2.png', files.get('2.png'), ribbonSlots([...files.keys()], [], []))
     history.record(await writeRibbons(workspace, plan), true)
-    history.record(await writeRibbons(workspace, [{ file: '3.png', before: files.get('3.png'), after: Uint8Array.of(7) }]))
-    assert.deepEqual([...files.values()].map((a) => a[0]), [2, 4, 7])
+    history.record(await writeRibbons(workspace, [{ file: '3.png', before: files.get('3.png'), after: picture(7) }]))
+    assert.deepEqual([...files.values()], [picture(2), picture(4), picture(7)])
     await history.undo(['2.png'], (changes) => writeRibbons(workspace, changes))
-    assert.deepEqual([...files.values()].map((a) => a[0]), [4, 2, 7])
+    assert.deepEqual([...files.values()], [picture(4), picture(2), picture(7)])
     assert.equal(history.canUndo('1.png'), false)
     assert.equal(history.canUndo('3.png'), true)
   })
@@ -173,7 +204,7 @@ const run = async () => {
   await check('A renamed favourite restored to a new number retains its verified seed but not after pixel substitution', async () => {
     let log
     const history = createHistory({ read: () => log, save: (_directory, _name, bytes) => { log = bytes } })
-    const initial = Buffer.from([8])
+    const initial = picture(8)
     const origin = { kind: 'generated', seed: '5H04J08NA25ZG.100.01', options: { width: 100, weave: false, bevel: true } }
     await history.record({ operation: 'write', area: 'Medals', name: '1.png', bytes: initial, origin })
     const favorites = new Map([['1.png', Buffer.from([4])]])
@@ -192,7 +223,7 @@ const run = async () => {
     await writeRibbons(publish, result.changes)
     const entries = await history.read()
     assert.deepEqual(history.origin(entries, 'Medals', '2.png', initial), { ...origin, date: entries[0].date })
-    const replacement = Buffer.from([9])
+    const replacement = picture(9)
     favorites.set(copy.file, replacement)
     const alternate = await assignRibbon(source, { 7: { file: '1.png' } }, [7], null, { area: 'Favorites', file: copy.file })
     await writeRibbons(publish, alternate.changes)
@@ -212,14 +243,14 @@ const run = async () => {
     assert.deepEqual([single[0].file, single[0].before, single[0].origin.seed], ['7.png', null, '5H04J08NA25ZG.100.01'])
     const batch = await planMedals(fixture, awards, design, 500, true)
     assert.deepEqual(batch.map((c) => c.file), ['3.png', ...Array.from({ length: 499 }, (_, i) => `${7 + i}.png`)])
-    assert.equal(batch[0].before[0], 7)
+    assert.deepEqual(batch[0].before, picture(7))
     assert.equal(batch.filter((c) => c.before).length, 1)
     assert.ok(batch.every(({ ribbon }) => ribbon.options.width === 100 && ribbon.devices[0].kind === 'star' && ribbon.devices[1].metal === 'silver'))
     for (const n of [0, -1, 1.5, 501]) {
       await assert.rejects(() => planMedals(fixture, awards, design, n, true))
     }
     await assert.rejects(() => writeRibbons(fixture, [{ file: '7.png', before: null, after: Uint8Array.of(9) }]))
-    assert.deepEqual([...files.values()].map((a) => a[0]), [4, 2, 7])
+    assert.deepEqual([...files.values()], [picture(4), picture(2), picture(7)])
   })
   await check('The exact reviewed PNG is published; an assignment changed during publication protects the second slot', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -264,7 +295,7 @@ const run = async () => {
       { file: '2.png', before: Uint8Array.of(99), after: Uint8Array.of(11) },
     ]
     await assert.rejects(() => writeRibbons(workspace, changes))
-    assert.deepEqual([...files.values()].map((a) => a[0]), [4, 2, 7, 10])
+    assert.deepEqual([...files.values()], [picture(4), picture(2), picture(7), Uint8Array.of(10)])
   })
   console.log(`${passed} of ${total} checks passed`)
 }
