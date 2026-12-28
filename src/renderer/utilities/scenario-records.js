@@ -547,6 +547,11 @@ const bundleOf = (bundle) => {
     throw refuse('invalid-bundle', 'The bundle holds no list of records')
   }
 
+  // Every imported record keeps this metadata in its provenance, which must still be readable when the campaign reopens.
+  if (!isJson(bundle.source ?? null) || !isJson(bundle.exportedAt ?? null)) {
+    throw refuse('invalid-bundle', 'The export details are not plain JSON')
+  }
+
   return bundle
 }
 
@@ -749,6 +754,7 @@ export const createRepository = ({ storage, adapters = defaultAdapters, newId = 
 
       if (isObject(record)) {
         reasons.push(...recordProblems(record).map((field) => `${field} not valid`))
+        if (!reasons.length && !isJson(record.association)) reasons.push('The original branch details are not plain JSON')
       } else {
         reasons.push('it is not an object')
       }

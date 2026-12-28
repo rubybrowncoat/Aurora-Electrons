@@ -180,6 +180,7 @@ export const SECTION_PAGES = Object.freeze({
     section('designed-tech.category', 'Designs of the chosen category'),
     section('designed-tech.compare', 'Compare designs'),
     section('designed-tech.class', 'Classes that mount the design'),
+    section('designed-tech.manual', 'Manual components'),
     section('designed-tech.missile-hit', 'Missile hit chance'),
   ]),
   propulsion: page('flex', [

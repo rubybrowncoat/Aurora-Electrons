@@ -162,7 +162,7 @@ registerRule({
   note: 'Plain sums of the figures every component carries, each times its count; a sum is as strong as its weakest term and unavailable when any term is unknown or the components do not come from one save and race.',
 })
 
-const MINERALS = Object.freeze(['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'])
+export const MINERALS = Object.freeze(['Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'])
 const FLAG_COLUMNS = Object.freeze({ military: 'MilitarySystem', shippingLine: 'ShippingLineSystem', noMaintFailure: 'NoMaintFailure', singleSystemOnly: 'SingleSystemOnly', shipyardRepairOnly: 'ShipyardRepairOnly' })
 const TECH_COLUMNS = Object.freeze(['BGTech1', 'BGTech2', 'BGTech3', 'BGTech4', 'BGTech5', 'BGTech6', 'BGTech7'])
 

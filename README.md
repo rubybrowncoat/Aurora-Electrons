@@ -270,11 +270,13 @@ Keeps alien intel organized without spoiling hidden game state, and helps you tr
 
 ### Designed Tech
 
-![Designed Tech component table linked by arrow to side-by-side design comparison with best and worst markers](media/readme/22-designed-tech.png)
+![Active sensors compared side by side and the space and cost of a proposed sensor refit in Manual components](media/readme/22-designed-tech.png)
 
 Lists known component designs by category (**Designs of the chosen category**) with obsolete, commercial, civilian, and unused filters plus per-HS columns. Tick 2 or 3 designs to open **Compare designs** (side-by-side diff with differing rows tinted and best/worst figures marked), inspect **Classes that mount the design** (full class component list and ships in service), or compare **Missile hit chance** across saved and proposed missiles.
 
-Useful for checking whether an old engine or sensor is still mounted on active ships before marking it obsolete, and for comparing new designs per HS and BP. Links into **Shipyard Planner**, **Sensor Planner**, and **Missile Designer**.
+Before marking an old sensor obsolete, check which ships still use it. If the replacement hasn’t been designed yet, enter its size and cost in **Manual components** to see how much room and how many BP a pair would take. Leave the crew blank if you don’t know it yet. The size and cost still add up, but the crew total stays unknown.
+
+Save alternative fits for the campaign or exchange them as JSON. The list doesn’t change any design in the game. See also **Shipyard Planner**, **Sensor Planner** and **Missile Designer**.
 
 ---
 

@@ -117,12 +117,61 @@ const resultValues = (totals) => Object.fromEntries(Object.entries(totals.result
 
 const resultStatuses = (totals) => Object.fromEntries(Object.entries(totals.results).map(([name, result]) => [name, result.status]))
 
+const checkManualRows = ({ blankManualRow, readManualRow, manualProblems, manualEntries, manualTotals }, data, STATUS) => {
+  const draft = { ...blankManualRow('array'), name: '  Array  ', typeId: '24', size: '1.25', count: '2', cost: ' 0 ', crew: '3', powerDemand: '1.5', military: false }
+  const minerals = Object.fromEntries(MINERALS.map((name) => [name, '0']))
+
+  draft.minerals.Duranium = '0'
+  draft.minerals.Gallicite = ' '
+  const partial = readManualRow({ ...draft, crew: '', powerDemand: ' ' }).row
+  const unknown = manualTotals([partial]).results
+
+  check('blank optional figures stay unknown alongside a stated zero', partial.cost === 0 && partial.crew === null && partial.powerDemand === null && partial.minerals.Duranium === 0 && partial.minerals.Gallicite === null && unknown.cost.value === 0 && [unknown.crew, unknown.powerDemand, unknown.minerals].every((result) => result.status === STATUS.UNAVAILABLE && result.value === null))
+
+  const sensor = readManualRow({ ...draft, minerals: { ...minerals, Duranium: '.5' } }).row
+  const engine = readManualRow({ ...blankManualRow('motor'), name: 'Motor', typeId: 56, unit: 'msp', size: '5', count: '4', cost: '2.5', crew: '0', powerDemand: '0', minerals: { ...minerals, Gallicite: '1.25' } }).row
+  const scenario = JSON.parse(JSON.stringify({ name: 'Fittings', rows: [sensor, engine] }))
+  const [{ component: array }, { component: motor }] = manualEntries(scenario.rows)
+  const totals = manualTotals(scenario.rows)
+  const { sizeHS, tons, cost, crew, powerDemand, minerals: resources } = totals.results
+
+  check('typed rows retain identity, units and optional classification through JSON', !manualProblems(scenario).length && array.id === 'array' && array.name === 'Array' && array.type.id === 24 && array.size.family === 'hs' && array.size.value === 1.25 && motor.id === 'motor' && motor.type.id === 56 && motor.size.family === 'msp' && motor.size.value === 5 && data.flagOf(array, 'military').value === false && data.flagOf(array, 'military').status === STATUS.ASSUMED && data.flagOf(motor, 'military').status === STATUS.UNAVAILABLE)
+  check('two arrays and four motors add their assumed figures in common units', totals.count === 6 && sizeHS.value === 3.5 && tons.value === 175 && cost.value === 10 && crew.value === 6 && powerDemand.value === 3 && resources.value.Duranium === 1 && resources.value.Gallicite === 5 && resources.value.Tritanium === 0 && Object.values(totals.results).every((result) => result.status === STATUS.ASSUMED))
+  check('portable manual types confer no sensor range, engine power, reactor output or recharge rate', [array, motor].every((part) => part.source.origin === 'manual' && !part.source.pinned) && [[24, 'sensorRange'], [56, 'enginePower'], [18, 'powerOutput'], [15, 'rechargeRate']].every(([typeId, key]) => data.meetsQuantity(manualEntries([{ ...(typeId === 56 ? engine : sensor), typeId }])[0].component, key, { min: 0 }) === null))
+
+  const invalid = readManualRow({ ...draft, name: ' ', size: '0', count: '-1', cost: 'Infinity', crew: '1.1', powerDemand: '-0.01', military: 'false', minerals: { ...minerals, Sorium: 'NaN', Gallicite: '-2' } })
+
+  check('one invalid edit reports every affected field and supplies no row', invalid.row === null && ['name', 'size', 'count', 'cost', 'crew', 'powerDemand', 'military', 'Sorium', 'Gallicite'].every((field) => invalid.errors[field]))
+  check('counts must be exact positive whole numbers, including typed decimals', ['', '0', '0x10', '1.00000000000000001', '2 parts', '1e100', 2.5, true, null, NaN].every((count) => readManualRow({ ...draft, count }).errors.count))
+  check('only missile engines take MSP and they cannot use HS', [[null, 'msp'], [24, 'msp'], [56, 'hs'], [null, 't']].every(([typeId, unit]) => readManualRow({ ...draft, typeId, unit }).errors.unit) && readManualRow({ ...draft, typeId: 9999 }).errors.typeId && readManualRow({ ...draft, typeId: null }).row.typeId === null)
+  check('out-of-range products and underflows identify the figure to correct', readManualRow({ ...draft, size: '1e307' }).errors.size && readManualRow({ ...draft, cost: '1e308' }).errors.cost && readManualRow({ ...draft, powerDemand: '1e-500' }).errors.powerDemand && readManualRow({ ...draft, crew: Number.MAX_SAFE_INTEGER }).errors.crew)
+
+  const refused = (rows) => {
+    if (!manualProblems({ name: 'Fittings', rows }).length) {
+      return false
+    }
+
+    try {
+      manualTotals(rows)
+      return false
+    } catch (error) {
+      return true
+    }
+  }
+
+  check('stored rows reject coerced numbers, invalid units and incomplete or expanded records', [{ id: ' ' }, { name: null }, { count: '2' }, { count: 0 }, { count: -1 }, { count: 0.1 }, { count: Infinity }, { cost: '0' }, { crew: false }, { powerDemand: NaN }, { military: 1 }, { unit: 'msp' }, { typeId: '24' }, { minerals: {} }, { minerals: { ...sensor.minerals, Gold: 2 } }, { minerals: { ...sensor.minerals, Boronide: -1 } }, { powerOutput: 0 }, { quantities: { sensorRange: 1 } }, { source: { origin: 'imported' } }].every((patch) => refused([{ ...sensor, ...patch }])))
+  check('empty or malformed scenarios cannot become saved components', [null, {}, { ...scenario, name: ' ' }, { ...scenario, extra: true }, { ...scenario, rows: [] }, { ...scenario, rows: [null] }].every((payload) => manualProblems(payload).length))
+  check('duplicate IDs and overflow across otherwise valid rows are refused', refused([sensor, { ...engine, id: sensor.id }]) && refused([{ ...sensor, count: 1, crew: 0 }, { ...engine, count: Number.MAX_SAFE_INTEGER }]) && refused([sensor, engine].map((row) => ({ ...row, count: 1, cost: 1e308 }))) && refused([sensor, engine].map((row) => ({ ...row, count: 1, minerals: { ...row.minerals, Corbomite: 1e308 } }))))
+}
+
 const run = async () => {
   const options = parseArguments(process.argv.slice(2))
-  const utilities = await loadUtilities(['design-data', 'design-rules', 'hold-packages', 'provenance'])
+  const utilities = await loadUtilities(['design-data', 'design-rules', 'hold-packages', 'provenance', 'manual-components'])
   const data = utilities['design-data']
   const { packTanks } = utilities['design-rules']
   const { STATUS, exportFields, isAvailable, passes } = utilities.provenance
+
+  checkManualRows(utilities['manual-components'], data, STATUS)
 
   const checkSave = async (label, { file, game, race }) => {
     const database = await openSave(file)

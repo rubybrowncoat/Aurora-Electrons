@@ -159,6 +159,20 @@ const world = (m) => {
 
 const scope = (campaignId = 'c1', RaceID = 7, branchId = 'b1', gameTime = 1000) => ({ campaignId, RaceID, branchId, gameTime })
 
+const manualPayload = () => {
+  const minerals = { Duranium: 0, Neutronium: 0.5, Corbomite: null, Tritanium: null, Boronide: null, Mercassium: null, Vendarite: null, Sorium: null, Uridium: null, Corundium: null, Gallicite: null }
+
+  return {
+    name: 'Trial parts',
+    rows: [
+      { id: 'frame', name: 'Frame', typeId: null, unit: 'hs', size: 2, count: 3, cost: null, crew: 0, powerDemand: 0, military: false, minerals },
+      { id: 'motor', name: 'Motor', typeId: 56, unit: 'msp', size: 0.2, count: 1, cost: 0, crew: null, powerDemand: null, military: null, minerals: { ...minerals, Duranium: null } },
+    ],
+  }
+}
+
+const current = () => true
+
 const design = (repository, where, extra = {}) => repository.create(where, { kind: 'design-scenario', payload: { title: 'Corvette', techIds: [3, 4] }, links: [{ type: 'ship-class', id: 5, row: classRow('Corvette', 10) }], assumptions: [{ key: 'tech', text: 'researched only' }], ...extra })
 
 const note = (repository, where, extra = {}) => repository.create(where, { kind: 'colony-note', payload: { text: 'mine more' }, links: [{ type: 'colony', id: 5, row: classRow('Earth', 1) }], ...extra })
@@ -248,6 +262,164 @@ const fakeLocks = () => {
 const defineSuite = (m) => {
   const checks = []
   const check = (group, name, run) => checks.push({ group, name, run })
+
+  let manual
+  const manualWorld = async () => {
+    if (!manual) manual = (await loadUtilities(['manual-scenarios']))['manual-scenarios']
+    const w = world(m)
+
+    manual.registerManualScenarios(w.registry.register)
+
+    return w
+  }
+
+  check('manual', 'manual parts keep units, unknowns, zeroes and provenance through export, preview and import into another campaign and race', async () => {
+    const { repo, inst, make } = await manualWorld()
+    const source = scope()
+    const target = scope('c2', 8, 'b2')
+    const payload = manualPayload()
+    const pending = manual.saveManualScenario(repo, source, { entry: null, payload }, current)
+
+    payload.rows[0].minerals.Duranium = 4
+    const saved = await pending
+    const bundle = copy(repo.exportRecords(source, { uuids: [saved.uuid], kind: 'planner.manualComponents' }))
+
+    Object.assign(bundle.source, { empireName: 'Survey Service', startYear: 2150 })
+    const before = inst.writes.length
+    const plan = manual.previewManualImport(repo, target, bundle)
+
+    assert.equal(plan.importable, 1)
+    assert.equal(plan.items[0].foreign, true)
+    assert.equal(plan.items[0].keepsUuid, false)
+    assert.equal(inst.writes.length, before)
+
+    const imported = await manual.importManualScenario(repo, target, bundle, plan, current)
+    const reopened = make()
+    const restored = reopened.exportRecords(target).records[0]
+
+    assert.notEqual(imported.uuid, saved.uuid)
+    assert.equal(restored.uuid, imported.uuid)
+    assert.equal(restored.provenance.via, 'import')
+    assert.equal(restored.provenance.from.uuid, saved.uuid)
+    assert.deepEqual(restored.provenance.from.source, { ...source, empireName: 'Survey Service', startYear: 2150 })
+    assert.deepEqual(restored.base, { branchId: 'b1', gameTime: 1000 })
+    assert.deepEqual(restored.association, { policy: 'campaign', branchId: 'b2' })
+    assert.deepEqual(restored.payload, manualPayload())
+    const [copyInOtherEmpire] = manual.readManualScenarios(reopened, scope('c2', 8)).entries
+
+    assert.deepEqual(copyInOtherEmpire.payload, manualPayload())
+    assert.equal(copyInOtherEmpire.source.empireName, 'Survey Service')
+    assert.equal(copyInOtherEmpire.source.startYear, 2150)
+    assert.equal(copyInOtherEmpire.source.gameTime, 1000)
+    assert.deepEqual(manual.readManualScenarios(reopened, scope('c2', 7)).entries, [])
+    assert.deepEqual(manual.readManualScenarios(reopened, scope('c1', 8)).entries, [])
+  })
+
+  check('manual', 'manual import refuses mixed, foreign-kind, malformed and changed bundles without writing', async () => {
+    const { repo, inst } = await manualWorld()
+    const where = scope()
+
+    await manual.saveManualScenario(repo, where, { payload: manualPayload() }, current)
+    const bundle = repo.exportRecords(where)
+    const plan = manual.previewManualImport(repo, where, bundle)
+    const foreign = note(repo, where)
+    const mixed = repo.exportRecords(where)
+    const before = inst.writes.length
+
+    for (const bad of [mixed, { ...bundle, records: [foreign] }]) {
+      assert.throws(() => manual.previewManualImport(repo, where, bad))
+      await assert.rejects(manual.importManualScenario(repo, where, bad, repo.previewImport(bad, plan.target), current))
+    }
+
+    for (const patch of [{ powerDemand: Infinity }, { powerOutput: 12 }, { unit: 'msp' }, { count: 0 }]) {
+      const bad = copy(bundle)
+
+      Object.assign(bad.records[0].payload.rows[0], patch)
+      assert.throws(() => manual.previewManualImport(repo, where, bad))
+    }
+
+    await assert.rejects(manual.importManualScenario(repo, scope('c2'), bundle, plan, current))
+    bundle.records[0].payload.rows[0].cost = 3
+    await assert.rejects(manual.importManualScenario(repo, where, bundle, plan, current))
+    assert.equal(inst.writes.length, before)
+  })
+
+  check('manual', 'unreadable import provenance cannot damage the campaign or its existing scenarios', async () => {
+    const { repo, inst, make } = await manualWorld()
+    const where = scope()
+    const saved = await manual.saveManualScenario(repo, where, { payload: manualPayload() }, current)
+    const bundle = repo.exportRecords(where)
+    const before = inst.snapshot()
+    const plan = manual.previewManualImport(repo, where, bundle)
+    const invalid = JSON.parse('{"nested":{"__proto__":null}}')
+
+    for (const bad of [{ ...bundle, source: invalid }, { ...bundle, exportedAt: invalid }, { ...bundle, records: [{ ...saved, association: { ...saved.association, ...invalid } }] }]) {
+      assert.throws(() => manual.previewManualImport(repo, where, bad))
+      await assert.rejects(manual.importManualScenario(repo, where, bad, plan, current))
+      assert.equal(inst.snapshot(), before)
+      assert.deepEqual(make().exportRecords(where).records, [saved])
+    }
+  })
+
+  check('manual', 'manual edits and deletions refuse stale revisions, later saves and other kinds', async () => {
+    const { repo, make, inst } = await manualWorld()
+    const where = scope()
+    const payload = manualPayload()
+    const saved = await manual.saveManualScenario(repo, where, { payload }, current)
+    const [entry] = manual.readManualScenarios(repo, where).entries
+    const edited = await manual.saveManualScenario(make(), where, { entry, payload: { ...payload, name: 'Updated' } }, current)
+    const earlier = scope('c1', 7, 'b2', 999)
+    const [ahead] = manual.readManualScenarios(repo, earlier).entries
+    const foreign = note(repo, where)
+    const before = inst.writes.length
+
+    assert.equal(edited.uuid, saved.uuid)
+    assert.equal(ahead.ahead, true)
+    assert.equal(ahead.name, 'Updated')
+    assert.equal(ahead.revision, 2)
+
+    for (const [target, bad] of [[where, entry], [earlier, ahead], [where, foreign]]) {
+      await assert.rejects(manual.saveManualScenario(repo, target, { entry: bad, payload }, current))
+      await assert.rejects(manual.deleteManualScenario(repo, target, bad, current))
+    }
+
+    assert.equal(inst.writes.length, before)
+    await manual.deleteManualScenario(repo, where, edited, current)
+    assert.deepEqual(manual.readManualScenarios(repo, where).entries, [])
+    assert.ok(repo.read(where, foreign.uuid))
+  })
+
+  check('manual', 'manual writes stop when the open save changes while waiting for write access', async () => {
+    const { repo, inst } = await manualWorld()
+    const where = scope()
+    const payload = manualPayload()
+    const entry = await manual.saveManualScenario(repo, where, { payload }, current)
+    const bundle = repo.exportRecords(where)
+    const plan = manual.previewManualImport(repo, where, bundle)
+    const before = inst.writes.length
+    let active = true
+    const stillOpen = () => active
+    const pending = [manual.saveManualScenario(repo, where, { payload }, stillOpen), manual.saveManualScenario(repo, where, { entry, payload }, stillOpen), manual.deleteManualScenario(repo, where, entry, stillOpen), manual.importManualScenario(repo, where, bundle, plan, stillOpen)]
+
+    active = false
+    await Promise.all(pending.map((write) => assert.rejects(write)))
+    assert.equal(inst.writes.length, before)
+  })
+
+  check('manual', 'unreadable manual records are distinguished from an empty campaign', async () => {
+    const { repo, inst } = await manualWorld()
+    const where = scope()
+    const saved = await manual.saveManualScenario(repo, where, { payload: manualPayload() }, current)
+    const file = inst.files.get('campaign-c1')
+
+    file.records[saved.uuid].schema = 2
+    const newer = manual.readManualScenarios(repo, where)
+
+    assert.deepEqual(newer.entries, [])
+    assert.equal(newer.notes.length, 1)
+    file.version = 100
+    assert.ok(manual.readManualScenarios(repo, where).error)
+  })
 
   // ---- identity ----------------------------------------------------------------------------------------------------
 
@@ -1299,6 +1471,19 @@ const defineSuite = (m) => {
   }
 
   const TARGET = { campaignId: 'c2', RaceID: 8, branch: 'b9' }
+
+  check('import', 'unreadable branch metadata rejects only its record, leaving the other record readable after import', () => {
+    const { w, bundle } = exported()
+
+    bundle.records[0].association.extra = Infinity
+    const preview = w.repo.previewImport(bundle, TARGET)
+
+    assert.deepEqual(preview.items.map((item) => item.status), ['rejected', 'import'])
+    const done = w.repo.importRecords(bundle, TARGET, { preview })
+
+    assert.deepEqual(done.ids.map((id) => id.from), [bundle.records[1].uuid])
+    assert.deepEqual(w.make().exportRecords(scope('c2', 8, 'b9')).records, done.imported)
+  })
 
   check('import', 'an export carries the visible records with their provenance and the scope they came from', () => {
     const { w, where, a, b, bundle } = exported()

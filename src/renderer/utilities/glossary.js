@@ -296,6 +296,7 @@ const PAGE_HELP = Object.freeze({
       'The table shows the designs of the [[ui:Category]] chosen and can be searched by name or type. [[ui:Filters]] can hide obsolete, commercial and civilian designs or show only the unused ones, and can add [[ui:Per hull space figures]] to the table.',
       'Expand any design row to see the ship classes carrying it and ships in service, or follow sensor and missile links to their planners.',
       'Tick two or three designs to compare them side by side. Rows that differ are tinted, and the best and worst values are marked when the designs are of one component type.',
+      'Use [[ui:Manual components]] to total proposed fittings and save them as a local scenario. The designs in the game stay unchanged.',
       'A figure the save does not hold is shown as a dash, never as 0, and a pick is dropped when its design is no longer known.',
     ],
     terms: ['component-design', 'hull-space', 'build-points', 'estimated-output'],
