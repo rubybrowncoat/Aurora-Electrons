@@ -1365,14 +1365,15 @@ const pageSuite = async (variant, mods, into) => {
 
     return sameRows(byPath(structureItems(vm)), byPath(rowsOf(ground, 'ground'))) && moved.persisted.length === 1 && moved.other.length === 0 && fields[moved.persisted[0]].default === 'naval' && fields[moved.persisted[0]].valid('ground') === true && fields[moved.persisted[0]].valid('naval') === true && fields[moved.persisted[0]].valid('air') === false
   })
-  await add('page-download', 'the two download buttons save the naval structure as a CSV and as a Markdown file, exactly the exports, the Markdown titled and named with the selected race\'s empire from the empire list', async () => {
+  await add('page-download', 'the download buttons save the naval structure as a CSV, a Markdown and an SVG file, exactly the exports, the Markdown titled and named with the selected race\'s empire from the empire list', async () => {
     const vm = withPeople({ navalTree: naval, groundTree: ground })
     const saved = await clickAll(vm)
     const csv = saved.find((item) => item.type === 'text/csv')
     const markdown = saved.find((item) => item.type === 'text/markdown')
     const expected = hierarchyExport(naval, 'naval', 'markdown', EMPIRE)
+    const drawing = hierarchyExport(naval, 'naval', 'svg', EMPIRE)
 
-    return saved.length === 2 && csv && markdown && csv.text === hierarchyCsv(naval, 'naval') && markdown.text === expected.text && markdown.file === expected.fileName && /\.csv$/.test(csv.file) && /\.md$/.test(markdown.file) && csv.file !== markdown.file
+    return saved.length === 3 && saved.some((item) => item.type === 'image/svg+xml' && item.text === drawing.text && item.file === drawing.fileName) && csv && markdown && csv.text === hierarchyCsv(naval, 'naval') && markdown.text === expected.text && markdown.file === expected.fileName && /\.csv$/.test(csv.file) && /\.md$/.test(markdown.file) && csv.file !== markdown.file
   })
   await add('page-download-ground', 'with the ground formations chosen, the buttons save the ground structure', async () => {
     const vm = withPeople({ navalTree: naval, groundTree: ground })
@@ -1388,9 +1389,9 @@ const pageSuite = async (variant, mods, into) => {
 
     reset(vm)
 
-    return saved.length === 2 && needed(saved.find((item) => item.type === 'text/csv'), 'CSV download').text === hierarchyCsv(ground, 'ground') && needed(saved.find((item) => item.type === 'text/markdown'), 'Markdown download').text === hierarchyExport(ground, 'ground', 'markdown', EMPIRE).text && /ground/i.test(saved[0].file) && /ground/i.test(saved[1].file)
+    return saved.length === 3 && needed(saved.find((item) => item.type === 'image/svg+xml'), 'SVG download').text === hierarchyExport(ground, 'ground', 'svg', EMPIRE).text && needed(saved.find((item) => item.type === 'text/csv'), 'CSV download').text === hierarchyCsv(ground, 'ground') && needed(saved.find((item) => item.type === 'text/markdown'), 'Markdown download').text === hierarchyExport(ground, 'ground', 'markdown', EMPIRE).text && /ground/i.test(saved[0].file) && /ground/i.test(saved[1].file)
   })
-  await add('page-download-branch', 'a control offers each admin command as a branch, by its path; with one chosen, a button saves that branch as its own Markdown file, exactly the branch export named for the empire and the head, and with none chosen it saves nothing; the choice is not stored with the saved view', async () => {
+  await add('page-download-branch', 'a control offers each admin command as a branch, by its path; with one chosen, two buttons save that branch as its own Markdown and SVG file, exactly the branch exports named for the empire and the head, and with none chosen they save nothing; the choice is not stored with the saved view', async () => {
     const vm = withPeople({ navalTree: naval, groundTree: ground })
     const picker = controls(vm).find((node) => { const items = attr(node, 'items'); return Array.isArray(items) && items.length > 0 && items[0] && items[0].value === 'command:1' })
 
@@ -1402,8 +1403,9 @@ const pageSuite = async (variant, mods, into) => {
     const moved = drive(vm, picker, 'command:2')
     const saved = await clickAll(vm)
     const expected = hierarchyExport(naval, 'naval', 'markdown', EMPIRE, 'command:2')
+    const drawing = hierarchyExport(naval, 'naval', 'svg', EMPIRE, 'command:2')
 
-    if (!expected) {
+    if (!expected || !drawing) {
       reset(vm)
 
       return 'the branch export of command 2 is missing'
@@ -1415,7 +1417,7 @@ const pageSuite = async (variant, mods, into) => {
 
     const secondText = (offered.find((item) => item.value === 'command:2') || { text: '' }).text
 
-    return (same(offered.map((item) => item.value), NAVAL_ORDER.filter((key) => key.startsWith('command:'))) && secondText.includes('Second, Fleet') && secondText.includes('Root Admin') && saved.length === 3 && branch !== undefined && branch.text === expected.text && branch.type === 'text/markdown' && moved.persisted.length === 0) || `offered ${JSON.stringify(offered.slice(0, 3))}, saved ${JSON.stringify(saved.map((item) => item.file))}, stored ${JSON.stringify(moved.persisted)}`
+    return (same(offered.map((item) => item.value), NAVAL_ORDER.filter((key) => key.startsWith('command:'))) && secondText.includes('Second, Fleet') && secondText.includes('Root Admin') && saved.length === 5 && saved.some((item) => item.type === 'image/svg+xml' && item.text === drawing.text && item.file === drawing.fileName) && branch !== undefined && branch.text === expected.text && branch.type === 'text/markdown' && moved.persisted.length === 0) || `offered ${JSON.stringify(offered.slice(0, 3))}, saved ${JSON.stringify(saved.map((item) => item.file))}, stored ${JSON.stringify(moved.persisted)}`
   })
   await add('page-structure-unread', 'a structure built without commanders lists and exports its posts as unread', async () => {
     const vm = withPeople({ navalTree: unread, groundTree: ground })
@@ -1425,7 +1427,7 @@ const pageSuite = async (variant, mods, into) => {
     const posts = items.filter((item) => item.Post !== '')
     const vacant = rowsOf(naval, 'naval').find((row) => row.Post !== '' && row['Holder ID'] === '').Vacancy
 
-    return sameRows(items, rowsOf(unread, 'naval')) && saved.length === 2 && posts.length > 0 && posts.every((item) => item.Vacancy === posts[0].Vacancy) && posts[0].Vacancy !== vacant
+    return sameRows(items, rowsOf(unread, 'naval')) && saved.length === 3 && posts.length > 0 && posts.every((item) => item.Vacancy === posts[0].Vacancy) && posts[0].Vacancy !== vacant
   })
   await add('page-structure-failed-read', 'a structure read that failed lists nothing from an earlier model, offers no download and shows the message', async () => {
     const vm = withPeople({ navalTree: naval, groundTree: ground }, { ...loadedKeys, navalTree: 'boom' })
@@ -1584,7 +1586,7 @@ const pageSuite = async (variant, mods, into) => {
 
     const on = await filesOf()
 
-    return off.count === 2 && on.count === 2 && same(off.rows.map((row) => `${row.Kind}:${row.ID}`), OFF_ORDER) && marksOf(off.rows).length === 0 && off.bullets.length === 9 && same(on.rows.map((row) => `${row.Kind}:${row.ID}`), ON_ORDER) && same(marksOf(on.rows), LINES) && on.bullets.length === 12 && on.bullets.every((line) => readMarkdown(line) !== null)
+    return off.count === 3 && on.count === 3 && same(off.rows.map((row) => `${row.Kind}:${row.ID}`), OFF_ORDER) && marksOf(off.rows).length === 0 && off.bullets.length === 9 && same(on.rows.map((row) => `${row.Kind}:${row.ID}`), ON_ORDER) && same(marksOf(on.rows), LINES) && on.bullets.length === 12 && on.bullets.every((line) => readMarkdown(line) !== null)
   })
   await add('page-shipping-lines-stored', 'the switch writes one declared field of the saved view, off by default, that holds only true or false', async () => {
     const { vm, index } = await liveScene({ find: true })
@@ -1852,33 +1854,33 @@ const MUTANTS = [
   ['the outline is not nested', U('hierarchy-export'), '${LEVEL.repeat(row.Depth - base)}- ${label}', '- ${label}', ['md-outline', 'md-ground', 'md-shipping-line']],
   ['the list is indented two spaces a level', U('hierarchy-export'), 'const LEVEL = \'    \'', 'const LEVEL = \'  \'', ['md-outline', 'md-ground', 'md-shipping-line']],
   ['each entry is nested a level deeper than its parent\'s child', U('hierarchy-export'), '${LEVEL.repeat(row.Depth - base)}- ${label}', '${LEVEL.repeat(row.Depth - base + 1)}- ${label}', ['md-outline', 'md-ground', 'md-shipping-line']],
-  ['the title names the game and the race whatever the empire', U('hierarchy-export'), /\bname(?= \? `[^`\r\n]*` : `[^`\r\n]*\$\{TREE_NAMES\[tree\]\})/, 'false', ['md-empire']],
-  ['the summary names the game and the race beside the empire', U('hierarchy-export'), /(?<=\$\{)name(?= \? [^{}\r\n]* : `[^`\r\n]*\$\{model\.(?:GameID|RaceID)\})/, 'false', ['md-empire']],
-  ['the empire\'s name is written into the title as it is', U('hierarchy-export'), /(?<=\bname \? `[^`\r\n]*)\$\{markdownText\(name\)\}(?=[^`\r\n]*` : `[^`\r\n]*\$\{TREE_NAMES\[tree\]\})/, '${name}', ['md-empire']],
+  ['the title names the game and the race whatever the empire', U('hierarchy-export'), /\bname(?= \? `[^`\r\n]*` : TREE_NAMES\[tree\])/, 'false', ['md-empire']],
+  ['the summary names the game and the race beside the empire', U('hierarchy-export'), 'const ids = name ?', 'const ids = false ?', ['md-empire']],
+  ['the empire\'s name is written into the title as it is', U('hierarchy-export'), /(?<=\bname \? `)\$\{text\(name\)\}(?=[^`\r\n]*` : TREE_NAMES\[tree\])/, '${name}', ['md-empire']],
   ['the files are named for the game and the race whatever the empire', U('hierarchy-export'), 'const prefix = slug ?', 'const prefix = false ?', ['md-empire', 'md-branch']],
   ['the diagram draws no arrow', U('hierarchy-export'), 'const arrows = units.flatMap(', 'const arrows = [].flatMap(', ['md-diagram', 'md-diagram-ground', 'md-diagram-limit']],
-  ['an arrow leads from a unit to the unit above it', U('hierarchy-export'), '`  ${ids.get(entry.key)} --> ${ids.get(key)}`', '`  ${ids.get(key)} --> ${ids.get(entry.key)}`', ['md-diagram', 'md-diagram-ground']],
+  ['an arrow leads from a unit to the unit above it', U('hierarchy-export'), '`  ${ids.get(unit.key)} --> ${ids.get(under.key)}`', '`  ${ids.get(under.key)} --> ${ids.get(unit.key)}`', ['md-diagram', 'md-diagram-ground']],
   ['a name is written into the diagram as it is', U('hierarchy-export'), '.replace(/["#%<>&`]/g, (character) => `#${character.charCodeAt(0)};`)', '', ['md-diagram']],
   ['a percent sign is written into the diagram as it is, so a name can hold a Mermaid directive', U('hierarchy-export'), '.replace(/["#%<>&`]/g,', '.replace(/["#<>&`]/g,', ['md-diagram']],
   ['a line break in a name breaks the diagram', U('hierarchy-export'), 'mermaidText = (value) => String(value ?? \'\').replace(/\\s*[\\r\\n]+\\s*/g, \' \')', 'mermaidText = (value) => String(value ?? \'\').replace(/\\s*[\\r\\n]+\\s*/g, \'\\n\')', ['md-diagram']],
-  ['the diagram names no holder', U('hierarchy-export'), '<br>${mermaidText(serving)}`', '<br>`', ['md-diagram', 'md-diagram-ground']],
+  ['the diagram names no holder', U('hierarchy-export'), '<br>${mermaidText(unit.serving)}', '<br>', ['md-diagram', 'md-diagram-ground']],
   ['the diagram is drawn past its limit', U('hierarchy-export'), 'if (units.length > DIAGRAM_LIMIT) {', 'if (false) {', ['md-diagram-limit']],
   ['the ground diagram draws every formation', U('hierarchy-export'), ': entry.children.length > 0)', ': true)', ['md-diagram-ground']],
   ['the page exports the Markdown without the empire\'s name', PAGE, 'format, this.empireName, branch)', 'format, \'\', branch)', ['page-download']],
-  ['a branch runs on past its last entry, into the entries beside it', U('hierarchy-export'), 'index > start && row.Depth <= depth', 'index > start && row.Depth < depth', ['md-branch']],
+  ['a branch runs on past its last entry, into the entries beside it', U('hierarchy-export'), 'index > start && place.depth <= depth', 'index > start && place.depth < depth', ['md-branch']],
   ['a branch is nested from the top of the structure, not from its head', U('hierarchy-export'), '${LEVEL.repeat(row.Depth - base)}- ${label}', '${LEVEL.repeat(row.Depth)}- ${label}', ['md-branch']],
-  ['a branch\'s diagram draws the whole organisation', U('hierarchy-export'), 'diagramLines(model, tree, rows, !part)', 'diagramLines(model, tree, all, !part)', ['md-branch', 'md-branch-limit']],
+  ['a branch\'s diagram draws the whole organisation', U('hierarchy-export'), 'diagramUnits(tree, part ? part.places : places), !part', 'diagramUnits(tree, places), !part', ['md-branch', 'md-branch-limit']],
   ['a branch\'s file is named as the whole structure\'s', U('hierarchy-export'), '${part === null ? \'\' : `-${part.replace(\':\', \'-\')}`}', '', ['md-branch']],
   ['an accented letter is dropped from a file name', U('file-slug'), '.normalize(\'NFKD\').replace(/[\\u0300-\\u036F]/g, \'\')', '', ['md-empire']],
   ['a letter no decomposition reduces is dropped from a file name', U('file-slug'), '.replace(/[æøœßđðłþı]/g, (letter) => LETTERS[letter])', '', ['md-empire']],
   ['a long name is not cut, so a file name runs past what a download takes', U('file-slug'), 'if (slug.length <= SLUG_LIMIT) {', 'if (true) {', ['export-file-length']],
   ['a branch is placed at the top whatever is above it', U('hierarchy-export'), 'const place = branch.above.length ?', 'const place = false ?', ['md-branch']],
   ['an unknown branch exports the whole structure', U('hierarchy-export'), 'if (branch !== null && !part) {\n    return null', 'if (false) {\n    return null', ['md-branch']],
-  ['the branch export is the whole structure', U('hierarchy-export'), 'const part = branch === null ? null : branchOf(all, branch)', 'const part = null', ['md-branch', 'md-branch-limit']],
+  ['the branch export is the whole structure', U('hierarchy-export'), /const part = branch === null \? null : branchOf\(places, branch\)(?=\n\n)/, 'const part = null', ['md-branch', 'md-branch-limit']],
   ['a branch counts every entry as a unit to draw', U('hierarchy-export'), 'branch.units += unit ? 1 : 0', 'branch.units += 1', ['branch-list']],
   ['a branch closes only at a shallower entry', U('hierarchy-export'), 'open[open.length - 1].depth >= row.Depth', 'open[open.length - 1].depth > row.Depth', ['branch-list']],
   ['only the top-level units are offered as branches', U('hierarchy-export'), '    if (unit) {\n      const branch =', '    if (unit && row.Depth === 0) {\n      const branch =', ['branch-list', 'page-download-branch']],
-  ['the branch button saves the whole structure', PAGE, 'this.downloadStructure(\'markdown\', this.chosenBranch)', 'this.downloadStructure(\'markdown\')', ['page-download-branch']],
+  ['the branch button saves the whole structure', PAGE, 'this.downloadStructure(format, this.chosenBranch)', 'this.downloadStructure(format)', ['page-download-branch']],
   ['the branch button saves even with no branch chosen', PAGE, '      if (this.chosenBranch) {\n        this.downloadStructure', '      if (true) {\n        this.downloadStructure', ['page-download']],
   ['the branch picker offers the branches without the entries above them', PAGE, '${branch.above ?', '${false ?', ['page-download-branch']],
   ['the empire is the first race of the game', PAGE, 'game && game.Races.find((entry) => entry.RaceID === this.RaceID)', 'game && game.Races[0]', ['page-download']],

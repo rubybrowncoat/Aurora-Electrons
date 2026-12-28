@@ -180,7 +180,7 @@ In Aurora, checking cross-class refit costs and figuring out which yard can refi
 
 ![Commanders showing better specialist ship assignments alongside weighted officer suitability scores and rank pyramid preview](media/readme/14-commanders.png)
 
-Lists unassigned officers who beat current post holders in **Better assignments** (split across governors, specialist ships, light naval ships, and research), audits naval admin commands and fleets for rank, range, and staffing problems in **Naval command review**, and provides a multi-filter **Roster**, exportable **Command structure** trees (Naval and Ground hierarchies in CSV or Markdown), and **Former commanders** (prisoners, retired, dead, and alien prisoners).
+Lists unassigned officers who beat current post holders in **Better assignments** (split across governors, specialist ships, light naval ships, and research), audits naval admin commands and fleets for rank, range, and staffing problems in **Naval command review**, and provides a multi-filter **Roster**, exportable **Command structure** trees (Naval and Ground hierarchies in CSV, Markdown, or SVG), and **Former commanders** (prisoners, retired, dead, and alien prisoners).
 
 **Officer suitability** ranks serving naval and ground officers using customizable bonus weights and includes **Rank preview**, a hypothetical rank-pyramid view that checks proposed rank distributions against occupied-post rank requirements with saved scenarios and CSV export. Cuts down the micromanagement of large officer pools and helps keep admin command chains valid. Connects to **Warnings**, **Tech Tree (Allocation)**, and **Production Recap**.
 
@@ -316,7 +316,7 @@ Stores local campaign notes and tags per race and branch without modifying the s
 - **Fast navigation:** Press `Ctrl+K` to jump to any page, task, or visible section by keyword, hover over sidebar categories for live peek counts before clicking, use the back/forward buttons and footer breadcrumb trail, or follow deep links straight from tables and warnings.
 - **Section guides and glossary:** Every section's **Explain** button opens an in-flow guide with numbered callout marks on the live controls (click-through, never blocking input), alongside a per-page help index and Aurora glossary.
 - **Provenance marks:** Figures carry an inspectable status mark distinguishing *Confirmed* (read from the save or verified rules) from *Estimated*, *Assumed*, *Not learnt*, and *Unavailable*, so missing or hidden values are never shown as `0`.
-- **Settings backup and exports:** Export or import preferences, themes, section choices, and custom pages with a diff preview and undo (**Settings → Export and import preferences**), reset **Remembered views**, and export tables, charts, command structures, and maps to CSV, PNG, Markdown, JSON, or SQL.
+- **Settings backup and exports:** Export or import preferences, themes, section choices, and custom pages with a diff preview and undo (**Settings → Export and import preferences**), reset **Remembered views**, and export tables, charts, command structures, and maps to CSV, PNG, SVG, Markdown, JSON, or SQL.
 
 ---
 

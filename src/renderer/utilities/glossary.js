@@ -275,7 +275,7 @@ const PAGE_HELP = Object.freeze({
       '[[ui:Roster]] filters active commanders by type, unassigned status, bonus, [[ui:Research field]], [[ui:Post]], [[ui:Rank]] and age; a commander opened from a link on another page is shown alone, with the filters switched off.',
       'In [[ui:Officer suitability]], adjust the weights to compare the new order with the preset. Use [[ui:Rank preview]] to review a proposed distribution and the posts it affects. Both views include serving officers regardless of the roster filters.',
       '[[ui:Former commanders]] lists [[ui:Prisoners]], [[ui:Retired]] and [[ui:Dead]] with expandable career histories, and [[ui:Alien prisoners]] with where each is held.',
-      '[[ui:Command structure]] lays out [[ui:Naval]] admin chains, fleets and ships or [[ui:Ground]] formations with their commanders, optional [[ui:Shipping lines]], and [[ui:CSV]] or [[ui:Markdown]] export.',
+      '[[ui:Command structure]] lays out [[ui:Naval]] admin chains, fleets and ships or [[ui:Ground]] formations with their commanders, optional [[ui:Shipping lines]], and [[ui:CSV]], [[ui:Markdown]] or [[ui:SVG]] export.',
     ],
     terms: ['commander-bonus', 'research-project', 'estimated-output'],
   },

@@ -8,6 +8,7 @@
   - the command structure panel is visible, its tree (scrolled into view, as only the rows in the window are drawn) draws rows each with a name and a holder cell naming commanders of the save, and its CSV download holds one record for each entry with every record as wide as its header;
   - the Shipping lines switch adds the shipping lines' fleets and ships to the tree and to the download, marked in a column of their own, and taking it off removes them: the rows drawn again are set against the first ones by the key of each row (the hook of its name) and draw the same name and holder, their order checked on its own;
   - while the structure is read again (the answer held back) the tree shows no row of the earlier model and both downloads are off, and the rows of the new read come when it is answered;
+  - an SVG of the structure too large for one string starts no download and puts the notice on screen, and the next one that is saved takes it off;
   - the naval command review panel draws one Vacant command row for each command of the save with no serving admin commander and one Empty command row for each command with no fleet and no command under it (compared with SQL written here), its summary carries the number of commands and the depth of the tree in levels the save gives, and the name of a command in a finding opens the structure tree at that command's row and focuses it;
   Every planted fault is served in place of the page's file, or of the structure tree's (src/renderer/components/commanders/StructureTree.vue), and the page is read again: each must fail the checks it names (a hidden Post control, a Post control without choices, a Post control whose choices draw the words of another post, hidden age fields, a hidden Rank control, a roster line of one of two officers of one name that carries the other's identity, a Post control and the name and holder of each structure row drawn at opacity 0, a Holder cell that throws, a Holder column drawn without its cell, a structure panel that is not displayed, a structure shown from the model of an earlier read, a structure read without the shipping lines, the age filter applied and the age controls left on for a save that lacks its columns, a note on the ages that draws other words); one fault stands for each way the page can be wrong, each named check has one, and the rank filter applied to a save without ranks is planted in scripts/check-hierarchy-export.js (`page-rank-gate`). A fault is credited only when every check named for it fails by an assertion of its own, its verdict on what the page showed (scripts/lib/fault-credit.js); a page that could not be driven (an observation that failed in itself, a context that did not close included where a screen was kept), or a check that throws, stops the run (HarnessError, exit status 2) and credits nothing. Variants that say the same thing in another way (a control bound by an explicit value and event, the longhand of an event, a native click listener, a control registered under an alias of the page, the words of a choice drawn through a function, a control drawn at opacity 1, the note on the ages drawn through v-text) are served the same way and must pass every check, those of the save with all its tables with the screen they draw equal to the page's.
 
@@ -28,6 +29,7 @@ const { FIXTURE, fixtureRows } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const PAGE_FILE = 'src/renderer/pages/commanders.vue'
 const TREE_FILE = 'src/renderer/components/commanders/StructureTree.vue'
+const DRAWING_FILE = 'src/renderer/utilities/hierarchy-svg.js'
 const REVIEW_FILE = 'src/renderer/components/commanders/NavalReview.vue'
 const SAVE = FIXTURE.file
 const IDS = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
@@ -565,6 +567,32 @@ const observePage = (browser, url, truth) => observe(browser, async ({ page, ste
   return seen
 })
 
+// The SVG of the whole structure asked for twice, over a drawing whose first text outgrows one string: { refused, saved }, each with the notices on screen and the downloads started by then, and the units of the file the second one saves.
+const observeRefusal = (browser, url) => observe(browser, async ({ page, step }) => {
+  let downloads = 0
+
+  await prepare(page, url, step)
+  page.on('download', () => downloads++)
+
+  const button = page.locator('[data-structure-svg]')
+  const notices = () => page.evaluate(() => [...document.querySelectorAll('[data-structure-notice]')].filter(window.__screen.visible).length)
+
+  step('the drawing that is too large is asked for')
+  await button.click({ timeout: 30000 })
+  await page.waitForSelector('[data-structure-notice]', { timeout: 10000 }).catch(() => {})
+
+  const refused = { notices: await notices(), downloads }
+
+  step('the drawing that fits is asked for')
+
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), button.click({ timeout: 30000 })])
+  const units = fs.readFileSync(await file.path(), 'utf8').split('<g data-key=').length - 1
+
+  await rendered(page)
+
+  return { refused, saved: { notices: await notices(), downloads, units } }
+})
+
 // ---------- the checks of one observation ----------
 
 const markedColumn = (table) => table.header.findIndex((_name, at) => table.rows.some((row) => row[at] === 'yes') && table.rows.every((row) => row[at] === 'yes' || row[at] === ''))
@@ -804,6 +832,20 @@ const view = async (change, file = PAGE_FILE) => {
   }
 }
 
+// The page over a drawing whose first text grows until the engine refuses it, and whose later ones are as they are.
+const viewRefusal = async () => {
+  // eslint-disable-next-line no-template-curly-in-string
+  const outgrown = swap('  return `${text}</svg>\\n`', '  while (!globalThis.__outgrown) {\n    try {\n      text += text\n    } catch (error) {\n      globalThis.__outgrown = true\n      throw error\n    }\n  }\n\n  return `${text}</svg>\\n`')
+
+  ENV.server.replace(DRAWING_FILE, outgrown(fs.readFileSync(path.join(root, DRAWING_FILE), 'utf8')))
+
+  try {
+    return told('the page with a drawing too large', await observeRefusal(ENV.chrome, ENV.server.url))
+  } finally {
+    ENV.server.replace(DRAWING_FILE, null)
+  }
+}
+
 // ---------- the run ----------
 
 let checks = 0
@@ -873,7 +915,7 @@ const controls = async (truth) => {
   report('control: the record of the observation tells a context that did not close, and the work that threw, from a page that raised an error no check named, as the helper makes it', unobserved(real.failed) && unobserved(real.failedRaising) && !unobserved(real.closed) && !unobserved(real.raised) && real.raised.unexpected.length === 1 && real.raised.error !== null ? true : short({ closed: real.closed.error, failed: real.failed.error, raised: real.raised.error, failedRaising: real.failedRaising.error }))
 }
 
-// The head: the controls of the harness, then the page as it is, read afresh on the worker's server every time the head runs (the control of the warm page server runs it after a fault), and the valid case of two officers of one name.
+// The head: the controls of the harness, then the page as it is, read afresh on the worker's server every time the head runs (the control of the warm page server runs it after a fault), the valid case of two officers of one name, and the drawing that is too large.
 const checkHead = async () => {
   const { truth } = ENV
 
@@ -889,6 +931,11 @@ const checkHead = async () => {
   const drawsBoth = (entries) => Boolean(entries) && NAMESAKES.every((id) => rosterOn(entries).filter((line) => line.id === String(id) && line.name === namesakes[0].name).length === 1)
 
   report('control: two serving officers of the save share one name, and the roster as it opens, the roster the chosen post leaves and the roster the age bound leaves each draw both under that name, each by its own identity', namesakes.length === 2 && namesakes[0].name === namesakes[1].name && rosters.length === 3 && rosters.every(drawsBoth) ? true : short({ namesakes, drawn: rosters.map((entries) => entries && rosterOn(entries).filter((line) => NAMESAKES.map(String).includes(line.id))) }))
+
+  const refusal = await viewRefusal()
+  const { refused, saved } = refusal.value || {}
+
+  report('an SVG of the structure too large for one string starts no download and puts the notice on screen, and the next one, which is saved with a unit for each command, takes it off', unobserved(refusal) ? failureLine(refusal) : verdict(refused.notices === 1 && refused.downloads === 0 && saved.notices === 0 && saved.downloads === 1 && saved.units === truth.review.commands && refusal.unexpected.length === 0, { refused, saved, unexpected: refusal.unexpected }))
 }
 
 const checkFault = async (fault) => {
