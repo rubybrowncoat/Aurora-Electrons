@@ -115,7 +115,7 @@ export async function inspectTheme ({ files, history, usage, list, read, validat
             const known = markers?.[name.toLowerCase()]
             const placeholder = origin?.kind === 'placeholder' || (Array.isArray(known) && known.includes(hash)) || Boolean(legacy?.size && legacy.has(createHash('md5').update(bytes).digest('hex')))
             Object.assign(file, { name, size: info.size, date: info.date, hash, origin, placeholder })
-            checkImage(name, bytes)
+            file.format = checkImage(name, bytes)
             file.unavailable = false
           }
         }, null, state)

@@ -1,3 +1,5 @@
+import { copyImage } from './images-codec'
+
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 export const ribbonOrder = (a, b) => natural.compare(a, b)
 export const sameRibbon = (a, b) => a === b || (a != null && b != null && a.length === b.length && a.every((byte, i) => byte === b[i]))
@@ -74,6 +76,7 @@ export async function ribbonSwap (workspace, targets, source, picture, slots) {
   }
   const changes = []
   const seen = new Set()
+  let replacement
   for (const file of targets) {
     const key = ribbonKey(file)
     if (seen.has(key) || (source && key === ribbonKey(source))) {
@@ -85,10 +88,12 @@ export async function ribbonSwap (workspace, targets, source, picture, slots) {
       continue
     }
     if (before) {
-      changes.push({ file: source || slots.allocate(), before: source ? picture : null, after: before, origin: { kind: 'move', originalName: file } })
+      const destination = source || slots.allocate()
+      changes.push({ file: destination, before: source ? picture : null, after: await copyImage(before, destination), origin: { kind: 'move', originalName: file } })
       source = null
     }
-    changes.push({ file, before, after: picture, shared: true })
+    replacement ||= await copyImage(picture, file)
+    changes.push({ file, before, after: replacement, shared: true })
   }
   return changes
 }

@@ -1,4 +1,6 @@
 import path from 'path'
+import { crc32 } from 'node:zlib'
+import { extension, imageFormat } from '../renderer/utilities/atm/image-format'
 import { MAX_CONFIG_BYTES, readTree } from '../renderer/utilities/aurora-xml'
 
 export const IMAGE_AREAS = ['Flags', 'Races', 'Medals', 'ShipIcons', 'StationIcons']
@@ -62,16 +64,109 @@ export function rejectDatabase (bytes) {
   }
 }
 
-// Check the container signature here; the image editor decodes the pixels before importing.
+// Audit and backup must not inflate an installation's worth of pixels in the main process. Check container structure here; the editor decodes pixels before import.
+function validPng (bytes) {
+  let pixels = false
+  for (let at = 8; at + 12 <= bytes.length;) {
+    const length = bytes.readUInt32BE(at)
+    const end = at + 8 + length
+    if (end + 4 > bytes.length) return false
+    const type = bytes.toString('latin1', at + 4, at + 8)
+    if (at === 8 && (type !== 'IHDR' || length !== 13 || !bytes.readUInt32BE(at + 8) || !bytes.readUInt32BE(at + 12))) return false
+    if (crc32(bytes.subarray(at + 4, end)) !== bytes.readUInt32BE(end)) return false
+    if (type === 'IDAT' && length) pixels = true
+    if (type === 'IEND') return pixels && !length
+    at = end + 4
+  }
+  return false
+}
+
+function validGif (bytes) {
+  if (bytes.length < 26 || !bytes.readUInt16LE(6) || !bytes.readUInt16LE(8)) return false
+  const palette = (flags) => flags & 128 ? 3 << ((flags & 7) + 1) : 0
+  let at = 13 + palette(bytes[10])
+  let frame = false
+  while (at < bytes.length) {
+    const block = bytes[at++]
+    if (block === 0x3B) return frame
+    if (block === 0x2C) {
+      if (at + 9 > bytes.length || !bytes.readUInt16LE(at + 4) || !bytes.readUInt16LE(at + 6)) return false
+      at += 9 + palette(bytes[at + 8])
+      if (bytes[at] < 2 || bytes[at] > 8 || !bytes[at + 1]) return false
+      at++
+      frame = true
+    } else if (block === 0x21) {
+      at++
+    } else return false
+    while (at < bytes.length && bytes[at]) at += 1 + bytes[at]
+    at++
+  }
+  return false
+}
+
+function validJpeg (bytes) {
+  let frame = false
+  for (let at = 2; at + 4 <= bytes.length;) {
+    if (bytes[at++] !== 0xFF) return false
+    while (bytes[at] === 0xFF) at++
+    const marker = bytes[at++]
+    if (at + 2 > bytes.length) return false
+    const length = bytes.readUInt16BE(at)
+    if (length < 2 || at + length > bytes.length) return false
+    if (marker >= 0xC0 && marker <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(marker)) {
+      if (length < 11 || !bytes.readUInt16BE(at + 3) || !bytes.readUInt16BE(at + 5)) return false
+      frame = true
+    }
+    if (marker === 0xDA) return frame && length >= 8 && bytes.lastIndexOf('\xFF\xD9', 'latin1') > at + length
+    at += length
+  }
+  return false
+}
+
+function validBitmap (bytes) {
+  if (bytes.length < 26) return false
+  const size = bytes.readUInt32LE(2)
+  const pixels = bytes.readUInt32LE(10)
+  const header = bytes.readUInt32LE(14)
+  if (size > bytes.length || pixels >= size || pixels < 14 + header) return false
+  const core = header === 12
+  if (!core && header < 40) return false
+  const width = core ? bytes.readUInt16LE(18) : bytes.readInt32LE(18)
+  const height = core ? bytes.readUInt16LE(20) : Math.abs(bytes.readInt32LE(22))
+  const bits = bytes.readUInt16LE(core ? 24 : 28)
+  if (width <= 0 || !height || !bits) return false
+  // Only uncompressed bitmaps have a fixed, four-byte-aligned stride.
+  return (!core && bytes.readUInt32LE(30) !== 0) || Math.ceil(width * bits / 32) * 4 * height <= size - pixels
+}
+
+// The save names installed files by path, not by format. Never rename or transcode a snapshot.
 export function checkImage (name, bytes) {
-  const header = bytes.toString('latin1', 0, 8)
-  const type = path.extname(name).toLowerCase()
-  if (type === '.png' && header === '\x89PNG\r\n\x1A\n') { return }
-  if ((type === '.jpg' || type === '.jpeg') && header.startsWith('\xFF\xD8\xFF')) { return }
-  if (type === '.bmp' && header.startsWith('BM')) { return }
-  if (type === '.gif' && /^GIF8[79]a/.test(header)) { return }
-  if ((type === '.tiff' || type === '.tif') && (header.startsWith('II*\u0000') || header.startsWith('MM\u0000*'))) { return }
-  throw new Error(`Image type does not match ${name}`)
+  const format = imageFormat(bytes)
+  const size = bytes.length
+  switch (format) {
+    case '.png':
+      if (validPng(bytes)) return format
+      break
+    case '.jpg':
+      if (validJpeg(bytes)) return format
+      break
+    case '.gif':
+      if (validGif(bytes)) return format
+      break
+    case '.bmp':
+      if (validBitmap(bytes)) return format
+      break
+    case '.tif':
+      if (size >= 14) {
+        const little = bytes[0] === 73
+        const offset = little ? bytes.readUInt32LE(4) : bytes.readUInt32BE(4)
+        if (offset < 8 || offset > size - 6) break
+        const entries = little ? bytes.readUInt16LE(offset) : bytes.readUInt16BE(offset)
+        if (entries && offset + 6 + 12 * entries <= size) return format
+      }
+      break
+  }
+  throw new Error(`Invalid or unsupported image: ${name}`)
 }
 
 export function configuration (bytes, source = text(bytes)) {
@@ -81,11 +176,12 @@ export function configuration (bytes, source = text(bytes)) {
   return root
 }
 
-export function checkContent (area, name, bytes, validateIcon) {
+export function checkContent (area, name, bytes, validateIcon, undoOriginal = false) {
   sizeCheck(bytes.length, raster(area) ? IMAGE_LIMIT : TEXT_LIMIT)
   rejectDatabase(bytes)
   if (raster(area)) {
-    return checkImage(name, bytes)
+    if (checkImage(name, bytes) !== extension(name) && !undoOriginal) throw new Error(`Image type does not match ${name}`)
+    return
   }
   const source = text(bytes)
   if (source.includes('\u0000')) {

@@ -3,11 +3,15 @@ import fs from 'node:fs'
 import io from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { crc32 } from 'node:zlib'
 import { unzipSync, zipSync } from 'fflate'
 import { openThemeStorage } from '../src/main/theme-storage'
 import assert from './lib/bounded-assert'
 
 const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4rysCAANvAUEoFSUyAAAAAElFTkSuQmCC', 'base64')
+const bmp = Buffer.from('Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAADEDgAAxA4AAAAAAAAAAAAAFC3/AA==', 'base64')
+const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCQAKK+/9k=', 'base64')
 const alternate = Buffer.from(gif)
 alternate[13] = 255
 const sql = Buffer.from('SQLite format 3\u0000synthetic')
@@ -242,7 +246,6 @@ const cases = [
     assert.deepEqual(get('Flags/a.gif'), gif)
   }],
   ['Newly required or favourite names and changed spares stop allocation', async ({ put, at, open }) => {
-    const png = Buffer.from('89504e470d0a1a0a', 'hex')
     put('ATM/Extra Graphics/Medals/Favorites/2.png', png)
     put('Medals/spare.gif', alternate)
     const store = await open({ references: async () => ['1.png'] })
@@ -322,6 +325,92 @@ const cases = [
     assert.deepEqual(get('ShipIcons/s.gif'), alternate)
     await store.remove('ShipIcons', 's.gif', { previous: alternate })
     assert.equal(await store.read('ShipIcons', 's.gif'), null)
+  }],
+  ['Mixed-format installation artwork survives inspection, folder restore and original ZIP restore under its saved names', async ({ open, at, put, get }) => {
+    const pictures = [
+      ['Flags', 'small.jpg', gif, '.gif', jpeg],
+      ['Flags', 'large.JPG', png, '.png', jpeg],
+      ['Medals', 'Long Service.png', bmp, '.bmp', png],
+      ['ShipIcons', 'hull.png', jpeg, '.jpg', png],
+      ['StationIcons', 'port.png', jpeg, '.jpg', png],
+    ]
+    for (const [area, name, bytes] of pictures) put(`${area}/${name}`, bytes)
+    const store = await open()
+    const inspected = await store.audit()
+    assert.deepEqual(inspected.errors, [])
+    assert.equal(fs.existsSync(at('ATM')), false)
+    for (const [area, name, bytes, format, replacement] of pictures) {
+      const file = inspected.folders.find((item) => item.area === area).files.find((item) => item.name === name)
+      assert.deepEqual([file.format, file.unavailable], [format, false])
+      await store.write(area, name, replacement, { previous: bytes })
+      assert.deepEqual(get(`${area}/${name}`), replacement)
+      assert.deepEqual(await store.readBackup(area, name), bytes)
+      assert.deepEqual(await store.readBackup(area, name, true), bytes)
+    }
+    const reopened = await open()
+    const report = await reopened.audit()
+    assert.deepEqual(report.errors, [])
+    assert.equal(report.archive.status, 'valid')
+    for (const area of new Set(pictures.map(([area]) => area))) await restore(reopened, area)
+    for (const [area, name, bytes, , replacement] of pictures) {
+      assert.deepEqual(get(`${area}/${name}`), bytes)
+      put(`${area}/${name}`, replacement)
+    }
+    await restore(await open())
+    for (const [area, name, bytes] of pictures) assert.deepEqual(get(`${area}/${name}`), bytes)
+  }],
+  ['Only the displaced picture can be rolled back to its original name with a different format', async ({ open, put, get }) => {
+    put('Medals/a.png', bmp)
+    const store = await open()
+    const rollback = { origin: { kind: 'rollback' }, previous: png }
+    await store.write('Medals', 'a.png', png, { previous: bmp })
+    await assert.rejects(store.write('Medals', 'a.png', bmp, { previous: png }))
+    await assert.rejects(store.write('Medals', 'a.png', gif, rollback))
+    await assert.rejects(store.write('Medals', 'b.png', bmp, { ...rollback, previous: null }))
+    await assert.rejects((await open()).write('Medals', 'a.png', bmp, rollback))
+    await store.write('Medals', 'a.png', bmp, rollback)
+    assert.deepEqual(get('Medals/a.png'), bmp)
+    await store.remove('Medals', 'a.png', { previous: bmp })
+    await store.write('Medals', 'a.png', bmp, { ...rollback, previous: null })
+    assert.deepEqual(get('Medals/a.png'), bmp)
+  }],
+  ['A damaged picture cannot enter through a matching name, a folder backup or a ZIP with a valid outer checksum', async ({ open, put, get }) => {
+    const broken = Buffer.from(png)
+    broken[42] ^= 1
+    const noFrame = Buffer.from(gif)
+    noFrame[19] = 0x3B
+    const noWidth = Buffer.from(png)
+    noWidth.writeUInt32BE(0, 16)
+    noWidth.writeUInt32BE(crc32(noWidth.subarray(12, 29)), 29)
+    const shortRow = Buffer.from(bmp)
+    shortRow.writeInt32LE(100, 18)
+    const store = await open()
+    for (const [file, bytes] of [['a.png', broken], ['a.png', noWidth], ['b.gif', noFrame], ['c.bmp', shortRow]]) {
+      await assert.rejects(store.write('Flags', file, bytes))
+    }
+    put('Flags/a.png', png)
+    put('Medals/live.png', broken)
+    put('ATM/Backups/Flags/a.png', broken)
+    put(original, zipSync({ 'Flags/a.png': broken }))
+    const reopened = await open()
+    const report = await reopened.audit()
+    assert.equal(report.archive.status, 'corrupt')
+    assert.equal(report.folders.find(({ area }) => area === 'Flags').backup.status, 'corrupt')
+    assert.equal(report.folders.find(({ area }) => area === 'Medals').files[0].unavailable, true)
+    await assert.rejects(reopened.planRestore('Flags'))
+    await assert.rejects(reopened.planRestore(null))
+    assert.deepEqual(get('Flags/a.png'), png)
+  }],
+  ['Unsupported and truncated pictures still block inspection and snapshot creation', async ({ open, put, at, get }) => {
+    for (const bytes of [sql, Buffer.from('not a picture'), png.subarray(0, 8), jpeg.subarray(0, 16), bmp.subarray(0, 30), gif.subarray(0, 12)]) {
+      put('Flags/a.png', bytes)
+      const store = await open()
+      const report = await store.audit()
+      assert.equal(report.folders.find(({ area }) => area === 'Flags').files[0].unavailable, true)
+      await assert.rejects(store.write('Medals', 'new.png', png))
+      assert.equal(fs.existsSync(at(original)), false)
+      assert.deepEqual(get('Flags/a.png'), bytes)
+    }
   }],
   ['Restricted names, invalid content and arbitrary areas cannot be written', async ({ open }) => {
     const store = await open()

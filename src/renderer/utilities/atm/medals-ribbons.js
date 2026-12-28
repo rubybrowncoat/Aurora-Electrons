@@ -1,6 +1,7 @@
 import { generateRibbon, readRibbonPNG, recolourRibbon, rerollRibbon, ribbonFits, ribbonOrigin, ribbonPNG, ribbonSeed } from './ribbons'
 import { ribbonBytes, ribbonKey, ribbonSlots, ribbonSwap, sameRibbon } from './medals-files'
 import { medalFile, readMedals } from './medals'
+import { copyImage } from './images-codec'
 
 export const openDesign = (source) => readRibbonPNG(source) || { ...generateRibbon(), base: 'image', devices: [] }
 
@@ -24,7 +25,7 @@ export async function favoriteCopies (workspace, targets) {
   const files = new Set((await workspace.list('Favorites')).map(ribbonKey))
   const art = []
   for (const file of new Set(targets.map((t) => t.file))) {
-    const bytes = await ribbonBytes(workspace, file)
+    const bytes = await copyImage(await ribbonBytes(workspace, file), file)
     let name = file
     let index = 1
     while (files.has(ribbonKey(name))) {
@@ -69,6 +70,7 @@ export async function assignRibbon (workspace, awards, ids, linked, { file, area
   const displaced = swaps.some((change) => ribbonKey(change.file) === ribbonKey(file))
   const changes = []
   const edits = {}
+  let replacement = swaps.find((change) => change.shared)?.after
   let free = native && !targets.length && !assigned.has(ribbonKey(file)) && !used.has(ribbonKey(file))
   for (const id of unlinked) {
     if (native && !displaced && ribbonKey(awards[id].file) === ribbonKey(file)) {
@@ -80,7 +82,8 @@ export async function assignRibbon (workspace, awards, ids, linked, { file, area
       free = false
     } else {
       const copy = slots.allocate()
-      changes.push({ file: copy, before: null, after: picture, unused: true, notFavorite: true, origin })
+      replacement ||= await copyImage(picture, copy)
+      changes.push({ file: copy, before: null, after: replacement, unused: true, notFavorite: true, origin })
       edits[id] = copy
     }
   }
@@ -143,7 +146,8 @@ export async function editRibbons (workspace, awards, linked, targets, operation
     if (copy) {
       edits[id] = slots.allocate()
       sources.push({ area: 'Medals', file, bytes })
-      changes.push({ file: edits[id], before: null, original: bytes, after, origin, unused: true, notFavorite: true })
+      // Undo on a new private name is a copy, not a byte-for-byte restoration of the shared file.
+      changes.push({ file: edits[id], before: null, original: await copyImage(bytes, edits[id]), after, origin, unused: true, notFavorite: true })
     } else {
       const unused = id != null && !linked?.awards[id]
       changes.push({ file, before: bytes, after, origin, unused })

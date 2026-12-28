@@ -5,16 +5,17 @@ const assert = require('./lib/bounded-assert')
 
 const checks = []
 const check = (name, run) => checks.push({ name, run })
-const image = (value) => new Uint8Array([value])
+const signatures = { png: [137, 80, 78, 71, 13, 10, 26, 10], jpg: [255, 216, 255], bmp: [66, 77], gif: [71, 73, 70, 56, 57, 97] }
+const image = (value, type = 'png') => Uint8Array.of(...signatures[type], value)
 
 function folder (inventory, used = []) {
-  const files = new Map(Object.entries(inventory).map(([name, value]) => [name, image(value)]))
+  const files = new Map(Object.entries(inventory).map(([name, value]) => [name, image(value, name.split('.').pop().toLowerCase())]))
   const logs = []
   return {
     logs,
     writable: true,
     files,
-    contents: () => Object.fromEntries([...files].map(([key, bytes]) => [key, bytes[0]])),
+    contents: () => Object.fromEntries([...files].map(([key, bytes]) => [key, bytes.at(-1)])),
     list: () => [...files.keys()],
     read: (_area, name) => files.get(name) || null,
     usage: () => ({ files: used.map((name) => ({ name, users: [{ save: 'a.db', game: 'A', race: 'Player' }] })), scanned: ['a.db'], unavailable: [] }),
@@ -86,6 +87,49 @@ check('Batch delete excludes the other selected image, a placeholder, and an in-
   const result = await executeImages(workspace, 'ShipIcons', steps)
   assert.deepEqual([result.add, result.replace, result.remove], [0, 1, 1])
   assert.deepEqual(workspace.contents(), { 'used.png': 2, 'idle.png': 2, 'reserved.png': 3, 'z.png': 5 })
+})
+
+check('Audit and watcher repairs skip mislabeled spares and fall back to generation when none match', async () => {
+  const workspace = folder({ 'a.jpg': 1, 'z.jpg': 2 })
+  workspace.files.set('z.jpg', image(2, 'gif'))
+  const rows = [
+    { name: 'a.jpg', format: '.jpg', hash: await digest(workspace.files.get('a.jpg')) },
+    { name: 'z.jpg', format: '.gif', hash: await digest(workspace.files.get('z.jpg')) },
+  ]
+  const audit = { ...workspace, read: () => assert.fail('Unexpected picture read during audit planning') }
+  const plan = await planImages(audit, await scanImages(audit, 'Flags', workspace.usage(), rows))
+  assert.deepEqual(plan[0].spare, { name: 'a.jpg', hash: rows[0].hash })
+  assert.deepEqual(await review(workspace, 'Flags'), plan)
+  workspace.files.delete('a.jpg')
+  assert.equal((await review(workspace, 'Flags'))[0].spare, null)
+})
+
+check('A shuffle matches actual containers to saved names and rolls back the exact mislabeled original', async () => {
+  const workspace = folder({ 'a.png': 1, 'b.jpg': 2 }, ['a.png', 'b.jpg'])
+  const jpeg = image(1, 'jpg')
+  const png = image(2)
+  workspace.files.set('a.png', jpeg)
+  workspace.files.set('b.jpg', png)
+  const write = workspace.write
+  let writes = 0
+  workspace.write = (area, name, bytes, options) => {
+    if (++writes === 2) throw new Error('device full')
+    if (writes === 3) assert.equal(options.origin.kind, 'rollback')
+    write(area, name, bytes, options)
+  }
+  await assert.rejects(shuffleImages(workspace, 'ShipIcons'), /device full/)
+  assert.equal(writes, 3)
+  assert.deepEqual([...workspace.files.values()], [jpeg, png])
+  workspace.write = write
+  await shuffleImages(workspace, 'ShipIcons')
+  assert.deepEqual([...workspace.files.values()], [png, jpeg])
+})
+
+check('A same-extension swap cannot publish unrecognised bytes to the player slot', async () => {
+  const workspace = folder({ 'flag0000.jpg': 1, 'flag0001.jpg': 2 })
+  workspace.files.set('flag0001.jpg', Uint8Array.of(71, 73))
+  await assert.rejects(playerDefault(workspace, 'Flags', 'flag0001.jpg'))
+  assert.deepEqual([...workspace.files.values()], [image(1, 'jpg'), Uint8Array.of(71, 73)])
 })
 
 check('A matching spare cannot be counted as a replacement of identical bytes', async () => {
@@ -183,7 +227,7 @@ check('One missing flag shared by two games has both users, a single proposed co
   assert.deepEqual(workspace.logs, [])
   await assert.rejects(executeImages(workspace, 'Flags', steps))
   workspace.writable = true
-  workspace.files.set('east.jpg', image(11))
+  workspace.files.set('east.jpg', image(11, 'jpg'))
   const result = await executeImages(workspace, 'Flags', steps)
   assert.deepEqual([result.add, result.skipped], [0, 1])
   assert.equal(workspace.contents()['east.jpg'], 11)
@@ -221,9 +265,9 @@ check('A spare changed after review or in use in another game cannot be copied',
   const used = []
   const workspace = folder({ 'extra.jpg': 8 }, used)
   const steps = await review(workspace, 'Flags')
-  workspace.files.set('extra.jpg', image(7))
+  workspace.files.set('extra.jpg', image(7, 'jpg'))
   await assert.rejects(executeImages(workspace, 'Flags', steps))
-  workspace.files.set('extra.jpg', image(8))
+  workspace.files.set('extra.jpg', image(8, 'jpg'))
   used.push('extra.jpg')
   await assert.rejects(executeImages(workspace, 'Flags', steps))
   assert.deepEqual(workspace.contents(), { 'extra.jpg': 8 })

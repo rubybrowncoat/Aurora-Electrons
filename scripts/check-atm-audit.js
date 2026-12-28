@@ -99,7 +99,7 @@ const cases = [
     assert.equal(attempts, 0)
   }],
   ['A restored private favourite retains the imported artist, licence and source after inspection reconnects', async () => {
-    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4//8/AwAI/AL+KDvH2AAAAABJRU5ErkJggg==', 'base64')
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4rysCAANvAUEoFSUyAAAAAElFTkSuQmCC', 'base64')
     const editor = await open([], true)
     const source = { kind: 'imported', originalName: 'ribbon.png', author: 'Creator', licence: 'CC0' }
     await editor.write('Medals', '4.png', bytes, { previous: null, origin: source })
