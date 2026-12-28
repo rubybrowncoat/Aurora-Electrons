@@ -313,6 +313,19 @@ const PAGE_HELP = Object.freeze({
     ],
     terms: ['engine-power', 'fuel-litres', 'speed', 'range-endurance', 'hull-space', 'build-points', 'maintenance-supply', 'estimated-output'],
   },
+  '/class-planner': {
+    overview: '[[ui:Class Planner]] takes a saved ship class or a blank hull, changes its fittings and compares up to three alternatives with the saved class. Plans are kept locally for the race on each branch, and the classes in the game stay as they are.',
+    usage: [
+      'Pick a [[ui:Ship class]], or leave it empty for a blank hull. Opening a class makes an editable copy beside the read-only saved class. [[ui:Save]] keeps the alternatives, and [[ui:Saved plan]] opens them again.',
+      'Set armour, deployment and parts in [[ui:Fittings]]. The tiles, the warnings and every other section follow the selected fit.',
+      '[[ui:Figures]] compares all fits, with JSON and CSV export in [[ui:Compare results]]. [[ui:Minerals]] lists what each one takes to build.',
+      '[[ui:Armour layers]], [[ui:Deployment and crew]] and [[ui:Engineering and maintenance]] show the fit at other values, and [[ui:Use]] applies a row. [[ui:Fit engineering]] and [[ui:Fit reactors]] search for a package and show it before it is applied.',
+      '[[ui:Fuel and sensor sweeps]] tries a range of fuel loads or sensor counts on the selected fit and exports the points as CSV.',
+      '[[ui:Jump drives]] and [[ui:Signatures]] size new drives and cloaks for the finished ship. [[ui:Military or commercial]] gives every reason for the type. [[ui:Mission brief]] judges the fits against what the ship is for.',
+      '[[ui:Ships of this class]] lists the ships already built to the saved class, with their clocks, supplies and crew.',
+    ],
+    terms: ['hull-space', 'build-points', 'component-design', 'speed', 'range-endurance', 'maintenance-life', 'deployment-time', 'estimated-output'],
+  },
   '/missile-designer': {
     overview: '[[ui:Missile Designer]] compares a saved missile against custom or hypothetical alternatives under one target scenario of speed, jammer strength, tactical modifier and signature. Saved comparisons are stored locally per race and branch.',
     usage: [

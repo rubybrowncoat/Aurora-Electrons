@@ -9,7 +9,7 @@ const FUEL_TECH_TYPE = 65
 const THERMAL_TECH_TYPE = 127
 
 const COMPONENT_ENGINE = 1
-const COMPONENT_FUEL_TANK = 3
+export const COMPONENT_FUEL_TANK = 3
 const COMPONENT_CARGO_HOLD = 4
 const COMPONENT_JUMP_DRIVE = 16
 export const COMPONENT_CLOAK = 46
@@ -236,6 +236,12 @@ export const COMPONENT_TYPES = Object.freeze({
   71: shipPart('decoyMissileLauncher'),
   72: shipPart('ordnanceFactoryModule'),
 })
+
+// A component type as a player reads it, from its key: `beamFireControl` is "Beam fire control".
+export const componentTypeLabel = (key) => key.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/^./, (letter) => letter.toUpperCase()).replace(/^(Em|Ciws|Elint)\b/, (word) => word.toUpperCase())
+
+// Every component type as the item of a picker, by label.
+export const COMPONENT_TYPE_ITEMS = Object.freeze(Object.entries(COMPONENT_TYPES).map(([id, type]) => Object.freeze({ value: Number(id), text: componentTypeLabel(type.key) })).sort((a, b) => a.text.localeCompare(b.text)))
 
 // The baseline parts a planner packs rather than designs: crew quarters, fuel storage, engineering spaces, maintenance storage and the maintenance module.
 const FIXED_PART_TYPES = Object.freeze([2, COMPONENT_FUEL_TANK, 31, 47, 48])

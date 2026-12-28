@@ -60,7 +60,7 @@
               <v-divider class="mt-2 mb-3" />
               <div class="comparison-bar">
                 <div class="subtitle-1 text--primary">Summary</div>
-                <span v-if="kind !== 'manual'" class="caption comparison-id">Design ID: {{ selected.id }}</span>
+                <span v-if="report.run" class="caption comparison-id">Design ID: {{ selected.id }}</span>
                 <v-spacer />
                 <span role="status" class="caption">{{ copyNotice }}</span>
                 <v-btn small outlined retain-focus-on-click @click="copy"><v-icon small left>mdi-content-copy</v-icon>Copy summary</v-btn>
@@ -84,7 +84,7 @@ import countFormat from '../../mixins/count-format'
 import { comparisonCsv, comparisonPage, comparisonSummary, difference, readReport, searchStatus } from '../../utilities/design-export'
 import { separatedNumber } from '../../utilities/math'
 
-const TITLES = { propulsion: 'Propulsion comparison', missile: 'Missile comparison', manual: 'Manual fittings comparison' }
+const TITLES = { propulsion: 'Propulsion comparison', missile: 'Missile comparison', manual: 'Manual fittings comparison', class: 'Class comparison' }
 
 export default {
   mixins: [countFormat],

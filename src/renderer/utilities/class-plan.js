@@ -125,7 +125,7 @@ export const planOf = (shipClass) => {
 }
 
 const bySizeDown = (a, b) => b.size.value - a.size.value || a.id - b.id
-const researched = (context, types) => context.choices.filter((component) => types.includes(component.type.id) && component.tech?.obsolete !== true)
+export const researched = (context, types) => context.choices.filter((component) => types.includes(component.type.id) && component.tech?.obsolete !== true)
 
 // The engineering design whose count the table varies: the largest one fitted, else the largest one researched, or null.
 export const mainEngineering = (plan, context) => {
@@ -194,7 +194,8 @@ export const loadPlanContext = async (database, scope) => {
 
 const armourOf = ({ noArmour, armourId }, { components, armours }) => (noArmour ? components.get(STRUCTURAL_SHELL) : armourId === null ? armours[0] : components.get(armourId)) || null
 
-const leftOffShell = ({ component }) => component.type.key === 'engine' || component.flags.military === true
+// Whether a hull without armour loses an entry.
+export const leftOffShell = ({ component }) => component.type.key === 'engine' || component.flags.military === true
 
 const unknownPart = ({ name, size, cost }) => {
   if (size.family !== 'hs' || size.value === null) return `size of ${name} in HS`
@@ -337,13 +338,16 @@ const warningsOf = ({ leftOut, bridge }, rows, { sizeHS, figures, power, jump, c
 
 const unresolvedFigures = (missing, months) => Object.fromEntries(Object.entries(UNITS).map(([key, units]) => [key, key === 'deploymentMonths' ? envelope({ rule: FIT, value: months, units, status: STATUS.ASSUMED }) : unavailable({ rule: FIT, units, missing })]))
 
+// The evaluation of a class whose figures cannot be worked out, naming what is missing.
+export const unresolvedEvaluation = (missing, { months }, { entries = [], hull = null, warnings = [] } = {}) => ({ status: 'unresolved', missing, entries, figures: unresolvedFigures(missing, months), minerals: null, classification: null, crew: null, quarters: null, power: null, maintenance: null, signatures: null, hull, jump: null, cloak: null, warnings })
+
 // Every figure of the class a plan makes. The plan has no `planProblems`. An unedited saved class goes to the shared rules with its own entries, so its figures keep their standing.
 export const evaluatePlan = (plan, context) => {
   const settled = settle(plan, context)
   const { ship, saved, missing, leftOut, cloakChoice, jumpChoice } = settled
 
   if (missing.length) {
-    return { status: 'unresolved', missing, entries: settled.entries.filter(({ component }) => component).map(({ component, count }) => ({ component, count, role: roleOf(component, plan, settled) })), figures: unresolvedFigures(missing, plan.months), minerals: null, classification: null, crew: null, quarters: null, power: null, maintenance: null, signatures: null, hull: settled.hull, jump: null, cloak: null, warnings: shellWarnings(leftOut) }
+    return unresolvedEvaluation(missing, plan, { entries: settled.entries.filter(({ component }) => component).map(({ component, count }) => ({ component, count, role: roleOf(component, plan, settled) })), hull: settled.hull, warnings: shellWarnings(leftOut) })
   }
 
   // A level still to be researched weakens every figure of the hull it was sized with.

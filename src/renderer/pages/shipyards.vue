@@ -49,7 +49,7 @@
                 <span v-else class="d-flex align-center flex-wrap">
                   {{ item.tooledName }}
                   <v-chip v-if="item.tooled.obsolete === true" x-small class="ml-1">Obsolete</v-chip><help-marker v-if="item.tooled.obsolete === true" subject="Obsolete class" prose="The class the yard is tooled for is marked [[ui:Obsolete]]." />
-                  <page-link :to="linkTo.propulsion({ class: item.tooled.id })" :name="item.tooledName" />
+                  <page-link :to="linkTo.propulsion({ class: item.tooled.id })" :name="item.tooledName" /><page-link :to="linkTo.classPlanner({ class: item.tooled.id })" :name="item.tooledName" />
                 </span>
               </template>
               <template #[`item.taskCount`]="{ item }">
@@ -208,7 +208,7 @@
                       <th scope="row" class="row-head" :class="{ 'is-selected': row.source.id === fromId }">
                         <span class="d-flex align-center">
                           <span class="flex-grow-1 class-name">{{ row.source.name }}<span class="caption text--secondary d-block">{{ shipsText(row.source.id) }}</span></span>
-                          <page-link :to="linkTo.propulsion({ class: row.source.id })" :name="row.source.name" />
+                          <page-link :to="linkTo.propulsion({ class: row.source.id })" :name="row.source.name" /><page-link :to="linkTo.classPlanner({ class: row.source.id })" :name="row.source.name" />
                         </span>
                       </th>
                       <td v-for="cell in row.cells" :key="cell.target.id" class="matrix-cell" :class="{ 'is-same': cell.state === 'same', 'is-selected': row.source.id === fromId && cell.target.id === toId }">
@@ -257,10 +257,10 @@
           <div v-else class="panel-body">
             <div class="d-flex align-center flex-wrap pair-title">
               <span class="font-weight-medium">{{ pair.from.name }}</span>
-              <page-link :to="linkTo.propulsion({ class: pair.from.id })" :name="pair.from.name" />
+              <page-link :to="linkTo.propulsion({ class: pair.from.id })" :name="pair.from.name" /><page-link :to="linkTo.classPlanner({ class: pair.from.id })" :name="pair.from.name" />
               <v-icon small class="mx-1">mdi-arrow-right</v-icon>
               <span class="font-weight-medium">{{ pair.to.name }}</span>
-              <page-link :to="linkTo.propulsion({ class: pair.to.id })" :name="pair.to.name" />
+              <page-link :to="linkTo.propulsion({ class: pair.to.id })" :name="pair.to.name" /><page-link :to="linkTo.classPlanner({ class: pair.to.id })" :name="pair.to.name" />
             </div>
             <v-row dense>
               <v-col v-guide-anchor="'shipyards.selected-refit.breakdown'" cols="12" md="5">
@@ -425,13 +425,13 @@
             <template #[`item.sourceName`]="{ item }">
               <span class="d-flex align-center">
                 {{ item.sourceName }}
-                <page-link v-if="item.sourceId" :to="linkTo.propulsion({ class: item.sourceId })" :name="item.sourceName" />
+                <page-link v-if="item.sourceId" :to="linkTo.propulsion({ class: item.sourceId })" :name="item.sourceName" /><page-link v-if="item.sourceId" :to="linkTo.classPlanner({ class: item.sourceId })" :name="item.sourceName" />
               </span>
             </template>
             <template #[`item.targetName`]="{ item }">
               <span class="d-flex align-center">
                 {{ item.targetName }}
-                <page-link v-if="item.targetId" :to="linkTo.propulsion({ class: item.targetId })" :name="item.targetName" />
+                <page-link v-if="item.targetId" :to="linkTo.propulsion({ class: item.targetId })" :name="item.targetName" /><page-link v-if="item.targetId" :to="linkTo.classPlanner({ class: item.targetId })" :name="item.targetName" />
                 <help-tooltip v-if="item.sourceId && item.targetId" prose="Show this refit above"><template #activator="{ on, attrs }"><v-btn icon x-small aria-label="Show this refit above" v-bind="attrs" v-on="on" @click="selectPairById(item.sourceId, item.targetId)"><v-icon small>mdi-eye-outline</v-icon></v-btn></template></help-tooltip>
               </span>
             </template>

@@ -107,7 +107,7 @@
           </div>
           <div v-if="selectedClass" v-guide-anchor="'propulsion.toolbar.class'" class="class-fit mt-3">
             <div class="class-fit__hull">
-              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS · {{ count(pinnedRow.shipTons, 3) }} tons</div>
+              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS · {{ count(pinnedRow.shipTons, 3) }} tons<page-link :to="linkTo.classPlanner({ class: selectedClass.id })" :name="pinnedRow.name" class="ml-1" /></div>
               <div v-if="pinnedRow.overLimit" class="warning--text">Saved class over the limit. Shown for comparison only.</div>
               <div>Removed: {{ count(selectedClass.engineCount) }} {{ selectedClass.engineCount === 1 ? 'engine' : 'engines' }} ({{ count(selectedClass.engineHS, 3) }} HS) and {{ count(classBasis.tankCount) }} fuel {{ classBasis.tankCount === 1 ? 'tank' : 'tanks' }} ({{ count(selectedClass.tankHS, 3) }} HS).</div>
               <div><ui-prose text="[[ui:Bare hull]]:" /> {{ count(hullHS, 3) }} HS ({{ hullTonsField }} tons)<template v-if="classBasis.driveCount">, including {{ count(classBasis.driveCount) }} jump {{ classBasis.driveCount === 1 ? 'drive' : 'drives' }} ({{ count(selectedClass.driveHS, 3) }} HS). The rest of the hull takes {{ count(classBasis.otherHS, 3) }} HS</template><template v-else> with all other fittings</template>.</div>
@@ -321,7 +321,7 @@
         <v-card is="page-section" section="propulsion.mission-brief" class="panel" data-summary="Define the ship's requirements and the preferences used to rank alternatives." elevation="1" data-brief="panel">
           <div class="panel-head">
             <span>Mission brief<mission-brief-chips :dirty="briefDirty" :preset="briefDraft.preset" /></span>
-            <mission-brief-actions :presets="briefPresets" :selected="briefEntry !== null" :can-save="briefCanSave" v-on="briefListeners" />
+            <mission-brief-actions :presets="briefPresets" :selected="briefEntry !== null" v-on="briefListeners" />
           </div>
           <section-guide topic="propulsion.mission-brief" />
           <mission-brief-panel v-bind="briefPanel" requirements-anchor="propulsion.mission-brief.requirements" preferences-anchor="propulsion.mission-brief.preferences" results-anchor="propulsion.mission-brief.results" v-on="briefListeners" />

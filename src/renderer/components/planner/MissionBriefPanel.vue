@@ -20,7 +20,7 @@
         <v-autocomplete :value="selected" :items="saved" item-text="name" item-value="uuid" label="Saved brief" dense outlined clearable hide-details="auto" :no-data-text="'No brief saved for the race yet.'" data-brief="select" @change="(value) => $emit('select', value)" />
       </v-col>
       <v-col cols="12" md="4">
-        <v-text-field :value="draft.name" label="Name" dense outlined hide-details="auto" :counter="nameLength" :error-messages="nameError" data-brief="name" @input="(value) => $emit('field', 'name', value)" />
+        <v-text-field :value="draft.name" label="Name" dense outlined hide-details="auto" :counter="nameLength" :error-messages="nameError" data-brief="name" @blur="nameTouched = true" @input="(value) => $emit('field', 'name', value)" />
       </v-col>
     </v-row>
 
@@ -47,7 +47,7 @@
     <div class="overline mt-4">Preferences</div>
     <div class="caption text--secondary mb-2">A preference only orders the alternatives that reach the same verdict, in the order given. It never lets an alternative past a requirement.</div>
     <v-row v-guide-anchor="preferencesAnchor" dense>
-      <v-col v-for="(axis, index) in axisRows" :key="index" cols="12" md="4" class="d-flex align-start">
+      <v-col v-for="(axis, index) in axisRows" :key="index" cols="12" md="4" class="d-flex align-start brief-axis">
         <v-select :value="axis.figure" :items="axisOptions(index)" :label="`Preference ${index + 1}`" dense outlined clearable hide-details="auto" :data-brief-axis="index" @change="(value) => pickAxis(index, value)" />
         <v-btn-toggle :value="axis.direction" mandatory dense class="ml-2" :disabled="!axis.figure" @change="(value) => pickDirection(index, value)">
           <help-tooltip prose="Smaller first"><template #activator="{ on, attrs }"><v-btn value="min" small v-bind="attrs" v-on="on">Min</v-btn></template></help-tooltip>
@@ -103,7 +103,7 @@
             <th>Verdict</th>
             <th>Violated</th>
             <th>Unknown</th>
-            <th />
+            <th><span class="d-sr-only">Requirements</span></th>
           </tr>
         </thead>
         <tbody>
@@ -111,7 +111,7 @@
             <tr :key="item.id" :data-brief-alternative="item.id">
               <td class="text-right">{{ item.rank }}</td>
               <td class="text-no-wrap">{{ item.name }}<v-chip v-if="item.pinned" x-small outlined class="ml-2">Saved class</v-chip></td>
-              <td><v-chip x-small label :color="verdictColor(item.verdict)" outlined>{{ verdictText(item.verdict) }}</v-chip></td>
+              <td><brief-verdict :verdict="item.verdict" /></td>
               <td>{{ names(item.violated) }}</td>
               <td>{{ names(item.unknown) }}</td>
               <td class="text-right"><v-btn icon x-small :aria-label="`${isOpen(item.id) ? 'Hide' : 'Show'} the requirements of ${item.name}`" @click="toggleOpen(item.id)"><v-icon small>{{ isOpen(item.id) ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon></v-btn></td>
@@ -157,9 +157,8 @@ import countFormat from '../../mixins/count-format'
 import { TONS_PER_HS } from '../../utilities/design-rules'
 import { stripLabelRefs } from '../../utilities/label-ref'
 import { AXES, BRIEF_WORDS, REQUIREMENTS, axisOf, describeCounts, parseField, requirementOf, shownIn, typedText, typedUnit } from '../../utilities/mission-briefs'
+import BriefVerdict from './BriefVerdict.vue'
 
-const VERDICTS = { meets: 'Meets', open: 'Open', fails: 'Fails', none: 'No requirement' }
-const VERDICT_COLORS = { meets: 'success', open: 'warning', fails: 'error', none: undefined }
 const REQUIREMENT_COLORS = { pass: 'success', unknown: 'warning', fail: 'error' }
 const KINDS = { add: 'Fills an empty field', replace: 'Replaces a value', same: 'No change' }
 const CLASSIFICATIONS = [{ text: 'Not required', value: null }, { text: 'Military', value: 'military' }, { text: 'Commercial', value: 'commercial' }]
@@ -167,7 +166,7 @@ const CLASSIFICATIONS = [{ text: 'Not required', value: null }, { text: 'Militar
 // The body of a mission brief's section: the fields, the preview of a preset against them and the verdict of every alternative, as mixins/mission-brief.js hands them over. The page owns the section around it and names the parts its guide explains (`…Anchor`, the literal ids of that page's guide). Typing is parsed here (utilities/mission-briefs.js) and only a value that parses is emitted; the fields whose text does not parse are reported (`invalid`), and the text starts over when `identity` changes, which is when another brief is opened.
 export default {
   name: 'MissionBriefPanel',
-  components: { HelpTooltip, ProvenanceMark, UiProse },
+  components: { BriefVerdict, HelpTooltip, ProvenanceMark, UiProse },
   mixins: [countFormat],
   props: {
     draft: { type: Object, required: true },
@@ -182,6 +181,10 @@ export default {
     message: { type: [String, Array], default: '' },
     conflict: { type: Object, default: null },
     pending: { type: Object, default: null },
+    // Whether a save was asked for, so a missing name counts as left out.
+    saveTried: { type: Boolean, default: false },
+    // What a page calls a preference where the common label does not fit its alternatives, by figure.
+    axisLabels: { type: Object, default: () => ({}) },
     requirementsAnchor: { type: String, default: null },
     preferencesAnchor: { type: String, default: null },
     resultsAnchor: { type: String, default: null },
@@ -192,6 +195,7 @@ export default {
       errors: {},
       opened: [],
       nameLength: 80,
+      nameTouched: false,
     }
   },
   computed: {
@@ -212,7 +216,7 @@ export default {
       return requirementOf('classification').hint
     },
     nameError() {
-      return this.draft.name.trim() === '' ? ['Give the brief a name to save it.'] : []
+      return (this.nameTouched || this.saveTried) && this.draft.name.trim() === '' ? ['Give the brief a name to save it.'] : []
     },
     axisRows() {
       return [0, 1, 2].map((index) => this.draft.axes[index] || { figure: null, direction: 'max' })
@@ -240,6 +244,7 @@ export default {
     identity() {
       this.typed = {}
       this.errors = {}
+      this.nameTouched = false
       this.syncTyped()
     },
     invalidSignature() {
@@ -282,7 +287,10 @@ export default {
     axisOptions(index) {
       const others = this.draft.axes.filter((_axis, position) => position !== index).map((axis) => axis.figure)
 
-      return AXES.filter((axis) => !others.includes(axis.figure)).map((axis) => ({ text: axis.label, value: axis.figure }))
+      return AXES.filter((axis) => !others.includes(axis.figure)).map((axis) => ({ text: this.axisLabel(axis), value: axis.figure }))
+    },
+    axisLabel({ figure, label }) {
+      return this.axisLabels[figure] || label
     },
     pickAxis(index, figure) {
       const rows = this.axisRows.map((axis) => ({ ...axis }))
@@ -298,12 +306,6 @@ export default {
     },
     kindText(kind) {
       return KINDS[kind]
-    },
-    verdictText(verdict) {
-      return VERDICTS[verdict]
-    },
-    verdictColor(verdict) {
-      return VERDICT_COLORS[verdict]
     },
     requirementColor(verdict) {
       return REQUIREMENT_COLORS[verdict]
@@ -346,7 +348,7 @@ export default {
       }
 
       if (key === 'axes') {
-        return value.map((axis) => `${axisOf(axis.figure).label} ${axis.direction === 'min' ? 'smallest' : 'largest'} first`).join(', ')
+        return value.map((axis) => `${this.axisLabel(axisOf(axis.figure))} ${axis.direction === 'min' ? 'smallest' : 'largest'} first`).join(', ')
       }
 
       if (key === 'cruiseShare') {
@@ -365,3 +367,14 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.brief-axis > .v-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.brief-axis > .v-btn-toggle {
+  flex: none;
+}
+</style>

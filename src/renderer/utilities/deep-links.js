@@ -20,6 +20,7 @@
 // | `/log`             | `system=<SystemID>` or `colony=<PopulationID>`                           |
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
 // | `/propulsion`      | `class=<ShipClassID>` (the hull of a saved class) or `engine=<SDComponentID>` (an existing engine) |
+// | `/class-planner`   | `class=<ShipClassID>` (a saved class of the race, opened with an editable copy) |
 // | `/sensors`         | `mode=active`, `passive` or `beam`, `sensor=<SDComponentID>` (an existing sensor or fire control design), or in Active mode a missile as the target (the missile target keys below) |
 // | `/missile-designer` | `missile=<MissileID>` (a saved missile of the race, pinned as the baseline) and `name=<its name>` (a link from another page names it, so a missile that changed is told) |
 // | `/designed-tech`   | `design=<SDComponentID>` (a component design: its category opens with the design picked) or `missile=<MissileID>` (a missile design: the Missiles category opens with it picked) |
@@ -250,6 +251,7 @@ export const linkTo = Object.freeze({
   log: ({ system, colony } = {}) => link('/log', { system, colony }),
   warnings: ({ check, severity, group } = {}) => link('/warnings', { check, severity, group }),
   propulsion: ({ class: classId, engine } = {}) => link('/propulsion', { class: classId, engine }),
+  classPlanner: ({ class: classId } = {}) => link('/class-planner', { class: classId }),
   designedTech: ({ design, missile } = {}) => link('/designed-tech', { design, missile }),
   sensors: ({ mode, sensor, target } = {}) => link('/sensors', { mode: target && !mode ? 'active' : mode, sensor, ...missileTargetValues(target) }),
   missileDesigner: ({ missile, name } = {}) => link('/missile-designer', { missile, name: missile ? name : undefined }),

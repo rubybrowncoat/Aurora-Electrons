@@ -68,7 +68,7 @@ export const REQUIREMENTS = Object.freeze([
   Object.freeze({ key: 'minSpeedKmS', label: 'Speed', figure: 'speedKmS', comparison: 'atLeast', unit: 'km/s', input: Object.freeze({ unit: 'km/s', scale: 1, digits: 0 }), hint: 'The top speed at full power.' }),
   Object.freeze({ key: 'minRangeKm', label: 'Range', figure: 'rangeKm', comparison: 'atLeast', unit: 'km', input: Object.freeze({ unit: 'bn km', scale: KM_PER_BN, digits: 2 }), hint: 'The distance the fuel carries the ship, the same at any speed.' }),
   Object.freeze({ key: 'minEnduranceDays', label: 'Endurance', figure: 'enduranceDays', comparison: 'atLeast', unit: 'days', input: Object.freeze({ unit: 'days', scale: 1, digits: 1 }), needs: 'cruiseShare', hint: 'The days the fuel lasts at the [[ui:Cruise power]] below.' }),
-  Object.freeze({ key: 'minPayloadHS', label: 'Space beside the engines and tanks', figure: 'payloadHS', comparison: 'atLeast', unit: 'HS', input: Object.freeze({ unit: 'HS', scale: 1, digits: 2 }), hint: 'The hull left for everything but the engines and fuel tanks.' }),
+  Object.freeze({ key: 'minPayloadHS', label: 'Space beside propulsion', figure: 'payloadHS', comparison: 'atLeast', unit: 'HS', input: Object.freeze({ unit: 'HS', scale: 1, digits: 2 }), hint: 'The hull left for everything but the engines and fuel tanks.' }),
   Object.freeze({ key: 'minCargoTons', label: 'Cargo capacity', figure: 'cargoTons', comparison: 'atLeast', unit: 'tons', input: Object.freeze({ unit: 'tons', scale: 1, digits: 0 }), hint: 'The tons the cargo holds carry. A hold stores 50 tons for each HS of its size.' }),
   Object.freeze({ key: 'minHangarHS', label: 'Hangar space', figure: 'hangarHS', comparison: 'atLeast', unit: 'HS', input: Object.freeze({ unit: 'HS', scale: 1, digits: 2 }), hint: 'The HS of ships the hangars hold. A deck holds a little less than its own size.' }),
   Object.freeze({ key: 'minDeploymentMonths', label: 'Planned deployment', figure: 'deploymentMonths', comparison: 'atLeast', unit: 'months', input: Object.freeze({ unit: 'months', scale: 1, digits: 1 }), hint: 'The months of deployment the class is planned for.' }),
@@ -89,7 +89,7 @@ export const AXES = Object.freeze([
   Object.freeze({ figure: 'speedKmS', label: 'Speed', direction: 'max', unit: 'km/s' }),
   Object.freeze({ figure: 'rangeKm', label: 'Range', direction: 'max', unit: 'km' }),
   Object.freeze({ figure: 'enduranceDays', label: 'Endurance', direction: 'max', unit: 'days' }),
-  Object.freeze({ figure: 'payloadHS', label: 'Space beside the engines and tanks', direction: 'max', unit: 'HS' }),
+  Object.freeze({ figure: 'payloadHS', label: 'Space beside propulsion', direction: 'max', unit: 'HS' }),
   Object.freeze({ figure: 'cargoTons', label: 'Cargo capacity', direction: 'max', unit: 'tons' }),
   Object.freeze({ figure: 'hangarHS', label: 'Hangar space', direction: 'max', unit: 'HS' }),
 ])
@@ -602,6 +602,8 @@ export const evaluateBrief = (input, alternatives) => {
 }
 
 // The verdict of an alternative in words, naming each violated and each unknown requirement.
+export const VERDICT_WORDS = Object.freeze({ meets: 'Meets', open: 'Open', fails: 'Fails', none: 'No requirement' })
+
 export const describeVerdict = (evaluation) => {
   const names = (list) => list.map((item) => item.label).join(', ')
 
@@ -623,7 +625,7 @@ export const describeCounts = (counts, total) => {
   }
 
   if (counts.none === total) {
-    return `The brief requires nothing, so all ${total} alternatives are ordered by its preferences alone.`
+    return total === 1 ? 'The brief requires nothing, and there is only one alternative.' : `The brief requires nothing, so all ${total} alternatives are ordered by its preferences alone.`
   }
 
   return `${counts.meets} of ${total} meet every requirement, ${counts.open} stay open (none fails, at least one requirement is unknown), ${counts.fails} fail.`

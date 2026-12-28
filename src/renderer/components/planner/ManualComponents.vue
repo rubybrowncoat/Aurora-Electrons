@@ -122,7 +122,7 @@
 import { mapGetters, mapState } from 'vuex'
 import countFormat from '../../mixins/count-format'
 import { gameTime } from '../../utilities/aurora'
-import { COMPONENT_TYPES } from '../../utilities/design-data'
+import { COMPONENT_TYPE_ITEMS } from '../../utilities/design-data'
 import { manualProblems, manualTotals } from '../../utilities/manual-components'
 import { MANUAL_COLUMNS, checkManualFit, manualMinerals, manualReport, manualSummaryLines } from '../../utilities/manual-report'
 import { MANUAL_KIND, deleteManualScenario, importManualScenario, previewManualImport, readManualScenarios, registerManualScenarios, saveManualScenario } from '../../utilities/manual-scenarios'
@@ -135,13 +135,11 @@ import DesignComparison from './DesignComparison.vue'
 import ManualComponentEditor from './ManualComponentEditor.vue'
 
 const initial = () => ({ name: '', rows: [], entry: null, preview: null, confirm: '', editor: null, notice: '', failed: false, busy: false })
-const typeLabel = (key) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (letter) => letter.toUpperCase()).replace(/^(Em|Ciws|Elint)\b/, (word) => word.toUpperCase())
-const types = Object.freeze(Object.entries(COMPONENT_TYPES).map(([id, type]) => ({ value: Number(id), text: typeLabel(type.key) })).sort((a, b) => a.text.localeCompare(b.text)))
 
 export default {
   components: { DesignComparison, ManualComponentEditor, PageSection, ProvenanceMark, SectionGuide },
   mixins: [countFormat],
-  data: () => ({ ...initial(), types, comparisonColumns: MANUAL_COLUMNS, figures: ['sizeHS', 'tons', 'cost', 'crew', 'powerDemand'], refresh: 0 }),
+  data: () => ({ ...initial(), types: COMPONENT_TYPE_ITEMS, comparisonColumns: MANUAL_COLUMNS, figures: ['sizeHS', 'tons', 'cost', 'crew', 'powerDemand'], refresh: 0 }),
   computed: {
     ...mapState('empires', ['games']),
     ...mapGetters(['database', 'RaceID', 'GameID', 'GameTime', 'StartYear']),

@@ -14,19 +14,18 @@
       </v-list>
     </v-menu>
     <v-btn small text class="mr-1" data-brief="new" @click="$emit('new')"><v-icon small left>mdi-file-plus-outline</v-icon>New</v-btn>
-    <v-btn small color="primary" class="mr-1" :disabled="!canSave" data-brief="save" @click="$emit('save')"><v-icon small left>mdi-content-save-outline</v-icon>{{ selected ? 'Save' : 'Save as new' }}</v-btn>
+    <v-btn small color="primary" class="mr-1" data-brief="save" @click="$emit('save')"><v-icon small left>mdi-content-save-outline</v-icon>{{ selected ? 'Save' : 'Save as new' }}</v-btn>
     <v-btn small text :disabled="!selected" data-brief="delete" @click="$emit('remove')"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
   </span>
 </template>
 
 <script>
-// The controls of a mission brief in the head of its section. `selected` says whether the draft was opened from a saved brief.
+// The controls of a mission brief in the head of its section. `selected` says whether the draft was opened from a saved brief. Save always answers, with the reason when the draft cannot be kept.
 export default {
   name: 'MissionBriefActions',
   props: {
     presets: { type: Array, required: true },
     selected: { type: Boolean, default: false },
-    canSave: { type: Boolean, default: false },
   },
 }
 </script>

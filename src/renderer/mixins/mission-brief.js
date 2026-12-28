@@ -32,6 +32,7 @@ export default {
       briefPresets: PRESET_KEYS.map((key) => ({ key, label: PRESETS[key].label, summary: PRESETS[key].summary })),
       // Why the last write of a brief failed, the stored brief a stale save found, a brief waiting for the answer to discarding the unsaved changes, and a count that makes the briefs be read again after a write.
       briefMessage: '',
+      briefSaveTried: false,
       briefConflict: null,
       pendingBrief: null,
       briefRevision: 0,
@@ -112,6 +113,7 @@ export default {
         accepted: this.briefAccepted,
         sizeUnit: this.briefSizeUnit,
         message: this.briefNotice,
+        saveTried: this.briefSaveTried,
         conflict: this.briefConflict,
         pending: this.pendingBrief,
       }
@@ -165,6 +167,7 @@ export default {
       this.briefPreview = null
       this.briefAccepted = []
       this.briefMessage = ''
+      this.briefSaveTried = false
       this.briefConflict = null
       this.pendingBrief = null
     },
@@ -273,6 +276,8 @@ export default {
 
     // Keeps the draft: a new record, or the saved brief it was opened from. A saved brief that changed meanwhile is not written over unless `overwrite` says so.
     async saveBriefDraft(overwrite) {
+      this.briefSaveTried = true
+
       if (!this.briefCanSave) {
         this.briefMessage = this.briefInvalid.length ? 'A field holds text that is not a figure, so the brief is not kept. Correct the field or empty it.' : `The brief is not valid: ${this.briefProblems.join('; ')}`
 
@@ -288,6 +293,7 @@ export default {
         this.briefSelected = outcome.record.uuid
         this.briefConflict = null
         this.briefMessage = ''
+        this.briefSaveTried = false
         this.briefRevision += 1
       } else if (outcome.code === 'revision-conflict') {
         this.briefConflict = { name: outcome.stored.name, revision: outcome.revision }
