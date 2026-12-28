@@ -292,7 +292,7 @@ import { gameTime } from '../utilities/aurora'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { INTELLIGENCE_TOPICS } from '../utilities/guide/intelligence'
 import { branchStore } from '../utilities/history'
-import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IMPOSSIBLE, DIPLOMACY_LINES, ENGINE_TYPES, NO_COMMUNICATION, POPULATION_LEVELS, PRISONER_STEP, REWARD_COST, SECONDS_PER_YEAR, SPECIES_STATUS, TONS_PER_SIZE, aliveByClass, aliveShips, alienRacesSql, attemptRows, classBranch, classTons, classType, coloniesObserved, colourText, communicationLabel, contactRatings, contactStatus, contactTime, diplomacyShipsSql, diplomaticPoints, gameYear, groundReveal, hostileSettings, hostileSummary, intelSnapshot, lastShipContact, lostShips, observed, populationField, populationLevel, prisonerRating, prisonersSql, raceColour, raceOptionsSql, rebuildFleet, rewardAttempts, sensorReveal, sizedColonies, snapshotSeries, standing, trackedTons, translationProgress, treatiesGranted, treatiesReceived, treatyNames } from '../utilities/intelligence'
+import { ATTEMPTING_COMMUNICATION, CLASS_BRANCHES, CLASS_ROLES, COMMUNICATION_IMPOSSIBLE, DIPLOMACY_LINES, ENGINE_TYPES, NO_COMMUNICATION, POPULATION_LEVELS, PRISONER_STEP, REWARD_COST, SECONDS_PER_YEAR, SPECIES_STATUS, aliveByClass, aliveShips, alienRacesSql, alienShipsSql, attemptRows, classBranch, classTons, classType, coloniesObserved, colourText, communicationLabel, contactRatings, contactStatus, contactTime, diplomacyShipsSql, diplomaticPoints, gameYear, groundReveal, hostileSettings, hostileSummary, intelSnapshot, lastShipContact, loadObservedClasses, lostShips, observed, populationField, populationLevel, prisonerRating, prisonersSql, raceColour, raceOptionsSql, rebuildFleet, rewardAttempts, sensorReveal, sizedColonies, snapshotSeries, standing, trackedTons, translationProgress, treatiesGranted, treatiesReceived, treatyNames } from '../utilities/intelligence'
 import { tracked } from '../utilities/load-tracking'
 import { NOT_LEARNT, roundToDecimal, separatedNumber } from '../utilities/math'
 import { sortNullLast } from '../utilities/production'
@@ -1004,7 +1004,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_AlienShip.AlienRaceID, FCT_AlienShip.AlienClassID, FCT_AlienShip.FirstDetected, FCT_AlienShip.Destroyed, FCT_AlienShip.GameTimeDamaged, FCT_AlienShip.LastContactTime, FCT_AlienClass.TCS * ${TONS_PER_SIZE} as Tons from FCT_AlienShip left join FCT_AlienClass on FCT_AlienClass.AlienClassID = FCT_AlienShip.AlienClassID where FCT_AlienShip.GameID = ${this.GameID} and FCT_AlienShip.ViewRaceID = ${this.RaceID}`).then(([items]) => items)
+        return await this.database.query(alienShipsSql(this.GameID, this.RaceID)).then(([items]) => items)
       }),
       default: [],
     },
@@ -1015,7 +1015,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_AlienClass.AlienClassID, FCT_AlienClass.AlienRaceID, FCT_AlienClass.ClassName, FCT_AlienClass.TCS, FCT_AlienClass.MaxSpeed, FCT_AlienClass.EngineType, FCT_AlienClass.AlienClassType, FCT_AlienClass.AlienClassRole, FCT_AlienClass.ArmourStrength, FCT_AlienClass.ShieldStrength, FCT_AlienClass.ShipCount, FCT_AlienClass.FirstDetected, FCT_AlienClass.DiplomaticShip, FCT_AlienClass.ObservedMissileDefence, (select group_concat(FCT_ShipDesignComponents.Name || ' ×' || FCT_AlienClassWeapon.Amount, ', ') from FCT_AlienClassWeapon inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_AlienClassWeapon.WeaponID where FCT_AlienClassWeapon.AlienClassID = FCT_AlienClass.AlienClassID) as Weapons from FCT_AlienClass where FCT_AlienClass.GameID = ${this.GameID} and FCT_AlienClass.ViewRaceID = ${this.RaceID} order by FCT_AlienClass.FirstDetected`).then(([items]) => items)
+        return await loadObservedClasses(this.database, this, { labels: true })
       }),
       default: [],
     },
