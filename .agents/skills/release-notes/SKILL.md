@@ -44,7 +44,7 @@ Write release notes in a direct, natural developer-to-player voice modeled on th
 
 ## Anti-Patterns to Avoid
 
-These align with the project-wide prose guidelines in `AGENTS.md`:
+These align with the project-wide [prose-guidelines](../prose-guidelines/SKILL.md) skill and `AGENTS.md`:
 
 - Em-dashes (`—`). Use periods, commas, colons, or parentheses instead.
 - Dramatic contrast hooks at the top (*"X can be dark while Y stays light..."*, *"turns X into Y"*).

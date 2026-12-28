@@ -122,7 +122,7 @@ Helpful once your fleets operate away from Sol, letting you size harvester group
 
 ![Finances showing per-cycle income and spending stacked bars, annual source breakdown, and reconstructed treasury curve](media/readme/09-finances.png)
 
-Aggregates Aurora's logged wealth history over 30–365 days into per-cycle bar charts and tables (**Income and spending per cycle**), annualized category shares (**Income and spending by source**), and a reconstructed balance chart (**Treasury**). **Treasury against the log** compares recorded branch snapshots against logged cycles to expose unlogged wealth changes, **Civilian shipping-line payouts** estimates contract payouts by units and billion km, and **Treasury runway under shipping scenarios** models how shipping tax, paused contracts, or government transport costs affect how long the treasury lasts.
+Aggregates Aurora's logged wealth history over 30–365 days into per-cycle bar charts and tables (**Income and spending per cycle**), annualised category shares (**Income and spending by source**), and a reconstructed balance chart (**Treasury**), with a direct link to open recorded wealth history in **Empire History**. **Treasury against the log** compares recorded branch snapshots against logged cycles to expose unlogged wealth changes, **Civilian shipping-line payouts** estimates contract payouts by units and billion km, and **Treasury runway under shipping scenarios** models how shipping tax, paused contracts, or government transport costs affect how long the treasury lasts.
 
 Makes it clear whether maintenance supplies, shipyard/installation builds, or civilian shipping contracts are behind a wealth deficit. Connects to **Transport Capacity** and **Empire History**.
 
@@ -134,7 +134,7 @@ Makes it clear whether maintenance supplies, shipyard/installation builds, or ci
 
 Pick a class to try a refit without changing the rest of the ship. The planner takes out the engines and fuel tanks but leaves the jump drive in place. It shows the power and fuel rate saved for the class alongside the figures from the engines themselves. A fraction of an EP can make a noticeable difference to a fighter’s range.
 
-**Propulsion sets** ranks the engines and tanks that meet your targets by how much space they take. If your hauler already keeps up with the convoy, switch **Trade-off** to **Burn** to see how much fuel you could save per hour by giving the engines more room. **Efficient sets** lets you compare other priorities, such as BP and speed.
+**Propulsion sets** ranks the engines and tanks that meet your targets (and any finished-tonnage limit) by how much space they take, explaining how the selected set compares with the leader and when a search stops early. If your hauler already keeps up with the convoy, switch **Trade-off** to **Burn** to see how much fuel you could save per hour by giving the engines more room. **Efficient sets** lets you compare other priorities, such as BP and speed.
 
 Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set’s figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
 
@@ -290,7 +290,7 @@ Save alternative fits for the campaign or exchange them as JSON. Open a saved fi
 
 Every curated page has a **Sections** drawer (also manageable centrally under **Settings → Sections**) to hide, fold, start-folded, or reorder individual panels. **Custom Pages** (`/custom`) let you assemble panels from any hostable page alongside cross-page **Tile strips** and row/column **Containers**, place them under custom sidebar categories and icons, and export/import page definitions as JSON.
 
-If you only want five or six everyday panels visible, you can put them together on one Command Desk and fold or hide everything else.
+If you only want five or six everyday panels visible, you can put them together on one Command Desk and fold or hide everything else. Under **Settings → Sections**, **Preview turn review** also creates an editable Turn review custom page pre-populated with key Production, Mineral Outlook, and Civilian Work Orders tiles and tables.
 
 ---
 
@@ -313,7 +313,7 @@ Stores local campaign notes and tags per race and branch without modifying the s
 ## App-wide tools and safety
 
 - **Read-only live watcher (`Empires`):** Watches `AuroraDB.db` and reloads when Aurora saves. Switch games and races from the Empires flyout, or enable **Computer-run empires** (NPR / spy mode) under **Settings → Formats and computer-run empires**.
-- **Fast navigation:** Press `Ctrl+K` to jump to any page by keyword, hover over sidebar categories for live peek counts before clicking, use the back/forward buttons and footer breadcrumb trail, or follow deep links straight from tables and warnings.
+- **Fast navigation:** Press `Ctrl+K` to jump to any page, task, or visible section by keyword, hover over sidebar categories for live peek counts before clicking, use the back/forward buttons and footer breadcrumb trail, or follow deep links straight from tables and warnings.
 - **Section guides and glossary:** Every section's **Explain** button opens an in-flow guide with numbered callout marks on the live controls (click-through, never blocking input), alongside a per-page help index and Aurora glossary.
 - **Provenance marks:** Figures carry an inspectable status mark distinguishing *Confirmed* (read from the save or verified rules) from *Estimated*, *Assumed*, *Not learnt*, and *Unavailable*, so missing or hidden values are never shown as `0`.
 - **Settings backup and exports:** Export or import preferences, themes, section choices, and custom pages with a diff preview and undo (**Settings → Export and import preferences**), reset **Remembered views**, and export tables, charts, command structures, and maps to CSV, PNG, Markdown, JSON, or SQL.
