@@ -682,6 +682,17 @@ const pageStatements = async (mutate, m, result) => {
 
       return vm.tradeRows.length > 0 && vm.tradeRows.every((row) => hypothetical(row.provenance)) && words(tile).includes(marker) && plain.tradeRows.every((row) => clean(row.provenance)) && !words(plain.tiles[2]).includes(marker) ? true : short([vm.tradeRows.length, words(tile)])
     }],
+    ['page: the burn plot keeps the mixed class on its own engine rates when a new design uses hypothetical tech', () => {
+      const engine = (id, power, fuelPerEph) => ({ classId: 1, count: 1, engine: { id, power, fuelPerEph, fuelPerHour: power * fuelPerEph, sizeHS: 2, thermal: power, cost: 1, crew: 1 } })
+      const classes = [{ id: 1, name: 'Mixed', sizeHS: 20, enginePower: 15, fuelPerEph: 1, speed: 775, fuel: 80 }]
+      const classParts = [engine(1, 10.5, 2), engine(2, 5, 1)]
+      const vm = page({ ...held, classes, classParts, target: { kind: 'class', value: 1 }, result, tradeMetric: 'burn' })
+      const plotted = vm.tradeChart.data.datasets
+      const saved = vm.tradeTable[0]
+      const designs = vm.tradeRows
+
+      return saved.pinned && saved.burn === 26 && vm.classComparison[0].burn === 15 && clean(saved.provenance) && same(plotted[2].data.map(({ x, y }) => [x, y]), [[20, 26]]) === true && designs.length > 0 && designs.every((row) => hypothetical(row.provenance) && plotted[row.set.commercial ? 1 : 0].data.some(({ x, y }) => x === row.share * 100 && y === row.burn)) ? true : short([saved.burn, plotted[2]?.data, designs.length])
+    }],
     ['page: the burn and endurance levels of a hypothetical set stay hypothetical at full power, half power and the cruise share, and those of a researched set are confirmed at full power', () => {
       const marked = page({ ...held, result }).burnLevels
       const plain = page({ result }).burnLevels

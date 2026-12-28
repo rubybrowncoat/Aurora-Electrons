@@ -130,11 +130,13 @@ Makes it clear whether maintenance supplies, shipyard/installation builds, or ci
 
 ### Propulsion Planner *(WIP)*
 
-![Propulsion Planner showing ranked engine and fuel tank sets, speed vs hull-share trade-off chart, and jump drive sizing](media/readme/10-propulsion-planner.png)
+![Propulsion Planner comparing a saved ship with replacement engine and tank sets and plotting fuel burn against hull share](media/readme/10-propulsion-planner.png)
 
-Searches engine sizes, thrust modifiers, engine counts, and fuel tank combinations that meet your hull mass, target speed, and range or endurance (**Propulsion sets**), ranking sets by the share of the hull they take and highlighting the fastest, lightest, and cheapest options. **Trade-off** plots propulsion hull share against speed or range, **Efficient sets** lists Pareto-optimal sets across chosen axes, **Fuel tanks** shows stock tank packs, **Burn and endurance** compares full, half, and cruise power, and **Jump drive** sizes military and commercial drives for the finished hull.
+Pick a class to try a refit without changing the rest of the ship. The planner takes out the engines and fuel tanks but leaves the jump drive in place. It shows the power and fuel rate saved for the class alongside the figures from the engines themselves. A fraction of an EP can make a noticeable difference to a fighter’s range.
 
-Also includes **Engine research** (comparing a hypothetical engine tech level against current research and estimating prerequisite and new-design lead times) and local **Mission briefs** saved across campaign branches. Useful when designing commercial haulers, high-speed warships, or deciding whether to wait for the next engine tech before designing a class. Works with **Tech Tree**, **Designed Tech**, and **Shipyard Planner**.
+**Propulsion sets** ranks the engines and tanks that meet your targets by how much space they take. If your hauler already keeps up with the convoy, switch **Trade-off** to **Burn** to see how much fuel you could save per hour by giving the engines more room. **Efficient sets** lets you compare other priorities, such as BP and speed.
+
+**Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it’s worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
 
 ---
 

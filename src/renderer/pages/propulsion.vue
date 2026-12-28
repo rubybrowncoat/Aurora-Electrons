@@ -93,6 +93,37 @@
             </div>
           </div>
           <section-guide topic="propulsion.toolbar" />
+          <div v-if="selectedClass" v-guide-anchor="'propulsion.toolbar.class'" class="class-fit mt-3">
+            <div class="class-fit__hull">
+              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS</div>
+              <div>Removed: {{ count(selectedClass.engineCount) }} {{ selectedClass.engineCount === 1 ? 'engine' : 'engines' }} ({{ count(selectedClass.engineHS, 3) }} HS) and {{ count(classBasis.tankCount) }} fuel {{ classBasis.tankCount === 1 ? 'tank' : 'tanks' }} ({{ count(selectedClass.tankHS, 3) }} HS).</div>
+              <div>Fixed hull: {{ count(hullHS, 3) }} HS<template v-if="classBasis.driveCount">, including {{ count(classBasis.driveCount) }} jump {{ classBasis.driveCount === 1 ? 'drive' : 'drives' }} ({{ count(selectedClass.driveHS, 3) }} HS). The rest of the hull takes {{ count(classBasis.otherHS, 3) }} HS</template><template v-else> with all other fittings</template>.</div>
+            </div>
+            <div v-if="selectedClass.engineCount" class="class-fit__figures">
+              <v-simple-table dense>
+                <thead>
+                  <tr><th>Full power</th><th class="text-right">EP</th><th class="text-right">L / EP hour</th><th class="text-right">Burn (L/h)</th><th class="text-right">Speed (km/s)</th><th class="text-right">Range (bn km)</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="line in classComparison" :key="line.label">
+                    <th scope="row">{{ line.label }}</th>
+                    <td class="text-right">{{ count(line.power, 4) }}</td>
+                    <td class="text-right">{{ count(line.rate, 6) }}</td>
+                    <td class="text-right">{{ count(line.burn, 3) }}</td>
+                    <td class="text-right">{{ count(line.speed) }}</td>
+                    <td class="text-right">{{ count(line.range, 3) }}</td>
+                  </tr>
+                </tbody>
+              </v-simple-table>
+              <div class="caption text--secondary mt-1">
+                <span v-if="classBasis.powerMatches === false" class="warning--text">The engine total differs from the saved power even after truncation.</span>
+                <span v-else-if="classBasis.powerMatches && selectedClass.stored.enginePower === classBasis.truncatedPower && classBasis.summedPower !== classBasis.truncatedPower">The save drops fractional EP.</span>
+                <span v-if="classBasis.mixed">The engines have different designs.</span>
+                Movement uses current EP at the saved class rate. The planner adds up the engines’ individual burns. <template v-if="selectedClass.fuel != null">Fuel capacity: {{ count(selectedClass.fuel) }} L.</template><template v-else>Fuel capacity unknown.</template>
+              </div>
+            </div>
+            <div v-else class="text--secondary">No engines fitted. There is no powered flight to compare.</div>
+          </div>
         </div>
 
         <div v-if="sweepPreview && sweepPreview.ok" class="sweep-summary caption text--secondary mt-2" data-sweep="summary">
@@ -243,13 +274,14 @@
 
         <mission-brief-panel :draft="briefDraft" :identity="briefOpening" :saved="briefSaved" :ahead="briefAhead" :selected="briefEntry ? briefEntry.uuid : null" :dirty="briefDirty" :can-save="briefCanSave" :problems="briefProblems" :evaluation="briefEvaluation" :preview="briefPreview" :accepted="briefAccepted" :presets="briefPresets" :size-unit="briefSizeUnit" :message="briefNotice" :conflict="briefConflict" :pending="pendingBrief" @select="selectBrief" @new="newBrief" @preset="previewBriefPreset" @field="setBriefField" @axes="setBriefAxes" @invalid="setBriefInvalid" @size-unit="briefSizeUnit = $event" @toggle="toggleBriefItem" @apply="applyBriefPreview" @cancel-preview="cancelBriefPreview" @save="saveBriefDraft(false)" @save-over="saveBriefDraft(true)" @remove="removeBrief" @move="moveBriefHere" @discard="discardPendingBrief" @keep="keepPendingBrief" />
 
-        <v-card is="page-section" section="propulsion.trade-off" class="panel" data-summary="Compare efficient trade-offs between propulsion's share of the finished ship and speed or range." elevation="1">
-          <div class="panel-head">
-            <span>Trade-off</span>
+        <v-card is="page-section" section="propulsion.trade-off" class="panel" data-summary="Compare speed, range or fuel burn against the share of the ship used by engines and tanks." elevation="1">
+          <div class="panel-head flex-wrap">
+            <span>Trade-off<v-chip v-if="propulsionAssumptions.length && tradeRows.length" x-small color="warning" outlined class="ml-2">Hypothetical designs</v-chip><v-chip v-if="result && result.run.incomplete" x-small color="warning" outlined class="ml-2">Incomplete</v-chip></span>
             <span v-guide-anchor="'propulsion.trade-off.controls'" class="d-flex align-center flex-wrap">
               <v-btn-toggle v-model="tradeMetric" mandatory dense class="mr-2">
                 <v-btn value="speed" small>Speed</v-btn>
                 <v-btn value="range" small>Range</v-btn>
+                <v-btn value="burn" small>Burn</v-btn>
               </v-btn-toggle>
               <v-btn-toggle v-model="tradeView" mandatory dense>
                 <v-btn value="chart" small aria-label="Chart"><v-icon small>mdi-chart-scatter-plot</v-icon></v-btn>
@@ -259,17 +291,19 @@
           </div>
           <section-guide topic="propulsion.trade-off" />
           <div v-guide-anchor="'propulsion.trade-off.view'" class="panel-body">
-            <div v-if="!tradeRows.length && !tradeSaved" class="caption text--secondary">No sets to compare yet.</div>
+            <div v-if="searching" class="caption text--secondary">Searching…</div>
+            <div v-else-if="!tradeRows.length && !tradeSaved" class="caption text--secondary">No sets to compare yet.</div>
             <template v-else-if="tradeView === 'chart'">
               <div class="legend">
                 <span class="legend-item"><series-key :color="kindColors.military" kind="point" />Military</span>
                 <span class="legend-item"><series-key :color="kindColors.commercial" kind="point" />Commercial</span>
-                <span v-if="tradeSaved" class="legend-item"><series-key :color="kindColors.saved" kind="point" />Saved class</span>
+                <span v-if="tradeSaved" class="legend-item"><series-key :color="kindColors.saved" kind="point" />{{ tradeSaved.name }} · engine sum</span>
               </div>
-              <chart-canvas type="line" :data="tradeChart.data" :options="tradeChart.options" :height="340" :label="`Share of the ship the propulsion takes against ${tradeMetric === 'speed' ? 'speed' : 'range'}`" />
+              <chart-canvas type="line" :data="tradeChart.data" :options="tradeChart.options" :height="340" :label="`${tradeAxis.title} against propulsion share (%)`" />
             </template>
             <v-data-table v-else :headers="tradeHeaders" :items="tradeTable" item-key="key" :custom-sort="sortRows" disable-pagination hide-default-footer dense>
-              <template #[`item.name`]="{ item }">{{ item.name }}<span v-if="item.pinned" class="caption text--secondary"> · saved class</span></template>
+              <template #[`item.name`]="{ item }">{{ item.name }}<span v-if="item.pinned" class="caption text--secondary"> · engine sum</span></template>
+              <template #[`item.burn`]="{ item }"><span class="text-no-wrap">{{ litres(item.burn) }}</span><provenance-mark :result="item.provenance.burn" /></template>
               <template #[`item.share`]="{ item }"><span class="text-no-wrap">{{ percent(item.share) }}</span></template>
               <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span><provenance-mark :result="item.provenance.speed" /></template>
               <template #[`item.rangeBn`]="{ item }"><span class="text-no-wrap">{{ item.rangeBn === null ? '—' : count(item.rangeBn, 2) }}</span><provenance-mark :result="item.provenance.rangeBn" /></template>
@@ -308,6 +342,7 @@
             <template #[`item.count`]="{ item }"><span class="text-no-wrap">{{ count(item.count) }}</span></template>
             <template #[`item.cost`]="{ item }"><span class="text-no-wrap">{{ item.cost === null ? '—' : count(item.cost, 1) }}</span><provenance-mark :result="item.provenance.cost" /></template>
             <template #[`item.tons`]="{ item }"><span class="text-no-wrap">{{ count(item.tons) }}</span></template>
+            <template #[`item.burn`]="{ item }"><span class="text-no-wrap">{{ litres(item.burn) }}</span><provenance-mark :result="item.provenance.burn" /></template>
             <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span><provenance-mark :result="item.provenance.speed" /></template>
             <template #[`item.rangeBn`]="{ item }"><span class="text-no-wrap">{{ item.rangeBn === null ? '—' : count(item.rangeBn, 2) }}</span><provenance-mark :result="item.provenance.rangeBn" /></template>
             <template #[`item.enduranceDays`]="{ item }"><span class="text-no-wrap">{{ item.enduranceDays === null ? '—' : count(item.enduranceDays, 1) }}</span><provenance-mark :result="item.provenance.enduranceDays" /></template>
@@ -471,11 +506,12 @@ import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
+import { classPropulsionBasis } from '../utilities/class-propulsion'
 import { csvCell } from '../utilities/csv-cell'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
-import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, classSpeed, enduranceHours, engineDesign, fullPowerRangeKm, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
+import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, enduranceHours, engineDesign, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
 import { SEARCH_BUDGET, engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
@@ -510,6 +546,11 @@ const KINDS = [
 const KIND_VALUES = KINDS.map((option) => option.value)
 const SET_PAGE_SIZES = [15, 30, -1]
 const TRADE_VIEWS = ['chart', 'table']
+const TRADE_AXES = {
+  speed: { key: 'speed', title: 'Speed (km/s)' },
+  range: { key: 'rangeBn', title: 'Range (bn km)' },
+  burn: { key: 'burn', title: 'Full-power burn (L/h)' },
+}
 const RANGE_MODES = ['range', 'endurance']
 const SWEEP_UNITS = ['hs', 'tons']
 
@@ -553,7 +594,7 @@ const EMPTY_LIST = Object.freeze([])
 const ALTERNATIVE_IDS_SHOWN = 40
 
 // The column of the efficient sets table for each axis of the comparison: its heading and the field of the row it reads.
-const PARETO_COLUMNS = { cost: ['BP', 'cost'], tons: ['Propulsion tons', 'tons'], speed: ['Speed (km/s)', 'speed'], range: ['Range (bn km)', 'rangeBn'], endurance: ['Endurance (d)', 'enduranceDays'], payload: ['Payload (HS)', 'payload'] }
+const PARETO_COLUMNS = { cost: ['BP', 'cost'], tons: ['Propulsion tons', 'tons'], speed: ['Speed (km/s)', 'speed'], burn: ['Burn (L/h)', 'burn'], range: ['Range (bn km)', 'rangeBn'], endurance: ['Endurance (d)', 'enduranceDays'], payload: ['Payload (HS)', 'payload'] }
 
 // A new task as soon as the browser has had its turn, which still comes in a hidden window.
 const nextTask = () => new Promise((resolve) => {
@@ -587,7 +628,7 @@ const cruiseAssumption = (fraction) => `The engines run at ${Math.round(fraction
 // A saved class's top speed: unavailable without engines or a size, estimated when the save stores another speed than the rule gives, otherwise confirmed.
 const classSpeedResult = ({ power, sizeHS, speed, check }) => {
   if (!(power > 0 && sizeHS > 0)) {
-    return unavailable({ rule: 'design.classSpeed', units: 'km/s', missing: [power > 0 ? 'ship size' : NO_ENGINES] })
+    return unavailable({ rule: 'design.classSpeed', units: 'km/s', missing: [power === null ? 'engine power' : power > 0 ? 'ship size' : NO_ENGINES] })
   }
 
   if (check && !check.matches) {
@@ -599,7 +640,7 @@ const classSpeedResult = ({ power, sizeHS, speed, check }) => {
 
 // The burn, range and endurance of one row. All three are unavailable when the engines are missing or burn nothing, and range and endurance when `noFuel` says no fuel is known; a figure is never 0 for want of an input. The range is built from the speed and burn results, so it is as weak as they are and keeps their assumptions and inputs. The endurance is assumed: it rests on the share of power the player chose.
 const fuelFigures = ({ speedResult, power, burn, noFuel, rangeKm, hours, fraction }) => {
-  const stopped = !(power > 0) ? NO_ENGINES : !(burn > 0) ? 'fuel consumption: the engines burn none' : null
+  const stopped = power === null ? 'engine power' : !(power > 0) ? NO_ENGINES : burn === null ? 'engine fuel rate' : !(burn > 0) ? 'fuel consumption: the engines burn none' : null
 
   if (stopped) {
     return { burn: unavailable({ rule: 'design.burnPerHour', units: 'L/h', missing: [stopped] }), rangeBn: unavailable({ rule: 'design.fullPowerRangeKm', units: 'bn km', missing: [stopped] }), enduranceDays: unavailable({ rule: 'design.enduranceHours', units: 'days', missing: [stopped] }) }
@@ -696,6 +737,7 @@ export default {
       engineOptions: { key: 'propulsionEngines', default: { kind: 'either', min: 1, max: 100, share: 0.5, exactLimits: false }, scope: 'race', normalise: normaliseEngineOptions, valid: (value) => value && KIND_VALUES.includes(value.kind) && Number.isInteger(value.min) && Number.isInteger(value.max) && value.min >= 1 && value.max >= value.min && value.share >= 0.01 && value.share <= 1 && typeof value.exactLimits === 'boolean' },
       techChoice: { key: 'propulsionTech', default: {}, scope: 'race', valid: (value) => value && typeof value === 'object' && !Array.isArray(value) },
       setsTable: { ...tableView('propulsionSetsTable', { sortBy: ['rank'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: SET_PAGE_SIZES }), scope: 'race' },
+      tradeMetric: { key: 'propulsionTradeMetric', default: 'speed', valid: oneOf(Object.keys(TRADE_AXES)) },
       tradeView: { key: 'propulsionTradeView', default: 'chart', valid: oneOf(TRADE_VIEWS) },
       paretoAxes: { key: 'propulsionParetoAxes', default: {}, normalise: normaliseChoice, valid: (value) => value !== null && typeof value === 'object' && !Array.isArray(value) },
       sweepUnit: { key: 'propulsionSweepUnit', default: 'hs', valid: oneOf(SWEEP_UNITS) },
@@ -720,7 +762,6 @@ export default {
       selectedKey: null,
       expanded: [],
       paretoExpanded: [],
-      tradeMetric: 'speed',
       kinds: KINDS,
       setPageSizes: SET_PAGE_SIZES,
       maxSpeed: MAX_SPEED,
@@ -1132,6 +1173,22 @@ export default {
       }
     },
 
+    classBasis() {
+      return this.selectedClass ? classPropulsionBasis(this.selectedClass) : null
+    },
+
+    classComparison() {
+      if (!this.selectedClass) return EMPTY_LIST
+
+      const { stored } = this.selectedClass
+      const basis = this.classBasis
+
+      return [
+        { label: 'Saved class', power: stored.enginePower, rate: stored.fuelPerEph, burn: basis.savedBurn, speed: stored.speed, range: basis.savedRangeKm === null ? null : basis.savedRangeKm / 1e9 },
+        { label: 'Engine sum', power: basis.summedPower, rate: basis.summedEfficiency, burn: basis.summedBurn, speed: basis.summedSpeed, range: this.pinnedRow.rangeBn },
+      ]
+    },
+
     // The saved class as a row, from the engines it mounts.
     pinnedRow() {
       const shipClass = this.selectedClass
@@ -1140,15 +1197,12 @@ export default {
         return null
       }
 
-      const power = shipClass.enginePower
-      const burnFull = shipClass.burnFull
-      const fuelPerEph = power > 0 ? burnFull / power : 0
-      const speed = classSpeed({ enginePower: power, sizeHS: shipClass.sizeHS })
+      const { summedPower: power, summedBurn: burnFull, summedEfficiency: fuelPerEph, summedSpeed: speed, summedRangeKm } = this.classBasis
       const propulsionHS = shipClass.engineHS + shipClass.tankHS
       const commercial = shipClass.engines.filter((engine) => engine.commercial).length
       const heat = sumBy(shipClass.engines, (engine) => engine.thermal * engine.count)
       const single = shipClass.engines.length === 1 ? shipClass.engines[0] : null
-      const check = power > 0 ? { stored: shipClass.stored.speed, matches: shipClass.stored.speed === speed } : null
+      const check = power > 0 && Number.isFinite(shipClass.stored.speed) ? { stored: shipClass.stored.speed, matches: shipClass.stored.speed === speed } : null
       const tankCost = sumBy(shipClass.tanks, (tank) => tank.cost * tank.count)
 
       const provenance = classProvenance({
@@ -1157,7 +1211,7 @@ export default {
         speed,
         check,
         burn: burnFull,
-        rangeKm: fullPowerRangeKm({ fuel: shipClass.fuel, enginePower: power, fuelPerEph, speed }),
+        rangeKm: summedRangeKm,
         hours: enduranceHours({ fuel: shipClass.fuel, enginePower: power, fuelPerEph, fraction: this.fraction }),
         fraction: this.fraction,
       })
@@ -1167,7 +1221,7 @@ export default {
         pinned: true,
         rank: null,
         name: this.shipClassLabel(shipClass.name, shipClass.id),
-        detail: `Saved class: ${this.count(shipClass.engineHS, 2)} HS of engines, ${this.count(shipClass.tankHS, 2)} HS of tanks`,
+        detail: 'Saved class · engine sum',
         count: shipClass.engineCount,
         thrust: single ? single.thrust : null,
         power,
@@ -1341,21 +1395,25 @@ export default {
       ]
     },
 
+    tradeAxis() {
+      return TRADE_AXES[this.tradeMetric]
+    },
+
     tradeFrontier() {
-      return this.result ? (this.tradeMetric === 'speed' ? this.result.pareto.speed : this.result.pareto.range) : EMPTY_LIST
+      return this.result ? this.result.pareto[this.tradeMetric] : EMPTY_LIST
     },
 
     tradeRows() {
       return this.tradeFrontier.map((set) => {
         const provenance = setProvenance(set, this.fraction, this.propulsionAssumptions)
 
-        return Object.freeze({ key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`, set, share: set.share, speed: valueOrNull(provenance.speed), rangeBn: valueOrNull(provenance.rangeBn), propulsionHS: set.propulsionHS, cost: valueOrNull(provenance.cost), name: this.setName(set), count: set.count, type: set.commercial ? 'Commercial' : 'Military', provenance })
+        return Object.freeze({ key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`, set, share: set.share, speed: valueOrNull(provenance.speed), burn: valueOrNull(provenance.burn), rangeBn: valueOrNull(provenance.rangeBn), propulsionHS: set.propulsionHS, cost: valueOrNull(provenance.cost), name: this.setName(set), count: set.count, type: set.commercial ? 'Commercial' : 'Military', provenance })
       })
     },
 
     // The saved class as a point of the chart.
     tradeSaved() {
-      return this.pinnedRow && this.pinnedRow.power > 0 ? this.pinnedRow : null
+      return this.pinnedRow && this.pinnedRow[this.tradeAxis.key] !== null ? this.pinnedRow : null
     },
 
     tradeHeaders() {
@@ -1366,6 +1424,7 @@ export default {
         { text: 'Share', value: 'share', align: 'end' },
         { text: 'Propulsion HS', value: 'propulsionHS', align: 'end' },
         { text: 'Speed (km/s)', value: 'speed', align: 'end' },
+        { text: 'Burn (L/h)', value: 'burn', align: 'end' },
         { text: 'Range (bn km)', value: 'rangeBn', align: 'end' },
         { text: 'BP', value: 'cost', align: 'end' },
       ]
@@ -1376,25 +1435,25 @@ export default {
     },
 
     tradeChart() {
-      const speed = this.tradeMetric === 'speed'
+      const { key, title } = this.tradeAxis
       const { military, commercial, saved } = this.kindColors
-      const value = (row) => (speed ? row.speed : row.rangeBn)
-      const plotted = (rows) => rows.filter((row) => value(row) !== null)
-      const point = (row, label) => ({ x: roundToDecimal(row.share * 100, 2), y: roundToDecimal(value(row), speed ? 0 : 2), label })
+      const point = (row, label) => ({ x: row.share * 100, y: row[key], label })
       const series = (label, color, data, style = 'circle') => ({ label, data, showLine: false, pointRadius: 5, pointHoverRadius: 8, pointStyle: style, backgroundColor: color, borderColor: color })
       const status = (result) => STATUS_MARKS[result.status].label.toLowerCase()
       const shown = (figure, digits, unit, result) => (figure === null ? `${unit} unavailable` : `${this.count(figure, digits)} ${unit} (${status(result)})`)
-      const figures = (row) => `${this.count(row.propulsionHS, 2)} HS, ${shown(row.speed, 0, 'km/s', row.provenance.speed)}, ${shown(row.rangeBn, 2, 'bn km', row.provenance.rangeBn)}, ${shown(row.cost, 1, 'BP', row.provenance.cost)}`
-      const describe = (row) => `${row.count} × ${row.name}: ${figures(row)}`
-      const datasets = [
-        series('Military', military, plotted(this.tradeRows.filter((row) => row.type === 'Military')).map((row) => point(row, describe(row)))),
-        series('Commercial', commercial, plotted(this.tradeRows.filter((row) => row.type === 'Commercial')).map((row) => point(row, describe(row)))),
-      ]
+      const figures = (row) => [`${this.percent(row.share)} · ${this.count(row.propulsionHS, 2)} HS`, shown(row.speed, 0, 'km/s', row.provenance.speed), row.burn === null ? 'L/h unavailable' : `${this.litres(row.burn)} L/h (${status(row.provenance.burn)})`, shown(row.rangeBn, 2, 'bn km', row.provenance.rangeBn), shown(row.cost, 1, 'BP', row.provenance.cost)]
+      const datasets = [series('Military', military, []), series('Commercial', commercial, [])]
 
-      if (this.tradeSaved && value(this.tradeSaved) !== null) {
+      for (const row of this.tradeRows) {
+        if (row[key] !== null) {
+          datasets[row.set.commercial ? 1 : 0].data.push(point(row, [`${row.count} × ${row.name}`, ...figures(row)]))
+        }
+      }
+
+      if (this.tradeSaved) {
         const row = this.tradeSaved
 
-        datasets.push(series('Saved class', saved, [point(row, `${row.name} (saved): ${figures(row)}`)], 'rectRot'))
+        datasets.push(series('Saved class', saved, [point(row, [`${row.name} · engine sum`, ...figures(row)])], 'rectRot'))
       }
 
       return {
@@ -1403,7 +1462,7 @@ export default {
           interaction: { mode: 'nearest', intersect: true },
           scales: {
             x: { type: 'linear', min: 0, title: { display: true, text: 'Share of the ship the propulsion takes (%)' } },
-            y: { type: 'linear', title: { display: true, text: speed ? 'Speed (km/s)' : 'Range (bn km)' } },
+            y: { type: 'linear', title: { display: true, text: title } },
           },
           plugins: {
             guides: { crosshair: false },
@@ -1826,7 +1885,7 @@ export default {
         const fields = basis.map(exportFields)
         const results = row.provenance.tanks ? [...basis, row.provenance.tanks] : basis
 
-        return [row.pinned ? 'Saved class' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), row.pinned ? '' : search]
+        return [row.pinned ? 'Saved class (engine sum)' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), row.pinned ? '' : search]
       })
 
       const csv = [header, ...lines].map((line) => line.map((value) => csvCell(value)).join(',')).join('\n')
@@ -2275,6 +2334,29 @@ export default {
   .toolbar .v-btn-toggle .v-btn,
   .tool__buttons .v-btn {
     height: 40px !important;
+  }
+
+  [data-guide-host="toolbar"]:has(> .section-guide) > .class-fit {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .class-fit__hull {
+    flex: 1 1 300px;
+  }
+
+  .class-fit__figures {
+    flex: 2 1 660px;
+    min-width: 0;
+
+    th,
+    td {
+      white-space: nowrap;
+    }
   }
 
   .is-searching {

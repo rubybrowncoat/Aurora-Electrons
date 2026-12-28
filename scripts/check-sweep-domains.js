@@ -727,7 +727,7 @@ const openSave = (file) => new Promise((resolve, reject) => {
 })
 
 // The digests recorded before the search kept counts hash this projection: the sets and best sets, then the evaluated and matched figures that `counts.evaluated` and `counts.feasible` now hold, in the order the search returned them then.
-const digest = ({ sets, lightest, fastest, cheapest, pareto, packages, counts }) => crypto.createHash('sha256').update(JSON.stringify({ sets, lightest, fastest, cheapest, pareto, packages, evaluated: counts.evaluated, matched: counts.feasible })).digest('hex').slice(0, 16)
+const digest = ({ sets, lightest, fastest, cheapest, pareto: { speed, range }, packages, counts }) => crypto.createHash('sha256').update(JSON.stringify({ sets, lightest, fastest, cheapest, pareto: { speed, range }, packages, evaluated: counts.evaluated, matched: counts.feasible })).digest('hex').slice(0, 16)
 
 // ---------- the parts: the checks of the real sources, each mutant and each save run in a process of their own ----------
 

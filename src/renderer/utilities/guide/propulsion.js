@@ -9,8 +9,14 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
       {
         title: 'Hull and performance targets',
         body: 'Enter the [[ui:Hull without engines and fuel]] or pick a [[ui:Saved class]], then set [[ui:Speed at least]], the [[ui:Range]] or [[ui:Endurance]] goal, and the [[ui:Cruise power]].',
-        detail: 'Choosing a saved class copies its hull without engines and fuel and lists the class, with the engines it mounts, as the first row of the table for comparison. Changing any target runs the search again.',
+        detail: 'The search replaces only engines and fuel tanks. The rest of the hull stays fixed, including any jump drive. The original class stays first in [[ui:Propulsion sets]] for comparison.',
         anchor: 'propulsion.toolbar.inputs',
+      },
+      {
+        title: 'Saved class and engine sum',
+        body: 'Compare the power and fuel rate stored for the class with the engines it mounts. The class can store whole EP even though its top speed includes fractional power.',
+        detail: '[[ui:Saved class]] uses the stored EP and fuel rate to calculate full-power burn, then uses the stored speed for range. In flight, the game applies the class rate to current power. [[ui:Engine sum]] adds the burn of each engine at its own rate and calculates speed from total power. With different engines, the resulting average rate can differ from the class rate.',
+        anchor: 'propulsion.toolbar.class',
       },
       {
         title: 'Engines menu filters and stepping',
@@ -96,19 +102,19 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
   {
     id: 'propulsion.trade-off',
     title: 'Trade-off',
-    subtitle: 'See how much of the ship the propulsion takes against speed or range, for the sets that no other beats on both.',
+    subtitle: 'Compare the space used by propulsion with the speed, range or fuel burn it buys.',
     cards: [
       {
         title: 'Metric and view switches',
-        body: 'Switch between [[ui:Speed]] and [[ui:Range]], and between the chart and the table.',
-        detail: 'The table gives the exact values of every point of the chart, with the saved class first.',
+        body: 'Choose [[ui:Burn]] to find how much fuel a larger engine installation can save at full power. Choose [[ui:Speed]] or [[ui:Range]] to see how much faster or farther the ship can go.',
+        detail: 'The horizontal axis includes both engines and tanks. The table shows the same designs as the chart. The saved class uses the sum of its engines in both views.',
         anchor: 'propulsion.trade-off.controls',
       },
       {
         title: 'Sets no other beats',
         state: (s) => {
-          if (s.rangeMode === 'range') return { body: 'The panel shows the sets that no other set beats on both counts: a smaller share of the ship and a higher speed or range.', detail: 'Under a [[ui:Range]] goal, every set already clears the target, so the ranges differ only because fuel tanks come whole. Saved-class speed, range, and BP show as Confirmed when the formula matches the save; designed-set BP is Estimated.' }
-          return { body: 'The panel shows the sets that no other set beats on both counts: a smaller share of the ship and a higher speed or range.', detail: 'With an [[ui:Endurance]] goal, the range follows from the fuel that endurance needs at [[ui:Cruise power]]. With no target there is no fuel, and the range is unavailable. Saved-class speed, range, and BP show as Confirmed when the formula matches the save; designed-set BP is Estimated.' }
+          if (s.rangeMode === 'range') return { body: 'A lower burn is better. A point stays on the burn chart only if no set burns less fuel while taking the same space or less, or takes less space for the same burn.', detail: 'With a [[ui:Range]] goal, whole tanks can take the ship farther than the target. An engine needs no tank to have a known burn rate.' }
+          return { body: 'A lower burn is better. A point stays on the burn chart only if no set burns less fuel while taking the same space or less, or takes less space for the same burn.', detail: 'With an [[ui:Endurance]] goal, [[ui:Cruise power]] determines how much fuel the ship needs. The burn chart still compares the engines at full power.' }
         },
         anchor: 'propulsion.trade-off.view',
       },
@@ -122,7 +128,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Axis toggles',
-        body: 'Toggle [[ui:Least]], [[ui:Most]], or [[ui:Off]] for [[ui:BP]], [[ui:Propulsion tonnage]], [[ui:Speed]], [[ui:Range]], [[ui:Endurance]], and [[ui:Payload]].',
+        body: 'Set [[ui:Full-power burn]] to [[ui:Least]] and [[ui:Speed]] to [[ui:Most]] to look for faster ships that use less fuel per hour. Leave other axes [[ui:Off]] to ignore them.',
         detail: 'Changing any axis runs the search again. Payload equals the hull without engines or fuel, so it stays constant across one search and never separates sets.',
         anchor: 'propulsion.efficient.axes',
       },
@@ -181,6 +187,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
 
 export const PROPULSION_ANCHORS = freezeContent({
   'propulsion.toolbar.inputs': { component: 'pages/propulsion.vue', reason: 'Always shown once Propulsion Planner inputs load.' },
+  'propulsion.toolbar.class': { component: 'pages/propulsion.vue', reason: 'Shown when a saved class supplies the hull.' },
   'propulsion.toolbar.engines': { component: 'pages/propulsion.vue', reason: 'Always shown once Propulsion Planner inputs load.' },
   'propulsion.toolbar.tech': { component: 'pages/propulsion.vue', reason: 'Always shown once Propulsion Planner inputs load.' },
   'propulsion.research.team': { component: 'components/planner/EngineResearch.vue', reason: 'Shown for an engine technology choice that needs research.' },
