@@ -832,13 +832,19 @@ export default {
 
     tiles() {
       const active = this.jobs.filter((job) => !job.queued)
-      const paused = active.filter((job) => job.status.id === 'paused').length
+      let paused = 0
+      let stalled = 0
+
+      for (const job of active) {
+        if (job.status.id === 'paused') paused++
+        if (job.status.id === 'stalled') stalled++
+      }
       const queued = this.jobs.length - active.length
       const short = this.jobs.filter((job) => job.shortage)
       const notKnown = this.jobs.filter((job) => job.status.id === 'unknown').length
       const forecasting = this.jobs.filter((job) => job.status.id === 'forecasting').length
       const shortLabel = short.some((job) => !job.shortage.mineralId) ? 'short of minerals or fuel' : 'short of minerals'
-      const jobNotes = [paused && `${paused} paused`, queued && `${queued} queued`, short.length && `${short.length} ${shortLabel}`, notKnown && `${notKnown} not known`, forecasting && `${forecasting} being forecast`].filter(Boolean)
+      const jobNotes = [stalled && `${stalled} stalled`, paused && `${paused} paused`, queued && `${queued} queued`, short.length && `${short.length} ${shortLabel}`, notKnown && `${notKnown} not known`, forecasting && `${forecasting} being forecast`].filter(Boolean)
 
       const rows = this.colonyCapacity
       const coloniesWith = (key) => rows.filter((row) => row[`${key}Free`] >= IDLE_MINIMUM).length

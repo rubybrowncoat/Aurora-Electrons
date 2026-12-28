@@ -13,6 +13,7 @@
   - reset-all, reset-all-undo: Reset all leaves no page with a choice; the undo is still offered after a reload and brings back the whole record.
   - custom-listing, custom-rename, custom-category, custom-open, custom-delete, custom-delete-undo (two custom pages planted through the store): each custom page is listed under its category after the built-in pages; a name typed in its row and a category picked there are stored and move the row; open goes to that custom page; delete removes that page alone, and undo puts it back whole.
   - category-create, category-rename, category-delete, page-icon (the custom categories of the panel, and a custom page's icon): a category named with an icon picked and added is stored and, once a page is moved into it, drawn in the rail after the app's categories with that icon; a name typed in its row is stored and drawn in the rail; its delete is disabled while a page is in it and the store refuses the deletion, and once the page is moved out it deletes the category; an icon picked for a custom page is stored and drawn in its row.
+  - starter: cancelling the layout preview leaves the pages untouched. Creating a page with a name already in use preserves the original and its folds, gives the new page a free name and opens that page.
   - undo-file (undo files planted in the settings before the app starts): one whose `at` is no number, one without `pages`, and one naming only a page the registry lacks offer no undo and leave the panel drawn; a whole one of the earlier form (no `custom`) is offered.
   Each planted fault must fail a check named for it by a wrong value. Prints `N of N checks passed`; any failed check sets exit code 1.
 */
@@ -327,6 +328,27 @@ const observe = async (texts, parts) => {
         await context.close().catch(() => {})
       }
     }
+    if (parts.includes('starter')) {
+      const { context, page } = await fresh('/settings')
+
+      try {
+        const original = { ...CUSTOM[0], entries: [{ ...CUSTOM[0].entries[0], startsFolded: true }] }
+
+        await page.evaluate((one) => window.$app.$store.dispatch('sections/putCustomPage', one), original)
+        await page.click('[data-turn-preview]')
+        await page.click('[data-turn-cancel]')
+        seen.declined = await page.evaluate(CUSTOM_RECORD)
+        await page.click('[data-turn-preview]')
+        await page.fill('input[data-turn-name]', '  fuel WATCH  ')
+        await page.click('[data-turn-create]')
+        await page.waitForSelector('[data-custom-edit]')
+        seen.started = await page.evaluate(CUSTOM_RECORD)
+        seen.openId = await page.evaluate(() => window.$app.$route.query.page)
+        seen.original = original
+      } finally {
+        await context.close()
+      }
+    }
     if (parts.includes('categories')) {
       const { context, page } = await fresh('/settings')
       // Picks the first item an autocomplete offers for `text`.
@@ -506,6 +528,18 @@ const CHECKS = [
     name: 'reset-all-undo: the undo of Reset all is kept past a reload and brings back the whole record, once',
     run: async (_sections, seen) => {
       assert.deepEqual([seen.allUndoClick, seen.afterAllUndo, seen.undoLeft], [true, PLANTED_RECORD, 0], 'after Undo in the reloaded Settings')
+    },
+  },
+  {
+    id: 'starter',
+    part: 'starter',
+    name: 'starter: declining or creating a same-name page preserves the original and its fold',
+    run: async (_sections, seen) => {
+      assert.deepEqual(seen.declined.pages, [seen.original], 'decline leaves the existing page intact')
+      const [old, added] = seen.started.pages
+
+      assert.deepEqual(old, seen.original, 'creation preserves the original page and fold')
+      assert.deepEqual(added && [added.name, added.id !== old.id, seen.openId], ['fuel WATCH (2)', true, added && added.id], 'the new page opens under a distinct id and free name')
     },
   },
   {

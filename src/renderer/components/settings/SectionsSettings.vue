@@ -16,6 +16,14 @@
       <v-btn outlined data-curation-undo-action @click="undoReset">Undo</v-btn>
     </div>
 
+    <div v-guide-anchor="'settings.sections.turn'" class="curation__setting">
+      <div class="curation__text">
+        <div class="body-2">Turn review</div>
+        <div class="caption text--secondary">A custom page for stalled jobs, mineral shortages, civilian work orders and idle capacity.</div>
+      </div>
+      <turn-review-dialog @created="openCustom" />
+    </div>
+
     <div v-guide-anchor="'settings.sections.categories'" class="curation__categories" data-curation-categories>
       <div class="curation__text">
         <div class="body-2">Custom categories</div>
@@ -65,7 +73,7 @@
             <v-btn icon x-small :aria-expanded="String(expanded.includes(`custom:${one.id}`))" :aria-label="`Name, category and icon of ${one.name}`" data-curation-expand @click="toggleExpanded(`custom:${one.id}`)"><v-icon small>{{ expanded.includes(`custom:${one.id}`) ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
             <v-icon small :data-curation-custom-icon="one.icon || DEFAULT_PAGE_ICON">{{ one.icon || DEFAULT_PAGE_ICON }}</v-icon>
             <span class="curation__page-name" data-curation-custom-name>{{ one.name }}</span>
-            <span class="curation__counts caption text--secondary" :data-sections="one.entries.length">Custom page · {{ count(one.entries.length) }} {{ one.entries.length === 1 ? 'section' : 'sections' }}</span>
+            <span class="curation__counts caption text--secondary" :data-entries="one.entries.length">Custom page · {{ count(one.entries.length) }} {{ one.entries.length === 1 ? 'entry' : 'entries' }}</span>
             <v-btn icon x-small :aria-label="`Open ${one.name}`" data-curation-open @click="openCustom(one)"><v-icon small>mdi-open-in-app</v-icon></v-btn>
             <v-btn icon x-small :aria-label="`Delete ${one.name}`" data-curation-delete @click="deleteCustom(one)"><v-icon small>mdi-delete-outline</v-icon></v-btn>
           </div>
@@ -91,6 +99,7 @@ import IconPicker from '../page/IconPicker.vue'
 import countFormat from '../../mixins/count-format'
 import { PAGES, SECTIONS } from '../../utilities/navigation'
 import { CUSTOM_VERSION, DEFAULT_CATEGORY_ICON, DEFAULT_PAGE_ICON, SECTION_PAGES, categoryChoicesOf, choicesIn, customCategoriesOf, customRecordIn, newCategoryId, pageOfRoute, pagesInCategory, sectionsOf } from '../../utilities/sections'
+import TurnReviewDialog from './TurnReviewDialog.vue'
 
 // The pages of the navigation that the registry knows, by their sidebar category in the rail's order, then the custom categories (`groups`), then the app's own pages (Empires, Settings, About), which have none.
 const CATEGORIES = SECTIONS.map(({ id, title, icon }) => ({ id, title, icon }))
@@ -114,7 +123,7 @@ const backupIn = (stored) => {
 // The Settings panel of every page's section choices: each page by its category with the controls of its Sections drawer (components/page/SectionsDrawer.vue), reading and writing the same store (store/sections.js), so a choice made here or in the drawer shows in both at once. The custom categories come first, each with its name, icon and delete (refused while a page is in it); the custom pages (pages/custom.vue) follow the built-in pages of their category, each with its icon, name, category, open and delete. A reset of a page or of every page, and the deletion of a custom page, keep one undo, what they replaced, in a file of its own beside the settings, as the preferences import does; a later reset or deletion replaces it.
 export default {
   name: 'SectionsSettings',
-  components: { IconPicker, UiProse },
+  components: { IconPicker, TurnReviewDialog, UiProse },
   mixins: [countFormat],
   data: () => ({ DEFAULT_CATEGORY_ICON, DEFAULT_PAGE_ICON, expanded: [], undo: null, newCategory: { name: '', icon: null } }),
   computed: {
@@ -136,7 +145,7 @@ export default {
     allNote () {
       const pages = this.chosenPages.length
 
-      return pages ? `${this.count(pages)} ${plural(pages, 'page has', 'pages have')} choices of their own; the rest are drawn as designed.` : 'Every page is drawn as designed.'
+      return pages ? `${this.count(pages)} ${plural(pages, 'page has choices of its own', 'pages have choices of their own')}; the rest are drawn as designed.` : 'Every page is drawn as designed.'
     },
     // A reset keeps the choices of pages, a deletion one custom page.
     undoNote () {
