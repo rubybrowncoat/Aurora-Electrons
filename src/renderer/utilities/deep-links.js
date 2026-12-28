@@ -21,6 +21,7 @@
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
 // | `/propulsion`      | `class=<ShipClassID>` (the hull of a saved class) or `engine=<SDComponentID>` (an existing engine) |
 // | `/class-planner`   | `class=<ShipClassID>` (a saved class of the race, opened with an editable copy) |
+// | `/deployment`      | one of `fleet=<FleetID>`, `class=<ShipClassID>` (a saved class of the race), `plan=<uuid>` with `alternative=1` to `3` (one alternative of a saved class plan; 1 when left out) or `scenario=<uuid>` (a saved deployment); `from=<place>` (the start of a class or a plan: a fleet starts where it is), `to=<place>` or `days=<days>` (a route or a duration, never both), `return=none`, `origin` or `<place>`, and `cruise=<percent>` (of the top speed, above 0 to 100). `queryDeployment` reads them |
 // | `/sensors`         | `mode=active`, `passive` or `beam`, `sensor=<SDComponentID>` (an existing sensor or fire control design), or in Active mode a missile as the target (the missile target keys below) |
 // | `/missile-designer` | `missile=<MissileID>` (a saved missile of the race, pinned as the baseline) and `name=<its name>` (a link from another page names it, so a missile that changed is told) |
 // | `/designed-tech`   | `design=<SDComponentID>` (a component design: its category opens with the design picked) or `missile=<MissileID>` (a missile design: the Missiles category opens with it picked) |
@@ -182,6 +183,87 @@ export const queryMissileTarget = (query) => {
   return { target: problems.length ? null : { missile, name, msp, range, signature, resolution: resolutionText === '' ? null : resolutionText === 'best' ? 'best' : resolutionNumber, jammer, source, tech }, problems }
 }
 
+// ---- The mission of the Deployment Planner ---------------------------------------------------------------------------
+
+export const DEPLOYMENT_SUBJECTS = Object.freeze(['fleet', 'class', 'plan', 'scenario'])
+export const DEPLOYMENT_ALTERNATIVES = 3
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+// The mission a `/deployment` query names: null when the query has none of its keys, else { subject, from, to, returnTo, cruise, days, problems }. `subject` is { type: 'fleet' | 'class', id }, { type: 'plan', uuid, alternative } (the alternative counted from 1) or { type: 'scenario', uuid }; `from` and `to` are place keys; `returnTo` is 'none', 'origin' or a place key; `cruise` is a share above 0 to 1 and `days` a duration above 0. A part the query leaves out is null. With any problem every part is null, so a page tells why the link was not applied and never applies part of it.
+export const queryDeployment = (query) => {
+  const given = (key) => Boolean(query) && single(query[key]) !== undefined && single(query[key]) !== null && single(query[key]) !== ''
+  const empty = { subject: null, from: null, to: null, returnTo: null, cruise: null, days: null }
+
+  if (![...DEPLOYMENT_SUBJECTS, 'alternative', 'from', 'to', 'return', 'cruise', 'days'].some(given)) {
+    return null
+  }
+
+  const problems = []
+  const named = DEPLOYMENT_SUBJECTS.filter(given)
+  const [type] = named
+  const placeOf = (key) => {
+    const found = given(key) ? queryPlace(query[key]) : null
+
+    if (given(key) && !found) {
+      problems.push(`${key} is ${cutText(single(query[key]))}, not a place`)
+    }
+
+    return found ? place[found.kind](found.id) : null
+  }
+  const alternative = given('alternative') ? queryId(query.alternative) : 1
+  let subject = null
+
+  if (named.length > 1) {
+    problems.push(`${named.join(' and ')} are named together, and a deployment is of one of them`)
+  } else if (type === 'fleet' || type === 'class') {
+    subject = { type, id: queryId(query[type]) }
+
+    if (subject.id === null) {
+      problems.push(`the ${type} ID (${type}) is not a whole number above 0`)
+    }
+  } else if (type) {
+    const uuid = String(single(query[type]))
+
+    subject = type === 'plan' ? { type, uuid, alternative } : { type, uuid }
+
+    if (!UUID.test(uuid)) {
+      problems.push(`the saved ${type === 'plan' ? 'class plan (plan)' : 'deployment (scenario)'} is ${cutText(uuid)}, not a record ID`)
+    }
+  }
+
+  if (given('alternative') && (type !== 'plan' || alternative === null || alternative > DEPLOYMENT_ALTERNATIVES)) {
+    problems.push(type === 'plan' ? `the alternative is not a whole number from 1 to ${DEPLOYMENT_ALTERNATIVES}` : 'an alternative is named without a class plan')
+  }
+
+  const from = placeOf('from')
+  const to = placeOf('to')
+  const back = given('return') ? String(single(query.return)) : null
+  const returnTo = back === null || back === 'none' || back === 'origin' ? back : placeOf('return')
+  const percent = queryNumber(query && query.cruise)
+  const days = queryNumber(query && query.days)
+
+  if (type === 'fleet' && from !== null) {
+    problems.push('a start (from) is named for a fleet, which starts where it is')
+  }
+
+  if (Number.isNaN(percent) || percent > 100) {
+    problems.push('the cruise share (cruise) is not a percentage above 0 to 100')
+  }
+
+  if (Number.isNaN(days)) {
+    problems.push('the duration (days) is not a number above 0')
+  }
+
+  if (given('to') && given('days')) {
+    problems.push('a destination (to) and a duration (days) are named together, and a deployment takes one of them')
+  } else if (given('days') && back !== null && back !== 'none' && back !== 'origin') {
+    problems.push('a return to a place needs a destination (to), and the link names a duration')
+  }
+
+  return problems.length ? { ...empty, problems } : { subject, from, to, returnTo, cruise: percent === null ? null : percent / 100, days, problems }
+}
+
 // What the Colonization Planner and the Mineral Breakdown need to name a body before their reads are in.
 export const bodyReference = (body) => ({
   SystemBodyID: body.SystemBodyID,
@@ -252,6 +334,8 @@ export const linkTo = Object.freeze({
   warnings: ({ check, severity, group } = {}) => link('/warnings', { check, severity, group }),
   propulsion: ({ class: classId, engine } = {}) => link('/propulsion', { class: classId, engine }),
   classPlanner: ({ class: classId } = {}) => link('/class-planner', { class: classId }),
+  // `subject` is one of `fleet`, `class`, `plan` (the uuid of a class plan record, with `alternative` from 1) or `scenario` (the uuid of a saved deployment); `cruise` is a share above 0 to 1, `returnTo` 'none', 'origin' or a place key. A value that does not belong to the subject is left out.
+  deployment: ({ fleet, class: classId, plan, alternative, scenario, from, to, returnTo, cruise, days } = {}) => link('/deployment', { fleet, class: classId, plan, alternative: plan ? alternative : null, scenario, from: fleet ? null : from, to, return: returnTo, cruise: figureText(cruise === undefined || cruise === null ? null : cruise * 100), days: to ? null : figureText(days) }),
   designedTech: ({ design, missile } = {}) => link('/designed-tech', { design, missile }),
   sensors: ({ mode, sensor, target } = {}) => link('/sensors', { mode: target && !mode ? 'active' : mode, sensor, ...missileTargetValues(target) }),
   missileDesigner: ({ missile, name } = {}) => link('/missile-designer', { missile, name: missile ? name : undefined }),

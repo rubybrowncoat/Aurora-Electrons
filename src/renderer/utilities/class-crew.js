@@ -76,6 +76,10 @@ const fittings = (entries, source) => {
   return { crew, hangars, missing, total, flightCrewBerths: missing.length || Object.values(hangars).some((part) => part.value === null) ? null : toInteger(floor(hangarHS)) }
 }
 
+// The tons of quarters `people` need for `months` at a crew design `efficiency` (a decimal value), before any minimum.
+const tonsFor = (people, root, efficiency) => toNumber(multiply(fromDouble(people * root), efficiency))
+export const quartersFor = ({ people, months, efficiency }) => tonsFor(people, months ** (1 / 3), fromDouble(efficiency))
+
 // Demand is measured before selecting any quarters. Flight crew need berths but do not enter the class crew or its short deployment reduction.
 export const classCrew = (shipClass, { entries = shipClass.entries, plannedDeployment = shipClass.plannedDeployment } = {}) => {
   const months = nonNegative(plannedDeployment) ? toDouble(fromDouble(plannedDeployment)) : null
@@ -112,7 +116,7 @@ export const classCrew = (shipClass, { entries = shipClass.entries, plannedDeplo
     inputs: { present: effectiveEfficiency === null ? [] : [efficiencyName] },
     compute: () => {
       const root = shortDeployment ? THREE_MONTH_ROOT : months ** (1 / 3)
-      const tons = toNumber(multiply(fromDouble(peopleToHouse * root), factor))
+      const tons = tonsFor(peopleToHouse, root, factor)
 
       return shortDeployment ? tons : Math.max(1, tons)
     },

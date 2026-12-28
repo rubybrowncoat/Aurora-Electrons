@@ -182,7 +182,7 @@ const classOf = (row, components) => {
 const CASE_TEXT = { normal: 'Outside a hangar, not under tow and not overhauling', overhaul: 'Under overhaul', hangared: 'Carried in a hangar', towed: 'Under tow', unknown: 'Support not known' }
 
 // How a ship's maintenance clock runs, in the order the game takes its cases: a ship in a shipyard task that is not paused is out of maintenance and failure testing ('yard'), a race that is not played or a commercial class has its clock set to now ('reset'), a supply ship follows the maintenance cluster it is assigned to ('supply'), a ship that is not commercial in a military hangar has its clock advanced by the hangar ('advanced'), and any other ship's age follows the maintenance support at its location ('support'). A missing input can leave the mode 'unknown'. Returns { mode, reason } with a reason for every mode but 'support' and 'advanced'.
-const clockModeOf = (ship, hangared, yardTask, context) => {
+export const clockModeOf = (ship, hangared, yardTask, context) => {
   const commercial = flag(ship.Commercial)
   const supply = flag(ship.SupplyShip)
   const carrierCommercial = flag(ship.CarrierCommercialHangar)
@@ -305,7 +305,7 @@ const crewOf = (ship) => {
 }
 
 // How the ship's deployment clock runs: 'reset' (the race is not played: the clock is set to now), 'exempt' (the class has no deployment check, or a plan of 0, so the clock is set to now), 'checked' (shore leave and the hangar move it, and the ship's morale falls once the age passes the plan) or 'unknown'.
-const deploymentModeOf = (ship, context) => {
+export const deploymentModeOf = (ship, context) => {
   const check = flag(ship.MoraleCheckRequired)
 
   if (context.npr === null) {
@@ -432,16 +432,17 @@ const shipyardTasks = async (database, { GameID }) => {
   return tasks
 }
 
-// The race's ships of `classIds` (all its classes when null, none when an empty list), read once and worked out as `buildShipRuntime` does, for `GameID` and `RaceID` of the database at `generation` (the store's freshness generation, null when the caller has none). Only the race's own classes are read: an id that is not one of them is listed in `rejected` and no ship is read for it, and every ship read is the race's own, so no other race's ship is joined through a class. `scenario` as `buildShipRuntime` takes it. Returns { status: 'ok', revision, formulaVersion, ships, classes, rejected, problems }; `revision` is { key, generation, GameID, RaceID, gameTime } and `formulaVersion` the stated formula version.
-export const loadShipRuntime = async (database, { GameID, RaceID, classIds = null, generation = null, scenario = {} }) => {
+// The race's ships of `classIds` (all its classes when null, none when an empty list), read once and worked out as `buildShipRuntime` does, for `GameID` and `RaceID` of the database at `generation` (the store's freshness generation, null when the caller has none). Only the race's own classes are read: an id that is not one of them is listed in `rejected` and no ship is read for it, and every ship read is the race's own, so no other race's ship is joined through a class. `fleetIds` keeps the ships of those fleets alone (null for every fleet). `scenario` as `buildShipRuntime` takes it. Returns { status: 'ok', revision, formulaVersion, ships, classes, rejected, problems }; `revision` is { key, generation, GameID, RaceID, gameTime } and `formulaVersion` the stated formula version.
+export const loadShipRuntime = async (database, { GameID, RaceID, classIds = null, fleetIds = null, generation = null, scenario = {} }) => {
   const asked = requested(classIds)
   const wanted = asked && asked.ids
   const [gameTimeRead, byClass, noOverhauls, npr, yardTasks] = await Promise.all([optionalValue(database, 'FCT_Game', 'GameTime', `GameID = ${GameID}`), classComponents(database, { GameID, RaceID, ids: wanted }), loadGameOption(database, { GameID }, NO_OVERHAULS), optionalValue(database, 'FCT_Race', 'NPR', `GameID = ${GameID} and RaceID = ${RaceID}`), shipyardTasks(database, { GameID })])
   const owned = Object.keys(byClass).map(Number)
   const rejected = asked ? [...asked.invalid, ...wanted.filter((id) => !owned.includes(id))] : []
+  const fleetWhere = [wanted ? `FCT_ShipClass.ShipClassID in (${owned.join(', ')})` : '1 = 1', ...(fleetIds ? [`FCT_Fleet.FleetID in (${fleetIds.map(Number).join(', ')})`] : [])].join(' and ')
   const gameTime = known(gameTimeRead) ? gameTimeRead : null
   const revision = deepFreeze({ key: `${known(generation) ? generation : 'unread'}:${GameID}:${RaceID}:${gameTime === null ? 'unread' : gameTime}`, generation: known(generation) ? generation : null, GameID, RaceID, gameTime })
-  const rows = wanted && !owned.length ? [] : await loadFleetShips(database, { GameID, RaceID, fleetWhere: wanted ? `FCT_ShipClass.ShipClassID in (${owned.join(', ')})` : '1 = 1' })
+  const rows = wanted && !owned.length ? [] : await loadFleetShips(database, { GameID, RaceID, fleetWhere })
   const ships = buildShipRuntime(rows, { revision, gameTime, npr: flag(npr), noOverhauls, yardTasks, classes: byClass, scenario })
   const classes = {}
 

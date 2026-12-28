@@ -514,6 +514,26 @@ export const maintenanceLifeSeries = ({ commercial, baseFailureChance, averageRe
   return unavailable({ rule, present, missing: [`supplies that run out within ${MAINTENANCE_LIFE_YEARS} years`] })
 }
 
+// The supplies `maintenanceLifeSeries` has spent by a clock of `ageYears`, for a class that spends `firstYear` MSP in year 1: every whole year's spend and the part of the running year's, spread evenly over it as the series' own last year is.
+export const classLifeSpend = ({ firstYear, ageYears }) => {
+  const whole = Math.floor(ageYears)
+
+  return firstYear * (whole * (whole + 1) / 2 + (ageYears - whole) * (whole + 1))
+}
+
+// The clock age at which that series has spent `spend` MSP: the inverse of `classLifeSpend`, for a `firstYear` above 0.
+export const classLifeAge = ({ firstYear, spend }) => {
+  const steps = spend / firstYear
+  let whole = Math.floor((Math.sqrt(1 + 8 * steps) - 1) / 2)
+
+  // The root can land a hair past a whole year.
+  if (whole * (whole + 1) / 2 > steps) {
+    whole -= 1
+  }
+
+  return whole + (steps - whole * (whole + 1) / 2) / (whole + 1)
+}
+
 // The chance, in percent, that a ship suffers a maintenance failure in one game increment, as the game works it out for a ship outside a maintenance location or short of cover. `baseFailureChance` is the ship's own annual failure rate: the class's stored one while all its engineering is undamaged (the game re-reads the ship's engineering each increment, so damage raises it); `clockYears` the years since its last overhaul; `elapsedYears` the increment's length; `uncoveredFraction` 1 away from maintenance and one minus the coverage where capacity or supplies fall short; `crewPerformance` and `engineeringBonus` the ship's crew performance modifier and its combined commander and admin engineering multiplier; `training` whether its fleet is under a training command (doubles the rate). A ship whose clock is at zero is not tested and gives no figure. Every input is the ship's runtime state and has no default.
 export const incrementFailureChance = ({ baseFailureChance, clockYears, elapsedYears, uncoveredFraction, crewPerformance, engineeringBonus, training }) => {
   const rule = 'design.incrementFailureChance'
