@@ -1,6 +1,6 @@
-// The fuel tank packages of the propulsion planner: the tanks from a catalogue that hold a number of litres in the fewest HS, then the fewest BP (`lightest`), or in the fewest BP, then the fewest HS (`cheapest`), each with the fewest tanks as the last tie-break. The game has no packing rule; the objective is the planner's own, and the package is the exact optimum of it, not a heuristic one. docs/DATABASE.md § Design rules states the rule, docs/plans/backlog/evidence/AE-130-03.md the measurements it rests on.
+// The fuel tank packages of the propulsion planner, and the lightest crew quarters of the class planner. The same solver serves both: `capacity` names the figure of a row that covers the demand (`litres` by default, `tons` for quarters) and the result fields named after it. The text below speaks of tanks and litres. A tank package is the tanks from a catalogue that hold a number of litres in the fewest HS, then the fewest BP (`lightest`), or in the fewest BP, then the fewest HS (`cheapest`), each with the fewest tanks as the last tie-break. The game has no packing rule for tanks; the objective is the planner's own, and the package is the exact optimum of it, not a heuristic one. docs/DATABASE.md § Design rules states the rule, docs/plans/backlog/evidence/AE-130-03.md the measurements it rests on.
 //
-// A package is a count per tank row and meets a request of `litres` when its litres reach it within `REQUEST_TOLERANCE`. The catalogue's litres, HS and BP are made whole numbers by the least power of ten at which every figure divides back to exactly the float it came from, so scaling never rounds a figure and every comparison below is on exact integers; a catalogue with a figure that no such scale holds (more digits than the largest scale keeps) is not solved exactly. The table solver then works in units of the greatest common divisor of the litres: f[c] is the best package whose litres reach c units, f[c] = the best over the rows of f[c - units(row)] plus that row, the objective's keys being additive and compared in order, so the recurrence is exact (an optimal package without one of its tanks is optimal for what is left). Past a table's size a request is answered by repeating the row of the least HS per litre (periodic extension): when the table, once built far enough, repeats with that row's period over a window as wide as the largest row, it repeats for ever (induction on the window, written out at `windowHolds`), and the answer is optimal. The check is run on the actual table, never assumed from the catalogue's shape.
+// A package is a count per tank row and meets a request of `litres` when its litres reach it within the packer's `tolerance`: `REQUEST_TOLERANCE` for fuel, none for quarters. The catalogue's litres, HS and BP are made whole numbers by the least power of ten at which every figure divides back to exactly the float it came from, so scaling never rounds a figure and every comparison below is on exact integers; a catalogue with a figure that no such scale holds (more digits than the largest scale keeps) is not solved exactly. The table solver then works in units of the greatest common divisor of the litres: f[c] is the best package whose litres reach c units, f[c] = the best over the rows of f[c - units(row)] plus that row, the objective's keys being additive and compared in order, so the recurrence is exact (an optimal package without one of its tanks is optimal for what is left). Past a table's size a request is answered by repeating the row of the least HS per litre (periodic extension): when the table, once built far enough, repeats with that row's period over a window as wide as the largest row, it repeats for ever (induction on the window, written out at `windowHolds`), and the answer is optimal. The check is run on the actual table, never assumed from the catalogue's shape.
 //
 // Every result carries a status that says what is proved: 'optimal' (the best package under the objective, or the empty one for no demand), 'infeasible' (no package exists: nothing to pack from, or a request no tanks can hold) and 'bound-exhausted' (a bound ran out first: a package may be given and it meets the request, but it is not proved best, and no package here does not mean none exists). A package that is not proved is never reported as optimal.
 
@@ -15,7 +15,7 @@ const OBJECTIVES = Object.freeze({
 })
 
 const SCALES = [1, 10, 100, 1e3, 1e4, 1e5, 1e6]
-const LITRE_SCALES = [1, 10, 100, 1e3]
+const CAPACITY_SCALES = [1, 10, 100, 1e3]
 const SAFE_TOTAL = 2 ** 52
 const MAX_TANKS = 2 ** 50
 const WARM_WORK = 120000
@@ -38,12 +38,12 @@ const isWhole = (value, scale) => {
 const scaleOf = (values, scales) => scales.find((scale) => values.every((value) => isWhole(value, scale))) || null
 
 // The tanks a package can use, largest litres first (the lighter and cheaper of two equal ones first), as whole-number rows. `exact` is false when a figure cannot be made whole or the sums could pass what a float holds exactly; the rows then carry no whole numbers and only a feasible, unproved package is given. `excluded` names the tanks left out for a litres, size or cost figure the save lacks.
-const catalogueOf = (tanks) => {
+const catalogueOf = (tanks, key) => {
   const excluded = []
   const usable = []
 
   tanks.forEach((tank) => {
-    const missing = !(Number.isFinite(tank.litres) && tank.litres > 0) ? 'litres' : !(Number.isFinite(tank.sizeHS) && tank.sizeHS > 0) ? 'size' : !(Number.isFinite(tank.cost) && tank.cost >= 0) ? 'cost' : null
+    const missing = !(Number.isFinite(tank[key]) && tank[key] > 0) ? key : !(Number.isFinite(tank.sizeHS) && tank.sizeHS > 0) ? 'size' : !(Number.isFinite(tank.cost) && tank.cost >= 0) ? 'cost' : null
 
     if (missing) {
       excluded.push({ id: tank.id, name: tank.name, missing })
@@ -52,27 +52,29 @@ const catalogueOf = (tanks) => {
     }
   })
 
-  usable.sort((a, b) => b.litres - a.litres || a.sizeHS - b.sizeHS || a.cost - b.cost)
+  usable.sort((a, b) => b[key] - a[key] || a.sizeHS - b.sizeHS || a.cost - b.cost)
 
   const hsScale = scaleOf(usable.map((tank) => tank.sizeHS), SCALES)
   const costScale = scaleOf(usable.map((tank) => tank.cost), SCALES)
-  const litresScale = scaleOf(usable.map((tank) => tank.litres), LITRE_SCALES)
+  const capacityScale = scaleOf(usable.map((tank) => tank[key]), CAPACITY_SCALES)
   const rows = usable.map((tank) => ({ tank }))
-  const catalogue = { rows, excluded, exact: false, hsScale, costScale, litresScale, unit: 0, perUnit: 0 }
+  const title = key[0].toUpperCase() + key.slice(1)
+  const names = { capacity: key, requested: `requested${title}`, excess: `excess${title}` }
+  const catalogue = { rows, excluded, names, exact: false, hsScale, costScale, capacityScale, unit: 0, perUnit: 0 }
 
-  if (!rows.length || !hsScale || !costScale || !litresScale) {
+  if (!rows.length || !hsScale || !costScale || !capacityScale) {
     return catalogue
   }
 
   rows.forEach((row) => {
-    row.litres = Math.round(row.tank.litres * litresScale)
+    row.capacity = Math.round(row.tank[key] * capacityScale)
     row.hs = Math.round(row.tank.sizeHS * hsScale)
     row.cost = Math.round(row.tank.cost * costScale)
   })
 
-  catalogue.unit = rows.reduce((unit, row) => gcd(unit, row.litres), 0)
-  catalogue.perUnit = Math.max(...rows.map((row) => Math.max(row.hs, row.cost) / (row.litres / catalogue.unit)))
-  catalogue.exact = (rows[0].litres / catalogue.unit + MAX_TABLE_UNITS) * catalogue.perUnit * 2 < SAFE_TOTAL
+  catalogue.unit = rows.reduce((unit, row) => gcd(unit, row.capacity), 0)
+  catalogue.perUnit = Math.max(...rows.map((row) => Math.max(row.hs, row.cost) / (row.capacity / catalogue.unit)))
+  catalogue.exact = (rows[0].capacity / catalogue.unit + MAX_TABLE_UNITS) * catalogue.perUnit * 2 < SAFE_TOTAL
 
   return catalogue
 }
@@ -331,16 +333,16 @@ const createTable = (entries, keys, maxUnits) => {
 }
 
 // A feasible package from raw figures for a catalogue that cannot be made whole: the densest tank (the least HS per litre) as many times as fits, and the one tank that covers the rest in the fewest HS, then BP. Never proved. Null when the count of tanks passes what a float counts exactly.
-const coverRoughly = (rows, target) => {
+const coverRoughly = ({ rows, names: { capacity } }, target) => {
   const counts = new Float64Array(rows.length)
-  const densest = rows.reduce((best, row, index) => (row.tank.sizeHS / row.tank.litres < rows[best].tank.sizeHS / rows[best].tank.litres ? index : best), 0)
+  const densest = rows.reduce((best, row, index) => (row.tank.sizeHS / row.tank[capacity] < rows[best].tank.sizeHS / rows[best].tank[capacity] ? index : best), 0)
 
-  if (!(target / rows[densest].tank.litres < MAX_TANKS)) {
+  if (!(target / rows[densest].tank[capacity] < MAX_TANKS)) {
     return null
   }
 
-  const whole = Math.floor(target / rows[densest].tank.litres)
-  const rest = target - whole * rows[densest].tank.litres
+  const whole = Math.floor(target / rows[densest].tank[capacity])
+  const rest = target - whole * rows[densest].tank[capacity]
   let closing = densest
 
   counts[densest] = whole
@@ -349,7 +351,7 @@ const coverRoughly = (rows, target) => {
     rows.forEach((row, index) => {
       const lighter = row.tank.sizeHS < rows[closing].tank.sizeHS || (row.tank.sizeHS === rows[closing].tank.sizeHS && row.tank.cost < rows[closing].tank.cost)
 
-      if (row.tank.litres >= rest && lighter) {
+      if (row.tank[capacity] >= rest && lighter) {
         closing = index
       }
     })
@@ -357,7 +359,7 @@ const coverRoughly = (rows, target) => {
     counts[closing] += 1
   }
 
-  while (counts.reduce((litres, each, index) => litres + each * rows[index].tank.litres, 0) < target) {
+  while (counts.reduce((held, each, index) => held + each * rows[index].tank[capacity], 0) < target) {
     counts[densest] += 1
   }
 
@@ -365,9 +367,9 @@ const coverRoughly = (rows, target) => {
 }
 
 const packageOf = (catalogue, counts, requested, objective, status, reason) => {
-  const { rows, exact, hsScale, costScale } = catalogue
+  const { rows, names, exact, hsScale, costScale } = catalogue
   const picks = []
-  let litres = 0
+  let delivered = 0
   let hs = 0
   let cost = 0
   let crew = 0
@@ -381,7 +383,7 @@ const packageOf = (catalogue, counts, requested, objective, status, reason) => {
       const row = rows[index]
 
       picks.push({ ...row.tank, count: each })
-      litres += each * row.tank.litres
+      delivered += each * row.tank[names.capacity]
       hs += each * (exact ? row.hs : row.tank.sizeHS)
       cost += each * (exact ? row.cost : row.tank.cost)
       count += each
@@ -400,9 +402,9 @@ const packageOf = (catalogue, counts, requested, objective, status, reason) => {
     complete: status !== PACKAGE_STATUS.BOUND_EXHAUSTED,
     feasible: true,
     objective,
-    requestedLitres: requested,
-    litres,
-    excessLitres: Math.max(0, litres - requested),
+    [names.requested]: requested,
+    [names.capacity]: delivered,
+    [names.excess]: Math.max(0, delivered - requested),
     count,
     sizeHS: exact ? hs / hsScale : hs,
     cost: exact ? cost / costScale : cost,
@@ -412,17 +414,17 @@ const packageOf = (catalogue, counts, requested, objective, status, reason) => {
 }
 
 // A result with no package: infeasible when none exists, bound-exhausted when none was found.
-const noPackage = (status, reason, objective, requested) => ({ status, reason, complete: status !== PACKAGE_STATUS.BOUND_EXHAUSTED, feasible: false, objective, requestedLitres: requested, litres: 0, excessLitres: 0, count: 0, sizeHS: 0, cost: 0, crew: 0, picks: [] })
+const noPackage = ({ names }, status, reason, objective, requested) => ({ status, reason, complete: status !== PACKAGE_STATUS.BOUND_EXHAUSTED, feasible: false, objective, [names.requested]: requested, [names.capacity]: 0, [names.excess]: 0, count: 0, sizeHS: 0, cost: 0, crew: 0, picks: [] })
 
-// The packer of one tank catalogue (`tanks`: { id, name, sizeHS, litres, cost, crew }). `pack(litres, objective)` gives the package for a request; tables are built as requests need them and kept, so one packer serves a whole search. `maxUnits` is the most cells of a table (`MAX_TABLE_UNITS` by default; a request that needs more is answered by the periodic extension when it is proved, and otherwise with a feasible package that is bound-exhausted).
-export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS } = {}) => {
-  const catalogue = catalogueOf(tanks)
+// The packer of one tank catalogue (`tanks`: { id, name, sizeHS, litres, cost, crew }). `pack(litres, objective)` gives the package for a request; tables are built as requests need them and kept, so one packer serves a whole search. `maxUnits` is the most cells of a table (`MAX_TABLE_UNITS` by default; a request that needs more is answered by the periodic extension when it is proved, and otherwise with a feasible package that is bound-exhausted). `tolerance` is the share of a request a package may fall short by.
+export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS, capacity = 'litres', tolerance = REQUEST_TOLERANCE } = {}) => {
+  const catalogue = catalogueOf(tanks, capacity)
   const { rows, exact } = catalogue
   const tables = {}
 
   const tableOf = (objective) => {
     if (!tables[objective]) {
-      const entries = rows.map((row) => ({ units: row.litres / catalogue.unit, hs: row.hs, cost: row.cost }))
+      const entries = rows.map((row) => ({ units: row.capacity / catalogue.unit, hs: row.hs, cost: row.cost }))
 
       tables[objective] = createTable(entries, OBJECTIVES[objective], maxUnits)
     }
@@ -439,26 +441,26 @@ export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS } = {}) => 
   // The result that needs no table: no demand, a request that cannot be sized, nothing to pack from. Null when a package has to be worked out.
   const settled = (litres, objective) => {
     if (typeof litres !== 'number' || !(litres >= 0)) {
-      return noPackage(PACKAGE_STATUS.INFEASIBLE, 'invalid-request', objective, litres)
+      return noPackage(catalogue, PACKAGE_STATUS.INFEASIBLE, 'invalid-request', objective, litres)
     }
 
     if (litres === 0) {
-      return { ...noPackage(PACKAGE_STATUS.OPTIMAL, null, objective, 0), feasible: true }
+      return { ...noPackage(catalogue, PACKAGE_STATUS.OPTIMAL, null, objective, 0), feasible: true }
     }
 
     if (!rows.length) {
-      return noPackage(PACKAGE_STATUS.INFEASIBLE, 'no-usable-tank', objective, litres)
+      return noPackage(catalogue, PACKAGE_STATUS.INFEASIBLE, 'no-usable-tank', objective, litres)
     }
 
-    return litres === Infinity ? noPackage(PACKAGE_STATUS.INFEASIBLE, 'request-not-finite', objective, litres) : null
+    return litres === Infinity ? noPackage(catalogue, PACKAGE_STATUS.INFEASIBLE, 'request-not-finite', objective, litres) : null
   }
 
-  // The units of the table a request reaches: the least whole number whose litres meet the request within the tolerance.
+  // The units of the table a request reaches: the least whole number whose litres meet the request within the tolerance. Scaling can round the request across a whole number, so the test is made on the unscaled litres, from one unit below.
   const unitsFor = (litres) => {
-    const target = litres * (1 - REQUEST_TOLERANCE) * catalogue.litresScale
-    let need = Math.ceil(target / catalogue.unit)
+    const target = litres * (1 - tolerance)
+    let need = Math.max(0, Math.ceil(target * catalogue.capacityScale / catalogue.unit) - 1)
 
-    while (need < SAFE_TOTAL && need * catalogue.unit < target) {
+    while (need < SAFE_TOTAL && need * catalogue.unit / catalogue.capacityScale < target) {
       need++
     }
 
@@ -476,15 +478,15 @@ export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS } = {}) => 
     }
 
     if (!exact) {
-      const rough = coverRoughly(rows, litres * (1 - REQUEST_TOLERANCE))
+      const rough = coverRoughly(catalogue, litres * (1 - tolerance))
 
-      return rough ? packageOf(catalogue, rough, litres, objective, PACKAGE_STATUS.BOUND_EXHAUSTED, 'catalogue-not-whole') : noPackage(PACKAGE_STATUS.BOUND_EXHAUSTED, 'request-too-large', objective, litres)
+      return rough ? packageOf(catalogue, rough, litres, objective, PACKAGE_STATUS.BOUND_EXHAUSTED, 'catalogue-not-whole') : noPackage(catalogue, PACKAGE_STATUS.BOUND_EXHAUSTED, 'request-too-large', objective, litres)
     }
 
     const need = unitsFor(litres)
 
-    if ((need + rows[0].litres / catalogue.unit) * catalogue.perUnit * 2 >= SAFE_TOTAL) {
-      return noPackage(PACKAGE_STATUS.BOUND_EXHAUSTED, 'request-too-large', objective, litres)
+    if ((need + rows[0].capacity / catalogue.unit) * catalogue.perUnit * 2 >= SAFE_TOTAL) {
+      return noPackage(catalogue, PACKAGE_STATUS.BOUND_EXHAUSTED, 'request-too-large', objective, litres)
     }
 
     const answer = yield * tableOf(objective).solving(need, pace)
@@ -514,20 +516,21 @@ export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS } = {}) => 
 
   // The packages no other package beats on HS, BP and the litres held over the request, all three, each the one with the fewest tanks of its kind, least HS first: the trade-off between a light package and a cheap one. A package that holds as much over the request as its smallest tank drops that tank and is beaten, so the totals worth keeping lie below the request plus the smallest tank of the package; for each tank size m the totals up to the request plus m are worked out from the rows of m litres and more, keeping at each total only the trade-offs between HS and BP, and all are compared at the end. It is bounded: `status` is 'optimal' with the whole set, and 'bound-exhausted' with none when the totals pass `maxUnits` or the trade-offs held pass `maxEntries`.
   const nondominated = (litres, { maxEntries = MAX_FRONTIER_ENTRIES } = {}) => {
+    const { names } = catalogue
     const early = settled(litres, 'lightest')
 
     if (early) {
-      return { status: early.status, reason: early.reason, complete: early.complete, requestedLitres: litres, packages: early.feasible ? [early] : [] }
+      return { status: early.status, reason: early.reason, complete: early.complete, [names.requested]: litres, packages: early.feasible ? [early] : [] }
     }
 
-    const none = (reason) => ({ status: PACKAGE_STATUS.BOUND_EXHAUSTED, reason, complete: false, requestedLitres: litres, packages: [] })
+    const none = (reason) => ({ status: PACKAGE_STATUS.BOUND_EXHAUSTED, reason, complete: false, [names.requested]: litres, packages: [] })
 
     if (!exact) {
       return none('catalogue-not-whole')
     }
 
     const need = unitsFor(litres)
-    const unitsOf = rows.map((row) => row.litres / catalogue.unit)
+    const unitsOf = rows.map((row) => row.capacity / catalogue.unit)
     const candidates = []
 
     for (let smallest = 0; smallest < rows.length; smallest++) {
@@ -604,9 +607,9 @@ export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS } = {}) => 
       }
     }
 
-    packages.sort((a, b) => a.sizeHS - b.sizeHS || a.cost - b.cost || a.excessLitres - b.excessLitres)
+    packages.sort((a, b) => a.sizeHS - b.sizeHS || a.cost - b.cost || a[names.excess] - b[names.excess])
 
-    return { status: PACKAGE_STATUS.OPTIMAL, reason: null, complete: true, requestedLitres: litres, packages }
+    return { status: PACKAGE_STATUS.OPTIMAL, reason: null, complete: true, [names.requested]: litres, packages }
   }
 
   return {
@@ -614,7 +617,7 @@ export const createTankPacker = (tanks, { maxUnits = MAX_TABLE_UNITS } = {}) => 
     packing,
     warm,
     nondominated,
-    catalogue: Object.freeze({ rows: rows.length, excluded: Object.freeze(catalogue.excluded), exact, unitLitres: exact ? catalogue.unit / catalogue.litresScale : null, maxUnits, warmCells: rows.length ? Math.ceil(WARM_WORK / rows.length) : 0 }),
+    catalogue: Object.freeze({ rows: rows.length, excluded: Object.freeze(catalogue.excluded), exact, unitCapacity: exact ? catalogue.unit / catalogue.capacityScale : null, maxUnits, warmCells: rows.length ? Math.ceil(WARM_WORK / rows.length) : 0 }),
     built: (objective = 'lightest') => (tables[objective] ? tables[objective].built() : 0),
     bytes: () => Object.values(tables).reduce((total, table) => total + table.bytes(), 0),
   }

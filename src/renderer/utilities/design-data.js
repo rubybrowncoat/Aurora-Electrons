@@ -717,6 +717,17 @@ export const loadFixedParts = async (database, context, { types = FIXED_PART_TYP
   return readComponents(database, context, { types, scope: 'stock', source })
 }
 
+const QUARTERS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.ComponentTypeID = 2 order by c.GameID, c.SDComponentID`
+
+// The crew quarters a class update chooses from, the catalogue of the default package in quarters-packages.js: every stock design and every design of the open game, researched or not. The order, stock rows first and then by id, decides between designs of equal capacity.
+export const loadQuartersDesigns = async (database, context, { source = null } = {}) => {
+  requireSource(database, context, source)
+
+  const [resolved, [rows]] = await Promise.all([source || loadComponentSource(database, context), database.query(QUARTERS_SQL, { replacements: { GameID: context.GameID, RaceID: context.RaceID } })])
+
+  return Object.freeze(rows.map((row) => importedComponent(row, resolved)))
+}
+
 // A fuel tank as `packTanks` takes it, from a component: a figure the save lacks is null, which `packTanks` leaves out rather than counting as nothing.
 const tankOf = (component) => Object.freeze({ id: component.id, name: component.name, sizeHS: component.size.family === 'hs' ? component.size.value : null, litres: component.quantities.fuelLitres === undefined ? null : component.quantities.fuelLitres, cost: component.cost, crew: component.crew, htk: component.htk })
 
