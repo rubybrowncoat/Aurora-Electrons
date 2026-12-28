@@ -133,6 +133,7 @@ export const SECTION_PAGES = Object.freeze({
     section('survey-progress.map', 'Survey map'),
     section('survey-progress.systems', 'Systems'),
     section('survey-progress.fleets', 'Survey fleets'),
+    section('survey-progress.queue', 'Saved survey queue'),
     section('survey-progress.ground-surveys', 'Ground surveys'),
     section('survey-progress.deployments', 'Specialist deployments'),
     section('survey-progress.targets', 'Survey targets'),

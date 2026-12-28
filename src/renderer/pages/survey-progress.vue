@@ -126,6 +126,26 @@
           </v-data-table>
         </v-card>
 
+        <v-card is="page-section" section="survey-progress.queue" class="panel" data-summary="Compare flight and survey work through a fleet’s last saved survey order." elevation="1">
+          <div class="panel-head">
+            <span>Saved survey queue</span>
+          </div>
+          <section-guide topic="survey-progress.queue" />
+          <div v-guide-anchor="'survey-progress.queue.fleet'" class="d-flex align-center flex-wrap px-4 pb-3">
+            <v-autocomplete v-if="fleetRows.length" v-model="queueFleetId" :items="fleetRows" item-value="FleetID" :item-text="queueLabel" label="Survey fleet" class="survey-queue-picker my-1 mr-4" dense outlined hide-details clearable />
+            <span v-else class="mr-4">No survey fleets.</span>
+            <div class="body-2">
+              <div>Outside all saved queues: {{ count(coverage.bodies) }} bodies · {{ count(coverage.locations) }} survey locations</div>
+              <div class="caption text--secondary">Route completion unknown for unassigned targets and future standing orders.</div>
+            </div>
+          </div>
+          <div v-guide-anchor="'survey-progress.queue.legs'">
+            <survey-queue v-if="queueFleet && queueFleet.surveys" :key="`${GameID}:${RaceID}:${queueFleet.FleetID}`" :fleet="queueFleet" />
+            <div v-else-if="queueFleet" class="px-4 pb-3 body-2">No saved survey orders. Next survey and flight time unknown.</div>
+            <div v-else-if="fleetRows.length && !fleetRows.some((row) => row.surveys)" class="px-4 pb-3 body-2">No survey fleet has a saved survey order.</div>
+          </div>
+        </v-card>
+
         <v-card is="page-section" v-if="groundRows.length" section="survey-progress.ground-surveys" class="panel" data-summary="Compare bodies with ground-survey mineral potential, their survey progress and time left." elevation="1">
           <div class="panel-head">
             <span>Ground surveys</span>
@@ -462,6 +482,7 @@ import { activeAppearance } from '../utilities/appearance'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import SurveyPolicy from '../components/exploration/SurveyPolicy.vue'
+import SurveyQueue from '../components/exploration/SurveyQueue.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
@@ -482,7 +503,9 @@ import { navalAdminChain } from '../utilities/minerals'
 import { loadNavalAdmins } from '../utilities/naval-admins'
 import { sortNullLast } from '../utilities/production'
 import { failureWords, isAvailable, isUnlearnt, sumLearnt, sumResults, unavailable, valueOrNull } from '../utilities/provenance'
-import { bodyPointsSql, fleetSurveyRate, groundCommandMultipliers, groundSurveyRate, loadGroundCommand, loadSurveyShips, surveyShipSql } from '../utilities/survey'
+import { bodyPointsSql, fleetSurveyRate, groundCommandMultipliers, groundSurveyRate, loadGroundCommand, loadSurveyShips } from '../utilities/survey'
+import { surveyCoverage, surveyKind } from '../utilities/survey-queue'
+import { loadSurveyOrders } from '../utilities/survey-queue-data'
 import { surveyDays } from '../utilities/survey-eta'
 import { decodeOrderPolicy, loadOrderPolicy } from '../utilities/order-explainer'
 import { surveyDecision, surveyStanding } from '../utilities/survey-policy'
@@ -521,7 +544,6 @@ const INPUT_LABELS = {
 }
 // FCT_SystemBody.GroundMineralSurvey, as the Minerals page labels it.
 const POTENTIAL = { 1: 'Minimal', 2: 'Low', 3: 'Good', 4: 'High', 5: 'Excellent' }
-const SURVEY_ORDERS = new Set([9, 12])
 const PAGE_SIZES = [15, 30, -1]
 // The ground survey of a colony with no formation of the race.
 const NO_TEAM = Object.freeze({ units: 0, base: 0, formations: Object.freeze([]), unknown: Object.freeze([]) })
@@ -534,7 +556,7 @@ const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['I
 
 export default {
   name: 'SurveyProgressPage',
-  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SystemMap },
+  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SurveyQueue, SystemMap },
   mixins: [
     countFormat,
     deepLink,
@@ -571,6 +593,7 @@ export default {
       expanded: [],
       page: 1,
       selectedSystemId: null,
+      queueFleetId: null,
       formationSystem: null,
       formationsPending: false,
       deployExpanded: [],
@@ -640,9 +663,19 @@ export default {
           gravRate: valueOrNull(grav),
           audit: decoded.shape === 'rules' ? surveyDecision(decoded) : null,
           queueLength: orders.length,
+          orders,
+          surveys: orders.filter(surveyKind).length,
           activity: this.activity(orders, decoded),
         }
       }).sort((a, b) => a.FleetName.localeCompare(b.FleetName))
+    },
+
+    queueFleet() {
+      return this.fleetRows.find((fleet) => fleet.FleetID === this.queueFleetId)
+    },
+
+    coverage() {
+      return surveyCoverage(this.systemRows, this.orders)
     },
 
     bodiesBySystem() {
@@ -1119,6 +1152,7 @@ export default {
     racePrefix: {
       immediate: true,
       handler(prefix) {
+        this.queueFleetId = null
         this.observeMessage = ''
         this.observeChoice = prefix ? observedKinds(this.config.store, this.campaignId, this.RaceID).includes('formation') : false
       },
@@ -1392,12 +1426,16 @@ export default {
       return true
     },
 
+    queueLabel(fleet) {
+      return `${fleet.FleetName} · ${fleet.SystemName} · ${fleet.surveys ? `${fleet.surveys} ${fleet.surveys === 1 ? 'survey' : 'surveys'}` : 'no surveys'}`
+    },
+
     activity(orders, decoded) {
       const standing = (decoded.standing || []).filter((row) => surveyStanding.has(row.StandingOrderID)).map((row) => row.orderLabel || `Order #${row.StandingOrderID}`)
 
       // The current order (lowest MoveOrder) decides; a survey order further down is still to come.
-      if (orders.length && SURVEY_ORDERS.has(orders[0].MoveActionID)) {
-        return { label: 'Surveying', note: orders[0].Description, icon: 'mdi-radar', color: 'success' }
+      if (orders.length && surveyKind(orders[0])) {
+        return { label: orders[0].Arrived ? 'Surveying' : 'Approaching survey', note: orders[0].Description, icon: 'mdi-radar', color: 'success' }
       } else if (orders.length) {
         return { label: 'Under way', note: orders[0].Description, icon: 'mdi-arrow-right-bold', color: '' }
       } else if (decoded.shape !== 'rules') {
@@ -1509,7 +1547,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_MoveOrders.FleetID, FCT_MoveOrders.MoveOrder, FCT_MoveOrders.MoveActionID, FCT_MoveOrders.Description from FCT_MoveOrders where FCT_MoveOrders.GameID = ${this.GameID} and FCT_MoveOrders.RaceID = ${this.RaceID} and FCT_MoveOrders.FleetID in (select FCT_Ship.FleetID from FCT_Ship where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID} and FCT_Ship.ShippingLineID = 0 and ${surveyShipSql()}) order by FCT_MoveOrders.FleetID, FCT_MoveOrders.MoveOrder`).then(([items]) => items)
+        return loadSurveyOrders(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },
@@ -1651,6 +1689,12 @@ export default {
 
 <style lang="scss">
 .survey-page {
+  .survey-queue-picker {
+    flex: 1 1 340px;
+    max-width: 520px;
+    min-width: 0;
+  }
+
   .search-field {
     min-width: 220px;
   }
