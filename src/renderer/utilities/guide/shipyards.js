@@ -186,6 +186,6 @@ export const SHIPYARDS_ANCHORS = freezeContent({
   'shipyards.platform-paths.comparison': { component: 'components/shipyards/PlatformPaths.vue', reason: 'Shown in the Class to yards view when a platform class is selected.' },
   'shipyards.platform-paths.table': { component: 'components/shipyards/PlatformPaths.vue', reason: 'Shown in the Class to yards view when colonies exist.' },
   'shipyards.running.table': { component: 'pages/shipyards.vue', reason: 'Shown in Refits or Class to yards when any refit or retool is running.' },
-  'shipyards.bridging.targets': { component: 'components/shipyards/Bridging.vue', reason: 'Shown in the Bridging view.' },
-  'shipyards.bridging.results': { component: 'components/shipyards/Bridging.vue', reason: 'Shown when target classes are selected.' },
+  'shipyards.bridging.targets': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown in the Bridging view.' },
+  'shipyards.bridging.results': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown when target classes are selected.' },
 })

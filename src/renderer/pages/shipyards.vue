@@ -454,7 +454,7 @@
           </v-data-table>
         </v-card>
 
-        <bridging v-if="view === 'bridging'" :classes="classes" :yards="yards" :context="eligibilityContext" :operations="operations" />
+        <shipyard-bridging v-if="view === 'bridging'" :classes="classes" :yards="yards" :context="eligibilityContext" :operations="operations" />
       </template>
     </v-container>
   </div>
@@ -471,8 +471,8 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
-import Bridging from '../components/shipyards/Bridging.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
+import ShipyardBridging from '../components/shipyards/ShipyardBridging.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import classLabels from '../mixins/ship-class-label'
@@ -549,7 +549,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { Bridging, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, ShipyardBridging, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
