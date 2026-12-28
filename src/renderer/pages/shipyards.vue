@@ -13,7 +13,7 @@
           </v-col>
         </v-row>
 
-        <stat-tiles :tiles="tiles" />
+        <stat-tiles v-if="view !== 'bridging'" :tiles="tiles" />
 
         <v-card is="page-section" v-if="view === 'yards'" section="shipyards.yards" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
           <div class="panel-head">
@@ -136,7 +136,7 @@
             <span>Yard growth<provenance-mark rule="shipyardGrowth.capacityStep" label /><provenance-mark rule="shipyardGrowth.operations" /></span>
             <span v-guide-anchor="'shipyards.growth.controls'" class="d-flex align-center flex-wrap controls">
               <v-autocomplete :value="growthYard ? growthYard.id : null" :items="yardOptions" item-text="name" item-value="id" label="Shipyard" dense outlined hide-details clearable class="yard-picker" @change="yardId = $event || null" />
-              <v-text-field :value="growthTarget === null ? '' : String(growthTarget)" label="Continual target (t)" :placeholder="targetPlaceholder" persistent-placeholder type="number" min="0" dense outlined hide-details clearable :disabled="growthLight" class="target-field" @input="setTarget" />
+              <v-text-field :value="activeTarget === null ? '' : String(activeTarget)" label="Continual target (t)" :placeholder="targetPlaceholder" persistent-placeholder type="number" min="0" dense outlined hide-details clearable :disabled="growthLight" class="target-field" @input="setTarget" />
             </span>
           </div>
           <section-guide topic="shipyards.growth" />
@@ -167,7 +167,7 @@
                   <tr v-for="step in growth.rows" :key="step.key">
                     <td>{{ step.label }}</td>
                     <td class="text-right text-no-wrap">{{ addsText(step) }}</td>
-                    <td class="text-right text-no-wrap">{{ count(figureOf(step.price), 1) }}<provenance-mark :result="step.price" /></td>
+                    <td class="text-right text-no-wrap">{{ count(figureOf(step.price), 2) }}<provenance-mark :result="step.price" /></td>
                     <td class="text-right text-no-wrap">{{ growthTime(step) }}<provenance-mark :result="step.time" /></td>
                     <td class="bar-cell"><span class="days-bar" aria-hidden="true"><span :style="{ width: `${barWidth(step.days, growth.longest)}%` }" /></span></td>
                   </tr>
@@ -453,6 +453,8 @@
             </template>
           </v-data-table>
         </v-card>
+
+        <bridging v-if="view === 'bridging'" :classes="classes" :yards="yards" :context="eligibilityContext" :operations="operations" />
       </template>
     </v-container>
   </div>
@@ -469,6 +471,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import Bridging from '../components/shipyards/Bridging.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -501,7 +504,7 @@ const INPUT_LABELS = {
   populationProductionModifiers: 'the colonies\' production rates',
   shipyardOperationsHeld: 'the race\'s Shipyard Operations levels',
 }
-const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }]
+const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }, { value: 'bridging', label: 'Bridging' }]
 // The tons the Growth view's continual target starts above the yard's capacity until a target is typed.
 const DEFAULT_GROWTH_TONS = 10000
 const INVENTORY_HEADERS = [
@@ -546,7 +549,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { Bridging, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -577,6 +580,7 @@ export default {
       guideTopics: SHIPYARDS_TOPICS,
       colonyId: null,
       linkedYardId: null,
+      linkedCapacity: null,
       expanded: [],
       inventoryHeaders: INVENTORY_HEADERS,
       linkedClassIds: [],
@@ -1017,6 +1021,10 @@ export default {
       return this.growthYard !== null && !growsInCapacity(this.growthYard.type)
     },
 
+    activeTarget() {
+      return this.linkedCapacity ?? this.growthTarget
+    },
+
     targetPlaceholder() {
       const yard = this.growthYard
       const target = yard ? this.growthTargetFor(yard) : null
@@ -1187,10 +1195,12 @@ export default {
 
     // The Refits view's focus is its pair, as a link to the page writes it. The Class to yards view writes `view=classes` beside its work and class, so a history entry left in that view is not mistaken for a link to a refit; the Yards and Growth views write their own `view` beside the yard (and the colony the yards are limited to).
     linkQuery() {
-      if (this.view === 'yards') {
+      if (this.view === 'bridging') {
+        return { view: 'bridging' }
+      } else if (this.view === 'yards') {
         return { view: 'yards', yard: this.yardId, colony: this.colonyId }
       } else if (this.view === 'growth') {
-        return { view: 'growth', yard: this.growthYard ? this.growthYard.id : this.yardId }
+        return { view: 'growth', yard: this.growthYard ? this.growthYard.id : this.yardId, capacity: this.linkedCapacity }
       } else if (this.view === 'classes') {
         return { view: 'classes', operation: this.operation, from: this.operation === 'refit' ? this.fromId : null, to: this.toId }
       }
@@ -1199,7 +1209,9 @@ export default {
     },
 
     linkLabel() {
-      if (this.view === 'yards' || this.view === 'growth') {
+      if (this.view === 'bridging') {
+        return 'Bridging'
+      } else if (this.view === 'yards' || this.view === 'growth') {
         const yard = this.view === 'growth' ? this.growthYard : this.pickedYard
 
         return yard ? (this.view === 'growth' ? `Growth of ${yard.name}` : yard.name) : null
@@ -1217,8 +1229,19 @@ export default {
     RaceID() {
       this.colonyId = null
       this.linkedYardId = null
+      this.linkedCapacity = null
       this.linkedClassIds = []
       this.expanded = []
+    },
+    view(value) {
+      if (value !== 'growth') {
+        this.linkedCapacity = null
+      }
+    },
+    yardId(value) {
+      if (value !== this.linkedYardId) {
+        this.linkedCapacity = null
+      }
     },
     // A pick that is no longer one of the race's classes (a class deleted since, or one the race never had) is dropped once the classes are known, unless a link named it: the page then says so.
     classes(list) {
@@ -1243,23 +1266,31 @@ export default {
     sortNullLast,
     isAvailable,
 
-    // A query with `view=classes` is the Class to yards view (with its work and class), `view=growth` the Growth view and `view=yards` or a yard or colony alone the Yards view; any other, a link to a refit or the Refits view's own entry, is the Refits view.
+    // An explicit view wins. Otherwise a yard or colony opens Yards and a class pair opens Refits.
     applyLink(query) {
       const single = (value) => (Array.isArray(value) ? value[0] : value)
       const view = single(query.view)
       const yardId = queryId(query.yard)
+      const focus = (field, value) => {
+        if (query.find) {
+          this.setUnsaved(field, value)
+        } else {
+          this[field] = value
+        }
+      }
 
       this.colonyId = queryId(query.colony)
       this.linkedYardId = yardId
+      this.linkedCapacity = view === 'growth' && yardId ? queryId(query.capacity) : null
       this.expanded = yardId ? [{ id: yardId }] : []
 
       if (view === 'classes') {
         const operation = single(query.operation)
 
-        this.view = 'classes'
-        this.operation = YARD_OPERATIONS.includes(operation) ? operation : 'build'
+        focus('view', 'classes')
+        focus('operation', YARD_OPERATIONS.includes(operation) ? operation : 'build')
       } else {
-        this.view = ['yards', 'growth', 'refits'].includes(view) ? view : yardId || this.colonyId ? 'yards' : 'refits'
+        focus('view', VIEW_OPTIONS.some((option) => option.value === view) ? view : yardId || this.colonyId ? 'yards' : 'refits')
       }
 
       // The classes of a link are the visit's: the stored picks are left as they were, and a link to the Yards or Growth view does not touch them.
@@ -1285,7 +1316,7 @@ export default {
 
     // The tons the Growth view's continual upgrade of a yard aims at: the one typed, else the yard's capacity and DEFAULT_GROWTH_TONS; null while the capacity is not known.
     growthTargetFor(yard) {
-      return this.growthTarget !== null ? this.growthTarget : isNumber(yard.capacity) ? yard.capacity + DEFAULT_GROWTH_TONS : null
+      return this.activeTarget !== null ? this.activeTarget : isNumber(yard.capacity) ? yard.capacity + DEFAULT_GROWTH_TONS : null
     },
 
     openGrowth(yardId) {
@@ -1296,6 +1327,7 @@ export default {
     // The continual target typed: the tons, or none (the default) for a blank or a value that is not a number above 0.
     setTarget(text) {
       const number = Number(text)
+      this.linkedCapacity = null
 
       this.growthTarget = text !== null && text !== undefined && String(text).trim() !== '' && Number.isFinite(number) && number > 0 ? number : null
     },
@@ -1428,6 +1460,8 @@ export default {
         return none('none', '')
       } else if (tooling.kind === 'tooled') {
         return none('tooled', 'Tooled for the class')
+      } else if (tooling.kind === 'compatible') {
+        return none('compatible', 'No retool needed', `Compatible with ${tooling.tooled.name}`)
       } else if (tooling.kind === 'listed') {
         return none('listed', 'No retool needed', 'A light yard lists the class, so it needs no tooling')
       } else if (tooling.kind === 'unassigned') {

@@ -168,7 +168,9 @@ The **Arrange** layout places systems on a grid with straight or 45° links, nex
 
 ![Shipyard Planner refit matrix with highlighted class pair pointing to full refit cost, mineral, and component diff breakdown](media/readme/13-shipyard-planner.png)
 
-Covers shipyards across four views: **Yards** (active tasks, upgrades, retools, and slipway pricing), **Growth** (BP cost and time for adding slipways, capacity steps, or reaching a continual tonnage target), **Refits** (**Refit matrix** across class pairs, **Selected refit** with BP breakdown, overhead, reverse refit, minerals, and component-by-component diffs, plus **Running refits and retools**), and **Class to yards** (**Yards for the class** checking Build, Refit to, and Repair eligibility now or after retool, plus **Platform production paths** comparing shipyard vs. industrial mining platform builds).
+Pick two classes in the **Refit matrix** to see how much the conversion costs in BP and minerals, which components change, and what the reverse refit would cost. **Yards** lists active tasks, upgrades, retools and slipway prices. **Growth** estimates the time and BP needed to expand a yard. **Class to yards** checks which yards can build, refit or repair a class and compares shipyard and industrial construction for mining platforms.
+
+If you plan to build several classes at one yard, **Bridging** finds designs whose tooling covers all of them and compares the cost of preparing each yard. If no design qualifies, the size range gives you a starting point for a new hull. You still need to check the component costs.
 
 In Aurora, checking cross-class refit costs and figuring out which yard can refit or repair a class takes a lot of manual switching. This lets you price refit paths and slipway expansions before committing yards. Works with **Production Recap (Procurement manifest)** and **Designed Tech**.
 

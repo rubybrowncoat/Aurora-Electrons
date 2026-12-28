@@ -227,6 +227,7 @@ export const SECTION_PAGES = Object.freeze({
     section('shipyards.class-yards', 'Yards for the class'),
     section('shipyards.platform-paths', 'Platform production paths', { view: { field: 'view', value: 'classes' } }),
     section('shipyards.running', 'Running refits and retools'),
+    section('shipyards.bridging', 'Bridging', { view: { field: 'view', value: 'bridging' } }),
   ]),
   empires: page('flex', [
     section('empires.save', 'Save'),

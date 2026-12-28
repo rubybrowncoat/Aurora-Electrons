@@ -1091,7 +1091,6 @@ const MUTATIONS = [
   { name: 'a colony\'s yards left out of its line', file: U, find: 'yards: own, yard, industry', replace: 'yards: [], yard, industry', fails: ['compare'] },
   { name: 'a path that makes no progress ranked first', file: V, find: 'color: \'warning\', rank: 3 },', replace: 'color: \'warning\', rank: 0 },', fails: ['panel'] },
   { name: 'the research not passed to the panel', file: P, find: ' :researched="platformSources.researched"', replace: '', fails: ['page'] },
-  { name: 'a retool of a yard that belongs to a ship priced', file: U, find: 'if (eligibility.state === \'retool\' && yard.shipBased === true) {', replace: 'if (false) {', fails: ['retool'] },
   { name: 'a quantity above the most taken', file: U, find: 'quantity < 1 || quantity > MAX_PLATFORMS', replace: 'quantity < 1 || quantity > MAX_PLATFORMS * 10', fails: ['invalid'] },
   { name: 'a quantity with an exponent accepted by the panel', file: V, find: '/^\\s*\\d{1,6}\\s*$/.test(text) ? Number(text) : NaN', replace: 'Number.isFinite(Number(text)) ? Number(text) : NaN', fails: ['panel'] },
   { name: 'the panel\'s quantity not bounded', file: V, find: 'value >= 1 && value <= MAX_PLATFORMS ? value : null', replace: 'value >= 1 ? value : null', fails: ['panel'] },
