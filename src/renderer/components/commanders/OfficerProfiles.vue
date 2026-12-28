@@ -2,12 +2,13 @@
   <v-card is="page-section" section="commanders.profiles" class="panel officer-profiles" data-summary="Compare serving officers by weighted bonuses and see how each bonus contributes to the order." elevation="1" data-officer-profiles>
     <div class="panel-head flex-wrap">
       <span>Officer suitability</span>
-      <span class="body-2">Preset: {{ profile.name }} · {{ count(people.length) }} serving</span>
+      <span class="body-2">{{ profile.type === 0 ? 'Naval' : 'Ground' }} · {{ count(people.length) }} serving · Preset weights: {{ profile.weights.join('/') }}</span>
     </div>
     <section-guide topic="commanders.profiles" />
     <div v-guide-anchor="'commanders.profiles.weights'" class="panel-body">
       <div class="d-flex align-center flex-wrap profile-controls">
-        <v-text-field v-for="(term, index) in profile.terms" :key="term.id" v-model.number="weights[index]" :label="term.name" :aria-label="`${term.name} weight`" type="number" min="0" max="100" step="1" dense outlined hide-details class="profile-weight" />
+        <v-select v-model="profileId" :items="profiles" item-text="name" item-value="id" label="Profile" dense outlined hide-details class="profile-pick" @change="search = ''" />
+        <v-text-field v-for="(term, index) in profile.terms" :key="term.id" v-model.number="weights[index]" :label="termLabel(term)" :aria-label="`${termLabel(term)} weight`" :error="!validWeight(weights[index])" type="number" min="0" max="100" step="1" dense outlined hide-details class="profile-weight" />
         <v-btn small text :disabled="!edited" @click="reset">Reset weights</v-btn>
         <v-spacer />
         <v-text-field v-model="search" label="Find officer" prepend-inner-icon="mdi-magnify" clearable dense outlined hide-details class="profile-search" />
@@ -51,11 +52,14 @@ export default {
     officers: { type: Object, required: true },
     bonusTypes: { type: Array, required: true },
   },
-  data: () => ({ weights: [...OFFICER_PROFILES[0].weights], search: '', page: 1 }),
+  data: () => ({ profiles: OFFICER_PROFILES, profileId: 'naval', edits: Object.fromEntries(OFFICER_PROFILES.map(({ id, weights }) => [id, [...weights]])), search: '', page: 1 }),
   computed: {
     ...mapGetters(['GameID', 'RaceID']),
     profile() {
-      return OFFICER_PROFILES[0]
+      return this.profiles.find((item) => item.id === this.profileId)
+    },
+    weights() {
+      return this.edits[this.profileId]
     },
     people() {
       return this.officers[this.profile.type]
@@ -69,7 +73,7 @@ export default {
     headers() {
       const numeric = (text, value, width = 112) => ({ text, value, align: 'end', width })
 
-      return [numeric('Preset', 'before', 72), numeric('Order', 'position', 72), { text: 'Officer', value: 'person' }, ...this.profile.terms.map((term) => numeric(term.name, String(term.id))), numeric('Score', 'score', 80), numeric('All bonuses', 'total', 90)]
+      return [numeric('Preset', 'before', 72), numeric('Order', 'position', 72), { text: 'Officer', value: 'person' }, ...this.profile.terms.map((term) => numeric(this.termLabel(term), String(term.id))), numeric('Score', 'score', 80), numeric('All bonuses', 'total', 90)]
     },
     filtered() {
       const query = this.search?.trim().toLowerCase()
@@ -84,7 +88,13 @@ export default {
   },
   methods: {
     reset() {
-      this.weights = [...this.profile.weights]
+      this.edits[this.profileId] = [...this.profile.weights]
+    },
+    termLabel(term) {
+      return term.name.replace(/^Ground Combat /, '')
+    },
+    validWeight(value) {
+      return Number.isInteger(value) && value >= 0 && value <= 100
     },
     post(person) {
       return [POSTS[person.CommandType] || `Post ${person.CommandType}`, person.AssignmentName].filter(Boolean).join(' · ')
@@ -97,9 +107,13 @@ export default {
 .profile-controls {
   gap: 8px;
 }
+.profile-pick {
+  flex: 1 1 205px;
+  max-width: 225px;
+}
 .profile-weight {
-  flex: 1 1 110px;
-  max-width: 165px;
+  flex: 1 1 112px;
+  max-width: 143px;
 }
 .profile-search {
   flex: 1 1 180px;

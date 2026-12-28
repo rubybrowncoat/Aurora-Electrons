@@ -1,14 +1,27 @@
 const BONUS_NAMES = {
   1: 'Crew Training',
+  10: 'Ground Combat Defence',
+  12: 'Ground Combat Training',
   13: 'Reaction',
   21: 'Tactical',
+  30: 'Ground Combat Offence',
+  31: 'Ground Combat Artillery',
+  32: 'Ground Combat Manoeuvre',
 }
 
 const terms = (ids) => ids.map((id) => ({ id, name: BONUS_NAMES[id] }))
 
-// The public NavalPyramidRefresh proposal, not a promotion or appointment rule.
+const groundTerms = terms([30, 10, 32, 12, 31])
+const groundProfile = (id, name, weights) => ({ id, name, type: 1, fallback: 0, terms: groundTerms, weights })
+
+// The first two presets follow the public NavalPyramidRefresh and GroundPyramidRefresh proposals. The four role presets are planning choices, not promotion or appointment rules.
 export const OFFICER_PROFILES = [
   { id: 'naval', name: 'Naval 3/2/1', type: 0, fallback: 1, terms: terms([13, 21, 1]), weights: [3, 2, 1] },
+  groundProfile('ground', 'Ground 5/4/3/2/1', [5, 4, 3, 2, 1]),
+  groundProfile('attack', 'Attack', [5, 2, 3, 1, 4]),
+  groundProfile('defence', 'Defence', [2, 5, 1, 3, 4]),
+  groundProfile('artillery', 'Artillery', [2, 1, 3, 4, 5]),
+  groundProfile('training', 'Training', [2, 3, 1, 5, 4]),
 ]
 
 const profileIssues = (bonusTypes, profile, weights) => {

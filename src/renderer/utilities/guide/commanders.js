@@ -60,8 +60,8 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
     cards: [
       {
         title: 'Weights',
-        body: 'The naval preset weights Reaction, Tactical and Crew Training by 3, 2 and 1. Set whole weights from 0 to 100. At least one must be positive.',
-        detail: 'These are planning preferences, not promotion rules. A stored multiplier of 1 is neutral. A missing value stays marked even when the preset gives it the same weight as a neutral bonus.',
+        body: 'Choose a [[ui:Profile]] and set whole weights from 0 to 100. At least one must be positive. The naval and ground reference profiles use the public 3/2/1 and 5/4/3/2/1 weights. The other four profiles favour a particular ground role.',
+        detail: 'These are planning preferences, not promotion rules. A stored multiplier of 1 is neutral. A missing bonus stays marked. The naval comparison substitutes 1 and the ground comparisons substitute 0.',
         anchor: 'commanders.profiles.weights',
       },
       {
