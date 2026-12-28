@@ -272,6 +272,7 @@ const PAGE_HELP = Object.freeze({
     usage: [
       '[[ui:Better assignments]] switches between [[ui:Governor improvements]], [[ui:Specialist ships]], [[ui:Light naval ships]] and [[ui:Research]], listing posts where an unassigned officer scores higher than the current holder; rows are independent alternatives rather than a single allocation plan.',
       '[[ui:Roster]] filters active commanders by type, unassigned status, bonus, [[ui:Research field]], [[ui:Post]], [[ui:Rank]] and age; a commander opened from a link on another page is shown alone, with the filters switched off.',
+      'In [[ui:Officer suitability]], adjust the weights to compare the new order with the preset. The comparison includes serving officers regardless of the roster filters.',
       '[[ui:Former commanders]] lists [[ui:Prisoners]], [[ui:Retired]] and [[ui:Dead]] with expandable career histories, and [[ui:Alien prisoners]] with where each is held.',
       '[[ui:Command structure]] lays out [[ui:Naval]] admin chains, fleets and ships or [[ui:Ground]] formations with their commanders, optional [[ui:Shipping lines]], and [[ui:CSV]] or [[ui:Markdown]] export.',
     ],

@@ -170,6 +170,7 @@ export const SECTION_PAGES = Object.freeze({
   commanders: page('flex', [
     section('commanders.assignments', 'Better assignments'),
     section('commanders.roster', 'Roster'),
+    section('commanders.profiles', 'Officer suitability'),
     section('commanders.former', 'Former commanders'),
     section('commanders.structure', 'Command structure'),
     section('commanders.naval-review', 'Naval command review'),
