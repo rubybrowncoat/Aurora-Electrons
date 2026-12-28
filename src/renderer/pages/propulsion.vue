@@ -7,15 +7,19 @@
         <div data-guide-host="toolbar">
           <div v-guide-anchor="'propulsion.toolbar.inputs'" class="toolbar">
             <div class="tool tool--hull">
-              <div class="tool__label caption text--secondary">Hull without engines and fuel</div>
+              <div class="tool__label caption text--secondary">Bare hull</div>
               <v-text-field :value="hullTonsField" :type="selectedClass ? 'text' : 'number'" min="1" suffix="tons" :disabled="!!selectedClass" aria-label="Hull in tons" dense outlined hide-details @input="setHullTons" />
             </div>
             <div class="tool tool--class">
               <div class="tool__label caption text--secondary">Saved class</div>
               <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Saved class to take the hull from" clearable dense outlined hide-details @change="pickClass" />
             </div>
+            <div class="tool tool--limit">
+              <div class="tool__label caption text--secondary">Finished limit</div>
+              <v-text-field :value="limitDraft ?? maxTons" inputmode="decimal" placeholder="None" suffix="tons" aria-label="Finished limit in tons including engines and tanks" clearable dense outlined hide-details :error="limitDraft !== null" @input="setLimit" />
+            </div>
             <div class="tool tool--speed">
-              <div class="tool__label caption text--secondary">Speed at least</div>
+              <div class="tool__label caption text--secondary">Full speed at least</div>
               <v-text-field :value="speed" type="number" min="1" suffix="km/s" aria-label="Speed in km/s" dense outlined hide-details @input="setSpeed" />
             </div>
             <div class="tool">
@@ -51,7 +55,7 @@
                     </v-row>
                     <div class="caption text--secondary mt-1"><ui-prose text="The [[ui:Share]] is the most of the finished ship the engines and their fuel tanks may take." /></div>
                     <v-autocomplete :value="engineId" :items="engineItems" item-text="text" item-value="value" label="Engine" placeholder="Design new engines" prepend-inner-icon="mdi-engine-outline" clearable dense outlined hide-details class="mt-3" @change="(value) => (engineId = value || null)" />
-                    <div class="caption text--secondary mt-1">An engine of the race's own fixes the size, thrust and fuel of the set, and only its count is searched.</div>
+                    <div class="caption text--secondary mt-1">A saved engine fixes the size, design thrust and fuel rate of each engine. Only the number of engines varies.</div>
                     <div v-if="sweepPreview" class="sweep-detail mt-3" data-sweep="detail">
                       <div class="d-flex align-center justify-space-between">
                         <div class="subtitle-2">Sweep</div>
@@ -93,11 +97,20 @@
             </div>
           </div>
           <section-guide topic="propulsion.toolbar" />
+          <div v-guide-anchor="'propulsion.toolbar.cruise'" class="caption mt-2" data-search="basis">
+            <div v-if="limitDraft !== null" class="error--text"><ui-prose text="Enter a positive number of tons for [[ui:Finished limit]] or clear it. If the number is too precise, use fewer digits." /></div>
+            <div v-else>
+              <ui-prose :text="`[[ui:Bare hull]] excludes engines and fuel tanks. [[ui:Finished limit]]${maxTons === null ? '' : ` (${limitHS} HS)`} includes both.${maxTons === null ? ' Leave it blank for no limit.' : ''}`" />
+              <span v-if="noRoom" class="warning--text"> No room for engines.</span>
+            </div>
+            <div><ui-prose :text="`The finished ship must reach the target speed at full power. [[ui:Cruise power]] sets the throttle, not the engine's design thrust. ${rangeMode === 'range' ? 'At 50%, speed and hourly burn halve. The same fuel lasts twice as long and covers the same distance.' : 'Lower power reduces hourly burn, so the same trip duration may need fewer tanks.'}`" /></div>
+          </div>
           <div v-if="selectedClass" v-guide-anchor="'propulsion.toolbar.class'" class="class-fit mt-3">
             <div class="class-fit__hull">
-              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS</div>
+              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS · {{ count(pinnedRow.shipTons, 3) }} tons</div>
+              <div v-if="pinnedRow.overLimit" class="warning--text">Saved class over the limit. Shown for comparison only.</div>
               <div>Removed: {{ count(selectedClass.engineCount) }} {{ selectedClass.engineCount === 1 ? 'engine' : 'engines' }} ({{ count(selectedClass.engineHS, 3) }} HS) and {{ count(classBasis.tankCount) }} fuel {{ classBasis.tankCount === 1 ? 'tank' : 'tanks' }} ({{ count(selectedClass.tankHS, 3) }} HS).</div>
-              <div>Fixed hull: {{ count(hullHS, 3) }} HS<template v-if="classBasis.driveCount">, including {{ count(classBasis.driveCount) }} jump {{ classBasis.driveCount === 1 ? 'drive' : 'drives' }} ({{ count(selectedClass.driveHS, 3) }} HS). The rest of the hull takes {{ count(classBasis.otherHS, 3) }} HS</template><template v-else> with all other fittings</template>.</div>
+              <div><ui-prose text="[[ui:Bare hull]]:" /> {{ count(hullHS, 3) }} HS ({{ hullTonsField }} tons)<template v-if="classBasis.driveCount">, including {{ count(classBasis.driveCount) }} jump {{ classBasis.driveCount === 1 ? 'drive' : 'drives' }} ({{ count(selectedClass.driveHS, 3) }} HS). The rest of the hull takes {{ count(classBasis.otherHS, 3) }} HS</template><template v-else> with all other fittings</template>.</div>
             </div>
             <div v-if="selectedClass.engineCount" class="class-fit__figures">
               <v-simple-table dense>
@@ -140,6 +153,7 @@
         <v-alert v-else-if="!engineTechMissing && !hullReady" type="info" outlined dense class="mt-3">Enter a hull size, or pick a saved class, to search propulsion sets.</v-alert>
         <v-alert v-else-if="engineTechMissing" type="warning" outlined dense class="mt-3">The race has no engine or fuel consumption tech to design engines with. A saved class and the race's own engines can still be shown.</v-alert>
         <v-alert v-else-if="!speedReady" type="info" outlined dense class="mt-3">Enter a speed between 1 and {{ count(maxSpeed) }} km/s.</v-alert>
+        <v-alert v-else-if="emptyNotice === 'limit'" type="warning" outlined dense class="mt-3"><ui-prose text="No set meets the targets within [[ui:Finished limit]] and [[ui:Share]]. Raise or clear the tonnage limit to search larger ships." /></v-alert>
         <v-alert v-else-if="emptyNotice === 'no-package'" type="warning" outlined dense class="mt-3">No tank package can hold the fuel of the targets: the race holds no fuel tank with known litres, size and cost, or a target asks for more fuel than the planner can size. Lower the range or endurance target, or research a fuel tank.</v-alert>
         <v-alert v-else-if="emptyNotice === 'unreachable'" type="warning" outlined dense class="mt-3">No engine set reaches {{ count(speed) }} km/s{{ goalText }} within {{ Math.round(engineOptions.share * 100) }}% of the ship. Raise the share or the most engines, lower the targets, allow both kinds of engine, or pick a higher tech level.</v-alert>
         <v-alert v-else-if="emptyNotice === 'so-far'" type="info" outlined dense class="mt-3" data-search="none-so-far">No matching set found so far. The search stopped before it explored the whole domain, so a set that meets the targets may still exist.</v-alert>
@@ -161,7 +175,7 @@
           <div class="panel-head">
             <span>Propulsion sets<v-chip v-if="result && result.run.incomplete && !searching" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="propulsionAssumptions.length" x-small color="warning" outlined class="ml-2" data-tech="hypothetical-chip">Hypothetical tech</v-chip></span>
             <span class="d-flex align-center flex-wrap">
-              <v-chip v-if="hullReady" small class="mr-2">Hull {{ count(hullHS, 2) }} HS · {{ count(hullHS * tonsPerHs) }} tons</v-chip>
+              <v-chip v-if="hullReady" small class="mr-2">Bare hull {{ count(hullHS, 3) }} HS · {{ count(hullHS * tonsPerHs, 3) }} tons</v-chip>
               <v-chip v-if="existingEngine" small color="primary" outlined close @click:close="engineId = null">{{ existingEngine.name }}</v-chip>
               <design-comparison kind="propulsion" :build="comparisonReport" :columns="comparisonColumns" :summary-lines="propulsionSummaryLines" />
               <v-btn small text :disabled="result ? !settledSearch : !rows.length || searching" aria-label="Download the sets as CSV" @click="downloadCsv"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
@@ -174,6 +188,7 @@
               <div class="py-2">
                 <div class="font-weight-medium text-no-wrap">{{ item.name }}</div>
                 <div class="caption text--secondary text-no-wrap">{{ item.detail }}</div>
+                <div v-if="maxTons !== null && limitDraft === null" class="caption text-no-wrap" :class="{ 'warning--text': item.overLimit }">Finished: {{ count(item.shipTons, 3) }} tons</div>
               </div>
             </template>
             <template #[`item.count`]="{ item }"><span class="text-no-wrap">{{ count(item.count) }}</span></template>
@@ -298,12 +313,12 @@
               <div class="legend">
                 <span class="legend-item"><series-key :color="kindColors.military" kind="point" />Military</span>
                 <span class="legend-item"><series-key :color="kindColors.commercial" kind="point" />Commercial</span>
-                <span v-if="tradeSaved" class="legend-item"><series-key :color="kindColors.saved" kind="point" />{{ tradeSaved.name }} · engine sum</span>
+                <span v-if="tradeSaved" class="legend-item"><series-key :color="kindColors.saved" kind="point" />{{ tradeSaved.name }} · {{ tradeSaved.detail }}</span>
               </div>
               <chart-canvas type="line" :data="tradeChart.data" :options="tradeChart.options" :height="340" :label="`${tradeAxis.title} against propulsion share (%)`" />
             </template>
             <v-data-table v-else :headers="tradeHeaders" :items="tradeTable" item-key="key" :custom-sort="sortRows" disable-pagination hide-default-footer dense>
-              <template #[`item.name`]="{ item }">{{ item.name }}<span v-if="item.pinned" class="caption text--secondary"> · engine sum</span></template>
+              <template #[`item.name`]="{ item }">{{ item.name }}<span v-if="item.pinned" class="caption text--secondary"> · {{ item.detail }}</span></template>
               <template #[`item.burn`]="{ item }"><span class="text-no-wrap">{{ litres(item.burn) }}</span><provenance-mark :result="item.provenance.burn" /></template>
               <template #[`item.share`]="{ item }"><span class="text-no-wrap">{{ percent(item.share) }}</span></template>
               <template #[`item.speed`]="{ item }"><span class="text-no-wrap">{{ item.speed === null ? '—' : count(item.speed) }}</span><provenance-mark :result="item.provenance.speed" /></template>
@@ -425,7 +440,7 @@
                 <tbody>
                   <tr v-for="level in burnLevels" :key="level.fraction">
                     <td>{{ percent(level.fraction) }}{{ level.fraction === fraction ? ' (cruise)' : '' }}</td>
-                    <td class="text-right text-no-wrap">{{ level.speed === null ? '—' : count(level.speed) }}</td>
+                    <td class="text-right text-no-wrap">{{ level.speed === null ? '—' : count(level.speed, 2) }}</td>
                     <td class="text-right text-no-wrap">{{ level.burn === null ? '—' : litres(level.burn) }}<provenance-mark :result="level.provenance.burn" /></td>
                     <td class="text-right text-no-wrap">{{ level.days === null ? '—' : count(level.days, 1) }}<provenance-mark :result="level.provenance.days" /></td>
                     <td class="text-right text-no-wrap">{{ level.rangeBn === null ? '—' : count(level.rangeBn, 2) }}<provenance-mark :result="level.provenance.rangeBn" /></td>
@@ -514,7 +529,7 @@ import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
 import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, enduranceHours, engineDesign, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
-import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
+import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, finishedTons, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
@@ -734,6 +749,7 @@ export default {
     loadState(INPUT_LABELS),
     persistedView({
       target: { key: 'propulsionTarget', default: { kind: 'tonnage', value: 5000 }, scope: 'race', valid: (value) => value && ['tonnage', 'class'].includes(value.kind) && Number(value.value) > 0 },
+      maxTons: { key: 'propulsionMaxTons', default: null, scope: 'race', valid: (value) => value === null || (Number.isFinite(value) && value > 0) },
       speed: { key: 'propulsionSpeed', default: 2500, scope: 'race', valid: (value) => typeof value === 'number' && value >= 0 },
       range: { key: 'propulsionRange', default: { range: 5, endurance: 30 }, scope: 'race', valid: (value) => value && value.range >= 0 && value.endurance >= 0 },
       rangeMode: { key: 'propulsionRangeMode', default: 'range', scope: 'race', valid: oneOf(RANGE_MODES) },
@@ -763,6 +779,7 @@ export default {
       searchError: '',
       // What the count and share fields hold as typed while a value is not accepted, by field ('min', 'max', 'share'); the stored value stays as it was until every field is right.
       sweepDrafts: {},
+      limitDraft: null,
       // The row whose fuel and jump drive the panels show, by its key; the rows open in the table.
       selectedKey: null,
       expanded: [],
@@ -847,6 +864,14 @@ export default {
     // The class's hull in the app's number format; a tonnage typed in stays as it was typed.
     hullTonsField() {
       return this.selectedClass ? this.count(this.hullHS * TONS_PER_HS, 1) : this.target.kind === 'tonnage' ? this.target.value : ''
+    },
+
+    limitHS() {
+      return Number((this.maxTons / TONS_PER_HS).toPrecision(15))
+    },
+
+    noRoom() {
+      return this.maxTons !== null && (this.selectedClass ? finishedTons(this.hullHS) : finiteNumber(this.target.value)) >= this.maxTons
     },
 
     speedReady() {
@@ -1155,12 +1180,13 @@ export default {
 
     // Everything the search depends on, or null while it can't run.
     searchInput() {
-      if (!this.ready || !this.hullReady || !this.speedReady || (!this.existingEngine && !this.designTech) || this.sweepHasErrors) {
+      if (!this.ready || !this.hullReady || !this.speedReady || this.limitDraft !== null || (!this.existingEngine && !this.designTech) || this.sweepHasErrors) {
         return null
       }
 
       return {
         hullHS: this.hullHS,
+        ...(this.maxTons === null ? {} : { maxTons: this.maxTons, hullTons: this.selectedClass ? null : finiteNumber(this.target.value) }),
         speed: this.speed,
         fraction: this.fraction,
         goal: this.goal,
@@ -1217,6 +1243,8 @@ export default {
       const single = shipClass.engines.length === 1 ? shipClass.engines[0] : null
       const check = power > 0 && Number.isFinite(shipClass.stored.speed) ? { stored: shipClass.stored.speed, matches: shipClass.stored.speed === speed } : null
       const tankCost = sumBy(shipClass.tanks, (tank) => tank.cost * tank.count)
+      const shipTons = finishedTons(shipClass.sizeHS)
+      const overLimit = this.limitDraft === null && this.maxTons !== null && shipTons > this.maxTons
 
       const provenance = classProvenance({
         shipClass,
@@ -1234,7 +1262,9 @@ export default {
         pinned: true,
         rank: null,
         name: this.shipClassLabel(shipClass.name, shipClass.id),
-        detail: 'Saved class · engine sum',
+        detail: overLimit ? 'Saved class · engine sum · over limit' : 'Saved class · engine sum',
+        shipTons,
+        overLimit,
         count: shipClass.engineCount,
         thrust: single ? single.thrust : null,
         power,
@@ -1335,7 +1365,7 @@ export default {
 
         return {
           fraction,
-          speed: row.speed === null ? null : Math.floor(row.speed * fraction),
+          speed: row.speed === null ? null : row.speed * fraction,
           burn,
           days,
           rangeBn: row.rangeBn,
@@ -1355,6 +1385,8 @@ export default {
       if (result.run.incomplete) {
         return 'so-far'
       }
+
+      if (this.maxTons != null && (this.noRoom || result.rejected?.tons || result.rejected?.fittedTons)) return 'limit'
 
       return result.packages && result.packages.infeasible ? 'no-package' : 'unreachable'
     },
@@ -1466,7 +1498,7 @@ export default {
       if (this.tradeSaved) {
         const row = this.tradeSaved
 
-        datasets.push(series('Saved class', saved, [point(row, [`${row.name} · engine sum`, ...figures(row)])], 'rectRot'))
+        datasets.push(series('Saved class', saved, [point(row, [`${row.name} · ${row.detail}`, ...figures(row)])], 'rectRot'))
       }
 
       return {
@@ -1556,6 +1588,7 @@ export default {
       this.searchSlot.invalidate(TERMINATION.SAVE_CHANGED)
       this.startSearch(null)
       this.sweepDrafts = {}
+      this.limitDraft = null
       this.heldChoices = {}
       this.scenarioMessage = ''
       this.clearBrief()
@@ -1620,6 +1653,21 @@ export default {
 
     pickClass(id) {
       this.target = id ? { kind: 'class', value: id } : { kind: 'tonnage', value: Math.max(1, Math.round(this.hullHS * TONS_PER_HS)) }
+    },
+
+    setLimit(value) {
+      const text = (value ?? '').trim()
+      const tons = Number(text)
+
+      // An over-precise ceiling must not silently round up to a size the player meant to exclude.
+      const decimal = text.replace(/^0+(?=\d)/, '').replace(/^\./, '0.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+      if (text && (!Number.isFinite(tons) || tons <= 0 || decimal !== String(tons))) {
+        this.limitDraft = value
+        return
+      }
+
+      this.limitDraft = null
+      this.maxTons = text ? tons : null
     },
 
     setSpeed(value) {
@@ -1765,7 +1813,7 @@ export default {
         rank,
         set,
         name,
-        detail: `${this.count(set.engine.sizeHS, 2)} HS each, ${set.tankHS > 0 ? `${this.count(set.tankHS, 2)} HS of tanks` : 'no tanks'}`,
+        detail: `${this.count(set.engine.sizeHS, 2)} HS each, ${set.tankHS > 0 ? `${this.count(set.tankHS, 6)} HS of tanks` : 'no tanks'}`,
         count: set.count,
         thrust: set.engine.thrust,
         power: set.power,
@@ -1789,6 +1837,7 @@ export default {
         tankCost: set.tanks.reduce((total, tank) => total + tank.cost * tank.count, 0),
         litres: set.litres,
         totalHS: set.totalHS,
+        shipTons: set.totalTons,
         provenance,
       })
     },
@@ -1902,6 +1951,8 @@ export default {
       if (this.searching || (this.result && !this.settledSearch)) return
 
       const header = ['Row', 'Engine', 'Count', 'Thrust', 'Power (EP)', 'L / EP hour', 'Propulsion HS', 'Share (%)', ...BASIS_COLUMNS.flatMap(([label]) => [label, `${label} status`]), 'Crew', 'Type', 'Tank package', 'Rules', 'Assumptions', 'Missing inputs', 'Search', 'Candidate ID']
+      const capped = this.maxTons != null && this.limitDraft === null
+      if (capped) header.push('Finished tons', 'Maximum tons', 'Over limit')
       const search = !this.result ? '' : `${this.result.run.incomplete ? `incomplete (${this.result.run.termination})` : 'complete'}: ${countText(this.result.counts)}`
       const lines = this.rows.map((row) => {
         const basis = BASIS_COLUMNS.map(([, key]) => row.provenance[key])
@@ -1910,13 +1961,14 @@ export default {
 
         const id = row.pinned ? `class:${this.selectedClass.id}` : row.set ? candidateId(row.set) : ''
 
-        return [row.pinned ? 'Saved class (engine sum)' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), search, id]
+        return [row.pinned ? 'Saved class (engine sum)' : row.rank, row.pinned ? this.selectedClass.name : row.name, row.count, row.thrust === null ? '' : row.thrust, row.power, row.fuelPerEph, row.propulsionHS, roundToDecimal(row.share * 100, 4), ...fields.flatMap((field) => [field.value, field.status]), row.crew, row.type, this.tankPackageCell(row), unique(results.map((result) => [result.rule.id])).join('; '), unique(results.map((result) => result.assumptions)).join('; '), unique(results.map((result) => result.inputs.missing)).join('; '), search, id, ...(capped ? [row.shipTons, this.maxTons, !!row.overLimit] : [])]
       })
 
       if (!lines.length && search) {
         const empty = Array(header.length).fill('')
 
         empty[header.indexOf('Search')] = search
+        if (capped) empty[header.indexOf('Maximum tons')] = this.maxTons
         empty[header.indexOf('Assumptions')] = this.propulsionAssumptions.join('; ')
         lines.push(empty)
       }
@@ -1969,6 +2021,7 @@ export default {
 
       derive(this.database, 'propulsion.revision', [revision], () => true)
 
+      if (this.result && (this.result.input.maxTons != null || input.maxTons != null)) this.result = null
       this.searchRequest = { key, input, revision }
       this.searching = true
       this.progress = 0
@@ -2310,7 +2363,7 @@ export default {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 8px 16px;
+    gap: 8px;
   }
 
   .tool {
@@ -2329,24 +2382,25 @@ export default {
 
   // One row from 1280 px up: the numbers keep their size, the class field takes what is left up to 280 px and the buttons lose their labels below 1500 px. Narrower windows wrap.
   .tool--hull {
-    flex: 0 0 180px;
+    flex: 0 0 120px;
   }
 
   .tool--class {
-    flex: 1 1 160px;
+    flex: 1 1 180px;
     max-width: 280px;
   }
 
-  .tool--speed {
-    flex: 0 0 150px;
+  .tool--limit {
+    flex: 0 0 146px;
   }
 
+  .tool--speed,
   .tool--goal {
-    flex: 0 0 150px;
+    flex: 0 0 134px;
   }
 
   .tool--cruise {
-    flex: 0 0 120px;
+    flex: 0 0 96px;
   }
 
   @media (max-width: 1499px) {
@@ -2372,6 +2426,10 @@ export default {
   .toolbar .v-btn-toggle .v-btn,
   .tool__buttons .v-btn {
     height: 40px !important;
+  }
+
+  [data-guide-host="toolbar"]:has(> .section-guide) > [data-search="basis"] {
+    flex: 1 1 100%;
   }
 
   [data-guide-host="toolbar"]:has(> .section-guide) > .class-fit {

@@ -8,9 +8,15 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Hull and performance targets',
-        body: 'Enter the [[ui:Hull without engines and fuel]] or pick a [[ui:Saved class]], then set [[ui:Speed at least]], the [[ui:Range]] or [[ui:Endurance]] goal, and the [[ui:Cruise power]].',
-        detail: 'The search replaces only engines and fuel tanks. The rest of the hull stays fixed, including any jump drive. The original class stays first in [[ui:Propulsion sets]] for comparison.',
+        body: 'Enter the [[ui:Bare hull]] without engines or fuel tanks, or pick a [[ui:Saved class]] to remove them automatically. All other fittings stay aboard, including jump drives. [[ui:Full speed at least]] applies to the finished ship at full power.',
+        detail: '[[ui:Finished limit]] caps the total tonnage after fitting engines and whole tanks. [[ui:Share]] limits the proportion they occupy. Both apply before ranking, while [[ui:Mission brief]] only assesses the results. The saved class stays first for comparison even if it exceeds the limit.',
         anchor: 'propulsion.toolbar.inputs',
+      },
+      {
+        title: 'Cruising and fuel',
+        body: '[[ui:Cruise power]] sets the fraction of available power used in flight. The thrust modifier determines engine power and fuel efficiency at design time.',
+        detail: 'For a fixed set, 50% power halves speed and hourly burn compared with 100%. The fuel lasts twice as long, so [[ui:Range]] needs the same tanks. [[ui:Endurance]] sizes tanks for the hours required at cruise and may need fewer tanks at lower power.',
+        anchor: 'propulsion.toolbar.cruise',
       },
       {
         title: 'Saved class and engine sum',
@@ -162,7 +168,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Power settings table',
-        body: 'Shows hourly burn, range, and endurance for the selected set at full power, half power, and the chosen cruise power.',
+        body: 'Compare the same engines and tanks at full power, half power and the selected [[ui:Cruise power]]. The planner scales speed and hourly burn by the same fraction of full power.',
         detail: 'Burn is proportional to power, so throttling down extends endurance while leaving total range unchanged. Range is the hours the fuel lasts at full power, times the speed in km/s, times 3,600.',
         anchor: 'propulsion.burn.table',
       },

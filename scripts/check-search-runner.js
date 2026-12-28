@@ -10,6 +10,7 @@
 const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
+const assert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { instantiate, loadModules, loadPage, replacing } = require('./lib/page-loader')
 const { endSection, runSections, printSection } = require('./lib/check-sections')
@@ -202,6 +203,8 @@ const reference = (m, input) => {
       const totalHS = hullHS + propulsionHS
       const propulsionShare = totalHS > 0 ? propulsionHS / totalHS : 1
 
+      // The capped grid uses tenths of HS for engines and hundredths for stock tanks. Compare integral hundredths rather than the search's running sum.
+      if (input.maxTons != null && Math.round(totalHS * 100) > 2 * input.maxTons) continue
       if (propulsionShare > share + EPSILON) {
         continue
       }
@@ -334,6 +337,7 @@ const CASES = [
   ['a range target and no tanks', () => ({ hullHS: 40, speed: 2500, goal: { mode: 'range', value: 2e9 }, share: 0.5, maxCount: 20, tech: TECH, tanks: [] })],
   ['a hull of no HS', () => ({ hullHS: 0, speed: 2500, share: 0.5, maxCount: 10, tech: TECH })],
   ['a speed above the fastest a ship can go', () => ({ hullHS: 40, speed: 270001, share: 0.5, maxCount: 10, tech: TECH })],
+  ['a capped grid with more matches than retained rows', () => ({ hullHS: 40, speed: 800, maxTons: 2350, share: 0.4, maxCount: 10, goal: { mode: 'endurance', value: 100 }, tech: TECH, tanks: STOCK_TANKS })],
 ]
 
 // The inputs the bounds on a step are measured on: designs that rule out every count, candidates rejected at once, candidates that pack tanks in several passes.
@@ -493,6 +497,113 @@ const synthetic = (m) => {
     add(`the search and an unpruned enumeration agree on the feasible candidates, the best sets, the ranked list and the frontiers: ${label}`, () => agrees(m, make(m)))
   }
 
+  // Enumerate whole 5-ton tanks and 55-ton engines in tons, independently of the search's HS sums, fuel solver and count bounds.
+  const fixed = { hullHS: 4.1, speed: 500, engine: { id: 8, sizeHS: 1.1, power: 12, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1 }, tanks: [{ id: 9, sizeHS: 0.1, litres: 100, cost: 1, crew: 0 }], maxCount: 6, keep: 2, axes: [{ key: 'speed', goal: 'max' }, { key: 'cost', goal: 'min' }] }
+  for (const goal of [null, { mode: 'endurance', value: 10 }, { mode: 'range', value: 60000000 }]) {
+    add(`finished tons before ranking, best sets and both kinds of frontier: ${goal ? goal.mode : 'no tanks'}`, () => {
+      for (const fraction of [0.5, 1]) {
+        for (const share of [0.4, 1]) {
+          for (const maxTons of [205, 259.999999999, 260, 265, 269.999999999, 270, 335, 430, null]) {
+            const expected = []
+            for (let count = 1; count <= 6; count++) {
+              for (let tanks = 0; tanks <= 12; tanks++) {
+                const tons = 205 + 55 * count + 5 * tanks
+                const speed = Math.floor(600000 * count / tons)
+                const litres = tanks * 100
+
+                if (maxTons !== null && tons > maxTons) break
+                if (tons - 205 > share * tons || speed < 500) break
+                if (goal && (goal.mode === 'range' ? litres * speed * 3600 < goal.value * 12 * count : litres < goal.value * 12 * count * fraction)) continue
+                expected.push({ count, litres, speed })
+                break
+              }
+            }
+            const result = finish(runOf(m, { ...fixed, fraction, goal, share, maxTons })).result
+            const figures = ({ count, litres, speed }) => ({ count, litres, speed })
+            const label = JSON.stringify({ maxTons, fraction, share })
+
+            assert.deepEqual(result.sets.map(figures), expected.slice(0, 2), label)
+            assert.equal(result.counts.feasible, expected.length, label)
+            assert.equal(result.output.omitted, Math.max(0, expected.length - 2), label)
+            assert.deepEqual(result.efficient.members.map(({ set }) => figures(set)).sort((a, b) => a.count - b.count), expected, label)
+            assert.deepEqual(result.pareto.speed.map(figures), expected, label)
+            assert.deepEqual(result.pareto.burn.map(figures), expected.slice(0, 1), label)
+            const ranges = expected.map((set) => set.litres * set.speed / set.count)
+            assert.deepEqual(result.pareto.range.map(figures), expected.filter((_set, i) => ranges[i] > Math.max(...ranges.slice(0, i))), label)
+            assert.equal(result.fastest?.count, expected.at(-1)?.count, label)
+            assert.equal(result.cheapest?.count, expected[0]?.count, label)
+            assert.equal(result.lightest?.count, expected[0]?.count, label)
+          }
+        }
+      }
+      return true
+    })
+  }
+
+  add('capped grid retains the ranked five even when later designs displace earlier fits', () => {
+    const input = CASES.at(-1)[1](m)
+    const { feasible, ranked } = reference(m, input)
+    const { result } = finish(runOf(m, { ...input, keep: 5 }))
+
+    assert.ok(feasible.length > 5)
+    assert.ok(ranked.slice(0, 5).some((entry) => !feasible.slice(0, 5).includes(entry)))
+    assert.ok(result.counts.prunedBy.tons > 0)
+    assert.deepEqual(result.sets.map(search.candidateId), ranked.slice(0, 5).map((entry) => entry.id))
+    return true
+  })
+
+  add('a 265-ton limit rejects the fitted first count and bare second count before pruning the remaining four', () => {
+    const { result, counts } = finish(runOf(m, { ...fixed, goal: { mode: 'endurance', value: 10 }, maxTons: 265 }))
+
+    assert.equal(result.rejected.fittedTons, 1)
+    assert.equal(result.rejected.tons, 1)
+    assert.equal(counts.prunedBy.tons, 4)
+    assert.equal(counts.feasible, 0)
+    assert.equal(counts.evaluated, Object.values(result.rejected).reduce((a, b) => a + b) + result.packages.infeasible + counts.feasible)
+    assert.equal(counts.evaluated + counts.pruned + counts.unexplored, 6)
+    return true
+  })
+
+  for (const [hullTons, tankHS, limit] of [[200.078125, 0, 250.078125], [200.078125, 0.03, 251.578125], [200.0002, 0.03, 251.5002]]) {
+    add(`an off-grid hull fits exactly at ${limit} tons but not one representable step below`, () => {
+      const input = { ...fixed, engine: { ...fixed.engine, sizeHS: 1 }, hullHS: hullTons / 50, hullTons, tanks: [{ ...fixed.tanks[0], sizeHS: tankHS }], goal: tankHS ? { mode: 'endurance', value: 5 } : null }
+      const exact = finish(runOf(m, { ...input, maxTons: limit }))
+      const below = finish(runOf(m, { ...input, maxTons: limit - 2 ** -45 }))
+
+      assert.equal(exact.counts.feasible, 1)
+      assert.equal(exact.result.lightest.totalTons, limit)
+      assert.equal(below.counts.feasible, 0)
+      return true
+    })
+  }
+
+  add('half cruise keeps the full-power speed target and range but halves burn, doubles endurance and can save a tank', () => {
+    const fit = (mode, value, fraction) => finish(runOf(m, { ...fixed, goal: { mode, value }, fraction, speed: 2000, maxCount: 1 })).result.lightest
+    const full = fit('range', 60000000, 1)
+    const half = fit('range', 60000000, 0.5)
+
+    assert.deepEqual([full.speed, half.speed, full.burnCruise, half.burnCruise], [2264, 2264, 12, 6])
+    assert.equal(full.rangeKm, 67920000)
+    assert.equal(half.rangeKm, full.rangeKm)
+    assert.equal(half.enduranceHours, full.enduranceHours * 2)
+    assert.equal(fit('endurance', 10, 1).litres, 200)
+    assert.equal(fit('endurance', 10, 0.5).litres, 100)
+    return true
+  })
+
+  add('a stopped capped search keeps only fits and clearing the cap restores the unrestricted run', () => {
+    const input = { ...fixed, goal: { mode: 'endurance', value: 10 } }
+    const original = finish(runOf(m, input))
+    const stopped = finish(runOf(m, { ...input, maxTons: 325 }, { budget: { candidates: 2, ms: null } }))
+
+    assert.equal(stopped.incomplete, true)
+    assert.equal(stopped.result.efficient.status, 'provisional')
+    assert.deepEqual(stopped.result.sets.map((set) => set.count), [1])
+    assert.equal(stopped.result.fastest.count, 1)
+    assert.deepEqual(finish(runOf(m, { ...input, maxTons: null })).result, original.result)
+    return true
+  })
+
   add('a search of the default shape finds sets in the cases that have a feasible candidate (the comparison is not empty)', () => {
     const found = CASES.map(([, make]) => finish(runOf(m, make(m))).counts.feasible)
 
@@ -531,7 +642,7 @@ const synthetic = (m) => {
       const { counts, status } = finish(runOf(m, make(m)))
       const by = counts.prunedBy
 
-      if (status !== 'complete' || counts.evaluated + counts.pruned !== counts.total || counts.unexplored !== 0 || counts.pruned !== by.kind + by.speed + by.share + by.input || Object.values(counts).some((value) => typeof value === 'number' && value < 0)) {
+      if (status !== 'complete' || counts.evaluated + counts.pruned !== counts.total || counts.unexplored !== 0 || counts.pruned !== by.kind + by.speed + by.share + by.input + by.tons || Object.values(counts).some((value) => typeof value === 'number' && value < 0)) {
         return `${label}: ${short(counts)}`
       }
     }
@@ -1017,7 +1128,7 @@ const MUTATIONS = [
   ['the work of a candidate not counted against a slice', 'design-search.js', 'work++', 'work += 0', (m) => worstStep(m, REJECTING).candidates > REJECTING.slice],
   ['the work of a tank package not counted against a slice', 'design-search.js', 'const TANK_WORK = 6', 'const TANK_WORK = 0', (m) => worstStep(m, PACKING).packs > Math.floor((PACKING.slice - 1) / PACK_WORK) + 1],
   ['a step that ends inside the tank passes of a candidate counting it as evaluated', 'design-search.js', 'if (range && due()) {\n        work = 0\n\n        yield stepOf(1)', 'if (range && due()) {\n        work = 0\n\n        yield stepOf(0)', (m) => snapshotDisagrees(m, SHORT)],
-  ['the candidates dropped for the share not counted', 'design-search.js', 'pruned.share += perDesign - below - (evaluated - entered)', 'pruned.share += perDesign - below', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
+  ['the candidates dropped for the share not counted', 'design-search.js', 'pruned.share += remaining', 'pruned.share += perDesign - below', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
   ['the candidates below the speed not counted as dropped', 'design-search.js', 'pruned.speed += below', 'pruned.speed += 0', (m) => finish(runOf(m, CASES[0][1](m))).counts.unexplored !== 0],
   ['a domain above the fastest speed not counted as dropped', 'design-search.js', "pruned[floorKm > MAX_SPEED ? 'speed' : 'input'] = total", "pruned[floorKm > MAX_SPEED ? 'speed' : 'input'] = 0", (m) => finish(runOf(m, { hullHS: 40, speed: 270001, tech: TECH, maxCount: 10 })).counts.unexplored !== 0],
   ['the designs of the other kind not counted as dropped', 'design-search.js', 'pruned.kind += perDesign', 'pruned.kind += 0', (m) => finish(runOf(m, CASES[6][1](m))).counts.unexplored !== 0],

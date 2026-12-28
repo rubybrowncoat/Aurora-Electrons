@@ -8,6 +8,7 @@ import { emptyBrief } from '../src/renderer/utilities/mission-briefs'
 import { PROPULSION_COLUMNS, propulsionReport, propulsionSummaryLines } from '../src/renderer/utilities/propulsion-report'
 import { ofRule } from '../src/renderer/utilities/provenance'
 import assert from './lib/bounded-assert'
+import { strictRecords } from './lib/csv-records'
 
 let total = 0
 let passed = 0
@@ -141,6 +142,7 @@ check('filtering on the last page clamps zero, one and several matches without c
 
 check('a cancelled propulsion search still exports a pinned class, full size and brief without claiming a complete run', () => {
   const input = { hullHS: 95, speed: 500, kind: 'either', fraction: 1, minCount: 1, maxCount: 1, share: 1, tanks: [], tech: { engineTech: 10, fuelTech: 1, thermalTech: 1, thermalCost: 1, minThrust: 0.5, maxThrust: 1, maxSize: 3 } }
+  input.maxTons = 4999.99
   const search = propulsionRun(input)
 
   search.cancel()
@@ -159,12 +161,39 @@ check('a cancelled propulsion search still exports a pinned class, full size and
   assert.equal(report.run.descriptor.input.tech.engineTech, 10)
   assert.equal(report.brief.name, 'Convoy')
   assert.equal(report.baseline.fields.totalTons.value, 5000)
+  assert.equal(report.run.descriptor.input.maxTons, 4999.99)
+  assert.equal(report.baseline.inputs.overLimit, true)
+  assert.equal(report.rows.length, 0)
   assert.equal(report.baseline.fields.classCrew.value, 27)
   assert.equal(report.baseline.fields.share.value, 5)
   assert.equal(report.baseline.fields.crew.value, 4)
   assert.equal(report.run.incomplete, true)
   assert.ok(comparisonSummary(report, report.baseline, propulsionSummaryLines).includes('cancelled'))
   assert.ok(comparisonCsv(report, []).includes('cancelled'))
+})
+
+check('capped comparison CSV separates the oversized baseline from both fitting alternatives', () => {
+  const engine = { id: 8, sizeHS: 1, power: 12, fuelPerEph: 1, crew: 1, cost: 5, thermalRating: 1, thrust: 1 }
+  const run = propulsionRun({ hullTons: 200.078125, hullHS: 200.078125 / 50, maxTons: 300.078125, speed: 500, engine, maxCount: 3 })
+  const selectedClass = { name: 'Surveyor', id: 51, sizeHS: 8, fuel: 0, engines: [], tanks: [], stored: { crew: 27, cost: 123, speed: 500 } }
+
+  run.advance(Infinity)
+  const outcome = run.outcome()
+  const row = (set) => {
+    const values = { speed: set.speed, rangeBn: 0, enduranceDays: 0, burn: set.burnFull, cost: set.cost }
+    const provenance = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, ofRule({ value, rule: 'design.engineDesign' })]))
+
+    return { ...set, ...values, set, name: 'Drive', pinned: false, thrust: 1, fuelPerEph: 1, provenance }
+  }
+  const alternatives = outcome.result.sets.map(row)
+  const baseline = { ...alternatives[0], pinned: true, totalHS: 8, name: selectedClass.name }
+  const report = roundTrip(propulsionReport({ outcome, rows: [baseline, ...alternatives], selectedClass }))
+  const [, ...records] = strictRecords(comparisonCsv(report, report.rows))
+  const size = 9 + 6 * PROPULSION_COLUMNS.findIndex(({ key }) => key === 'totalTons')
+
+  assert.deepEqual(records.map((cells) => [cells[0], cells[3], Number(cells[size])]), [['class:51', 'true', 400], ['engine:8:1', 'false', 250.078125], ['engine:8:2', 'false', 300.078125]])
+  assert.equal(JSON.parse(records[0][8]).overLimit, true)
+  assert.equal(report.run.descriptor.input.maxTons, 300.078125)
 })
 
 check('bad schema, swapped units, duplicate IDs and false complete outcomes cannot replace a comparison', () => {

@@ -304,7 +304,7 @@ const PAGE_HELP = Object.freeze({
   '/propulsion': {
     overview: '[[ui:Propulsion Planner]] searches engine and fuel-tank combinations that meet a hull\'s target speed and range or endurance using the race\'s researched technologies, and ranks them by the share of the ship they take, smallest first.',
     usage: [
-      'Set [[ui:Hull without engines and fuel]] (or pick a [[ui:Saved class]]), [[ui:Speed at least]], the [[ui:Goal]] of [[ui:Range]] or [[ui:Endurance]], and [[ui:Cruise power]]; use [[ui:Engines]] to filter engine kinds, counts, ship share, or one [[ui:Engine]], and [[ui:Stop]] to halt a long search.',
+      'Set [[ui:Bare hull]] or pick a [[ui:Saved class]]. [[ui:Finished limit]] caps the ship with engines and tanks fitted. Set [[ui:Full speed at least]], then choose [[ui:Range]] or [[ui:Endurance]] at the selected [[ui:Cruise power]]. Use [[ui:Engines]] to filter by kind, count, share or a single [[ui:Engine]], and [[ui:Stop]] to halt the search.',
       'Choose a hypothetical engine level in [[ui:Tech]] to see [[ui:Engine research]]. Compare its prerequisites and a new design project at a chosen colony, scientist and lab count.',
       'In [[ui:Propulsion sets]], the engine and tank sets found are ranked by least HS; any row can be expanded for its engine and fuel tanks, and the table can be exported with [[ui:CSV]]. In [[ui:Mission brief]], a ship\'s requirements and preferences are written down, and a saved brief is kept on every branch of the campaign.',
       'Use [[ui:Trade-off]] to compare [[ui:Speed]], [[ui:Range]] or full-power [[ui:Burn]] with the share of the ship taken by engines and tanks. [[ui:Efficient sets]] compares designs on any combination of the selected axes.',

@@ -1,6 +1,6 @@
 import { makeReport, stat } from './design-export'
 import { TONS_PER_HS } from './design-rules'
-import { candidateId } from './design-search'
+import { candidateId, finishedTons } from './design-search'
 import { separatedNumber } from './math'
 import { briefAdapter, normaliseBrief } from './mission-briefs'
 import { STATUS, getRule, ofRule, registerRule, unavailable } from './provenance'
@@ -54,7 +54,7 @@ const fieldsOf = (row, selectedClass, assumptions) => {
     enduranceDays: stat(row.enduranceDays, provenance.enduranceDays),
     burn: stat(row.burn, provenance.burn),
     litres: pinned ? figure(row.litres, SAVED, 'saved fuel capacity') : provenance.tanks ? stat(row.litres, provenance.tanks) : figure(row.litres, 'design.packTanks', 'tank capacity'),
-    totalTons: figure(row.totalHS * TONS_PER_HS, pinned ? 'design.classSize' : 'brief.setSize', 'ship size'),
+    totalTons: figure(pinned ? finishedTons(row.totalHS) : row.set.totalTons ?? row.totalHS * TONS_PER_HS, pinned ? 'design.classSize' : 'brief.setSize', 'ship size'),
     propulsionHS: figure(row.propulsionHS, 'design.propulsionShare', 'engine or tank size'),
     share: figure(row.share * 100, 'design.propulsionShare', 'ship or propulsion size'),
     cost: stat(row.cost, provenance.cost),
@@ -77,7 +77,7 @@ const technologyOf = (resolution) => PROPULSION_TECH_TYPES.filter((type) => reso
 
 export const propulsionReport = ({ outcome, rows, selectedClass = null, techResolution = {}, assumptions = [], brief = null }) => {
   const { input } = outcome.descriptor
-  const hull = selectedClass ? { origin: 'Saved class', id: selectedClass.id, name: selectedClass.name } : { origin: 'Manual hull', tons: input.hullHS * TONS_PER_HS }
+  const hull = selectedClass ? { origin: 'Saved class', id: selectedClass.id, name: selectedClass.name } : { origin: 'Manual hull', tons: input.hullTons ?? input.hullHS * TONS_PER_HS }
   const technology = input.engine ? [] : technologyOf(techResolution)
   const origin = input.engine ? 'Saved engine' : assumptions.length ? 'Next tech' : 'Proposed'
   const alternatives = []
@@ -89,7 +89,9 @@ export const propulsionReport = ({ outcome, rows, selectedClass = null, techReso
     if (row.pinned) {
       const { id, name, sizeHS, fuel, engines, tanks, stored } = selectedClass
 
-      baseline = { id: `class:${id}`, name, origin: 'Saved class', inputs: { id, sizeHS, fuel, engines, tanks, speed: stored.speed, cost: stored.cost, crew: stored.crew }, fields }
+      const overLimit = input.maxTons != null && fields.totalTons.value > input.maxTons
+
+      baseline = { id: `class:${id}`, name, origin: overLimit ? 'Saved class (over\u00A0limit)' : 'Saved class', inputs: { id, sizeHS, fuel, engines, tanks, speed: stored.speed, cost: stored.cost, crew: stored.crew, ...(input.maxTons != null ? { overLimit } : {}) }, fields }
     } else {
       const { engine, count, tanks, tankPackage } = row.set
       const name = `${count} × ${row.name}`
@@ -106,7 +108,7 @@ export const propulsionReport = ({ outcome, rows, selectedClass = null, techReso
     columns: PROPULSION_COLUMNS,
     baseline,
     rows: alternatives,
-    assumptions: [...assumptions, selectedClass ? `Class: ${selectedClass.name}` : `Manual hull: ${separatedNumber(hull.tons)} tons without engines or fuel tanks`, `Cruise power: ${Number(((input.fraction ?? 1) * 100).toPrecision(8))}%. Propulsion cost and crew cover only the engines and tanks. Fuel capacity is the saved class capacity or the capacity of the proposed tanks.`],
+    assumptions: [...assumptions, ...(input.maxTons != null ? [`Finished limit: ${separatedNumber(input.maxTons)} tons including engines and fuel tanks.`] : []), selectedClass ? `Class: ${selectedClass.name}` : `Manual hull: ${separatedNumber(hull.tons)} tons without engines or fuel tanks`, `Cruise power: ${Number(((input.fraction ?? 1) * 100).toPrecision(8))}%. Propulsion cost and crew cover only the engines and tanks. Fuel capacity is the saved class capacity or the capacity of the proposed tanks.`],
   })
 }
 
