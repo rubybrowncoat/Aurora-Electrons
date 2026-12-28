@@ -51,6 +51,18 @@ const hash = (text) => {
   return (4294967296 * (2097151 & second) + (first >>> 0)).toString(16)
 }
 
+// Multisets of at most n components from k designs, including the empty package.
+export const packageCount = (n, k) => {
+  let total = 1n
+
+  for (let i = 1; i <= k; i++) {
+    total = total * (BigInt(n) + BigInt(i)) / BigInt(i)
+    if (total > Number.MAX_SAFE_INTEGER) return null
+  }
+
+  return Number(total)
+}
+
 const emptyCounts = (total) => Object.freeze({ total, evaluated: 0, pruned: total === null ? null : 0, unexplored: total, feasible: 0, retained: 0, prunedBy: total === null ? null : Object.freeze({}) })
 
 // A run of a search for `input`, a plain serialisable object the run keeps as it was given. `search` is a function that is given the run's `pace` and returns the generator of the protocol above. `domain` is `{ signature, total, ... }`, what the run explores, from the search's own kind; `budget` is `{ candidates, ms }`, each null for no limit (the search stops itself at `candidates`; the run stops it at `ms` elapsed since the first `advance`, and the pace is up at that time too). `now` is the clock in milliseconds.

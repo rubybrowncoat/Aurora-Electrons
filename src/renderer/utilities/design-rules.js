@@ -1,7 +1,7 @@
 // The game's design rules, for the planners: what a component or a class built from the race's tech comes out at, as the game's design windows work it out. Pure functions with the units in their argument names: sizes in hull spaces (HS), power in engine power (EP), fuel in litres, speed in km/s, distance in km, cost in BP. docs/DATABASE.md § Design rules states each rule in prose.
 
 import { combine, envelope, getRule, isAvailable, ofRule, registerRule, STATUS, unavailable } from './provenance'
-import { divide, fitsDouble, floor, fromDouble, fromString, greater, less, multiply, negate, negative } from './decimal'
+import { divide, fitsDouble, floor, fromDouble, fromString, greater, less, multiply, negate, negative, round, toDouble, toInteger, toNumber } from './decimal'
 import { HIT_RULES, hitScenario } from './missile-hit'
 import { PACKAGE_STATUS, packerFor } from './tank-packing'
 
@@ -252,6 +252,49 @@ const KIND_FLAGS = [true, false, 1, 0]
 
 // Splits [name, ok, reason] checks into the inputs present and the ones missing; a missing input is named by its reason where it has one.
 const gather = (checks) => ({ present: checks.filter(([, ok]) => ok).map(([name]) => name), missing: checks.filter(([, ok]) => !ok).map(([name, , reason]) => reason || name) })
+
+const REACTOR_TWO = fromString('2')
+const SHIP_REACTOR_BP = fromString('3')
+
+// The reactor tech supplies the output factor. The boost tech supplies both the multiplier and the explosion chance in per cent. Only the square root uses floating point. The rounded output per five seconds sets the cost and maximum explosion size.
+export const shipReactorDesign = (input) => {
+  const { sizeHS, factor, boost, explosionChance } = input || {}
+  const rule = 'design.shipReactor'
+  const { present, missing } = gather([
+    ['sizeHS', Number.isFinite(sizeHS) && sizeHS > 0],
+    ['factor', Number.isFinite(factor) && factor > 0],
+    ['boost', Number.isFinite(boost) && boost > 0],
+    ['explosionChance', Number.isFinite(explosionChance) && explosionChance >= 0 && explosionChance <= 100],
+  ])
+
+  if (missing.length) return unavailable({ rule, present, missing })
+
+  try {
+    const size = fromDouble(sizeHS)
+    const rating = fromDouble(factor)
+    const multiplier = fromDouble(boost)
+
+    if (!size.m || !rating.m || !multiplier.m) return unavailable({ rule, present, missing: ['size and tech values above zero in game decimals'] })
+
+    const root = fromDouble(Math.sqrt(toDouble(size)))
+    const output = round(multiply(multiply(multiply(rating, size), root), multiplier), 2)
+    const cost = toNumber(round(multiply(output, SHIP_REACTOR_BP), 1))
+    const crew = toInteger(round(multiply(size, REACTOR_TWO), 0))
+    const hullSpaces = toNumber(size)
+    const htk = Math.max(toInteger(floor(divide(size, REACTOR_TWO))), hullSpaces >= 1 ? 1 : 0)
+    const maxExplosionSize = toInteger(round(divide(output, REACTOR_TWO), 0))
+
+    if (crew > 2147483647 || maxExplosionSize > 2147483647) return unavailable({ rule, present, missing: ['crew and maximum explosion size within the game’s integer range'] })
+
+    const minerals = { Duranium: 0, Neutronium: 0, Corbomite: 0, Tritanium: 0, Boronide: cost, Mercassium: 0, Vendarite: 0, Sorium: 0, Uridium: 0, Corundium: 0, Gallicite: 0 }
+
+    return ofRule({ rule, inputs: { present }, value: { sizeHS: hullSpaces, powerOutput: toNumber(output), cost, crew, htk, explosionChance: toInteger(floor(fromDouble(explosionChance))), maxExplosionSize, military: true, minerals } })
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+
+    return unavailable({ rule, present, missing: ['reactor figures within the game’s decimal range'] })
+  }
+}
 
 // The class's engineering MSP: half its cost over its engineering coverage factor (`engineeringValue` the sum of the engineering components' value times count, `cost` the class's BP), cut to a whole number. Not applicable, with the reason named, for a class with no engineering (its supplies are its storage alone) or no cost; never 0.
 export const engineeringMsp = ({ sizeHS, cost, engineeringValue }) => {
@@ -1521,6 +1564,15 @@ registerRule({
   verification: 'confirmed',
   structure: ['FCT_ShipDesignComponents.EnginePowerMod', 'FCT_ShipDesignComponents.BGTech1..3', 'FCT_TechSystem.AdditionalInfo, AdditionalInfo2'],
   note: 'Reproduces the power, fuel per engine-power hour, cost, crew, HTK, explosion figures, thermal share and military flag of standard engine components designed under the current rules.',
+})
+
+registerRule({
+  id: 'design.shipReactor',
+  versions: DESIGN_VERSIONS,
+  units: 'power per 5 s, HS, BP, crew, HTK, %, damage',
+  verification: 'confirmed',
+  structure: ['FCT_ShipDesignComponents.Size, BGTech1, BGTech2', 'FCT_TechSystem.AdditionalInfo, AdditionalInfo2'],
+  note: 'Reproduces ship reactor output and explosion figures from size and the reactor and boost techs. The whole cost is Boronide.',
 })
 
 registerRule({

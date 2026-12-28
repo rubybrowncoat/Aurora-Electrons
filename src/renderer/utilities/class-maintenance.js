@@ -2,7 +2,7 @@ import { ZERO, add, compare, fromDouble, toNumber } from './decimal'
 import { COMPONENT_TYPES, compareSources, componentTotals } from './design-data'
 import { ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE, annualFailureRate, averageRepairCost, classMaintenanceSupplies, damageAllocation, engineeringMsp, maintenanceLifeSeries, maintenanceStorage } from './design-rules'
 import { STATUS, envelope, joinAssumptions, unavailable, weakestStatus } from './provenance'
-import { TERMINATION, createRun } from './search-run'
+import { TERMINATION, createRun, packageCount } from './search-run'
 
 const EDIT = 'Hypothetical fit: the component counts include the specified armour and quarters. The class type is held fixed.'
 
@@ -143,18 +143,6 @@ export const classMaintenance = (shipClass, entries) => {
 const isServicePart = (component) => component?.type.id === ENGINEERING_COMPONENT_TYPE || component?.type.id === MAINTENANCE_STORAGE_COMPONENT_TYPE
 const DEFAULT_BUDGET = { candidates: 20000, ms: 5000 }
 
-// Multisets of at most n components from k designs, including the empty package.
-const packages = (n, k) => {
-  let total = 1n
-
-  for (let i = 1; i <= k; i++) {
-    total = total * (BigInt(n) + BigInt(i)) / BigInt(i)
-    if (total > Number.MAX_SAFE_INTEGER) return null
-  }
-
-  return Number(total)
-}
-
 // Visit each multiset once. A larger package might shorten life, so prune only on size, never on a maintenance estimate. Recursion depth is the number of designs, not the number of parts.
 function* combinations(catalogue, picks, best, remaining, size = ZERO, from = 0) {
   yield size
@@ -260,7 +248,7 @@ export const engineeringRun = (input, { budget = DEFAULT_BUDGET, now } = {}) => 
 
   if (!Number.isSafeInteger(maxParts) || maxParts < 0 || !Number.isFinite(targetYears) || targetYears <= 0) throw new RangeError('Set a whole non-negative component limit and a positive target life in years.')
 
-  const total = packages(maxParts, catalogue.length)
+  const total = packageCount(maxParts, catalogue.length)
   const domain = { signature: `engineering:${catalogue.length}:${maxParts}`, total, maxParts, targetYears }
 
   return createRun({ kind: 'engineering', input, domain, budget, now, search: (pace) => searchEngineering(input, total, budget.candidates, pace) })

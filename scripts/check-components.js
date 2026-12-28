@@ -194,6 +194,25 @@ const run = async () => {
     check('the engines read through the contract are the engines the old engine loader returns, with the same power', sameValues(engines.map((c) => c.id).sort((a, b) => a - b), oldEngines.map((engine) => engine.id).sort((a, b) => a - b)) && engines.every((c) => c.quantities.enginePower === oldEngines.find((engine) => engine.id === c.id).power), `${engines.length} engines`)
     check('every loaded component is imported, bound to the save, the race and the formula version, and carries its tech reference', own.every((c) => c.source.origin === 'imported' && c.source.gameId === game && c.source.raceId === race && c.source.formulaVersion === source.formulaVersion && c.source.openId === source.openId && c.tech.id === c.id && typeof c.tech.obsolete === 'boolean' && Object.isFrozen(c) && Object.isFrozen(c.source)))
 
+    const [powerRows] = await database.query(`select SDComponentID, ComponentTypeID, RechargeRate, PowerRequirement, ComponentValue, ExplosionChance, MaxExplosionSize from FCT_ShipDesignComponents where SDComponentID in (${eligibleSql([12, 15, 18, 30, 34, 35, 36, 44, 45, 51], 'any')}) and GameID in (0, :GameID)`, { replacements: context })
+    const catalogue = new Map(own.map((component) => [component.id, component]))
+
+    check('weapons keep their recharge rate apart from shot debt, shields and CIWS have no weapon rate, and reactors carry their output and explosion figures', powerRows.length > 0 && powerRows.every((row) => {
+      const component = catalogue.get(row.SDComponentID)
+      const rate = data.quantityOf(component, 'rechargeRate')
+
+      if (row.ComponentTypeID === 18) {
+        const output = data.quantityOf(component, 'powerOutput')
+        const chance = data.quantityOf(component, 'explosionChance')
+        const size = data.quantityOf(component, 'maxExplosionSize')
+
+        return rate.status === STATUS.UNAVAILABLE && output.value === row.ComponentValue && output.units === 'power per 5 s' && chance.value === row.ExplosionChance && chance.units === '%' && size.value === row.MaxExplosionSize && size.units === 'damage'
+      }
+      if ([12, 51].includes(row.ComponentTypeID)) return rate.status === STATUS.UNAVAILABLE
+
+      return rate.value === row.RechargeRate && rate.units === 'power per 5 s' && data.quantityOf(component, 'powerDemand').value === row.PowerRequirement
+    }), `${powerRows.length} designs`)
+
     const cargo = await utilities['hold-packages'].loadCargoManifestInputs(database, context)
     const [holdRows] = await database.query(`select SDComponentID as id, Name as name, ComponentValue as points, Size as sizeHS, Cost as cost from FCT_ShipDesignComponents where SDComponentID in (${eligibleSql([4], 'any')}) and GameID in (0, :GameID) order by SDComponentID`, { replacements: context })
     const [installationRows] = await database.query('select PlanetaryInstallationID as id, Name as name, CargoPoints as points from DIM_PlanetaryInstallation order by PlanetaryInstallationID')
@@ -380,7 +399,7 @@ const run = async () => {
     check('only the selected race’s classes, with saved hull, deployment and maintenance figures', designs.length === classes.length && designs.every((design, index) => {
       const row = classes[index]
 
-      return design.id === row.ShipClassID && design.name === row.ClassName && design.sizeHS === row.Size && design.cost === row.Cost && design.crew === row.Crew && design.plannedDeployment === row.PlannedDeployment && design.crewQuartersHS === row.CrewQuartersHS && design.crewDesignEfficiency === row.CrewDesignEfficiency && design.requiredPower === row.RequiredPower && design.armourThickness === row.ArmourThickness && design.armourWidth === row.ArmourWidth && design.noArmour === Boolean(row.NoArmour) && design.commercial === Boolean(row.Commercial) && design.baseFailureChance === row.BaseFailureChance && design.maintSupplies === row.MaintSupplies && design.maxDacRoll === row.MaxDACRoll && design.source === source && Object.isFrozen(design) && Object.isFrozen(design.entries)
+      return design.id === row.ShipClassID && design.name === row.ClassName && design.sizeHS === row.Size && design.cost === row.Cost && design.crew === row.Crew && design.plannedDeployment === row.PlannedDeployment && design.crewQuartersHS === row.CrewQuartersHS && design.crewDesignEfficiency === row.CrewDesignEfficiency && design.requiredPower === row.RequiredPower && design.reactorPower === row.ReactorPower && design.armourThickness === row.ArmourThickness && design.armourWidth === row.ArmourWidth && design.noArmour === Boolean(row.NoArmour) && design.commercial === Boolean(row.Commercial) && design.baseFailureChance === row.BaseFailureChance && design.maintSupplies === row.MaintSupplies && design.maxDacRoll === row.MaxDACRoll && design.source === source && Object.isFrozen(design) && Object.isFrozen(design.entries)
     }), `${classes.length} classes`)
 
     check('each mounted part keeps its saved identity, multiplicity and threshold, including designs outside the research catalogue', designs.length === classes.length && designs.every((design) => {

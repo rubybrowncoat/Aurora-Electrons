@@ -170,6 +170,8 @@ const definition = (name, label, units, column) => Object.freeze({ name, label, 
 const SENSOR_STRENGTH = definition('sensorStrength', 'sensor strength', '', 'ComponentValue')
 const ENGINE_POWER = definition('enginePower', 'engine power', 'EP', 'ComponentValue')
 const HANGAR_SPACE = definition('hangarHS', 'hangar capacity', 'HS', 'ComponentValue')
+// PowerRequirement is the debt after firing. RechargeRate is the draw in one interval, already for the whole turret.
+const RECHARGE_RATE = definition('rechargeRate', 'weapon recharge rate', 'power per 5 s', 'RechargeRate')
 
 // A ship component takes a slice of the damage roll even if it cannot suffer maintenance failures. Armour contributes to the hull but takes no slice. Missile engines belong to ordnance, not the ship's damage table. An unrecognised type has no declared size family.
 const shipPart = (key, quantities = [], damageAllocation = 'slice') => Object.freeze({ key, quantities: Object.freeze(quantities), sizeFamily: 'hs', damageAllocation })
@@ -187,10 +189,10 @@ export const COMPONENT_TYPES = Object.freeze({
   [ARMOUR_COMPONENT_TYPE]: shipPart('armour', [definition('armourRating', 'armour rating', '', 'ComponentValue')], 'armour'),
   12: shipPart('shield'),
   14: shipPart('cargoTransfer'),
-  15: shipPart('laser'),
+  15: shipPart('laser', [RECHARGE_RATE]),
   [COMPONENT_JUMP_DRIVE]: shipPart('jumpDrive', [definition('jumpCapacityHS', 'jump capacity', 'HS', 'ComponentValue'), definition('jumpSquadronSize', 'jump squadron size', '', 'JumpRating'), definition('jumpRadius', 'jump radius', '', 'JumpDistance')]),
   17: shipPart('colonistTransport'),
-  18: shipPart('reactor', [definition('powerOutput', 'power output', '', 'ComponentValue')]),
+  18: shipPart('reactor', [definition('powerOutput', 'power output', 'power per 5 s', 'ComponentValue'), definition('explosionChance', 'explosion chance', '%', 'ExplosionChance'), definition('maxExplosionSize', 'maximum explosion size', 'damage', 'MaxExplosionSize')]),
   19: shipPart('beamFireControl'),
   20: shipPart('electronicWarfare'),
   22: shipPart('missileLauncher'),
@@ -199,20 +201,20 @@ export const COMPONENT_TYPES = Object.freeze({
   26: shipPart('militaryDamageControl'),
   27: shipPart('troopTransport'),
   29: shipPart('jumpPointStabilisation'),
-  30: shipPart('particleBeam'),
+  30: shipPart('particleBeam', [RECHARGE_RATE]),
   [ENGINEERING_COMPONENT_TYPE]: shipPart('engineering', [definition('engineeringHS', 'engineering space', 'HS', 'ComponentValue')]),
   32: shipPart('soriumHarvester'),
   33: shipPart('terraformingModule'),
-  34: shipPart('mesonCannon'),
-  35: shipPart('railgun'),
-  36: shipPart('plasmaCarronade'),
+  34: shipPart('mesonCannon', [RECHARGE_RATE]),
+  35: shipPart('railgun', [RECHARGE_RATE]),
+  36: shipPart('plasmaCarronade', [RECHARGE_RATE]),
   37: shipPart('tractorBeam'),
   38: shipPart('orbitalMiningModule'),
   39: shipPart('salvageModule'),
   41: shipPart('emSensor', [SENSOR_STRENGTH]),
   43: shipPart('militaryHangar', [HANGAR_SPACE]),
-  44: shipPart('highPowerMicrowave'),
-  45: shipPart('gaussCannon'),
+  44: shipPart('highPowerMicrowave', [RECHARGE_RATE]),
+  45: shipPart('gaussCannon', [RECHARGE_RATE]),
   46: shipPart('cloakingDevice'),
   [MAINTENANCE_STORAGE_COMPONENT_TYPE]: shipPart('maintenanceStorage', [definition('maintenanceMSP', 'maintenance storage', 'MSP', 'ComponentValue')]),
   48: shipPart('maintenanceModule'),
@@ -623,7 +625,7 @@ const requireSource = (database, { GameID, RaceID }, source) => {
   }
 }
 
-const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
+const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ReactorPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
 const DESIGN_ENTRIES_SQL = `select p.ClassID, p.ComponentID, p.NumComponent, p.ChanceToHit ${MOUNTED_FROM} left join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID and c.GameID in (0, :GameID) where ${OWN_CLASSES} order by p.ClassID, p.ChanceToHit, case when c.ComponentTypeID = ${ARMOUR_COMPONENT_TYPE} then 0 else 1 end, p.ComponentID`
 const DESIGN_COMPONENTS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS})`
 
@@ -668,6 +670,7 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
     raceCrewDesignEfficiency: numberOf(row.RaceCrewDesignEfficiency),
     specialNprId: numberOf(row.SpecialNPRID),
     requiredPower: numberOf(row.RequiredPower),
+    reactorPower: numberOf(row.ReactorPower),
     armourThickness: numberOf(row.ArmourThickness),
     armourWidth: numberOf(row.ArmourWidth),
     noArmour: booleanOf(row.NoArmour),
