@@ -11,7 +11,7 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const { loadUtilities } = require('./lib/utilities')
-const { instantiate, loadPage, replacing } = require('./lib/page-loader')
+const { instantiate, loadModules, loadPage, replacing } = require('./lib/page-loader')
 const { endSection, runSections, printSection } = require('./lib/check-sections')
 const { mutating, refusePlanting } = require('./lib/no-mutations')
 const { FIXTURE, fixtureTriple } = require('./lib/fixtures')
@@ -1232,6 +1232,67 @@ const checkPage = async () => {
   for (const [statement, held] of await pageStatements(null)) {
     check(`page: ${statement}`, held)
   }
+
+  const { 'pages/propulsion': { default: options }, 'utilities/query-cache': { cacheQueries, queryCacheStats } } = await loadModules(['pages/propulsion', 'utilities/query-cache'], { stubs: PAGE_STUBS })
+  const open = () => cacheQueries({ query: async () => [[], {}] })
+  const database = open()
+  const page = (db = database, RaceID = 2) => instantiate(options, { $store: { getters: {} }, database: db, GameID: 1, RaceID, data: { count: String } })
+  // One 1 HS, 10 EP engine on a 9 HS hull: exactly 1,000 km/s. Drive the queued search directly, without waiting on the debounce timer.
+  const input = { hullHS: 9, speed: 1000, tech: { ...TECH, minThrust: 1, maxSize: 1 }, minCount: 1, maxCount: 1, tanks: [], engineTechName: 'Test' }
+  const queue = (vm, request = input) => {
+    vm.startSearch(request)
+    clearTimeout(vm.searchTimer)
+
+    return vm
+  }
+  const first = queue(page())
+
+  await first.runSearch()
+  const revisit = queue(page(), { ...input, tech: { ...input.tech }, tanks: [] })
+
+  check('page: the completed search returns on reopening without waiting or searching again', !revisit.searching && !revisit.running && revisit.progress === 1 && revisit.result?.sets[0]?.speed === 1000 && revisit.result.sets === first.result.sets)
+  check('page: another race or opened copy starts its own search', [queue(page(database, 3)), queue(page(open()))].every((vm) => vm.searching && !vm.result))
+
+  const faster = { ...input, speed: 1001 }
+  const changed = queue(page(), faster)
+
+  check('page: a changed target cannot reuse the slower set', changed.searching && !changed.result)
+  await changed.runSearch()
+  check('page: the completed empty answer is reusable for the higher speed only', queue(page(), faster).emptyNotice === 'unreachable' && queue(page()).searching)
+
+  const shared = open()
+  const earlier = queue(page(shared))
+  const later = queue(page(shared), faster)
+
+  await later.runSearch()
+  await earlier.runSearch()
+  check('page: a late answer from another page cannot evict the newer completed search', earlier.result?.sets[0]?.speed === 1000 && queue(page(shared), faster).emptyNotice === 'unreachable')
+
+  const waiting = queue(page())
+
+  await database.query('update FCT_Race set RaceID = 1')
+  await waiting.runSearch()
+  check('page: a write overtaking a queued search leaves its result out of the cache', waiting.result?.sets[0]?.speed === 1000 && queue(page()).searching)
+
+  const long = { ...SHORT, slice: 1 }
+  const stopped = queue(page(), long)
+  const start = stopped.searchSlot.start
+
+  // Stop after exactly the first yield, independent of how fast the host runs.
+  stopped.searchSlot.start = (run) => {
+    const advance = run.advance
+
+    run.advance = () => {
+      advance(0)
+      queue(stopped, { ...long, tech: { ...long.tech } })
+      check('page: rebuilding equivalent inputs mid-search preserves progress and the ability to stop', run.running && stopped.running)
+      stopped.cancelSearch()
+    }
+
+    return start(run)
+  }
+  await stopped.runSearch()
+  check('page: a stopped answer stays incomplete on its page and is not offered on reopening', stopped.result?.run.termination === 'cancelled' && stopped.result.run.incomplete && queue(page(), long).searching && queryCacheStats(database).derived.pending === 0)
 }
 
 const checkPageMutation = async ([label, from, to]) => {

@@ -1,5 +1,6 @@
 import Vue from 'vue'
-import Vuetify from 'vuetify'
+// The full development bundle checks every ripple's computed display after mounting, forcing repeated style recalculations on dense tables.
+import Vuetify from 'vuetify/dist/vuetify.min.js'
 import 'vuetify/dist/vuetify.min.css'
 import 'roboto-fontface/css/roboto/roboto-fontface.css'
 import 'roboto-fontface/css/roboto-condensed/roboto-condensed-fontface.css'

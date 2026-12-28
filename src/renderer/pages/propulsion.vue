@@ -473,7 +473,7 @@ import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
 import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, classSpeed, enduranceHours, fullPowerRangeKm, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
-import { engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
+import { SEARCH_BUDGET, engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
@@ -1318,7 +1318,7 @@ export default {
       return this.tradeFrontier.map((set) => {
         const provenance = setProvenance(set, this.fraction, this.propulsionAssumptions)
 
-        return { key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`, set, share: set.share, speed: valueOrNull(provenance.speed), rangeBn: valueOrNull(provenance.rangeBn), propulsionHS: set.propulsionHS, cost: valueOrNull(provenance.cost), name: this.setName(set), count: set.count, type: set.commercial ? 'Commercial' : 'Military', provenance }
+        return Object.freeze({ key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`, set, share: set.share, speed: valueOrNull(provenance.speed), rangeBn: valueOrNull(provenance.rangeBn), propulsionHS: set.propulsionHS, cost: valueOrNull(provenance.cost), name: this.setName(set), count: set.count, type: set.commercial ? 'Commercial' : 'Military', provenance })
       })
     },
 
@@ -1435,7 +1435,7 @@ export default {
       return this.efficient.members.map((member) => {
         const named = member.alternatives.map(({ set }) => `${this.count(set.count)} × ${this.setName(set)}`)
 
-        return { ...this.rowOfSet(member.set, null), key: member.name, payload: member.set.hullHS, alternativeCount: member.alternativeCount, alternatives: named, alternativesMore: member.alternativeCount - named.length, alternativeIds: member.identities.slice(named.length, named.length + ALTERNATIVE_IDS_SHOWN) }
+        return Object.freeze({ ...this.rowOfSet(member.set, null), key: member.name, payload: member.set.hullHS, alternativeCount: member.alternativeCount, alternatives: named, alternativesMore: member.alternativeCount - named.length, alternativeIds: member.identities.slice(named.length, named.length + ALTERNATIVE_IDS_SHOWN) })
       })
     },
 
@@ -1451,7 +1451,7 @@ export default {
   watch: {
     context() {
       this.searchSlot.invalidate(TERMINATION.SAVE_CHANGED)
-      this.startSearch(this.searchInput)
+      this.startSearch(null)
       this.sweepDrafts = {}
       this.heldChoices = {}
       this.scenarioMessage = ''
@@ -1460,7 +1460,7 @@ export default {
 
     database() {
       this.searchSlot.invalidate(TERMINATION.SAVE_CHANGED)
-      this.startSearch(this.searchInput)
+      this.startSearch(null)
       this.heldChoices = {}
       this.scenarioMessage = ''
       this.clearBrief()
@@ -1652,7 +1652,8 @@ export default {
       const name = this.setName(set)
       const provenance = setProvenance(set, this.fraction, this.propulsionAssumptions)
 
-      return {
+      // Rows can enter reactive table selections. Keep Vue observers out of the shared sets.
+      return Object.freeze({
         key: `${set.engine.id || `${set.engine.sizeHS}-${set.engine.thrust}`}-${set.count}`,
         pinned: false,
         rank,
@@ -1683,7 +1684,7 @@ export default {
         litres: set.litres,
         totalHS: set.totalHS,
         provenance,
-      }
+      })
     },
 
     // Turns an axis of the comparison off or sets its direction; the search runs again for the new axes.
@@ -1803,9 +1804,16 @@ export default {
       URL.revokeObjectURL(link.href)
     },
 
-    // Ends the search running and, for an input that can be searched, starts it after a short wait. An input that changes meanwhile takes over.
+    // The descriptor's full serialisable input, not its hash: fresh reads and changes to unrelated tech can rebuild the same sweep. Never restart an equivalent pending search.
     startSearch(input) {
+      const key = input && JSON.stringify([this.GameID, this.RaceID, input, SEARCH_BUDGET])
+
+      if (input && this.searchRequest && this.searchRequest.key === key) {
+        return
+      }
+
       clearTimeout(this.searchTimer)
+      this.searchRequest = null
       this.searchSlot.invalidate(TERMINATION.INPUT_CHANGED)
       this.running = false
       this.searchError = ''
@@ -1818,8 +1826,27 @@ export default {
         return
       }
 
+      const kept = derive(this.database, 'propulsion.search', [key])
+
+      if (kept) {
+        this.searchSlot.clear()
+
+        if (this.searching || !this.result || this.result.sets !== kept.result.sets) {
+          this.showOutcome(kept, input)
+        }
+
+        return
+      }
+
+      // A newer search (even on another page), a write or an eviction retires the right to publish. Never retain a timer, generator or page.
+      const revision = Symbol('propulsion.revision')
+
+      derive(this.database, 'propulsion.revision', [revision], () => true)
+
+      this.searchRequest = { key, input, revision }
       this.searching = true
-      this.searchTimer = setTimeout(() => this.runSearch(input), SEARCH_DELAY_MS)
+      this.progress = 0
+      this.searchTimer = setTimeout(() => this.runSearch(), SEARCH_DELAY_MS)
     },
 
     // Stops the search running where it is; the best sets so far stay, labelled incomplete.
@@ -1827,12 +1854,12 @@ export default {
       this.searchSlot.cancel()
     },
 
-    // Runs the search of `input` a slice at a time, then keeps its outcome with the input it was for. A run that is replaced, or whose save changed, is dropped without a word.
-    async runSearch(input) {
+    // Runs the search a slice at a time. A run that is replaced, or whose save changed, is dropped without a word.
+    async runSearch() {
+      const { input, key, revision } = this.searchRequest
+
       try {
         const run = this.searchSlot.start(propulsionRun(input))
-
-        this.progress = 0
         this.running = true
 
         while (run.running) {
@@ -1854,23 +1881,35 @@ export default {
           return
         }
 
-        this.running = false
-        this.searching = false
+        this.searchRequest = null
+        this.showOutcome(outcome, input)
 
-        if (outcome.error) {
-          this.searchError = outcome.error
-
-          return
+        if (!outcome.incomplete && derive(this.database, 'propulsion.revision', [revision])) {
+          derive(this.database, 'propulsion.search', [key], () => outcome)
         }
-
-        const text = describeOutcome(outcome, (value) => this.count(value))
-
-        this.result = outcome.result ? Object.freeze({ ...outcome.result, input, run: Object.freeze({ status: outcome.status, incomplete: outcome.incomplete, termination: outcome.termination, elapsedMs: outcome.elapsedMs, text }) }) : null
       } catch (error) {
+        this.searchRequest = null
         this.running = false
         this.searching = false
         this.searchError = error.message
       }
+    },
+
+    // Keep formatting, assumptions and exports local to the page even when reusing the search.
+    showOutcome(outcome, input) {
+      this.running = false
+      this.searching = false
+      this.progress = outcome.progress
+
+      if (outcome.error) {
+        this.searchError = outcome.error
+
+        return
+      }
+
+      const text = describeOutcome(outcome, (value) => this.count(value))
+
+      this.result = outcome.result ? Object.freeze({ ...outcome.result, input, run: Object.freeze({ status: outcome.status, incomplete: outcome.incomplete, termination: outcome.termination, elapsedMs: outcome.elapsedMs, text }) }) : null
     },
 
     // Empties the draft and what hangs on it. The brief the race last opened stays remembered, so the briefs of the next save restore it.

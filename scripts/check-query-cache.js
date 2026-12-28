@@ -250,6 +250,22 @@ const syntheticChecks = async ({ estimateBytes, cacheQueries, derive, dropQueryC
     check(queryCacheStats(oversize).derived.entries === 0 && queryCacheStats(oversize).bytes === 0, 'a settled promise is not kept when its inputs are over the entry cap')
   }
 
+  // An editable search can look for a finished result before deciding whether to start more work. A miss must leave the previous result available.
+  {
+    const database = fakeDatabase([], [])
+    const input = {}
+
+    check(derive(database, 'lookup', [input]) === undefined, 'a lookup without a cache has no result')
+    cacheQueries(database)
+    derive(database, 'lookup', [input], () => 0)
+    check(derive(database, 'lookup', [{}]) === undefined && derive(database, 'lookup', [input]) === 0, 'looking for different inputs leaves the previous result available, even a zero')
+    const stats = queryCacheStats(database).derived
+
+    check(stats.entries === 1 && stats.hits === 1 && stats.misses === 1, 'a lookup counts a hit once and a miss only when a computation is started')
+    await database.query('update FCT_Race set RaceID = 1')
+    check(derive(database, 'lookup', [input]) === undefined, 'a lookup after a write cannot recover the old result')
+  }
+
   // A result's compute may call derive for its own slot: the entry that call kept is replaced and released.
   {
     const database = cacheQueries(fakeDatabase([], []))

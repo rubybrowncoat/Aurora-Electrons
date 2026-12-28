@@ -16,7 +16,7 @@ const { Database } = require('bun:sqlite')
 const { runSuite } = require('./lib/suite-runner')
 const { HarnessError } = require('./lib/browser-observe')
 const { assert, boundary, isSubjectThrow, runChecks, judged, caughtAll, notCaught } = require('./lib/fault-credit')
-const { loadPage, instantiate } = require('./lib/page-loader')
+const { loadModules, instantiate } = require('./lib/page-loader')
 const { FIXTURE } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
@@ -201,7 +201,50 @@ const unknownChecks = {
   },
 }
 
-const CHECKS = [intactChecks, unknownChecks]
+const revisitChecks = {
+  id: 'revisit',
+  name: 'reopening Hauling respects a changed gate offset, clock and fleet even while optional reads retry',
+  run: async ({ read, db, page, cache }) => {
+    const database = cache.cacheQueries(adapter(db.intact))
+    const open = async () => {
+      const vm = instantiate(page, { $store: { getters: {} }, database, GameID: GAME, RaceID: RACE, data: { plan: { hauls: [] }, positionFacts: { clock: { gameTime: 50 } }, loadErrors: { positionFacts: null } }, nested: true, boundary })
+
+      await Promise.all(['orders', 'fleets', 'fleetShips', 'systemDust', 'handlingSupport'].map((name) => vm.runAsync(name)))
+      await vm.runAsync('orbitFacts')
+
+      return vm
+    }
+    const first = await open()
+    const rows = first.routeRows
+    const next = await open()
+    const row = rows.find((item) => item.savedPositions.records.some((record) => record.family === 'colony'))
+    const current = () => next.routeRows.find((item) => item.FleetID === row.FleetID)
+    const observed = () => current().savedPositions.records.find((record) => record.family === 'colony').observedAt
+
+    assert.equal(observed(), 50, 'the saved colony position on reopening')
+    next.loadErrors.positionFacts = 'failed'
+    assert.equal(observed(), null, 'the previous clock is not used after failure')
+    next.positionFacts = { clock: { gameTime: 90 } }
+    next.loadErrors.positionFacts = null
+    assert.equal(observed(), 90, 'the new clock dates the colony after retry')
+
+    const gate = read.intact.rows.find((order) => order.DestinationType === 14)
+    const from = { ...gate, DestinationType: 2, DestinationID: 42, X: gate.X + 60000, ExitX: gate.X + 60000, MinDistance: 0 }
+
+    next.fleets = next.fleets.filter((fleet) => fleet.FleetID === row.FleetID)
+    next.orders = [{ ...from, FleetID: row.FleetID }, { ...gate, FleetID: row.FleetID }]
+    assert.equal(current().route.km, 2 * (60000 - 12345), 'the out and back legs stop short of the gate')
+    next.orders = [next.orders[0], { ...next.orders[1], MinDistance: 0 }]
+    assert.equal(current().route.km, 120000, 'the changed orders reach the gate')
+    next.fleets = [{ ...next.fleets[0], Speed: 375 }]
+    assert.equal(current().profile.savedSpeed, 375, 'the new fleet setting reaches the profile')
+    next.fleetShips = []
+    assert.equal(current().profile.status, 'none', 'without ships the previous cargo fleet is gone')
+    cache.dropQueryCache(database)
+  },
+}
+
+const CHECKS = [intactChecks, unknownChecks, revisitChecks]
 
 // ---------- the faults and the rewrites ----------
 
@@ -234,12 +277,12 @@ const BENIGN = [
 const source = fs.readFileSync(path.join(root, 'src', 'renderer', 'pages', 'hauling.vue'), 'utf8')
 
 const results = async (variant, ids) => {
-  const page = await loadPage('pages/hauling', { sources: { 'pages/hauling': variant ? variant.change(source) : source }, modules: { 'mixins/load-state': LOAD_STATE } })
+  const { 'pages/hauling': { default: page }, 'utilities/query-cache': cache } = await loadModules(['pages/hauling', 'utilities/query-cache'], { sources: { 'pages/hauling': variant ? variant.change(source) : source }, modules: { 'mixins/load-state': LOAD_STATE } })
   const db = copies()
 
   const read = { intact: await readOf(page, db.intact), nullMinimum: await readOf(page, db.nullMinimum), closed: await readOf(page, db.closed) }
 
-  return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { read, db })
+  return await runChecks(CHECKS.filter(({ id }) => !ids || ids.includes(id)), { read, db, page, cache })
 }
 
 let checks = 0

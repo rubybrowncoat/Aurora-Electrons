@@ -432,8 +432,18 @@ const VIEWS = [
   { id: 'other', label: 'Other bodies', hint: 'Everything else: alien colonies, bodies nobody can live on, bodies too small or poor to be worth the trip, and bodies whose state is unknown for lack of figures', has: (row) => !row.rank && !row.settled },
 ]
 
-// The page's reads and what it works out of them stay with the save (query-cache.js `derive`) until the save or an input changes. Each `inputs` entry is what the result depends on; `derive` keeps nothing whose result and inputs together pass its cap, so a huge save's assessment and ranking are worked out but not kept.
 const kept = (vm, slot, inputs, compute) => derive(vm.database, `planner.${slot}`, inputs, compute)
+
+// Cache the species assessments separately from the already kept bodies. A token compares body identity without keeping a second reference to the body graph after eviction.
+const ASSESSMENT_BATCH = 2048
+const bodyTokens = new WeakMap()
+const bodyToken = (body) => {
+  if (!bodyTokens.has(body)) {
+    bodyTokens.set(body, Symbol('planner.body'))
+  }
+
+  return bodyTokens.get(body)
+}
 
 export default {
   components: { BodyDetail, ColonyWorksheet, HelpMarker, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, SystemSelect, UiProse },
@@ -1021,11 +1031,41 @@ export default {
 
         const [bodies, species, raceRules, gases, planMode] = inputs()
 
-        return kept(this, 'assessed', [bodies, species, raceRules, gases, planMode], async () => {
-          const gasById = new Map(gases.map((gas) => [gas.GasID, gas]))
+        let gasById
+        const assess = async (group) => {
+          if (!gasById) {
+            gasById = new Map(gases.map((gas) => [gas.GasID, gas]))
+          }
 
-          return Object.freeze(await assessBodies(bodies, species, raceRules, (id) => gasById.get(id), planMode))
-        })
+          return Object.freeze(await assessBodies(group, species, raceRules, (id) => gasById.get(id), planMode))
+        }
+
+        if (bodies.length <= ASSESSMENT_BATCH) {
+          return kept(this, 'assessed', [bodies, species, raceRules, gases, planMode], () => assess(bodies))
+        }
+
+        // Register every pending part before yielding, so a write retires them all. Run misses in sequence to keep the planner's regular input and paint breaks.
+        const parts = []
+        let pending = Promise.resolve()
+
+        for (let start = 0; start < bodies.length; start += ASSESSMENT_BATCH) {
+          const end = Math.min(start + ASSESSMENT_BATCH, bodies.length)
+          const keys = [species, raceRules, gases, planMode]
+
+          for (let i = start; i < end; i++) {
+            keys.push(bodyToken(bodies[i]))
+          }
+
+          parts.push(kept(this, `assessed.${start}`, keys, () => {
+            pending = pending.then(() => assess(bodies.slice(start, end))).then((rows) => rows.map((row) => row.byspecies))
+
+            return pending
+          }))
+        }
+
+        const groups = await Promise.all(parts)
+
+        return Object.freeze(bodies.map((body, index) => ({ body, byspecies: groups[Math.floor(index / ASSESSMENT_BATCH)][index % ASSESSMENT_BATCH] })))
       },
       default: null,
     },
@@ -1037,7 +1077,18 @@ export default {
           return null
         }
 
-        return kept(this, 'rows', [assessed, activeSpeciesId, goal, JSON.stringify(ranking), raceRules, terraformers, routes, cmcRules, outlook], async () => Object.freeze(await rankBodies(assessed, { speciesId: activeSpeciesId, goal, ranking, rules: raceRules, terraformers, distanceOf: this.distanceOf, capitalDistanceOf: this.capitalDistanceOf, origins: { colonies: routes.colonies.length, capital: !!routes.capital }, cmcRules, outlook })))
+        // A batched assessment gets a new outer array on a revisit. Ranking is global, so any changed part invalidates all ranks.
+        const inputs = [activeSpeciesId, goal, JSON.stringify(ranking), raceRules, terraformers, routes, cmcRules, outlook]
+
+        if (assessed.length <= ASSESSMENT_BATCH) {
+          inputs.push(assessed)
+        } else {
+          for (const row of assessed) {
+            inputs.push(row.byspecies)
+          }
+        }
+
+        return kept(this, 'rows', inputs, async () => Object.freeze(await rankBodies(assessed, { speciesId: activeSpeciesId, goal, ranking, rules: raceRules, terraformers, distanceOf: this.distanceOf, capitalDistanceOf: this.capitalDistanceOf, origins: { colonies: routes.colonies.length, capital: !!routes.capital }, cmcRules, outlook })))
       },
       default: null,
     },
@@ -1047,7 +1098,7 @@ export default {
           return []
         }
 
-        return kept(this, 'bodies', [this.GameID, this.RaceID], () => loadBodies(this.database, { GameID: this.GameID, RaceID: this.RaceID }).then(Object.freeze))
+        return loadBodies(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
     },

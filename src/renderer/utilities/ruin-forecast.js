@@ -135,8 +135,26 @@ export const oddsOf = (chance, cycleYears, missing = []) => {
 
 // The construction elements of the race's formations at colonies (a class with a construction rating above 0, or none stored), each with its formation's Do not recover, its morale and its commander's Xenoarchaeology and Production bonuses; the race's colonies with their No ruin recovery; and the game's construction period in seconds.
 export const loadRecoveryElements = async (database, { GameID, RaceID }) => {
-  const bonus = (id, name) => `(select case when count(*) = 0 then 1 else max(FCT_CommanderBonuses.BonusValue) end from FCT_CommanderBonuses where FCT_CommanderBonuses.CommanderID = FCT_Commander.CommanderID and FCT_CommanderBonuses.BonusID = ${id}) as ${name}`
-  const [elements] = await database.query(`select FCT_GroundUnitFormationElement.rowid as RowID, FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name as FormationName, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitFormation.DoNotRecover, FCT_GroundUnitFormationElement.Units, FCT_GroundUnitFormationElement.Morale, FCT_GroundUnitClass.ConstructionRating, ${bonus(XENOARCHAEOLOGY_BONUS, 'XenoBonus')}, ${bonus(PRODUCTION_BONUS, 'ProductionBonus')} from FCT_GroundUnitFormation inner join FCT_GroundUnitFormationElement on FCT_GroundUnitFormationElement.FormationID = FCT_GroundUnitFormation.FormationID left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID left join FCT_Commander on FCT_Commander.CommandID = FCT_GroundUnitFormation.FormationID and FCT_Commander.CommandType = ${GROUND_POST} and FCT_Commander.GameID = FCT_GroundUnitFormation.GameID and FCT_Commander.RaceID = FCT_GroundUnitFormation.RaceID where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID} and FCT_GroundUnitFormation.PopulationID > 0 and (FCT_GroundUnitClass.ConstructionRating > 0 or FCT_GroundUnitClass.ConstructionRating is null) order by FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormationElement.rowid`)
+  const [elements] = await database.query(`select FCT_GroundUnitFormationElement.rowid as RowID, FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name as FormationName, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitFormation.DoNotRecover, FCT_GroundUnitFormationElement.Units, FCT_GroundUnitFormationElement.Morale, FCT_GroundUnitClass.ConstructionRating, FCT_Commander.CommanderID from FCT_GroundUnitFormation inner join FCT_GroundUnitFormationElement on FCT_GroundUnitFormationElement.FormationID = FCT_GroundUnitFormation.FormationID left join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID left join FCT_Commander on FCT_Commander.CommandID = FCT_GroundUnitFormation.FormationID and FCT_Commander.CommandType = ${GROUND_POST} and FCT_Commander.GameID = FCT_GroundUnitFormation.GameID and FCT_Commander.RaceID = FCT_GroundUnitFormation.RaceID where FCT_GroundUnitFormation.GameID = ${GameID} and FCT_GroundUnitFormation.RaceID = ${RaceID} and FCT_GroundUnitFormation.PopulationID > 0 and (FCT_GroundUnitClass.ConstructionRating > 0 or FCT_GroundUnitClass.ConstructionRating is null) order by FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormationElement.rowid`)
+  // Read the bonuses once, not once per element. A missing bonus gives 1; a stored bonus with no known value stays unknown.
+  const xeno = new Map()
+  const production = new Map()
+
+  if (elements.some((row) => row.CommanderID !== null)) {
+    const [bonuses] = await database.query(`select CommanderID, BonusID, max(BonusValue) as BonusValue from FCT_CommanderBonuses where BonusID in (${XENOARCHAEOLOGY_BONUS}, ${PRODUCTION_BONUS}) and CommanderID in (select CommanderID from FCT_Commander where GameID = ${GameID} and RaceID = ${RaceID} and CommandType = ${GROUND_POST}) group by CommanderID, BonusID`)
+
+    for (const row of bonuses) {
+      const byCommander = row.BonusID === XENOARCHAEOLOGY_BONUS ? xeno : production
+
+      byCommander.set(row.CommanderID, row.BonusValue)
+    }
+  }
+
+  for (const row of elements) {
+    row.XenoBonus = xeno.has(row.CommanderID) ? xeno.get(row.CommanderID) : 1
+    row.ProductionBonus = production.has(row.CommanderID) ? production.get(row.CommanderID) : 1
+    delete row.CommanderID
+  }
   const [colonies] = await database.query(`select FCT_Population.PopulationID, FCT_Population.NoRuinRecovery from FCT_Population where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID}`)
   const [game] = await database.query(`select FCT_Game.MinConstructionPeriod from FCT_Game where FCT_Game.GameID = ${GameID}`)
   const period = game.length ? game[0].MinConstructionPeriod : null

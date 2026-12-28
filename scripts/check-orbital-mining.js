@@ -16,6 +16,7 @@
 const path = require('path')
 const fs = require('fs')
 const sqlite3 = require('sqlite3')
+const assert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { fixtureSave } = require('./lib/fixtures')
 
@@ -67,6 +68,8 @@ const parseArguments = (argv) => {
   return { saves: saves.length ? saves : DEFAULT_SAVES, increments: Math.floor(increments) }
 }
 
+const queryRows = (raw, sql) => new Promise((resolve, reject) => raw.all(sql, (error, rows) => (error ? reject(error) : resolve([rows]))))
+
 // A read-only stand-in for the app's database object: `query(sql)` resolves to [rows], as Sequelize's raw query does.
 const openSave = (file) => new Promise((resolve, reject) => {
   const resolved = path.resolve(root, file)
@@ -84,13 +87,46 @@ const openSave = (file) => new Promise((resolve, reject) => {
 
     resolve({
       file: path.basename(resolved),
-      query: (sql) => new Promise((resolve, reject) => raw.all(sql, (queryError, rows) => (queryError ? reject(queryError) : resolve([rows])))),
+      query: (sql) => queryRows(raw, sql),
       close: () => raw.close(),
     })
   })
 })
 
 const rowsOf = async (database, sql) => (await database.query(sql))[0]
+
+// Two ships share coordinates with two surveyed colonies. Only the first colony exports. Neither a different game's deposit nor the other race's survey can add a source.
+const orbitalSources = async (mining) => {
+  const raw = new sqlite3.Database(':memory:')
+  const tables = [
+    'FCT_Race(RaceID,NPR,MineProduction,MaximumOrbitalMiningDiameter) as (values (7,0,10,4000),(8,1,10,4000))',
+    'FCT_Fleet(GameID,RaceID,FleetID,FleetName,AssignedPopulationID,Xcor,Ycor,SystemID,ParentCommandID) as (values (1,7,10,null,0,0,0,1,0),(1,8,11,null,3,0,0,1,0))',
+    'FCT_Ship(GameID,RaceID,FleetID,ShipID,ShipName,ShipClassID,CurrentCrew,MothershipID) as (values (1,7,10,32,null,1,1,0),(1,7,10,31,null,1,1,0),(1,8,11,33,null,1,1,0))',
+    'FCT_ShipClass(ShipClassID,Crew,MiningModules) as (values (1,1,1))',
+    'FCT_Population(GameID,RaceID,PopulationID,PopName,SystemID,SystemBodyID,PurchaseCivilianMinerals,MassDriverDest) as (values (1,7,2,null,1,12,0,0),(1,7,1,null,1,11,1,2),(1,8,3,null,1,13,0,0),(1,7,4,null,1,13,0,0))',
+    'FCT_SystemBody(GameID,SystemBodyID,Xcor,Ycor,RadiationLevel,BodyClass,PlanetNumber,OrbitNumber,Radius,StarID) as (values (1,11,0,0,0,1,1,0,500,1),(1,12,0,0,0,1,2,0,500,1),(1,13,0,0,0,1,3,0,500,1))',
+    'FCT_SystemBodySurveys(GameID,RaceID,SystemBodyID) as (values (1,7,11),(1,7,12),(1,8,13))',
+    'FCT_MineralDeposit(GameID,SystemBodyID,MaterialID,Amount,Accessibility,HalfOriginalAmount,OriginalAcc) as (values (1,11,8,80,1,40,1),(1,11,1,10,1,5,1),(1,12,1,20,1,10,1),(1,13,2,30,1,15,1),(2,11,9,90,1,45,1))',
+    'FCT_PopulationInstallations(GameID,PopID,PlanetaryInstallationID,Amount) as (values (1,1,39,1))',
+    'DIM_PlanetaryInstallation(PlanetaryInstallationID,CivilianInstallation,MiningProductionValue) as (values (39,1,1))',
+    'FCT_RaceSysSurvey(RaceID,SystemID,Name) as (select null,null,null where 0)',
+    'FCT_SystemBodyName(RaceID,SystemBodyID,Name) as (select null,null,null where 0)',
+    'FCT_Star(StarID,ComponentNumber) as (select null,null where 0)',
+    'FCT_Commander(RaceID,CommandID,CommanderID,CommandType) as (select null,null,null,null where 0)',
+    'FCT_CommanderBonuses(CommanderID,BonusID,BonusValue) as (select null,null,null where 0)',
+  ]
+  const database = { query: (sql) => queryRows(raw, `with ${tables.join(', ')} ${sql}`) }
+  const sources = async (RaceID) => (await mining.loadOrbitalMining(database, { GameID: 1, RaceID })).map((row) => [row.ShipID, row.PopulationID, row.MaterialID, row.Amount, row.LocationUnknown, row.MassDriverExport])
+  const name = 'SYNTHETIC orbital sources stay in ship order across ambiguous colonies, scoped to surveyed deposits and each colony’s export status'
+
+  try {
+    assert.deepEqual(await sources(7), [[31, 1, 1, 10, 1, 1], [31, 1, 8, 80, 1, 1], [31, 2, 1, 20, 1, 0], [32, 1, 1, 10, 1, 1], [32, 1, 8, 80, 1, 1], [32, 2, 1, 20, 1, 0]], name)
+    assert.deepEqual(await sources(8), [[33, 3, 2, 30, 0, 0]], name)
+    check(name, true)
+  } finally {
+    raw.close()
+  }
+}
 
 const near = (actual, expected, tolerance = 1e-9) => Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected))
 
@@ -478,6 +514,7 @@ const main = async () => {
   const app = { minerals: utilities.minerals, mining: utilities['mining-data'], naval: utilities['naval-admins'], outlook: utilities['mineral-outlook'], provenance: utilities.provenance }
 
   worked(app)
+  await orbitalSources(app.mining)
 
   for (const [position, save] of saves.entries()) {
     const label = `save ${position + 1}`
