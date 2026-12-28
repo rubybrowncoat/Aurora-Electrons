@@ -136,7 +136,7 @@ const CATALOGUE = [
 
 const RESEARCH = { raceId: RACE, researched: [9, 10, 61, 62, 63, 80], eligible: [16], projects: [{ TechID: 18, ResearchPointsRequired: 120 }], queued: [19], paused: [] }
 
-const worldOf = (m, { catalogue = CATALOGUE, researched = RESEARCHED_ROWS, research = RESEARCH } = {}) => m.ts.withCandidates(m.rt.buildRaceTech(researched), { catalogue, ...research })
+const worldOf = (m, { catalogue = CATALOGUE, researched = RESEARCHED_ROWS, research = RESEARCH } = {}) => m.ts.withCandidates(m.rt.buildRaceTech(researched), { catalogue, ...research, includeResearch: true })
 
 const candidate = (world, typeId, id) => world.lines[typeId].candidates.find((item) => item.id === id)
 
@@ -625,6 +625,41 @@ const pageStatements = async (mutate, m, result) => {
       const vm = page({ techChoice: { [ENGINE]: 9 } })
 
       return vm.techLevels[ENGINE].id === 9 && vm.techChoiceCount === 1 && vm.propulsionAssumptions.length === 0 && vm.techLines[0].selected === 9 && vm.techLines[0].candidate === null ? true : short([vm.techLevels[ENGINE], vm.techChoiceCount])
+    }],
+    ['page: clearing a next engine restores the chosen lower researched level', async () => {
+      const vm = page({ techChoice: { [ENGINE]: 9 } })
+
+      await vm.chooseNextTech(ENGINE, 11)
+      const during = vm.researchChoices.map(({ id, current }) => [id, current])
+
+      await vm.chooseNextTech(ENGINE, null)
+
+      return same([during, vm.techLevels[ENGINE].id, vm.researchChoices], [[[11, 'Engine 0']], 9, []])
+    }],
+    ['page: a delayed refusal does not install a held engine on another race or save', async () => {
+      for (const change of [{ RaceID: RACE + 1 }, { database: {} }]) {
+        const mem = memory()
+        const vm = page({ records: { repository: repositoryOf(m, mem) } })
+
+        mem.owner.value = false
+        const pending = vm.chooseNextTech(ENGINE, 11)
+
+        Object.assign(vm, change)
+        await pending
+        if (vm.researchChoices.length || vm.techLevels[ENGINE].id !== 10 || mem.writes()) return short(vm.researchChoices)
+      }
+
+      return true
+    }],
+    ['page: a researched selection supersedes an engine still waiting for storage', async () => {
+      const mem = memory()
+      const vm = page({ records: { repository: repositoryOf(m, mem) } })
+      const pending = vm.chooseNextTech(ENGINE, 11)
+
+      await vm.setTech(ENGINE, 9)
+      await pending
+
+      return same([vm.techLevels[ENGINE].id, vm.researchChoices, mem.writes()], [9, [], 0])
     }],
     ['page: a hypothetical next tech is the level the line designs with, marked on the line and in the notice', () => {
       const vm = page(held)

@@ -124,6 +124,8 @@
 
         <stat-tiles :tiles="tiles" class="mt-1" :class="{ 'is-searching': searching }" />
 
+        <engine-research v-if="researchChoices.length" :research="tech.research" :choices="researchChoices" :engine="researchEngine" :baseline="baselineEngine" :searching="searching" />
+
         <v-card is="page-section" section="propulsion.sets" class="panel" data-summary="Compare propulsion sets meeting the targets, ranked by the share of the ship they occupy." elevation="1">
           <div class="panel-head">
             <span>Propulsion sets<v-chip v-if="result && result.run.incomplete && !searching" x-small color="warning" outlined class="ml-2" data-search="incomplete-chip">Incomplete</v-chip><v-chip v-if="propulsionAssumptions.length" x-small color="warning" outlined class="ml-2" data-tech="hypothetical-chip">Hypothetical tech</v-chip></span>
@@ -459,6 +461,7 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import EngineResearch from '../components/planner/EngineResearch.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -472,7 +475,7 @@ import { csvCell } from '../utilities/csv-cell'
 import { linkTo, queryId } from '../utilities/deep-links'
 import { PROPULSION_TOPICS } from '../utilities/guide/propulsion'
 import { loadClassParts, loadClasses, loadRaceEngines, loadStockTanks, splitClasses } from '../utilities/design-data'
-import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, classSpeed, enduranceHours, fullPowerRangeKm, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
+import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TONS_PER_HS, burnPerHour, classSpeed, enduranceHours, engineDesign, fullPowerRangeKm, selfJumpDrive, tankPackageResult, thermalSignature } from '../utilities/design-rules'
 import { SEARCH_BUDGET, engineFields, engineSweep, normaliseEngineOptions, propulsionRun } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
@@ -525,6 +528,24 @@ const TECH_LINES = [
 
 // The race's starting techs, for a line the race has no level of.
 const DEFAULTS = { minThrust: 0.5, maxThrust: 1, maxSize: 25, thermalTech: 1, thermalCost: 1 }
+
+const designFor = (levels) => {
+  const engine = levels[ENGINE_TECH_TYPE]
+  const fuel = levels[FUEL_TECH_TYPE]
+
+  if (!engine || !fuel) return null
+  const level = (type, key, fallback) => (levels[type] ? levels[type][key] : fallback)
+
+  return {
+    engineTech: engine.info,
+    fuelTech: fuel.info,
+    thermalTech: level(THERMAL_TECH_TYPE, 'info', DEFAULTS.thermalTech),
+    thermalCost: level(THERMAL_TECH_TYPE, 'info2', DEFAULTS.thermalCost),
+    minThrust: level(MIN_THRUST_TECH_TYPE, 'info', DEFAULTS.minThrust),
+    maxThrust: level(MAX_THRUST_TECH_TYPE, 'info', DEFAULTS.maxThrust),
+    maxSize: level(MAX_ENGINE_SIZE_TECH_TYPE, 'info', DEFAULTS.maxSize),
+  }
+}
 
 const EMPTY_LIST = Object.freeze([])
 
@@ -659,7 +680,7 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, EngineResearch, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -856,6 +877,33 @@ export default {
       return this.existingEngine ? EMPTY_LIST : hypotheticalOf(this.techResolution, PROPULSION_TECH_TYPES).assumptions
     },
 
+    currentLevels() {
+      const current = resolveChoices(this.tech, selectionOf(this.techChoice))
+
+      return Object.fromEntries(PROPULSION_TECH_TYPES.map((type) => [type, current[type].level]))
+    },
+
+    researchChoices() {
+      if (this.existingEngine || !this.tech.research) return EMPTY_LIST
+
+      const changed = PROPULSION_TECH_TYPES.map((type) => this.techResolution[type]).filter((item) => item.hypothetical || item.unresolved)
+
+      return changed.map((item) => ({ type: item.typeId, id: item.requested, name: item.unresolved ? item.unresolved.name : item.level.name, issue: item.unresolved?.reason, current: this.currentLevels[item.typeId]?.name }))
+    },
+
+    researchEngine() {
+      return !this.searching && !this.searchError && this.selectedRow && !this.selectedRow.pinned && !this.researchChoices.some((item) => item.issue) ? this.selectedRow.set.engine : null
+    },
+
+    // Compare the same physical design, not the best set from a second search with different constraints.
+    baselineEngine() {
+      if (!this.researchEngine) return null
+      const { sizeHS, thrust } = this.researchEngine
+      const current = designFor(this.currentLevels)
+
+      return current && sizeHS <= current.maxSize && thrust >= current.minThrust && thrust <= current.maxThrust ? engineDesign({ ...current, sizeHS, thrust }) : null
+    },
+
     // The hypothetical tech the jump drive figures rest on: a hypothetical jump efficiency, and a hypothetical propulsion set whose size is the hull they start from (a saved class's own row is not marked).
     jumpAssumptions() {
       const own = hypotheticalOf(this.techResolution, [JUMP_EFFICIENCY_TECH_TYPE]).assumptions
@@ -936,7 +984,7 @@ export default {
         const line = this.tech.lines[type]
         const resolved = this.techResolution[type]
         const text = (item) => `${figure ? `${figure(item)} · ` : ''}${item.name}`
-        const format = (value) => this.count(value)
+        const format = (value) => this.count(value, 2)
         const unresolved = resolved.unresolved
 
         return {
@@ -962,24 +1010,7 @@ export default {
 
     // What the search designs with, or null without an engine and a fuel consumption tech.
     designTech() {
-      const engine = this.techLevels[ENGINE_TECH_TYPE]
-      const fuel = this.techLevels[FUEL_TECH_TYPE]
-
-      if (!engine || !fuel) {
-        return null
-      }
-
-      const level = (type, key, fallback) => (this.techLevels[type] ? this.techLevels[type][key] : fallback)
-
-      return {
-        engineTech: engine.info,
-        fuelTech: fuel.info,
-        thermalTech: level(THERMAL_TECH_TYPE, 'info', DEFAULTS.thermalTech),
-        thermalCost: level(THERMAL_TECH_TYPE, 'info2', DEFAULTS.thermalCost),
-        minThrust: level(MIN_THRUST_TECH_TYPE, 'info', DEFAULTS.minThrust),
-        maxThrust: level(MAX_THRUST_TECH_TYPE, 'info', DEFAULTS.maxThrust),
-        maxSize: level(MAX_ENGINE_SIZE_TECH_TYPE, 'info', DEFAULTS.maxSize),
-      }
+      return designFor(this.techLevels)
     },
 
     engineTechMissing() {
@@ -1493,6 +1524,7 @@ export default {
   beforeCreate() {
     // Not reactive: the run slot holds live generators, and the immediate `searchInput` watcher needs it before `data` is read.
     this.searchSlot = createRunSlot()
+    this.pendingChoices = new Map()
   },
   beforeDestroy() {
     clearTimeout(this.searchTimer)
@@ -1578,18 +1610,19 @@ export default {
     async chooseNextTech(type, id) {
       const techId = id === undefined ? null : id
 
-      if (techId === null && !this.scenario.selection[type] && !this.heldChoices[type]) {
-        return
-      }
+      this.pendingChoices.delete(type)
+      if (techId === null && !this.scenario.selection[type] && !this.heldChoices[type]) return
 
-      if (techId !== null) {
-        const choice = { ...this.techChoice }
+      // File ownership can settle after a newer pick, a branch change or another save. Check before writing as well as before applying a page-only fallback.
+      const { database, GameID, RaceID, scope, tech } = this
+      const token = Symbol('propulsion.techChoice')
+      const current = () => !this._isDestroyed && this.pendingChoices.get(type) === token && database === this.database && GameID === this.GameID && RaceID === this.RaceID && tech === this.tech && scope?.campaignId === this.scope?.campaignId && scope?.branchId === this.scope?.branchId
 
-        delete choice[type]
-        this.techChoice = choice
-      }
+      this.pendingChoices.set(type, token)
+      const outcome = await saveChoice(this.records ? this.records.repository : null, scope, tech, this.scenario, { typeId: type, techId }, current)
 
-      const outcome = await saveChoice(this.records ? this.records.repository : null, this.scope, this.tech, this.scenario, { typeId: type, techId })
+      if (!current()) return
+      this.pendingChoices.delete(type)
       const held = { ...this.heldChoices }
 
       if (outcome.ok) {
@@ -1611,6 +1644,7 @@ export default {
 
     // Removes the hypothetical choice of a line, from the record and from this page.
     async dropScenarioChoice(type) {
+      this.pendingChoices.delete(type)
       if (this.heldChoices[type]) {
         const held = { ...this.heldChoices }
 
@@ -2089,7 +2123,7 @@ export default {
           return NO_TECH_CHOICES
         }
 
-        return await loadTechChoices(this.database, this.context)
+        return await loadTechChoices(this.database, this.context, { includeResearch: true })
       }),
       default: NO_TECH_CHOICES,
     },

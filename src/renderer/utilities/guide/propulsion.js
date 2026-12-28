@@ -28,6 +28,26 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     terms: ['hull-space', 'speed', 'range-endurance', 'engine-power', 'fuel-litres'],
   },
   {
+    id: 'propulsion.research',
+    title: 'Engine research',
+    subtitle: 'Compare the selected engine with current technology and estimate research time.',
+    cards: [
+      {
+        title: 'Choose a team',
+        body: 'Select a [[ui:Research colony]], a free [[ui:Scientist]] and a number of [[ui:Labs]]. Only idle labs count unless [[ui:Reassign labs]] is on.',
+        detail: 'Reassignment assumes other projects release the labs first. Pausing a project does not release its labs. This comparison does not change the save.',
+        anchor: 'propulsion.research.team',
+      },
+      {
+        title: 'Read the stages',
+        body: 'Each selected technology and its unfinished prerequisites count once. Select another row in [[ui:Propulsion sets]] to price a new project for that engine design.',
+        detail: 'The final project covers one design, not every copy of the engine. A missing cost or unknown rate leaves the total time unknown. The estimate excludes prototype conversion and construction.',
+        anchor: 'propulsion.research.stages',
+      },
+    ],
+    terms: ['research-project', 'research-points', 'engine-power', 'build-points'],
+  },
+  {
     id: 'propulsion.sets',
     title: 'Propulsion sets',
     subtitle: 'Compare candidate engine and tank sets and inspect the selected set.',
@@ -163,6 +183,8 @@ export const PROPULSION_ANCHORS = freezeContent({
   'propulsion.toolbar.inputs': { component: 'pages/propulsion.vue', reason: 'Always shown once Propulsion Planner inputs load.' },
   'propulsion.toolbar.engines': { component: 'pages/propulsion.vue', reason: 'Always shown once Propulsion Planner inputs load.' },
   'propulsion.toolbar.tech': { component: 'pages/propulsion.vue', reason: 'Always shown once Propulsion Planner inputs load.' },
+  'propulsion.research.team': { component: 'components/planner/EngineResearch.vue', reason: 'Shown for an engine technology choice that needs research.' },
+  'propulsion.research.stages': { component: 'components/planner/EngineResearch.vue', reason: 'Shown for the selected technology path and engine design.' },
   'propulsion.sets.table': { component: 'pages/propulsion.vue', reason: 'Always shown in Propulsion sets once inputs load.' },
   'propulsion.sets.basis': { component: 'pages/propulsion.vue', reason: 'Shown when a propulsion set row is selected.' },
   'propulsion.mission-brief.requirements': { component: 'components/planner/MissionBriefPanel.vue', reason: 'Always shown inside Mission brief once inputs load.' },

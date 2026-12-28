@@ -33,7 +33,7 @@ const unmetNode = ({ graph, info, state }, id) => {
 
   if (!valid) issues.push('RP balance unknown')
 
-  return { id, name: tech.name, fieldId: tech.fieldId, status: entry.status, paused, saved: entry.saved, remaining: valid ? entry.remaining : null, cycle, issues, goalIds: [] }
+  return { id, name: tech.name, typeId: tech.typeId, fieldId: tech.fieldId, status: entry.status, paused, saved: entry.saved, remaining: valid ? entry.remaining : null, cycle, issues, goalIds: [] }
 }
 
 // A numeric goal comes directly from a planner. A saved goal also carries its original name and the link status, so an ID reused in another save never buys the new technology.
@@ -97,6 +97,32 @@ export const researchWorksheet = (research, goalIds) => {
   const years = timingIssue ? null : remaining / rate
 
   return { goals, nodes, complete, remaining, years, rate, timingIssue, issues, assumptions: WORKSHEET_ASSUMPTIONS }
+}
+
+// One proposed team works through the union in order. A gap prevents a completion date, not the independent estimate for a later step.
+export const worksheetSchedule = (sheet, extraStages, rateFor) => {
+  const issues = new Set(sheet.issues)
+  const rates = new Map()
+  let years = 0
+  let remaining = 0
+  const stages = [...sheet.nodes, ...extraStages].map((node) => {
+    if (!rates.has(node.fieldId)) rates.set(node.fieldId, rateFor(node.fieldId))
+    const { rate, multiplier, issues: rateIssues } = rates.get(node.fieldId)
+    const duration = node.remaining === 0 ? 0 : node.remaining > 0 && rate > 0 && !rateIssues.length ? node.remaining / rate : null
+
+    if (node.custom) {
+      for (const reason of node.issues) issues.add(reason)
+    }
+    if (node.remaining !== 0) {
+      for (const reason of rateIssues) issues.add(reason)
+    }
+    if (remaining !== null) remaining = node.remaining === null ? null : remaining + node.remaining
+    if (years !== null) years = duration === null ? null : years + duration
+
+    return { ...node, rate, multiplier, duration }
+  })
+
+  return { stages, remaining: sheet.complete ? remaining : null, years: issues.size ? null : years, issues: [...issues] }
 }
 
 export const worksheetStatus = (item) => item.unresolved ? 'Unresolved' : item.paused ? 'Project paused' : STATUS_LABELS[item.status]

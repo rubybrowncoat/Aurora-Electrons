@@ -92,13 +92,16 @@ const projectRate = (colony, scientist, labs, fieldId, bonuses, issues = []) => 
   return { rate: rate > 0 ? rate : null, multiplier, issues }
 }
 
-export const allocationRate = (options, { populationId, scientistId, labs, fieldId }) => {
+export const allocationRate = (options, { populationId, scientistId, labs, fieldId, reassign = false }) => {
   const colony = options.colonies.find((row) => row.PopulationID === populationId)
   const scientist = options.scientists.find((row) => row.CommanderID === scientistId)
   const issues = labIssues(colony, scientist, labs, options.noResearch)
 
-  if (colony && !Number.isInteger(colony.IdleLabs)) issues.push('The number of idle labs is unknown.')
-  else if (colony && labs > colony.IdleLabs) issues.push(`${colony.PopName} has only ${colony.IdleLabs} idle labs.`)
+  if (colony) {
+    if (!Number.isInteger(colony.IdleLabs) || (reassign && !Number.isInteger(colony.Labs))) issues.push('The available lab count is unknown.')
+    else if (reassign && labs > colony.Labs) issues.push(`${colony.PopName} has only ${colony.Labs} labs in total.`)
+    else if (!reassign && labs > colony.IdleLabs) issues.push(colony.IdleLabs === 0 ? `${colony.PopName} has no idle labs.` : `${colony.PopName} has only ${colony.IdleLabs} idle labs.`)
+  }
 
   return projectRate(colony, scientist, labs, fieldId, options.bonuses || fieldBonuses(options.constructs), issues)
 }

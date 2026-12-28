@@ -6,7 +6,7 @@
 //
 // The record. The hypothetical choices of a race on a branch are one record of kind 'planner.techChoice' (policy 'branch'): `payload.choices` maps a tech type to { techId, name, via, statusWhenChosen, pathRpWhenChosen }, and each choice is a link of type 'tech' whose fingerprint names the tech (its type, name, figures and development cost), so a reused ID reads as changed and a deleted one as missing, and neither is rebound. On every read the stored IDs are resolved against the open save.
 
-import { isKnownNumber } from './math'
+import { countText, isKnownNumber } from './math'
 import { STATUS, envelope, joinAssumptions, registerRule, weakestStatus } from './provenance'
 import { RACE_TECH_TYPES, TECH_FAMILIES, buildRaceTech, loadRaceTech } from './race-tech'
 import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, LOCKED, QUEUED, STATUS_LABELS, buildTechGraph, evaluateResearch, researchState } from './research'
@@ -40,7 +40,7 @@ const RESEARCHED_IDS_SQL = 'select FCT_RaceTech.TechID from FCT_RaceTech where F
 // The eligible projects of the race, read from FCT_EligibleProjects.
 const ELIGIBLE_SQL = 'select FCT_EligibleProjects.TechSystemID from FCT_EligibleProjects where FCT_EligibleProjects.GameID = :GameID and FCT_EligibleProjects.RaceID = :RaceID'
 
-const PROJECTS_SQL = 'select FCT_ResearchProject.TechID, FCT_ResearchProject.ResearchPointsRequired from FCT_ResearchProject where FCT_ResearchProject.GameID = :GameID and FCT_ResearchProject.RaceID = :RaceID'
+const PROJECTS_SQL = 'select FCT_ResearchProject.TechID, FCT_ResearchProject.ResearchPointsRequired, FCT_ResearchProject.Pause from FCT_ResearchProject where FCT_ResearchProject.GameID = :GameID and FCT_ResearchProject.RaceID = :RaceID'
 
 // A queue belongs to a running project; the race comes through its colony.
 const QUEUE_SQL = 'select FCT_ResearchQueue.TechSystemID as TechID from FCT_ResearchQueue inner join FCT_Population on FCT_Population.PopulationID = FCT_ResearchQueue.PopulationID and FCT_Population.RaceID = :RaceID where FCT_ResearchQueue.GameID = :GameID'
@@ -71,9 +71,10 @@ const candidateOf = (row, entry, graph) => ({
 const byCost = (a, b) => a.cost - b.cost || a.id - b.id
 
 // The lines of `raceTech` with their candidates, what is `excluded` and the `next` level, and `known`, every tech of the catalogue and of the race by id. `research` has the rows the queries read: `catalogue` (FCT_TechSystem with DIM_TechType's Description as TypeName and FieldID), the ids `researched` and `eligible`, the `projects` ({ TechID, ResearchPointsRequired }), the `queued` ids and the `paused` rows ({ TechSystemID, PointsAccumulated }).
-export const withCandidates = (raceTech, { raceId, catalogue, researched, eligible = [], projects = [], queued = [], paused = [] }) => {
+export const withCandidates = (raceTech, { raceId, catalogue, researched, eligible = [], projects = [], queued = [], paused = [], includeResearch = false }) => {
   const graph = buildTechGraph(catalogue)
-  const info = evaluateResearch(graph, researchState({ raceId, researched, eligible, projects, queued, paused }))
+  const state = researchState({ raceId, researched, eligible, projects, queued, paused })
+  const info = evaluateResearch(graph, state)
   const rows = new Map(catalogue.map((row) => [row.TechSystemID, row]))
   const candidates = {}
   const excluded = {}
@@ -120,11 +121,14 @@ export const withCandidates = (raceTech, { raceId, catalogue, researched, eligib
     })
   })
 
-  return Object.freeze({ lines: Object.freeze(lines), fixed: raceTech.fixed, known: Object.freeze(known) })
+  // Only a planner showing the full path needs to retain the evaluated catalogue after building its menu.
+  const research = includeResearch ? Object.freeze({ graph, state, info }) : null
+
+  return Object.freeze({ lines: Object.freeze(lines), fixed: raceTech.fixed, known: Object.freeze(known), research })
 }
 
 // The race's tech with the candidates of every line: the researched levels and the game's pick of race-tech.js, and the research graph of the open save.
-export const loadTechChoices = async (database, { GameID, RaceID }) => {
+export const loadTechChoices = async (database, { GameID, RaceID }, { includeResearch = false } = {}) => {
   const replacements = { GameID, RaceID }
   const eligible = await database.query(ELIGIBLE_SQL, { replacements }).then(([rows]) => rows.map((row) => Number(row.TechSystemID)).filter(Number.isInteger))
   const [raceTech, [catalogue], [researched], [projects], [queued], [paused]] = await Promise.all([
@@ -136,7 +140,7 @@ export const loadTechChoices = async (database, { GameID, RaceID }) => {
     database.query(PAUSED_SQL, { replacements }),
   ])
 
-  return withCandidates(raceTech, { raceId: RaceID, catalogue, researched: researched.map((row) => row.TechID), eligible, projects, queued: queued.map((row) => row.TechID), paused })
+  return withCandidates(raceTech, { raceId: RaceID, catalogue, researched: researched.map((row) => row.TechID), eligible, projects, queued: queued.map((row) => row.TechID), paused, includeResearch })
 }
 
 // What a page holds before the race's tech is read: every line empty.
@@ -232,7 +236,7 @@ const stateOf = (candidate) => {
   }
 
   if (candidate.status === LOCKED) {
-    return `it needs ${candidate.missing.map((item) => item.name).join(', ')} first, ${candidate.pathRp} RP on the whole path`
+    return `it needs ${candidate.missing.map((item) => item.name).join(', ')} first, ${countText(candidate.pathRp, 2)} RP on the whole path`
   }
 
   return candidate.status === ACTIVE ? 'being researched' : candidate.status === QUEUED ? 'queued for research' : candidate.statusLabel
@@ -423,7 +427,7 @@ const patchOf = (payload, tech, stored, refresh = null) => ({
 const failure = (error) => ({ ok: false, code: (error && error.code) || 'failed', message: error && error.message ? error.message : String(error) })
 
 // Keeps a change of the hypothetical choices in the record of the race on the branch: creates it, or edits the one `current` (the result of `readScenario`) holds. In a browser the write is made only once this tab holds the file (`repository.writable`); a tab that does not, a file that cannot be written and a choice that is not a candidate answer `{ ok: false, code, message }` and write nothing. An edit made against a record another window changed meanwhile is made again over what is stored, explicitly (`reconcile`). Returns `{ ok: true, record }`.
-export const saveChoice = async (repository, scope, tech, current, change) => {
+export const saveChoice = async (repository, scope, tech, current, change, stillCurrent = null) => {
   try {
     if (!repository) {
       return { ok: false, code: 'no-repository', message: 'The scenario records are not available in this window, so the choice is kept for this page only.' }
@@ -436,6 +440,8 @@ export const saveChoice = async (repository, scope, tech, current, change) => {
     if (!(await repository.writable(scope.campaignId))) {
       return { ok: false, code: 'not-owner', message: 'Another tab holds the scenario file, so the choice is kept for this page only.' }
     }
+
+    if (stillCurrent && !stillCurrent()) return { ok: false, code: 'superseded' }
 
     const entry = current && current.entry
 

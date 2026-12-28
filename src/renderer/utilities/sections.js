@@ -182,6 +182,7 @@ export const SECTION_PAGES = Object.freeze({
     section('designed-tech.missile-hit', 'Missile hit chance'),
   ]),
   propulsion: page('flex', [
+    section('propulsion.research', 'Engine research'),
     section('propulsion.sets', 'Propulsion sets'),
     section('propulsion.mission-brief', 'Mission brief'),
     section('propulsion.trade-off', 'Trade-off'),
