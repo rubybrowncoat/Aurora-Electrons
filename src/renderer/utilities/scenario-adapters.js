@@ -5,6 +5,7 @@ import { registerFleetStations } from './fleet-stations'
 import { registerMilestones } from './history-milestones'
 import { registerDesigner } from './missile-designer'
 import { registerBriefs } from './mission-briefs'
+import { registerRankScenarios } from './rank-scenarios'
 import { registerRecoveryLedger } from './recovery-ledger'
 import { registerResearchAllocations } from './research-allocation'
 import { registerResearchGoals } from './research-goals'
@@ -13,7 +14,7 @@ import { registerRouteDesires } from './route-desires'
 import { registerTechScenarios } from './tech-scenarios'
 import { registerWorldTags } from './world-tags'
 
-export const SCENARIO_ADAPTERS = Object.freeze([registerTechScenarios, registerBriefs, registerDesigner, registerResourceReserves, registerRouteDesires, registerMilestones, registerEconomyNotes, registerWorldTags, registerFleetStations, registerRecoveryLedger, registerBaseChecklists, registerResearchGoals, registerResearchAllocations])
+export const SCENARIO_ADAPTERS = Object.freeze([registerTechScenarios, registerBriefs, registerDesigner, registerResourceReserves, registerRouteDesires, registerMilestones, registerEconomyNotes, registerWorldTags, registerFleetStations, registerRecoveryLedger, registerBaseChecklists, registerResearchGoals, registerResearchAllocations, registerRankScenarios])
 
 // Registers every kind's adapter with a repository's `registerAdapter`, once per function and adapter.
 export const registerScenarioAdapters = (register) => {

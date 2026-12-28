@@ -2,6 +2,10 @@
   <v-card is="page-section" section="commanders.profiles" class="panel officer-profiles" data-summary="Compare serving officers by weighted bonuses and see how each bonus contributes to the order." elevation="1" data-officer-profiles>
     <div class="panel-head flex-wrap">
       <span>Officer suitability</span>
+      <v-btn-toggle v-model="view" v-guide-anchor="'commanders.profiles.views'" dense mandatory>
+        <v-btn value="scores" small>Scores</v-btn>
+        <v-btn value="ranks" small>Rank preview</v-btn>
+      </v-btn-toggle>
       <span class="body-2">{{ profile.type === 0 ? 'Naval' : 'Ground' }} · {{ count(people.length) }} serving · Preset weights: {{ profile.weights.join('/') }}</span>
     </div>
     <section-guide topic="commanders.profiles" />
@@ -14,9 +18,10 @@
         <v-text-field v-model="search" label="Find officer" prepend-inner-icon="mdi-magnify" clearable dense outlined hide-details class="profile-search" />
       </div>
       <div class="body-2 mt-2">Missing bonuses count as {{ profile.fallback.toFixed(2) }} in this profile. A high score does not establish eligibility for a post or rank.</div>
-      <div v-if="ranking.issues.length" class="body-2 mt-2" role="alert"><v-icon small color="warning" class="mr-1">mdi-alert-outline</v-icon>Profile unavailable. {{ ranking.issues.join(' ') }}</div>
+      <div v-if="view === 'scores' && ranking.issues.length" class="body-2 mt-2" role="alert"><v-icon small color="warning" class="mr-1">mdi-alert-outline</v-icon>Profile unavailable. {{ ranking.issues.join(' ') }}</div>
     </div>
-    <v-data-table v-if="!ranking.issues.length" v-guide-anchor="'commanders.profiles.order'" :headers="headers" :items="filtered" item-key="person.CommanderID" disable-sort :page.sync="page" :items-per-page="10" :footer-props="{ itemsPerPageOptions: [10, 25, 50] }" dense no-data-text="No matching officers" data-profile-table>
+    <rank-preview v-if="opened" v-show="view === 'ranks'" :key="profile.type" :service="profile.type" :ranking="ranking" :profile="profile" :weights="weights" :search="search" @restore="restore" />
+    <v-data-table v-if="view === 'scores' && !ranking.issues.length" v-guide-anchor="'commanders.profiles.order'" :headers="headers" :items="filtered" item-key="person.CommanderID" disable-sort :page.sync="page" :items-per-page="10" :footer-props="{ itemsPerPageOptions: [10, 25, 50] }" dense no-data-text="No matching officers" data-profile-table>
       <template #item="{ item }">
         <tr :data-profile-officer="item.person.CommanderID">
           <td class="text-right">{{ count(item.before) }}</td>
@@ -44,15 +49,16 @@ import { POSTS } from '../../utilities/commanders'
 import { OFFICER_PROFILES, officerRanking } from '../../utilities/officer-profiles'
 import SectionGuide from '../guide/SectionGuide.vue'
 import PageSection from '../page/PageSection.vue'
+import RankPreview from './RankPreview.vue'
 
 export default {
-  components: { PageSection, SectionGuide },
+  components: { PageSection, RankPreview, SectionGuide },
   mixins: [countFormat],
   props: {
     officers: { type: Object, required: true },
     bonusTypes: { type: Array, required: true },
   },
-  data: () => ({ profiles: OFFICER_PROFILES, profileId: 'naval', edits: Object.fromEntries(OFFICER_PROFILES.map(({ id, weights }) => [id, [...weights]])), search: '', page: 1 }),
+  data: () => ({ profiles: OFFICER_PROFILES, profileId: 'naval', edits: Object.fromEntries(OFFICER_PROFILES.map(({ id, weights }) => [id, [...weights]])), search: '', page: 1, view: 'scores', opened: false }),
   computed: {
     ...mapGetters(['GameID', 'RaceID']),
     profile() {
@@ -82,11 +88,19 @@ export default {
     },
   },
   watch: {
+    view(value) {
+      if (value === 'ranks') this.opened = true
+    },
     filtered() {
       this.page = 1
     },
   },
   methods: {
+    restore(plan) {
+      this.profileId = plan.profileId
+      this.edits[plan.profileId] = [...plan.weights]
+      this.search = ''
+    },
     reset() {
       this.edits[this.profileId] = [...this.profile.weights]
     },
