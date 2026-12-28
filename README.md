@@ -9,7 +9,7 @@
 ## Contents
 
 - [Feature networks](#feature-networks)
-- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Lagrange Points](#lagrange-points)
+- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Lagrange Points](#lagrange-points)
 - [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner-wip) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner-wip) · [Missile Designer](#missile-designer-wip) · [Game Log](#game-log)
 - [Campaign tracking and customisation](#campaign-tracking-and-customisation): [Empire History](#empire-history) · [Intelligence](#intelligence) · [Designed Tech](#designed-tech) · [Custom Pages & Section Curation](#custom-pages--section-curation) · [Theme Manager](#theme-manager) · [Project Notebook](#project-notebook-wip)
 - [App-wide tools and safety](#app-wide-tools-and-safety)
@@ -27,7 +27,7 @@ Most pages link directly into each other so clicking a colony, system, fleet, cl
 
 - **Minerals and freight:** **Mineral Outlook** flags an upcoming deficit and ranks replacement sites, **Hauling Planner** matches surplus stockpiles to colony shortages and checks repeating freighter loops, **Transport Capacity** checks civilian work orders and class throughput, and **Route Finder** checks multi-jump paths and fleet fuel.
 - **Expansion and colonies:** **Survey Progress** tracks grav, geo, ground, and xenoarchaeology work, **Colonization Planner** ranks worlds by colony cost and terraforming time, **Colony Outlook** projects worker shortfalls and spare colonists, and **Production Recap** watches the build queues.
-- **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Shipyard Planner** checks cross-class refits and slipways, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
+- **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Shipyard Planner** checks cross-class refits and slipways, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
 - **Turn-start triage:** **Warnings** catches idle capacity, wasted mines, unstaffed posts, and low-MSP ships; **Game Log** isolates combat and 5-second increment causes; **Galaxy Map** keeps jump topology, recovery sites, and body tags readable; and **Custom Pages** lets you pin only the panels and stat tiles you want on one screen.
 
 ---
@@ -139,6 +139,18 @@ Pick a class to try a refit without changing the rest of the ship. The planner t
 Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set’s figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
 
 **Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it’s worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
+
+---
+
+### Class Planner *(WIP)*
+
+![Class Planner with a saved cruiser beside an edited copy, showing the parts list and what each change does to size, speed and maintenance life](media/readme/27-class-planner.png)
+
+Open one of your classes, or start from a blank hull, and change its parts, armour or deployment time. The planner works out the finished ship the way the game does: armour grows with the hull, crew quarters follow the crew and deployment, and speed, range and maintenance life are read from the result. Keep up to three alternatives next to the saved class to see what each change costs you.
+
+If a warship runs out of supplies too soon, set a target life in **Engineering and maintenance** and let it look for the engineering spaces and storage. **Fuel and sensor sweeps** shows what each fuel load does to size, speed and range. **Jump drives** sizes a drive for the finished hull, or a tender for the largest class it has to take along. **Military or commercial** tells you what keeps a class out of your commercial yards.
+
+**Ships of this class** lists the ships you already have, with their maintenance clocks and supplies. Plans are saved on your PC and never change your game, so you still build the class in Aurora yourself. Works with **Propulsion Planner**, **Designed Tech**, **Sensor Planner** and **Shipyard Planner**.
 
 ---
 
