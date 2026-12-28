@@ -11,7 +11,7 @@
 // | `/survey-progress` | `system=<SystemID>` (a system's survey row), or `formations=<SystemID>` (the ground formations table, of one system) |
 // | `/lagrange`        | `system=<SystemID>`                                                      |
 // | `/intelligence`    | `race=<AlienRaceID>`                                                     |
-// | `/technologies`    | `tech=<TechSystemID>` (Path view), `field=<ResearchFieldID>` (Fields view) or `view=lines` |
+// | `/technologies`    | `tech=<TechSystemID>` (Path view), `field=<ResearchFieldID>` (Fields view) or `view=lines|goals|allocation` |
 // | `/colony-outlook`  | `colony=<PopulationID>`                                                  |
 // | `/production`      | `colony=<PopulationID>`                                                  |
 // | `/commanders`      | `commander=<CommanderID>`, or `colony=<PopulationID>` for its governor   |

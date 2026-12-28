@@ -705,6 +705,59 @@ check('consumer-invariant-rate', 'an unknown population gate does not withhold a
   }
 })
 
+check('unidentified-local', 'a dormant site with an unknown field might affect either the running or queued project', async (w) => {
+  const { research, production } = await w.modules()
+  const project = { ...labInputs(100), Facilities: 1, CommanderID: 1, ResearchBonus: 1, ScientistField: 3, CommanderBonus: 1, ProjectField: 3, ActualCommanderResearchBonus: 1, ActualAnomalyBonus: 1, AnomalyID: 42, LocalConstructField: null, AnomalyField: null }
+
+  for (const bonus of [null, 1.5, 1]) {
+    const row = { ...project, AnomalyBonus: bonus, LocalConstructBonus: bonus }
+    const rates = [research.annualResearchPointsResult(row, 3), production.researchRate(row), production.researchRate(production.queuedResearch(row, { ProjectField: 4 }))]
+
+    for (const result of rates) {
+      if (bonus === 1) assert.equal(result.value, 100)
+      else assert.equal(result.status, 'unavailable')
+    }
+  }
+})
+
+check('unidentified-field', 'an eligible non-neutral construct with unknown field prevents a precise rate on both pages', async (w) => {
+  const { research, production } = await w.modules()
+  const project = { ...labInputs(100), Facilities: 1, CommanderID: 1, ResearchBonus: 1, ScientistField: 3, ProjectField: 3, ActualCommanderResearchBonus: 1, ActualAnomalyBonus: 1 }
+  const rates = (ResearchBonus) => {
+    const bonuses = research.fieldBonuses([{ FieldID: null, ResearchBonus }])
+
+    return [research.annualResearchPointsResult(project, 3, bonuses), production.researchRate(project, bonuses)]
+  }
+
+  assert.deepEqual(rates(1.5).map((result) => result.status), ['unavailable', 'unavailable'])
+  assert.deepEqual(rates(1).map((result) => result.value), [100, 100])
+})
+
+check('unconfirmed-activation', 'an invalid activation flag cannot provide a confirmed racial bonus at a qualifying colony', async (w) => {
+  const { database } = censusCopy()
+  const { research } = await w.modules()
+
+  try {
+    database.run('update FCT_AncientConstruct set Active = 2 where AncientConstructID = 990001')
+    const rows = await research.loadResearchConstructs(adapterOf(database), { GameID: GAME, RaceID: RACE })
+
+    assert.equal(research.fieldBonuses(rows)[3], null)
+  } finally {
+    database.close()
+  }
+})
+
+check('unknown-project-inputs', 'an absent specialty, lab count or multiplier prevents a precise research rate', async (w) => {
+  const { research } = await w.modules()
+  const project = { ...labInputs(100), Facilities: 2, CommanderID: 1, ResearchBonus: 1.25, ScientistField: 3, LocalConstructField: 3, LocalConstructBonus: 1.5 }
+
+  assert.equal(research.annualResearchPointsResult(project, 3).value, 600)
+
+  for (const key of ['Facilities', 'ResearchBonus', 'ScientistField', 'LocalConstructBonus']) {
+    assert.equal(research.annualResearchPointsResult({ ...project, [key]: null }, 3).status, 'unavailable', key)
+  }
+})
+
 check('absent-local-construct', 'a colony without a construct has no local research bonus', async (w) => {
   const { database } = censusCopy()
 

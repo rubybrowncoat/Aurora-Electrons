@@ -97,6 +97,8 @@ const FIXTURES = {
   'planner.missileDesign': { policy: 'branch', payload: { name: 'Anti-ship', baselineId: null, alternatives: [], scenario: { targetSpeed: '10000', jammer: '0', modifier: '1', pd: '0', targetSignature: '' }, tech: { choices: {} } } },
   'planner.missionBrief': { payload: { name: 'Blank', preset: null, requirements: { maxSizeHS: null, minSpeedKmS: null, minRangeKm: null, minEnduranceDays: null, minPayloadHS: null, minCargoTons: null, minHangarHS: null, minDeploymentMonths: null, classification: null }, cruiseShare: null, axes: [], unmodelled: [] } },
   'planner.techChoice': { policy: 'branch', payload: { choices: {} } },
+  'planner.researchGoals': { policy: 'branch', payload: { goals: [{ id: 1, name: 'Engine' }] } },
+  'research-allocation': { policy: 'branch', payload: { name: 'Research plan', assignments: [{ projectId: 1, scientistId: 2, labs: 3, successorId: 4, after: 1 }] } },
   'resource.reserve': { policy: 'branch', payload: { source: { type: 'colony', id: 1, name: 'Colony', systemId: 1, systemName: 'Sol', origin: ORIGIN, confirmed: { fingerprint: 'colony|1|1|1', name: 'Colony', classes: null, gameTime: 0 } }, scenario: 'Plan', reserves: {}, plans: [], note: '' } },
   'route.desire': { payload: { name: 'A', cargo: 'minerals', yearly: null, note: '', from: { id: 101, name: 'Alpha', systemId: 1, systemName: 'System 1', origin: ORIGIN }, to: { id: 102, name: 'Beta', systemId: 2, systemName: 'System 2', origin: ORIGIN } } },
   'recovery.status': { policy: 'branch', payload: { ref: { type: 'wreck', id: 1, label: 'Wreck of Unknown class #1: 100 tons', systemId: 1, systemName: 'Sol', own: false, origin: ORIGIN, copies: 1 }, status: 'acknowledged', observed: null } },

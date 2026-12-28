@@ -22,7 +22,7 @@
           <span class="caption text--secondary">{{ fieldName }} · {{ tech.typeName }}<span v-if="tech.categoryName" data-category> · {{ tech.categoryName }}</span></span><page-link v-if="techViews[tech.typeId]" class="ml-1" :to="linkTo.shipyards({ view: techViews[tech.typeId] })" :name="tech.typeName" />
         </div>
         <div v-if="tech.description" class="description mb-3">{{ tech.description }}</div>
-        <div v-if="entry.status === 'blocked'" class="text--secondary mb-3">{{ blockText }}</div>
+        <div v-if="!sheet.complete" class="text--secondary mb-3">{{ sheet.issues.join('; ') }}</div>
 
         <v-row dense>
           <v-col v-for="fact in facts" :key="fact.label" cols="6" sm="3">
@@ -51,16 +51,16 @@
     <v-row v-if="tech">
       <v-col cols="12" md="6">
         <v-card class="panel" data-summary="Review the remaining prerequisites for the selected technology in research order." elevation="1">
-          <div class="panel-head"><span>{{ order.length > 1 ? 'Research in this order' : 'Nothing else needed' }}</span></div>
+          <div class="panel-head"><span>{{ !sheet.complete ? 'Research order unavailable' : order.length > 1 ? 'Research in this order' : 'Nothing else needed' }}</span></div>
           <section-guide topic="technologies.order" />
           <div v-guide-anchor="'technologies.order.list'" class="panel-body">
             <div v-if="entry.status === 'done'" class="empty">Already researched.</div>
-            <div v-else-if="entry.status === 'blocked'" class="empty">Out of reach for the race, so no order gets there.</div>
+            <div v-else-if="!sheet.complete" class="empty">The path has no reliable cost or duration.</div>
             <ol v-else class="steps">
               <li v-for="step in order" :key="step.id" class="step">
                 <v-icon small :color="colors[step.status]">{{ icons[step.status] }}</v-icon>
                 <a class="tech-link" role="link" tabindex="0" @click="$emit('select-tech', step.id)" @keydown.enter.prevent="$event.currentTarget.click()">{{ step.name }}</a>
-                <span class="caption text--secondary ml-auto text-no-wrap"><template v-if="step.remaining === null">—<provenance-mark :result="step.result" /></template><template v-else>{{ count(step.remaining) }} RP</template></span>
+                <span class="caption text--secondary ml-auto text-no-wrap">{{ points(step.remaining) }} RP</span>
               </li>
             </ol>
           </div>
@@ -92,7 +92,8 @@ import cytoscape from 'cytoscape'
 import countFormat from '../../mixins/count-format'
 import { activeAppearance } from '../../utilities/appearance'
 import { linkTo } from '../../utilities/deep-links'
-import { ACTIVE, AVAILABLE, BLOCK_REASONS, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, prerequisiteChain, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
+import { ACTIVE, AVAILABLE, BLOCKED, DONE, durationLabel, LOCKED, NOT_RESEARCHABLE_REASONS, pathRpResult, prerequisiteChain, QUEUED, remainingResult, STATUS_LABELS } from '../../utilities/research'
+import { researchWorksheet, worksheetPoints } from '../../utilities/research-worksheet'
 import { SHIPYARD_TECH_VIEWS } from '../../utilities/shipyard-growth'
 import { chartTheme, mapFont, withAlpha } from '../charts/theme'
 import SectionGuide from '../guide/SectionGuide.vue'
@@ -161,32 +162,29 @@ export default {
       return [...graph.techs.values()].filter((tech) => shown.has(tech.fieldId)).sort((a, b) => a.name.localeCompare(b.name)).map((tech) => ({ id: tech.id, name: tech.name, line: tech.typeName, field: names.get(tech.fieldId), status: info.get(tech.id).status }))
     },
 
-    blockText() {
-      return BLOCK_REASONS[this.entry.reason]
+    sheet() {
+      return researchWorksheet(this.research, [this.targetId])
     },
 
     facts() {
-      const { entry, tech } = this
-      const { paused } = this.research.state
-      const banked = paused.has(tech.id) ? paused.get(tech.id) : 0
-      const cost = { label: 'Cost', value: `${this.count(tech.cost)} RP` }
+      const { entry, tech, sheet } = this
+      const banked = entry.saved
+      const cost = { label: 'Cost', value: Number.isFinite(tech.cost) && tech.cost >= 0 ? `${this.count(tech.cost)} RP` : 'Unknown' }
 
       if (entry.status === DONE) {
         return [cost, { label: 'Opens', value: `${entry.unlocks}`, note: entry.unlocks === 1 ? 'technology not yet researched' : 'technologies not yet researched' }]
-      } else if (entry.status === BLOCKED) {
-        return [cost, ...(entry.inList ? [{ label: 'Saved points', value: `${this.points(entry.saved)} RP`, note: entry.notResearchable.length ? `Not researchable: ${entry.notResearchable.map((reason) => NOT_RESEARCHABLE_REASONS[reason]).join('; ')}` : '' }] : [])]
+      } else if (!sheet.complete) {
+        return [cost, ...(entry.inList && Number.isFinite(banked) && banked >= 0 ? [{ label: 'Saved points', value: `${this.points(banked)} RP`, note: entry.notResearchable.length ? `Not researchable: ${entry.notResearchable.map((reason) => NOT_RESEARCHABLE_REASONS[reason]).join('; ')}` : '' }] : [])]
       }
 
-      const facts = [{ label: entry.status === ACTIVE ? 'RP left on this project' : 'RP to research it', value: `${this.count(entry.remaining)} RP`, result: remainingResult(entry), note: banked > 0 ? `${this.points(banked)} banked of ${this.count(tech.cost)}` : entry.status === ACTIVE ? `of ${this.count(tech.cost)}` : '' }]
+      const facts = [{ label: entry.status === ACTIVE ? 'RP left on this project' : 'RP to research it', value: `${this.points(entry.remaining)} RP`, result: remainingResult(entry), note: banked > 0 ? `${this.points(banked)} banked of ${this.count(tech.cost)}` : entry.status === ACTIVE ? `of ${this.count(tech.cost)}` : '' }]
 
       if (entry.missing.length) {
-        facts.push({ label: 'RP to get there', value: `${this.count(entry.pathRp)} RP`, result: pathRpResult(entry), note: `${entry.missing.length + 1} steps, prerequisites included` })
+        facts.push({ label: 'RP to get there', value: `${this.points(sheet.remaining)} RP`, result: pathRpResult(entry), note: `${sheet.nodes.length} steps, prerequisites included` })
       }
 
-      const rate = this.research.totalRate
-
-      if (rate > 0) {
-        facts.push({ label: 'With every lab on it', value: durationLabel(entry.pathRp / rate, this.separator), result: pathRpResult(entry), note: `at ${this.count(rate)} RP a year, if one scientist could run them all` })
+      if (sheet.years !== null) {
+        facts.push({ label: 'With every lab on it', value: sheet.years === 0 ? '0 h' : durationLabel(sheet.years, this.separator), result: pathRpResult(entry), note: `at ${this.points(sheet.rate)} RP a year, if one scientist could run them all` })
       }
 
       facts.push({ label: 'Opens', value: `${entry.unlocks}`, note: entry.unlocks === 1 ? 'technology' : 'technologies' })
@@ -195,9 +193,7 @@ export default {
     },
 
     order() {
-      const { info, graph } = this.research
-
-      return [...this.entry.missing, this.tech.id].map((id) => ({ id, name: graph.techs.get(id).name, status: info.get(id).status, remaining: info.get(id).remaining, result: remainingResult(info.get(id)) }))
+      return this.sheet.complete ? this.sheet.nodes : []
     },
 
     opens() {
@@ -229,7 +225,7 @@ export default {
   methods: {
     // Points as the save stores them: whole points as a count, a saved fraction with its two decimals (saved progress is decimal).
     points(value) {
-      return this.count(value, Number.isInteger(value) ? 0 : 2)
+      return worksheetPoints(value, this.count)
     },
 
     filterOption(item, query) {
@@ -268,6 +264,7 @@ export default {
 
         const { graph, info } = this.research
         const theme = chartTheme(this.appearance)
+        const balances = new Map(this.sheet.nodes.map((node) => [node.id, node.remaining]))
         const colors = statusColors(this.appearance)
         const elements = [
           ...this.chain.nodes.map((node) => {
@@ -275,7 +272,7 @@ export default {
             const status = info.get(node.id).status
 
             return {
-              data: { id: String(node.id), status, target: node.id === this.tech.id, label: status === DONE ? truncate(tech.name, 30) : `${truncate(tech.name, 30)}\n${this.count(info.get(node.id).remaining)} RP` },
+              data: { id: String(node.id), status, target: node.id === this.tech.id, label: status === DONE ? truncate(tech.name, 30) : `${truncate(tech.name, 30)}\n${this.points(balances.get(node.id))} RP` },
               position: { x: node.layer * COLUMN_WIDTH, y: node.row * ROW_HEIGHT },
             }
           }),

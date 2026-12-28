@@ -278,12 +278,14 @@ const PAGE_HELP = Object.freeze({
     terms: ['commander-bonus', 'research-project', 'estimated-output'],
   },
   '/technologies': {
-    overview: '[[ui:Tech Tree]] displays technologies by research field, upgrade lines level by level, and prerequisite paths to any target technology, with estimated finish times for running projects.',
+    overview: '[[ui:Tech Tree]] shows what the race can research, which technologies it needs for a set of goals and how lab assignments affect completion times.',
     usage: [
-      'The view toggle switches between [[ui:Fields]], [[ui:Lines]] and [[ui:Path]], and [[ui:Search technologies]] matches names across every field in [[ui:Fields]] and [[ui:Lines]].',
+      '[[ui:Search technologies]] matches names across all fields in [[ui:Fields]] and [[ui:Lines]].',
       'In [[ui:Fields]], choose a research field to view [[ui:In progress]] projects, [[ui:Available now]], [[ui:Waiting on a prerequisite]], [[ui:Researched]] and [[ui:Out of reach]] technologies, or search across all fields and click a row to inspect it.',
       'In [[ui:Lines]], review upgrade lines level by level, hide completed lines with [[ui:Hide finished lines]], and follow shipyard links to the [[ui:Shipyard Planner]].',
       'In [[ui:Path]], pick a [[ui:Technology]] to graph its prerequisites, review [[ui:Research in this order]] for remaining steps, and check [[ui:Opens]] for the technologies that need it.',
+      'In [[ui:Goals]], select technologies to see their combined research cost and export the steps. Shared prerequisites count once.',
+      'In [[ui:Allocation]], compare proposed lab assignments with running projects and reserve replacement scientists. Plans stay local to the campaign branch.',
     ],
     terms: ['research-project', 'research-points', 'component-design', 'estimated-output'],
   },
