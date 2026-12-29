@@ -71,6 +71,12 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
         anchor: 'propulsion.sets.table',
       },
       {
+        title: 'A set as a class plan',
+        body: 'With a saved class as the hull, [[ui:Save as a class plan]] keeps the class with the selected engines and tanks as a new plan and opens it in the [[ui:Class Planner]].',
+        detail: 'A plan holds parts by their design. An engine that is not designed yet is kept as a typed part with its size, BP and crew, so speed, range and fuel use stay unknown until the engine is designed in the game. The save file is not changed.',
+        anchor: 'propulsion.sets.plan',
+      },
+      {
         title: 'Status basis',
         body: 'In [[ui:Compare results]], select a design name for its summary. [[ui:Export CSV]] includes every matching row across pages. [[ui:Export JSON]] keeps the full list and the search inputs. [[ui:Open JSON]] reads that comparison without changing the planner.',
         detail: 'The status mark beside speed, burn, range, endurance and BP says whether the value is confirmed, estimated, assumed or unavailable, and the CSV gives the same status in a column beside each.',
@@ -199,6 +205,7 @@ export const PROPULSION_ANCHORS = freezeContent({
   'propulsion.research.team': { component: 'components/planner/EngineResearch.vue', reason: 'Shown for an engine technology choice that needs research.' },
   'propulsion.research.stages': { component: 'components/planner/EngineResearch.vue', reason: 'Shown for the selected technology path and engine design.' },
   'propulsion.sets.table': { component: 'pages/propulsion.vue', reason: 'Always shown in Propulsion sets once inputs load.' },
+  'propulsion.sets.plan': { component: 'pages/propulsion.vue', reason: 'Shown when a saved class is the hull and a set is selected.' },
   'propulsion.sets.basis': { component: 'pages/propulsion.vue', reason: 'Shown when a propulsion set row is selected.' },
   'propulsion.mission-brief.requirements': { component: 'pages/propulsion.vue', reason: 'Always shown inside Mission brief once inputs load.' },
   'propulsion.mission-brief.preferences': { component: 'pages/propulsion.vue', reason: 'Always shown inside Mission brief once inputs load.' },

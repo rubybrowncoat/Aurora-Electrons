@@ -69,7 +69,7 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
       {
         title: 'From class, To class, and swap pickers',
         body: 'Pick [[ui:From class]] and [[ui:To class]] directly, or click the swap button between them to reverse the refit direction.',
-        detail: '[[ui:Selected refit]] inspects one direction ([[ui:From class]] to [[ui:To class]]) at a time; swapping reverses the direction so cost and mineral differences can be compared.',
+        detail: '[[ui:Selected refit]] inspects one direction ([[ui:From class]] to [[ui:To class]]) at a time; swapping reverses the direction so cost and mineral differences can be compared. A link from the [[ui:Class Planner]] puts an alternative of a saved plan in one of the pickers as a hypothetical class.',
         anchor: 'shipyards.selected-refit.pickers',
       },
       {
@@ -101,7 +101,7 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
       },
       {
         title: 'Yard eligibility and retool cost',
-        body: 'Compare status badges ([[ui:Can take it]], [[ui:Busy: every slipway working]], [[ui:Retool first]], [[ui:Cannot]], [[ui:Not covered]], [[ui:Not known]]), the refit time at each yard, and the retool\'s BP and time.',
+        body: 'Compare status badges ([[ui:Can take it]], [[ui:Once designed]] or what else a hypothetical class waits for, [[ui:Busy: every slipway working]], [[ui:Retool first]], [[ui:Cannot]], [[ui:Not covered]], [[ui:Not known]]), the refit time at each yard, and the retool\'s BP and time.',
         detail: 'Retool cost equals the lesser of the refit cost and the target class cost, scaled by slipways and the race shipyard operations factor. Light yards accept any class within their capacity with no tooling needed. A class that is obsolete, a shipping line\'s, larger than the capacity or not commercial at a commercial yard cannot be taken, except by the yard already tooled for it, which lists it with a note; a class with prototype components is never taken. A yard with no tooled class takes any eligible class immediately at no retool cost.',
         anchor: 'shipyards.class-yards.table',
       },
@@ -162,7 +162,7 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
       {
         title: 'Start days and blockers',
         body: 'Each yard shows whether it can start [[ui:As it stands]] and its [[ui:Earliest start]]. Expand a yard to compare the alternatives and see what holds its slipways.',
-        detail: 'A free slipway counts only at a yard that takes the class. A paused task keeps its slipway, and an automatic refit keeps taking ships, so neither has a day it frees. If a step has no known end, the alternative shows [[ui:No known day]] and names the step. [[ui:Ships a year]] counts only the slipways with a known release.',
+        detail: 'A free slipway counts only at a yard that takes the class. A paused task keeps its slipway, and an automatic refit keeps taking ships, so neither has a day it frees. A hypothetical class never starts at once: its days count from today as if it were designed in the game today, and it has none while one of its parts is still to be designed and researched. If a step has no known end, the alternative shows [[ui:No known day]] and names the step. [[ui:Ships a year]] counts only the slipways with a known release.',
         anchor: 'shipyards.readiness.table',
       },
       {
@@ -172,6 +172,31 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
       },
     ],
     terms: ['slipway', 'retool', 'build-points', 'estimated-output'],
+  },
+  {
+    id: 'shipyards.batches',
+    title: 'Release batches',
+    subtitle: 'Keep the refits that wait for research and follow the technology, components, refit and yard of each.',
+    cards: [
+      {
+        title: 'Making a batch',
+        body: 'Name the batch, select the class to refit from, the number of ships and the technologies it waits for. [[ui:Refit to]] can stay empty until the new class is designed. Technologies kept as research goals are listed first.',
+        detail: 'Batches are kept locally for the race on this branch, and an unfinished form is still there after another page is opened. A batch saved at a later game time than the open save is listed but not worked out until [[ui:Use on this save]] is selected.',
+        anchor: 'shipyards.batches.editor',
+      },
+      {
+        title: 'Four separate states',
+        body: '[[ui:Waits for next]] names the first open step, and its icon shows whether there is something to do now, something to wait for, a block or a gap in the save. [[ui:Technology]] is met only once every technology is researched: a running or queued project is not enough. Expand a batch to see each technology.',
+        detail: '[[ui:Components]] looks for a ship component designed from each technology and asks for a review while there is none, even when the research is done. A production rate or a missile technology has no ship component to wait for. A few technologies only set limits in the component designer. The save does not record which designs rely on them, so their state is not known.',
+        anchor: 'shipyards.batches.table',
+      },
+      {
+        title: 'Refit, yard and fleet',
+        body: '[[ui:Refit]] shows whether the two classes can be refitted at any shipyard and the cost of one ship. [[ui:Yard]] shows when the first shipyard that takes the refit can start on the target class.',
+        detail: 'The yard date starts from today and does not wait for the research. Where the yard needs a retool, more capacity or another slipway first, that work is the next step and the date counts from ordering it today. The research time is not known, because the queue does not fix which scientists and labs each technology gets. The number of ships of the class comes from the open save, so a batch larger than the fleet says so.',
+      },
+    ],
+    terms: ['research-project', 'research-points', 'refit', 'slipway', 'build-points', 'estimated-output'],
   },
   {
     id: 'shipyards.bridging',
@@ -213,6 +238,8 @@ export const SHIPYARDS_ANCHORS = freezeContent({
   'shipyards.running.table': { component: 'pages/shipyards.vue', reason: 'Shown in Refits or Class to yards when any refit or retool is running.' },
   'shipyards.readiness.controls': { component: 'components/shipyards/ClassReadiness.vue', reason: 'Shown in the Readiness view.' },
   'shipyards.readiness.table': { component: 'components/shipyards/ClassReadiness.vue', reason: 'Shown in the Readiness view when a class is selected.' },
+  'shipyards.batches.editor': { component: 'components/shipyards/ReleaseBatches.vue', reason: 'Shown in the Batches view while a batch is edited.' },
+  'shipyards.batches.table': { component: 'components/shipyards/ReleaseBatches.vue', reason: 'Shown in the Batches view when a batch is saved.' },
   'shipyards.bridging.targets': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown in the Bridging view.' },
   'shipyards.bridging.results': { component: 'components/shipyards/ShipyardBridging.vue', reason: 'Shown when target classes are selected.' },
 })

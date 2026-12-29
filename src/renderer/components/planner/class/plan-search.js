@@ -4,7 +4,7 @@ import { nextTask } from './plan-section'
 
 const IDLE = Object.freeze({ running: false, progress: 0, outcome: null, error: '' })
 
-// A run over the selected plan, a slice at a time: a package search (utilities/class-plan.js planEngineering, planReactors) or a sweep (utilities/class-sweeps.js). Its outcome is held until the plan or the save changes, which also ends a run that is still going.
+// A run over the selected plan, a slice at a time: a package search (utilities/class-packages.js, utilities/class-plan.js planReactors) or a sweep (utilities/class-sweeps.js). Its outcome is held until the plan or the save changes, which also ends a run that is still going.
 export default {
   data: () => ({ search: IDLE }),
   computed: {

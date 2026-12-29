@@ -7,9 +7,10 @@ import { MINERALS } from './minerals'
 import { admissionOf, shortOf } from './platform-paths'
 import { finishDays } from './production'
 import { combine, isAvailable, registerRule, sumResults, unavailable, valueOrNull } from './provenance'
-import { REFIT_TASK_TYPES, figure, refitRate, retoolCost, retoolTime, yardEligibility } from './refits'
+import { REFIT_TASK_TYPES, figure, refitRate, retoolCost, retoolTime, takesClass, yardEligibility } from './refits'
 import { CAPACITY_STEPS, CONTINUAL_ACTIVITY, RETOOL_ACTIVITY, SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES, SLIPWAY_ACTIVITY, UPGRADE_UNIT_TONS, activityFinish, capacityStepPrice, continualPrice, continualTime, slipwayPrice, taskFinish, upgradeTime } from './shipyard-growth'
 import { growsInCapacity } from './shipyard-types'
+import { markHypothetical } from './tech-scenarios'
 
 const VERSIONS = ['3.3.x']
 const WORK = 'shipyardReadiness.work'
@@ -20,6 +21,8 @@ const DRAW = 'shipyardReadiness.draw'
 const REPAIR_TASK = 1
 const SCRAP_TASK = 3
 const AUTO_REFIT_TASK = 4
+// What the start of a class that only the app holds rests on. All its parts are designs of the game: one that lacks a design has no day, because its research takes a time nothing here knows.
+export const DESIGN_FIRST = 'The class is designed in the game today'
 // The most slipways one comparison adds: each is a yard activity of its own.
 export const MAX_EXTRA_SLIPWAYS = 20
 
@@ -100,8 +103,6 @@ export const capacityStepsFor = (tons) => {
 
   return steps
 }
-
-const takesClass = (eligibility) => eligibility.state === 'capable' || eligibility.state === 'busy'
 
 // The yard's activity in progress as { phases, after, unsupported, running }: `running` is { label, taskType, capacity (the tons it takes the yard to, null for one that adds none), end (its finish, a result), passes (the day a continual upgrade passes `need` tons before its end, a result, null for none), approx, paused }, null for no activity; `phases` the yard now and, where the activity ends, as it leaves the yard; `after` the phase an alternative's first step follows, whose start is unavailable while the activity has no known end; `unsupported` the name of an activity the rules do not cover. A continual upgrade that passes `need` tons on its way has a phase there too. A phase is { yard, start, approx }.
 const activityPhases = (yard, need, modifiers) => {
@@ -371,7 +372,7 @@ const legsOf = ({ plan, running, from, at, wait, pending }) => {
 
 export const ALTERNATIVES = Object.freeze(['standing', 'slipways', 'steps', 'continual', 'retool'])
 
-// The chain of one yard to `shipClass`: { yard, state, blockers, tasks, need, alternatives, best }. `state` and `blockers` ({ text, subject: 'yard', 'class' or 'colony' }) are what the yard is to the class today, `need` the tons the class takes, and `best` the alternative that starts first, null when none has a day. An alternative is { key (one of ALTERNATIVES), state ('now', 'dated', 'undated', 'blocked' or 'unneeded'), start, first, perYear (results, null where there is none; `perYear` only for a start with a day), slipways (those `perYear` counts), held (as startOver gives it: the slipways it does not count), approx, limited, cuts, reasons (a capacity too small also has kind 'capacity', need, capacity and upgrade), upgrade (the activity that makes growth unneeded, null for none), steps, legs (legsOf), work }. An alternative with a step that has no known end has no day, whatever the yard can do meanwhile. `parent`: the ship that carries a ship-based yard, a row of loadYardParents. `colony`: { stock, minerals } of loadPlatformSources and `modifiers` its production modifiers; `operations` shipyardOperations's result; `extraSlipways` how many the slipway alternative adds.
+// The chain of one yard to `shipClass`: { yard, state, blockers, tasks, need, alternatives, best }. `state` and `blockers` ({ text, subject: 'yard', 'class' or 'colony' }) are what the yard is to the class today, `need` the tons the class takes, and `best` the alternative that starts first, null when none has a day. An alternative is { key (one of ALTERNATIVES), state ('now', 'design' (as soon as a hypothetical class is designed in the game: such a class never starts 'now'), 'dated', 'undated', 'blocked' or 'unneeded'), start, first, perYear (results, null where there is none; `perYear` only for a start with a day), slipways (those `perYear` counts), held (as startOver gives it: the slipways it does not count), approx, limited, cuts, reasons (a capacity too small also has kind 'capacity', need, capacity and upgrade), upgrade (the activity that makes growth unneeded, null for none), steps, legs (legsOf), work }. An alternative with a step that has no known end has no day, whatever the yard can do meanwhile. `parent`: the ship that carries a ship-based yard, a row of loadYardParents. `colony`: { stock, minerals } of loadPlatformSources and `modifiers` its production modifiers; `operations` shipyardOperations's result; `extraSlipways` how many the slipway alternative adds.
 export const yardReadiness = ({ yard, parent = null, shipClass, extraSlipways = 1, colony = {}, modifiers, operations, components, researched = null, context }) => {
   const env = { modifiers, operations, context }
   const today = yardEligibility(yard, shipClass, 'build', context)
@@ -379,7 +380,9 @@ export const yardReadiness = ({ yard, parent = null, shipClass, extraSlipways = 
   const rate = refitRate(modifiers, shipClass)
   const cost = shipClass.cost > 0 ? shipClass.cost : null
   const oneShip = finishDays({ rule: FIRST, rate, remaining: cost, remainingName: 'the class\'s cost above 0' }).result
-  const admission = admissionOf({ shipClass, components, researched, stock: colony.stock, hulls: 1, wording: (name, held, needed) => `The race has not researched ${name}: the colony holds ${held} of the ${needed} a ship needs` })
+  const undesigned = shipClass.undesigned || []
+  const existing = undesigned.length ? { ...shipClass, counts: Object.fromEntries(Object.entries(shipClass.counts).filter(([id]) => !undesigned.some((part) => part.id === id))) } : shipClass
+  const admission = admissionOf({ shipClass: existing, components, researched, stock: colony.stock, hulls: 1, wording: (name, held, needed) => `The race has not researched ${name}: the colony holds ${held} of the ${needed} a ship needs` })
   const stockBlockers = admission.blockers.map((text) => ({ text, subject: 'colony' }))
   const activity = activityPhases(yard, need, modifiers)
   const none = { start: null, first: null, perYear: null, slipways: null, approx: false, limited: false, cuts: [], reasons: [], steps: [], legs: [], held: [], upgrade: null, work: workOf([], colony.minerals) }
@@ -387,7 +390,7 @@ export const yardReadiness = ({ yard, parent = null, shipClass, extraSlipways = 
   const assignment = yard.shipBased ? platformAssignment(yard, parent) : 'assigned'
   const away = assignment === 'elsewhere' ? [{ text: 'The ship that carries the yard is not assigned to its colony', subject: 'yard' }] : []
   // Which start a yard with more tasks than slipways would have is not established.
-  const unsettled = [...(yard.tasks > yard.slipways ? [`${yard.tasks} tasks on ${yard.slipways} ${yard.slipways === 1 ? 'slipway' : 'slipways'}: when the yard takes another`] : []), ...(assignment === 'unknown' ? ['the colony the yard\'s ship is assigned to'] : [])]
+  const unsettled = [...undesigned.map(({ name }) => `research of ${name}`), ...(yard.tasks > yard.slipways ? [`${yard.tasks} tasks on ${yard.slipways} ${yard.slipways === 1 ? 'slipway' : 'slipways'}: when the yard takes another`] : []), ...(assignment === 'unknown' ? ['the colony the yard\'s ship is assigned to'] : [])]
   const undated = (key, missing) => ({ ...none, key, state: 'undated', start: unavailable({ rule: START, missing }) })
   const blocked = (key, reasons) => ({ ...none, key, state: 'blocked', reasons })
   const yearly = (slipways) => (cost === null ? unavailable({ rule: YEARLY, missing: ['the class\'s cost above 0'], units: 'ships/yr' }) : combine({ rule: YEARLY, parts: { 'the build rate': rate }, compute: (values) => values['the build rate'] * slipways / cost, inputs: { present: ['the class\'s cost', 'the yard\'s slipways'] }, units: 'ships/yr' }))
@@ -401,11 +404,12 @@ export const yardReadiness = ({ yard, parent = null, shipClass, extraSlipways = 
     const last = plan.phases.filter(({ start }) => isAvailable(start)).pop().yard
     const lasting = (verdict.state === 'now' || verdict.state === 'dated') && takesClass(yardEligibility(last, shipClass, 'build', context))
 
-    const { at, wait, ...rest } = verdict
+    const { at, wait, state, start, ...rest } = verdict
+    const assumed = shipClass.hypothetical && !undesigned.length ? [DESIGN_FIRST] : []
     const slipways = last.slipways - verdict.held.length
     const legs = legsOf({ plan, running: activity.running, from: plan.from, at, wait, pending: verdict.state === 'undated' && !takesClass(today) })
 
-    return { ...none, ...rest, key, first: verdict.start && dated(FIRST, [['', verdict.start], ['One ship', oneShip]], total), perYear: lasting ? yearly(slipways) : null, slipways: lasting ? slipways : null, steps: plan.steps, legs, work: workOf(plan.steps, colony.minerals) }
+    return { ...none, ...rest, key, state: state === 'now' && shipClass.hypothetical ? 'design' : state, start: markHypothetical(start, assumed), first: start && markHypothetical(dated(FIRST, [['', start], ['One ship', oneShip]], total), assumed), perYear: lasting ? markHypothetical(yearly(slipways), assumed) : null, slipways: lasting ? slipways : null, steps: plan.steps, legs, work: workOf(plan.steps, colony.minerals) }
   }
 
   const alternativesOf = () => {
@@ -446,7 +450,7 @@ export const yardReadiness = ({ yard, parent = null, shipClass, extraSlipways = 
   }
 
   const alternatives = alternativesOf()
-  const ranked = alternatives.filter(({ state }) => state === 'now' || state === 'dated').sort((a, b) => a.start.value - b.start.value || (valueOrNull(a.work.price) ?? Infinity) - (valueOrNull(b.work.price) ?? Infinity))
+  const ranked = alternatives.filter(({ state }) => state === 'now' || state === 'design' || state === 'dated').sort((a, b) => a.start.value - b.start.value || (valueOrNull(a.work.price) ?? Infinity) - (valueOrNull(b.work.price) ?? Infinity))
 
   return { yard, state: today.state, blockers: [...stockBlockers, ...away, ...(takesClass(today) ? [] : presentReasons(situation, today, today))], tasks: yard.taskRows, need, alternatives, best: ranked[0] || null }
 }

@@ -6,9 +6,9 @@ import { roundToDecimal } from './math'
 import { KM_PER_BN } from './mission-briefs'
 import { isAvailable } from './provenance'
 
-const figure = (label, unit = '', digits = 0, { key = null, scale = 1, stored = unit, short = label } = {}) => ({ key, label, short, unit, digits, scale, stored })
+const figure = (label, unit = '', digits = 0, { key = null, scale = 1, stored = unit, short = label, note = '' } = {}) => ({ key, label, short, unit, digits, scale, stored, note })
 
-// Every figure of a planned class by name: `key` is the figure of an evaluation, shown over `scale` in `unit` with at most `digits` decimals. `short` heads a column of a table, and `stored` is the unit before the scale, in which a comparison is exported.
+// Every figure of a planned class by name: `key` is the figure of an evaluation, shown over `scale` in `unit` with at most `digits` decimals. `short` heads a column of a table, `stored` is the unit before the scale, in which a comparison is exported, and `note` says what kind of figure it is where a column has no room for it.
 export const FIGURES = Object.freeze(Object.fromEntries(Object.entries({
   tons: figure('Size', 't', 0, { key: 'sizeHS', scale: 1 / TONS_PER_HS, stored: 't' }),
   sizeHS: figure('Hull space', 'HS', 2),
@@ -31,7 +31,7 @@ export const FIGURES = Object.freeze(Object.fromEntries(Object.entries({
   failureRate: figure('Annual failure rate', '%', 1, { short: 'Failure rate' }),
   msp: figure('Maintenance supplies', 'MSP', 0, { short: 'Supplies' }),
   repairCost: figure('Average repair', 'MSP', 1),
-  maintenanceLife: figure('Maintenance life', 'years', 2, { short: 'Life' }),
+  maintenanceLife: figure('Expected maintenance life, supply series', 'years', 2, { short: 'Expected life', note: 'supply series' }),
   powerDemand: figure('Weapon demand', 'per 5 s', 2),
   powerOutput: figure('Reactor output', 'per 5 s', 2),
   crossSectionHS: figure('Cross-section', 'HS', 2),
@@ -59,6 +59,9 @@ export const FIGURE_GROUPS = Object.freeze([
 
 // The figures as the columns of a table, under their short labels.
 export const SWEEP_COLUMNS = Object.freeze(Object.fromEntries(Object.values(FIGURES).map((given) => [given.name, Object.freeze({ ...given, label: given.short })])))
+
+// What a table with the expected life says under it.
+export const LIFE_NOTE = 'Expected life is a supply series: how long the full supplies should cover the expected failures without an overhaul.'
 
 // The fewest decimals, `most` at the highest, that show every known value of a column as `most` would, so that its digits line up.
 export const decimalsOf = (values, most) => {
@@ -111,13 +114,17 @@ export const withManual = (plan, given) => ({ ...plan, manual: plan.manual.some(
 
 export const withoutManual = (plan, id) => ({ ...plan, manual: plan.manual.filter((item) => item.id !== id) })
 
-// The first name of the form "Alternative n" no plan has.
-export const freeName = (names) => {
+// The name of an alternative that a propulsion set makes (class-links.js `propulsionPayload`).
+export const PROPULSION_NAME = 'New propulsion'
+
+// The first name of the form "Alternative n" no plan has, or of the form "New propulsion n" for a copy of one called that.
+export const freeName = (names, source = '') => {
+  const stem = new RegExp(`^${PROPULSION_NAME}( \\d+)?$`).test(source) ? PROPULSION_NAME : 'Alternative'
   let number = 1
 
-  while (names.includes(`Alternative ${number}`)) number++
+  while (names.includes(`${stem} ${number}`) || (number === 1 && names.includes(stem))) number++
 
-  return `Alternative ${number}`
+  return `${stem} ${number}`
 }
 
 // What a plan says, whatever order its parts were added in: two plans with the same text are the same fit under the same name.

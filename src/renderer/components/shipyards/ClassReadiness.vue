@@ -5,16 +5,17 @@
       <span v-guide-anchor="'shipyards.readiness.controls'" class="d-flex align-center flex-wrap controls">
         <v-switch v-model="hideBlocked" label="Hide yards that cannot take it" dense hide-details class="mt-0" />
         <v-text-field v-model="slipwayText" label="Extra slipways" type="number" min="1" :max="maxSlipways" step="1" dense outlined hide-details :error="extraSlipways === null" class="slipway-field" />
-        <v-autocomplete :value="classId" :items="classes" item-text="name" item-value="id" label="Class" dense outlined hide-details clearable class="class-picker" @change="$emit('update:classId', $event || null)" />
+        <v-autocomplete ref="picker" :value="classId" :items="classes" item-text="name" item-value="id" :label="awaited ? 'Class · hypothetical' : 'Class'" :prepend-inner-icon="awaited ? 'mdi-flask-outline' : undefined" dense outlined hide-details clearable class="class-picker" @change="$emit('update:classId', $event || null)" />
       </span>
     </div>
     <section-guide topic="shipyards.readiness" />
     <div v-if="!yards.length" class="panel-body caption text--secondary">The race has no shipyard.</div>
-    <div v-else-if="!shipClass" class="panel-body caption text--secondary">{{ classId ? 'The class named by the link is not one of the race\'s classes.' : 'Pick a class to see when each shipyard can start building it.' }}</div>
+    <div v-else-if="!shipClass" class="panel-body caption text--secondary">{{ classId ? missingText : 'Pick a class to see when each shipyard can start building it.' }}</div>
     <template v-else>
       <div class="panel-body verdict" role="status">
         <div class="verdict-line">{{ verdict }}</div>
         <div class="caption text--secondary">{{ tally }}</div>
+        <div class="caption text--secondary d-flex align-center flex-wrap" data-readiness="class">{{ shipClass.name }}: {{ facts }}<provenance-mark v-if="awaited" :result="shipClass.basis" /><page-link :to="planner" :name="shipClass.name" /></div>
       </div>
       <v-data-table v-guide-anchor="'shipyards.readiness.table'" :headers="headers" :items="rows" item-key="id" :expanded.sync="expanded" show-expand disable-sort disable-pagination hide-default-footer no-data-text="No shipyard can take the class.">
         <template #[`item.yard`]="{ item }">
@@ -28,7 +29,7 @@
           <span class="text-no-wrap">{{ count(Math.max(0, item.yard.slipways - item.yard.tasks)) }} of {{ count(item.yard.slipways) }}</span>
         </template>
         <template #[`item.standing`]="{ item }">
-          <readiness-start class="py-2" :alternative="item.alternatives[0]" :date="dateOf(item.alternatives[0].start)" :links="item.links" :reason-text="reasonText" />
+          <readiness-start class="py-2" :alternative="item.alternatives[0]" :design-first="designFirst" :date="dateOf(item.alternatives[0].start)" :links="item.links" :reason-text="reasonText" />
         </template>
         <template #[`item.best`]="{ item }">
           <div v-if="item.best" class="py-2">
@@ -64,8 +65,8 @@
                   </td>
                   <td v-if="alternative.state === 'unneeded'" colspan="5" class="text--secondary">{{ unneededText(alternative, item) }}</td>
                   <template v-else>
-                    <td class="py-2"><readiness-start :alternative="alternative" :date="dateOf(alternative.start)" :links="item.links" :reason-text="reasonText" /></td>
-                    <td class="text-no-wrap">{{ dateOf(alternative.first) || '—' }}<provenance-mark v-if="alternative.first" :result="alternative.first" /></td>
+                    <td class="py-2"><readiness-start :alternative="alternative" :design-first="designFirst" :date="dateOf(alternative.start)" :links="item.links" :reason-text="reasonText" /></td>
+                    <td class="text-no-wrap">{{ dateOf(alternative.first) || '—' }}<provenance-mark v-if="alternative.first" :result="alternative.first" /><div v-if="designFirst && dateOf(alternative.first)" class="caption text--secondary">if designed today</div></td>
                     <td class="text-right"><span class="text-no-wrap">{{ alternative.perYear ? yearly(alternative) : '—' }}<provenance-mark v-if="alternative.perYear" :result="alternative.perYear" /></span><template v-if="alternative.perYear"><div class="caption text--secondary">{{ slipwayCount(alternative.slipways) }}</div><div v-for="line in heldOf(alternative)" :key="line" class="caption warning--text">{{ line }}</div></template></td>
                     <td class="text-right text-no-wrap">
                       <template v-if="alternative.steps.length">{{ workTime(alternative) }}<provenance-mark :result="alternative.work.days" /></template>
@@ -109,8 +110,10 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView from '../../mixins/persisted-view'
 import { gameTime } from '../../utilities/aurora'
+import { classPlannerLink } from '../../utilities/class-links'
 import { linkTo } from '../../utilities/deep-links'
 import { valueOrNull } from '../../utilities/provenance'
+import { awaitedOf } from '../../utilities/refits'
 import { MAX_EXTRA_SLIPWAYS, classReadiness } from '../../utilities/shipyard-readiness'
 import ReadinessStart from './ReadinessStart.vue'
 
@@ -144,8 +147,12 @@ export default {
     }),
   ],
   props: {
-    // The class picked on the page, null for none.
-    classId: { type: Number, default: null },
+    // The class picked on the page, null for none: a ShipClassID, or the ID of a hypothetical class of `context`.
+    classId: { type: [Number, String], default: null },
+    // Why a class that is picked is not in `context`.
+    missingText: { type: String, default: '' },
+    // The size, cost and crew of the class picked, in words.
+    facts: { type: String, default: '' },
     classes: { type: Array, required: true },
     components: { type: Object, required: true },
     // The shipyards, as loadYards reads them.
@@ -171,6 +178,17 @@ export default {
     shipClass() {
       return this.context.classesById[this.classId] || null
     },
+    // What must happen to a hypothetical class first, null for a saved one.
+    awaited() {
+      return this.shipClass && awaitedOf('build', this.shipClass)
+    },
+    // Whether the days hold only if the class is designed today. A class with a part that is not designed yet has no day.
+    designFirst() {
+      return Boolean(this.awaited) && !this.shipClass.undesigned.length
+    },
+    planner() {
+      return classPlannerLink(this.shipClass)
+    },
     extraSlipways() {
       const number = Number(this.slipwayText)
 
@@ -192,25 +210,36 @@ export default {
       const [first] = this.chains
 
       if (!canStart(first)) {
-        return `No yard has a known day to start building ${this.shipClass.name}`
+        return `No yard has a known day to start building ${this.shipClass.name}${this.awaited && !this.designFirst ? ': it must first be designed and researched in the game' : ''}`
       }
 
       const { best, yard } = first
-      const when = best.state === 'now' ? 'can start now' : `can start on ${this.dateOf(best.start)}`
+      const day = `can start on ${this.dateOf(best.start)}`
+      const when = best.state === 'now' ? 'can start now' : best.state === 'design' ? 'can start' : day
+      const condition = best.state === 'design' ? 'Once the class is designed in the game, ' : this.designFirst ? 'If the class is designed in the game today, ' : ''
 
-      return `${yard.name} ${when}${best.key === 'standing' ? ' as it stands' : `: ${this.labelOf(best).toLowerCase()}`}${this.waitText(best)}`
+      return `${condition}${yard.name} ${when}${best.key === 'standing' ? ' as it stands' : `: ${this.labelOf(best).toLowerCase()}`}${this.waitText(best)}`
     },
     tally() {
       const { chains } = this
-      const now = chains.filter((row) => row.best && row.best.state === 'now').length
+      const now = chains.filter((row) => row.best && ['now', 'design'].includes(row.best.state)).length
       const later = chains.filter((row) => row.best && row.best.state === 'dated').length
       const blocked = chains.filter(isBlocked).length
       const undated = chains.length - now - later - blocked
 
-      return [`${this.count(now)} of ${this.count(chains.length)} yards can start now`, later ? `${this.count(later)} later` : '', undated ? `${this.count(undated)} with no known day` : '', blocked ? `${this.count(blocked)} cannot take the class` : ''].filter(Boolean).join(' · ')
+      // The yards that wait for research alone have no day, and are the ones that can take the class.
+      if (this.awaited && !this.designFirst) {
+        return [`${this.count(undated)} of ${this.count(chains.length)} yards can take the class once it is ${this.awaited.words}, on no known day`, blocked ? `${this.count(blocked)} cannot take the class` : ''].filter(Boolean).join(' · ')
+      }
+
+      return [`${this.count(now)} of ${this.count(chains.length)} yards can start ${this.awaited ? `once the class is ${this.awaited.words}` : 'now'}`, later ? `${this.count(later)} later` : '', undated ? `${this.count(undated)} with no known day` : '', blocked ? `${this.count(blocked)} cannot take the class` : ''].filter(Boolean).join(' · ')
     },
   },
   watch: {
+    // The field measures the icon and the label that mark a hypothetical class only when it is resized.
+    awaited() {
+      this.$nextTick(() => this.$refs.picker.onResize())
+    },
     // The yard that can start first is opened with its alternatives once for each class picked, when the reads have given it a start.
     rows: {
       immediate: true,
@@ -231,7 +260,7 @@ export default {
     linksOf(yard) {
       return {
         yard: { to: linkTo.shipyards({ yard: yard.id }), name: yard.name },
-        class: { to: linkTo.classPlanner({ class: this.shipClass.id }), name: this.shipClass.name },
+        class: { to: classPlannerLink(this.shipClass), name: this.shipClass.name },
         colony: { to: linkTo.production(yard.populationId), name: yard.colony || '' },
       }
     },
@@ -285,10 +314,12 @@ export default {
       return kind === 'capacity' ? `The class (${this.tons(need)}) is larger than the yard's capacity (${this.tons(capacity)})${upgrade ? `; ${this.upgradeText(upgrade, need)}` : ''}` : this.withTons(text)
     },
     unneededText({ key, upgrade }, { need, yard }) {
+      const once = this.awaited ? ` once it is ${this.awaited.words}` : ''
+
       if (key === 'retool') {
-        return 'Not needed: the yard takes the class without one'
+        return `Not needed: the yard takes the class without one${once}`
       } else if (!upgrade) {
-        return need > yard.capacity ? 'Not needed: the yard already takes the class' : 'Not needed: the class fits the capacity'
+        return need > yard.capacity ? `Not needed: the yard ${once ? 'takes' : 'already takes'} the class${once}` : 'Not needed: the class fits the capacity'
       } else if (upgrade.paused) {
         return `Depends on the upgrade to ${this.tons(upgrade.capacity)}, which is paused`
       }
@@ -324,7 +355,7 @@ export default {
       return value === null ? '—' : joined(`${this.count(value, 1)} BP`)
     },
     bestNote(best) {
-      const when = best.state === 'now' ? 'now' : `${this.dateOf(best.start)}, ${joined(`in ${best.approx ? '~' : ''}${this.duration(best.start.value)}`)}`
+      const when = best.state === 'now' ? 'now' : best.state === 'design' ? 'once designed' : `${this.dateOf(best.start)}, ${joined(`in ${best.approx ? '~' : ''}${this.duration(best.start.value)}`)}${this.designFirst ? ' if designed today' : ''}`
 
       return best.steps.length ? `${when} · ${this.bp(best.work.price)}` : when
     },

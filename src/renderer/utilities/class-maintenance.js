@@ -283,8 +283,8 @@ const COARSE_STEPS = 16
 const MAX_REMAINDERS = 4096
 const rounded = (sizeHS) => Number(sizeHS.toFixed(9))
 
-// The amounts a type can add in the fewest parts, by index from none upwards: whole copies of its largest design and one mix of smaller ones for the rest. Only the designs that give most for each HS take part. Null when the type has none.
-const ladderOf = (catalogue, type, quantity) => {
+// The amounts a type can add in the fewest parts, by index from none upwards: whole copies of its largest design and one mix of smaller ones for the rest. Only the designs that give most for each HS take part, and of the smaller ones those of `least` HS or more. Null when the type has none.
+export const ladderOf = (catalogue, type, quantity, least = 0) => {
   const density = ({ quantities, size }) => quantities[quantity] / size.value
   const usable = catalogue.filter((component) => component.type.id === type && component.size.value > 0 && density(component) > 0)
   const most = Math.max(...usable.map(density))
@@ -293,7 +293,7 @@ const ladderOf = (catalogue, type, quantity) => {
   if (!large) return null
   let rests = [{ size: 0, parts: 0, picks: [] }]
 
-  for (const component of smaller) {
+  for (const component of smaller.filter(({ size }) => size.value >= least)) {
     const next = new Map()
 
     for (const rest of rests) {
@@ -319,7 +319,39 @@ const ladderOf = (catalogue, type, quantity) => {
   return { rungs: rests.length, at }
 }
 
-// More storage is taken to lengthen the life, so each amount of engineering needs one least amount of storage, and the lightest pair is found by narrowing the steps.
+// Supplies that outlast the life rule have no figure for the life, but more storage is not needed.
+export const outlastsSeries = ({ life, afr, repair, supplies }) => life.value === null && afr.value > 0 && repair.value > 0 && supplies.value !== null
+
+const withStorage = (part, storage, index) => {
+  const more = storage?.at(index)
+
+  return more ? { size: rounded(part.size + more.size), parts: part.parts + more.parts, picks: [...part.picks, ...more.picks] } : part
+}
+
+// The least storage, up to the step `high` of its ladder, with which one amount of engineering is enough, as { size, parts, picks } of both together, or null for none. More storage is taken to lengthen the life. `allowed` rules out a package by its size or parts, `enough(picks)` judges one, and `step` is yielded after each.
+export function* leastStorage(part, storage, high, allowed, enough, step, spent = () => false) {
+  while (high >= 0 && !allowed(withStorage(part, storage, high))) high--
+  if (high < 0) return null
+  const top = enough(withStorage(part, storage, high).picks)
+
+  yield step()
+  if (!top) return null
+  let low = 0
+  let end = high
+
+  while (low < end && !spent()) {
+    const middle = Math.floor((low + end) / 2)
+
+    if (enough(withStorage(part, storage, middle).picks)) end = middle
+    else low = middle + 1
+    yield step()
+  }
+  while (!allowed(withStorage(part, storage, end))) end++
+
+  return withStorage(part, storage, end)
+}
+
+// Each amount of engineering needs one least amount of storage, and the lightest pair is found by narrowing the steps.
 function* searchLargestFirst({ shipClass, entries, plannedDeployment, catalogue, maxParts, targetYears }, fitOf, limit) {
   const engineering = ladderOf(catalogue, ENGINEERING_COMPONENT_TYPE, 'engineeringHS')
   const storage = ladderOf(catalogue, MAINTENANCE_STORAGE_COMPONENT_TYPE, 'maintenanceMSP')
@@ -332,23 +364,18 @@ function* searchLargestFirst({ shipClass, entries, plannedDeployment, catalogue,
   const counts = () => ({ total: null, evaluated, pruned: null, unexplored: null, feasible, retained: best ? 1 : 0, prunedBy: null })
   const answer = (status, reason, termination) => ({ status, reason, package: best && best.package, missing: best ? [] : missing, counts: counts(), termination })
   const step = () => ({ progress: 0, counts: counts(), snapshot: () => answer('incomplete', null, null) })
-  // A fit of { life, reaches }, or null when unknown or military only for lack of engineering. Supplies that outlast the life rule have no figure but are enough.
+  // A fit of { life, reaches }, or null when unknown or military only for lack of engineering.
   const judge = (picks) => {
     const fit = fitOf(picks)
 
     evaluated++
     missing = fit.missing || fit.maintenance.classification.missing
     if (!fit.maintenance?.classification.reasons.some(({ clause }) => clause !== CLASSIFICATION_CLAUSE.ENGINEERING)) return null
-    const { life, afr, repair, supplies } = fit.maintenance
-    const enough = life.value === null && afr.value > 0 && repair.value > 0 && supplies.value !== null
+    const { life } = fit.maintenance
+    const enough = outlastsSeries(fit.maintenance)
 
     missing = enough || life.value ? [] : life.inputs.missing
     return { maintenance: fit.maintenance, life: life.value?.life ?? null, reaches: enough || life.value?.life >= targetYears }
-  }
-  const pair = (part, index) => {
-    const more = storage?.at(index)
-
-    return more ? { size: rounded(part.size + more.size), parts: part.parts + more.parts, picks: [...part.picks, ...more.picks] } : part
   }
 
   // Tries one amount of engineering with the least storage that reaches the target in less than the best size so far.
@@ -361,24 +388,9 @@ function* searchLargestFirst({ shipClass, entries, plannedDeployment, catalogue,
 
     if (storage && best) high = Math.min(high, Math.ceil((best.size - part.size) / storage.at(storage.rungs).size) * storage.rungs)
 
-    while (high >= 0 && !allowed(pair(part, high))) high--
-    if (high < 0) return
-    const top = judge(pair(part, high).picks)
+    const found = yield * leastStorage(part, storage, high, allowed, (picks) => judge(picks)?.reaches, step, spent)
 
-    yield step()
-    if (!top?.reaches) return
-    let low = 0
-    let end = high
-
-    while (low < end && !spent()) {
-      const middle = Math.floor((low + end) / 2)
-
-      if (judge(pair(part, middle).picks)?.reaches) end = middle
-      else low = middle + 1
-      yield step()
-    }
-    while (!allowed(pair(part, end))) end++
-    const found = pair(part, end)
+    if (!found) return
     const fit = judge(found.picks)
 
     if (fit?.life >= targetYears) {

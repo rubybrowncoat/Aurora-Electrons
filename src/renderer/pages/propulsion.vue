@@ -212,6 +212,14 @@
               </tbody>
             </v-simple-table>
           </div>
+          <div v-if="planSet" v-guide-anchor="'propulsion.sets.plan'" class="propulsion-plan" data-propulsion="plan">
+            <v-btn color="primary" outlined :disabled="Boolean(planProblem) || planSaving" :loading="planSaving" data-propulsion-action="save-plan" @click="savePlan"><v-icon small left>mdi-content-save-outline</v-icon>Save as a class plan</v-btn>
+            <div class="propulsion-plan__text body-2">
+              <div>Saves {{ pinnedRow.name }} with {{ selectedSetLabel }} and its tanks, then opens it in the Class Planner.</div>
+              <div v-if="!planDesigned" class="text--secondary" data-propulsion="plan-limit">The engine is not designed yet, so the plan keeps only its size, BP and crew. Speed, range and fuel use stay unknown there until the engine is designed in the game.</div>
+              <div v-if="planProblem || planMessage" class="warning--text" role="status" data-propulsion="plan-message">{{ planProblem || planMessage }}</div>
+            </div>
+          </div>
           <v-data-table v-keyboard-rows v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
             <template #[`item.rank`]="{ item }"><span v-if="item.pinned" class="text--secondary">—</span><span v-else>{{ item.rank }}</span></template>
             <template #[`item.name`]="{ item }">
@@ -563,6 +571,9 @@ import loadState from '../mixins/load-state'
 import missionBrief, { briefSelectedField, briefSizeUnitField } from '../mixins/mission-brief'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
+import { engineIsDesigned, propulsionPayload } from '../utilities/class-links'
+import { loadPlanContext } from '../utilities/class-plan'
+import { registerClassPlans, saveClassPlans } from '../utilities/class-plans'
 import { classPropulsionBasis } from '../utilities/class-propulsion'
 import { csvCell } from '../utilities/csv-cell'
 import { linkTo, queryId } from '../utilities/deep-links'
@@ -574,7 +585,7 @@ import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { NO_CLASS_FIGURES, loadClassFigures, propulsionAlternative } from '../utilities/mission-briefs'
 import { PARETO_AXES, axesOf, describeEmpty, describeFront, normaliseChoice } from '../utilities/pareto'
-import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
+import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, failureWords, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
 import { PROPULSION_COLUMNS, propulsionReport, propulsionSummaryLines } from '../utilities/propulsion-report'
 import { derive } from '../utilities/query-cache'
 import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE_SIZE_TECH_TYPE, MAX_THRUST_TECH_TYPE, MIN_THRUST_TECH_TYPE, PROPULSION_TECH_TYPES, SQUADRON_RADIUS_TECH_TYPE, SQUADRON_SIZE_TECH_TYPE, THERMAL_TECH_TYPE } from '../utilities/race-tech'
@@ -856,6 +867,9 @@ export default {
       // Why the last choice was not kept in the record, and a count that makes the record be read again after a write.
       scenarioMessage: '',
       scenarioRevision: 0,
+      // The save of the selected set as a class plan: whether it runs, and why the last one was not kept.
+      planSaving: false,
+      planMessage: '',
     }
   },
   computed: {
@@ -1316,6 +1330,24 @@ export default {
       return this.rows.find((row) => row.key === this.selectedKey) || this.rows.find((row) => !row.pinned) || this.rows[0] || null
     },
 
+    // The selected set where it can become an alternative of the saved class: a searched one, of settled inputs.
+    planSet() {
+      return this.selectedClass && this.settledSearch && this.selectedRow && !this.selectedRow.pinned ? this.selectedRow.set : null
+    },
+
+    planDesigned() {
+      return engineIsDesigned(this.planSet)
+    },
+
+    // Why no plan can be saved now, empty when one can.
+    planProblem() {
+      if (!this.records) return 'The local records are being opened.'
+      if (!this.records.repository) return 'Cannot be saved: no local records.'
+      if (!this.scope) return 'Cannot be saved: the campaign is not known.'
+
+      return this.planSet.costKnown === false ? 'Cannot be saved: the cost of the engine is not known.' : ''
+    },
+
     // The chosen set as the Fuel tanks and Burn and endurance heads name it.
     selectedSetLabel() {
       const row = this.selectedRow
@@ -1630,6 +1662,10 @@ export default {
       }
     },
 
+    planSet() {
+      this.planMessage = ''
+    },
+
     settledRows(rows) {
       if (rows && this.selectedKey && !rows.some((row) => row.key === this.selectedKey)) {
         this.selectedKey = null
@@ -1654,6 +1690,31 @@ export default {
 
       if (classId) {
         this.target = { kind: 'class', value: classId }
+      }
+    },
+
+    // Keeps the selected set as a new class plan of the race and opens it. The answer counts only while the page still shows the save, race and set it was asked for.
+    async savePlan() {
+      const { planSet, selectedClass, selectedRow, database, GameID, RaceID, scope, records } = this
+      const current = () => !this._isDestroyed && database === this.database && RaceID === this.RaceID && GameID === this.GameID && planSet === this.planSet
+
+      this.planSaving = true
+      this.planMessage = ''
+
+      try {
+        const context = await loadPlanContext(database, { GameID, RaceID })
+
+        if (!current()) return
+        const payload = propulsionPayload(context.classById.get(selectedClass.id), planSet, selectedRow.name, context)
+        const outcome = await saveClassPlans(records.repository, scope, context, { payload })
+
+        if (!current()) return
+        if (outcome.ok) this.$router.push(linkTo.classPlanner({ plan: outcome.record.uuid, alternative: 1, name: payload.alternatives[0].name }))
+        else this.planMessage = `The plan was not saved. ${outcome.message}`
+      } catch (error) {
+        if (current()) this.planMessage = `The plan was not saved: ${failureWords(error)}.`
+      } finally {
+        this.planSaving = false
       }
     },
 
@@ -2130,6 +2191,7 @@ export default {
           const records = await import('../utilities/scenario-records')
 
           registerTechScenarios(records.registerAdapter)
+          registerClassPlans(records.registerAdapter)
 
           return Object.freeze({ repository: records.openScenarioRecords(), error: null })
         } catch (error) {
@@ -2203,6 +2265,19 @@ export default {
 </script>
 
 <style lang="scss">
+.propulsion-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 8px 16px;
+  gap: 8px 16px;
+}
+
+.propulsion-plan__text {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
 .propulsion-page {
   .toolbar {
     display: flex;

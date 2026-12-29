@@ -20,12 +20,14 @@
 // | `/log`             | `system=<SystemID>` or `colony=<PopulationID>`                           |
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
 // | `/propulsion`      | `class=<ShipClassID>` (the hull of a saved class) or `engine=<SDComponentID>` (an existing engine) |
-// | `/class-planner`   | `class=<ShipClassID>` (a saved class of the race, opened with an editable copy) |
+// | `/class-planner`   | `class=<ShipClassID>` (a saved class of the race, opened with an editable copy) or the class plan keys below (a saved class plan with that alternative selected; with `class` beside `plan`, the saved class of the plan is selected) |
 // | `/deployment`      | one of `fleet=<FleetID>`, `class=<ShipClassID>` (a saved class of the race), `plan=<uuid>` with `alternative=1` to `3` (one alternative of a saved class plan; 1 when left out) or `scenario=<uuid>` (a saved deployment); `from=<place>` (the start of a class or a plan: a fleet starts where it is), `to=<place>` or `days=<days>` (a route or a duration, never both), `return=none`, `origin` or `<place>`, and `cruise=<percent>` (of the top speed, above 0 to 100). `queryDeployment` reads them |
 // | `/sensors`         | `mode=active`, `passive` or `beam`, `sensor=<SDComponentID>` (an existing sensor or fire control design), or in Active mode a missile as the target (the missile target keys below) |
 // | `/missile-designer` | `missile=<MissileID>` (a saved missile of the race, pinned as the baseline) and `name=<its name>` (a link from another page names it, so a missile that changed is told) |
 // | `/designed-tech`   | `design=<SDComponentID>` (a component design: its category opens with the design picked) or `missile=<MissileID>` (a missile design: the Missiles category opens with it picked) |
-// | `/shipyards`       | `view=yards`, `growth`, `refits`, `classes`, `readiness` (with `to=<ShipClassID>`, the class to build) or `bridging` (a link with none opens Yards for `yard` or `colony`, else Refits); `yard=<ShipyardID>` (the yard picked: expanded in Yards, priced in Growth), `capacity=<tons>` (absolute whole-ton target for this visit to a named yard in Growth), `colony=<PopulationID>` (the yards of one colony); `from=<ShipClassID>` and `to=<ShipClassID>` (the refit from one saved class to another), or in the Class to yards view `operation=build`, `refit` or `repair` with `to=<ShipClassID>` (`from` for a refit) |
+// | `/shipyards`       | `view=yards`, `growth`, `refits`, `classes`, `readiness` (with `to=<ShipClassID>`, the class to build), `batches` or `bridging` (a link with none opens Yards for `yard` or `colony`, else Refits); `yard=<ShipyardID>` (the yard picked: expanded in Yards, priced in Growth), `capacity=<tons>` (absolute whole-ton target for this visit to a named yard in Growth), `colony=<PopulationID>` (the yards of one colony); `from=<ShipClassID>` and `to=<ShipClassID>` (the refit from one saved class to another), or in the Class to yards view `operation=build`, `refit` or `repair` with `to=<ShipClassID>` (`from` for a refit). In the views that take classes, the class plan keys below name an alternative of a class plan in place of `to`, or in place of `from` where a refit names `to` |
+//
+// The class plan keys name an edited class, which is never carried as a list of parts: `plan=<uuid>` (the saved class plan), `alternative=1` to `3` and `name=<its name>`. An alternative has no ID, so a link from another page names it: one that moved in its plan is followed, and one that was removed or renamed is told and never replaced by another. `queryClassPlan` reads them, and utilities/class-links.js checks them against the saved plans.
 //
 // The missile target of `/sensors` is what the Missile Designer hands over (`linkTo.sensors({ target })`): `msp=<size in MSP>` and `range=<evaluated range in km>` (the missile is the target and the range the wanted range), `src=saved`, `researched`, `hypothetical` or `manual` (where the figures come from), `missile=<MissileID>` (for `src=saved` only: a candidate is never a saved ID), `name=<the missile's name>`, `sig=<HS>` (the target signature the missile was evaluated against), `res=best` or one of the sensor resolutions in HS (design-rules.js `SENSOR_RESOLUTIONS_HS`) and `jam=<level>` (the resolution and the target's sensor jammer the sizing starts from) and `tech=<type>:<TechSystemID>:<r or h>,…` (the tech levels the design is built on, by line, id and kind: `r` researched, `h` hypothetical; a line is named once). `msp`, `range` and `src` are required; a missile target with a missing or unreadable part, a resolution the window does not offer or a line named twice is refused whole, with the reason shown on the page, and never applied in part.
 //
@@ -186,9 +188,35 @@ export const queryMissileTarget = (query) => {
 // ---- The mission of the Deployment Planner ---------------------------------------------------------------------------
 
 export const DEPLOYMENT_SUBJECTS = Object.freeze(['fleet', 'class', 'plan', 'scenario'])
+// The alternatives a class plan can have, which a link counts from 1.
 export const DEPLOYMENT_ALTERNATIVES = 3
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+// The alternative of a class plan a query names: null when it has no `plan` and no `alternative`, else { uuid, alternative, name, problems }. `alternative` and `name` are null when left out: the plan alone. With any problem the page tells why the link was not applied and never applies part of it.
+export const queryClassPlan = (query) => {
+  const given = (key) => Boolean(query) && single(query[key]) !== undefined && single(query[key]) !== null && single(query[key]) !== ''
+
+  if (!given('plan') && !given('alternative')) {
+    return null
+  }
+
+  const uuid = given('plan') ? String(single(query.plan)) : null
+  const alternative = given('alternative') ? queryId(query.alternative) : null
+  const problems = []
+
+  if (uuid === null) {
+    problems.push('an alternative is named without a class plan')
+  } else if (!UUID.test(uuid)) {
+    problems.push(`the saved class plan (plan) is ${cutText(uuid)}, not a record ID`)
+  }
+
+  if (given('alternative') && (alternative === null || alternative > DEPLOYMENT_ALTERNATIVES)) {
+    problems.push(`the alternative is not a whole number from 1 to ${DEPLOYMENT_ALTERNATIVES}`)
+  }
+
+  return { uuid, alternative, name: given('name') && alternative !== null ? String(single(query.name)) : null, problems }
+}
 
 // The mission a `/deployment` query names: null when the query has none of its keys, else { subject, from, to, returnTo, cruise, days, problems }. `subject` is { type: 'fleet' | 'class', id }, { type: 'plan', uuid, alternative } (the alternative counted from 1) or { type: 'scenario', uuid }; `from` and `to` are place keys; `returnTo` is 'none', 'origin' or a place key; `cruise` is a share above 0 to 1 and `days` a duration above 0. A part the query leaves out is null. With any problem every part is null, so a page tells why the link was not applied and never applies part of it.
 export const queryDeployment = (query) => {
@@ -211,7 +239,6 @@ export const queryDeployment = (query) => {
 
     return found ? place[found.kind](found.id) : null
   }
-  const alternative = given('alternative') ? queryId(query.alternative) : 1
   let subject = null
 
   if (named.length > 1) {
@@ -222,18 +249,23 @@ export const queryDeployment = (query) => {
     if (subject.id === null) {
       problems.push(`the ${type} ID (${type}) is not a whole number above 0`)
     }
+  } else if (type === 'plan') {
+    const plan = queryClassPlan(query)
+
+    subject = { type, uuid: plan.uuid, alternative: plan.alternative || 1 }
+    problems.push(...plan.problems)
   } else if (type) {
     const uuid = String(single(query[type]))
 
-    subject = type === 'plan' ? { type, uuid, alternative } : { type, uuid }
+    subject = { type, uuid }
 
     if (!UUID.test(uuid)) {
-      problems.push(`the saved ${type === 'plan' ? 'class plan (plan)' : 'deployment (scenario)'} is ${cutText(uuid)}, not a record ID`)
+      problems.push(`the saved deployment (scenario) is ${cutText(uuid)}, not a record ID`)
     }
   }
 
-  if (given('alternative') && (type !== 'plan' || alternative === null || alternative > DEPLOYMENT_ALTERNATIVES)) {
-    problems.push(type === 'plan' ? `the alternative is not a whole number from 1 to ${DEPLOYMENT_ALTERNATIVES}` : 'an alternative is named without a class plan')
+  if (given('alternative') && type !== 'plan') {
+    problems.push('an alternative is named without a class plan')
   }
 
   const from = placeOf('from')
@@ -308,6 +340,9 @@ const ids = (values) => (values && values.length ? [...new Set(values)].join(','
 const bodies = (values) => (values && values.length ? JSON.stringify(values.map(bodyReference)) : null)
 const link = (path, values) => ({ path, query: cleanQuery(values) })
 
+// The class plan keys of a link: an alternative and its name only beside the plan they are of.
+const classPlanValues = ({ plan, alternative, name }) => ({ plan, alternative: plan ? alternative : null, name: plan && alternative ? name : null })
+
 // Router locations for `:to` and `$router.push`.
 export const linkTo = Object.freeze({
   map: (systemId, pointId) => link('/map', { system: systemId, point: systemId ? pointId : undefined }),
@@ -333,11 +368,13 @@ export const linkTo = Object.freeze({
   log: ({ system, colony } = {}) => link('/log', { system, colony }),
   warnings: ({ check, severity, group } = {}) => link('/warnings', { check, severity, group }),
   propulsion: ({ class: classId, engine } = {}) => link('/propulsion', { class: classId, engine }),
-  classPlanner: ({ class: classId } = {}) => link('/class-planner', { class: classId }),
+  // `plan`, `alternative` and `name` are those of `classPlanValues`.
+  classPlanner: ({ class: classId, ...plan } = {}) => link('/class-planner', { class: classId, ...classPlanValues(plan) }),
   // `subject` is one of `fleet`, `class`, `plan` (the uuid of a class plan record, with `alternative` from 1) or `scenario` (the uuid of a saved deployment); `cruise` is a share above 0 to 1, `returnTo` 'none', 'origin' or a place key. A value that does not belong to the subject is left out.
   deployment: ({ fleet, class: classId, plan, alternative, scenario, from, to, returnTo, cruise, days } = {}) => link('/deployment', { fleet, class: classId, plan, alternative: plan ? alternative : null, scenario, from: fleet ? null : from, to, return: returnTo, cruise: figureText(cruise === undefined || cruise === null ? null : cruise * 100), days: to ? null : figureText(days) }),
   designedTech: ({ design, missile } = {}) => link('/designed-tech', { design, missile }),
   sensors: ({ mode, sensor, target } = {}) => link('/sensors', { mode: target && !mode ? 'active' : mode, sensor, ...missileTargetValues(target) }),
   missileDesigner: ({ missile, name } = {}) => link('/missile-designer', { missile, name: missile ? name : undefined }),
-  shipyards: ({ view, yard, capacity, colony, class: classId, operation, from, to } = {}) => link('/shipyards', classId ? { view: 'classes', operation, from, to: classId } : { view, yard, capacity: view === 'growth' && yard ? capacity : null, colony, operation, from, to }),
+  // The alternative of a class plan (`plan`, `alternative`, `name`) takes the place of `to`, or of `from` when `to` is given.
+  shipyards: ({ view, yard, capacity, colony, class: classId, operation, from, to, ...plan } = {}) => link('/shipyards', { ...(classId ? { view: 'classes', operation, from, to: classId } : { view, yard, capacity: view === 'growth' && yard ? capacity : null, colony, operation, from, to }), ...classPlanValues(plan) }),
 })

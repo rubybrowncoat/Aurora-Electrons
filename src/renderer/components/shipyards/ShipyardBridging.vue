@@ -28,19 +28,19 @@
       </div>
       <v-data-table v-if="search.rows.length" :headers="headers" :items="search.rows" item-key="bridge.id" :items-per-page.sync="table.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :hide-default-footer="search.rows.length <= pageSizes[0]" disable-sort show-expand dense>
         <template #[`item.bridge`]="{ item }">
-          <div class="py-1 font-weight-medium">{{ item.bridge.name }}<page-link :to="linkTo.propulsion({ class: item.bridge.id })" :name="item.bridge.name" /></div>
+          <div class="py-1 font-weight-medium"><span class="mr-1">{{ item.bridge.name }}</span><page-link :to="linkTo.propulsion({ class: item.bridge.id })" :name="item.bridge.name" /><page-link :to="linkTo.classPlanner({ class: item.bridge.id })" :name="item.bridge.name" /></div>
           <div class="caption">{{ count(item.bridge.sizeHS * 50, 1) }} t{{ item.bridge.obsolete ? ' · Obsolete' : '' }}</div>
           <div class="caption text--secondary">Limit {{ bp(item.limit) }}</div>
         </template>
         <template #[`item.transitions`]="{ item }">
           <div v-for="step in item.transitions" :key="step.target.id" class="bridge-step">
-            <span>{{ step.target.name }}<page-link :to="step.same ? linkTo.propulsion({ class: step.target.id }) : linkTo.shipyards({ from: item.bridge.id, to: step.target.id })" :name="step.same ? step.target.name : `${item.bridge.name} to ${step.target.name}`" /></span>
+            <span>{{ step.target.name }}<page-link :to="step.same ? linkTo.propulsion({ class: step.target.id }) : linkTo.shipyards({ from: item.bridge.id, to: step.target.id })" :name="step.same ? step.target.name : `${item.bridge.name} to ${step.target.name}`" /><page-link v-if="!step.same" :to="linkTo.classPlanner({ class: step.target.id })" :name="step.target.name" /></span>
             <span class="text-no-wrap">{{ step.same ? 'Same class' : bp(step.cost) }}</span>
           </div>
         </template>
         <template #[`item.best`]="{ item }">
           <template v-if="item.best">
-            <div class="font-weight-medium d-inline-flex align-center">{{ item.best.yard.name }}<page-link :to="linkTo.shipyards({ yard: item.best.yard.id })" :name="item.best.yard.name" /></div>
+            <div class="font-weight-medium d-inline-flex align-center">{{ item.best.yard.name }}<page-link :to="linkTo.shipyards({ yard: item.best.yard.id })" :name="item.best.yard.name" /><page-link v-if="item.best.yard.populationId" :to="linkTo.production(item.best.yard.populationId)" :name="item.best.yard.colony || ''" /></div>
             <div class="caption">{{ yardNote(item.best) }}</div>
             <div v-if="item.gaps.length" class="caption">Priced yards only</div>
           </template>
@@ -65,7 +65,7 @@
               <thead><tr><th>Yard</th><th>Current tooling</th><th>Direct retool<provenance-mark rule="refit.retool" /></th><th>Continual growth<provenance-mark rule="shipyardGrowth.continualPrice" /></th><th class="text-right">Total</th></tr></thead>
               <tbody>
                 <tr v-for="option in item.options" :key="option.yard.id">
-                  <td><span class="d-inline-flex align-center">{{ option.yard.name }}<page-link :to="linkTo.shipyards({ yard: option.yard.id })" :name="option.yard.name" /></span><div class="caption">{{ yardNote(option) }}</div></td>
+                  <td><span class="d-inline-flex align-center">{{ option.yard.name }}<page-link :to="linkTo.shipyards({ yard: option.yard.id })" :name="option.yard.name" /><page-link v-if="option.yard.populationId" :to="linkTo.production(option.yard.populationId)" :name="option.yard.colony || ''" /></span><div class="caption">{{ yardNote(option) }}</div></td>
                   <td>{{ option.tooled ? option.tooled.name : option.light ? 'Light yard' : 'None' }}<span v-if="option.tooled && option.tooled.obsolete"> (obsolete)</span></td>
                   <td>{{ toolingText(option) }}</td>
                   <td>{{ growthText(option) }}<page-link v-if="option.add" :to="linkTo.shipyards({ view: 'growth', yard: option.yard.id, capacity: item.capacity })" :name="`Growth of ${option.yard.name} to ${count(item.capacity)} t`" /></td>

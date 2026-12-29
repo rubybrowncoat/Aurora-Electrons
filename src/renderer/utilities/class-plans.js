@@ -1,7 +1,8 @@
-// The Class Planner's local records: a base class (or a blank hull) and one to three plans of it, each in the shape of class-plan.js. A record holds inputs only, so every figure is worked out again from the save that is open. The save itself is never written.
+// The Class Planner's local records: a base class (or a blank hull) and one to three plans of it, each in the shape of class-plan.js, with the roster of craft they are to carry (bay-packing.js) where there is one. A record holds inputs only, so every figure is worked out again from the save that is open. The save itself is never written.
 //
-// The base class and every component the plans name are links fingerprinted by name and figures. In another save, or after a rewind, a link reads as missing or changed and is never pointed at something else. The records are of the branch, because a rewound game gives the same IDs to other designs.
+// The base class, the classes on the roster and every component the plans name are links fingerprinted by name and figures. In another save, or after a rewind, a link reads as missing or changed and is never pointed at something else. The records are of the branch, because a rewound game gives the same IDs to other designs.
 
+import { rosterProblems } from './bay-packing'
 import { planProblems } from './class-plan'
 import { COMPONENT_TYPES, componentTypeLabel } from './design-data'
 
@@ -15,10 +16,10 @@ const COMPONENT_LINK = 'component'
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const isId = (value) => Number.isInteger(value) && value > 0
 
-// What is wrong with a payload { name, baseId, alternatives }, as texts; none when a record can keep it.
+// What is wrong with a payload { name, baseId, alternatives, roster? }, as texts; none when a record can keep it. A plan without craft has no `roster`, like every one saved before it could have them.
 export const classPlanProblems = (payload) => {
   if (!isObject(payload)) return ['Provide a class plan.']
-  const { name, baseId, alternatives } = payload
+  const { name, baseId, alternatives, roster } = payload
   const problems = []
 
   if (typeof name !== 'string' || !name.trim() || name.length > PLAN_NAME_LENGTH) problems.push(`Enter a name of 1 to ${PLAN_NAME_LENGTH} characters.`)
@@ -31,6 +32,7 @@ export const classPlanProblems = (payload) => {
       problems.push(...planProblems(plan).map((problem) => `Alternative ${index + 1}: ${problem}`))
       if (isObject(plan) && plan.baseId !== baseId) problems.push(`Alternative ${index + 1} starts from another base than the record.`)
     })
+    if (roster !== undefined) problems.push(...rosterProblems(roster, alternatives.length))
   }
 
   return problems
@@ -44,6 +46,17 @@ const fingerprintOf = (type, object) => {
   if (type === CLASS_LINK) return JSON.stringify([object.name, ...[object.sizeHS, object.cost, object.crew, object.plannedDeployment, object.armourThickness].map(steady), object.entries.map(({ componentId, count }) => `${componentId}x${steady(count)}`).sort()])
 
   return JSON.stringify([object.name, object.type.id, ...[object.size.value, object.cost, object.crew, object.powerDemand, object.htk].map(steady), Object.entries(object.quantities).filter(([, value]) => value).map(([key, value]) => `${key}:${steady(value)}`).sort()])
+}
+
+// The alternative that was called `kept` at `position` (from 1) among those a plan has now: { position, name, shared }, or null when neither the name nor the position is there. An alternative has no ID, so its name tells it. The one alternative with the name comes first. When several share it, the one at the position is taken if it is among them, else the first, and `shared` says so. When none has it, the one at the position is given under its own name, which no longer matches.
+export const alternativeNamed = (alternatives, position, kept) => {
+  const names = alternatives.map(({ name }) => name)
+  const there = names[position - 1]
+  const matches = names.filter((name) => name === kept).length
+
+  if (!matches) return there === undefined ? null : { position, name: there, shared: false }
+
+  return { position: there === kept && matches > 1 ? position : names.indexOf(kept) + 1, name: kept, shared: matches > 1 }
 }
 
 const objectOf = (context, type, id) => (type === CLASS_LINK ? context.classById : context.components).get(id) || null
@@ -108,7 +121,7 @@ const issueOf = ({ type, id, status, fingerprint, current }) => {
 
 const UNREADABLE = ['newer-schema', 'no-adapter', 'invalid-payload']
 
-// The records of the race on the branch: { entries, notes, error }. `context` is the plan context of the open save (loadPlanContext). An entry is { uuid, name, payload, revision, ahead, gameTime, links, issues }, where `issues` names the base class and components that are missing or changed in this save. A record this version cannot read is a note.
+// The records of the race on the branch: { entries, notes, error }. `context` is the plan context of the open save (loadPlanContext). An entry is { uuid, name, payload, revision, ahead, gameTime, links, issues }, where `issues` names the classes and components that are missing or changed in this save. A record this version cannot read is a note.
 export const readClassPlans = (repository, scope, context) => {
   if (!repository || !scope || !context) return { entries: [], notes: [], error: null }
   let listed
@@ -149,9 +162,10 @@ const write = async (repository, scope, action) => {
   }
 }
 
-const linksOf = ({ baseId, alternatives }, context, carry) => {
+const linksOf = ({ baseId, alternatives, roster }, context, carry) => {
   const components = new Set(alternatives.flatMap(({ armourId, parts }) => [armourId, ...parts.map(({ id }) => id)]).filter((id) => id !== null))
-  const named = [...(baseId === null ? [] : [{ type: CLASS_LINK, id: baseId }]), ...[...components].map((id) => ({ type: COMPONENT_LINK, id }))]
+  const classes = new Set([baseId, ...(roster ? roster.craft.filter(({ type }) => type === 'class').map(({ id }) => id) : [])].filter((id) => id !== null))
+  const named = [...[...classes].map((id) => ({ type: CLASS_LINK, id })), ...[...components].map((id) => ({ type: COMPONENT_LINK, id }))]
   const links = []
   const unknown = []
 
@@ -166,7 +180,7 @@ const linksOf = ({ baseId, alternatives }, context, carry) => {
   return { links, unknown }
 }
 
-// Keeps { name, baseId, alternatives }: a new record without `entry`, else an edit over the revision the entry was read at. Answers { ok: true, record } or { ok: false, code, message }; 'revision-conflict' adds the `stored` payload and its `revision`, and nothing is written unless `overwrite` is set.
+// Keeps { name, baseId, alternatives, roster? }: a new record without `entry`, else an edit over the revision the entry was read at. Answers { ok: true, record } or { ok: false, code, message }; 'revision-conflict' adds the `stored` payload and its `revision`, and nothing is written unless `overwrite` is set.
 // `carry` is the links the plans were read with. Their fingerprints are kept as stored, so a missing or changed component stays reported after a save; for a copy of a record pass the `links` of the entry it came from, and pass [] once the player accepts the objects of this save. A class or component that is neither in this save nor carried is refused.
 export const saveClassPlans = async (repository, scope, context, { entry = null, payload, carry = entry ? entry.links : [], overwrite = false }) => {
   const problems = classPlanProblems(payload)

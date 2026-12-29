@@ -483,6 +483,28 @@ const defineSuite = (m) => {
     assert.deepEqual(found(), [])
   })
 
+  check('class plans', 'a roster of craft is kept with the plans, its classes are linked, and a plan without one stays as it was', async () => {
+    const { repo, make, plans, save } = await classPlanWorld()
+    const where = scope()
+    const here = save()
+    const roster = { version: 1, craft: [{ type: 'class', id: 6, count: 4 }, { type: 'class', id: 5, count: 1 }, { type: 'alternative', id: 2, count: 1 }] }
+    const read = (context) => plans.readClassPlans(make(), where, context).entries
+
+    here.classById.set(6, { ...here.classById.get(5), id: 6, name: 'Fighter', sizeHS: 5 })
+    assert.equal((await plans.saveClassPlans(repo, where, here, { payload: classPayload({ name: 'Old' }) })).ok, true)
+    assert.equal((await plans.saveClassPlans(repo, where, here, { payload: classPayload({ name: 'Carrier', roster }) })).ok, true)
+    assert.equal((await plans.saveClassPlans(repo, where, save(), { payload: classPayload({ name: 'Stray', roster }) })).code, 'unknown-part')
+    assert.equal((await plans.saveClassPlans(repo, where, here, { payload: classPayload({ name: 'Newer', roster: { ...roster, version: 2 } }) })).code, 'invalid-plan')
+
+    const entries = Object.fromEntries(read(here).map((entry) => [entry.name, entry]))
+
+    assert.deepEqual(Object.keys(entries).sort(), ['Carrier', 'Old'])
+    assert.deepEqual(entries.Old.payload, classPayload({ name: 'Old' }))
+    assert.deepEqual(entries.Carrier.payload.roster, roster)
+    assert.deepEqual(entries.Carrier.links.filter(({ type }) => type === 'class').map(({ id: linked }) => linked).sort(), [5, 6])
+    assert.deepEqual(read(save()).find(({ name }) => name === 'Carrier').issues.map(({ id: linked, name, status }) => [linked, name, status]), [[6, 'Fighter', 'missing']])
+  })
+
   check('class plans', 'a class the game saved again with fewer digits is not reported as changed', async () => {
     const { repo, plans, save } = await classPlanWorld()
     const issuesAt = (sizeHS) => plans.readClassPlans(repo, scope(), save(sizeHS)).entries[0].issues.length

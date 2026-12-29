@@ -364,6 +364,27 @@ const worked = async (m) => {
     assert.deepEqual([states(without), without.chain.blockers.map(({ subject }) => subject), held.standing.state], [ALTERNATIVES.map(() => 'blocked'), ['colony'], 'now'])
     assert.deepEqual(states(read(yard(), { researched: null })), ALTERNATIVES.map(() => 'undated'))
   })
+  await check('hypothetical: a class of a plan never starts now: it waits for its design at a free yard, has the day of its class at a busy one, and none while a part is still to be designed', () => {
+    const { DESIGN_FIRST } = m['shipyard-readiness']
+    const planned = (extra = {}) => {
+      const shipClass = cls('variant:a:1:', 'Planned', 100, 500, { 1: 1, 2: 1 }, { hypothetical: true, undesigned: [], ...extra })
+
+      const parts = { ...components, paper: { id: 'paper', name: 'Paper drive', typeId: 1, cost: 0, minerals } }
+
+      return { shipClass, context: { classesById: { ...context.classesById, [shipClass.id]: shipClass }, components: parts, cache: new Map() }, components: parts }
+    }
+    const free = read(yard(), planned())
+    const busy = read(yard({ taskRows: [task(1, 250), task(2, 100)] }), planned()).standing
+    const lacking = read(yard(), planned({ counts: { 1: 1, 2: 1, paper: 1 }, undesigned: [{ id: 'paper', name: 'Paper drive' }] }))
+
+    assert.deepEqual([free.standing.state, startOf(free.standing), free.chain.best.key], ['design', 0, 'standing'])
+    assert.equal(busy.state, 'dated')
+    near(startOf(busy), 36.5, 'start')
+    near(valueOrNull(busy.first), 219, 'first ship')
+    ;[free.standing.start, free.standing.perYear, busy.start, busy.first, busy.perYear].forEach((result) => assert.deepEqual([result.status === 'confirmed', result.assumptions.includes(DESIGN_FIRST)], [false, true]))
+    assert.deepEqual([lacking.standing.state, lacking.standing.start.inputs.missing, lacking.standing.perYear, lacking.chain.best], ['undated', ['research of Paper drive'], null, null])
+    noDay(lacking.standing)
+  })
   await check('stock: the work names what the colony lacks of its minerals: 600 Duranium against 250 held is 350 short', () => {
     const { slipways } = read(yard(), { colony: { stock: {}, minerals: { ...minerals, Duranium: 250 } } })
 

@@ -1,8 +1,9 @@
 <template>
   <div class="readiness-start">
     <template v-if="known">
-      <div class="text-no-wrap"><v-icon small :color="view.color">{{ view.icon }}</v-icon> <span class="font-weight-medium">{{ alternative.state === 'now' ? 'Now' : date }}</span><provenance-mark :result="alternative.start" /></div>
-      <div v-if="alternative.state !== 'now'" class="caption text--secondary text-no-wrap">in {{ alternative.approx ? '~' : '' }}{{ duration(alternative.start.value) }}</div>
+      <div class="text-no-wrap"><v-icon small :color="view.color">{{ view.icon }}</v-icon> <span class="font-weight-medium">{{ view.label || date }}</span><provenance-mark :result="alternative.start" /></div>
+      <div v-if="alternative.state === 'dated'" class="caption text--secondary text-no-wrap">in {{ alternative.approx ? '~' : '' }}{{ duration(alternative.start.value) }}</div>
+      <div v-if="alternative.state === 'dated' && designFirst" class="caption text--secondary">if designed today</div>
     </template>
     <template v-else>
       <div class="text-no-wrap"><v-icon small :color="view.color">{{ view.icon }}</v-icon> {{ view.label }}<provenance-mark v-if="alternative.start" :result="alternative.start" /></div>
@@ -18,7 +19,8 @@ import ProvenanceMark from '../page/ProvenanceMark.vue'
 import countFormat from '../../mixins/count-format'
 
 const VIEWS = {
-  now: { icon: 'mdi-check-circle', color: 'success' },
+  now: { icon: 'mdi-check-circle', color: 'success', label: 'Now' },
+  design: { icon: 'mdi-pencil-ruler', color: 'info', label: 'Once designed' },
   dated: { icon: 'mdi-calendar-clock', color: 'info' },
   undated: { icon: 'mdi-help-circle-outline', color: 'warning', label: 'No known day' },
   blocked: { icon: 'mdi-close-circle-outline', color: '', label: 'Cannot' },
@@ -33,6 +35,8 @@ export default {
     alternative: { type: Object, required: true },
     // The day of the start as the page writes a date.
     date: { type: String, default: '' },
+    // Whether the days hold only if the class is designed in the game today.
+    designFirst: { type: Boolean, default: false },
     // { yard, class, colony }, each { to, name }.
     links: { type: Object, required: true },
     // The words of a reason: (reason) => text.
@@ -43,7 +47,7 @@ export default {
       return VIEWS[this.alternative.state]
     },
     known() {
-      return this.alternative.state === 'now' || this.alternative.state === 'dated'
+      return ['now', 'design', 'dated'].includes(this.alternative.state)
     },
     gaps() {
       return this.alternative.start ? this.alternative.start.inputs.missing : []

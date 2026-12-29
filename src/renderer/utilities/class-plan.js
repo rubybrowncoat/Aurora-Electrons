@@ -499,7 +499,9 @@ export const engineeringTable = (plan, context, counts) => {
 // ---- Package searches --------------------------------------------------------------------------------------------------
 
 const DEFAULT_BUDGET = Object.freeze({ candidates: 50000, ms: 10000 })
-const SERVICE_TYPES = [ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE]
+// Engineering spaces and maintenance storage, and the designs of them a search may fit.
+export const SERVICE_TYPES = Object.freeze([ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE])
+export const serviceDesigns = ({ fixed }) => fixed.filter(({ type, tech }) => SERVICE_TYPES.includes(type.id) && tech.obsolete !== true)
 
 // The plan with every part of some types replaced by `picks` of { component, count }.
 export const partsWith = (plan, context, types, picks) => {
@@ -508,13 +510,16 @@ export const partsWith = (plan, context, types, picks) => {
   return { ...plan, parts: withCounts(plan.parts, [...new Map([...replaced, ...picks.map(({ component, count }) => [component.id, count])])]) }
 }
 
+// The engineering and storage a plan has fitted, as { component, count }.
+export const fittedPackage = (plan, { components }) => plan.parts.map(({ id, count }) => ({ component: components.get(id), count })).filter(({ component }) => SERVICE_TYPES.includes(component?.type.id))
+
 const packageKey = (picks) => picks.map(({ component, count }) => `${component.id}x${count}`).sort().join()
 
 const addCounts = (sum, counts) => ({ total: null, evaluated: sum.evaluated + counts.evaluated, pruned: null, unexplored: null, feasible: sum.feasible + counts.feasible, retained: 0, prunedBy: null })
 const NO_COUNTS = Object.freeze({ total: null, evaluated: 0, pruned: null, unexplored: null, feasible: 0, retained: 0, prunedBy: null })
 
 // Hands the turn back after each slice of the inner search, then returns its outcome.
-function* drive(run, step) {
+export function* drive(run, step) {
   while (run.running) {
     run.advance()
     if (run.running) yield step(run.outcome())
@@ -527,7 +532,7 @@ function* drive(run, step) {
 }
 
 function* searchEngineering(plan, context, { targetYears, maxParts }, candidates) {
-  const catalogue = context.fixed.filter(({ type, tech }) => SERVICE_TYPES.includes(type.id) && tech.obsolete !== true)
+  const catalogue = serviceDesigns(context)
   const packages = packageCount(maxParts, catalogue.length)
   const shipClass = plan.baseId === null ? context.blank : context.classById.get(plan.baseId)
   const met = []

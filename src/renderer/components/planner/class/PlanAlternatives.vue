@@ -138,7 +138,11 @@ export default {
 }
 
 .plan-alternatives__rename {
-  flex: 1 1 180px;
-  width: 200px;
+  flex: 1 1 280px;
+  width: 280px;
+
+  input {
+    text-overflow: ellipsis;
+  }
 }
 </style>

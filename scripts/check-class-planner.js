@@ -19,7 +19,7 @@ const path = require('path')
 const { Database } = require('bun:sqlite')
 const { chromium } = require('playwright')
 const assert = require('./lib/bounded-assert')
-const { PLAYED } = require('./lib/fixtures')
+const { FIXTURE, PLAYED } = require('./lib/fixtures')
 const { startPageServer } = require('./lib/page-server')
 const { openRoute } = require('./lib/app-page')
 const { observe } = require('./lib/browser-observe')
@@ -30,6 +30,11 @@ const OTHER_CLASS = 76212
 const CHANGED_PART = 176240
 const DEARER = 7
 const OTHER_RACE = 910
+// H36K Haven of the fixture holds 20 HS, and B64-A Raider is 4.998 HS: four go in, and ten need 49.98 HS, which two Hangar Decks and two Boat Bays hold (50 HS).
+const CARRIER = 63658
+const FIGHTER = 63035
+// Between the lightest package of Gabon that lasts 4 years and the heaviest, by the oracle of check-class-packages.js.
+const PACKAGE_LIMIT_HS = 307.5
 const LIMIT = 30000
 const SAVED = { size: 29999, speed: 4000 }
 const THICKER = { size: 31157, speed: 3851 }
@@ -241,6 +246,49 @@ const main = async () => {
         await showsTiles(page, OTHER)
       })
 
+      step('engineering and storage packages')
+      const packages = page.locator('[data-section="class-planner.packages"]')
+      const status = packages.locator('[data-plan="packages-status"]')
+      // The size in tons and the cost of each row, with its key and whether it is recommended.
+      const rows = () => packages.locator('[data-package]').evaluateAll((list) => list.map((row) => {
+        const read = (key) => Number(row.querySelector(`[data-figure="${key}"] .plan-figure > span`).innerText.replace(/[^\d.]/g, ''))
+
+        return { key: row.dataset.package, recommended: row.dataset.recommended === 'true', tons: read('tons'), cost: read('costBP') }
+      }))
+
+      await page.locator('[data-brief="size-unit"] .v-btn', { hasText: 'HS' }).click()
+      await page.locator('[data-brief-field="maxSizeHS"] input, input[data-brief-field="maxSizeHS"]').first().fill(String(PACKAGE_LIMIT_HS))
+      await packages.locator('[data-plan-action="compare-packages"]').click()
+      await status.waitFor({ timeout: LIMIT })
+      await packages.locator('.v-data-footer .v-select').click()
+      await page.locator('.menuable__content__active .v-list-item').last().click({ timeout: LIMIT })
+      await page.waitForFunction(() => { const [list] = window.$app.$route.matched[0].instances.default.$el.querySelectorAll('[data-plan="packages-table"] .v-data-footer__pagination'); const [, end, total] = list.innerText.match(/(\d+)\D+(\d+)$/) || []; return end && end === total }, null, { timeout: LIMIT })
+      const compared = await rows()
+      const [advised] = compared.filter(({ recommended }) => recommended)
+
+      await check('packages: one is recommended within the size limit of the brief, and no cheaper one within it is listed', () => {
+        const within = compared.filter(({ key, tons }) => key !== 'now' && tons <= PACKAGE_LIMIT_HS * 50)
+
+        assert.deepStrictEqual(compared.slice(0, 2), [advised, compared.find(({ key }) => key === 'now')])
+        assert.strictEqual(compared.filter(({ recommended }) => recommended).length, 1)
+        assert.ok(within.length > 1 && within.length < compared.length - 1, `${within.length} of ${compared.length} within the limit`)
+        assert.ok(within.includes(advised), `${advised.tons} t`)
+        assert.strictEqual(advised.cost, Math.min(...within.map(({ cost }) => cost)))
+      })
+      await packages.locator('[data-recommended="true"] [data-plan-action="use-package"]').click()
+      await status.waitFor({ state: 'detached', timeout: LIMIT })
+      await check('packages: the one used is the engineering and storage of the fit, and its size is in the tiles', async () => {
+        const services = new Set(saved.query('select SDComponentID as id from FCT_ShipDesignComponents where ComponentTypeID in (31, 47)').all().map(({ id }) => id))
+        const parts = await view(page, '(page) => page.fit.plan.parts.map(({ id, count }) => ({ id, count }))')
+
+        assert.strictEqual(parts.filter(({ id }) => services.has(id)).map(({ id, count }) => `${id}x${count}`).sort().join(), advised.key)
+        assert.strictEqual((await tiles(page)).size, advised.tons)
+      })
+      await view(page, "(page) => page.setBriefField('maxSizeHS', null)")
+      await pickPlan('Thick hide')
+      await act('discard').click()
+      await showsTiles(page, THICKER)
+
       step('a part changed in the save')
       await page.close()
       await server.useSave(changed)
@@ -280,6 +328,73 @@ const main = async () => {
         assert.ok(classes.every((id) => own.has(id)), 'a class of the race before is offered')
         assert.strictEqual(await view(page, '(page) => page.planItems.length'), 0)
         assert.strictEqual(await view(page, '(page) => page.work.baseId'), null)
+      })
+
+      step('a roster of craft')
+      await page.close()
+      await server.useSave(FIXTURE.file)
+      ;({ page } = await openRoute(context, server.url, { game: FIXTURE.gameName, race: FIXTURE.raceName, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId, route: `/class-planner?class=${CARRIER}` }))
+      const bays = page.locator('[data-section="class-planner.bays"]')
+      const verdict = (status) => bays.locator(`[data-verdict="${status}"]`).waitFor({ timeout: LIMIT })
+      const taken = (count) => bays.locator(`[data-craft="class:${FIGHTER}"] [data-taken="${count}"]`).waitFor({ timeout: LIMIT })
+
+      await check('roster: an empty one is said to be empty', () => verdict('empty'))
+      await bays.locator('[data-plan-field="craft"]').first().click()
+      await page.keyboard.type('Raider')
+      await page.locator('.menuable__content__active .v-list-item', { hasText: 'Raider' }).first().click({ timeout: LIMIT })
+      await check('roster: four craft that nearly fill the bays leave 0.36 t and are not an exact fit', async () => {
+        await bays.locator(`[data-craft="class:${FIGHTER}"] input`).fill('4')
+        await taken(4)
+        await verdict('fits')
+        assert.strictEqual(await bays.locator('[data-bays="free"] dd').innerText(), '0.36')
+      })
+      await check('roster: of ten the bays take four', async () => {
+        await bays.locator(`[data-craft="class:${FIGHTER}"] input`).fill('10')
+        await verdict('over-capacity')
+        await taken(4)
+      })
+      await bays.locator('[data-package^="military"] [data-plan-action="apply-row"]').first().click({ timeout: LIMIT })
+      await check('roster: the bays used take all ten, in the fit and in its figures', async () => {
+        await verdict('fits')
+        await taken(10)
+        assert.strictEqual(await view(page, '(page) => page.fit.evaluation.figures.hangarHS.value'), 50)
+      })
+      await act('save').click()
+      await act('save-new').waitFor({ timeout: LIMIT })
+      await pickClass('Shikoku')
+      await check('roster: another class starts with none', () => verdict('empty'))
+      await pickPlan('Haven')
+      await check('roster: the saved plan gives it back', () => taken(10))
+
+      step('an alternative as craft')
+      const tool = (name) => page.locator(`.plan-alternatives [data-plan-action="${name}"]`)
+      const choose = (name) => page.locator('[data-fit-choice]', { hasText: name }).click()
+      // The craft of the roster that is an alternative, with the layers of the plan it names.
+      const named = () => view(page, '(page) => { const { id, name, sizeHS } = page.craft.find(({ type }) => type === "alternative"); const { plan } = page.fits.find(({ key }) => key === id); return { name, sizeHS, planName: plan.name, layers: plan.layers } }')
+
+      await tool('copy').click()
+      await tool('copy').click()
+      await choose('Alternative 3')
+      await field(page, 'layers').fill('5')
+      await page.waitForFunction(() => window.$app.$route.matched[0].instances.default.fit.plan.layers === 5, null, { timeout: LIMIT })
+      await choose('Alternative 1')
+      await bays.locator('[data-plan-field="craft"]').first().click()
+      await page.keyboard.type('Alternative 3')
+      await page.locator('.menuable__content__active .v-list-item', { hasText: 'Alternative 3' }).first().click({ timeout: LIMIT })
+      await bays.locator('[data-craft="alternative:a3"]').waitFor({ timeout: LIMIT })
+      const third = await named()
+
+      await choose('Alternative 2')
+      await tool('remove').click()
+      await act('save').click()
+      await page.locator('[data-planner="state"]', { hasText: /^Saved$/ }).waitFor({ timeout: LIMIT })
+      await pickClass('Shikoku')
+      await verdict('empty')
+      await pickPlan('Haven')
+      await check('roster: the third alternative stays the same craft once the second is gone and the plan is reopened', async () => {
+        await bays.locator('[data-craft="alternative:a2"]').waitFor({ timeout: LIMIT })
+        assert.deepStrictEqual([third.planName, third.layers], ['Alternative 3', 5])
+        assert.deepStrictEqual(await named(), third)
       })
     })
 

@@ -481,7 +481,7 @@ const grouped = (value, digits) => value.toLocaleString('en-US', { maximumFracti
 export const shownIn = (definition) => (definition.values ? null : { unit: definition.input.unit, scale: definition.input.scale, digits: definition.input.digits })
 
 // A figure of a requirement in words: HS with its tons, the others in the unit they are shown in.
-export const describeAmount = (definition, value) => {
+export const describeAmount = (definition, value, format = grouped) => {
   const shown = shownIn(definition)
 
   if (!shown) {
@@ -489,10 +489,10 @@ export const describeAmount = (definition, value) => {
   }
 
   if (definition.key === 'maxSizeHS') {
-    return `${grouped(value, 2)} HS (${grouped(tonsOfHs(value), 1)} tons)`
+    return `${format(value, 2)} HS (${format(tonsOfHs(value), 1)} tons)`
   }
 
-  return `${grouped(value / shown.scale, shown.digits)} ${shown.unit}`
+  return `${format(value / shown.scale, shown.digits)} ${shown.unit}`
 }
 
 const reasonOf = (definition, verdict, actual, required) => {

@@ -1,5 +1,5 @@
 <template>
-  <v-card is="page-section" section="class-planner.armour" class="panel" data-summary="Compare armour layers by their effect on size, cost, speed, range and maintenance life." elevation="1">
+  <v-card is="page-section" section="class-planner.armour" class="panel" data-summary="Compare armour layers by their effect on size, cost, speed, range and expected maintenance life." elevation="1">
     <div class="panel-head">
       <span>Armour layers</span>
       <span class="body-2 text--secondary">{{ fit.name }}</span>

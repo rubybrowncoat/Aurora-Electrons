@@ -14,7 +14,7 @@
         <tr v-for="row in table.rows" :key="row.input" :class="{ 'is-selected-row': row.input === current }" :data-input="row.input">
           <th scope="row" class="text-right">{{ padded(row.input, digits.input) }}</th>
           <td v-for="(column, index) in columns" :key="`${column.label}-${column.unit}`" :class="column.wide ? 'plan-sweep__wide' : 'text-right'">
-            <brief-verdict v-if="column.verdict && column.verdict(row)" :verdict="column.verdict(row)" class="mr-2" /><template v-if="column.text">{{ column.text(row.evaluation, row) }}</template>
+            <brief-verdict v-if="column.verdict && column.verdict(row)" :verdict="column.verdict(row)" class="mr-2" /><warning-text v-if="column.warn" :text="column.text(row.evaluation, row)" /><template v-else-if="column.text">{{ column.text(row.evaluation, row) }}</template>
             <plan-figure v-else :value="valueOf(column, row)" :digits="digits.columns[index]" :result="column.read ? null : row.evaluation.figures[column.key]" />
           </td>
           <td v-if="editable" class="text-right plan-sweep__action">
@@ -24,19 +24,21 @@
         </tr>
       </tbody>
     </v-simple-table>
+    <div v-if="table.rows && columns.some(({ key }) => key === 'maintenanceLife')" class="panel-body pt-2 caption text--secondary">{{ lifeNote }}</div>
   </div>
 </template>
 
 <script>
-import { decimalsOf, shownFigure } from '../../../utilities/class-plan-view'
+import { LIFE_NOTE, decimalsOf, shownFigure } from '../../../utilities/class-plan-view'
 import BriefVerdict from '../BriefVerdict.vue'
 import PlanFigure from './PlanFigure.vue'
+import WarningText from './WarningText.vue'
 import planFormat from './plan-format'
 
-// The selected fit with one input swept, a full fit on every row. A column reads a figure by `key`, a number by `read(evaluation, row)` or words by `text(evaluation, row)`, which wrap in a `wide` column, after the chip of a brief's `verdict(row)` where it gives one. A row whose `plan` is null has nothing to apply. `apply` carries the input of the row picked.
+// The selected fit with one input swept, a full fit on every row. A column reads a figure by `key`, a number by `read(evaluation, row)` or words by `text(evaluation, row)`, which wrap in a `wide` column and are drawn as a warning in a `warn` one, after the chip of a brief's `verdict(row)` where it gives one. A row whose `plan` is null has nothing to apply. `apply` carries the input of the row picked.
 export default {
   name: 'PlanSweep',
-  components: { BriefVerdict, PlanFigure },
+  components: { BriefVerdict, PlanFigure, WarningText },
   mixins: [planFormat],
   props: {
     table: { type: Object, required: true },
@@ -46,6 +48,7 @@ export default {
     current: { type: Number, required: true },
     editable: { type: Boolean, default: false },
   },
+  data: () => ({ lifeNote: LIFE_NOTE }),
   computed: {
     digits() {
       const { rows } = this.table
@@ -86,6 +89,13 @@ export default {
     font-variant-numeric: tabular-nums;
   }
 
+  // Below the 1080p layout the columns of words need the room of the heads.
+  @media (max-width: 1903px) {
+    thead th {
+      white-space: normal !important;
+    }
+  }
+
   tbody th {
     font-weight: 400;
   }
@@ -99,14 +109,15 @@ export default {
   }
 
   td.plan-sweep__wide {
-    min-width: 180px;
-    padding-top: 4px;
-    padding-bottom: 4px;
+    min-width: 150px;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
     white-space: normal;
   }
 
   .plan-sweep__action {
-    width: 92px;
+    width: 84px;
+    padding-left: 8px !important;
   }
 }
 </style>

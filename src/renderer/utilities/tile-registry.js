@@ -24,7 +24,7 @@ const PAGES = {
   technologies: [row([tile('researched', 'Researched'), tile('output', 'Research output'), tile('next', 'Next to land'), tile('available', 'Available now', ['research-off'])])],
   'designed-tech': [row([tile('designs', 'Designs'), tile('in-use', 'In use'), tile('unused', 'Unused'), tile('obsolete', 'Obsolete')])],
   propulsion: [row([tile('fastest', 'Fastest set within the share'), tile('lightest', 'Lightest set for the targets'), tile('cheapest', 'Cheapest set'), tile('engine-tech', 'Engine and fuel tech')])],
-  'class-planner': [row([tile('size', 'Size of the class'), tile('cost', 'Cost of the class'), tile('speed', 'Speed of the class'), tile('range', 'Range of the class'), tile('life', 'Maintenance life of the class'), tile('crew', 'Crew of the class'), tile('type', 'Type of the class')])],
+  'class-planner': [row([tile('size', 'Size of the class'), tile('cost', 'Cost of the class'), tile('speed', 'Speed of the class'), tile('range', 'Range of the class'), tile('life', 'Expected maintenance life of the class'), tile('crew', 'Crew of the class'), tile('type', 'Type of the class')])],
   sensors: [
     row([tile('range-reached', 'Range reached'), tile('size-needed', 'Size needed'), tile('best-resolution', 'Best resolution'), tile('pair-cost', 'Cost of the pair')], mode('active')),
     row([tile('beam-range', 'Beam fire control range'), tile('beam-tracking', 'Beam fire control tracking speed'), tile('beam-size', 'Beam fire control size'), tile('beam-cost', 'Beam fire control cost')], mode('beam')),

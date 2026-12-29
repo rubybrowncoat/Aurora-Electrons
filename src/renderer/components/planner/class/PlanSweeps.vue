@@ -148,7 +148,7 @@ export default {
 
       return [
         ...sweepColumns(this.sweep.family, (value) => this.count(value)),
-        ...(warned ? [{ label: 'New warnings', wide: true, text: (swept) => newWarnings(swept, evaluation) }] : []),
+        ...(warned ? [{ label: 'New warnings', wide: true, warn: true, text: (swept) => newWarnings(swept, evaluation) }] : []),
         ...(verdicts ? [{ label: 'Mission brief', wide: true, verdict: (point) => verdicts.get(point).verdict, text: (_evaluation, point) => (verdicts.get(point).verdict === 'meets' ? '' : verdicts.get(point).text) }] : []),
       ]
     },
@@ -248,7 +248,7 @@ export default {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: var(--ae-surface-alt);
+    background: var(--ae-card);
 
     // A unit goes to the next line whole.
     span {

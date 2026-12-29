@@ -39,6 +39,7 @@
           </v-alert>
 
           <plan-alternatives :key="opening" v-guide-anchor="'class-planner.toolbar.alternatives'" :fits="fits" :selected="fit.key" @select="(selected) => edit({ selected })" @copy="copyFit" @remove="removeFit" @rename="renameFit" />
+          <plan-shipyards v-guide-anchor="'class-planner.toolbar.shipyards'" :name="fit.name" :base-id="base && base.id" :base-name="baseLabel" :saved="fit.saved" :kept="keptFit" :changed="changedElsewhere" @reopen="request({ kind: 'plan', uuid: entry.uuid })" />
         </div>
 
         <stat-tiles :tiles="tiles" fit compact class="class-planner-page__tiles mt-1" />
@@ -52,11 +53,13 @@
           <v-col cols="12" xl="7"><plan-fittings :fit="fit" :baseline="other" :context="planContext" :filter="partFilter" :marks="marks" @change="changePlan" @filter="(text) => (partFilter = text)" /></v-col>
           <v-col cols="12" xl="5"><plan-figures :fit="fit" :baseline="first" :context="planContext" :fits="fits" :stored="storedOfBase" :scenario="exportScenario" /></v-col>
           <v-col cols="12" xl="6"><plan-armour :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
-          <v-col cols="12" xl="6"><plan-maintenance :fit="fit" :baseline="other" :context="planContext" :years="target.years" :parts="target.parts" @target="(given) => (target = { ...target, ...given })" @change="changePlan" /></v-col>
+          <v-col cols="12" xl="6"><plan-maintenance :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
           <v-col cols="12" xl="6"><plan-crew :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
           <v-col cols="12" xl="6"><plan-power :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
+          <v-col cols="12"><plan-packages :fit="fit" :baseline="other" :context="planContext" :years="target.years" :parts="target.parts" :brief="briefDraft" :deployment="deployment" @target="(given) => (target = { ...target, ...given })" @change="changePlan" /></v-col>
           <v-col cols="12"><plan-sweeps :fit="fit" :context="planContext" :brief="briefDraft" @change="changePlan" /></v-col>
           <v-col cols="12"><plan-jump :fit="fit" :baseline="other" :context="planContext" :largest="largest" :tender-stays="tenderStays" :class-items="tenderItems" @tender="setTender" @change="changePlan" /></v-col>
+          <v-col cols="12"><plan-bays :fit="fit" :context="planContext" :craft="craft" :items="craftItems" @roster="(roster) => edit({ roster })" @change="changePlan" /></v-col>
           <v-col cols="12" xl="6"><plan-signatures :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
           <v-col cols="12" xl="6"><plan-class-type :fit="fit" :baseline="first" :context="planContext" /></v-col>
           <v-col cols="12"><plan-minerals :fit="fit" :baseline="first" :context="planContext" :fits="fits" /></v-col>
@@ -89,6 +92,7 @@ import MissionBriefChips from '../components/planner/MissionBriefChips.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import PlanAlternatives from '../components/planner/class/PlanAlternatives.vue'
 import PlanArmour from '../components/planner/class/PlanArmour.vue'
+import PlanBays from '../components/planner/class/PlanBays.vue'
 import PlanClassType from '../components/planner/class/PlanClassType.vue'
 import PlanCrew from '../components/planner/class/PlanCrew.vue'
 import PlanFigures from '../components/planner/class/PlanFigures.vue'
@@ -96,8 +100,10 @@ import PlanFittings from '../components/planner/class/PlanFittings.vue'
 import PlanJump from '../components/planner/class/PlanJump.vue'
 import PlanMaintenance from '../components/planner/class/PlanMaintenance.vue'
 import PlanMinerals from '../components/planner/class/PlanMinerals.vue'
+import PlanPackages from '../components/planner/class/PlanPackages.vue'
 import PlanPower from '../components/planner/class/PlanPower.vue'
 import PlanShips from '../components/planner/class/PlanShips.vue'
+import PlanShipyards from '../components/planner/class/PlanShipyards.vue'
 import PlanSignatures from '../components/planner/class/PlanSignatures.vue'
 import PlanSweeps from '../components/planner/class/PlanSweeps.vue'
 import planFormat from '../components/planner/class/plan-format'
@@ -107,13 +113,16 @@ import loadState from '../mixins/load-state'
 import missionBrief, { briefSelectedField, briefSizeUnitField } from '../mixins/mission-brief'
 import persistedView from '../mixins/persisted-view'
 import classLabels from '../mixins/ship-class-label'
+import { ROSTER_VERSION, craftOf } from '../utilities/bay-packing'
 import { blankPlan, briefAlternative, evaluatePlan, loadPlanContext, planOf } from '../utilities/class-plan'
 import { FIGURES, TYPE_WORDS, changeOf, freeName, loadStoredFigures, planText, shownFigure } from '../utilities/class-plan-view'
 import { MAX_PLANS, PLAN_NAME_LENGTH, classPlanProblems, deleteClassPlans, moveClassPlans, readClassPlans, registerClassPlans, saveClassPlans } from '../utilities/class-plans'
-import { cutText, linkTo, queryId } from '../utilities/deep-links'
+import { PLAN_LINK, loadClassStanding, planLinkState } from '../utilities/class-links'
+import { cutText, linkTo, queryClassPlan, queryId } from '../utilities/deep-links'
 import { TONS_PER_HS } from '../utilities/design-rules'
 import { CLASS_PLANNER_TOPICS } from '../utilities/guide/class-planner'
 import { tracked } from '../utilities/load-tracking'
+import { pageByRoute } from '../utilities/navigation'
 import { beginRead, isCurrentRead } from '../utilities/planner-links'
 import { NO_SHIPPING_LINE_DESIGNS, loadShippingLineDesigns, withoutShippingLines } from '../utilities/shipping-lines'
 import { scopeOf } from '../utilities/tech-scenarios'
@@ -126,13 +135,15 @@ const INPUT_LABELS = {
 
 const SAVED = 'saved'
 const NO_FIGURES = Object.freeze({})
-const payloadOf = ({ name, baseId, items }) => ({ name: name.trim(), baseId, alternatives: items.map(({ plan }) => plan) })
-const textOf = ({ name, items }) => JSON.stringify([name.trim(), items.map(({ plan }) => planText(plan))])
+// The roster names an alternative by its key on the page and by its place, from 1, in a record.
+const recordRoster = (roster, items) => (roster.length ? { roster: { version: ROSTER_VERSION, craft: roster.map((row) => (row.type === 'alternative' ? { ...row, id: items.findIndex(({ key }) => key === row.id) + 1 } : row)) } } : {})
+const payloadOf = ({ name, baseId, items, roster = [] }) => ({ name: name.trim(), baseId, alternatives: items.map(({ plan }) => plan), ...recordRoster(roster, items) })
+const textOf = ({ name, items, roster = [] }) => JSON.stringify([name.trim(), items.map(({ plan }) => planText(plan)), ...(roster.length ? [roster] : [])])
 const isText = (value) => typeof value === 'string'
 
-// The work on the page as the settings keep it between visits: `{ campaign, branch, game, race, baseId, name, items: [{ key, plan }], selected, record: { uuid, revision, links } or null, opened }`. `opened` is the text of the plans as they were opened or last saved, which tells unsaved changes. Anything else that is stored is dropped.
+// The work on the page as the settings keep it between visits: `{ campaign, branch, game, race, baseId, name, items: [{ key, plan }], roster: [{ type, id, count }], selected, record: { uuid, revision, links, keys } or null, opened }`, without `roster` where it was kept before there was one. `keys` are the keys of the alternatives in the order the record has them. `opened` is the text of the plans as they were opened or last saved, which tells unsaved changes. Anything else that is stored is dropped.
 const readWork = (value) => {
-  const whole = value && typeof value === 'object' && Array.isArray(value.items) && value.items.every((item) => item && isText(item.key)) && isText(value.name) && isText(value.selected) && isText(value.opened) && (value.record === null || (value.record && isText(value.record.uuid) && Array.isArray(value.record.links)))
+  const whole = value && typeof value === 'object' && Array.isArray(value.items) && value.items.every((item) => item && isText(item.key)) && isText(value.name) && isText(value.selected) && isText(value.opened) && (value.roster === undefined || (Array.isArray(value.roster) && value.roster.every(Boolean))) && (value.record === null || (value.record && isText(value.record.uuid) && Array.isArray(value.record.links)))
 
   return whole && !classPlanProblems({ ...payloadOf(value), name: value.name.trim() || 'x' }).length ? Object.freeze(value) : undefined
 }
@@ -145,7 +156,7 @@ const AXIS_LABELS = Object.freeze({ costBP: 'BP of the class' })
 
 export default {
   name: 'ClassPlannerPage',
-  components: { LoadState, MissionBriefActions, MissionBriefChips, MissionBriefPanel, PageSection, PlanAlternatives, PlanArmour, PlanClassType, PlanCrew, PlanFigures, PlanFittings, PlanJump, PlanMaintenance, PlanMinerals, PlanPower, PlanShips, PlanSignatures, PlanSweeps, SectionGuide, StatTiles },
+  components: { LoadState, MissionBriefActions, MissionBriefChips, MissionBriefPanel, PageSection, PlanAlternatives, PlanArmour, PlanBays, PlanClassType, PlanCrew, PlanFigures, PlanFittings, PlanJump, PlanMaintenance, PlanMinerals, PlanPackages, PlanPower, PlanShips, PlanShipyards, PlanSignatures, PlanSweeps, SectionGuide, StatTiles },
   mixins: [
     planFormat,
     classLabels,
@@ -167,8 +178,10 @@ export default {
     return {
       guideTopics: CLASS_PLANNER_TOPICS,
       nameLength: PLAN_NAME_LENGTH,
-      // The class a link names, until it is opened.
+      // What a link names, until it is opened: { id, text } of a class or { plan, onSaved } of a class plan.
       linked: null,
+      // The query of a link that is not opened, which stays in the address until the work moves on.
+      refused: null,
       // What waits for the answer to discarding the unsaved changes.
       pending: null,
       conflict: false,
@@ -273,9 +286,18 @@ export default {
     },
 
     lostName() {
-      const issue = this.entry && this.entry.issues.find(({ type }) => type === 'class')
+      return this.classNameOf(this.work.baseId)
+    },
 
-      return issue ? issue.name : `Class ${this.work.baseId}`
+    craft() {
+      return craftOf(this.work.roster || [], { classById: this.planContext.classById, fits: this.fits, carrier: this.fit.key, nameOf: this.classNameOf })
+    },
+
+    // The other alternatives first, then every class.
+    craftItems() {
+      const alternatives = this.fits.filter(({ key, saved }) => !saved && key !== this.fit.key).map(({ key, name, evaluation }) => ({ value: `alternative:${key}`, text: `${name}, of this plan · ${this.count(shownFigure(evaluation, FIGURES.tons))} t` }))
+
+      return [...alternatives, ...this.tenderItems.map(({ value, text }) => ({ value: `class:${value}`, text }))]
     },
 
     marks() {
@@ -310,6 +332,8 @@ export default {
         return { hook, label: column.unit ? `${column.short} (${column.unit})` : column.short, value: this.padded(value, column.digits), note, result: evaluation.figures[column.key] }
       }
       const { classification } = evaluation
+      // The label of a table column is too long for a tile, so the note says what the life is.
+      const life = tile('life', FIGURES.maintenanceLife)
       const hull = shownFigure(evaluation, FIGURES.sizeHS)
 
       return [
@@ -317,7 +341,7 @@ export default {
         tile('cost', FIGURES.costBP),
         tile('speed', FIGURES.speedKmS),
         tile('range', FIGURES.rangeKm),
-        classification && classification.commercial ? { hook: 'life', label: FIGURES.maintenanceLife.short, value: 'No failures', note: 'Commercial class' } : tile('life', FIGURES.maintenanceLife),
+        classification && classification.commercial ? { hook: 'life', label: 'Expected life', value: 'No failures', note: 'Commercial class' } : { ...life, label: 'Expected life (years)', note: life.note ? `${life.note}, supply series` : 'Supply series' },
         tile('crew', FIGURES.crew),
         { hook: 'type', label: 'Type', value: TYPE_WORDS[classification ? classification.status : 'unavailable'], note: classification ? classification.reasons.map(({ label }) => label).join(', ') : '', result: classification ? classification.result : null },
       ]
@@ -347,11 +371,28 @@ export default {
     entry() {
       const listed = this.work.record && this.plans.entries.find(({ uuid }) => uuid === this.work.record.uuid)
 
-      return listed ? { ...listed, revision: this.work.record.revision } : null
+      return listed ? { ...listed, revision: this.work.record.revision, stored: listed.revision } : null
     },
 
     aheadEntry() {
-      return this.plans.entries.find(({ uuid }) => uuid === this.ahead) || null
+      return (this.ahead && this.plans.entries.find(({ uuid }) => uuid === this.ahead.uuid)) || null
+    },
+
+    changedElsewhere() {
+      return this.entry !== null && this.entry.stored !== this.entry.revision
+    },
+
+    // The selected alternative as the record has it, { plan, alternative, name }, null for the saved class, for an alternative that was never saved and for a record that is no longer the one the page opened.
+    recordedFit() {
+      const position = this.entry && this.fit && !this.changedElsewhere ? (this.work.record.keys || []).indexOf(this.fit.key) + 1 : 0
+      const kept = position && this.entry.payload.alternatives[position - 1]
+
+      return kept ? { plan: this.entry.uuid, alternative: position, name: kept.name } : null
+    },
+
+    // The same while nothing on the page differs from the record, so that another page reads the fit that is shown.
+    keptFit() {
+      return this.dirty ? null : this.recordedFit
     },
 
     dirty() {
@@ -380,6 +421,14 @@ export default {
       return [this.message, lost, failed, this.plans.error ? `The saved plans cannot be read (${this.plans.error}).` : '', ...new Set(this.plans.notes)].filter(Boolean).join(' ')
     },
 
+    // The link to the selected fit in the Deployment Planner, which reads a saved class or a saved plan as it was last saved. Null while the app has no such page.
+    deployment() {
+      if (!pageByRoute['/deployment']) return null
+      if (this.fit.saved) return { to: linkTo.deployment({ class: this.base.id }) }
+
+      return { to: this.keptFit && linkTo.deployment(this.keptFit) }
+    },
+
     pendingName() {
       if (this.pending.kind === 'plan') return (this.plans.entries.find(({ uuid }) => uuid === this.pending.uuid) || { name: 'the saved plan' }).name
       const shipClass = this.planContext.classById.get(this.pending.id)
@@ -387,8 +436,15 @@ export default {
       return shipClass ? this.shipClassLabel(shipClass.name, shipClass.id) : 'a blank hull'
     },
 
+    // A saved plan is the focus as its record has it, so that an edit on the page does not move the link.
     linkQuery() {
-      return this.ready && this.work && !this.linked ? linkTo.classPlanner({ class: this.work.baseId }).query : null
+      if (this.refused) return this.refused
+      if (!this.ready || !this.work || this.linked || !this.records) return null
+      const { baseId } = this.work
+
+      if (!this.entry) return linkTo.classPlanner({ class: baseId }).query
+
+      return linkTo.classPlanner(this.recordedFit || { class: this.fit && this.fit.saved ? baseId : null, plan: this.entry.uuid }).query
     },
 
     linkLabel() {
@@ -412,22 +468,76 @@ export default {
     ready() {
       this.openLinked()
     },
+    records() {
+      this.openLinked()
+    },
+    // A link names things of the race it was opened for.
+    RaceID() {
+      this.linked = null
+      this.refused = null
+    },
   },
   methods: {
     applyLink(query) {
-      if (!query.class) return
-      this.linked = { id: queryId(query.class), text: String(query.class) }
+      const plan = queryClassPlan(query)
+
+      this.refused = null
+      if (plan && plan.problems.length) {
+        this.linked = null
+        this.refused = { ...query }
+        this.message = `The link is not applied: ${plan.problems.join('; ')}.`
+        return
+      }
+      if (!plan && !query.class) return
+      this.linked = plan ? { plan, onSaved: Boolean(query.class), query: { ...query } } : { id: queryId(query.class), text: String(query.class) }
       this.openLinked()
     },
 
-    // Opens the class a link names once the race's classes are read. Work on that class stays as it is.
+    // Opens what a link names once the race's classes are read, and for a plan the records. Work on that class or plan stays as it is.
     openLinked() {
-      if (!this.linked || !this.ready || !this.work) return
-      const { id, text } = this.linked
+      if (!this.linked || !this.ready || !this.work || (this.linked.plan && !this.records)) return
+      const { plan, onSaved, query, id, text } = this.linked
 
       this.linked = null
-      if (!id || !this.planContext.classById.has(id)) this.message = `The link names the ship class ${cutText(text)}, which is not a class of the race in this save.`
+      if (plan) this.openPlanLink(plan, onSaved, query)
+      else if (!id) this.message = `The link names the ship class ${cutText(text)}, which is not a class ID.`
+      else if (!this.planContext.classById.has(id)) this.tellMissingClass(id)
       else if (this.work.baseId !== id) this.request({ kind: 'class', id })
+    },
+
+    // The alternative of a saved plan a link names, or the reason it is not opened. The plan the page already works on is not opened again, which would lose its unsaved changes.
+    openPlanLink(link, onSaved, query) {
+      const { state, applies, text, position, entry } = planLinkState(link, this.plans)
+      const { record, items } = this.work
+
+      if (!applies) this.refused = query
+      if (state === PLAN_LINK.LATER) this.ahead = { uuid: entry.uuid, position }
+      else if (!applies) this.message = entry ? `${text} Open the plan under Saved plan to see the alternatives it has.` : text
+      else if (!record || record.uuid !== entry.uuid) this.request({ kind: 'plan', uuid: entry.uuid, position, onSaved, note: text })
+      else {
+        const key = onSaved && this.base ? SAVED : position && (record.keys || [])[position - 1]
+
+        if (key === SAVED || items.some((item) => item.key === key)) this.edit({ selected: key })
+        else if (position) this.message = `The alternative ${cutText(link.name || position)} was removed on this page and the removal is not saved. Open the saved plan again to get it back.`
+        if (text) this.message = text
+      }
+    },
+
+    async tellMissingClass(id) {
+      const stamp = beginRead(this, 'linkedClass')
+      const { text } = await loadClassStanding(this.database, { GameID: this.GameID, RaceID: this.RaceID }, id)
+
+      if (!this._isDestroyed && isCurrentRead(this, stamp)) this.message = text
+    },
+
+    // A class that is gone from the save goes by the name it had when the plan was saved.
+    classNameOf(id) {
+      const shipClass = this.planContext.classById.get(id)
+
+      if (shipClass) return this.shipClassLabel(shipClass.name, id)
+      const issue = this.entry && this.entry.issues.find((item) => item.type === 'class' && item.id === id)
+
+      return issue ? issue.name : `Class ${id}`
     },
 
     // The evaluation of a plan, kept by everything of the plan but its name, so a new name or a step back works nothing out.
@@ -453,6 +563,7 @@ export default {
     },
 
     edit(patch) {
+      this.refused = null
       this.draft = Object.freeze({ ...this.work, ...patch })
     },
 
@@ -460,6 +571,7 @@ export default {
       const work = { ...this.owner, record: null, ...given }
 
       this.settleQuestions()
+      this.refused = null
       this.opening += 1
       this.draft = Object.freeze({ ...work, opened: textOf(work) })
     },
@@ -488,8 +600,13 @@ export default {
 
         this.pending = null
         if (!entry) this.message = 'The saved plan is no longer available.'
-        else if (entry.ahead) this.ahead = entry.uuid
-        else this.begin({ baseId: entry.payload.baseId, name: entry.payload.name, items: entry.payload.alternatives.map((plan, index) => ({ key: `a${index + 1}`, plan })), selected: 'a1', record: { uuid: entry.uuid, revision: entry.revision, links: entry.links } })
+        else if (entry.ahead) this.ahead = wanted
+        else {
+          const items = entry.payload.alternatives.map((plan, index) => ({ key: `a${index + 1}`, plan }))
+
+          this.begin({ baseId: entry.payload.baseId, name: entry.payload.name, items, roster: entry.payload.roster ? entry.payload.roster.craft.map((row) => (row.type === 'alternative' ? { ...row, id: `a${row.id}` } : row)) : [], selected: wanted.onSaved && this.planContext.classById.has(entry.payload.baseId) ? SAVED : `a${wanted.position || 1}`, record: { uuid: entry.uuid, revision: entry.revision, links: entry.links, keys: items.map(({ key }) => key) } })
+          if (wanted.note) this.message = wanted.note
+        }
 
         return
       }
@@ -511,7 +628,7 @@ export default {
       if (items.length >= MAX_PLANS) return
       const added = `a${Math.max(...items.map((item) => Number(item.key.slice(1)))) + 1}`
 
-      this.edit({ items: [...items, { key: added, plan: { ...this.fits.find((fit) => fit.key === key).plan, name: freeName(items.map(({ plan }) => plan.name)) } }], selected: added })
+      this.edit({ items: [...items, { key: added, plan: { ...this.fits.find((fit) => fit.key === key).plan, name: freeName(items.map(({ plan }) => plan.name), this.fits.find((fit) => fit.key === key).name) } }], selected: added })
     },
 
     removeFit(key) {
@@ -520,7 +637,7 @@ export default {
       if (items.length < 2) return
       const left = items.filter((item) => item.key !== key)
 
-      this.edit({ items: left, selected: left[Math.max(0, items.findIndex((item) => item.key === key) - 1)].key })
+      this.edit({ items: left, roster: (this.work.roster || []).filter(({ type, id }) => type !== 'alternative' || id !== key), selected: left[Math.max(0, items.findIndex((item) => item.key === key) - 1)].key })
     },
 
     renameFit({ key, name }) {
@@ -532,31 +649,32 @@ export default {
       this.tenderStays = tenderStays
     },
 
-    // Runs a write of the records and takes its answer only while the page still holds the work it was made for.
-    async answer(write) {
+    // Runs a write of the records and gives its answer to `take`, only while the page still holds the work it was made for. The list of plans is read again in the same step, so that the page never sees its own write as one from elsewhere.
+    async answer(write, take) {
       const { owner, database, opening } = this
       const outcome = await write(this.records.repository, this.scope)
 
       // The list of saved plans changed whatever is open by now.
       this.recordRevision += 1
-
-      return !this._isDestroyed && owner === this.owner && database === this.database && opening === this.opening ? outcome : null
+      if (!this._isDestroyed && owner === this.owner && database === this.database && opening === this.opening) take(outcome)
     },
 
     async save({ asNew = false, overwrite = false, carry } = {}) {
       const { work } = this
       const entry = asNew ? null : this.entry
       const links = carry || (work.record ? work.record.links : [])
-      const outcome = await this.answer((repository, scope) => saveClassPlans(repository, scope, this.planContext, { entry, payload: payloadOf(work), carry: links, overwrite }))
 
-      if (!outcome) return
-      this.conflict = !outcome.ok && outcome.code === 'revision-conflict'
-      this.message = outcome.ok || this.conflict ? '' : outcome.message
-      if (outcome.ok) {
-        const { uuid, revision, links: kept } = outcome.record
+      await this.answer((repository, scope) => saveClassPlans(repository, scope, this.planContext, { entry, payload: payloadOf(work), carry: links, overwrite }), (outcome) => {
+        this.conflict = !outcome.ok && outcome.code === 'revision-conflict'
+        this.message = outcome.ok || this.conflict ? '' : outcome.message
+        if (outcome.ok) {
+          const { uuid, revision, links: kept } = outcome.record
 
-        this.edit({ record: { uuid, revision, links: kept }, opened: textOf(work) })
-      }
+          this.edit({ record: { uuid, revision, links: kept, keys: work.items.map(({ key }) => key) }, opened: textOf(work) })
+          // The page stays on the same fit, so its history entry takes the plan, or the new name, in place.
+          this.followFocus(this.linkQuery, false)
+        }
+      })
     },
 
     reopen() {
@@ -566,21 +684,20 @@ export default {
 
     // The plan stays on the page as unsaved work.
     async remove() {
-      const outcome = await this.answer((repository, scope) => deleteClassPlans(repository, scope, this.entry))
-
-      if (!outcome) return
-      this.message = outcome.ok ? 'The saved plan is deleted. Its alternatives stay on the page until another plan is opened.' : outcome.message
-      if (outcome.ok) this.edit({ record: null, opened: '' })
+      await this.answer((repository, scope) => deleteClassPlans(repository, scope, this.entry), (outcome) => {
+        this.message = outcome.ok ? 'The saved plan is deleted. Its alternatives stay on the page until another plan is opened.' : outcome.message
+        if (outcome.ok) this.edit({ record: null, opened: '' })
+      })
     },
 
     async move() {
-      const { uuid } = this.aheadEntry
-      const outcome = await this.answer((repository, scope) => moveClassPlans(repository, scope, this.aheadEntry))
+      const wanted = this.ahead
 
-      if (!outcome) return
-      this.ahead = null
-      if (outcome.ok) this.request({ kind: 'plan', uuid })
-      else this.message = outcome.message
+      await this.answer((repository, scope) => moveClassPlans(repository, scope, this.aheadEntry), (outcome) => {
+        this.ahead = null
+        if (outcome.ok) this.request({ ...wanted, kind: 'plan' })
+        else this.message = outcome.message
+      })
     },
   },
   asyncComputed: {
@@ -658,6 +775,12 @@ export default {
   .class-planner-page__name {
     flex: 1 1 160px;
     max-width: 280px;
+  }
+
+  .class-planner-page__class input,
+  .class-planner-page__saved input,
+  .class-planner-page__name input {
+    text-overflow: ellipsis;
   }
 
   // The margin of a section is the whole gap to the next one, inside the grid as after it.

@@ -72,7 +72,7 @@ export const classSummaryLines = ({ fields, inputs: { plan, fittings, warnings }
     line(type === null ? '' : type ? 'Commercial' : 'Military', part('tons', ' tons'), part('crew', ' crew'), part('costBP', ' BP'), part('speedKmS', ' km/s')),
     line(part('armourLayers', '', 'Armour layers '), part('armourWidth', '', 'Armour width '), fitted('jumpCapacityHS', ' HS', 'Jump capacity '), fitted('cargoTons', ' tons', 'Cargo '), fitted('hangarHS', ' HS', 'Hangar ')),
     line(part('fuelLitres', ' L', 'Fuel '), part('rangeKm', ' km', 'Range '), part('enduranceHours', ' hours at full power', 'Endurance ')),
-    line(part('maintenanceLife', ' years', 'Maintenance life '), part('failureRate', '%', 'AFR '), part('msp', '', 'MSP '), part('deploymentMonths', ' months', 'Planned deployment ')),
+    line(part('maintenanceLife', ' years (supply series)', 'Expected maintenance life '), part('failureRate', '%', 'AFR '), part('msp', '', 'MSP '), part('deploymentMonths', ' months', 'Planned deployment ')),
     line(part('crossSectionHS', ' HS', 'Cross-section '), part('thermal', '', 'Thermal '), part('em', '', 'EM ')),
     // The game counts armour in fractions of a component, which says less than its layers.
     ...fittings.map(({ name, count, role }) => role === 'armour' ? `${name}${plan.noArmour ? '' : `, layers: ${format(plan.layers)}`}` : `${format(count)} × ${name}${role === 'manual' ? ' (manual)' : ''}`),

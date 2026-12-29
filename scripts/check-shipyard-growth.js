@@ -1029,7 +1029,7 @@ const page = (ctx) => {
   add('page-template: Yards opens by default and each control switches to its view', async () => {
     const seen = await screenOf(ctx, 'yards')
 
-    return same([seen.defaultView, seen.views], ['yards', ['yards', 'growth', 'refits', 'classes', 'readiness', 'bridging']])
+    return same([seen.defaultView, seen.views], ['yards', ['yards', 'growth', 'refits', 'classes', 'readiness', 'batches', 'bridging']])
   })
   add('page-template: the eligibility panel is absent from Yards and Growth and shown for Refits and Class to yards', async () => {
     const seen = await screenOf(ctx, 'yards')
@@ -1597,7 +1597,7 @@ const MUTATIONS = [
   { name: 'a task\'s balance taken the wrong way round', file: R, find: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.TotalBP - row.CompletedBP : null', replace: 'remaining: isNumber(row.TotalBP) && isNumber(row.CompletedBP) ? row.CompletedBP - row.TotalBP : null', fails: ['loader'] },
   { name: 'a class link that opens Refits', file: D, find: 'classId ? { view: \'classes\', operation, from, to: classId }', replace: 'classId ? { view: \'refits\', operation, from, to: classId }', fails: ['links'] },
   { name: 'the yard key left out of the link', file: D, find: '{ view, yard, capacity:', replace: '{ view, capacity:', fails: ['links'] },
-  { name: 'a yard link that opens Refits', file: P, find: 'yardId || this.colonyId ? \'yards\' : \'refits\'', replace: '\'refits\'', fails: ['links'] },
+  { name: 'a yard link that opens Refits', file: P, find: 'yardId || queryId(query.colony) ? \'yards\' : \'refits\'', replace: '\'refits\'', fails: ['links'] },
   { name: 'the yard of a link not taken', file: P, find: 'this.setUnsaved(\'yardId\', yardId)', replace: 'void yardId', fails: ['links'] },
   { name: 'a colony link that keeps the stored colony', file: P, find: 'this.colonyId = queryId(query.colony)', replace: 'this.colonyId = this.colonyId', fails: ['links'] },
   { name: 'the free-slipway filter leaving out yards with no task', file: P, find: '!(idleOnly && yard.id !== linkedYardId && full(yard))', replace: '!(idleOnly && yard.tasks === 0)', fails: ['page-rows'] },
@@ -1630,11 +1630,11 @@ const MUTATIONS = [
   { name: 'the class picks kept for the app, not the race', file: P, find: 'fromId: { key: \'shipyardsFromClass\', default: null, scope: \'race\', valid', replace: 'fromId: { key: \'shipyardsFromClass\', default: null, valid', fails: ['page-persist'] },
   { name: 'the stored class pick never restored', file: P, find: 'toId: { key: \'shipyardsToClass\', default: null, scope: \'race\', valid: (value) => value === null || (Number.isInteger(value) && value > 0) },', replace: 'toId: { key: \'shipyardsToClass\', default: null, scope: \'race\', valid: () => false },', fails: ['page-persist'] },
   { name: 'the class pick accepted as any value', file: P, find: 'fromId: { key: \'shipyardsFromClass\', default: null, scope: \'race\', valid: (value) => value === null || (Number.isInteger(value) && value > 0) },', replace: 'fromId: { key: \'shipyardsFromClass\', default: null, scope: \'race\', valid: () => true },', fails: ['page-persist'] },
-  { name: 'the classes of a link saved as the picks', file: P, find: 'this.setUnsaved(\'fromId\', fromId)', replace: 'this.fromId = fromId', fails: ['page-persist'] },
-  { name: 'a link to Yards clearing the picks of the visit', file: P, find: 'if (this.view === \'refits\' || this.view === \'classes\') {\n        const fromId', replace: 'if (true) {\n        const fromId', fails: ['page-persist'] },
-  { name: 'a pick the race no longer has kept', file: P, find: 'if (id && !this.classById[id] && !this.linkedClassIds.includes(id)) {', replace: 'if (false) {', fails: ['page-persist'] },
+  { name: 'the classes of a link saved as the picks', file: P, find: 'this.setUnsaved(\'fromId\', given.fromId)', replace: 'this.fromId = given.fromId', fails: ['page-persist'] },
+  { name: 'a link to Yards clearing the picks of the visit', file: P, find: 'if (classView) {\n        this.linkedClassIds', replace: 'if (true) {\n        this.linkedClassIds', fails: ['page-persist'] },
+  { name: 'a pick the race no longer has kept', file: P, find: 'if (id && !isVariantId(id) && !this.classById[id] && !this.linkedClassIds.includes(id)) {', replace: 'if (false) {', fails: ['page-persist'] },
   { name: 'a class the link names dropped with the stale picks', file: P, find: ' && !this.linkedClassIds.includes(id)', replace: '', fails: ['page-persist'] },
-  { name: 'the picks cleared when the race changes', file: P, find: '      this.linkedClassIds = []\n      this.expanded = []', replace: '      this.linkedClassIds = []\n      this.fromId = null\n      this.toId = null\n      this.expanded = []', fails: ['page-persist'] },
+  { name: 'the picks cleared when the race changes', file: P, find: '      this.refused = null\n      this.expanded = []', replace: '      this.refused = null\n      this.fromId = null\n      this.toId = null\n      this.expanded = []', fails: ['page-persist'] },
   { name: 'a light yard listing a class asking a retool', file: R, find: 'tooling = { kind: \'listed\', tooled: null', replace: 'tooling = { kind: \'unassigned\', tooled: null', fails: ['light', 'page-rows'] },
   { name: 'a light yard not told from the others', file: R, find: 'const light = yard.type === SHIPYARD_TYPE.LIGHT', replace: 'const light = false', fails: ['light'] },
   { name: 'another race\'s class listed by a light yard', file: R, find: 'flagged(hard, gaps, target.otherRace,', replace: 'void (hard, gaps, target.otherRace,', fails: ['light'] },

@@ -200,8 +200,10 @@ export const SECTION_PAGES = Object.freeze({
     section('class-planner.maintenance', 'Engineering and maintenance', half('xl')),
     section('class-planner.crew', 'Deployment and crew', half('xl')),
     section('class-planner.power', 'Weapon power', half('xl')),
+    section('class-planner.packages', 'Engineering and storage packages'),
     section('class-planner.sweeps', 'Fuel and sensor sweeps'),
     section('class-planner.jump', 'Jump drives'),
+    section('class-planner.bays', 'Hangar bays'),
     section('class-planner.signatures', 'Signatures', half('xl')),
     section('class-planner.type', 'Military or commercial', half('xl')),
     section('class-planner.minerals', 'Minerals'),
@@ -243,6 +245,7 @@ export const SECTION_PAGES = Object.freeze({
     section('shipyards.platform-paths', 'Platform production paths', { view: { field: 'view', value: 'classes' } }),
     section('shipyards.running', 'Running refits and retools'),
     section('shipyards.readiness', 'Class readiness', { view: { field: 'view', value: 'readiness' } }),
+    section('shipyards.batches', 'Release batches', { view: { field: 'view', value: 'batches' } }),
     section('shipyards.bridging', 'Bridging', { view: { field: 'view', value: 'bridging' } }),
   ]),
   empires: page('flex', [

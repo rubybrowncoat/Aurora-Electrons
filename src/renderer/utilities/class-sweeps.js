@@ -191,8 +191,11 @@ export const sweepColumns = (family, format = String) => {
   return [{ ...SWEEP_COLUMNS.fuelLitres, label: 'Fuel fitted' }, { label: 'Tanks', wide: true, text: tanksText(format) }, ...['tons', 'costBP', 'speedKmS', 'rangeKm', 'enduranceHours', 'maintenanceLife'].map((key) => SWEEP_COLUMNS[key])]
 }
 
-// The warnings of a point that the fit it was swept from does not have, as a text.
-export const newWarnings = (evaluation, base) => evaluation.warnings.filter(({ text }) => !base.warnings.some((warning) => warning.text === text)).map(({ text }) => text).join(' ')
+// The warnings of a point that the fit it was swept from does not have.
+export const addedWarnings = (evaluation, base) => evaluation.warnings.filter(({ text }) => !base.warnings.some((warning) => warning.text === text))
+
+// The same as a text.
+export const newWarnings = (evaluation, base) => addedWarnings(evaluation, base).map(({ text }) => text).join(' ')
 
 // The verdict of a mission brief on every point, in the order of the points, as { verdict, text }. Null when the brief requires nothing.
 export const judgeSweep = (brief, points) => {
@@ -214,7 +217,7 @@ export const sweepCsv = ({ family, name, sensor = null, outcome, fixed, brief })
   const columns = sweepColumns(family)
   const judged = judgeSweep(brief, points)
   const inputLabel = family === SWEEP_FAMILY.FUEL ? 'Fuel asked for (L)' : 'Copies'
-  const header = ['Fit', inputLabel, ...(sensor ? ['Sensor'] : []), ...columns.flatMap(({ label, unit, key }) => [`${label}${unit ? ` (${unit})` : ''}`, ...(key ? [`${label} status`] : [])]), 'Mission brief', 'Brief details', 'Warnings', ...fixed.map(({ label }) => `Fixed: ${label}`), 'Assumptions', 'Missing', 'Sweep complete', 'Sweep']
+  const header = ['Fit', inputLabel, ...(sensor ? ['Sensor'] : []), ...columns.flatMap(({ label, unit, key, note }) => [`${label}${note ? `, ${note}` : ''}${unit ? ` (${unit})` : ''}`, ...(key ? [`${label} status`] : [])]), 'Mission brief', 'Brief details', 'Warnings', ...fixed.map(({ label }) => `Fixed: ${label}`), 'Assumptions', 'Missing', 'Sweep complete', 'Sweep']
   const rows = points.map((point, index) => {
     const { evaluation, input } = point
     const figures = columns.filter(({ key }) => key).map(({ key }) => evaluation.figures[key])

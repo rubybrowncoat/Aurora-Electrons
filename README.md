@@ -27,7 +27,7 @@ Most pages link directly into each other so clicking a colony, system, fleet, cl
 
 - **Minerals and freight:** **Mineral Outlook** flags an upcoming deficit and ranks replacement sites, **Hauling Planner** matches surplus stockpiles to colony shortages and checks repeating freighter loops, **Transport Capacity** checks civilian work orders and class throughput, and **Route Finder** checks multi-jump paths and fleet fuel.
 - **Expansion and colonies:** **Survey Progress** tracks grav, geo, ground, and xenoarchaeology work, **Colonization Planner** ranks worlds by colony cost and terraforming time, **Colony Outlook** projects worker shortfalls and spare colonists, and **Production Recap** watches the build queues.
-- **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Shipyard Planner** checks cross-class refits and slipways, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
+- **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Shipyard Planner** checks cross-class refits and which yard can start first, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
 - **Turn-start triage:** **Warnings** catches idle capacity, wasted mines, unstaffed posts, and low-MSP ships; **Game Log** isolates combat and 5-second increment causes; **Galaxy Map** keeps jump topology, recovery sites, and body tags readable; and **Custom Pages** lets you pin only the panels and stat tiles you want on one screen.
 
 ---
@@ -144,11 +144,11 @@ Open **Compare results** to check how much speed a refit buys for the extra BP. 
 
 ### Class Planner *(WIP)*
 
-![Class Planner with a saved cruiser beside an edited copy, showing the parts list and what each change does to size, speed and maintenance life](media/readme/27-class-planner.png)
+![Class Planner with a saved cruiser beside two alternatives, comparing their size, cost, armour, speed and range, above a sweep of seven fuel loads](media/readme/27-class-planner.png)
 
 Open one of your classes, or start from a blank hull, and change its parts, armour or deployment time. The planner works out the finished ship the way the game does: armour grows with the hull, crew quarters follow the crew and deployment, and speed, range and maintenance life are read from the result. Keep up to three alternatives next to the saved class to see what each change costs you.
 
-If a warship runs out of supplies too soon, set a target life in **Engineering and maintenance** and let it look for the engineering spaces and storage. **Fuel and sensor sweeps** shows what each fuel load does to size, speed and range. **Jump drives** sizes a drive for the finished hull, or a tender for the largest class it has to take along. **Military or commercial** tells you what keeps a class out of your commercial yards.
+If a warship runs out of supplies too soon, set a target life in **Engineering and storage packages** and it recommends the cheapest mix of engineering spaces and storage it finds that gets you there, next to other ways to do it. **Hangar bays** takes a list of craft and tells you which ones fit and which bays would hold them all. **Fuel and sensor sweeps** shows what each fuel load does to size, speed and range. **Jump drives** sizes a drive for the finished hull, or a tender for the largest class it has to take along. **Military or commercial** tells you what keeps a class out of your commercial yards.
 
 **Ships of this class** lists the ships you already have, with their maintenance clocks and supplies. Plans are saved on your PC and never change your game, so you still build the class in Aurora yourself. Works with **Propulsion Planner**, **Designed Tech**, **Sensor Planner** and **Shipyard Planner**.
 
@@ -181,6 +181,10 @@ The **Arrange** layout places systems on a grid with straight or 45° links, nex
 ![Shipyard Planner refit matrix with highlighted class pair pointing to full refit cost, mineral, and component diff breakdown](media/readme/13-shipyard-planner.png)
 
 Pick two classes in the **Refit matrix** to see how much the conversion costs in BP and minerals, which components change, and what the reverse refit would cost. **Yards** lists active tasks, upgrades, retools and slipway prices. **Growth** estimates the time and BP needed to expand a yard. **Class to yards** checks which yards can build, refit or repair a class and compares shipyard and industrial construction for mining platforms.
+
+**Readiness** takes one class and tells you which yard can start building it first, what is holding the others up, and how many ships a year each would give you. Expand a yard to compare an extra slipway, more capacity or a retool by date, BP and minerals. If the date depends on yard work that is still running or paused, it says so.
+
+Waiting for a new engine before you refit? Keep the refit in **Batches** with the technologies it needs. You can see whether the research is done, whether a component uses it yet, whether the refit is allowed and which yard is free, along with what to do next.
 
 If you plan to build several classes at one yard, **Bridging** finds designs whose tooling covers all of them and compares the cost of preparing each yard. If no design qualifies, the size range gives you a starting point for a new hull. You still need to check the component costs.
 

@@ -170,6 +170,8 @@ const focused = (event) => {
 
   stopFocus()
   if (control.nodeType === 1 && control.closest(SHARED_HELP)) { stopHover(); return }
+  // A link to a section focuses its head, whose fields each show their own text when they are reached.
+  if (control.nodeType === 1 && control.matches('.panel-head')) return
 
   if (control.nodeType !== 1 || !document.querySelector('.v-application')) {
     return
