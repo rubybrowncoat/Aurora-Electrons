@@ -338,6 +338,7 @@ Stores local campaign notes and tags per race and branch without modifying the s
 - **Aurora 2.7.x saves:** Supported on the `release/2.7` branch (fixes only; latest release [v2.7.11](https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v2.7.11)).
 - **Pre-2.7 saves:** Use Aurora Electrons `0.11.0`, the last release that read them.
 - **Downloads:** Prebuilt Windows portable `.exe`, signed Apple Silicon macOS `.dmg`, and Linux amd64 `.deb` packages are on the [GitHub Releases](https://github.com/rubybrowncoat/Aurora-Electrons/releases) page.
+- **New versions:** Once a day the app asks GitHub for its list of releases and tells you in the footer when a newer one reads your save. It sends nothing about you or your game and never downloads anything by itself. You can turn it off in **Settings**.
 - **Linux save reopening:** On Linux, the installed app reopens the most recent available save. On first launch, or if recent saves are unavailable, choose **Open a save…** on the Empires page. Launching the app again brings the open window to the front.
 
 ### Galaxy Map positions: SQL file (default) vs. direct write

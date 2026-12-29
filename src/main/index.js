@@ -1,13 +1,14 @@
 import path from 'path'
 import fs, { promises as fsPromises } from 'fs'
 
-import { app, dialog, ipcMain, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net } from 'electron'
 import Store from 'electron-store'
 import envPaths from 'env-paths'
 
 // Before the window and its handlers, so their errors are reported too.
 import './sentry'
 import { validateIcon } from '../renderer/utilities/atm/icons-svg'
+import { createUpdateService } from './app-updates'
 import { RENDERER_URL } from './boot'
 import { createThemeHost } from './theme-workspace'
 import { openThemeStorage, WATCH_AREAS } from './theme-storage'
@@ -51,6 +52,27 @@ ipcMain.on('aurora-store', (event, request) => {
 
 // The saves a window can switch to (src/main/saves.js): the recent ones live in their own file beside config.json, opened when first needed so that a damaged one cannot stop the launch.
 const recentStore = { read: () => storeHost.store({ name: 'recent-saves' }).store, write: (value) => { storeHost.store({ name: 'recent-saves' }).store = value } }
+// The app's own releases (src/main/app-updates.js), with the last answer in a file of its own beside config.json. Only a packaged build asks by itself: once it is ready, and then as the hours pass, of which one in 24 leads to a request.
+const updates = createUpdateService({
+  fetch: (url, options) => net.fetch(url, options),
+  store: { read: () => storeHost.store({ name: 'app-updates' }).store, write: (value) => { storeHost.store({ name: 'app-updates' }).store = value } },
+  system: `${process.platform}-${process.arch}`,
+  automatic: app.isPackaged,
+  allowed: () => storeHost.store({}).get('checkForUpdates', true) === true,
+  changed: (state) => BrowserWindow.getAllWindows().forEach((window) => window.webContents.send('app-updates:changed', state)),
+})
+
+ipcMain.handle('app-updates:state', () => updates.state())
+ipcMain.handle('app-updates:check', () => updates.checkNow())
+ipcMain.handle('app-updates:dismiss', (_event, tag) => updates.dismiss(tag))
+
+if (primary) {
+  app.whenReady().then(() => {
+    updates.check()
+    setInterval(updates.check, 60 * 60 * 1000)
+  })
+}
+
 const themes = createThemeHost({
   windows: windowRegistry,
   entry: RENDERER_URL,

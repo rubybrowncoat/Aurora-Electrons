@@ -110,6 +110,23 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
     ],
   },
   {
+    id: 'settings.updates',
+    title: 'New versions',
+    subtitle: 'Learn when a newer release of the app reads the open save.',
+    cards: [
+      {
+        title: 'What is offered',
+        body: 'The footer announces a release only when it is newer than this one, has a file for this system and reads the open save. Select the notice for the release notes and a link to the download page. The app downloads and replaces nothing.',
+        detail: 'A dismissed version, and any before it, is not announced again; a later one is. [[ui:About]] keeps a link to it. When a save of an older Aurora version is refused, the refusal names the release that reads such saves.',
+      },
+      {
+        title: 'What is sent',
+        body: '[[ui:Check automatically]] asks GitHub for the list of published releases at most once in 24 hours. Turn it off to send that request only with [[ui:Check now]].',
+        detail: 'The request names the app and nothing else: no save, race, system or version, and no account or identifier. As with any web request, GitHub sees the network address it comes from. The time of the last request and what came of it stand beside [[ui:Check now]]. A failed request also counts for the 24 hours, and crash reports leave this request out.',
+      },
+    ],
+  },
+  {
     id: 'settings.sections',
     title: 'Sections',
     subtitle: 'Choose, page by page, which sections show, which start folded and their order.',

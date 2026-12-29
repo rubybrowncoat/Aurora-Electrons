@@ -76,7 +76,7 @@ const run = async () => {
     await valid.locator('.empire-list__game').first().waitFor()
     await valid.evaluate(() => window.$app.$router.push('/settings'))
     await valid.locator('[data-section="settings.display-numbers"]').waitFor()
-    const toggle = valid.locator('.settings-page .setting__switch input')
+    const toggle = valid.locator('.settings-page input[aria-label="Computer-run empires"]')
 
     assert.ok(!await valid.locator('[data-settings-error]').count() && await toggle.isChecked(), 'valid settings open with the stored choice and no damage notice')
     passed++

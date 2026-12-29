@@ -45,7 +45,12 @@ const downloadText = (text, fileName) => {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+// Web mode knows no release of the app: the page asks GitHub nothing, by itself or by hand.
+const NO_RELEASES = { releases: [], dismissed: [], answeredAt: null, asked: null, fault: null, system: null, automatic: false }
+
 export const ipcRenderer = {
+  // The main process's messages, of which web mode has none.
+  on () {},
   invoke (channel, ...args) {
     switch (channel) {
       case 'request-storage-path': {
@@ -73,6 +78,13 @@ export const ipcRenderer = {
       case 'saves:choose': {
         // Only the desktop app has the open dialog.
         return ready().then(() => ({ ok: false, action: 'unavailable', path: null, active, reason: 'the open dialog needs the desktop app' }))
+      }
+      case 'app-updates:state':
+      case 'app-updates:dismiss': {
+        return Promise.resolve(NO_RELEASES)
+      }
+      case 'app-updates:check': {
+        return Promise.resolve({ wait: null, state: NO_RELEASES })
       }
       case 'read-flag': {
         // Web mode has no Aurora folder beside the save, so every race shows its initials.
