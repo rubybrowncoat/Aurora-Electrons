@@ -43,6 +43,8 @@
 
       <diagnostic-panel class="mb-3" :diagnosis="diagnosis" :pending="!diagnosisCurrent" :seconds="diagnosticWindow" :start-year="Number(StartYear)" :hand.sync="diagnosticHand" @window="(value) => diagnosticWindow = value" />
 
+      <ground-battles class="mb-3" :rows="logEvents" :archive="archiveRecord" :start-year="Number(StartYear)" @source="showSource" />
+
       <v-card is="page-section" section="log.timeline" class="panel mb-3" data-summary="Track game-log event counts by month." elevation="1">
         <div class="panel-head">
           <div class="subtitle-2">Timeline</div>
@@ -128,6 +130,7 @@ import { mapGetters } from 'vuex'
 
 import ArchivePanel from '../components/log/ArchivePanel.vue'
 import DiagnosticPanel from '../components/log/DiagnosticPanel.vue'
+import GroundBattles from '../components/log/GroundBattles.vue'
 import LogPresets from '../components/log/LogPresets.vue'
 import LogTypeFilter from '../components/log/LogTypeFilter.vue'
 import PinnedPanel from '../components/log/PinnedPanel.vue'
@@ -172,7 +175,7 @@ const HIDDEN_TITLE = 'The race hid this event type in the game\'s Events window;
 const INTERRUPT_TITLE = 'The game flags this event type to interrupt the player; the flag is read from the open save.'
 
 export default {
-  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
+  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, GroundBattles, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
   mixins: [
     countFormat,
     deepLink,
@@ -998,6 +1001,34 @@ export default {
       }
     },
 
+    // ---- Ground battles ----
+
+    // Narrows the list to the messages a ground battle was read from: its days, its event types and, when every one of them names it, its system. The archive is listed where the open save no longer reaches back to the battle.
+    showSource({ from, to, types, system }) {
+      const { ledger, first } = this.logWindow || { ledger: new Map(), first: null }
+      const start = ledger.get(first)
+
+      this.resetFilters()
+      this.listSource = this.archiveRecord && (!start || from < start[1]) ? 'archive' : 'save'
+      this.place = system ? `system-${system}` : null
+      this.activeTypes = types
+      this.dateFrom = gameDateText(this.StartYear, from).slice(0, 10)
+      this.dateTo = gameDateText(this.StartYear, to).slice(0, 10)
+
+      if (!this.sectionHost && this.$store.getters['sections/isFolded']('log.events')) {
+        this.$store.dispatch('sections/fold', { key: 'log.events', folded: false })
+      }
+
+      this.$nextTick(() => {
+        const section = document.querySelector('[data-section="log.events"]')
+        const { bar, top } = this.$vuetify.application
+
+        if (section) {
+          window.scrollTo(0, window.scrollY + section.getBoundingClientRect().top - bar - top - 12)
+        }
+      })
+    },
+
     openRow(row) {
       if (row.group) {
         this.expandedGroups = this.expandedGroups.includes(row.key) ? this.expandedGroups.filter((key) => key !== row.key) : [...this.expandedGroups, row.key]
@@ -1029,6 +1060,8 @@ export default {
         }
 
         const startYear = this.StartYear
+        // Which save's and whose rows these are, for a section that must never show another save's or race's while a read is in flight.
+        const scope = Object.freeze({ database: this.database, GameID: this.GameID, RaceID: this.RaceID })
         // The race's whole log, with every row the save kept (no limit and no window assumed), the types the race hid in the game's Events window, so the list can mark them, and the types the save flags as interrupting the player, read from the same open save so a reopened save's flags are the ones shown.
         const [[rows], hiddenTypes, interruptTypes] = await Promise.all([this.database.query(`select L.rowid as id, L.IncrementID, L.Time, L.EventType, L.MessageText, L.SystemID, L.PopulationID, L.Xcor, L.Ycor, L.IDType, L.SMOnly, coalesce(T.Description, 'Event type ' || L.EventType) as TypeName, C.EventTypeID is not null as Customized, C.AlertColour, C.TextColour, S.SystemID as KnownSystemID, S.Name as SystemName, P.PopulationID as ColonyID, P.PopName as ColonyName, B.SystemBodyID, B.Name as SystemBodyName, B.BodyClass, B.PlanetNumber, B.OrbitNumber, Star.ComponentNumber from FCT_GameLog as L left join DIM_EventType as T on T.EventTypeID = L.EventType left join FCT_EventColour as C on C.EventTypeID = L.EventType and C.GameID = L.GameID and C.RaceID = L.RaceID left join FCT_Population as P on P.PopulationID = L.PopulationID and P.GameID = L.GameID and P.RaceID = L.RaceID left join FCT_RaceSysSurvey as S on S.SystemID = case when L.SystemID > 0 then L.SystemID else P.SystemID end and S.GameID = L.GameID and S.RaceID = L.RaceID left join FCT_SystemBody as B on B.SystemBodyID = P.SystemBodyID and B.GameID = L.GameID left join FCT_Star as Star on Star.StarID = B.StarID and Star.GameID = L.GameID where L.GameID = ${this.GameID} and L.RaceID = ${this.RaceID} and coalesce(L.SMOnly, 0) = 0 order by L.Time desc, L.IncrementID desc, L.rowid desc`), readHiddenTypes(this.database, this.GameID, this.RaceID), readInterruptTypes(this.database)])
         const dates = new Map()
@@ -1044,7 +1077,17 @@ export default {
         })
 
         // The log's window (the ledger of increments the log spans) goes with the rows, so pins are judged against the rows and the window of one read. A window that cannot be read leaves the pins unread, not the page.
-        const logWindow = await readLogWindow(this.database, this.GameID).catch(() => null)
+        let windowFailed = null
+        const logWindow = await readLogWindow(this.database, this.GameID).catch((error) => {
+          windowFailed = error
+
+          return null
+        })
+
+        Object.defineProperty(events, 'scope', { value: scope })
+
+        // Why there is no window, for the sections that would otherwise read the archive alone without saying so.
+        Object.defineProperty(events, 'windowFailed', { value: windowFailed })
 
         // Not enumerable, so nothing walks the ledger's thousands of increments.
         Object.defineProperty(events, 'logWindow', { value: logWindow })

@@ -391,6 +391,21 @@ export const mergeCapture = (stored, capture, { now = Date.now } = {}) => {
   return { record, added, amended, conflicts: found.length, changed: Boolean(added || amended || found.length || spansChanged || tipChanged || !stored) }
 }
 
+// The record a view of the open save reads, in memory and never written: the race's archive with the save's read merged in, with the failed read noted, or as it is when the save's log holds no row. The archive's cut says what the archive no longer holds, not what the save still holds, so it stands only where the save does not reach past it. The archive is not changed (a copy is made).
+export const openRecord = ({ capture = null, failed = null, archive = null, GameTime = 0 }) => {
+  if (capture) {
+    const { record } = mergeCapture(archive ? { ...archive, cut: undefined } : archive, capture, { now: () => 0 })
+
+    return archive && isKnownNumber(archive.cut) && record.spans[0][0] >= archive.cut ? { ...record, cut: archive.cut } : record
+  }
+
+  if (failed && archive) {
+    return withFailure(archive, { at: 0, t: GameTime, reason: failed.message })
+  }
+
+  return archive
+}
+
 // The spans that outlast `cut`, a span that crosses it starting there: what a cut of the archive, by the cap or by a clear, leaves of the observed spans.
 const spansFrom = (spans, cut) => spans.filter(([, end]) => end > cut).map(([start, end]) => [Math.max(start, cut), end])
 
@@ -631,9 +646,9 @@ export const coverageOf = (record, from, to, stretches = openStretchesOf(record)
   }
 }
 
-// The state of the window (from, to] of one race's record, with the rows in it: `coverageOf` and `observedRows`, the events whose `Time` lies in the window counted with their copies (null when the state is 'unavailable': an interval no capture covers is unknown, never 0 events). A fork reads `eventsUpTo(file, t)` first, so its window ends at `t`; two branches are never combined.
-export const windowState = (record, from, to) => {
-  const coverage = coverageOf(record, from, to)
+// The state of the window (from, to] of one race's record, with the rows in it: `coverageOf` and `observedRows`, the events whose `Time` lies in the window counted with their copies (null when the state is 'unavailable': an interval no capture covers is unknown, never 0 events). `stretches` are the record's open stretches when the caller has them already. A fork reads `eventsUpTo(file, t)` first, so its window ends at `t`; two branches are never combined.
+export const windowState = (record, from, to, stretches = openStretchesOf(record)) => {
+  const coverage = coverageOf(record, from, to, stretches)
   const observedRows = coverage.state === 'unavailable' ? null : record.increments.reduce((sum, increment) => sum + increment[3].reduce((count, group) => count + (group[0] > from && group[0] <= to ? group[EVENT_FIELDS.length] : 0), 0), 0)
 
   return { ...coverage, observedRows }

@@ -74,6 +74,32 @@ export const LOG_TOPICS = admitTopics('log', [
     terms: ['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window'],
   },
   {
+    id: 'log.ground',
+    title: 'Ground battles',
+    subtitle: 'Follow each ground battle the log reports, with its losses, its credited kills and how much of it was observed.',
+    cards: [
+      {
+        title: 'Battles and figures',
+        body: 'Each row is one stretch of ground combat at one named body. [[ui:Units lost]] is the race\'s own loss. The two credits are the enemy units its ground forces and its supporting ships reported destroyed. Open a row for its increments, the forces involved, how its summaries agree, and the messages themselves. No message names the opponent: a race is shown only when it alone has every reported class name that is known. The count beside it says how many of the reported names are known.',
+        detail: 'The game keeps no record of a battle, so the battles are worked out from the messages: a pause longer than the time between two combat rounds, or a logged outcome, ends one. Credit counts killing hits and can exceed what the enemy really lost, so it is never set off against the race\'s loss. No message says which unit made a kill.',
+        anchor: 'log.ground.battles',
+      },
+      {
+        title: 'What was observed',
+        body: 'The dates say how far the log and the event archive reach. [[ui:Partial]] marks a battle that may hold more than its messages show, and the open row gives the reasons.',
+        detail: 'A battle that starts before the first observed date or runs into a gap is always partial, and so is one without a logged outcome until the log reaches past the next combat round. No report means that nothing was logged, not that nothing was lost.',
+        anchor: 'log.ground.coverage',
+      },
+      {
+        title: 'Messages in no total',
+        body: 'Loss messages do not say whether they belong to a ground battle or a boarding action. They count only when an attack report of the same increment names the same place, and the rest are listed under [[ui:Messages in no total]] with the reason. Losses in the same system during a battle, or within one combat round of it, are also noted on its row.',
+        detail: 'A force that was hit without firing back writes no attack report, so its losses often stand here. A loss near two battles is noted at both and tied to neither.',
+        anchor: 'log.ground.apart',
+      },
+    ],
+    terms: ['game-log'],
+  },
+  {
     id: 'log.timeline',
     title: 'Timeline',
     subtitle: 'Spot busy months and filter the event list to a chosen date span.',
@@ -115,6 +141,9 @@ export const LOG_ANCHORS = freezeContent({
   'log.diagnostic.window': { component: 'components/log/DiagnosticPanel.vue', reason: 'Shown in the Short-interval checklist header whenever Game Log loads.' },
   'log.diagnostic.events': { component: 'components/log/DiagnosticPanel.vue', reason: 'Shown when the Short-interval checklist is unfolded and a game-time window is available.' },
   'log.diagnostic.pointers': { component: 'components/log/DiagnosticPanel.vue', reason: 'Shown when the Short-interval checklist is unfolded.' },
+  'log.ground.battles': { component: 'components/log/GroundBattles.vue', reason: 'Shown in Ground battles when the log or the archive holds ground combat messages.' },
+  'log.ground.coverage': { component: 'components/log/GroundBattles.vue', reason: 'Shown in Ground battles once the messages are read.' },
+  'log.ground.apart': { component: 'components/log/GroundBattles.vue', reason: 'Shown in Ground battles when messages are in no total or belong to boarding actions.' },
   'log.timeline.dates': { component: 'pages/log.vue', reason: 'Shown in the Timeline header once log inputs finish loading.' },
   'log.timeline.chart': { component: 'pages/log.vue', reason: 'Shown in Timeline when at least one event matches the pre-date filters.' },
   'log.events.list': { component: 'pages/log.vue', reason: 'Shown in Events when at least one event matches the active filters.' },

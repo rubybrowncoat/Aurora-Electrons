@@ -44,6 +44,7 @@ export const SECTION_PAGES = Object.freeze({
     section('log.pinned', 'Pinned'),
     section('log.archive', 'Event archive'),
     section('log.checklist', 'Short-interval checklist', { ownFold: true }),
+    section('log.ground', 'Ground battles'),
     section('log.timeline', 'Timeline'),
     section('log.events', 'Events'),
   ]),

@@ -529,6 +529,18 @@ unit('archive-unchanged', 'reading the archive and the save never changes the ar
   assert.equal(JSON.stringify(capped), cappedBefore)
 })
 
+unit('capped-archive-older', 'a window that starts before the cut of an archive reaching further back than the save names the cut, and the save alone does not', async ({ d, a }) => {
+  const CAP = 25000
+  const bulk = (from, to) => Array.from({ length: to - from + 1 }, (_item, at) => same(RACE, from + at, 5000, { MessageText: `bulk ${from + at}` })).flat()
+  const capped = a.capRecord(await archiveOf(a, databaseOf({ ...SAVED, rows: bulk(100, 110) })), CAP).record
+  // The save has dropped everything before increment 109, so the archive's own start at 106 is the earliest there is.
+  const save = databaseOf({ ...SAVED, rows: bulk(109, 110) })
+
+  assert.equal(capped.cut, T(106))
+  assert.ok((await diagnosisOf(d, save, 2592000, { archive: capped })).reasons.includes('cut'))
+  assert.ok(!(await diagnosisOf(d, save, 2592000)).reasons.includes('cut'))
+})
+
 unit('capped-archive', 'an archive at its cap does not hide what the open save still holds: the same save gives the same window with the archive off and on', async ({ d, a }) => {
   const CAP = 25000
   const bulk = (from, to) => Array.from({ length: to - from + 1 }, (_item, at) => same(RACE, from + at, 5000, { MessageText: `bulk ${from + at}` })).flat()
@@ -601,13 +613,13 @@ const UNIT_FAULTS = [
   { name: 'identical rows are listed once', sources: () => swap('log-diagnostics', 'copies: group[EVENT_FIELDS.length], state: stateOf(increment)', 'copies: 1, state: stateOf(increment)'), fails: ['identical-rows', 'events-listed'] },
   { name: 'each event takes the state of the window, not of its increment', sources: () => swap('log-diagnostics', 'state: stateOf(increment) })', 'state: coverage.state })'), fails: ['event-states'] },
   { name: 'a window nothing covers is absent', sources: () => swap('log-diagnostics', "const verdict = coverage.state === 'unavailable' ? 'unavailable' : observed ? 'found' : 'absent'", "const verdict = observed ? 'found' : 'absent'"), fails: ['verdict-unavailable'] },
-  { name: 'a failed read with an archive is left out of the window', sources: () => swap('log-diagnostics', 'if (failed && archive) {', 'if (false) {'), fails: ['failed-with-archive'] },
+  { name: 'a failed read with an archive is left out of the window', sources: () => swap('event-archive', 'if (failed && archive) {', 'if (false) {'), fails: ['failed-with-archive'] },
   { name: 'the event types of a hidden table that cannot be read are none', sources: () => swap('log-diagnostics', 'hidden: hidden === null ? null : hidden.has(entry.type)', 'hidden: hidden !== null && hidden.has(entry.type)'), fails: ['hidden-types'] },
   { name: 'the window starts at the start, counting the row at its edge', sources: () => swap('log-diagnostics', 'group[TIME] > from &&', 'group[TIME] >= from &&'), fails: ['events-listed', 'window-length'] },
   { name: 'every type of the log is listed', sources: () => swap('log-diagnostics', 'if (WATCHED_BY_TYPE.has(group[TYPE]) &&', 'if ('), fails: ['events-listed'] },
-  { name: 'the archive is changed by the read', sources: () => swap('log-diagnostics', 'return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record', 'if (archive) {\n      archive.increments = []\n    }\n\n    return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record'), fails: ['archive-unchanged'] },
-  { name: 'the cap\'s cut of the archive is applied to the open save\'s read', sources: () => swap('log-diagnostics', 'return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record', 'return mergeCapture(archive, capture, { now: () => 0 }).record'), fails: ['capped-archive'] },
-  { name: 'the cut is taken off the archive itself', sources: () => swap('log-diagnostics', 'const withoutCut = (archive) => (archive ? { ...archive, cut: undefined } : archive)', 'const withoutCut = (archive) => {\n  if (archive) {\n    archive.cut = undefined\n  }\n\n  return archive\n}'), fails: ['archive-unchanged', 'capped-archive'] },
+  { name: 'the archive is changed by the read', sources: () => swap('event-archive', 'const { record } = mergeCapture(archive ? { ...archive, cut: undefined } : archive, capture,', 'if (archive) {\n      archive.increments = []\n    }\n\n    const { record } = mergeCapture(archive ? { ...archive, cut: undefined } : archive, capture,'), fails: ['archive-unchanged'] },
+  { name: 'the cap\'s cut of the archive is applied to the open save\'s read', sources: () => swap('event-archive', 'mergeCapture(archive ? { ...archive, cut: undefined } : archive, capture,', 'mergeCapture(archive, capture,'), fails: ['capped-archive'] },
+  { name: 'the cut is taken off the archive itself', sources: () => swap('event-archive', 'const { record } = mergeCapture(archive ? { ...archive, cut: undefined } : archive, capture,', 'if (archive) {\n      archive.cut = undefined\n    }\n\n    const { record } = mergeCapture(archive, capture,'), fails: ['archive-unchanged', 'capped-archive'] },
   { name: 'the ship and fleet input is read as present', sources: () => swap('log-diagnostics', "fleet: unavailable({ rule: 'logDiagnostic.fleet', missing: [", "fleet: envelope({ value: [], status: 'confirmed', rule: 'logDiagnostic.fleet', inputs: { present: ['ships'] } }) || unavailable({ rule: 'logDiagnostic.fleet', missing: ["), fails: ['fleet-unread'] },
   { name: 'a page fault leaves out the race transition its check reads', pageFaults: () => PAGE_FAULTS.map((fault, index) => (index === 0 ? { ...fault, screens: ['window:0'] } : fault)), fails: ['fault-screens'] },
   { name: 'a page fault leaves out every window its check reads', pageFaults: () => PAGE_FAULTS.map((fault, index) => (index === 3 ? { ...fault, screens: ['broken'] } : fault)), fails: ['fault-screens'] },
@@ -623,7 +635,7 @@ const UNIT_REWRITES = [
   { name: 'the reasons worded another way', sources: () => swap('log-diagnostics', 'export const REASON_TEXT = Object.freeze({', "export const REASON_TEXT = ((labels) => Object.freeze({ ...labels, gap: 'Fixture gap' }))({") },
   { name: 'the verdict decided by parenthesised conditions', sources: () => swap('log-diagnostics', "const verdict = coverage.state === 'unavailable' ? 'unavailable' : observed ? 'found' : 'absent'", "const verdict = (coverage.state === 'unavailable') ? 'unavailable' : (observed > 0) ? 'found' : 'absent'") },
   { name: 'the observations sorted by an equivalent comparison', sources: () => swap('log-diagnostics', 'observations.sort((a, b) => b.time - a.time || b.increment[0] - a.increment[0] || a.type - b.type)', 'observations.sort((a, b) => (a.time !== b.time ? b.time - a.time : a.increment[0] !== b.increment[0] ? b.increment[0] - a.increment[0] : a.type - b.type))') },
-  { name: 'the cut taken off a copy of the archive another way', sources: () => swap('log-diagnostics', '{ ...archive, cut: undefined }', 'Object.assign({}, archive, { cut: undefined })') },
+  { name: 'the cut taken off a copy of the archive another way', sources: () => swap('event-archive', '{ ...archive, cut: undefined }', 'Object.assign({}, archive, { cut: undefined })') },
   { name: 'the fault screen declarations listed in reverse order', pageFaults: () => PAGE_FAULTS.map((fault) => (fault.screens ? { ...fault, screens: fault.screens.slice().reverse() } : fault)).reverse() },
 ]
 

@@ -2,7 +2,7 @@
 //
 // The window ends at the newest increment the open save holds and reaches back `seconds`. The race's rows come from a read of the open save (`readRaceEvents`), merged in memory (never written) into the branch's archive when the race keeps one, so a window that reaches before the save is covered by what was archived. `coverageOf` turns the record into the window's state: 'observed', 'partial' (a gap, an open increment or a failed read falls inside it) or 'unavailable'. Each event also carries the state of its own increment.
 
-import { EVENT_FIELDS, coverageOf, endOf, fingerprint, gapsOf, mergeCapture, openStretchesOf, readRaceEvents, withFailure } from './event-archive'
+import { EVENT_FIELDS, coverageOf, endOf, fingerprint, gapsOf, openRecord, openStretchesOf, readRaceEvents } from './event-archive'
 import { EVENT_ICONS } from './event-icons'
 import { categoryOfType } from './event-triage'
 import { envelope, failureWords, registerRule, unavailable } from './provenance'
@@ -152,22 +152,6 @@ export const readDiagnostic = async (database, { GameID, RaceID, GameTime, windo
 
 // ---- Judging --------------------------------------------------------------------------------------------------------
 
-// The archive as the checklist merges the open save's read into it: the archive's cut says what it no longer holds, not what the save still holds, so it is left out and the read adds every row it has. The archive itself is not changed (a copy is made).
-const withoutCut = (archive) => (archive ? { ...archive, cut: undefined } : archive)
-
-// The record the window is read from: the archive with the open save's read merged in (in memory), the archive with the failed read noted, or the archive as it is when the log holds no row.
-const recordOf = ({ capture, failed, archive, GameTime }) => {
-  if (capture) {
-    return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record
-  }
-
-  if (failed && archive) {
-    return withFailure(archive, { at: 0, t: GameTime, reason: failed.message })
-  }
-
-  return archive
-}
-
 // The kinds of reason a coverage names, in order: the window reaches before the first observed span, meets a gap between spans, reaches past the newest span, meets the oldest or the newest increment of a span, meets a failed read, or starts before the archive's cut.
 const reasonsOf = (coverage, record) => {
   if (coverage.state === 'unavailable') {
@@ -222,7 +206,7 @@ export const diagnose = (inputs, seconds) => {
   const to = capture ? endOf(capture.to) : GameTime
 
   const from = to - seconds
-  const record = recordOf(inputs)
+  const record = openRecord(inputs)
   const stretches = openStretchesOf(record)
   const coverage = coverageOf(record, from, to, stretches)
   const reasons = reasonsOf(coverage, record)

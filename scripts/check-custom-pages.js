@@ -15,6 +15,7 @@
   - create (Finances, through the Sections drawer as a player adds a section): the add button makes a new custom page holding the section, opens it, and lists it under its category.
   - same-figures, shared-mount, removed (the fixture custom pages of scripts/lib/custom-page-fixture.js over a copy of the fixture save, scripts/lib/page-server.js): each hosted section shows the same text as on its own page, Finances is mounted once for its three sections, and a key that no longer exists shows its stored title as removed.
   - source-lines: the line naming each section's page shows only while the page is edited, linking to the page with the entry's focus.
+  - log-readers: Ground battles of the Game Log goes through the log's messages on a custom page that holds it, and not on one that holds only the checklist.
   - route-filing, deep-link-isolation, pinned-view: the hosted pages' reads are filed under their own routes and none under /custom, the custom page's route keeps its page id while Colony Outlook and Mineral Breakdown (pages with a focus in their route) are hosted, and the pinned maintenance view of Fuel & Maintenance is shown without changing the page's stored view.
   - widths, layout, narrow: at 1920 px a cell takes its width's share of the row and the columns page packs its halves into two columns; at 1000 px every cell takes the whole row.
   - edit (the editor of the custom page, controls checked for their enabled state before a click): moving the first section down and setting a width are stored.
@@ -60,6 +61,24 @@ const TILES = '/custom?page=smoke-tiles'
 const TILE_SOURCES = { 'production.jobs': ['jobs', '/production'], 'logistics.fuelPerYear': ['fuelPerYear', '/logistics'], 'shipyards.free-slipways': ['free-slipways', '/shipyards?view=yards'], 'colony-outlook.population': ['population', '/colony-outlook'] }
 // The sections whose text does not depend on the width they are drawn at, compared with their own page's.
 const COMPARED = { 'finances.sources': '/finances', 'logistics.maintenance-locations': '/logistics?view=maintenance', 'colony-outlook.colonies': '/colony-outlook', 'minerals.by-mineral': '/minerals' }
+
+// The sections that work through the log's messages (src/renderer/mixins/log-reading.js), by key: whether the page's rows have reached them, and whether they were read.
+const LOG_READERS = () => {
+  const found = {}
+  const visit = (vm) => {
+    if (vm.$options.methods && vm.$options.methods.readLog) {
+      const section = vm.$children.find((child) => child.$options.name === 'PageSection')
+
+      found[section ? section.section : 'none'] = { rows: Boolean(vm.rows.scope), read: Boolean(vm.loaded) }
+    }
+
+    vm.$children.forEach(visit)
+  }
+
+  visit(window.$app.$root)
+
+  return found
+}
 
 const modulesOf = async (texts) => {
   const loaded = await loadModules(['utilities/sections'], { sources: { 'utilities/sections': texts.sections } })
@@ -420,6 +439,20 @@ const observe = async (texts, parts) => {
       await page.setViewportSize({ width: 1000, height: 900 })
       await quiet(page)
       seen.narrow = await page.evaluate(CUSTOM_STATE)
+      // The page holds the Game Log's checklist alone; then its Ground battles as well, and the stored page is put back.
+      seen.logReaders = [await page.evaluate(LOG_READERS)]
+      const kept = await page.evaluate(async () => {
+        const { $store } = window.$app
+        const own = $store.getters['sections/customPage']('smoke-columns')
+
+        await $store.dispatch('sections/putCustomPage', { ...own, entries: [...own.entries, { key: 'log.ground', width: '1/2', startsFolded: false, title: 'Ground battles' }] })
+
+        return own
+      })
+
+      await quiet(page)
+      seen.logReaders.push(await page.evaluate(LOG_READERS))
+      await page.evaluate((own) => window.$app.$store.dispatch('sections/putCustomPage', own), kept)
       await page.close()
     }
 
@@ -664,6 +697,14 @@ const PAGE = [
     name: 'own-fold: a section that folds itself opens as its entry says on the custom page, and its fold by hand there is the custom page\'s own',
     run: async (_modules, seen) => {
       assert.deepEqual([seen.checklistOpen, seen.checklistAfter.session.filter((key) => key.endsWith('log.checklist'))], ['false', ['smoke-columns/log.checklist']], 'the checklist as opened, and the fold kept after a click')
+    },
+  },
+  {
+    id: 'log-readers',
+    part: 'hosted',
+    name: 'log-readers: a section of the Game Log that works through its messages does so on a custom page that holds it, and not on one that holds another section of the page',
+    run: async (_modules, seen) => {
+      assert.deepEqual(seen.logReaders.map((readers) => readers['log.ground']), [{ rows: true, read: false }, { rows: true, read: true }], 'Ground battles with the checklist alone on the page, and with itself')
     },
   },
   {

@@ -100,7 +100,7 @@ const PAGE_HELP = Object.freeze({
     usage: [
       '[[ui:Search messages]], [[ui:Keywords (any)]], [[ui:System or colony]] and [[ui:Event types]] narrow the [[ui:Events]] list, and [[ui:Presets]] saves and reapplies filter sets.',
       '[[ui:Options]] collapses daily repeats, filters to custom-coloured events, and toggles the event archive.',
-      '[[ui:Pinned]] keeps a copy of each pinned event, with a note. [[ui:Event archive]] shows which spans of game time were observed on this branch, and the [[ui:Events]] list can be switched there between [[ui:This save]] and [[ui:Archive]]. [[ui:Short-interval checklist]] lists the recent fire and boarding events.',
+      '[[ui:Pinned]] keeps a copy of each pinned event, with a note. [[ui:Event archive]] shows which spans of game time were observed on this branch, and the [[ui:Events]] list can be switched there between [[ui:This save]] and [[ui:Archive]]. [[ui:Short-interval checklist]] lists the recent fire and boarding events, and [[ui:Ground battles]] totals the ground combat messages by battle.',
       '[[ui:Timeline]] counts events by month under the active filters; click a month to set or clear [[ui:From]] and [[ui:Through]], or pick a [[ui:Month]] directly.',
       'In [[ui:Events]], click a message to read it in full, expand daily repeats, pin an event, hide its type, or open a place on the [[ui:Galaxy Map]] or [[ui:Colonization Planner]].',
     ],
