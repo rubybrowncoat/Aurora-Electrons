@@ -1,3 +1,4 @@
+import placeProblems from '../../../mixins/place-problems'
 import { loadJumpPoints } from '../../../utilities/jump-graph'
 import { allLoaded, tracked } from '../../../utilities/load-tracking'
 import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadNamedLagrangePoints, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../../../utilities/place-data'
@@ -40,14 +41,14 @@ const read = (name, load, fallback) => ({
 })
 
 export default {
+  mixins: [placeProblems],
   data: () => ({
     // The groups read on demand, the places read by key, and which keys have been looked up.
     largePlaces: {},
+    // The groups whose latest read failed, true by their id.
+    failedPlaces: {},
     extraPlaces: {},
     lookedUp: {},
-    // Why the latest read of places failed, and what reads them again.
-    placeProblem: '',
-    placeRetry: null,
   }),
   computed: {
     // Whether the page holds the rows its latest reads gave. A read counts as loaded (`loadErrors`) a moment before its rows replace the ones of the save or race before.
@@ -80,7 +81,7 @@ export default {
       return PLACE_GROUPS.map((group) => {
         const places = LAZY_GROUPS.includes(group.id) ? this.largePlaces[group.id] || null : Object.freeze(listed.get(group.id))
 
-        return { ...group, places, count: places ? places.length : this.placeCounts[group.id] || 0 }
+        return { ...group, places, failed: Boolean(this.failedPlaces[group.id]), count: places ? places.length : this.placeCounts[group.id] || 0 }
       })
     },
   },
@@ -105,13 +106,10 @@ export default {
     forgetPlaces() {
       this.$_placeReads = {}
       this.largePlaces = {}
+      this.failedPlaces = {}
       this.extraPlaces = {}
       this.lookedUp = {}
-      this.placesRead()
-    },
-    placesRead() {
-      this.placeProblem = ''
-      this.placeRetry = null
+      this.placeProblems = {}
     },
     // Reads the bodies and survey locations of `keys` that are not read yet, and settles once every one of them is looked up.
     async lookUp(keys) {
@@ -122,14 +120,13 @@ export default {
       if (fresh.length) {
         const request = loadPlacesByKeys(this.database, { GameID: this.GameID, RaceID: this.RaceID }, fresh).then((found) => {
           if (reads !== this.$_placeReads) return
-          this.placesRead()
+          this.placesRead('keys', fresh)
           found.forEach(this.keepPlace)
           fresh.forEach((key) => this.$set(this.lookedUp, key, true))
         }, (error) => {
           if (reads !== this.$_placeReads) return
           fresh.forEach((key) => delete reads[key])
-          this.placeProblem = `Some places of the mission could not be read: ${failureWords(error)}.`
-          this.placeRetry = () => this.lookUp(fresh)
+          this.placesFailed('keys', `Some places of the mission could not be read: ${failureWords(error)}.`, this.lookUp, fresh)
         })
 
         fresh.forEach((key) => (reads[key] = request))
@@ -140,17 +137,19 @@ export default {
       const reads = (this.$_placeReads = this.$_placeReads || {})
       const bodies = BODY_GROUPS.includes(group)
       const name = bodies ? 'bodies' : group
+      const ids = bodies ? BODY_GROUPS : [group]
 
       if (!LAZY_GROUPS.includes(group) || reads[name]) return
+      ids.forEach((id) => this.$delete(this.failedPlaces, id))
       reads[name] = (bodies ? loadBodyPlaces : loadSurveyPlaces)(this.database, { GameID: this.GameID, RaceID: this.RaceID }).then((found) => {
         if (reads !== this.$_placeReads) return
-        this.placesRead()
-        ;(bodies ? BODY_GROUPS : [group]).forEach((id) => this.$set(this.largePlaces, id, Object.freeze(found.filter((item) => item.group === id))))
+        this.placesRead(name)
+        ids.forEach((id) => this.$set(this.largePlaces, id, Object.freeze(found.filter((item) => item.group === id))))
       }, (error) => {
         if (reads !== this.$_placeReads) return
         delete reads[name]
-        this.placeProblem = `The ${bodies ? 'bodies' : 'survey locations'} could not be read: ${failureWords(error)}.`
-        this.placeRetry = () => this.needPlaces(group)
+        ids.forEach((id) => this.$set(this.failedPlaces, id, true))
+        this.placesFailed(name, `The ${bodies ? 'bodies' : 'survey locations'} could not be read: ${failureWords(error)}.`, () => this.needPlaces(group))
       })
     },
   },

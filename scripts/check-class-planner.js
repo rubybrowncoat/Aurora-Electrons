@@ -23,6 +23,7 @@ const { FIXTURE, PLAYED } = require('./lib/fixtures')
 const { startPageServer } = require('./lib/page-server')
 const { openRoute } = require('./lib/app-page')
 const { observe } = require('./lib/browser-observe')
+const { errorsTold } = require('./lib/page-errors')
 
 const FITTED_TYPES = [2, 11]
 const CLASS = 76214
@@ -119,12 +120,18 @@ const main = async () => {
 
     // `observe` watches its own page only, and the work opens others.
     const errors = []
-    const seen = await observe(browser, async ({ page: first, step }) => {
+    const seen = await observe(browser, async ({ page: first, step: enter }) => {
       const context = first.context()
+      let phase = 'opening the page'
+      const step = (name) => {
+        phase = name
+        enter(name)
+      }
 
       context.on('page', (opened) => {
-        opened.on('pageerror', (error) => errors.push(error.message))
-        opened.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+        opened.on('pageerror', (error) => errors.push({ step: phase, text: error.stack || error.message }))
+        // A resource that did not load is named only by the place of the message.
+        opened.on('console', (message) => message.type() === 'error' && errors.push({ step: phase, text: `${message.text()} (${message.location().url || 'no address'})` }))
       })
 
       step('opening the class')
@@ -398,7 +405,10 @@ const main = async () => {
       })
     })
 
-    await check('the page raises no error', () => assert.deepStrictEqual([seen.error, errors], [null, []]))
+    await check('every step of the check was reached', () => assert.ok(!seen.error, `at ${seen.phase}: ${seen.error}`))
+    await check('the page raises no error', () => assert.ok(!errors.length, errorsTold(errors)))
+    // After the lines of the checks, which the gate keeps first.
+    errors.forEach(({ step, text }) => console.error(`page error at "${step}": ${text}`))
   } finally {
     await browser.close()
     await server.stop()

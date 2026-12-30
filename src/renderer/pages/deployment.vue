@@ -1009,7 +1009,7 @@ export default {
     },
 
     async retryPlaces() {
-      await this.placeRetry()
+      await this.retryPlaceReads()
       this.openLinked()
     },
 
