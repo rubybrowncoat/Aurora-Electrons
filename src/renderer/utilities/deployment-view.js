@@ -175,12 +175,8 @@ export const toldSeries = (evaluation) => {
   return { days: withPoint(days, false), marks: [...series.marks, { key: 'doubt', days: doubt.days }], fleet: linesOf(series.fleet), ships: series.ships.map(linesOf) }
 }
 
-// The reasons a figure is unknown for, without the notes on positions that come along with a time that is known.
-const whyUnknown = ({ mission }, { inputs: { missing } }) => {
-  const notes = mission && isAvailable(mission.days) ? mission.days.inputs.missing : []
-
-  return missing.filter((reason) => !notes.includes(reason)).join('; ')
-}
+// The reasons a figure is unknown for, as one text.
+const whyUnknown = ({ inputs: { missing } }) => missing.join('; ')
 
 // ---- Checklist ---------------------------------------------------------------------------------------------------------
 
@@ -305,7 +301,7 @@ export const clockNotes = (evaluation) => {
 
   return [
     ...noted('untested', 'Not tested for failures', ships.filter(({ failure }) => failure.state === 'untested').map(({ name, failure }) => ({ name, reason: failure.reason }))),
-    ...noted('clock', 'Clock unknown', ships.filter(({ clock }) => !isAvailable(clock.end) && !clock.end.inputs.missing.some((reason) => told.includes(reason))).map(({ name, clock }) => ({ name, reason: whyUnknown(evaluation, clock.end) }))),
+    ...noted('clock', 'Clock unknown', ships.filter(({ clock }) => !isAvailable(clock.end) && !clock.end.inputs.missing.some((reason) => told.includes(reason))).map(({ name, clock }) => ({ name, reason: whyUnknown(clock.end) }))),
     ...noted('free', 'Deployment not limited', ships.filter(isFree).map(({ name, budgets }) => ({ name, reason: budgets.deployment.reason }))),
   ]
 }
@@ -357,7 +353,7 @@ export const deploymentTiles = (evaluation, format) => {
   const { time } = mission
   const extra = time && isAvailable(time.total) && time.total.value - time.sea.value > 1e-6 * time.total.value ? `${format.duration(time.sea.value)} under way` : ''
   const clock = highestClock(ships)
-  const untimed = clock.ship || halt ? '' : lost || unstated('clock') || shared(ships.map((ship) => whyUnknown(evaluation, ship.clock.end)))
+  const untimed = clock.ship || halt ? '' : lost || unstated('clock') || shared(ships.map((ship) => whyUnknown(ship.clock.end)))
   const stays = ships.every(({ clock: { mode } }) => mode === 'reset')
   const { deployment } = limiting
   const away = deployment.ship && ships.find(({ key }) => key === deployment.ship.key)
@@ -435,7 +431,7 @@ export const timelineOf = (evaluation, series) => {
   const charts = [
     { key: 'fuel', title: 'Fuel', unit: '% of the tanks', suffix: '%', digits: 1, max: 100, lines: known([...(single ? [] : [line('fleet', 'Fleet', 0, series.fleet.fuel, shareOf(fleet.fuel.capacity))]), ...(fuel ? [line('ship', fuel.name, 1, fuel.fuel, shareOf(fuel.ship.fuel.capacity))] : []), line('full', single ? 'From full tanks' : 'Fleet, from full tanks', 2, series.fleet.fuelFull, shareOf(fleet.fuel.capacity), [4, 4])]), reason: whyNot('fuel') },
     { key: 'supplies', title: 'Supplies', unit: '% of the stores', suffix: '%', digits: 1, max: 100, lines: known([...(single ? [] : [line('fleet', 'Fleet', 0, series.fleet.supplies, shareOf(fleet.supplies.capacity))]), ...(supplies ? [line('ship', supplies.name, 1, supplies.supplies, shareOf(supplies.ship.supplies.capacity))] : [])]), reason: whyNot('supplies') },
-    { key: 'clock', title: 'Maintenance clock', unit: 'years', suffix: ' years', digits: 2, max: null, lines: known(clocks.map((ship, index) => line(`ship-${ship.key}`, ship.name, index ? 3 : 1, ship.clock))), reason: `Unknown. ${byReason(ships.map(({ name, clock }) => ({ name, reason: isAvailable(clock.end) ? '' : whyUnknown(evaluation, clock.end) }))).map(({ text }) => text).join(' ')}` },
+    { key: 'clock', title: 'Maintenance clock', unit: 'years', suffix: ' years', digits: 2, max: null, lines: known(clocks.map((ship, index) => line(`ship-${ship.key}`, ship.name, index ? 3 : 1, ship.clock))), reason: `Unknown. ${byReason(ships.map(({ name, clock }) => ({ name, reason: isAvailable(clock.end) ? '' : whyUnknown(clock.end) }))).map(({ text }) => text).join(' ')}` },
     { key: 'deployment', title: 'Deployment', unit: '% of the planned months', suffix: '%', digits: 1, max: 100, level: { y: limits.deploymentShare * 100, label: 'Limit' }, lines: known(deployment ? [line('ship', deployment.name, 1, deployment.share, 100)] : []), reason: whyNot('deployment') },
   ]
   const at = (days) => series.days.reduce((nearest, day, index) => (Math.abs(day - days) < Math.abs(series.days[nearest] - days) ? index : nearest), 0)

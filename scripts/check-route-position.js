@@ -1275,6 +1275,18 @@ check('result-caveat', 'a result that rests on positions is an estimate that nam
   assert.equal(none.status, 'unavailable', 'an unavailable result is never raised to an estimate')
   assert.equal(none.value, null)
   assert.deepEqual(none.inputs.missing, ['the distance'], 'and names only what it lacked')
+  assert.deepEqual(none.assumptions, plan.distanceResult(null, 'the distance').assumptions, 'and takes no assumption of the positions')
+
+  const unseen = (await w.modules()).provenance.unlearnt({ rule: 'route.distanceKm', hidden: ['a route'], reveal: 'survey' })
+  const kept = rp.withPositions(unseen, moving)
+
+  assert.deepEqual([kept.status, kept.value, kept.inputs.missing, kept.assumptions, kept.inputs.hidden], ['unlearnt', null, [], unseen.assumptions, ['a route, until survey']], 'a result that is not learnt names what reveals it and nothing of the positions')
+
+  const untimed = plan.travelTime(caveat, plan.flightSpeed(null, []))
+
+  assert.equal(untimed.status, 'unavailable')
+  assert.deepEqual([untimed.inputs.missing, untimed.assumptions], [plan.flightSpeed(null, []).inputs.missing, plan.travelTime(exact, plan.flightSpeed(null, [])).assumptions], 'a time with no speed names the speed and nothing of the positions')
+  assert.ok(plan.travelTime(caveat, plan.flightSpeed(10, [])).inputs.missing.includes(rp.CONDITIONS['fleet-orders']), 'a time that is known still says what it rests on')
 
   const stops = [stop('system', 1, { Xcor: 0, Ycor: 0 }), stop('system', 2, { SystemID: 2, Xcor: 0, Ycor: 0 })]
   const flat = plan.planRoute(stops, { cycle: false, jumpPoints: LINKS, facts: FACTS })

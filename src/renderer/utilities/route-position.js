@@ -8,7 +8,7 @@ import { lagrangeModeOf, routeLegs, takesLagrange } from './jump-graph'
 import { ANCHOR_FAMILIES, POINT_OWNER_CLASSES, anchorAdapter, groupOf, motionOf, orbitAdapter, switchOf } from './orbit-propagation'
 import { place } from './deep-links'
 import { ORBITAL_MOTION, SUB_PULSE_MOTION, loadGameOptions } from './game-options'
-import { combine, envelope, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
 
 export const POSITION_BASIS = Object.freeze({ STATIC: 'static', PROPAGATED: 'propagated' })
 
@@ -559,19 +559,13 @@ export const withSavedComparison = (simulated, saved) => {
 // The positions of a route: the records of `endpoints` (each { family, key, id, … }, a falsy one left out) and their summary. The one gate every route output goes through: `facts` and `adapters` are the same for every consumer, so a route states the same mode and unknown conditions wherever it is shown.
 export const routePositions = (endpoints, { facts = null, adapters = NO_ADAPTERS, at = null } = {}) => summarisePositions(endpoints.filter(Boolean).map((endpoint) => positionRecord(endpoint, { facts, adapters, at })))
 
-// A result that rests on positions, stated with them: a figure that depends on a body that moves, on a fleet or contact with no known later position or on a position that is not known is at best an estimate, carries what is held and names what is not known. An unavailable result stays so. A summary with nothing to caveat leaves the result as it was.
+// A result that rests on positions, stated with them: a figure that depends on a body that moves, on a fleet or contact with no known later position or on a position that is not known is at best an estimate, carries what is held and names what is not known. A result without a value stays as it is, since what it lacks has nothing to do with the positions, and so does any result where the summary has nothing to caveat.
 export const withPositions = (result, positions) => {
-  if (!result || !positions || !positions.caveat) {
+  if (!isAvailable(result) || !positions || !positions.caveat) {
     return result
   }
 
-  const assumptions = joinAssumptions(result.assumptions, positions.assumptions)
-
-  if (result.status === 'unavailable') {
-    return envelope({ status: 'unavailable', rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions })
-  }
-
-  return envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { ...result.inputs, missing: [...result.inputs.missing, ...positions.missing] }, units: result.units, assumptions })
+  return envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { ...result.inputs, missing: [...result.inputs.missing, ...positions.missing] }, units: result.units, assumptions: joinAssumptions(result.assumptions, positions.assumptions) })
 }
 
 // A figure worked out from the timed results of a route (a year's freight, the days a haul takes) as a result of its own: `rule`, `units` and `value` are the figure's, and its status, assumptions and inputs, the positions' unknowns among them, are those of the results it rests on. Null for no results or no value, and unavailable when one of the results is.

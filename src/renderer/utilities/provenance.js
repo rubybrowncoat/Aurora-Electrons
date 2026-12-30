@@ -208,12 +208,14 @@ export const valueOrNull = (result) => (isAvailable(result) ? result.value : nul
 export const weakestStatus = (statuses) => statuses.reduce((weakest, status) => (WEAKNESS[status] > WEAKNESS[weakest] ? status : weakest), STATUS.CONFIRMED)
 
 // Only a lower-bound sum may omit hidden parts. A missing part always wins, even if learning the rest would otherwise settle the result.
+// A result with a value carries the assumptions and the missing inputs of every part, since it rests on all of them. One without a value names only what it lacks: the missing inputs and assumptions of its unknown parts, never the notes of a part that is known.
 const combined = ({ rule, parts, results, compute, units, inputs: own = {}, assumptions = [] }, learntOnly) => {
   const registered = requireRule(rule)
   const names = results ? null : Object.keys(parts)
   const count = results ? results.length : names.length
   const present = new Set()
-  const missing = new Set()
+  // Each missing input, with whether an unknown part (or the calculation itself) lacks it.
+  const missing = new Map()
   const hidden = []
   const carried = []
   const values = results ? null : []
@@ -233,11 +235,11 @@ const combined = ({ rule, parts, results, compute, units, inputs: own = {}, assu
       if (results) total += part.value
       else values.push([name, part.value])
     }
-    if (part) carried.push(part.assumptions)
+    if (part) carried.push(part)
     if (inputs?.present.length) inputs.present.forEach((input) => present.add(input))
     else if (available) present.add(name)
-    if (inputs?.missing.length) inputs.missing.forEach((input) => missing.add(input))
-    else if (!available && !unobserved) missing.add(name)
+    if (inputs?.missing.length) inputs.missing.forEach((input) => missing.set(input, !available || missing.get(input) === true))
+    else if (!available && !unobserved) missing.set(name, true)
     if (inputs?.hidden?.length) hidden.push(...inputs.hidden)
     else if (unobserved) hidden.push(name)
 
@@ -247,15 +249,18 @@ const combined = ({ rule, parts, results, compute, units, inputs: own = {}, assu
   }
 
   if (own.present) own.present.forEach((input) => present.add(input))
-  if (own.missing) own.missing.forEach((input) => missing.add(input))
+  if (own.missing) own.missing.forEach((input) => missing.set(input, true))
   if (own.hidden) hidden.push(...own.hidden)
 
   // A subtotal can feed another lower-bound sum, but an arbitrary calculation cannot treat it as exact.
   if (status !== STATUS.UNAVAILABLE && hidden.length && (!learntOnly || !learnt)) status = STATUS.UNLEARNT
 
-  const value = hasValue(status) ? (results ? total : compute(Object.fromEntries(values))) : null
+  const known = hasValue(status)
+  const value = known ? (results ? total : compute(Object.fromEntries(values))) : null
+  const lacking = [...missing.keys()].filter((input) => known || missing.get(input))
+  const bearing = known ? carried : carried.filter((part) => !isAvailable(part))
 
-  return envelope({ value, status, rule, inputs: { present: [...present], missing: [...missing], hidden }, units, assumptions: joinAssumptions(...carried, assumptions) })
+  return envelope({ value, status, rule, inputs: { present: [...present], missing: lacking, hidden }, units, assumptions: joinAssumptions(...bearing.map((part) => part.assumptions), assumptions) })
 }
 
 // A strict calculation needs every named part. Only call compute with the complete set of values.
