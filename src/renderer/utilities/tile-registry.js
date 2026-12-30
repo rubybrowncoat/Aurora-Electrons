@@ -24,6 +24,7 @@ const PAGES = {
   technologies: [row([tile('researched', 'Researched'), tile('output', 'Research output'), tile('next', 'Next to land'), tile('available', 'Available now', ['research-off'])])],
   'designed-tech': [row([tile('designs', 'Designs'), tile('in-use', 'In use'), tile('unused', 'Unused'), tile('obsolete', 'Obsolete')])],
   propulsion: [row([tile('fastest', 'Fastest set within the share'), tile('lightest', 'Lightest set for the targets'), tile('cheapest', 'Cheapest set'), tile('engine-tech', 'Engine and fuel tech')])],
+  'class-planner': [row([tile('size', 'Size of the class'), tile('cost', 'Cost of the class'), tile('speed', 'Speed of the class'), tile('range', 'Range of the class'), tile('life', 'Expected maintenance life of the class'), tile('crew', 'Crew of the class'), tile('type', 'Type of the class')])],
   sensors: [
     row([tile('range-reached', 'Range reached'), tile('size-needed', 'Size needed'), tile('best-resolution', 'Best resolution'), tile('pair-cost', 'Cost of the pair')], mode('active')),
     row([tile('beam-range', 'Beam fire control range'), tile('beam-tracking', 'Beam fire control tracking speed'), tile('beam-size', 'Beam fire control size'), tile('beam-cost', 'Beam fire control cost')], mode('beam')),
@@ -33,6 +34,7 @@ const PAGES = {
     row([tile('shipyards', 'Shipyards'), tile('free-slipways', 'Free slipways'), tile('work-running', 'Work running'), tile('operations', 'Shipyard operations')], view('yards')),
     row([tile('can-take', 'Yards that can take the class now'), tile('busy', 'Yards busy for the class'), tile('after-retool', 'Yards for the class after a retool'), tile('cannot-take', 'Yards that cannot take the class')], view('classes')),
   ],
+  deployment: [row([tile('duration', 'Duration of the deployment'), tile('fuel', 'Fuel at the end of the deployment'), tile('supplies', 'Supplies at the end of the deployment'), tile('clock', 'Highest maintenance clock at the end of the deployment'), tile('deployment', 'Deployment of the limiting ship at the end'), tile('verdict', 'Deployment checklist')])],
 }
 
 // Every tile, page by page in the order above and each page's tiles in the order it draws them: `{ key, page, hook, label, view, also }`.

@@ -89,6 +89,36 @@ check('The first total counts towards the summary passes. A small hull needs mor
   unknown(sizeClassHull(ship, { maxPasses: 1 }), 1)
 })
 
+const heavy = part(20, 11, 1, 150, { armourRating: 270 })
+const swinging = { ...ship, armourThickness: 36, entries: [row(part(21, 1, 466.2, 50)), row(heavy)] }
+
+check('An armour count whose last digit swings between two values is settled', () => {
+  const counts = []
+  const watched = sizeClassHull(swinging, {
+    quarters: ({ entries }) => {
+      counts.push(entries.find(({ component }) => component === heavy)?.count)
+
+      return []
+    },
+  })
+  const { status, iterations, result } = sizeClassHull(swinging)
+
+  // Bisection of S = 466.2 + 36 / 4 / 270 × 4π (3 S / 4π)^(2/3).
+  assert.equal(status, 'resolved')
+  near(result.value.sizeHS, 476.02768001538766)
+  assert.equal(result.value.armourWidth, 73)
+  assert.equal(iterations, 107)
+  assert.equal(watched.status, 'resolved')
+  assert.ok(counts.at(-1) !== counts.at(-2) && counts.at(-1) === counts.at(-3), 'the case still swings')
+})
+
+check('A drive that follows the swinging armour count keeps the hull unresolved', () => {
+  const drives = [100, 200].map((jumpCapacityHS) => [row(part(16, 16, 0, 0, { jumpCapacityHS }))])
+  const jumpDrive = ({ entries }) => drives[entries.find(({ component }) => component === heavy)?.count === 9.8276800153877 ? 0 : 1]
+
+  unknown(sizeClassHull(swinging, { jumpDrive, maxPasses: 140 }), 140)
+})
+
 const drive = part(16, 16, 6, 10, { jumpCapacityHS: 120 })
 const berth = part(2, 2, 2, 3, { crewHoused: 10 })
 const old = { ...ship, entries: [...ship.entries, row(drive, 12), row(berth, 14)] }
@@ -102,6 +132,22 @@ check('Jump drive and quarters replace their originals and react to each other o
   near(value.cost, 102.20082141865467)
   assert.equal(value.armourWidth, 28)
   assert.deepEqual(value.entries.filter(({ component }) => component.type.id !== 11), [row(hull), row(drive), row(berth, 2)])
+})
+
+check('A cloak replaces the saved one, grows with the hull that carries it and is seen by the quarters', () => {
+  const cloakOf = (sizeHS) => part(`cloak ${sizeHS}`, 46, sizeHS, sizeHS, { cloakCapacityHS: sizeHS * 6 })
+  const cloaked = { ...ship, entries: [...ship.entries, row(cloakOf(90))] }
+  const cloak = ({ sizeHS }) => [row(cloakOf(Math.ceil(sizeHS / 6)))]
+  const quarters = ({ entries }) => [row(berth, entries.some(({ component }) => component.type.id === 46) ? 2 : 1)]
+  const { value } = sizeClassHull(cloaked, { cloak, quarters }).result
+  // 100 HS and two berths of 2 HS. A cloak of 22 HS covers 132 but the hull is 133.91. One of 23 HS covers 138 and the hull is 134.95, the root of S = 127 + π (3 S / 4π)^(2/3) / 4.
+  const fitted = value.entries.filter(({ component }) => component.type.id === 46)
+
+  near(value.sizeHS, 134.95213952326486)
+  assert.deepEqual(fitted.map(({ component, count }) => [component.size.value, count]), [[23, 1]])
+  near(value.cost, 50 + 23 + 6 + value.armourCost)
+  unknown(sizeClassHull(cloaked, { cloak: () => null }), 1)
+  unknown(sizeClassHull(cloaked, { cloak: () => [row(berth)] }), 1)
 })
 
 check('A cycle in jump capacity does not settle even when HS and BP stay fixed', () => {

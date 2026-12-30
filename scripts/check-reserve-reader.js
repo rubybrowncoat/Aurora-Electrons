@@ -7,9 +7,10 @@
   - `pending`: no campaign yet and no pass ended on the open copy of the save: the reader is loading, not ready and not failed;
   - `ended`: no campaign and a pass ended on the open copy: the reader is not ready, no longer loading, and says it failed, with words, so the page states it instead of waiting;
   - `older`: a pass ended on an earlier copy of the save: still loading, as `pending`;
+  - `overtaken`: the pass of the open copy reported a failure, and the end of an earlier copy's pass came after it: failed, as `ended`;
   - `retry`: the retry of the reader in that state asks the recorder for another pass once (`history/capture`) and in no other state;
   - `settled`: with a campaign the reader does not report the failure.
-  The planted faults (the text of the component served in place of it) must fail the checks they name by a wrong value: the reader that waits for ever, and the retry that asks nothing.
+  The planted faults (the text of the component served in place of it) must fail the checks they name by a wrong value: the reader that waits for ever, with or without an end of an earlier copy after the failure, and the retry that asks nothing.
 
   Prints `N of N checks passed`; any failed check sets exit code 1.
 */
@@ -32,10 +33,10 @@ const STUBS = {
 const GENERATION = 4
 const CAMPAIGN = { campaignId: 'c1', branchId: 'b1' }
 
-// The reader over a store in the state given: `campaign` the settled campaign or null, `ended` the end of the latest pass of the recorder or null. `commits` collects what the reader commits.
-const readerOn = async (texts, { campaign, ended }, commits) => {
+// The reader over a store in the state given: `campaign` the settled campaign or null, `ended` the end of the latest pass of the recorder or null, `failures` what the pass of the open copy reported. `commits` collects what the reader commits.
+const readerOn = async (texts, { campaign, ended, failures = [] }, commits) => {
   const options = await loadPage('components/page/FuelReserveReader', { stubs: STUBS, mutate: (text) => (texts ? plantedPatch('FuelReserveReader.vue', text, texts.find, texts.replace) : text) })
-  const $store = { getters: { 'history/campaign': campaign, GameTime: 100000 }, state: { history: { revision: 0, ended }, freshness: { generation: GENERATION } }, dispatch: async () => {}, commit: (type) => commits.push(type) }
+  const $store = { getters: { 'history/campaign': campaign, GameTime: 100000 }, state: { history: { revision: 0, ended, failures }, freshness: { generation: GENERATION } }, dispatch: async () => {}, commit: (type) => commits.push(type) }
 
   return instantiate(options, { $store, database: null, GameID: 1, RaceID: 7, data: { loadErrors: {} } })
 }
@@ -44,6 +45,7 @@ const CASES = {
   pending: { campaign: null, ended: null },
   ended: { campaign: null, ended: { from: 1, to: 0, generation: GENERATION, outcome: 'refused' } },
   older: { campaign: null, ended: { from: 1, to: 0, generation: GENERATION - 1, outcome: 'passed' } },
+  overtaken: { campaign: null, ended: { from: 1, to: 0, generation: GENERATION - 1, outcome: 'superseded' }, failures: [{ GameID: null, stage: 'read' }] },
   settled: { campaign: CAMPAIGN, ended: { from: 1, to: 0, generation: GENERATION, outcome: 'passed' } },
 }
 
@@ -63,6 +65,11 @@ const CHECKS = [
     const { reserves } = await readerOn(fault, CASES.older, [])
 
     assert.deepEqual([reserves.ready, reserves.loading, reserves.failed], [false, true, false])
+  }],
+  ['overtaken', 'a failure of the pass on the open copy counts when the end of an earlier copy came after it', async (fault) => {
+    const { reserves } = await readerOn(fault, CASES.overtaken, [])
+
+    assert.deepEqual([reserves.ready, reserves.loading, reserves.failed], [false, false, true])
   }],
   ['retry', 'the retry asks the recorder for another pass once when no campaign settled, and never otherwise', async (fault) => {
     const asked = []
@@ -87,10 +94,11 @@ const CHECKS = [
 ]
 
 const FAULTS = [
-  { name: 'the reader waits for ever for a campaign no pass will settle', find: '!this.reserveResolved && Boolean(ended) && ended.generation === this.$store.state.freshness.generation', replace: 'false', fails: ['ended', 'retry'] },
+  { name: 'the reader waits for ever for a campaign no pass will settle', find: 'Boolean(ended) && ended.generation === this.$store.state.freshness.generation', replace: 'false', fails: ['ended', 'retry'] },
+  { name: 'the end of an earlier copy hides the failure of this one', find: 'failures.some(({ GameID }) => GameID === null || GameID === this.GameID)', replace: 'false', fails: ['overtaken'] },
   { name: 'a pass of an earlier copy counts', find: 'ended.generation === this.$store.state.freshness.generation', replace: 'ended.generation > 0', fails: ['older'] },
   { name: 'the retry asks nothing', find: "this.$store.commit('history/capture')", replace: 'undefined', fails: ['retry'] },
-  { name: 'a settled campaign is reported as failed', find: '!this.reserveResolved && Boolean(ended)', replace: 'Boolean(ended)', fails: ['settled'] },
+  { name: 'a settled campaign is reported as failed', find: '!this.reserveResolved && ((Boolean(ended)', replace: '((Boolean(ended)', fails: ['settled'] },
 ]
 
 const run = async () => {

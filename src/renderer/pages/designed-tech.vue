@@ -181,7 +181,7 @@
 
         <v-card is="page-section" ref="classPanel" section="designed-tech.class" class="panel" data-summary="Review a class of the race: its components with the marks the class design gives them, and its ships in service." elevation="1" data-class-panel>
           <div class="panel-head">
-            <span>{{ activeClass ? activeClass.label : 'Class' }}<provenance-mark rule="designedTech.classMarks" /></span>
+            <span>{{ activeClass ? activeClass.label : 'Class' }}<provenance-mark rule="designedTech.classMarks" /><page-link v-if="activeClass" :to="classPlannerLink" :name="activeClass.label" class="ml-1" /></span>
             <span v-if="activeClass" class="text--secondary body-2">{{ count(activeClass.Ships) }} ships in service<provenance-mark rule="designedTech.shipCount" /></span>
           </div>
           <section-guide topic="designed-tech.class" />
@@ -377,6 +377,10 @@ export default {
     // The class the panel shows: the one picked, while the race still has it.
     activeClass() {
       return this.classOptions.find((shipClass) => shipClass.ShipClassID === this.selectedClassId) || null
+    },
+
+    classPlannerLink() {
+      return this.activeClass ? linkTo.classPlanner({ class: this.activeClass.ShipClassID }) : null
     },
 
     classModel: {

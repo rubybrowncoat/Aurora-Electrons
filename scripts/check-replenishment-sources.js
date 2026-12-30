@@ -296,7 +296,78 @@ const unknownDistanceChecks = {
   },
 }
 
-const PURE_CHECKS = [closerRejectedChecks, slowerCloserChecks, eligibilityChecks, reserveChecks, conditionalChecks, upkeepChecks, routeChecks, amountChecks, unknownDistanceChecks]
+// Two colonies on circular bodies: 1 turns away from the fleet as it flies and 2 towards it, and 2 is the farther one where the save has them. Where a body is at a time and when the fleet meets it are worked out from the circle here, a body's bearing falling with time.
+const AU = 149600000
+const DEPART = { Xcor: AU, Ycor: 2.1e8 }
+const turning = (id, distance, bearing, year) => ({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
+const RECEDING = turning(10, 1, 90, 8760)
+const CLOSING = turning(20, 3, 90 + (Math.acos(1 / 3) * 180) / Math.PI, 40000)
+const kmTo = (body, seconds) => {
+  const angle = ((body.bearing - 90 - (360 * seconds) / (body.year * 3600)) * Math.PI) / 180
+
+  return Math.hypot(body.distance * AU * Math.cos(angle) - DEPART.Xcor, body.distance * AU * Math.sin(angle) - DEPART.Ycor)
+}
+const metAfter = (body) => {
+  let seconds = 0
+
+  for (let round = 0; round < 60; round += 1) {
+    seconds = kmTo(body, seconds) / 1000
+  }
+
+  return seconds
+}
+
+const arrivalChecks = {
+  id: 'arrival',
+  name: 'a source on a known orbit is reached where it will be: the distance, the time, the fuel burned and the order are all of that flight, the saved figure stands beside one that differs by more than 1%, and an orbit that is not read keeps the saved position with its reason',
+  run: ({ mod }) => {
+    const colonies = [RECEDING, CLOSING].map((body, index) => colony(index + 1, body.xcor, { Ycor: body.ycor, FuelStockpile: 1e6 }))
+    const world = worldOf(colonies)
+    const rank = (bodies) => mod.rankSources({ service: 'fuel', fleet: { ...FLEET, ...DEPART }, ships: [ship(1, { Fuel: 5000, FuelCapacity: 10000 })], runtime: new Map(), amount: null, sites: { ...world.sites, rates: { MaxRefuellingRate: 1e9, UnderwayReplenishmentRate: 1 } }, sources: world.sources, jumpPoints: [], avoid: null, reserves: NO_RESERVES, facts: { ...factsOf({}, { orbitalMotion: 1, orbitalMovementInSubPulse: 1 }), orbits: { bodies: Object.fromEntries(bodies.map((body) => [body.id, body])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 1: 10, 2: 20 } } } })
+    // Within the 30 minutes of a fixed step of the orbits, at most 60,000 km.
+    const reaches = (row, body) => {
+      const km = metAfter(body) * 1000
+
+      assert.ok(Math.abs(row.km - km) <= 60000, `${row.key}: ${row.km} km, expected ${km}`)
+      near(row.travelSeconds, row.km / 1000, `${row.key}: the time of that flight`)
+      near(row.requested, 5000 + row.km / 360000, `${row.key}: the fuel burned on it`)
+    }
+
+    assert.ok(kmTo(RECEDING, 0) < kmTo(CLOSING, 0) && metAfter(RECEDING) > metAfter(CLOSING), 'the nearer one at the save is the farther one on arrival')
+
+    const both = rank([RECEDING, CLOSING])
+
+    assert.deepEqual(keysOf(both.ranked), ['colony:2', 'colony:1'], 'the one met first comes first')
+    reaches(both.ranked[0], CLOSING)
+    reaches(both.ranked[1], RECEDING)
+    assert.equal(both.ranked[0].saved, null, 'a flight within 1% of the saved one has no second figure')
+    near(both.ranked[1].saved.km, kmTo(RECEDING, 0), 'the saved distance beside the one that differs')
+    near(both.ranked[1].saved.seconds, kmTo(RECEDING, 0) / 1000, 'and its time')
+    assert.deepEqual(both.ranked.map((row) => [row.conditions, row.reasons]), [[[], []], [[], []]], 'both are firm')
+
+    // A tanker fleet that rides a Lagrange point is met where the point will be. The point belongs to a planet, whose orbit is only worked out with an eccentricity, here one too small to leave the circle, and leads it by 60 degrees.
+    const OWNER = { ...turning(30, 1, 60, 8760), bodyClass: 1, eccentricity: 1e-9 }
+    const POINT = turning(91, 1, 120, 8760)
+    const tankers = tankerFleet(900, POINT.xcor, [{ ShipID: 501 }], { Ycor: POINT.ycor })
+    const ridden = worldOf([], [tankers])
+    const facts = factsOf({ 900: { lastMoveTime: 0, following: true, riding: true, group: 'moving', point: 91, mode: 'plotted', orders: 0, anchor: 0 } }, { orbitalMotion: 1, orbitalMovementInSubPulse: 1 })
+    const [tanker] = mod.rankSources({ service: 'fuel', fleet: { ...FLEET, ...DEPART }, ships: [ship(1, { Fuel: 5000, FuelCapacity: 10000 })], runtime: new Map(), amount: null, sites: ridden.sites, sources: ridden.sources, jumpPoints: [], avoid: null, reserves: NO_RESERVES, facts: { ...facts, orbits: { bodies: { 30: OWNER }, stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: { 91: { id: 91, systemId: 1, planetId: 30, distance: 1, bearing: 120, xcor: POINT.xcor, ycor: POINT.ycor } }, hidden: {}, hiddenPoints: {}, bodyOf: {} } } }).ranked
+
+    reaches(tanker, POINT)
+    assert.ok(Math.abs(metAfter(POINT) * 1000 - kmTo(POINT, 0)) > 1e6, 'which is not where it is now')
+    assert.deepEqual([tanker.onArrival, tanker.conditions], [true, []], 'and it is firm, at its position on arrival')
+
+    const kept = rank([CLOSING])
+
+    assert.deepEqual(keysOf(kept.ranked), ['colony:1', 'colony:2'], 'the change of one orbit changes the order')
+    near(kept.ranked[0].km, kmTo(RECEDING, 0), 'an orbit that is not read keeps the saved position')
+    assert.ok(kept.ranked[0].reasons.includes('orbit-missing'), 'and says why')
+    assert.deepEqual([kept.ranked[0].conditions, kept.ranked[0].saved], [['source-motion-unknown'], null], 'it is not firm, and has no second figure')
+    reaches(kept.ranked[1], CLOSING)
+  },
+}
+
+const PURE_CHECKS = [closerRejectedChecks, slowerCloserChecks, eligibilityChecks, reserveChecks, conditionalChecks, upkeepChecks, routeChecks, amountChecks, unknownDistanceChecks, arrivalChecks]
 
 const PURE_FAULTS = [
   { name: 'a source that gives only part ranks by its time alone', change: swap("ranked.sort((a, b) => (a.fulfilment === b.fulfilment ? 0 : a.fulfilment === 'full' ? -1 : 1) || ", 'ranked.sort((a, b) => '), fails: ['closer-rejected'] },
@@ -306,7 +377,7 @@ const PURE_FAULTS = [
   { name: 'the reserve kept back for each ship', change: swap('      left -= give\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves', '      left -= give + reserve\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves'), fails: ['reserve-once'] },
   { name: 'a source whose motion is not known is firm', change: swap("record.moves === null || record.unknown ? ['source-motion-unknown'] : []", '[]'), fails: ['conditional', 'unknown-distance'] },
   { name: 'the supply rate stated as validated', change: swap("...(service === 'msp' ? ['unvalidated-rate'] : []), ", ''), fails: ['conditional', 'no-overhauls'] },
-  { name: 'upkeep drawn where the clock is reset', change: swap("if (clockMode === 'reset') {", "if (clockMode === 'never') {"), fails: ['no-overhauls'] },
+  { name: 'upkeep drawn where the clock is reset', change: swap("if (clockMode === 'reset' || ", 'if ('), fails: ['no-overhauls'] },
   { name: 'the avoid settings left out of the routes', change: swap("order: 'jumps', transit, avoid })", "order: 'jumps', transit, avoid: null })"), fails: ['route-gates'] },
   { name: 'a source beyond the fuel aboard ranked', change: swap("if (ledger.status === 'range') {", "if (ledger.status === 'never') {"), fails: ['route-gates'] },
   { name: 'every tank filled whatever the amount', change: swap('serviceOf(service, candidate, spreadNeed(demand.recipients, requested), ', 'serviceOf(service, candidate, demand.recipients, '), fails: ['amount'] },

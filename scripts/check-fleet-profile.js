@@ -140,9 +140,9 @@ const codesOf = (profile) => profile.reasons.map((reason) => reason.code).sort()
 
 // ---- A SQLite database that answers the loader's queries --------------------------------------------------------------
 const SCHEMA = `
-  create table FCT_Race (RaceID integer, CargoShuttleLoadModifier real, NPR integer);
+  create table FCT_Race (RaceID integer, GameID integer, CargoShuttleLoadModifier real, NPR integer, SpecialNPRID integer);
   create table FCT_Fleet (FleetID integer, FleetName text, Speed integer, UseMaximumSpeed integer, ParentCommandID integer, ShippingLine integer, CycleMoves integer);
-  create table FCT_ShipClass (ShipClassID integer, ClassName text, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
+  create table FCT_ShipClass (ShipClassID integer, GameID integer, OtherRaceClassID integer, RaceID integer, ClassName text, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
   create table FCT_Ship (ShipID integer, GameID integer, RaceID integer, ShipName text, FleetID integer, ShipClassID integer, CurrentCrew integer, Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer, RefuelPriority integer, RefuelStatus integer, SubFleetID integer, SensorDelay integer, LastOverhaul real, LastShoreLeave real, GradePoints real, CrewMorale real, CurrentMaintSupplies real);
   create table FCT_ClassComponent (ClassID integer, ComponentID integer, NumComponent integer);
   create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, ComponentValue real, SpecialFunction integer);
@@ -1328,7 +1328,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   const { trip } = await tripOf(w, [tug(), barge()])
   const participants = fp.participantRows(profile, trip)
   const component = await w.component()
-  const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { participants, speeds: { cruise: 500, cruiseSource: 'maximum', saved: 300, useMaximum: false, effectiveMax: 500, designMax: 1000, limiting: 'Hauler' }, reasons: [], conditions: [], handlingRows: [] } })
+  const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { participants, speeds: { cruise: 500, cruiseSource: 'maximum', saved: 300, useMaximum: false, effectiveMax: 500, designMax: 1000, limiting: 'Hauler' }, reasons: [], conditions: [], handlingRows: [], yearTrips: false } })
   const nodes = elementsOf(templateOf(w.text.component, 'FleetProfile.vue'))
   const scopeOf = (alias, value) => componentScope(vm, { [alias]: value })
   const [rowLoop] = nodes.filter((node) => attrOf(node, 'data-participant') !== undefined)

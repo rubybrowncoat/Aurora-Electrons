@@ -498,7 +498,7 @@ const unknownChecks = {
 
     assert.deepEqual([drawnAhead(null), drawnAhead(0)], [[['Alpha', 'object']], [['Alpha', 'number']]], 'what a fleet ahead took of a stock is not known where the fill that fed that draw could not be decided: the fleet behind reads it as not known, not as the baseline litres')
 
-    const behind = (...taken) => ctx.mod.tankerService(depotFleet([K()]), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, ahead: { taken: new Map([['tanker:501', taken]]), unknown: new Map() } }).takenAhead
+    const behind = (...taken) => ctx.mod.tankerService(depotFleet([K()]), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, ahead: { taken: new Map([['tanker:501', taken]]) } }).takenAhead
 
     assert.deepEqual([behind({ fleet: 'Alpha', litres: 5 }, { fleet: 'Alpha', litres: 7 }), behind({ fleet: 'Alpha', litres: null }, { fleet: 'Alpha', litres: 7 }), behind({ fleet: 'Alpha', litres: 5 }, { fleet: 'Bravo', litres: null })], [[{ fleet: 'Alpha', litres: 12 }], [{ fleet: 'Alpha', litres: null }], [{ fleet: 'Alpha', litres: 5 }, { fleet: 'Bravo', litres: null }]], 'what the fleets ahead took of a tanker is summed per fleet where every draw is known and is not known for the fleet where any is')
 
@@ -545,6 +545,18 @@ const unknownChecks = {
     const whyOf = (ahead) => ctx.mod.ledgerNote({ status: 'range', dryLeg: 0, legs: [{ from: { name: 'A' }, to: { name: 'B' }, ships: [{ status: 'dry', shortfall: 5, name: 'S' }] }], rejected: [{ ...blocked, ahead }], stops: [{ service: null }] }, { litres: String })
 
     assert.deepEqual([whyOf([{ fleet: 'Alpha', litres: null }]).includes(blocked.text), whyOf([{ fleet: 'Alpha', litres: null }, { fleet: 'Bravo', litres: 5 }]).includes('Alpha'), whyOf([{ fleet: 'Alpha', litres: null }, { fleet: 'Bravo', litres: 5 }]).includes('Bravo')], [true, false, true], 'use the fallback when no draw is known, otherwise name only the fleet with known draw')
+
+    // Behind many fleets the notes name the first three and count the others, and up to four are all named.
+    const crowd = (count) => Array.from({ length: count }, (_, index) => ({ fleet: `Fleet-${index + 1};`, litres: 5 }))
+    const namedIn = (text) => [...text.matchAll(/Fleet-(\d+);/g)].map(([, number]) => Number(number))
+    const notesOf = (count) => {
+      const queue = { ...served, service: { permission: 'allowed', services: [{ ...given, takenAhead: crowd(count) }] } }
+
+      return [ctx.mod.ledgerNote({ status: 'ok', draw: { position: count + 1 }, stops: [queue] }, { litres: String }), dryOf(queue), whyOf(crowd(count))]
+    }
+
+    notesOf(51).forEach((note) => assert.deepEqual([namedIn(note), note.includes('48')], [[1, 2, 3], true], note))
+    notesOf(4).forEach((note) => assert.deepEqual(namedIn(note), [1, 2, 3, 4], note))
 
     const behindSmall = (moved) => {
       const sized = (name, id, shipId, size, fuel) => fleetOf(ctx, name, id, [hauler(shipId, fuel, { Size: size })], [KM, KM], [far, DEPOT, far], true)
@@ -776,7 +788,7 @@ const nettingUnknownChecks = {
     assert.deepEqual([...first.stocksAfter.keys()], ['colony:1'], 'the fleet ahead taints the one stock it may draw on')
     assert.equal(first.stocksAfter.get('colony:1'), null, 'and carries it as not known')
     assert.equal(second.status, 'unknown', 'the fleet behind is unknown, not range')
-    assert.deepEqual({ reason: second.rejected[0].reason, ahead: second.rejected[0].unknownAhead }, { reason: 'draw-ahead-unknown', ahead: ['Alpha'] }, 'the reason names the fleet ahead')
+    assert.deepEqual({ reason: second.rejected[0].reason, ahead: second.rejected[0].ahead }, { reason: 'draw-ahead-unknown', ahead: [{ fleet: 'Alpha', litres: null }] }, 'the reason names the fleet ahead')
     assert.equal(second.stops[0].receivedTotal, null, 'no receipt is counted, it is not known')
     assert.equal(third.status, 'ok', 'a fleet on another colony is not affected')
     assert.equal(third.stops[0].receivedTotal, 60, 'and is served')
@@ -883,12 +895,12 @@ const tankerGateChecks = {
 
 // The page's own view of a ledger (`ledgerViewOf` over `servicePartOf`), taken from the source of the page, for the figures that the ledger leaves unknown to be read as the page prints them.
 const viewOfPage = async (ctx) => {
-  const loaded = await loadUtilities(['math'])
+  const loaded = await loadUtilities(['math', 'load-tracking'])
   const page = fixtureLedgerAmounts(ctx.page)
   const constantText = page.slice(page.indexOf('const stopOf ='), page.indexOf('\n', page.indexOf('const capitalised =')))
   // eslint-disable-next-line no-new-func
   const constants = new Function('serviceSeconds', `${constantText}\nreturn { stopOf, sumOf, serviceOf, capitalised }`)(ctx.mod.serviceSeconds)
-  const dependency = { ...ctx.fp, ...ctx.mod, ...constants }
+  const dependency = { ...ctx.fp, ...ctx.mod, joinLabels: loaded['load-tracking'].joinLabels, ...constants }
   const keys = Object.keys(dependency).filter((key) => /^[A-Za-z_$][\w$]*$/.test(key) && key !== 'default')
   // eslint-disable-next-line no-new-func
   const methods = new Function(...keys, `return { ${['ledgerViewOf', 'servicePartOf'].map((name) => methodText(page, name)).join('\n')} }`)(...keys.map((key) => dependency[key]))
@@ -969,7 +981,7 @@ const poolChecks = {
     assert.deepEqual([asLitres(unread.stock), asLitres(unread.available), unread.received], [null, null, undefined], 'no visible surplus, available stock or receipt')
     assert.deepEqual([asLitres(readOf.stock), asLitres(readOf.available)], [60, 60], 'each figure reads 60 L when no tanker is undecided')
 
-    const behind = (tankers, taken) => ctx.mod.tankerService(depotFleet(tankers), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, ahead: { taken: new Map([['tanker:502', taken]]), unknown: new Map() } }).takenAhead
+    const behind = (tankers, taken) => ctx.mod.tankerService(depotFleet(tankers), [R(1, 20, 60)], { gameTime: GAME_TIME, reserves: READ, ahead: { taken: new Map([['tanker:502', taken]]) } }).takenAhead
 
     assert.deepEqual(behind([K(), undecided()], [{ fleet: 'Alpha', litres: null }]), [{ fleet: 'Alpha', litres: null }], 'a fleet ahead that may have drawn from the tanker not decided is listed with a draw that is not known, not as none')
 
@@ -980,7 +992,7 @@ const poolChecks = {
     assert.deepEqual([smallFirst.ledgers[1].status, firstService(smallFirst.ledgers[1]).takenAhead], ['unknown', [{ fleet: 'Alpha', litres: null }]], 'a ship of 20 HS ahead may have drawn the 60 L of a tanker of 15,000 L/h whose transfer systems are not in the save, so the fleet behind, for which that tanker is the only one, is not known and the draw ahead is listed with litres not known, not as none')
     const smallDraw = printedPart(viewOf(smallFirst.ledgers[1]), 'origin')
 
-    assert.ok(smallDraw.ahead?.includes('Alpha') && asLitres(smallDraw.ahead) === null, 'the page identifies Alpha but has no draw figure')
+    assert.ok(smallDraw['ahead-unknown']?.includes('Alpha') && !smallDraw.ahead?.includes('Alpha') && asLitres(smallDraw.ahead) === null, 'the page names Alpha apart from the fleets whose litres it lists, with no draw figure')
     assert.deepEqual([firstService(smallFirst.ledgers[1]).entry, firstService(smallFirst.ledgers[1]).available, asLitres(smallDraw.available)], [null, null, null], 'no entry amount is known')
 
     const sizedShip = (id, size, changes = {}) => hauler(id, 40, { Size: size, EnginePower: size === null ? 20 : size, UndamagedEnginePower: size === null ? 20 : size, FuelEfficiency: size === null ? 0.5 : 10 / size, MinimumFuel: 0, ...changes })
@@ -1118,7 +1130,7 @@ const PURE_FAULTS = [
   { name: 'a source a fleet may draw with no draw in the baseline left out of the draws ahead', change: swap('new Set([...ledger.drawn.keys(), ...ledger.tainted])', 'new Set([...ledger.drawn.keys()])'), fails: ['unknown'] },
   { name: 'a fleet ahead whose draw is not known named as drawing first in the note of a draw', change: swap('part.takenAhead.filter((item) => item.litres !== null).map((item) => item.fleet)))]\n  const left', 'part.takenAhead.map((item) => item.fleet)))]\n  const left'), fails: ['unknown'] },
   { name: 'a fleet ahead said to have drawn a source dry where no draw of it is known', change: swap('entry.reason === \'taken-ahead\' && entry.ahead.some((item) => item.litres !== null) ?', 'entry.reason === \'taken-ahead\' && entry.ahead.length ?'), fails: ['unknown'] },
-  { name: 'a fleet ahead whose draw is not known named among those that drew a source dry', change: swap('${entry.ahead.filter((item) => item.litres !== null).map((item) => item.fleet).join', '${entry.ahead.map((item) => item.fleet).join'), fails: ['unknown'] },
+  { name: 'a fleet ahead whose draw is not known named among those that drew a source dry', change: swap('aheadWords(entry.ahead.filter((item) => item.litres !== null).map((item) => item.fleet))', 'aheadWords(entry.ahead.map((item) => item.fleet))'), fails: ['unknown'] },
   { name: 'the flown distances taken as known beside refuelling hours that are not', module: 'page', change: swap('return stage.clockUnknown ? [null, null] : stage.moved ?', 'return stage.moved ?'), fails: ['motion'] },
   { name: 'the flying time of the cycle printed beside a run that is not known', module: 'page', change: swap('known ? this.span(trip.travelSeconds)', 'true ? this.span(trip.travelSeconds)'), fails: ['motion'] },
   { name: 'the fuel of each ship for the trip printed beside a run that is not known', module: 'page', change: swap('participantRows(profile, known ? trip : null)', 'participantRows(profile, trip)'), fails: ['motion'] },
@@ -2553,7 +2565,7 @@ const HOURS_OF_STOP = 'this.span(stop.hours * 3600)'
 const CYCLE_RANGE = 'this.spanRange(low, high)'
 
 // Keep the precise trip input with the cycleRows array the expanded template binds, without changing its entries.
-const fixtureTimingInput = swap('this.cycleRows(trip, ledger, known)', 'Object.assign(this.cycleRows(trip, ledger, known), { timingInput: trip })')
+const fixtureTimingInput = swap('this.cycleRows(trip, meanLedger, known)', 'Object.assign(this.cycleRows(trip, meanLedger, known), { timingInput: trip })')
 
 const fixtureNoteAmounts = swap(/(\bledgerNote\(ledger, \{ litres: \(value\) => )(.+?)(, hours: \(value\) => )(.+?)( \}\))/, (_, start, litres, hours, span, end) => `${start}('⟦' + (${litres}) + '⟧')${hours}('⟦' + (${span}) + '⟧'), ordinal: (position) => '⟦' + position + '⟧'${end}`)
 

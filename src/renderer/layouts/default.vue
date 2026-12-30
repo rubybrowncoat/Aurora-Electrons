@@ -93,6 +93,7 @@
         <page-trail v-if="hasMoved" key="trail" class="app-footer__trail" :style="pageStyle" />
         <div v-else key="tagline" class="overline"><span class="font-weight-bold">Aurora Electrons</span> - Looking Inwards</div>
       </transition>
+      <update-notice />
       <save-status />
     </v-footer>
   </v-app>
@@ -110,6 +111,7 @@ import PagePalette from '../components/navigation/PagePalette.vue'
 import PageTrail from '../components/navigation/PageTrail.vue'
 import SaveStatus from '../components/navigation/SaveStatus.vue'
 import SectionFlyout from '../components/navigation/SectionFlyout.vue'
+import UpdateNotice from '../components/navigation/UpdateNotice.vue'
 import { sectionStyle } from '../components/navigation/section-style'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import UiProse from '../components/help/UiProse.vue'
@@ -143,6 +145,7 @@ export default {
     SectionNav,
     UiProse,
     UnsupportedSave,
+    UpdateNotice,
     WipNotice,
   },
   data () {

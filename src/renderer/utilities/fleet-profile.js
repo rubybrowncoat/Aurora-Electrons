@@ -2,8 +2,9 @@
 
 import { burnPerHour, classSpeed } from './design-rules'
 import { bonusProvenance } from './handling-bonuses'
+import { skippedColumn } from './maintenance-pools'
 import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
-import { RETRY_ASSUMPTION } from './route-time'
+import { RETRY_ASSUMPTION, rangeWalk } from './route-time'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, missingInputsOf, roundTrip } from './transport'
 
 const SECONDS_PER_DAY = 86400
@@ -91,7 +92,7 @@ export const loadFleetShips = async (database, { GameID, RaceID, fleetWhere = '1
   const carrierOfCarrier = otherShip('FCT_Ship.MothershipID', 'OTHER.MothershipID')
   const carrierFleet = otherShip('FCT_Ship.MothershipID', 'OTHER.FleetID')
   const carrierHangar = otherShip('FCT_Ship.MothershipID', 'OTHER_CLASS.CommercialHangar')
-  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShipClassID, FCT_Ship.CurrentCrew, FCT_Ship.Fuel, FCT_Ship.RefuelPriority, FCT_Ship.RefuelStatus, FCT_Ship.SubFleetID, FCT_Ship.OverhaulFactor, FCT_Ship.MaintenanceState, FCT_Ship.MothershipID, FCT_Ship.TractorTargetShipID, FCT_Ship.TractorParentShipID, FCT_Ship.TractorTargetShipyardID, FCT_Ship.LastOverhaul, FCT_Ship.LastShoreLeave, FCT_Ship.GradePoints, FCT_Ship.CrewMorale, FCT_Ship.CurrentMaintSupplies, FCT_Ship.SensorDelay, ${yardMass} as TowedYardSize, ${counterpartFleet} as TowFleetID, FCT_Fleet.FleetName, FCT_Fleet.Speed as FleetSpeed, FCT_Fleet.UseMaximumSpeed, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_ShipClass.ClassName, FCT_ShipClass.PlannedDeployment, FCT_ShipClass.MaintSupplies, FCT_ShipClass.BaseFailureChance, FCT_ShipClass.MaxDACRoll, FCT_ShipClass.Commercial, FCT_ShipClass.MoraleCheckRequired, FCT_ShipClass.CommercialHangar, FCT_ShipClass.SupplyShip, FCT_ShipClass.ArmourThickness, FCT_ShipClass.FuelTanker, FCT_ShipClass.MinimumFuel, FCT_ShipClass.CargoShuttleStrength, FCT_ShipClass.RefuelPriority as ClassRefuelPriority, ${STORAGE_SQL}, FCT_ShipClass.Size, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.MilitaryEngines, FCT_Race.NPR as RaceNPR, FCT_Race.CargoShuttleLoadModifier as ShuttleTechnology, ${SHUTTLE_STRENGTH_COLUMNS}, ${JUMP_DRIVE_COLUMNS}, ${ENGINE_SQL} as UndamagedEnginePower, ${ENGINEERING_DAMAGE_SQL} as DamagedEngineering, ${mass} as TowedSize, ${towedTarget} as TowedTargetShipID, ${carrierOfCarrier} as CarrierMothershipID, ${carrierFleet} as CarrierFleetID, ${carrierHangar} as CarrierCommercialHangar from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and (${fleetWhere}) order by FCT_Fleet.FleetName, FCT_ShipClass.ClassName, FCT_Ship.ShipName`
+  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShipClassID, FCT_Ship.CurrentCrew, FCT_Ship.Fuel, FCT_Ship.RefuelPriority, FCT_Ship.RefuelStatus, FCT_Ship.SubFleetID, FCT_Ship.OverhaulFactor, FCT_Ship.MaintenanceState, FCT_Ship.MothershipID, FCT_Ship.TractorTargetShipID, FCT_Ship.TractorParentShipID, FCT_Ship.TractorTargetShipyardID, FCT_Ship.LastOverhaul, FCT_Ship.LastShoreLeave, FCT_Ship.GradePoints, FCT_Ship.CrewMorale, FCT_Ship.CurrentMaintSupplies, FCT_Ship.SensorDelay, ${yardMass} as TowedYardSize, ${counterpartFleet} as TowFleetID, FCT_Fleet.FleetName, FCT_Fleet.Speed as FleetSpeed, FCT_Fleet.UseMaximumSpeed, FCT_Fleet.ParentCommandID as NavalAdminCommandID, FCT_ShipClass.ClassName, FCT_ShipClass.PlannedDeployment, FCT_ShipClass.MaintSupplies, FCT_ShipClass.BaseFailureChance, FCT_ShipClass.MaxDACRoll, FCT_ShipClass.Commercial, FCT_ShipClass.MoraleCheckRequired, FCT_ShipClass.CommercialHangar, FCT_ShipClass.SupplyShip, ${skippedColumn()}, FCT_ShipClass.ArmourThickness, FCT_ShipClass.FuelTanker, FCT_ShipClass.MinimumFuel, FCT_ShipClass.CargoShuttleStrength, FCT_ShipClass.RefuelPriority as ClassRefuelPriority, ${STORAGE_SQL}, FCT_ShipClass.Size, FCT_ShipClass.Crew as ClassCrew, FCT_ShipClass.MaxSpeed, FCT_ShipClass.EnginePower, FCT_ShipClass.FuelEfficiency, FCT_ShipClass.MilitaryEngines, FCT_Race.NPR as RaceNPR, FCT_Race.CargoShuttleLoadModifier as ShuttleTechnology, ${SHUTTLE_STRENGTH_COLUMNS}, ${JUMP_DRIVE_COLUMNS}, ${ENGINE_SQL} as UndamagedEnginePower, ${ENGINEERING_DAMAGE_SQL} as DamagedEngineering, ${mass} as TowedSize, ${towedTarget} as TowedTargetShipID, ${carrierOfCarrier} as CarrierMothershipID, ${carrierFleet} as CarrierFleetID, ${carrierHangar} as CarrierCommercialHangar from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Race on FCT_Race.RaceID = FCT_Ship.RaceID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and (${fleetWhere}) order by FCT_Fleet.FleetName, FCT_ShipClass.ClassName, FCT_Ship.ShipName`
   const [rows] = await database.query(sql)
 
   return Object.freeze(rows)
@@ -372,6 +373,14 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, support = 
     tonsYear: runs ? cargo * trip.trips : null,
     colonistsYear: runs && colonists ? counted.colonists * trip.trips : null,
   }
+}
+
+// One round trip from the trips flown at the shortest (`low`) and at the longest time (`high`), where the bodies are met at other places at each: the times run from the one to the other, the trips and deliveries a year are those of the longest, and the fuel, with whether a tank lasts, is that of whichever flies farther. `farther` is 'lo' or 'hi', the end that does.
+export const rangedTrip = (low, high) => {
+  const farther = low.cycle.km > high.cycle.km ? 'lo' : 'hi'
+  const { status, problems, fuel, fuelPerTrip, fuelShare, fuelLimiting, fuelSeconds, fuelPerShip } = farther === 'lo' ? low : high
+
+  return { ...high, status, problems, fuel, fuelPerTrip, fuelShare, fuelLimiting, fuelSeconds, fuelPerShip, farther, cycle: rangeWalk(low.cycle, high.cycle), waitSeconds: { lo: low.waitSeconds.lo, hi: high.waitSeconds.hi }, tripSecondsLow: low.tripSecondsLow }
 }
 
 // The cycle's days as a provenance result. Unresolved trips name the missing inputs; a blocked or empty trip has no time to mark.

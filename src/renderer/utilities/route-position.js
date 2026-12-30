@@ -8,7 +8,7 @@ import { lagrangeModeOf, routeLegs, takesLagrange } from './jump-graph'
 import { ANCHOR_FAMILIES, POINT_OWNER_CLASSES, anchorAdapter, groupOf, motionOf, orbitAdapter, switchOf } from './orbit-propagation'
 import { place } from './deep-links'
 import { ORBITAL_MOTION, SUB_PULSE_MOTION, loadGameOptions } from './game-options'
-import { combine, envelope, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
+import { combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, unavailable, weakestStatus } from './provenance'
 
 export const POSITION_BASIS = Object.freeze({ STATIC: 'static', PROPAGATED: 'propagated' })
 
@@ -33,6 +33,31 @@ const FAMILIES = Object.freeze({
 
 export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES))
 
+// Why a round trip keeps the saved positions, in the few words a table cell has room for, by refusal code (`REASONS` of utilities/orbit-propagation.js); `CONDITIONS` has the whole reason.
+export const SHORT_REASONS = Object.freeze({
+  'clock-unread': 'game time not read',
+  'clock-inconsistent': 'dated after the game time',
+  'motion-switch': 'motion setting not recorded',
+  'motion-classification': 'body type not read',
+  'movement-phase-unread': 'order of movement not recorded',
+  'cadence-budget': 'too many steps to work out',
+  'orbit-unread': 'orbits not read',
+  'orbit-unsurveyed': 'system not surveyed',
+  'orbit-missing': 'orbit not in the save',
+  'orbit-mismatch': 'orbit does not fit the save',
+  'orbit-family': 'kind of orbit not covered',
+  'orbit-star': 'orbits another star',
+  'orbit-horizon': 'past one full orbit',
+  'anchor-unread': 'Lagrange point not read',
+  'visitor-association-unread': 'arrival order not recorded',
+  'arrival-diverged': 'arrival did not settle',
+  'fleet-immobile': 'no speed',
+  'fleet-slower': 'slower than the body',
+  'speed-unknown': 'speed not known',
+  'cycles-capped': 'too many trips in a year',
+  'propagation-unavailable': 'arrival not worked out',
+})
+
 // Why a position is not known, by condition code.
 export const CONDITIONS = Object.freeze({
   'clock-unread': 'the game time is not read',
@@ -55,9 +80,10 @@ export const CONDITIONS = Object.freeze({
   'contact-age-unread': 'the time the contact was last seen is not recorded',
   'stale-contact': 'the contact was last seen before the game time and is not carried forward',
   'cycles-capped': 'the year holds more cycles than the simulation takes, so no yearly figure is worked out and the saved positions stand',
-  'timed-clock': 'the elapsed time is a range (the wait for the jump shock, a nebula cap), so no single arrival is worked out and the saved positions stand',
   'order-offset': 'an order carries a minimum-distance offset, so the cycle keeps the destinations at their saved positions rather than predicting a moving-body arrival with an offset',
   'propagation-unavailable': 'the position at arrival could not be worked out, so the saved position stands',
+  'other-place-held': 'it keeps the saved position together with another place of the same way, so the distances rest on one set of positions',
+  'arrival-unknown': 'the time of the arrival is not known, so the distance is to the saved position',
   'orbit-unread': 'the orbits of the bodies on the route are not read',
   'orbit-unsurveyed': 'the system is not surveyed, so its orbits are not read and the saved position stands',
   'orbit-missing': 'the save lacks the orbit of the body or Lagrange point, so no later position is worked out',
@@ -521,31 +547,25 @@ export const summarisePositions = (list, { merge = false } = {}) => {
   })
 }
 
-// The summary of what a page's figures rest on when some of them are measured on the saved positions beside others worked out for the arrival: `simulated` records are summarised as they are (merge: true); a record of `saved` whose endpoint a simulation did move stays a separate observation (`comparison: true`), so it never replaces the worked-out one and the strip reads mixed with both assumptions, and any other saved record joins the summary as it stands.
+// The summary of what a page's figures rest on when some of them are measured on the saved positions beside others worked out for the arrival: `simulated` records are summarised as they are (merge: true); a record of `saved` whose endpoint a simulation did move stays a separate observation (`comparison: true`), so it never replaces the worked-out one and the strip reads mixed with both assumptions, and so does one that another simulation kept at its saved position, with its reasons, and any other saved record joins the summary as it stands.
 export const withSavedComparison = (simulated, saved) => {
   const keyOf = (record) => `${record.identity.family}|${record.identity.key}`
-  const flown = summarisePositions(simulated, { merge: true })
-  const moved = new Set(flown.records.filter((record) => record.basis === POSITION_BASIS.PROPAGATED).map(keyOf))
+  const moved = new Set(simulated.filter((record) => record.basis === POSITION_BASIS.PROPAGATED).map(keyOf))
+  const beside = (record) => (moved.has(keyOf(record)) && record.basis !== POSITION_BASIS.PROPAGATED && !record.departure ? Object.freeze({ ...record, comparison: true }) : record)
 
-  return summarisePositions([...flown.records, ...saved.map((record) => (moved.has(keyOf(record)) ? Object.freeze({ ...record, comparison: true }) : record))], { merge: true })
+  return summarisePositions([...simulated, ...saved].map(beside), { merge: true })
 }
 
 // The positions of a route: the records of `endpoints` (each { family, key, id, … }, a falsy one left out) and their summary. The one gate every route output goes through: `facts` and `adapters` are the same for every consumer, so a route states the same mode and unknown conditions wherever it is shown.
 export const routePositions = (endpoints, { facts = null, adapters = NO_ADAPTERS, at = null } = {}) => summarisePositions(endpoints.filter(Boolean).map((endpoint) => positionRecord(endpoint, { facts, adapters, at })))
 
-// A result that rests on positions, stated with them: a figure that depends on a body that moves, on a fleet or contact with no known later position or on a position that is not known is at best an estimate, carries what is held and names what is not known. An unavailable result stays so. A summary with nothing to caveat leaves the result as it was.
+// A result that rests on positions, stated with them: a figure that depends on a body that moves, on a fleet or contact with no known later position or on a position that is not known is at best an estimate, carries what is held and names what is not known. A result without a value stays as it is, since what it lacks has nothing to do with the positions, and so does any result where the summary has nothing to caveat.
 export const withPositions = (result, positions) => {
-  if (!result || !positions || !positions.caveat) {
+  if (!isAvailable(result) || !positions || !positions.caveat) {
     return result
   }
 
-  const assumptions = joinAssumptions(result.assumptions, positions.assumptions)
-
-  if (result.status === 'unavailable') {
-    return envelope({ status: 'unavailable', rule: result.rule.id, inputs: result.inputs, units: result.units, assumptions })
-  }
-
-  return envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { ...result.inputs, missing: [...result.inputs.missing, ...positions.missing] }, units: result.units, assumptions })
+  return envelope({ value: result.value, status: weakestStatus([result.status, 'estimated']), rule: result.rule.id, inputs: { ...result.inputs, missing: [...result.inputs.missing, ...positions.missing] }, units: result.units, assumptions: joinAssumptions(result.assumptions, positions.assumptions) })
 }
 
 // A figure worked out from the timed results of a route (a year's freight, the days a haul takes) as a result of its own: `rule`, `units` and `value` are the figure's, and its status, assumptions and inputs, the positions' unknowns among them, are those of the results it rests on. Null for no results or no value, and unavailable when one of the results is.
@@ -588,6 +608,15 @@ export const ageText = (seconds) => {
   return seconds < 0 ? `${durationText(-seconds)} ahead` : durationText(seconds)
 }
 
+// What a place without a name is called, by family.
+const UNNAMED = Object.freeze({ system: 'a system', 'jump-point': 'a jump point', waypoint: 'a waypoint', 'survey-location': 'a survey location', 'aether-gate': 'an aether gate', body: 'a body', colony: 'a colony', 'lagrange-point': 'a Lagrange point', wreck: 'a wreck', lifepod: 'a life pod', salvo: 'a missile salvo', fleet: 'a fleet', contact: 'a contact' })
+
+// The name a page writes for the `identity` of a position record: its own, or words for its kind, never its key.
+export const positionName = ({ family, key, name }) => (name && name !== key ? name : UNNAMED[family] || 'a place')
+
+// The words for a place that is known by its key alone, because the save does not hold it.
+export const namelessPlace = (key) => UNNAMED[KIND_FAMILY[String(key).split(':')[0]]] || 'a place'
+
 // The positions in words for a panel: `groups` are the endpoints that share an assumption and the conditions that go with it, as { key, assumption, text, names, count, ages, conditions: [{ code, text }], supported }, in the order the endpoints first appear. Fixed places are one group.
 export const describePositions = (positions) => {
   if (!positions) {
@@ -606,7 +635,7 @@ export const describePositions = (positions) => {
     const group = groups.get(key)
 
     group.count += 1
-    group.names.push(record.identity.name || record.identity.key)
+    group.names.push(positionName(record.identity))
     group.ages.push(record.age)
   })
 

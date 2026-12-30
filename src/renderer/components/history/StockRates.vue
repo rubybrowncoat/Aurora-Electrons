@@ -356,7 +356,7 @@ export default {
 
 .history-rates__label {
   flex: 0 0 180px;
-  opacity: 0.75;
+  color: var(--ae-muted);
 }
 
 .history-rates__value {

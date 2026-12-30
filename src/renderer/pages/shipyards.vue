@@ -13,7 +13,9 @@
           </v-col>
         </v-row>
 
-        <stat-tiles v-if="view !== 'bridging'" :tiles="tiles" />
+        <variant-notice v-if="shownLink" :link="shownLink" @close="dropVariant" />
+
+        <stat-tiles v-if="view !== 'bridging' && view !== 'readiness' && view !== 'batches'" :tiles="tiles" />
 
         <v-card is="page-section" v-if="view === 'yards'" section="shipyards.yards" class="panel" data-summary="Review each shipyard's tasks, upgrade or retool and price for adding a slipway." elevation="1">
           <div class="panel-head">
@@ -49,7 +51,7 @@
                 <span v-else class="d-flex align-center flex-wrap">
                   {{ item.tooledName }}
                   <v-chip v-if="item.tooled.obsolete === true" x-small class="ml-1">Obsolete</v-chip><help-marker v-if="item.tooled.obsolete === true" subject="Obsolete class" prose="The class the yard is tooled for is marked [[ui:Obsolete]]." />
-                  <page-link :to="linkTo.propulsion({ class: item.tooled.id })" :name="item.tooledName" />
+                  <page-link :to="linkTo.propulsion({ class: item.tooled.id })" :name="item.tooledName" /><page-link :to="linkTo.classPlanner({ class: item.tooled.id })" :name="item.tooledName" />
                 </span>
               </template>
               <template #[`item.taskCount`]="{ item }">
@@ -208,7 +210,7 @@
                       <th scope="row" class="row-head" :class="{ 'is-selected': row.source.id === fromId }">
                         <span class="d-flex align-center">
                           <span class="flex-grow-1 class-name">{{ row.source.name }}<span class="caption text--secondary d-block">{{ shipsText(row.source.id) }}</span></span>
-                          <page-link :to="linkTo.propulsion({ class: row.source.id })" :name="row.source.name" />
+                          <page-link :to="linkTo.propulsion({ class: row.source.id })" :name="row.source.name" /><page-link :to="linkTo.classPlanner({ class: row.source.id })" :name="row.source.name" />
                         </span>
                       </th>
                       <td v-for="cell in row.cells" :key="cell.target.id" class="matrix-cell" :class="{ 'is-same': cell.state === 'same', 'is-selected': row.source.id === fromId && cell.target.id === toId }">
@@ -243,13 +245,13 @@
           </div>
         </v-card>
 
-        <v-card is="page-section" v-if="view === 'refits'" section="shipyards.selected-refit" class="panel" data-summary="Review the selected refit's costs by part, minerals, component changes and ships that could take it." elevation="1">
+        <v-card is="page-section" v-if="view === 'refits' && !readingLink" section="shipyards.selected-refit" class="panel" data-summary="Review the selected refit's costs by part, minerals, component changes and ships that could take it." elevation="1">
           <div class="panel-head">
-            <span>Selected refit<provenance-mark rule="refit.minerals" label /><provenance-mark rule="refit.cost" /></span>
+            <span>Selected refit<provenance-mark v-if="awaited" status="assumed" label /><template v-else><provenance-mark rule="refit.minerals" label /><provenance-mark rule="refit.cost" /></template></span>
             <span v-guide-anchor="'shipyards.selected-refit.pickers'" class="d-flex align-center flex-wrap controls">
-              <v-autocomplete v-model="fromId" :items="classOptions" item-text="name" item-value="id" label="From class" dense outlined hide-details clearable class="class-picker" />
+              <v-autocomplete ref="fromPicker" :value="fromId" :items="classOptions" item-text="name" item-value="id" v-bind="pickerOf('From class', fromId)" dense outlined hide-details clearable class="class-picker" @input="(id) => pickClass('fromId', id)" />
               <help-tooltip prose="Swap the two classes"><template #activator="{ on, attrs }"><v-btn icon small aria-label="Swap the two classes" :disabled="!fromId && !toId" v-bind="attrs" v-on="on" @click="swapPair"><v-icon small>mdi-swap-horizontal</v-icon></v-btn></template></help-tooltip>
-              <v-autocomplete v-model="toId" :items="classOptions" item-text="name" item-value="id" label="To class" dense outlined hide-details clearable class="class-picker" />
+              <v-autocomplete ref="toPicker" :value="toId" :items="classOptions" item-text="name" item-value="id" v-bind="pickerOf('To class', toId)" dense outlined hide-details clearable class="class-picker" @input="(id) => pickClass('toId', id)" />
             </span>
           </div>
           <section-guide topic="shipyards.selected-refit" />
@@ -257,10 +259,13 @@
           <div v-else class="panel-body">
             <div class="d-flex align-center flex-wrap pair-title">
               <span class="font-weight-medium">{{ pair.from.name }}</span>
-              <page-link :to="linkTo.propulsion({ class: pair.from.id })" :name="pair.from.name" />
+              <page-link v-if="!pair.from.hypothetical" :to="linkTo.propulsion({ class: pair.from.id })" :name="pair.from.name" /><page-link :to="classPlannerLink(pair.from)" :name="pair.from.name" />
               <v-icon small class="mx-1">mdi-arrow-right</v-icon>
               <span class="font-weight-medium">{{ pair.to.name }}</span>
-              <page-link :to="linkTo.propulsion({ class: pair.to.id })" :name="pair.to.name" />
+              <page-link v-if="!pair.to.hypothetical" :to="linkTo.propulsion({ class: pair.to.id })" :name="pair.to.name" /><page-link :to="classPlannerLink(pair.to)" :name="pair.to.name" />
+            </div>
+            <div class="caption text--secondary mb-2" data-refit="classes">
+              <div v-for="shipClass in [pair.from, pair.to]" :key="shipClass.id">{{ shipClass.name }}: {{ factsOf(shipClass) }}<provenance-mark v-if="shipClass.hypothetical" :result="shipClass.basis" /></div>
             </div>
             <v-row dense>
               <v-col v-guide-anchor="'shipyards.selected-refit.breakdown'" cols="12" md="5">
@@ -279,7 +284,7 @@
                       <td class="text-right">{{ percent(detail.shareTarget) }}<provenance-mark :result="detail.shareTarget" /></td>
                     </tr>
                     <tr>
-                      <td>Time{{ detail.yard ? ` at ${detail.yard.name}, the quickest yard` : '' }}</td>
+                      <td data-refit="yard">Time<template v-if="detail.yard"> at {{ detail.yard.name }}, the quickest yard{{ awaited ? `, once the ${awaited.source ? 'source ' : ''}class is ${awaited.words} in the game` : '' }}<page-link :to="linkTo.shipyards({ yard: detail.yard.id })" :name="detail.yard.name" /><page-link v-if="detail.yard.populationId" :to="linkTo.production(detail.yard.populationId)" :name="detail.yard.colony || ''" /></template></td>
                       <td class="text-right">
                         <template v-if="detail.days !== null">{{ duration(detail.days) }}</template>
                         <template v-else-if="detail.info.none">No yard takes the target class</template>
@@ -312,12 +317,11 @@
                 </div>
               </v-col>
               <v-col v-guide-anchor="'shipyards.selected-refit.components'" cols="12" md="7">
-                <v-simple-table dense>
+                <v-simple-table dense class="refit-components">
                   <thead>
                     <tr>
                       <th>Component</th>
-                      <th class="text-right">In {{ pair.from.name }}</th>
-                      <th class="text-right">In {{ pair.to.name }}</th>
+                      <th v-for="shipClass in [pair.from, pair.to]" :key="shipClass.id" class="text-right">In {{ shipClass.hypothetical ? shipClass.plan.name : shipClass.name }}<div v-if="shipClass.hypothetical" class="caption">hypothetical, from {{ shipClass.baseName || 'a blank hull' }}</div></th>
                       <th class="text-right">Change</th>
                       <th class="text-right">Cost each (BP)</th>
                       <th class="text-right">Added (BP)</th>
@@ -353,8 +357,8 @@
               <v-btn-toggle v-model="operation" mandatory dense>
                 <v-btn v-for="option in operationOptions" :key="option.value" :value="option.value" small>{{ option.label }}</v-btn>
               </v-btn-toggle>
-              <v-autocomplete v-if="operation === 'refit'" v-model="fromId" :items="classOptions" item-text="name" item-value="id" label="From class" dense outlined hide-details clearable class="class-picker" />
-              <v-autocomplete v-model="toId" :items="classOptions" item-text="name" item-value="id" :label="operation === 'refit' ? 'To class' : 'Class'" dense outlined hide-details clearable class="class-picker" />
+              <v-autocomplete v-if="operation === 'refit'" ref="fromPicker" :value="fromId" :items="classOptions" item-text="name" item-value="id" v-bind="pickerOf('From class', fromId)" dense outlined hide-details clearable class="class-picker" @input="(id) => pickClass('fromId', id)" />
+              <v-autocomplete ref="toPicker" :value="toId" :items="classOptions" item-text="name" item-value="id" v-bind="pickerOf(operation === 'refit' ? 'To class' : 'Class', toId)" dense outlined hide-details clearable class="class-picker" @input="(id) => pickClass('toId', id)" />
             </span>
           </div>
           <section-guide topic="shipyards.class-yards" />
@@ -425,13 +429,13 @@
             <template #[`item.sourceName`]="{ item }">
               <span class="d-flex align-center">
                 {{ item.sourceName }}
-                <page-link v-if="item.sourceId" :to="linkTo.propulsion({ class: item.sourceId })" :name="item.sourceName" />
+                <page-link v-if="item.sourceId" :to="linkTo.propulsion({ class: item.sourceId })" :name="item.sourceName" /><page-link v-if="item.sourceId" :to="linkTo.classPlanner({ class: item.sourceId })" :name="item.sourceName" />
               </span>
             </template>
             <template #[`item.targetName`]="{ item }">
               <span class="d-flex align-center">
                 {{ item.targetName }}
-                <page-link v-if="item.targetId" :to="linkTo.propulsion({ class: item.targetId })" :name="item.targetName" />
+                <page-link v-if="item.targetId" :to="linkTo.propulsion({ class: item.targetId })" :name="item.targetName" /><page-link v-if="item.targetId" :to="linkTo.classPlanner({ class: item.targetId })" :name="item.targetName" />
                 <help-tooltip v-if="item.sourceId && item.targetId" prose="Show this refit above"><template #activator="{ on, attrs }"><v-btn icon x-small aria-label="Show this refit above" v-bind="attrs" v-on="on" @click="selectPairById(item.sourceId, item.targetId)"><v-icon small>mdi-eye-outline</v-icon></v-btn></template></help-tooltip>
               </span>
             </template>
@@ -454,6 +458,10 @@
           </v-data-table>
         </v-card>
 
+        <class-readiness v-if="view === 'readiness'" :class-id="toId" :missing-text="missingClassText" :facts="classById[toId] ? factsOf(classById[toId]) : ''" :classes="classOptions" :components="components" :yards="yards" :parents="yardParents" :colonies="platformSources.colonies" :researched="researched" :modifiers="modifiersOf" :operations="operations" :context="eligibilityContext" :lines-for="timelineOf" @update:classId="(id) => pickClass('toId', id)" />
+
+        <release-batches v-if="view === 'batches'" :draft="batchDrafts[batchDraftKey] || null" :classes="classes" :saved-classes="refitData.classes" :ship-counts="shipCounts" :components="components" :yards="yards" :parents="yardParents" :colonies="platformSources.colonies" :researched="platformSources.researched" :modifiers="modifiersOf" :operations="operations" :context="eligibilityContext" @update:draft="keepBatchDraft" />
+
         <shipyard-bridging v-if="view === 'bridging'" :classes="classes" :yards="yards" :context="eligibilityContext" :operations="operations" />
       </template>
     </v-container>
@@ -471,8 +479,11 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import ClassReadiness from '../components/shipyards/ClassReadiness.vue'
 import PlatformPaths from '../components/shipyards/PlatformPaths.vue'
+import ReleaseBatches from '../components/shipyards/ReleaseBatches.vue'
 import ShipyardBridging from '../components/shipyards/ShipyardBridging.vue'
+import VariantNotice from '../components/shipyards/VariantNotice.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import classLabels from '../mixins/ship-class-label'
@@ -481,30 +492,39 @@ import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import productionModifiers from '../mixins/production-modifiers'
-import { linkTo, queryId } from '../utilities/deep-links'
+import { PLAN_LINK, classPlannerLink, isVariantId, loadClassStanding, loadVariant, planLinkState, variantIdOf } from '../utilities/class-links'
+import { loadPlanContext } from '../utilities/class-plan'
+import { readClassPlans, registerClassPlans } from '../utilities/class-plans'
+import { linkTo, queryClassPlan, queryId } from '../utilities/deep-links'
+import { TONS_PER_HS } from '../utilities/design-rules'
+import { loadYardParents } from '../utilities/forward-repair'
 import { SHIPYARDS_TOPICS } from '../utilities/guide/shipyards'
 import { tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT } from '../utilities/math'
 import { MINERALS } from '../utilities/minerals'
 import { plural } from '../utilities/mine-bootstrap'
+import { beginRead, isCurrentRead } from '../utilities/planner-links'
 import { loadPlatformSources } from '../utilities/platform-paths'
 import { shipRate, shipTaskFinish, shipyardFinish, shipyardUpgradeRate, sortNullLast } from '../utilities/production'
-import { isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
-import { REFIT_TASK_TYPES, YARD_OPERATIONS, checkRefitTask, checkRetoolTask, costShare, inBand, loadRefitClasses, loadRefitTasks, loadRetoolTasks, loadShipCounts, loadYards, refitCost, refitRate, refitTime, refitTotal, retoolCost, retoolTime, tooledClassOf, yardEligibility } from '../utilities/refits'
+import { failureWords, isAvailable, unavailable, valueOrNull } from '../utilities/provenance'
+import { REFIT_TASK_TYPES, YARD_OPERATIONS, awaitedOf, checkRefitTask, checkRetoolTask, costShare, inBand, loadRefitClasses, loadRefitTasks, loadRetoolTasks, loadShipCounts, loadYards, refitCost, refitRate, refitTime, refitTotal, retoolCost, retoolTime, takesClass, tooledClassOf, yardEligibility } from '../utilities/refits'
+import { batchScopeKey, readBatchDrafts } from '../utilities/release-batches'
 import { CONTINUAL_ACTIVITY, RETOOL_ACTIVITY, SHIPYARD_TASK_TYPES, SHIPYARD_UPGRADE_TYPES, activityFinish, continualPrice, continualTime, loadShipyardOperations, modificationRate, shipyardOperations, slipwayPrice, taskFinish, upgradePrices, upgradeTime } from '../utilities/shipyard-growth'
 import { SHIPYARD_TYPE, growsInCapacity } from '../utilities/shipyard-types'
+import { scopeOf } from '../utilities/tech-scenarios'
 
 const INPUT_LABELS = {
   refitData: 'the ship classes and their components',
   platformSources: 'the colonies\' component stock, industrial projects and installations',
   shipCounts: 'the ships',
   yards: 'the shipyards',
+  yardParents: 'the ships that carry shipyards',
   refitTasks: 'the running refits',
   retoolTasks: 'the running retools',
   populationProductionModifiers: 'the colonies\' production rates',
   shipyardOperationsHeld: 'the race\'s Shipyard Operations levels',
 }
-const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }, { value: 'bridging', label: 'Bridging' }]
+const VIEW_OPTIONS = [{ value: 'yards', label: 'Yards' }, { value: 'growth', label: 'Growth' }, { value: 'refits', label: 'Refits' }, { value: 'classes', label: 'Class to yards' }, { value: 'readiness', label: 'Readiness' }, { value: 'batches', label: 'Batches' }, { value: 'bridging', label: 'Bridging' }]
 // The tons the Growth view's continual target starts above the yard's capacity until a target is typed.
 const DEFAULT_GROWTH_TONS = 10000
 const INVENTORY_HEADERS = [
@@ -522,6 +542,8 @@ const OPERATION_VERBS = { build: 'build', refit: 'refit to', repair: 'repair' }
 // What each eligibility state reads as: a label, an icon and a colour, and `rank` for sorting (the yards that can do the work first, those not known last).
 const STATE_VIEW = {
   capable: { label: 'Can take it', icon: 'mdi-check-circle', color: 'success', rank: 0 },
+  // Its label is what the class waits for (`awaitedOf`).
+  design: { icon: 'mdi-pencil-ruler', color: 'info', rank: 0 },
   busy: { label: 'Busy: every slipway working', icon: 'mdi-progress-clock', color: 'info', rank: 1 },
   retool: { label: 'Retool first', icon: 'mdi-wrench-outline', color: 'warning', rank: 2 },
   ineligible: { label: 'Cannot', icon: 'mdi-close-circle-outline', color: '', rank: 3 },
@@ -549,7 +571,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
 export default {
   name: 'ShipyardsPage',
-  components: { HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, SectionGuide, ShipyardBridging, StatTiles, UiProse },
+  components: { ClassReadiness, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, ReleaseBatches, SectionGuide, ShipyardBridging, StatTiles, UiProse, VariantNotice },
   mixins: [
     classLabels,
     countFormat,
@@ -573,6 +595,8 @@ export default {
       yardsList: tableView('shipyardsYardsList', { sortBy: ['name'], sortDesc: false }),
       yardsTable: yardsTableSort,
       runningTable: tableView('shipyardsRunningTable', { sortBy: ['daysSort'], sortDesc: false }),
+      // The unfinished form of the Batches view on each branch, kept while the page is left.
+      batchDrafts: { key: 'shipyardsBatchDrafts', default: {}, scope: 'race', normalise: readBatchDrafts },
     }),
   ],
   data() {
@@ -584,6 +608,10 @@ export default {
       expanded: [],
       inventoryHeaders: INVENTORY_HEADERS,
       linkedClassIds: [],
+      // The alternative of a class plan the link names in place of a class, as `queryClassPlan` reads it.
+      linkedPlan: null,
+      // A link that is not applied: { query, view, text }.
+      refused: null,
       viewOptions: VIEW_OPTIONS,
       operationOptions: OPERATION_OPTIONS,
       matrixLimit: MATRIX_PAIR_LIMIT,
@@ -591,8 +619,9 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['database', 'GameID', 'RaceID']),
+    ...mapGetters(['database', 'GameID', 'RaceID', 'GameTime']),
 
+    // The saved classes of the race alone.
     classes() {
       return this.refitData.classes.map((cls) => {
         const name = this.shipClassLabel(cls.name, cls.id)
@@ -605,16 +634,97 @@ export default {
       return { view: this.view }
     },
 
-    components() {
-      return this.refitData.components
+    batchDraftKey() {
+      return batchScopeKey(this.scope)
     },
 
+    scope() {
+      return scopeOf({ campaign: this.$store.getters['history/campaign'], RaceID: this.RaceID, gameTime: this.GameTime })
+    },
+
+    // What the linked alternative is, or why it is not opened: null without one. An answer for another link, save or race is not taken.
+    linkState() {
+      const { linkedPlan, variantRead } = this
+
+      if (!linkedPlan) return null
+
+      return variantRead && variantRead.link === linkedPlan && isCurrentRead(this, variantRead.stamp) ? variantRead.state : { state: PLAN_LINK.PENDING, text: '' }
+    },
+
+    // The linked alternative as a class of the yards, null for none.
+    variant() {
+      return (this.linkState && this.linkState.variant) || null
+    },
+
+    // Whether the view is about the linked alternative.
+    variantUsed() {
+      return this.usedIds.some(isVariantId)
+    },
+
+    // The refit of a link is drawn once its alternative is read, so that the page is scrolled to the whole of it.
+    readingLink() {
+      return this.variantUsed && this.linkState !== null && this.linkState.state === PLAN_LINK.PENDING
+    },
+
+    // The picks the view is about: a refit has two ends, any other work one class.
+    usedIds() {
+      const { view, fromId, toId, activeOperation } = this
+
+      return !['refits', 'classes', 'readiness'].includes(view) ? [] : view !== 'readiness' && activeOperation === 'refit' ? [fromId, toId] : [toId]
+    },
+
+    // Which ends are the linked alternative, as one text.
+    hypotheticalPicks() {
+      return [this.fromId, this.toId].map((id) => Boolean(this.classById[id] && this.classById[id].hypothetical)).join()
+    },
+
+    // The link that was not applied, until a class is picked or another view is opened.
+    refusal() {
+      const { refused, view, fromId, toId } = this
+
+      return refused && refused.view === view && !fromId && !toId ? refused : null
+    },
+
+    // What the notice of the page is about: null for a view of saved classes alone.
+    shownLink() {
+      return this.refusal ? { state: PLAN_LINK.REFUSED, text: this.refusal.text } : this.variantUsed ? this.linkState : null
+    },
+
+    // What must happen in the game before the work in scope, null for saved classes.
+    awaited() {
+      const { yardScope } = this
+
+      return yardScope && awaitedOf(yardScope.operation, yardScope.target, yardScope.source)
+    },
+
+    components() {
+      return this.variant ? { ...this.refitData.components, ...this.linkState.components } : this.refitData.components
+    },
+
+    // Whether the race has researched each part, those of the linked alternative included.
+    researched() {
+      return this.variant ? { ...this.platformSources.researched, ...this.linkState.researched } : this.platformSources.researched
+    },
+
+    // The saved classes, and the linked alternative beside them.
     classById() {
-      return Object.fromEntries(this.classes.map((shipClass) => [shipClass.id, shipClass]))
+      return Object.fromEntries([...this.classes, ...(this.variant ? [this.variant] : [])].map((shipClass) => [shipClass.id, shipClass]))
     },
 
     classOptions() {
-      return this.classes.map((shipClass) => ({ id: shipClass.id, name: shipClass.name }))
+      return [...(this.variant ? [this.variant] : []), ...this.classes].map((shipClass) => ({ id: shipClass.id, name: shipClass.name }))
+    },
+
+    // The picks of the view that name no class: IDs the save does not hold for the race, or the linked alternative while it is not opened.
+    missingIds() {
+      return this.usedIds.filter((id) => id && !this.classById[id])
+    },
+
+    missingClassText() {
+      const { missingIds, classStandings, linkState } = this
+      const texts = missingIds.map((id) => (isVariantId(id) ? (linkState && linkState.state === PLAN_LINK.PENDING ? 'Reading the class plan of the link.' : 'The alternative named by the link is not opened.') : classStandings[id] || `The ship class ${id} is not one of the race's classes.`))
+
+      return [...new Set(texts)].join(' ')
     },
 
     pair() {
@@ -627,8 +737,8 @@ export default {
     pairHint() {
       if (this.fromId && this.toId && this.fromId === this.toId) {
         return 'Pick two different classes: a refit of a class into itself changes nothing.'
-      } else if ((this.fromId && !this.classById[this.fromId]) || (this.toId && !this.classById[this.toId])) {
-        return 'A class named by the link is not one of the race\'s classes.'
+      } else if (this.missingIds.length) {
+        return this.missingClassText
       }
 
       return 'Select a cell of the matrix, or pick the two classes, to see the refit in full.'
@@ -680,7 +790,7 @@ export default {
       if (this.view === 'refits') {
         return this.pairHint
       } else if (this.toId && !this.classById[this.toId]) {
-        return 'A class named by the link is not one of the race\'s classes.'
+        return this.missingClassText
       }
 
       return `Pick the class to see which yards can ${OPERATION_VERBS[this.activeOperation]} it.`
@@ -692,19 +802,23 @@ export default {
       return yardScope && this.view === 'classes' && yardScope.operation === 'refit' && !yardScope.source ? 'No source class is picked: only the class refitted to is checked. Pick the class to refit from to check the ship side too and to see the refit time.' : ''
     },
 
-    // The refit rate of a yard for a target class, kept for each yard and class: `refitRate` over the colony's production modifiers.
+    // The refit rate of a yard for a target class, kept for each yard and class record: `refitRate` over the colony's production modifiers.
     rateOf() {
       const { modifiersOf } = this
       const kept = new Map()
 
       return (yard, target) => {
-        const key = `${yard.id}>${target.id}`
-
-        if (!kept.has(key)) {
-          kept.set(key, refitRate(modifiersOf[yard.populationId], target))
+        if (!kept.has(target)) {
+          kept.set(target, new Map())
         }
 
-        return kept.get(key)
+        const rates = kept.get(target)
+
+        if (!rates.has(yard.id)) {
+          rates.set(yard.id, refitRate(modifiersOf[yard.populationId], target))
+        }
+
+        return rates.get(yard.id)
       }
     },
 
@@ -727,9 +841,10 @@ export default {
         const missing = []
 
         yards.forEach((yard) => {
-          const { state, missing: gaps } = yardEligibility(yard, target, 'refit', eligibilityContext, source)
+          const eligibility = yardEligibility(yard, target, 'refit', eligibilityContext, source)
+          const { state, missing: gaps } = eligibility
 
-          if (state === 'capable' || state === 'busy') {
+          if (takesClass(eligibility)) {
             refitYards++
 
             const rate = rateOf(yard, target)
@@ -875,7 +990,7 @@ export default {
         const modifiers = modifiersOf[yard.populationId]
         const result = yardEligibility(yard, target, operation, eligibilityContext, source)
         const status = this.statusOf(result)
-        const timed = operation === 'refit' && refit !== null && ['capable', 'busy', 'retool'].includes(result.state)
+        const timed = operation === 'refit' && refit !== null && (takesClass(result) || result.state === 'retool')
         const rate = timed ? refitRate(modifiers, target) : null
         const refitTimeResult = rate ? refitTime(refit, rate) : null
         const { free, total } = result.slipways
@@ -1158,7 +1273,7 @@ export default {
       const unsupported = tally('unsupported')
 
       return [
-        { label: 'Can take it now', hook: 'can-take', value: this.count(tally('capable')), rule, note: `Of ${this.count(yardRows.length)} yards${unknown ? `; ${this.count(unknown)} not known, not counted` : ''}` },
+        { label: this.awaited ? `Once ${this.awaited.words}` : 'Can take it now', hook: 'can-take', value: this.count(tally('capable', 'design')), rule, note: `Of ${this.count(yardRows.length)} yards${unknown ? `; ${this.count(unknown)} not known, not counted` : ''}` },
         { label: 'Busy', hook: 'busy', value: this.count(tally('busy')), rule, note: 'Compatible, every slipway working' },
         { label: 'After a retool', hook: 'after-retool', value: this.count(tally('retool')), rule, note: yardScope.operation === 'repair' ? 'A repair needs no tooling' : 'A retool, or a class assigned to a yard with none' },
         { label: 'Cannot take it', hook: 'cannot-take', value: this.count(tally('ineligible', 'unsupported')), rule, note: unsupported ? `${this.count(unsupported)} of a type the rules do not cover` : 'By capacity, type or the class\'s flags' },
@@ -1195,22 +1310,28 @@ export default {
 
     // The Refits view's focus is its pair, as a link to the page writes it. The Class to yards view writes `view=classes` beside its work and class, so a history entry left in that view is not mistaken for a link to a refit; the Yards and Growth views write their own `view` beside the yard (and the colony the yards are limited to).
     linkQuery() {
-      if (this.view === 'bridging') {
-        return { view: 'bridging' }
+      if (this.refusal) {
+        return this.refusal.query
+      } else if (this.view === 'bridging' || this.view === 'batches') {
+        return { view: this.view }
       } else if (this.view === 'yards') {
         return { view: 'yards', yard: this.yardId, colony: this.colonyId }
       } else if (this.view === 'growth') {
         return { view: 'growth', yard: this.growthYard ? this.growthYard.id : this.yardId, capacity: this.linkedCapacity }
       } else if (this.view === 'classes') {
-        return { view: 'classes', operation: this.operation, from: this.operation === 'refit' ? this.fromId : null, to: this.toId }
+        return { view: 'classes', operation: this.operation, ...this.linkedEnds(this.operation === 'refit' ? this.fromId : null, this.toId) }
+      } else if (this.view === 'readiness') {
+        return { view: 'readiness', ...this.linkedEnds(null, this.toId) }
       }
 
-      return linkTo.shipyards({ from: this.fromId, to: this.toId }).query
+      return linkTo.shipyards(this.linkedEnds(this.fromId, this.toId)).query
     },
 
     linkLabel() {
       if (this.view === 'bridging') {
         return 'Bridging'
+      } else if (this.view === 'batches') {
+        return 'Batches'
       } else if (this.view === 'yards' || this.view === 'growth') {
         const yard = this.view === 'growth' ? this.growthYard : this.pickedYard
 
@@ -1219,6 +1340,10 @@ export default {
         const target = this.classById[this.toId]
 
         return target ? `${OPERATION_VERBS[this.operation]} ${target.name}` : null
+      } else if (this.view === 'readiness') {
+        const target = this.classById[this.toId]
+
+        return target ? `Readiness for ${target.name}` : 'Readiness'
       }
 
       return this.pair ? `${this.pair.from.name} to ${this.pair.to.name}` : null
@@ -1231,12 +1356,22 @@ export default {
       this.linkedYardId = null
       this.linkedCapacity = null
       this.linkedClassIds = []
+      this.linkedPlan = null
+      this.refused = null
       this.expanded = []
     },
     view(value) {
       if (value !== 'growth') {
         this.linkedCapacity = null
       }
+
+      if (this.refused && this.refused.view !== value) {
+        this.refused = null
+      }
+    },
+    // A class picker measures the icon and the label that mark a hypothetical class only when it is resized.
+    hypotheticalPicks() {
+      this.$nextTick(() => [this.$refs.fromPicker, this.$refs.toPicker].filter(Boolean).forEach((picker) => picker.onResize()))
     },
     yardId(value) {
       if (value !== this.linkedYardId) {
@@ -1249,7 +1384,7 @@ export default {
         for (const name of ['fromId', 'toId']) {
           const id = this[name]
 
-          if (id && !this.classById[id] && !this.linkedClassIds.includes(id)) {
+          if (id && !isVariantId(id) && !this.classById[id] && !this.linkedClassIds.includes(id)) {
             this[name] = null
           }
         }
@@ -1265,12 +1400,66 @@ export default {
   methods: {
     sortNullLast,
     isAvailable,
+    classPlannerLink,
+
+    keepBatchDraft(draft) {
+      const others = Object.entries(this.batchDrafts).filter(([key]) => key !== this.batchDraftKey)
+
+      this.batchDrafts = Object.freeze(Object.fromEntries(draft ? [...others, [draft.scopeKey, draft]] : others))
+    },
+
+    // The size, cost and crew of a class, as the Class Planner shows them.
+    factsOf({ sizeHS, cost, crew }) {
+      return `${this.count(sizeHS === null ? null : sizeHS * TONS_PER_HS)} t, ${this.count(cost, 1)} BP, ${this.count(crew)} crew`
+    },
+
+    // The two ends of a link: a class by its ID, and the linked alternative by the keys of its plan, as it is named now where it was found.
+    linkedEnds(fromId, toId) {
+      const { linkedPlan, variant } = this
+      const idOf = (id) => (isVariantId(id) ? null : id)
+      const named = linkedPlan && [fromId, toId].some(isVariantId)
+      const { uuid, alternative, name } = linkedPlan || {}
+
+      return { from: idOf(fromId), to: idOf(toId), ...(named ? (variant ? variant.plan : { plan: uuid, alternative, name }) : {}) }
+    },
+
+    // A pick by hand. An alternative is the visit's, so the saved class stored for the field stays.
+    pickClass(field, id) {
+      this.refused = null
+
+      if (isVariantId(id)) {
+        this.setUnsaved(field, id)
+      } else {
+        this[field] = id || null
+      }
+    },
+
+    // The label of a class picker, with a mark that stays in view when the name of an alternative is cut.
+    pickerOf(label, id) {
+      const hypothetical = Boolean(this.classById[id] && this.classById[id].hypothetical)
+
+      return { label: hypothetical ? `${label} · hypothetical` : label, prependInnerIcon: hypothetical ? 'mdi-flask-outline' : undefined }
+    },
+
+    dropVariant() {
+      for (const field of ['fromId', 'toId']) {
+        if (isVariantId(this[field])) this.setUnsaved(field, null)
+      }
+
+      this.linkedPlan = null
+      this.refused = null
+    },
 
     // An explicit view wins. Otherwise a yard or colony opens Yards and a class pair opens Refits.
     applyLink(query) {
       const single = (value) => (Array.isArray(value) ? value[0] : value)
-      const view = single(query.view)
       const yardId = queryId(query.yard)
+      const view = VIEW_OPTIONS.some((option) => option.value === single(query.view)) ? single(query.view) : yardId || queryId(query.colony) ? 'yards' : 'refits'
+      const operation = YARD_OPERATIONS.includes(single(query.operation)) ? single(query.operation) : 'build'
+      const classView = ['refits', 'classes', 'readiness'].includes(view)
+      const refit = view === 'refits' || (view === 'classes' && operation === 'refit')
+      const plan = classView ? queryClassPlan(query) : null
+      const given = { fromId: refit ? queryId(query.from) : null, toId: queryId(query.to) }
       const focus = (field, value) => {
         if (query.find) {
           this.setUnsaved(field, value)
@@ -1279,28 +1468,63 @@ export default {
         }
       }
 
+      this.refused = null
+
+      if (plan) {
+        const problems = [...plan.problems]
+
+        if (plan.uuid && !problems.length && plan.alternative === null) {
+          problems.push('it names a class plan without one of its alternatives')
+        }
+
+        // An alternative stands for the class to build or refit to, or for the one refitted from beside a `to`.
+        if (given.toId && (!refit || given.fromId)) {
+          problems.push('it names an alternative of a class plan beside the classes it already has')
+        }
+
+        if (problems.length) {
+          this.linkedPlan = null
+          this.linkedClassIds = []
+          this.setUnsaved('view', view)
+          this.setUnsaved('fromId', null)
+          this.setUnsaved('toId', null)
+
+          if (view === 'classes') {
+            this.setUnsaved('operation', operation)
+          }
+
+          this.refused = { query: { ...query }, view, text: `The link is not applied: ${problems.join('; ')}.` }
+
+          return
+        }
+      }
+
       this.colonyId = queryId(query.colony)
       this.linkedYardId = yardId
       this.linkedCapacity = view === 'growth' && yardId ? queryId(query.capacity) : null
       this.expanded = yardId ? [{ id: yardId }] : []
 
-      if (view === 'classes') {
-        const operation = single(query.operation)
+      focus('view', view)
 
-        focus('view', 'classes')
-        focus('operation', YARD_OPERATIONS.includes(operation) ? operation : 'build')
-      } else {
-        focus('view', VIEW_OPTIONS.some((option) => option.value === view) ? view : yardId || this.colonyId ? 'yards' : 'refits')
+      if (view === 'classes') {
+        focus('operation', operation)
       }
 
       // The classes of a link are the visit's: the stored picks are left as they were, and a link to the Yards or Growth view does not touch them.
-      if (this.view === 'refits' || this.view === 'classes') {
-        const fromId = queryId(query.from)
-        const toId = queryId(query.to)
+      if (classView) {
+        this.linkedClassIds = [given.fromId, given.toId].filter((id) => id)
+        this.linkedPlan = plan
 
-        this.linkedClassIds = [fromId, toId].filter((id) => id)
-        this.setUnsaved('fromId', fromId)
-        this.setUnsaved('toId', toId)
+        if (plan) {
+          given[given.toId ? 'fromId' : 'toId'] = variantIdOf(plan)
+        }
+
+        // Readiness has no source, so the stored one stays, but not an alternative of the link before.
+        if (view !== 'readiness' || isVariantId(this.fromId)) {
+          this.setUnsaved('fromId', given.fromId)
+        }
+
+        this.setUnsaved('toId', given.toId)
       } else {
         this.linkedClassIds = []
       }
@@ -1364,6 +1588,20 @@ export default {
       return { label: SHIPYARD_UPGRADE_TYPES[yard.taskType] || `Activity ${yard.taskType}`, detail: parts.join(' · '), paused: yard.paused === true, approx: yard.taskType === CONTINUAL_ACTIVITY, days: valueOrNull(finish.result), result: finish.result, idle: finish.idle }
     },
 
+    // What holds a yard's slipways and the yard itself, for the Readiness view: the task lines and the activity of the Yards view, one line each.
+    timelineOf(yard) {
+      const modifiers = this.modifiersOf[yard.populationId]
+      const lines = yard.taskRows.map((task) => this.taskLineOf(task, modifiers)).map((line) => ({ key: line.id, activity: false, text: `${line.label} · ${line.subject}${line.hullsText ? ` (${line.hullsText})` : ''}`, days: line.days, time: this.taskTime(line), result: line.result }))
+
+      if (!yard.taskType) {
+        return lines
+      }
+
+      const activity = this.activityOf(yard, modifiers)
+
+      return [...lines, { key: 'activity', activity: true, text: [activity.label, activity.detail].filter(Boolean).join(' · '), days: activity.days, time: this.activityTime(activity), result: activity.result }]
+    },
+
     daysText(days, approx = false) {
       return days === null ? '—' : `${approx ? '~' : ''}${this.duration(days)}`
     },
@@ -1389,22 +1627,22 @@ export default {
     },
 
     selectPair(source, target) {
-      this.fromId = source.id
-      this.toId = target.id
+      this.pickClass('fromId', source.id)
+      this.pickClass('toId', target.id)
     },
 
     // Shows a running refit in the Refits view, whichever view the page was in.
     selectPairById(fromId, toId) {
       this.view = 'refits'
-      this.fromId = fromId
-      this.toId = toId
+      this.pickClass('fromId', fromId)
+      this.pickClass('toId', toId)
     },
 
     swapPair() {
-      const { fromId } = this
+      const { fromId, toId } = this
 
-      this.fromId = this.toId
-      this.toId = fromId
+      this.pickClass('fromId', toId)
+      this.pickClass('toId', fromId)
     },
 
     figureOf(result) {
@@ -1442,7 +1680,7 @@ export default {
 
     // What an eligibility result reads as: its state's label, icon, colour and rank, the reasons and the notes.
     statusOf(result) {
-      return { ...STATE_VIEW[result.state], reasons: result.reasons.join('; '), notes: result.notes.join('; ') }
+      return { ...STATE_VIEW[result.state], ...(result.state === 'design' ? { label: `Once ${this.awaited.words}` } : {}), reasons: result.reasons.join('; '), notes: result.notes.join('; ') }
     },
 
     // A yard's retool to `target` from its eligibility `result`, costed from its own tooled class: { state, label, note, cost, days, costResult, timeResult, gap }.
@@ -1529,6 +1767,53 @@ export default {
       }),
       default: { extras: {}, colonies: {}, researched: null },
     },
+    // The alternative of a class plan the link names, read against the open save once its campaign and branch are known. Not one of the page's inputs: the yards and the saved classes do not wait for it.
+    variantRead: {
+      async get() {
+        const { linkedPlan: link, database, GameID, RaceID, scope } = this
+
+        if (!link || !database || !GameID || !RaceID) {
+          return null
+        }
+
+        const stamp = beginRead(this, 'variantRead')
+        const answer = (state) => Object.freeze({ link, stamp, state: Object.freeze(state) })
+        const unreadable = (reason) => answer({ state: PLAN_LINK.UNREADABLE, text: `The saved class plans cannot be read (${reason}), so the link is not opened.` })
+
+        if (!scope) {
+          return this.$store.state.history.failures.some((failure) => failure.GameID === null || failure.GameID === GameID) ? unreadable('the campaign is not known') : null
+        }
+
+        try {
+          const [records, context] = await Promise.all([import('../utilities/scenario-records'), loadPlanContext(database, { GameID, RaceID })])
+
+          registerClassPlans(records.registerAdapter)
+
+          const state = planLinkState(link, readClassPlans(records.openScenarioRecords(), scope, context))
+
+          return answer(state.applies ? await loadVariant(database, { GameID, RaceID }, state, context, ({ name, id }) => this.shipClassLabel(name, id)) : state)
+        } catch (error) {
+          return unreadable(failureWords(error))
+        }
+      },
+      default: null,
+    },
+    // What the save says of the picked class IDs that are not classes of the race, by ID.
+    classStandings: {
+      async get() {
+        const { database, GameID, RaceID, missingIds, ready } = this
+        const ids = missingIds.filter((id) => !isVariantId(id))
+
+        if (!ids.length || !database || !ready) {
+          return {}
+        }
+
+        const standings = await Promise.all(ids.map((id) => loadClassStanding(database, { GameID, RaceID }, id)))
+
+        return Object.fromEntries(standings.map(({ id, text }) => [id, text]))
+      },
+      default: () => ({}),
+    },
     // The race's ships, not destroyed, by class: the own-ship count the other pages use.
     shipCounts: {
       get: tracked('shipCounts', async function () {
@@ -1549,6 +1834,17 @@ export default {
         return await loadYards(this.database, { GameID: this.GameID, RaceID: this.RaceID })
       }),
       default: [],
+    },
+    // The ships that carry the ship-based yards, with the colony their fleet is assigned to.
+    yardParents: {
+      get: tracked('yardParents', async function () {
+        if (!this.database || !this.GameID || !this.RaceID) {
+          return new Map()
+        }
+
+        return await loadYardParents(this.database, { GameID: this.GameID, RaceID: this.RaceID })
+      }),
+      default: () => new Map(),
     },
     // The Shipyard Operations levels the race holds: the multiplier on the price of every yard upgrade.
     shipyardOperationsHeld: {
@@ -1599,9 +1895,22 @@ export default {
   .class-picker {
     min-width: 200px;
     max-width: 280px;
+
+    input {
+      text-overflow: ellipsis;
+    }
   }
 
   td,
+  .v-data-table.refit-components th {
+    white-space: normal;
+  }
+
+  // A value keeps its mark beside it, and the label takes the wrap.
+  .breakdown td.text-right {
+    white-space: nowrap;
+  }
+
   .breakdown td {
     font-variant-numeric: tabular-nums;
   }

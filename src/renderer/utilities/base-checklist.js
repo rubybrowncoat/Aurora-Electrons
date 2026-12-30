@@ -6,7 +6,7 @@
 
 import { MINERALS } from './minerals'
 import { MSP_MINERALS } from './logistics'
-import { shipFigures, undamagedCount, withinUnits } from './maintenance-pools'
+import { isSkipped, shipFigures, skippedColumn, undamagedCount, withinUnits } from './maintenance-pools'
 import { checkLink, failure, mayWrite, resolveLink } from './history-milestones'
 import { STATION_TARGETS, VERDICTS, verdictOf } from './fleet-stations'
 import { RESERVE_TARGETS } from './resource-reserves'
@@ -66,14 +66,14 @@ const flagOf = (value) => (value === null || value === undefined ? null : Number
 
 // ---- The reads -------------------------------------------------------------------------------------------------------
 
-const CLASS_SQL = 'select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.HullDescriptionID, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.ProtectionValue, FCT_ShipClass.PlannedDeployment from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName'
+const CLASS_SQL = `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.HullDescriptionID, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.ProtectionValue, FCT_ShipClass.PlannedDeployment, ${skippedColumn()} from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName`
 
-// The race's ship classes, as a Map of id to the row a roster line names: the link row of a class (`RESERVE_TARGETS.class`) with the size in hull spaces, the cost, the commercial flag, the protection value and the planned deployment in months, null where the save gives none.
+// The race's ship classes, as a Map of id to the row a roster line names: the link row of a class (`RESERVE_TARGETS.class`) with the size in hull spaces, the cost, the commercial flag, the protection value and the planned deployment in months, null where the save gives none, and `skipped`, whether maintenance leaves its ships out.
 export const loadChecklistClasses = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(CLASS_SQL, { replacements: { GameID, RaceID } })
 
   return new Map(rows.map((source) => {
-    const row = { ...RESERVE_TARGETS.class.row(source), sizeHS: numberOrNull(source.Size), cost: numberOrNull(source.Cost), commercial: source.Commercial === null || source.Commercial === undefined ? null : Number(source.Commercial) === 1, protection: numberOrNull(source.ProtectionValue), deployment: numberOrNull(source.PlannedDeployment) }
+    const row = { ...RESERVE_TARGETS.class.row(source), sizeHS: numberOrNull(source.Size), cost: numberOrNull(source.Cost), commercial: source.Commercial === null || source.Commercial === undefined ? null : Number(source.Commercial) === 1, protection: numberOrNull(source.ProtectionValue), deployment: numberOrNull(source.PlannedDeployment), skipped: isSkipped(source) }
 
     return [row.id, Object.freeze(row)]
   }))
@@ -87,19 +87,9 @@ const RECREATION_SQL = `select FCT_Ship.ShipID, FCT_Fleet.FleetID, FCT_Fleet.Fle
 
 const MSP_MINERAL_IDS = MSP_MINERALS.map((mineral) => MINERALS.find((item) => item.name === mineral.name).id)
 
-// What the save holds at and around a body that the checklist reads beyond the page's colonies and ships: the services the installations of the colonies `colonyIds` give (`services`, a Map of PopulationID to { maintenance, resupply, refuel, ordnance }) and the ones their construction queues hold (`queued`, the same shape), the deposits of the minerals of maintenance supplies on the body when the race has surveyed it (`deposits`: { surveyed, minerals: [{ name, amount, accessibility }] }, the amounts withheld while it has not), and the ships of the race with a recreational module, by fleet (`recreation`: [{ FleetID, FleetName, SystemID, Xcor, Ycor, modules }], `modules` null when a ship's count is not given). Every read is a select.
-export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds = [] }) => {
-  const replacements = { GameID, RaceID, SystemBodyID: bodyId }
-  const ids = colonyIds.filter((id) => Number.isInteger(id))
-  const list = ids.length ? ids.join(', ') : 'null'
-  const [[installed], [queued], [surveys], [deposits], [ships]] = await Promise.all([
-    database.query(`select FCT_PopulationInstallations.PopID as PopulationID, ${SERVICE_COLUMNS} from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = :GameID and FCT_PopulationInstallations.Amount > 0 and FCT_PopulationInstallations.PopID in (${list}) group by FCT_PopulationInstallations.PopID`, { replacements }),
-    database.query(`select FCT_IndustrialProjects.PopulationID, ${SERVICE_COLUMNS} from FCT_IndustrialProjects inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_IndustrialProjects.ProductionID where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID and FCT_IndustrialProjects.ProductionType = 0 and FCT_IndustrialProjects.PopulationID in (${list}) group by FCT_IndustrialProjects.PopulationID`, { replacements }),
-    database.query('select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.GameID = :GameID and FCT_SystemBodySurveys.RaceID = :RaceID and FCT_SystemBodySurveys.SystemBodyID = :SystemBodyID', { replacements }),
-    database.query(`select FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility from FCT_MineralDeposit where FCT_MineralDeposit.GameID = :GameID and FCT_MineralDeposit.SystemBodyID = :SystemBodyID and FCT_MineralDeposit.MaterialID in (${MSP_MINERAL_IDS.join(', ')})`, { replacements }),
-    database.query(RECREATION_SQL, { replacements }),
-  ])
-  const surveyed = surveys.length > 0
+// The fleets of the race with ships of a class that has a recreational module: { FleetID, FleetName, SystemID, Xcor, Ycor, modules }. `modules` are the undamaged ones, null where the save cannot tell.
+export const loadRecreation = async (database, { GameID, RaceID }) => {
+  const [ships] = await database.query(RECREATION_SQL, { replacements: { GameID, RaceID } })
   const fleets = new Map()
 
   ships.forEach((ship) => {
@@ -108,6 +98,23 @@ export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds
     fleet.modules = fleet.modules === null || !isNumber(ship.Modules) ? null : fleet.modules + ship.Modules
     fleets.set(ship.FleetID, fleet)
   })
+
+  return Object.freeze([...fleets.values()])
+}
+
+// What the save holds at and around a body that the checklist reads beyond the page's colonies and ships: the services the installations of the colonies `colonyIds` give (`services`, a Map of PopulationID to { maintenance, resupply, refuel, ordnance }) and the ones their construction queues hold (`queued`, the same shape), the deposits of the minerals of maintenance supplies on the body when the race has surveyed it (`deposits`: { surveyed, minerals: [{ name, amount, accessibility }] }, the amounts withheld while it has not), and the ships of the race with a recreational module, by fleet (`recreation`: [{ FleetID, FleetName, SystemID, Xcor, Ycor, modules }], `modules` null when a ship's count is not given). Every read is a select.
+export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds = [] }) => {
+  const replacements = { GameID, RaceID, SystemBodyID: bodyId }
+  const ids = colonyIds.filter((id) => Number.isInteger(id))
+  const list = ids.length ? ids.join(', ') : 'null'
+  const [[installed], [queued], [surveys], [deposits], recreation] = await Promise.all([
+    database.query(`select FCT_PopulationInstallations.PopID as PopulationID, ${SERVICE_COLUMNS} from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = :GameID and FCT_PopulationInstallations.Amount > 0 and FCT_PopulationInstallations.PopID in (${list}) group by FCT_PopulationInstallations.PopID`, { replacements }),
+    database.query(`select FCT_IndustrialProjects.PopulationID, ${SERVICE_COLUMNS} from FCT_IndustrialProjects inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_IndustrialProjects.ProductionID where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID and FCT_IndustrialProjects.ProductionType = 0 and FCT_IndustrialProjects.PopulationID in (${list}) group by FCT_IndustrialProjects.PopulationID`, { replacements }),
+    database.query('select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.GameID = :GameID and FCT_SystemBodySurveys.RaceID = :RaceID and FCT_SystemBodySurveys.SystemBodyID = :SystemBodyID', { replacements }),
+    database.query(`select FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility from FCT_MineralDeposit where FCT_MineralDeposit.GameID = :GameID and FCT_MineralDeposit.SystemBodyID = :SystemBodyID and FCT_MineralDeposit.MaterialID in (${MSP_MINERAL_IDS.join(', ')})`, { replacements }),
+    loadRecreation(database, { GameID, RaceID }),
+  ])
+  const surveyed = surveys.length > 0
 
   return Object.freeze({
     services: new Map(installed.map((row) => [row.PopulationID, servicesOf(row)])),
@@ -120,14 +127,14 @@ export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds
         return { name: mineral.name, amount: surveyed ? (row ? row.Amount : 0) : null, accessibility: surveyed ? (row ? row.Accessibility : 0) : null }
       }),
     }),
-    recreation: Object.freeze([...fleets.values()]),
+    recreation,
   })
 }
 
 // ---- The checklist ---------------------------------------------------------------------------------------------------
 
 // A ship row of a class as the maintenance step reads one at ordinary upkeep, so a roster line's tonnage and cost are those `shipFigures` gives a ship of it.
-const shipOfClass = (cls) => ({ Size: cls.sizeHS, Cost: cls.cost, Commercial: cls.commercial === null ? null : cls.commercial ? 1 : 0, SupplyShip: 0, MaintenanceState: 0, MothershipID: 0, CurrentMaintSupplies: 0, MinimumSupplies: 0 })
+const shipOfClass = (cls) => ({ Size: cls.sizeHS, Cost: cls.cost, Commercial: cls.commercial === null ? null : cls.commercial ? 1 : 0, SupplyShip: 0, MaintenanceSkipped: cls.skipped ? 1 : 0, MaintenanceState: 0, MothershipID: 0, CurrentMaintSupplies: 0, MinimumSupplies: 0 })
 
 // The tonnage, the yearly upkeep at full support and the counts of the roster: a line whose class is not known (not held, or not in the save) or whose figures the save does not give leaves the total unknown.
 export const rosterFigures = (roster) => {

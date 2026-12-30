@@ -39,7 +39,8 @@
       <template v-if="loadErrors.runtime === null && runtime">
         <div v-for="ship in runtime.ships.filter(member)" :key="ship.ShipID" class="mt-1">
           <strong>{{ ship.ShipName }}</strong> · {{ quantity(ship.stocks.fuel.value, 'L') }} fuel · {{ quantity(ship.stocks.maintSupplies.value, 'MSP') }} · maintenance age {{ quantity(ship.maintenance.age.value, 'years') }} · deployed {{ quantity(ship.deployment.age.value, 'months') }} / {{ quantity(ship.deployment.planned.value, 'months') }} planned
-          <div v-if="ship.class.life.value">Class maintenance-life estimate: {{ quantity(ship.class.life.value.life, 'years') }} at full supplies and coverage. <span v-if="ship.maintenance.age.value > ship.class.life.value.life">The maintenance clock exceeds that estimate. Review remaining supplies and overhaul options.</span></div>
+          <div v-if="ship.maintenance.clockMode === 'skipped'" data-exempt>{{ exempt }}: {{ ship.maintenance.clockReason }}.<span v-if="overhauled(ship)" data-endless> An overhaul ordered by these rules never ends for this ship, and holds the fleet to almost no speed.</span></div>
+          <div v-else-if="ship.class.life.value" data-life>Class maintenance-life estimate: {{ quantity(ship.class.life.value.life, 'years') }} at full supplies and coverage. <span v-if="ship.maintenance.age.value > ship.class.life.value.life">The maintenance clock exceeds that estimate. Review remaining supplies and overhaul options.</span></div>
           <div v-if="ship.deployment.overdue">Deployment exceeds the class plan. Review shore leave and the return policy.</div>
         </div>
       </template>
@@ -55,8 +56,9 @@ import LoadState from '../page/LoadState.vue'
 import PageLink from '../page/PageLink.vue'
 import { linkTo, place } from '../../utilities/deep-links'
 import { tracked } from '../../utilities/load-tracking'
+import { EXEMPT } from '../../utilities/maintenance-pools'
 import { loadShipRuntime } from '../../utilities/ship-runtime'
-import { distanceLimit } from '../../utilities/survey-policy'
+import { distanceLimit, ordersOverhaul } from '../../utilities/survey-policy'
 import { loadSurveyContext, loadSurveyReturn } from '../../utilities/survey-policy-data'
 
 const labels = { context: 'the fleet’s policy inputs', route: 'the servicing sites and return route', runtime: 'the ship limits' }
@@ -71,7 +73,7 @@ export default {
     policy: { type: Object, required: true },
     queueLength: { type: Number, required: true },
   },
-  data: () => ({ loadErrors: {} }),
+  data: () => ({ exempt: EXEMPT, loadErrors: {} }),
   computed: {
     scope() { return { GameID: this.gameId, RaceID: this.raceId, FleetID: this.fleetId } },
     decision() { return this.context.decision },
@@ -91,6 +93,8 @@ export default {
   },
   methods: {
     quantity(n, unit) { return Number.isFinite(n) ? `${n.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${unit}` : 'unknown' },
+    // The order takes neither a commercial nor a carried ship.
+    overhauled(ship) { return ordersOverhaul(this.context.decoded) && ship.class.commercial === false && ship.support.hangared !== true },
     member(ship) { return ship.FleetID === this.fleetId },
     retry() { this.$asyncComputed[this.failedKey].update() },
   },

@@ -3,7 +3,7 @@
 import { systemBodyName } from './aurora'
 import { HELD_CONTACT } from './contacts'
 import { place } from './deep-links'
-import { groupIcon } from './places'
+import { groupIcon, namedLagrangePoints } from './places'
 
 const rows = async (database, sql) => (await database.query(sql))[0]
 
@@ -12,6 +12,9 @@ const textOf = (...words) => words.filter(Boolean).join(' ').toLowerCase()
 const known = (table, { GameID, RaceID }) => `inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = ${table}.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID}`
 
 const ids = (values) => values.map(Number).filter(Number.isInteger).join(',')
+
+// The stable Lagrange points of the known systems, each named by the planet it sits by (`namedLagrangePoints`). They belong to no race.
+export const loadNamedLagrangePoints = async (database, { GameID, RaceID }) => Object.freeze(namedLagrangePoints(await rows(database, `select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.SystemID, FCT_LagrangePoint.Xcor, FCT_LagrangePoint.Ycor, FCT_LagrangePoint.Distance, FCT_RaceSysSurvey.Name as SystemName, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber from FCT_LagrangePoint ${known('FCT_LagrangePoint', { GameID, RaceID })} left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_LagrangePoint.PlanetID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_LagrangePoint.PlanetID and FCT_SystemBodyName.RaceID = ${RaceID} and FCT_SystemBodyName.GameID = ${GameID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID where FCT_LagrangePoint.GameID = ${GameID}`)))
 
 const BODY_GROUPS = { 1: 'planet', 2: 'moon', 3: 'asteroid', 5: 'comet' }
 const BODY_TYPES = { 1: 'Asteroid', 2: 'Terrestrial planet', 3: 'Dwarf planet', 4: 'Gas giant', 5: 'Super-Jovian', 7: 'Small moon', 8: 'Moon', 9: 'Large moon', 10: 'Small terrestrial moon', 11: 'Terrestrial moon', 14: 'Comet' }

@@ -352,6 +352,8 @@ export const routeYear = (fleet, route, cargo, handling, delaySeconds = 0, walk 
   const movingSeconds = walk ? walk.flightHi : route.km / fleet.Speed
   const cycleSeconds = walk ? walk.total.hi : movingSeconds + handling.seconds + delaySeconds
   const trips = cycleSeconds > 0 ? SECONDS_PER_YEAR / cycleSeconds : 0
+  // The kilometres of a year are those of the longest cycle, or of the shortest where the two ends meet the bodies at other places and it flies more in a year.
+  const kmYear = Math.max((walk ? walk.km : route.km) * trips, walk && walk.kmLow && walk.total.lo > 0 ? walk.kmLow * SECONDS_PER_YEAR / walk.total.lo : 0)
 
   return {
     cycleDays: cycleSeconds / 86400,
@@ -365,7 +367,7 @@ export const routeYear = (fleet, route, cargo, handling, delaySeconds = 0, walk 
     minerals: trips * cargo.perTrip.minerals,
     installations: trips * cargo.perTrip.installations,
     colonists: trips * cargo.perTrip.colonists,
-    fuel: fleet.FuelPerHour * ((walk ? walk.km / fleet.Speed : movingSeconds) / 3600) * trips,
+    fuel: fleet.FuelPerHour * (kmYear / fleet.Speed / 3600),
   }
 }
 
@@ -376,20 +378,31 @@ export const propagatedRoute = (route, flights) => {
   return { ...route, legs, km: legs.reduce((total, leg) => total + leg.km, 0) }
 }
 
+// The transit an order leaves its system by, null for one that stays in it: `transit` { shock (the window it draws), unsupported } by its `MoveActionID` (`transitModeOf`).
+const transitOf = (order, timing) => {
+  if (order.ExitSystemID === order.SystemID) {
+    return null
+  }
+
+  const mode = transitModeOf(order.MoveActionID)
+
+  return { ...(mode === 'squadron' ? { shock: timing.squadronShock } : {}), ...(mode === 'unsupported' ? { unsupported: true } : {}) }
+}
+
+// The clock of a fleet's cycle, as its walk (`cycleWalk`) and the simulation of its year (utilities/route-plan.js `simulateCycles`) take it, and the transit after each order.
+export const orderClock = (orders, fleet, timing) => ({
+  clock: { speed: fleet.Speed, holdsSpeed: timing.holdsSpeed, speedIn: timing.holdsSpeed ? heldSpeedIn({ speed: fleet.Speed, dust: timing.dust, armour: timing.armour, systems: orders.map((order) => order.ExitSystemID) }) : speedIn({ speed: fleet.Speed, dust: timing.dust, armour: timing.armour }), shock: timing.shock, retry: timing.retry },
+  transits: orders.map((order) => transitOf(order, timing)),
+})
+
 // One cycle of a fleet's orders as the walk of what it goes through, for `routeYear`: at each order the stop (its loading or unloading and its own delay), then the transit when the order leaves the system (a jump point; a Lagrange jump stays in it and gives no shock), then the flight to the next order. `timing` is { shock ({ lo, hi } or null), squadronShock, shockMissing, dust, armour, holdsSpeed } (`fleetTimingOf` of utilities/route-time.js). `route` as `walkRoute` gives it, each leg at the distance it is flown now: for a cycle flown on the moved bodies, the legs the simulation gives (`annual.flights`), so the legs between two jump points keep their distance. Each transit is timed by its order's `MoveActionID` (`transitModeOf`): a standard transit by the standard shock, a squadron transit by its own with an assumption about the scatter, any other not at all. Null with no timing or no cycle to walk; else `walkEvents`' result with `missing` (what the cycle lacks, empty when it is timed) and `assumptions` (what a timed cycle assumes).
 export const cycleWalk = (orders, fleet, route, handling, timing) => {
   if (!timing || route.km === null || !(fleet.Speed > 0) || handling.seconds === null) {
     return null
   }
 
-  const clock = { speed: fleet.Speed, holdsSpeed: timing.holdsSpeed, speedIn: timing.holdsSpeed ? heldSpeedIn({ speed: fleet.Speed, dust: timing.dust, armour: timing.armour, systems: orders.map((order) => order.ExitSystemID) }) : speedIn({ speed: fleet.Speed, dust: timing.dust, armour: timing.armour }) }
-  const events = orders.flatMap((order, index) => {
-    const km = route.legs[index].km
-    const mode = transitModeOf(order.MoveActionID)
-    const transit = { kind: 'jump', order, label: order.label, ...(mode === 'squadron' ? { shock: timing.squadronShock } : {}), ...(mode === 'unsupported' ? { unsupported: true } : {}) }
-
-    return [handleEvent(order.label, handling.stops[index].seconds + (order.OrderDelay || 0)), ...(order.ExitSystemID !== order.SystemID ? [transit] : []), flyEvent(km, order.ExitSystemID, clock)]
-  })
+  const { clock, transits } = orderClock(orders, fleet, timing)
+  const events = orders.flatMap((order, index) => [handleEvent(order.label, handling.stops[index].seconds + (order.OrderDelay || 0)), ...(transits[index] ? [{ kind: 'jump', order, label: order.label, ...transits[index] }] : []), flyEvent(route.legs[index].km, order.ExitSystemID, clock)])
   const walk = walkEvents(events, timing.shock, { cyclic: true, retry: timing.retry })
   const squadron = walk.events.some((event) => event.kind === 'jump' && event.shock !== undefined)
   const missing = walk.total ? [] : walk.unsupported.length ? unsupportedGaps(walk) : walk.flightHi === null ? [nebulaGapOf(timing)] : timingGaps({ speed: fleet.Speed, shock: timing.shock, shockMissing: timing.shockMissing }, { cyclic: true })

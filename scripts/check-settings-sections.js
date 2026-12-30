@@ -423,7 +423,7 @@ const observe = async (texts, parts) => {
 }
 
 const MOVED_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.payouts', 'finances.reconciliation', 'finances.shipping-runway']
-const SETTINGS_KEYS = ['settings.display-numbers', 'settings.remembered-views', 'settings.display', 'settings.preferences-io', 'settings.sections']
+const SETTINGS_KEYS = ['settings.display-numbers', 'settings.remembered-views', 'settings.display', 'settings.preferences-io', 'settings.updates', 'settings.sections']
 
 const rowsOf = (keys, hidden, startsFolded) => keys.map((key) => ({ key, shown: !hidden.includes(key), startsFolded: startsFolded.includes(key) }))
 

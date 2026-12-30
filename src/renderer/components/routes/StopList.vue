@@ -45,10 +45,14 @@
         <div v-if="row.leg" class="stop__leg caption">
           <v-icon x-small>{{ row.leg.closing ? 'mdi-repeat' : 'mdi-arrow-down' }}</v-icon>
           <span v-if="row.leg.closing" class="stop__leg-to">Back to {{ row.leg.toName }}:</span>
-          <span v-if="row.leg.summary" class="text-no-wrap">{{ row.leg.summary }}</span>
+          <template v-if="row.leg.figures">
+            <span class="text-no-wrap">{{ row.leg.figures.way }}</span>
+            <span class="text-no-wrap">· {{ row.leg.figures.time }}<provenance-mark v-if="row.leg.result" :result="row.leg.result" /></span>
+            <span v-if="row.leg.figures.held" class="text-no-wrap">· {{ row.leg.figures.held }}</span>
+          </template>
           <span v-else-if="isUnlearnt(row.leg.result)" class="unlearnt" data-unlearnt>Not learnt</span>
           <span v-else class="warning--text">Route unavailable{{ row.leg.note ? `: ${row.leg.note}` : '' }}</span>
-          <provenance-mark v-if="row.leg.result" :result="row.leg.result" />
+          <provenance-mark v-if="!row.leg.figures && row.leg.result" :result="row.leg.result" />
         </div>
       </li>
     </ol>
@@ -63,7 +67,7 @@ import PageSection from '../page/PageSection.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import PlacePicker from './PlacePicker.vue'
 
-// The stops of a route, in order, to add to, change, remove and reorder, with the figures of the leg to the next stop under each. `rows` are { index, key, status ('ok', 'loading' or 'missing'), place, leg } where `leg` is { closing, toName, summary, note, result } or null, `result` being the provenance result of the leg's travel time (or of its missing route). Emits `insert` (index, place), `replace` (index, place), `remove` (index), `move` (from, to), `need` (a place group the picker has to have read) and `update:cycle`. A row drags by its handle with the mouse; the arrow buttons move it from the keyboard.
+// The stops of a route, in order, to add to, change, remove and reorder, with the figures of the leg to the next stop under each. `rows` are { index, key, status ('ok', 'loading' or 'missing'), place, leg } where `leg` is { closing, toName, figures ({ way, time, held }, or null with no route), note, result } or null, `result` being the provenance result of the leg's travel time (or of its missing route). Emits `insert` (index, place), `replace` (index, place), `remove` (index), `move` (from, to), `need` (a place group the picker has to have read) and `update:cycle`. A row drags by its handle with the mouse; the arrow buttons move it from the keyboard.
 export default {
   name: 'StopList',
   components: { HelpTooltip, PageSection, PlacePicker, ProvenanceMark, SectionGuide },

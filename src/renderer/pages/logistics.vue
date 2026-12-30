@@ -119,7 +119,7 @@
               <v-data-table v-guide-anchor="'logistics.tankers.table'" :headers="tankerHeaders" :items="tankerRows" item-key="ShipID" :custom-sort="sortNullLast" :sort-by.sync="tankersTable.sortBy" :sort-desc.sync="tankersTable.sortDesc" :items-per-page.sync="tankersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No tanker ships.">
                 <template #[`item.ShipName`]="{ item }">
                   <div class="py-2" :data-donor-ship="item.ShipID">
-                    <div class="font-weight-medium" data-donor-cell="name">{{ item.ShipName }}</div>
+                    <div class="font-weight-medium"><span data-donor-cell="name">{{ item.ShipName }}</span><page-link :to="linkTo.deployment({ fleet: item.FleetID, ship: item.ShipID })" :name="`${item.FleetName}, for ${item.ShipName}`" class="ml-1" data-link="deployment" /></div>
                     <div class="caption text--secondary">{{ item.FleetName }}<template v-if="item.SystemName"> · {{ item.SystemName }}</template></div>
                   </div>
                 </template>
@@ -235,6 +235,7 @@
             </div>
             <section-guide topic="logistics.maintenance" />
             <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
+            <div v-if="skippedShips.length" v-guide-anchor="'logistics.maintenance.skipped'" class="px-4 pb-3 caption" :data-maintenance-skipped="skippedShips.length"><strong>{{ exemptLead }}: {{ skippedNames }}.</strong> {{ skippedReason }}</div>
             <v-data-table v-keyboard-rows v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
@@ -313,7 +314,7 @@
             <section-guide topic="logistics.supply-ships" />
             <v-data-table v-guide-anchor="'logistics.supply-ships.table'" :headers="supplyHeaders" :items="supplyFleets" item-key="FleetID" :custom-sort="sortNullLast" :sort-by.sync="supplyTable.sortBy" :sort-desc.sync="supplyTable.sortDesc" disable-pagination hide-default-footer dense>
               <template #[`item.FleetName`]="{ item }">
-                <span>{{ item.FleetName }}</span><page-link :to="fleetRoutesLink(item.FleetID)" :name="item.FleetName" class="ml-1" />
+                <span>{{ item.FleetName }}</span><page-link :to="fleetRoutesLink(item.FleetID)" :name="item.FleetName" class="ml-1" /><page-link :to="linkTo.deployment({ fleet: item.FleetID })" :name="item.FleetName" data-link="deployment" />
               </template>
               <template #[`item.SupplyMSP`]="{ item }">{{ count(item.SupplyMSP) }}<provenance-mark v-if="item.SupplyMSP === null" rule="logistics.maintenanceStock" /></template>
             </v-data-table>
@@ -329,7 +330,8 @@
         </template>
 
         <template v-else-if="view === 'replenish'">
-          <replenishment-sources :key="`${GameID}-${RaceID}`" />
+          <v-alert v-if="refused" type="warning" outlined dense dismissible class="mt-5 mb-0" data-link="notice" @input="refused = null">{{ refused.text }}</v-alert>
+          <replenishment-sources :key="`${GameID}-${RaceID}`" :linked="replenishLinked" @picked="keepReplenish" />
         </template>
 
         <template v-else>
@@ -375,12 +377,13 @@ import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import productionModifiers from '../mixins/production-modifiers'
 import { activeAppearance } from '../utilities/appearance'
 import { populationName, systemBodyName } from '../utilities/aurora'
-import { linkTo, place as placeKey } from '../utilities/deep-links'
+import { linkTo, place as placeKey, queryReplenish } from '../utilities/deep-links'
+import { EXEMPT_NAMES_SHOWN, nameList, sentence } from '../utilities/deployment-view'
 import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { NO_OVERHAULS, loadGameOption } from '../utilities/game-options'
-import { MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
-import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
+import { CAPACITY_MODIFIER, MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
+import { EXEMPT, POOL_WORDS, SETTLED_POINTS, SKIPPED_REASON, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
 import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
 import { fuelReserveOf } from '../utilities/resource-reserves'
 import { NOT_LEARNT, UNKNOWN_TEXT, isKnownNumber, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
@@ -459,6 +462,12 @@ export default {
   data() {
     return {
       guideTopics: LOGISTICS_TOPICS,
+      linkTo,
+      // The fleet and service a link names for the Replenishment view, until that view has taken them, and what it has picked since: { fleet, service }, or null.
+      replenishLinked: null,
+      replenishPicked: null,
+      // A link to that view that cannot be read, kept in the address until another fleet or service is picked: { query, text }.
+      refused: null,
       pageSizes: PAGE_SIZES,
       // The maintenance location whose pool is open (one at a time, not kept between visits).
       expandedLocations: [],
@@ -768,6 +777,23 @@ export default {
       return this.showIdleLocations ? this.locations : this.locations.filter((location) => location.tons > 0 || location.tons === null || location.supply > 0 || location.supplyUnknown > 0)
     },
 
+    // The ships the game leaves out of maintenance, which join no location. With overhauls off no ship is maintained, and the line above the table says so.
+    skippedShips() {
+      return this.noOverhauls === true ? [] : this.maintenanceShips.filter((ship) => shipFigures(ship).skipped)
+    },
+
+    skippedNames() {
+      return nameList(this.skippedShips.map(({ ShipName, FleetName }) => `${ShipName} (${FleetName})`), EXEMPT_NAMES_SHOWN)
+    },
+
+    exemptLead() {
+      return EXEMPT
+    },
+
+    skippedReason() {
+      return `${sentence(SKIPPED_REASON)}.`
+    },
+
     // Spare supplies aboard the supply ships, grouped by fleet.
     supplyFleets() {
       const fleets = new Map()
@@ -933,11 +959,22 @@ export default {
     },
 
     linkQuery() {
-      return linkTo.logistics(this.view).query
+      return this.refused ? this.refused.query : linkTo.logistics(this.view, this.replenishPicked || this.replenishLinked || {}).query
     },
 
     linkLabel() {
       return VIEW_NAMES[this.view]
+    },
+  },
+  watch: {
+    // The fleets of a link or a pick are those of the race it was made for.
+    RaceID() {
+      this.replenishLinked = null
+      this.replenishPicked = null
+      this.refused = null
+    },
+    view(value) {
+      if (value !== 'replenish') this.refused = null
     },
   },
   methods: {
@@ -946,6 +983,20 @@ export default {
       const view = [].concat(query.view)[0]
 
       this.setUnsaved('view', Object.keys(VIEW_NAMES).includes(view) ? view : 'fuel')
+      const { problems, ...named } = this.view === 'replenish' ? queryReplenish(query) : { problems: [] }
+
+      // A refused link leaves the picks as they are.
+      if (!problems.length) this.replenishPicked = null
+      this.replenishLinked = this.view === 'replenish' && !problems.length ? Object.freeze(named) : null
+      this.refused = problems.length ? { query: { ...query }, text: `The link is not applied: ${problems.join('; ')}.` } : null
+    },
+
+    // `changed`: a fleet or a service was picked, and the view did not only open on those it keeps.
+    keepReplenish(picked, changed) {
+      this.replenishPicked = picked
+      if (this.refused && !changed) return
+      this.refused = null
+      this.replenishLinked = null
     },
 
     colonyLink(populationId) {
@@ -1066,7 +1117,7 @@ export default {
           return []
         }
 
-        const colonies = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, FCT_Race.NPR, FCT_Population.Efficiency, FCT_Population.SystemBodyID, FCT_Population.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_Population.MaintenanceStockpile, FCT_Population.MaintProdStatus, FCT_Population.WarningMSP, FCT_Population.FuelStockpile, FCT_Population.FuelProdStatus, FCT_Population.WarningFuel, FCT_Population.Sorium, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, FCT_Race.MSPProduction, FCT_Race.MaintenanceCapacity, FCT_Race.FuelProduction, FCT_Race.EconomicProdModifier, max(0, min(1, 1 - coalesce(FCT_SystemBody.RadiationLevel, 0) / 10000.0)) * max(0, min(1, 1 - FCT_Population.UnrestPoints / 100.0)) * coalesce(DIM_PopPoliticalStatus.ProductionMod, 1) as CapacityModifier, FCT_Population.Duranium, FCT_Population.Uridium, FCT_Population.Gallicite,
+        const colonies = await this.database.query(`select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.Population, FCT_Race.NPR, FCT_Population.Efficiency, FCT_Population.SystemBodyID, FCT_Population.SystemID, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor, FCT_Population.MaintenanceStockpile, FCT_Population.MaintProdStatus, FCT_Population.WarningMSP, FCT_Population.FuelStockpile, FCT_Population.FuelProdStatus, FCT_Population.WarningFuel, FCT_Population.Sorium, FCT_RaceSysSurvey.Name as SystemName, FCT_Star.ComponentNumber, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBody.BodyClass, FCT_SystemBodyName.Name as SystemBodyName, FCT_Race.MSPProduction, FCT_Race.MaintenanceCapacity, FCT_Race.FuelProduction, FCT_Race.EconomicProdModifier, ${CAPACITY_MODIFIER} as CapacityModifier, FCT_Population.Duranium, FCT_Population.Uridium, FCT_Population.Gallicite,
           case when VIR_Installations.PopID is null then 0 else VIR_Installations.Mines end as Mines, case when VIR_Installations.PopID is null then 0 else VIR_Installations.Refineries end as Refineries, VIR_Installations.RefineriesTerms, coalesce(VIR_Installations.Refuel, 0) as CanRefuel, coalesce(VIR_Installations.Resupply, 0) as CanResupply from FCT_Population inner join FCT_Race on FCT_Race.RaceID = FCT_Population.RaceID left join DIM_PopPoliticalStatus on DIM_PopPoliticalStatus.StatusID = FCT_Population.PoliticalStatus left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_Population.SystemBodyID and FCT_SystemBodyName.RaceID = FCT_Population.RaceID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Population.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Population.RaceID left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID
           left join (select FCT_PopulationInstallations.PopID, ${capacitySum('DIM_PlanetaryInstallation.RefineryProductionValue', 'DIM_PlanetaryInstallation.RefineryProductionValue > 0')} as Refineries, ${capacityTerms('DIM_PlanetaryInstallation.RefineryProductionValue', 'DIM_PlanetaryInstallation.RefineryProductionValue > 0')} as RefineriesTerms, ${capacitySum('DIM_PlanetaryInstallation.MiningProductionValue', 'DIM_PlanetaryInstallation.MiningProductionValue > 0')} as Mines, max(case when DIM_PlanetaryInstallation.MassRefuelling > 0 then 1 else 0 end) as Refuel, max(case when DIM_PlanetaryInstallation.MaintenanceValue > 0 or DIM_PlanetaryInstallation.CargoShuttleValue > 0 then 1 else 0 end) as Resupply from FCT_PopulationInstallations left join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = ${this.GameID} and (FCT_PopulationInstallations.Amount > 0 or FCT_PopulationInstallations.Amount is null) group by FCT_PopulationInstallations.PopID) as VIR_Installations on VIR_Installations.PopID = FCT_Population.PopulationID where FCT_Population.GameID = ${this.GameID} and FCT_Population.RaceID = ${this.RaceID}`).then(([items]) => items)
 

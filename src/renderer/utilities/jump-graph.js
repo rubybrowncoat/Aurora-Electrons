@@ -205,18 +205,20 @@ const inSystem = (a, b, lagrangePoints = []) => {
   return best
 }
 
-// The way from `a` to `b` inside one system for a fleet that leaves `a` at `time` (game seconds), when the places move: `motion` is { speed (km/s), reach(point, from, time) }. `reach` gives where the fleet meets `point` as { Xcor, Ycor, time, record }: flown to from `from` ({ Xcor, Ycor }) at `time`, or, with no `from`, where `point` is at `time`; `time` of the result is the arrival, and `record` is the position record the figure rests on (null for a place that does not move). The straight flight and every entry Lagrange point are each flown at `time`; a point's exit is where it is when the fleet arrives at its entry (the jump takes no time), and the last leg is flown from there at that time, so the way depends on the time, and on the direction since the entry and exit swap. Gives { km, via, end (where the fleet meets `b`), records } with `via` the chosen [entry, exit] points, or null.
-export const flightInSystem = (a, b, lagrangePoints = [], motion = null, time = 0) => {
+// The way from `a` to `b` inside one system for a fleet that leaves `a` at `time` (game seconds), when the places move: `motion` is { speed (km/s), reach(point, from, time) }. `reach` gives where the fleet meets `point` as { Xcor, Ycor, time, record }: flown to from `from` ({ Xcor, Ycor }) at `time`, or, with no `from`, where `point` is at `time`; `time` of the result is the arrival, and `record` is the position record the figure rests on (null for a place that does not move). `pace(km)`, where the flight is not flown at the one `speed` of `motion`, gives the seconds the fleet takes for its first `km` from `a`; `reach` then gets the seconds of its own part of the flight as its fourth argument. The straight flight and every entry Lagrange point are each flown at `time`; a point's exit is where it is when the fleet arrives at its entry (the jump takes no time), and the last leg is flown from there at that time, so the way depends on the time, and on the direction since the entry and exit swap. Gives { km, via, end (where the fleet meets `b`), records } with `via` the chosen [entry, exit] points, or null.
+export const flightInSystem = (a, b, lagrangePoints = [], motion = null, time = 0, pace = null) => {
   if (!motion) {
     return inSystem(a, b, lagrangePoints)
   }
 
-  const direct = motion.reach(b, a, time)
+  const direct = motion.reach(b, a, time, pace)
   const records = (...reached) => reached.map((item) => item.record).filter(Boolean)
   let best = { km: hypot(a, direct), via: null, end: direct, records: records(direct) }
 
   lagrangePoints.forEach((entry) => {
-    const entered = motion.reach(entry, a, time)
+    const entered = motion.reach(entry, a, time, pace)
+    const before = hypot(a, entered)
+    const rest = pace && ((km) => (pace(before + km) === null ? null : pace(before + km) - pace(before)))
 
     lagrangePoints.forEach((exit) => {
       if (entry === exit) {
@@ -224,8 +226,8 @@ export const flightInSystem = (a, b, lagrangePoints = [], motion = null, time = 
       }
 
       const left = motion.reach(exit, null, entered.time)
-      const arrived = motion.reach(b, left, entered.time)
-      const km = hypot(a, entered) + hypot(left, arrived)
+      const arrived = motion.reach(b, left, entered.time, rest)
+      const km = before + hypot(left, arrived)
 
       if (km < best.km) {
         best = { km, via: [entry, exit], end: arrived, records: records(entered, left, arrived) }
@@ -238,12 +240,12 @@ export const flightInSystem = (a, b, lagrangePoints = [], motion = null, time = 
 
 // Single-source shortest routes from the nearest of `origins` ([{ SystemID, Xcor, Ycor }], a system's centre is 0, 0) over `jumpPoints` (loadJumpPoints rows). Options:
 // - `order`: 'jumps' (fewest transits, then distance), 'km' (shortest distance, then transits) or 'time' (the least elapsed time, then transits, then distance; it needs `timing`).
-// - `timing`: { speed, speedIn, holdsSpeed, shock, startDelay, slow } (`searchTiming` of utilities/route-time.js): the fleet's speed (`speedIn(SystemID)` where a system caps it), whether it holds a speed of its own, the upper case of the jump shock in seconds, the delay it starts with and the caps it starts with (`aged` of utilities/route-time.js, none when absent). Each flight is priced as `walkEvents` prices it at the upper case (`carriedFlight` and `leaving`: a fleet set to its maximum speed flies at the lowest cap of the systems it was in during the last longest subpulse, and a nebula whose cap the armour cannot weigh, crossed even at no distance, leaves a cap of no known speed that gives every flight under it no known time), a flight after a transit takes the longer of its own time and the shock still running, the first one the longer of its time and the start delay, and the wait runs the caps down; a transit takes none. A flight, shock or start delay that is not known prices the route at Infinity seconds. Every route found with it has `seconds`; the clock of `motion` stays distance over speed.
+// - `timing`: { speed, speedIn, holdsSpeed, shock, startDelay, slow } (`searchTiming` of utilities/route-time.js): the fleet's speed (`speedIn(SystemID)` where a system caps it), whether it holds a speed of its own, the upper case of the jump shock in seconds, the delay it starts with and the caps it starts with (`aged` of utilities/route-time.js, none when absent). Each flight is priced as `walkEvents` prices it at the upper case (`carriedFlight` and `leaving`: a fleet set to its maximum speed flies at the lowest cap of the systems it was in during the last longest subpulse, and a nebula whose cap the armour cannot weigh, crossed even at no distance, leaves a cap of no known speed that gives every flight under it no known time), a flight after a transit takes the longer of its own time and the shock still running, the first one the longer of its time and the start delay, and the wait runs the caps down; a transit takes none. A flight, shock or start delay that is not known prices the route at Infinity seconds. Every route found with it has `seconds`, and a `motion` beside it takes those seconds as its clock, so the places that move are met at the upper case of the elapsed time.
 // - `canTransit(jumpPoint)`: whether the route may jump out through it (a gate for ships without a jump drive).
 // - `canEnter(SystemID)`: whether the route may jump into the system; the game's avoid rules apply to the destination too. The origins' own systems are always left freely.
 // - `lagrangePoints`: [{ SystemID, Xcor, Ycor }] to jump between inside a system, or none.
-// - `motion`: { speed, start, reach } to fly the places that move at the time the fleet leaves the previous point (`start` is the game time the route starts at, the time at a state is `start` plus its km over `speed`, a jump taking none; `reach` is `flightInSystem`'s): the flights inside the system of each leg, the Lagrange points and the destination, are then the positions at those times. Without it every place is where the save stores it.
-// Returns `toSystem(SystemID)` (arrival at the system's jump point) and `toPlace({ SystemID, Xcor, Ycor })`, each giving { jumps, km, from, end } or null when nothing reaches it. `from` is the origin the route starts at, and `routeLegs(route)` spells out `end`; with `motion` the route also has `arrival` (where the fleet meets the destination place, { Xcor, Ycor, time, record }) and `routeRecords(route)` gives the records its figures rest on.
+// - `motion`: { speed, start, reach } to fly the places that move at the time the fleet leaves the previous point (`start` is the game time the route starts at, the time at a state is `start` plus its km over `speed`, a jump taking none, or plus its `seconds` with a `timing`; `reach` is `flightInSystem`'s): the flights inside the system of each leg, the Lagrange points and the destination, are then the positions at those times. Without it every place is where the save stores it.
+// Returns `toSystem(SystemID)` (arrival at the system's jump point) and `toPlace({ SystemID, Xcor, Ycor })`, each giving { jumps, km, from, end } or null when nothing reaches it. `from` is the origin the route starts at, and `routeLegs(route)` spells out `end`; with `motion` the route also has `arrival` (where the fleet meets the destination place, { Xcor, Ycor, time, record }) and the flights of `routeLegs(route)` hold the records its figures rest on.
 export const searchRoutes = (jumpPoints, allOrigins, { order = 'jumps', canTransit = () => true, canEnter = () => true, lagrangePoints = [], motion = null, timing = null } = {}) => {
   if (order === 'time' && !timing) {
     throw new Error('The time order needs the fleet\'s timing')
@@ -266,7 +268,7 @@ export const searchRoutes = (jumpPoints, allOrigins, { order = 'jumps', canTrans
   // A state is the route standing at a jump point: arrived through it (`jump`), or flown to it (`fly`) from the previous state's jump point, or from the origin when there is none. A jump point keeps the states no other one there covers (`covered`). In every other order the first state at a jump point is its only one. In the time order the queue gives the states no earlier than the ones kept, and a kept state covers a later one when every cap it still holds once the later one stands there is matched by a cap of the later one that is no faster and holds no shorter (`covers`; a state with no cap covers every later one, and a cap of no known speed, 0, is matched only by another one). The highest case flies at a speed that only the caps of the last longest subpulse lower, so the kept state is never the slower of the two at the same instant wherever they go, its delay runs from an earlier transit, and it reaches every place no later: the rule drops no faster route, whatever the delay. A state's caps run out within one longest subpulse, so the states a jump point keeps are less than that apart; where nothing caps the fleet the first one is the only one.
   const reached = {}
   const pending = queue(before)
-  const timeAt = (km) => (motion ? motion.start + km / motion.speed : 0)
+  const timeAt = (km, seconds) => (motion ? motion.start + (timing ? seconds : km / motion.speed) : 0)
   const firstOnly = order !== 'time'
   const startCaps = (timing && timing.slow) || []
   const covers = (a, b) => a.slow.every((cap) => a.seconds + cap.budget <= b.seconds || b.slow.some((other) => other.speed <= cap.speed && b.seconds + other.budget >= a.seconds + cap.budget))
@@ -291,8 +293,10 @@ export const searchRoutes = (jumpPoints, allOrigins, { order = 'jumps', canTrans
 
     return { seconds: (previous ? previous.seconds : 0) + flight.seconds + waited, slow: leaving(aged(flight.slow, waited), flight.cap) }
   }
+  // The seconds of the first `km` of a flight in a system from the cap state `slow`, as `flightInSystem` takes them: null when no speed is known, and none where the clock is the distance over the speed.
+  const paceFrom = (systemId, slow) => (motion && timing ? (km) => { const { seconds } = flown(km, systemId, slow); return seconds === Infinity ? null : seconds } : null)
   const fly = (previous, origin, from, to, jumps, km) => {
-    const leg = flightInSystem(from, to, lagrangeBySystem[to.SystemID], motion, timeAt(km))
+    const leg = flightInSystem(from, to, lagrangeBySystem[to.SystemID], motion, timeAt(km, previous ? previous.seconds : 0), paceFrom(to.SystemID, previous ? previous.slow : startCaps))
 
     return { kind: 'fly', at: to, previous, origin, jumps, km: km + leg.km, legKm: leg.km, via: leg.via, ...(timing ? readyAt(previous, leg.km, to.SystemID) : {}), ...(motion ? { records: leg.records, arrival: leg.end } : {}) }
   }
@@ -350,7 +354,7 @@ export const searchRoutes = (jumpPoints, allOrigins, { order = 'jumps', canTrans
       const lagrange = lagrangeBySystem[place.SystemID]
       const local = origins.filter((origin) => origin.SystemID === place.SystemID).map((origin) => ({ origin, previous: null, from: origin, jumps: 0, km: 0, seconds: 0, slow: startCaps }))
       const ends = [...local, ...arrivals(place.SystemID).map((state) => ({ origin: state.origin, previous: state, from: state.at, jumps: state.jumps, km: state.km, seconds: state.seconds, slow: state.slow }))].map(({ origin, previous, from, jumps, km, seconds, slow }) => {
-        const leg = flightInSystem(from, place, lagrange, motion, timeAt(km))
+        const leg = flightInSystem(from, place, lagrange, motion, timeAt(km, seconds), paceFrom(place.SystemID, slow))
 
         return { kind: 'fly', at: place, previous, origin, jumps, km: km + leg.km, legKm: leg.km, via: leg.via, ...(timing ? { seconds: seconds + flown(leg.km, place.SystemID, slow).seconds } : {}), ...(motion ? { records: leg.records, arrival: leg.end } : {}) }
       })
@@ -378,7 +382,7 @@ export const routeLegs = (route) => {
 // The legs of a route walked the other way: the last leg first, each flight from where it ended to where it began. The Lagrange points a flight jumps between are not carried over, since the way back picks them afresh.
 export const reverseSteps = (steps) => [...steps].reverse().map((step) => (step.kind === 'jump' ? { kind: 'jump', from: step.to, to: step.from } : { kind: 'fly', SystemID: step.SystemID, from: step.to, to: step.from, km: step.km, via: null, records: [] }))
 
-// A route's `steps` (`routeLegs`) flown again by a fleet that is at `from` ({ Xcor, Ycor }) at `time`: each flight inside a system by `flightInSystem` (Lagrange points of `lagrangePoints` by system, `motion` as `searchRoutes` takes it) from where the fleet is, a jump moving it to the far point at no time. Gives { km, seconds, end (where the fleet is at the end, { Xcor, Ycor, time }), records, flights }, `flights` being the km of each flight; the same steps flown at another time are another distance when a place on them moves.
+// A route's `steps` (`routeLegs`) flown again by a fleet that is at `from` ({ Xcor, Ycor }) at `time`: each flight inside a system by `flightInSystem` (Lagrange points of `lagrangePoints` by system, `motion` as `searchRoutes` takes it) from where the fleet is, a jump moving it to the far point at no time. With a `clock` on `motion` (`routeClock` of utilities/route-time.js) the time is that clock's: each flight at the speed it gives there, each jump after the wait it gives. Gives { km, seconds, end (where the fleet is at the end, { Xcor, Ycor, time, record }, the record of the place it met there, null for one that does not move), records, flights, steps }, `flights` being the km of each flight and `steps` the steps with the km, the Lagrange points and the records of this flight; the same steps flown at another time are another distance when a place on them moves.
 export const flyRoute = (steps, { from, time, lagrangePoints = [], motion = null }) => {
   const bySystem = {}
 
@@ -386,37 +390,38 @@ export const flyRoute = (steps, { from, time, lagrangePoints = [], motion = null
     ;(bySystem[point.SystemID] = bySystem[point.SystemID] || []).push(point)
   })
 
-  let here = { Xcor: from.Xcor, Ycor: from.Ycor, time }
+  const clock = motion && motion.clock
+  let here = { Xcor: from.Xcor, Ycor: from.Ycor, time, record: null }
   let km = 0
   const records = []
   const flights = []
   const points = []
 
-  steps.forEach((step) => {
+  const flown = steps.map((step) => {
     if (step.kind === 'jump') {
-      here = { Xcor: step.to.Xcor, Ycor: step.to.Ycor, time: here.time }
+      here = { Xcor: step.to.Xcor, Ycor: step.to.Ycor, time: here.time + (clock ? clock.transit() : 0), record: null }
 
-      return
+      return step
     }
 
-    const leg = flightInSystem(here, step.to, bySystem[step.SystemID], motion, here.time)
-    const end = leg.end || { Xcor: step.to.Xcor, Ycor: step.to.Ycor }
+    const leg = flightInSystem(here, step.to, bySystem[step.SystemID], motion, here.time, clock ? (distance) => clock.secondsFor(distance, step.SystemID) : null)
+    const end = leg.end || { Xcor: step.to.Xcor, Ycor: step.to.Ycor, record: null }
+    const seconds = clock ? clock.fly(leg.km, step.SystemID) : motion ? leg.km / motion.speed : 0
 
     km += leg.km
     flights.push(leg.km)
     points.push(...(leg.via || []))
     records.push(...(leg.records || []))
-    here = { Xcor: end.Xcor, Ycor: end.Ycor, time: motion ? here.time + leg.km / motion.speed : here.time }
+    here = { Xcor: end.Xcor, Ycor: end.Ycor, time: here.time + seconds, record: end.record }
+
+    return { ...step, km: leg.km, via: leg.via, ...(motion ? { records: leg.records } : {}) }
   })
 
-  return { km, seconds: motion ? here.time - time : 0, end: here, records, flights, points }
+  return { km, seconds: here.time - time, end: here, records, flights, points, steps: flown }
 }
 
 // A route's steps as a string that names the path they take: the jump points it passes and the places and Lagrange points it flies to, so two routes of the same distance and jumps that go by other points differ. A cache of what is flown over a route keys on it.
 export const pathKey = (steps) => JSON.stringify(steps.map((step) => (step.kind === 'jump' ? ['jump', step.from.WarpPointID, step.to.WarpPointID] : ['fly', step.SystemID, step.to.WarpPointID || step.to.key || null, step.via ? step.via.map((point) => point.LagrangePointID) : null])))
-
-// The position records a route found with `motion` rests on, once each in the order of its flights.
-export const routeRecords = (route) => (route ? routeLegs(route).flatMap((leg) => leg.records || []) : [])
 
 // Travel distance from the nearest of `origins` (the capital, or every sizeable colony) to a body: `distanceTo({ SystemID, Xcor, Ycor })` gives { km, jumps, from } on the shortest route in kilometres, or null when no explored route from any origin reaches it. Jump points the race marked to ignore for distance are left out.
 export const buildDistanceMap = (jumpPoints, origins) => {

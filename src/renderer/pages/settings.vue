@@ -322,6 +322,33 @@
 
       <v-row class="my-0" :inert="settingsError ? '' : null">
         <v-col cols="12" class="d-flex flex-column py-0">
+          <v-card is="page-section" section="settings.updates" class="panel flex-grow-1" data-summary="Choose whether the app asks GitHub for newer releases, or check for one now." elevation="1">
+            <div class="panel-head"><span>New versions</span></div>
+            <section-guide topic="settings.updates" />
+            <div class="panel-body">
+              <div class="setting">
+                <div class="setting__text">
+                  <div class="body-2">Check automatically</div>
+                  <div class="caption text--secondary">Asks GitHub for the published releases at most once a day. No save, race or system details are sent.<template v-if="!updates.automatic"> This build does not check by itself.</template></div>
+                </div>
+                <v-switch :input-value="checkForUpdates" aria-label="Check automatically" class="setting__switch" inset dense hide-details data-updates-automatic @change="setCheckForUpdates" />
+              </div>
+              <div class="setting">
+                <div class="setting__text">
+                  <div class="body-2">Version {{ version }}</div>
+                  <div class="caption text--secondary" data-updates-result>{{ `${updatesNote} ` }}<external-link v-if="newer" :href="releaseUrl(newer.tag)" data-updates-link>Open the release page</external-link></div>
+                  <div v-if="updates.system" class="caption text--secondary" role="status" data-updates-asked>{{ updatesAsked }}</div>
+                  <div v-if="updates.fault" class="caption text--primary" :data-updates-fault="updates.fault">{{ updates.fault === 'read' ? 'The record of the last request, app-updates.json beside the settings file, cannot be read. It is left as it is, and no automatic check runs until it can be read or is deleted.' : 'The record of the last request, app-updates.json beside the settings file, cannot be written. No automatic check runs until it can be, as each one is recorded before it is sent.' }}</div>
+                </div>
+                <v-btn outlined :disabled="!updates.system" :loading="updates.checking" data-updates-check @click="checkNow">Check now</v-btn>
+              </div>
+            </div>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <v-row class="my-0" :inert="settingsError ? '' : null">
+        <v-col cols="12" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.sections" class="panel flex-grow-1" data-summary="Show, hide, fold and order the sections of every page, page by page, as each page's Sections drawer does." elevation="1">
             <div class="panel-head"><span>Sections</span></div>
             <section-guide topic="settings.sections" />
@@ -351,6 +378,7 @@
 import { mapActions, mapGetters, mapState } from 'vuex'
 import Config from 'electron-store'
 
+import ExternalLink from '../components/ExternalLink.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import AppearanceFile from '../components/settings/AppearanceFile.vue'
@@ -364,6 +392,7 @@ import SectionsSettings from '../components/settings/SectionsSettings.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
 import guideTopics from '../mixins/guide-topics'
+import { outcomeText, releaseUrl, versionOf } from '../utilities/app-updates'
 import { SETTINGS_TOPICS } from '../utilities/guide/settings'
 import { parseLabelRefs } from '../utilities/label-ref'
 import { ACCENTS_KEY, ACCENT_MODES, APPEARANCE_KEY, APPEARANCE_SETTINGS, BASELINE_POLICIES, CUSTOM_ID, DEFAULT_PRESET_ID, DRAFT_ID, NO_OVERRIDE, POLICIES, POLICY_KEY, accentMode, activeAppearance, adoptAppearance, appearanceOverride, appearancePolicy, appliedPresetId, applyAccents, applyPolicy, applyPreset, cancelPreview, exportAppearanceFile, importAppearanceFile, importedAppearances, isPreviewing, isReviewing, listAppearances, previewPreset, removeCustom, resolveAppearance, systemMode, unsupportedPresetId } from '../utilities/appearance'
@@ -381,6 +410,7 @@ import { CATEGORIES, MAX_BYTES, adoptBackup, buildExport, buildSchema, commitImp
 import { CUSTOM_KEY, PAGE_MAX_BYTES, STORE_KEY as CHOICES_KEY, choicesChanged, choicesRecordOf, customPageFile, customPageFileName, customPagesChanged, customRecordIn, customRecordOf, importedCustomPage, mergeCustomPages, missingCategoryOf, pageTitleOf, parseCustomPageFile } from '../utilities/sections'
 import { downloadText as download } from '../utilities/download'
 import { CLASS_LABEL_KEY, classLabelMode } from '../utilities/ship-class-label'
+import { version } from '../../../package.json'
 
 const SEPARATORS = ['Tick', 'Comma', 'Dash', 'Space', 'None']
 
@@ -391,7 +421,7 @@ const CLASS_NAME_OPTIONS = [
 ]
 
 // App settings and the Game Log's saved presets are not remembered views. A reset keeps them. `darkMode` is no longer written but kept where present.
-const APP_SETTINGS = [...APPEARANCE_SETTINGS, LIBRARY_KEY, 'toolbarIconFavourites', 'atmAutomaticRepairs', 'darkMode', 'spyNPR', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
+const APP_SETTINGS = [...APPEARANCE_SETTINGS, LIBRARY_KEY, 'toolbarIconFavourites', 'atmAutomaticRepairs', 'darkMode', 'spyNPR', 'checkForUpdates', 'selectedSeparator', CLASS_LABEL_KEY, 'logPresets']
 
 // The theme policies as the Theme control offers them.
 const THEMES = POLICIES.map((id) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1) }))
@@ -421,7 +451,7 @@ const SHOWN_ERRORS = 12
 
 export default {
   name: 'SettingsPage',
-  components: { AppearanceFile, AuroraPalette, FontChoice, PageSection, PresetCard, PresetReference, PreviewGuard, SectionGuide, SectionsSettings, ThemeManager: () => import('../components/atm/ThemeManager.vue'), UiProse },
+  components: { AppearanceFile, AuroraPalette, ExternalLink, FontChoice, PageSection, PresetCard, PresetReference, PreviewGuard, SectionGuide, SectionsSettings, ThemeManager: () => import('../components/atm/ThemeManager.vue'), UiProse },
   mixins: [countFormat, guideTopics],
   async beforeRouteLeave(_to, _from, next) {
     if (this.editingTheme && !await this.closeManager()) return next(false)
@@ -434,6 +464,8 @@ export default {
       guideTopics: SETTINGS_TOPICS,
       editingTheme: false,
       spyNPR: false,
+      checkForUpdates: true,
+      version,
       settingsError: null,
       // The reset waiting for its confirmation: { scope, title, text }.
       pending: null,
@@ -459,6 +491,39 @@ export default {
   computed: {
     ...mapGetters(['config', 'GameID', 'RaceID', 'campaignId']),
     ...mapState('empires', ['games']),
+    ...mapState({ updates: 'appUpdates' }),
+    ...mapGetters('appUpdates', ['newer']),
+
+    // What the last answer says of newer releases.
+    updatesNote() {
+      if (!this.updates.system) {
+        return 'Checking for a new version needs the desktop app.'
+      } else if (this.newer) {
+        return `Version ${versionOf(this.newer)} is out${this.newer.title ? `: ${this.newer.title}` : ''}.`
+      }
+
+      const { answeredAt, asked } = this.updates
+
+      if (!answeredAt) {
+        return 'Newer releases are unknown until GitHub answers.'
+      }
+
+      return `No newer release with a file for this system reads the open save${asked?.result?.ok ? '' : `, as of ${new Date(answeredAt).toLocaleString()}`}.`
+    },
+
+    // When GitHub was last asked, by whom, and what came of it, a failure included.
+    updatesAsked() {
+      const { asked, checking, fault, wait } = this.updates
+
+      if (checking) {
+        return 'Asking GitHub now.'
+      }
+
+      const last = asked ? `Last asked ${new Date(asked.at).toLocaleString()}, ${asked.byPlayer ? 'by hand' : 'automatically'}: ${outcomeText(asked.result)}` : fault === 'read' ? 'When GitHub was last asked is unknown.' : 'GitHub has not been asked yet.'
+      const again = wait ?? asked?.result?.retryAt
+
+      return again ? `${last} It can be asked again after ${new Date(again).toLocaleString()}.` : last
+    },
 
     separatorName() {
       return this.config.get('selectedSeparator', 'Tick')
@@ -793,6 +858,7 @@ export default {
       handler(config) {
         this.stored = config.store
         this.spyNPR = this.stored.spyNPR ?? false
+        this.checkForUpdates = this.stored.checkForUpdates ?? true
         this.settingsError = config.readError
       },
     },
@@ -1012,6 +1078,14 @@ export default {
     setSpyNPR(value) {
       this.save('spyNPR', Boolean(value))
     },
+
+    // The main process reads the switch before each request it would make by itself (src/main/app-updates.js).
+    setCheckForUpdates(value) {
+      this.save('checkForUpdates', Boolean(value))
+    },
+
+    ...mapActions('appUpdates', { checkNow: 'check' }),
+    releaseUrl,
 
     ask(scope) {
       this.pending = scope === 'empire' ? { scope, title: `Reset what ${this.empireName || 'the race'}'s pages remember?`, text: `${this.count(this.empireCount)} ${values(this.empireCount)} go back to each page's defaults. The app-wide views and the other empires' stay.` } : { scope, title: 'Reset every remembered view?', text: `${this.count(this.totalCount)} ${values(this.totalCount)} go back to each page's defaults, for every empire and app-wide. Themes, the number format and [[ui:Computer-run empires]], mutes, pinned systems and clusters stay.` }

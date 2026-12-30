@@ -107,7 +107,7 @@
           </div>
           <div v-if="selectedClass" v-guide-anchor="'propulsion.toolbar.class'" class="class-fit mt-3">
             <div class="class-fit__hull">
-              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS · {{ count(pinnedRow.shipTons, 3) }} tons</div>
+              <div class="subtitle-2">{{ pinnedRow.name }} · {{ count(selectedClass.sizeHS, 3) }} HS · {{ count(pinnedRow.shipTons, 3) }} tons<page-link :to="linkTo.classPlanner({ class: selectedClass.id })" :name="pinnedRow.name" class="ml-1" /></div>
               <div v-if="pinnedRow.overLimit" class="warning--text">Saved class over the limit. Shown for comparison only.</div>
               <div>Removed: {{ count(selectedClass.engineCount) }} {{ selectedClass.engineCount === 1 ? 'engine' : 'engines' }} ({{ count(selectedClass.engineHS, 3) }} HS) and {{ count(classBasis.tankCount) }} fuel {{ classBasis.tankCount === 1 ? 'tank' : 'tanks' }} ({{ count(selectedClass.tankHS, 3) }} HS).</div>
               <div><ui-prose text="[[ui:Bare hull]]:" /> {{ count(hullHS, 3) }} HS ({{ hullTonsField }} tons)<template v-if="classBasis.driveCount">, including {{ count(classBasis.driveCount) }} jump {{ classBasis.driveCount === 1 ? 'drive' : 'drives' }} ({{ count(selectedClass.driveHS, 3) }} HS). The rest of the hull takes {{ count(classBasis.otherHS, 3) }} HS</template><template v-else> with all other fittings</template>.</div>
@@ -211,6 +211,14 @@
                 </tr>
               </tbody>
             </v-simple-table>
+          </div>
+          <div v-if="planSet" v-guide-anchor="'propulsion.sets.plan'" class="propulsion-plan" data-propulsion="plan">
+            <v-btn color="primary" outlined :disabled="Boolean(planProblem) || planSaving" :loading="planSaving" data-propulsion-action="save-plan" @click="savePlan"><v-icon small left>mdi-content-save-outline</v-icon>Save as a class plan</v-btn>
+            <div class="propulsion-plan__text body-2">
+              <div>Saves {{ pinnedRow.name }} with {{ selectedSetLabel }} and its tanks, then opens it in the Class Planner.</div>
+              <div v-if="!planDesigned" class="text--secondary" data-propulsion="plan-limit">The engine is not designed yet, so the plan keeps only its size, BP and crew. Speed, range and fuel use stay unknown there until the engine is designed in the game.</div>
+              <div v-if="planProblem || planMessage" class="warning--text" role="status" data-propulsion="plan-message">{{ planProblem || planMessage }}</div>
+            </div>
           </div>
           <v-data-table v-keyboard-rows v-guide-anchor="'propulsion.sets.table'" :headers="setHeaders" :items="rows" item-key="key" show-expand :expanded.sync="expanded" :custom-sort="sortRows" :sort-by.sync="setsTable.sortBy" :sort-desc.sync="setsTable.sortDesc" :items-per-page.sync="setsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: setPageSizes }" :item-class="rowClass" :loading="searching" :no-data-text="searching ? 'Searching…' : 'No set yet.'" class="clickable-rows" @click:row="selectRow">
             <template #[`item.rank`]="{ item }"><span v-if="item.pinned" class="text--secondary">—</span><span v-else>{{ item.rank }}</span></template>
@@ -318,7 +326,14 @@
           <div class="panel-body pt-2 caption text--secondary" data-guide-notice><ui-prose text="A size or thrust between two steps of the grid is not tried, except a researched limit when [[ui:Try a researched limit between two steps]] is on in [[ui:Engines]]; a figure with nothing to work from shows a dash and is unavailable, never 0." /></div>
         </v-card>
 
-        <mission-brief-panel :draft="briefDraft" :identity="briefOpening" :saved="briefSaved" :ahead="briefAhead" :selected="briefEntry ? briefEntry.uuid : null" :dirty="briefDirty" :can-save="briefCanSave" :problems="briefProblems" :evaluation="briefEvaluation" :preview="briefPreview" :accepted="briefAccepted" :presets="briefPresets" :size-unit="briefSizeUnit" :message="briefNotice" :conflict="briefConflict" :pending="pendingBrief" @select="selectBrief" @new="newBrief" @preset="previewBriefPreset" @field="setBriefField" @axes="setBriefAxes" @invalid="setBriefInvalid" @size-unit="briefSizeUnit = $event" @toggle="toggleBriefItem" @apply="applyBriefPreview" @cancel-preview="cancelBriefPreview" @save="saveBriefDraft(false)" @save-over="saveBriefDraft(true)" @remove="removeBrief" @move="moveBriefHere" @discard="discardPendingBrief" @keep="keepPendingBrief" />
+        <v-card is="page-section" section="propulsion.mission-brief" class="panel" data-summary="Define the ship's requirements and the preferences used to rank alternatives." elevation="1" data-brief="panel">
+          <div class="panel-head">
+            <span>Mission brief<mission-brief-chips :dirty="briefDirty" :preset="briefDraft.preset" /></span>
+            <mission-brief-actions :presets="briefPresets" :selected="briefEntry !== null" v-on="briefListeners" />
+          </div>
+          <section-guide topic="propulsion.mission-brief" />
+          <mission-brief-panel v-bind="briefPanel" requirements-anchor="propulsion.mission-brief.requirements" preferences-anchor="propulsion.mission-brief.preferences" results-anchor="propulsion.mission-brief.results" v-on="briefListeners" />
+        </v-card>
 
         <v-card is="page-section" section="propulsion.trade-off" class="panel" data-summary="Compare speed, range or fuel burn against the share of the ship used by engines and tanks." elevation="1">
           <div class="panel-head flex-wrap">
@@ -544,6 +559,8 @@ import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import DesignComparison from '../components/planner/DesignComparison.vue'
 import EngineResearch from '../components/planner/EngineResearch.vue'
+import MissionBriefActions from '../components/planner/MissionBriefActions.vue'
+import MissionBriefChips from '../components/planner/MissionBriefChips.vue'
 import MissionBriefPanel from '../components/planner/MissionBriefPanel.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -551,8 +568,12 @@ import classLabels from '../mixins/ship-class-label'
 import deepLink from '../mixins/deep-link'
 import guideTopics from '../mixins/guide-topics'
 import loadState from '../mixins/load-state'
+import missionBrief, { briefSelectedField, briefSizeUnitField } from '../mixins/mission-brief'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import { activeAppearance } from '../utilities/appearance'
+import { engineIsDesigned, propulsionPayload } from '../utilities/class-links'
+import { loadPlanContext } from '../utilities/class-plan'
+import { registerClassPlans, saveClassPlans } from '../utilities/class-plans'
 import { classPropulsionBasis } from '../utilities/class-propulsion'
 import { csvCell } from '../utilities/csv-cell'
 import { linkTo, queryId } from '../utilities/deep-links'
@@ -562,9 +583,9 @@ import { DEFAULT_SQUADRON_RADIUS_TECH, DEFAULT_SQUADRON_SIZE_TECH, MAX_SPEED, TO
 import { SEARCH_BUDGET, candidateId, engineFields, engineSweep, finishedTons, goalFuel, normaliseEngineOptions, propulsionRun, rankCriterion, searchExclusions } from '../utilities/design-search'
 import { tracked } from '../utilities/load-tracking'
 import { rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
-import { NO_CLASS_FIGURES, PRESETS, PRESET_KEYS, additionsOf, applyPreview, deleteBrief, emptyBrief, evaluateBrief, loadClassFigures, moveBrief, normaliseBrief, previewPreset, problemsOf, propulsionAlternative, readBriefs, registerBriefs, sameBrief, saveBrief, withAxes, withField } from '../utilities/mission-briefs'
+import { NO_CLASS_FIGURES, loadClassFigures, propulsionAlternative } from '../utilities/mission-briefs'
 import { PARETO_AXES, axesOf, describeEmpty, describeFront, normaliseChoice } from '../utilities/pareto'
-import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
+import { STATUS, STATUSES, STATUS_MARKS, combine, describeResultRuns, envelope, exportFields, failureWords, isAvailable, ofRule, resultDescription, unavailable, valueOrNull, weakestStatus } from '../utilities/provenance'
 import { PROPULSION_COLUMNS, propulsionReport, propulsionSummaryLines } from '../utilities/propulsion-report'
 import { derive } from '../utilities/query-cache'
 import { ENGINE_TECH_TYPE, FUEL_TECH_TYPE, JUMP_EFFICIENCY_TECH_TYPE, MAX_ENGINE_SIZE_TECH_TYPE, MAX_THRUST_TECH_TYPE, MIN_THRUST_TECH_TYPE, PROPULSION_TECH_TYPES, SQUADRON_RADIUS_TECH_TYPE, SQUADRON_SIZE_TECH_TYPE, THERMAL_TECH_TYPE } from '../utilities/race-tech'
@@ -790,7 +811,7 @@ const engineCard = (engine, name, count) => ({
 // A page for the propulsion of one hull: the engines and fuel tanks that give it a speed and a range, searched over the race's engine tech and ranked by the HS they take.
 export default {
   name: 'PropulsionPage',
-  components: { ChartCanvas, DesignComparison, EngineResearch, HelpTooltip, LoadState, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { ChartCanvas, DesignComparison, EngineResearch, HelpTooltip, LoadState, MissionBriefActions, MissionBriefChips, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -811,9 +832,10 @@ export default {
       tradeView: { key: 'propulsionTradeView', default: 'chart', valid: oneOf(TRADE_VIEWS) },
       paretoAxes: { key: 'propulsionParetoAxes', default: {}, normalise: normaliseChoice, valid: (value) => value !== null && typeof value === 'object' && !Array.isArray(value) },
       sweepUnit: { key: 'propulsionSweepUnit', default: 'hs', valid: oneOf(SWEEP_UNITS) },
-      briefSelected: { key: 'propulsionBrief', default: null, scope: 'race', valid: (value) => value === null || typeof value === 'string' },
-      briefSizeUnit: { key: 'propulsionBriefSizeUnit', default: 'tons', valid: oneOf(SWEEP_UNITS) },
+      briefSelected: briefSelectedField('propulsionBrief'),
+      briefSizeUnit: briefSizeUnitField('propulsionBriefSizeUnit'),
     }),
+    missionBrief,
   ],
   data() {
     return {
@@ -845,22 +867,9 @@ export default {
       // Why the last choice was not kept in the record, and a count that makes the record be read again after a write.
       scenarioMessage: '',
       scenarioRevision: 0,
-      // The mission brief being edited: the draft every alternative is judged against, the saved brief it was opened from (its uuid) and what a preset would change, as ticked fields, before it is applied.
-      briefDraft: emptyBrief(),
-      briefOrigin: null,
-      // The revision and the payload the draft was opened at (or last saved at), kept apart from the list, which a later read moves on: a save is judged against these, so a change another writer made meanwhile is found however often the list was read again.
-      briefBaseline: null,
-      // The fields whose typed text is not a figure (the panel reports them) and a count the panel starts its text over at when another brief is opened.
-      briefInvalid: [],
-      briefOpening: 0,
-      briefPreview: null,
-      briefAccepted: [],
-      briefPresets: PRESET_KEYS.map((key) => ({ key, label: PRESETS[key].label, summary: PRESETS[key].summary })),
-      // Why the last write of a brief failed, the stored brief a stale save found, a brief waiting for the answer to discarding the unsaved changes, and a count that makes the briefs be read again after a write.
-      briefMessage: '',
-      briefConflict: null,
-      pendingBrief: null,
-      briefRevision: 0,
+      // The save of the selected set as a class plan: whether it runs, and why the last one was not kept.
+      planSaving: false,
+      planMessage: '',
     }
   },
   computed: {
@@ -1046,58 +1055,11 @@ export default {
       return parts.filter(Boolean).join(' ')
     },
 
-    // The briefs of the race in the campaign as the open save reads them (see readBriefs); one made at a later game time is listed apart and is not applied.
-    briefRead() {
-      return { ...readBriefs(this.records ? this.records.repository : null, this.scope), revision: this.briefRevision }
-    },
-
-    briefSaved() {
-      return this.briefRead.entries.filter((entry) => !entry.ahead)
-    },
-
-    briefAhead() {
-      return this.briefRead.entries.filter((entry) => entry.ahead)
-    },
-
-    // The saved brief the draft was opened from, at the revision it was opened at, or null for a new one (or one another tab deleted). The list's own revision is never used: it moves on with every read.
-    briefEntry() {
-      const listed = this.briefOrigin !== null && this.briefBaseline !== null && this.briefSaved.some((entry) => entry.uuid === this.briefOrigin)
-
-      return listed ? { uuid: this.briefOrigin, revision: this.briefBaseline.revision, payload: this.briefBaseline.payload } : null
-    },
-
-    briefProblems() {
-      return problemsOf(this.briefDraft)
-    },
-
-    briefCanSave() {
-      return this.briefProblems.length === 0 && this.briefInvalid.length === 0
-    },
-
-    // Whether the draft says something else than the saved brief it was opened from (or than a blank one), or a field holds text that is not a figure yet.
-    briefDirty() {
-      return this.briefInvalid.length > 0 || !sameBrief(this.briefDraft, this.briefEntry ? this.briefEntry.payload : emptyBrief())
-    },
-
     // Every row, the saved class and the sets, as the alternatives the brief is judged against.
     briefAlternatives() {
       const figures = this.selectedClass ? this.classFigures[this.selectedClass.id] || null : null
 
       return this.rows.map((row) => propulsionAlternative(row, row.pinned ? figures : null))
-    },
-
-    briefEvaluation() {
-      return evaluateBrief(this.briefDraft, this.briefAlternatives)
-    },
-
-    briefNotice() {
-      const details = [this.records && this.records.error ? `The scenario records are not available (${this.records.error}), so a brief cannot be kept.` : '', this.briefRead.error ? `The briefs cannot be read (${this.briefRead.error.message}).` : '', ...this.briefRead.notes.map((note) => note.reason)].filter(Boolean).join(' ')
-
-      if (Array.isArray(this.briefMessage)) {
-        return details ? [...this.briefMessage, { text: ` ${details}` }] : this.briefMessage
-      }
-
-      return [this.briefMessage, details].filter(Boolean).join(' ')
     },
 
     techLines() {
@@ -1366,6 +1328,24 @@ export default {
 
     selectedRow() {
       return this.rows.find((row) => row.key === this.selectedKey) || this.rows.find((row) => !row.pinned) || this.rows[0] || null
+    },
+
+    // The selected set where it can become an alternative of the saved class: a searched one, of settled inputs.
+    planSet() {
+      return this.selectedClass && this.settledSearch && this.selectedRow && !this.selectedRow.pinned ? this.selectedRow.set : null
+    },
+
+    planDesigned() {
+      return engineIsDesigned(this.planSet)
+    },
+
+    // Why no plan can be saved now, empty when one can.
+    planProblem() {
+      if (!this.records) return 'The local records are being opened.'
+      if (!this.records.repository) return 'Cannot be saved: no local records.'
+      if (!this.scope) return 'Cannot be saved: the campaign is not known.'
+
+      return this.planSet.costKnown === false ? 'Cannot be saved: the cost of the engine is not known.' : ''
     },
 
     // The chosen set as the Fuel tanks and Burn and endurance heads name it.
@@ -1660,7 +1640,6 @@ export default {
       this.limitDraft = null
       this.heldChoices = {}
       this.scenarioMessage = ''
-      this.clearBrief()
     },
 
     database() {
@@ -1668,12 +1647,6 @@ export default {
       this.startSearch(null)
       this.heldChoices = {}
       this.scenarioMessage = ''
-      this.clearBrief()
-    },
-
-    // The briefs are read again (the records load after the page, a save was made, a write landed): the brief the race last opened is restored once it is there.
-    briefSaved() {
-      this.restoreBrief()
     },
 
     searchInput: {
@@ -1687,6 +1660,10 @@ export default {
       if (orphaned) {
         this.target = { kind: 'tonnage', value: 5000 }
       }
+    },
+
+    planSet() {
+      this.planMessage = ''
     },
 
     settledRows(rows) {
@@ -1713,6 +1690,31 @@ export default {
 
       if (classId) {
         this.target = { kind: 'class', value: classId }
+      }
+    },
+
+    // Keeps the selected set as a new class plan of the race and opens it. The answer counts only while the page still shows the save, race and set it was asked for.
+    async savePlan() {
+      const { planSet, selectedClass, selectedRow, database, GameID, RaceID, scope, records } = this
+      const current = () => !this._isDestroyed && database === this.database && RaceID === this.RaceID && GameID === this.GameID && planSet === this.planSet
+
+      this.planSaving = true
+      this.planMessage = ''
+
+      try {
+        const context = await loadPlanContext(database, { GameID, RaceID })
+
+        if (!current()) return
+        const payload = propulsionPayload(context.classById.get(selectedClass.id), planSet, selectedRow.name, context)
+        const outcome = await saveClassPlans(records.repository, scope, context, { payload })
+
+        if (!current()) return
+        if (outcome.ok) this.$router.push(linkTo.classPlanner({ plan: outcome.record.uuid, alternative: 1, name: payload.alternatives[0].name }))
+        else this.planMessage = `The plan was not saved. ${outcome.message}`
+      } catch (error) {
+        if (current()) this.planMessage = `The plan was not saved: ${failureWords(error)}.`
+      } finally {
+        this.planSaving = false
       }
     },
 
@@ -2170,176 +2172,6 @@ export default {
 
       this.result = Object.freeze({ ...snapshot, counts, input, run })
     },
-
-    // Empties the draft and what hangs on it. The brief the race last opened stays remembered, so the briefs of the next save restore it.
-    clearBrief() {
-      this.briefDraft = emptyBrief()
-      this.briefOrigin = null
-      this.briefBaseline = null
-      this.briefInvalid = []
-      this.briefOpening += 1
-      this.briefPreview = null
-      this.briefAccepted = []
-      this.briefMessage = ''
-      this.briefConflict = null
-      this.pendingBrief = null
-    },
-
-    // Opens a saved brief (target.uuid) or a blank one (target.blank) as the draft.
-    enterBrief(target) {
-      const entry = target.blank ? null : this.briefSaved.find((item) => item.uuid === target.uuid) || null
-
-      this.clearBrief()
-      this.briefOrigin = entry ? entry.uuid : null
-      this.briefBaseline = entry ? { revision: entry.revision, payload: normaliseBrief(entry.payload) } : null
-      this.briefDraft = entry ? normaliseBrief(entry.payload) : emptyBrief()
-      this.briefSelected = entry ? entry.uuid : null
-    },
-
-    // Opens the target at once, or asks first when the draft has changes that would be lost.
-    requestBrief(target) {
-      if (this.briefDirty) {
-        this.pendingBrief = target
-      } else {
-        this.enterBrief(target)
-      }
-    },
-
-    // Opens the saved brief `uuid` (none or null opens a blank one). A brief that is not listed as applying to this save, one made at a later game time among them, is not opened.
-    selectBrief(uuid) {
-      if (uuid && !this.briefSaved.some((entry) => entry.uuid === uuid)) {
-        return
-      }
-
-      this.requestBrief(uuid ? { uuid } : { blank: true })
-    },
-
-    newBrief() {
-      this.requestBrief({ blank: true })
-    },
-
-    discardPendingBrief() {
-      if (this.pendingBrief) {
-        this.enterBrief(this.pendingBrief)
-      }
-    },
-
-    keepPendingBrief() {
-      this.pendingBrief = null
-    },
-
-    // Opens the brief the race last had open, once its briefs are read and nothing has been opened or typed.
-    restoreBrief() {
-      if (this.briefOrigin === null && !this.briefDirty && this.briefSelected && this.briefSaved.some((entry) => entry.uuid === this.briefSelected)) {
-        this.enterBrief({ uuid: this.briefSelected })
-      }
-    },
-
-    setBriefField(key, value) {
-      this.briefDraft = withField(this.briefDraft, key, value)
-    },
-
-    // The fields the panel holds text in that is not a figure: the draft cannot be kept while there are any, and they count as changes.
-    setBriefInvalid(keys) {
-      this.briefInvalid = keys
-    },
-
-    setBriefAxes(axes) {
-      this.briefDraft = withAxes(this.briefDraft, axes)
-    },
-
-    // Lists what a preset would change in the draft, every empty field ticked and every field that has a value not, and changes nothing.
-    previewBriefPreset(key) {
-      this.briefPreview = previewPreset(this.briefDraft, key)
-      this.briefAccepted = additionsOf(this.briefPreview)
-      this.briefMessage = ''
-    },
-
-    toggleBriefItem(key) {
-      this.briefAccepted = this.briefAccepted.includes(key) ? this.briefAccepted.filter((item) => item !== key) : [...this.briefAccepted, key]
-    },
-
-    // Writes the ticked fields of the preview to the draft. The saved brief changes only on Save.
-    applyBriefPreview() {
-      if (!this.briefPreview) {
-        return
-      }
-
-      const outcome = applyPreview(this.briefDraft, this.briefPreview, this.briefAccepted)
-
-      this.briefDraft = outcome.draft
-      const applied = outcome.applied.length
-      this.briefMessage = applied ? [{ text: `${applied} ${applied === 1 ? 'field' : 'fields'} of the ` }, { label: this.briefPreview.label }, { text: ' preset applied to the draft. The saved brief stays as it is until ' }, this.briefEntry ? { label: 'Save' } : { text: 'Save' }, { text: '.' }] : 'No field was ticked, so the draft is unchanged.'
-      this.briefPreview = null
-      this.briefAccepted = []
-    },
-
-    cancelBriefPreview() {
-      this.briefPreview = null
-      this.briefAccepted = []
-    },
-
-    // Keeps the draft: a new record, or the saved brief it was opened from. A saved brief that changed meanwhile is not written over unless `overwrite` says so.
-    async saveBriefDraft(overwrite) {
-      if (!this.briefCanSave) {
-        this.briefMessage = this.briefInvalid.length ? 'A field holds text that is not a figure, so the brief is not kept. Correct the field or empty it.' : `The brief is not valid: ${this.briefProblems.join('; ')}`
-
-        return
-      }
-
-      const payload = normaliseBrief(this.briefDraft)
-      const outcome = await saveBrief(this.records ? this.records.repository : null, this.scope, { entry: this.briefEntry, payload, overwrite })
-
-      if (outcome.ok) {
-        this.briefOrigin = outcome.record.uuid
-        this.briefBaseline = { revision: outcome.record.revision, payload }
-        this.briefSelected = outcome.record.uuid
-        this.briefConflict = null
-        this.briefMessage = ''
-        this.briefRevision += 1
-      } else if (outcome.code === 'revision-conflict') {
-        this.briefConflict = { name: outcome.stored.name, revision: outcome.revision }
-        this.briefMessage = ''
-      } else {
-        this.briefMessage = outcome.message
-      }
-    },
-
-    async removeBrief() {
-      const entry = this.briefEntry
-
-      if (!entry) {
-        return
-      }
-
-      const outcome = await deleteBrief(this.records ? this.records.repository : null, this.scope, entry)
-
-      if (outcome.ok) {
-        this.clearBrief()
-        this.briefSelected = null
-        this.briefRevision += 1
-      } else {
-        this.briefMessage = outcome.message
-      }
-    },
-
-    // Moves a brief made at a later game time to this save, so that it applies here.
-    async moveBriefHere(uuid) {
-      const entry = this.briefAhead.find((item) => item.uuid === uuid)
-
-      if (!entry) {
-        return
-      }
-
-      const outcome = await moveBrief(this.records ? this.records.repository : null, this.scope, entry)
-
-      if (outcome.ok) {
-        this.briefMessage = `The brief ${entry.name} now applies to this save.`
-        this.briefRevision += 1
-      } else {
-        this.briefMessage = outcome.message
-      }
-    },
   },
   asyncComputed: {
     tech: {
@@ -2359,7 +2191,7 @@ export default {
           const records = await import('../utilities/scenario-records')
 
           registerTechScenarios(records.registerAdapter)
-          registerBriefs(records.registerAdapter)
+          registerClassPlans(records.registerAdapter)
 
           return Object.freeze({ repository: records.openScenarioRecords(), error: null })
         } catch (error) {
@@ -2433,6 +2265,19 @@ export default {
 </script>
 
 <style lang="scss">
+.propulsion-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 8px 16px;
+  gap: 8px 16px;
+}
+
+.propulsion-plan__text {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
 .propulsion-page {
   .toolbar {
     display: flex;

@@ -1,5 +1,5 @@
 /*
-  Checks the fuel tank packing (src/renderer/utilities/tank-packing.js, through packTanks in design-rules.js and the propulsion search in design-search.js) against an exhaustive enumeration of every package, on the saves' tanks and on synthetic catalogues.
+  Checks the fuel tank packing (src/renderer/utilities/tank-packing.js, through packTanks in design-rules.js and the propulsion search in design-search.js) against an exhaustive enumeration of every package, on the saves' tanks and on synthetic catalogues. The same enumeration checks run on crew quarters, whose capacity is in tons and which allow no shortfall. The class planner's quarters (quarters-packages.js) are checked on hand cases and against the quarters rows of every class in the line saves.
 
   Run from the repo root with Node 22.12 or newer: `node scripts/check-tank-packing.js [--quick] [--stock FILE GAME RACE] [--modded FILE GAME RACE]`. It only reads the saves (sqlite3 OPEN_READONLY); a save that is not there is skipped and the synthetic catalogues always run. Exit code 2 when a check fails.
 
@@ -10,7 +10,8 @@ const path = require('path')
 const sqlite3 = require('sqlite3')
 const { loadUtilities } = require('./lib/utilities')
 const { endSection, printSection, runSections } = require('./lib/check-sections')
-const { fixtureSave } = require('./lib/fixtures')
+const assert = require('./lib/bounded-assert')
+const { LINE_SAVE_FILES, fixtureSave } = require('./lib/fixtures')
 
 const root = path.resolve(__dirname, '..')
 const HS_SCALE = 1000
@@ -334,7 +335,7 @@ const sweep = (label, tanks, requests, packTanks, { high }) => {
         foreign++
       }
 
-      if (!sameKeys(got, best, KEYS[objective]) || pack.sizeHS * HS_SCALE !== got.hs || Math.abs(pack.cost * COST_SCALE - got.cost) > 1e-6 || pack.count !== got.count) {
+      if (!sameKeys(got, best, KEYS[objective]) || Math.abs(pack.sizeHS * HS_SCALE - got.hs) > 1e-6 || Math.abs(pack.cost * COST_SCALE - got.cost) > 1e-6 || pack.count !== got.count) {
         wrong++
         sample = sample || `${objective} ${request} L: got HS ${got.hs} BP ${got.cost} x${got.count}, enumeration HS ${best.hs} BP ${best.cost} x${best.count}`
       }
@@ -489,7 +490,7 @@ const largeRequests = (label, tanks, createTankPacker, { stockClosedForm = false
   }
 }
 
-const statusChecks = (packTanks, createTankPacker) => {
+const statusChecks = (packTanks, createTankPacker, { strict = false } = {}) => {
   heading('Status, zero demand, empty catalogue and bounds')
 
   const tanks = tanksOf([[10, 10, 10], [6, 3, 6], [1, 1, 1]])
@@ -548,7 +549,7 @@ const statusChecks = (packTanks, createTankPacker) => {
   const above = packTanks({ litres: 100 + 1e-5, tanks: tanksOf([[100, 1, 1]]) })
   const within = packTanks({ litres: 100 + 5e-11, tanks: tanksOf([[100, 1, 1]]) })
 
-  check('the request tolerance is the one the search uses: a request within 1e-9 of 100 L is held by one 100 L tank, one a little above takes two', exact.count === 1 && within.count === 1 && above.count === 2)
+  check(strict ? 'no shortfall is allowed: a request a hair over 100 t takes two units of 100 t' : 'the request tolerance is the one the search uses: a request within 1e-9 of 100 L is held by one 100 L tank, one a little above takes two', exact.count === 1 && within.count === (strict ? 2 : 1) && above.count === 2)
 
   const crewless = packTanks({ litres: 10, tanks: [{ id: 1, name: 'A', sizeHS: 1, litres: 10, cost: 1, crew: null }] })
   const crewed = packTanks({ litres: 25, tanks: [{ id: 1, name: 'A', sizeHS: 1, litres: 10, cost: 1, crew: 2 }] })
@@ -700,6 +701,291 @@ const searchChecks = async (utilities, saves, phase) => {
   return summary(sparseRun)
 }
 
+// ---------- crew quarters ----------
+
+const inLitres = ({ tons, requestedTons, excessTons, picks, ...pack }) => ({ ...pack, litres: tons, requestedLitres: requestedTons, excessLitres: excessTons, picks: picks.map(({ tons: litres, ...pick }) => ({ ...pick, litres })) })
+
+// The solver on a capacity in tons with no tolerance, as the quarters use it, under the names the fuel checks read.
+const quartersPacking = ({ createTankPacker }) => {
+  const packers = new WeakMap()
+  const create = (tanks, settings) => {
+    const packer = createTankPacker(tanks.map(({ litres, ...tank }) => ({ ...tank, tons: litres })), { ...settings, capacity: 'tons', tolerance: 0 })
+
+    const nondominated = (tons, limits) => {
+      const result = packer.nondominated(tons, limits)
+
+      return { ...result, packages: result.packages.map(inLitres) }
+    }
+
+    return { ...packer, pack: (tons, objective) => inLitres(packer.pack(tons, objective)), nondominated }
+  }
+  const packerFor = (tanks) => {
+    if (!packers.has(tanks)) packers.set(tanks, create(tanks))
+
+    return packers.get(tanks)
+  }
+
+  return { create, packerFor, pack: ({ litres, tanks, objective }) => packerFor(tanks).pack(litres, objective) }
+}
+
+const quartersCases = (utilities) => {
+  heading('Crew quarters of a class')
+
+  const { recomputedComponent } = utilities['design-data']
+  const { describeQuarters, quartersProvider } = utilities['quarters-packages']
+  const { sizeClassHull } = utilities['class-hull']
+  const source = { gameId: 1, raceId: 2, openId: 3 }
+  const part = (id, typeId, sizeHS, cost, crew, quantities = {}) => recomputedComponent({ id, typeId, sizeHS, cost, crew, quantities }, { source, rule: 'component.recomputed' })
+  const quarters = (id, tons, sizeHS, cost, crew = 0) => part(id, 2, sizeHS, cost, crew, { crewHoused: tons })
+  const row = (component, count = 1) => ({ component, componentId: component.id, count })
+  const [large, small, tiny, fighter] = [quarters(8, 50, 1, 10), quarters(26, 10, 0.2, 2), quarters(47, 5, 0.1, 1), quarters(62, 2, 0.04, 0.4)]
+  const tank = part(3, 3, 1, 10, 0, { fuelLitres: 50000 })
+  const catalogue = [tank, tiny, fighter, large, small]
+  const plate = part(11, 11, 1, 5, 0, { armourRating: 4 })
+  // At eight months and half a ton per person, one of crew needs one ton.
+  const shipOf = (crew, fitted = []) => ({ source, specialNprId: 0, crewDesignEfficiency: 0.5, raceCrewDesignEfficiency: 0.5, plannedDeployment: 8, armourThickness: 1, entries: [row(part(1, 1, 20, 50, crew)), row(tank, 2), row(plate, 5), ...fitted] })
+  const counts = (rows) => rows && rows.filter(({ component }) => component.type.id === 2).map(({ component, count }) => [component.id, count])
+  const sized = (ship, options) => sizeClassHull(ship, { quarters: quartersProvider(ship, options) })
+  const test = (name, body) => {
+    let failure = ''
+
+    try {
+      body()
+    } catch (error) {
+      failure = error.message
+    }
+
+    check(name, !failure, failure)
+  }
+
+  test('the allocation goes down the capacities, uses the 2 t design only below 5 t, and rounds up on the smallest; the lightest package beside it uses every design', () => {
+    for (const [tons, game, lightest] of [[1, [[62, 1]], 2], [4, [[62, 2]], 4], [5, [[47, 1]], 5], [6, [[47, 2]], 6], [57, [[8, 1], [47, 2]], 57], [97, [[8, 1], [26, 4], [47, 2]], 97]]) {
+      const found = describeQuarters(shipOf(tons), { catalogue })
+
+      assert.deepEqual([tons, counts(found.game.value.entries)], [tons, game])
+      assert.deepEqual([tons, found.lightest.value.tons, found.lightest.value.sizeHS], [tons, lightest, lightest / 50])
+    }
+  })
+
+  test('the lightest package can be fitted to the hull, and a package counts its excess, the people it houses and its own crew', () => {
+    const ship = shipOf(57)
+    const { entries } = sized(ship, { catalogue, choice: 'lightest' }).result.value
+    const found = describeQuarters(ship, { catalogue, entries })
+
+    assert.deepEqual(counts(entries), [[8, 1], [47, 1], [62, 1]])
+    assert.deepEqual([found.fittedIsLightest, found.fittedIsGame, found.gameIsLightest], [true, false, false])
+    assert.deepEqual([found.game.value.excessTons, found.game.value.peopleHoused, found.lightest.value.excessTons, found.lightest.value.peopleHoused], [3, 60, 0, 57])
+
+    // At 64 months and a quarter of a ton per root month, one of crew needs one ton. The root in floating point falls short of four.
+    const long = { ...ship, plannedDeployment: 64, crewDesignEfficiency: 0.25 }
+    const crewed = describeQuarters(long, { catalogue: [quarters(9, 30, 0.6, 6, 4)] }).game.value
+
+    assert.deepEqual([crewed.tons, crewed.excessTons, crewed.peopleHoused, crewed.crew], [60, 3, 60, 8])
+  })
+
+  test('only whole tons come off the demand: 4.4 t from designs of 2.5 t and 2 t takes one and two', () => {
+    const ship = { ...shipOf(1), crewDesignEfficiency: 2.2 }
+
+    assert.deepEqual(counts(describeQuarters(ship, { catalogue: [quarters(2, 2, 0.04, 0.4), quarters(5, 2.5, 0.05, 0.5)] }).game.value.entries), [[5, 1], [2, 2]])
+  })
+
+  test('designs of equal capacity keep the catalogue order', () => {
+    assert.deepEqual(counts(describeQuarters(shipOf(20), { catalogue: [quarters(9, 10, 0.2, 2), quarters(4, 10, 0.3, 3)] }).game.value.entries), [[9, 2]])
+  })
+
+  test('a lightest package that is not proved is an estimate, a proved one an assumption, and the default is confirmed', () => {
+    const thirds = describeQuarters(shipOf(20), { catalogue: [quarters(9, 10, 1 / 3, 2)] })
+
+    assert.deepEqual([thirds.lightest.status, thirds.lightest.value.count, thirds.game.status], ['estimated', 2, 'confirmed'])
+    assert.equal(describeQuarters(shipOf(20), { catalogue }).lightest.status, 'assumed')
+  })
+
+  test('a shorter deployment changes the demand and the quarters fitted to the hull, and leaves the fuel tanks', () => {
+    const ship = shipOf(100)
+    const long = sized(ship, { catalogue }).result.value.entries
+    const short = sized(ship, { catalogue, plannedDeployment: 1 }).result.value.entries
+    const found = describeQuarters(ship, { catalogue, entries: short, plannedDeployment: 1 })
+
+    assert.deepEqual([counts(long), counts(short)], [[[8, 2]], [[26, 4], [47, 2]]])
+    // 100 crew at a third of the time is 69, each with half the cube root of three in tons.
+    assert.ok(Math.abs(found.demand.value - 49.7576106) < 1e-6, String(found.demand.value))
+    assert.deepEqual([found.fittedIsGame, found.fitted.value.tons, found.fitted.value.cost, found.warning], [true, 50, 10, null])
+    assert.equal(short.find(({ component }) => component === tank).count, 2)
+  })
+
+  test('housing below demand is a warning with both figures', () => {
+    assert.deepEqual(describeQuarters(shipOf(57, [row(tiny)]), { catalogue }).warning, { kind: 'short-housing', demandTons: 57, capacityTons: 5, shortTons: 52 })
+    // Every design is under 1 BP, so the allocation from five tons upwards has nothing to use.
+    const none = describeQuarters(shipOf(10), { catalogue: [fighter] })
+
+    assert.deepEqual([none.game.value.entries, none.game.value.shortTons, none.lightest.value.tons], [[], 10, 10])
+  })
+
+  test('a demand a hair over a full package takes one more, and the lightest package does not fall short', () => {
+    const ship = { ...shipOf(1), crewDesignEfficiency: 25.000000000005 }
+    const found = describeQuarters(ship, { catalogue })
+
+    assert.ok(found.demand.value > 50 && found.demand.value < 50.0000001, String(found.demand.value))
+    assert.deepEqual([counts(found.game.value.entries), found.lightest.value.tons, found.lightest.value.shortTons], [[[8, 1], [47, 1]], 51, 0])
+  })
+
+  test('quarters with crew of their own raise the demand until the hull settles', () => {
+    assert.deepEqual(counts(sized(shipOf(10), { catalogue: [quarters(9, 10, 0.2, 2, 1)] }).result.value.entries), [[9, 2]])
+  })
+
+  test('quarters with crew of their own can swing between two fits and leave the hull unresolved', () => {
+    // The hull's own crew needs 45 t. The fit for 47 t (40 + 5 + 5) has six of crew, which makes 51 t, and the fit for 51 t (50 + 5) has two, which makes 47 t again.
+    const crewed = [quarters(8, 50, 1, 10, 1), quarters(26, 10, 0.2, 2, 1), quarters(47, 5, 0.1, 1, 1)]
+
+    assert.equal(sized(shipOf(45), { catalogue: crewed }).status, 'unresolved')
+  })
+
+  test('an unknown capacity or deployment leaves no package and no finished hull', () => {
+    const unknown = describeQuarters(shipOf(10), { catalogue: [large, part(5, 2, 1, 5, 0)] })
+
+    assert.deepEqual([unknown.game.value, unknown.lightest.value], [null, null])
+    assert.equal(sized(shipOf(10), { catalogue, plannedDeployment: null }).status, 'unresolved')
+    assert.deepEqual([describeQuarters(shipOf(10), { catalogue, plannedDeployment: null }).warning.kind, describeQuarters(shipOf(10), { catalogue: [] }).game.value], ['unknown-demand', null])
+    assert.equal(describeQuarters(shipOf(10, [row(part(5, 2, 1, 5, 0))]), { catalogue }).warning.kind, 'unknown-housing')
+    assert.equal(describeQuarters({ ...shipOf(10), entries: [...shipOf(10).entries, { component: null, componentId: 99, count: 1 }] }, { catalogue }).fitted.value, null)
+  })
+}
+
+// A copy of the fixture's quarters in memory, with the research of one design removed and one design added for each of two games.
+const unresearchedQuarters = async (utilities) => {
+  const { file, game, race } = fixtureSave()
+  const location = path.resolve(root, file)
+
+  if (!fs.existsSync(location)) return
+  const memory = new sqlite3.Database(':memory:')
+  const run = (sql) => new Promise((resolve, reject) => memory.exec(sql, (error) => (error ? reject(error) : resolve())))
+  const query = (sql, { replacements = {} } = {}) => new Promise((resolve, reject) => {
+    const names = [...new Set([...sql.matchAll(/:(\w+)/g)].map((match) => match[1]))]
+
+    memory.all(sql, Object.fromEntries(names.map((name) => [`:${name}`, replacements[name]])), (error, rows) => (error ? reject(error) : resolve([rows])))
+  })
+
+  await run(`attach '${location.replace(/'/g, "''")}' as saved; create table FCT_ShipDesignComponents as select * from saved.FCT_ShipDesignComponents where ComponentTypeID = 2; create table FCT_RaceTech as select * from saved.FCT_RaceTech where TechID <> 47485; insert into FCT_ShipDesignComponents (SDComponentID, GameID, Name, ComponentTypeID, ComponentValue) values (1, ${game}, 'Own', 2, 5), (2, ${game + 1}, 'Other game', 2, 5)`)
+
+  const designs = await utilities['design-data'].loadQuartersDesigns({ query }, { GameID: game, RaceID: race })
+
+  memory.close()
+  check('the catalogue holds the unresearched and the own designs, stock first, and none of another game', designs.map(({ id }) => id).join() === '8,26265,47485,62453,1', designs.map(({ id }) => id).join())
+}
+
+const SAVED_CLASSES_SQL = 'select s.ShipClassID, s.Size, p.ComponentID, p.NumComponent from FCT_ShipClass s left join FCT_ClassComponent p on p.ClassID = s.ShipClassID and p.GameID = s.GameID and p.ComponentID in (select SDComponentID from FCT_ShipDesignComponents where ComponentTypeID = 2) where s.GameID = :GameID and s.RaceID = :RaceID order by s.ShipClassID, p.ComponentID'
+
+// Capacities in tenths need a scale. The oracle works on the tenths themselves.
+const fractionalSweep = (utilities) => {
+  const { createTankPacker } = utilities['tank-packing']
+  const rand = mulberry32(311)
+  let compared = 0
+  let wrong = 0
+  let sample = ''
+
+  for (let index = 0; index < 60; index++) {
+    const triples = Array.from({ length: pick(rand, 2, 4) }, () => [pick(rand, 1, 60), pick(rand, 1, 30), pick(rand, 0, 30)])
+    const tenths = tanksOf(triples)
+    const bests = memoBests(rowsOf(tenths))
+    const scaled = tenths.map((tank) => ({ ...tank, litres: tank.litres / 10, tons: tank.litres / 10 }))
+
+    for (const packer of [createTankPacker(scaled), createTankPacker(scaled, { capacity: 'tons', tolerance: 0 })]) {
+      for (const request of [11, 23, ...triples.map(([capacity]) => capacity), ...requestList(rand, 8, 90)]) {
+        for (const objective of ['lightest', 'cheapest']) {
+          const best = bests(request)
+          const pack = packer.pack(request / 10, objective)
+
+          if (!best) continue
+          compared++
+          if (pack.status !== 'optimal' || !sameKeys(totalsOf(rowsOf(tenths), pack), best[objective], KEYS[objective])) {
+            wrong++
+            sample = sample || `${JSON.stringify(triples)} ${objective} ${request}`
+          }
+        }
+      }
+    }
+  }
+
+  heading('Capacities in tenths against the enumeration')
+  check('fuel and quarters packages equal the enumeration', compared > 0 && wrong === 0, `${compared} compared${sample ? `, first difference ${sample}` : ''}`)
+}
+
+// The rows and size of every class as SQL gives them, against the hull settled with the default quarters at the saved deployment.
+const savedQuarters = async (utilities) => {
+  const { loadClassDesigns, loadQuartersDesigns } = utilities['design-data']
+  const { describeQuarters, quartersProvider } = utilities['quarters-packages']
+  const { sizeClassHull } = utilities['class-hull']
+  const totals = { saves: 0, classes: 0, rows: 0, unresolved: 0, sizes: 0, described: 0, lightest: 0, gameLightest: 0 }
+  let widest = 0
+  let sample = ''
+
+  for (const file of LINE_SAVE_FILES) {
+    const database = await openSave(path.join('saves', file))
+
+    if (!database) {
+      console.log(`SKIP  ${file} is not there`)
+      continue
+    }
+
+    totals.saves++
+    const [races] = await database.query('select distinct GameID, RaceID from FCT_ShipClass')
+
+    for (const race of races) {
+      const [designs, stored] = await Promise.all([loadClassDesigns(database, race), database.query(SAVED_CLASSES_SQL, { replacements: race })])
+
+      if (!designs.length) continue
+      const catalogue = await loadQuartersDesigns(database, race, { source: designs[0].source })
+      const saved = new Map()
+
+      for (const { ShipClassID, Size, ComponentID, NumComponent } of stored[0]) {
+        if (!saved.has(ShipClassID)) saved.set(ShipClassID, { size: Size, rows: [] })
+        if (ComponentID !== null) saved.get(ShipClassID).rows.push(`${ComponentID}x${NumComponent}`)
+      }
+
+      for (const shipClass of designs) {
+        const { size, rows } = saved.get(shipClass.id)
+        const hull = sizeClassHull(shipClass, { quarters: quartersProvider(shipClass, { catalogue }) })
+        const found = describeQuarters(shipClass, { catalogue })
+
+        totals.classes++
+        if (hull.status !== 'resolved') {
+          totals.unresolved++
+          sample = sample || `${file} ${shipClass.id} ${hull.result.inputs.missing.join()}`
+          continue
+        }
+
+        const fitted = hull.result.value.entries.filter(({ component }) => component.type.id === 2).sort((a, b) => a.componentId - b.componentId).map(({ componentId, count }) => `${componentId}x${count}`)
+        const off = Math.abs(hull.result.value.sizeHS - size)
+
+        if (fitted.join() === rows.join()) totals.rows++
+        else sample = sample || `${file} ${shipClass.id} saved ${rows} fitted ${fitted}`
+        widest = Math.max(widest, off)
+        if (off < 1e-6) totals.sizes++
+        if (found.fittedIsGame && found.warning === null) totals.described++
+
+        // Every stock design holds 50 t and costs 10 BP per HS, and 2, 5, 10 and 50 t make every whole figure except 1 and 3.
+        const whole = Math.ceil(found.demand.value)
+        const least = whole === 1 || whole === 3 ? whole + 1 : whole
+
+        if (found.lightest.value.tons === least && Math.abs(found.lightest.value.sizeHS - least / 50) < 1e-12 && Math.abs(found.lightest.value.cost - least / 5) < 1e-12) totals.lightest++
+        if (found.gameIsLightest) totals.gameLightest++
+      }
+    }
+
+    database.close()
+  }
+
+  heading('Crew quarters of every class in the line saves')
+  if (!totals.saves) return
+  check('every hull settles with the default quarters', totals.unresolved === 0, `${totals.classes} classes in ${totals.saves} saves, ${totals.unresolved} unresolved${sample ? `, first ${sample}` : ''}`)
+  check('the quarters rows equal the saved ones', totals.rows === totals.classes, `${totals.rows} of ${totals.classes}`)
+  check('the saved fit is recognised as the default one, with no shortage', totals.described === totals.classes, `${totals.described} of ${totals.classes}`)
+  check('the lightest package equals its closed form for the stock designs', totals.lightest === totals.classes, `${totals.lightest} of ${totals.classes}; the default is as light on ${totals.gameLightest}`)
+  check('the settled size equals the saved one within 1e-6 HS', totals.sizes === totals.classes, `${totals.sizes} of ${totals.classes}, largest difference ${widest} HS`)
+
+  await unresearchedQuarters(utilities)
+}
+
 // ---------- main ----------
 
 // The checks of one save: its tanks against the enumeration, then the large requests. Prints the SKIP line when the save is not there.
@@ -748,13 +1034,13 @@ const loadSaves = async (data) => {
   return saves
 }
 
-// The parts that run in processes of their own (head, stock, modded, search, cancel), in the order the output reads, with the time each takes as its weight. The two searches of the sparse catalogue take most of the time and are independent: the cancel part is the search that follows an abandoned one, compared in the parent with the search of a fresh array.
-const PARTS = [{ part: 'head', weight: 5 }, ...[['stock', 15], ['modded', 50]].filter(([label]) => options[label]).map(([part, weight]) => ({ part, weight })), { part: 'search', weight: 100 }, { part: 'cancel', weight: 100 }]
+// The parts that run in processes of their own (head, stock, modded, quarters, saved-quarters, search, cancel), in the order the output reads, with the time each takes as its weight. The two searches of the sparse catalogue take most of the time and are independent: the cancel part is the search that follows an abandoned one, compared in the parent with the search of a fresh array.
+const PARTS = [{ part: 'head', weight: 5 }, ...[['stock', 15], ['modded', 50]].filter(([label]) => options[label]).map(([part, weight]) => ({ part, weight })), { part: 'quarters', weight: 10 }, { part: 'saved-quarters', weight: 120 }, { part: 'search', weight: 100 }, { part: 'cancel', weight: 100 }]
 
 const forwarded = () => [...(options.quick ? ['--quick'] : []), ...['stock', 'modded'].filter((label) => options[label]).flatMap((label) => [`--${label}`, options[label].file, options[label].game, options[label].race])].map(String)
 
 const run = async () => {
-  const utilities = await loadUtilities(['design-data', 'design-rules', 'design-search', 'tank-packing', 'provenance'])
+  const utilities = await loadUtilities(['design-data', 'design-rules', 'design-search', 'tank-packing', 'quarters-packages', 'class-hull', 'provenance'])
   const data = utilities['design-data']
 
   if (options.part === 'head') {
@@ -770,6 +1056,38 @@ const run = async () => {
 
   if (options.part === 'stock' || options.part === 'modded') {
     await saveChecks(data, utilities, options.part, options[options.part])
+    endSection(checks, failures)
+  }
+
+  if (options.part === 'quarters') {
+    const { create, packerFor, pack } = quartersPacking(utilities['tank-packing'])
+    const { file, game, race } = fixtureSave()
+    const database = await openSave(file)
+
+    console.log('\nThe enumeration checks on quarters: read litres as tons.')
+    checkCounterexample(pack)
+    syntheticSweeps(pack)
+    nondominatedChecks(packerFor)
+    statusChecks(pack, create, { strict: true })
+
+    if (database) {
+      const designs = await data.loadQuartersDesigns(database, { GameID: game, RaceID: race })
+      const rows = designs.map(({ id, name, size, cost, crew, quantities }) => ({ id, name, sizeHS: size.value, litres: quantities.crewHoused, cost, crew }))
+
+      sweep('stock quarters', rows, Array.from({ length: 230 }, (_unused, index) => index + 1), pack, { high: 230 })
+      largeRequests('stock quarters', rows, create, {})
+      database.close()
+    } else {
+      console.log(`SKIP  stock quarters: ${file} is not there`)
+    }
+
+    fractionalSweep(utilities)
+    quartersCases(utilities)
+    endSection(checks, failures)
+  }
+
+  if (options.part === 'saved-quarters') {
+    await savedQuarters(utilities)
     endSection(checks, failures)
   }
 
@@ -804,7 +1122,7 @@ const run = async () => {
     console.log('  step times are not asserted here; scripts/bench-tank-packing.js reports them over a fixed number of cold runs')
   }
 
-  console.log(`\n${checks - failures}/${checks} checks passed`)
+  console.log(`\n${checks - failures} of ${checks} packing checks passed`)
   process.exit(failures ? 2 : 0)
 }
 

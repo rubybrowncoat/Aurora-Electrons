@@ -52,6 +52,21 @@ registerRule({
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 
+// ---- The ships maintenance leaves out ------------------------------------------------------------------------------------
+
+// FCT_Race.SpecialNPRID of the Swarm.
+const SWARM = 2
+
+// Whether the maintenance pass leaves the ships of a class out, as a column of a query over the classes (`table` is its name or alias): 1 when the class was copied from one of a Swarm race (`OtherRaceClassID`), else 0. Only the race of the original class counts: a further copy of the copy is an ordinary class.
+export const skippedColumn = (table = 'FCT_ShipClass') => `exists (select 1 from FCT_ShipClass as VIR_Original inner join FCT_Race as VIR_OriginalRace on VIR_OriginalRace.RaceID = VIR_Original.RaceID and VIR_OriginalRace.GameID = VIR_Original.GameID where VIR_Original.ShipClassID = ${table}.OtherRaceClassID and VIR_Original.GameID = ${table}.GameID and VIR_OriginalRace.SpecialNPRID = ${SWARM}) as MaintenanceSkipped`
+
+// What the pages call such a ship, and why it is one.
+export const EXEMPT = 'Exempt from maintenance'
+export const SKIPPED_REASON = 'the class was copied from a Swarm class, so the clock runs on, no upkeep is drawn, no failure is tested for, and neither a hangar nor an overhaul takes the clock back'
+
+// Whether maintenance leaves a ship out. A planned ship has no such column, because its class is no copy.
+export const isSkipped = ({ MaintenanceSkipped }) => MaintenanceSkipped === 1
+
 // A class component's count less the ship's damaged ones, for the components of `type` (a ship with no damage row has every one).
 const classRows = (type) => `from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${type}`
 const damageRows = 'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID'
@@ -59,19 +74,21 @@ export const undamagedCount = (type) => `coalesce((select sum(max(cast(FCT_Class
 
 // Every ship of the race with what the maintenance step reads of it: where its fleet is and the colony the fleet is assigned to, its class (size, cost, designations, minimum, priority), its state and clock, its own stock, the undamaged maintenance modules and cargo shuttle bays, and the class of the ship that carries it. One row per ship, the race's own ships only (never a shipping line's). A figure the save does not give reads as null.
 export const loadMaintenanceShips = async (database, { GameID, RaceID }) => {
-  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Fleet.OrbitBodyID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.AssignedPopulationID, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.SupplyShip, FCT_ShipClass.MinimumSupplies, FCT_ShipClass.MaintSupplies as ClassSupplies, FCT_ShipClass.MaintPriority, FCT_Ship.CurrentMaintSupplies, FCT_Ship.MaintenanceState, FCT_Ship.LastOverhaul, FCT_Ship.MothershipID, VIR_Mothership.CommercialHangar as CarrierCommercialHangar, ${undamagedCount(MAINTENANCE_MODULE)} as Modules, ${undamagedCount(CARGO_SHUTTLE_BAY)} as Bays from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join (select FCT_Ship.ShipID, FCT_ShipClass.CommercialHangar from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID}) as VIR_Mothership on VIR_Mothership.ShipID = FCT_Ship.MothershipID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Fleet.RaceID and FCT_RaceSysSurvey.GameID = FCT_Fleet.GameID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.ShippingLineID = 0 order by FCT_Ship.ShipID`
+  const sql = `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_RaceSysSurvey.Name as SystemName, FCT_Fleet.OrbitBodyID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.AssignedPopulationID, FCT_Ship.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.SupplyShip, ${skippedColumn()}, FCT_ShipClass.MinimumSupplies, FCT_ShipClass.MaintSupplies as ClassSupplies, FCT_ShipClass.MaintPriority, FCT_Ship.CurrentMaintSupplies, FCT_Ship.MaintenanceState, FCT_Ship.LastOverhaul, FCT_Ship.MothershipID, VIR_Mothership.CommercialHangar as CarrierCommercialHangar, ${undamagedCount(MAINTENANCE_MODULE)} as Modules, ${undamagedCount(CARGO_SHUTTLE_BAY)} as Bays from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID left join (select FCT_Ship.ShipID, FCT_ShipClass.CommercialHangar from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID}) as VIR_Mothership on VIR_Mothership.ShipID = FCT_Ship.MothershipID left join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = FCT_Fleet.RaceID and FCT_RaceSysSurvey.GameID = FCT_Fleet.GameID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and FCT_Ship.ShippingLineID = 0 order by FCT_Ship.ShipID`
   const [rows] = await database.query(sql)
 
   return Object.freeze(rows)
 }
 
-// What a ship means to the maintenance step, as the columns the location figures sum: whether it is maintained (its tonnage must be covered), its tonnage and yearly cost, the supply stock it holds when it is designated a supply ship. A supply ship is tried for a location before any other test and is maintained unless its class is commercial; any other ship is maintained when it is not commercial and not carried by a military hangar.
+// What a ship means to the maintenance step, as the columns the location figures sum: whether it is maintained (its tonnage must be covered), its tonnage and yearly cost, the supply stock it holds when it is designated a supply ship. A supply ship is tried for a location before any other test and is maintained unless its class is commercial; any other ship is maintained when it is not commercial and not carried by a military hangar. A ship that maintenance leaves out (`skipped`) is never maintained, whatever its class, and joins no location with its tonnage or its stock. What a supply ship of such a class holds is still there to be transferred.
 export const shipFigures = (ship) => {
   const designated = ship.SupplyShip === 1
   const commercial = ship.Commercial === 1
-  const maintained = commercial ? false : designated || !ship.MothershipID ? true : ship.CarrierCommercialHangar === null ? null : ship.CarrierCommercialHangar !== 0
+  const skipped = isSkipped(ship)
+  const maintained = skipped || commercial ? false : designated || !ship.MothershipID ? true : ship.CarrierCommercialHangar === null ? null : ship.CarrierCommercialHangar !== 0
 
   return {
+    skipped,
     designated,
     commercial,
     maintained,
@@ -96,7 +113,7 @@ export const wholeTons = (value) => Math.floor(value + 1e-9)
 const byId = (key) => (a, b) => a[key] - b[key]
 
 // The locations of a race, built the game's way. `colonies`: the race's colonies with `SystemID`, `Xcor`, `Ycor` of their body and `MaintenanceFacilities`; `ships`: the rows of `loadMaintenanceShips`; `capacityOf(colony)`: the colony's tons of capacity, null where its figures are not in the save; `racialCapacity`: the race's tons for one maintenance module, null when not in the save.
-// Colonies with maintenance facilities are met first (by ID), then ships with an undamaged maintenance module (by ID). The first source of a location anchors it; a later source joins the first location whose anchor it is within one unit of on both axes, in whatever system (as the game does), else it anchors another. A module ship's assigned colony also supports the location, wherever it is. Every ship the game tries for a location (supply ships, and ships that are not commercial or carried by a military hangar) joins the first location in its own system within one unit of its fleet. What joins no location is `places`: the colonies without facilities that support no location, and the ships left with no location, grouped the same way, with no capacity. A ship the save does not describe, or one with no position, is kept with the ships left over and counted unknown.
+// Colonies with maintenance facilities are met first (by ID), then ships with an undamaged maintenance module (by ID). The first source of a location anchors it; a later source joins the first location whose anchor it is within one unit of on both axes, in whatever system (as the game does), else it anchors another. A module ship's assigned colony also supports the location, wherever it is. Every ship the game tries for a location (supply ships, and ships that are not commercial or carried by a military hangar, all but those maintenance leaves out) joins the first location in its own system within one unit of its fleet. What joins no location is `places`: the colonies without facilities that support no location, and the ships left with no location, grouped the same way, with no capacity. A ship the save does not describe, or one with no position, is kept with the ships left over and counted unknown.
 // A location: { key, anchor, SystemID, Xcor, Ycor, sources: [{ kind: 'colony' | 'module', id, colony | ship, tons (null when not known) }], colonies (the supporting colonies in the order the game drains them), located (those among them at the location), missingColonies (assigned colony IDs not among `colonies`), moduleShips, assigned, supplyShips, ships (every ship of the location, once) }.
 export const maintenanceClusters = ({ colonies, ships, capacityOf, racialCapacity }) => {
   const clusters = []
@@ -153,7 +170,7 @@ export const maintenanceClusters = ({ colonies, ships, capacityOf, racialCapacit
 
   ships.slice().sort(byId('ShipID')).forEach((ship) => {
     const figures = shipFigures(ship)
-    const tried = figures.designated || figures.maintained !== false
+    const tried = !figures.skipped && (figures.designated || figures.maintained !== false)
 
     if (!tried) {
       return
@@ -216,7 +233,8 @@ const bayless = (ship) => Number(ship.Bays) === 0
 // The stock a location's ships draw over `days` at their present states, in daily steps, drawn in the game's order. `pool`: a location of `maintenanceClusters`; `coverage`: the share of every ship's need that is requested (capacity over tonnage times the modifier, at most 1; null when not known).
 // A scenario: `state` puts every ship whose clock follows its support (mode 'support' or 'supply' in `modes`) in that maintenance state on day 1 (ORDINARY_STATE or OVERHAUL_STATE; null keeps the saved states); any other ship keeps its saved state, as the game neither starts nor ends an overhaul for a ship in a shipyard task or with a clock set to now. `clock`, the game time in seconds, steps each ship's maintenance clock after its draw every day by the maintenance clock rule (utilities/design-rules.js `clockStep`) at the share it drew of its need at full support and at its clock mode in `modes` (a Map of ShipID to the runtime record's clock mode; a ship it does not hold is 'unknown', whose age is not known from then on): an overhaul that brings the age to 0 ends and the ship draws ordinary upkeep from the next day, and the ships are served again in the game's order every day (class priority, overhaul first, the oldest clock first, a clock not known last).
 // The result: { available, missing, days, providers: [{ kind: 'colony' | 'supply' | 'own', id, name, start, used, left, depletedDay (the day its stock ran out, null when it did not) }], ships: [{ ShipID, need (MSP over the period at full support), requested, fromColonies, fromSupply, fromOwn, drawn, shortfall, support (drawn over need), full (every request paid) }], totals: { need, requested, fromColonies, fromSupply, fromOwn, shortfall, full, short } }. With a clock each ship also has { ageStart, ageEnd (years, null when not known), completedDay (the day its overhaul ended, null when it did not), drawnOrdinary, drawnOverhaul (MSP drawn in each state), lastSupport (the share it drew on the last day), ages (its age at the end of each day, null where not known) }.
-export const simulatePool = (pool, { days, coverage, state = null, clock = null, modes = new Map() }) => {
+// `stepDays` is the length of a step in days for a run that does not go by the day, and `days` are then the steps. `trace` adds the supplies each ship has given from its own store after every step, as `trace`, a Map of ShipID to a list.
+export const simulatePool = (pool, { days, coverage, state = null, clock = null, modes = new Map(), stepDays = 1, trace = false }) => {
   const maintained = pool.assigned
   const missing = []
 
@@ -253,6 +271,8 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
     }
   }
 
+  const stores = new Map(trace ? [...owners.map(({ ship, own: store }) => [ship.ShipID, { store, used: [] }]), ...supply.map((store) => [store.id, { store, used: [] }])] : [])
+
   // The game's order of service with the states and clocks of the run: class priority, overhaul first, the oldest clock first.
   const byClock = (a, b) => (isNumber(a.ship.MaintPriority) ? a.ship.MaintPriority : Infinity) - (isNumber(b.ship.MaintPriority) ? b.ship.MaintPriority : Infinity) || b.state - a.state || (b.age === null ? -Infinity : b.age) - (a.age === null ? -Infinity : a.age) || a.ship.ShipID - b.ship.ShipID
 
@@ -263,7 +283,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
 
     owners.forEach((owner) => {
       const { ship } = owner
-      const full = dailyNeed(ship.Cost, owner.state)
+      const full = dailyNeed(ship.Cost, owner.state) * stepDays
       const request = full * coverage
       let remaining = request
       let paid = false
@@ -347,7 +367,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
         const drawn = remaining > 1e-9 ? request - remaining : request
         const support = full > 0 ? Math.min(1, drawn / full) : 1
         const overhaul = owner.state === OVERHAUL_STATE
-        const step = owner.age === null ? null : clockStep({ mode: modes.get(ship.ShipID) || 'unknown', overhaul, ageYears: owner.age, elapsedYears: 1 / DAYS_PER_YEAR, support })
+        const step = owner.age === null ? null : clockStep({ mode: modes.get(ship.ShipID) || 'unknown', overhaul, ageYears: owner.age, elapsedYears: stepDays / DAYS_PER_YEAR, support })
 
         owner[overhaul ? 'drawnOverhaul' : 'drawnOrdinary'] += drawn
         owner.age = step === null ? null : step.ageYears
@@ -360,6 +380,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
         }
       }
     })
+    stores.forEach(({ store, used }) => used.push(store.used))
   }
 
   owners.forEach((owner) => {
@@ -388,6 +409,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
     days,
     providers,
     ships: rows,
+    ...(trace ? { trace: new Map([...stores].map(([id, { used }]) => [id, used])) } : {}),
     totals: { need: sum('need'), requested: sum('requested'), fromColonies: sum('fromColonies'), fromSupply: sum('fromSupply'), fromOwn: sum('fromOwn'), shortfall: sum('shortfall'), full: rows.filter((row) => row.full).length, short: rows.filter((row) => !row.full).length },
   }
 }

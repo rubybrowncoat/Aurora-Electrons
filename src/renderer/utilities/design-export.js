@@ -7,6 +7,8 @@ import { RUN_STATUS, TERMINATION } from './search-run'
 const FORMAT = 'aurora-design-comparison'
 const SCHEMA = 1
 const RUN_KINDS = { propulsion: 'engine-search', missile: 'missile-search' }
+// The comparisons that come from no search, with what they say in place of a search status.
+const WITHOUT_SEARCH = { manual: 'Manual fittings', class: 'Class alternatives' }
 const REASONS = {
   [RUN_STATUS.COMPLETE]: [TERMINATION.EXHAUSTED],
   [RUN_STATUS.CANCELLED]: [TERMINATION.CANCELLED],
@@ -33,8 +35,8 @@ const check = (condition, field) => {
 }
 
 const validateRun = (kind, run) => {
-  if (kind === 'manual') {
-    check(run === null, 'unexpected search on a manual list')
+  if (Object.hasOwn(WITHOUT_SEARCH, kind)) {
+    check(run === null, 'unexpected search details')
     return
   }
   check(object(run) && object(run.descriptor) && object(run.counts), 'missing search details')
@@ -128,7 +130,7 @@ export const difference = (row, baseline, key) => {
 }
 
 export const searchStatus = (report, format = String) => {
-  if (!report.run) return 'Manual fittings'
+  if (!report.run) return WITHOUT_SEARCH[report.kind]
   const { incomplete, termination, counts } = report.run
   const progress = counts.total === null ? `${format(counts.evaluated)} evaluated` : `${format(counts.evaluated)} of ${format(counts.total)} evaluated`
   const pruned = counts.pruned ? ` · ${format(counts.pruned)} ruled out` : ''

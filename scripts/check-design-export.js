@@ -1,3 +1,5 @@
+import { CLASS_COLUMNS, checkClassRow, classReport, classSummaryLines } from '../src/renderer/utilities/class-report'
+import { manualComponent } from '../src/renderer/utilities/design-data'
 import { comparisonCsv, comparisonPage, comparisonSummary, difference, makeReport, readReport, stat } from '../src/renderer/utilities/design-export'
 import { propulsionRun } from '../src/renderer/utilities/design-search'
 import { blankManualRow } from '../src/renderer/utilities/manual-components'
@@ -6,7 +8,7 @@ import { missileRun, readRequest } from '../src/renderer/utilities/missile-optim
 import { MISSILE_COLUMNS, missileReport, missileSummaryLines } from '../src/renderer/utilities/missile-report'
 import { emptyBrief } from '../src/renderer/utilities/mission-briefs'
 import { PROPULSION_COLUMNS, propulsionReport, propulsionSummaryLines } from '../src/renderer/utilities/propulsion-report'
-import { ofRule } from '../src/renderer/utilities/provenance'
+import { ofRule, unavailable } from '../src/renderer/utilities/provenance'
 import assert from './lib/bounded-assert'
 import { strictRecords } from './lib/csv-records'
 
@@ -224,6 +226,48 @@ check('bad schema, swapped units, duplicate IDs and false complete outcomes cann
   assert.throws(() => readReport(JSON.stringify({ ...stopped, run: { ...stopped.run, incomplete: false } }), 'missile', MISSILE_COLUMNS))
   report.rows[0].fields.crew.value = null
   assert.throws(bad(report))
+})
+
+check('a class comparison needs no search, keeps the basis of each figure and names every fitting and option', () => {
+  const rule = 'design.engineDesign'
+  const known = (value, assumptions = []) => ofRule({ rule, value, assumptions })
+  const parts = [[21, 'Drive', 4, 'part', { Duranium: 1.5, Gallicite: 0 }], [22, 'Tank', 1, 'jump', { Duranium: 2 }]]
+  const plan = (layers) => ({ name: 'Plan', baseId: 5, noArmour: false, armourId: 11, layers, months: 12, parts: parts.map(([id]) => ({ id, count: 2 })), manual: [], jump: { mode: 'sized', kind: 'military' }, cloak: { mode: 'fitted' } })
+  const materials = Object.fromEntries(CLASS_COLUMNS.slice(-11).map(({ key }) => [key, key === 'Duranium' ? 7 : 0]))
+  const evaluation = (layers, sizeHS, type) => {
+    const figures = Object.fromEntries(['costBP', 'crew', 'deploymentMonths', 'armourWidth', 'speedKmS', 'enduranceHours', 'fuelLitres', 'enginePower', 'powerDemand', 'powerOutput', 'failureRate', 'msp', 'crossSectionHS', 'thermal', 'em', 'jumpCapacityHS', 'cargoTons', 'hangarHS'].map((key) => [key, known(0)]))
+
+    return {
+      status: 'resolved',
+      missing: [],
+      entries: parts.map(([id, name, size, role, minerals]) => ({ component: manualComponent({ id, name, typeId: 1, sizeHS: size, cost: 1, crew: 1, minerals }), componentId: id, count: 2, role })),
+      figures: { ...figures, sizeHS: known(sizeHS), rangeKm: known(3e9, ['A cruise at full power']), maintenanceLife: unavailable({ rule, missing: ['base failure chance'] }) },
+      minerals: materials,
+      maintenance: { totals: { results: { minerals: known(materials) } } },
+      hull: { result: known({ layers }) },
+      classification: { result: known(type) },
+      warnings: [{ key: 'bridge', text: 'The class has no bridge.' }],
+    }
+  }
+  const report = roundTrip(classReport({ designs: [{ id: 'saved', name: 'Corvette', saved: true, plan: plan(3), evaluation: evaluation(3, 100, 'military') }, { id: 'a1', name: 'Heavier', plan: plan(4), evaluation: evaluation(4, 110.5, 'commercial') }], scenario: { RaceID: 7 } }))
+  const { baseline, rows: [row] } = report
+  const { fields } = row
+
+  assert.equal(report.run, null)
+  assert.equal(new Set([{ saved: true, given: {} }, { given: {} }, { given: { baseId: null } }, { given: { manual: [{}] } }, { given: { baseId: null, manual: [{}] } }].map(({ saved, given }) => classReport({ designs: [{ id: 'x', name: 'X', saved, plan: { ...plan(3), ...given }, evaluation: evaluation(3, 100, 'military') }] }).baseline.origin)).size, 5)
+  assert.deepEqual([fields.tons.value, difference(row, baseline, 'tons'), difference(row, baseline, 'armourLayers')], [5525, 525, 1])
+  assert.deepEqual([baseline.fields.commercial.value, fields.commercial.value], [0, 1])
+  assert.deepEqual([fields.maintenanceLife.value, fields.maintenanceLife.missing], [null, ['base failure chance']])
+  assert.deepEqual([fields.rangeKm.rule, fields.rangeKm.assumptions.includes('A cruise at full power')], [rule, true])
+  assert.deepEqual([fields.Duranium.value, fields.Gallicite.value], [7, 0])
+  assert.deepEqual(row.inputs.fittings, [{ id: 21, name: 'Drive', count: 2, role: 'part' }, { id: 22, name: 'Tank', count: 2, role: 'jump' }])
+  assert.deepEqual(row.inputs.plan, plan(4))
+  checkClassRow(row)
+  assert.ok(comparisonSummary(report, row, classSummaryLines).includes('2 × Tank'))
+  assert.equal(strictRecords(comparisonCsv(report, [row])).length, 3)
+  assert.throws(() => checkClassRow({ ...row, inputs: { ...row.inputs, plan: { ...plan(4), layers: 0 } } }))
+  assert.throws(() => readReport(JSON.stringify({ ...report, run: { status: 'complete' } }), 'class', CLASS_COLUMNS))
+  assert.equal(classReport({ designs: [] }), null)
 })
 
 check('spreadsheet-sensitive names and commas stay in one guarded field, without masking signed numeric deltas', () => {

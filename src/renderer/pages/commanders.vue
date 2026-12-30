@@ -283,21 +283,26 @@
               </v-btn-toggle>
               <v-btn small text :disabled="!structureExportable" class="ml-2" aria-label="Download the command structure as CSV" data-structure-csv @click="downloadStructure('csv')"><v-icon small left>mdi-download</v-icon>CSV</v-btn>
               <v-btn small text :disabled="!structureExportable" aria-label="Download the command structure as Markdown" data-structure-markdown @click="downloadStructure('markdown')"><v-icon small left>mdi-download</v-icon>Markdown</v-btn>
+              <v-btn small text :disabled="!structureBranches.length" aria-label="Download the command structure as SVG" data-structure-svg @click="downloadStructure('svg')"><v-icon small left>mdi-download</v-icon>SVG</v-btn>
             </span>
           </div>
           <section-guide topic="commanders.structure" />
           <load-state :failed="structureState.failed" :error="structureState.error" :loading="structureState.loading" class="px-6" @retry="retryStructure" />
           <template v-if="structureExportable">
-            <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex align-center pt-0 branch-export">
+            <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex flex-wrap align-center pt-0 branch-export">
               <v-autocomplete v-model="structureBranch" :items="structureBranches" label="Branch" placeholder="Any command or formation" dense hide-details clearable class="branch-picker mt-0 pt-0" aria-label="Branch to show and export on its own" data-structure-branch @change="revealBranch" />
-              <v-btn small text :disabled="!chosenBranch" class="ml-2" aria-label="Download the chosen branch as Markdown" data-structure-branch-markdown @click="downloadBranch"><v-icon small left>mdi-download</v-icon>Branch</v-btn>
+              <span class="d-flex">
+                <v-btn small text :disabled="!chosenBranch" aria-label="Download the chosen branch as Markdown" data-structure-branch-markdown @click="downloadBranch('markdown')"><v-icon small left>mdi-download</v-icon>Branch Markdown</v-btn>
+                <v-btn small text :disabled="!chosenBranch" aria-label="Download the chosen branch as SVG" data-structure-branch-svg @click="downloadBranch('svg')"><v-icon small left>mdi-download</v-icon>Branch SVG</v-btn>
+              </span>
             </div>
+            <div v-if="structureNotice" class="panel-body body-2 warning--text pt-0" role="alert" data-structure-notice><ui-prose :text="structureNotice" /></div>
             <div class="panel-body caption text--secondary" data-structure-summary>{{ structureSummary }}</div>
             <div v-guide-anchor="'commanders.structure.table'" class="panel-body pt-0">
               <structure-tree ref="structureTree" :items="structureRows" :headers="structureHeaders" :tree="structureView" :open="structureFoldNow.open" :search="structureFoldNow.search" :separator="separator" :label="structureView === 'naval' ? 'Naval command structure' : 'Ground command structure'" @update:open="setStructureFold('open', $event)" @update:search="setStructureFold('search', $event)" />
             </div>
           </template>
-          <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Mermaid diagrams in Markdown exports are omitted above {{ diagramLimit }} units.</div>
+          <div class="panel-body caption text--secondary" data-guide-notice>A post whose holders are not known is not marked vacant. Markdown exports omit their Mermaid diagram above {{ diagramLimit }} units; SVG exports have no such limit.</div>
         </v-card>
 
         <v-card is="page-section" section="commanders.naval-review" class="panel" data-summary="Check naval admin commands and fleets against the game's rules for rank, reach and staffing, with the action that fixes each finding." elevation="1" data-review>
@@ -343,6 +348,7 @@ import { linkTo, queryId } from '../utilities/deep-links'
 import { loadGroundFormationPosts } from '../utilities/ground-formations'
 import { COMMANDER_TOPICS } from '../utilities/guide/commanders'
 import { DIAGRAM_LIMIT, hierarchyBranches, hierarchyExport, hierarchyRows, hierarchySummary } from '../utilities/hierarchy-export'
+import { isTooLarge } from '../utilities/hierarchy-svg'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { loadNavalHierarchy } from '../utilities/naval-hierarchy'
@@ -439,6 +445,8 @@ export default {
       focusCommanderId: null,
       focusColonyId: null,
       structureBranch: null,
+      // Why the last SVG of the structure was not saved; empty when it was.
+      structureNotice: '',
       // The open heads and the search of each structure, kept for the race they were made for while the structure is read again.
       structureFold: { scope: null, naval: { open: null, search: '' }, ground: { open: null, search: '' } },
     }
@@ -455,9 +463,9 @@ export default {
       return race ? race.RaceTitle : ''
     },
 
-    // The branches of the listed structure that can be exported on their own (each admin command, or formation that heads others), as the branch picker offers them: the branch's name first, so the chosen one reads in the field, how many units its diagram draws or that it has too many to draw, and the entries above it, which the search also reads.
+    // The branches of the listed structure that can be exported on their own (each admin command, or formation that heads others), as the branch picker offers them: the branch's name first, so the chosen one reads in the field, how many units its drawing holds, and the entries above it, which the search also reads.
     structureBranches() {
-      return this.structureExportable ? hierarchyBranches(this.structureModel, this.structureView).map((branch) => ({ value: branch.key, text: `${branch.name || `${branch.kind} ${branch.id}`} · ${branch.units > DIAGRAM_LIMIT ? `${this.count(branch.units)} units, too many to draw` : `${this.count(branch.units)} ${branch.units === 1 ? 'unit' : 'units'} drawn`}${branch.above ? ` · under ${branch.above}` : ''}` })) : []
+      return this.structureExportable ? hierarchyBranches(this.structureModel, this.structureView).map((branch) => ({ value: branch.key, units: branch.units, text: `${branch.name || `${branch.kind} ${branch.id}`} · ${this.count(branch.units)} ${branch.units === 1 ? 'unit' : 'units'}${branch.above ? ` · under ${branch.above}` : ''}` })) : []
     },
 
     // The branch to export: the one picked, while the listed structure still has it.
@@ -1015,6 +1023,13 @@ export default {
     },
   },
   watch: {
+    // The notice is about the structure and the branch it was made for.
+    structureModel() {
+      this.structureNotice = ''
+    },
+    structureBranch() {
+      this.structureNotice = ''
+    },
     // Choosing a bonus sorts the roster by it. While a linked commander is shown, the type that follows them, the filters it clears and this sort are for the visit only, so the stored choices stay.
     bonusId(value) {
       const table = { ...this.rosterTable, sortBy: value === null ? [] : ['selectedBonus'], sortDesc: value === null ? [] : [true] }
@@ -1179,7 +1194,7 @@ export default {
       link.click()
       URL.revokeObjectURL(link.href)
     },
-    // The text, file name and type of the chosen structure in a format ('csv' or 'markdown'), or of one of its branches as Markdown, or null while there is nothing to export.
+    // The text, file name and type of the chosen structure in a format ('csv', 'markdown' or 'svg'), or of one of its branches as Markdown or SVG, or null while there is nothing to export.
     structureExport(format, branch = null) {
       return this.structureExportable ? hierarchyExport(this.structureModel, this.structureView, format, this.empireName, branch) : null
     },
@@ -1195,13 +1210,27 @@ export default {
         this.$refs.structureTree.reveal(key)
       }
     },
-    downloadBranch() {
+    downloadBranch(format) {
       if (this.chosenBranch) {
-        this.downloadStructure('markdown', this.chosenBranch)
+        this.downloadStructure(format, this.chosenBranch)
       }
     },
     downloadStructure(format, branch = null) {
-      const file = this.structureExport(format, branch)
+      let file = null
+
+      this.structureNotice = ''
+
+      try {
+        file = this.structureExport(format, branch)
+      } catch (error) {
+        if (format !== 'svg' || !isTooLarge(error)) {
+          throw error
+        }
+
+        const units = branch ? this.structureBranches.find((item) => item.value === branch).units : this.structureBranches.length
+
+        this.structureNotice = `No SVG was saved: ${this.count(units)} units make a file too large to build. Choose a smaller branch under [[ui:Branch]] and export that.`
+      }
 
       if (!file) {
         return
@@ -1415,11 +1444,12 @@ export default {
   }
 
   .branch-export {
-    max-width: 720px;
+    gap: 4px 8px;
+    max-width: 920px;
   }
 
   .branch-picker {
-    flex: 1 1 auto;
+    flex: 1 1 400px;
     min-width: 0;
   }
 

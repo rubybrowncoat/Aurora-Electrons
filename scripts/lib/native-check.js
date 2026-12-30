@@ -1,8 +1,9 @@
 /*
-  The app reads the save through sqlite3's native binary, which has to ship inside the package. Without it the database never opens. A tool that replaces the file while a process has it loaded (npm, node-gyp or electron-builder's rebuild, through node-tar) leaves it missing, renamed to node_sqlite3.node.DELETE.<hash>, and nothing about the build says so. These checks make the build say so: one before anything is built, one on every package it produced.
+  The app reads the save through sqlite3's native binary, which has to ship inside the package. Without it the database never opens. A tool that replaces the file while a process has it loaded (npm, node-gyp or electron-builder's rebuild, through node-tar) leaves it missing, renamed to node_sqlite3.node.DELETE.<hash>, and nothing about the build says so. These checks make the build say so: one before anything is built, one on every package it produced. The second also reads the packed modules (scripts/lib/packaged-modules.js).
  */
 const fs = require('fs')
 const path = require('path')
+const { inspectPackage } = require('./packaged-modules')
 
 const BINARY = 'node_sqlite3.node'
 
@@ -44,7 +45,7 @@ const findPackages = (buildDir) => {
   return [...unpacked, ...bundles]
 }
 
-// Every package under `buildDir` has sqlite3 with its binary, in the unpacked app folder or, with an asar, beside it.
+// Every package under `buildDir` has sqlite3 with its binary, in the unpacked app folder or, with an asar, beside it, and holds each module the app loads and none of sqlite3's install tools.
 const checkPackaged = (buildDir) => {
   const packages = findPackages(buildDir)
 
@@ -60,6 +61,16 @@ const checkPackaged = (buildDir) => {
     }
 
     modules.filter((candidate) => !findBinaries(candidate).length).forEach((candidate) => fail(`${BINARY} is missing from the package at ${candidate}, so the app could not open the save.`))
+
+    const { tools, missing } = inspectPackage(resources)
+
+    if (tools.length) {
+      throw new Error(`The package at ${folder} holds modules that only install sqlite3: ${tools.join(', ')}. Delete the folder if it is left from an earlier build; otherwise the exclusions of builder.config.js did not work.`)
+    }
+
+    if (missing.length) {
+      throw new Error(`The package at ${folder} lacks modules that the app loads: ${missing.join(', ')}.`)
+    }
 
     return modules
   })

@@ -11,7 +11,7 @@
                 <v-chip v-if="writesSave" small outlined color="warning" class="ml-2" data-positions-write>Writes Save positions to the save</v-chip>
                 <v-chip small outlined class="ml-2" data-aurora-line>For Aurora {{ auroraLine }} saves</v-chip>
               </span>
-              <span class="caption text--secondary">Looking Inwards</span>
+              <external-link v-if="newer" :href="releaseUrl(newer.tag)" class="caption" data-newer-release>Version {{ versionOf(newer) }} is out</external-link><span v-else class="caption text--secondary">Looking Inwards</span>
             </div>
             <div class="panel-body body-2">A desktop companion app for the 4X game Aurora (C#). It opens the game's SQLite save, watches it for changes, and shows its information in new ways, with useful dashboards: plans, forecasts and summaries drawn from the save. It covers production, warnings, minerals, colonies, logistics, finances, empire history, intelligence, the galaxy map and the tech tree.</div>
             <v-list dense>
@@ -202,6 +202,7 @@ import ExternalLink from '../components/ExternalLink.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import PageSection from '../components/page/PageSection.vue'
 import guideTopics from '../mixins/guide-topics'
+import { REPO_URL, releaseUrl, versionOf } from '../utilities/app-updates'
 import { READ_SAVES } from '../utilities/capabilities'
 import { CREDITS } from '../utilities/credits'
 import { FEATURES } from '../utilities/features'
@@ -209,8 +210,6 @@ import { ABOUT_TOPICS } from '../utilities/guide/about'
 import { registryStore } from '../utilities/history'
 import { FORUMS_NOTE_URL } from '../utilities/navigation'
 import { version } from '../../../package.json'
-
-const REPO_URL = 'https://github.com/rubybrowncoat/Aurora-Electrons'
 
 // The folder part of a file path, with either kind of separator; empty for a path without a folder (web mode's localStorage keys).
 const folderOf = (path) => {
@@ -282,6 +281,7 @@ export default {
       'GameID',
       'savePath',
     ]),
+    ...mapGetters('appUpdates', ['newer']),
 
     // What the Data guide's copy depends on: whether Save positions writes to the save (utilities/features.js).
     guideState() {
@@ -320,6 +320,8 @@ export default {
   },
   methods: {
     ...mapActions('snackbar', ['activateSnackbar']),
+    releaseUrl,
+    versionOf,
 
     openNotice(credit, item) {
       this.notice = { asset: credit.name, title: item.title, text: item.text }

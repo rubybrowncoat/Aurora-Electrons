@@ -9,6 +9,7 @@
       <div v-for="note in view.notes" :key="note.key" class="caption" :class="note.tone" :data-fuel-note="note.key">{{ note.text }}<v-btn v-if="note.retry" x-small text color="primary" class="ml-2" @click="note.retry()">Retry</v-btn></div>
       <div v-if="view.verdict" class="body-2 mb-2" data-fuel-verdict>{{ view.verdict }}</div>
       <div v-if="view.hours" class="caption text--secondary mb-2" data-fuel-hours>Refuelling at the stops takes <span data-fuel-hours-value>{{ view.hours }}</span>, beside the travel time and not in it.</div>
+      <div v-if="view.basis" class="caption text--secondary mb-2" data-fuel-basis>{{ view.basis }}</div>
       <div v-guide-anchor="'routes.fuel.ledger'" class="route-fuel__scroll">
         <v-simple-table v-if="view.ships.length" dense>
           <thead>
@@ -57,7 +58,7 @@
             <tr v-for="(site, index) in view.sites.rows" :key="site.key" :data-fuel-site="site.key" :data-fuel-site-index="index">
               <td class="text-no-wrap">{{ site.name }}</td>
               <td class="text-no-wrap">{{ site.kind }}</td>
-              <td class="text-right text-no-wrap" data-fuel-site-value="km">{{ site.km }}</td>
+              <td class="text-right text-no-wrap" data-fuel-site-value="km">{{ site.km }}<div v-if="site.saved" class="caption text--secondary" data-fuel-site-saved>to its saved position</div></td>
               <td class="text-right text-no-wrap" data-fuel-site-value="litres">{{ site.litres }}</td>
               <td class="text-right"><v-btn x-small outlined :aria-label="`Insert ${site.name} before ${view.sites.before}`" data-fuel-insert @click="$emit('insert', site.candidate)">Insert</v-btn></td>
             </tr>

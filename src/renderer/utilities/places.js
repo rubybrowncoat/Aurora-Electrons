@@ -1,5 +1,6 @@
 // The places a route can start, stop at or end, as Route Finder and the Transport page offer them. Each option is { key, kind, group, name, subtitle, icon, SystemID, Xcor, Ycor } with the source row beside it, and `searchable` adds the lowercase words a search matches. `key` comes from utilities/deep-links.js `place` and `kind` is its prefix; `group` is the picker's heading, one of `PLACE_GROUPS`. Positions are in-system km from the star, a system's own place is its centre (0, 0). The places that need a read of their own (bodies, survey locations, waypoints, wrecks, contacts and the rest) come from utilities/place-data.js.
 
+import { systemBodyName } from './aurora'
 import { place } from './deep-links'
 import { registerRule, unavailable, unlearnt } from './provenance'
 
@@ -128,8 +129,8 @@ export const jumpPointPlaces = (jumpPoints, systemName) => {
   })
 }
 
-// The game numbers a system's Lagrange points LP1, LP2, … by star and distance, and names one for the planet it sits by. `points`: the routes page's Lagrange rows with `Distance`, `ComponentNumber` and the body's naming fields; `bodyName(point)` names that body.
-export const lagrangePlaces = (points, systemName, bodyName) => {
+// The Lagrange points (`LagrangePointID`, `SystemID`, `Distance`, `ComponentNumber` and the naming fields of the body each sits by) with the `name` every page gives them: the game numbers a system's points LP1, LP2, … by star and distance, and names one for that body.
+export const namedLagrangePoints = (points) => {
   const numbers = {}
   const bySystem = {}
 
@@ -140,18 +141,21 @@ export const lagrangePlaces = (points, systemName, bodyName) => {
     numbers[point.LagrangePointID] = index + 1
   }))
 
-  return points.map((point) => ({
-    key: place.lagrange(point.LagrangePointID),
-    kind: 'lagrange',
-    group: 'lagrange',
-    name: `LP${numbers[point.LagrangePointID]} (${bodyName(point)})`,
-    subtitle: `Lagrange point in ${systemName(point.SystemID)}`,
-    icon: GROUP_ICON.lagrange,
-    SystemID: point.SystemID,
-    Xcor: point.Xcor,
-    Ycor: point.Ycor,
-  }))
+  return points.map((point) => ({ ...point, name: `LP${numbers[point.LagrangePointID]} (${systemBodyName(point, { Name: point.SystemName })})` }))
 }
+
+// `points`: the rows of `namedLagrangePoints`.
+export const lagrangePlaces = (points, systemName) => points.map((point) => ({
+  key: place.lagrange(point.LagrangePointID),
+  kind: 'lagrange',
+  group: 'lagrange',
+  name: point.name,
+  subtitle: `Lagrange point in ${systemName(point.SystemID)}`,
+  icon: GROUP_ICON.lagrange,
+  SystemID: point.SystemID,
+  Xcor: point.Xcor,
+  Ycor: point.Ycor,
+}))
 
 // The options with `text`: their name and their system's, for `filterPlace`.
 export const searchable = (places, systemName) => places.map((option) => ({ ...option, text: `${option.name} ${systemName(option.SystemID)}`.toLowerCase() }))

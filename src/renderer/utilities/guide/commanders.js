@@ -106,16 +106,17 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
   {
     id: 'commanders.structure',
     title: 'Command structure',
-    subtitle: 'Review naval and ground hierarchies with post holders and export them as CSV or Markdown.',
+    subtitle: 'Review naval and ground hierarchies with post holders and export them as CSV, Markdown or SVG.',
     cards: [
       {
         title: 'View, shipping lines, and exports',
-        body: 'Toggle between [[ui:Naval]] and [[ui:Ground]] hierarchies, optionally include [[ui:Shipping lines]] in [[ui:Naval]] view, or download the full structure as [[ui:CSV]] (one row per entry with path) or nested [[ui:Markdown]] with a top-level Mermaid diagram.',
+        body: 'Toggle between [[ui:Naval]] and [[ui:Ground]] hierarchies, optionally include [[ui:Shipping lines]] in [[ui:Naval]] view, or download the full structure as [[ui:CSV]] (one row per entry with path), nested [[ui:Markdown]] with a Mermaid diagram, or [[ui:SVG]], a drawing that opens offline in a browser.',
+        detail: 'The drawing holds every admin command, or every formation that heads others, with its commander. Fleets, ships and formations that head no others are only in [[ui:CSV]] and [[ui:Markdown]]. Every file holds the whole structure, whatever is folded or searched in the tree.',
         anchor: 'commanders.structure.controls',
       },
       {
-        title: 'Single-branch Markdown export',
-        body: 'Pick an admin command or formation under [[ui:Branch]] to open the tree down to it and focus its row, and click [[ui:Branch]] to export it and everything under it as Markdown, with a Mermaid diagram of its own.',
+        title: 'Single-branch export',
+        body: 'Pick an admin command or formation under [[ui:Branch]] to open the tree down to it and focus its row. [[ui:Branch Markdown]] and [[ui:Branch SVG]] export it and everything under it, with a diagram of that branch alone.',
         anchor: 'commanders.structure.branch',
       },
       {

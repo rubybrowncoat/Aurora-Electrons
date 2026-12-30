@@ -126,7 +126,7 @@
             </template>
             <template #[`item.tripsSort`]="{ item }">
               <template v-if="item.year">
-                <span data-haul="trips">{{ fixed(item.year.trips, 1) }}</span><provenance-mark :result="item.results.cycle" />
+                <span class="text-no-wrap"><span data-haul="trips">{{ fixed(item.year.trips, 1) }}</span><provenance-mark :result="item.results.cycle" /></span>
               </template>
               <template v-else>
                 <span class="text--secondary">—</span><provenance-mark v-if="item.results" :result="item.results.cycle" />
@@ -134,9 +134,9 @@
             </template>
             <template #[`item.movedSort`]="{ item }">
               <template v-if="item.year">
-                <span v-if="item.freightText" class="text-no-wrap" data-haul="moved">{{ item.freightText }}</span><provenance-mark v-if="item.freightText" :result="item.results.freight" />
+                <span v-if="item.freightText" class="text-no-wrap"><span data-haul="moved">{{ item.freightText }}</span><provenance-mark :result="item.results.freight" /></span>
                 <span v-if="item.freightText && item.colonistsText">, </span>
-                <span v-if="item.colonistsText" class="text-no-wrap">{{ item.colonistsText }}</span><provenance-mark v-if="item.colonistsText" :result="item.results.colonists" />
+                <span v-if="item.colonistsText" class="text-no-wrap">{{ item.colonistsText }}<provenance-mark :result="item.results.colonists" /></span>
                 <div v-if="item.componentsText" class="caption" data-haul="components">{{ item.componentsText }}</div>
                 <span v-if="!item.freightText && !item.colonistsText && !item.componentsText" class="text--secondary">No cargo delivered</span>
               </template>
@@ -146,7 +146,7 @@
             </template>
             <template #[`item.fuelSort`]="{ item }">
               <template v-if="item.year">
-                <span class="text-no-wrap">{{ litres(item.year.fuel) }}</span><provenance-mark :result="item.results.fuel" />
+                <span class="text-no-wrap">{{ litres(item.year.fuel) }}<provenance-mark :result="item.results.fuel" /></span>
               </template>
               <template v-else>
                 <span class="text--secondary">—</span><provenance-mark v-if="item.results" :result="item.results.fuel" />
@@ -255,7 +255,7 @@ import { STOCK_COLUMNS, colonyMinerals, loadPacketsInFlight, loadQueueNeeds, sto
 import { linkTo, place } from '../utilities/deep-links'
 import { HAULING_TOPICS } from '../utilities/guide/hauling'
 import { HAUL_REASONS, haulByClass, planHauls } from '../utilities/haul-plan'
-import { CARGO_POINTS, CARGO_UNSETTLED, classYear, cycleCargo, cycleHandling, cycleWalk, propagatedRoute, routeResults, routeYear, walkRoute } from '../utilities/hauling'
+import { CARGO_POINTS, CARGO_UNSETTLED, classYear, cycleCargo, cycleHandling, cycleWalk, orderClock, propagatedRoute, routeResults, routeYear, walkRoute } from '../utilities/hauling'
 import { fleetProfile, hauledFleet, loadFleetShips, participantRows } from '../utilities/fleet-profile'
 import { JUMP_SHOCK_MARK, fleetJumpShock } from '../utilities/jump-shock'
 import { loadJumpPoints, pathKey, reverseSteps, routeLegs, routeResults as routeFigures, searchRoutes } from '../utilities/jump-graph'
@@ -268,16 +268,16 @@ import { derive } from '../utilities/query-cache'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { orderPlaceKey } from '../utilities/places'
-import { distanceResult, simulateCycles } from '../utilities/route-plan'
+import { distanceResult, simulateCycles, yearWords } from '../utilities/route-plan'
 import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, colonyPlaceEndpoint, figureOf, orderEndpoint, orderExitEndpoint, routePositions, summarisePositions, withPositions, withSavedComparison } from '../utilities/route-position'
-import { fleetTimingOf, flightOnly, loadSystemDust } from '../utilities/route-time'
+import { fleetTimingOf, loadSystemDust, rangeWalk, timingKey } from '../utilities/route-time'
 import { auditOf, colonyChoices, desiresOf } from '../utilities/route-audit'
 import { loadStandingFleets } from '../utilities/civilian-contract'
 import { loadOrderBodies, orderBodyName } from '../utilities/order-bodies'
 import { loadRouteQueues } from '../utilities/route-queues'
 import { cycleStopsOf } from '../utilities/route-signatures'
-import { CLASS_SHUTTLE_STRENGTH_COLUMNS, SHUTTLE_SERVICE_COLUMNS, bareEndpoint, colonyEndpoint, handlingRows, shuttleServiceJoin, tripResult } from '../utilities/transport'
+import { CLASS_SHUTTLE_STRENGTH_COLUMNS, SHUTTLE_SERVICE_COLUMNS, bareEndpoint, colonyEndpoint, handlingRows, shuttleServiceJoin, judgedBy, tripResult } from '../utilities/transport'
 
 const INPUT_LABELS = {
   classes: 'the freighter classes',
@@ -505,13 +505,12 @@ export default {
         const handling = cycleHandling(orders, cargo, sailing, profile.cargo.ships, { support: this.officerSupport })
         const heldWalk = cycleWalk(orders, sailing, route, handling, timing)
         const held = routeYear(sailing, route, cargo, handling, delay, heldWalk)
-        const first = this.simulateRoute(orders, sailing, handling, held, heldWalk)
-        const flownRoute = first && first.annual.status === 'propagated' ? propagatedRoute(route, first.annual.flights) : null
-        const flownWalk = flownRoute ? cycleWalk(orders, sailing, flownRoute, handling, timing) : null
-        // The bodies moved on can bring a stop nearer, so that a flight no longer runs the delay down: that cycle's time is a range, and it keeps the saved positions (`timed-clock`).
-        const simulation = flownWalk && !flightOnly(flownWalk, sailing.Speed) ? this.simulateRoute(orders, sailing, handling, held, flownWalk) : first
-        const flown = simulation === first ? flownRoute : null
-        const walk = flown ? flownWalk : heldWalk
+        const simulation = this.simulateRoute(orders, sailing, handling, held, heldWalk, timing)
+        const annual = simulation && simulation.annual.status === 'propagated' ? simulation.annual : null
+        const flown = annual ? propagatedRoute(route, annual.flights) : null
+        const flownWalk = flown ? cycleWalk(orders, sailing, flown, handling, timing) : null
+        // A year whose time is a range meets the bodies at other places at each end of it, so each end is the walk of its own flights.
+        const walk = !flown ? heldWalk : annual.low ? rangeWalk(cycleWalk(orders, sailing, propagatedRoute(route, annual.low.flights), handling, timing), flownWalk) : flownWalk
         const year = flown ? routeYear(sailing, flown, cargo, handling, delay, walk) : held
         const waitText = year && year.waitDays !== null ? (year.waitLowDays === year.waitDays ? `${this.fixed(year.waitDays * 24, 1)} hours` : rangeText(year.waitLowDays * 24, year.waitDays * 24, { format: (value) => rangeFigure(this.fixed(value, 1), { unit: ' hours' }) })) : ''
         const speedText = profile.status === 'ok' ? `${this.count(profile.cruise)} km/s` : 'no speed'
@@ -672,15 +671,18 @@ export default {
           const name = this.shipClassLabel(shipClass.ClassName, shipClass.ShipClassID)
           const held = haulByClass(haul, shipClass, shuttleTechnology, 'minerals', name)
           const flown = this.flyHaul(haul, route, shipClass, held)
-          const estimate = flown && flown.annual.status === 'propagated' ? haulByClass({ ...haul, km: flown.annual.meanKm }, shipClass, shuttleTechnology, 'minerals', name) : held
+          const over = (km) => haulByClass({ ...haul, km }, shipClass, shuttleTechnology, 'minerals', name)
+          const moved = Boolean(flown) && flown.annual.status === 'propagated'
+          // The days are the mean of the year; whether the tanks last is the longest round trip's to say.
+          const estimate = moved ? judgedBy(over(flown.annual.meanKm), over(flown.annual.longest.trip / 2)) : held
           const problems = estimate.problems.map((problem) => problem.text).join('; ')
-          const note = estimate.status === 'range' ? 'A round trip needs more fuel than its tanks hold' : estimate.status === 'blocked' ? `Can't load or unload: ${problems}` : estimate.status === 'unknown' ? `Not known: ${problems}` : estimate.status === 'immobile' ? 'The class has no speed' : ''
+          const note = estimate.status === 'range' ? `${moved ? 'The longest round trip of the year' : 'A round trip'} needs more fuel than its tanks hold` : estimate.status === 'blocked' ? `Can't load or unload: ${problems}` : estimate.status === 'unknown' ? `Not known: ${problems}` : estimate.status === 'immobile' ? 'The class has no speed' : ''
 
           const timed = estimate.status === 'ok' || estimate.status === 'range'
           const result = withPositions(tripResult(estimate), flown ? flown.annual.positions : positions)
           const days = (value) => (timed ? figureOf({ rule: 'hauling.haulDays', results: [result], value, units: 'days' }) : result)
 
-          return { ...estimate, timed, note, result, oneShipResult: days(estimate.oneShipDays), classResult: days(estimate.classDays), flown, heldDays: flown && flown.annual.status === 'propagated' ? held.tripDays : null, propagationText: this.haulNote(shipClass, held, estimate, flown, timed) }
+          return { ...estimate, timed, note, result, oneShipResult: days(estimate.oneShipDays), classResult: days(estimate.classDays), flown, heldDays: moved ? held.tripDays : null, propagationText: this.haulNote(shipClass, held, estimate, flown, timed) }
         }).sort((a, b) => Number(b.status === 'ok') - Number(a.status === 'ok') || Number(b.timed) - Number(a.timed) || (a.oneShipDays ?? 0) - (b.oneShipDays ?? 0))
         const best = estimates.find((estimate) => estimate.status === 'ok') || null
         const ends = { from: place.colony(haul.from.PopulationID), to: place.colony(haul.to.PopulationID) }
@@ -871,19 +873,20 @@ export default {
       return km >= 1e9 ? `${roundToDecimal(km / 1e9, 2)} bn km` : `${roundToDecimal(km / 1e6, 1)} M km`
     },
 
-    // A route's cycle flown cycle after cycle for a year with the bodies moved on to each arrival (utilities/route-plan.js `simulateCycles`): from each order's exit to the next order's destination, the stop's loading and unloading as the wait there and its delay before the flight to it, the next leg leaving from the arrival position. Null while the positions are not read, for a route that is not timed, or one that reaches no body, colony or Lagrange point. A cycle whose walk is not the flight's own clock (`flightOnly`: a jump shock to wait for, a nebula cap) states the saved positions and why. Kept per save, speed and route.
-    simulateRoute(orders, sailing, handling, held, walk) {
+    // A route's cycle flown cycle after cycle for a year with the bodies moved on to each arrival (utilities/route-plan.js `simulateCycles`): from each order's exit to the next order's destination, the stop's loading and unloading as the wait there and its delay before the flight to it, the next leg leaving from the arrival position. Null while the positions are not read, for a route that is not timed, or one that reaches no body, colony or Lagrange point. A cycle with a time counts its waits for the jump shock and its nebula caps (`orderClock`), and is flown at both ends of a range. Kept per save, speed, route and clock.
+    simulateRoute(orders, sailing, handling, held, walk, timing) {
       const positionRead = this.flightFacts
 
       if (!positionRead || !held || !(sailing.Speed > 0) || !orders.length || orders.some((order) => !Number.isFinite(order.MinDistance) || order.MinDistance > 0)) {
         return null
       }
 
+      const { clock, transits } = walk && walk.total ? orderClock(orders, sailing, timing) : { clock: null, transits: [] }
       const hops = orders.map((order, index) => {
         const from = orderExitEndpoint(orders[(index + orders.length - 1) % orders.length])
         const to = orderEndpoint(order)
 
-        return { steps: [{ kind: 'fly', SystemID: order.SystemID, from, to, via: null }], from, to, leave: orderExitEndpoint(order), action: order.MoveActionID, delay: order.OrderDelay || 0, wait: handling.stops[index].seconds }
+        return { steps: [{ kind: 'fly', SystemID: order.SystemID, from, to, via: null }], from, to, leave: orderExitEndpoint(order), action: order.MoveActionID, delay: order.OrderDelay || 0, wait: handling.stops[index].seconds, transit: transits[index] || null }
       })
       const cycle = [...hops.slice(1), hops[0]]
 
@@ -891,10 +894,9 @@ export default {
         return null
       }
 
-      const timed = !flightOnly(walk, sailing.Speed)
-      const scenario = JSON.stringify([...cycle.map((hop) => [hop.to, hop.leave, hop.action, hop.delay, hop.wait]), timed])
+      const scenario = JSON.stringify([...cycle.map((hop) => [hop.to, hop.leave, hop.action, hop.delay, hop.wait, hop.transit]), timingKey(clock, orders.map((order) => order.SystemID))])
 
-      return cachedPropagation(this.database, positionRead.orbits ? 'hauling-route' : 'hauling-route-static', { facts: positionRead, profile: sailing.Speed, scenario }, () => simulateCycles({ hops: cycle, facts: positionRead, adapters: ADAPTERS, speed: sailing.Speed, timed }))
+      return cachedPropagation(this.database, positionRead.orbits ? 'hauling-route' : 'hauling-route-static', { facts: positionRead, profile: sailing.Speed, scenario }, () => simulateCycles({ hops: cycle, facts: positionRead, adapters: ADAPTERS, speed: sailing.Speed, timing: clock }))
     },
 
     // A haul's round trip flown cycle after cycle for a year by one freighter class (`simulateCycles`): out loaded, back empty on the same jump points, loading at the giving colony and unloading at the short one as waits. Null while the positions are not read, when the route searched from the giving colony is not the planned haul's, or for a class that is not timed.
@@ -915,6 +917,10 @@ export default {
       return cachedPropagation(this.database, positionRead.orbits ? 'hauling-haul' : 'hauling-haul-static', { facts: positionRead, profile: shipClass.MaxSpeed, scenario }, () => simulateCycles({ hops, facts: positionRead, adapters: ADAPTERS, speed: shipClass.MaxSpeed }))
     },
 
+    yearWordsOf(annual, longest) {
+      return yearWords(annual, { longest, count: String, days: (seconds) => `${this.fixed(seconds / 86400, 1)} d` })
+    },
+
     // What the flight changed against the saved positions for one class on a haul, or why they stand: the propagated and saved round trip with the throughput of one ship between them.
     haulNote(shipClass, held, used, flown, timed) {
       const positionRead = this.flightFacts
@@ -932,9 +938,10 @@ export default {
       const signed = (value, text) => `${value < 0 ? '−' : '+'}${text(Math.abs(value))}`
       const tonnes = (trips) => (trips * shipClass.CargoCapacity) / CARGO_POINTS.minerals
 
+      const { mean, note } = this.yearWordsOf(flown.annual, true)
       const throughput = used.status === 'ok' ? `; ${signed(used.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(tonnes(used.trips) - tonnes(held.trips), compact)} t/yr per ship` : ''
 
-      return `${this.fixed(used.tripDays, 1)} d with positions worked out for each arrival, against ${this.fixed(held.tripDays, 1)} d on the saved positions${throughput}.`
+      return `${this.fixed(used.tripDays, 1)} d with arrival positions, ${mean}, against ${this.fixed(held.tripDays, 1)} d on the saved positions${throughput}. ${note}`.trim()
     },
 
     // A route's propagated cycle beside the saved one, with the yearly moves between them, or why the saved positions stand.
@@ -950,7 +957,12 @@ export default {
       const signed = (value, text) => `${value < 0 ? '−' : '+'}${text(Math.abs(value))}`
       const moved = (value) => value.minerals + value.installations
 
-      return `${this.fixed(year.cycleDays, 2)} d with positions worked out for each arrival, against ${this.fixed(held.cycleDays, 2)} d on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr.`
+      // A route has no longest trip on the page.
+      const { mean, note } = this.yearWordsOf(simulation.annual, false)
+      const ranged = Boolean(simulation.annual.low)
+      const days = (value) => (ranged ? rangeText(value.cycleLowDays, value.cycleDays, { format: (day) => rangeFigure(this.fixed(day, 2), { unit: ' d' }) }) : `${this.fixed(value.cycleDays, 2)} d`)
+
+      return `${days(year)} with arrival positions, ${mean}, against ${days(held)} on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr${ranged ? ' at the longest time' : ''}. ${note}`.trim()
     },
   },
   asyncComputed: {

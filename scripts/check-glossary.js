@@ -158,6 +158,38 @@ const synthetic = (m) => {
       ])
     }],
 
+    ['a combined figure without a value names what its unknown parts lack, and one with a value keeps the notes of all its parts', async () => {
+      const rule = provenance.registerRule({ id: 'glossary.reasons', verification: 'confirmed', note: 'fixture', versions: ['3.3.x'], assumptions: ['standing'] }).id
+      const noted = provenance.envelope({ rule, value: 4, status: 'estimated', inputs: { present: ['a'], missing: ['note'] }, assumptions: ['held'] })
+      const plain = provenance.ofRule({ rule, value: 1 })
+      const lacks = (missing, assumptions = []) => provenance.unavailable({ rule, missing, assumptions })
+      const hidden = provenance.unlearnt({ rule, hidden: 'deposit', reveal: 'survey' })
+      const derive = (parts, more = {}) => provenance.combine({ rule, parts, compute: (values) => Object.keys(values).length, ...more })
+      const names = (result, missing, assumptions = []) => result.inputs.missing.join() === missing.join() && result.assumptions.join() === ['standing', ...assumptions].join()
+      const isUnknown = (result, missing, assumptions) => result.status === 'unavailable' && result.value === null && names(result, missing, assumptions)
+      const bothOrders = (parts, test) => test(derive(parts)) && test(derive(Object.fromEntries(Object.entries(parts).reverse())))
+      const nested = derive({ inner: derive({ noted, gone: lacks(['x']) }), noted, plain })
+      const known = derive({ noted, plain })
+      const hiddenPart = derive({ noted, hidden })
+      const subtotal = provenance.sumLearnt({ rule, results: [noted, hidden] })
+      const overBound = derive({ subtotal, plain })
+
+      return firstProblem([
+        ['known with unknown', bothOrders({ noted, gone: lacks(['x'], ['why']) }, (result) => isUnknown(result, ['x'], ['why'])) ? '' : 'the notes of the known part are among the reasons'],
+        ['present', derive({ noted, gone: lacks(['x']) }).inputs.present.join() === 'a' ? '' : 'lost what was read'],
+        ['two unknown parts', isUnknown(derive({ one: lacks(['x', 'shared']), noted, two: lacks(['shared', 'y']) }), ['x', 'shared', 'y']) ? '' : 'a reason is lost or named twice'],
+        ['a reason that is also a note', bothOrders({ noted, gone: lacks(['note']) }, (result) => isUnknown(result, ['note'])) ? '' : 'the note of a known part hides the same reason of an unknown one'],
+        ['nested', isUnknown(nested, ['x']) ? '' : 'a note comes back through a second combination'],
+        ['no reason', isUnknown(derive({ noted, gone: lacks([]), absent: null }), ['gone', 'absent']) ? '' : 'an unknown part without a reason is not named'],
+        ['own gap', isUnknown(derive({ noted, gone: lacks(['x']) }, { inputs: { missing: ['own'] }, assumptions: ['mine'] }), ['x', 'own'], ['mine']) ? '' : 'lost what the calculation itself lacks or assumes'],
+        ['known', known.value === 2 && known.status === 'estimated' && names(known, ['note'], ['held']) ? '' : 'a known figure lost a note'],
+        ['not learnt', hiddenPart.status === 'unlearnt' && names(hiddenPart, []) && hiddenPart.inputs.hidden.length === 1 ? '' : 'a figure that is not learnt names a foreign note'],
+        ['sums', isUnknown(provenance.sumResults({ rule, results: [noted, lacks(['x'])] }), ['x']) && isUnknown(provenance.sumLearnt({ rule, results: [noted, hidden, lacks([])] }), ['term 3']) ? '' : 'a sum names a foreign note'],
+        ['lower bound', subtotal.value === 4 && names(subtotal, ['note'], ['held']) ? '' : 'a lower bound lost the note it rests on'],
+        ['over a lower bound', overBound.status === 'unlearnt' && overBound.value === null && names(overBound, []) && overBound.inputs.hidden.join() === hidden.inputs.hidden.join() ? '' : 'a figure over a lower bound does not name its hidden term alone'],
+      ])
+    }],
+
     ['a learnt subtotal keeps the weakest figure and every hidden term without counting unknowns as zero', async () => {
       const rule = provenance.registerRule({ id: 'glossary.subtotal', verification: 'confirmed', note: 'fixture', versions: ['3.3.x'] }).id
       const hidden = provenance.unlearnt({ rule, hidden: 'deposit', reveal: 'survey' })

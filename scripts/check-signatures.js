@@ -27,7 +27,7 @@ const { LINE_SAVE_FILES } = require('./lib/fixtures')
 const root = path.resolve(__dirname, '..')
 const utilitiesDirectory = path.join(root, 'src', 'renderer', 'utilities')
 const savesDirectory = path.join(root, 'saves')
-const MODULES = ['signatures', 'design-data', 'design-rules', 'provenance']
+const MODULES = ['signatures', 'design-data', 'design-rules', 'provenance', 'class-cloak', 'race-tech']
 
 // ---------- the modules, as they ship or with one fault planted ----------
 
@@ -46,7 +46,7 @@ const loadAll = async (mutation = null) => {
 
   const loaded = await loadUtilities(MODULES, { sources, texts })
 
-  return { sig: loaded.signatures, dd: loaded['design-data'], dr: loaded['design-rules'], pv: loaded.provenance }
+  return { sig: loaded.signatures, dd: loaded['design-data'], dr: loaded['design-rules'], pv: loaded.provenance, cc: loaded['class-cloak'], rt: loaded['race-tech'] }
 }
 
 // ---------- fixtures ----------
@@ -486,6 +486,29 @@ check('cross-section: the floor of 0.3', (m) => {
   assert.deepEqual(sizes(m, consistent(m, { sizeHS: 0.1 })), { effective: 0.3, uncloaked: 0.3, cloaked: false })
   assert.deepEqual(sizes(m, consistent(m, { sizeHS: 40, cloaks: [cloak(40, 0.005)] })), { effective: 0.3, uncloaked: 40, cloaked: true })
   assert.equal(m.sig.classSignatures(klass({ sizeHS: 40, cloaks: [cloak(40, 0.005)] })).crossSection.rebuilt.value, 0.3)
+})
+
+check('cross-section: a hypothetical cloak changes the hull and its cross-section, and the reach follows the same rule', (m) => {
+  const source = { gameId: 1, raceId: 1, openId: 1 }
+  const part = (id, typeId, sizeHS, quantities = {}) => ({ component: m.dd.recomputedComponent({ id, typeId, sizeHS, cost: 1, quantities }, { source, rule: 'component.recomputed' }), count: 1 })
+  const tech = (TechTypeID, AdditionalInfo) => ({ TechTypeID, TechSystemID: TechTypeID, AdditionalInfo, DevelopCost: 1, GameID: 0, Obsolete: 0 })
+  const planned = (reduction) => m.cc.hypotheticalCloak(m.rt.buildRaceTech([tech(153, 10), tech(154, reduction), tech(155, 5)]), { source })
+  // Weightless plate leaves the hull at 95 HS plus the cloak: 11 HS cover 110, where 10 HS cover only 100 of 105.
+  const shipClass = { source, armourThickness: 1, entries: [part(1, 69, 90), part(2, 1, 5, { enginePower: 200, thermalRating: 0.5 }), part(3, 11, 0, { armourRating: 1 })] }
+  const bare = m.cc.fitCloak(shipClass, m.cc.NO_CLOAK)
+  const cloaked = m.cc.fitCloak(shipClass, planned(0.5))
+  const reach = (fit) => m.sig.activeReach({ rangeKm: 4e7, resolution: 106, crossSection: fit.signatures.crossSection })
+
+  assert.equal(bare.signatures.crossSection.value, 95)
+  assert.equal(bare.signatures.cloaked, false)
+  assert.equal(cloaked.hull.result.value.sizeHS, 106)
+  assert.equal(cloaked.signatures.crossSection.value, 53)
+  assert.equal(cloaked.signatures.uncloaked.value, 106)
+  close(reach(cloaked).value, 1e7, 'half the resolution')
+  assert.equal(cloaked.signatures.crossSection.status, 'assumed')
+  close(reach(bare).value, 4e7 * (95 / 106) ** 2, 'the bare hull')
+  assert.equal(m.cc.fitCloak(shipClass, planned(0.002)).signatures.crossSection.value, 0.3, 'the floor')
+  assert.deepEqual([bare, cloaked].map((fit) => fit.signatures.thermal.byFraction.map(({ result }) => result.value)), [[4.75, 50, 100], [5.3, 50, 100]], 'a cloak hides no heat')
 })
 
 check('cross-section: active reach applies the floor and the (C/R)^2 penalty', (m) => {

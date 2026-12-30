@@ -32,7 +32,7 @@
           <td class="caption text-right text-no-wrap" data-fraction>{{ row.fraction === null ? '—' : `${count(row.fraction * 100, 1)}%` }}<provenance-mark v-if="row.fraction !== null" rule="transport.fleetBurn" /></td>
           <td class="caption text-right text-no-wrap" data-burn>{{ row.role !== 'independent' ? 'none' : row.burn === null ? '—' : `${count(row.burn, 1)} L/h` }}<provenance-mark v-if="row.role === 'independent' && row.burn !== null" rule="transport.fleetBurn" /></td>
           <td class="caption text-right text-no-wrap" data-fuel-trip>
-            <template v-if="row.perTrip !== null">{{ count(row.perTrip) }} L<span v-if="row.share !== null" class="text--secondary"> · {{ count(row.share * 100) }}% of a tank</span><provenance-mark rule="transport.fleetBurn" /></template>
+            <template v-if="row.perTrip !== null"><span v-if="yearTrips" class="text--secondary">mean trip </span>{{ count(row.perTrip) }} L<span v-if="row.share !== null" class="text--secondary"> · {{ yearTrips ? 'longest trip ' : '' }}{{ count(row.share * 100) }}% of a tank</span><provenance-mark rule="transport.fleetBurn" /></template>
             <template v-else>—</template>
           </td>
           <td class="caption text-right text-no-wrap" data-cargo>{{ row.cargo === null ? '—' : `${count(row.cargo)} t` }}<provenance-mark v-if="row.cargo !== null" rule="transport.fleetCargo" /></td>
@@ -68,7 +68,7 @@ const HOLD_TEXT = {
   unknown: 'Not known',
 }
 
-// What a fleet sails with: every ship as a participant (under its own power, in a hangar or under tow), the speed each could make and the share of it the fleet sails at, what each burns, and the holds that count. `participants` as `participantRows` (utilities/fleet-profile.js) gives them; `speeds` the profile's saved speed, effective maximum and the ship that holds it apart; `reasons` why the fleet is not profiled; `conditions` what holds for it without stopping the profile; `handlingRows` the loading strength at each stop of a trip as `handlingRows` (utilities/transport.js) gives them.
+// What a fleet sails with: every ship as a participant (under its own power, in a hangar or under tow), the speed each could make and the share of it the fleet sails at, what each burns, and the holds that count. `participants` as `participantRows` (utilities/fleet-profile.js) gives them; `speeds` the profile's saved speed, effective maximum and the ship that holds it apart; `reasons` why the fleet is not profiled; `conditions` what holds for it without stopping the profile; `handlingRows` the loading strength at each stop of a trip as `handlingRows` (utilities/transport.js) gives them; `yearTrips` whether the litres are those of the mean trip of a year and the shares those of its longest.
 export default {
   name: 'FleetProfile',
   components: { HandlingBreakdown, HelpTooltip, ProvenanceMark },
@@ -79,6 +79,7 @@ export default {
     reasons: { type: Array, default: () => [] },
     conditions: { type: Array, default: () => [] },
     handlingRows: { type: Array, default: () => [] },
+    yearTrips: { type: Boolean, default: false },
   },
   data() {
     return { SOURCE_TEXT, HOLD_TEXT }

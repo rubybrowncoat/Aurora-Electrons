@@ -421,6 +421,136 @@ const defineSuite = (m) => {
     assert.ok(manual.readManualScenarios(repo, where).error)
   })
 
+  const classPlanWorld = async () => {
+    const loaded = await loadUtilities(['class-plans', 'design-data'])
+    const plans = loaded['class-plans']
+    const part = (id, name, sizeHS) => [id, loaded['design-data'].manualComponent({ id, name, typeId: 1, sizeHS, cost: 5, crew: 2 })]
+    const w = world(m)
+
+    plans.registerClassPlans(w.registry.register)
+
+    // The save as each case has it: the class by its size, the components by [id, name, size].
+    const save = (sizeHS = 100, parts = [[11, 'Steel', 1], [21, 'Drive', 4], [22, 'Tank', 1]]) => ({ classById: new Map([[5, { id: 5, name: 'Corvette', sizeHS, cost: 50, crew: 20, plannedDeployment: 12, armourThickness: 2, entries: [{ componentId: 21, count: 2 }] }]]), components: new Map(parts.map((row) => part(...row))) })
+
+    return { ...w, plans, save }
+  }
+  const classPlan = (name = 'Alternative 1', extra = {}) => ({ name, baseId: 5, noArmour: false, armourId: 11, layers: 3, months: 12, parts: [{ id: 21, count: 2 }, { id: 22, count: 1 }], manual: [], jump: { mode: 'fitted' }, cloak: { mode: 'fitted' }, ...extra })
+  const classPayload = (extra = {}) => ({ name: 'Refit', baseId: 5, alternatives: [classPlan(), classPlan('Alternative 2', { layers: 4, parts: [{ id: 21, count: 3 }] })], ...extra })
+
+  check('class plans', 'a class plan keeps its alternatives and typed links through save, reopen, export and import, and stays on its branch', async () => {
+    const { repo, make, plans, save } = await classPlanWorld()
+    const where = scope()
+    const payload = classPayload()
+    const pending = plans.saveClassPlans(repo, where, save(), { payload })
+
+    payload.alternatives[0].layers = 9
+    const saved = await pending
+    const [entry] = plans.readClassPlans(make(), where, save()).entries
+
+    assert.equal(saved.ok, true, saved.message)
+    assert.deepEqual(entry.payload, classPayload())
+    assert.deepEqual(entry.links.map(({ type, id: linked, status }) => `${type} ${linked} ${status}`).sort(), ['class 5 linked', 'component 11 linked', 'component 21 linked', 'component 22 linked'])
+    assert.deepEqual(entry.issues, [])
+    assert.deepEqual(plans.readClassPlans(repo, scope('c1', 7, 'b2'), save()).entries, [])
+
+    const bundle = copy(repo.exportRecords(where, { kind: plans.CLASS_PLAN_KIND }))
+    const target = { campaignId: 'c2', RaceID: 8, branch: 'b2' }
+
+    repo.importRecords(bundle, target, { preview: repo.previewImport(bundle, target) })
+    const [imported] = plans.readClassPlans(make(), scope('c2', 8, 'b2'), save(100, [[11, 'Steel', 1], [21, 'Railgun', 4]])).entries
+
+    assert.deepEqual(imported.payload, classPayload())
+    assert.deepEqual(imported.issues.map(({ id: linked, name, status }) => [linked, name, status]), [[21, 'Drive', 'changed'], [22, 'Tank', 'missing']])
+  })
+
+  check('class plans', 'a class or component that changed or is gone stays reported after another save, until the player accepts this save', async () => {
+    const { repo, plans, save } = await classPlanWorld()
+    const where = scope()
+    const later = save(120, [[11, 'Steel', 1], [21, 'Drive', 6]])
+    const read = () => plans.readClassPlans(repo, where, later).entries.find(({ name }) => name === 'Refit')
+    const found = () => read().issues.map(({ id: linked, status }) => `${linked} ${status}`)
+
+    await plans.saveClassPlans(repo, where, save(), { payload: classPayload() })
+    assert.deepEqual(found(), ['5 changed', '21 changed', '22 missing'])
+    assert.equal((await plans.saveClassPlans(repo, where, later, { entry: read(), payload: classPayload() })).ok, true)
+    assert.deepEqual(found(), ['5 changed', '21 changed', '22 missing'])
+
+    const without = classPayload({ alternatives: [classPlan('Alternative 1', { parts: [{ id: 21, count: 2 }] })] })
+
+    assert.equal((await plans.saveClassPlans(repo, where, later, { entry: read(), payload: classPayload(), carry: [] })).code, 'unknown-part')
+    assert.equal((await plans.saveClassPlans(repo, where, later, { payload: classPayload() })).code, 'unknown-part')
+    assert.equal((await plans.saveClassPlans(repo, where, later, { entry: read(), payload: without, carry: [] })).ok, true)
+    assert.deepEqual(found(), [])
+  })
+
+  check('class plans', 'a roster of craft is kept with the plans, its classes are linked, and a plan without one stays as it was', async () => {
+    const { repo, make, plans, save } = await classPlanWorld()
+    const where = scope()
+    const here = save()
+    const roster = { version: 1, craft: [{ type: 'class', id: 6, count: 4 }, { type: 'class', id: 5, count: 1 }, { type: 'alternative', id: 2, count: 1 }] }
+    const read = (context) => plans.readClassPlans(make(), where, context).entries
+
+    here.classById.set(6, { ...here.classById.get(5), id: 6, name: 'Fighter', sizeHS: 5 })
+    assert.equal((await plans.saveClassPlans(repo, where, here, { payload: classPayload({ name: 'Old' }) })).ok, true)
+    assert.equal((await plans.saveClassPlans(repo, where, here, { payload: classPayload({ name: 'Carrier', roster }) })).ok, true)
+    assert.equal((await plans.saveClassPlans(repo, where, save(), { payload: classPayload({ name: 'Stray', roster }) })).code, 'unknown-part')
+    assert.equal((await plans.saveClassPlans(repo, where, here, { payload: classPayload({ name: 'Newer', roster: { ...roster, version: 2 } }) })).code, 'invalid-plan')
+
+    const entries = Object.fromEntries(read(here).map((entry) => [entry.name, entry]))
+
+    assert.deepEqual(Object.keys(entries).sort(), ['Carrier', 'Old'])
+    assert.deepEqual(entries.Old.payload, classPayload({ name: 'Old' }))
+    assert.deepEqual(entries.Carrier.payload.roster, roster)
+    assert.deepEqual(entries.Carrier.links.filter(({ type }) => type === 'class').map(({ id: linked }) => linked).sort(), [5, 6])
+    assert.deepEqual(read(save()).find(({ name }) => name === 'Carrier').issues.map(({ id: linked, name, status }) => [linked, name, status]), [[6, 'Fighter', 'missing']])
+  })
+
+  check('class plans', 'a class the game saved again with fewer digits is not reported as changed', async () => {
+    const { repo, plans, save } = await classPlanWorld()
+    const issuesAt = (sizeHS) => plans.readClassPlans(repo, scope(), save(sizeHS)).entries[0].issues.length
+
+    // The size of one class in two successive saves of a played campaign.
+    await plans.saveClassPlans(repo, scope(), save(341.9048462013568), { payload: classPayload() })
+    assert.equal(issuesAt(341.904846201357), 0)
+    assert.equal(issuesAt(341.9058), 1)
+  })
+
+  check('class plans', 'a stale class plan is refused with the stored plan and written only on request, and one from a later save can be moved', async () => {
+    const { repo, make, inst, plans, save } = await classPlanWorld()
+    const where = scope()
+    const earlier = scope('c1', 7, 'b1', 900)
+    const read = (at = where) => plans.readClassPlans(repo, at, save()).entries[0]
+
+    await plans.saveClassPlans(repo, where, save(), { payload: classPayload() })
+    const entry = read()
+
+    await plans.saveClassPlans(make(), where, save(), { entry, payload: classPayload({ name: 'Other window' }) })
+    const before = inst.writes.length
+    const stale = await plans.saveClassPlans(repo, where, save(), { entry, payload: classPayload({ name: 'Mine' }) })
+
+    assert.deepEqual([stale.ok, stale.code, stale.stored.name, stale.revision], [false, 'revision-conflict', 'Other window', 2])
+    assert.equal((await plans.deleteClassPlans(repo, where, entry)).code, 'revision-conflict')
+    assert.equal(inst.writes.length, before)
+    assert.equal((await plans.saveClassPlans(repo, where, save(), { entry, payload: classPayload({ name: 'Mine' }), overwrite: true })).ok, true)
+    assert.equal(read().name, 'Mine')
+    assert.equal(read(earlier).ahead, true)
+    assert.equal((await plans.moveClassPlans(repo, earlier, read(earlier))).ok, true)
+    assert.equal(read(earlier).ahead, false)
+    assert.equal((await plans.deleteClassPlans(repo, where, read())).ok, true)
+    assert.equal(read(), undefined)
+  })
+
+  check('class plans', 'a class plan needs one to three valid plans of the class the record names', async () => {
+    const { repo, inst, plans, save } = await classPlanWorld()
+
+    for (const bad of [{ alternatives: [] }, { alternatives: [1, 2, 3, 4].map(() => classPlan()) }, { baseId: null }, { name: ' ' }, { alternatives: [classPlan('A', { layers: 0 })] }, { alternatives: [null] }]) {
+      assert.equal((await plans.saveClassPlans(repo, scope(), save(), { payload: classPayload(bad) })).code, 'invalid-plan', JSON.stringify(bad))
+    }
+
+    assert.equal(inst.writes.length, 0)
+    assert.equal((await plans.saveClassPlans(repo, scope(), save(), { payload: classPayload({ baseId: null, alternatives: [classPlan('Blank', { baseId: null })] }) })).ok, true)
+  })
+
   // ---- identity ----------------------------------------------------------------------------------------------------
 
   check('identity', 'two adapters keep records with equal local object IDs in two campaigns and two races apart', () => {

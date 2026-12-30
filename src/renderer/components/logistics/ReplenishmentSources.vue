@@ -21,6 +21,7 @@
     </div>
     <fuel-reserve-reader :key="`${GameID}-${RaceID}`" @reserves="reserveRead = $event" />
     <div v-if="!fleetId" class="px-4 pb-3 caption text--secondary" data-replenish-empty>Pick a fleet to rank the sources it can reach.</div>
+    <div v-else-if="replenishSources && !chosenFleet" class="px-4 pb-3 caption warning--text" data-replenish-gone>Fleet {{ fleetId }} is not among the race's fleets in this save. Pick another to rank the sources it can reach.</div>
     <template v-else-if="ranking">
       <div v-if="ranking.status !== 'ok'" class="px-4 pb-3 caption" :class="ranking.status === 'nothing-wanted' ? 'text--secondary' : 'warning--text'" :data-replenish-status="ranking.status">{{ statusText }}</div>
       <template v-else>
@@ -36,15 +37,19 @@
           <template #[`item.rank`]="{ item }"><span :data-replenish-row="item.key" :data-replenish-rank="item.rank">{{ item.rank }}</span></template>
           <template #[`item.name`]="{ item }">
             <div class="py-1">
-              <div class="font-weight-medium text-no-wrap">{{ item.name }}<page-link :to="routeLink(item)" :name="`the route of ${fleetName} to ${item.name}`" class="ml-1" /></div>
+              <div class="font-weight-medium text-no-wrap">{{ item.name }}<page-link :to="routeLink(item)" :name="`the route of ${fleetName} to ${item.name}`" class="ml-1" /><page-link :to="linkTo.deployment({ fleet: fleetId, to: item.key })" :name="`${fleetName} to ${item.name}`" data-link="deployment" /></div>
               <div class="caption text--secondary text-no-wrap">{{ kindText(item) }}<template v-if="item.SystemName"> · {{ item.SystemName }}</template></div>
             </div>
           </template>
           <template #[`item.km`]="{ item }">
             <div class="text-no-wrap" data-replenish-figure="km">{{ km(item.km) }}</div>
             <div class="caption text--secondary text-no-wrap">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }}<template v-if="item.detour"> · detour</template></div>
+            <div v-if="item.saved" class="caption text--secondary text-no-wrap" data-replenish-figure="saved-km">{{ km(item.saved.km) }} saved</div>
           </template>
-          <template #[`item.travelSeconds`]="{ item }"><span class="text-no-wrap" data-replenish-figure="travel">{{ span(item.travelSeconds) }}</span></template>
+          <template #[`item.travelSeconds`]="{ item }">
+            <div class="text-no-wrap" data-replenish-figure="travel">{{ span(item.travelSeconds) }}</div>
+            <div v-if="item.saved" class="caption text--secondary text-no-wrap" data-replenish-figure="saved-travel">{{ span(item.saved.seconds) }} saved</div>
+          </template>
           <template #[`item.transferHours`]="{ item }"><span class="text-no-wrap" data-replenish-figure="transfer">{{ item.bound === 'at-least' ? 'at least ' : '' }}{{ span(item.transferHours * 3600) }}</span></template>
           <template #[`item.elapsedSeconds`]="{ item }"><span class="text-no-wrap font-weight-medium" data-replenish-figure="elapsed">{{ span(item.elapsedSeconds) }}<provenance-mark :result="item.result" /></span></template>
           <template #[`item.received`]="{ item }">
@@ -58,7 +63,9 @@
           <template #[`item.basis`]="{ item }">
             <div :data-replenish-conditional="item.conditions.length ? item.conditions.join(' ') : 'none'">
               <div :class="item.conditions.length ? 'warning--text' : 'success--text'">{{ item.conditions.length ? 'Conditional' : 'Firm' }}</div>
+              <div v-if="item.onArrival" class="caption text--secondary" data-replenish-arrival>at its position on arrival</div>
               <div v-for="code in item.conditions" :key="code" class="caption text--secondary">{{ conditionText(code) }}</div>
+              <div v-for="code in item.reasons" :key="`kept-${code}`" class="caption text--secondary" :data-replenish-kept="code">Saved position kept: {{ keptText(code) }}</div>
             </div>
           </template>
         </v-data-table>
@@ -74,7 +81,7 @@
           <tbody>
             <tr v-for="item in ranking.nearby" :key="item.key" :data-replenish-rejected="item.key" :data-replenish-reason="item.reason" :data-replenish-permission="item.permission">
               <td><span class="font-weight-medium">{{ item.name }}</span><span class="caption text--secondary"> · {{ kindText(item) }}</span></td>
-              <td class="text-end text-no-wrap"><span v-if="isUnlearnt(item.gap)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ km(item.km) }}</template><provenance-mark v-if="item.gap" :result="item.gap" /></td>
+              <td class="text-end text-no-wrap"><span v-if="isUnlearnt(item.gap)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ km(item.km) }}</template><provenance-mark v-if="item.gap" :result="item.gap" /><div v-if="item.saved" class="caption text--secondary">{{ km(item.saved.km) }} saved</div></td>
               <td>
                 <span :class="item.permission === 'unknown' ? 'text--secondary' : 'warning--text'">{{ item.permission === 'unknown' ? 'Not known: ' : '' }}{{ reasonText(item) }}</span>
                 <span v-if="item.stock !== undefined && item.stock !== null" class="caption text--secondary"> · holds {{ amount(item.stock) }}</span>
@@ -84,7 +91,7 @@
         </v-simple-table>
         <div v-if="ranking.nearbyLeft" class="px-4 pt-1 caption text--secondary" data-replenish-nearby-left>{{ count(ranking.nearbyLeft) }} more {{ ranking.nearbyLeft === 1 ? 'source' : 'sources' }} not shown.</div>
       </template>
-      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Times are at the fleet's maximum speed from the saved positions, without jump shock waits or nebula caps. A tanker or supply ship transfer time is a lower bound. A conditional source may not be the closest feasible one: it moves, or its transfer rate is not validated.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Distances and times are to where each source will be when the fleet arrives at its maximum speed, without jump shock waits or nebula caps. The figure for the saved position is beside one that differs from it by more than 1%. A tanker or supply ship transfer time is a lower bound. A conditional source may not be the closest feasible one: it moves in a way that is not worked out and is held at its saved position, or its transfer rate is not validated.</div>
     </template>
   </v-card>
 </template>
@@ -113,7 +120,7 @@ import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
 import { isUnlearnt } from '../../utilities/provenance'
 import { derive } from '../../utilities/query-cache'
 import { CONDITIONS, SERVICES, SOURCE_KINDS, SOURCE_REASONS, loadReplenishmentSources, loadResupplyPriorities, rankSources } from '../../utilities/replenishment-sources'
-import { colonyPlaceEndpoint } from '../../utilities/route-position'
+import { CONDITIONS as POSITION_CONDITIONS, colonyPlaceEndpoint } from '../../utilities/route-position'
 import { avoidFields, loadAvoidSystems } from '../../utilities/safe-routes'
 import { loadShipRuntime } from '../../utilities/ship-runtime'
 
@@ -141,8 +148,17 @@ export default {
       ...avoidFields('replenish'),
     }),
   ],
+  props: {
+    // The fleet and the service a link names: { fleet, service }, each null when it names none. Null without a link.
+    linked: { type: Object, default: null },
+  },
   data() {
     return {
+      linkTo,
+      // The link shown until another pick, the picks last shown as text, and whether the picks kept for the race are read.
+      given: null,
+      shown: '',
+      settled: false,
       loadErrors: {},
       amountText: null,
       // What the reserve reader reports ({ ready, reader, … }), null until it has.
@@ -151,6 +167,11 @@ export default {
   },
   computed: {
     ...mapGetters(['database', 'GameID', 'RaceID']),
+
+    // What a link back to this view names.
+    picked() {
+      return { fleet: this.fleetId, service: this.service }
+    },
 
     unit() {
       return this.service === 'fuel' ? 'L' : 'MSP'
@@ -244,8 +265,58 @@ export default {
       ]
     },
   },
+  watch: {
+    linked: 'applyLinked',
+    // A view opened before the campaign is settled gets the picks kept for it only now. That is no pick by hand, and the link goes before it.
+    persistedViewPrefix(prefix) {
+      if (!prefix || this.settled) return
+      this.settled = true
+      if (this.given) this.showGiven()
+      this.shown = this.pickKey()
+      this.tellPicked()
+    },
+    picked() {
+      const changed = this.pickKey() !== this.shown
+
+      if (changed) {
+        this.given = null
+        this.shown = this.pickKey()
+      }
+      this.tellPicked(changed)
+    },
+  },
+  created() {
+    this.settled = Boolean(this.persistedViewPrefix)
+    this.shown = this.pickKey()
+    this.applyLinked()
+    this.tellPicked()
+  },
   methods: {
     isUnlearnt,
+    // The picks of a link are the visit's, so those kept for the view stay. What a link leaves out is the one kept.
+    applyLinked() {
+      if (!this.linked) return
+      this.given = this.linked
+      this.showGiven()
+      this.shown = this.pickKey()
+      this.tellPicked()
+    },
+
+    showGiven() {
+      const { fleet, service } = this.given
+
+      this.setUnsaved('fleetId', fleet || this.restoredView('fleetId', this.persistedViewPrefix))
+      this.setUnsaved('service', service || this.restoredView('service', this.persistedViewPrefix))
+    },
+
+    pickKey() {
+      return `${this.fleetId} ${this.service}`
+    },
+
+    tellPicked(changed = false) {
+      this.$emit('picked', this.picked, changed)
+    },
+
     amount(value) {
       return isKnownNumber(value) ? `${this.count(value)} ${this.unit}` : UNKNOWN_TEXT
     },
@@ -260,6 +331,11 @@ export default {
 
     conditionText(code) {
       return CONDITIONS[code]
+    },
+
+    // Why a source that moves is timed to its saved position.
+    keptText(code) {
+      return POSITION_CONDITIONS[code]
     },
 
     reasonText(item) {

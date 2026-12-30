@@ -16,7 +16,7 @@ export const READ_SAVES = `${STATED_FORMULA_VERSION.split('.')[0]}.x`
 // The words of a refusal, by the reason of `lineResult`: `notice` is the sentence the Unsupported save panel opens with, `status` the line the save status says.
 export const REFUSALS = Object.freeze({
   'not-aurora': Object.freeze({ notice: 'The file has no game table, so it is not an Aurora save.', status: 'refused: no game table' }),
-  'pre-3.0': Object.freeze({ notice: `The save is not shaped like an Aurora ${READ_SAVES} save: none of the ${LINE_SIGNATURE.length} columns Aurora 3.0 added is in it. A save of Aurora 2.7 is read by the Aurora Electrons 2.7.x line, releases 2.7.N from the release/2.7 branch (2.7.11 as of this release); a save from before Aurora 2.7 is read by Aurora Electrons 0.11.0.`, status: `refused: not a ${READ_SAVES} save (none of the ${LINE_SIGNATURE.length} columns Aurora 3.0 added)` }),
+  'pre-3.0': Object.freeze({ notice: `The save is not shaped like an Aurora ${READ_SAVES} save: none of the ${LINE_SIGNATURE.length} columns Aurora 3.0 added is in it. A save of Aurora 2.7 is read by the Aurora Electrons 2.7.x line, releases 2.7.N from the release/2.7 branch; a save from before Aurora 2.7 is read by Aurora Electrons 0.11.0.`, status: `refused: not a ${READ_SAVES} save (none of the ${LINE_SIGNATURE.length} columns Aurora 3.0 added)` }),
 })
 
 const signatureSql = Object.keys(SIGNATURE_COLUMNS).map((table) => `select '${table}' as tbl, name from pragma_table_xinfo('${table}')`).join(' union all ')

@@ -25,6 +25,9 @@ const isCut = (element) => {
   return (textOverflow === 'ellipsis' && element.scrollWidth > element.clientWidth + 1) || (webkitLineClamp !== 'none' && element.scrollHeight > element.clientHeight + 1)
 }
 
+// The text of a field is its value.
+const textOf = (element) => normal(element.matches('input') ? element.value : element.textContent)
+
 // A title that is not the one this plugin wrote belongs to the page, which a plugin never overwrites.
 const owns = (element) => element.hasAttribute('title') && element.getAttribute('title') !== element.getAttribute(MARK)
 
@@ -48,7 +51,7 @@ const lookup = (start) => {
 }
 
 // An authored title on the cut element remains its owner's; ancestors never contribute explanatory prose.
-const titleFor = (host, source) => owns(host) ? '' : normal(source.textContent)
+const titleFor = (host, source) => owns(host) ? '' : textOf(source)
 
 // Puts `text` on the element as its title, or takes a title of this plugin's off when there is none to show.
 const apply = (host, text) => {
@@ -65,7 +68,7 @@ const apply = (host, text) => {
   }
 }
 
-// Watch the cut value and its geometry, not an unrelated ancestor explanation.
+// Watch the cut value and its geometry, not an unrelated ancestor explanation. Typing in a field changes neither its tree nor its box.
 const watch = (host, source, run) => {
   const changes = new MutationObserver(run)
   const sizes = new ResizeObserver(run)
@@ -74,10 +77,12 @@ const watch = (host, source, run) => {
 
   sizes.observe(source)
   sizes.observe(host)
+  source.addEventListener('input', run)
 
   return () => {
     changes.disconnect()
     sizes.disconnect()
+    source.removeEventListener('input', run)
   }
 }
 
@@ -170,6 +175,8 @@ const focused = (event) => {
 
   stopFocus()
   if (control.nodeType === 1 && control.closest(SHARED_HELP)) { stopHover(); return }
+  // A link to a section focuses its head, whose fields each show their own text when they are reached.
+  if (control.nodeType === 1 && control.matches('.panel-head')) return
 
   if (control.nodeType !== 1 || !document.querySelector('.v-application')) {
     return
@@ -182,7 +189,7 @@ const focused = (event) => {
   const sizes = new ResizeObserver(() => refresh())
   const refresh = () => {
     const candidates = candidatesOf(root)
-    const texts = [...new Set(candidates.filter(isCut).map((element) => normal(element.textContent)))]
+    const texts = [...new Set(candidates.filter(isCut).map(textOf))]
 
     // The geometry of every candidate is followed, so a text that comes to fit or to be cut inside a box of the same size is noticed.
     candidates.filter((element) => !watched.has(element)).forEach((element) => {
@@ -221,6 +228,7 @@ const focused = (event) => {
   popup.id = `${POPUP}-${Date.now()}`
   popup.setAttribute('role', 'tooltip')
   changes.observe(root, { characterData: true, childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded'] })
+  root.addEventListener('input', refresh)
   window.addEventListener('scroll', reposition, true)
   window.addEventListener('resize', reposition)
   keyed = {
@@ -233,6 +241,7 @@ const focused = (event) => {
     stop: () => {
       changes.disconnect()
       sizes.disconnect()
+      root.removeEventListener('input', refresh)
       window.removeEventListener('scroll', reposition, true)
       window.removeEventListener('resize', reposition)
     },

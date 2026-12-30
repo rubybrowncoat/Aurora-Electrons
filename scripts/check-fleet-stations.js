@@ -1123,7 +1123,7 @@ const pure = (ctx) => {
 
     try {
       await exec(`
-        create table FCT_Fleet (FleetID, FleetName, GameID, RaceID, SystemID, OrbitBodyID, OrbitLagrangeID, AssignedPopulationID, Xcor, Ycor);
+        create table FCT_Fleet (FleetID, FleetName, GameID, RaceID, SystemID, OrbitBodyID, OrbitLagrangeID, AssignedPopulationID, ShippingLine, Xcor, Ycor);
         create table FCT_LagrangePoint (LagrangePointID, GameID, SystemID, Xcor, Ycor);
         create table FCT_RaceSysSurvey (SystemID, RaceID, GameID, Name);
         create table FCT_FleetHistory (FleetID, GameID, GameTime, Description);
@@ -1131,7 +1131,7 @@ const pure = (ctx) => {
         create table FCT_SystemBodyName (SystemBodyID, RaceID, GameID, Name);
         create table FCT_Star (StarID, ComponentNumber);
         create table FCT_Ship (FleetID, GameID, ShipClassID);
-        insert into FCT_Fleet values (30, 'F', 1, 7, 1, 0, 7, 0, 3000, 3000);
+        insert into FCT_Fleet values (30, 'F', 1, 7, 1, 0, 7, 0, 0, 3000, 3000);
         insert into FCT_LagrangePoint values (7, 2, 1, 3000, 3000), (7, 1, 2, 3000, 3000);
       `)
       const compare = async (stationX = 3000) => cmp(m.fs.STATION_TARGETS.fleet.row((await query(m.fs.STATION_TARGETS.fleet.sql))[0]), waypointRow({ orbitLagrangeId: 7, x: stationX }))

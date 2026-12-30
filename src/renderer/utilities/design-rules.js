@@ -192,32 +192,54 @@ export const tankPackageResult = (pack) => {
   return envelope({ value: pack.sizeHS, status: STATUS.ESTIMATED, rule: 'design.packTanks', units: 'HS', inputs, assumptions: [`The package holds the litres but is not proved the ${pack.objective}: ${PACKAGE_REASONS[pack.reason] || pack.reason}`] })
 }
 
-// A jump drive as the game designs it for ships up to `shipSizeHS`, from the jump drive efficiency tech (`efficiency`) and the cost multipliers of the squadron size and radius techs. A commercial drive is five times the size and moves five times the ships. Returns { sizeHS, capacityHS, cost, crew, htk, commercial, modifiedEfficiency }.
+// A jump drive as the game designs it for ships up to `shipSizeHS`, from the jump drive efficiency tech (`efficiency`) and the cost multipliers of the squadron size and radius techs. A commercial drive is five times the size and moves five times the ships. Returns { sizeHS, capacityHS, cost, crew, htk, minerals, commercial, modifiedEfficiency }.
 export const jumpDriveDesign = ({ shipSizeHS, efficiency, squadronSizeCost = 1, squadronRadiusCost = 1, commercial = false }) => {
   const scaling = Math.max(1, (shipSizeHS / 20) ** 0.25)
   const modifiedEfficiency = efficiency * scaling
   const sizeHS = shipSizeHS / modifiedEfficiency
+  const cost = shipSizeHS / efficiency * squadronSizeCost * squadronRadiusCost * 5
 
   return {
     sizeHS: commercial ? roundHalfEven(sizeHS * COMMERCIAL_JUMP_MULTIPLIER, 2) : sizeHS,
     capacityHS: commercial ? shipSizeHS * COMMERCIAL_JUMP_MULTIPLIER : shipSizeHS,
-    cost: shipSizeHS / efficiency * squadronSizeCost * squadronRadiusCost * 5,
+    cost,
     crew: roundHalfEven(sizeHS * 2),
     htk: floorExact(Math.sqrt(sizeHS)),
+    minerals: { Duranium: cost * 0.2, Sorium: cost * 0.8 },
     commercial,
     modifiedEfficiency,
   }
 }
 
-// The jump drive the game adds to a class of `hullHS` without one: it designs a drive for the class's size, rounded up (a fifth of it for a commercial drive), and grows it by 1 HS until the drive moves the class with the drive aboard. The drive grows slower than what it moves, so a race with any efficiency tech gets there. The game also re-sizes the armour as the class grows; this keeps the rest of the hull as it is. Returns the drive with `designHS` (the size it was designed for) and `totalHS` (the hull with it), or null without an efficiency tech.
+// The design window lists a drive's capacity in tons as 1 to 999 steps of 10, 100, 1,000 or 10,000 t, for both kinds of drive.
+const JUMP_CAPACITY_STEPS = [10, 100, 1000, 10000]
+const JUMP_CAPACITY_COUNT = 999
+
+// The least capacity (HS) the design window lists that holds a ship of `shipSizeHS`, or null past the largest it lists.
+export const listedJumpCapacityHS = (shipSizeHS) => {
+  for (const step of JUMP_CAPACITY_STEPS) {
+    // Converting to tons and back can move the last digit, so the count is settled in HS.
+    let count = Math.max(1, Math.floor(shipSizeHS * TONS_PER_HS / step))
+
+    if (count * step / TONS_PER_HS < shipSizeHS) count++
+    if (count <= JUMP_CAPACITY_COUNT) return count * step / TONS_PER_HS
+  }
+
+  return null
+}
+
+const SELF_JUMP_PASSES = 1000
+
+// The jump drive the game adds to a class of `hullHS` without one: the smallest whole design size, from the class's size rounded up (a fifth of it for a commercial drive), whose drive moves the class with the drive aboard. Each pass goes straight to the size the last total needs, which no smaller drive can meet. The game also re-sizes the armour as the class grows; this keeps the rest of the hull as it is (class-jump.js settles the whole class). Returns the drive with `designHS` (the size it was designed for) and `totalHS` (the hull with it), or null without an efficiency tech or when no drive is found within the pass limit.
 export const selfJumpDrive = ({ hullHS, efficiency, squadronSizeCost = 1, squadronRadiusCost = 1, commercial = false }) => {
   if (!(efficiency > 0)) {
     return null
   }
 
-  let designHS = commercial ? Math.ceil(hullHS / COMMERCIAL_JUMP_MULTIPLIER) : Math.ceil(hullHS)
+  const multiplier = commercial ? COMMERCIAL_JUMP_MULTIPLIER : 1
+  let designHS = Math.ceil(hullHS / multiplier)
 
-  for (;;) {
+  for (let pass = 0; pass < SELF_JUMP_PASSES; pass++) {
     const drive = jumpDriveDesign({ shipSizeHS: designHS, efficiency, squadronSizeCost, squadronRadiusCost, commercial })
     const totalHS = hullHS + drive.sizeHS
 
@@ -225,8 +247,10 @@ export const selfJumpDrive = ({ hullHS, efficiency, squadronSizeCost = 1, squadr
       return { ...drive, designHS, totalHS }
     }
 
-    designHS += 1
+    designHS = Math.max(designHS + 1, Math.ceil(totalHS / multiplier))
   }
+
+  return null
 }
 
 // Ship maintenance: the class window's own figures, from a design alone. Component type ids as the game stores them in FCT_ShipDesignComponents.ComponentTypeID.
@@ -490,6 +514,26 @@ export const maintenanceLifeSeries = ({ commercial, baseFailureChance, averageRe
   return unavailable({ rule, present, missing: [`supplies that run out within ${MAINTENANCE_LIFE_YEARS} years`] })
 }
 
+// The supplies `maintenanceLifeSeries` has spent by a clock of `ageYears`, for a class that spends `firstYear` MSP in year 1: every whole year's spend and the part of the running year's, spread evenly over it as the series' own last year is.
+export const classLifeSpend = ({ firstYear, ageYears }) => {
+  const whole = Math.floor(ageYears)
+
+  return firstYear * (whole * (whole + 1) / 2 + (ageYears - whole) * (whole + 1))
+}
+
+// The clock age at which that series has spent `spend` MSP: the inverse of `classLifeSpend`, for a `firstYear` above 0.
+export const classLifeAge = ({ firstYear, spend }) => {
+  const steps = spend / firstYear
+  let whole = Math.floor((Math.sqrt(1 + 8 * steps) - 1) / 2)
+
+  // The root can land a hair past a whole year.
+  if (whole * (whole + 1) / 2 > steps) {
+    whole -= 1
+  }
+
+  return whole + (steps - whole * (whole + 1) / 2) / (whole + 1)
+}
+
 // The chance, in percent, that a ship suffers a maintenance failure in one game increment, as the game works it out for a ship outside a maintenance location or short of cover. `baseFailureChance` is the ship's own annual failure rate: the class's stored one while all its engineering is undamaged (the game re-reads the ship's engineering each increment, so damage raises it); `clockYears` the years since its last overhaul; `elapsedYears` the increment's length; `uncoveredFraction` 1 away from maintenance and one minus the coverage where capacity or supplies fall short; `crewPerformance` and `engineeringBonus` the ship's crew performance modifier and its combined commander and admin engineering multiplier; `training` whether its fleet is under a training command (doubles the rate). A ship whose clock is at zero is not tested and gives no figure. Every input is the ship's runtime state and has no default.
 export const incrementFailureChance = ({ baseFailureChance, clockYears, elapsedYears, uncoveredFraction, crewPerformance, engineeringBonus, training }) => {
   const rule = 'design.incrementFailureChance'
@@ -520,8 +564,8 @@ export const incrementFailureChance = ({ baseFailureChance, clockYears, elapsedY
 
 // Ship maintenance clocks. A supported overhaul moves the ship's last-overhaul date this many times as fast as time at full support, so its age falls four years a year; ordinary upkeep moves it as fast as time at full support, so its age holds.
 export const OVERHAUL_CLOCK_PROGRESS = 5
-// The ways a ship's clock runs, as the runtime records name them (utilities/ship-runtime.js): its age follows the support at its location ('support', and a supply ship's 'supply'), is set to now ('reset': a commercial class, a race that is not played, overhauls switched off), moves with time in a shipyard task ('yard'), is moved by a military hangar ('advanced') or is not known.
-export const CLOCK_MODES = Object.freeze(['support', 'supply', 'reset', 'yard', 'advanced', 'unknown'])
+// The ways a ship's clock runs, as the runtime records name them (utilities/ship-runtime.js): its age follows the support at its location ('support', and a supply ship's 'supply'), is set to now ('reset': a commercial class, a race that is not played, overhauls switched off), moves with time in a shipyard task ('yard'), is moved by a military hangar ('advanced'), only grows because maintenance leaves the ship out ('skipped') or is not known.
+export const CLOCK_MODES = Object.freeze(['support', 'supply', 'reset', 'yard', 'advanced', 'skipped', 'unknown'])
 
 // The rule a stepped clock is worked out by: the recovery rule for an overhaul or a share between 0 and 1, the clock rule otherwise.
 const clockRuleOf = (overhaul, share) => (overhaul === true || overhaul === 1 || (share > 0 && share < 1) ? 'design.maintenanceClockRecovery' : 'design.maintenanceClock')
@@ -538,6 +582,10 @@ export const clockStep = ({ mode, overhaul, ageYears, elapsedYears, support }) =
 
   if (mode === 'yard') {
     return { ageYears, overhaul, completed: false }
+  }
+
+  if (mode === 'skipped') {
+    return { ageYears: ageYears + elapsedYears, overhaul, completed: false }
   }
 
   if ((mode !== 'support' && mode !== 'supply') || typeof overhaul !== 'boolean' || !(support >= 0 && support <= 1)) {
@@ -1808,7 +1856,7 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Ship.LastOverhaul, MaintenanceState', 'FCT_Game.GameTime'],
-  note: 'How a ship\'s maintenance age moves in ordinary upkeep: at full support the last-overhaul date moves with time, so the age holds; with no support it stays put, so the age grows by the time that passes. A clock set to now (a commercial class, a race that is not played, overhauls switched off) is 0, and a ship in a shipyard task keeps its age. Read from the game; no pair of saves of a supported version a few days apart shows it yet.',
+  note: 'How a ship\'s maintenance age moves in ordinary upkeep: at full support the last-overhaul date moves with time, so the age holds; with no support it stays put, so the age grows by the time that passes. A clock set to now (a commercial class, a race that is not played, overhauls switched off) is 0, and a ship in a shipyard task keeps its age. A ship whose class was copied from a Swarm class is left out of maintenance, so its age grows by the time that passes whatever the support or the state. Read from the game; no pair of saves of a supported version a few days apart shows it yet.',
 })
 
 registerRule({

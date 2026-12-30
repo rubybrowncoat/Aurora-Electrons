@@ -11,6 +11,9 @@ export const group = { key: 'ships', title: 'Ships', summary: 'Review ships and 
 
 const fleetLink = (ship) => (ship.FleetID ? linkTo.routes({ from: place.fleet(ship.FleetID) }) : undefined)
 
+// The deployment of the ship's fleet, with the ship the row is about.
+const deploymentLink = (ship) => (ship.FleetID ? linkTo.deployment({ fleet: ship.FleetID, ship: ship.ShipID }) : undefined)
+
 const percent = (level) => `${roundToDecimal(level * 100, 1)}%`
 
 // Every ship has its fleet's name under its own.
@@ -336,7 +339,7 @@ export const checks = checksOf([
         build: (ship) => shipRow(ship, {
           level: figure(ctx, ship.SupplyLevel, SUPPLY_GAP, percent, levelTone),
           msp: pairCell(ctx, { left: ship.CurrentMaintSupplies, right: ship.MaintSupplies, join: ' / ', leftName: 'the maintenance supplies the ship holds', rightName: 'the maintenance supplies the ship class carries', leftDecimals: 1 }),
-        }, { link: linkTo.logistics('maintenance'), signature: signatureOf(bandOf(ship.SupplyLevel, [(maintenanceThreshold / 100) * (1 - QUARTER)])) }),
+        }, { link: linkTo.logistics('maintenance'), deployment: deploymentLink(ship), signature: signatureOf(bandOf(ship.SupplyLevel, [(maintenanceThreshold / 100) * (1 - QUARTER)])) }),
       })
     },
   },

@@ -757,6 +757,7 @@ const mount = (cut) => {
     <div id="fx-fit" style="width:400px;${cut}">Fits for now</div>
     <div class="v-input" id="fx-fixed" style="width:240px;height:34px;overflow:hidden;display:flex"><div class="v-input__slot" style="display:flex;width:240px;height:34px"><div id="fx-child" style="flex:none;width:60px;${cut}">Text inside a box of one size</div><input id="fx-fixed-input" style="width:10px" readonly></div></div>
     <div class="v-input" id="fx-menu"><div class="v-input__slot" aria-haspopup="listbox" aria-expanded="false"><div id="fx-menu-text" style="width:60px;${cut}">Value of a field with a menu</div><input id="fx-menu-input" readonly></div></div>
+    <input id="fx-typed" value="First name of a plan" style="width:60px;${cut}">
     <div class="v-input" id="fx-fits-field"><div class="v-input__slot"><div id="fx-fits-text" style="width:300px;${cut}">Fits</div><input id="fx-fits-input" readonly aria-describedby="fx-note-other"></div></div>
     <button id="fx-named" style="display:block;width:70px;overflow:hidden"><span id="fx-named-text" style="display:block;width:70px;${cut}">Save everything now</span></button>
     <button id="fx-labelled" aria-label="Save" style="display:block;width:70px;overflow:hidden"><span style="display:block;width:70px;${cut}">Save everything now</span></button>
@@ -896,6 +897,15 @@ const fixtures = async (page) => {
   await wait()
   expect('keyboard: the popup comes back when only the child narrows', (await tip('#fx-fixed-input')).text === 'Text inside a box of one size')
   await page.evaluate(() => document.getElementById('fx-fixed-input').blur())
+
+  await page.evaluate(() => document.getElementById('fx-typed').focus())
+  await wait()
+  expect('keyboard: a cut field shows its value', (await tip('#fx-typed')).text === 'First name of a plan')
+  await page.keyboard.press('End')
+  await page.keyboard.type(' B')
+  await wait()
+  expect('keyboard: the popup of a field follows the typing', (await tip('#fx-typed')).text === 'First name of a plan B')
+  await page.evaluate(() => document.getElementById('fx-typed').blur())
 
   await page.evaluate(() => document.getElementById('fx-menu-input').focus())
   await page.waitForTimeout(150)

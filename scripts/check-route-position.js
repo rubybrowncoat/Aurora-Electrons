@@ -223,7 +223,7 @@ const worldOf = (edits = []) => {
   const loaded = (seconds) => {
     const utilitySources = sourceOf(seconds)
     const pageSources = pageSourcesOf(utilitySources)
-    const modules = memo(() => loadUtilities(['route-position', 'route-plan', 'orbit-propagation', 'jump-graph', 'transport', 'haul-plan', 'provenance', 'places'], { sources: utilitySources }))
+    const modules = memo(() => loadUtilities(['route-position', 'route-plan', 'orbit-propagation', 'jump-graph', 'transport', 'haul-plan', 'provenance', 'places', 'fleet-profile', 'route-time', 'replenishment-sources', 'deployment-plan', 'deployment-stops', 'place-data', 'deep-links'], { sources: utilitySources }))
     const component = memo(() => loadPage('components/page/RoutePositions', { sources: pageSources }))
     const load = (name) => memo(() => loadPage(name, { sources: pageSources, modules: { 'mixins/load-state': labelsOf } }))
     // Export the cache function from the page's own private graph, so its database wrapper and cached calculations use one WeakMap even when another page loads between them.
@@ -685,9 +685,11 @@ check('same-gate', 'every dependent route output states the same positions: the 
   assert.ok(three.positions.conditions.some((one) => one.code === 'contact-motion'), 'the plan states the unknowns of every endpoint, not the first\'s')
   assert.ok(three.legs[1].positions.unknown)
   assert.equal(new Set(three.positions.records.map((record) => record.identity.key)).size, three.positions.records.length, 'the union lists each endpoint once')
+
+  await sameFlight({ ...w, ...w.fine })
 })
 
-check('timed-basis', 'the fastest-time order stays on the positions the save stores: a plan timed with adapters and a speed states the saved positions, carries no second figure, and its waits and elapsed time say the same positions as its distance', async (w) => {
+check('timed-basis', 'the fastest-time order meets the bodies where they are on arrival: a plan timed with adapters and a speed is flown, states the figure on the saved positions beside it, and its waits and elapsed time say the same positions as its distance', async (w) => {
   const m = await w.modules()
   const plan = m['route-plan']
   const bodies = [stop('body', 3), stop('body', 4, { SystemID: 2, Xcor: 1, Ycor: 1 })]
@@ -699,86 +701,713 @@ check('timed-basis', 'the fastest-time order stays on the positions the save sto
   const figures = plan.planResults(flown)
 
   assert.ok(timed.time && timed.time.total, 'the plan is timed')
-  assert.equal(flown.positions.mode, 'static', 'adapters and a speed leave the timed order on the saved positions')
-  assert.equal(flown.static, undefined, 'and give no second figure to state')
-  assert.equal(flown.km, timed.km, 'the distance is the one of the saved positions')
-  assert.deepEqual(asJson(flown.positions), asJson(timed.positions), 'the positions are those of the plan with no adapters')
+  assert.equal(timed.static, undefined, 'with no adapters there is no second figure')
+  assert.equal(flown.positions.mode, 'propagated', 'the timed order is flown')
+  assert.ok(Math.abs(flown.km - (Math.hypot(990, 5) + Math.hypot(2, 1))) < 1e-9, 'to where the adapter has the body')
+  assert.ok(Math.abs(flown.static.km - (Math.hypot(990, 5) + Math.hypot(1, 1))) < 1e-9, 'with the saved distance beside it')
+  assert.ok(Math.abs(flown.time.total.hi - flown.km / 1000) < 1e-9, 'and the time is that of the flight')
   assert.equal(figures.km.status, 'estimated')
   ;['elapsed', 'wait'].forEach((name) => {
     assert.equal(figures.time[name].status, 'estimated', name + ' rests on positions that move')
     flown.positions.missing.forEach((missing) => assert.ok(figures.time[name].inputs.missing.includes(missing), name + ' names what the positions lack'))
     flown.positions.assumptions.forEach((held) => assert.ok(figures.time[name].assumptions.includes(held), name + ' states the positions held'))
   })
+
+  // A time that is not known has no fastest route to fly.
+  const untimed = plan.planRoute(bodies, { ...base, timing: { ...timing, startDelay: null }, adapters: { body: ahead }, speed: 1000 })
+
+  assert.equal(untimed.positions.mode, 'static')
+  assert.equal(untimed.static, undefined)
 })
 
-checkFine('timed-clock', 'a plan or a cycle whose elapsed time is a range stays on the positions the save stores and says so, and one whose time is the flight alone is still flown to the bodies where they are on arrival', async (w) => {
+// ---- The independent orbits -------------------------------------------------------------------------------------------
+// Two bodies on circular orbits three systems apart, the middle one crossed between two jump points 1,000 km apart, so its second transit waits for the jump shock. Every expected figure is worked out here from the circle alone: where a body is at a time, and by bisection when a fleet meets it.
+const FAR_AU = 149600000
+const farBody = (id, systemId, distance, bearing, year) => Object.freeze({ id, systemId, starId: systemId, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * FAR_AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * FAR_AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
+const FAR_LINKS = [jumpPoint(11, 1, 21, 3e8), jumpPoint(21, 2, 11, 0), jumpPoint(22, 2, 31, 1000), jumpPoint(31, 3, 22, 3e8)].map((point) => ({ ...point, JumpGateStrength: 1 }))
+const FAR_GATES = Object.fromEntries(FAR_LINKS.map(({ WarpPointID, Xcor, Ycor }) => [WarpPointID, { Xcor, Ycor }]))
+const HOME = farBody(3, 1, 1, 90, 8760)
+const AWAY = farBody(4, 3, 3, 0, 26280)
+
+// A body's bearing falls as time goes on.
+const circleAt = (body, time) => {
+  const angle = ((body.bearing - 90 - (360 * (time - GAME_TIME)) / (body.year * 3600)) * Math.PI) / 180
+
+  return { Xcor: body.distance * FAR_AU * Math.cos(angle), Ycor: body.distance * FAR_AU * Math.sin(angle) }
+}
+
+const gapOf = (a, b) => Math.hypot(a.Xcor - b.Xcor, a.Ycor - b.Ycor)
+
+// When a fleet that leaves `from` at `time` meets the body.
+const meeting = (body, from, time, speed) => {
+  let lo = time
+  let hi = time + (gapOf(from, { Xcor: 0, Ycor: 0 }) + body.distance * FAR_AU) / speed
+
+  for (let round = 0; round < 80; round += 1) {
+    const middle = (lo + hi) / 2
+
+    if (gapOf(from, circleAt(body, middle)) > speed * (middle - time)) {
+      lo = middle
+    } else {
+      hi = middle
+    }
+  }
+
+  return hi
+}
+
+// A voyage of `events` flown until `until` seconds have gone (once with none): { fly: a body or a point }, { stop: seconds } and { jump: true }, which waits for `delay` seconds after the transit before it, or { release: true }, which leaves the fleet where the body is. A fleet at a body stays with it. Gives the km of each flight, its mean over the runs, the waits and the time of one run, and of the ways of three flights the longest of each, their sum and the longest whole run. `leaveOut` takes the last run out of all of them and gives its ways as `dropped`; `total` is the time of every run flown.
+const voyage = (events, { start, speed, delay, until = 0, leaveOut = false }) => {
+  const runs = []
+  let time = GAME_TIME
+  let place = start
+  let since = Infinity
+
+  do {
+    const run = { kms: [], waited: 0, seconds: -time }
+
+    events.forEach((event) => {
+      if (event.fly) {
+        const from = place.id ? circleAt(place, time) : place
+        const arrives = event.fly.id ? meeting(event.fly, from, time, speed) : time + gapOf(from, event.fly) / speed
+
+        run.kms.push((arrives - time) * speed)
+        since += arrives - time
+        time = arrives
+        place = event.fly
+      } else if (event.stop !== undefined) {
+        since += event.stop
+        time += event.stop
+      } else if (event.release) {
+        place = circleAt(place, time)
+      } else {
+        const waited = Math.max(0, delay - since)
+
+        run.waited += waited
+        time += waited
+        since = 0
+        place = event.at
+      }
+    })
+    run.seconds += time
+    runs.push(run)
+  } while (time - GAME_TIME < until)
+
+  const wayOf = (run) => run.kms.reduce((legs, km, index) => legs.map((leg, way) => (way === Math.floor(index / 3) ? leg + km : leg)), [0, 0])
+  const total = runs.reduce((sum, run) => sum + run.seconds, 0)
+  // The ways of the last run, where it is left out.
+  const dropped = leaveOut ? wayOf(runs.pop()) : null
+
+  const kms = runs[0].kms.map((_km, index) => runs.reduce((total, run) => total + run.kms[index], 0) / runs.length)
+
+  const ways = runs.map(wayOf)
+  const longestWays = [0, 1].map((way) => Math.max(...ways.map((legs) => legs[way])))
+  const longest = { ways: longestWays, trip: longestWays[0] + longestWays[1], whole: Math.max(...ways.map(([out, back]) => out + back)) }
+
+  return { first: runs[0], runs: runs.length, longest, dropped, total, kms, km: kms.reduce((total, km) => total + km, 0), waited: runs[runs.length - 1].waited, seconds: runs.reduce((total, run) => total + run.seconds, 0) / runs.length }
+}
+
+const FAR_OUT = [{ fly: FAR_GATES[11] }, { jump: true, at: FAR_GATES[21] }, { fly: FAR_GATES[22] }, { jump: true, at: FAR_GATES[31] }]
+const FAR_BACK = [{ fly: FAR_GATES[31] }, { jump: true, at: FAR_GATES[22] }, { fly: FAR_GATES[21] }, { jump: true, at: FAR_GATES[11] }]
+const farFacts = (bodies) => ({ bodies: Object.fromEntries(bodies.map((one) => [one.id, one])), stars: Object.fromEntries([1, 2, 3].map((id) => [id, { id, component: 1, xcor: 0, ycor: 0 }])), points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { 7: 3, 8: 4, 9: 5 } })
+// Within 200 km, which a body of 30 km/s covers in the seconds the arrival is solved to.
+const nearKm = (actual, expected, message) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= 200, `${message}: ${actual} km, expected ${expected}`)
+const nearSeconds = (actual, expected, message) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= 5, `${message}: ${actual} s, expected ${expected}`)
+const nearShare = (actual, expected, message) => assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= 1e-5 * Math.abs(expected), `${message}: ${actual}, expected ${expected}`)
+
+// Every consumer of a flown route on one long run: a fleet that burns 10 L an hour starts at HOME, a colony is on HOME and one on AWAY. Each states the figures the circles give, a change of the far orbit moves every one of them, and an orbit that is not read leaves every one on the saved positions with its reason. A consumer is `read(world)`, what its page shows, beside `sail(voyages, places, shown)`, what the voyages between the places give under the same names (`shown` is what the page showed, for the loading hours, which are not the matter here); one more consumer is one more row.
+const YEAR = 31536000
+const FAR_SPEED = 1000
+const FAR_CARGO = 1000
+const FAR_TANK = 10000
+const litresOver = (km) => km / FAR_SPEED / 360
+const burnedOver = (run) => litresOver(Math.max(run.km, run.kmLow))
+// The kilometres of each way at the end of the time that flies farther on it.
+const fartherWays = (run) => [0, 3].map((from) => Math.max(...[run.kms, run.kmsLow].map((kms) => kms.slice(from, from + 3).reduce((total, km) => total + km, 0))))
+const roundRun = ({ home, away, start }, [load, unload]) => [[...FAR_OUT, { fly: away }, { stop: unload }, ...FAR_BACK, { fly: home }, { stop: load }], start]
+const jumpOrder = (id, from, to) => ({ FleetID: 5, MoveOrder: id, OrderDelay: 0, MinDistance: 0, ActionName: 'Transit', MoveActionID: 1, Jumps: 1, DestinationType: 1, DestinationID: from.WarpPointID, PopulationID: 0, PopName: null, Description: `Jump ${id}`, SystemID: from.SystemID, X: from.Xcor, Y: from.Ycor, ExitSystemID: to.SystemID, ExitX: to.Xcor, ExitY: to.Ycor })
+const colonyOrder = (id, place, extra) => ({ FleetID: 5, MoveOrder: id, OrderDelay: 0, MinDistance: 0, Jumps: 0, DestinationType: 2, DestinationID: place.SystemID === 1 ? 3 : 4, PopulationID: place.colony.PopulationID, PopName: place.name, Description: place.name, ShuttleCapacity: 1, ServiceNames: 'Spaceport', SystemID: place.SystemID, X: place.Xcor, Y: place.Ycor, ExitSystemID: place.SystemID, ExitX: place.Xcor, ExitY: place.Ycor, ...extra })
+
+const FAR_CONSUMERS = {
+  'Route Finder': {
+    page: 'routes',
+    read: ({ page, m, facts, orbitFacts, home, away, fleet, ships, sites = NO_SITES, places = [] }) => {
+      const start = { key: 'fleet:5', kind: 'fleet', name: 'Convoy', SystemID: 1, Xcor: HOME.xcor, Ycor: HOME.ycor, fleet }
+      const stops = [start, away]
+      const searchOptions = { order: 'jumps' }
+      const found = m['jump-graph'].searchRoutes(FAR_LINKS, [start], searchOptions)
+      const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts, plannedStops: stops, stopKeys: stops.map((one) => one.key), placeByKey: Object.fromEntries([...stops, home, ...places].map((one) => [one.key, one])), extra: {}, lazyState: {}, legNotes: {}, systemNameOf: (id) => `System ${id}`, pointName: () => 'a point', lagrangeName: () => 'a Lagrange point', jumpPoints: FAR_LINKS, lagrangePoints: [], cycle: true, searchOptions, speedResult: { ...SPEED, value: FAR_SPEED }, origin: start, routes: found, openRoutes: found, avoidDetails: {}, systems: [1, 2, 3].map((SystemID) => ({ SystemID, Name: `System ${SystemID}` })), routeFleet: 'fleet:5', routeFleetShips: ships, systemDust: {}, fuelSitesRead: sites, fuelReserveRead: NO_RESERVES } })
+      const { plan, routeFuel } = vm
+
+      return { mode: plan.positions.mode, codes: plan.positions.conditions.map((one) => one.code), figures: { km: plan.km, kmLow: plan.low ? plan.low.km : plan.km, seconds: plan.time.total.hi, secondsLow: plan.time.total.lo, arrivalFuel: routeFuel.legs[1] ? routeFuel.legs[1].ships[0].arrival : null }, candidates: vm.fuelCandidates, plan }
+    },
+    sail: ({ once }, { away, start }) => {
+      const run = once([...FAR_OUT, { fly: away }, ...FAR_BACK, { fly: { Xcor: HOME.xcor, Ycor: HOME.ycor } }], start)
+      const [out, back] = fartherWays(run)
+
+      return { ...run, arrivalFuel: FAR_TANK - litresOver(out + back) }
+    },
+  },
+  Transport: {
+    page: 'transport',
+    read: ({ page, m, facts, orbitFacts, home, away, ships, database }) => {
+      const reach = { route: m['jump-graph'].searchRoutes(FAR_LINKS, [home], { order: 'jumps' }).toPlace(away), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
+      const [run] = instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts, handlingSupport: FULL_OFFICERS, origin: home, destination: away, reachOf: () => reach, fuelSites: NO_SITES, fuelReserveRead: NO_RESERVES, fleetShips: ships, systemDust: {} } }).fleetRuns
+      const { annual } = run.simulation
+
+      return { mode: annual.status, codes: annual.reasons, handling: run.handlingSeconds, figures: { km: annual.meanKm * 2, kmLow: (annual.low || annual).meanKm * 2, seconds: run.tripSeconds, fuel: run.fuel, arrivalFuel: run.returnShare * FAR_TANK, share: run.fuelShare, delivery: run.tonsYear }, run }
+    },
+    sail: ({ year }, places, { handling }) => {
+      const run = year(...roundRun(places, [handling / 2, handling / 2]))
+
+      return { ...run, fuel: burnedOver(run), arrivalFuel: FAR_TANK - litresOver(run.longest.ways[0] + run.longest.ways[1]), share: litresOver(run.longest.trip) / FAR_TANK, delivery: (YEAR / run.seconds) * FAR_CARGO }
+    },
+  },
+  'the routes of Hauling': {
+    page: 'hauling',
+    read: ({ page, facts, orbitFacts, home, away, ships, database }) => {
+      const [one, two, three, four] = FAR_LINKS
+      const orders = [colonyOrder(1, home, { ActionName: 'Load', MoveActionID: 62 }), jumpOrder(2, one, two), jumpOrder(3, three, four), colonyOrder(4, away, { ActionName: 'Unload', MoveActionID: 63 }), jumpOrder(5, four, three), jumpOrder(6, two, one)]
+      const [row] = instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts, handlingSupport: FULL_OFFICERS, systemDust: {}, fleets: [{ FleetID: 5, FleetName: 'Convoy', Ships: 1, CargoCapacity: FAR_CARGO, ColonistCapacity: 200, ShuttleTechnology: 1.5, Speed: FAR_SPEED, FuelPerHour: 10 }], orders, fleetShips: ships, plan: { hauls: [], unmet: [] }, freighters: [], shuttleTechnology: 1.5, mineralDeliveries: {} } }).routeRows
+
+      return { mode: row.positions.mode, codes: row.positions.conditions.map((found) => found.code), handling: row.handlingHours * 3600, figures: { seconds: row.year.cycleDays * 86400, secondsLow: row.year.cycleLowDays * 86400, yearFuel: row.year.fuel, delivery: row.year.minerals } }
+    },
+    // A tonne of minerals takes two points of the hold. Where the ends of the time fly other distances the fuel is that of the end that burns more in a year.
+    sail: ({ year }, places, { handling }) => {
+      const run = year(...roundRun(places, [handling / 2, handling / 2]))
+
+      return { ...run, yearFuel: Math.max((litresOver(run.km) * YEAR) / run.seconds, Math.abs(run.km - run.kmLow) > 1 ? (litresOver(run.kmLow) * YEAR) / run.secondsLow : 0), delivery: ((YEAR / run.seconds) * FAR_CARGO) / 2 }
+    },
+  },
+  'the haul plan': {
+    page: 'hauling',
+    read: ({ page, facts, orbitFacts, home, away, ships, database, savedKm }) => {
+      const hauls = [{ from: home.colony, to: away.colony, km: savedKm, jumps: 2, tonnes: 1100, queue: 100, minerals: [], detour: null }]
+      const [row] = instantiate(page, { $store: STORE, database, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts, handlingSupport: FULL_OFFICERS, fleets: [], orders: [], fleetShips: [], jumpPoints: FAR_LINKS, plan: { hauls, unmet: [] }, freighters: [{ ...ships[0], Ships: 1 }], shuttleTechnology: 1.5, mineralDeliveries: {} } }).planRows
+      const [estimate] = row.estimates
+
+      return { mode: estimate.flown.annual.status, codes: estimate.flown.annual.reasons, handling: estimate.handlingSeconds, savedKm: row.km, figures: { km: estimate.flown.annual.meanKm * 2, seconds: estimate.tripSeconds, share: estimate.fuelShare }, estimate }
+    },
+    // A class has no crew, so it waits for nothing.
+    sail: ({ free }, places, { handling }) => {
+      const run = free(...roundRun(places, [handling / 2, handling / 2]))
+
+      return { ...run, share: litresOver(run.longest.trip) / FAR_TANK }
+    },
+  },
+  'the replenishment sources': {
+    read: ({ m, facts, orbitFacts, away, fleet, ships }) => {
+      const colony = { ...away.colony, SystemName: 'Three', SystemBodyID: 4, Population: 5, FuelStockpile: 1e6, FuelProdStatus: 0, RefuellingPoints: 1, Refineries: 0, MaintenanceStockpile: 0, ShuttleCapacity: 0, MaintenanceFacilities: 0, AssignedModules: 0 }
+      const [row] = m['replenishment-sources'].rankSources({ service: 'fuel', fleet, ships: ships.map((ship) => ({ ...ship, Fuel: 6000 })), runtime: new Map(), amount: null, sites: { gameTime: GAME_TIME, rates: { MaxRefuellingRate: 80000, UnderwayReplenishmentRate: 0 }, colonies: [colony], fleets: [] }, sources: { colonies: [colony], fleets: [] }, jumpPoints: FAR_LINKS, avoid: null, facts: { ...facts, orbits: orbitFacts }, reserves: { colony: () => null, ship: () => null, supplies: () => null } }).ranked
+
+      return { mode: row.position.basis, codes: row.reasons, saved: row.saved, conditions: row.conditions, figures: { km: row.km, seconds: row.travelSeconds, received: row.received } }
+    },
+    sail: ({ free }, { away, start }) => {
+      const { first } = free([...FAR_OUT, { fly: away }], start)
+      const km = first.kms.reduce((total, one) => total + one, 0)
+
+      return { km, seconds: first.seconds, received: 4000 + km / FAR_SPEED / 360 }
+    },
+  },
+  // The fleet stays five days at the far colony and ends at the one it set out from. Each way burns the fuel of the end that flies farther.
+  'the Deployment Planner': {
+    ownLegs: true,
+    read: ({ m, facts, orbitFacts, home, away, deployment: { basis, services }, stay = {} }) => {
+      const start = { key: 'fleet:5', kind: 'fleet', name: 'Convoy', SystemID: 1, Xcor: HOME.xcor, Ycor: HOME.ycor }
+      const route = m['deployment-plan'].missionRoute(basis, { origin: start, destination: away, returnTo: home, stops: [{ place: away, phase: 'back', orders: [], days: 5, rest: false, ...stay }].filter(() => stay), jumpPoints: FAR_LINKS, facts: { ...facts, orbits: orbitFacts } })
+      const { mission, ships } = m['deployment-plan'].evaluateDeployment(basis, { cruise: FAR_SPEED / 4000, route, services, reserves: NO_RESERVES.reader })
+      const { shock, retry } = m['route-time'].fleetTimingOf(m['fleet-profile'].fleetProfile(basis.ships.map(({ row }) => row), basis.fleet).participants, {})
+      const [ship] = ships
+
+      return { mission, mode: mission.positions.mode, codes: mission.positions.conditions.map((one) => one.code), saved: mission.saved, timing: { shock, retry }, figures: { km: mission.km.value, kmLow: mission.low ? mission.low.km : mission.km.value, seconds: mission.time.total.value * 86400, secondsLow: mission.time.shortest.value * 86400, burnedHours: ship.fuel.used.value / (ship.fuel.burn.value / 24) } }
+    },
+    sail: ({ once }, { home, away, start }) => {
+      const run = once([...FAR_OUT, { fly: away }, { stop: 5 * 86400 }, ...FAR_BACK, { fly: home }], start)
+      const farther = fartherWays(run)
+
+      return { ...run, burnedHours: (farther[0] + farther[1]) / FAR_SPEED / 3600 }
+    },
+  },
+}
+
+// Sol Defence of the played save, twelve ships of 4,000 km/s, with tanks that never run dry: what flies the mission.
+const deploymentOf = async (m) => {
+  const raw = new sqlite3.Database(path.join(root, PLAYED.file), sqlite3.OPEN_READONLY)
+  const database = wrapped(raw)
+
+  try {
+    const scope = { GameID: PLAYED.gameId, RaceID: PLAYED.raceId }
+    const [basis, services] = [await m['deployment-plan'].loadDeploymentBasis(database, scope, { type: 'fleet', id: 624416 }), await m['deployment-stops'].loadMissionServices(database, scope)]
+
+    return { basis: { ...basis, dust: {}, ships: basis.ships.map((ship) => ({ ...ship, fuel: { ...ship.fuel, value: 1e9 } })) }, services }
+  } finally {
+    raw.close()
+  }
+}
+
+const sameFlight = async (w) => {
+  const m = await w.modules()
+  const ships = [HAULER({ FleetSpeed: FAR_SPEED, UseMaximumSpeed: 0, Fuel: FAR_TANK, FuelCapacity: FAR_TANK })]
+  const fleet = { FleetID: 5, FleetName: 'Convoy', SystemID: 1, Xcor: HOME.xcor, Ycor: HOME.ycor, Speed: FAR_SPEED }
+  const { shock, retry } = m['route-time'].fleetTimingOf(m['fleet-profile'].fleetProfile(ships, fleet, { basis: 'maximum' }).participants, {})
+  const colonyOn = (id, body, name) => ({ key: `colony:${id}`, kind: 'colony', name, colony: COLONY({ PopulationID: id, PopName: name, SystemID: body.systemId, Xcor: body.xcor, Ycor: body.ycor }), SystemID: body.systemId, Xcor: body.xcor, Ycor: body.ycor })
+  const facts = { ...FACTS, clock: { ...CLOCK } }
+  const pointOf = (body) => ({ Xcor: body.xcor, Ycor: body.ycor })
+  const savedKm = gapOf(pointOf(HOME), FAR_GATES[11]) + 1000 + gapOf(FAR_GATES[31], pointOf(AWAY))
+  const deployment = await deploymentOf(m)
+  const joinLongest = (a, b) => {
+    const ways = a.ways.map((km, way) => Math.max(km, b.ways[way]))
+
+    return { ways, trip: ways[0] + ways[1], whole: Math.max(a.whole, b.whole) }
+  }
+  const both = (timing) => (events, start, until) => {
+    const [high, low] = [timing.shock.hi + timing.retry, timing.shock.lo].map((delay) => voyage(events, { start, speed: FAR_SPEED, delay, until }))
+
+    return { km: high.km, kmLow: low.km, seconds: high.seconds, secondsLow: low.seconds, kms: high.kms, kmsLow: low.kms, longest: joinLongest(high.longest, low.longest) }
+  }
+  const voyagesAt = (timing) => ({
+    once: (events, start) => both(timing)(events, start, 0),
+    year: (events, start) => both(timing)(events, start, YEAR),
+    free: (events, start) => voyage(events, { start, speed: FAR_SPEED, delay: 0, until: YEAR }),
+  })
+  const agrees = (name, shown, places) => {
+    const expected = FAR_CONSUMERS[name].sail(voyagesAt(shown.timing || { shock, retry }), places, shown)
+
+    Object.entries(shown.figures).forEach(([key, value]) => (key.startsWith('km') ? nearKm : key.startsWith('seconds') ? nearSeconds : nearShare)(value, expected[key], `${name}, ${key}`))
+  }
+  // The far body on another orbit from the same saved position.
+  const FASTER = farBody(4, 3, 3, 0, 18000)
+
+  for (const [name, consumer] of Object.entries(FAR_CONSUMERS)) {
+    const page = consumer.page ? await w[consumer.page]() : null
+    const database = consumer.page && w.caches[consumer.page] ? w.caches[consumer.page]().cacheQueries({ query: async () => [[]] }) : null
+    const read = (bodies) => consumer.read({ page, m, facts, orbitFacts: farFacts(bodies), home: colonyOn(7, HOME, 'Home'), away: colonyOn(8, AWAY, 'Away'), fleet, ships, database, savedKm, deployment })
+    const shown = read([HOME, AWAY])
+    const changed = read([HOME, FASTER])
+    const unread = read([HOME])
+
+    assert.equal(shown.mode, 'propagated', name)
+    agrees(name, shown, { home: HOME, away: AWAY, start: consumer.page === 'transport' || consumer.page === 'hauling' ? HOME : pointOf(HOME) })
+    agrees(name, changed, { home: HOME, away: FASTER, start: consumer.page === 'transport' || consumer.page === 'hauling' ? HOME : pointOf(HOME) })
+    Object.keys(shown.figures).forEach((key) => assert.ok(Math.abs(changed.figures[key] / shown.figures[key] - 1) > 1e-5, `${name}: ${key} moves with the orbit`))
+    assert.deepEqual(read([HOME, AWAY]).figures, shown.figures, `${name}: and back`)
+
+    // A mission ends at another place that moves, on a leg of its own, which is still flown to where that will be.
+    assert.equal(unread.mode, consumer.ownLegs ? 'mixed' : 'static', `${name}: an orbit that is not read leaves the saved positions`)
+    assert.ok(unread.codes.includes('orbit-missing'), `${name}: and says why`)
+    agrees(name, unread, { home: consumer.ownLegs ? HOME : pointOf(HOME), away: pointOf(AWAY), start: pointOf(HOME) })
+  }
+
+  // A far body that comes nearer while the fleet waits, so the shortest waits fly farther and burn more.
+  const NEARING = farBody(4, 3, 3, 180, 26280)
+  const mission = FAR_CONSUMERS['the Deployment Planner'].read({ m, facts, orbitFacts: farFacts([HOME, NEARING]), home: colonyOn(7, HOME, 'Home'), away: colonyOn(8, NEARING, 'Away'), deployment })
+
+  agrees('the Deployment Planner', mission, { home: HOME, away: NEARING, start: pointOf(HOME) })
+  assert.ok(mission.figures.burnedHours * 3600 * FAR_SPEED > mission.figures.km + 1e5, 'the fuel is of more than the distance at the longest waits')
+
+  // A tank that lasts the mean round trip of the year and not the longest does not last: the time and the litres are the mean's, the verdict, the share of the tank and what is left the longest's.
+  const verdictWorld = { m, facts, orbitFacts: farFacts([HOME, AWAY]), home: colonyOn(7, HOME, 'Home'), away: colonyOn(8, AWAY, 'Away'), fleet, savedKm }
+  const tanked = (litres) => ships.map((ship) => ({ ...ship, Fuel: litres, FuelCapacity: litres }))
+  const transportPage = await w.transport()
+  const haulingPage = await w.hauling()
+  const fleetOn = (litres) => FAR_CONSUMERS.Transport.read({ ...verdictWorld, page: transportPage, database: w.caches.transport().cacheQueries({ query: async () => [[]] }), ships: tanked(litres) })
+  const haulOn = (litres) => FAR_CONSUMERS['the haul plan'].read({ ...verdictWorld, page: haulingPage, database: w.caches.hauling().cacheQueries({ query: async () => [[]] }), ships: tanked(litres) })
+  const roomy = fleetOn(FAR_TANK)
+  const roundOf = ({ handling }) => roundRun({ home: HOME, away: AWAY, start: HOME }, [handling / 2, handling / 2])
+  const fleetYear = voyagesAt({ shock, retry }).year(...roundOf(roomy))
+  const fleetTank = (burnedOver(fleetYear) + litresOver(fleetYear.longest.trip)) / 2
+  const tight = fleetOn(fleetTank)
+
+  assert.ok(litresOver(fleetYear.longest.trip) > burnedOver(fleetYear) * 1.01, 'the longest trip burns over 1% more than the mean')
+  assert.deepEqual([roomy.run.status, tight.run.status], ['ok', 'range'], 'a fleet')
+  nearShare(roomy.run.fuel, burnedOver(fleetYear), 'the litres are the mean trip\'s')
+  nearSeconds(tight.run.tripSeconds, roomy.run.tripSeconds, 'and the time does not change')
+
+  // The verdict and the share rest on one distance, the longest way out and the longest way back, which can be of different trips: a tank just short of it does not last, and one just over it is used to just under 100%.
+  const [short, enough] = [0.999, 1.001].map((part) => fleetOn(litresOver(fleetYear.longest.trip) * part))
+
+  assert.ok(fleetYear.longest.trip > fleetYear.longest.whole + 1e6, 'the two ways are of different trips here')
+  assert.deepEqual([short.run.status, enough.run.status], ['range', 'ok'])
+  nearShare(enough.run.fuelShare, 1 / 1.001, 'the share beside a tank that just lasts')
+
+  // The panel's ship has the litres of the mean trip and the share of the row.
+  const [participant] = roomy.run.participantRows
+
+  nearShare(participant.perTrip, burnedOver(fleetYear), 'the litres of the ship')
+  nearShare(participant.share, litresOver(fleetYear.longest.trip) / FAR_TANK, 'and its share')
+
+  const roomyHaul = haulOn(FAR_TANK)
+  const haulYear = voyagesAt({ shock, retry }).free(...roundOf(roomyHaul))
+  const haulTank = (litresOver(haulYear.km) + litresOver(haulYear.longest.trip)) / 2
+  const tightHaul = haulOn(haulTank)
+
+  assert.ok(litresOver(haulYear.km) < haulTank && haulTank < litresOver(haulYear.longest.trip))
+  assert.deepEqual([roomyHaul.estimate.status, tightHaul.estimate.status], ['ok', 'range'], 'a planned haul')
+  nearSeconds(tightHaul.estimate.tripSeconds, roomyHaul.estimate.tripSeconds, 'whose time does not change')
+
+  const classVm = instantiate(transportPage, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: facts, orbitFacts: farFacts([HOME, AWAY]), handlingSupport: FULL_OFFICERS, origin: verdictWorld.home, destination: verdictWorld.away, fleetShips: [] } })
+  const classReach = { route: m['jump-graph'].searchRoutes(FAR_LINKS, [verdictWorld.home], { order: 'jumps' }).toPlace(verdictWorld.away), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
+  const classOn = (litres) => classVm.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: tanked(litres) }, classReach, { origin: m.transport.colonyEndpoint(verdictWorld.home.colony), destination: m.transport.colonyEndpoint(verdictWorld.away.colony) })
+  const roomyClass = classOn(FAR_TANK)
+  const classYear = voyagesAt({ shock, retry }).free(...roundOf({ handling: roomyClass.handlingSeconds }))
+  const classTank = (litresOver(classYear.km) + litresOver(classYear.longest.trip)) / 2
+  const tightClass = classOn(classTank)
+
+  assert.deepEqual([roomyClass.status, tightClass.status], ['ok', 'range'], 'a class of a fleet')
+  nearShare(roomyClass.fuelShare, litresOver(classYear.longest.trip) / FAR_TANK, 'its share is the longest trip\'s')
+  nearShare(roomyClass.fuel, litresOver(classYear.km), 'its litres the mean\'s')
+
+  // A mission held to a lower speed by the nebula of the system it starts in keeps that speed to the moving body and back, waits included.
+  const missionOf = (basis, place = colonyOn(8, AWAY, 'Away'), stay, extra = {}) => FAR_CONSUMERS['the Deployment Planner'].read({ m, facts: { ...facts, ...extra.facts }, orbitFacts: extra.orbits || farFacts([HOME, AWAY]), home: colonyOn(7, HOME, 'Home'), away: place, deployment: { ...deployment, basis }, stay })
+  const armour = Math.min(...deployment.basis.ships.map(({ row }) => row.ArmourThickness))
+  const slowed = missionOf({ ...deployment.basis, dust: { 1: armour * 5 } })
+  const slowOut = [...FAR_OUT, { fly: AWAY }, { stop: 5 * 86400 }, ...FAR_BACK, { fly: HOME }]
+  const [slowHigh, slowLow] = [slowed.timing.shock.hi + slowed.timing.retry, slowed.timing.shock.lo].map((delay) => voyage(slowOut, { start: pointOf(HOME), speed: 500, delay }))
+
+  assert.equal(slowed.mode, 'propagated')
+  nearKm(slowed.figures.km, slowHigh.km, 'a held speed: the distance is that of the slower arrival')
+  nearSeconds(slowed.figures.seconds, slowHigh.seconds, 'and the time')
+  nearSeconds(slowed.figures.secondsLow, slowLow.seconds, 'at both ends')
+  assert.ok(Math.abs(slowHigh.km - voyage(slowOut, { start: pointOf(HOME), speed: FAR_SPEED, delay: slowed.timing.shock.hi + slowed.timing.retry }).km) > 1e5, 'which is another distance than at full speed')
+
+  // A body beside its gate that is left at once: the wait at the gate is the delay less the flight there and back, so it moves with the body.
+  const BESIDE = farBody(4, 3, 2.1, 90, 26280)
+  const touch = [...FAR_OUT, { fly: BESIDE }, ...FAR_BACK]
+  const beside = missionOf(deployment.basis, colonyOn(8, BESIDE, 'Away'), null, { orbits: farFacts([HOME, BESIDE]) })
+  const [touchHigh, touchLow] = [beside.timing.shock.hi + beside.timing.retry, beside.timing.shock.lo].map((delay) => voyage([...touch, { fly: HOME }], { start: pointOf(HOME), speed: FAR_SPEED, delay }))
+  const stillWait = voyage([...FAR_OUT, { fly: pointOf(BESIDE) }, ...FAR_BACK, { fly: pointOf(HOME) }], { start: pointOf(HOME), speed: FAR_SPEED, delay: beside.timing.shock.hi + beside.timing.retry }).waited
+  const { plan: besidePlan } = FAR_CONSUMERS['Route Finder'].read({ ...verdictWorld, page: await w.routes(), orbitFacts: farFacts([HOME, BESIDE]), away: colonyOn(8, BESIDE, 'Away'), ships })
+  const besideFound = voyage([...touch, { fly: pointOf(HOME) }], { start: pointOf(HOME), speed: FAR_SPEED, delay: shock.hi + retry })
+
+  assert.ok(Math.abs(touchHigh.waited - stillWait) > 100, 'the wait is another one than at the saved position')
+  nearSeconds(beside.figures.seconds, touchHigh.seconds, 'a mission that touches a body beside its gate, at the longest')
+  nearSeconds(beside.figures.secondsLow, touchLow.seconds, 'and at the shortest')
+  nearSeconds(besidePlan.time.wait.hi, besideFound.waited, 'and the wait Route Finder states')
+
+  // An orbit worked out for the shortest time and not for the longest keeps the saved position at both ends of the mission's leg, with the limit as its reason; the other end of the leg says which place holds it.
+  const BRIEF = Object.freeze({ ...farBody(4, 3, 0.05, 90, 130), bodyClass: 1, eccentricity: 0.1, xcor: 0.05 * 1.1 * FAR_AU, ycor: 0 })
+  const refusedAt = missionOf(deployment.basis, colonyOn(8, BRIEF, 'Away'), null, { orbits: farFacts([HOME, BRIEF]) })
+  const [refusedLeg] = refusedAt.mission.segments
+  const briefDirect = gapOf(pointOf(HOME), FAR_GATES[11]) + 1000 + gapOf(FAR_GATES[31], pointOf(BRIEF))
+  const [briefHigh, briefLow] = [refusedAt.timing.shock.hi + refusedAt.timing.retry, refusedAt.timing.shock.lo].map((delay) => voyage([...FAR_OUT, { fly: pointOf(BRIEF) }], { start: pointOf(HOME), speed: FAR_SPEED, delay }).seconds)
+
+  assert.ok(briefLow < BRIEF.year * 3600 && briefHigh > BRIEF.year * 3600, `only the longest time passes one orbit: ${briefLow} and ${briefHigh}`)
+  assert.ok(Math.abs(refusedLeg.km - briefDirect) < 1, 'the leg is the saved one')
+  assert.equal(refusedLeg.kmLow === undefined || refusedLeg.kmLow === refusedLeg.km, true, 'at both ends')
+  assert.ok(refusedAt.codes.includes('orbit-horizon'), 'and says why')
+
+  // A stop at a body and a destination on it are one place: the flight between them is of nothing, and what is burned stays that of the way there and back.
+  const [sameBody, oneCall] = [{ place: stop('body', 4, { SystemID: 3, Xcor: AWAY.xcor, Ycor: AWAY.ycor }), phase: 'out' }, {}].map((stay) => missionOf(deployment.basis, undefined, stay))
+
+  assert.ok(sameBody.mission.segments.some((segment) => segment.kind === 'flight' && segment.km < 200), 'a flight of no distance but what the arrival is solved to')
+  nearKm(sameBody.figures.burnedHours * 3600 * FAR_SPEED, oneCall.figures.burnedHours * 3600 * FAR_SPEED, 'burns nothing')
+
+  // A tanker fleet that rides a Lagrange point carries the fleet it fills, and not one that only calls on it. The point belongs to a planet, whose orbit is only worked out with an eccentricity, here one too small to leave the circle.
+  const RIDDEN = farBody(91, 3, 3, 60, 26280)
+  const rider = { key: 'fleet:13', kind: 'fleet', group: 'fleet', name: 'Tanker', SystemID: 3, Xcor: RIDDEN.xcor, Ycor: RIDDEN.ycor }
+  const riding = { facts: { fleets: { ...FACTS.fleets, 13: { ...FACTS.fleets[13], riding: true } } }, orbits: { ...farFacts([HOME, { ...AWAY, bodyClass: 1, eccentricity: 1e-9 }]), points: { 91: { id: 91, systemId: 3, planetId: 4, distance: 3, bearing: 60, xcor: RIDDEN.xcor, ycor: RIDDEN.ycor } } } }
+  const [filled, called] = [['refuel'], []].map((orders) => missionOf(deployment.basis, rider, { orders, days: 5 }, riding))
+  const [carried, released] = [[], [{ release: true }]].map((parting) => voyage([...FAR_OUT, { fly: RIDDEN }, ...parting, { stop: 5 * 86400 }, ...FAR_BACK, { fly: HOME }], { start: pointOf(HOME), speed: FAR_SPEED, delay: filled.timing.shock.hi + filled.timing.retry }))
+
+  assert.ok(Math.abs(carried.longest.ways[1] - released.longest.ways[1]) > 1e6, 'five days take the point away')
+  assert.equal(filled.mission.segments.length, 3, 'there, the stay and back')
+  ;[[filled, carried, 'a fleet it fills leaves from where the point has gone'], [called, released, 'one that only calls leaves from where it met it']].forEach(([{ mission }, run, message]) => [mission.segments[0], mission.segments[2]].forEach((segment, way) => nearKm(segment.km, run.longest.ways[way], message)))
+
+  // The saved distance stands beside the arrival's, and the haul plan ranks on it.
+  const world = { m, facts, orbitFacts: farFacts([HOME, AWAY]), home: colonyOn(7, HOME, 'Home'), away: colonyOn(8, AWAY, 'Away'), fleet, ships, database: null, savedKm }
+  const source = FAR_CONSUMERS['the replenishment sources'].read(world)
+
+  nearKm(source.saved.km, savedKm, 'the source\'s saved distance')
+  nearSeconds(source.saved.seconds, savedKm / FAR_SPEED, 'and its time')
+  assert.ok(!source.conditions.includes('source-moves'), 'a source flown to where it will be is firm')
+  // Where the fleet runs dry on the way back, the distance to a fuel site runs from where and when it leaves the far body, at the longest time, to where the site will be.
+  const SITE = farBody(5, 3, 3.3, 5, 14000)
+  const depot = colonyOn(9, SITE, 'Depot')
+  const dryAt = async (bodies) => FAR_CONSUMERS['Route Finder'].read({ ...world, page: await w.routes(), orbitFacts: farFacts(bodies), ships: ships.map((ship) => ({ ...ship, Fuel: 2800 })), places: [depot], sites: { ...NO_SITES, colonies: [{ PopulationID: 9, PopName: 'Depot', SystemID: 3, SystemBodyID: 5, Population: 5, FuelStockpile: 1e6, FuelProdStatus: 0, RefuellingPoints: 1, Refineries: 0 }] } }).candidates
+  const { first } = voyage([...FAR_OUT, { fly: AWAY }], { start: pointOf(HOME), speed: FAR_SPEED, delay: shock.hi + retry })
+  const leaves = GAME_TIME + first.seconds
+  const flown = await dryAt([HOME, AWAY, SITE])
+  const held = await dryAt([HOME, AWAY])
+
+  assert.deepEqual([flown.leg.index, flown.sites.map((site) => site.id)], [1, [9]], 'the site serves the way back')
+  nearKm(flown.sites[0].km, (meeting(SITE, circleAt(AWAY, leaves), leaves, FAR_SPEED) - leaves) * FAR_SPEED, 'the site where the fleet meets it')
+  assert.equal(flown.saved.size, 0)
+  nearKm(held.sites[0].km, gapOf(circleAt(AWAY, leaves), pointOf(SITE)), 'a site whose orbit is not read, at its saved position')
+  assert.deepEqual([...held.saved], ['colony:9'], 'and the row says so')
+  assert.equal(FAR_CONSUMERS['the haul plan'].read({ ...world, page: await w.hauling() }).savedKm, savedKm, 'a haul is ranked on the saved distance')
+}
+
+checkFine('timed-clock', 'a plan or a cycle whose elapsed time is a range is flown at both ends of it, keeps the saved positions with the reason where either end cannot be worked out, and one whose time is the flight alone has one end', async (w) => {
   const m = await w.modules()
   const plan = m['route-plan']
   const rp = m['route-position']
-  const ahead = (endpoint) => ({ position: { SystemID: endpoint.SystemID, Xcor: endpoint.Xcor + 1, Ycor: endpoint.Ycor }, observedAt: GAME_TIME + 1, conditions: [] })
-  const timing = { speed: 1000, speedIn: null, shock: { lo: 10, hi: 20 }, startDelay: 0, retry: 5 }
-  const flown = (stops, extra = {}) => plan.planRoute(stops, { cycle: false, jumpPoints: LINKS, facts: FACTS, adapters: { body: ahead }, speed: 1000, timing, ...extra })
+  const speed = 1000
+  const shock = { lo: 100, hi: 200 }
+  const retry = 40000
+  const timing = { speed, speedIn: null, shock, startDelay: 0, retry }
+  const facts = { ...FACTS, orbits: farFacts([HOME, AWAY]) }
+  const stops = [stop('body', 3, { Xcor: HOME.xcor, Ycor: HOME.ycor }), stop('body', 4, { SystemID: 3, Xcor: AWAY.xcor, Ycor: AWAY.ycor })]
+  const planned = (given = {}, places = stops) => plan.planRoute(places, { cycle: true, jumpPoints: FAR_LINKS, facts, adapters: rp.ADAPTERS, speed, timing, ...given })
+  const there = [...FAR_OUT, { fly: AWAY }, ...FAR_BACK, { fly: HOME }]
+  const longest = voyage(there, { start: HOME, speed, delay: shock.hi + retry })
+  const shortest = voyage(there, { start: HOME, speed, delay: shock.lo })
 
-  // A plan with a jump waits for the shock, and a plan in a nebula flies at a lower speed in a system: each has an elapsed time that is a range or is not the distance over the speed, so each stays on the saved positions with no second figure.
-  const jumped = flown([stop('body', 3), stop('body', 4, { SystemID: 2, Xcor: 1, Ycor: 1 }), stop('body', 5, { Xcor: 20 })])
-  const capped = flown([stop('body', 3), stop('body', 4, { Xcor: 20 })], { timing: { ...timing, speedIn: () => 500 } })
-  const lone = flown([stop('body', 3), stop('body', 4, { Xcor: 20 })])
+  assert.ok(Math.abs(longest.km - shortest.km) > 1e5, 'the two ends meet the bodies more than 100,000 km apart')
 
-  assert.ok(jumped.time && jumped.time.total && jumped.time.wait.hi > 0, 'the plan back across a jump waits for the shock')
-  assert.equal(jumped.positions.mode, 'static', 'a wait that is a range leaves the bodies on the saved positions')
-  assert.equal(jumped.static, undefined, 'with no second figure')
-  assert.ok(capped.time && capped.time.total && capped.time.flightHi !== undefined, 'the plan in a nebula is timed')
-  assert.equal(capped.positions.mode, 'static', 'a flight held to a lower speed leaves the bodies on the saved positions')
-  assert.equal(capped.static, undefined)
-  assert.ok(lone.time && lone.time.total && lone.time.wait.hi === 0, 'the plan in one system has no wait')
-  assert.equal(lone.positions.mode, 'propagated', 'a flight alone is the clock the bodies are moved on')
-  assert.ok(lone.static, 'and the saved positions are stated beside it')
+  ;['jumps', 'km', 'time'].forEach((order) => {
+    const flown = planned({ order })
 
-  // A plan whose flights on the saved positions run the shock down has no wait; a body moved nearer to the jump point shortens the flights since the transit and gives it one. The plan flown on the moved bodies is a range again, so it keeps the saved positions.
-  const nearer = (endpoint) => ({ position: { SystemID: endpoint.SystemID, Xcor: endpoint.key === 'body:4' ? 1000 : endpoint.Xcor, Ycor: endpoint.Ycor }, observedAt: GAME_TIME + 1, conditions: [] })
-  const across = [stop('body', 3), stop('body', 4, { SystemID: 2, Xcor: 13000, Ycor: 0 }), stop('body', 5, { Xcor: 20 })]
-  const unmoved = plan.planRoute(across, { cycle: false, jumpPoints: LINKS, facts: FACTS, timing })
-  const gained = flown(across, { adapters: { body: nearer } })
+    assert.equal(flown.positions.mode, 'propagated', order)
+    nearKm(flown.km, longest.km, `${order}: the distance at the longest time`)
+    nearKm(flown.low.km, shortest.km, `${order}: the distance at the shortest`)
+    nearSeconds(flown.time.total.hi, longest.seconds, `${order}: the longest time`)
+    nearSeconds(flown.time.total.lo, shortest.seconds, `${order}: the shortest`)
+    nearSeconds(flown.time.wait.hi, longest.waited, `${order}: the longest waits`)
+    flown.legs.forEach((leg, index) => {
+      nearKm(leg.route.km, longest.kms.slice(index * 3, index * 3 + 3).reduce((total, km) => total + km, 0), `${order}: leg ${index} at the longest`)
+      nearKm(leg.kmLow, shortest.kms.slice(index * 3, index * 3 + 3).reduce((total, km) => total + km, 0), `${order}: leg ${index} at the shortest`)
+    })
+  })
 
-  assert.deepEqual(unmoved.time.wait, { lo: 0, hi: 0 }, 'on the saved positions the flights run the shock down')
-  assert.equal(gained.positions.mode, 'static', 'a plan that gains a wait on the moved bodies keeps the saved positions')
-  assert.equal(gained.static, undefined, 'with no second figure')
-  assert.deepEqual(gained.time.total, unmoved.time.total, 'and the time of the saved positions')
-  assert.equal(gained.km, unmoved.km)
+  // A plan that waits for nothing has one arrival, and so does one of places that do not move.
+  const lone = planned({}, [stops[0], stop('jump', 11, FAR_GATES[11])])
 
-  // The other way round, a plan that waits on the saved positions keeps them even where the moved bodies would run the shock down: its time on the positions the save stores is a range, so no body is moved on to an arrival.
-  const farther = (endpoint) => ({ position: { SystemID: endpoint.SystemID, Xcor: endpoint.key === 'body:4' ? 13000 : endpoint.Xcor, Ycor: endpoint.Ycor }, observedAt: GAME_TIME + 1, conditions: [] })
-  const lost = flown([stop('body', 3), stop('body', 4, { SystemID: 2, Xcor: 1000, Ycor: 0 }), stop('body', 5, { Xcor: 20 })], { adapters: { body: farther } })
+  assert.equal(lone.positions.mode, 'propagated')
+  assert.equal(lone.low, undefined, 'a flight alone is one arrival')
+  assert.ok(lone.static, 'with the saved positions beside it')
 
-  assert.ok(lost.time && lost.time.total && lost.time.wait.hi > 0, 'on the saved positions the plan waits')
-  assert.equal(lost.positions.mode, 'static', 'so it keeps the saved positions though the moved bodies would not wait')
+  const gates = [stop('jump', 11, FAR_GATES[11]), stop('jump', 31, { SystemID: 3, ...FAR_GATES[31] })]
+  const still = planned({}, gates)
+  const slowed = planned({ timing: { ...timing, shock: { lo: 0, hi: 0 }, retry: 0, speedIn: () => 500 } }, gates)
 
-  // A cycle that waits or flies at a cap gives the saved positions for the first pass and the year.
-  const AU = 149600000
-  const rock = (id, distance, bearing, year) => Object.freeze({ id, systemId: 1, starId: 1, bodyClass: 3, trojan: 0, distance, bearing, year, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: distance * AU * Math.cos(((bearing - 90) * Math.PI) / 180), ycor: distance * AU * Math.sin(((bearing - 90) * Math.PI) / 180) })
-  const rocks = [rock(1, 1, 90, 8760), rock(2, 2, 0, 17520)]
-  const orbitFacts = { bodies: Object.fromEntries(rocks.map((one) => [one.id, one])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: {} }
-  const toRock = (id) => ({ PopulationID: 0, DestinationType: 2, DestinationID: id, SystemID: 1, Jumps: 0, label: `Rock ${id}`, Description: `Rock ${id}`, X: rocks[id - 1].xcor, Y: rocks[id - 1].ycor, ExitX: rocks[id - 1].xcor, ExitY: rocks[id - 1].ycor, ExitSystemID: 1 })
-  const [one, two] = [1, 2].map((id) => [rp.orderEndpoint(toRock(id)), rp.orderExitEndpoint(toRock(id))])
-  const hop = (from, to, extra) => ({ steps: [{ kind: 'fly', SystemID: 1, from, to, via: null }], from, to, leave: to, wait: 0, ...extra })
-  const cycles = (extra = {}) => plan.simulateCycles({ hops: [hop(one[1], two[0], { delay: 0, wait: 0 }), hop(two[1], one[0], {})], facts: { ...FACTS, orbits: orbitFacts }, adapters: rp.ADAPTERS, speed: 300, ...extra })
-  const free = cycles()
-  const waits = cycles({ timed: true })
+  assert.ok(still.time.wait.hi > 0)
+  assert.ok(slowed.time.flight > slowed.km / speed)
+  ;[still, slowed].forEach((one) => assert.deepEqual([one.positions.mode, one.static, one.low], ['static', undefined, undefined], 'places that do not move have no second figure'))
 
-  assert.equal(free.annual.status, 'propagated', 'the bodies are moved on when the time is the flight')
-  assert.notDeepEqual(free.first.km, free.static.km, 'and the first pass is not the saved distance')
-  assert.deepEqual(cycles({ timed: false }), free, 'a cycle that is not timed is the one with no option')
-  assert.equal(waits.annual.status, 'static', 'a timed cycle keeps the saved positions')
-  assert.deepEqual(waits.annual.reasons, ['timed-clock'], 'and gives the reason')
-  assert.equal(waits.annual.compared, true)
-  assert.deepEqual(waits.first.km, waits.static.km, 'its first pass is the saved distance')
-  assert.deepEqual(waits.annual.flights, waits.static.flights)
-  assert.equal(waits.annual.meanKm, waits.static.meanKm)
+  // A body whose orbit is not read keeps the leg at its saved position, with the reason, at both ends.
+  const unread = planned({ facts: { ...FACTS, orbits: farFacts([HOME]) } })
+  const saved = plan.planRoute(stops, { cycle: true, jumpPoints: FAR_LINKS, facts, timing })
 
-  const fixed = cycles({ timed: true, hops: [hop({ ...one[1], family: 'jump-point' }, { ...two[0], family: 'jump-point' }, { delay: 0, wait: 0 })] })
+  assert.ok(Math.abs(unread.legs[0].route.km - saved.legs[0].route.km) < 1e-6, 'the leg to it is the saved one')
+  assert.ok(unread.legs[0].positions.conditions.some((one) => one.code === 'orbit-missing'), 'and says why')
+  assert.equal(unread.legs[0].kmLow === undefined || unread.legs[0].kmLow === unread.legs[0].route.km, true, 'at both ends')
 
-  assert.equal(fixed.annual.status, 'static')
-  assert.ok(!fixed.annual.reasons.includes('timed-clock'), 'a cycle of places that do not move is unaffected by the clock')
+  // An orbit worked out for the shortest time and not for the longest, which passes its limit of one orbit: the leg keeps the saved position at both ends, and says why.
+  const brief = Object.freeze({ ...farBody(4, 3, 0.05, 90, 130), bodyClass: 1, eccentricity: 0.1, xcor: 0.05 * 1.1 * FAR_AU, ycor: 0 })
+  const briefly = (shocks) => planned({ cycle: false, facts: { ...FACTS, orbits: farFacts([HOME, brief]) }, timing: { ...timing, ...shocks } }, [stops[0], stop('body', 4, { SystemID: 3, Xcor: brief.xcor, Ycor: 0 })])
+  const within = briefly({ shock: { lo: shock.lo, hi: shock.lo }, retry: 0 })
+  const beyond = briefly({})
+  const direct = gapOf({ Xcor: HOME.xcor, Ycor: HOME.ycor }, FAR_GATES[11]) + 1000 + gapOf(FAR_GATES[31], { Xcor: brief.xcor, Ycor: 0 })
+
+  assert.equal(within.positions.mode, 'propagated', 'the shortest time is within the limit')
+  assert.ok(Math.abs(beyond.km - direct) < 1e-3 && Math.abs(beyond.low.km - direct) < 1e-3, 'both ends stand on the saved distance')
+  assert.equal(beyond.positions.mode, 'static')
+  assert.ok(beyond.positions.conditions.some((one) => one.code === 'orbit-horizon'), 'and the limit is the reason')
+
+  // The fuel is that of the end that flies farther, whichever it is.
+  const farther = [AWAY, farBody(4, 3, 3, 180, 26280)].map((body) => {
+    const places = [stops[0], stop('body', 4, { SystemID: 3, Xcor: body.xcor, Ycor: body.ycor })]
+    const flown = planned({ cycle: false, facts: { ...FACTS, orbits: farFacts([HOME, body]) } }, places)
+    const [hi, lo] = [shock.hi + retry, shock.lo].map((delay) => voyage([...FAR_OUT, { fly: body }], { start: HOME, speed, delay }).km)
+
+    nearKm(plan.burnedKms(flown)[0], Math.max(hi, lo), 'the kilometres the fuel is worked out over')
+
+    return hi > lo
+  })
+
+  assert.deepEqual([...farther].sort(), [false, true], 'one body is farther at the longest time, one at the shortest')
+
+  // A cycle over a year.
+  const horizon = 31536000
+  const [near, far] = stops.map(rp.placeEndpoint)
+  const steps = m['jump-graph'].routeLegs(m['jump-graph'].searchRoutes(FAR_LINKS, [near], { order: 'jumps' }).toPlace(far))
+  const hops = [{ steps, from: near, to: far, wait: 5000 }, { steps: m['jump-graph'].reverseSteps(steps), from: far, to: near, wait: 7000 }]
+  const cycles = (extra = {}) => plan.simulateCycles({ hops, facts, adapters: rp.ADAPTERS, speed, timing, ...extra })
+  const yearOf = (delay) => voyage([...FAR_OUT, { fly: AWAY }, { stop: 5000 }, ...FAR_BACK, { fly: HOME }, { stop: 7000 }], { start: HOME, speed, delay, until: horizon })
+  const [high, low] = [yearOf(shock.hi + retry), yearOf(shock.lo)]
+  const year = cycles()
+
+  assert.equal(year.annual.status, 'propagated')
+  assert.deepEqual([year.annual.cycles, year.annual.low.cycles], [high.runs, low.runs])
+  nearKm(year.annual.meanKm * 2, high.km, 'the mean cycle at the longest time')
+  nearKm(year.annual.low.meanKm * 2, low.km, 'the mean cycle at the shortest')
+  nearKm(year.first.kmTotal, high.first.kms.reduce((total, km) => total + km, 0), 'the first cycle')
+  nearSeconds(year.first.seconds, high.first.seconds, 'and its time')
+
+  const free = cycles({ timing: null })
+
+  assert.equal(free.annual.low, null, 'a cycle that waits for nothing has one end')
+  assert.equal(cycles({ timing: { ...timing, shock: { lo: 0, hi: 0 }, retry: 0 } }).annual.low, null)
+  nearKm(free.annual.meanKm * 2, yearOf(0).km, 'the mean cycle with no wait')
+
+  const refusedYear = cycles({ facts: { ...FACTS, orbits: farFacts([HOME]) } })
+
+  assert.equal(refusedYear.annual.status, 'static')
+  assert.ok(refusedYear.annual.reasons.includes('orbit-missing'), 'a year that cannot be worked out says why')
+  // The place that is worked out stands on the saved position with the one that is not, and names it.
+  const [heldHome, heldAway] = [3, 4].map((id) => refusedYear.annual.positions.records.find((record) => record.identity.key === `body:${id}`))
+
+  assert.ok(heldAway.conditions.includes('orbit-missing') && !heldAway.conditions.includes('other-place-held'), 'the place with no orbit gives its own reason')
+  assert.ok(heldHome.conditions.includes('other-place-held') && !heldHome.conditions.includes('orbit-missing'), 'and the other one that it is held with it')
+  assert.ok(heldHome.details.some((text) => text.includes(heldAway.identity.name)), 'by name')
+  assert.equal(refusedYear.annual.low, null)
+  assert.deepEqual(refusedYear.first.km, refusedYear.static.km, 'and its first cycle is the saved distance')
+  assert.equal(refusedYear.annual.meanKm, refusedYear.static.meanKm)
+})
+
+check('year-last-cycle', 'a year whose last cycle meets a body only after its end, past the limit of its orbit, rests on the cycles before it in the mean, the longest trip, the count and the time covered, and says so; a refusal within the year, or in the only cycle, keeps the saved positions with its reason', async (w) => {
+  const m = await w.modules()
+  const speed = 1000
+  const shock = { lo: 100, hi: 200 }
+  const retry = 40000
+  const timing = { speed, speedIn: null, shock, startDelay: 0, retry }
+  const horizon = 31536000
+  const near = { family: 'body', key: 'body:3', id: 3, name: 'body 3', SystemID: 1, Xcor: HOME.xcor, Ycor: HOME.ycor }
+  const far = { family: 'body', key: 'body:4', id: 4, name: 'body 4', SystemID: 3, Xcor: AWAY.xcor, Ycor: AWAY.ycor }
+  const steps = m['jump-graph'].routeLegs(m['jump-graph'].searchRoutes(FAR_LINKS, [near], { order: 'jumps' }).toPlace(far))
+  const hops = [{ steps, from: near, to: far, wait: 5000 }, { steps: m['jump-graph'].reverseSteps(steps), from: far, to: near, wait: 7000 }]
+  // Within what the bodies travel in the 1,800 s of a step, twice a cycle.
+  const closeKm = (actual, expected, message) => assert.ok(Math.abs(actual - expected) <= 120000, `${message}: ${actual} km, expected ${expected}`)
+  // A planet whose year is a few hours longer than the one simulated, so the last cycle meets it past the limit of its orbit: the year is that of the cycles before, all of its figures on the same ones. Its orbit is a circle but for an eccentricity too small to leave it.
+  const planetOf = (year) => ({ ...farBody(3, 1, 1, 90, year), bodyClass: 1, eccentricity: 1e-9 })
+  const planetYear = (year, extra = {}) => m['route-plan'].simulateCycles({ hops, adapters: m['route-position'].ADAPTERS, speed, timing, facts: { ...FACTS, orbits: farFacts([planetOf(year), AWAY]) }, ...extra })
+  const LONG = 8766
+  const flownWith = (year, delay, leaveOut) => voyage([...FAR_OUT, { fly: AWAY }, { stop: 5000 }, ...FAR_BACK, { fly: farBody(3, 1, 1, 90, year) }, { stop: 7000 }], { start: farBody(3, 1, 1, 90, year), speed, delay, until: horizon, leaveOut })
+  const spared = planetYear(LONG)
+  const [sparedHigh, sparedLow] = [shock.hi + retry, shock.lo].map((delay) => flownWith(LONG, delay, true))
+
+  assert.ok(flownWith(LONG, shock.hi + retry, false).seconds * (sparedHigh.runs + 1) > LONG * 3600, 'the last cycle ends past the orbit')
+  assert.deepEqual([spared.annual.status, spared.annual.leftOut, spared.annual.reasons], ['propagated', true, []], 'the year stands on the moved bodies, and says that a cycle is left out')
+  assert.deepEqual([spared.annual.cycles, spared.annual.low.cycles], [sparedHigh.runs, sparedLow.runs], 'the cycles before it')
+  closeKm(spared.annual.meanKm * 2, sparedHigh.km, 'their mean')
+  closeKm(spared.annual.low.meanKm * 2, sparedLow.km, 'at both ends')
+  // The way out of the cycle that is left out was flown, and counts for the longest; its way back is the one that is not worked out.
+  closeKm(spared.annual.longest.ways[0], Math.max(...[sparedHigh, sparedLow].flatMap((run) => [run.longest.ways[0], run.dropped[0]])), 'the longest way out')
+  closeKm(spared.annual.longest.ways[1], Math.max(sparedHigh.longest.ways[1], sparedLow.longest.ways[1]), 'the longest way back')
+  assert.equal(spared.annual.longest.last, 'part', 'and says that a way is missing from them')
+  assert.ok(Math.abs(spared.annual.covered / sparedHigh.runs - sparedHigh.seconds) <= 120, 'the time covered is theirs')
+  assert.ok(spared.annual.positions.records.every((record) => !record.conditions.includes('orbit-horizon')), 'no position names a limit that no figure met')
+
+  // An orbit that ends within the year keeps the saved positions, and so does one refused in the only cycle.
+  const early = planetYear(8000)
+  const single = planetYear(LONG, { hops: hops.map((hop) => ({ ...hop, wait: LONG * 3600 })) })
+
+  assert.deepEqual([early, single].map(({ annual }) => [annual.status, annual.leftOut, annual.reasons.includes('orbit-horizon')]), [['static', false, true], ['static', false, true]])
+  assert.equal(early.annual.meanKm, early.static.meanKm)
+
+  // An orbit that ends between the last cycles of the two ends leaves one of them out, and one that ends after both leaves none.
+  const [BETWEEN, AFTER, STOOD] = [9229, 9396, 9200]
+  const flownBoth = (year) => [shock.hi + retry, shock.lo].map((delay) => flownWith(year, delay, false))
+  const [apart, inside] = [BETWEEN, AFTER].map(flownBoth)
+  const [between, after] = [BETWEEN, AFTER].map((year) => planetYear(year).annual)
+
+  assert.ok(apart[0].total > BETWEEN * 3600 && apart[1].total < BETWEEN * 3600, 'the longest time alone passes the orbit')
+  assert.deepEqual([between.status, between.leftOut, between.low.leftOut, between.cycles, between.low.cycles], ['propagated', true, false, apart[0].runs - 1, apart[1].runs], 'only that end leaves its last cycle out')
+  assert.ok(inside.every(({ total }) => total > horizon && total < AFTER * 3600), 'both last cycles end after the year and within the orbit')
+  assert.deepEqual([after.status, after.leftOut, after.low.leftOut, after.longest.last, after.cycles, after.low.cycles], ['propagated', false, false, null, ...inside.map(({ runs }) => runs)], 'and count')
+
+  // An orbit that ends while the fleet stands at its last stop refuses that stop and no flight: the cycle leaves the mean, and both of its ways still count for the longest trip.
+  const LINGER = 1728000
+  const lingering = (year) => voyage([...FAR_OUT, { fly: AWAY }, { stop: 5000 }, ...FAR_BACK, { fly: farBody(3, 1, 1, 90, year) }, { stop: LINGER }], { start: farBody(3, 1, 1, 90, year), speed, delay: 0, until: horizon, leaveOut: true })
+  const stood = planetYear(STOOD, { timing: null, hops: [hops[0], { ...hops[1], wait: LINGER }] }).annual
+  const standing = lingering(STOOD)
+  const lands = standing.total - LINGER
+
+  assert.ok(lands < STOOD * 3600 && standing.total > STOOD * 3600, `the orbit ends during the last wait: ${lands} to ${standing.total}`)
+  assert.deepEqual([stood.status, stood.leftOut, stood.cycles, stood.longest.last], ['propagated', true, standing.runs, 'whole'])
+  stood.longest.ways.forEach((km, way) => closeKm(km, Math.max(standing.longest.ways[way], standing.dropped[way]), `the longest of way ${way}, the last one among them`))
+
+  // The words carry the trips the mean is of and the time those take, and no other figure.
+  const told = (annual) => {
+    const seen = { trips: [], days: [] }
+
+    m['route-plan'].yearWords(annual, { count: (trips) => seen.trips.push(trips), days: (seconds) => seen.days.push(seconds) })
+
+    return seen
+  }
+  const [[toldTrips], [toldDays]] = [told(stood).trips, told(stood).days]
+
+  assert.deepEqual([toldTrips, told(after)], [standing.runs, { trips: [], days: [] }], 'a year with nothing left out has no such figures')
+  assert.ok(Math.abs(toldDays - standing.seconds * standing.runs) <= 120 * standing.runs, 'the days are those of the trips that are kept')
+  assert.deepEqual(told(spared.annual).trips, [sparedHigh.runs, sparedLow.runs], 'and each end has its own')
+
+  // A tank between the longest trip of the cycles that are kept and the way out of the one that is left out does not last: the far body draws away all year, so that way is the longest. The row says that a trip is left out.
+  const page = await w.transport()
+  const receding = farBody(4, 3, 3, 90, 26280)
+  const planet = (year) => ({ ...farBody(3, 1, 1, 270, year), bodyClass: 1, eccentricity: 1e-9 })
+  const colonyOn = (id, body, name) => ({ key: `colony:${id}`, kind: 'colony', name, colony: COLONY({ PopulationID: id, PopName: name, SystemID: body.systemId, Xcor: body.xcor, Ycor: body.ycor }), SystemID: body.systemId, Xcor: body.xcor, Ycor: body.ycor })
+  const rowOf = (year, litres) => {
+    const [origin, destination] = [colonyOn(7, planet(year), 'Home'), colonyOn(8, receding, 'Away')]
+    const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: { ...FACTS, clock: { ...CLOCK } }, orbitFacts: farFacts([planet(year), receding]), handlingSupport: FULL_OFFICERS, origin, destination, fleetShips: [] } })
+    const reach = { route: m['jump-graph'].searchRoutes(FAR_LINKS, [origin], { order: 'jumps' }).toPlace(destination), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
+
+    return vm.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: [HAULER({ FleetSpeed: FAR_SPEED, UseMaximumSpeed: 0, Fuel: litres, FuelCapacity: litres })] }, reach, { origin: m.transport.colonyEndpoint(origin.colony), destination: m.transport.colonyEndpoint(destination.colony) })
+  }
+  const roomy = rowOf(LONG, FAR_TANK)
+  const [stopOver, home] = [roomy.handlingSeconds / 2, farBody(3, 1, 1, 270, LONG)]
+  const receded = voyage([...FAR_OUT, { fly: receding }, { stop: stopOver }, ...FAR_BACK, { fly: home }, { stop: stopOver }], { start: home, speed: FAR_SPEED, delay: 0, until: horizon, leaveOut: true })
+  const [keptLitres, neededLitres] = [receded.longest.ways[0], receded.dropped[0]].map((out) => litresOver(out + receded.longest.ways[1]))
+
+  assert.ok(neededLitres > keptLitres * 1.005, `the way that is left out is the longest: ${neededLitres} L against ${keptLitres} L`)
+  assert.deepEqual([(keptLitres + neededLitres) / 2, neededLitres * 1.001].map((litres) => rowOf(LONG, litres).status), ['range', 'ok'], 'the tank has to last the way out of the trip that is left out')
+
+  const marks = elementsOf(templateOf(w.text.transportPage, 'information.vue')).filter((node) => attrOf(node, 'data-last-trip') !== undefined)
+
+  assert.equal(marks.length, 2, 'both tables have the note in the details of a row')
+  marks.forEach((node) => assert.deepEqual([LONG, AFTER].map((year) => Boolean(evaluated(node.if, { item: rowOf(year, FAR_TANK) }))), [true, false], 'which shows for a year with a trip left out only'))
+})
+
+check('lagrange-named', 'read from a save, every Lagrange point has the name the pickers give it, and the strip of a run through two of them, planned or flown for a year, writes those names', async (w) => {
+  const m = await w.modules()
+  const rp = m['route-position']
+  const raw = new sqlite3.Database(path.join(root, FIXTURE.file), sqlite3.OPEN_READONLY)
+
+  try {
+    const database = wrapped(raw)
+    const scope = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
+    const [points, jumpPoints, facts] = [await m['place-data'].loadNamedLagrangePoints(database, scope), await m['jump-graph'].loadJumpPoints(database, scope), await rp.loadPositionFacts(database, scope)]
+    const saved = await rowsOf(raw, 'select lp.LagrangePointID as id, lp.SystemID, lp.Distance, coalesce(s.ComponentNumber, 0) as star, n.Name as body from FCT_LagrangePoint lp left join FCT_SystemBody b on b.SystemBodyID = lp.PlanetID left join FCT_Star s on s.StarID = b.StarID left join FCT_SystemBodyName n on n.SystemBodyID = lp.PlanetID and n.RaceID = ? and n.GameID = lp.GameID where lp.GameID = ?', FIXTURE.raceId, FIXTURE.gameId)
+    // The number of a point is its place among those of its system, nearest first from the primary star out.
+    const numberOf = (row) => 1 + saved.filter((other) => other.SystemID === row.SystemID && (other.star < row.star || (other.star === row.star && (other.Distance < row.Distance || (other.Distance === row.Distance && other.id < row.id))))).length
+
+    assert.ok(points.length > 1)
+    points.forEach((point) => {
+      const row = saved.find(({ id }) => id === point.LagrangePointID)
+
+      assert.ok(point.name.startsWith(`LP${numberOf(row)} (`) && point.name.length > `LP${numberOf(row)} ()`.length, `${point.LagrangePointID}: ${point.name}`)
+      assert.ok(!row.body || point.name.includes(row.body), `${point.name} sits by ${row.body}`)
+    })
+    assert.deepEqual(m.places.lagrangePlaces(points, String).map(({ name }) => name), points.map(({ name }) => name), 'the pickers write the same')
+
+    // Hauling writes the points of an Intra-system Jump as the game does in the order: the same names, but for the spaces the page draws as one.
+    const jumps = (await rowsOf(raw, 'select FleetID, MoveOrder, MoveActionID, Description, DestinationType, DestinationID, DestinationItemID, 0 as PopulationID, 1 as Jumps from FCT_MoveOrders where GameID = ? and RaceID = ? and DestinationType = 12 and MoveActionID = 124', FIXTURE.gameId, FIXTURE.raceId)).map((order) => ({ ...order, ActionName: 'Intra-system Jump' }))
+    const nameOf = (id) => points.find((point) => point.LagrangePointID === id).name
+    const written = Object.values(instantiate(await w.hauling(), { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), orders: jumps, ships: [] } }).ordersByFleet).flat()
+
+    assert.ok(written.length)
+    written.forEach((order) => assert.deepEqual([order.label, order.exitLabel].map((text) => text.replace(/\s+/g, ' ')), [order.DestinationID, order.DestinationItemID].map(nameOf), order.Description))
+
+    const colonies = await rowsOf(raw, 'select p.PopulationID, p.PopName, p.SystemID, b.Xcor, b.Ycor from FCT_Population p join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = ? and p.RaceID = ? order by p.PopulationID limit 12', FIXTURE.gameId, FIXTURE.raceId)
+    const runs = colonies.flatMap((from) => {
+      const search = m['jump-graph'].searchRoutes(jumpPoints, [from], { order: 'jumps', lagrangePoints: points })
+
+      return colonies.filter((to) => to !== from).map((to) => ({ from, to, route: search.toPlace(to) }))
+    })
+    const { from, to, route } = runs.find((run) => rp.viaEndpoints(run.route).length === 2)
+    const names = rp.viaEndpoints(route).map(({ name }) => name)
+    const ends = [from, to].map(rp.colonyPlaceEndpoint)
+    const steps = m['jump-graph'].routeLegs(route)
+    const year = m['route-plan'].simulateCycles({ hops: [{ steps, from: ends[0], to: ends[1], wait: 5000 }, { steps: m['jump-graph'].reverseSteps(steps), from: ends[1], to: ends[0], wait: 5000 }], facts, adapters: rp.ADAPTERS, speed: 5000, lagrangePoints: points })
+
+    ;[rp.routePositions([...ends, ...rp.viaEndpoints(route)], { facts }), year.annual.positions].forEach((positions) => {
+      const drawn = rp.describePositions(positions).flatMap((group) => group.names)
+
+      names.forEach((name) => assert.ok(drawn.includes(name), `${name} is not among ${drawn.join(', ')}`))
+      drawn.forEach((name) => assert.ok(!/:\d/.test(name), `a key is drawn: ${name}`))
+    })
+  } finally {
+    raw.close()
+  }
 })
 
 check('result-caveat', 'a result that rests on positions is an estimate that names what is held and unknown, an unavailable one stays so, the jumps are left alone and a route of fixed places stays as it was', async (w) => {
@@ -806,6 +1435,18 @@ check('result-caveat', 'a result that rests on positions is an estimate that nam
   assert.equal(none.status, 'unavailable', 'an unavailable result is never raised to an estimate')
   assert.equal(none.value, null)
   assert.deepEqual(none.inputs.missing, ['the distance'], 'and names only what it lacked')
+  assert.deepEqual(none.assumptions, plan.distanceResult(null, 'the distance').assumptions, 'and takes no assumption of the positions')
+
+  const unseen = (await w.modules()).provenance.unlearnt({ rule: 'route.distanceKm', hidden: ['a route'], reveal: 'survey' })
+  const kept = rp.withPositions(unseen, moving)
+
+  assert.deepEqual([kept.status, kept.value, kept.inputs.missing, kept.assumptions, kept.inputs.hidden], ['unlearnt', null, [], unseen.assumptions, ['a route, until survey']], 'a result that is not learnt names what reveals it and nothing of the positions')
+
+  const untimed = plan.travelTime(caveat, plan.flightSpeed(null, []))
+
+  assert.equal(untimed.status, 'unavailable')
+  assert.deepEqual([untimed.inputs.missing, untimed.assumptions], [plan.flightSpeed(null, []).inputs.missing, plan.travelTime(exact, plan.flightSpeed(null, [])).assumptions], 'a time with no speed names the speed and nothing of the positions')
+  assert.ok(plan.travelTime(caveat, plan.flightSpeed(10, [])).inputs.missing.includes(rp.CONDITIONS['fleet-orders']), 'a time that is known still says what it rests on')
 
   const stops = [stop('system', 1, { Xcor: 0, Ycor: 0 }), stop('system', 2, { SystemID: 2, Xcor: 0, Ycor: 0 })]
   const flat = plan.planRoute(stops, { cycle: false, jumpPoints: LINKS, facts: FACTS })
@@ -1827,6 +2468,25 @@ check('strip-component', 'the strip says it is reading while the read is in flig
   assert.equal(ready.groups.length, rp.describePositions(positions).length)
   assert.ok(ready.groups.some((group) => group.conditions.some((condition) => condition.code === 'fleet-orders')), 'a fleet with orders is listed with its condition')
 
+  // A place without a name, or whose name is its key, is called by its kind.
+  const nameless = rp.routePositions([...rp.FAMILY_NAMES, 'other'].flatMap((family, index) => [null, `${family}:${index + 1}`].map((name, second) => ({ family, key: `${family}:${index + 1}${second ? '' : '0'}`, id: index + 1, name, SystemID: 1, Xcor: index, Ycor: second }))), { facts: FACTS })
+  const drawn = vmOf(nameless, { loading: false, failed: '', error: '' })
+
+  drawn.groups.flatMap((group) => group.names).forEach((name) => assert.ok(name && !/:\d/.test(name), `a place is drawn by its key: ${name}`))
+  assert.equal(new Set(nameless.records.map((record) => rp.positionName(record.identity))).size, rp.FAMILY_NAMES.length + 1, 'each kind has words of its own')
+
+  // A place the save does not hold is known by its key alone, and neither its name nor the reason of its mission draws it.
+  const deployment = (await w.modules())['deployment-plan']
+
+  Object.values((await w.modules())['deep-links'].place).map((keyOf) => keyOf(4321)).forEach((key) => {
+    const name = rp.namelessPlace(key)
+    const { status, reason } = deployment.missionRoute({ place: FIXED }, { destination: { key, name, unavailable: true }, jumpPoints: [] })
+
+    assert.equal(status, 'unavailable')
+    ;[name, reason].forEach((text) => assert.ok(text && !text.includes('4321') && !text.includes(key), `a key is drawn: ${text}`))
+    assert.ok(reason.includes(name), 'and the reason names the kind of place')
+  })
+
   const loading = vmOf(positions, { loading: true, failed: '', error: '' })
 
   assert.equal(loading.age, null, 'no age while the read is in flight')
@@ -2207,33 +2867,14 @@ check('pages-transport', 'Transport states a run\'s time and distance with the s
   assert.deepEqual(asJson(kept.simulate(viaB, 1000, trip)), asJson(vm.simulate(viaB, 1000, trip)), 'and is what it is with nothing kept')
   assert.notDeepEqual(asJson(vm.simulate(viaA, 1000, trip)), asJson(vm.simulate(viaB, 1000, trip)), 'the two paths are not one flight')
 
-  // A cycle whose elapsed time is a range (a wait for the jump shock) is not moved on to arrival instants: Transport hands its walk to the cycles and the year states the saved positions.
-  const shocked = { total: { lo: 1, hi: 2 }, wait: { lo: 5, hi: 9 }, events: [] }
-  const timedA = vm.simulate(viaA, 1000, { ...trip, cycle: shocked })
+  // The clock of the cycle is part of what is kept: the same run with another jump shock is worked out afresh, and one with no time is the flight alone.
+  const cycled = { ...trip, cycle: { total: { lo: 1, hi: 2 } } }
+  const crewOf = (hi) => ({ shock: { lo: 5, hi }, retry: 0, dust: {}, armour: 5 })
+  const waited = kept.simulate(viaA, 1000, cycled, crewOf(9))
 
-  assert.ok(!flownA.annual.reasons.includes('timed-clock'), 'a cycle with no walk is the flight alone')
-  assert.equal(timedA.annual.status, 'static', 'a cycle with a wait keeps the saved positions')
-  assert.ok(timedA.annual.reasons.includes('timed-clock'), 'and says the clock is the reason')
-  assert.deepEqual(asJson(vm.simulate(viaA, 1000, { ...trip, cycle: { ...shocked, wait: { lo: 0, hi: 0 } } })), asJson(vm.simulate(viaA, 1000, trip)), 'a walk with no wait and no flights is the flight alone again')
-
-  // A round trip whose flights on the saved positions run the shock down is flown on the moved bodies. When they bring its ends nearer, so that the flights no longer run the shock down, the round trip is simulated again on the walk that waits: it keeps the saved positions and the trip it has on them.
-  const farHere = place('colony', 7, { Xcor: -20 * KM, Ycor: 0 })
-  const farThere = place('fleet', 7, { SystemID: 2, Xcor: 20 * KM, Ycor: 0 })
-  const farReach = { ...reach, route: modules['jump-graph'].searchRoutes(LINKS, [{ SystemID: 1, Xcor: -20 * KM, Ycor: 0 }], { order: 'jumps' }).toPlace(farThere) }
-  const farPositions = rp.routePositions([rp.placeEndpoint(farHere), rp.placeEndpoint(farThere)], { facts: UNSURE })
-  const runWith = (simulate) => make(UNSURE, { origin: farHere, destination: farThere, reachOf: () => farReach, simulate }).fleetRuns[0]
-  const savedRun = runWith(() => null)
-  const tripCycles = []
-  const nearerRun = runWith((_reach, _speed, flownTrip) => {
-    tripCycles.push(flownTrip.cycle)
-
-    return { annual: flownTrip.cycle.wait.hi > 0 ? { status: 'static', compared: true, reasons: ['timed-clock'], positions: farPositions } : { status: 'propagated', compared: true, reasons: [], flights: [[1000, 1000], [1000, 1000]], meanKm: 2000, positions: farPositions } }
-  })
-
-  assert.equal(savedRun.status, 'ok', 'the round trip across the jump works')
-  assert.deepEqual(tripCycles.map((cycle) => cycle.wait.hi > 0), [false, true], 'the round trip is simulated again on the walk the moved bodies give it, which waits')
-  assert.deepEqual([nearerRun.tripSeconds, nearerRun.trips, nearerRun.km], [savedRun.tripSeconds, savedRun.trips, savedRun.km], 'and keeps the trip it has on the saved positions')
-  assert.equal(nearerRun.propagation.moved, false, 'and says the saved positions stand')
+  assert.equal(kept.simulate(viaA, 1000, cycled, crewOf(9)), waited, 'the same clock is kept')
+  assert.notEqual(kept.simulate(viaA, 1000, cycled, crewOf(9000)), waited, 'another clock is not the one kept')
+  assert.equal(kept.simulate(viaA, 1000, { ...trip, cycle: { total: null } }, crewOf(9)), flownA, 'a cycle with no time has no clock')
 
   const expected = rp.routePositions([rp.placeEndpoint(here), rp.placeEndpoint(there), ...rp.viaEndpoints(route)], { facts: UNSURE })
   const stated = vm.positionsOf(reach)
@@ -2356,7 +2997,7 @@ checkFine('pages-hauling-mixed', 'Hauling states what every independent simulati
     assert.equal(flown('Fast').flown.annual.status, 'propagated', `${order}: the fast class flies on the moved bodies`)
     assert.equal(flown('Slow').flown.annual.status, 'static', `${order}: the slow class does not`)
     assert.equal(row.positionRecords.length > 0, true)
-    assert.equal(vm.planPositions.mode, 'static', `${order}: the plan strip says the colonies stand on the saved positions, as the slow class left them`)
+    assert.equal(vm.planPositions.mode, 'mixed', `${order}: the plan strip says that the fast class meets the colonies on arrival and the slow one at the saved positions`)
     assert.ok(codesOf(vm.planPositions).includes('fleet-slower'), `${order}: and why`)
     assert.ok(row.pathResult && !row.pathResult.inputs.missing.includes(rp.CONDITIONS['fleet-slower']), `${order}: the haul's own distance is the saved one and states no refusal of a flight`)
     assert.ok(row.estimates.filter((estimate) => estimate.flown && estimate.flown.annual.status === 'static').every((estimate) => estimate.result.inputs.missing.includes(rp.CONDITIONS['fleet-slower'])), `${order}: the time of the slow class names the refusal`)
@@ -2369,7 +3010,7 @@ checkFine('pages-hauling-mixed', 'Hauling states what every independent simulati
     const rows = vm.routeRows
 
     assert.deepEqual(rows.map((one) => one.positions.mode).sort(), ['propagated', 'static'], `${order}: one fleet is flown and the other is not`)
-    assert.equal(vm.fleetPositions.mode, 'static', `${order}: the route strip says the stops stand on the saved positions, as the slow fleet left them`)
+    assert.equal(vm.fleetPositions.mode, 'mixed', `${order}: the route strip says that the fast fleet meets the stops on arrival and the slow one at the saved positions`)
     assert.ok(codesOf(vm.fleetPositions).includes('fleet-slower'), `${order}: and why`)
 
     const total = vm.deliveryRows.find((one) => one.kind === 'minerals' || one.PopulationID === 8)
@@ -2802,13 +3443,6 @@ checkFine('pages-hauling', 'Hauling states a repeating route and a planned haul 
   const toRock = (id, extra = {}) => ({ PopulationID: 0, DestinationType: 2, DestinationID: id, PopName: null, Description: `Rock ${id}`, ActionName: 'Move', MoveActionID: 2, X: rocks[id - 1].xcor, Y: rocks[id - 1].ycor, ExitX: rocks[id - 1].xcor, ExitY: rocks[id - 1].ycor, ...extra })
   const bodies = (delay) => [order(5, 1, toRock(1)), order(5, 2, toRock(2, { OrderDelay: delay }))]
   const delayed = flying.simulateRoute(bodies(864000), sailing, handling, {})
-  const shocked = { total: { lo: 1, hi: 2 }, wait: { lo: 5, hi: 9 }, events: [] }
-  const timedRoute = flying.simulateRoute(bodies(864000), sailing, handling, {}, shocked)
-
-  assert.equal(timedRoute.annual.status, 'static', 'a route whose cycle waits for the jump shock keeps the saved positions')
-  assert.ok(timedRoute.annual.reasons.includes('timed-clock'), 'and says the clock is the reason')
-  assert.ok(!delayed.annual.reasons.includes('timed-clock'), 'a cycle with no walk is the flight alone')
-
   const engine = (delay, wait) => {
     const [one, two] = bodies(0).map((o) => [rp.orderEndpoint({ ...o, label: o.Description }), rp.orderExitEndpoint({ ...o, label: o.Description })])
     const hop = (from, to, extra) => ({ steps: [{ kind: 'fly', SystemID: 1, from, to, via: null }], from, to, leave: to, wait: 0, ...extra })
@@ -2819,24 +3453,6 @@ checkFine('pages-hauling', 'Hauling states a repeating route and a planned haul 
   assert.equal(delayed.annual.status, 'propagated', 'the bodies are moved on')
   assert.deepEqual(delayed.first.km, engine(864000, 0).first.km, 'the delay is spent before the flight')
   assert.notDeepEqual(delayed.first.km, engine(0, 864000).first.km, 'and not as the stop\'s handling after the arrival')
-
-  // A cycle whose flights on the saved positions run the shock down is flown on the moved bodies. When they bring the stop in the other system nearer, so that the flights since the transit no longer run the shock down, the cycle is simulated again on the walk that waits: it keeps the saved positions and the year it has on them.
-  const transitOrder = (id, extra) => order(5, id, { ActionName: 'Transit', MoveActionID: 1, Jumps: 1, DestinationType: 1, DestinationID: id, PopulationID: 0, PopName: null, Description: `Jump ${id}`, Y: 0, ExitY: 0, ...extra })
-  const across = [order(5, 1), transitOrder(2, { X: 20 * KM, ExitX: 0, ExitSystemID: 2 }), order(5, 3, { SystemID: 2, ExitSystemID: 2, X: 10 * KM, Y: 0, ExitX: 10 * KM, ExitY: 0, DestinationType: 6, DestinationID: 11, PopulationID: 0, PopName: null, Description: 'Far', ActionName: 'Move', MoveActionID: 2 }), transitOrder(4, { SystemID: 2, X: 0, ExitX: 20 * KM, ExitSystemID: 1 }), order(5, 5, { ActionName: 'Unload', MoveActionID: 63, Description: 'Venus: Unload', PopName: 'Venus', PopulationID: 8, ShuttleCapacity: 0, X: 3 * KM, ExitX: 3 * KM })]
-  const cycleRowWith = (simulateRoute) => make(UNSURE, { orders: across, fleets: [fleet(5)], simulateRoute }).routeRows[0]
-  const savedCycle = cycleRowWith(() => null)
-  const nearerFlights = savedCycle.route.legs.map((leg, index) => [index === 1 || index === 2 ? 1000 : leg.km])
-  const cycleWalks = []
-  const nearerCycle = cycleRowWith((_orders, _sailing, _handling, _held, walk) => {
-    cycleWalks.push(walk)
-
-    return { annual: walk.wait.hi > 0 ? { status: 'static', compared: true, reasons: ['timed-clock'], positions: savedCycle.positions } : { status: 'propagated', compared: true, reasons: [], flights: nearerFlights, positions: savedCycle.positions } }
-  })
-
-  assert.deepEqual(savedCycle.year && [savedCycle.year.waitLowDays, savedCycle.year.waitDays], [0, 0], 'on the saved positions the cycle does not wait')
-  assert.deepEqual(cycleWalks.map((walk) => walk.wait.hi > 0), [false, true], 'the cycle is simulated again on the walk the moved bodies give it, which waits')
-  assert.deepEqual(asJson(nearerCycle.year), asJson(savedCycle.year), 'and keeps the year it has on the saved positions')
-  assert.ok(nearerCycle.propagationText.includes(rp.CONDITIONS['timed-clock']), 'and names the timed clock in the row caption')
 
   const moved = haul(7, 8)
   const trip = { tripSeconds: 100, stops: [] }
@@ -3476,7 +4092,7 @@ const FAULTS = [
   ['Route Finder waits for the read', 'routesPage', '...POSITION_INPUTS', '', ['optional-read']],
   ['Transport does not label the read', 'transportPage', '  ...POSITION_LABELS,\n', '', ['optional-read']],
   ['Transport waits for the read', 'transportPage', '...POSITION_INPUTS', '', ['optional-read']],
-  ['Hauling spends an order\'s delay after the arrival', 'haulingPage', 'delay: order.OrderDelay || 0, wait: handling.stops[index].seconds }', 'wait: handling.stops[index].seconds + (order.OrderDelay || 0) }', ['pages-hauling']],
+  ['Hauling spends an order\'s delay after the arrival', 'haulingPage', 'delay: order.OrderDelay || 0, wait: handling.stops[index].seconds, transit', 'wait: handling.stops[index].seconds + (order.OrderDelay || 0), transit', ['pages-hauling']],
   ['Hauling keeps a route simulation without the delay', 'haulingPage', 'hop.leave.key, hop.action, hop.delay, hop.wait', 'hop.leave.key, hop.action, hop.wait', ['pages-hauling']],
   ['Hauling keeps a haul simulation without its path', 'haulingPage', 'route.km, pathKey(steps), wait(\'origin\')', 'route.km, wait(\'origin\')', ['pages-hauling']],
   ['Transport keeps a run simulation without its path', 'transportPage', 'reach.route.km, path, this.useLagrange', 'reach.route.km, this.useLagrange', ['pages-transport']],
@@ -3486,14 +4102,14 @@ const FAULTS = [
   ['Hauling states a route\'s distance with the positions of its flights', 'haulingPage', "withPositions(ofRule({ rule: 'hauling.routeDistance', value: route.km }), savedPositions)", "withPositions(ofRule({ rule: 'hauling.routeDistance', value: route.km }), positions)", ['pages-saved-distance']],
   ['Hauling\'s plan strip leaves out the saved positions of the distances', 'haulingPage', 'this.planRows.flatMap((row) => row.savedRecords))', '[])', ['pages-saved-distance']],
   ['Hauling\'s route strip leaves out the saved positions of the distances', 'haulingPage', 'this.routeRows.flatMap((row) => row.savedPositions.records))', '[])', ['pages-saved-distance']],
-  ['Transport states a fleet\'s distance with the positions of its flight', 'transportPage', 'const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger), status,', 'const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger), pathResult: withPositions(pathResult(reach.route, this.avoid), positions), status,', ['pages-saved-distance']],
+  ['Transport states a fleet\'s distance with the positions of its flight', 'transportPage', 'const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger, stage), status,', 'const run = { ...base, ...this.safeFields(reach), ...this.ledgerFields(ledger, stage), pathResult: withPositions(pathResult(reach.route, this.avoid), positions), status,', ['pages-saved-distance']],
   ['Transport\'s strip leaves out the saved positions of the distances', 'transportPage', 'withSavedComparison(flown, [...ends.records, ...saved])', 'withSavedComparison(flown, [...ends.records])', ['pages-position-matrix']],
   ['Hauling\'s plan strip lets a saved distance replace a flown colony', 'haulingPage', 'return withSavedComparison(this.planRows.flatMap((row) => row.positionRecords), this.planRows.flatMap((row) => row.savedRecords))', 'return summarisePositions([...this.planRows.flatMap((row) => row.positionRecords), ...this.planRows.flatMap((row) => row.savedRecords)], { merge: true })', ['pages-saved-distance']],
   ['Hauling\'s route strip lets a saved distance replace a flown stop', 'haulingPage', 'return withSavedComparison(this.routeRows.flatMap((row) => row.positions.records), this.routeRows.flatMap((row) => row.savedPositions.records))', 'return summarisePositions([...this.routeRows.flatMap((row) => row.positions.records), ...this.routeRows.flatMap((row) => row.savedPositions.records)], { merge: true })', ['pages-saved-distance']],
   ['Transport\'s strip lets a saved distance replace a flown endpoint', 'transportPage', 'return withSavedComparison(flown, [...ends.records, ...saved])', 'return withSavedComparison([...flown, ...ends.records, ...saved], [])', ['pages-saved-distance']],
   ['Route Finder\'s strip lets a table row replace a flown stop', 'routesPage', 'return withSavedComparison(this.plan.positions.records, this.distanceRows.flatMap((row) => (row.positions ? row.positions.records : [])))', 'return summarisePositions([...this.plan.positions.records, ...this.distanceRows.flatMap((row) => (row.positions ? row.positions.records : []))], { merge: true })', ['pages-routes-mixed']],
   ['a saved comparison replaces the simulated record of its endpoint', 'position', "${record.identity.key}${record.comparison ? '|saved' : ''}`", '${record.identity.key}`', ['pages-saved-distance', 'pages-routes-mixed']],
-  ['a page strip keeps the first simulation\'s record of an endpoint', 'position', 'const flown = summarisePositions(simulated, { merge: true })', 'const flown = summarisePositions(simulated)', ['pages-hauling-mixed', 'pages-transport-mixed']],
+  ['a page strip keeps the first simulation\'s record of an endpoint', 'position', 'return summarisePositions([...simulated, ...saved].map(beside), { merge: true })', 'return summarisePositions([...simulated, ...saved].map(beside))', ['pages-hauling-mixed', 'pages-transport-mixed']],
   ['a saved departure is labelled propagated', 'position', 'if (found.departure) {', 'if (false) {', ['pages-routes-matrix']],
   ['a saved departure counts toward the strip\'s mode', 'position', 'record.moves !== false && !record.departure', 'record.moves !== false', ['pages-routes-matrix']],
   ['a refusal is counted against a saved departure', 'plan', 'const refused = (record) => record.basis !== POSITION_BASIS.PROPAGATED && !record.departure', 'const refused = (record) => record.basis !== POSITION_BASIS.PROPAGATED', ['pages-position-matrix']],
@@ -3504,7 +4120,7 @@ const FAULTS = [
   ['Transport\'s strip rebuilds the saved ends by orbit', 'transportPage', 'const ends = routePositions([placeEndpoint(this.origin), placeEndpoint(this.destination)], { facts: this.positionRead })', 'const ends = routePositions([placeEndpoint(this.origin), placeEndpoint(this.destination)], { facts: this.positionRead, adapters: ADAPTERS })', ['pages-position-matrix']],
   ['a year in which nothing moves is stated propagated', 'plan', 'const status = unmoved || flownPositions.mode === ROUTE_MODE.STATIC ? \'static\' : \'propagated\'', 'const status = unmoved ? \'static\' : \'propagated\'', ['pages-endpoint-matrix']],
   ['a year in which nothing moves has a comparison', 'plan', 'compared: status === \'propagated\' || unmoved,', 'compared: true,', ['pages-endpoint-matrix']],
-  ['a year of places that never move is capped', 'plan', 'const capped = everything.some((record) => record.moves !== false) && cycles.length', 'const capped = cycles.length', ['pages-endpoint-matrix']],
+  ['a year of places that never move is capped', 'plan', 'const capped = everything.some((record) => record.moves !== false) && years.some(', 'const capped = years.some(', ['pages-endpoint-matrix']],
   ['a refusal at a place that never moves counts', 'plan', 'record.basis !== POSITION_BASIS.PROPAGATED && !record.departure && record.moves !== false', 'record.basis !== POSITION_BASIS.PROPAGATED && !record.departure', ['pages-endpoint-matrix']],
   ['a place that never moves states a refusal', 'position', '    if (base.moves === false && !base.anchor) {\n      return Object.freeze({ ...base, unknown: base.conditions.length > 0 })\n    }\n\n', '', ['pages-endpoint-matrix']],
   ['a place that never moves is a propagated group', 'position', 'supported: supported && found.supported !== false, conditions: lasting, unknown: lasting.length > 0, assumption: base.moves === false ? base.assumption : \'propagated\' })', 'supported: supported && found.supported !== false, conditions: lasting, unknown: lasting.length > 0, assumption: \'propagated\' })', ['pages-endpoint-matrix']],
@@ -3636,22 +4252,22 @@ const FAULTS = [
   ['a system reached through a jump point is where the route came from', 'plan', 'origin = jumpEndpoint(arrival)', 'origin = placeEndpoint(to)', ['effective-start']],
   ['a system stop in the system the fleet is in resets where it started', 'plan', 'if (to.kind === \'system\' && route) {\n    const arrival', 'if (to.kind === \'system\' && route) {\n    departure.origin = placeEndpoint(to)\n    const arrival', ['effective-start']],
   ['an unavailable stop leaves the start as it was', 'plan', 'departure.origin = to.unavailable ? null : placeEndpoint(to)', 'departure.origin = to.unavailable ? null : departure.origin', ['effective-start']],
-  ['the timed order is flown on adapters', 'plan', /const flight = (?:timed \|\| !flightClock\(held, speed\) \? null : flightOf\(\{ facts, adapters, speed \}\)|!timed && flightClock\(held, speed\) \? flightOf\(\{ facts, adapters, speed \}\) : null)/, () => 'const flight = flightOf({ facts, adapters, speed })', ['timed-basis', 'timed-clock']],
+  ['the timed order keeps the saved positions', 'plan', 'options.order === \'time\' && !clocked', 'options.order === \'time\'', ['timed-basis']],
   ['a plan that waits for the jump shock is flown on adapters', 'plan', '(plan.time.wait.hi === 0 && plan.time.flightHi', '(plan.time.flightHi', ['timed-clock']],
   ['a plan flown at a cap is flown on adapters', 'plan', ' && plan.time.flightHi === plan.time.flight && Math.abs(plan.time.flight * speed - plan.km) <= 1e-9 * plan.km)', ')', ['timed-clock']],
-  ['a plan that is the flight alone is not flown on adapters', 'plan', /const flight = (?:timed \|\| !flightClock\(held, speed\) \? null : flightOf\(\{ facts, adapters, speed \}\)|!timed && flightClock\(held, speed\) \? flightOf\(\{ facts, adapters, speed \}\) : null)/, () => 'const flight = true ? null : flightOf({ facts, adapters, speed })', ['timed-clock']],
-  ['a cycle that waits is flown on the bodies\' arrivals', 'plan', 'const clockHeld = timed && everything', 'const clockHeld = false && everything', ['timed-clock', 'pages-transport', 'pages-hauling']],
-  ['a cycle on the saved positions does not say so', 'plan', '...(clockHeld ? [\'timed-clock\'] : [])', '...[]', ['timed-clock']],
-  ['the first pass of a cycle on the saved positions is the flown one', 'plan', 'const firstKm = clockHeld ? held : cycles[0].km', 'const firstKm = cycles[0].km', ['timed-clock']],
-  ['a cycle that does not wait is held on the saved positions', 'plan', 'const clockHeld = timed && everything.some(', 'const clockHeld = everything.some(', ['timed-clock', 'pages-hauling']],
-  ['Hauling does not hand the elapsed time of the cycle to the year', 'haulingPage', 'adapters: ADAPTERS, speed: sailing.Speed, timed }', 'adapters: ADAPTERS, speed: sailing.Speed }', ['pages-hauling']],
-  ['Hauling takes every cycle for the flight alone', 'haulingPage', 'const timed = !flightOnly(walk, sailing.Speed)', 'const timed = false', ['pages-hauling']],
-  ['Transport does not hand the elapsed time of the cycle to the year', 'transportPage', 'speed, lagrangePoints, timed }', 'speed, lagrangePoints }', ['pages-transport']],
-  ['Transport takes every cycle for the flight alone', 'transportPage', 'const timed = !flightOnly(trip.cycle, speed)', 'const timed = false', ['pages-transport']],
-  ['the elapsed time leaves out the positions', 'plan', 'const made = (result) => withPositions(partial(result), plan.positions)', 'const made = (result) => partial(result)', ['timed-basis']],
-  ['a plan that gains a wait on the moved bodies is flown on them', 'plan', 'if (!flightClock(moved, speed)) {', 'if (false) {', ['timed-clock']],
-  ['Hauling flies a cycle that gains a wait on the moved bodies on them', 'haulingPage', 'const simulation = flownWalk && !flightOnly(flownWalk, sailing.Speed) ? this.simulateRoute(orders, sailing, handling, held, flownWalk) : first', 'const simulation = first', ['pages-hauling']],
-  ['Transport flies a round trip that gains a wait on the moved bodies on them', 'transportPage', 'const simulation = flownTrip && !flightOnly(flownTrip.cycle, profile.cruise) ? this.simulate(reach, profile.cruise, flownTrip) : first', 'const simulation = first', ['pages-transport']],
+  ['a plan with a time is not flown', 'plan', 'const flight = held.missing ? null', 'const flight = held.missing || held.time ? null', ['timed-basis', 'timed-clock']],
+  ['a year with a wait is flown at its longest time alone', 'plan', 'const low = high.exact ? null : flyYear(\'lo\')', 'const low = null', ['timed-clock', 'same-gate']],
+  ['a year that keeps the saved positions does not say why', 'plan', 'reasons: unmoved ? (reasons.length ? reasons : [\'propagation-unavailable\']) : []', 'reasons: []', ['timed-clock']],
+  ['the first pass of a cycle on the saved positions is the flown one', 'plan', 'const firstHeld = Boolean(low) && unmoved', 'const firstHeld = false', ['timed-clock']],
+  ['a cycle that does not wait has a second end', 'plan', 'const low = high.exact ? null : flyYear(\'lo\')', 'const low = flyYear(\'lo\')', ['timed-clock']],
+  ['Hauling does not hand the clock of the cycle to the year', 'haulingPage', 'adapters: ADAPTERS, speed: sailing.Speed, timing: clock }', 'adapters: ADAPTERS, speed: sailing.Speed }', ['same-gate']],
+  ['Hauling times a range on the flights of its longest end', 'haulingPage', '!flown ? heldWalk : annual.low ? rangeWalk(', '!flown ? heldWalk : false ? rangeWalk(', ['same-gate']],
+  ['Transport does not hand the clock of the cycle to the year', 'transportPage', 'speed, lagrangePoints, timing: clock }', 'speed, lagrangePoints }', ['same-gate']],
+  ['Transport times a range on the flights of its longest end', 'transportPage', 'const mean = annual.low ? rangedTrip(', 'const mean = false ? rangedTrip(', ['same-gate']],
+  ['the elapsed time leaves out the positions', 'plan', 'const timed = (result) => withPositions(routeTotal(result.rule.id, routed ? result : null, gaps), plan.positions)', 'const timed = (result) => routeTotal(result.rule.id, routed ? result : null, gaps)', ['timed-basis']],
+  ['a leg after a wait leaves at one time', 'plan', 'timing: clocked ? timing : null, startDelay', 'timing: null, startDelay', ['timed-clock']],
+  ['Hauling leaves the transits out of the year', 'haulingPage', 'transit: transits[index] || null }', 'transit: null }', ['same-gate']],
+  ['Transport keeps a simulation without its clock', 'transportPage', 'timingKey(clock, steps.filter((step) => step.kind === \'fly\').map((step) => step.SystemID))', 'null', ['pages-transport']],
   ['a deep space population order names a family the contract does not keep', 'position', '\'aether-gate\', 15: \'body\' })', '\'aether-gate\', 15: \'deep-space-population\' })', ['fixed-body-order']],
   ['a deep space population order is a life pod', 'position', '\'aether-gate\', 15: \'body\' })', '\'aether-gate\', 15: \'lifepod\' })', ['fixed-body-order']],
   ['a family is kept for a deep space population no order reaches', 'position', '  lifepod: { clock: \'none\', motion: \'drift\', supported: false },\n', '  lifepod: { clock: \'none\', motion: \'drift\', supported: false },\n  \'deep-space-population\': { clock: \'none\', motion: \'drift\', supported: false },\n', ['fixed-body-order']],
@@ -3707,12 +4323,12 @@ const FAULTS = [
   ['Route Finder names the stop, not the fleet', 'routesPage', 'return words ? { name: fleet.FleetName, ...words } : null', 'return words ? { name: place.name, ...words } : null', ['anchor-lagrange-mode']],
   ['Route Finder hides the Lagrange mode of the fleet', 'routesPage', 'v-if="routeFleetLagrange" class="mt-3" data-fleet-lagrange>', 'v-if="false" class="mt-3" data-fleet-lagrange>', ['anchor-lagrange-mode']],
   ['saved body positions use the construction epoch', 'position', 'observedAt: clock ? clock.gameTime : null, moves, assumption: spec.motion', 'observedAt: clock ? clock.lastGrowthTime : null, moves, assumption: spec.motion', ['static-baseline']],
-  ['ETA reporting changes conversion without changing distance', 'plan', 'seconds: flight.speed ? route.km / flight.speed : null', 'seconds: flight.speed ? route.km / flight.speed / 3600 : null', ['anchor-planted-saves']],
+  ['ETA reporting changes conversion without changing distance', 'plan', '{ seconds: flight.speed ? run.seconds : null }', '{ seconds: flight.speed ? run.seconds / 3600 : null }', ['anchor-planted-saves']],
   ['a point-only waypoint carries its visitor through a wait', 'plan', 'hop.wait > 0 && carries(target, hop.action, hop.wait)', 'hop.wait > 0', ['anchor-waited-visitors']],
   ['a point-only waypoint carries its visitor through a delay', 'plan', 'carries(hop.from, previous.action, previous.wait) && endpointOf(hop.from)', 'endpointOf(hop.from)', ['anchor-waited-visitors']],
-  ['an assigned body orbit does not carry its visitor', 'plan', "return endpoint && (endpoint.family === 'body'", "return false && (endpoint.family === 'body'", ['anchor-waited-visitors']],
-  ['action assigned wreck and fleet visitors never follow', 'plan', 'return assigns\n', 'return false\n', ['anchor-waited-visitors']],
-  ['an unlisted arrival action carries its visitor', 'plan', 'return assigns\n', 'return true\n', ['anchor-waited-visitors']],
+  ['an assigned body orbit does not carry its visitor', 'plan', "return Boolean(endpoint) && (endpoint.family === 'body'", "return false && (endpoint.family === 'body'", ['anchor-waited-visitors']],
+  ['action assigned wreck and fleet visitors never follow', 'plan', "return endpoint.family === 'wreck' ? action === 107 && wait > 0 : carriesFleet(point, facts, [191, 192, 194, 210, 224, 230, 231, 233, 234].includes(action))\n", 'return false\n', ['anchor-waited-visitors']],
+  ['an unlisted arrival action carries its visitor', 'plan', "return endpoint.family === 'wreck' ? action === 107 && wait > 0 : carriesFleet(point, facts, [191, 192, 194, 210, 224, 230, 231, 233, 234].includes(action))\n", 'return true\n', ['anchor-waited-visitors']],
   ['an unread arrival action is silently assumed', 'plan', "'propagation-unavailable', 'visitor-association-unread'", "'propagation-unavailable'", ['anchor-waited-visitors']],
   ['Hauling loses the arrival action', 'haulingPage', 'action: order.MoveActionID, delay:', 'action: 2, delay:', ['anchor-waited-visitors']],
   ['Hauling reuses a cycle across different arrival actions', 'haulingPage', 'hop.leave.key, hop.action, hop.delay', 'hop.leave.key, hop.delay', ['anchor-waited-visitors']],
@@ -3739,7 +4355,7 @@ const BENIGN = [
   { label: 'the label of an age that is not read reworded', target: 'position', at: /(if \(!isTime\(seconds\)\) \{\n {4}return )'[^'\n]*'/, to: (m) => `${m[1]}'not recorded'` },
   { label: 'the label of an age the strip does not read reworded', target: 'component', at: /(this\.age && this\.age\.status !== 'unavailable' \? ageText\(this\.age\.value\) : )'[^'\n]*'/, to: (m) => `${m[1]}'not recorded'` },
   { label: 'the fixed-parent condition parenthesised with its conjuncts reordered', target: 'orbit', at: /\} else if \(fixed && body\.fixedParentId > 0\) \{/, to: () => '} else if ((body.fixedParentId > 0) && fixed) {' },
-  { label: 'the timed test of a plan written as its negation', target: 'plan', at: /const flight = (?:timed \|\| !flightClock\(held, speed\) \? null : (flightOf\(\{ facts, adapters, speed \}\))|!timed && flightClock\(held, speed\) \? (flightOf\(\{ facts, adapters, speed \}\)) : null)/, to: (m) => `const flight = !timed && flightClock(held, speed) ? ${m[1] || m[2]} : null` },
+  { label: 'the test of a plan with no route written as its negation', target: 'plan', at: /const flight = held\.missing \? null : (flightOf\(\{ facts, adapters, speed \}\))/, to: (m) => `const flight = !held.missing ? ${m[1]} : null` },
   { label: 'the condition of a life pod reworded', target: 'position', at: new RegExp(`(\\n {2}'drift-unobserved': )${STRING}`), to: (m) => `${m[1]}'no motion of a life pod is recorded by the save'` },
   { label: 'the owner class test of a Lagrange point parenthesised with its conjuncts reordered', target: 'orbit', at: /isNumber\(body\.bodyClass\) && !POINT_OWNER_CLASSES\.includes\(body\.bodyClass\)/, to: () => '(!POINT_OWNER_CLASSES.includes(body.bodyClass)) && isNumber(body.bodyClass)' },
   { label: 'the retry of the strip written with a trailing semicolon', alone: true, target: 'component', at: /@click="(\$emit\('retry'\))"/, to: (m) => `@click="${m[1]};"` },

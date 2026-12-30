@@ -1,10 +1,10 @@
-import { classMaintenance, engineeringRun } from '../src/renderer/utilities/class-maintenance'
+import { classMaintenance, engineeringRun, largestFirstRun } from '../src/renderer/utilities/class-maintenance'
 import { manualComponent, recomputedComponent } from '../src/renderer/utilities/design-data'
 import { annualFailureRate, averageRepairCost, classMaintenanceSupplies, maintenanceLifeSeries } from '../src/renderer/utilities/design-rules'
 import assert from './lib/bounded-assert'
 
 const source = { gameId: 1, raceId: 2, openId: 3 }
-const part = (id, typeId, sizeHS, cost, quantities = {}, noMaintFailure = false, origin = source) => recomputedComponent({ id, typeId, sizeHS, cost, crew: 0, powerDemand: 0, quantities, flags: { noMaintFailure } }, { source: origin, rule: 'component.recomputed' })
+const part = (id, typeId, sizeHS, cost, quantities = {}, noMaintFailure = false, origin = source) => recomputedComponent({ id, typeId, sizeHS, cost, crew: 0, powerDemand: 0, quantities, flags: { noMaintFailure, military: typeId === 1 } }, { source: origin, rule: 'component.recomputed' })
 const row = (component, count = 1, chanceToHit = null) => Object.freeze({ component, count, chanceToHit })
 const armour = part(11, 11, 2, 10)
 const core = part(1, 1, 95, 70)
@@ -109,7 +109,8 @@ check('Missing parts, missing repair flags and a replacement from another race n
   const unverified = part(9, 2, 5, 1, {}, null)
   const foreign = part(1, 1, 100, 10, {}, false, { ...source, raceId: 7 })
 
-  assert.equal(classMaintenance(saved, [row(unverified), row(spaces)]).life.status, 'unavailable')
+  assert.equal(classMaintenance(saved, [row(core), row(unverified), row(spaces)]).life.status, 'unavailable')
+  assert.notEqual(classMaintenance(saved, [row(core), row(part(9, 2, 5, 1)), row(spaces)]).life.status, 'unavailable')
   assert.equal(classMaintenance(saved, [row(foreign)]).repair.status, 'unavailable')
   assert.equal(classMaintenance({ ...saved, commercial: true }).life.status, 'unavailable')
 })
@@ -176,6 +177,36 @@ check('Cancelling a run preserves only the evaluated prefix, not an optimal resu
   assert.equal(stopped.result.status, 'incomplete')
   assert.equal(stopped.counts.evaluated, 1)
   assert.equal(stopped.counts.unexplored, 5)
+})
+
+// The exact search tries all 126 packages of up to 5 parts and so gives the size to compare with.
+check('The search by largest designs finds the size the exact search proves, and proves nothing itself', () => {
+  const catalogue = [part(20, 31, 1, 10, { engineeringHS: 1 }), part(21, 31, 0.5, 5, { engineeringHS: 0.5 }), part(22, 47, 1, 4, { maintenanceMSP: 500 }, true), part(23, 47, 0.2, 0.8, { maintenanceMSP: 100 }, true)]
+  const largestFirst = (input) => {
+    const run = largestFirstRun({ ...search, catalogue, maxParts: 5, ...input })
+
+    while (run.running) run.advance()
+    assert.equal(run.outcome().error, null)
+    return run.outcome().result
+  }
+  const sizes = [0.2, 0.5, 1, 1.5, 2, 3].map((targetYears) => {
+    const exact = finish({ ...search, catalogue, maxParts: 5, targetYears })
+    const found = largestFirst({ targetYears })
+
+    assert.equal(exact.counts.total, 126)
+    assert.equal(exact.status, 'optimal')
+    assert.deepEqual([found.status, found.reason], ['incomplete', 'largestFirst'])
+    assert.ok(found.package.fit.life.value.life >= targetYears)
+    assert.ok(Math.abs(found.package.sizeHS - exact.package.sizeHS) < 1e-9, `${found.package.sizeHS} != ${exact.package.sizeHS}`)
+    return exact.package.sizeHS
+  })
+  const none = largestFirst({ targetYears: 150 })
+  const commercial = largestFirst({ entries: [row(recomputedComponent({ id: 24, typeId: 69, sizeHS: 100, cost: 100, crew: 0, powerDemand: 0, flags: { noMaintFailure: false, military: false } }, { source, rule: 'component.recomputed' }))], plannedDeployment: 12 })
+
+  assert.ok(new Set(sizes).size > 2)
+  assert.deepEqual([none.status, none.reason, none.package], ['incomplete', 'largestFirst', null])
+  assert.equal(finish({ ...search, catalogue, maxParts: 5, targetYears: 150 }).status, 'infeasible')
+  assert.deepEqual([commercial.status, commercial.reason], ['infeasible', 'commercial'])
 })
 
 console.log(`${passed} of ${checks} class maintenance checks passed`)

@@ -43,5 +43,8 @@ export const tracked = (key, get) => function () {
 // "a, b and c" from the labels of the failed reads.
 export const joinLabels = (labels) => (labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0] || '')
 
+// The first three labels and the number of the others: 'fuel, supplies, crew and 5 others'. A list of up to four is written whole.
+export const joinFew = (labels) => (labels.length > 4 ? `${labels.slice(0, 3).join(', ')} and ${labels.length - 3} others` : joinLabels(labels))
+
 // Every key's latest read has settled successfully: none is in flight or failed.
 export const allLoaded = (loadErrors, keys) => keys.every((key) => loadErrors[key] === null)

@@ -1,5 +1,5 @@
 /*
-  Checks the mission briefs (utilities/mission-briefs.js) and the propulsion page's use of them (pages/propulsion.vue): the requirements a ship is for, kept apart from the alternatives judged against them, with pass, fail or unknown for each.
+  Checks the mission briefs (utilities/mission-briefs.js) and the propulsion page's use of them (mixins/mission-brief.js in pages/propulsion.vue): the requirements a ship is for, kept apart from the alternatives judged against them, with pass, fail or unknown for each.
 
   bun scripts/check-mission-briefs.js [--stock <save.db> <GameID> <RaceID>] [--modded <save.db> <GameID> <RaceID>] [--no-mutations] [--resume] [--only=<text>[|<text>...]] [--variants=<key>[,<key>...]]
 
@@ -12,10 +12,10 @@
   - the record: a brief is a typed record of the campaign and race, seen on every branch, written only when the tab holds the file, and a brief made at a later game time is listed, flagged and not applied until moved; a stale save is refused unless asked to write over;
   - the page: its list, its draft, its preview, its saves and its notices on a pseudo instance (scripts/lib/page-loader.js);
   - the panel: the real component (its script loaded as the pages' are, its template compiled and rendered by Vue without a document): text that is not a figure is reported to the page and never given as a value, unfinished text stays through an update of the same brief and starts over when another is opened, and a range is drawn with its number in billions of km and the unit bn km beside it, each cell of a requirement read by its role (`data-brief-cell`);
-  - the browser: the page and panel together in the real renderer, served over a copy of the fixture of scripts/lib/fixtures.js (game Galactic Shogunate, race Shogunate, scripts/lib/page-server.js) and driven in Chromium (scripts/lib/browser-observe.js `observe`): text that is not a figure shows its error in place of the field's hint, marks the brief as changed and leaves Save doing nothing (a click on it draws no message), New asks before it drops such text (the text stays until Discard) and the text and its error do not carry over, and a range cell is drawn in bn km. The screen is read the way every page check reads it (`installScreen`, `hooked`, `readFigure`, `rolesRead`, `labelKey`): the hooks only find the elements, a state is read back through the module's own words (the hints of REQUIREMENTS, FIELD_ERRORS, BRIEF_WORDS), a figure is read whole in the grouping of the app's setting, and a cell by its role; every wait is on the operation the check started. Nothing is saved to the save;
+  - the browser: the page and panel together in the real renderer, served over a copy of the fixture of scripts/lib/fixtures.js (game Galactic Shogunate, race Shogunate, scripts/lib/page-server.js) and driven in Chromium (scripts/lib/browser-observe.js `observe`): text that is not a figure shows its error in place of the field's hint, marks the brief as changed and keeps Save from writing (a click on it draws a message and the brief stays changed), New asks before it drops such text (the text stays until Discard) and the text and its error do not carry over, and a range cell is drawn in bn km. The screen is read the way every page check reads it (`installScreen`, `hooked`, `readFigure`, `rolesRead`, `labelKey`): the hooks only find the elements, a state is read back through the module's own words (the hints of REQUIREMENTS, FIELD_ERRORS, BRIEF_WORDS), a figure is read whole in the grouping of the app's setting, and a cell by its role; every wait is on the operation the check started. Nothing is saved to the save;
   - each save: a cargo hold stores 50 per HS, a class's cargo and hangar capacity equal the sum of its holds' and hangars', the ships docked in a mother ship never total more than its hangar capacity, no light naval unit is over 20 HS, no commercial class mounts a military engine, and the loader's figures equal SQL of its own.
 
-  The checks run through scripts/lib/fault-credit.js: a check's body is the call of the code under test, so a check that throws fails as a call that threw, and a verdict other than true is the check's own failure by value; the browser checks only read what the page showed, so one that throws is a defect of the harness, a failure over the real sources and a stop when a fault or a rewrite is judged (`judged`). Mutants: each deliberate fault in a copy of the utilities, of the page's script, of the panel or of the panel served to the browser is run with the checks it names and must fail each of them by a value, never by a throw (`caughtBy`, which stops the run when only checks that threw would credit a fault); each benign rewrite served to the browser must fail none, and a variant whose page does not get through is a defect of the harness, as nothing may be credited with it. The parts (`groups`, `page`, `panel`, `browser`, each mutant by its id such as `utility:3`, `page:0`, `panel:1`, `browser:0` or `browser-benign:0`, and each save by its label) run through scripts/lib/suite-runner.js, each with a deadline and a record that --resume continues: those in memory in a process each, those served to the browser one after another in a worker that starts one page server and one Chromium and warms them first, with the control `control:warm-reset`, which runs `browser:0` and then `browser` on the same server; `--variants=<key>,...` runs exactly the parts named. Prints `N of N checks passed`; exit code 1 when a check fails, 2 for a defect of the harness.
+  The checks run through scripts/lib/fault-credit.js: a check's body is the call of the code under test, so a check that throws fails as a call that threw, and a verdict other than true is the check's own failure by value; the browser checks only read what the page showed, so one that throws is a defect of the harness, a failure over the real sources and a stop when a fault or a rewrite is judged (`judged`). Mutants: each deliberate fault in a copy of the utilities, of the page's script or its brief mixin, of the panel or of the panel served to the browser is run with the checks it names and must fail each of them by a value, never by a throw (`caughtBy`, which stops the run when only checks that threw would credit a fault); each benign rewrite served to the browser must fail none, and a variant whose page does not get through is a defect of the harness, as nothing may be credited with it. The parts (`groups`, `page`, `panel`, `browser`, each mutant by its id such as `utility:3`, `page:0`, `panel:1`, `browser:0` or `browser-benign:0`, and each save by its label) run through scripts/lib/suite-runner.js, each with a deadline and a record that --resume continues: those in memory in a process each, those served to the browser one after another in a worker that starts one page server and one Chromium and warms them first, with the control `control:warm-reset`, which runs `browser:0` and then `browser` on the same server; `--variants=<key>,...` runs exactly the parts named. Prints `N of N checks passed`; exit code 1 when a check fails, 2 for a defect of the harness.
 */
 const fs = require('fs')
 const os = require('os')
@@ -790,8 +790,11 @@ const recordChecks = (m) => {
 
 // ---------- the page ----------
 
-const pageStatements = async (mutate, m) => {
-  const options = await loadPage('pages/propulsion', { stubs: STUBS, mutate })
+const mixinFile = path.join(root, 'src', 'renderer', 'mixins', 'mission-brief.js')
+
+// `change(text)` rewrites the brief mixin first, or the page's own script when `ofPage` (a mutant).
+const pageStatements = async (change, m, { ofPage = false } = {}) => {
+  const options = await loadPage('pages/propulsion', { stubs: STUBS, mutate: ofPage ? change : null, sources: change && !ofPage ? { 'mixins/mission-brief': change(fs.readFileSync(mixinFile, 'utf8')) } : {} })
   const page = (data = {}) => instantiate(options, { $store: { getters: { 'history/campaign': { campaignId: 'c1', branchId: 'b1' }, GameTime: 100 }, state: {} }, database: {}, GameID: 1, RaceID: RACE, data })
   const { mb } = m
   const rows = () => [rowOf(m, 'set-a'), rowOf(m, 'set-b', { totalHS: 60, propulsionHS: 20, provenance: { ...rowOf(m, 'x').provenance, speed: m.pv.envelope({ value: 1200, status: 'confirmed', rule: 'design.classSpeed', units: 'km/s', inputs: { present: ['test'] } }) } })]
@@ -803,7 +806,7 @@ const pageStatements = async (mutate, m) => {
       kept.push((await mb.saveBrief(repository, scopeIn(), { payload })).record)
     }
 
-    return { mem, repository, kept, records: { repository, error: null } }
+    return { mem, repository, kept, briefRecords: { repository, error: null } }
   }
   const stored = (repository) => mb.readBriefs(repository, scopeIn()).entries
   const settled = (vm) => vm.briefRevision
@@ -827,16 +830,16 @@ const pageStatements = async (mutate, m) => {
       return equal(verdictsOf(vm.briefEvaluation), { class: 'meets', set: 'open' }) && equal(verdictsOf(lacking.briefEvaluation), { class: 'open', set: 'open' }) && under.briefEvaluation.alternatives[0].violated.map((item) => item.key).join() === 'minCargoTons' ? true : short([verdictsOf(vm.briefEvaluation), verdictsOf(lacking.briefEvaluation)])
     }],
     ['page: the briefs of the race are listed, and opening one puts it in the draft without changing it', async () => {
-      const { repository, kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter', { maxSizeHS: 10 })])
-      const vm = page({ records })
+      const { repository, kept, briefRecords } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter', { maxSizeHS: 10 })])
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[1].uuid)
 
       return vm.briefSaved.length === 2 && vm.briefDraft.name === 'Fighter' && vm.briefDraft.requirements.maxSizeHS === 10 && vm.briefOrigin === kept[1].uuid && vm.briefEntry.uuid === kept[1].uuid && vm.briefSelected === kept[1].uuid && !vm.briefDirty && stored(repository).length === 2 ? true : short([vm.briefSaved.length, vm.briefDraft.name, vm.briefDirty])
     }],
     ['page: an edit marks the draft unsaved and writes nothing until Save', async () => {
-      const { mem, repository, kept, records } = await withRecords()
-      const vm = page({ records })
+      const { mem, repository, kept, briefRecords } = await withRecords()
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
 
@@ -855,8 +858,8 @@ const pageStatements = async (mutate, m) => {
       return dirty && unchanged && !vm.briefDirty && after.payload.requirements.minSpeedKmS === 5000 && equal(after.payload.axes, [{ figure: 'costBP', direction: 'min' }]) && after.uuid === kept[0].uuid && stored(repository).length === 1 ? true : short([dirty, unchanged, vm.briefDirty, after.payload.requirements])
     }],
     ['page: opening another brief with unsaved changes asks first, and nothing is lost until the answer', async () => {
-      const { kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter', { maxSizeHS: 10 })])
-      const vm = page({ records })
+      const { kept, briefRecords } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter', { maxSizeHS: 10 })])
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
       vm.setBriefField('minSpeedKmS', 1234)
@@ -889,8 +892,8 @@ const pageStatements = async (mutate, m) => {
       return equal(vm.briefDraft, before) && items.maxSizeHS === 'replace' && items.minSpeedKmS === 'add' && vm.briefAccepted.includes('minSpeedKmS') && !vm.briefAccepted.includes('maxSizeHS') && vm.briefPresets.map((item) => item.key).join() === 'survey,fighter' ? true : short([items, vm.briefAccepted])
     }],
     ['page: applying a preset writes only the ticked fields to the draft and never the saved brief', async () => {
-      const { repository, kept, records } = await withRecords([payloadOf(m, 'Mine', { maxSizeHS: 20 })])
-      const vm = page({ records })
+      const { repository, kept, briefRecords } = await withRecords([payloadOf(m, 'Mine', { maxSizeHS: 20 })])
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
       vm.previewBriefPreset('fighter')
@@ -937,8 +940,8 @@ const pageStatements = async (mutate, m) => {
       return !equal(mb.requiredKeys(survey), mb.requiredKeys(fighter)) && survey.name === 'Survey ship' && fighter.name === 'Fighter' && survey.unmodelled.length >= 2 && fighter.unmodelled.length >= 2 ? true : short([mb.requiredKeys(survey), mb.requiredKeys(fighter)])
     }],
     ['page: a new brief is saved as a record of the campaign and shows on another branch', async () => {
-      const { repository, records } = await withRecords([])
-      const vm = page({ records })
+      const { repository, briefRecords } = await withRecords([])
+      const vm = page({ briefRecords })
 
       vm.setBriefField('name', 'Scout')
       vm.setBriefField('minRangeKm', 5e9)
@@ -950,8 +953,8 @@ const pageStatements = async (mutate, m) => {
       return entries.length === 1 && entries[0].name === 'Scout' && vm.briefOrigin === entries[0].uuid && vm.briefSelected === entries[0].uuid && vm.briefEntry.uuid === entries[0].uuid && !vm.briefDirty && other.length === 1 && settled(vm) === 1 ? true : short([entries.length, vm.briefOrigin, vm.briefDirty, other.length])
     }],
     ['page: a brief without a name is not saved and the notice says why', async () => {
-      const { mem, records } = await withRecords([])
-      const vm = page({ records })
+      const { mem, briefRecords } = await withRecords([])
+      const vm = page({ briefRecords })
       const writes = mem.writes()
 
       vm.setBriefField('minRangeKm', 5e9)
@@ -960,8 +963,8 @@ const pageStatements = async (mutate, m) => {
       return vm.briefCanSave === false && mem.writes() === writes ? true : short([vm.briefNotice, mem.writes() - writes])
     }],
     ['page: deleting a brief removes the record and empties the draft', async () => {
-      const { repository, kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
-      const vm = page({ records })
+      const { repository, kept, briefRecords } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
       await vm.removeBrief()
@@ -973,11 +976,11 @@ const pageStatements = async (mutate, m) => {
     ['page: a brief made at a later game time is listed apart, is not opened, and is applied once moved', async () => {
       const { repository, mem } = fresh(m)
       const later = await mb.saveBrief(repository, scopeIn({ gameTime: 500 }), { payload: payloadOf(m, 'Later') })
-      const vm = page({ records: { repository, error: null } })
+      const vm = page({ briefRecords: { repository, error: null } })
 
       vm.selectBrief(later.record.uuid)
 
-      const typing = page({ records: { repository, error: null } })
+      const typing = page({ briefRecords: { repository, error: null } })
 
       typing.setBriefField('name', 'Typing')
       typing.selectBrief(later.record.uuid)
@@ -992,8 +995,8 @@ const pageStatements = async (mutate, m) => {
       return apart && mem.writes() === writes + 1 && vm.briefSaved.length === 1 && vm.briefAhead.length === 0 && vm.briefDraft.name === 'Later' ? true : short([apart, vm.briefSaved.length, vm.briefAhead.length, vm.briefDraft.name])
     }],
     ['page: a stale save is refused and shown, and is written over only when asked', async () => {
-      const { repository, kept, records } = await withRecords()
-      const vm = page({ records })
+      const { repository, kept, briefRecords } = await withRecords()
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
 
@@ -1008,9 +1011,9 @@ const pageStatements = async (mutate, m) => {
       return refused && vm.briefConflict === null && stored(repository)[0].payload.requirements.minSpeedKmS === 1500 && stored(repository).length === 1 ? true : short([refused, vm.briefConflict, stored(repository)[0].payload.requirements.minSpeedKmS])
     }],
     ['page: a list read again does not move the revision a save is judged at', async () => {
-      const { repository, kept, records } = await withRecords()
+      const { repository, kept, briefRecords } = await withRecords()
       const later = await mb.saveBrief(repository, scopeIn({ gameTime: 500 }), { payload: payloadOf(m, 'Later') })
-      const vm = page({ records })
+      const vm = page({ briefRecords })
       const mine = () => stored(repository).find((entry) => entry.uuid === kept[0].uuid)
 
       vm.selectBrief(kept[0].uuid)
@@ -1030,8 +1033,8 @@ const pageStatements = async (mutate, m) => {
       return moved && refused && vm.briefConflict === null && mine().name === 'Survey' && mine().payload.requirements.minSpeedKmS === 1500 && mine().payload.requirements.minCargoTons === null && !vm.briefDirty ? true : short([moved, refused, vm.briefConflict, mine().name])
     }],
     ['page: the next save after a save is judged at the revision that save wrote', async () => {
-      const { repository, kept, records } = await withRecords()
-      const vm = page({ records })
+      const { repository, kept, briefRecords } = await withRecords()
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
       vm.setBriefField('minSpeedKmS', 1500)
@@ -1042,8 +1045,8 @@ const pageStatements = async (mutate, m) => {
       return vm.briefConflict === null && vm.briefEntry.revision === 3 && stored(repository)[0].revision === 3 && stored(repository)[0].payload.requirements.minSpeedKmS === 1600 && !vm.briefDirty ? true : short([vm.briefConflict, vm.briefEntry.revision, stored(repository)[0].revision])
     }],
     ['page: text that is not a figure blocks Save and counts as unsaved', async () => {
-      const { mem, repository, kept, records } = await withRecords()
-      const vm = page({ records })
+      const { mem, repository, kept, briefRecords } = await withRecords()
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
 
@@ -1069,8 +1072,8 @@ const pageStatements = async (mutate, m) => {
       return clean && blocked && refused && asked && !vm.briefDirty && vm.briefCanSave ? true : short([clean, blocked, refused, asked, vm.briefDirty])
     }],
     ['page: opening or emptying a brief starts the text of the panel over, and an ordinary edit does not', async () => {
-      const { kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
-      const vm = page({ records })
+      const { kept, briefRecords } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
 
@@ -1101,8 +1104,8 @@ const pageStatements = async (mutate, m) => {
       return kept1 && blank && other && vm.briefOpening > third && vm.briefInvalid.length === 0 ? true : short([kept1, blank, other, vm.briefOpening, vm.briefInvalid])
     }],
     ['page: a write another tab blocks keeps nothing and the notice says so', async () => {
-      const { mem, repository, kept, records } = await withRecords()
-      const vm = page({ records })
+      const { mem, repository, kept, briefRecords } = await withRecords()
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
       vm.setBriefField('minSpeedKmS', 1)
@@ -1119,7 +1122,7 @@ const pageStatements = async (mutate, m) => {
       return saved && stored(repository).length === 1 && vm.briefOrigin === kept[0].uuid ? true : short([vm.briefNotice, mem.writes() - writes, stored(repository).length])
     }],
     ['page: with no scenario records a brief is not kept and the notice says so', async () => {
-      const vm = page({ records: { repository: null, error: 'no store' } })
+      const vm = page({ briefRecords: { repository: null, error: 'no store' } })
 
       vm.setBriefField('name', 'Lost')
       await vm.saveBriefDraft(false)
@@ -1127,11 +1130,11 @@ const pageStatements = async (mutate, m) => {
       return vm.briefSaved.length === 0 && vm.briefOrigin === null && vm.briefDirty ? true : short([vm.briefNotice, vm.briefOrigin])
     }],
     ['page: the brief the race last opened is restored once its briefs are read, unless the draft was touched', async () => {
-      const { kept, records } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
-      const vm = page({ records, briefSelected: kept[1].uuid })
-      const touched = page({ records, briefSelected: kept[1].uuid, briefDraft: { ...briefOf(m, { maxSizeHS: 3 }), name: 'Typing' } })
-      const gone = page({ records, briefSelected: 'no-such-brief' })
-      const none = page({ records, briefSelected: null })
+      const { kept, briefRecords } = await withRecords([payloadOf(m, 'Survey'), payloadOf(m, 'Fighter')])
+      const vm = page({ briefRecords, briefSelected: kept[1].uuid })
+      const touched = page({ briefRecords, briefSelected: kept[1].uuid, briefDraft: { ...briefOf(m, { maxSizeHS: 3 }), name: 'Typing' } })
+      const gone = page({ briefRecords, briefSelected: 'no-such-brief' })
+      const none = page({ briefRecords, briefSelected: null })
 
       vm.restoreBrief()
       touched.restoreBrief()
@@ -1141,8 +1144,8 @@ const pageStatements = async (mutate, m) => {
       return vm.briefOrigin === kept[1].uuid && vm.briefDraft.name === 'Fighter' && touched.briefOrigin === null && touched.briefDraft.name === 'Typing' && gone.briefOrigin === null && none.briefOrigin === null ? true : short([vm.briefOrigin, touched.briefOrigin, gone.briefOrigin])
     }],
     ['page: emptying the draft for another save keeps the brief the race last opened', async () => {
-      const { kept, records } = await withRecords()
-      const vm = page({ records })
+      const { kept, briefRecords } = await withRecords()
+      const vm = page({ briefRecords })
 
       vm.selectBrief(kept[0].uuid)
       vm.setBriefField('minSpeedKmS', 1)
@@ -1195,8 +1198,7 @@ const loadPanel = async (change) => {
   }
 }
 
-// A node's children, and a section's panel (`<v-card is="page-section">`), the content it holds as the component's slot.
-const childrenOf = (node) => [...(node.children || []), ...((node.componentOptions && node.componentOptions.tag === 'page-section' && node.componentOptions.children) || [])]
+const childrenOf = (node) => node.children || []
 
 const textOf = (node) => (typeof node.text === 'string' ? node.text : childrenOf(node).map(textOf).join(''))
 
@@ -1335,7 +1337,7 @@ const PAGE_MUTATIONS = [
   { name: 'a refused delete clearing the draft', find: '      if (outcome.ok) {\n        this.clearBrief()\n        this.briefSelected = null', replace: '      if (true) {\n        this.clearBrief()\n        this.briefSelected = null', fails: ['page: a write another tab blocks keeps nothing'] },
   { name: 'the draft emptied forgetting the brief last opened', find: '      this.briefConflict = null\n      this.pendingBrief = null\n    },', replace: '      this.briefConflict = null\n      this.pendingBrief = null\n      this.briefSelected = null\n    },', fails: ['page: emptying the draft for another save keeps the brief'] },
   { name: 'the brief restored over a draft being typed', find: 'if (this.briefOrigin === null && !this.briefDirty && this.briefSelected', replace: 'if (this.briefOrigin === null && this.briefSelected', fails: ['page: the brief the race last opened is restored'] },
-  { name: 'every row judged against the class figures of the wrong class', find: 'this.classFigures[this.selectedClass.id] || null', replace: 'Object.values(this.classFigures)[0] || null', fails: ['page: a saved class answers cargo, hangar and deployment'] },
+  { name: 'every row judged against the class figures of the wrong class', ofPage: true, find: 'this.classFigures[this.selectedClass.id] || null', replace: 'Object.values(this.classFigures)[0] || null', fails: ['page: a saved class answers cargo, hangar and deployment'] },
   { name: 'the unsaved changes not told from the saved brief', find: '!sameBrief(this.briefDraft, this.briefEntry ? this.briefEntry.payload : emptyBrief())', replace: 'false', fails: ['page: an edit marks the draft unsaved', 'page: opening another brief with unsaved changes asks first'] },
   { name: 'an unlisted brief opened as a blank one', find: '      if (uuid && !this.briefSaved.some((entry) => entry.uuid === uuid)) {\n        return\n      }\n', replace: '', fails: ['page: a brief made at a later game time is listed apart'] },
 ]
@@ -1508,12 +1510,13 @@ const browserStatements = (m) => {
   const chip = (screen, wanted) => rolesRead('the panel', parts(screen, 'dirty-chip'), { 'dirty-chip': wanted }, () => 'unsaved')
 
   return [
-    ['browser: text that is not a figure shows its error in place of the field\'s hint, marks the brief as changed and leaves Save doing nothing', (seen) => {
+    ['browser: text that is not a figure shows its error in place of the field\'s hint, marks the brief as changed and keeps Save from writing', (seen) => {
       const problems = [
         ...(seen.typed.speed === 'abc' ? [] : [['the speed field', seen.typed.speed]]),
         ...(seen.typed.speedInvalid === true ? [] : [['the speed field is not marked invalid']]),
         ...chip(seen.typed, 'unsaved'),
-        ...rolesRead('the panel after Save', parts(seen.saved, 'message'), { message: null }),
+        ...rolesRead('the panel after Save', parts(seen.saved, 'message'), { message: 'refused' }, () => 'refused'),
+        ...chip(seen.saved, 'unsaved'),
         ...(seen.saved.speed === 'abc' && seen.saved.speedInvalid === true ? [] : [['the speed field after Save', seen.saved.speed, seen.saved.speedInvalid]]),
       ]
 
@@ -1851,7 +1854,7 @@ const checkUtilityMutation = async (mutant) => {
 
 const checkPageMutation = async (mutant, real) => {
   const { kind, name, find, replace, fails } = mutant
-  const statementsOf = kind === 'page' ? pageStatements : panelStatements
+  const statementsOf = kind === 'page' ? (change, m) => pageStatements(change, m, { ofPage: mutant.ofPage }) : panelStatements
   const began = Date.now()
 
   try {

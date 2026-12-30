@@ -3,6 +3,7 @@
 // The module is pure: it takes the fleet's profile (utilities/fleet-profile.js), the legs of the run as kilometres, the stops where the fleet stands, the fuel sites a loader read (`loadFuelSites`) and the player's reserves, and searches nothing. A source shared between ships or between fleets is debited ship by ship and fleet by fleet in the game's own order, never twice: `stocks` carries what each source has available into a plan and `stocksAfter` out of it, so a host threads one fleet's draw into the next (`netLedgers`).
 
 import { LOW_RATE_RECIPIENT_HS, REASONS as DONOR_REASONS, REFUEL_STATUS, fuelDonor, holdsStatus, isLowRate, loadFuelDonors, takesFrom } from './fuel-donors'
+import { joinFew } from './load-tracking'
 import { capacitySum } from './mining-data'
 import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
 
@@ -138,7 +139,7 @@ const decide = (gates) => {
 const colonyKey = (PopulationID) => `colony:${PopulationID}`
 const tankerKey = (ShipID) => `tanker:${ShipID}`
 
-const EMPTY_AHEAD = Object.freeze({ taken: new Map(), unknown: new Map() })
+const EMPTY_AHEAD = Object.freeze({ taken: new Map() })
 
 // The litres the fleets ahead took of a source, one entry per fleet.
 const mergeTaken = (list) => [...list.reduce((total, item) => total.set(item.fleet, total.get(item.fleet) === null || item.litres === null ? null : (total.get(item.fleet) || 0) + item.litres), new Map())].map(([fleet, litres]) => ({ fleet, litres }))
@@ -168,13 +169,12 @@ const recipientsOf = (ships, fuel, wants) => ships.map((entry) => ({ id: entry.i
 // The hours the largest receipt takes at `rate` L/h per ship.
 const hoursOf = (litres, rate) => (isNumber(rate) && rate > 0 ? litres / rate : null)
 
-// A colony's service to the recipients. `site` is the colony row of `loadFuelSites` (null when no colony of the race stands at the stop); `recipients` in the order the game serves them (`recipientsOf`, by ID); `options`: `rate` (the race's refuelling rate per ship), `reserve` (the player's reserve at the colony, 0 when the records are read and hold none, null when they are not read), `saved` (the litres above the reserve the save holds), `now` (the litres available now, after what the run and the fleets ahead drew; null when not known), `entry` (the litres available when the plan began), `ahead` ({ taken, unknown } of `netLedgers`).
+// A colony's service to the recipients. `site` is the colony row of `loadFuelSites` (null when no colony of the race stands at the stop); `recipients` in the order the game serves them (`recipientsOf`, by ID); `options`: `rate` (the race's refuelling rate per ship), `reserve` (the player's reserve at the colony, 0 when the records are read and hold none, null when they are not read), `saved` (the litres above the reserve the save holds), `now` (the litres available now, after what the run and the fleets ahead drew; null when not known), `entry` (the litres available when the plan began), `ahead` ({ taken } of `netLedgers`: the fleets that drew on each source with their litres, null for a draw that is not known).
 // The result: `permission` ('allowed', 'blocked' or 'unknown': unknown wherever an input of the service is not known, the recipients' litres, the reserve records, a stock a fleet ahead left not known), `gate`, `reason` and `gates`, the figures (`stock`, `reserve`, `entry`, `available`, `received`, `residual`), `perShip` (Map of ShipID to litres received), `hours` (null when not known), `limiter` ('stock', 'rate' or 'none') and `limiting` (the ship that receives most), `exhausted` (a ship was left short by the stock) and `drawn` (Map of the source's key to the litres taken).
 export const colonyService = (site, recipients, { rate = null, reserve = null, saved = null, now = null, entry = null, ahead = EMPTY_AHEAD } = {}) => {
   const key = site ? colonyKey(site.PopulationID) : null
   const stock = site && isNumber(site.FuelStockpile) ? site.FuelStockpile : null
   const takenBy = key ? (ahead.taken.get(key) || []) : []
-  const unknownBy = key ? (ahead.unknown.get(key) || []) : []
   const reserveRead = isNumber(reserve)
   const keys = site ? [colonyKey(site.PopulationID)] : []
   const gates = [
@@ -217,7 +217,6 @@ export const colonyService = (site, recipients, { rate = null, reserve = null, s
     entry,
     available: serves ? now : null,
     takenAhead: takenBy,
-    unknownAhead: unknownBy,
     perShip,
     received,
     residual: serves && isNumber(now) ? left : null,
@@ -275,7 +274,6 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
   const nowTotal = totalOf('now', drawable)
   const savedTotal = totalOf('saved', eligible)
   const held = eligible.reduce((total, tanker) => total + (isNumber(tanker.donor.heldByReserve) ? tanker.donor.heldByReserve : 0), 0)
-  const unknownBy = [...new Set(eligible.flatMap((tanker) => ahead.unknown.get(tanker.key) || []))]
   const everyServes = (recipient) => eligible.map((tanker) => servesRecipient(tanker, recipient))
   const served = wanting.filter((recipient) => everyServes(recipient).includes(true))
   const sizeDoubt = wanting.some((recipient) => !isNumber(recipient.size) && eligible.some((tanker) => servesRecipient(tanker, recipient) === null))
@@ -337,7 +335,6 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
     entry: undecided.length || sizeDoubt ? null : entryTotal,
     available: serves ? nowTotal : null,
     takenAhead: takenBy,
-    unknownAhead: unknownBy,
     tankers: tankers.map((tanker) => ({ key: tanker.key, name: tanker.name, rate: tanker.rate, permission: tanker.donor.permission, reason: tanker.donor.reason, saved: tanker.saved, entry: tanker.entry, drawn: drawn.get(tanker.key) || 0, known: decided.permission !== 'unknown', residual: tanker.donor.permission === 'allowed' && isNumber(tanker.now) && isNumber(left.get(tanker.key)) && serves ? left.get(tanker.key) : null })),
     perShip,
     received,
@@ -360,10 +357,10 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
 const colonyAt = (stop, sites) => (stop.PopulationID === null || stop.PopulationID === undefined ? null : sites.colonies.find((colony) => colony.PopulationID === stop.PopulationID) || null)
 
 // The stationary fleets of the sites at a stop, by FleetID: the fleet the stop is (a stop with a FleetID), else those in orbit of the colony's body, or for a place that is no colony those in the same system at the stop's position out of any orbit. The fleet that is being planned is never its own source.
-const fleetsAt = (stop, colony, sites, ownFleetId) => sites.fleets.filter((fleet) => fleet.FleetID !== ownFleetId && (isNumber(stop.FleetID) ? fleet.FleetID === stop.FleetID : colony ? isNumber(colony.SystemBodyID) && colony.SystemBodyID > 0 && fleet.OrbitBodyID === colony.SystemBodyID : fleet.SystemID === stop.SystemID && !(fleet.OrbitBodyID > 0) && fleet.Xcor === stop.Xcor && fleet.Ycor === stop.Ycor)).sort((a, b) => a.FleetID - b.FleetID)
+export const fleetsAt = (stop, colony, sites, ownFleetId) => sites.fleets.filter((fleet) => fleet.FleetID !== ownFleetId && (isNumber(stop.FleetID) ? fleet.FleetID === stop.FleetID : colony ? isNumber(colony.SystemBodyID) && colony.SystemBodyID > 0 && fleet.OrbitBodyID === colony.SystemBodyID : fleet.SystemID === stop.SystemID && !(fleet.OrbitBodyID > 0) && fleet.Xcor === stop.Xcor && fleet.Ycor === stop.Ycor)).sort((a, b) => a.FleetID - b.FleetID)
 
 // The litres of a source as the plan sees them: its level entering the plan (the `stocks` the host threaded in, else what the save holds) and its level now (after what this run drew). A level of null is a source whose draw is not known.
-const levelsOf = (stocks) => {
+export const levelsOf = (stocks) => {
   const now = new Map(stocks)
 
   return {
@@ -444,7 +441,7 @@ const NETTING_ASSUMPTION = 'the fleets draw on a shared stock one after another 
 const sum = (values) => values.reduce((total, value) => total + value, 0)
 
 // A fleet's ship as the ledger carries it: the profile's participant with its fuel tank. `tank` is a ship that holds fuel at all, so it is a recipient of a service.
-const entryOf = (participant) => {
+export const entryOf = (participant) => {
   const { ship } = participant
   const capacity = ship.FuelCapacity
 
@@ -452,7 +449,14 @@ const entryOf = (participant) => {
 }
 
 // What a rejected or undecided service says, as a sentence of the form "{stop}: {reason}".
-const rejectionText = (entry) => (entry.reason === 'draw-ahead-unknown' && entry.unknownAhead.length ? `What ${entry.unknownAhead.join(' and ')} draws at ${entry.stopName} is not known, so what is left for this fleet is not` : `${entry.stopName}: ${entry.text}`)
+// The fleets that draw before a fleet, for the notes of its row. The row's details list them all under the same words.
+const aheadWords = (labels) => `${joinFew(labels)}${labels.length > 4 ? ', listed in the row\'s details' : ''}`
+
+const rejectionText = (entry) => {
+  const unread = entry.ahead.filter((item) => item.litres === null).map((item) => item.fleet)
+
+  return entry.reason === 'draw-ahead-unknown' && unread.length ? `What the fleets ahead draw at ${entry.stopName} is not known (${aheadWords(unread)}), so what is left for this fleet is not` : `${entry.stopName}: ${entry.text}`
+}
 
 // The longest step the transfer of a fleet's own tankers on a leg is worked out in, and the most steps a leg is cut into. A step burns at most a tenth of a recipient's tank, so a ship the tankers keep topped up never runs dry between two passes.
 const UNDERWAY_STEP_HOURS = 1
@@ -676,7 +680,7 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
 
     if (serving(index) && !sites) {
       doubt(index)
-      rejected.push({ stop: index, stopName: stops[index].name, kind: null, source: '', permission: 'unknown', gate: 'sites', reason: 'sites-unread', text: SERVICE_REASONS['sites-unread'], ahead: [], unknownAhead: [] })
+      rejected.push({ stop: index, stopName: stops[index].name, kind: null, source: '', permission: 'unknown', gate: 'sites', reason: 'sites-unread', text: SERVICE_REASONS['sites-unread'], ahead: [] })
     } else if (serving(index)) {
       const wants = new Map()
 
@@ -691,7 +695,7 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
           wants.set(entry.id, needed)
         } else {
           doubt(index)
-          rejected.push({ stop: index, stopName: stops[index].name, kind: null, source: entry.name, permission: 'unknown', gate: 'required', reason: 'required-unknown', text: SERVICE_REASONS['required-unknown'], ahead: [], unknownAhead: [] })
+          rejected.push({ stop: index, stopName: stops[index].name, kind: null, source: entry.name, permission: 'unknown', gate: 'required', reason: 'required-unknown', text: SERVICE_REASONS['required-unknown'], ahead: [] })
         }
       })
 
@@ -714,7 +718,7 @@ export const fuelLedger = ({ profile, legs, stops, sites = null, reserves = null
       }
 
       service.services.filter((part) => part.permission !== 'allowed' && part.reason !== EARLIER_DOUBT).forEach((part) => {
-        rejected.push({ stop: index, stopName: stops[index].name, kind: part.kind, source: part.name, permission: part.permission, gate: part.gate, reason: part.reason, text: SERVICE_REASONS[part.reason], ahead: part.takenAhead, unknownAhead: part.unknownAhead })
+        rejected.push({ stop: index, stopName: stops[index].name, kind: part.kind, source: part.name, permission: part.permission, gate: part.gate, reason: part.reason, text: SERVICE_REASONS[part.reason], ahead: part.takenAhead })
       })
     }
 
@@ -803,13 +807,11 @@ const pushed = (map, key, item) => map.set(key, [...(map.get(key) || []), item])
 export const netLedgers = (fleets, { stocks = new Map(), sites = null, reserves = null, target = 'full' } = {}) => {
   let current = new Map(stocks)
   const taken = new Map()
-  const unknownBy = new Map()
   const copy = (map) => new Map([...map].map(([key, list]) => [key, [...list]]))
   const ledgers = fleets.map((fleet, index) => {
-    const ledger = fuelLedger({ ...fleet, sites, reserves, target, stocks: current, ahead: { taken: copy(taken), unknown: copy(unknownBy) }, netted: fleets.length > 1 })
+    const ledger = fuelLedger({ ...fleet, sites, reserves, target, stocks: current, ahead: { taken: copy(taken) }, netted: fleets.length > 1 })
 
     new Set([...ledger.drawn.keys(), ...ledger.tainted]).forEach((key) => pushed(taken, key, { fleet: fleet.name, litres: ledger.tainted.includes(key) ? null : ledger.drawn.get(key) }))
-    ledger.tainted.forEach((key) => pushed(unknownBy, key, fleet.name))
     current = ledger.stocksAfter
 
     return { ...ledger, draw: { position: index + 1, of: fleets.length, ahead: fleets.slice(0, index).map((other) => other.name) } }
@@ -880,7 +882,7 @@ const ORDINALS = ['', '1st', '2nd', '3rd']
 
 const defaultOrdinal = (position) => ORDINALS[position] || `${position}th`
 
-// The note a fleet row carries under the ledger's verdict: what the run draws on 'ok', why it runs dry on 'range', what is missing on 'unknown'; null when there is nothing to say. `format`: { litres(value), hours(value), ordinal(position) } writes the figures.
+// The note a fleet row carries under the ledger's verdict: what the run draws on 'ok', why it runs dry on 'range', what is missing on 'unknown', each naming only the first few of the fleets that draw before it (`aheadWords`; the services of `ledger.stops` hold them all); null when there is nothing to say. `format`: { litres(value), hours(value), ordinal(position) } writes the figures.
 export const ledgerNote = (ledger, { litres = String, hours = String, ordinal = defaultOrdinal } = {}) => {
   if (ledger.status === 'unknown') {
     return ledger.missing.length ? `Not known: ${ledger.missing.join('; ')}` : null
@@ -891,8 +893,8 @@ export const ledgerNote = (ledger, { litres = String, hours = String, ordinal = 
     const dry = leg.ships.filter((row) => row.status === 'dry').sort((a, b) => b.shortfall - a.shortfall)[0]
     const stop = ledger.stops[ledger.dryLeg]
     const why = ledger.rejected.filter((entry) => entry.stop === ledger.dryLeg && entry.permission === 'blocked')
-    const reason = why.map((entry) => (entry.reason === 'taken-ahead' && entry.ahead.some((item) => item.litres !== null) ? `${entry.stopName} is drawn by ${entry.ahead.filter((item) => item.litres !== null).map((item) => item.fleet).join(' and ')} before it` : `${entry.stopName} cannot serve: ${entry.text}`))
-    const gave = stop.service && stop.service.permission === 'allowed' && stop.receivedTotal > 0 ? [`${stop.stop.name} gives ${litres(stop.receivedTotal)}${stop.service.services.some((part) => part.takenAhead.some((item) => item.litres !== null)) ? ` after ${[...new Set(stop.service.services.flatMap((part) => part.takenAhead.filter((item) => item.litres !== null).map((item) => item.fleet)))].join(' and ')} draw first` : ''}`] : []
+    const reason = why.map((entry) => (entry.reason === 'taken-ahead' && entry.ahead.some((item) => item.litres !== null) ? `${entry.stopName} is drawn by the fleets ahead: ${aheadWords(entry.ahead.filter((item) => item.litres !== null).map((item) => item.fleet))}` : `${entry.stopName} cannot serve: ${entry.text}`))
+    const gave = stop.service && stop.service.permission === 'allowed' && stop.receivedTotal > 0 ? [`${stop.stop.name} gives ${litres(stop.receivedTotal)}${stop.service.services.some((part) => part.takenAhead.some((item) => item.litres !== null)) ? `. Fleets ahead that draw there: ${aheadWords([...new Set(stop.service.services.flatMap((part) => part.takenAhead.filter((item) => item.litres !== null).map((item) => item.fleet)))])}` : ''}`] : []
 
     return [`Runs dry on the way from ${leg.from.name} to ${leg.to.name}: ${dry.name} needs ${litres(dry.shortfall)} more`, ...reason, ...gave].join('. ')
   }
@@ -909,7 +911,7 @@ export const ledgerNote = (ledger, { litres = String, hours = String, ordinal = 
   const left = sum(first.service.services.filter((part) => part.permission === 'allowed').map((part) => part.residual))
 
   if (position > 1 && names.length) {
-    return `Draws ${ordinal(position)} at ${first.stop.name} after ${names.join(', ')}: takes ${litres(first.receivedTotal)}, leaves ${litres(left)}`
+    return `Draws ${ordinal(position)} at ${first.stop.name}. Fleets ahead that draw there: ${aheadWords(names)}. Takes ${litres(first.receivedTotal)}, leaves ${litres(left)}`
   }
 
   return served.map((stop) => `Refuels at ${stop.stop.name}: ${litres(stop.receivedTotal)}${isNumber(stop.hours) ? ` over ${stop.bound === 'at-least' ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${hours(stop.hours)}` : ''}`).join('; ')

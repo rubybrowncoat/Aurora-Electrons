@@ -275,7 +275,7 @@ const PAGE_HELP = Object.freeze({
       '[[ui:Roster]] filters active commanders by type, unassigned status, bonus, [[ui:Research field]], [[ui:Post]], [[ui:Rank]] and age; a commander opened from a link on another page is shown alone, with the filters switched off.',
       'In [[ui:Officer suitability]], adjust the weights to compare the new order with the preset. Use [[ui:Rank preview]] to review a proposed distribution and the posts it affects. Both views include serving officers regardless of the roster filters.',
       '[[ui:Former commanders]] lists [[ui:Prisoners]], [[ui:Retired]] and [[ui:Dead]] with expandable career histories, and [[ui:Alien prisoners]] with where each is held.',
-      '[[ui:Command structure]] lays out [[ui:Naval]] admin chains, fleets and ships or [[ui:Ground]] formations with their commanders, optional [[ui:Shipping lines]], and [[ui:CSV]] or [[ui:Markdown]] export.',
+      '[[ui:Command structure]] lays out [[ui:Naval]] admin chains, fleets and ships or [[ui:Ground]] formations with their commanders, optional [[ui:Shipping lines]], and [[ui:CSV]], [[ui:Markdown]] or [[ui:SVG]] export.',
     ],
     terms: ['commander-bonus', 'research-project', 'estimated-output'],
   },
@@ -313,6 +313,21 @@ const PAGE_HELP = Object.freeze({
     ],
     terms: ['engine-power', 'fuel-litres', 'speed', 'range-endurance', 'hull-space', 'build-points', 'maintenance-supply', 'estimated-output'],
   },
+  '/class-planner': {
+    overview: '[[ui:Class Planner]] takes a saved ship class or a blank hull, changes its fittings and compares up to three alternatives with the saved class. Plans are kept locally for the race on each branch, and the classes in the game stay as they are.',
+    usage: [
+      'Pick a [[ui:Ship class]], or leave it empty for a blank hull. Opening a class makes an editable copy beside the read-only saved class. [[ui:Save]] keeps the alternatives, and [[ui:Saved plan]] opens them again.',
+      'Set armour, deployment and parts in [[ui:Fittings]]. The tiles, the warnings and every other section follow the selected fit.',
+      '[[ui:Figures]] compares all fits, with JSON and CSV export in [[ui:Compare results]]. [[ui:Minerals]] lists what each one takes to build.',
+      '[[ui:Armour layers]], [[ui:Deployment and crew]] and [[ui:Engineering and maintenance]] show the fit at other values, and [[ui:Use]] applies a row. [[ui:Fit reactors]] searches for a package and shows it before it is applied.',
+      '[[ui:Engineering and storage packages]] compares mixes of engineering spaces and maintenance storage that reach a target life, with every other part of the ship kept.',
+      '[[ui:Fuel and sensor sweeps]] tries a range of fuel loads or sensor counts on the selected fit and exports the points as CSV.',
+      '[[ui:Hangar bays]] checks a roster of craft against the bays of the selected fit and offers researched bays that take all of it.',
+      '[[ui:Jump drives]] and [[ui:Signatures]] size new drives and cloaks for the finished ship. [[ui:Military or commercial]] gives every reason for the type. [[ui:Mission brief]] judges the fits against what the ship is for.',
+      '[[ui:Ships of this class]] lists the ships already built to the saved class, with their clocks, supplies and crew.',
+    ],
+    terms: ['hull-space', 'build-points', 'component-design', 'speed', 'range-endurance', 'maintenance-life', 'deployment-time', 'estimated-output'],
+  },
   '/missile-designer': {
     overview: '[[ui:Missile Designer]] compares a saved missile against custom or hypothetical alternatives under one target scenario of speed, jammer strength, tactical modifier and signature. Saved comparisons are stored locally per race and branch.',
     usage: [
@@ -338,12 +353,26 @@ const PAGE_HELP = Object.freeze({
     overview: '[[ui:Shipyard Planner]] lists every shipyard\'s active tasks and expansion costs, prices refits between classes, and identifies which yards can build, refit or repair a class now or after retooling. Costs and times are estimates.',
     usage: [
       'Use [[ui:Yards]] and [[ui:Growth]] to inspect active tasks and expansion costs. [[ui:Refits]] prices conversions and [[ui:Class to yards]] checks which yards can take the class.',
+      'Use [[ui:Readiness]] to see when each shipyard can start building a class, and what extra slipways, more capacity or a retool would cost and change.',
+      'Use [[ui:Batches]] to keep refits that wait for research, with the ships planned for each, and see what each one waits for next.',
       'Use [[ui:Bridging]] to find a class that fits the tooling limits for several target classes and compare the cost of preparing a yard. The tonnage range alone does not establish that a new design would qualify.',
       'Under [[ui:Yards]], expand a yard to list its tasks and upgrade prices. Under [[ui:Growth]], compare the cost of adding a slipway, of each capacity step and of a [[ui:Continual target (t)]] for one yard; a light yard can only add slipways, and a ship-based yard cannot be upgraded.',
       'Under [[ui:Refits]], browse the [[ui:Refit matrix]], pick a cell to inspect cost breakdown, minerals, and component changes in [[ui:Selected refit]], and monitor [[ui:Running refits and retools]].',
       'Under [[ui:Class to yards]], judge every shipyard on [[ui:Build]], [[ui:Refit to]], or [[ui:Repair]] work alongside [[ui:Platform production paths]] for station versus shipyard construction; each section guide states the pricing and eligibility rules.',
     ],
     terms: ['refit', 'retool', 'slipway', 'build-points', 'hull-space', 'estimated-output'],
+  },
+  '/deployment': {
+    overview: '[[ui:Deployment Planner]] takes a fleet, a ship class or an alternative of a class plan on a mission and shows what fuel, supplies, maintenance clocks and shore leave it uses. Deployments are kept locally for the race on each branch, and no order is given in the game.',
+    usage: [
+      'Pick what to [[ui:Deploy]], then a [[ui:Destination]] or a [[ui:Duration]], the [[ui:Return]] and the [[ui:Cruise speed]]. For a class, state its clocks and stocks in [[ui:Clocks and stocks at the start]].',
+      '[[ui:Add a stop]] puts a place between the start and the destination, or after it. [[ui:Stops]] sets what is ordered there and shows what the place gives.',
+      '[[ui:Checklist]] compares what the mission needs with what the ships have, under the limits set there, and names the ship that runs out first. [[ui:Timeline]] shows when.',
+      '[[ui:Ships]] lists every ship now and at the end. [[ui:Route legs]] shows the way with the age of the positions behind it, and links to [[ui:Route Finder & Distances]].',
+      '[[ui:Carriers and craft]] sets the clocks and crew of each carrier beside those of its craft and gives the day a craft has recovered aboard.',
+      '[[ui:What is not counted]] says what a real trip adds. No figure of the page is a chance of coming home.',
+    ],
+    terms: ['fuel-litres', 'range-endurance', 'speed', 'maintenance-supply', 'maintenance-life', 'deployment-time', 'estimated-output'],
   },
 })
 // Freeze the backing graph before an importer can change copy used by overview definitions.

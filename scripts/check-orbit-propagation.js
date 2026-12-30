@@ -1751,7 +1751,7 @@ check('review-round-1-flights', 'an order\'s delay is spent before its flight, a
   assert.ok(fallen.annual.reasons.includes('orbit-horizon'), JSON.stringify(fallen.annual.reasons))
   assert.equal(fallen.first.positions.mode, 'propagated', 'the first cycle is still before the horizon')
   assert.equal(fallen.annual.positions.mode, 'static')
-  assert.ok(fallen.annual.positions.records.every((one) => one.basis === 'static' && one.conditions.includes('orbit-horizon')), 'every position of a year that fell back is a saved one, with the reason')
+  assert.ok(fallen.annual.positions.records.every((one) => one.basis === 'static' && one.conditions.includes(one.identity.key === 'body:23' ? 'orbit-horizon' : 'other-place-held')), 'every position of a year that fell back is a saved one, with its own reason or that of being held with another')
 })
 
 check('review-round-2', 'a body with a negative eccentricity is as fast as its orbit says, an arrival is certified or declined whatever the sign, a Route Finder cycle states the cadence of a body it returns to, and a year that fell back states the Lagrange points of the saved route', async (w) => {

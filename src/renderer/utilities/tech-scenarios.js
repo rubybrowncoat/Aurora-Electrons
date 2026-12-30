@@ -35,6 +35,8 @@ const CATALOGUE_COLUMNS = 'FCT_TechSystem.TechSystemID, FCT_TechSystem.GameID, F
 // The catalogue: the baseline techs (game 0) and the alien projects the race was made eligible for, which are rows of the game that holds them.
 const catalogueSql = (eligible) => `select ${CATALOGUE_COLUMNS} from FCT_TechSystem inner join DIM_TechType on DIM_TechType.TechTypeID = FCT_TechSystem.TechTypeID where FCT_TechSystem.GameID = 0${eligible.length ? ` or FCT_TechSystem.TechSystemID in (${eligible.join(', ')})` : ''}`
 
+const DESIGNS_CLAUSE = ' or (FCT_TechSystem.GameID = :GameID and FCT_TechSystem.RaceID = :RaceID)'
+
 const RESEARCHED_IDS_SQL = 'select FCT_RaceTech.TechID from FCT_RaceTech where FCT_RaceTech.GameID = :GameID and FCT_RaceTech.RaceID = :RaceID'
 
 // The eligible projects of the race, read from FCT_EligibleProjects.
@@ -127,20 +129,26 @@ export const withCandidates = (raceTech, { raceId, catalogue, researched, eligib
   return Object.freeze({ lines: Object.freeze(lines), fixed: raceTech.fixed, known: Object.freeze(known), research })
 }
 
-// The race's tech with the candidates of every line: the researched levels and the game's pick of race-tech.js, and the research graph of the open save.
-export const loadTechChoices = async (database, { GameID, RaceID }, { includeResearch = false } = {}) => {
+// The catalogue and the race's research rows, as `withCandidates` and `researchState` take them. `designs` adds the race's own designs, whose development is researched like any tech.
+export const loadResearchRows = async (database, { GameID, RaceID }, { designs = false } = {}) => {
   const replacements = { GameID, RaceID }
   const eligible = await database.query(ELIGIBLE_SQL, { replacements }).then(([rows]) => rows.map((row) => Number(row.TechSystemID)).filter(Number.isInteger))
-  const [raceTech, [catalogue], [researched], [projects], [queued], [paused]] = await Promise.all([
-    loadRaceTech(database, { GameID, RaceID }),
-    database.query(catalogueSql(eligible)),
+  const [[catalogue], [researched], [projects], [queued], [paused]] = await Promise.all([
+    database.query(`${catalogueSql(eligible)}${designs ? DESIGNS_CLAUSE : ''}`, { replacements }),
     database.query(RESEARCHED_IDS_SQL, { replacements }),
     database.query(PROJECTS_SQL, { replacements }),
     database.query(QUEUE_SQL, { replacements }),
     database.query(PAUSED_SQL, { replacements }),
   ])
 
-  return withCandidates(raceTech, { raceId: RaceID, catalogue, researched: researched.map((row) => row.TechID), eligible, projects, queued: queued.map((row) => row.TechID), paused, includeResearch })
+  return { catalogue, researched: researched.map((row) => row.TechID), eligible, projects, queued: queued.map((row) => row.TechID), paused }
+}
+
+// The race's tech with the candidates of every line: the researched levels and the game's pick of race-tech.js, and the research graph of the open save.
+export const loadTechChoices = async (database, { GameID, RaceID }, { includeResearch = false } = {}) => {
+  const [raceTech, rows] = await Promise.all([loadRaceTech(database, { GameID, RaceID }), loadResearchRows(database, { GameID, RaceID })])
+
+  return withCandidates(raceTech, { raceId: RaceID, ...rows, includeResearch })
 }
 
 // What a page holds before the race's tech is read: every line empty.
