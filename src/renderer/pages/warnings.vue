@@ -117,7 +117,7 @@
               <div v-for="note in section.endedChecks" :key="note" class="check-failure caption text--secondary">{{ note }}</div>
 
               <div v-if="!section.failure && listedCount(section) > previewRows" class="check-more">
-                <v-btn small text @click="toggleExpanded(section.check.key)">{{ expanded[section.check.key] ? 'Show fewer' : `Show all ${count(listedCount(section))}` }}</v-btn>
+                <v-btn small text data-check-expand @click="toggleExpanded(section.check.key)">{{ expanded[section.check.key] ? 'Show fewer' : `Show all ${count(listedCount(section))}` }}</v-btn>
               </div>
               <div class="check-foot caption text--secondary">{{ section.check.rule }}</div>
             </section>

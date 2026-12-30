@@ -4,6 +4,7 @@ import { MINERALS, projectShortages, wholeCapacity } from '../minerals'
 import { capacityTerms } from '../mining-data'
 import { capacityKind, typesOf } from '../production-types'
 import { GFCC_INSTALLATION } from '../production'
+import { SHIPYARD_TYPE } from '../shipyard-types'
 import { QUARTER, allOf, amount, bandOf, bandWords, categoriesOf, checksOf, colonyText, COLONY_COLUMNS, COLONY_JOINS, figure, listWords, rowsOf, signatureOf, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'industry', title: 'Industry', summary: 'Review idle factory capacity, stalled projects and unused shipyards.' }
@@ -25,6 +26,12 @@ const SHIPYARD_ACTIVITIES = {
   7: 'Retooling',
   8: 'Continual capacity upgrade',
   9: 'Spacemaster modification',
+}
+
+// The yards that cannot be tooled: a light yard takes any class that fits it, and a repair yard neither builds nor refits.
+const UNTOOLED_YARDS = {
+  [SHIPYARD_TYPE.LIGHT]: 'Not needed (light yard)',
+  [SHIPYARD_TYPE.REPAIR]: 'Not needed (repair yard)',
 }
 
 const FACTORY_TYPE = 'the type of an installation of the colony'
@@ -294,11 +301,12 @@ export const checks = checksOf([
     rule: 'A shipyard has more slipways than shipyard tasks, so the slipways without a task build nothing.',
     evidence: {
       verification: 'confirmed',
-      structure: ['FCT_Shipyard.Slipways, Capacity, TaskType', 'FCT_ShipyardTask'],
-      note: 'A count comparison on stored rows: a shipyard\'s slipways against its shipyard tasks.',
+      structure: ['FCT_Shipyard.Slipways, Capacity, TaskType, SYType, BuildClassID', 'FCT_ShipyardTask', 'FCT_ShipClass.ClassName'],
+      note: 'A count comparison on stored rows: a shipyard\'s slipways against its shipyard tasks. The class the shipyard is tooled for is shown and does not decide the warning.',
     },
     columns: [
       { key: 'shipyard', text: 'Shipyard' },
+      { key: 'class', text: 'Tooled for' },
       { key: 'slipways', text: 'Idle slipways', align: 'end' },
       { key: 'capacity', text: 'Capacity', align: 'end' },
     ],
@@ -307,13 +315,15 @@ export const checks = checksOf([
 
       const IDLE = '(FCT_Shipyard.Slipways > (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID))'
 
-      const shipyards = await rowsOf(ctx, `select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Shipyard.ShipyardName, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.TaskType, ${IDLE} as Verdict, (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID) as Tasks, FCT_Population.PopName, ${COLONY_COLUMNS} from FCT_Shipyard inner join FCT_Population on FCT_Population.PopulationID = FCT_Shipyard.PopulationID ${COLONY_JOINS} where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID} and ${IDLE} is not 0 order by FCT_Population.PopName, FCT_Shipyard.ShipyardName`)
+      const shipyards = await rowsOf(ctx, `select FCT_Shipyard.ShipyardID, FCT_Shipyard.PopulationID, FCT_Shipyard.ShipyardName, FCT_Shipyard.Slipways, FCT_Shipyard.Capacity, FCT_Shipyard.TaskType, FCT_Shipyard.SYType, FCT_Shipyard.BuildClassID, FCT_ShipClass.ClassName, ${IDLE} as Verdict, (select count(*) from FCT_ShipyardTask where FCT_ShipyardTask.ShipyardID = FCT_Shipyard.ShipyardID) as Tasks, FCT_Population.PopName, ${COLONY_COLUMNS} from FCT_Shipyard inner join FCT_Population on FCT_Population.PopulationID = FCT_Shipyard.PopulationID left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Shipyard.BuildClassID and FCT_ShipClass.GameID = FCT_Shipyard.GameID ${COLONY_JOINS} where FCT_Shipyard.GameID = ${GameID} and FCT_Shipyard.RaceID = ${RaceID} and ${IDLE} is not 0 order by FCT_Population.PopName, FCT_Shipyard.ShipyardName`)
 
       return verdictRows(ctx, shipyards, {
         build: (shipyard) => ({
           id: `shipyard:${shipyard.ShipyardID}`,
+          classLabel: UNTOOLED_YARDS[shipyard.SYType] ? undefined : { cell: 'class', id: shipyard.BuildClassID, name: shipyard.ClassName },
           cells: {
             shipyard: shipyard.ShipyardName,
+            class: UNTOOLED_YARDS[shipyard.SYType] || (shipyard.BuildClassID === 0 ? 'None' : shipyard.ClassName ? `${shipyard.ClassName} Class` : unknownCell(ctx, ['the class the shipyard is tooled for'])),
             slipways: figure(ctx, shipyard.Slipways, 'the shipyard\'s slipways', (known) => `${ctx.count(known - shipyard.Tasks)} of ${ctx.count(known)}`),
             capacity: figure(ctx, shipyard.Capacity, 'the shipyard\'s capacity', (known) => `${ctx.count(known)} t`),
           },
