@@ -22,7 +22,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Burn series legend',
         body: 'Compare the two burn bars per class using the series legend: [[ui:Lifetime average]] versus [[ui:Moving now, full power]].',
-        detail: 'The full-power figure is an upper bound: it assumes each moving ship burns at full power all year. Hover a bar to read its estimate in litres a year.',
+        detail: 'The full-power figure is an upper bound: it assumes each moving ship burns at full power all year. The [[ui:Deployment Planner]] takes the cruise speed of the fleet, so a ship held to a slower fleet burns less there. Hover a bar to read its estimate in litres a year.',
         anchor: 'logistics.burn.legend',
       },
     ],
@@ -120,6 +120,12 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
         title: 'Pool table and row breakdown',
         body: 'Inspect stocks, stock-only production, maintained tonnage against capacity, annual upkeep, net rate, and runway; click any row to inspect capacity sources, draw order, and ship demand.',
         detail: 'Maintained ships draw one quarter of class cost per year, or full cost during overhaul. Commercial classes need no maintenance, and craft in a military hangar need none either, unless they are non-commercial supply ships. Ships draw at their location from the fullest colony stock first, then fullest supply ship with an undamaged cargo shuttle bay on either ship, then own stock. Where the tonnage is over capacity, every ship is still maintained, at a share equal to the capacity times the economic modifier over the maintained tonnage. Production uses whole facility units times four times racial maintenance rate times colony modifier; for supply gains including incoming minerals, see [[ui:Maintenance supplies with incoming minerals]].',
+        anchor: 'logistics.maintenance.table',
+      },
+      {
+        title: 'At a location and away from it',
+        body: '[[ui:Lasts]] is how long the shared stock of a location covers the upkeep of the ships there. The [[ui:Deployment Planner]] works out how long a ship away from support lasts on the supplies it has aboard, so the two figures differ for the same ship.',
+        detail: 'Both start from the clock and the supplies of the ship in the save. The link beside a ship opens the deployment of its fleet with that ship marked.',
         anchor: 'logistics.maintenance.table',
       },
       {
@@ -249,7 +255,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       },
       {
         title: 'Ranked sources',
-        body: 'Read the sources that can serve, fastest first: the distance and jumps of the route, the travel time, the transfer time, the total, what the fleet takes against what it needs there, and what the source holds after the service.',
+        body: 'Read the sources that can serve, fastest first: the distance and jumps of the route, the travel time, the transfer time, the total, what the fleet takes against what it needs there, and what the source holds after the service. The links beside a source open the route there and the same trip as a deployment of the fleet.',
         detail: 'A source that fills the whole need ranks above one that can give only part of it. The need at a source is the amount asked for plus what the trip burns, or the supplies the ships draw on the way, held to what the ships lack there. An amount below what the ships lack is spread over them in proportion to what each lacks. The part of an amount beyond what the ships can hold is named once above the table and counts in no source\'s need. A colony\'s reserve is kept back once for the whole fleet, and a tanker or supply ship keeps its class minimum. A source on a known orbit is reached where it will be when the fleet arrives, and the distance, travel time, fuel burned and upkeep are all of that one flight. [[ui:Conditional]] marks a source that moves but is held at its saved position, whose motion is not known, or whose transfer rate is not validated, so it may not be the closest feasible one.',
         anchor: 'logistics.replenishment.ranked',
       },

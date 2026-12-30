@@ -21,6 +21,7 @@
     </div>
     <fuel-reserve-reader :key="`${GameID}-${RaceID}`" @reserves="reserveRead = $event" />
     <div v-if="!fleetId" class="px-4 pb-3 caption text--secondary" data-replenish-empty>Pick a fleet to rank the sources it can reach.</div>
+    <div v-else-if="replenishSources && !chosenFleet" class="px-4 pb-3 caption warning--text" data-replenish-gone>Fleet {{ fleetId }} is not among the race's fleets in this save. Pick another to rank the sources it can reach.</div>
     <template v-else-if="ranking">
       <div v-if="ranking.status !== 'ok'" class="px-4 pb-3 caption" :class="ranking.status === 'nothing-wanted' ? 'text--secondary' : 'warning--text'" :data-replenish-status="ranking.status">{{ statusText }}</div>
       <template v-else>
@@ -36,7 +37,7 @@
           <template #[`item.rank`]="{ item }"><span :data-replenish-row="item.key" :data-replenish-rank="item.rank">{{ item.rank }}</span></template>
           <template #[`item.name`]="{ item }">
             <div class="py-1">
-              <div class="font-weight-medium text-no-wrap">{{ item.name }}<page-link :to="routeLink(item)" :name="`the route of ${fleetName} to ${item.name}`" class="ml-1" /></div>
+              <div class="font-weight-medium text-no-wrap">{{ item.name }}<page-link :to="routeLink(item)" :name="`the route of ${fleetName} to ${item.name}`" class="ml-1" /><page-link :to="linkTo.deployment({ fleet: fleetId, to: item.key })" :name="`${fleetName} to ${item.name}`" data-link="deployment" /></div>
               <div class="caption text--secondary text-no-wrap">{{ kindText(item) }}<template v-if="item.SystemName"> · {{ item.SystemName }}</template></div>
             </div>
           </template>
@@ -147,8 +148,17 @@ export default {
       ...avoidFields('replenish'),
     }),
   ],
+  props: {
+    // The fleet and the service a link names: { fleet, service }, each null when it names none. Null without a link.
+    linked: { type: Object, default: null },
+  },
   data() {
     return {
+      linkTo,
+      // The link shown until another pick, the picks last shown as text, and whether the picks kept for the race are read.
+      given: null,
+      shown: '',
+      settled: false,
       loadErrors: {},
       amountText: null,
       // What the reserve reader reports ({ ready, reader, … }), null until it has.
@@ -157,6 +167,11 @@ export default {
   },
   computed: {
     ...mapGetters(['database', 'GameID', 'RaceID']),
+
+    // What a link back to this view names.
+    picked() {
+      return { fleet: this.fleetId, service: this.service }
+    },
 
     unit() {
       return this.service === 'fuel' ? 'L' : 'MSP'
@@ -250,8 +265,58 @@ export default {
       ]
     },
   },
+  watch: {
+    linked: 'applyLinked',
+    // A view opened before the campaign is settled gets the picks kept for it only now. That is no pick by hand, and the link goes before it.
+    persistedViewPrefix(prefix) {
+      if (!prefix || this.settled) return
+      this.settled = true
+      if (this.given) this.showGiven()
+      this.shown = this.pickKey()
+      this.tellPicked()
+    },
+    picked() {
+      const changed = this.pickKey() !== this.shown
+
+      if (changed) {
+        this.given = null
+        this.shown = this.pickKey()
+      }
+      this.tellPicked(changed)
+    },
+  },
+  created() {
+    this.settled = Boolean(this.persistedViewPrefix)
+    this.shown = this.pickKey()
+    this.applyLinked()
+    this.tellPicked()
+  },
   methods: {
     isUnlearnt,
+    // The picks of a link are the visit's, so those kept for the view stay. What a link leaves out is the one kept.
+    applyLinked() {
+      if (!this.linked) return
+      this.given = this.linked
+      this.showGiven()
+      this.shown = this.pickKey()
+      this.tellPicked()
+    },
+
+    showGiven() {
+      const { fleet, service } = this.given
+
+      this.setUnsaved('fleetId', fleet || this.restoredView('fleetId', this.persistedViewPrefix))
+      this.setUnsaved('service', service || this.restoredView('service', this.persistedViewPrefix))
+    },
+
+    pickKey() {
+      return `${this.fleetId} ${this.service}`
+    },
+
+    tellPicked(changed = false) {
+      this.$emit('picked', this.picked, changed)
+    },
+
     amount(value) {
       return isKnownNumber(value) ? `${this.count(value)} ${this.unit}` : UNKNOWN_TEXT
     },

@@ -1,16 +1,17 @@
 <template>
   <div class="plan-shipyards" data-plan="shipyards">
-    <span class="body-2 text--secondary">{{ name }} in Shipyards</span>
+    <span class="body-2 text--secondary">{{ name }} on other pages</span>
     <template v-if="links.length">
       <v-btn v-for="{ key, icon, text, to } in links" :key="key" text class="plan-shipyards__button" :to="to" :data-shipyards-link="key"><v-icon small left>{{ icon }}</v-icon>{{ text }}</v-btn>
     </template>
-    <span v-else-if="changed" class="body-2" data-plan="shipyards-changed">The plan was changed elsewhere since it was opened here. Open it again to compare its refits and yards.<v-btn small text class="ml-2" data-plan-action="reopen" @click="$emit('reopen')">Open again</v-btn></span>
-    <span v-else class="body-2" data-plan="shipyards-unsaved">Save the plan to compare this alternative's refit and yards.</span>
+    <span v-else-if="changed" class="body-2" data-plan="shipyards-changed">The plan was changed elsewhere since it was opened here. Open it again to compare its refits, yards and deployment.<v-btn small text class="ml-2" data-plan-action="reopen" @click="$emit('reopen')">Open again</v-btn></span>
+    <span v-else class="body-2" data-plan="shipyards-unsaved">Save the plan to compare this alternative's refit, yards and deployment.</span>
   </div>
 </template>
 
 <script>
 import { linkTo } from '../../../utilities/deep-links'
+import { pageByRoute } from '../../../utilities/navigation'
 
 // The refit of a link, opened on its own panel, which the page has after the refit matrix.
 const refitLink = (ends) => {
@@ -19,7 +20,7 @@ const refitLink = (ends) => {
   return { path, query: { ...query, find: 'shipyards.selected-refit' } }
 }
 
-// The ways from the selected fit to the yards. The saved class goes by its ID and an alternative by the record it is saved in, so an alternative with unsaved changes has no link until the plan is saved.
+// The ways from the selected fit to the yards and to a deployment. The saved class goes by its ID and an alternative by the record it is saved in, so an alternative with unsaved changes has no link until the plan is saved.
 export default {
   name: 'PlanShipyards',
   props: {
@@ -32,19 +33,22 @@ export default {
     kept: { type: Object, default: null },
     // Whether the record holds another revision than the one on the page.
     changed: { type: Boolean, required: true },
+    // The fit in the Deployment Planner, null while it has no link.
+    deployment: { type: Object, default: null },
   },
   computed: {
     links() {
       const { baseId, baseName, saved, kept } = this
+      const deployment = this.deployment ? [{ key: 'deployment', icon: pageByRoute['/deployment'].icon, text: 'Deployment', to: this.deployment }] : []
       const from = { key: 'refit-from', icon: 'mdi-arrow-right', text: saved ? 'Refits from it' : `Refit from ${baseName}` }
       const to = { key: 'refit-to', icon: 'mdi-arrow-left', text: saved ? 'Refits to it' : `Refit back to ${baseName}` }
-      const readiness = { key: 'readiness', icon: 'mdi-calendar-clock', text: 'Yard readiness' }
+      const readiness = { key: 'readiness', icon: pageByRoute['/shipyards'].icon, text: 'Yard readiness' }
 
-      if (saved) return [{ ...from, to: refitLink({ from: baseId }) }, { ...to, to: refitLink({ to: baseId }) }, { ...readiness, to: linkTo.shipyards({ view: 'readiness', to: baseId }) }]
+      if (saved) return [{ ...from, to: refitLink({ from: baseId }) }, { ...to, to: refitLink({ to: baseId }) }, { ...readiness, to: linkTo.shipyards({ view: 'readiness', to: baseId }) }, ...deployment]
       if (!kept) return []
       const refits = baseId === null ? [] : [{ ...from, to: refitLink({ from: baseId, ...kept }) }, { ...to, to: refitLink({ to: baseId, ...kept }) }]
 
-      return [...refits, { ...readiness, to: linkTo.shipyards({ view: 'readiness', ...kept }) }]
+      return [...refits, { ...readiness, to: linkTo.shipyards({ view: 'readiness', ...kept }) }, ...deployment]
     },
   },
 }

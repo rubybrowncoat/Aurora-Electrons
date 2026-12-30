@@ -15,7 +15,7 @@ export const WARNING_TOPICS = admitTopics('warnings', [
       },
       {
         title: 'Rows',
-        body: 'Each row is one finding of the check. The buttons at the end of a row mute or snooze that row alone.',
+        body: 'Each row is one finding of the check. The buttons at the end of a row open the page that deals with it, or mute or snooze that row alone. A ship low on supplies also has a link to the deployment of its fleet, where that ship is marked.',
         anchor: 'warnings.group.rows',
       },
       {

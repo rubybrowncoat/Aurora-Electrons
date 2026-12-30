@@ -25,7 +25,7 @@
             <template #item="{ item }">
               <tr :data-ship="item.id">
                 <td class="text-no-wrap"><div>{{ item.name }}</div><div v-if="item.state" class="caption text--secondary">{{ item.state }}</div></td>
-                <td>{{ item.fleet }}<page-link v-if="item.fleetLink" :to="item.fleetLink" :name="item.fleet" class="ml-1" /></td>
+                <td>{{ item.fleet }}<page-link v-if="item.fleetLink" :to="item.fleetLink" :name="item.fleet" class="ml-1" /><page-link v-if="item.deploymentLink" :to="item.deploymentLink" :name="`${item.fleet}, for ${item.name}`" data-link="deployment" /></td>
                 <td class="text-right" data-cell="clock">{{ padded(item.clock, 2) }}</td>
                 <td class="text-right" data-cell="supplies">{{ count(item.supplies) }} of {{ count(item.capacity) }}</td>
                 <td class="text-right" :class="{ 'text--secondary': item.gap }" :data-failure="item.gap ? item.gap.state : 'rate'">{{ item.gap ? gapWords[item.gap.state] : padded(item.failure, 1) }}</td>
@@ -74,6 +74,7 @@ const GAP_WORDS = Object.freeze({ untested: 'Not tested', unknown: 'Unknown' })
 // Why a ship has no failure rate, null when it has one.
 const failureGap = ({ support, maintenance, class: { failureRate } }) => {
   if (UNTESTED.includes(maintenance.clockMode)) return { state: 'untested', text: sentence(maintenance.clockReason) }
+  if (support.case === 'towed') return { state: 'unknown', text: `${sentence(maintenance.clockReason)}. The Deployment Planner takes its clock to run as it would without the tow` }
   if (support.case === 'unknown' || maintenance.clockMode !== 'support') return { state: 'unknown', text: sentence(support.reason || maintenance.clockReason) }
   if (failureRate.value === null || maintenance.age.value === null) return { state: 'unknown', text: 'The save lacks the failure rate of the class or the game date the maintenance clock is counted to' }
 
@@ -141,6 +142,7 @@ export default {
           name: ship.ShipName,
           state: stateOf(ship),
           fleet: ship.FleetName,
+          deploymentLink: ship.FleetID ? linkTo.deployment({ fleet: ship.FleetID, ship: ship.ShipID }) : null,
           fleetLink: ship.FleetID ? linkTo.routes({ from: place.fleet(ship.FleetID) }) : null,
           clock: valueOrNull(maintenance.age),
           supplies: valueOrNull(ship.stocks.maintSupplies),

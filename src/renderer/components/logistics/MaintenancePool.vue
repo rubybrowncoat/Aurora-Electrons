@@ -86,7 +86,7 @@
           <template #item="{ item }">
             <tr :data-ship="item.key">
               <td class="text-end" data-cell="order">{{ item.order }}</td>
-              <td><div class="text-no-wrap" data-cell="name">{{ item.name }}</div><div class="caption text--secondary text-no-wrap">{{ item.fleet }}</div></td>
+              <td><div class="text-no-wrap"><span data-cell="name">{{ item.name }}</span><page-link v-if="item.deployment" :to="item.deployment" :name="`${item.fleet}, for ${item.name}`" class="ml-1" data-link="deployment" /></div><div class="caption text--secondary text-no-wrap">{{ item.fleet }}</div></td>
               <td data-cell="class">{{ item.className }}</td>
               <td data-cell="state">{{ item.state }}</td>
               <td class="text-end" data-cell="priority">{{ count(item.priority) }}</td>
@@ -231,6 +231,7 @@ export default {
           order: index + 1,
           name: ship.ShipName,
           fleet: ship.FleetName,
+          deployment: ship.FleetID ? linkTo.deployment({ fleet: ship.FleetID, ship: ship.ShipID }) : null,
           className: this.shipClassLabel(ship.ClassName, ship.ShipClassID),
           state: POOL_WORDS.states[state],
           priority: isNumber(ship.MaintPriority) ? ship.MaintPriority : null,

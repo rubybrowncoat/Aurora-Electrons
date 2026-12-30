@@ -55,7 +55,7 @@
       <v-data-table v-guide-anchor="'logistics.fleet-stations.table'" :headers="headers" :items="items" item-key="key" :expanded.sync="expanded" show-expand single-expand disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" dense no-data-text="No fleet has a note." class="fleet-stations__table" data-station-table>
         <template #[`item.name`]="{ item }">
           <div class="py-1" :data-station-fleet="item.key">
-            <div class="font-weight-medium text-no-wrap">{{ item.fleet.name }}</div>
+            <div class="font-weight-medium text-no-wrap">{{ item.fleet.name }}<page-link v-if="item.fleet.ships !== 0 && !item.fleet.shippingLine" :to="linkTo.deployment({ fleet: item.key })" :name="item.fleet.name" class="ml-1" data-link="deployment" /></div>
             <div class="caption text--secondary text-no-wrap">{{ placeText(item.place) }}</div>
           </div>
         </template>
@@ -235,11 +235,13 @@
 
 <script>
 import SectionGuide from '../guide/SectionGuide.vue'
+import PageLink from '../page/PageLink.vue'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import UiProse from '../help/UiProse.vue'
 import LoadState from '../page/LoadState.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import PageSection from '../page/PageSection.vue'
+import { linkTo } from '../../utilities/deep-links'
 import { failureWords } from '../../utilities/provenance'
 import { NOTE_LENGTH, checklistOf, confirmTarget, deleteStation, loadStationBodies, rebaseStation, saveStation, stationChoices } from '../../utilities/fleet-stations'
 import FleetOrderDecision from './FleetOrderDecision.vue'
@@ -255,7 +257,7 @@ const blankDraft = () => ({ open: false, uuid: null, revision: null, fleetPick: 
 // The intended station and supply base of each fleet as local notes (utilities/fleet-stations.js), with the fleet's location and its saved orders beside them as three separate regions. `view` is what the host's `stationView` gives; the reads behind it are the host's, each with its own loading, failure and Retry.
 export default {
   name: 'FleetStations',
-  components: { FleetOrderDecision, HelpTooltip, LoadState, PageSection, ProvenanceMark, SectionGuide, UiProse },
+  components: { FleetOrderDecision, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, UiProse },
   props: {
     // The reads' state `{ loading, failed, error }`, and what they gave once in (null until then).
     state: {
@@ -298,6 +300,7 @@ export default {
   },
   data() {
     return {
+      linkTo,
       noteLength: NOTE_LENGTH,
       draft: blankDraft(),
       conflict: null,

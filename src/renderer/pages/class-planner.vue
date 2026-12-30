@@ -39,7 +39,7 @@
           </v-alert>
 
           <plan-alternatives :key="opening" v-guide-anchor="'class-planner.toolbar.alternatives'" :fits="fits" :selected="fit.key" @select="(selected) => edit({ selected })" @copy="copyFit" @remove="removeFit" @rename="renameFit" />
-          <plan-shipyards v-guide-anchor="'class-planner.toolbar.shipyards'" :name="fit.name" :base-id="base && base.id" :base-name="baseLabel" :saved="fit.saved" :kept="keptFit" :changed="changedElsewhere" @reopen="request({ kind: 'plan', uuid: entry.uuid })" />
+          <plan-shipyards v-guide-anchor="'class-planner.toolbar.shipyards'" :name="fit.name" :base-id="base && base.id" :base-name="baseLabel" :saved="fit.saved" :kept="keptFit" :changed="changedElsewhere" :deployment="deployment && deployment.to" @reopen="request({ kind: 'plan', uuid: entry.uuid })" />
         </div>
 
         <stat-tiles :tiles="tiles" fit compact class="class-planner-page__tiles mt-1" />

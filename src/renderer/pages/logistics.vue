@@ -119,7 +119,7 @@
               <v-data-table v-guide-anchor="'logistics.tankers.table'" :headers="tankerHeaders" :items="tankerRows" item-key="ShipID" :custom-sort="sortNullLast" :sort-by.sync="tankersTable.sortBy" :sort-desc.sync="tankersTable.sortDesc" :items-per-page.sync="tankersTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" no-data-text="No tanker ships.">
                 <template #[`item.ShipName`]="{ item }">
                   <div class="py-2" :data-donor-ship="item.ShipID">
-                    <div class="font-weight-medium" data-donor-cell="name">{{ item.ShipName }}</div>
+                    <div class="font-weight-medium"><span data-donor-cell="name">{{ item.ShipName }}</span><page-link :to="linkTo.deployment({ fleet: item.FleetID, ship: item.ShipID })" :name="`${item.FleetName}, for ${item.ShipName}`" class="ml-1" data-link="deployment" /></div>
                     <div class="caption text--secondary">{{ item.FleetName }}<template v-if="item.SystemName"> · {{ item.SystemName }}</template></div>
                   </div>
                 </template>
@@ -313,7 +313,7 @@
             <section-guide topic="logistics.supply-ships" />
             <v-data-table v-guide-anchor="'logistics.supply-ships.table'" :headers="supplyHeaders" :items="supplyFleets" item-key="FleetID" :custom-sort="sortNullLast" :sort-by.sync="supplyTable.sortBy" :sort-desc.sync="supplyTable.sortDesc" disable-pagination hide-default-footer dense>
               <template #[`item.FleetName`]="{ item }">
-                <span>{{ item.FleetName }}</span><page-link :to="fleetRoutesLink(item.FleetID)" :name="item.FleetName" class="ml-1" />
+                <span>{{ item.FleetName }}</span><page-link :to="fleetRoutesLink(item.FleetID)" :name="item.FleetName" class="ml-1" /><page-link :to="linkTo.deployment({ fleet: item.FleetID })" :name="item.FleetName" data-link="deployment" />
               </template>
               <template #[`item.SupplyMSP`]="{ item }">{{ count(item.SupplyMSP) }}<provenance-mark v-if="item.SupplyMSP === null" rule="logistics.maintenanceStock" /></template>
             </v-data-table>
@@ -329,7 +329,8 @@
         </template>
 
         <template v-else-if="view === 'replenish'">
-          <replenishment-sources :key="`${GameID}-${RaceID}`" />
+          <v-alert v-if="refused" type="warning" outlined dense dismissible class="mt-5 mb-0" data-link="notice" @input="refused = null">{{ refused.text }}</v-alert>
+          <replenishment-sources :key="`${GameID}-${RaceID}`" :linked="replenishLinked" @picked="keepReplenish" />
         </template>
 
         <template v-else>
@@ -375,7 +376,7 @@ import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import productionModifiers from '../mixins/production-modifiers'
 import { activeAppearance } from '../utilities/appearance'
 import { populationName, systemBodyName } from '../utilities/aurora'
-import { linkTo, place as placeKey } from '../utilities/deep-links'
+import { linkTo, place as placeKey, queryReplenish } from '../utilities/deep-links'
 import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { NO_OVERHAULS, loadGameOption } from '../utilities/game-options'
@@ -459,6 +460,12 @@ export default {
   data() {
     return {
       guideTopics: LOGISTICS_TOPICS,
+      linkTo,
+      // The fleet and service a link names for the Replenishment view, until that view has taken them, and what it has picked since: { fleet, service }, or null.
+      replenishLinked: null,
+      replenishPicked: null,
+      // A link to that view that cannot be read, kept in the address until another fleet or service is picked: { query, text }.
+      refused: null,
       pageSizes: PAGE_SIZES,
       // The maintenance location whose pool is open (one at a time, not kept between visits).
       expandedLocations: [],
@@ -933,11 +940,22 @@ export default {
     },
 
     linkQuery() {
-      return linkTo.logistics(this.view).query
+      return this.refused ? this.refused.query : linkTo.logistics(this.view, this.replenishPicked || this.replenishLinked || {}).query
     },
 
     linkLabel() {
       return VIEW_NAMES[this.view]
+    },
+  },
+  watch: {
+    // The fleets of a link or a pick are those of the race it was made for.
+    RaceID() {
+      this.replenishLinked = null
+      this.replenishPicked = null
+      this.refused = null
+    },
+    view(value) {
+      if (value !== 'replenish') this.refused = null
     },
   },
   methods: {
@@ -946,6 +964,20 @@ export default {
       const view = [].concat(query.view)[0]
 
       this.setUnsaved('view', Object.keys(VIEW_NAMES).includes(view) ? view : 'fuel')
+      const { problems, ...named } = this.view === 'replenish' ? queryReplenish(query) : { problems: [] }
+
+      // A refused link leaves the picks as they are.
+      if (!problems.length) this.replenishPicked = null
+      this.replenishLinked = this.view === 'replenish' && !problems.length ? Object.freeze(named) : null
+      this.refused = problems.length ? { query: { ...query }, text: `The link is not applied: ${problems.join('; ')}.` } : null
+    },
+
+    // `changed`: a fleet or a service was picked, and the view did not only open on those it keeps.
+    keepReplenish(picked, changed) {
+      this.replenishPicked = picked
+      if (this.refused && !changed) return
+      this.refused = null
+      this.replenishLinked = null
     },
 
     colonyLink(populationId) {

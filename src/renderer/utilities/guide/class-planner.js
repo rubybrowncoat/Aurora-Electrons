@@ -19,9 +19,9 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
         anchor: 'class-planner.toolbar.alternatives',
       },
       {
-        title: 'Refits and yards',
-        body: 'The links beside the fit open [[ui:Shipyards]] on its refit from or to the saved class, or on when each yard could start it.',
-        detail: 'An alternative goes there as it was last saved, so it has no link while the plan has unsaved changes. The yards treat it as a hypothetical class: nothing can start until the class is designed in the game, and there is no date while one of its parts is still to be designed and researched. If the plan was changed elsewhere since it was opened, it has to be opened again first.',
+        title: 'Refits, yards and deployment',
+        body: 'The links beside the fit open [[ui:Shipyards]] on its refit from or to the saved class, or on when each yard could start it. [[ui:Deployment]] opens the fit in the [[ui:Deployment Planner]].',
+        detail: 'An alternative goes there as it was last saved, so it has no link while the plan has unsaved changes. It has no clock or stock of its own in a deployment until one is stated. The yards treat it as a hypothetical class: nothing can start until the class is designed in the game, and there is no date while one of its parts is still to be designed and researched. If the plan was changed elsewhere since it was opened, it has to be opened again first.',
         anchor: 'class-planner.toolbar.shipyards',
       },
     ],
@@ -319,7 +319,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       },
       {
         title: 'Ships in the save',
-        body: 'Each ship of the race is listed once. [[ui:Maintenance clock (years)]] is the time since its last overhaul. [[ui:Supplies (MSP)]], [[ui:Deployment (months)]] and [[ui:Crew]] stand against what the class is planned for.',
+        body: 'Each ship of the race is listed once, with links to the route and the deployment of its fleet. [[ui:Maintenance clock (years)]] is the time since its last overhaul. [[ui:Supplies (MSP)]], [[ui:Deployment (months)]] and [[ui:Crew]] stand against what the class is planned for.',
         detail: 'The deployment clock runs from the last shore leave. A ship past the planned deployment is marked [[ui:Overdue]] and loses morale. Some classes are exempt from the deployment check and are marked [[ui:Not checked]].',
         anchor: 'class-planner.ships.table',
       },

@@ -65,6 +65,12 @@ export const ROUTES_TOPICS = admitTopics('routes', [
         detail: 'A jump takes no time, but it leaves the fleet with jump shock, and the fleet cannot jump again until the shock has cleared. Only the part of the shock that is left when the fleet reaches the next jump point is added as a wait, with up to 12 hours more because the game tries a blocked jump again only at the next subpulse. In nebula systems, dust caps fleet speed at (thinnest armour × 2,500) / dust density. Where a jump shock wait or a nebula cap makes the time a range, each later arrival is one too: the leg is flown at both ends, so its distance can be a range as well, and a leg that cannot be worked out at either end keeps the saved positions. [[ui:Fastest time]] compares routes by the longest time.',
         anchor: 'routes.detail.table',
       },
+      {
+        title: 'The route as a deployment',
+        body: '[[ui:Open in Deployment Planner]] takes a route that starts with a fleet to the clocks, supplies and fuel of its ships. A route with [[ui:Return to start]] on goes to its last stop and back. Any other goes to the last stop but one and ends at the last.',
+        detail: 'Stops before that are left out and named beside the table. A fleet of a shipping line has no deployment, because it takes no orders from the race. The fleet sails there at its top speed until another share is set, whatever [[ui:Speed]] is here, and avoids danger and alien systems as it is set to in the game. Here it fills its tanks at every colony or tanker stop that can serve it, the last stop of a return included. There it refuels only at a stop with that order, so the fuel at the end can differ.',
+        anchor: 'routes.detail.table',
+      },
     ],
     terms: ['jump-point', 'lagrange-point', 'speed', 'estimated-output'],
   },
