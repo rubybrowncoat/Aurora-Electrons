@@ -268,7 +268,7 @@ import { derive } from '../utilities/query-cache'
 import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { orderPlaceKey } from '../utilities/places'
-import { distanceResult, simulateCycles } from '../utilities/route-plan'
+import { distanceResult, simulateCycles, yearWords } from '../utilities/route-plan'
 import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, colonyPlaceEndpoint, figureOf, orderEndpoint, orderExitEndpoint, routePositions, summarisePositions, withPositions, withSavedComparison } from '../utilities/route-position'
 import { fleetTimingOf, loadSystemDust, rangeWalk, timingKey } from '../utilities/route-time'
@@ -917,6 +917,10 @@ export default {
       return cachedPropagation(this.database, positionRead.orbits ? 'hauling-haul' : 'hauling-haul-static', { facts: positionRead, profile: shipClass.MaxSpeed, scenario }, () => simulateCycles({ hops, facts: positionRead, adapters: ADAPTERS, speed: shipClass.MaxSpeed }))
     },
 
+    yearWordsOf(annual, longest) {
+      return yearWords(annual, { longest, count: String, days: (seconds) => `${this.fixed(seconds / 86400, 1)} d` })
+    },
+
     // What the flight changed against the saved positions for one class on a haul, or why they stand: the propagated and saved round trip with the throughput of one ship between them.
     haulNote(shipClass, held, used, flown, timed) {
       const positionRead = this.flightFacts
@@ -934,9 +938,10 @@ export default {
       const signed = (value, text) => `${value < 0 ? '−' : '+'}${text(Math.abs(value))}`
       const tonnes = (trips) => (trips * shipClass.CargoCapacity) / CARGO_POINTS.minerals
 
+      const { mean, note } = this.yearWordsOf(flown.annual, true)
       const throughput = used.status === 'ok' ? `; ${signed(used.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(tonnes(used.trips) - tonnes(held.trips), compact)} t/yr per ship` : ''
 
-      return `${this.fixed(used.tripDays, 1)} d with arrival positions, the mean of the year, against ${this.fixed(held.tripDays, 1)} d on the saved positions${throughput}.`
+      return `${this.fixed(used.tripDays, 1)} d with arrival positions, ${mean}, against ${this.fixed(held.tripDays, 1)} d on the saved positions${throughput}. ${note}`.trim()
     },
 
     // A route's propagated cycle beside the saved one, with the yearly moves between them, or why the saved positions stand.
@@ -952,10 +957,12 @@ export default {
       const signed = (value, text) => `${value < 0 ? '−' : '+'}${text(Math.abs(value))}`
       const moved = (value) => value.minerals + value.installations
 
+      // A route has no longest trip on the page.
+      const { mean, note } = this.yearWordsOf(simulation.annual, false)
       const ranged = Boolean(simulation.annual.low)
       const days = (value) => (ranged ? rangeText(value.cycleLowDays, value.cycleDays, { format: (day) => rangeFigure(this.fixed(day, 2), { unit: ' d' }) }) : `${this.fixed(value.cycleDays, 2)} d`)
 
-      return `${days(year)} with arrival positions, the mean of the year, against ${days(held)} on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr${ranged ? ' at the longest time' : ''}.`
+      return `${days(year)} with arrival positions, ${mean}, against ${days(held)} on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr${ranged ? ' at the longest time' : ''}. ${note}`.trim()
     },
   },
   asyncComputed: {

@@ -97,7 +97,7 @@
           </div>
           <section-guide topic="information.classes" />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
-          <v-data-table v-keyboard-rows v-guide-anchor="'information.classes.table'" :headers="classHeaders" :items="rows" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="noRowsText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-keyboard-rows v-guide-anchor="'information.classes.table'" class="run-table" :headers="classHeaders" :items="rows" item-key="key" :expanded.sync="expanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="classesTable.sortBy" :sort-desc.sync="classesTable.sortDesc" :items-per-page.sync="classesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="noRowsText" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2 text-no-wrap">
                 <div class="font-weight-medium">{{ item.FleetName }}</div>
@@ -119,7 +119,7 @@
                     </div>
                   </template>
                 </help-tooltip>
-                <help-tooltip v-if="item.propagation" :text="propagationText(item)" placement="left" dedicated><template #activator="{ on, attrs }"><div class="caption text--secondary" data-propagation v-bind="attrs" v-on="on">{{ propagationShort(item) }}</div></template></help-tooltip>
+                <help-tooltip v-if="item.propagation" :text="`${propagationText(item)} ${item.propagation.lastTrip}`.trim()" placement="left" dedicated><template #activator="{ on, attrs }"><div class="caption text--secondary" data-propagation v-bind="attrs" v-on="on">{{ propagationShort(item) }}</div></template></help-tooltip>
               </div>
               <span v-else-if="isUnlearnt(item.provenance)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.provenance" /></span>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark v-if="item.provenance" :result="item.provenance" /></span>
@@ -145,8 +145,10 @@
             </template>
             <template #expanded-item="{ headers, item }">
               <td :colspan="headers.length" class="py-3">
-                <p v-if="item.propagation" class="body-2 mb-3" data-propagation-detail>{{ propagationText(item) }}</p>
-                <handling-breakdown :rows="item.handlingRows" />
+                <div class="run-detail">
+                  <p v-if="item.propagation" class="body-2 mb-3" data-propagation-detail>{{ propagationText(item) }}<span v-if="item.propagation.lastTrip" data-last-trip> {{ item.propagation.lastTrip }}</span></p>
+                  <handling-breakdown :rows="item.handlingRows" />
+                </div>
               </td>
             </template>
           </v-data-table>
@@ -165,7 +167,7 @@
           <div v-for="note in fuelNotes" :key="note.key" class="panel-body py-2 caption" :class="note.tone" data-fuel-note :data-fuel-input="note.key">{{ note.text }}<v-btn v-if="note.retry" x-small text class="ml-2" @click="note.retry()">Retry</v-btn></div>
           <div v-if="fleetShipsState.loading" class="panel-body py-2 caption text--secondary" data-fleet-note>Reading the ships of the fleets.</div>
           <div v-else-if="fleetShipsState.failed" class="panel-body py-2 caption warning--text" data-fleet-note>The ships of the fleets could not be read: {{ fleetShipsState.error }}<v-btn x-small text class="ml-2" @click="retryFleetShips">Retry</v-btn></div>
-          <v-data-table v-else v-keyboard-rows v-guide-anchor="'information.fleets.table'" :headers="fleetHeaders" :items="fleetRuns" item-key="key" :expanded.sync="fleetsExpanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" :items-per-page.sync="fleetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="destination ? 'No fleet carries cargo or colonists' : 'Pick a destination above'" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
+          <v-data-table v-else v-keyboard-rows v-guide-anchor="'information.fleets.table'" class="run-table run-table--fleets" :headers="fleetHeaders" :items="fleetRuns" item-key="key" :expanded.sync="fleetsExpanded" show-expand single-expand :custom-sort="sortNullLast" :sort-by.sync="fleetsTable.sortBy" :sort-desc.sync="fleetsTable.sortDesc" :items-per-page.sync="fleetsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :no-data-text="destination ? 'No fleet carries cargo or colonists' : 'Pick a destination above'" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
             <template #[`item.FleetName`]="{ item }">
               <div class="py-2 text-no-wrap">
                 <div class="font-weight-medium" data-fleet-name :data-fleet-id="item.FleetID">{{ item.FleetName }}</div>
@@ -192,7 +194,7 @@
                     </div>
                   </template>
                 </help-tooltip>
-                <help-tooltip v-if="item.propagation" :text="propagationText(item)" placement="left" dedicated><template #activator="{ on, attrs }"><div class="caption text--secondary" data-propagation v-bind="attrs" v-on="on">{{ propagationShort(item) }}</div></template></help-tooltip>
+                <help-tooltip v-if="item.propagation" :text="`${propagationText(item)} ${item.propagation.lastTrip}`.trim()" placement="left" dedicated><template #activator="{ on, attrs }"><div class="caption text--secondary" data-propagation v-bind="attrs" v-on="on">{{ propagationShort(item) }}</div></template></help-tooltip>
               </div>
               <span v-else-if="isUnlearnt(item.provenance)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.provenance" /></span>
               <span v-else class="text--secondary text-no-wrap">—<provenance-mark v-if="item.provenance" :result="item.provenance" /></span>
@@ -201,76 +203,78 @@
             <template #[`item.tonsYear`]="{ item }"><span v-if="item.tonsYear !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.tonsYear)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.tonsYear) }} t</template><provenance-mark :result="item.results.tonsYear" /></span><span v-else class="text--secondary">—</span></template>
             <template #[`item.colonistsYear`]="{ item }"><span v-if="item.colonistsYear !== null" class="text-no-wrap"><span v-if="isUnlearnt(item.results.colonistsYear)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.colonistsYear) }}</template><provenance-mark :result="item.results.colonistsYear" /></span><span v-else class="text--secondary">—</span></template>
             <template #[`item.fuel`]="{ item }">
-              <div v-if="item.fuel !== null" class="py-2 text-no-wrap">
+              <div v-if="item.fuel !== null" class="py-2 fuel-cell">
                 <div><span v-if="item.propagation && item.propagation.moved" class="caption text--secondary trip-label" data-fuel-mean>mean trip</span> <span class="text-no-wrap"><span v-if="isUnlearnt(item.results.fuel)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ count(item.fuel) }} L</template><provenance-mark :result="item.results.fuel" /></span></div>
                 <div v-if="item.fuelShare !== null" class="caption text--secondary"><span v-if="item.propagation && item.propagation.moved" class="caption text--secondary trip-label" data-fuel-longest>longest trip</span> <span class="text-no-wrap">{{ count(item.fuelShare * 100) }}% of the tank of {{ item.fuelLimiting }}<provenance-mark :result="item.results.fuelShare" /></span></div>
-                <div v-if="item.ledger && item.returnShare !== null" class="caption text--secondary" data-fuel-return>returns with {{ count(item.returnShare * 100) }}% of the tank of {{ item.returnLimiting }}<provenance-mark :result="item.results.fuelReturn" /></div>
+                <div v-if="item.ledger && item.returnShare !== null" class="caption text--secondary" data-fuel-return><span class="caption text--secondary trip-label">returns with</span> <span class="text-no-wrap">{{ count(item.returnShare * 100) }}% of the tank of {{ item.returnLimiting }}<provenance-mark :result="item.results.fuelReturn" /></span></div>
               </div>
               <span v-else class="text--secondary">—</span>
             </template>
-            <template #[`item.draw`]="{ item }"><help-tooltip v-if="item.draw !== null" :text="item.drawTitle" :disabled="!item.drawTitle" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" data-fleet-draw v-bind="attrs" v-on="on">{{ item.draw }} of {{ item.drawOf }}</span></template></help-tooltip><span v-else class="text--secondary">—</span></template>
+            <template #[`item.draw`]="{ item }"><help-tooltip v-if="item.draw !== null" :text="item.drawTitle" :disabled="!item.drawTitle" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" tabindex="0" data-fleet-draw v-bind="attrs" v-on="on">{{ item.draw }} of {{ item.drawOf }}</span></template></help-tooltip><span v-else class="text--secondary">—</span></template>
             <template #[`item.statusSort`]="{ item }">
               <div class="py-2">
                 <div class="text-no-wrap" data-fleet-status>
                   <v-icon small :color="STATUS[item.status].color" class="mr-1">{{ STATUS[item.status].icon }}</v-icon>
                   <span>{{ isUnlearnt(item.provenance) ? 'No explored route' : STATUS[item.status].label }}</span><provenance-mark v-if="item.ledger" :result="item.ledger.results.ledger" />
                 </div>
-                <div v-if="item.note && item.status !== 'noroute'" class="caption text--secondary" data-fleet-note-text>{{ item.note }}</div>
+                <div v-if="item.note && item.status !== 'noroute'" class="caption text--secondary status-note" data-fleet-note-text>{{ item.note }}</div>
                 <div v-if="item.status === 'range' && item.ledger" class="caption text--secondary" data-fleet-refuel-link>Fuel sites on the way in Route Finder<page-link class="ml-1" :to="refuelLink(item)" :name="`fuel sites for ${item.FleetName}`" /></div>
               </div>
             </template>
             <template #expanded-item="{ headers, item }">
               <td :colspan="headers.length" class="py-3">
-                <p v-if="item.propagation" class="body-2 mb-3" data-propagation-detail>{{ propagationText(item) }}</p>
-                <div v-if="item.cycleRows.length" class="mb-3" data-fleet-cycle>
-                  <div class="text-subtitle-2">Round trip</div>
-                  <v-simple-table dense class="cycle-table">
-                    <tbody>
-                      <tr v-for="row in item.cycleRows" :key="row.key" :data-cycle-row="row.key">
-                        <td>{{ row.label }}</td>
-                        <td class="text-right text-no-wrap" :data-cycle-value="row.key">{{ row.text }}<provenance-mark v-if="row.result" :result="row.result" /></td>
-                      </tr>
-                    </tbody>
-                  </v-simple-table>
-                </div>
-                <div v-if="item.ledgerView" class="mb-3" data-fuel-ledger>
-                  <div class="text-subtitle-2">Fuel on the run<provenance-mark :result="item.ledgerView.result" /></div>
-                  <v-simple-table dense>
-                    <thead>
-                      <tr>
-                        <th>Ship</th>
-                        <th v-for="column in item.ledgerView.columns" :key="column.key" class="text-right">{{ column.label }}</th>
-                        <th class="text-right">Returns with</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="ship in item.ledgerView.ships" :key="ship.id" :data-ledger-ship="ship.id">
-                        <td>{{ ship.name }}</td>
-                        <td v-for="cell in ship.cells" :key="cell.key" class="text-right text-no-wrap">
-                          <span :data-ledger-value="cell.kind" :data-ledger-key="cell.key">{{ cell.litres }}</span>
-                          <span v-if="cell.share" class="caption text--secondary ml-1">{{ cell.share }}</span>
-                        </td>
-                        <td class="text-right text-no-wrap">
-                          <span data-ledger-value="return">{{ ship.returned }}</span>
-                          <span v-if="ship.returnedShare" class="caption text--secondary ml-1">{{ ship.returnedShare }}</span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </v-simple-table>
-                  <div v-for="stop in item.ledgerView.stops" :key="stop.key" class="caption mt-2" :data-service-stop="stop.key">
-                    <div class="font-weight-medium">{{ stop.title }}</div>
-                    <div v-if="!stop.parts.length" class="text--secondary">{{ stop.verdict }}</div>
-                    <div v-for="part in stop.parts" :key="part.key" class="mb-1" :data-service-source="part.key">
-                      <div>{{ part.kind }}<span v-if="part.source">, {{ part.source }}</span>: {{ part.verdict }}</div>
-                      <div v-for="figure in part.figures" :key="figure.key" class="text--secondary"><span>{{ figure.label }}: </span><span :data-service-value="figure.key">{{ figure.text }}</span></div>
-                      <div v-for="tanker in part.tankers" :key="tanker.key" class="text--secondary" data-service-tanker>{{ tanker.text }}</div>
-                    </div>
-                    <div v-for="need in stop.needs" :key="need.id" class="text--secondary" :data-service-need="need.id"><span>{{ need.name }} needs </span><span data-service-need-value>{{ need.text }}</span><span> to reach the next stop that serves</span></div>
+                <div class="run-detail">
+                  <p v-if="item.propagation" class="body-2 mb-3" data-propagation-detail>{{ propagationText(item) }}<span v-if="item.propagation.lastTrip" data-last-trip> {{ item.propagation.lastTrip }}</span></p>
+                  <div v-if="item.cycleRows.length" class="mb-3" data-fleet-cycle>
+                    <div class="text-subtitle-2">Round trip</div>
+                    <v-simple-table dense class="cycle-table">
+                      <tbody>
+                        <tr v-for="row in item.cycleRows" :key="row.key" :data-cycle-row="row.key">
+                          <td>{{ row.label }}</td>
+                          <td class="text-right text-no-wrap" :data-cycle-value="row.key">{{ row.text }}<provenance-mark v-if="row.result" :result="row.result" /></td>
+                        </tr>
+                      </tbody>
+                    </v-simple-table>
                   </div>
-                  <div v-if="item.ledgerView.limiting" class="caption mt-2" data-ledger-limiting>{{ item.ledgerView.limiting }}</div>
-                  <div v-for="text in item.ledgerView.notes" :key="text" class="caption text--secondary" data-ledger-note>{{ text }}</div>
+                  <div v-if="item.ledgerView" class="mb-3" data-fuel-ledger>
+                    <div class="text-subtitle-2">Fuel on the run<provenance-mark :result="item.ledgerView.result" /></div>
+                    <v-simple-table dense>
+                      <thead>
+                        <tr>
+                          <th>Ship</th>
+                          <th v-for="column in item.ledgerView.columns" :key="column.key" class="text-right">{{ column.label }}</th>
+                          <th class="text-right">Returns with</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="ship in item.ledgerView.ships" :key="ship.id" :data-ledger-ship="ship.id">
+                          <td>{{ ship.name }}</td>
+                          <td v-for="cell in ship.cells" :key="cell.key" class="text-right text-no-wrap">
+                            <span :data-ledger-value="cell.kind" :data-ledger-key="cell.key">{{ cell.litres }}</span>
+                            <span v-if="cell.share" class="caption text--secondary ml-1">{{ cell.share }}</span>
+                          </td>
+                          <td class="text-right text-no-wrap">
+                            <span data-ledger-value="return">{{ ship.returned }}</span>
+                            <span v-if="ship.returnedShare" class="caption text--secondary ml-1">{{ ship.returnedShare }}</span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </v-simple-table>
+                    <div v-for="stop in item.ledgerView.stops" :key="stop.key" class="caption mt-2" :data-service-stop="stop.key">
+                      <div class="font-weight-medium">{{ stop.title }}</div>
+                      <div v-if="!stop.parts.length" class="text--secondary">{{ stop.verdict }}</div>
+                      <div v-for="part in stop.parts" :key="part.key" class="mb-1" :data-service-source="part.key">
+                        <div>{{ part.kind }}<span v-if="part.source">, {{ part.source }}</span>: {{ part.verdict }}</div>
+                        <div v-for="figure in part.figures" :key="figure.key" class="text--secondary"><span>{{ figure.label }}: </span><span :data-service-value="figure.key">{{ figure.text }}</span></div>
+                        <div v-for="tanker in part.tankers" :key="tanker.key" class="text--secondary" data-service-tanker>{{ tanker.text }}</div>
+                      </div>
+                      <div v-for="need in stop.needs" :key="need.id" class="text--secondary" :data-service-need="need.id"><span>{{ need.name }} needs </span><span data-service-need-value>{{ need.text }}</span><span> to reach the next stop that serves</span></div>
+                    </div>
+                    <div v-if="item.ledgerView.limiting" class="caption mt-2" data-ledger-limiting>{{ item.ledgerView.limiting }}</div>
+                    <div v-for="text in item.ledgerView.notes" :key="text" class="caption text--secondary" data-ledger-note>{{ text }}</div>
+                  </div>
+                  <fleet-profile :year-trips="Boolean(item.propagation && item.propagation.moved)" :participants="item.participantRows" :speeds="item.speeds" :reasons="item.reasons" :conditions="item.conditions" :handling-rows="item.handlingRows" />
                 </div>
-                <fleet-profile :year-trips="Boolean(item.propagation && item.propagation.moved)" :participants="item.participantRows" :speeds="item.speeds" :reasons="item.reasons" :conditions="item.conditions" :handling-rows="item.handlingRows" />
               </td>
             </template>
           </v-data-table>
@@ -391,7 +395,7 @@ import { JUMP_DRIVE_COLUMNS, SECONDS_PER_YEAR, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_
 import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, planRun, unreadResult } from '../utilities/safe-routes'
 import { fleetProfile, fleetTrip, fleetTripResult, loadFleetShips, participantRows, rangedTrip } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, ledgerNote, ledgerRows, loadFuelSites, netLedgers, serviceSeconds, timingKnown } from '../utilities/fuel-ledger'
-import { distanceResult, simulateCycles } from '../utilities/route-plan'
+import { distanceResult, simulateCycles, yearWords } from '../utilities/route-plan'
 import { fleetTimingOf, loadSystemDust, timingKey, waitResult } from '../utilities/route-time'
 import { cachedPropagation } from '../utilities/orbit-propagation'
 import { ADAPTERS, CONDITIONS, ORBIT_FAMILIES, SHORT_REASONS, figureOf, lagrangeEndpoint, placeEndpoint, routePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
@@ -1595,10 +1599,12 @@ export default {
       const reason = part.reason ? SERVICE_REASONS[part.reason] : ''
       const colony = part.kind === 'colony'
       const hours = part.hours === null ? 'Not known' : `${part.bound === 'at-least' ? `${SERVICE_BOUNDS['at-least'].before} ` : ''}${this.span(part.hours * 3600)}`
+      const [ahead, unread] = [part.takenAhead.filter((item) => item.litres !== null), part.takenAhead.filter((item) => item.litres === null)]
       const figures = colony && !part.key ? [] : [
         { key: 'stock', label: colony ? 'Stock now' : 'Eligible surplus now', text: litres(part.stock) },
         ...(colony ? [{ key: 'reserve', label: 'Local reserve', text: part.reserve === null ? 'Not read' : litres(part.reserve) }] : []),
-        { key: 'ahead', label: 'Taken by the fleets ahead', text: part.takenAhead.length ? part.takenAhead.map((item) => `${item.fleet} ${litres(item.litres)}`).join(', ') : 'None' },
+        { key: 'ahead', label: 'Fleets ahead that draw there, with the litres they take', text: ahead.length ? ahead.map((item) => `${item.fleet} ${litres(item.litres)}`).join(', ') : unread.length ? 'None known' : 'None' },
+        ...(unread.length ? [{ key: 'ahead-unknown', label: 'Fleets ahead whose draw there is not known', text: joinLabels(unread.map((item) => item.fleet)) }] : []),
         { key: 'available', label: 'Available to the fleet at entry', text: litres(part.entry) },
         ...(allowed ? [{ key: 'received', label: 'Received by the fleet', text: part.received === null ? 'Not known' : litres(part.received) }, { key: 'residual', label: 'Left after the fleet', text: litres(part.residual) }, { key: 'hours', label: 'Hours', text: hours }, ...(part.limiting ? [{ key: 'limiting', label: 'Receives most', text: part.limiting.name }] : [])] : []),
       ]
@@ -1642,12 +1648,14 @@ export default {
       return cachedPropagation(this.database, 'transport', { facts: positionRead, profile: speed, scenario }, () => simulateCycles({ hops, facts: positionRead, adapters: ADAPTERS, speed, lagrangePoints, timing: clock }))
     },
 
-    // What the simulated year changed against the saved positions, for a row: { moved (the figures are the propagated ones), reasons (the texts of why the saved positions stand), short (the same for a cell), held, used } with each of `held` and `used` as { days, trips, tons, colonists }.
+    // What the simulated year changed against the saved positions, for a row: { moved (the figures are the propagated ones), mean (what the figures are the mean of), lastTrip (what is said of a last trip that is left out, or an empty text), reasons (the texts of why the saved positions stand), short (the same for a cell), held, used } with each of `held` and `used` as { days, trips, tons, colonists }.
     propagationOf(simulation, held, used, operational) {
       const moved = simulation.annual.status === 'propagated'
       const codes = simulation.annual.reasons.filter((code) => code !== 'propagation-unavailable' || simulation.annual.reasons.length === 1)
 
-      return { moved, reasons: moved ? [] : codes.map((code) => CONDITIONS[code]), short: moved ? [] : codes.map((code) => SHORT_REASONS[code]), held, used, operational }
+      const { mean, note } = yearWords(simulation.annual, { count: (trips) => this.count(trips), days: (seconds) => `${this.count(seconds / SECONDS_PER_DAY, 1)} d` })
+
+      return { moved, mean, lastTrip: moved ? note : '', reasons: moved ? [] : codes.map((code) => CONDITIONS[code]), short: moved ? [] : codes.map((code) => SHORT_REASONS[code]), held, used, operational }
     },
 
     // The comparison of `propagationText` in the few words a cell has room for; the row's detail has it in full.
@@ -1684,7 +1692,7 @@ export default {
 
       const ranged = Boolean(run.simulation.annual.low)
 
-      return `${this.tripSpan(run, used)} with arrival positions, the mean of the year, against ${this.tripSpan(run, held)} on the saved positions${throughput ? `; ${throughput}${ranged ? ' at the longest time' : ''}` : ''}.`
+      return `${this.tripSpan(run, used)} with arrival positions, ${found.mean}, against ${this.tripSpan(run, held)} on the saved positions${throughput ? `; ${throughput}${ranged ? ' at the longest time' : ''}` : ''}.`
     },
 
     tripTitle(run) {
@@ -1947,6 +1955,46 @@ export default {
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 8px 16px;
+  }
+
+  // Each label of the fuel stands over its value, and the note of the status wraps, so neither column pushes the others out of the view.
+  .fuel-cell .trip-label {
+    display: block;
+  }
+
+  // The detail of a row stays in view and wraps there while the table scrolls sideways; a table inside it scrolls by itself. `--run-gap` is the side padding of the cells.
+  .run-table {
+    --run-gap: 10px;
+  }
+
+  .run-table > .v-data-table__wrapper {
+    container-type: inline-size;
+  }
+
+  .run-detail {
+    position: sticky;
+    left: var(--run-gap);
+    width: calc(100cqw - 2 * var(--run-gap));
+  }
+
+  // On a wide window the fleets that sail together take the room of their notes from the gaps between the columns.
+  @media (min-width: 1904px) {
+    .run-table {
+      --run-gap: 16px;
+    }
+
+    .run-table--fleets {
+      --run-gap: 12px;
+    }
+
+    .run-table--fleets > .v-data-table__wrapper > table > thead > tr > th,
+    .run-table--fleets > .v-data-table__wrapper > table > tbody > tr > td {
+      padding: 0 var(--run-gap);
+    }
+  }
+
+  .status-note {
+    min-width: 250px;
   }
 
   .cycle-table {

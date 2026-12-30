@@ -78,4 +78,16 @@ export default {
   max-width: 1100px;
   background: transparent !important;
 }
+
+// Every column up to the time fits the width of the table.
+.handling-breakdown__table ::v-deep th,
+.handling-breakdown__table ::v-deep td {
+  padding: 0 8px !important;
+}
+
+// The mark of the strength keeps clear of the time.
+.handling-breakdown__table ::v-deep th:last-child,
+.handling-breakdown__table ::v-deep td:last-child {
+  padding-left: 20px !important;
+}
 </style>

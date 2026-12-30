@@ -463,6 +463,26 @@ export const searchFromLeg = (leg, { jumpPoints, facts = null, adapters = NO_ADA
 }
 
 const YEAR_SECONDS = 31536000
+
+// What the mean of a simulated year is the mean of, for `annual` of `simulateCycles`: { mean (the words for it), note (what is said of a last cycle that is left out, or an empty text) }. `format`: { count(trips), days(seconds), longest (whether the page shows the longest trip, so the note says what the last one is to it) }.
+export const yearWords = (annual, { count, days, longest = true }) => {
+  const ends = annual.low ? [[annual, 'longest'], [annual.low, 'shortest']] : [[annual, '']]
+  const short = ends.filter(([year]) => year.leftOut)
+  const trips = ({ cycles, covered }, within = 'the year') => (cycles === 1 ? `the one trip that ends within ${within}, ${days(covered)} long` : `the mean of the ${count(cycles)} trips that end within ${within}, ${days(covered)} together`)
+
+  if (!short.length) {
+    return { mean: 'the mean of the year', note: '' }
+  }
+
+  const [[year, time]] = short
+  const one = short.length < ends.length
+  const mean = ends.length === 1 ? trips(year) : one ? `the mean of the year, at the ${time} time ${trips(year, 'it')}` : `the mean of the trips that end within the year (${ends.map(([end, name]) => `at the ${name} time ${count(end.cycles)}, ${days(end.covered)} together`).join('; ')})`
+  const last = `${one ? `At the ${time} time the` : 'The'} last trip ends after the year and`
+  const { last: counted } = annual.longest
+
+  return { mean, note: !longest ? `${last} does not count for the mean.` : counted === 'none' ? `${last} counts for neither the mean nor the longest trip.` : `${last} does not count for the mean. ${counted === 'whole' ? 'It' : 'Its way out'} still counts for the longest trip.` }
+}
+
 const MAX_CYCLES = 1000
 
 // The last flight of `steps` made to `to` (the endpoint itself, which moves), so a route arrives at a place and not at a bare position.
@@ -474,7 +494,7 @@ export const retarget = (steps, to) => {
 
 // A repeated trip flown cycle after cycle for `horizon` seconds (a year): `hops` is the cycle, [{ steps (a found route's `routeLegs`, or `reverseSteps` of one), from, to (endpoints or places with a position, the saved one), wait (seconds spent at `to` before the next hop), leave (optional: the endpoint the fleet leaves from after the wait, when an order exits somewhere other than where it arrived; `to` by default), transit (optional: { shock } where the fleet jumps out after the wait, the window that jump draws, `timing`'s own when absent) }], the last hop's `to` being the first hop's `from`. The fleet leaves the first stop at the game time, and each hop is flown (`flyRoute`) from where the fleet is when it starts and at the time it starts: it arrives at the body where it will be, waits there, carried by the body, and leaves from where the body is by then, so the next hop starts from the arrival position and not from the saved one. `flightOf`'s `facts`, `adapters` and `speed` are the same as a plan's. Returns null for a static plan (no adapters, or the clock unread), else:
 // - `first`: the first cycle, { km (per hop), kmTotal, seconds (the cycle's time, flights and waits), positions }.
-// - `annual`: the cycles within the horizon, { status ('propagated' when a moving endpoint was moved on to its arrival and none that moves was refused, else 'static': the status follows the mode of the year's positions, so a year in which nothing moves is static), reasons (the condition codes behind a static one; none for a year in which nothing moves), compared (whether the year says anything about propagation: it flew on moved positions, or it states why the saved ones stand; false when no endpoint moves, and a figure beside it has no comparison to show), cycles, hops, meanKm (the mean flight of a hop: the propagated mean, or the static when the status is static), covered (seconds simulated), longest ({ ways, the longest km of each hop in the year at either end of the time, and trip, their sum, at least the longest whole cycle because the ways can be of different ones }: what a tank has to cover, where the means are what a year adds up to), positions }. One endpoint that no adapter moves, in any hop of any cycle, makes the annual figure static and says why; the first cycle states its own.
+// - `annual`: the cycles within the horizon, { status ('propagated' when a moving endpoint was moved on to its arrival and none that moves was refused, else 'static': the status follows the mode of the year's positions, so a year in which nothing moves is static), reasons (the condition codes behind a static one; none for a year in which nothing moves), compared (whether the year says anything about propagation: it flew on moved positions, or it states why the saved ones stand; false when no endpoint moves, and a figure beside it has no comparison to show), cycles, hops, meanKm (the mean flight of a hop: the propagated mean, or the static when the status is static), covered (seconds of the cycles counted), leftOut (whether a last cycle was left out at this end, because a place was met past the end of the year and past what its orbit is worked out for: the mean and `cycles` are then of the cycles before it; `low` has its own), longest ({ ways, the longest km of each hop in the year at either end of the time, those of a cycle that is left out among them as far as they were worked out, trip, their sum, at least the longest whole cycle because the ways can be of different ones, and last, whether the 'whole' of a cycle that is left out is among them, its first ways ('part') or 'none' of it, null where none is left out }: what a tank has to cover, where the means are what a year adds up to), positions }. One endpoint that no adapter moves, in any hop of any cycle, makes the annual figure static and says why; the first cycle states its own.
 // - `static`: { km (per hop), meanKm }, the same cycle on the saved positions.
 // `annual.flights` and `static.flights` give, for each hop, the km of each flight inside it in the order of its steps (the mean over the cycles of the year for the first): a body that moved changes the flights that end at it and never a flight between two jump points.
 // `timing` ({ speed, speedIn, holdsSpeed, shock, retry }) counts the waits for the jump shock and the nebula caps, the cycle before the first one having left its delay. Where that makes the elapsed time a range the year is flown at both ends of it: the figures are those of the longest time, and `first` and `annual` have `low`, the same figures at the shortest (null where the two are one). An endpoint refused at either end makes both static.
@@ -493,6 +513,10 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
   const departure = start && isServed(start, { facts, adapters }) ? [positionRecord(start, { facts, adapters, at: flight.gameTime })] : []
   const unserved = [...new Map(walks.flatMap((hop) => [hop.from, hop.to, hop.leave]).map((point) => (point ? endpointOf(point) : null)).filter((endpoint) => endpoint && !isServed(endpoint, { facts, adapters })).map((endpoint) => [endpoint.key, endpoint])).values()].map((endpoint) => positionRecord(endpoint, { facts }))
 
+  // Whether `record` was refused for nothing within the year: the fleet left for the place after the year's end (`leaves`), or the place is only past the limit of its orbit, which it is not yet at that end.
+  const yearEnd = flight.gameTime + horizon
+  const pastYear = (record, leaves) => leaves >= yearEnd || (record.conditions.includes('orbit-horizon') && positionRecord({ ...record.identity, ...record.position }, { facts, adapters, at: yearEnd }).basis === POSITION_BASIS.PROPAGATED)
+
   // The year at one end of the elapsed time.
   const flyYear = (end) => {
     const clock = timing ? routeClock(timing, end) : null
@@ -501,6 +525,9 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
     let time = flight.gameTime
     let at = { Xcor: hops[0].from.Xcor, Ycor: hops[0].from.Ycor }
     let firstSeconds = 0
+    let covered = 0
+    // The ways of a cycle that is left out, null for one that is not worked out from end to end.
+    let last = null
 
     // A stop always takes its seconds; only a timed cycle waits before it jumps out.
     const stop = (seconds) => (clock ? clock.stop(seconds) : seconds)
@@ -555,9 +582,14 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
       const kms = []
       const flown = []
       const mark = records.length
+      const reached = []
+      let within = false
+      let lost = false
 
       walks.forEach((hop, index) => {
         const previous = walks[(index + walks.length - 1) % walks.length]
+        const leaves = time
+        const flownTo = records.length
         // A delay is spent where the visiting fleet is; only an association assigned by arrival carries it on.
         if (hop.delay > 0) {
           time += stop(hop.delay)
@@ -578,6 +610,8 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
         kms.push(run.km)
         flown.push(run.flights)
         records.push(...run.records)
+        lost = lost || records.slice(flownTo).some(refused)
+        reached.push(lost ? null : run.km)
         time = run.end.time + stop(hop.wait || 0)
 
         // A different exit is resolved at arrival (e.g. an intra-system jump). Otherwise a visitor without an assigned orbit/point keeps its arrival coordinates through waits as well as delays.
@@ -591,6 +625,9 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
         }
 
         time += jumpOut(hop)
+        // The fleet leaves for the next place from one that is not worked out.
+        lost = lost || records.slice(flownTo).some(refused)
+        within = within || records.slice(flownTo).some((record) => refused(record) && !pastYear(record, leaves))
       })
 
       cycles.push({ km: kms, flights: flown, records: records.slice(mark) })
@@ -599,13 +636,21 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
         firstSeconds = time - flight.gameTime
       }
 
-      // A cycle that kept a saved position makes the year static (its mean is the saved one), so the cycles after it add no figure.
+      // A cycle that kept a saved position makes the year static (its mean is the saved one), so the cycles after it add no figure. One that only a place past the end of the year stops is left out instead: the year rests on the whole cycles before it, and only the ways of it that were flown still count for the longest.
       if (cycles[cycles.length - 1].records.some(refused)) {
+        if (cycle && !within) {
+          cycles.pop()
+          records.length = mark
+          last = reached
+        }
+
         break
       }
+
+      covered = time - flight.gameTime
     }
 
-    return { records, cycles, firstSeconds, covered: time - flight.gameTime, exact: !clock || clock.exact }
+    return { records, cycles, firstSeconds, covered: last ? covered : time - flight.gameTime, last, exact: !clock || clock.exact }
   }
 
   const high = flyYear('hi')
@@ -628,12 +673,13 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
   const yearOf = (year) => {
     const all = year.cycles.flatMap((cycle) => cycle.km)
 
-    return { cycles: year.cycles.length, hops: all.length, meanKm: status === 'static' ? staticMean : sum(all) / all.length, flights: status === 'static' ? heldFlights : heldFlights.map((flights, hop) => flights.map((_km, flight) => year.cycles.reduce((total, cycle) => total + cycle.flights[hop][flight], 0) / year.cycles.length)), covered: year.covered }
+    return { cycles: year.cycles.length, hops: all.length, meanKm: status === 'static' ? staticMean : sum(all) / all.length, flights: status === 'static' ? heldFlights : heldFlights.map((flights, hop) => flights.map((_km, flight) => year.cycles.reduce((total, cycle) => total + cycle.flights[hop][flight], 0) / year.cycles.length)), covered: year.covered, leftOut: status === 'propagated' && year.last !== null }
   }
   const moving = low && status === 'propagated' ? low : null
-  const flownCycles = status === 'propagated' ? years.flatMap((year) => year.cycles.map((cycle) => cycle.km)) : [held]
+  const leftOver = status === 'propagated' ? years.flatMap((year) => (year.last ? [year.last] : [])) : []
+  const flownCycles = status === 'propagated' ? [...years.flatMap((year) => year.cycles.map((cycle) => cycle.km)), ...leftOver] : [held]
   const longestWays = held.map((_km, hop) => flownCycles.reduce((most, kms) => Math.max(most, kms[hop]), 0))
-  const longest = { ways: longestWays, trip: sum(longestWays) }
+  const longest = { ways: longestWays, trip: sum(longestWays), last: !leftOver.length ? null : leftOver.every((ways) => !ways.includes(null)) ? 'whole' : leftOver.some((ways) => ways[0] !== null) ? 'part' : 'none' }
 
   return {
     speed: flight.speed,

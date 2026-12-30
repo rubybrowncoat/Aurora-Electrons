@@ -756,8 +756,8 @@ const meeting = (body, from, time, speed) => {
   return hi
 }
 
-// A voyage of `events` flown until `until` seconds have gone (once with none): { fly: a body or a point }, { stop: seconds } and { jump: true }, which waits for `delay` seconds after the transit before it, or { release: true }, which leaves the fleet where the body is. A fleet at a body stays with it. Gives the km of each flight, its mean over the runs, the waits and the time of one run, and of the ways of three flights the longest of each, their sum and the longest whole run.
-const voyage = (events, { start, speed, delay, until = 0 }) => {
+// A voyage of `events` flown until `until` seconds have gone (once with none): { fly: a body or a point }, { stop: seconds } and { jump: true }, which waits for `delay` seconds after the transit before it, or { release: true }, which leaves the fleet where the body is. A fleet at a body stays with it. Gives the km of each flight, its mean over the runs, the waits and the time of one run, and of the ways of three flights the longest of each, their sum and the longest whole run. `leaveOut` takes the last run out of all of them and gives its ways as `dropped`; `total` is the time of every run flown.
+const voyage = (events, { start, speed, delay, until = 0, leaveOut = false }) => {
   const runs = []
   let time = GAME_TIME
   let place = start
@@ -793,13 +793,18 @@ const voyage = (events, { start, speed, delay, until = 0 }) => {
     runs.push(run)
   } while (time - GAME_TIME < until)
 
+  const wayOf = (run) => run.kms.reduce((legs, km, index) => legs.map((leg, way) => (way === Math.floor(index / 3) ? leg + km : leg)), [0, 0])
+  const total = runs.reduce((sum, run) => sum + run.seconds, 0)
+  // The ways of the last run, where it is left out.
+  const dropped = leaveOut ? wayOf(runs.pop()) : null
+
   const kms = runs[0].kms.map((_km, index) => runs.reduce((total, run) => total + run.kms[index], 0) / runs.length)
 
-  const ways = runs.map((run) => run.kms.reduce((legs, km, index) => legs.map((leg, way) => (way === Math.floor(index / 3) ? leg + km : leg)), [0, 0]))
+  const ways = runs.map(wayOf)
   const longestWays = [0, 1].map((way) => Math.max(...ways.map((legs) => legs[way])))
   const longest = { ways: longestWays, trip: longestWays[0] + longestWays[1], whole: Math.max(...ways.map(([out, back]) => out + back)) }
 
-  return { first: runs[0], runs: runs.length, longest, kms, km: kms.reduce((total, km) => total + km, 0), waited: runs[runs.length - 1].waited, seconds: runs.reduce((total, run) => total + run.seconds, 0) / runs.length }
+  return { first: runs[0], runs: runs.length, longest, dropped, total, kms, km: kms.reduce((total, km) => total + km, 0), waited: runs[runs.length - 1].waited, seconds: runs.reduce((total, run) => total + run.seconds, 0) / runs.length }
 }
 
 const FAR_OUT = [{ fly: FAR_GATES[11] }, { jump: true, at: FAR_GATES[21] }, { fly: FAR_GATES[22] }, { jump: true, at: FAR_GATES[31] }]
@@ -1248,6 +1253,161 @@ checkFine('timed-clock', 'a plan or a cycle whose elapsed time is a range is flo
   assert.equal(refusedYear.annual.low, null)
   assert.deepEqual(refusedYear.first.km, refusedYear.static.km, 'and its first cycle is the saved distance')
   assert.equal(refusedYear.annual.meanKm, refusedYear.static.meanKm)
+})
+
+check('year-last-cycle', 'a year whose last cycle meets a body only after its end, past the limit of its orbit, rests on the cycles before it in the mean, the longest trip, the count and the time covered, and says so; a refusal within the year, or in the only cycle, keeps the saved positions with its reason', async (w) => {
+  const m = await w.modules()
+  const speed = 1000
+  const shock = { lo: 100, hi: 200 }
+  const retry = 40000
+  const timing = { speed, speedIn: null, shock, startDelay: 0, retry }
+  const horizon = 31536000
+  const near = { family: 'body', key: 'body:3', id: 3, name: 'body 3', SystemID: 1, Xcor: HOME.xcor, Ycor: HOME.ycor }
+  const far = { family: 'body', key: 'body:4', id: 4, name: 'body 4', SystemID: 3, Xcor: AWAY.xcor, Ycor: AWAY.ycor }
+  const steps = m['jump-graph'].routeLegs(m['jump-graph'].searchRoutes(FAR_LINKS, [near], { order: 'jumps' }).toPlace(far))
+  const hops = [{ steps, from: near, to: far, wait: 5000 }, { steps: m['jump-graph'].reverseSteps(steps), from: far, to: near, wait: 7000 }]
+  // Within what the bodies travel in the 1,800 s of a step, twice a cycle.
+  const closeKm = (actual, expected, message) => assert.ok(Math.abs(actual - expected) <= 120000, `${message}: ${actual} km, expected ${expected}`)
+  // A planet whose year is a few hours longer than the one simulated, so the last cycle meets it past the limit of its orbit: the year is that of the cycles before, all of its figures on the same ones. Its orbit is a circle but for an eccentricity too small to leave it.
+  const planetOf = (year) => ({ ...farBody(3, 1, 1, 90, year), bodyClass: 1, eccentricity: 1e-9 })
+  const planetYear = (year, extra = {}) => m['route-plan'].simulateCycles({ hops, adapters: m['route-position'].ADAPTERS, speed, timing, facts: { ...FACTS, orbits: farFacts([planetOf(year), AWAY]) }, ...extra })
+  const LONG = 8766
+  const flownWith = (year, delay, leaveOut) => voyage([...FAR_OUT, { fly: AWAY }, { stop: 5000 }, ...FAR_BACK, { fly: farBody(3, 1, 1, 90, year) }, { stop: 7000 }], { start: farBody(3, 1, 1, 90, year), speed, delay, until: horizon, leaveOut })
+  const spared = planetYear(LONG)
+  const [sparedHigh, sparedLow] = [shock.hi + retry, shock.lo].map((delay) => flownWith(LONG, delay, true))
+
+  assert.ok(flownWith(LONG, shock.hi + retry, false).seconds * (sparedHigh.runs + 1) > LONG * 3600, 'the last cycle ends past the orbit')
+  assert.deepEqual([spared.annual.status, spared.annual.leftOut, spared.annual.reasons], ['propagated', true, []], 'the year stands on the moved bodies, and says that a cycle is left out')
+  assert.deepEqual([spared.annual.cycles, spared.annual.low.cycles], [sparedHigh.runs, sparedLow.runs], 'the cycles before it')
+  closeKm(spared.annual.meanKm * 2, sparedHigh.km, 'their mean')
+  closeKm(spared.annual.low.meanKm * 2, sparedLow.km, 'at both ends')
+  // The way out of the cycle that is left out was flown, and counts for the longest; its way back is the one that is not worked out.
+  closeKm(spared.annual.longest.ways[0], Math.max(...[sparedHigh, sparedLow].flatMap((run) => [run.longest.ways[0], run.dropped[0]])), 'the longest way out')
+  closeKm(spared.annual.longest.ways[1], Math.max(sparedHigh.longest.ways[1], sparedLow.longest.ways[1]), 'the longest way back')
+  assert.equal(spared.annual.longest.last, 'part', 'and says that a way is missing from them')
+  assert.ok(Math.abs(spared.annual.covered / sparedHigh.runs - sparedHigh.seconds) <= 120, 'the time covered is theirs')
+  assert.ok(spared.annual.positions.records.every((record) => !record.conditions.includes('orbit-horizon')), 'no position names a limit that no figure met')
+
+  // An orbit that ends within the year keeps the saved positions, and so does one refused in the only cycle.
+  const early = planetYear(8000)
+  const single = planetYear(LONG, { hops: hops.map((hop) => ({ ...hop, wait: LONG * 3600 })) })
+
+  assert.deepEqual([early, single].map(({ annual }) => [annual.status, annual.leftOut, annual.reasons.includes('orbit-horizon')]), [['static', false, true], ['static', false, true]])
+  assert.equal(early.annual.meanKm, early.static.meanKm)
+
+  // An orbit that ends between the last cycles of the two ends leaves one of them out, and one that ends after both leaves none.
+  const [BETWEEN, AFTER, STOOD] = [9229, 9396, 9200]
+  const flownBoth = (year) => [shock.hi + retry, shock.lo].map((delay) => flownWith(year, delay, false))
+  const [apart, inside] = [BETWEEN, AFTER].map(flownBoth)
+  const [between, after] = [BETWEEN, AFTER].map((year) => planetYear(year).annual)
+
+  assert.ok(apart[0].total > BETWEEN * 3600 && apart[1].total < BETWEEN * 3600, 'the longest time alone passes the orbit')
+  assert.deepEqual([between.status, between.leftOut, between.low.leftOut, between.cycles, between.low.cycles], ['propagated', true, false, apart[0].runs - 1, apart[1].runs], 'only that end leaves its last cycle out')
+  assert.ok(inside.every(({ total }) => total > horizon && total < AFTER * 3600), 'both last cycles end after the year and within the orbit')
+  assert.deepEqual([after.status, after.leftOut, after.low.leftOut, after.longest.last, after.cycles, after.low.cycles], ['propagated', false, false, null, ...inside.map(({ runs }) => runs)], 'and count')
+
+  // An orbit that ends while the fleet stands at its last stop refuses that stop and no flight: the cycle leaves the mean, and both of its ways still count for the longest trip.
+  const LINGER = 1728000
+  const lingering = (year) => voyage([...FAR_OUT, { fly: AWAY }, { stop: 5000 }, ...FAR_BACK, { fly: farBody(3, 1, 1, 90, year) }, { stop: LINGER }], { start: farBody(3, 1, 1, 90, year), speed, delay: 0, until: horizon, leaveOut: true })
+  const stood = planetYear(STOOD, { timing: null, hops: [hops[0], { ...hops[1], wait: LINGER }] }).annual
+  const standing = lingering(STOOD)
+  const lands = standing.total - LINGER
+
+  assert.ok(lands < STOOD * 3600 && standing.total > STOOD * 3600, `the orbit ends during the last wait: ${lands} to ${standing.total}`)
+  assert.deepEqual([stood.status, stood.leftOut, stood.cycles, stood.longest.last], ['propagated', true, standing.runs, 'whole'])
+  stood.longest.ways.forEach((km, way) => closeKm(km, Math.max(standing.longest.ways[way], standing.dropped[way]), `the longest of way ${way}, the last one among them`))
+
+  // The words carry the trips the mean is of and the time those take, and no other figure.
+  const told = (annual) => {
+    const seen = { trips: [], days: [] }
+
+    m['route-plan'].yearWords(annual, { count: (trips) => seen.trips.push(trips), days: (seconds) => seen.days.push(seconds) })
+
+    return seen
+  }
+  const [[toldTrips], [toldDays]] = [told(stood).trips, told(stood).days]
+
+  assert.deepEqual([toldTrips, told(after)], [standing.runs, { trips: [], days: [] }], 'a year with nothing left out has no such figures')
+  assert.ok(Math.abs(toldDays - standing.seconds * standing.runs) <= 120 * standing.runs, 'the days are those of the trips that are kept')
+  assert.deepEqual(told(spared.annual).trips, [sparedHigh.runs, sparedLow.runs], 'and each end has its own')
+
+  // A tank between the longest trip of the cycles that are kept and the way out of the one that is left out does not last: the far body draws away all year, so that way is the longest. The row says that a trip is left out.
+  const page = await w.transport()
+  const receding = farBody(4, 3, 3, 90, 26280)
+  const planet = (year) => ({ ...farBody(3, 1, 1, 270, year), bodyClass: 1, eccentricity: 1e-9 })
+  const colonyOn = (id, body, name) => ({ key: `colony:${id}`, kind: 'colony', name, colony: COLONY({ PopulationID: id, PopName: name, SystemID: body.systemId, Xcor: body.xcor, Ycor: body.ycor }), SystemID: body.systemId, Xcor: body.xcor, Ycor: body.ycor })
+  const rowOf = (year, litres) => {
+    const [origin, destination] = [colonyOn(7, planet(year), 'Home'), colonyOn(8, receding, 'Away')]
+    const vm = instantiate(page, { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), positionFacts: { ...FACTS, clock: { ...CLOCK } }, orbitFacts: farFacts([planet(year), receding]), handlingSupport: FULL_OFFICERS, origin, destination, fleetShips: [] } })
+    const reach = { route: m['jump-graph'].searchRoutes(FAR_LINKS, [origin], { order: 'jumps' }).toPlace(destination), open: null, profile: { gates: false, civilian: false }, blockers: [], safe: null, pending: false }
+
+    return vm.runOf({ FleetID: 5, FleetName: 'Convoy', civilian: false }, { ShipClassID: 1, ClassName: 'Freighter', ships: [HAULER({ FleetSpeed: FAR_SPEED, UseMaximumSpeed: 0, Fuel: litres, FuelCapacity: litres })] }, reach, { origin: m.transport.colonyEndpoint(origin.colony), destination: m.transport.colonyEndpoint(destination.colony) })
+  }
+  const roomy = rowOf(LONG, FAR_TANK)
+  const [stopOver, home] = [roomy.handlingSeconds / 2, farBody(3, 1, 1, 270, LONG)]
+  const receded = voyage([...FAR_OUT, { fly: receding }, { stop: stopOver }, ...FAR_BACK, { fly: home }, { stop: stopOver }], { start: home, speed: FAR_SPEED, delay: 0, until: horizon, leaveOut: true })
+  const [keptLitres, neededLitres] = [receded.longest.ways[0], receded.dropped[0]].map((out) => litresOver(out + receded.longest.ways[1]))
+
+  assert.ok(neededLitres > keptLitres * 1.005, `the way that is left out is the longest: ${neededLitres} L against ${keptLitres} L`)
+  assert.deepEqual([(keptLitres + neededLitres) / 2, neededLitres * 1.001].map((litres) => rowOf(LONG, litres).status), ['range', 'ok'], 'the tank has to last the way out of the trip that is left out')
+
+  const marks = elementsOf(templateOf(w.text.transportPage, 'information.vue')).filter((node) => attrOf(node, 'data-last-trip') !== undefined)
+
+  assert.equal(marks.length, 2, 'both tables have the note in the details of a row')
+  marks.forEach((node) => assert.deepEqual([LONG, AFTER].map((year) => Boolean(evaluated(node.if, { item: rowOf(year, FAR_TANK) }))), [true, false], 'which shows for a year with a trip left out only'))
+})
+
+check('lagrange-named', 'read from a save, every Lagrange point has the name the pickers give it, and the strip of a run through two of them, planned or flown for a year, writes those names', async (w) => {
+  const m = await w.modules()
+  const rp = m['route-position']
+  const raw = new sqlite3.Database(path.join(root, FIXTURE.file), sqlite3.OPEN_READONLY)
+
+  try {
+    const database = wrapped(raw)
+    const scope = { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId }
+    const [points, jumpPoints, facts] = [await m['place-data'].loadNamedLagrangePoints(database, scope), await m['jump-graph'].loadJumpPoints(database, scope), await rp.loadPositionFacts(database, scope)]
+    const saved = await rowsOf(raw, 'select lp.LagrangePointID as id, lp.SystemID, lp.Distance, coalesce(s.ComponentNumber, 0) as star, n.Name as body from FCT_LagrangePoint lp left join FCT_SystemBody b on b.SystemBodyID = lp.PlanetID left join FCT_Star s on s.StarID = b.StarID left join FCT_SystemBodyName n on n.SystemBodyID = lp.PlanetID and n.RaceID = ? and n.GameID = lp.GameID where lp.GameID = ?', FIXTURE.raceId, FIXTURE.gameId)
+    // The number of a point is its place among those of its system, nearest first from the primary star out.
+    const numberOf = (row) => 1 + saved.filter((other) => other.SystemID === row.SystemID && (other.star < row.star || (other.star === row.star && (other.Distance < row.Distance || (other.Distance === row.Distance && other.id < row.id))))).length
+
+    assert.ok(points.length > 1)
+    points.forEach((point) => {
+      const row = saved.find(({ id }) => id === point.LagrangePointID)
+
+      assert.ok(point.name.startsWith(`LP${numberOf(row)} (`) && point.name.length > `LP${numberOf(row)} ()`.length, `${point.LagrangePointID}: ${point.name}`)
+      assert.ok(!row.body || point.name.includes(row.body), `${point.name} sits by ${row.body}`)
+    })
+    assert.deepEqual(m.places.lagrangePlaces(points, String).map(({ name }) => name), points.map(({ name }) => name), 'the pickers write the same')
+
+    // Hauling writes the points of an Intra-system Jump as the game does in the order: the same names, but for the spaces the page draws as one.
+    const jumps = (await rowsOf(raw, 'select FleetID, MoveOrder, MoveActionID, Description, DestinationType, DestinationID, DestinationItemID, 0 as PopulationID, 1 as Jumps from FCT_MoveOrders where GameID = ? and RaceID = ? and DestinationType = 12 and MoveActionID = 124', FIXTURE.gameId, FIXTURE.raceId)).map((order) => ({ ...order, ActionName: 'Intra-system Jump' }))
+    const nameOf = (id) => points.find((point) => point.LagrangePointID === id).name
+    const written = Object.values(instantiate(await w.hauling(), { $store: STORE, database: null, GameID: 1, RaceID: 2, data: { loadErrors: loadErrorsOf(null), orders: jumps, ships: [] } }).ordersByFleet).flat()
+
+    assert.ok(written.length)
+    written.forEach((order) => assert.deepEqual([order.label, order.exitLabel].map((text) => text.replace(/\s+/g, ' ')), [order.DestinationID, order.DestinationItemID].map(nameOf), order.Description))
+
+    const colonies = await rowsOf(raw, 'select p.PopulationID, p.PopName, p.SystemID, b.Xcor, b.Ycor from FCT_Population p join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.GameID = ? and p.RaceID = ? order by p.PopulationID limit 12', FIXTURE.gameId, FIXTURE.raceId)
+    const runs = colonies.flatMap((from) => {
+      const search = m['jump-graph'].searchRoutes(jumpPoints, [from], { order: 'jumps', lagrangePoints: points })
+
+      return colonies.filter((to) => to !== from).map((to) => ({ from, to, route: search.toPlace(to) }))
+    })
+    const { from, to, route } = runs.find((run) => rp.viaEndpoints(run.route).length === 2)
+    const names = rp.viaEndpoints(route).map(({ name }) => name)
+    const ends = [from, to].map(rp.colonyPlaceEndpoint)
+    const steps = m['jump-graph'].routeLegs(route)
+    const year = m['route-plan'].simulateCycles({ hops: [{ steps, from: ends[0], to: ends[1], wait: 5000 }, { steps: m['jump-graph'].reverseSteps(steps), from: ends[1], to: ends[0], wait: 5000 }], facts, adapters: rp.ADAPTERS, speed: 5000, lagrangePoints: points })
+
+    ;[rp.routePositions([...ends, ...rp.viaEndpoints(route)], { facts }), year.annual.positions].forEach((positions) => {
+      const drawn = rp.describePositions(positions).flatMap((group) => group.names)
+
+      names.forEach((name) => assert.ok(drawn.includes(name), `${name} is not among ${drawn.join(', ')}`))
+      drawn.forEach((name) => assert.ok(!/:\d/.test(name), `a key is drawn: ${name}`))
+    })
+  } finally {
+    raw.close()
+  }
 })
 
 check('result-caveat', 'a result that rests on positions is an estimate that names what is held and unknown, an unavailable one stays so, the jumps are left alone and a route of fixed places stays as it was', async (w) => {
