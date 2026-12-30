@@ -6,7 +6,8 @@
   Two parts. The utilities run in memory over a database that answers the statements the checklist sends from rows written here (a game of eleven increments of five days, a race of fire and boarding events, noise, game-master-only rows, identical rows, another race); the page runs in Chromium (scripts/lib/page-server.js) over a copy of a save whose log is rewritten here and read back by SQL written here.
   - window states: observed, partial for a window that meets a gap, the oldest or newest increment of a span (each of the three bases the record can know them by), a failed read, the cap's cut, or reaches before or after what was read; unavailable for no record, no span that meets the window, or a window that ends at the cut. A count of rows is null, never 0, where nothing covers the window; a tip later than the window closes the increments before it;
   - events: only the watched types, only the window's rows (open at the start, closed at the end), no game-master-only row, identical rows keep their multiplicity, each carries the fingerprint of its row and the state of its own increment, another race's rows never mix in, the archive is never changed by reading it, and an archive at its cap (25,000 events) leaves the same window as no archive, the save's rows before the cap's cut included;
-  - verdicts: found, absent and unavailable are told apart; a window nothing covers, an empty log and a failed read are unavailable, never absent; an absent window is still partial where its newest increment may change;
+  - verdicts: found, absent and unavailable are told apart; a window nothing covers, an empty log and a failed read are unavailable, never absent; an absent window keeps its state apart from its verdict;
+  - the newest increment: each watched type is written only while the game advances time, so an event in the newest increment of the save, or of an older span of the archive, is observed and the increment is no reason for a partial window, while a gap, a late start and a cut archive are;
   - inputs: the hidden event types and the event table of the save are read or unavailable (never none), the ship and fleet inputs are always unavailable, each with the status the window's state gives;
   - page: the panel on a save whose log was rewritten shows what SQL says for four windows; it exposes the states per window and per event, the hidden flag, the inputs and the pointers to the game's own checks. These are read by hook, class or control value, and displayed figures and saved event messages are read through scripts/lib/browser-observe.js. A race switched while its read is held shows nothing of the race before; a failed read and an empty window are told apart; an older archive leaves a gap and an archive ahead of the save leaves the window observed.
   - fold: the checklist folds under its title through a toggle (`aria-expanded`, a label, the id of the content it controls) that sits in the head's first element, which the section navigation names the section by, and a note of the verdict shows there only while it is folded. It opens folded exactly when the default window (the last day) holds no found event, decided once for each read scope by the window then chosen and never again by a window change; a fold or unfold by hand stands for the rest of the visit. The page is read as the player meets it (the fold of the first read, then the unfolding through the toggle), and one race with events, one without and one whose read fails show the outcomes.
@@ -371,25 +372,63 @@ unit('identical-rows', 'identical rows keep their multiplicity and rows that dif
   assert.equal(diagnosis.types.find((item) => item.type === 119).count, 5)
 })
 
-unit('event-states', 'each event carries the state of its own increment: the newest and oldest increment of the read are partial, those between observed', async ({ d }) => {
-  const diagnosis = await diagnosisOf(d, databaseOf({ ...SAVED, rows: BUSY() }), 2592000)
+unit('event-states', 'each event carries the state of its own increment, not of the window: partial in the oldest increment of the read, observed in the later ones and in the newest', async ({ d }) => {
+  // All eleven increments of the read, so the window is partial for its oldest.
+  const diagnosis = await diagnosisOf(d, databaseOf({ ...SAVED, rows: [...BUSY(), rowOf(RACE, 100, { EventType: 220, MessageText: 'in the oldest' })] }), 11 * LEN)
   const byIncrement = (increment) => diagnosis.observations.filter((observation) => observation.increment[0] === increment)
 
-  assert.ok(byIncrement(110).length > 0 && byIncrement(108).length > 0 && byIncrement(109).length > 0)
-  byIncrement(110).forEach((observation) => assert.equal(observation.state, 'partial'))
+  assert.ok(byIncrement(110).length > 0 && byIncrement(108).length > 0 && byIncrement(109).length > 0 && byIncrement(100).length > 0)
+  byIncrement(100).forEach((observation) => assert.equal(observation.state, 'partial'))
+  byIncrement(110).forEach((observation) => assert.equal(observation.state, 'observed'))
   byIncrement(108).forEach((observation) => assert.equal(observation.state, 'observed'))
   byIncrement(109).forEach((observation) => assert.equal(observation.state, 'observed'))
   assert.equal(diagnosis.state, 'partial')
 })
 
-unit('window-states', 'the checklist\'s window ends at the newest increment of the read; a read alone leaves it partial for its newest increment, and the reasons say so', async ({ d }) => {
+unit('window-states', 'a window that ends at the newest increment of the read is observed by the read alone; one that starts before the log does is partial, and the reasons name the late start and the oldest increment only', async ({ d }) => {
   const short = await diagnosisOf(d, databaseOf({ ...SAVED, rows: BUSY() }), 86400)
   const long = await diagnosisOf(d, databaseOf({ ledger: ledgerOf(107, 110), rows: [...noise(107, 110), rowOf(9, 107)] }), 2592000)
 
-  assert.equal(short.state, 'partial')
-  assert.deepEqual(short.reasons, ['tail'])
+  assert.equal(short.state, 'observed')
+  assert.deepEqual(short.reasons, [])
   assert.equal(long.state, 'partial')
-  assert.ok(long.reasons.includes('before') && long.reasons.includes('head') && long.reasons.includes('tail'))
+  assert.deepEqual(long.reasons, ['before', 'head'])
+  assert.equal(long.results.events.status, 'estimated')
+})
+
+unit('newest-increment', 'an event of any watched type in the newest increment of the save is observed, and so is its window', async ({ d }) => {
+  for (const EventType of WATCHED_TYPES) {
+    const diagnosis = await diagnosisOf(d, databaseOf({ ...SAVED, rows: [...noise(100, 110), rowOf(RACE, 110, { EventType, Time: T(111) })] }), 3600)
+
+    assert.deepEqual(diagnosis.observations.map(({ type, state }) => ({ type, state })), [{ type: EventType, state: 'observed' }])
+    assert.equal(diagnosis.state, 'observed', `type ${EventType}`)
+    assert.deepEqual(diagnosis.reasons, [], `type ${EventType}`)
+    assert.equal(diagnosis.results.events.status, 'confirmed', `type ${EventType}`)
+  }
+})
+
+unit('no-rows', 'a race with no row in the log is observed in a window clear of the oldest increment of the read, and partial in one that meets it', async ({ d }) => {
+  const database = () => databaseOf({ ...SAVED, rows: noise(100, 110, OTHER) })
+  const day = await diagnosisOf(d, database(), 86400)
+  const whole = await diagnosisOf(d, database(), 11 * LEN)
+
+  assert.equal(day.verdict, 'absent')
+  assert.equal(day.state, 'observed')
+  assert.deepEqual(day.reasons, [])
+  assert.equal(whole.verdict, 'absent')
+  assert.deepEqual(whole.reasons, ['head'])
+  // The ten later increments, without the oldest.
+  assert.equal((await diagnosisOf(d, database(), 10 * LEN)).state, 'observed')
+})
+
+unit('oldest-increment', 'an event in the oldest increment of the read, which the save may have cut, is partial, and so is a window that meets that increment', async ({ d }) => {
+  const rows = [...noise(107, 110), rowOf(RACE, 107, { EventType: 220, MessageText: 'in the oldest' })]
+  // The four increments of the read and nothing before them.
+  const diagnosis = await diagnosisOf(d, databaseOf({ ledger: ledgerOf(107, 110), rows }), 4 * LEN)
+
+  assert.equal(diagnosis.state, 'partial')
+  assert.deepEqual(diagnosis.reasons, ['head'])
+  assert.deepEqual(diagnosis.observations.map((observation) => observation.state), ['partial'])
 })
 
 unit('observed-by-archive', 'a window whose newest increment the archive knows closed is observed, with the status of a confirmed result and every event observed', async ({ d, a }) => {
@@ -410,25 +449,36 @@ unit('archive-gap', 'a window that reaches into a stretch neither the archive no
 
   assert.equal(diagnosis.state, 'partial')
   assert.ok(diagnosis.reasons.includes('gap'))
-  assert.ok(diagnosis.observations.some((observation) => observation.message === 'archived'))
+  assert.equal(diagnosis.results.events.status, 'estimated')
+  // The event lies in the newest increment of the archive's span, which the save it was read from held whole.
+  assert.deepEqual(diagnosis.observations.filter((observation) => observation.message === 'archived').map((observation) => observation.state), ['observed'])
 })
 
-unit('verdict-absent', 'a window read with no watched event is absent, still partial where its newest increment may change, and never unavailable or found', async ({ d }) => {
+unit('verdict-absent', 'a window read with no watched event is absent, and never unavailable or found, whether it is observed or partial', async ({ d }) => {
   const diagnosis = await diagnosisOf(d, databaseOf({ ...SAVED, rows: noise(100, 110) }), 86400)
 
   assert.equal(diagnosis.verdict, 'absent')
   assert.equal(diagnosis.observed, 0)
-  assert.equal(diagnosis.state, 'partial')
-  assert.equal(diagnosis.results.events.status, 'estimated')
+  assert.equal(diagnosis.state, 'observed')
+  assert.equal(diagnosis.results.events.status, 'confirmed')
   assert.deepEqual(diagnosis.observations, [])
   diagnosis.types.forEach((entry) => assert.equal(entry.count, 0))
+
+  const late = await diagnosisOf(d, databaseOf({ ledger: ledgerOf(107, 110), rows: noise(107, 110) }), 2592000)
+
+  assert.equal(late.verdict, 'absent')
+  assert.equal(late.state, 'partial')
+  assert.equal(late.results.events.status, 'estimated')
 })
 
-unit('verdict-found', 'a window with a watched event is found and its result is estimated while partial', async ({ d }) => {
-  const diagnosis = await diagnosisOf(d, databaseOf({ ...SAVED, rows: BUSY() }), 86400)
+unit('verdict-found', 'a window with a watched event is found, with the status its state gives', async ({ d }) => {
+  const day = await diagnosisOf(d, databaseOf({ ...SAVED, rows: BUSY() }), 86400)
+  const late = await diagnosisOf(d, databaseOf({ ledger: ledgerOf(107, 110), rows: BUSY().filter((row) => row.IncrementID >= 107) }), 2592000)
 
-  assert.equal(diagnosis.verdict, 'found')
-  assert.equal(diagnosis.results.events.status, 'estimated')
+  assert.equal(day.verdict, 'found')
+  assert.equal(day.results.events.status, 'confirmed')
+  assert.equal(late.verdict, 'found')
+  assert.equal(late.results.events.status, 'estimated')
 })
 
 unit('verdict-unavailable', 'an empty log, and a failed read with no archive, are unavailable, never absent, and the window is placed at the save\'s game time', async ({ d }) => {
@@ -467,7 +517,10 @@ unit('failed-with-archive', 'a failed read with an archive leaves the archive\'s
 })
 
 unit('verdict-text', 'the verdict lookup and its found branches are immutable', async ({ d }) => {
-  assert.ok(Object.isFrozen(d.VERDICT_TEXT) && Object.isFrozen(d.VERDICT_TEXT.found))
+  assert.ok(Object.isFrozen(d.VERDICT_TEXT) && Object.isFrozen(d.VERDICT_TEXT.found) && Object.isFrozen(d.VERDICT_TEXT.absent))
+  // An absent verdict is worded for each state a window with that verdict can have.
+  assert.deepEqual(Object.keys(d.VERDICT_TEXT.absent).sort(), ['observed', 'partial'])
+  assert.notEqual(d.VERDICT_TEXT.absent.observed, d.VERDICT_TEXT.absent.partial)
 })
 
 unit('hidden-types', 'the event types the race hid in the game are marked, and a table that cannot be read is unknown, never none', async ({ d }) => {
@@ -536,8 +589,11 @@ unit('capped-archive-older', 'a window that starts before the cut of an archive 
   // The save has dropped everything before increment 109, so the archive's own start at 106 is the earliest there is.
   const save = databaseOf({ ...SAVED, rows: bulk(109, 110) })
 
+  const cut = await diagnosisOf(d, save, 2592000, { archive: capped })
+
   assert.equal(capped.cut, T(106))
-  assert.ok((await diagnosisOf(d, save, 2592000, { archive: capped })).reasons.includes('cut'))
+  assert.equal(cut.state, 'partial')
+  assert.ok(cut.reasons.includes('cut'))
   assert.ok(!(await diagnosisOf(d, save, 2592000)).reasons.includes('cut'))
 })
 
@@ -608,7 +664,7 @@ const UNIT_FAULTS = [
   { name: 'a count of rows is 0 where nothing covers the window', sources: () => swap('event-archive', "const observedRows = coverage.state === 'unavailable' ? null :", "const observedRows = coverage.state === 'unavailable' ? 0 :"), fails: ['window-gap', 'window-none', 'window-cut'] },
   { name: 'the oldest increment is closed when only the span says where it starts', sources: () => swap('event-archive', 'stretches.push({ kind: \'head\', from: start, to: retained ? Math.min(end, retained[1]) : end, basis: 3 })', 'stretches.push({ kind: \'head\', from: start, to: start, basis: 3 })'), fails: ['bases'] },
   { name: 'the newest increment is closed when only the span says where it ends', sources: () => swap('event-archive', 'stretches.push({ kind: \'tail\', from: Math.max(start, inside.length ? endOf(inside[inside.length - 1]) : start), to: end, basis: 3 })', 'stretches.push({ kind: \'tail\', from: end, to: end, basis: 3 })'), fails: ['bases', 'tip-closes'] },
-  { name: 'the state of the window is observed whatever the coverage says', sources: () => swap('log-diagnostics', 'state: coverage.state,', "state: 'observed',"), fails: ['window-states', 'verdict-absent', 'event-states'] },
+  { name: 'the state of the window is observed whatever the coverage says', sources: () => swap('log-diagnostics', 'state: coverage.state,', "state: 'observed',"), fails: ['window-states', 'verdict-absent', 'event-states', 'oldest-increment'] },
   { name: 'a game-master-only row is listed', sources: () => swap('log-diagnostics', ' && !group[GAME_MASTER]', ''), fails: ['game-master', 'events-listed'] },
   { name: 'identical rows are listed once', sources: () => swap('log-diagnostics', 'copies: group[EVENT_FIELDS.length], state: stateOf(increment)', 'copies: 1, state: stateOf(increment)'), fails: ['identical-rows', 'events-listed'] },
   { name: 'each event takes the state of the window, not of its increment', sources: () => swap('log-diagnostics', 'state: stateOf(increment) })', 'state: coverage.state })'), fails: ['event-states'] },
@@ -629,6 +685,8 @@ const UNIT_FAULTS = [
   { name: 'a covered window is always partial', sources: () => ({ 'event-archive': plantedPatch('event-archive.js', sourceOf('event-archive'), "? 'partial' : 'observed'\n\n  return {\n    state,", "? 'partial' : 'partial'\n\n  return {\n    state,") }), fails: ['tip-closes', 'fork'] },
   { name: 'a browser group names an undeclared binding check', pageFaults: () => PAGE_FAULTS.map((fault, index) => index === 3 ? { ...fault, fails: ['undeclared-binding'] } : fault), fails: ['browser-catalog'] },
   { name: 'two browser group members claim the same binding check', pageFaults: () => PAGE_FAULTS.map((fault, index) => index === 3 ? { ...fault, fails: PAGE_FAULTS[4].fails } : fault), fails: ['browser-catalog'] },
+  { name: 'the newest increment makes every window partial', sources: () => swap('log-record', ".filter(({ kind }) => kind === 'head')", ''), fails: ['window-states', 'newest-increment', 'event-states', 'archive-gap'] },
+  { name: 'the oldest increment is taken as whole', sources: () => swap('log-record', "kind === 'head'", 'false'), fails: ['window-states', 'oldest-increment'] },
 ]
 
 const UNIT_REWRITES = [
@@ -816,7 +874,9 @@ const readFold = () => {
     present: true,
     toggle: { found: Boolean(toggle), shown: seen(toggle), expanded: toggle ? toggle.getAttribute('aria-expanded') : null, controls: id, inTitle: Boolean(toggle && title && title.contains(toggle)) },
     content: { found: Boolean(target), shown: seen(target), holdsParts: Boolean(target) && parts.length > 0 && parts.every((part) => target.contains(part)), holdsHead: Boolean(target && head && target.contains(head)), parts: parts.map((part) => ({ name: part.hasAttribute('data-pointers') ? 'pointers' : part.hasAttribute('data-diagnostic-caveat') ? 'caveat' : part.classList.contains('diagnostic-body') ? 'body' : 'status', shown: seen(part) })) },
-    note: { text: note && drawn(note) ? visibleText(note) : null, inTitle: Boolean(note && title && title.contains(note)) },
+    note: { text: note && drawn(note) ? visibleText(note) : null, inTitle: Boolean(note && title && title.contains(note)), partial: seen(root.querySelector('[data-note-partial]')) },
+    // Which sentence of an absent verdict stands in the content, folded away or not.
+    verdictState: [...root.querySelectorAll('[data-verdict-state]')].map((element) => element.getAttribute('data-verdict-state')),
     control: seen(field),
     verdict: root.getAttribute('data-verdict'),
   }
@@ -1673,7 +1733,7 @@ const observeRefreshed = (browser, url, file, files) => observe(browser, async (
 
 // ---------- the checks of the page ----------
 
-const expectedState = (truth, id) => (id === truth.head || id === truth.tip ? 'partial' : 'observed')
+const expectedState = (truth, id) => (id === truth.head ? 'partial' : 'observed')
 
 const incrementOf = (observation) => JSON.parse(observation.key)[0]
 
@@ -1710,12 +1770,12 @@ pageCheck('window-chosen', 'any', 'the control offers the four window values in 
 })
 
 pageCheck('window-state', 'saved', 'every chosen window draws its independently expected coverage state', async ({ o }) => {
-  o.windows.forEach((screen, index) => assert.equal(screen.state, 'partial', `window ${index}`))
+  assert.deepEqual(o.windows.map((screen) => screen.state), ['observed', 'observed', 'observed', 'partial'])
 })
 
 pageCheck('window-reasons', 'saved', 'every chosen window draws the independent reasons for its partial coverage', async ({ o }) => {
-  o.windows.slice(0, 3).forEach((screen, index) => reasonsAre(screen, ['tail'], `window ${index}`))
-  reasonsAre(o.windows[3], ['before', 'head', 'tail'], 'window 3')
+  o.windows.slice(0, 3).forEach((screen, index) => reasonsAre(screen, [], `window ${index}`))
+  reasonsAre(o.windows[3], ['before', 'head'], 'window 3')
 })
 
 // The rows of a list of the screen paired with the oracle's rows by identity (scripts/lib/browser-observe.js `pairedBy`), never by place: a row missing, listed twice or of an identity the oracle has not, and two rows of the oracle of one identity, fail. The pairs [row, line].
@@ -1846,7 +1906,7 @@ pageCheck('event-copies', 'saved', 'identical rows are one entry that says how m
   assert.equal(fire[0].copies, 3)
 })
 
-pageCheck('event-states', 'saved', 'each event carries the state of its own increment: the newest and the oldest increment of the read partial, the ones between observed', async ({ o, truth }) => {
+pageCheck('event-states', 'saved', 'each event carries the state of its own increment: the oldest increment of the read partial, the later ones observed', async ({ o, truth }) => {
   const longest = o.windows[3]
 
   assert.ok(longest.observations.length >= 5)
@@ -1871,10 +1931,10 @@ pageCheck('hidden-flag', 'saved', 'a watched type the race hid in the game\'s Ev
   }
 })
 
-pageCheck('inputs', 'saved', 'the inputs are told with their status: the log estimated while partial, the hidden types and the event table confirmed, the ships and fleets unavailable', async ({ o }) => {
+pageCheck('inputs', 'saved', 'the inputs are told with their status: the log of an observed window, the hidden types and the event table confirmed, the ships and fleets unavailable', async ({ o }) => {
   const statuses = statusesOf(o.windows[1], 'the day')
 
-  assert.deepEqual(statuses, { events: 'estimated', hidden: 'confirmed', types: 'confirmed', fleet: 'unavailable' })
+  assert.deepEqual(statuses, { events: 'confirmed', hidden: 'confirmed', types: 'confirmed', fleet: 'unavailable' })
   assert.ok(o.windows[1].inputs.every((input) => input.shown))
 })
 
@@ -1896,7 +1956,7 @@ pageCheck('race-switch', 'saved', 'a race switched while its read is held shows 
 
   listedAs(o.quiet, groups, truth, 'the race switched to')
   assert.equal(o.quiet.verdict, expected.length ? 'found' : 'absent')
-  assert.equal(o.quiet.state, 'partial')
+  assert.equal(o.quiet.state, 'observed')
 })
 
 pageCheck('unavailable-read', 'saved', 'a race whose read of the log failed is unavailable: no verdict of nothing, no count of 0, the failure named', async ({ o }) => {
@@ -1967,6 +2027,31 @@ pageCheck('fold-hand', 'fold', 'a fold or unfold by hand through the toggle stan
   assert.equal(foldedOf(o.fold.handBroken, 'handBroken'), false, 'a checklist unfolded by hand stays open for the race whose read fails, which the rule folds')
 })
 
+// The race and the window of each fold read, as the sequence opens them (`foldSequence`).
+const FOLD_SCENES = { opened: [PLAYER, 1], quiet: [QUIET, 1], quietWide: [QUIET, 3], brokenWide: [BROKEN, 3], brokenDay: [BROKEN, 1], player: [PLAYER, 1], brokenArrival: [BROKEN, 1], playerHour: [PLAYER, 0], handFold: [PLAYER, 1], handQuiet: [QUIET, 1], handBack: [PLAYER, 1], handOpen: [PLAYER, 1], handQuiet2: [QUIET, 1], handBroken: [BROKEN, 1] }
+
+pageCheck('fold-state', 'fold', 'the folded note says that the window is partial exactly when it is, and an absent verdict is worded for the state of the window, folded or not: partial where the window starts before the end of the log\'s oldest increment, by SQL', async ({ o, truth }) => {
+  const met = new Set()
+
+  assert.deepEqual(Object.keys(o.fold).sort(), Object.keys(FOLD_SCENES).sort())
+
+  for (const [name, [race, index]] of Object.entries(FOLD_SCENES)) {
+    const fold = o.fold[name]
+    const folded = foldedOf(fold, name)
+    const from = truth.end - WINDOW_SECONDS[index]
+    const state = race === BROKEN ? 'unavailable' : from < PT(truth.head) + REAL_LEN ? 'partial' : 'observed'
+    const absent = race !== BROKEN && !(await truth.watched(race, from, truth.end)).length
+
+    met.add(`${folded ? 'folded' : 'open'} ${state} ${absent ? 'absent' : 'other'}`)
+    assert.equal(fold.note.partial, folded && state === 'partial', `${name}: the note of a partial window`)
+    assert.deepEqual(fold.verdictState, absent ? [state] : [], `${name}: the sentence of the absent verdict`)
+  }
+
+  for (const scene of ['folded partial absent', 'folded observed absent', 'open observed absent']) {
+    assert.ok(met.has(scene), `no scene is ${scene}`)
+  }
+})
+
 const foldBinding = async ({ o, truth }, binding) => {
   const total = binding === 'fold-note-value' ? (await defaultOf(truth, PLAYER)).total : null
 
@@ -2013,11 +2098,11 @@ pageCheck('gap', 'older', 'an archive that stops before the save starts leaves a
 
   assert.equal(archived.length, 1)
   assert.equal(incrementOf(archived[0]), seeded.older)
-  assert.equal(archived[0].state, 'partial')
+  assert.equal(archived[0].state, 'observed')
   assert.ok(!o.windows[1] || !o.windows[1].reasons.includes('gap'))
 })
 
-pageCheck('archive-refresh', 'refresh', 'an archive rewritten while the page shows the checklist and then reported by the recorder changes the window at once, with no reload: an in-window failure at the same event revision makes it partial with the failure named and the log input estimated, the archive as it was makes it observed again, and spans and tip that no longer close the newest increment make it partial for that increment', async ({ o }) => {
+pageCheck('archive-refresh', 'refresh', 'an archive rewritten while the page shows the checklist and then reported by the recorder changes the window at once, with no reload: an in-window failure at the same event revision makes it partial with the failure named and the log input estimated, spans and tip that only reach the newest increment, with no failure, make it observed, and so does the archive as it was', async ({ o }) => {
   const statusOf = (screen, label) => statusesOf(screen, label).events
 
   assert.equal(o.before.state, 'observed')
@@ -2026,12 +2111,12 @@ pageCheck('archive-refresh', 'refresh', 'an archive rewritten while the page sho
   assert.equal(o.failure.state, 'partial')
   reasonsAre(o.failure, ['failure'], 'failure')
   assert.equal(statusOf(o.failure, 'failure'), 'estimated')
+  assert.equal(o.coverage.state, 'observed')
+  reasonsAre(o.coverage, [], 'coverage')
+  assert.equal(statusOf(o.coverage, 'coverage'), 'confirmed')
   assert.equal(o.restored.state, 'observed')
   reasonsAre(o.restored, [], 'restored')
   assert.equal(statusOf(o.restored, 'restored'), 'confirmed')
-  assert.equal(o.coverage.state, 'partial')
-  reasonsAre(o.coverage, ['tail'], 'coverage')
-  assert.equal(statusOf(o.coverage, 'coverage'), 'estimated')
 })
 
 pageCheck('observed-window', 'ahead', 'an archive that is ahead of the save leaves a window it covers observed, with every event observed and the log input confirmed', async ({ o, seeded }) => {
@@ -2138,7 +2223,7 @@ const PAGE_FAULTS = [
   { group: 'windows-a', name: 'the window carries a constant state class', file: PANEL, change: swapText('`diagnostic-state--${diagnosis.state}`', "'diagnostic-state--observed'"), fails: ['window-state', 'hooks-window-state'], needs: ['saved'], screens: WINDOW_SCREENS },
   { group: 'windows-a', name: 'identical events draw no copies', file: PANEL, change: swapText('<span v-if="observation.copies > 1" class="diagnostic-chip" data-event-copies>', '<span v-if="false" class="diagnostic-chip" data-event-copies>'), fails: ['event-copies', 'hooks-event-copies'], needs: ['saved'], screens: ['window:1'] },
   { group: 'windows-a', name: 'every input draws a constant status', file: PANEL, change: swapText('<provenance-mark :result="input.result" label />', '<provenance-mark status="confirmed" label />'), fails: ['inputs', 'hooks-input-status'], needs: ['saved'], screens: ['window:1'] },
-  { group: 'windows-b', name: 'every reason row carries the same reason key', file: PANEL, change: swapText(':data-reason="reason"', ':data-reason="\'tail\'"'), fails: ['window-reasons'], needs: ['saved'], screens: WINDOW_SCREENS },
+  { group: 'windows-b', name: 'every reason row carries the same reason key', file: PANEL, change: swapText(':data-reason="reason"', ':data-reason="\'gap\'"'), fails: ['window-reasons'], needs: ['saved'], screens: WINDOW_SCREENS },
   { name: 'an absent window draws the unknown verdict', file: PANEL, change: swapText('<span v-else-if="diagnosis.verdict === \'absent\'" data-verdict-shown="absent">', '<span v-else-if="false" data-verdict-shown="absent">'), fails: ['verdict', 'hooks-verdict'], needs: ['saved'] },
   { group: 'windows-b', name: 'a found window draws the count of groups, not of events', file: PANEL, change: swapText('<span data-verdict-count>{{ count(diagnosis.observed) }}</span>', '<span data-verdict-count>{{ count(diagnosis.observations.length) }}</span>'), fails: ['verdict-count'], needs: ['saved'], screens: ['window:1'] },
   { name: 'a type draws its count negative', file: PANEL, change: swapText('<span data-count-value>{{ count(entry.count) }}</span>', '<span data-count-value>{{ count(-entry.count) }}</span>'), fails: ['type-count', 'hooks-type-count'], needs: ['saved'], screens: ['window:1'] },
@@ -2168,7 +2253,7 @@ const PAGE_FAULTS = [
   { name: 'the toggle leaves the fold as it is', file: PANEL, change: swapText("this.$emit('update:hand', !this.folded)", "this.$emit('update:hand', this.folded)"), fails: ['fold-hand'], needs: ['fold'] },
   { group: 'fold-bindings', name: 'the folded content is never hidden', file: PANEL, change: swapText('<div v-show="!folded" id="diagnostic-content">', '<div id="diagnostic-content">'), fails: ['fold-content'], needs: ['fold'] },
   { name: 'the toggle says the opposite of what is shown', file: PANEL, change: swapText(':aria-expanded="String(!folded)"', ':aria-expanded="String(folded)"'), fails: ['fold-content', 'fold-note-visibility', 'fold-note-value'], needs: ['fold'] },
-  { group: 'fold-bindings', name: 'the fold note moves outside the toggle heading', file: PANEL, change: chain(swapText('label /><span', 'label /></div><span'), swapText('{{ note }}</span></div>', '{{ note }}</span>')), fails: ['fold-note-placement'], needs: ['fold'] },
+  { group: 'fold-bindings', name: 'the fold note moves outside the toggle heading', file: PANEL, change: chain(swapText('Short-interval checklist<span', 'Short-interval checklist</div><span'), swapText(', window partial</span></span></div>', ', window partial</span></span>')), fails: ['fold-note-placement'], needs: ['fold'] },
   { group: 'fold-bindings', name: 'the note is drawn while the checklist is open', file: PANEL, change: swapText('v-if="folded && note"', 'v-if="note"'), fails: ['fold-note-visibility'], needs: ['fold'] },
   // The missing marker would mask the grouped placement and visibility faults.
   { name: 'the note of a found verdict draws no count', file: PANEL, change: swapText(FOLD_COUNT_CALL, "''"), fails: ['fold-note-value'], needs: ['fold'] },
@@ -2565,7 +2650,7 @@ const seedOf = async (modules, truth, kind) => {
   return { older, file: a.mergeEvents({}, { races: [{ RaceID: PLAYER, capture: file }] }, { cap: 50000, now: () => 1 }).file }
 }
 
-// The archive files the page is given after the archive of the ahead observation is on: one more failed capture inside the day at the same event revision, the archive as it was, and spans and tip that no longer close the newest increment (coverage only, no failure and no row).
+// The archive files the page is given after the archive of the ahead observation is on: one more failed capture inside the day at the same event revision, spans and tip that only reach the newest increment (coverage only, no failure and no row), and the archive as it was.
 const refreshOf = (modules, ahead) => {
   const a = modules.raw['event-archive']
   const copy = () => JSON.parse(JSON.stringify(ahead.file))
@@ -2576,7 +2661,7 @@ const refreshOf = (modules, ahead) => {
   coverage.races[PLAYER].spans = coverage.races[PLAYER].spans.map(([from]) => [from, END])
   coverage.races[PLAYER].tip = [REAL_TIP, PT(REAL_TIP), REAL_LEN]
 
-  return { failure, restored: ahead.file, coverage }
+  return { failure, coverage, restored: ahead.file }
 }
 
 // The page in a browser, set up once for each worker (`openScreen`, run by the runner before the worker's first variant): the copy of the save with the log written here, what SQL says of it, the page server (warmed) and Chromium, the archive files the page is given, and the baselines: the page as it is, of each kind a rewrite of the worker's queue sets its screen against, read by the setup (`readBaselines`) before the first variant, whichever that is, so that a rewrite reads only its own page. A setup that does not get through is kept as `failure`, and every observation of the worker is then one that did not happen.

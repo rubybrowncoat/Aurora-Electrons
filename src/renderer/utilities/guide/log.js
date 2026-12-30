@@ -62,7 +62,7 @@ export const LOG_TOPICS = admitTopics('log', [
       },
       {
         title: 'Coverage and observed events',
-        body: 'Read whether the window is [[ui:Observed]] or [[ui:Partial]], which means a gap, an increment that may still change, or a read that failed. Each event listed shows the state of its own increment.',
+        body: 'Read whether the window is [[ui:Observed]] or [[ui:Partial]]. A partial window may lack some of its events, and the reasons are listed. Each event listed shows the state of its own increment.',
         anchor: 'log.diagnostic.events',
       },
       {

@@ -396,6 +396,11 @@ export const openRecord = ({ capture = null, failed = null, archive = null, Game
   if (capture) {
     const { record } = mergeCapture(archive ? { ...archive, cut: undefined } : archive, capture, { now: () => 0 })
 
+    // A merge keeps only the captures that brought rows. The read's own is needed here in any case: it says which increment a span opened by the read starts with, which a race with no rows does not show.
+    if (!record.captures.some((entry) => entry.from[1] === capture.from[1])) {
+      record.captures.push({ at: 0, t: capture.t, from: capture.from, to: capture.to, rows: capture.rows, added: 0, amended: 0, revision: record.revision })
+    }
+
     return archive && isKnownNumber(archive.cut) && record.spans[0][0] >= archive.cut ? { ...record, cut: archive.cut } : record
   }
 
