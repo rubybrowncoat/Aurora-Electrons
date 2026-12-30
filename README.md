@@ -248,11 +248,12 @@ Useful for checking whether an expeditionary fleet can make a multi-system trip 
 
 ![Sensor Planner active sizing table across resolutions with range curve and passive signature detection panels](media/readme/18-sensor-planner.png)
 
-Three modes for sensor and fire-control sizing, with optional hypothetical next-level techs:
+Three modes size sensors and fire controls, with optional hypothetical next-level techs, and a fourth tests the fleets you have:
 
 - **Active:** Sizes the smallest search sensor and missile fire control for a target tonnage and range across every legal resolution (**Sizing**), plots detection against target size (**Range curve**), compares **Hardening and ECCM** against jammers, checks a **Saved pair**, lists **Existing designs**, checks **Classes against the proposed pair** (cloak intact and damaged), and accepts direct missile handoffs from **Missile Designer**.
 - **Passive:** Compares class **Signatures** (thermal, EM, cloaked cross-section) against assumed enemy passive sensors, plots **Speed and detection** from rest to full speed, calculates **Passive range**, and compares engine **Thermal reduction** tiers.
 - **Beam FC:** Sizes range and tracking-speed **Multipliers** independently (including single-weapon controls) and checks **Existing beam fire controls** against your requirements.
+- **Fleet:** Shows how far a fleet's working sensors and fire controls reach a target you describe (**Fleet coverage**), and what is left after it loses one sensor or one ship (**Losses**). **Other sources in the system** lists what else gives your race contacts there.
 
 Saves you from running resolution squared-falloff, jammer/ECCM, and stealth detection math in external spreadsheets. Works directly with **Missile Designer**, **Designed Tech**, and **Intelligence**.
 

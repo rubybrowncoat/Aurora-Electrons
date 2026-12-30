@@ -236,6 +236,9 @@ export const SECTION_PAGES = Object.freeze({
     section('sensors.beam-requirement', 'Requirement', { view: { field: 'mode', value: 'beam' } }),
     section('sensors.beam-multipliers', 'Multipliers', { view: { field: 'mode', value: 'beam' } }),
     section('sensors.beam-fire-controls', 'Existing beam fire controls', { view: { field: 'mode', value: 'beam' } }),
+    section('sensors.fleet-coverage', 'Fleet coverage', { view: { field: 'mode', value: 'fleet' } }),
+    section('sensors.fleet-losses', 'Losses', { view: { field: 'mode', value: 'fleet' } }),
+    section('sensors.fleet-sources', 'Other sources in the system', { view: { field: 'mode', value: 'fleet' } }),
   ]),
   shipyards: page('flex', [
     section('shipyards.yards', 'Shipyards', { view: { field: 'view', value: 'yards' } }),

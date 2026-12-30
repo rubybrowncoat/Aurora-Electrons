@@ -224,7 +224,7 @@ export const targetOf = ({ kind, tons = null, cls = null, msp = null, origin = n
 const signatureOf = (target) => (target && target.signature ? target.signature : unavailable({ rule: SENSOR_RULES.detection, missing: ['the target'] }))
 
 // What each member of a pair is set against: the search sensor the target's search signature and the jammer, the missile fire control the target's fire control signature (the same cross-section for a ship, the missile's size in MSP for a missile); a missile target takes no jammer for either member, a ship target the one jammer for both.
-const inputsOf = (target, jammer) => ({ search: { signature: signatureOf(target), jammer: target && target.searchJammer === false ? 0 : jammer }, fireControl: { signature: target && target.fireControlSignature ? target.fireControlSignature : signatureOf(target), jammer: target && target.fireControlJammer === false ? 0 : jammer } })
+export const inputsOf = (target, jammer) => ({ search: { signature: signatureOf(target), jammer: target && target.searchJammer === false ? 0 : jammer }, fireControl: { signature: target && target.fireControlSignature ? target.fireControlSignature : signatureOf(target), jammer: target && target.fireControlJammer === false ? 0 : jammer } })
 
 // ---------- the effective range of a sensor ----------
 

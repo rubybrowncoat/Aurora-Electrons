@@ -339,12 +339,13 @@ const PAGE_HELP = Object.freeze({
     terms: ['speed', 'range-endurance', 'engine-power', 'fuel-litres', 'sensor-resolution', 'sensor-jammer', 'estimated-output'],
   },
   '/sensors': {
-    overview: '[[ui:Sensor Planner]] sizes active search sensors, missile fire controls and beam fire controls to meet target range and tracking requirements, and evaluates class thermal and EM signatures against assumed enemy passive sensors.',
+    overview: '[[ui:Sensor Planner]] sizes active search sensors, missile fire controls and beam fire controls to meet target range and tracking requirements, evaluates class thermal and EM signatures against assumed enemy passive sensors, and shows what a fleet still detects after losing a sensor.',
     usage: [
-      'Switch between [[ui:Active]], [[ui:Passive]], and [[ui:Beam FC]] modes in the toolbar, toggle [[ui:Hide obsolete]], and open [[ui:Tech]] to design with game picks, earlier researched levels, or hypothetical next steps.',
+      'Switch between [[ui:Active]], [[ui:Passive]], [[ui:Beam FC]], and [[ui:Fleet]] modes in the toolbar. In the first three, toggle [[ui:Hide obsolete]] and open [[ui:Tech]] to design with game picks, earlier researched levels, or hypothetical next steps.',
       'In [[ui:Active]] mode, size search sensors and missile fire controls in [[ui:Sizing]], inspect [[ui:Range curve]], test a [[ui:Saved pair]], compare [[ui:Hardening and ECCM]], check [[ui:Existing designs]] (linking to [[ui:Designed Tech]]), and check [[ui:Classes against the proposed pair]].',
       'In [[ui:Passive]] mode, enter [[ui:Speed shares]], assumed enemy sensors, and a [[ui:Proposed sensor size]] to compare [[ui:Signatures]], [[ui:Speed and detection]], [[ui:Passive range]], and engine [[ui:Thermal reduction]].',
       'In [[ui:Beam FC]] mode, size the [[ui:Wanted range]] and the [[ui:Wanted tracking speed]] separately in [[ui:Requirement]], for a single weapon control when [[ui:Single weapon]] is switched on, compare [[ui:Multipliers]], and judge [[ui:Existing beam fire controls]] against wanted range and tracking speed.',
+      'In [[ui:Fleet]] mode, pick a [[ui:Fleet]] and enter what is known of the target. [[ui:Fleet coverage]] then shows what its working sensors reach, [[ui:Losses]] what is left after one sensor or one ship is gone, and [[ui:Other sources in the system]] what else gives the race contacts there.',
       'A missile handed over from [[ui:Missile Designer]] opens the page in [[ui:Active]] mode with the missile as the target. Its panel stays at the top and is marked [[ui:Edited since]] once the [[ui:Mode]], [[ui:Target]], [[ui:Missile size]], [[ui:Wanted range]] or [[ui:Resolution]] is changed.',
     ],
     terms: ['hull-space', 'sensor-resolution', 'sensor-jammer', 'fire-control', 'electronic-hardening', 'engine-power', 'speed', 'observed-intel', 'estimated-output'],
