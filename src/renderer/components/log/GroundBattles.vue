@@ -18,44 +18,46 @@
         </template>
       </div>
 
-      <div v-if="model.battles.length" v-guide-anchor="'log.ground.battles'" class="ground-scroll">
-        <table class="ground-table">
-          <colgroup><col v-for="width in widths" :key="width.id" :style="{ width: width.share }"></colgroup>
-          <thead>
-            <tr>
-              <th scope="col">Battle</th>
-              <th scope="col">Dates</th>
-              <th scope="col" class="text-right">Rounds</th>
-              <th scope="col" class="text-right">Units lost<div class="ground-tier">linked by name</div></th>
-              <th scope="col" class="text-right">Enemy units credited destroyed (ground)</th>
-              <th scope="col" class="text-right">Enemy units credited destroyed (orbital)</th>
-              <th scope="col">Coverage</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-for="battle in shown">
-              <tr :key="battle.key" class="ground-row" :class="{ 'ground-row--open': battle.key === opened }" data-battle :data-key="battle.key" :data-kind="battle.kind" :data-identity="battle.identity" @click="toggle(battle)">
-                <td>
-                  <div class="ground-place">
-                    <v-btn icon x-small :aria-label="`${battle.key === opened ? 'Close' : 'Open'} ${titleOf(battle)}, ${datesOf(battle)}`" :aria-expanded="String(battle.key === opened)" data-battle-toggle @click.stop="toggle(battle)"><v-icon small>{{ battle.key === opened ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
-                    <div>
-                      <div class="ground-name" data-battle-name>{{ titleOf(battle) }}</div>
-                      <div class="caption text--secondary">{{ systemOf(battle) }}<page-link v-if="names.systems.has(battle.system)" :to="mapLink(battle)" :name="systemOf(battle)" /></div>
-                      <div class="caption" data-battle-opponent :data-known="String(Boolean(opponents.get(battle)))"><template v-if="opponents.get(battle)"><span class="text--secondary">Opponent by class:</span> {{ opponents.get(battle).name }} <span class="text--secondary text-no-wrap">({{ count(opponents.get(battle).matched) }} of {{ count(opponents.get(battle).classes) }})</span></template><span v-else class="text--secondary">Opponent not known</span></div>
+      <div v-if="model.battles.length" v-guide-anchor="'log.ground.battles'" class="ground-battles">
+        <wide-table label="Ground battles">
+          <table class="ground-table">
+            <colgroup><col v-for="width in widths" :key="width.id" :style="{ width: width.share }"></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Battle</th>
+                <th scope="col">Dates</th>
+                <th scope="col" class="text-right">Rounds</th>
+                <th scope="col" class="text-right">Units lost<div class="ground-tier">linked by name</div></th>
+                <th scope="col" class="text-right">Enemy units credited destroyed (ground)</th>
+                <th scope="col" class="text-right">Enemy units credited destroyed (orbital)</th>
+                <th scope="col">Coverage</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="battle in shown">
+                <tr :key="battle.key" class="ground-row" :class="{ 'ground-row--open': battle.key === opened }" data-battle :data-key="battle.key" :data-kind="battle.kind" :data-identity="battle.identity" @click="toggle(battle)">
+                  <td>
+                    <div class="ground-place">
+                      <v-btn icon x-small :aria-label="`${battle.key === opened ? 'Close' : 'Open'} ${titleOf(battle)}, ${datesOf(battle)}`" :aria-expanded="String(battle.key === opened)" data-battle-toggle @click.stop="toggle(battle)"><v-icon small>{{ battle.key === opened ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
+                      <div>
+                        <div class="ground-name" data-battle-name>{{ titleOf(battle) }}</div>
+                        <div class="caption text--secondary">{{ systemOf(battle) }}<page-link v-if="names.systems.has(battle.system)" :to="mapLink(battle)" :name="systemOf(battle)" /></div>
+                        <div class="caption" data-battle-opponent :data-known="String(Boolean(opponents.get(battle)))"><template v-if="opponents.get(battle)"><span class="text--secondary">Opponent by class:</span> {{ opponents.get(battle).name }} <span class="text--secondary text-no-wrap">({{ count(opponents.get(battle).matched) }} of {{ count(opponents.get(battle).classes) }})</span></template><span v-else class="text--secondary">Opponent not known</span></div>
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td class="ground-dates"><span data-battle-dates>{{ datesOf(battle) }}</span><div v-for="(outcome, index) in battle.outcomes" :key="index" class="caption" data-battle-outcome>{{ outcome.text }}</div></td>
-                <td class="text-right" data-battle-rounds><template v-if="battle.kind !== 'battle'">—</template><template v-else-if="battle.rounds === null">Not observed</template><template v-else>{{ count(battle.rounds) }}<div v-if="battle.unseenRounds" class="ground-tier">{{ count(battle.unseenRounds) }} {{ battle.unseenRounds === 1 ? 'increment' : 'increments' }} not observed</div></template></td>
-                <td v-for="figure in figures" :key="figure" class="text-right" :data-figure="figure" :data-value="battle.figures[figure]"><span v-if="battle.figures[figure] !== null" class="ground-value">{{ count(battle.figures[figure]) }}</span><span v-else class="caption text--secondary">No report</span><div v-if="battle.figures[figure] === 0 && battle.coverage.state !== 'observed'" class="ground-tier" data-battle-observed-zero>observed only</div><template v-if="figure === 'lost'"><button v-for="note in lossNotes(battle)" :key="note.id" type="button" class="ground-note" :data-battle-note="note.id" @click.stop="openLosses(battle, note.id)">{{ note.text }}</button></template></td>
-                <td data-battle-state :data-state="battle.coverage.state" :data-reasons="battle.coverage.reasons.join(' ')"><span class="ground-state" :class="{ 'ground-state--partial': battle.coverage.state !== 'observed' }"><v-icon x-small class="mr-1" :color="battle.coverage.state === 'observed' ? null : 'warning'">{{ battle.coverage.state === 'observed' ? 'mdi-eye-outline' : 'mdi-circle-half-full' }}</v-icon>{{ stateText[battle.coverage.state] }}</span></td>
-              </tr>
-              <tr v-if="battle.key === opened" :key="`${battle.key}-detail`" class="ground-detail-row">
-                <td colspan="7"><ground-battle-detail :battle="battle" :opponent="opponents.get(battle)" :asked="asked" :period="names.period" :window="rows.logWindow || null" :start-year="startYear" @source="(source) => $emit('source', source)" /></td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
+                  </td>
+                  <td class="ground-dates"><span data-battle-dates>{{ datesOf(battle) }}</span><div v-for="(outcome, index) in battle.outcomes" :key="index" class="caption" data-battle-outcome>{{ outcome.text }}</div></td>
+                  <td class="text-right" data-battle-rounds><template v-if="battle.kind !== 'battle'">—</template><template v-else-if="battle.rounds === null">Not observed</template><template v-else>{{ count(battle.rounds) }}<div v-if="battle.unseenRounds" class="ground-tier">{{ count(battle.unseenRounds) }} {{ battle.unseenRounds === 1 ? 'increment' : 'increments' }} not observed</div></template></td>
+                  <td v-for="figure in figures" :key="figure" class="text-right" :data-figure="figure" :data-value="battle.figures[figure]"><span v-if="battle.figures[figure] !== null" class="ground-value">{{ count(battle.figures[figure]) }}</span><span v-else class="caption text--secondary">No report</span><div v-if="battle.figures[figure] === 0 && battle.coverage.state !== 'observed'" class="ground-tier" data-battle-observed-zero>observed only</div><template v-if="figure === 'lost'"><button v-for="note in lossNotes(battle)" :key="note.id" type="button" class="ground-note" :data-battle-note="note.id" @click.stop="openLosses(battle, note.id)">{{ note.text }}</button></template></td>
+                  <td data-battle-state :data-state="battle.coverage.state" :data-reasons="battle.coverage.reasons.join(' ')"><span class="ground-state" :class="{ 'ground-state--partial': battle.coverage.state !== 'observed' }"><v-icon x-small class="mr-1" :color="battle.coverage.state === 'observed' ? null : 'warning'">{{ battle.coverage.state === 'observed' ? 'mdi-eye-outline' : 'mdi-circle-half-full' }}</v-icon>{{ stateText[battle.coverage.state] }}</span></td>
+                </tr>
+                <tr v-if="battle.key === opened" :key="`${battle.key}-detail`" class="ground-detail-row">
+                  <td colspan="7"><ground-battle-detail :battle="battle" :opponent="opponents.get(battle)" :asked="asked" :period="names.period" :window="rows.logWindow || null" :start-year="startYear" @source="(source) => $emit('source', source)" /></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </wide-table>
         <more-rows :shown="shown.length" :total="model.battles.length" :step="step" data-ground-more @more="limit += step" />
       </div>
 
@@ -79,6 +81,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import PageLink from '../page/PageLink.vue'
 import PageSection from '../page/PageSection.vue'
+import WideTable from '../page/WideTable.vue'
 import countFormat from '../../mixins/count-format'
 import logReading from '../../mixins/log-reading'
 import { linkTo } from '../../utilities/deep-links'
@@ -97,7 +100,7 @@ const WIDTHS = [['battle', 28.5], ['dates', 17], ['rounds', 14], ['lost', 10.2],
 
 // The Ground battles panel of the Game Log (utilities/ground-battles.js), worked out as the sections of the log are (mixins/log-reading.js): only for the rows, the archive, the race and the save open now, and not at all while the section is hidden or folded. It emits `source` with the stretch of the log a battle came from.
 export default {
-  components: { GroundBattleDetail, LogMessages, MoreRows, PageLink, PageSection, SectionGuide },
+  components: { GroundBattleDetail, LogMessages, MoreRows, PageLink, PageSection, SectionGuide, WideTable },
   mixins: [countFormat, logReading('log.ground')],
   props: {
     startYear: { type: Number, required: true },
@@ -209,9 +212,8 @@ export default {
     line-height: inherit;
   }
 
-  .ground-scroll {
+  .ground-battles {
     border-top: 1px solid var(--ae-border);
-    overflow-x: auto;
   }
 
   .ground-table {

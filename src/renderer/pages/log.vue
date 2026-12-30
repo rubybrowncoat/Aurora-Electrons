@@ -45,6 +45,8 @@
 
       <ground-battles class="mb-3" :rows="logEvents" :archive="archiveRecord" :start-year="Number(StartYear)" @source="showSource" />
 
+      <combat-summary class="mb-3" :rows="logEvents" :archive="archiveRecord" :start-year="Number(StartYear)" :filters="combatFilters" @source="showSource" />
+
       <v-card is="page-section" section="log.timeline" class="panel mb-3" data-summary="Track game-log event counts by month." elevation="1">
         <div class="panel-head">
           <div class="subtitle-2">Timeline</div>
@@ -129,6 +131,7 @@
 import { mapGetters } from 'vuex'
 
 import ArchivePanel from '../components/log/ArchivePanel.vue'
+import CombatSummary from '../components/log/CombatSummary.vue'
 import DiagnosticPanel from '../components/log/DiagnosticPanel.vue'
 import GroundBattles from '../components/log/GroundBattles.vue'
 import LogPresets from '../components/log/LogPresets.vue'
@@ -175,7 +178,7 @@ const HIDDEN_TITLE = 'The race hid this event type in the game\'s Events window;
 const INTERRUPT_TITLE = 'The game flags this event type to interrupt the player; the flag is read from the open save.'
 
 export default {
-  components: { ArchivePanel, ChartCanvas, DiagnosticPanel, GroundBattles, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
+  components: { ArchivePanel, ChartCanvas, CombatSummary, DiagnosticPanel, GroundBattles, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
   mixins: [
     countFormat,
     deepLink,
@@ -455,6 +458,13 @@ export default {
       const [kind, id] = String(this.place || '').split('-')
 
       return linkTo.log({ system: kind === 'system' ? id : null, colony: kind === 'colony' ? id : null }).query
+    },
+
+    // The page's dates and system, which the Combat summary can take over. A colony is no filter of it.
+    combatFilters() {
+      const { system } = this.linkQuery
+
+      return { from: this.dateFrom, to: this.dateTo, system: system ? Number(system) : null }
     },
 
     linkLabel() {

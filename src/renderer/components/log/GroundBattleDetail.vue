@@ -18,7 +18,7 @@
       <v-btn-toggle v-model="view" mandatory dense color="primary" aria-label="Part of the battle shown">
         <v-btn v-for="option in views" :key="option.value" small :value="option.value" :data-view="option.value">{{ option.text }}</v-btn>
       </v-btn-toggle>
-      <v-btn small text data-battle-source @click="showEvents"><v-icon small left>mdi-text-box-search-outline</v-icon>Show in Events</v-btn>
+      <events-button data-battle-source @click="showEvents" />
     </div>
 
     <div v-if="view === 'timeline'" data-part="timeline">
@@ -26,7 +26,7 @@
         <div class="battle-legend"><span v-for="series in bars" :key="series.label"><series-key :color="series.backgroundColor" />{{ series.label }}</span><span v-if="unreported" data-unreported><svg class="battle-mark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2 L10 10 M10 2 L2 10" /></svg>No losses report</span></div>
         <chart-canvas type="bar" :data="chart" :options="chartOptions" :height="160" label="Units lost and enemy units credited destroyed, by increment. The table of increments lists the same figures and marks what was not reported." />
       </template>
-      <div class="battle-scroll">
+      <wide-table label="Increments">
         <table class="battle-table">
           <thead>
             <tr><th scope="col">Increment ends</th><th scope="col">Rounds</th><th scope="col" class="text-right">Units lost</th><th scope="col" class="text-right">Credited (ground)</th><th scope="col" class="text-right">Credited (orbital)</th><th scope="col" class="text-right">Messages</th></tr>
@@ -40,7 +40,7 @@
             </tr>
           </tbody>
         </table>
-      </div>
+      </wide-table>
       <more-rows :shown="part('increments', battle.increments).length" :total="battle.increments.length" :step="step" @more="limits.increments += step" />
       <div class="caption text--secondary mt-1">A dash is an increment with no such report, not a count of 0.</div>
     </div>
@@ -54,7 +54,7 @@
       <div class="battle-columns">
         <div v-if="parts.targets.length">
           <div class="subtitle-2">Enemy unit classes fired on <span class="caption text--secondary">{{ count(parts.targets.length) }}</span></div>
-          <div class="battle-scroll">
+          <wide-table label="Enemy unit classes fired on">
             <table class="battle-table">
               <thead><tr><th scope="col">Class as reported</th><th scope="col" class="text-right">Shots</th><th scope="col" class="text-right">Hits</th><th scope="col" class="text-right">Penetrated</th><th scope="col" class="text-right">Credited (ground)</th><th scope="col" class="text-right">Credited (orbital)</th></tr></thead>
               <tbody>
@@ -75,32 +75,32 @@
                 </tr>
               </tfoot>
             </table>
-          </div>
+          </wide-table>
           <more-rows :shown="part('targets', parts.targets).length" :total="parts.targets.length" :step="step" @more="limits.targets += step" />
         </div>
         <div v-if="parts.attackers.length">
           <div class="subtitle-2">Unit classes that fired <span class="caption text--secondary">{{ count(parts.attackers.length) }}</span></div>
-          <div class="battle-scroll">
+          <wide-table label="Unit classes that fired">
             <table class="battle-table">
               <thead><tr><th scope="col">Class</th><th scope="col" class="text-right">Shots</th><th scope="col" class="text-right">Hits</th><th scope="col" class="text-right">Penetrated</th></tr></thead>
               <tbody>
                 <tr v-for="attacker in part('attackers', parts.attackers)" :key="attacker.name" data-attacker :data-name="attacker.name"><td>{{ attacker.name }}</td><td class="text-right">{{ count(attacker.shots) }}</td><td class="text-right">{{ count(attacker.hits) }}</td><td class="text-right">{{ count(attacker.penetrated) }}</td></tr>
               </tbody>
             </table>
-          </div>
+          </wide-table>
           <more-rows :shown="part('attackers', parts.attackers).length" :total="parts.attackers.length" :step="step" @more="limits.attackers += step" />
           <div v-if="parts.unsplit" class="caption text--secondary">{{ count(parts.unsplit) }} messages are not listed, since a class name in them holds the word that parts the two classes.</div>
         </div>
         <div v-if="parts.formations.length">
           <div class="subtitle-2">Formations <span class="caption text--secondary">{{ count(parts.formations.length) }}, linked by name</span></div>
-          <div class="battle-scroll">
+          <wide-table label="Formations">
             <table class="battle-table">
               <thead><tr><th scope="col">Formation name</th><th scope="col" class="text-right">Units lost</th><th scope="col" class="text-right">Credited to the formation</th></tr></thead>
               <tbody>
                 <tr v-for="formation in part('formations', parts.formations)" :key="formation.name" data-formation :data-name="formation.name"><td>{{ formation.name }}</td><td class="text-right">{{ rangeOf(formation.lost) }}</td><td class="text-right">{{ rangeOf(formation.credited) }}</td></tr>
               </tbody>
             </table>
-          </div>
+          </wide-table>
           <more-rows :shown="part('formations', parts.formations).length" :total="parts.formations.length" :step="step" @more="limits.formations += step" />
           <div class="caption text--secondary mt-1">Formations that share a name are one row. A range covers every way a list of several classes can be read.<template v-if="parts.wiped"> {{ count(parts.wiped) }} element {{ parts.wiped === 1 ? 'message reports' : 'messages report' }} a formation lost whole, for which the game writes no formation loss.</template></div>
         </div>
@@ -108,7 +108,7 @@
     </div>
 
     <div v-else-if="view === 'checks'" data-part="checks">
-      <div class="battle-scroll">
+      <wide-table label="Cross-checks">
         <table class="battle-table">
           <thead><tr><th scope="col">Figure</th><th scope="col" class="text-right">Shown</th><th scope="col">Compared with</th><th scope="col" class="text-right">Total</th><th scope="col">Agreement</th></tr></thead>
           <tbody>
@@ -121,7 +121,7 @@
             </tr>
           </tbody>
         </table>
-      </div>
+      </wide-table>
       <div class="caption text--secondary mt-1">A range covers every way a list of several classes can be read, since a class name may itself hold a count.</div>
     </div>
 
@@ -158,6 +158,7 @@ import { mapGetters } from 'vuex'
 import ChartCanvas from '../charts/ChartCanvas.vue'
 import SeriesKey from '../charts/SeriesKey.vue'
 import { chartTheme } from '../charts/theme'
+import WideTable from '../page/WideTable.vue'
 import countFormat from '../../mixins/count-format'
 import { activeAppearance } from '../../utilities/appearance'
 import { AGREEMENT_TEXT, GROUND_TYPES, PARTIAL_TEXT, ROUNDS_TEXT, TYPE_LABELS, TYPE_NAMES, battleParts, messageRows, otherSide, readOtherLog, readOtherRaces } from '../../utilities/ground-battles'
@@ -166,6 +167,7 @@ import { STATE_TEXT } from '../../utilities/log-diagnostics'
 import { pacer } from '../../utilities/log-record'
 import { rangeFigure, rangeText } from '../../utilities/math'
 import { failureWords } from '../../utilities/provenance'
+import EventsButton from './EventsButton.vue'
 import GroundAside from './GroundAside.vue'
 import LogMessages from './LogMessages.vue'
 import MoreRows from './MoreRows.vue'
@@ -180,7 +182,7 @@ const FIGURE_NAMES = { lost: 'Units lost', ground: 'Enemy units credited destroy
 
 // One ground battle of the Game Log in full (utilities/ground-battles.js `battleParts`): its increments, the forces its messages name, how its summaries agree, and the messages themselves. `opponent` is the race its class names point at (`opponentOf`) or null, `asked` a request from the battle's row to list its messages in no total ({ id: 'aside' | 'shared', run }), `period` the game's time between two rounds, `window` the save's log window. With computer-run empires shown in Settings, another race's own messages of the same increments can be read beside it; nothing of them is stored.
 export default {
-  components: { ChartCanvas, GroundAside, LogMessages, MoreRows, SeriesKey },
+  components: { ChartCanvas, EventsButton, GroundAside, LogMessages, MoreRows, SeriesKey, WideTable },
   mixins: [countFormat],
   props: {
     battle: { type: Object, required: true },
@@ -391,10 +393,6 @@ export default {
   gap: 4px 16px;
   margin-bottom: 4px;
   font-size: calc(12px * var(--ae-font-scale));
-}
-
-.battle-scroll {
-  overflow-x: auto;
 }
 
 .battle-aside,

@@ -14,24 +14,28 @@
     <section-guide topic="sensors.fleet-losses" />
     <div v-if="!redundancy" class="panel-body caption text--secondary" data-fleet-losses="empty"><ui-prose :text="emptyText" /></div>
     <div v-else v-guide-anchor="'sensors.fleet-losses.table'">
-      <v-data-table v-if="lossView === 'sensors'" key="sensors" :headers="sensorHeaders" :items="shownSensors" item-key="key" :sort-by.sync="sensorsTable.sortBy" :sort-desc.sync="sensorsTable.sortDesc" :items-per-page.sync="sensorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No sensor to show." data-fleet-losses="sensors">
-        <template #[`item.shipName`]="{ item }">
-          <div class="py-1" :data-fleet-sensor="item.key" :data-effect="item.effect"><div class="font-weight-medium text-no-wrap">{{ item.shipName }}</div><div class="caption text--secondary">{{ item.className }}</div></div>
-        </template>
-        <template #[`item.name`]="{ item }">{{ item.nameStart }}<span class="text-no-wrap">{{ item.nameEnd }}<span v-if="item.copies > 1" class="caption text--secondary"> × {{ count(item.copies, 0) }}</span><page-link v-if="item.componentId !== null" :to="linkTo.designedTech({ design: item.componentId })" :name="item.name" class="ml-1" /></span></template>
-        <template #[`item.kindLabel`]="{ item }"><span class="text-no-wrap">{{ item.kindLabel }}</span></template>
-        <template #[`item.state`]="{ item }"><span class="text-no-wrap" :class="item.counted ? '' : 'text--secondary'" :data-state="item.condition">{{ item.state }}</span></template>
-        <template #[`item.rating`]="{ item }"><span class="text-no-wrap">{{ item.ratingText }}<provenance-mark :result="item.ratingResult" /></span></template>
-        <template #[`item.resolution`]="{ item }"><span :class="{ 'text--secondary': item.resolution === null }">{{ item.resolution === null ? '—' : count(item.resolution, 0) }}</span><div v-if="item.eccm" class="caption text--secondary text-no-wrap">ECCM {{ count(item.eccm, 0) }}</div></template>
-        <template #[`item.km`]="{ item }"><span class="text-no-wrap" :class="{ 'text--secondary': !item.counted }">{{ item.rangeText }}<provenance-mark :result="item.range" /></span></template>
-        <template #[`item.order`]="{ item }"><loss-cell :loss="item.loss" :dropped="item.dropped" /></template>
-      </v-data-table>
-      <v-data-table v-else key="ships" :headers="shipHeaders" :items="ships" item-key="key" :sort-by.sync="shipsTable.sortBy" :sort-desc.sync="shipsTable.sortDesc" :items-per-page.sync="shipsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No ship carries a sensor that counts." data-fleet-losses="ships">
-        <template #[`item.shipName`]="{ item }">
-          <div class="py-1" :data-fleet-ship="item.key"><div class="font-weight-medium">{{ item.shipName }}</div><div class="caption text--secondary">{{ item.className }}</div></div>
-        </template>
-        <template v-for="kind in shownKinds" #[`item.${kind.value}`]="{ item }"><loss-cell v-if="item.losses[kind.value]" :key="kind.value" :loss="item.losses[kind.value]" :dropped="item.losses[kind.value].dropped" /><span v-else :key="kind.value" class="text--secondary">None aboard</span></template>
-      </v-data-table>
+      <wide-table v-if="lossView === 'sensors'" key="sensors" label="Range left without one sensor">
+        <v-data-table :headers="sensorHeaders" :items="shownSensors" item-key="key" :sort-by.sync="sensorsTable.sortBy" :sort-desc.sync="sensorsTable.sortDesc" :items-per-page.sync="sensorsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No sensor to show." data-fleet-losses="sensors">
+          <template #[`item.shipName`]="{ item }">
+            <div class="py-1" :data-fleet-sensor="item.key" :data-effect="item.effect"><div class="font-weight-medium text-no-wrap">{{ item.shipName }}</div><div class="caption text--secondary">{{ item.className }}</div></div>
+          </template>
+          <template #[`item.name`]="{ item }">{{ item.nameStart }}<span class="text-no-wrap">{{ item.nameEnd }}<span v-if="item.copies > 1" class="caption text--secondary"> × {{ count(item.copies, 0) }}</span><page-link v-if="item.componentId !== null" :to="linkTo.designedTech({ design: item.componentId })" :name="item.name" class="ml-1" /></span></template>
+          <template #[`item.kindLabel`]="{ item }"><span class="text-no-wrap">{{ item.kindLabel }}</span></template>
+          <template #[`item.state`]="{ item }"><span class="text-no-wrap" :class="item.counted ? '' : 'text--secondary'" :data-state="item.condition">{{ item.state }}</span></template>
+          <template #[`item.rating`]="{ item }"><span class="text-no-wrap">{{ item.ratingText }}<provenance-mark :result="item.ratingResult" /></span></template>
+          <template #[`item.resolution`]="{ item }"><span :class="{ 'text--secondary': item.resolution === null }">{{ item.resolution === null ? '—' : count(item.resolution, 0) }}</span><div v-if="item.eccm" class="caption text--secondary text-no-wrap">ECCM {{ count(item.eccm, 0) }}</div></template>
+          <template #[`item.km`]="{ item }"><span class="text-no-wrap" :class="{ 'text--secondary': !item.counted }">{{ item.rangeText }}<provenance-mark :result="item.range" /></span></template>
+          <template #[`item.order`]="{ item }"><loss-cell :loss="item.loss" :dropped="item.dropped" /></template>
+        </v-data-table>
+      </wide-table>
+      <wide-table v-else key="ships" label="Range left without one ship">
+        <v-data-table :headers="shipHeaders" :items="ships" item-key="key" :sort-by.sync="shipsTable.sortBy" :sort-desc.sync="shipsTable.sortDesc" :items-per-page.sync="shipsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" dense no-data-text="No ship carries a sensor that counts." data-fleet-losses="ships">
+          <template #[`item.shipName`]="{ item }">
+            <div class="py-1" :data-fleet-ship="item.key"><div class="font-weight-medium">{{ item.shipName }}</div><div class="caption text--secondary">{{ item.className }}</div></div>
+          </template>
+          <template v-for="kind in shownKinds" #[`item.${kind.value}`]="{ item }"><loss-cell v-if="item.losses[kind.value]" :key="kind.value" :loss="item.losses[kind.value]" :dropped="item.losses[kind.value].dropped" /><span v-else :key="kind.value" class="text--secondary">None aboard</span></template>
+        </v-data-table>
+      </wide-table>
     </div>
     <div v-if="redundancy && lossView === 'sensors' && redundancy.unread.length" class="panel-body pt-2 caption text--secondary" data-fleet-losses="unread">Not listed, as the save does not hold all their components: {{ redundancy.unread.join(', ') }}.</div>
     <div v-if="redundancy" class="panel-body pt-2 caption text--secondary" data-guide-notice>The range of a sensor that is damaged, switched off or in a hangar is what it would reach, and it is not counted.</div>
@@ -48,6 +52,7 @@ import UiProse from '../help/UiProse.vue'
 import PageLink from '../page/PageLink.vue'
 import PageSection from '../page/PageSection.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
+import WideTable from '../page/WideTable.vue'
 import FleetBasis from './FleetBasis.vue'
 import LossCell from './LossCell.vue'
 
@@ -58,7 +63,7 @@ const PAGE_SIZES = [15, 30, -1]
 // The losses of a fleet one at a time: every sensor and fire control its ships carry with its state, its figures and what is left when one copy of it is gone, or every ship with what is left when all its sensors go at once. `redundancy` is `fleetRedundancy` of utilities/sensor-redundancy.js, whose order (the gravest loss first) the tables start in; null on a custom page while there is none.
 export default {
   name: 'FleetSensorLosses',
-  components: { FleetBasis, LossCell, PageLink, PageSection, ProvenanceMark, SectionGuide, UiProse },
+  components: { FleetBasis, LossCell, PageLink, PageSection, ProvenanceMark, SectionGuide, UiProse, WideTable },
   mixins: [
     countFormat,
     persistedView({

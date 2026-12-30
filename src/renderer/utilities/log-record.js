@@ -13,7 +13,7 @@ export const raceRecord = (types, { rows = [], window = null, archive = null, Ga
   return openRecord({ capture: window && !failed ? captureOf(rows.filter((row) => kept.has(Number(row.EventType)) && !row.SMOnly), window, GameTime) : null, failed, archive: stored, GameTime })
 }
 
-// The stretches of a record that may lack combat or ground messages, for `coverageOf`: the oldest increment of each observed span, which the save may have cut. The newest one is complete for these messages. The game writes them only while it advances time, and it saves only between two advances, so no save holds a part of them. What joins the newest increment later is of other kinds, such as a change of terrain. For the whole log that increment stays open (`openStretchesOf`).
+// The stretches of a record that may lack combat or ground messages, for `coverageOf`: the oldest increment of each observed span, which the save may have cut. The newest one is complete for these messages. The game writes them only while it advances time, and it saves only between two advances, so no save holds a part of them. The one exception is no fight: damage dealt by hand in the Fleet window can log a lost ship or a damage summary in between. What else joins the newest increment later is of other kinds, such as a change of terrain. For the whole log that increment stays open (`openStretchesOf`).
 export const headStretchesOf = (record) => openStretchesOf(record).filter(({ kind }) => kind === 'head')
 
 // The longest a page works on the messages before it lets the browser draw, in milliseconds.
