@@ -442,6 +442,19 @@ const pageStatements = async (mutates, stock) => {
       return lines.active === read('active') && lines.passive === read('passive') && lines.beam === read('beam') && lines.active !== lines.passive && lines.passive !== lines.beam && changed('active') === 1 && changed('passive') === 0 && changed('beam') === 0 ? true : short({ lines, changed: [changed('active'), changed('passive'), changed('beam')] })
     }],
 
+    ['tech: Lead time lists the tracking time alone and reads its seconds, 0 for a race without a level, and Fleet lists nothing', () => {
+      const listed = (mode) => page({ mode }).modeTechLines.map((line) => line.type).join()
+      const { trackingLimit } = page({ mode: 'lead', tech: m.ts.NO_TECH_CHOICES })
+
+      // The game uses the best level alone, so no lower one is offered, nor used when one was chosen.
+      const type = 165
+      const pick = { id: 9001, name: 'Best', info: 45 }
+      const vm = page({ mode: 'lead', techChoice: { [type]: 9000 }, tech: { ...tech, lines: { ...tech.lines, [type]: { ...tech.lines[type], pick, levels: [{ id: 9000, name: 'Lower', info: 30 }, pick] } } } })
+      const best = [vm.trackingLimit, vm.modeTechLines[0].items.map(({ value }) => value).join()]
+
+      return listed('lead') === '165' && listed('fleet') === '' && trackingLimit === 0 && best.join() === '45,9001' ? true : short({ lead: listed('lead'), fleet: listed('fleet'), trackingLimit, best })
+    }],
+
     // ---------- active ----------
     ['active: a blank target, range or tech does not display a numeric figure', () => {
       const blank = page()
@@ -733,10 +746,10 @@ const pageStatements = async (mutates, stock) => {
 
       return dropped(sizing, '<provenance-mark :result="row.search.reach" />') === 1 && dropped(TEMPLATE(), '<provenance-mark :result="row.cost" />') >= 1 && dropped(TEMPLATE(), '<provenance-mark :result="row.tracking" />') === 1 ? true : 'a missing mark was not found'
     }],
-    ['template: the mode switch lists the four modes and each mode has its own panels', () => {
+    ['template: the mode switch lists the five modes and each mode has its own panels', () => {
       const template = TEMPLATE()
 
-      return page().modes.map((mode) => mode.value).join() === 'active,passive,beam,fleet' && /v-for="entry in modes"[^>]*:data-sensors-mode="entry.value"/.test(template) && template.includes('<template v-if="mode === \'passive\'">') && template.includes('<template v-else-if="mode === \'active\'">') && template.includes('<sensor-tech-levels :lines="modeTechLines"') && template.includes('<active-sizing-panel :scenarios="sizingScenarios" />') ? true : 'a mode is missing from the template'
+      return page().modes.map((mode) => mode.value).join() === 'active,passive,beam,fleet,lead' && /v-for="entry in modes"[^>]*:data-sensors-mode="entry.value"/.test(template) && template.includes('<template v-if="mode === \'passive\'">') && template.includes('<template v-else-if="mode === \'active\'">') && template.includes('<sensor-tech-levels :lines="modeTechLines"') && template.includes('<active-sizing-panel :scenarios="sizingScenarios" />') ? true : 'a mode is missing from the template'
     }],
     ['view: the new typed figures, picks and the tech choices are kept for the race, the layout choices for the app', () => {
       const race = ['mode', 'targetKind', 'targetTons', 'targetClassId', 'targetMsp', 'wantedRange', 'resolutionPick', 'jammer', 'pairSearchId', 'pairFcId', 'curveTonsText', 'beamRange', 'beamTracking', 'beamSingle', 'passiveSize', 'existingTable', 'beamTable', 'techChoice']

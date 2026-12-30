@@ -9,16 +9,21 @@
 import { linkTo } from '../../utilities/deep-links'
 import { pageByRoute } from '../../utilities/navigation'
 
-// What a section of the Fleet mode rests on, in its heading on a custom page, where the inputs of the mode are not drawn: `chips` as `{ key, text, missing }`, the parts not entered named as missing, and the way to the mode, where all of it is set.
+// What a section of the Fleet or the Lead time mode (`mode`) rests on, in its heading on a custom page, where the inputs of the mode are not drawn: `chips` as `{ key, text, missing }`, the parts not entered named as missing, and the way to the mode, where all of it is set.
 export default {
   name: 'FleetBasis',
   props: {
     chips: { type: Array, required: true },
+    mode: { type: String, default: 'fleet' },
   },
-  data() {
-    const to = linkTo.sensors({ mode: 'fleet' })
+  computed: {
+    to() {
+      return linkTo.sensors({ mode: this.mode })
+    },
 
-    return { to, icon: pageByRoute[to.path].icon }
+    icon() {
+      return pageByRoute[this.to.path].icon
+    },
   },
 }
 </script>

@@ -1,5 +1,5 @@
 <template>
-  <v-menu offset-y left :close-on-content-click="false" max-width="560" max-height="640">
+  <v-menu offset-y :close-on-content-click="false" min-width="560" max-width="560" max-height="640">
     <template #activator="{ on: menuOn, attrs: menuAttrs }">
       <help-tooltip prose="A hypothetical level is in use" :disabled="!hypothetical">
         <template #activator="{ on: tipOn, attrs: tipAttrs }">
@@ -8,8 +8,8 @@
       </help-tooltip>
     </template>
     <v-card class="pa-4" data-sensors="tech-levels">
-      <div class="subtitle-2">Tech levels designed with</div>
-      <div class="caption text--secondary mb-2">Each line starts at the level the game designs with. A lower level shows what a sensor built before the latest research would be. The next tech choice is a hypothetical level the race has not researched: every result built on it is marked hypothetical, and a level with a missing prerequisite says so. The three modes use these lines together.</div>
+      <div class="subtitle-2">{{ title }}</div>
+      <div class="caption text--secondary mb-2">{{ intro }}</div>
       <div v-if="notice" class="caption warning--text mb-2" data-tech="notice">{{ notice }}</div>
       <div v-for="line in lines" :key="line.type" class="mt-3" :data-tech-line="line.type">
         <v-autocomplete :value="line.selected" :items="line.items" item-text="text" item-value="value" :label="line.label" :disabled="!line.items.length" dense outlined hide-details @change="(id) => $emit('tech', line.type, id)" />
@@ -37,6 +37,8 @@ export default {
     lines: { type: Array, required: true },
     notice: { type: String, default: '' },
     changed: { type: Number, default: 0 },
+    title: { type: String, default: 'Tech levels designed with' },
+    intro: { type: String, default: 'Each line starts at the level the game designs with. A lower level shows what a sensor built before the latest research would be. The next tech choice is a hypothetical level the race has not researched: every result built on it is marked hypothetical, and a level with a missing prerequisite says so. The three modes use these lines together.' },
   },
   data() {
     return { linkTo }
