@@ -1,15 +1,16 @@
 // The Game Log's short-interval checklist: the fire and boarding events one race's log holds for a recent window of game time, with how far the log covers that window, and the inputs the checklist could not read. It lists evidence and names no cause: an event is a row the game wrote, and the absence of one is never read as the absence of the thing (docs/plans/backlog/evidence/AE-161-01.md sections 3.3, 8.2 and 8.6).
 //
-// The window ends at the newest increment the open save holds and reaches back `seconds`. The race's rows come from a read of the open save (`readRaceEvents`), merged in memory (never written) into the branch's archive when the race keeps one, so a window that reaches before the save is covered by what was archived. `coverageOf` turns the record into the window's state: 'observed', 'partial' (a gap, an open increment or a failed read falls inside it) or 'unavailable'. Each event also carries the state of its own increment.
+// The window ends at the newest increment the open save holds and reaches back `seconds`. The race's rows come from a read of the open save (`readRaceEvents`), merged in memory (never written) into the branch's archive when the race keeps one, so a window that reaches before the save is covered by what was archived. `coverageOf` turns the record into the window's state: 'observed', 'partial' (a gap, the oldest increment of a span or a failed read falls inside it, or it starts before the record does) or 'unavailable'. Each event also carries the state of its own increment. The newest increment is no reservation: every watched type is written only while the game advances time, so a save holds all of them for the increments it has (`headStretchesOf`).
 
-import { EVENT_FIELDS, coverageOf, endOf, fingerprint, gapsOf, mergeCapture, openStretchesOf, readRaceEvents, withFailure } from './event-archive'
+import { EVENT_FIELDS, coverageOf, endOf, fingerprint, gapsOf, openRecord, readRaceEvents } from './event-archive'
 import { EVENT_ICONS } from './event-icons'
 import { categoryOfType } from './event-triage'
+import { headStretchesOf } from './log-record'
 import { envelope, failureWords, registerRule, unavailable } from './provenance'
 
 const VERSIONS = ['3.3.x']
 
-// The event types the checklist watches, all of the Combat category of utilities/event-triage.js (scripts/check-event-triage.js holds each to the export of DIM_EventType), with the icon the log shows for the type. `group` is 'fire' or 'boarding'. None of them says why an interval stalls.
+// The event types the checklist watches, all of the Combat category of utilities/event-triage.js (scripts/check-event-triage.js holds each to the export of DIM_EventType), with the icon the log shows for the type. `group` is 'fire' or 'boarding'. None of them says why an interval stalls. A type added here must be one the game writes only while it advances time, or the newest increment needs its reservation back.
 export const WATCHED = Object.freeze([
   { type: 119, name: 'Fire Delay', group: 'fire' },
   { type: 341, name: 'Attacked By AA Fire', group: 'fire' },
@@ -41,13 +42,16 @@ export const LISTED = 25
 
 export const STATE_TEXT = Object.freeze({ observed: 'Observed', partial: 'Partial', unavailable: 'Unavailable' })
 
-// The sentence the panel draws for each verdict, after the count of the found verdict. Never worded as safe or as nothing having happened: the log keeps only what the game wrote.
+// The sentence the panel draws for each verdict, after the count of the found verdict and by the state of the window for the absent one. Never worded as safe or as nothing having happened: the log keeps only what the game wrote.
 export const VERDICT_TEXT = Object.freeze({
   found: Object.freeze({
     one: 'fire or boarding event observed in this window. They are rows the game wrote and do not show why an interval stalls.',
     many: 'fire or boarding events observed in this window. They are rows the game wrote and do not show why an interval stalls.',
   }),
-  absent: 'None of the watched event types was found in the observed part of this window. The log keeps only what the game wrote, so this says nothing about the game beyond the log.',
+  absent: Object.freeze({
+    observed: 'None of the watched event types was found in this window. The log keeps only what the game wrote, so this says nothing about the game beyond the log.',
+    partial: 'None of the watched event types was found in the observed part of this window. The log keeps only what the game wrote, so this says nothing about the game beyond the log.',
+  }),
   unavailable: 'Unknown. No read of the log covers this window, so nothing can be said of it.',
 })
 
@@ -57,7 +61,6 @@ export const REASON_TEXT = Object.freeze({
   before: 'the window reaches before the first observed span',
   after: 'the window reaches past the newest observed span',
   head: 'the window meets the oldest increment of an observed span, which the load may have cut',
-  tail: 'the window meets the newest increment of an observed span, which later events may still join',
   failure: 'a read of the log failed at a time inside the window',
   cut: 'the archive no longer holds the oldest events, and the window starts before the cut',
 })
@@ -152,23 +155,7 @@ export const readDiagnostic = async (database, { GameID, RaceID, GameTime, windo
 
 // ---- Judging --------------------------------------------------------------------------------------------------------
 
-// The archive as the checklist merges the open save's read into it: the archive's cut says what it no longer holds, not what the save still holds, so it is left out and the read adds every row it has. The archive itself is not changed (a copy is made).
-const withoutCut = (archive) => (archive ? { ...archive, cut: undefined } : archive)
-
-// The record the window is read from: the archive with the open save's read merged in (in memory), the archive with the failed read noted, or the archive as it is when the log holds no row.
-const recordOf = ({ capture, failed, archive, GameTime }) => {
-  if (capture) {
-    return mergeCapture(withoutCut(archive), capture, { now: () => 0 }).record
-  }
-
-  if (failed && archive) {
-    return withFailure(archive, { at: 0, t: GameTime, reason: failed.message })
-  }
-
-  return archive
-}
-
-// The kinds of reason a coverage names, in order: the window reaches before the first observed span, meets a gap between spans, reaches past the newest span, meets the oldest or the newest increment of a span, meets a failed read, or starts before the archive's cut.
+// The kinds of reason a coverage names, in order: the window reaches before the first observed span, meets a gap between spans, reaches past the newest span, meets the oldest increment of a span, meets a failed read, or starts before the archive's cut.
 const reasonsOf = (coverage, record) => {
   if (coverage.state === 'unavailable') {
     return []
@@ -176,7 +163,6 @@ const reasonsOf = (coverage, record) => {
 
   const gaps = gapsOf(record)
   const meets = (gap) => (gap.from === null || gap.from < coverage.to) && gap.to > coverage.from
-  const touched = (kind) => coverage.openStretches.some((stretch) => stretch.kind === kind)
   const reasons = []
 
   if (gaps.length && meets(gaps[0])) {
@@ -191,12 +177,8 @@ const reasonsOf = (coverage, record) => {
     reasons.push('after')
   }
 
-  if (touched('head')) {
+  if (coverage.openStretches.length) {
     reasons.push('head')
-  }
-
-  if (touched('tail')) {
-    reasons.push('tail')
   }
 
   if (coverage.failures.length) {
@@ -222,8 +204,8 @@ export const diagnose = (inputs, seconds) => {
   const to = capture ? endOf(capture.to) : GameTime
 
   const from = to - seconds
-  const record = recordOf(inputs)
-  const stretches = openStretchesOf(record)
+  const record = openRecord(inputs)
+  const stretches = headStretchesOf(record)
   const coverage = coverageOf(record, from, to, stretches)
   const reasons = reasonsOf(coverage, record)
   const states = new Map()

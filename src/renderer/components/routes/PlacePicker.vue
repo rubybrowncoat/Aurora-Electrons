@@ -12,9 +12,9 @@
           <v-icon x-small left>{{ group.icon }}</v-icon>{{ group.title }}<span class="place-picker__count">{{ countOf(group) }}</span>
         </v-chip>
       </div>
-      <div :id="`${uid}-list`" :key="openings" ref="list" class="place-picker__list" role="listbox" :aria-label="label" @scroll.passive="scrolled">
+      <div :id="`${uid}-list`" :key="openings" ref="list" class="place-picker__list" role="listbox" :aria-label="label" :aria-busy="String(waiting || reading)" @scroll.passive="scrolled">
         <div class="place-picker__space" :style="{ height: `${rows.length * rowHeight}px` }">
-          <div v-for="entry in visible" :id="`${uid}-row-${entry.index}`" :key="entry.index" class="place-picker__row" :class="{ 'place-picker__row--header': entry.row.type === 'header', 'place-picker__row--note': entry.row.type === 'note', 'place-picker__row--active': entry.index === activeIndex }" :style="{ top: `${entry.index * rowHeight}px`, height: `${rowHeight}px` }" :role="isSelectable(entry.row) ? 'option' : 'presentation'" :aria-selected="isSelectable(entry.row) ? String(entry.index === activeIndex) : null" @click="activate(entry.row)" @mousemove="hover(entry.index)">
+          <div v-for="entry in visible" :id="`${uid}-row-${entry.index}`" :key="entry.row.id" class="place-picker__row" :class="{ 'place-picker__row--header': entry.row.type === 'header', 'place-picker__row--note': entry.row.type === 'note', 'place-picker__row--active': entry.index === activeIndex }" :style="{ top: `${entry.index * rowHeight}px`, height: `${rowHeight}px` }" :role="isSelectable(entry.row) ? 'option' : 'presentation'" :aria-selected="isSelectable(entry.row) ? String(entry.index === activeIndex) : null" @click="activate(entry.row)" @mousemove="hover(entry.row)">
             <template v-if="entry.row.type === 'place'">
               <v-icon small class="place-picker__icon">{{ entry.row.place.icon }}</v-icon>
               <div class="place-picker__text">
@@ -52,7 +52,7 @@ const ROW_LIMIT = 300
 
 let instances = 0
 
-// A menu to pick one place from the places of every type, grouped by type with a search. `groups` are [{ id, title, icon, count, places }] in listing order: `places` is the group's places ({ key, name, subtitle, icon, text }, frozen arrays are kept as they are), or null for a group that isn't read yet, which makes the picker emit `need` with its id once it has to list it (a type picked, or a search). Big groups list nothing until there is something to search for, and the list draws only the rows in view, so it stays quick with hundreds of thousands of places. Emits `pick` with the chosen place.
+// A menu to pick one place from the places of every type, grouped by type with a search. `groups` are [{ id, title, icon, count, places }] in listing order: `places` is the group's places ({ key, name, subtitle, icon, text }, frozen arrays are kept as they are), or null for a group that isn't read yet, which makes the picker emit `need` with its id once it has to list it (a type picked, or a search). A group whose read failed has `failed` until it is read again, which the picker asks for with the next search or type. Big groups list nothing until there is something to search for, and the list draws only the rows in view, so it stays quick with hundreds of thousands of places. Emits `pick` with the chosen place. The list follows the search a moment after the last letter. Enter and the arrow keys apply a search still waiting first, and a row is drawn and marked by what it is and not by its line, so that neither a key nor a press takes a place that is not the one shown. The mark starts at the first place whose name is just what was typed, else at the first row, and Enter takes the marked row. While places the list has to show are still read, it takes only one of just the name typed or one the player marked, as a better match may be to come.
 export default {
   name: 'PlacePicker',
   props: {
@@ -68,7 +68,10 @@ export default {
       query: '',
       term: '',
       groupId: null,
-      activeIndex: -1,
+      // The `id` of the marked row, null for none.
+      activeRow: null,
+      // Whether the player has moved the mark since the list last changed its search or type.
+      byHand: false,
       scrollTop: 0,
       // Counts the times the picker was opened: each opening gets a new list element, as one kept hidden shows its old scroll position again when the menu reopens.
       openings: 0,
@@ -84,6 +87,16 @@ export default {
       return this.term.toLowerCase().split(/\s+/).filter(Boolean)
     },
 
+    // Whether the field asks for something the list does not follow yet.
+    waiting() {
+      return (this.query || '') !== this.term
+    },
+
+    // What was typed, as a whole name.
+    typedName() {
+      return this.tokens.join(' ')
+    },
+
     searching() {
       return this.term.trim().length >= MIN_TERM
     },
@@ -91,22 +104,21 @@ export default {
     rows() {
       const rows = this.groupId ? this.groupRows(this.shownGroups.find((group) => group.id === this.groupId)) : this.shownGroups.flatMap((group) => this.overviewRows(group))
 
-      return rows.length ? rows : [{ type: 'note', text: 'Nothing matches' }]
+      return rows.length ? rows : [{ id: 'nothing', type: 'note', text: 'Nothing matches' }]
     },
 
-    // The groups the list has to show that aren't read yet: the type picked, or every one while there is a search.
+    // The groups the list has to show that have no places yet: the type picked, or every one while there is a search.
+    missing() {
+      return this.open && (this.groupId || this.searching) ? this.shownGroups.filter((group) => !group.places && (!this.groupId || group.id === this.groupId)) : []
+    },
+
+    // Those of them that are read or still to be read. A read that failed has ended.
     needed() {
-      if (!this.open) {
-        return []
-      }
+      return this.missing.filter((group) => !group.failed).map((group) => group.id)
+    },
 
-      if (this.groupId) {
-        const group = this.shownGroups.find((candidate) => candidate.id === this.groupId)
-
-        return group && !group.places ? [group.id] : []
-      }
-
-      return this.searching ? this.shownGroups.filter((group) => !group.places).map((group) => group.id) : []
+    reading() {
+      return this.needed.length > 0
     },
 
     visible() {
@@ -114,6 +126,10 @@ export default {
       const last = Math.min(this.rows.length, Math.ceil((this.scrollTop + LIST_HEIGHT) / ROW_HEIGHT) + BENCH)
 
       return this.rows.slice(first, last).map((row, offset) => ({ row, index: first + offset }))
+    },
+
+    activeIndex() {
+      return this.activeRow === null ? -1 : this.rows.findIndex((row) => row.id === this.activeRow)
     },
 
     activeId() {
@@ -129,7 +145,7 @@ export default {
         this.openings += 1
         this.scrollTop = 0
         this.$nextTick(() => {
-          this.activeIndex = this.firstSelectable()
+          this.markFirst()
           this.focusSearch(10)
         })
       }
@@ -139,9 +155,20 @@ export default {
     },
     groupId() {
       this.reset()
+      this.markFirst()
+      this.readAgain()
     },
-    rows() {
-      this.activeIndex = this.firstSelectable()
+    // Places read meanwhile leave the mark on its place, and in view if it was. It moves only to a place of just the name typed, and only while the player has not moved it. One whose place is gone from the list marks nothing, and a list that had nothing to mark marks its first place.
+    rows(rows, before) {
+      if (this.activeRow === null) {
+        this.markFirst()
+      } else if (this.activeIndex < 0) {
+        this.activeRow = null
+      } else if (!this.byHand && !this.isTyped(rows[this.activeIndex]) && rows.some(this.isTyped)) {
+        this.markFirst()
+      } else if (this.inView(before.findIndex((row) => row.id === this.activeRow))) {
+        this.showActive()
+      }
     },
     // What the search or the type picked has to list is read when it isn't yet.
     needed: {
@@ -152,15 +179,34 @@ export default {
     },
   },
   created() {
-    this.applyTerm = debounce(() => {
-      this.term = this.query || ''
-      this.reset()
-    }, 120)
+    this.applyTerm = debounce(this.search, 120)
   },
   beforeDestroy() {
     this.applyTerm.cancel()
   },
   methods: {
+    // Lists what the field asks for, with its first place marked.
+    search() {
+      this.applyTerm.cancel()
+
+      if (this.waiting) {
+        this.term = this.query || ''
+        this.reset()
+        this.markFirst()
+        this.readAgain()
+      }
+    },
+
+    // Asks again for what the list has to show and could not be read, only when the player has changed the search or the type, so that a read that keeps failing is not repeated by itself.
+    readAgain() {
+      this.missing.filter((group) => group.failed).forEach((group) => this.$emit('need', group.id))
+    },
+
+    // Why a group without places lists none.
+    missingText(group) {
+      return group.failed ? `The ${group.title.toLowerCase()} could not be read` : `Reading the ${group.title.toLowerCase()}…`
+    },
+
     // The menu draws its content a moment after it opens, and moves focus itself as it does, so the search field takes it once it is there.
     focusSearch(tries) {
       const field = this.$refs.search
@@ -179,13 +225,14 @@ export default {
       return group.places ? group.places.length.toLocaleString() : group.count.toLocaleString()
     },
 
-    // The places of a group that match the search, as [places, total].
+    // The places of a group that match the search, as [places, total], those of just the name typed first, so that no limit of the list leaves them out.
     matching(group) {
       if (!group.places) {
         return [[], 0]
       }
 
-      const { tokens } = this
+      const { tokens, typedName } = this
+      const named = []
       const found = []
       let total = 0
 
@@ -199,13 +246,15 @@ export default {
         if (tokens.every((token) => candidate.text.includes(token))) {
           total += 1
 
-          if (found.length < ROW_LIMIT) {
+          if (candidate.name.toLowerCase() === typedName) {
+            named.push(candidate)
+          } else if (found.length < ROW_LIMIT) {
             found.push(candidate)
           }
         }
       }
 
-      return [found, total]
+      return [named.length ? [...named, ...found] : found, total]
     },
 
     // A type picked: all its places that match, or what to do when there are too many to list yet.
@@ -215,18 +264,18 @@ export default {
       }
 
       if (!group.places) {
-        return [{ type: 'note', text: `Reading the ${group.title.toLowerCase()}…` }]
+        return [{ id: 'reading', type: 'note', text: this.missingText(group) }]
       }
 
       if (group.places.length > SEARCH_FIRST && !this.searching) {
-        return [{ type: 'note', text: `${group.places.length.toLocaleString()} ${group.title.toLowerCase()}: type to search them` }]
+        return [{ id: 'many', type: 'note', text: `${group.places.length.toLocaleString()} ${group.title.toLowerCase()}: type to search them` }]
       }
 
       const [found, total] = this.matching(group)
-      const rows = found.slice(0, ROW_LIMIT).map((place) => ({ type: 'place', place }))
+      const rows = found.slice(0, ROW_LIMIT).map((place) => ({ id: `place:${place.key}`, type: 'place', place }))
 
       if (total > rows.length) {
-        rows.push({ type: 'note', text: `${total.toLocaleString()} match: showing ${rows.length}` })
+        rows.push({ id: 'total', type: 'note', text: `${total.toLocaleString()} match: showing ${rows.length}` })
       }
 
       return rows
@@ -235,13 +284,13 @@ export default {
     // Every type shown: each type's first places under its heading, and a row that opens the type for the rest.
     overviewRows(group) {
       if (!group.places) {
-        return [{ type: 'header', icon: group.icon, text: group.title }, { type: 'note', text: this.searching ? `Reading the ${group.title.toLowerCase()}…` : `${group.count.toLocaleString()}: type to search them` }]
+        return [{ id: `header:${group.id}`, type: 'header', icon: group.icon, text: group.title }, { id: `note:${group.id}`, type: 'note', text: this.searching ? this.missingText(group) : `${group.count.toLocaleString()}: type to search them` }]
       }
 
       const big = group.places.length > SEARCH_FIRST
 
       if (big && !this.searching) {
-        return [{ type: 'header', icon: group.icon, text: group.title }, { type: 'note', text: `${group.places.length.toLocaleString()}: type to search them` }]
+        return [{ id: `header:${group.id}`, type: 'header', icon: group.icon, text: group.title }, { id: `note:${group.id}`, type: 'note', text: `${group.places.length.toLocaleString()}: type to search them` }]
       }
 
       const [found, total] = this.matching(group)
@@ -250,10 +299,10 @@ export default {
         return []
       }
 
-      const rows = [{ type: 'header', icon: group.icon, text: `${group.title}${this.tokens.length ? `: ${total.toLocaleString()} ${total === 1 ? 'match' : 'matches'}` : ''}` }, ...found.slice(0, ALL_LIMIT).map((place) => ({ type: 'place', place }))]
+      const rows = [{ id: `header:${group.id}`, type: 'header', icon: group.icon, text: `${group.title}${this.tokens.length ? `: ${total.toLocaleString()} ${total === 1 ? 'match' : 'matches'}` : ''}` }, ...found.slice(0, ALL_LIMIT).map((place) => ({ id: `place:${place.key}`, type: 'place', place }))]
 
       if (total > ALL_LIMIT) {
-        rows.push({ type: 'more', group: group.id, text: `Show all ${total.toLocaleString()}` })
+        rows.push({ id: `more:${group.id}`, type: 'more', group: group.id, text: `Show all ${total.toLocaleString()}` })
       }
 
       return rows
@@ -263,8 +312,32 @@ export default {
       return row.type === 'place' || row.type === 'more'
     },
 
-    firstSelectable() {
-      return this.rows.findIndex((row) => this.isSelectable(row))
+    // Whether a row is a place whose name is just what was typed, which an empty search never is.
+    isTyped(row) {
+      return this.typedName !== '' && row.type === 'place' && row.place.name.toLowerCase() === this.typedName
+    },
+
+    markFirst() {
+      const first = this.rows.find(this.isTyped) || this.rows.find(this.isSelectable)
+
+      this.activeRow = first ? first.id : null
+      this.byHand = false
+      this.showActive()
+    },
+
+    // Scrolls to the marked row once the list is drawn with it.
+    showActive() {
+      this.$nextTick(() => {
+        if (this.activeIndex >= 0 && this.$refs.list) {
+          this.scrollIntoView(this.activeIndex)
+        }
+      })
+    },
+
+    inView(index) {
+      const top = index * ROW_HEIGHT
+
+      return index >= 0 && top + ROW_HEIGHT > this.scrollTop && top < this.scrollTop + LIST_HEIGHT
     },
 
     reset() {
@@ -279,20 +352,25 @@ export default {
       this.scrollTop = event.target.scrollTop
     },
 
-    hover(index) {
-      if (index !== this.activeIndex && this.isSelectable(this.rows[index])) {
-        this.activeIndex = index
+    hover(row) {
+      if (this.isSelectable(row)) {
+        this.activeRow = row.id
+        this.byHand = true
       }
     },
 
     step(direction) {
-      let index = this.activeIndex
+      this.search()
+
+      // With nothing marked, down starts at the first row and up at the last.
+      let index = this.activeIndex < 0 && direction < 0 ? 0 : this.activeIndex
 
       for (let tries = 0; tries < this.rows.length; tries += 1) {
         index = (index + direction + this.rows.length) % this.rows.length
 
         if (this.isSelectable(this.rows[index])) {
-          this.activeIndex = index
+          this.activeRow = this.rows[index].id
+          this.byHand = true
           this.scrollIntoView(index)
 
           return
@@ -312,8 +390,12 @@ export default {
     },
 
     choose() {
-      if (this.rows[this.activeIndex]) {
-        this.activate(this.rows[this.activeIndex])
+      this.search()
+
+      const row = this.rows[this.activeIndex]
+
+      if (row && (!this.reading || this.byHand || this.isTyped(row))) {
+        this.activate(row)
       }
     },
 

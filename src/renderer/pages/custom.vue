@@ -242,6 +242,7 @@ export default {
     hostOf (mount) {
       if (!this.hostCache.has(mount.id)) {
         const owner = this
+        const entryOf = (key) => (owner.customPage && sectionEntriesOf(owner.customPage).find((one) => one.key === key)) || null
 
         this.hostCache.set(mount.id, {
           route: mount.route,
@@ -255,6 +256,8 @@ export default {
           unregisterTiles (vm) { const at = this.state.tiles.indexOf(vm); if (at >= 0) this.state.tiles.splice(at, 1) },
           // A fold by hand on the custom page is its own, apart from the page's (store/sections.js keeps it for the session); it starts as the entry says.
           foldKey: (key) => owner.foldKeyOf(key),
+          // Whether the custom page holds the section: the rest of the hosted page's sections are never drawn.
+          placed: (key) => Boolean(entryOf(key)),
           folded (key) {
             const hand = this.startHand(key)
 
@@ -263,7 +266,7 @@ export default {
           // For a section that folds itself (the Game Log checklist): the fold it opens with on this custom page, as `sections/startHand` answers on its own page: the fold by hand here, else folded when the entry starts folded, else null (its own rule decides).
           startHand (key) {
             const hand = owner.$store.getters['sections/handFold'](this.foldKey(key))
-            const entry = owner.customPage && sectionEntriesOf(owner.customPage).find((one) => one.key === key)
+            const entry = entryOf(key)
 
             return hand !== null ? hand : entry && entry.startsFolded ? true : null
           },

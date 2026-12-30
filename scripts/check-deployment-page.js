@@ -26,8 +26,9 @@ const { chromium } = require('playwright')
 const assert = require('./lib/bounded-assert')
 const { PLAYED } = require('./lib/fixtures')
 const { startPageServer } = require('./lib/page-server')
-const { openRoute } = require('./lib/app-page')
+const { openRoute, closePage } = require('./lib/app-page')
 const { observe } = require('./lib/browser-observe')
+const { errorsTold } = require('./lib/page-errors')
 
 const DAY = 86400
 const YEAR_DAYS = 365
@@ -45,6 +46,8 @@ const CLASS = 76214
 const OTHER_CLASS = 76212
 const DRY = 274857
 const EARTH = 52443
+const SOL = 27445
+const JUPITER = 2471842
 const EPSILON = 52577
 const LUNA = 52548
 const TANKER = 624566
@@ -128,11 +131,33 @@ const failing = (page, text) => page.evaluate(([wanted, message]) => {
     return window.__failing && sql.includes(window.__failing) ? Promise.reject(new Error(message)) : this.__query(sql, ...rest)
   }
 }, [text, PLANTED])
+const PICKER = '.menuable__content__active .place-picker'
+const pickerInput = (page) => page.locator(`${PICKER} input`)
+const pickerRow = (page, name) => page.locator(`${PICKER}__row`, { has: page.locator('.place-picker__name', { hasText: new RegExp(`^${name}$`) }) }).first()
+const pickerList = (page) => pickerInput(page).getAttribute('aria-controls')
+// Waits until a list of the picker, the open one's or that of `id`, follows its field: it is busy from a letter typed until it is filtered and every place it has to show is read, and a row aimed at before that is another one or gone by the click.
+const listed = async (page, id = null) => page.waitForFunction((list) => document.getElementById(list)?.getAttribute('aria-busy') === 'false', id || (await pickerList(page)), { timeout: LIMIT })
+// Selects a place in the picker that has just been opened.
+const pickListed = async (page, name) => {
+  await pickerInput(page).fill(name)
+  await listed(page)
+  await pickerRow(page, name).click({ timeout: LIMIT })
+}
+// Types `text` into the open picker and presses `key` before the list is filtered, in one task of the page, so that no load on the machine comes between the two. Gives whether the list was busy when the key was pressed.
+const typeAndPress = (page, text, key) => pickerInput(page).evaluate(async (input, given) => {
+  input.value = given.text
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await window.$app.$nextTick()
+  const busy = document.getElementById(input.getAttribute('aria-controls')).getAttribute('aria-busy') === 'true'
+
+  if (given.key) input.dispatchEvent(new KeyboardEvent('keydown', { key: given.key, keyCode: { Enter: 13, ArrowDown: 40, Tab: 9 }[given.key], bubbles: true, cancelable: true }))
+
+  return busy
+}, { text, key })
 // Adds a stop at a colony with the button that is shown, the quiet one or that of the section.
 const addStop = async (page, name) => {
   await page.locator('[data-stop-action="add"]').first().click({ timeout: LIMIT })
-  await page.locator('.menuable__content__active .place-picker input').fill(name)
-  await page.locator('.menuable__content__active .place-picker__row', { has: page.locator('.place-picker__name', { hasText: new RegExp(`^${name}$`) }) }).first().click({ timeout: LIMIT })
+  await pickListed(page, name)
 }
 const stopAct = (page, index, action) => page.locator(`[data-stop="${index}"] [data-stop-action="${action}"]`).click({ timeout: LIMIT })
 // Holds the reads of the page whose SQL has `text` until it is called with null.
@@ -202,20 +227,23 @@ const main = async () => {
   try {
     await server.warm(browser, { routes: ['/deployment'] })
     const errors = []
-    const seen = await observe(browser, async ({ page: first, step }) => {
+    const seen = await observe(browser, async ({ page: first, step: enter }) => {
       const context = first.context()
+      let phase = 'opening the page'
+      const step = (name) => {
+        phase = name
+        enter(name)
+      }
 
       context.on('page', (opened) => {
-        opened.on('pageerror', (error) => errors.push(error.stack || error.message))
-        opened.on('console', (message) => message.type() === 'error' && !message.text().includes(PLANTED) && errors.push(message.text()))
+        opened.on('pageerror', (error) => errors.push({ step: phase, text: error.stack || error.message }))
+        // A resource that did not load is named only by the place of the message.
+        opened.on('console', (message) => message.type() === 'error' && !message.text().includes(PLANTED) && errors.push({ step: phase, text: `${message.text()} (${message.location().url || 'no address'})` }))
       })
 
-      // A closed page can hold the recording lock for a moment longer, and the next one would find another window recording. A plain document of the same origin sees the locks go.
+      // A closed page can hold the recording lock for seconds longer, and the next one would wait for it. A plain document of the same origin sees the locks go.
       await first.goto(new URL('/utilities/deployment-view.js', server.url).href)
-      const leave = async (opened) => {
-        await opened.close()
-        await first.waitForFunction(async () => (await navigator.locks.query()).held.length === 0, null, { timeout: LIMIT })
-      }
+      const leave = (opened) => closePage(first, opened)
 
       // ---- A fleet there and back --------------------------------------------------------------------------------------
 
@@ -689,10 +717,10 @@ const main = async () => {
       })
 
       step('another destination under stops')
+      const openPicker = (part) => page.locator(`[data-mission="${part}"] button, [data-mission="${part}"] [role="button"]`).first().click({ timeout: LIMIT })
       const pickPlace = async (part, name) => {
-        await page.locator(`[data-mission="${part}"] button, [data-mission="${part}"] [role="button"]`).first().click({ timeout: LIMIT })
-        await page.locator('.menuable__content__active .place-picker input').fill(name)
-        await page.locator('.menuable__content__active .place-picker__row', { has: page.locator('.place-picker__name', { hasText: new RegExp(`^${name}$`) }) }).first().click({ timeout: LIMIT })
+        await openPicker(part)
+        await pickListed(page, name)
       }
 
       await page.locator('[data-mode="days"]').click()
@@ -709,6 +737,239 @@ const main = async () => {
       await check('stops: those of a cleared destination do not come back under another one', async () => {
         await holds(page, '(planner, to) => planner.work.to === to && !planner.work.stops.length && planner.evaluation', `colony:${EPSILON}`)
         assert.ok((await textOf(page, '[data-mission="message"]')).includes('Mars'), 'the stops go without a word')
+      })
+
+      step('the place picker while its search is pending')
+      const destination = () => view(page, '({ work }) => work.to')
+      const marked = () => pickerInput(page).evaluate((input) => document.getElementById(input.getAttribute('aria-activedescendant'))?.querySelector('.place-picker__name').textContent ?? null)
+      // Opens the picker of the destination with its whole list drawn and a place marked.
+      const freshPicker = async () => {
+        await openPicker('to')
+        await pickerRow(page, 'Epsilon Eridani III').waitFor({ timeout: LIMIT })
+        await page.waitForFunction((selector) => document.querySelector(`${selector} input`)?.getAttribute('aria-activedescendant'), PICKER, { timeout: LIMIT })
+      }
+      const closePicker = async () => {
+        if (await page.locator(PICKER).count()) await pickerInput(page).press('Escape')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+      }
+
+      await freshPicker()
+      await check('picker: a row that the search replaces between press and release selects no other place', async () => {
+        await view(page, `(planner) => planner.change({ to: 'colony:${LUNA}' })`)
+        // Another place takes its line once the search has filtered the list.
+        const box = await pickerRow(page, 'Epsilon Eridani III').boundingBox()
+
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        await page.mouse.down()
+        await typeAndPress(page, 'Epsilon Eridani', null)
+        await listed(page)
+        await page.mouse.up()
+        assert.ok([`colony:${LUNA}`, `colony:${EPSILON}`].includes(await destination()), `selected ${await destination()}`)
+      })
+      await closePicker()
+      await view(page, `(planner) => planner.change({ to: 'colony:${EPSILON}' })`)
+      await freshPicker()
+      await check('picker: Enter on a search that finds nothing selects nothing and keeps the text', async () => {
+        await typeAndPress(page, 'no such place', 'Enter')
+        await listed(page)
+        assert.deepStrictEqual([await destination(), await page.locator(PICKER).count(), await pickerInput(page).inputValue()], [`colony:${EPSILON}`, 1, 'no such place'])
+      })
+      await closePicker()
+      await view(page, `(planner) => planner.change({ to: 'colony:${EPSILON}' })`)
+      await freshPicker()
+      await check('picker: Tab with a search pending selects nothing', async () => {
+        const list = await pickerList(page)
+
+        assert.strictEqual(await typeAndPress(page, 'Luna', 'Tab'), true, 'no search was waiting')
+        await listed(page, list)
+        assert.strictEqual(await destination(), `colony:${EPSILON}`)
+      })
+      await closePicker()
+      await freshPicker()
+      await check('picker: an arrow key marks a place of the search typed, which stays marked and is the one Enter takes', async () => {
+        await typeAndPress(page, 'Epsilon', 'ArrowDown')
+        const first = await marked()
+
+        await listed(page)
+        assert.ok(first && first.includes('Epsilon'), `marked ${first}`)
+        assert.strictEqual(await marked(), first)
+        await pickerInput(page).press('Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await textOf(page, '[data-mission="to"] .place-field__name'), first)
+      })
+      await closePicker()
+      await freshPicker()
+      await check('picker: Enter at once after the last letter takes the place typed, not the one marked before', async () => {
+        assert.strictEqual(await typeAndPress(page, 'Luna', 'Enter'), true, 'no search was waiting')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await destination(), `colony:${LUNA}`)
+      })
+      await closePicker()
+      await freshPicker()
+      await check('picker: a place of just the name typed is marked and taken before those that only hold it, in any case of letters', async () => {
+        // Every colony in Sol is found by the name of its system and listed before it.
+        await typeAndPress(page, 'sol', null)
+        await listed(page)
+        assert.strictEqual(await marked(), 'Sol')
+        assert.ok(await page.locator(`${PICKER}__row--active`).evaluate((row) => row.getBoundingClientRect().bottom <= row.closest('.place-picker__list').getBoundingClientRect().bottom + 1), 'the marked row is out of view')
+        await pickerInput(page).press('Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await destination(), `system:${SOL}`)
+        await freshPicker()
+        await typeAndPress(page, 'Sol', 'Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await destination(), `system:${SOL}`)
+      })
+      await closePicker()
+      await freshPicker()
+      await check('picker: of a colony and a body of one name the first listed is marked and taken', async () => {
+        const same = page.locator(`${PICKER} .place-picker__name`, { hasText: /^Earth$/ })
+
+        await typeAndPress(page, 'Earth', null)
+        await listed(page)
+        await same.nth(1).waitFor({ timeout: LIMIT })
+        assert.strictEqual(await same.count(), 2)
+        assert.strictEqual(await same.first().evaluate((name) => name.closest('.place-picker__row').getAttribute('aria-selected')), 'true')
+        await pickerInput(page).press('Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await destination(), `colony:${EARTH}`)
+      })
+      await closePicker()
+      await freshPicker()
+      await check('picker: the place marked by hand stays marked and in view when places read meanwhile are listed above it', async () => {
+        const rows = () => page.locator(`${PICKER}__space`).evaluate((space) => space.getBoundingClientRect().height)
+
+        await view(page, '(planner) => planner.forgetPlaces()')
+        await holding(page, 'FCT_SystemBody')
+        await typeAndPress(page, 'Epsilon Eridani', null)
+        // The key applies the search and marks the last row that can be, past the bodies that are still read.
+        await pickerInput(page).press('ArrowUp')
+
+        const place = () => page.locator(`${PICKER}__row--active`).evaluate((row) => row.innerText, null, { timeout: LIMIT })
+        const [chosen, height] = [await place(), await rows()]
+
+        await holding(page, null)
+        await page.waitForFunction(([selector, before]) => document.querySelector(`${selector}__space`).getBoundingClientRect().height > before, [PICKER, height], { timeout: LIMIT })
+        await page.locator(`${PICKER}__row--active`).waitFor({ timeout: LIMIT })
+        assert.strictEqual(await place(), chosen)
+        assert.ok(await page.locator(`${PICKER}__row--active`).evaluate((row) => {
+          const [own, list] = [row.getBoundingClientRect(), row.closest('.place-picker__list').getBoundingClientRect()]
+
+          return own.top >= list.top - 1 && own.bottom <= list.bottom + 1
+        }), 'the marked row is out of view')
+      })
+      await closePicker()
+      await view(page, `(planner) => planner.change({ to: 'colony:${LUNA}' })`)
+      await freshPicker()
+      await check('picker: while bodies are still read Enter takes only a place of just the name typed, else nothing, and after the read the marked one', async () => {
+        const list = await pickerList(page)
+        const busy = () => page.locator(`#${list}`).getAttribute('aria-busy')
+
+        await view(page, '(planner) => planner.forgetPlaces()')
+        await holding(page, 'FCT_SystemBody')
+        await typeAndPress(page, 'Epsilon', 'Enter')
+        await page.locator(`${PICKER}__row--active`).waitFor({ timeout: LIMIT })
+        assert.deepStrictEqual([await destination(), await page.locator(PICKER).count(), await pickerInput(page).inputValue(), await busy()], [`colony:${LUNA}`, 1, 'Epsilon', 'true'])
+        await holding(page, null)
+        await listed(page)
+        // The read alone selects nothing.
+        assert.deepStrictEqual([await destination(), await page.locator(PICKER).count()], [`colony:${LUNA}`, 1])
+
+        const first = await marked()
+
+        await pickerInput(page).press('Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await textOf(page, '[data-mission="to"] .place-field__name'), first)
+
+        await freshPicker()
+        await view(page, '(planner) => planner.forgetPlaces()')
+        await holding(page, 'FCT_SystemBody')
+        await typeAndPress(page, 'Sol', 'Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await destination(), `system:${SOL}`)
+        await holding(page, null)
+      })
+      await closePicker()
+
+      // The Lagrange points of Jupiter are read with the page and hold its name, the planet only comes with the bodies.
+      const heldJupiter = async (key) => {
+        await freshPicker()
+        await view(page, '(planner) => planner.forgetPlaces()')
+        await holding(page, 'FCT_SystemBody')
+        await typeAndPress(page, 'Jupiter', key)
+        await page.locator(`${PICKER}__row--active`).waitFor({ timeout: LIMIT })
+
+        return marked()
+      }
+
+      await check('picker: a body of just the name typed that is read later takes the mark, but not from a row marked by hand', async () => {
+        assert.notStrictEqual(await heldJupiter(null), 'Jupiter')
+        await holding(page, null)
+        await listed(page)
+        assert.strictEqual(await marked(), 'Jupiter')
+        await closePicker()
+
+        const chosen = await heldJupiter('ArrowDown')
+
+        await holding(page, null)
+        await listed(page)
+        assert.ok(chosen !== 'Jupiter' && (await marked()) === chosen, `marked ${await marked()} after ${chosen}`)
+      })
+      await closePicker()
+      await check('picker: Enter takes a row marked by hand while bodies are still read', async () => {
+        const chosen = await heldJupiter('ArrowDown')
+
+        await pickerInput(page).press('Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await textOf(page, '[data-mission="to"] .place-field__name'), chosen)
+        await holding(page, null)
+      })
+      await closePicker()
+      await freshPicker()
+      await check('picker: a read of the bodies that fails ends the wait, Enter takes the marked row, and the next search reads them again', async () => {
+        await view(page, '(planner) => planner.forgetPlaces()')
+        await failing(page, 'FCT_SystemBody')
+        await typeAndPress(page, 'Jupiter', null)
+        await page.locator('[data-mission="places-unread"]').waitFor({ timeout: LIMIT })
+        await listed(page)
+
+        const first = await marked()
+
+        await pickerInput(page).press('Enter')
+        await page.locator(PICKER).waitFor({ state: 'detached', timeout: LIMIT })
+        assert.strictEqual(await textOf(page, '[data-mission="to"] .place-field__name'), first)
+        await failing(page, null)
+        await freshPicker()
+        await typeAndPress(page, 'Jupiter', null)
+        await pickerRow(page, 'Jupiter').waitFor({ timeout: LIMIT })
+        await listed(page)
+        assert.strictEqual(await marked(), 'Jupiter')
+      })
+      await closePicker()
+      await check('unread: the alert of a place of the mission outlasts a failed and a good read of the bodies, and its Retry reads the place', async () => {
+        const alert = page.locator('[data-mission="places-unread"]')
+
+        await view(page, '(planner) => planner.forgetPlaces()')
+        await failing(page, 'FCT_SystemBody')
+        await view(page, `(planner) => planner.change({ to: 'body:${JUPITER}' })`)
+        await alert.waitFor({ timeout: LIMIT })
+
+        const told = await alert.innerText()
+
+        await freshPicker()
+        await typeAndPress(page, 'Jupiter', null)
+        await listed(page)
+        assert.strictEqual(await alert.innerText(), told)
+        await failing(page, null)
+        await typeAndPress(page, 'Saturn', null)
+        await pickerRow(page, 'Saturn').waitFor({ timeout: LIMIT })
+        await closePicker()
+        assert.strictEqual(await alert.innerText(), told)
+        assert.strictEqual(await view(page, '(planner) => planner.evaluation'), null)
+        await act(page, 'retry-places')
+        await alert.waitFor({ state: 'detached', timeout: LIMIT })
+        await holds(page, '(planner, key) => planner.work.to === key && planner.evaluation', `body:${JUPITER}`)
+        assert.strictEqual(await textOf(page, '[data-mission="to"] .place-field__name'), 'Jupiter')
       })
 
       step('a stop whose service is not known')
@@ -1149,9 +1410,10 @@ const main = async () => {
       })
     })
 
-    errors.forEach((text) => console.error(`page error: ${text}`))
     await check('every step of the check was reached', () => assert.ok(!seen.error, `at ${seen.phase}: ${seen.error}`))
-    await check('the page raises no error', () => assert.strictEqual(errors.length, 0, 'the errors are listed above'))
+    await check('the page raises no error', () => assert.ok(!errors.length, errorsTold(errors)))
+    // After the lines of the checks, which the gate keeps first.
+    errors.forEach(({ step, text }) => console.error(`page error at "${step}": ${text}`))
   } finally {
     await browser.close()
     await server.stop()

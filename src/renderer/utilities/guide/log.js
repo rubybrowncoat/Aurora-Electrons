@@ -62,7 +62,7 @@ export const LOG_TOPICS = admitTopics('log', [
       },
       {
         title: 'Coverage and observed events',
-        body: 'Read whether the window is [[ui:Observed]] or [[ui:Partial]], which means a gap, an increment that may still change, or a read that failed. Each event listed shows the state of its own increment.',
+        body: 'Read whether the window is [[ui:Observed]] or [[ui:Partial]]. A partial window may lack some of its events, and the reasons are listed. Each event listed shows the state of its own increment.',
         anchor: 'log.diagnostic.events',
       },
       {
@@ -72,6 +72,68 @@ export const LOG_TOPICS = admitTopics('log', [
       },
     ],
     terms: ['cease-fire', 'fleet-cease-fire', 'ship-open-fire', 'game-events-window'],
+  },
+  {
+    id: 'log.ground',
+    title: 'Ground battles',
+    subtitle: 'Follow each ground battle the log reports, with its losses, its credited kills and how much of it was observed.',
+    cards: [
+      {
+        title: 'Battles and figures',
+        body: 'Each row is one stretch of ground combat at one named body. [[ui:Units lost]] is the race\'s own loss. The two credits are the enemy units its ground forces and its supporting ships reported destroyed. Open a row for its increments, the forces involved, how its summaries agree, and the messages themselves. No message names the opponent: a race is shown only when it alone has every reported class name that is known. The count beside it says how many of the reported names are known.',
+        detail: 'The game keeps no record of a battle, so the battles are worked out from the messages: a pause longer than the time between two combat rounds, or a logged outcome, ends one. Credit counts killing hits and can exceed what the enemy really lost, so it is never set off against the race\'s loss. No message says which unit made a kill.',
+        anchor: 'log.ground.battles',
+      },
+      {
+        title: 'What was observed',
+        body: 'The dates say how far the log and the event archive reach. [[ui:Partial]] marks a battle that may hold more than its messages show, and the open row gives the reasons.',
+        detail: 'A battle that starts before the first observed date or runs into a gap is always partial, and so is one without a logged outcome until the log reaches past the next combat round. No report means that nothing was logged, not that nothing was lost.',
+        anchor: 'log.ground.coverage',
+      },
+      {
+        title: 'Messages in no total',
+        body: 'Loss messages do not say whether they belong to a ground battle or a boarding action. They count only when an attack report of the same increment names the same place, and the rest are listed under [[ui:Messages in no total]] with the reason. Losses in the same system during a battle, or within one combat round of it, are also noted on its row.',
+        detail: 'A force that was hit without firing back writes no attack report, so its losses often stand here. A loss near two battles is noted at both and tied to neither.',
+        anchor: 'log.ground.apart',
+      },
+    ],
+    terms: ['game-log'],
+  },
+  {
+    id: 'log.combat',
+    title: 'Combat summary',
+    subtitle: 'Add up what the combat messages of an interval report, by launches, point defence, hits and damage.',
+    cards: [
+      {
+        title: 'The interval',
+        body: '[[ui:Combat period]] picks a stretch of fighting, the newest at first. [[ui:From]] and [[ui:Through]] set any other interval, and [[ui:System]] narrows it to one system. When the Game Log is filtered by date or system, those filters can be taken over with one button. Its keywords and event types are not, since part of a kind of message would read as a total.',
+        detail: 'A pause of more than a day between two combat messages starts a new period.',
+        anchor: 'log.combat.interval',
+      },
+      {
+        title: 'What was observed',
+        body: 'The line says whether the log and the event archive cover the whole interval. When they do not, the reasons are listed, figures are lower bounds and no rate is given.',
+        detail: 'The game can leave out attacks on targets already destroyed, so a figure beside a loss is a lower bound even in an interval that was observed whole.',
+        anchor: 'log.combat.coverage',
+      },
+      {
+        title: 'Figures',
+        body: 'Each row adds up one kind of message. The game often reports the same shots in several kinds, so rows are never added together. Open a row to split it by weapon, attacker, target or salvo, or to read its messages. [[ui:Show in Events]] filters the [[ui:Events]] list to their days and event types, so the list can hold others as well. [[ui:Unknown]] means that something of the kind was reported without this figure, or may be missing, and [[ui:Not stated]] that none of the messages deals with it. Neither is a zero.',
+        detail: 'Salvo contacts repeat whenever a salvo is seen, so they show the most salvos of one increment and the largest salvo, never a number of inbound missiles.',
+        anchor: 'log.combat.figures',
+      },
+      {
+        title: 'Messages not read',
+        body: 'Messages that are cut short or in a form that is not known are in no figure and no rate. They are listed here by reason, with their text.',
+        anchor: 'log.combat.unread',
+      },
+      {
+        title: 'Reports',
+        body: 'The latest damage report of each ship in the interval, as the game stated it. Its counters run since they were last cleared, so they are not the damage of the interval and are not added up.',
+        anchor: 'log.combat.reports',
+      },
+    ],
+    terms: ['game-log'],
   },
   {
     id: 'log.timeline',
@@ -115,6 +177,14 @@ export const LOG_ANCHORS = freezeContent({
   'log.diagnostic.window': { component: 'components/log/DiagnosticPanel.vue', reason: 'Shown in the Short-interval checklist header whenever Game Log loads.' },
   'log.diagnostic.events': { component: 'components/log/DiagnosticPanel.vue', reason: 'Shown when the Short-interval checklist is unfolded and a game-time window is available.' },
   'log.diagnostic.pointers': { component: 'components/log/DiagnosticPanel.vue', reason: 'Shown when the Short-interval checklist is unfolded.' },
+  'log.ground.battles': { component: 'components/log/GroundBattles.vue', reason: 'Shown in Ground battles when the log or the archive holds ground combat messages.' },
+  'log.ground.coverage': { component: 'components/log/GroundBattles.vue', reason: 'Shown in Ground battles once the messages are read.' },
+  'log.ground.apart': { component: 'components/log/GroundBattles.vue', reason: 'Shown in Ground battles when messages are in no total or belong to boarding actions.' },
+  'log.combat.interval': { component: 'components/log/CombatSummary.vue', reason: 'Shown in Combat summary when the log or the archive holds combat messages.' },
+  'log.combat.coverage': { component: 'components/log/CombatSummary.vue', reason: 'Shown in Combat summary when the interval was observed at least in part.' },
+  'log.combat.figures': { component: 'components/log/CombatSummary.vue', reason: 'Shown in Combat summary when the interval was observed at least in part.' },
+  'log.combat.unread': { component: 'components/log/CombatSummary.vue', reason: 'Shown in Combat summary when messages of the interval could not be read.' },
+  'log.combat.reports': { component: 'components/log/CombatSummary.vue', reason: 'Shown in Combat summary when the interval holds damage reports.' },
   'log.timeline.dates': { component: 'pages/log.vue', reason: 'Shown in the Timeline header once log inputs finish loading.' },
   'log.timeline.chart': { component: 'pages/log.vue', reason: 'Shown in Timeline when at least one event matches the pre-date filters.' },
   'log.events.list': { component: 'pages/log.vue', reason: 'Shown in Events when at least one event matches the active filters.' },

@@ -10,7 +10,7 @@
         </v-col>
         <v-col v-if="historyRecorded" cols="auto" class="d-flex align-center flex-wrap">
           <v-btn small text :to="wealthHistory"><v-icon small left>mdi-chart-line</v-icon>Wealth history</v-btn>
-          <span class="caption text--secondary ml-2">{{ snapshotNote }}</span>
+          <span class="caption text--secondary ml-2" :data-history-unmatched="!resolved">{{ snapshotNote }}</span>
         </v-col>
         <v-col v-else class="caption text--secondary">No local wealth history for special factions.</v-col>
       </v-row>

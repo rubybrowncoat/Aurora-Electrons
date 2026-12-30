@@ -217,7 +217,18 @@ const browserSession = async () => {
       await execOf(raw, `update FCT_ShipyardTask set NumShips = 3 where TaskID = ${task.TaskID}; update FCT_ShipClass set Size = 18 where ShipClassID = ${listed[0].ShipClassID}; update FCT_ShipClass set Size = 22 where ShipClassID = ${listed[1].ShipClassID}`)
       const lightYards = await rowsOf(database, `select y.ShipyardName as name, p.PopName as colony from FCT_Shipyard y left join FCT_Population p on p.PopulationID = y.PopulationID where y.GameID = ${FIXTURE.gameId} and y.RaceID = ${FIXTURE.raceId} and y.SYType = 4`)
 
-      held.truth = { task, tech, nine: listed[0], eleven: listed[1], lightYards }
+      // The idle yards by what they are tooled for. The fixture has no yard without a class and none whose class is gone, so two naval yards with every slipway idle become one each on the disposable copy.
+      const [bare, gone] = await rowsOf(database, `select y.ShipyardID from FCT_Shipyard y join FCT_ShipClass c on c.ShipClassID = y.BuildClassID where y.GameID = ${FIXTURE.gameId} and y.RaceID = ${FIXTURE.raceId} and y.SYType = 1 and y.TaskType = 0 and c.Obsolete = 0 and y.ShipyardName not like 'Growth%' and not exists (select 1 from FCT_ShipyardTask t where t.ShipyardID = y.ShipyardID) order by y.ShipyardID desc limit 2`)
+
+      if (!bare || !gone) throw new HarnessError('The tooling fixture needs two naval yards with every slipway idle')
+
+      await execOf(raw, `update FCT_Shipyard set BuildClassID = 0 where ShipyardID = ${bare.ShipyardID}; update FCT_Shipyard set BuildClassID = 999999999 where ShipyardID = ${gone.ShipyardID}`)
+      // A light yard is not tooled, whatever class is stored with it.
+      await execOf(raw, `update FCT_Shipyard set BuildClassID = ${listed[0].ShipClassID} where ShipyardID = (select min(ShipyardID) from FCT_Shipyard where GameID = ${FIXTURE.gameId} and RaceID = ${FIXTURE.raceId} and SYType = 4)`)
+
+      const idleYards = await rowsOf(database, `select y.ShipyardID as id, y.SYType as type, y.BuildClassID as classId, c.ClassName as className from FCT_Shipyard y left join FCT_ShipClass c on c.ShipClassID = y.BuildClassID where y.GameID = ${FIXTURE.gameId} and y.RaceID = ${FIXTURE.raceId} and y.Slipways > (select count(*) from FCT_ShipyardTask t where t.ShipyardID = y.ShipyardID)`)
+
+      held.truth = { task, tech, nine: listed[0], eleven: listed[1], lightYards, idleYards }
     } finally {
       await new Promise((resolve, reject) => raw.close((error) => error ? reject(error) : resolve()))
     }
@@ -279,7 +290,11 @@ const readRendered = ({ kind, lightYards }) => {
       }),
     }
   } else if (kind === 'warnings') {
-    return Object.fromEntries(['idle-slipways', 'obsolete-shipyards'].map((key) => [key, [...document.querySelectorAll(`[data-check="${key}"] tr[data-row]`)].filter(visible).map((row) => ({ id: row.dataset.row, text: visibleText(row), links: routes(row) }))]))
+    return Object.fromEntries(['idle-slipways', 'obsolete-shipyards'].map((key) => [key, [...document.querySelectorAll(`[data-check="${key}"] tr[data-row]`)].filter(visible).map((row) => {
+      const tooled = row.querySelector('[data-cell="class"]')
+
+      return { id: row.dataset.row, text: visibleText(row), links: routes(row), tooled: tooled ? visibleText(tooled) : null, unknown: Boolean(tooled && tooled.parentElement.querySelector('.provenance-mark')) }
+    })]))
   } else if (kind === 'lines' || kind === 'path') {
     return routes(document.querySelector(`.${kind}-view`))
   }
@@ -401,6 +416,7 @@ const observeScreen = async (ctx, kind) => {
       return read('class-rows')
     } else if (kind === 'warnings') {
       await visit('/warnings')
+      await page.locator('[data-check="idle-slipways"] [data-check-expand]').click()
 
       return read('warnings')
     } else if (kind === 'tech') {
@@ -1240,6 +1256,32 @@ const links = (ctx) => [
       assert.ok(seen[key].length > 0, `${key} draws a warning row`)
       seen[key].forEach((row) => assert.deepEqual(row.links, [{ path: '/shipyards', query: { yard: row.id.split(':')[1] } }], `${key} ${row.id}`))
     }
+
+    return true
+  }],
+  ['idle-tooling: each idle yard names the class it is tooled for, and a yard without one, a light yard, a repair yard and a class missing from the save are told apart', async () => {
+    const { idleYards } = (await browserSession()).truth
+    const rows = new Map((await screenOf(ctx, 'warnings'))['idle-slipways'].map((row) => [row.id, row]))
+    const words = {}
+
+    assert.equal(rows.size, idleYards.length, 'the idle yards drawn')
+
+    for (const yard of idleYards) {
+      const { tooled, unknown } = rows.get(`shipyard:${yard.id}`)
+      const kind = yard.type === 4 ? 'light' : yard.type === 3 ? 'repair' : yard.classId === 0 ? 'none' : yard.className === null ? 'gone' : 'class'
+
+      assert.equal(unknown, kind === 'gone', `yard ${yard.id} (${kind}) marks an unknown class`)
+
+      if (kind === 'class') {
+        assert.ok(tooled.includes(yard.className), `yard ${yard.id} shows ${tooled}, tooled for ${yard.className}`)
+      } else {
+        words[kind] = [...new Set([...(words[kind] || []), tooled])]
+      }
+    }
+
+    assert.ok(idleYards.some((yard) => yard.type === 4 && yard.className !== null), 'an idle light yard with a class stored')
+    assert.deepEqual(Object.fromEntries(Object.entries(words).map(([kind, texts]) => [kind, texts.length])), { none: 1, gone: 1, light: 1, repair: 1 }, 'one text for each kind of yard without a class name')
+    assert.equal(new Set(Object.values(words).flat()).size, 4, 'each kind has a text of its own')
 
     return true
   }],

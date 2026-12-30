@@ -17,7 +17,7 @@
         </v-btn-toggle>
       </div>
 
-      <div v-if="unavailableText" class="caption text--secondary mt-3" data-rates-unavailable><ui-prose v-if="Array.isArray(unavailableText)" :text="unavailableText" /><template v-else>{{ unavailableText }}</template></div>
+      <div v-if="unavailableText" class="caption text--secondary mt-3" data-rates-unavailable :data-history-unmatched="campaignId === null"><ui-prose v-if="Array.isArray(unavailableText)" :text="unavailableText" /><template v-else>{{ unavailableText }}</template></div>
       <template v-else>
         <v-alert :type="verdict.type" outlined dense class="mt-3 mb-2" data-rates-verdict><strong>{{ kindText }}.</strong> {{ analysis.reason }}</v-alert>
 
@@ -72,7 +72,7 @@
 <script>
 import persistedView, { oneOf } from '../../mixins/persisted-view'
 import { UNKNOWN_TEXT, countText, isKnownNumber } from '../../utilities/math'
-import { retentionNote } from '../../utilities/history'
+import { retentionNote, unmatchedText } from '../../utilities/history'
 import { KIND_TEXT, MIN_SAMPLES, SCOPES, STOCKS, WINDOWS, analyseStock, chartPoints, colonyObservations, empireObservations, latestOf, ratesCsv, ratesText, stockOf, stocksOf } from '../../utilities/stock-rates'
 import { chartTheme, withAlpha } from '../charts/theme'
 import { activeAppearance } from '../../utilities/appearance'
@@ -230,6 +230,10 @@ export default {
     },
     // Why there is nothing to analyse, or '' when there is a series to read.
     unavailableText() {
+      if (this.campaignId === null) {
+        return unmatchedText('stock rates')
+      }
+
       if (this.scope === SCOPES.COLONY) {
         if (this.colonyRecord && this.colonyRecord.error) {
           return `The colony series of this branch could not be read (${this.colonyRecord.error}), so no colony rate is shown.`
@@ -308,7 +312,7 @@ export default {
       return value > 0 ? `+${text}` : value < 0 ? `−${text}` : text
     },
     fileName() {
-      const part = (value) => String(value === null || value === undefined || value === '' ? 'unsettled' : value).replace(/[^\w-]+/g, '_')
+      const part = (value) => String(value === null || value === undefined || value === '' ? 'unknown' : value).replace(/[^\w-]+/g, '_')
 
       return `${part(this.raceName || 'race')}-${part(this.campaignId)}-${part(this.branchId)}-${this.scope === SCOPES.COLONY ? `colony-${part(this.colonyId)}` : 'empire'}-${this.stock.key.toLowerCase()}-rate.csv`
     },

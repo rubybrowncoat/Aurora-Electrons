@@ -5,7 +5,7 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <v-alert v-if="largeProblem" type="warning" dense text class="mb-2">{{ largeProblem }}</v-alert>
+        <v-alert v-if="placeProblem" type="warning" dense text class="mb-2" data-places-unread>{{ placeProblem }}<v-btn small text class="ml-2" @click="retryPlaceReads">Retry</v-btn></v-alert>
         <v-alert v-if="timeNotice" type="info" dense text class="mb-2" data-time-notice><ui-prose :text="timeNotice" /></v-alert>
 
         <div data-guide-host="toolbar">
@@ -195,6 +195,7 @@ import guideTopics from '../mixins/guide-topics'
 import { parseLabelRefs } from '../utilities/label-ref'
 import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
+import placeProblems from '../mixins/place-problems'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { activeAppearance } from '../utilities/appearance'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
@@ -288,6 +289,7 @@ export default {
     guideTopics,
     loadState(INPUT_LABELS),
     routePosition,
+    placeProblems,
     persistedView({
       // The stops keep their repeats, and drop what isn't a place key.
       stopKeys: { key: 'routesStops', default: [], scope: 'race', normalise: (stored) => (Array.isArray(stored) ? queryPlaceKeys(stored.join(',')) : undefined) },
@@ -312,9 +314,10 @@ export default {
       needsOrigin: false,
       // The bodies and survey locations, by picker group, once read; the places of the stops that are kept without reading those lists; and where each of those stops stands in being read.
       largePlaces: {},
+      // The groups whose latest read failed, true by their id.
+      largeFailed: {},
       extra: {},
       lazyState: {},
-      largeProblem: '',
       optionList: OPTIONS,
       orders: ORDERS,
       distancePageSizes: DISTANCE_PAGE_SIZES,
@@ -411,7 +414,7 @@ export default {
         const lazy = LAZY_GROUPS.includes(group.id)
         const places = lazy ? this.largePlaces[group.id] || null : Object.freeze(eager[group.id] || [])
 
-        return { ...group, count: lazy ? this.placeCounts[group.id] || 0 : places.length, places }
+        return { ...group, count: lazy ? this.placeCounts[group.id] || 0 : places.length, places, failed: Boolean(this.largeFailed[group.id]) }
       })
     },
 
@@ -1344,9 +1347,10 @@ export default {
       this.largeToken += 1
       this.largeRequests = {}
       this.largePlaces = {}
+      this.largeFailed = {}
       this.extra = {}
       this.lazyState = {}
-      this.largeProblem = ''
+      this.placeProblems = {}
       this.$nextTick(() => this.readStops())
     },
 
@@ -1360,11 +1364,13 @@ export default {
 
       const token = this.largeToken
       const request = bodies ? 'bodies' : groupId
+      const groups = bodies ? BODY_GROUPS : [groupId]
 
       this.largeRequests[request] = true
+      groups.forEach((group) => this.$delete(this.largeFailed, group))
       ;(bodies ? loadBodyPlaces : loadSurveyPlaces)(this.database, this.context).then((found) => {
         if (token === this.largeToken) {
-          this.largeProblem = ''
+          this.placesRead(request)
 
           if (bodies) {
             BODY_GROUPS.forEach((group) => this.$set(this.largePlaces, group, Object.freeze(found.filter((place) => place.group === group))))
@@ -1375,7 +1381,8 @@ export default {
       }, (error) => {
         if (token === this.largeToken) {
           this.largeRequests[request] = false
-          this.largeProblem = `The ${bodies ? 'bodies' : 'survey locations'} could not be read: ${failureWords(error)}`
+          groups.forEach((group) => this.$set(this.largeFailed, group, true))
+          this.placesFailed(request, `The ${bodies ? 'bodies' : 'survey locations'} could not be read: ${failureWords(error)}`, () => this.ensureLarge(groupId))
         }
       })
     },
@@ -1400,6 +1407,7 @@ export default {
 
       loadPlacesByKeys(this.database, this.context, wanted).then((found) => {
         if (token === this.largeToken) {
+          this.placesRead('stops', wanted)
           found.forEach((place) => this.$set(this.extra, place.key, place))
         }
 
@@ -1408,9 +1416,17 @@ export default {
         settle()
 
         if (token === this.largeToken) {
-          this.largeProblem = `Some stops could not be read: ${failureWords(error)}`
+          this.placesFailed('stops', `Some stops could not be read: ${failureWords(error)}`, this.readStopsAgain, wanted)
         }
       })
+    },
+
+    // Reads the stops of `keys` again after a read that failed.
+    readStopsAgain(keys) {
+      keys.forEach((key) => this.$delete(this.lazyState, key))
+      // A stop taken off the route meanwhile is read no more, so nothing of it is missing.
+      this.placesRead('stops', keys.filter((key) => !this.stopKeys.includes(key)))
+      this.readStops()
     },
 
     // The time to fly a route of `km` at the chosen speed, as a result: unavailable with no known speed or no distance.

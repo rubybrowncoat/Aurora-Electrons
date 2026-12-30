@@ -97,6 +97,7 @@
                         </td>
                         <td class="row-actions">
                           <page-link v-if="row.deployment" :to="row.deployment" :name="`${row.caption || 'the fleet'}, for ${cellText(row, section.check.columns[0])}`" data-row-deployment />
+                          <page-link v-if="row.readiness" :to="row.readiness" :name="cellText(row, section.check.columns[0])" data-row-readiness />
                           <page-link v-if="row.link" :to="row.link" :name="cellText(row, section.check.columns[0])" />
                           <help-tooltip v-if="!row.unevaluated" :prose="section.mutedIds.has(row.id) ? 'Unmute this warning' : 'Mute this warning'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="`${section.mutedIds.has(row.id) ? 'Unmute' : 'Mute'} ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="toggleRowMuted(section.check.key, row.id)"><v-icon small>{{ section.mutedIds.has(row.id) ? 'mdi-eye-outline' : 'mdi-eye-off-outline' }}</v-icon></v-btn></template></help-tooltip>
                           <help-tooltip v-if="section.snoozedIds.has(row.id)" :prose="snoozeOf(section, row).scope === 'check' ? 'Cancel the snooze of the whole check' : 'Cancel this snooze'"><template #activator="{ on, attrs }"><v-btn icon x-small :style="{ color: 'inherit' }" :aria-label="snoozeOf(section, row).scope === 'check' ? `Cancel the snooze of the whole ${checkLabel(section.check)} check` : `Cancel the snooze of ${cellText(row, section.check.columns[0])}`" v-bind="attrs" v-on="on" @click="cancelSnooze(snoozeOf(section, row))"><v-icon small>mdi-bell-ring-outline</v-icon></v-btn></template></help-tooltip>
@@ -116,7 +117,7 @@
               <div v-for="note in section.endedChecks" :key="note" class="check-failure caption text--secondary">{{ note }}</div>
 
               <div v-if="!section.failure && listedCount(section) > previewRows" class="check-more">
-                <v-btn small text @click="toggleExpanded(section.check.key)">{{ expanded[section.check.key] ? 'Show fewer' : `Show all ${count(listedCount(section))}` }}</v-btn>
+                <v-btn small text data-check-expand @click="toggleExpanded(section.check.key)">{{ expanded[section.check.key] ? 'Show fewer' : `Show all ${count(listedCount(section))}` }}</v-btn>
               </div>
               <div class="check-foot caption text--secondary">{{ section.check.rule }}</div>
             </section>

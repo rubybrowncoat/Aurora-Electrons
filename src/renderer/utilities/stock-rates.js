@@ -299,7 +299,7 @@ export const CSV_COLUMNS = ['Record', 'Item', 'Game time (s)', 'Date', 'Value', 
 const rowOf = (fields) => CSV_COLUMNS.map((column) => csvCell(fields[column]))
 
 // Where the observations come from, in one line: the campaign and the shown branch, the game, the race and its ID and, for a colony, the colony and its PopulationID. `scope` is { kind, name, raceName, RaceID, colonyId, campaignId, branchId, GameID }; an ID not known is said so, never left out, so two exports of the same name from different branches differ.
-const unsettled = (value) => (value === null || value === undefined || value === '' ? 'not settled' : String(value))
+const unsettled = (value) => (value === null || value === undefined || value === '' ? 'not known' : String(value))
 
 export const sourceText = (scope) => `campaign ${unsettled(scope.campaignId)}, branch ${unsettled(scope.branchId)}, game ${unsettled(scope.GameID)}, race ${scope.raceName || 'unnamed'} (RaceID ${unsettled(scope.RaceID)})${scope.kind === SCOPES.COLONY ? `, colony ${scope.name || 'unnamed'} (PopulationID ${unsettled(scope.colonyId)})` : ''}`
 

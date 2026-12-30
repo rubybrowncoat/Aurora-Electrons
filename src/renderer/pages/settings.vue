@@ -48,7 +48,7 @@
               <div class="setting">
                 <div class="setting__text">
                   <div class="body-2">{{ empireName || 'The race' }}</div>
-                  <div class="caption text--secondary">{{ empireNote }}</div>
+                  <div class="caption text--secondary" :data-history-unmatched="Boolean(RaceID) && !campaignId">{{ empireNote }}</div>
                 </div>
                 <v-btn outlined :disabled="!empireCount" @click="ask('empire')">Reset</v-btn>
               </div>
@@ -404,7 +404,7 @@ import { FONT_KEY, loadFont, previewFont, readFont } from '../utilities/appearan
 import { separatedNumber, thousandsSeparator } from '../utilities/math'
 import { declaredViews } from '../mixins/persisted-view'
 import { legacyCampaignOf } from '../utilities/campaign'
-import { campaignStorage } from '../utilities/history'
+import { campaignStorage, unmatchedText } from '../utilities/history'
 import { appViews as appViewsOf, empireViews, withoutViews as withoutViewsOf } from '../utilities/remembered-views'
 import { CATEGORIES, MAX_BYTES, adoptBackup, buildExport, buildSchema, commitImport, exportName, parseBundle, planImport, sameValue, shorten, undoImport } from '../utilities/preferences'
 import { CUSTOM_KEY, PAGE_MAX_BYTES, STORE_KEY as CHOICES_KEY, choicesChanged, choicesRecordOf, customPageFile, customPageFileName, customPagesChanged, customRecordIn, customRecordOf, importedCustomPage, mergeCustomPages, missingCategoryOf, pageTitleOf, parseCustomPageFile } from '../utilities/sections'
@@ -738,6 +738,10 @@ export default {
     empireNote() {
       if (!this.RaceID) {
         return 'Pick an empire to reset what its pages remember.'
+      }
+
+      if (!this.campaignId) {
+        return unmatchedText('what its pages remember')
       }
 
       return this.empireCount ? `${this.count(this.empireCount)} remembered ${values(this.empireCount)} about its systems, colonies, fleets and searches.` : 'Its pages remember nothing of their own yet.'

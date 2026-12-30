@@ -8,12 +8,21 @@ let state = 'owner'
 let granted = null
 let claim = null
 
-// A write was asked for by a window that is not the recording owner of its database. Nothing was written.
+// A write was asked for by a window that is not the recording owner of its database. Nothing was written. `elsewhere` is whether another window has said that it is the owner; without that the window still waits for its turn, and no other one is blamed.
 export class ReadOnly extends Error {
-  constructor () {
-    super('Another window or tab of this app records this database, so this one only reads the history and the campaigns')
+  constructor ({ elsewhere }) {
+    super(elsewhere ? 'Another window or tab of this app records this database, so this one only reads the history and the campaigns' : 'This window still waits for its turn to record this database, so nothing was written. Try again in a moment')
     this.name = 'ReadOnly'
     this.readOnly = true
+  }
+}
+
+// The channel the windows of `database` talk over, or null where there is none or the browser refuses it: the recording goes by the lock alone, and nobody is blamed.
+const channelOf = (database) => {
+  try {
+    return new BroadcastChannel(`${OWNER_PREFIX}${database}`)
+  } catch (error) {
+    return null
   }
 }
 
@@ -29,11 +38,13 @@ export const claimRecording = ({ database = '', onOwner = () => {} } = {}) => {
     claim.release()
   }
 
-  const mine = { database, released: false, free: () => {}, release: () => {} }
+  // `elsewhere` is whether another window has said that it holds the lock, `end` tells the passes that wait that this claim is over.
+  const mine = { database, released: false, elsewhere: false, free: () => {}, end: () => {}, release: () => {} }
 
   mine.release = () => {
     mine.released = true
     mine.free()
+    mine.end()
   }
   claim = mine
 
@@ -46,9 +57,12 @@ export const claimRecording = ({ database = '', onOwner = () => {} } = {}) => {
 
   state = 'waiting'
   granted = new Promise((resolve) => {
+    mine.end = () => resolve(false)
+
     const own = () => {
       if (claim === mine) {
         state = 'owner'
+        mine.elsewhere = false
       }
 
       resolve(true)
@@ -66,9 +80,26 @@ export const claimRecording = ({ database = '', onOwner = () => {} } = {}) => {
           onOwner()
         }
 
+        // While it holds the lock, and only then, the window says so to any other that asks.
+        const channel = channelOf(database)
+
+        if (channel) {
+          channel.onmessage = ({ data }) => {
+            if (data.asks) {
+              channel.postMessage({ holds: data.asks })
+            }
+          }
+        }
+
         // Held until the window closes, or claims another database.
         await new Promise((resolve) => {
-          mine.free = resolve
+          mine.free = () => {
+            if (channel) {
+              channel.close()
+            }
+
+            resolve()
+          }
         })
       }).catch(own)
     } catch (error) {
@@ -93,25 +124,59 @@ export const ownsRecording = () => state === 'owner'
 // Every writer of the registry, the history files and the migration record asks this first (the stores `utilities/history.js` opens do it on every write, and the player's answers and the recorder before they read what they will write).
 export const requireRecording = () => {
   if (state !== 'owner') {
-    throw new ReadOnly()
+    throw new ReadOnly(claim)
   }
 }
 
-// Whether this window records, waiting up to `grace` ms for the lock: a reloaded window asks while the page it replaces is still releasing its own.
-export const recordingOwner = async (grace = GRACE) => {
+// Whether this window records. It waits for the lock and answers false when another window says that it holds it, when its claim is given up or when `isCurrent()` says that nobody waits for the answer any more. After `grace` ms, since a reloaded window asks for the lock while the page it replaces is still releasing its own, and again after each further `grace` ms, it asks the other windows who holds the lock. The browser's list of locks cannot tell: it can name a closed page for seconds. A closed page does not answer, so without an answer nobody is blamed and the wait goes on. The answer of a busy window counts whenever it comes, since the window was there to give it.
+export const recordingOwner = async (grace = GRACE, isCurrent = () => true) => {
   if (state === 'owner') {
     return true
   }
 
-  let timer
-  const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(false), grace)
+  const mine = claim
+  const ended = granted.then(() => false)
+  const channel = channelOf(mine.database)
+  const question = String(Math.random())
+  const answered = new Promise((resolve) => {
+    if (channel) {
+      channel.onmessage = ({ data }) => {
+        if (data.holds === question) {
+          resolve(true)
+        }
+      }
+    }
   })
 
   try {
-    return await Promise.race([granted, late])
+    for (;;) {
+      let timer
+      const late = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), grace)
+      })
+      const elsewhere = await Promise.race([ended, answered, late])
+
+      clearTimeout(timer)
+
+      // The lock counts, whatever was answered.
+      if (claim !== mine || state === 'owner') {
+        return claim === mine
+      }
+
+      mine.elsewhere = elsewhere
+
+      if (elsewhere || !isCurrent()) {
+        return false
+      }
+
+      if (channel) {
+        channel.postMessage({ asks: question })
+      }
+    }
   } finally {
-    clearTimeout(timer)
+    if (channel) {
+      channel.close()
+    }
   }
 }
 

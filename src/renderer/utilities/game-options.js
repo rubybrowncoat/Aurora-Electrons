@@ -6,12 +6,13 @@ export const CIVILIAN_MINING = 'FCT_Game.AllowCMC'
 export const NO_OVERHAULS = 'FCT_Game.NoOverhauls'
 export const ORBITAL_MOTION = 'FCT_Game.OrbitalMotion'
 export const SUB_PULSE_MOTION = 'FCT_Game.OrbitalMovementInSubPulse'
+export const ONE_SECOND_SUB_PULSES = 'FCT_Game.OneSecondSubPulse'
 export const NO_RESEARCH = 'FCT_Race.NoResearchProjects'
 export const NO_SHIELD_TECHNOLOGY = 'FCT_Game.NoShieldTechnology'
 export const LOST_COLONIES = 'FCT_Game.LostColonies'
 
 // Every switch above, for a reader of all of them.
-export const OPTION_SWITCHES = Object.freeze([SHIPPING_LINES, CIVILIAN_MINING, NO_OVERHAULS, ORBITAL_MOTION, SUB_PULSE_MOTION, NO_RESEARCH, NO_SHIELD_TECHNOLOGY, LOST_COLONIES])
+export const OPTION_SWITCHES = Object.freeze([SHIPPING_LINES, CIVILIAN_MINING, NO_OVERHAULS, ORBITAL_MOTION, SUB_PULSE_MOTION, ONE_SECOND_SUB_PULSES, NO_RESEARCH, NO_SHIELD_TECHNOLOGY, LOST_COLONIES])
 
 // The row each table keeps a switch on, by the columns that pick it out.
 const SCOPE_COLUMNS = Object.freeze({ FCT_Game: Object.freeze(['GameID']), FCT_Race: Object.freeze(['GameID', 'RaceID']) })

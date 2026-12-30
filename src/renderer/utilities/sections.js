@@ -40,10 +40,16 @@ export const SECTION_PAGES = Object.freeze({
   warnings: page('masonry', [
     section('warnings.group', 'Warnings group', { ...half('xl'), family: family(WARNING_GROUPS) }),
   ]),
+  'weapon-readiness': page('flex', [
+    section('weapon-readiness.weapons', 'Weapons'),
+    section('weapon-readiness.defence', 'Point defence'),
+  ]),
   log: page('flex', [
     section('log.pinned', 'Pinned'),
     section('log.archive', 'Event archive'),
     section('log.checklist', 'Short-interval checklist', { ownFold: true }),
+    section('log.ground', 'Ground battles'),
+    section('log.combat', 'Combat summary'),
     section('log.timeline', 'Timeline'),
     section('log.events', 'Events'),
   ]),
@@ -235,6 +241,11 @@ export const SECTION_PAGES = Object.freeze({
     section('sensors.beam-requirement', 'Requirement', { view: { field: 'mode', value: 'beam' } }),
     section('sensors.beam-multipliers', 'Multipliers', { view: { field: 'mode', value: 'beam' } }),
     section('sensors.beam-fire-controls', 'Existing beam fire controls', { view: { field: 'mode', value: 'beam' } }),
+    section('sensors.fleet-coverage', 'Fleet coverage', { view: { field: 'mode', value: 'fleet' } }),
+    section('sensors.fleet-losses', 'Losses', { view: { field: 'mode', value: 'fleet' } }),
+    section('sensors.fleet-sources', 'Other sources in the system', { view: { field: 'mode', value: 'fleet' } }),
+    section('sensors.lead-time', 'Time to respond', { view: { field: 'mode', value: 'lead' } }),
+    section('sensors.lead-sweep', 'Lead time sweep', { view: { field: 'mode', value: 'lead' } }),
   ]),
   shipyards: page('flex', [
     section('shipyards.yards', 'Shipyards', { view: { field: 'view', value: 'yards' } }),

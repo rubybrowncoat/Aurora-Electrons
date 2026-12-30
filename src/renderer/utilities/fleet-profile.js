@@ -64,7 +64,7 @@ registerRule({
 
 // A ship's engines as the game counts them, an undamaged engine power: each engine component the class has (DIM_ComponentType Engine) less the ship's damaged ones, times the engine's power. The class's `EnginePower` is the same sum with none damaged.
 const ENGINE_ROWS = `from FCT_ClassComponent inner join FCT_ShipDesignComponents on FCT_ShipDesignComponents.SDComponentID = FCT_ClassComponent.ComponentID where FCT_ClassComponent.ClassID = FCT_ShipClass.ShipClassID and FCT_ShipDesignComponents.ComponentTypeID = ${ENGINE}`
-const DAMAGE_ROWS = 'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID'
+export const DAMAGE_ROWS = 'from FCT_DamagedComponent where FCT_DamagedComponent.ShipID = FCT_Ship.ShipID and FCT_DamagedComponent.GameID = FCT_Ship.GameID and FCT_DamagedComponent.ComponentID = FCT_ClassComponent.ComponentID'
 const ENGINE_SQL = `coalesce((select sum(max(FCT_ClassComponent.NumComponent - coalesce((select FCT_DamagedComponent.Number ${DAMAGE_ROWS}), 0), 0) * FCT_ShipDesignComponents.ComponentValue) ${ENGINE_ROWS}), 0)`
 
 // A capacity the ship has left: the class's stored capacity less what its damaged storage components held (each damaged component's value times the number of that component damaged, cut to a whole number, at most the number the class mounts).

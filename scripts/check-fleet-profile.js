@@ -1642,10 +1642,11 @@ check('rearming', 'the app reads no stored missile stock, loadout or substitutio
 
     return { where: path.relative(root, file), text }
   })
-  // The class summary shows the stored loadout; buoy risk counts missiles in a salvo. Neither read computes rearming.
+  // The class summary shows the stored loadout; buoy risk counts missiles in a salvo; weapon readiness reads the missile chosen for a launcher and the stock aboard. None of them computes rearming.
   const summary = path.join('src', 'renderer', 'utilities', 'class-summary.js')
   const buoy = path.join('src', 'renderer', 'utilities', 'buoy-risk.js')
-  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && where === buoy)
+  const readiness = path.join('src', 'renderer', 'utilities', 'weapon-readiness.js')
+  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && where === buoy) || (['FCT_MissileAssignment', 'FCT_ShipWeapon'].includes(name) && where === readiness)
   const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')

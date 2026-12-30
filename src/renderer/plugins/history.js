@@ -1,9 +1,9 @@
 import { campaignStorage, recordHistory } from '../utilities/history'
 import { claimRecording } from '../utilities/recording-owner'
 
-// Empire History: every time the save is (re)loaded, settle which campaign each game of it belongs to and snapshot each player race into that campaign's history. One window or tab records a database at a time (utilities/recording-owner.js; windows of other databases record at the same time): another one of the same database reports it and records once the owner has closed. `ownerGrace` is how long a pass waits for the recording lock (the recorder's default when absent).
+// Empire History: every time the save is (re)loaded, settle which campaign each game of it belongs to and snapshot each player race into that campaign's history. One window or tab records a database at a time (utilities/recording-owner.js; windows of other databases record at the same time): another one of the same database reports it and records once the owner has closed. `ownerGrace` is how long a pass waits for the recording lock before it asks the other tabs who holds it (the recorder's default when absent).
 export default ({ store, ownerGrace }) => {
-  // The latest pass started: { generation, status } with status 'running' (reading, or waiting for the recording lock), 'refused' (ended because another tab records) or 'done'.
+  // The latest pass started: { generation, status, waiting, to } with status 'running' (reading, or waiting for the recording lock for as long as no other tab says that it holds it), 'refused' (ended because another tab does) or 'done'. `waiting` is whether it has read nothing yet, and `to` the last request it takes.
   let latest = null
   // The requests for a pass that the store counted (`history.captures`, one for each `history/capture`) and the last one a pass has taken: a pass takes the requests made since the one before it (`from` to `to`, a range of several when requests of one tick are answered by one pass, empty when the pass was started by an opened save) and says so in `history/ended`, so a view that asked for a pass tells its end from the end of any other pass.
   let taken = 0
@@ -21,7 +21,7 @@ export default ({ store, ownerGrace }) => {
     const isOpen = () => store.state.freshness.generation === generation && store.state.database === database
     // Refusal is live state: a check that failed first can be retried into a refusal of the same copy while the pass reads, so every write the pass asks about (`recordHistory`'s guard) and its report ask again, and a pass whose copy was refused since ends as held, never as passed.
     const isCurrent = () => isOpen() && !store.getters['capabilities/refused']
-    const pass = { generation, status: 'running' }
+    const pass = { generation, status: 'running', waiting: true, to }
     const from = taken + 1
     // The games whose snapshot this pass wrote.
     const saved = new Set()
@@ -34,14 +34,14 @@ export default ({ store, ownerGrace }) => {
       // A pass the save was replaced under while the check was pending ends here: it neither claims the lock of the replacement's path nor opens any history storage.
       if (!isOpen()) {
         pass.status = 'done'
-        store.commit('history/ended', { from, to, generation, outcome: 'superseded' })
+        store.commit('history/ended', { from, to: pass.to, generation, outcome: 'superseded' })
 
         return
       }
 
       if (isOpen() && store.getters['capabilities/refused']) {
         pass.status = 'done'
-        store.commit('history/ended', { from, to, generation, outcome: 'held' })
+        store.commit('history/ended', { from, to: pass.to, generation, outcome: 'held' })
 
         return
       }
@@ -50,11 +50,11 @@ export default ({ store, ownerGrace }) => {
       claimRecording({ database: store.state.savePath || '', onOwner: own })
 
       // Open views refresh after each game's file is written, so a game that fails later in the pass doesn't leave them stale.
-      recordHistory(database, { storage: campaignStorage(store.getters.config), path: store.state.savePath, isCurrent, ownerGrace, onResolved: (GameID, resolution) => isCurrent() && store.commit('history/resolved', { GameID, resolution, generation }), onSaved: (GameID) => { saved.add(GameID); store.commit('history/recorded') } }).then(({ failed, superseded }) => {
+      recordHistory(database, { storage: campaignStorage(store.getters.config), path: store.state.savePath, isCurrent, ownerGrace, onTurn: () => { pass.waiting = false }, onResolved: (GameID, resolution) => isCurrent() && store.commit('history/resolved', { GameID, resolution, generation }), onSaved: (GameID) => { saved.add(GameID); store.commit('history/recorded') } }).then(({ failed, superseded }) => {
         // A pass that a newer copy replaced reports nothing: what it failed on belonged to the copy the app has left.
         if (superseded || !isCurrent()) {
           pass.status = 'done'
-          store.commit('history/ended', { from, to, generation, outcome: isOpen() ? 'held' : 'superseded' })
+          store.commit('history/ended', { from, to: pass.to, generation, outcome: isOpen() ? 'held' : 'superseded' })
 
           return
         }
@@ -68,13 +68,13 @@ export default ({ store, ownerGrace }) => {
         store.commit('history/failures', failed.map(({ GameID, stage }) => ({ GameID, stage })))
         // Only the end of a pass confirms what it wrote, and a failure reported with it is read first (utilities/economy-digest.js `recordingStateOf`).
         store.commit('history/passed', { GameIDs: [...saved], generation })
-        store.commit('history/ended', { from, to, generation, outcome: failed.some(({ stage }) => stage === 'readonly') ? 'refused' : failed.length ? 'failed' : 'passed' })
+        store.commit('history/ended', { from, to: pass.to, generation, outcome: failed.some(({ stage }) => stage === 'readonly') ? 'refused' : failed.length ? 'failed' : 'passed' })
       }).catch((error) => {
         pass.status = 'done'
 
         // A newer save replaced this one and stopped its reads, or the copy was refused meanwhile.
         if (!isCurrent()) {
-          store.commit('history/ended', { from, to, generation, outcome: isOpen() ? 'held' : 'superseded' })
+          store.commit('history/ended', { from, to: pass.to, generation, outcome: isOpen() ? 'held' : 'superseded' })
 
           return
         }
@@ -83,7 +83,7 @@ export default ({ store, ownerGrace }) => {
 
         // The save couldn't be read at all (the game may have been writing it): no game was recorded.
         store.commit('history/failures', [{ GameID: null, stage: 'read' }])
-        store.commit('history/ended', { from, to, generation, outcome: 'failed' })
+        store.commit('history/ended', { from, to: pass.to, generation, outcome: 'failed' })
       })
     })
   }
@@ -96,7 +96,11 @@ export default ({ store, ownerGrace }) => {
 
   // A colony was chosen on the History page: the open save is read once more, so the colony's first point is the save the player was looking at.
   store.watch((state) => state.history.captures, (captures) => {
-    if (store.state.database) {
+    // A pass that still waits for the recording lock has read nothing, so it answers this request too.
+    if (latest && latest.status === 'running' && latest.waiting && latest.generation === store.state.freshness.generation) {
+      latest.to = captures
+      taken = captures
+    } else if (store.state.database) {
       record(store.state.database, captures)
     }
   })

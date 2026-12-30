@@ -45,6 +45,7 @@ const SWITCHES = [
   ['no overhauls', 'FCT_Game', 'NoOverhauls'],
   ['orbital motion', 'FCT_Game', 'OrbitalMotion'],
   ['sub-pulse motion', 'FCT_Game', 'OrbitalMovementInSubPulse'],
+  ['subpulses of a second', 'FCT_Game', 'OneSecondSubPulse'],
   ['no research projects', 'FCT_Race', 'NoResearchProjects'],
   ['no shield technology', 'FCT_Game', 'NoShieldTechnology'],
   ['lost colonies', 'FCT_Game', 'LostColonies'],
@@ -119,7 +120,7 @@ const CHECKS = [
       await withCopy(pattern.map(([entry, value]) => plant(entry, value)), async (database) => {
         const read = await options.loadGameOptions(loaderOf(database), { GameID: GAME, RaceID: RACE }, SWITCHES.map(fieldOf))
 
-        assert.deepEqual({ ...read }, Object.fromEntries(pattern.map(([entry, value]) => [fieldOf(entry), PLANTED.find(([planted]) => planted === value)[1]])), 'the eight read together')
+        assert.deepEqual({ ...read }, Object.fromEntries(pattern.map(([entry, value]) => [fieldOf(entry), PLANTED.find(([planted]) => planted === value)[1]])), 'all read together')
       })
 
       assert.deepEqual([...options.OPTION_SWITCHES].sort(), SWITCHES.map(fieldOf).sort(), 'the switches the reader lists')

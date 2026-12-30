@@ -21,8 +21,9 @@ const { chromium } = require('playwright')
 const assert = require('./lib/bounded-assert')
 const { FIXTURE, PLAYED } = require('./lib/fixtures')
 const { startPageServer } = require('./lib/page-server')
-const { openRoute } = require('./lib/app-page')
+const { openRoute, closePage } = require('./lib/app-page')
 const { observe } = require('./lib/browser-observe')
+const { errorsTold } = require('./lib/page-errors')
 
 const FITTED_TYPES = [2, 11]
 const CLASS = 76214
@@ -119,13 +120,22 @@ const main = async () => {
 
     // `observe` watches its own page only, and the work opens others.
     const errors = []
-    const seen = await observe(browser, async ({ page: first, step }) => {
+    const seen = await observe(browser, async ({ page: first, step: enter }) => {
       const context = first.context()
+      let phase = 'opening the page'
+      const step = (name) => {
+        phase = name
+        enter(name)
+      }
 
       context.on('page', (opened) => {
-        opened.on('pageerror', (error) => errors.push(error.message))
-        opened.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+        opened.on('pageerror', (error) => errors.push({ step: phase, text: error.stack || error.message }))
+        // A resource that did not load is named only by the place of the message.
+        opened.on('console', (message) => message.type() === 'error' && errors.push({ step: phase, text: `${message.text()} (${message.location().url || 'no address'})` }))
       })
+
+      // A plain document of the origin, which sees the locks of a closed page go.
+      await first.goto(new URL('/utilities/deployment-view.js', server.url).href)
 
       step('opening the class')
       let page = await planner(context, server.url, `/class-planner?class=${CLASS}`)
@@ -158,7 +168,7 @@ const main = async () => {
       await showsTiles(page, THICKER)
 
       step('leaving unsaved work')
-      await page.close()
+      await closePage(first, page)
       page = await planner(context, server.url, '/class-planner')
       await check('draft: unsaved work is there after a reload', () => showsTiles(page, THICKER))
 
@@ -290,7 +300,7 @@ const main = async () => {
       await showsTiles(page, THICKER)
 
       step('a part changed in the save')
-      await page.close()
+      await closePage(first, page)
       await server.useSave(changed)
       page = await planner(context, server.url, '/class-planner')
       await pickPlan('Thick hide')
@@ -331,7 +341,7 @@ const main = async () => {
       })
 
       step('a roster of craft')
-      await page.close()
+      await closePage(first, page)
       await server.useSave(FIXTURE.file)
       ;({ page } = await openRoute(context, server.url, { game: FIXTURE.gameName, race: FIXTURE.raceName, GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId, route: `/class-planner?class=${CARRIER}` }))
       const bays = page.locator('[data-section="class-planner.bays"]')
@@ -398,7 +408,10 @@ const main = async () => {
       })
     })
 
-    await check('the page raises no error', () => assert.deepStrictEqual([seen.error, errors], [null, []]))
+    await check('every step of the check was reached', () => assert.ok(!seen.error, `at ${seen.phase}: ${seen.error}`))
+    await check('the page raises no error', () => assert.ok(!errors.length, errorsTold(errors)))
+    // After the lines of the checks, which the gate keeps first.
+    errors.forEach(({ step, text }) => console.error(`page error at "${step}": ${text}`))
   } finally {
     await browser.close()
     await server.stop()

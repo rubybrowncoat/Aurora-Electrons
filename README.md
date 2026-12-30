@@ -9,7 +9,7 @@
 ## Contents
 
 - [Feature networks](#feature-networks)
-- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Lagrange Points](#lagrange-points)
+- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Weapon Readiness](#weapon-readiness-wip) · [Lagrange Points](#lagrange-points)
 - [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner-wip) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner-wip) · [Missile Designer](#missile-designer-wip) · [Game Log](#game-log)
 - [Campaign tracking and customisation](#campaign-tracking-and-customisation): [Empire History](#empire-history) · [Intelligence](#intelligence) · [Designed Tech](#designed-tech) · [Custom Pages & Section Curation](#custom-pages--section-curation) · [Theme Manager](#theme-manager) · [Project Notebook](#project-notebook-wip)
 - [App-wide tools and safety](#app-wide-tools-and-safety)
@@ -28,7 +28,7 @@ Most pages link directly into each other so clicking a colony, system, fleet, cl
 - **Minerals and freight:** **Mineral Outlook** flags an upcoming deficit and ranks replacement sites, **Hauling Planner** matches surplus stockpiles to colony shortages and checks repeating freighter loops, **Transport Capacity** checks civilian work orders and class throughput, and **Route Finder** checks multi-jump paths and fleet fuel.
 - **Expansion and colonies:** **Survey Progress** tracks grav, geo, ground, and xenoarchaeology work, **Colonization Planner** ranks worlds by colony cost and terraforming time, **Colony Outlook** projects worker shortfalls and spare colonists, and **Production Recap** watches the build queues.
 - **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Deployment Planner** tells you whether it lasts the mission, **Shipyard Planner** checks cross-class refits and which yard can start first, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
-- **Turn-start triage:** **Warnings** catches idle capacity, wasted mines, unstaffed posts, and low-MSP ships; **Game Log** isolates combat and 5-second increment causes; **Galaxy Map** keeps jump topology, recovery sites, and body tags readable; and **Custom Pages** lets you pin only the panels and stat tiles you want on one screen.
+- **Turn-start triage:** **Warnings** catches idle capacity, wasted mines, unstaffed posts, and low-MSP ships; **Weapon Readiness** shows which weapons of a fleet can't fire and why; **Game Log** isolates combat and 5-second increment causes; **Galaxy Map** keeps jump topology, recovery sites, and body tags readable; and **Custom Pages** lets you pin only the panels and stat tiles you want on one screen.
 
 ---
 
@@ -166,6 +166,18 @@ When the save can't tell something, such as how long a tanker needs for the tran
 
 ---
 
+### Weapon Readiness *(WIP)*
+
+![Weapon Readiness for a base whose weapons are all without a fire control, above its point defence with 267 of 267 shots lost and a hypothetical assignment that recovers 256](media/readme/29-weapon-readiness.png)
+
+Is the fleet ready to shoot? Pick a fleet, or one of its ships, and **Weapons** goes through every launcher, turret and beam weapon aboard: ready, blocked or unknown. A blocked weapon comes with its reason, such as a missing fire control assignment, an empty magazine or damage, and with the time left on a reload when it is known. What holds back a whole ship stands apart: a hangar stops all fire under a fire control, a fire delay or synchronous fire only attacks, a sensor delay only point defence.
+
+**Point defence** compares the shots a ship could fire in one pass with the shots you have assigned, and tells you how many are lost because a turret has no fire control. Try another setup with **Assume other assignments** before you go through the ship window: your save stays as it is and the outcome gets a column of its own.
+
+A weapon that is ready may still have no target or no order to fire, and the list says that too. When the save can't settle a state, it stays unknown. Open the page from the ships in **Deployment Planner**, or from **Warnings** when a ship still has fire controls set to open fire.
+
+---
+
 ### Lagrange Points
 
 ![Lagrange Points map with planets and moons to stabilise and jump point infrastructure table](media/readme/11-lagrange-points.png)
@@ -246,13 +258,15 @@ Useful for checking whether an expeditionary fleet can make a multi-system trip 
 
 ### Sensor Planner *(WIP)*
 
-![Sensor Planner active sizing table across resolutions with range curve and passive signature detection panels](media/readme/18-sensor-planner.png)
+![Sensor Planner sizing an active sensor and fire control, above the sensor coverage of a scout group and the time to respond to a missile salvo](media/readme/18-sensor-planner.png)
 
-Three modes for sensor and fire-control sizing, with optional hypothetical next-level techs:
+Three modes size sensors and fire controls, with optional hypothetical next-level techs. The other two check what a fleet you already have can detect, and how much warning you get of a missile salvo:
 
 - **Active:** Sizes the smallest search sensor and missile fire control for a target tonnage and range across every legal resolution (**Sizing**), plots detection against target size (**Range curve**), compares **Hardening and ECCM** against jammers, checks a **Saved pair**, lists **Existing designs**, checks **Classes against the proposed pair** (cloak intact and damaged), and accepts direct missile handoffs from **Missile Designer**.
 - **Passive:** Compares class **Signatures** (thermal, EM, cloaked cross-section) against assumed enemy passive sensors, plots **Speed and detection** from rest to full speed, calculates **Passive range**, and compares engine **Thermal reduction** tiers.
 - **Beam FC:** Sizes range and tracking-speed **Multipliers** independently (including single-weapon controls) and checks **Existing beam fire controls** against your requirements.
+- **Fleet:** Shows how far a fleet's working sensors and fire controls reach a target you describe (**Fleet coverage**), and what is left after it loses one sensor or one ship (**Losses**). **Other sources in the system** lists what else gives your race contacts there.
+- **Lead time:** Shows how long before its arrival a missile salvo is seen and how often one weapon can fire at it (**Time to respond**), and tries one input over a range (**Lead time sweep**). It counts chances to fire, not hits.
 
 Saves you from running resolution squared-falloff, jammer/ECCM, and stealth detection math in external spreadsheets. Works directly with **Missile Designer**, **Designed Tech**, and **Intelligence**.
 
@@ -270,11 +284,13 @@ Open **Compare results** to see how much range you’d give up for a heavier war
 
 ### Game Log
 
-![Game Log with search filters, highlighted short-interval checklist, interactive monthly timeline, and collapsed event feed](media/readme/23-game-log.png)
+![Game Log with the Combat summary of a fight between STO regiments and an alien ship, above the monthly timeline and the event feed](media/readme/23-game-log.png)
 
 Newest-first **Events** browser with message search, keyword matching, system/colony filter, event-type filters, saved **Presets**, custom colours, daily-repeat collapsing, and quick links to **Galaxy Map** and **Colonization Planner**. Includes a clickable monthly **Timeline**, **Pinned** events with notes, an optional local **Event archive** (keeping older events after later saves drop them), and a **Short-interval checklist** showing recent fire and boarding events.
 
-The **Short-interval checklist** is particularly useful when trying to find which ship's fire control or boarding action is keeping the game stuck in 5-second increments. Connects to **Warnings**, **Galaxy Map**, and **Empire History**.
+The **Short-interval checklist** is particularly useful when trying to find which ship's fire control or boarding action is keeping the game stuck in 5-second increments. After a fight in space, **Combat summary** adds up the launches, point defence, hits and damage your log reports, for the newest fight or any interval you set. After a ground war, open a battle under **Ground battles** to see your losses and the kills credited to your troops and supporting ships, increment by increment. Both tell you where your log does not cover the fighting, and **Ground battles** also lists the losses it could not tie to a battle.
+
+Connects to **Warnings**, **Galaxy Map**, and **Empire History**.
 
 ---
 

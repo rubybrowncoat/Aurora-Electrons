@@ -552,6 +552,9 @@ export const predictRetention = (record, profile) => {
   }
 }
 
+// What a panel that rests on the records of a campaign says while the save is not matched to a campaign, `what` being the content it cannot show: nothing is known of its history then, so no panel gives a count or calls it empty.
+export const unmatchedText = (what) => `The save is not matched to a campaign yet, so ${what} cannot be shown.`
+
 // How many samples a series holds and how far apart they are, in one line: "N samples; gaps up to X (typical Y)". One sample has no gap, which is stated, not shown as 0.
 export const samplingText = (stats) => {
   if (!stats.count) {
@@ -927,8 +930,8 @@ const seedObservationFork = (storage, resolution, { GameID, nprRaces, failed, gu
   }
 }
 
-// Snapshot every recorded race in the save, and what each knows of the other races, writing each game's history file once, in the history of the campaign and branch the game was settled to (utilities/campaign.js `settle`: the same campaign across a rename, a move or a copy of the file, a branch for a replayed past, a new campaign for a game no recorded one claims). A game that can't be read or written doesn't stop the others (electron-store throws when it can't write, as does web mode's localStorage when the quota is full); its snapshots are lost. `onResolved(GameID, resolution)` is called once a game is settled and `onSaved(GameID)` as soon as its history file is written, so views refresh even if a later game fails. `isCurrent()` is the store's freshness generation guard, asked before every write of the migration, the registry and the history files: a pass that was superseded (a newer save was loaded while it read) stops there, whatever it had done so far being either complete or rolled back by the next pass. A window or tab that is not the recording owner of its database (utilities/recording-owner.js, `ownerGrace` the ms it waits for the lock) records nothing and reports stage 'readonly'; the pass runs under the registry lock shared by every database. `path` is the save's path, kept as an attachment of the campaign and never as its identity. Returns { recorded, failed, superseded }: how many races were saved, the games that couldn't be read or written, [{ GameID, stage: 'read' | 'write' | 'registry' | 'readonly' | 'events', error }] (GameID null and stage 'registry' when the campaign registry is damaged and nothing was recorded; stage 'events' when the branch's event archive cannot be read by this version and was left untouched, the empire's snapshot being recorded all the same), and whether the pass was abandoned.
-export const recordHistory = async (database, { onSaved = () => {}, onResolved = () => {}, isCurrent = () => true, storage = campaignStorage(), path = null, now = Date.now, newId = randomId, ownerGrace = undefined } = {}) => {
+// Snapshot every recorded race in the save, and what each knows of the other races, writing each game's history file once, in the history of the campaign and branch the game was settled to (utilities/campaign.js `settle`: the same campaign across a rename, a move or a copy of the file, a branch for a replayed past, a new campaign for a game no recorded one claims). A game that can't be read or written doesn't stop the others (electron-store throws when it can't write, as does web mode's localStorage when the quota is full); its snapshots are lost. `onResolved(GameID, resolution)` is called once a game is settled and `onSaved(GameID)` as soon as its history file is written, so views refresh even if a later game fails. `onTurn()` is called when the wait for the recording lock is over and the pass begins to read. `isCurrent()` is the store's freshness generation guard, asked before every write of the migration, the registry and the history files: a pass that was superseded (a newer save was loaded while it read) stops there, whatever it had done so far being either complete or rolled back by the next pass. A window or tab that is not the recording owner of its database (utilities/recording-owner.js, `ownerGrace` the ms it waits for the lock) records nothing and reports stage 'readonly'; the pass runs under the registry lock shared by every database. `path` is the save's path, kept as an attachment of the campaign and never as its identity. Returns { recorded, failed, superseded }: how many races were saved, the games that couldn't be read or written, [{ GameID, stage: 'read' | 'write' | 'registry' | 'readonly' | 'events', error }] (GameID null and stage 'registry' when the campaign registry is damaged and nothing was recorded; stage 'events' when the branch's event archive cannot be read by this version and was left untouched, the empire's snapshot being recorded all the same), and whether the pass was abandoned.
+export const recordHistory = async (database, { onSaved = () => {}, onResolved = () => {}, isCurrent = () => true, storage = campaignStorage(), path = null, now = Date.now, newId = randomId, ownerGrace = undefined, onTurn = () => {} } = {}) => {
   const guard = () => {
     if (!isCurrent()) {
       throw new Superseded()
@@ -936,9 +939,18 @@ export const recordHistory = async (database, { onSaved = () => {}, onResolved =
   }
 
   // Before the registry is read: a window that takes the recording over reads what the previous owner left.
-  if (!(await recordingOwner(ownerGrace))) {
-    return { recorded: 0, failed: [{ GameID: null, stage: 'readonly', error: new ReadOnly() }], superseded: false }
+  const owns = await recordingOwner(ownerGrace, isCurrent)
+
+  // The wait for the lock can be long, and the save can be replaced meanwhile.
+  if (!isCurrent()) {
+    return { recorded: 0, failed: [], superseded: true }
   }
+
+  if (!owns) {
+    return { recorded: 0, failed: [{ GameID: null, stage: 'readonly', error: new ReadOnly({ elsewhere: true }) }], superseded: false }
+  }
+
+  onTurn()
 
   const tipsOf = () => {
     try {

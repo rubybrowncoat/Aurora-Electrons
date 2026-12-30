@@ -19,6 +19,7 @@
 // | `/logistics`       | `view=fuel`, `maintenance`, `reserves`, `summary`, `stations` or `replenish`; with `replenish`, `fleet=<FleetID>` and `service=fuel` or `msp` (the fleet whose sources are ranked, and for what) |
 // | `/log`             | `system=<SystemID>` or `colony=<PopulationID>`                           |
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
+// | `/weapon-readiness` | `fleet=<FleetID>`, and `ship=<ShipID>` for one of its ships |
 // | `/propulsion`      | `class=<ShipClassID>` (the hull of a saved class) or `engine=<SDComponentID>` (an existing engine) |
 // | `/class-planner`   | `class=<ShipClassID>` (a saved class of the race, opened with an editable copy) or the class plan keys below (a saved class plan with that alternative selected; with `class` beside `plan`, the saved class of the plan is selected) |
 // | `/deployment`      | one of `fleet=<FleetID>` (with `ship=<ShipID>`, the one of its ships the link is about), `class=<ShipClassID>` (a saved class of the race), `plan=<uuid>` with `alternative=1` to `3` (one alternative of a saved class plan; 1 when left out) or `scenario=<uuid>` (a saved deployment); `from=<place>` (the start of a class or a plan: a fleet starts where it is), `to=<place>` or `days=<days>` (a route or a duration, never both), `return=none`, `origin` or `<place>`, and `cruise=<percent>` (of the top speed, above 0 to 100). `queryDeployment` reads them |
@@ -239,6 +240,29 @@ export const queryReplenish = (query) => {
   return problems.length ? { fleet: null, service: null, problems } : { fleet, service, problems }
 }
 
+// The fleet and the ship a `/weapon-readiness` query names: null when it has neither, else { fleet, ship, problems }, `ship` null for the whole fleet. With a problem nothing of the link is applied.
+export const queryWeaponReadiness = (query) => {
+  const given = (key) => cleanQuery({ value: single(query[key]) }).value !== undefined
+  const [fleet, ship] = [query.fleet, query.ship].map(queryId)
+  const problems = []
+
+  if (!given('fleet') && !given('ship')) {
+    return null
+  }
+
+  if (!given('fleet')) {
+    problems.push('a ship is named without its fleet')
+  } else if (fleet === null) {
+    problems.push('the fleet ID (fleet) is not a whole number above 0')
+  }
+
+  if (given('ship') && ship === null) {
+    problems.push('the ship ID (ship) is not a whole number above 0')
+  }
+
+  return problems.length ? { fleet: null, ship: null, problems } : { fleet, ship, problems }
+}
+
 // The mission a `/deployment` query names: null when the query has none of its keys, else { subject, name, ship, from, to, returnTo, cruise, days, problems }. `subject` is { type: 'fleet' | 'class', id }, { type: 'plan', uuid, alternative } (the alternative counted from 1) or { type: 'scenario', uuid }; `name` is the alternative's own name, which tells one that moved from one that is gone (utilities/class-links.js `planLinkState`); `ship` is the ShipID of the ship of the fleet the link is about; `from` and `to` are place keys; `returnTo` is 'none', 'origin' or a place key; `cruise` is a share above 0 to 1 and `days` a duration above 0. A part the query leaves out is null. With any problem every part is null, so a page tells why the link was not applied and never applies part of it.
 export const queryDeployment = (query) => {
   const given = (key) => Boolean(query) && single(query[key]) !== undefined && single(query[key]) !== null && single(query[key]) !== ''
@@ -399,6 +423,7 @@ export const linkTo = Object.freeze({
   logistics: (view, { fleet, service } = {}) => link('/logistics', { view, ...(view === 'replenish' ? { fleet, service } : {}) }),
   log: ({ system, colony } = {}) => link('/log', { system, colony }),
   warnings: ({ check, severity, group } = {}) => link('/warnings', { check, severity, group }),
+  weaponReadiness: ({ fleet, ship } = {}) => link('/weapon-readiness', { fleet, ship: fleet ? ship : null }),
   propulsion: ({ class: classId, engine } = {}) => link('/propulsion', { class: classId, engine }),
   // `plan`, `alternative` and `name` are those of `classPlanValues`.
   classPlanner: ({ class: classId, ...plan } = {}) => link('/class-planner', { class: classId, ...classPlanValues(plan) }),

@@ -7,6 +7,7 @@ const { openThemeStorage } = require('../src/main/theme-storage')
 const assert = require('./lib/bounded-assert')
 const { startPageServer } = require('./lib/page-server')
 const { FIXTURE } = require('./lib/fixtures')
+const { LIMIT } = require('./lib/app-page')
 
 const host = `<template>
   <v-container fluid>
@@ -118,8 +119,9 @@ const run = async () => {
       }
     }
 
-    await page.goto(`${server.url}/#/about`)
-    await page.waitForFunction(() => window.readFile !== undefined)
+    // The first load compiles the app from cold, which takes longer than any later step when other scripts run beside it.
+    await page.goto(`${server.url}/#/about`, { timeout: LIMIT })
+    await page.waitForFunction(() => window.readFile !== undefined, null, { timeout: LIMIT })
     const replace = (xml) => fs.writeFileSync(path.join(root, config), xml)
     const preview = page.locator('[data-config-preview]')
     const accept = page.locator('[data-config-accept]')

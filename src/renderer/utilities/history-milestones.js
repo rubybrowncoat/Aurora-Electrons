@@ -578,7 +578,7 @@ export const mayWrite = async (repository, scope, what = 'milestone') => {
   }
 
   if (!scope) {
-    return { ok: false, code: 'no-scope', message: `The campaign of this save is not settled yet, so the ${what} is not kept.` }
+    return { ok: false, code: 'no-scope', message: `The save is not matched to a campaign yet, so the ${what} is not kept.` }
   }
 
   if (!(await repository.writable(scope.campaignId))) {

@@ -62,10 +62,16 @@ export const TERMS = Object.freeze([
   term('sensor-resolution', 'Sensor resolution', 'The size of target an active sensor is built to see. A target with a cross-section under the resolution is seen at the sensor\'s range cut by the square of the cross-section over the resolution, so a target half the resolution is seen at a quarter of the range. A larger resolution suits larger targets and needs a larger sensor to reach the same range against a small one.', 'HS'),
   term('sensor-jammer', 'Sensor jammer', 'A target\'s defence against active sensors. Each level of jammer above the sensor\'s ECCM cuts the sensor\'s range to 0.75 of it; ECCM at or above the jammer cuts nothing. It is a different figure from the target\'s missile jammer used to calculate hit chance, which does not change a sensor\'s range.', ''),
   term('fire-control', 'Fire control', 'The sensor that guides weapons onto a target. A missile fire control reaches twice the range of a search sensor of the same size, resolution and technology. A beam fire control has a range, capped at 1,400,000 km, and a tracking speed, each set by its own multiplier; a single weapon control is restricted to one weapon.', 'km, km/s'),
+  term('lead-time', 'Lead time', 'The time between the moment a sensor sees a missile salvo and its arrival: the distance it is seen at, divided by the speed it closes at. A ship that flies away lowers the closing speed. A ship as fast as the salvo is never reached.', 's'),
   term('cease-fire', 'Cease fire (tactical map)', 'A control of the game\'s tactical map, Cease Fire All Ships on its Miscellaneous tab, that closes the offensive fire controls of the race\'s ships other than commercial ones. It leaves each fire control\'s target in place, and it is not known to end combat or stop a boarding already under way.', ''),
   term('game-events-window', 'Events window (game)', 'The game\'s own list of logged events, which draws on the same log the [[ui:Game Log]] page reads. Its Show All Events option brings back the event types the race hid there, so an event absent from that window can still be in the log.', ''),
   term('fleet-cease-fire', 'Cease fire fleet (Fleet window)', 'A control of the game\'s Fleet window, Cease Fire Fleet, that closes the fire controls of every ship of the selected fleet, ships carried by a mothership included; a selected ship stands for its fleet. It leaves each fire control\'s target in place, and it is not known to end combat or stop a boarding already under way.', ''),
   term('ship-open-fire', 'Open and cease fire toggles (Fleet window)', 'Two controls of the game\'s Fleet window for the selected ship. Open Fire All opens working fire controls with a target, and Cease Fire All closes all working fire controls; Open Fire FC and Cease Fire FC flip the one fire control picked in the ship\'s combat list. Neither changes a target, and neither is known to end combat or stop a boarding already under way.', ''),
+  term('weapon-readiness', 'Weapon readiness', 'Whether a weapon could fire at the end of the next increment of 5 seconds, by its damage, fire control, power, reload and missiles. A target and an order to fire are no part of it. A weapon the save does not say enough about is unknown, not ready or blocked.', ''),
+  term('sensor-delay', 'Sensor delay', 'The time in which a ship cannot use its fire controls in defence, such as after a jump. Missiles that arrive before it ends are not met by weapons on a fire control. CIWS and decoys do not wait for it. The fire delay is a time of its own and holds back attacks.', 'seconds'),
+  term('synchronous-fire', 'Synchronous fire', 'A setting of a ship that makes it wait with its attack while another ship of the fleet with the same setting still has a fire delay, so that they fire together. Point defence does not wait.', ''),
+  term('single-weapon-control', 'Single-weapon fire control', 'A beam fire control built to serve one weapon, which may be a turret with several barrels. Any other beam fire control serves every weapon assigned to it.', ''),
+  term('shots-per-pass', 'Shots in one pass', 'What the beam weapons of a ship fire when each fires once, with every barrel of a turret counted. It is an upper limit for the missiles they can stop, because a shot can miss.', 'shots'),
   term('electronic-hardening', 'Hardening and ECCM', 'Protection a sensor or fire control is built with. Under the current design rule electronic hardening sets the chance its electronics are destroyed by electronic damage and adds no cost, while ECCM adds Corbomite on top of the sensor\'s Uridium, raising the BP cost according to the ECCM level; a design stored under an older rule keeps the cost it was built with. ECCM lowers the jammer a sensor meets, so a higher level keeps more of its range against a jamming target.', 'BP'),
 ])
 
@@ -95,12 +101,22 @@ const PAGE_HELP = Object.freeze({
     ],
     terms: ['warning-check', 'maintenance-supply', 'fuel-litres', 'mineral-shortage', 'estimated-output'],
   },
+  '/weapon-readiness': {
+    overview: '[[ui:Weapon Readiness]] lists the weapons of a fleet or of one ship, whether each can fire and what stops it, and compares the point defence the ship could put up with what its fire controls are assigned. It reads the save and gives no order in the game.',
+    usage: [
+      'Pick a [[ui:Fleet]], and a [[ui:Ship]] to see that one alone. The ships of a fleet are folded, with their weapons counted by state.',
+      '[[ui:Weapons]] gives the state of each weapon with the reason, the fire control, the missile and the target. Holds on the whole ship, such as a fire delay, stand apart.',
+      '[[ui:Point defence]] shows the shots possible in one pass against those assigned, and what is lost for want of assignments. [[ui:Assume other assignments]] tries others without changing the figures of the save.',
+      '[[ui:Warnings]] links here from a ship set to open fire, and the [[ui:Deployment Planner]] from the ships of a fleet.',
+    ],
+    terms: ['weapon-readiness', 'fire-control', 'single-weapon-control', 'sensor-delay', 'synchronous-fire', 'shots-per-pass', 'estimated-output'],
+  },
   '/log': {
     overview: '[[ui:Game Log]] displays events logged for the race, newest first, with filtering, custom colours, pins and an optional event archive that retains events dropped by later saves. Pins and archives are stored locally per race and branch; filter presets are shared by every race and campaign.',
     usage: [
       '[[ui:Search messages]], [[ui:Keywords (any)]], [[ui:System or colony]] and [[ui:Event types]] narrow the [[ui:Events]] list, and [[ui:Presets]] saves and reapplies filter sets.',
       '[[ui:Options]] collapses daily repeats, filters to custom-coloured events, and toggles the event archive.',
-      '[[ui:Pinned]] keeps a copy of each pinned event, with a note. [[ui:Event archive]] shows which spans of game time were observed on this branch, and the [[ui:Events]] list can be switched there between [[ui:This save]] and [[ui:Archive]]. [[ui:Short-interval checklist]] lists the recent fire and boarding events.',
+      '[[ui:Pinned]] keeps a copy of each pinned event, with a note. [[ui:Event archive]] shows which spans of game time were observed on this branch, and the [[ui:Events]] list can be switched there between [[ui:This save]] and [[ui:Archive]]. [[ui:Short-interval checklist]] lists the recent fire and boarding events, [[ui:Ground battles]] totals the ground combat messages by battle, and [[ui:Combat summary]] adds up the ship combat messages of an interval.',
       '[[ui:Timeline]] counts events by month under the active filters; click a month to set or clear [[ui:From]] and [[ui:Through]], or pick a [[ui:Month]] directly.',
       'In [[ui:Events]], click a message to read it in full, expand daily repeats, pin an event, hide its type, or open a place on the [[ui:Galaxy Map]] or [[ui:Colonization Planner]].',
     ],
@@ -339,15 +355,17 @@ const PAGE_HELP = Object.freeze({
     terms: ['speed', 'range-endurance', 'engine-power', 'fuel-litres', 'sensor-resolution', 'sensor-jammer', 'estimated-output'],
   },
   '/sensors': {
-    overview: '[[ui:Sensor Planner]] sizes active search sensors, missile fire controls and beam fire controls to meet target range and tracking requirements, and evaluates class thermal and EM signatures against assumed enemy passive sensors.',
+    overview: '[[ui:Sensor Planner]] sizes active search sensors, missile fire controls and beam fire controls to meet target range and tracking requirements, evaluates class thermal and EM signatures against assumed enemy passive sensors, shows what a fleet still detects after losing a sensor, and works out how long before its arrival a missile salvo is seen.',
     usage: [
-      'Switch between [[ui:Active]], [[ui:Passive]], and [[ui:Beam FC]] modes in the toolbar, toggle [[ui:Hide obsolete]], and open [[ui:Tech]] to design with game picks, earlier researched levels, or hypothetical next steps.',
+      'Switch between [[ui:Active]], [[ui:Passive]], [[ui:Beam FC]], [[ui:Fleet]], and [[ui:Lead time]] modes in the toolbar. In the first three, toggle [[ui:Hide obsolete]] and open [[ui:Tech]] to design with game picks, earlier researched levels, or hypothetical next steps.',
       'In [[ui:Active]] mode, size search sensors and missile fire controls in [[ui:Sizing]], inspect [[ui:Range curve]], test a [[ui:Saved pair]], compare [[ui:Hardening and ECCM]], check [[ui:Existing designs]] (linking to [[ui:Designed Tech]]), and check [[ui:Classes against the proposed pair]].',
       'In [[ui:Passive]] mode, enter [[ui:Speed shares]], assumed enemy sensors, and a [[ui:Proposed sensor size]] to compare [[ui:Signatures]], [[ui:Speed and detection]], [[ui:Passive range]], and engine [[ui:Thermal reduction]].',
       'In [[ui:Beam FC]] mode, size the [[ui:Wanted range]] and the [[ui:Wanted tracking speed]] separately in [[ui:Requirement]], for a single weapon control when [[ui:Single weapon]] is switched on, compare [[ui:Multipliers]], and judge [[ui:Existing beam fire controls]] against wanted range and tracking speed.',
+      'In [[ui:Fleet]] mode, pick a [[ui:Fleet]] and enter what is known of the target. [[ui:Fleet coverage]] then shows what its working sensors reach, [[ui:Losses]] what is left after one sensor or one ship is gone, and [[ui:Other sources in the system]] what else gives the race contacts there.',
+      'In [[ui:Lead time]] mode, enter a missile salvo, what detects it and what answers it. [[ui:Time to respond]] then shows the lead time and how often one weapon can fire, and [[ui:Lead time sweep]] tries one input over a range.',
       'A missile handed over from [[ui:Missile Designer]] opens the page in [[ui:Active]] mode with the missile as the target. Its panel stays at the top and is marked [[ui:Edited since]] once the [[ui:Mode]], [[ui:Target]], [[ui:Missile size]], [[ui:Wanted range]] or [[ui:Resolution]] is changed.',
     ],
-    terms: ['hull-space', 'sensor-resolution', 'sensor-jammer', 'fire-control', 'electronic-hardening', 'engine-power', 'speed', 'observed-intel', 'estimated-output'],
+    terms: ['hull-space', 'sensor-resolution', 'sensor-jammer', 'fire-control', 'lead-time', 'electronic-hardening', 'engine-power', 'speed', 'observed-intel', 'estimated-output'],
   },
   '/shipyards': {
     overview: '[[ui:Shipyard Planner]] lists every shipyard\'s active tasks and expansion costs, prices refits between classes, and identifies which yards can build, refit or repair a class now or after retooling. Costs and times are estimates.',

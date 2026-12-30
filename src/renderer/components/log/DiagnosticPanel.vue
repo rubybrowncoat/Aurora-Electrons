@@ -1,7 +1,7 @@
 <template>
   <v-card is="page-section" section="log.checklist" class="panel diagnostic" data-diagnostic data-summary="Review recent fire and boarding events in the game log." elevation="1" :data-state="diagnosis ? diagnosis.state : null" :data-verdict="diagnosis ? diagnosis.verdict : null">
     <div class="panel-head">
-      <div class="subtitle-2"><v-btn icon x-small class="mr-1" :aria-label="folded ? 'Show the checklist' : 'Hide the checklist'" :aria-expanded="String(!folded)" aria-controls="diagnostic-content" data-diagnostic-toggle @click="toggle"><v-icon small>{{ folded ? 'mdi-chevron-right' : 'mdi-chevron-down' }}</v-icon></v-btn>Short-interval checklist<provenance-mark v-if="diagnosis" :result="diagnosis.results.events" label /><span v-if="folded && note" class="caption text--secondary ml-2" data-diagnostic-note>{{ note }}</span></div>
+      <div class="subtitle-2"><v-btn icon x-small class="mr-1" :aria-label="folded ? 'Show the checklist' : 'Hide the checklist'" :aria-expanded="String(!folded)" aria-controls="diagnostic-content" data-diagnostic-toggle @click="toggle"><v-icon small>{{ folded ? 'mdi-chevron-right' : 'mdi-chevron-down' }}</v-icon></v-btn>Short-interval checklist<span v-if="folded && note" class="caption text--secondary ml-2" data-diagnostic-note>{{ note }}<span v-if="diagnosis.state === 'partial'" data-note-partial>, window partial</span></span></div>
       <v-select v-guide-anchor="'log.diagnostic.window'" :value="seconds" :items="windows" item-text="text" item-value="seconds" label="Window" dense outlined hide-details class="diagnostic-window" data-diagnostic-window @change="(value) => $emit('window', value)" />
     </div>
     <section-guide topic="log.diagnostic" />
@@ -21,7 +21,7 @@
 
         <div class="diagnostic-verdict" data-verdict-text>
           <span v-if="diagnosis.verdict === 'found'" data-verdict-shown="found"><span data-verdict-count>{{ count(diagnosis.observed) }}</span> <span data-verdict-words>{{ verdictText.found[diagnosis.observed === 1 ? 'one' : 'many'] }}</span></span>
-          <span v-else-if="diagnosis.verdict === 'absent'" data-verdict-shown="absent"><span data-verdict-words>{{ verdictText.absent }}</span></span>
+          <span v-else-if="diagnosis.verdict === 'absent'" data-verdict-shown="absent"><span v-if="diagnosis.state === 'observed'" data-verdict-words data-verdict-state="observed">{{ verdictText.absent.observed }}</span><span v-else data-verdict-words data-verdict-state="partial">{{ verdictText.absent.partial }}</span></span>
           <span v-else data-verdict-shown="unavailable"><span data-verdict-words>{{ verdictText.unavailable }}</span></span>
         </div>
 
@@ -97,7 +97,7 @@ import { gameDateText } from '../../utilities/history-milestones'
 const INPUT_LABELS = { events: 'Race game log', hidden: 'Event types hidden in the game', types: 'Event table of the save', fleet: 'Ships, fleets and boarding parties' }
 const FOLDED_NOTE = { absent: 'None found', unavailable: 'Not covered by the log' }
 
-// The Short-interval checklist of the Game Log (utilities/log-diagnostics.js): `diagnosis` is the checklist for the open save's race, or null when none can be placed; `pending` is true while it has not been read for the race and save now open; `seconds` is the window chosen. It emits `window` with the seconds picked. It folds under its title, leaving a note of the verdict: `hand` is null until the player folds or unfolds it, then true (folded) or false, and the host keeps it for the visit (`:hand.sync`), since the panel is made again when the race changes.
+// The Short-interval checklist of the Game Log (utilities/log-diagnostics.js): `diagnosis` is the checklist for the open save's race, or null when none can be placed; `pending` is true while it has not been read for the race and save now open; `seconds` is the window chosen. It emits `window` with the seconds picked. The status of what was read stands with each input and not at the title, where the log's would be taken for the whole checklist's. It folds under its title, leaving a note of the verdict and of a partial window: `hand` is null until the player folds or unfolds it, then true (folded) or false, and the host keeps it for the visit (`:hand.sync`), since the panel is made again when the race changes.
 export default {
   components: { PageSection, ProvenanceMark, SectionGuide, UiProse },
   mixins: [countFormat],

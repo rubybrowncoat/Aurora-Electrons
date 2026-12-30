@@ -12,7 +12,7 @@
                 <v-btn v-for="entry in modes" :key="entry.value" :value="entry.value" small :data-sensors-mode="entry.value">{{ entry.text }}</v-btn>
               </v-btn-toggle>
             </div>
-            <template v-if="mode === 'active'">
+            <template v-if="mode === 'active' || mode === 'fleet'">
               <div class="tool tool--kind">
                 <div class="tool__label caption text--secondary">Target</div>
                 <v-btn-toggle v-model="targetKind" mandatory dense aria-label="What the sensor is sized against" data-sensors="target-kind">
@@ -31,16 +31,16 @@
                 <div class="tool__label caption text--secondary">Missile size</div>
                 <v-text-field v-model="targetMsp" type="text" suffix="MSP" placeholder="Unknown" aria-label="Missile size in MSP, blank when unknown" dense outlined hide-details data-sensors="target-msp" />
               </div>
-              <div class="tool tool--figure">
+              <div v-if="mode === 'active'" class="tool tool--figure">
                 <div class="tool__label caption text--secondary">Wanted range</div>
                 <v-text-field v-model="wantedRange" type="text" suffix="km" placeholder="Unknown" aria-label="Range the sensor must reach in km, blank when unknown" dense outlined hide-details data-sensors="wanted-range" />
               </div>
-              <div class="tool tool--resolution">
+              <div v-if="mode === 'active'" class="tool tool--resolution">
                 <div class="tool__label caption text--secondary">Resolution</div>
                 <v-select v-model="resolutionPick" :items="resolutionItems" item-text="text" item-value="value" aria-label="Resolution of the sensor, or the best" dense outlined hide-details data-sensors="resolution" />
               </div>
               <div class="tool tool--figure">
-                <div class="tool__label caption text--secondary">Jammer<v-chip v-if="jammerIdle" x-small outlined class="ml-1" data-sensors="jammer-idle">Not applied</v-chip><help-marker v-if="jammerIdle" subject="Jammer on missile target" prose="A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target, and [[ui:Range curve]], whose targets are ship sizes, still uses it." /></div>
+                <div class="tool__label caption text--secondary">Jammer<v-chip v-if="jammerIdle" x-small outlined class="ml-1" data-sensors="jammer-idle">Not applied</v-chip><help-marker v-if="jammerIdle" subject="Jammer on missile target" :prose="jammerIdleProse" /></div>
                 <v-text-field v-model="jammer" type="text" placeholder="None" :aria-label="jammerIdle ? 'Jammer level of the target, not applied to a missile target' : 'Jammer level of the target, blank for none'" dense outlined hide-details data-sensors="jammer" />
               </div>
             </template>
@@ -57,7 +57,7 @@
                 <v-switch v-model="beamSingle" label="Single weapon" dense hide-details class="mt-0 pt-2" data-sensors="beam-single" />
               </div>
             </template>
-            <template v-else>
+            <template v-else-if="mode === 'passive'">
               <div class="tool tool--shares">
                 <div class="tool__label caption text--secondary">Speed shares</div>
                 <v-text-field v-model="shares" type="text" suffix="%" placeholder="50" aria-label="Shares of top speed in percent, separated by commas" dense outlined hide-details />
@@ -87,11 +87,13 @@
                 <v-autocomplete :value="selectedClass ? selectedClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Class for the speed and thermal reduction panels" clearable dense outlined hide-details @change="pickClass" />
               </div>
             </template>
-            <div class="tool tool--switch">
-              <v-switch v-model="hideObsolete" label="Hide obsolete" dense hide-details class="mt-0 pt-2" />
-            </div>
-            <div v-guide-anchor="'sensors.toolbar.tech'" class="tool tool--switch">
-              <sensor-tech-levels :lines="modeTechLines" :notice="scenarioNotice" :changed="modeChangedCount" @tech="setTech" @next="chooseNextTech" @forget="forgetChoice" />
+            <div v-if="designs || modeTechLines.length" class="toolbar__pair">
+              <div v-if="designs" class="tool tool--switch">
+                <v-switch v-model="hideObsolete" label="Hide obsolete" dense hide-details class="mt-0 pt-2" />
+              </div>
+              <div v-if="modeTechLines.length" v-guide-anchor="'sensors.toolbar.tech'" class="tool tool--switch">
+                <sensor-tech-levels :lines="modeTechLines" :notice="scenarioNotice" :changed="modeChangedCount" v-bind="mode === 'lead' ? leadTechText : {}" @tech="setTech" @next="chooseNextTech" @forget="forgetChoice" />
+              </div>
             </div>
           </div>
           <section-guide topic="sensors.toolbar" />
@@ -508,7 +510,7 @@
           </v-card>
         </template>
 
-        <template v-else>
+        <template v-else-if="mode === 'beam'">
           <stat-tiles :tiles="beamTileList" class="mt-3" data-sensors="beam-tiles" />
 
           <v-card is="page-section" section="sensors.beam-requirement" class="panel" data-summary="Find the multipliers a beam fire control needs for the required range and tracking speed, calculated independently." elevation="1">
@@ -602,6 +604,14 @@
             <div class="panel-body pt-2 caption text--secondary" data-guide-notice><ui-prose text="A stored range above the 1,400,000 km design cap is marked [[ui:Above cap]] and kept as stored; with no requirement typed, verdicts show [[ui:Unknown]]." /></div>
           </v-card>
         </template>
+
+        <template v-else-if="mode === 'fleet'">
+          <fleet-redundancy :target="target" :jammer="jammer" class="mt-3" />
+        </template>
+
+        <template v-else>
+          <lead-time :sensors="activeRows" :tracking-limit="trackingLimit" :tracking-assumption="trackingAssumption" class="mt-3" />
+        </template>
       </template>
     </v-container>
   </div>
@@ -622,6 +632,8 @@ import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
+import FleetRedundancy from '../components/sensors/FleetRedundancy.vue'
+import LeadTime from '../components/sensors/LeadTime.vue'
 import SensorTechLevels from '../components/sensors/SensorTechLevels.vue'
 import PageSection from '../components/page/PageSection.vue'
 import countFormat from '../mixins/count-format'
@@ -640,10 +652,12 @@ import { tracked } from '../utilities/load-tracking'
 import { roundToDecimal } from '../utilities/math'
 import { entered } from '../utilities/missile-hit'
 import { beginRead, componentPlacementText, isCurrentRead, loadComponentStanding, loadMissileStanding, resolveMissileTarget, targetProblemText } from '../utilities/planner-links'
+import { TRACKING_TIME_TECH_TYPE } from '../utilities/race-tech'
 import { STATUSES, STATUS_MARKS, STATUS, envelope, isAvailable, ofRule, unavailable, valueOrNull } from '../utilities/provenance'
 import { DEFAULT_CURVE_TONS, SENSOR_MODE_LINES, SENSOR_TECH_LINES, activeSizing, beamSizing, existingBeamControls, existingDesigns, hardeningEccmTradeoff, passiveProposal, rangeCurve as sensorRangeCurve, savedPairCheck, sensorOf, sensorTechOf, targetOf } from '../utilities/sensor-planner'
-import { axisRows, beamTiles, multiplierRows, sizingTiles } from '../utilities/sensor-view'
+import { axisRows, beamTiles, multiplierRows, sizingTiles, typedFigure } from '../utilities/sensor-view'
 import { activeReach, classSignatures, passiveReach, rangeCurve, readSpeedShares, speedCurve, thermalReductionOptions } from '../utilities/signatures'
+import { hypotheticalOf } from '../utilities/tech-scenarios'
 
 const INPUT_LABELS = {
   classRead: 'the ship classes with their engines, cloaks and sensors',
@@ -657,8 +671,8 @@ const INPUT_LABELS = {
 const PAGE_SIZES = [15, 30, -1]
 const VIEWS = ['chart', 'table']
 
-// The three modes of the page, in the order the switch lists them.
-const MODES = Object.freeze([{ value: 'active', text: 'Active' }, { value: 'passive', text: 'Passive' }, { value: 'beam', text: 'Beam FC' }])
+// The five modes of the page, in the order the switch lists them.
+const MODES = Object.freeze([{ value: 'active', text: 'Active' }, { value: 'passive', text: 'Passive' }, { value: 'beam', text: 'Beam FC' }, { value: 'fleet', text: 'Fleet' }, { value: 'lead', text: 'Lead time' }])
 const MODE_VALUES = MODES.map((mode) => mode.value)
 
 // What an active sensor is sized against: a size in tons, a class of the race or a missile size in MSP.
@@ -669,7 +683,10 @@ const RESOLUTION_ITEMS = Object.freeze([{ text: 'Best', value: 'best' }, ...SENS
 const validResolution = (value) => value === 'best' || SENSOR_RESOLUTIONS_HS.includes(Number(value))
 
 // The tech lines the menu lists, as the mixin takes them.
-const TECH_LINES = SENSOR_TECH_LINES.map(({ typeId, label }) => ({ type: typeId, label }))
+const TECH_LINES = [...SENSOR_TECH_LINES.map(({ typeId, label }) => ({ type: typeId, label })), { type: TRACKING_TIME_TECH_TYPE, label: 'Tracking time bonus' }]
+// What the Lead time mode reads, which sizes no design.
+const LEAD_TECH_TYPES = Object.freeze([TRACKING_TIME_TECH_TYPE])
+const LEAD_TECH_TEXT = Object.freeze({ title: 'Tech level of the tracking bonus', intro: 'The game always uses the best level the race has researched. The next tech choice is a hypothetical level the race has not researched: the bonus built on it is marked hypothetical.' })
 
 // Ranges are listed in millions of km.
 const MILLION = 1e6
@@ -705,17 +722,6 @@ const numbersOf = (value, noun = 'signature') => {
   return { values, error: '' }
 }
 
-// A figure the enemy sensor is typed as: blank or not above 0 is null (unknown), anything else an assumed result that the reach rules lend their provenance from.
-const typedFigure = (value, name, units) => {
-  const number = entered(value)
-
-  if (number === null || !(number > 0)) {
-    return null
-  }
-
-  return envelope({ value: number, status: STATUS.ASSUMED, rule: SENSOR_RULES.detection, units, inputs: { present: [name] }, assumptions: [`${name} is typed, not read from the save`] })
-}
-
 // The rules a figure stored in the save or typed in the toolbar is marked under: the size of the class as the save stores it, the engine design rule that reads the level's multiplier and cost factor, and the thermal signature rule the shares of top speed feed.
 const CLASS_SIZE_RULE = 'design.classSize'
 const ENGINE_RULE = 'design.engineDesign'
@@ -724,10 +730,10 @@ const THERMAL_SIGNATURE_RULE = 'design.thermalSignature'
 // Attach the stored figure to its rule and units.
 const storedFigure = (value, name, rule, units) => ofRule({ rule, value, units, inputs: { present: [name] } })
 
-// A page for what a sensor sees and what it takes to see it. Active mode sizes the search sensor and the missile fire control that reach a target, passive mode shows what the classes of the race give off and how far passive sensors reach (utilities/signatures.js), and beam mode sizes the beam fire control for a range and a tracking speed (utilities/sensor-planner.js). The three read the same tech levels.
+// A page for what a sensor sees and what it takes to see it. Active mode sizes the search sensor and the missile fire control that reach a target, passive mode shows what the classes of the race give off and how far passive sensors reach (utilities/signatures.js), and beam mode sizes the beam fire control for a range and a tracking speed (utilities/sensor-planner.js). The three read the same tech levels. Fleet mode designs nothing: it takes the sensors a saved fleet carries against the target of Active mode and shows what is left when one of them is lost (utilities/sensor-redundancy.js). Lead time mode takes a missile salvo, a sensor and a defence, and shows the time and the moments to fire they leave (utilities/pd-lead-time.js).
 export default {
   name: 'SensorsPage',
-  components: { ActiveSizingPanel, ChartCanvas, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
+  components: { ActiveSizingPanel, ChartCanvas, FleetRedundancy, HelpMarker, HelpTooltip, LeadTime, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -773,6 +779,7 @@ export default {
   data() {
     return {
       guideTopics: SENSORS_TOPICS,
+      leadTechText: LEAD_TECH_TEXT,
       linkTo,
       pageSizes: PAGE_SIZES,
       statuses: STATUSES,
@@ -986,17 +993,40 @@ export default {
 
     // ---------- the tech the three modes share ----------
 
+    // Whether the open mode sizes designs, on the tech levels chosen.
+    designs() {
+      return this.mode in SENSOR_MODE_LINES
+    },
+
+    // The seconds of tracking that still earn a bonus against missiles at the race's best level, which the game always uses, or at the hypothetical one chosen: 0 while the race holds none, null for a level whose figure the save does not hold.
+    trackingLimit() {
+      const resolved = this.techResolution[TRACKING_TIME_TECH_TYPE]
+      const level = resolved.hypothetical ? resolved.level : this.tech.lines[TRACKING_TIME_TECH_TYPE].pick
+
+      return level ? level.info : 0
+    },
+
+    // The hypothetical level the tracking comes from, in words, else empty.
+    trackingAssumption() {
+      return hypotheticalOf(this.techResolution, LEAD_TECH_TYPES).assumptions.join('; ')
+    },
+
     techInput() {
       return sensorTechOf(this.tech, this.techResolution)
     },
 
     // The tech types the open mode reads: the menu lists only these, and every mode keeps the same choices.
     modeTechTypes() {
+      if (this.mode === 'lead') return LEAD_TECH_TYPES
+
       return SENSOR_TECH_LINES.filter((entry) => entry.modes.includes(this.mode)).map((entry) => entry.typeId)
     },
 
     modeTechLines() {
-      return this.techLines.filter((line) => this.modeTechTypes.includes(line.type))
+      const lines = this.techLines.filter((line) => this.modeTechTypes.includes(line.type))
+
+      // A lower tracking time than the best is never used, so it is not offered.
+      return this.mode === 'lead' ? lines.map((line) => ({ ...line, items: line.items.filter(({ value }) => value === this.tech.lines[line.type].pick?.id) })) : lines
     },
 
     // The lines of the open mode that are not at the game's pick.
@@ -1005,7 +1035,7 @@ export default {
     },
 
     hypotheticalNotice() {
-      const marks = SENSOR_MODE_LINES[this.mode].map((role) => this.techInput[role].assumption).filter(Boolean)
+      const marks = this.mode === 'lead' ? [this.trackingAssumption].filter(Boolean) : (SENSOR_MODE_LINES[this.mode] || EMPTY_LIST).map((role) => this.techInput[role].assumption).filter(Boolean)
 
       return marks.length ? `Hypothetical tech is in use, so the figures built on it carry the assumption in their marks: ${marks.join('; ')}.` : ''
     },
@@ -1032,9 +1062,19 @@ export default {
       return [...this.inputProblems, this.figureProblem(this.passiveSize, 'Sensor size')].filter(Boolean)
     },
 
+    fleetProblems() {
+      const problems = [
+        this.targetKind === 'tons' ? this.figureProblem(this.targetTons, 'Target size') : '',
+        this.targetKind === 'missile' ? this.figureProblem(this.targetMsp, 'Missile size') : '',
+        this.jammerIdle ? '' : this.figureProblem(this.jammer, 'Jammer', true),
+      ]
+
+      return problems.filter(Boolean)
+    },
+
     // The problems of the open mode.
     shownProblems() {
-      return this.mode === 'active' ? this.activeProblems : this.mode === 'beam' ? this.beamProblems : this.passiveProblems
+      return { active: this.activeProblems, beam: this.beamProblems, passive: this.passiveProblems, fleet: this.fleetProblems, lead: EMPTY_LIST }[this.mode]
     },
 
     // ---------- active mode ----------
@@ -1047,6 +1087,10 @@ export default {
     // Whether the typed jammer is left out of the sizing: a missile target takes none, for the search sensor as for the fire control.
     jammerIdle() {
       return this.targetKind === 'missile'
+    },
+
+    jammerIdleProse() {
+      return `A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target${this.mode === 'active' ? ', and [[ui:Range curve]], whose targets are ship sizes, still uses it' : ''}.`
     },
 
     target() {
@@ -1296,7 +1340,7 @@ export default {
         return null
       }
 
-      const pool = this.mode === 'active' ? this.activeRows : this.mode === 'beam' ? this.beamRows : this.ownedRows.map((row) => ({ id: row.SDComponentID, name: row.Name }))
+      const pool = this.mode === 'active' ? this.activeRows : this.mode === 'beam' ? this.beamRows : this.mode === 'passive' ? this.ownedRows.map((row) => ({ id: row.SDComponentID, name: row.Name })) : EMPTY_LIST
 
       return pool.find((row) => row.id === this.focusSensorId) || null
     },
@@ -1748,11 +1792,23 @@ export default {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    gap: 8px 16px;
+    gap: 8px 12px;
+  }
+
+  // What every design mode ends with wraps as one.
+  .toolbar__pair {
+    display: flex;
+    align-self: flex-end;
+    gap: 12px;
   }
 
   .tool {
     min-width: 0;
+  }
+
+  // Room for the Beam FC inputs in one row at 1280, beside a scroll bar.
+  .tool--mode .v-btn.v-btn {
+    padding: 0 6px;
   }
 
   // The missile's name stops at two lines whatever its length; the plugin that serves cut text gives the whole name as the title while it is cut.

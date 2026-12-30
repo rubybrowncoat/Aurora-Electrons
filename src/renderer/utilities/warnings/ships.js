@@ -14,6 +14,9 @@ const fleetLink = (ship) => (ship.FleetID ? linkTo.routes({ from: place.fleet(sh
 // The deployment of the ship's fleet, with the ship the row is about.
 const deploymentLink = (ship) => (ship.FleetID ? linkTo.deployment({ fleet: ship.FleetID, ship: ship.ShipID }) : undefined)
 
+// The weapons of the ship the row is about.
+const readinessLink = (ship) => (ship.FleetID ? linkTo.weaponReadiness({ fleet: ship.FleetID, ship: ship.ShipID }) : undefined)
+
 const percent = (level) => `${roundToDecimal(level * 100, 1)}%`
 
 // Every ship has its fleet's name under its own.
@@ -430,7 +433,7 @@ export const checks = checksOf([
         return aggregate
       }, {}))
 
-      return ships.map((ship) => shipRow(ship, { controls: ship.FireControls.join(', ') }))
+      return ships.map((ship) => shipRow(ship, { controls: ship.FireControls.join(', ') }, { readiness: readinessLink(ship) }))
     },
   },
   {
