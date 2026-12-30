@@ -437,7 +437,7 @@ const CHECKS = [
       process.env.AE_POSITIONS_WRITE = env
 
       try {
-        new Function('require', 'module', 'exports', ctx.texts['builder-config'])(requireHere, module, module.exports) // eslint-disable-line no-new-func
+        new Function('require', 'module', 'exports', '__dirname', ctx.texts['builder-config'])(requireHere, module, module.exports, root) // eslint-disable-line no-new-func
       } finally {
         if (kept === undefined) delete process.env.AE_POSITIONS_WRITE
         else process.env.AE_POSITIONS_WRITE = kept
