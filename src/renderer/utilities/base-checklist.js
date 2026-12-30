@@ -87,19 +87,9 @@ const RECREATION_SQL = `select FCT_Ship.ShipID, FCT_Fleet.FleetID, FCT_Fleet.Fle
 
 const MSP_MINERAL_IDS = MSP_MINERALS.map((mineral) => MINERALS.find((item) => item.name === mineral.name).id)
 
-// What the save holds at and around a body that the checklist reads beyond the page's colonies and ships: the services the installations of the colonies `colonyIds` give (`services`, a Map of PopulationID to { maintenance, resupply, refuel, ordnance }) and the ones their construction queues hold (`queued`, the same shape), the deposits of the minerals of maintenance supplies on the body when the race has surveyed it (`deposits`: { surveyed, minerals: [{ name, amount, accessibility }] }, the amounts withheld while it has not), and the ships of the race with a recreational module, by fleet (`recreation`: [{ FleetID, FleetName, SystemID, Xcor, Ycor, modules }], `modules` null when a ship's count is not given). Every read is a select.
-export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds = [] }) => {
-  const replacements = { GameID, RaceID, SystemBodyID: bodyId }
-  const ids = colonyIds.filter((id) => Number.isInteger(id))
-  const list = ids.length ? ids.join(', ') : 'null'
-  const [[installed], [queued], [surveys], [deposits], [ships]] = await Promise.all([
-    database.query(`select FCT_PopulationInstallations.PopID as PopulationID, ${SERVICE_COLUMNS} from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = :GameID and FCT_PopulationInstallations.Amount > 0 and FCT_PopulationInstallations.PopID in (${list}) group by FCT_PopulationInstallations.PopID`, { replacements }),
-    database.query(`select FCT_IndustrialProjects.PopulationID, ${SERVICE_COLUMNS} from FCT_IndustrialProjects inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_IndustrialProjects.ProductionID where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID and FCT_IndustrialProjects.ProductionType = 0 and FCT_IndustrialProjects.PopulationID in (${list}) group by FCT_IndustrialProjects.PopulationID`, { replacements }),
-    database.query('select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.GameID = :GameID and FCT_SystemBodySurveys.RaceID = :RaceID and FCT_SystemBodySurveys.SystemBodyID = :SystemBodyID', { replacements }),
-    database.query(`select FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility from FCT_MineralDeposit where FCT_MineralDeposit.GameID = :GameID and FCT_MineralDeposit.SystemBodyID = :SystemBodyID and FCT_MineralDeposit.MaterialID in (${MSP_MINERAL_IDS.join(', ')})`, { replacements }),
-    database.query(RECREATION_SQL, { replacements }),
-  ])
-  const surveyed = surveys.length > 0
+// The fleets of the race with ships of a class that has a recreational module: { FleetID, FleetName, SystemID, Xcor, Ycor, modules }. `modules` are the undamaged ones, null where the save cannot tell.
+export const loadRecreation = async (database, { GameID, RaceID }) => {
+  const [ships] = await database.query(RECREATION_SQL, { replacements: { GameID, RaceID } })
   const fleets = new Map()
 
   ships.forEach((ship) => {
@@ -108,6 +98,23 @@ export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds
     fleet.modules = fleet.modules === null || !isNumber(ship.Modules) ? null : fleet.modules + ship.Modules
     fleets.set(ship.FleetID, fleet)
   })
+
+  return Object.freeze([...fleets.values()])
+}
+
+// What the save holds at and around a body that the checklist reads beyond the page's colonies and ships: the services the installations of the colonies `colonyIds` give (`services`, a Map of PopulationID to { maintenance, resupply, refuel, ordnance }) and the ones their construction queues hold (`queued`, the same shape), the deposits of the minerals of maintenance supplies on the body when the race has surveyed it (`deposits`: { surveyed, minerals: [{ name, amount, accessibility }] }, the amounts withheld while it has not), and the ships of the race with a recreational module, by fleet (`recreation`: [{ FleetID, FleetName, SystemID, Xcor, Ycor, modules }], `modules` null when a ship's count is not given). Every read is a select.
+export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds = [] }) => {
+  const replacements = { GameID, RaceID, SystemBodyID: bodyId }
+  const ids = colonyIds.filter((id) => Number.isInteger(id))
+  const list = ids.length ? ids.join(', ') : 'null'
+  const [[installed], [queued], [surveys], [deposits], recreation] = await Promise.all([
+    database.query(`select FCT_PopulationInstallations.PopID as PopulationID, ${SERVICE_COLUMNS} from FCT_PopulationInstallations inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_PopulationInstallations.PlanetaryInstallationID where FCT_PopulationInstallations.GameID = :GameID and FCT_PopulationInstallations.Amount > 0 and FCT_PopulationInstallations.PopID in (${list}) group by FCT_PopulationInstallations.PopID`, { replacements }),
+    database.query(`select FCT_IndustrialProjects.PopulationID, ${SERVICE_COLUMNS} from FCT_IndustrialProjects inner join DIM_PlanetaryInstallation on DIM_PlanetaryInstallation.PlanetaryInstallationID = FCT_IndustrialProjects.ProductionID where FCT_IndustrialProjects.GameID = :GameID and FCT_IndustrialProjects.RaceID = :RaceID and FCT_IndustrialProjects.ProductionType = 0 and FCT_IndustrialProjects.PopulationID in (${list}) group by FCT_IndustrialProjects.PopulationID`, { replacements }),
+    database.query('select FCT_SystemBodySurveys.SystemBodyID from FCT_SystemBodySurveys where FCT_SystemBodySurveys.GameID = :GameID and FCT_SystemBodySurveys.RaceID = :RaceID and FCT_SystemBodySurveys.SystemBodyID = :SystemBodyID', { replacements }),
+    database.query(`select FCT_MineralDeposit.MaterialID, FCT_MineralDeposit.Amount, FCT_MineralDeposit.Accessibility from FCT_MineralDeposit where FCT_MineralDeposit.GameID = :GameID and FCT_MineralDeposit.SystemBodyID = :SystemBodyID and FCT_MineralDeposit.MaterialID in (${MSP_MINERAL_IDS.join(', ')})`, { replacements }),
+    loadRecreation(database, { GameID, RaceID }),
+  ])
+  const surveyed = surveys.length > 0
 
   return Object.freeze({
     services: new Map(installed.map((row) => [row.PopulationID, servicesOf(row)])),
@@ -120,7 +127,7 @@ export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds
         return { name: mineral.name, amount: surveyed ? (row ? row.Amount : 0) : null, accessibility: surveyed ? (row ? row.Accessibility : 0) : null }
       }),
     }),
-    recreation: Object.freeze([...fleets.values()]),
+    recreation,
   })
 }
 

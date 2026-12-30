@@ -216,7 +216,8 @@ const bayless = (ship) => Number(ship.Bays) === 0
 // The stock a location's ships draw over `days` at their present states, in daily steps, drawn in the game's order. `pool`: a location of `maintenanceClusters`; `coverage`: the share of every ship's need that is requested (capacity over tonnage times the modifier, at most 1; null when not known).
 // A scenario: `state` puts every ship whose clock follows its support (mode 'support' or 'supply' in `modes`) in that maintenance state on day 1 (ORDINARY_STATE or OVERHAUL_STATE; null keeps the saved states); any other ship keeps its saved state, as the game neither starts nor ends an overhaul for a ship in a shipyard task or with a clock set to now. `clock`, the game time in seconds, steps each ship's maintenance clock after its draw every day by the maintenance clock rule (utilities/design-rules.js `clockStep`) at the share it drew of its need at full support and at its clock mode in `modes` (a Map of ShipID to the runtime record's clock mode; a ship it does not hold is 'unknown', whose age is not known from then on): an overhaul that brings the age to 0 ends and the ship draws ordinary upkeep from the next day, and the ships are served again in the game's order every day (class priority, overhaul first, the oldest clock first, a clock not known last).
 // The result: { available, missing, days, providers: [{ kind: 'colony' | 'supply' | 'own', id, name, start, used, left, depletedDay (the day its stock ran out, null when it did not) }], ships: [{ ShipID, need (MSP over the period at full support), requested, fromColonies, fromSupply, fromOwn, drawn, shortfall, support (drawn over need), full (every request paid) }], totals: { need, requested, fromColonies, fromSupply, fromOwn, shortfall, full, short } }. With a clock each ship also has { ageStart, ageEnd (years, null when not known), completedDay (the day its overhaul ended, null when it did not), drawnOrdinary, drawnOverhaul (MSP drawn in each state), lastSupport (the share it drew on the last day), ages (its age at the end of each day, null where not known) }.
-export const simulatePool = (pool, { days, coverage, state = null, clock = null, modes = new Map() }) => {
+// `stepDays` is the length of a step in days for a run that does not go by the day, and `days` are then the steps. `trace` adds the supplies each ship has given from its own store after every step, as `trace`, a Map of ShipID to a list.
+export const simulatePool = (pool, { days, coverage, state = null, clock = null, modes = new Map(), stepDays = 1, trace = false }) => {
   const maintained = pool.assigned
   const missing = []
 
@@ -253,6 +254,8 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
     }
   }
 
+  const stores = new Map(trace ? [...owners.map(({ ship, own: store }) => [ship.ShipID, { store, used: [] }]), ...supply.map((store) => [store.id, { store, used: [] }])] : [])
+
   // The game's order of service with the states and clocks of the run: class priority, overhaul first, the oldest clock first.
   const byClock = (a, b) => (isNumber(a.ship.MaintPriority) ? a.ship.MaintPriority : Infinity) - (isNumber(b.ship.MaintPriority) ? b.ship.MaintPriority : Infinity) || b.state - a.state || (b.age === null ? -Infinity : b.age) - (a.age === null ? -Infinity : a.age) || a.ship.ShipID - b.ship.ShipID
 
@@ -263,7 +266,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
 
     owners.forEach((owner) => {
       const { ship } = owner
-      const full = dailyNeed(ship.Cost, owner.state)
+      const full = dailyNeed(ship.Cost, owner.state) * stepDays
       const request = full * coverage
       let remaining = request
       let paid = false
@@ -347,7 +350,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
         const drawn = remaining > 1e-9 ? request - remaining : request
         const support = full > 0 ? Math.min(1, drawn / full) : 1
         const overhaul = owner.state === OVERHAUL_STATE
-        const step = owner.age === null ? null : clockStep({ mode: modes.get(ship.ShipID) || 'unknown', overhaul, ageYears: owner.age, elapsedYears: 1 / DAYS_PER_YEAR, support })
+        const step = owner.age === null ? null : clockStep({ mode: modes.get(ship.ShipID) || 'unknown', overhaul, ageYears: owner.age, elapsedYears: stepDays / DAYS_PER_YEAR, support })
 
         owner[overhaul ? 'drawnOverhaul' : 'drawnOrdinary'] += drawn
         owner.age = step === null ? null : step.ageYears
@@ -360,6 +363,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
         }
       }
     })
+    stores.forEach(({ store, used }) => used.push(store.used))
   }
 
   owners.forEach((owner) => {
@@ -388,6 +392,7 @@ export const simulatePool = (pool, { days, coverage, state = null, clock = null,
     days,
     providers,
     ships: rows,
+    ...(trace ? { trace: new Map([...stores].map(([id, { used }]) => [id, used])) } : {}),
     totals: { need: sum('need'), requested: sum('requested'), fromColonies: sum('fromColonies'), fromSupply: sum('fromSupply'), fromOwn: sum('fromOwn'), shortfall: sum('shortfall'), full: rows.filter((row) => row.full).length, short: rows.filter((row) => !row.full).length },
   }
 }

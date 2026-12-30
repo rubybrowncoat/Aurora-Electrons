@@ -360,10 +360,10 @@ export const tankerService = (fleet, recipients, { gameTime = null, reserves = n
 const colonyAt = (stop, sites) => (stop.PopulationID === null || stop.PopulationID === undefined ? null : sites.colonies.find((colony) => colony.PopulationID === stop.PopulationID) || null)
 
 // The stationary fleets of the sites at a stop, by FleetID: the fleet the stop is (a stop with a FleetID), else those in orbit of the colony's body, or for a place that is no colony those in the same system at the stop's position out of any orbit. The fleet that is being planned is never its own source.
-const fleetsAt = (stop, colony, sites, ownFleetId) => sites.fleets.filter((fleet) => fleet.FleetID !== ownFleetId && (isNumber(stop.FleetID) ? fleet.FleetID === stop.FleetID : colony ? isNumber(colony.SystemBodyID) && colony.SystemBodyID > 0 && fleet.OrbitBodyID === colony.SystemBodyID : fleet.SystemID === stop.SystemID && !(fleet.OrbitBodyID > 0) && fleet.Xcor === stop.Xcor && fleet.Ycor === stop.Ycor)).sort((a, b) => a.FleetID - b.FleetID)
+export const fleetsAt = (stop, colony, sites, ownFleetId) => sites.fleets.filter((fleet) => fleet.FleetID !== ownFleetId && (isNumber(stop.FleetID) ? fleet.FleetID === stop.FleetID : colony ? isNumber(colony.SystemBodyID) && colony.SystemBodyID > 0 && fleet.OrbitBodyID === colony.SystemBodyID : fleet.SystemID === stop.SystemID && !(fleet.OrbitBodyID > 0) && fleet.Xcor === stop.Xcor && fleet.Ycor === stop.Ycor)).sort((a, b) => a.FleetID - b.FleetID)
 
 // The litres of a source as the plan sees them: its level entering the plan (the `stocks` the host threaded in, else what the save holds) and its level now (after what this run drew). A level of null is a source whose draw is not known.
-const levelsOf = (stocks) => {
+export const levelsOf = (stocks) => {
   const now = new Map(stocks)
 
   return {
@@ -444,7 +444,7 @@ const NETTING_ASSUMPTION = 'the fleets draw on a shared stock one after another 
 const sum = (values) => values.reduce((total, value) => total + value, 0)
 
 // A fleet's ship as the ledger carries it: the profile's participant with its fuel tank. `tank` is a ship that holds fuel at all, so it is a recipient of a service.
-const entryOf = (participant) => {
+export const entryOf = (participant) => {
   const { ship } = participant
   const capacity = ship.FuelCapacity
 

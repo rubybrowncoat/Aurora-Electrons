@@ -2,8 +2,9 @@
 //
 // The fleet, class or class plan and the places a mission names are links. In another save, or after a rewind, a link reads as missing or changed and is never pointed at something else. `names` is what they were called when the record was kept, so that one that is gone can still be named. The records are of the branch, because a rewound game gives the same IDs to other fleets and classes.
 //
-// An alternative of a class plan has no ID, so it is known by its name. An edit under the same name is followed, and so is a move to another place in the plan (`alternativeOf`). Any other change is reported, as is a name that several alternatives share, because then nothing tells which of them was meant.
+// An alternative of a class plan has no ID, so it is known by its name. An edit under the same name is followed, and so is a move to another place in the plan (`alternativeNamed` of class-plans.js). Any other change is reported, as is a name that several alternatives share, because then nothing tells which of them was meant.
 
+import { alternativeNamed } from './class-plans'
 import { DEPLOYMENT_ALTERNATIVES, queryPlace } from './deep-links'
 import { loadClasses } from './design-data'
 import { NOTE_TARGETS } from './economy-notes'
@@ -11,6 +12,9 @@ import { failure, mayWrite } from './history-milestones'
 
 export const DEPLOYMENT_KIND = 'planner.deployment'
 export const DEPLOYMENT_NAME_LENGTH = 80
+export const DEPLOYMENT_STOPS = 20
+// What a fleet can be ordered to do at a stop (utilities/deployment-stops.js). Shore leave and upkeep come with the place and are no order.
+export const STOP_ORDERS = Object.freeze(['refuel', 'resupply', 'overhaul'])
 
 const KEYS = ['name', 'subject', 'cruise', 'from', 'to', 'days', 'returnTo', 'limits', 'state', 'names']
 const SUBJECT_KEYS = { fleet: ['type', 'id'], class: ['type', 'id'], plan: ['type', 'uuid', 'alternative'] }
@@ -18,6 +22,7 @@ const LIMIT_KEYS = ['fuelReserve', 'supplyReserve', 'deploymentShare']
 const STATE_KEYS = ['clockYears', 'deploymentMonths', 'fuelShare', 'supplyShare']
 const NAME_KEYS = ['subject', 'alternative', 'from', 'to', 'returnTo']
 const PLACE_KEYS = ['from', 'to', 'returnTo']
+const STOP_KEYS = ['place', 'phase', 'orders', 'days', 'rest']
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const hasKeys = (value, keys) => isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
@@ -36,11 +41,27 @@ const subjectOk = (subject) => {
   return subject.type === 'plan' ? typeof subject.uuid === 'string' && subject.uuid !== '' && isId(subject.alternative) && subject.alternative <= DEPLOYMENT_ALTERNATIVES : isId(subject.id)
 }
 
-// What is wrong with a payload { name, subject, cruise, from, to, days, returnTo, limits, state, names }, as texts; none when a record can keep it.
+const stopOk = (stop) => hasKeys(stop, STOP_KEYS) && isPlace(stop.place) && ['out', 'back'].includes(stop.phase) && Array.isArray(stop.orders) && new Set(stop.orders).size === stop.orders.length && stop.orders.every((key) => STOP_ORDERS.includes(key)) && (stop.days === null || (isAmount(stop.days) && stop.days > 0)) && typeof stop.rest === 'boolean'
+
+// What is wrong with the stops of a mission, as texts. A record made before missions had stops has no list.
+const stopProblems = (stops, to, names) => {
+  if (stops === undefined) return []
+  if (!Array.isArray(stops) || stops.length > DEPLOYMENT_STOPS || !stops.every(stopOk)) return [`Give each of at most ${DEPLOYMENT_STOPS} stops a place, its orders and a stay above 0 days or none.`]
+
+  return [
+    ...(stops.length && to === null ? ['A mission with stops needs a destination.'] : []),
+    ...(stops.some(({ orders, days, rest }) => !orders.length && days === null && !rest) ? ['Give every stop an order, its days, or a stay until the crews are rested.'] : []),
+    ...(isObject(names) && Array.isArray(names.stops) && names.stops.length === stops.length && names.stops.every((name) => name === null || typeof name === 'string') ? [] : ['Provide the names of the stops.']),
+  ]
+}
+
+// What is wrong with a payload { name, subject, cruise, from, to, days, returnTo, limits, state, names } with or without `stops` [{ place, phase, orders, days, rest }], as texts; none when a record can keep it.
 export const deploymentProblems = (payload) => {
-  if (!hasKeys(payload, KEYS)) return ['Provide the fields of a deployment only.']
-  const { name, subject, cruise, from, to, days, returnTo, limits, state, names } = payload
-  const problems = []
+  const listed = isObject(payload) && Object.hasOwn(payload, 'stops') ? ['stops'] : []
+
+  if (!hasKeys(payload, [...KEYS, ...listed])) return ['Provide the fields of a deployment only.']
+  const { name, subject, cruise, from, to, days, returnTo, limits, state, names, stops } = payload
+  const problems = stopProblems(stops, to, names)
   const own = isObject(subject) && subject.type !== 'fleet'
 
   if (typeof name !== 'string' || !name.trim() || name.length > DEPLOYMENT_NAME_LENGTH) problems.push(`Enter a name of 1 to ${DEPLOYMENT_NAME_LENGTH} characters.`)
@@ -53,7 +74,7 @@ export const deploymentProblems = (payload) => {
   if (returnTo !== 'none' && returnTo !== 'origin' && !(isPlace(returnTo) && days === null)) problems.push(days === null ? 'Select how the mission returns.' : 'A mission of a set duration returns to its start or not at all.')
   if (!hasKeys(limits, LIMIT_KEYS) || !isShare(limits.fuelReserve) || !isShare(limits.supplyReserve) || !isAmount(limits.deploymentShare) || limits.deploymentShare === 0) problems.push('Enter reserves from 0 to 100% and a deployment limit above 0%.')
   if (state !== null && !(own && hasKeys(state, STATE_KEYS) && STATE_KEYS.every((key) => state[key] === null || (key.endsWith('Share') ? isShare(state[key]) : isAmount(state[key]))))) problems.push(own ? 'Enter a clock and deployment of 0 or more, and stocks from 0 to 100%.' : 'The clocks and stocks of a fleet come from the save.')
-  if (!hasKeys(names, NAME_KEYS) || NAME_KEYS.some((key) => names[key] !== null && typeof names[key] !== 'string')) problems.push('Provide the names of what the mission is about.')
+  if (!hasKeys(names, [...NAME_KEYS, ...listed]) || NAME_KEYS.some((key) => names[key] !== null && typeof names[key] !== 'string')) problems.push('Provide the names of what the mission is about.')
 
   return problems
 }
@@ -67,25 +88,21 @@ const FINGERPRINTS = {
   fleet: NOTE_TARGETS.fleet.fingerprint,
   class: ({ sizeHS, cost, crew, enginePower, fuel }) => JSON.stringify(['class', ...[sizeHS, cost, crew, enginePower, fuel].map(steady)]),
   plan: ({ name, shared }) => JSON.stringify(['alternative', name, ...(shared ? ['shared'] : [])]),
-  // A fleet or colony is the same place while it is the same fleet or colony, wherever the fleet is now. Any other place is known by its system.
-  place: ({ SystemID, object }) => JSON.stringify(['place', object ? NOTE_TARGETS[object.type].fingerprint(object) : SystemID]),
-}
-
-// The alternative a deployment kept as `kept` at `position` (from 1) is of a plan now: { position, name, shared }, or null when neither the name nor the position is there. The one alternative with the name comes first. When several share it, the one at the position is taken if it is among them, else the first, and `shared` says so. When none has it, the one at the position is given under its own name, which no longer matches.
-const alternativeOf = (entry, position, kept) => {
-  const names = entry.payload.alternatives.map(({ name }) => name)
-  const there = names[position - 1]
-  const matches = names.filter((name) => name === kept).length
-
-  if (!matches) return there === undefined ? null : { position, name: there, shared: false }
-
-  return { position: there === kept && matches > 1 ? position : names.indexOf(kept) + 1, name: kept, shared: matches > 1 }
+  // A fleet or colony is the same place while it is the same fleet or colony, wherever the fleet is now. A contact moves too, and only its ID is its own. Any other place is known by its system.
+  place: ({ kind, SystemID, object }) => JSON.stringify(['place', object ? NOTE_TARGETS[object.type].fingerprint(object) : kind === 'contact' ? kind : SystemID]),
 }
 
 const PLAN_ID = /^(.*)#(\d+)$/
 const nameOfFingerprint = (fingerprint) => JSON.parse(fingerprint)[1]
 const idOf = (subject) => (subject.type === 'plan' ? `${subject.uuid}#${subject.alternative}` : subject.id)
-const placesOf = (payload) => [...new Set(PLACE_KEYS.map((key) => payload[key]).filter(isPlace))]
+const stopsOf = (payload) => payload.stops || []
+const placesOf = (payload) => [...new Set([...PLACE_KEYS.map((key) => payload[key]).filter(isPlace), ...stopsOf(payload).map((stop) => stop.place)])]
+// What the place with the key `id` was called when the payload was kept.
+const placeNameOf = (payload, id) => {
+  const slot = PLACE_KEYS.find((key) => payload[key] === id)
+
+  return slot ? payload.names[slot] : payload.names.stops[stopsOf(payload).findIndex((stop) => stop.place === id)]
+}
 const linkIdsOf = (payload) => [{ type: payload.subject.type, id: idOf(payload.subject) }, ...placesOf(payload).map((id) => ({ type: 'place', id }))]
 // The object a link is of now. The link of a plan names its record and the position of its alternative, and one that is kept already has the alternative's name in its fingerprint.
 const objectOf = (objects, { type, id, fingerprint }) => {
@@ -93,7 +110,7 @@ const objectOf = (objects, { type, id, fingerprint }) => {
   const [, uuid, position] = PLAN_ID.exec(id)
   const entry = objects.plan.get(uuid)
 
-  return entry ? alternativeOf(entry, Number(position), fingerprint ? nameOfFingerprint(fingerprint) : entry.payload.alternatives[position - 1]?.name) : null
+  return entry ? alternativeNamed(entry.payload.alternatives, Number(position), fingerprint ? nameOfFingerprint(fingerprint) : entry.payload.alternatives[position - 1]?.name) : null
 }
 
 const registered = new WeakSet()
@@ -142,7 +159,7 @@ const planIssue = ({ subject, alternative }, { status, current }) => {
 
 const issueOf = (names, payload) => ({ type, id, status, current }) => {
   if (type === 'plan') return { type, id, name: names.alternative, status, text: planIssue(names, { status, current }) }
-  const name = (type === 'place' ? names[PLACE_KEYS.find((key) => payload[key] === id)] : names.subject) || `${type} ${id}`
+  const name = (type === 'place' ? placeNameOf(payload, id) : names.subject) || `${type} ${id}`
   const text = status === 'missing' ? `${name} is not ${WORDS[type]} in this save.` : type === 'class' ? `${name} has changed since the deployment was saved.` : `Another ${type} has the ID of ${name} in this save.`
 
   return { type, id, name, status, text }
@@ -150,7 +167,7 @@ const issueOf = (names, payload) => ({ type, id, status, current }) => {
 
 const UNREADABLE = ['newer-schema', 'no-adapter', 'invalid-payload']
 
-// The records of the race on the branch: { entries, notes, error }. `objects` is that of `loadDeploymentObjects`, or null while it is not read, which leaves the links unchecked. An entry is { uuid, name, payload, subject, revision, ahead, gameTime, links, checked, issues }. `subject` is what to fly: the payload's own, with the position its alternative has now. `issues` names the links that are missing or changed in this save. A record this version cannot read is a note.
+// The records of the race on the branch: { entries, notes, error }. `objects` is that of `loadDeploymentObjects`, or null while it is not read, which leaves the links unchecked. An entry is { uuid, name, payload, stops, subject, revision, ahead, gameTime, links, checked, issues }. `stops` is that of the payload, none for a record without them. `subject` is what to fly: the payload's own, with the position its alternative has now. `issues` names the links that are missing or changed in this save. A record this version cannot read is a note.
 export const readDeployments = (repository, scope, objects) => {
   if (!repository || !scope) return { entries: [], notes: [], error: null }
   let listed
@@ -171,7 +188,7 @@ export const readDeployments = (repository, scope, objects) => {
   const readable = listed.filter(({ flags }) => !flags.some((flag) => UNREADABLE.includes(flag)))
 
   return {
-    entries: readable.map(({ record, payload, status, links }) => ({ uuid: record.uuid, name: payload.name, payload, subject: subjectOf(payload, links), revision: record.revision, ahead: status === 'ahead', gameTime: record.base.gameTime, links, checked: links.every((link) => link.status !== 'unknown'), issues: links.filter((link) => link.status === 'missing' || link.status === 'changed').map(issueOf(payload.names, payload)) })),
+    entries: readable.map(({ record, payload, status, links }) => ({ uuid: record.uuid, name: payload.name, payload, stops: stopsOf(payload), subject: subjectOf(payload, links), revision: record.revision, ahead: status === 'ahead', gameTime: record.base.gameTime, links, checked: links.every((link) => link.status !== 'unknown'), issues: links.filter((link) => link.status === 'missing' || link.status === 'changed').map(issueOf(payload.names, payload)) })),
     notes: listed.length > readable.length ? ['A saved deployment has a format this version cannot read.'] : [],
     error: null,
   }
@@ -196,7 +213,7 @@ const write = async (repository, scope, action) => {
 // Keeps a payload without its `names`, which are read from `objects`: a new record without `entry`, else an edit over the revision the entry was read at. Answers { ok: true, record } or { ok: false, code, message }; 'revision-conflict' adds the `stored` payload and its `revision`, and nothing is written unless `overwrite` is set.
 // A link of `entry` that the edit still names keeps its fingerprint and name, so one that is missing or changed stays reported after a save. The link of a plan is kept only while the edit flies the alternative the entry was read with (`entry.subject`); another one is linked under its own name. `accept` takes the objects of this save instead. A fleet, class, plan or place that is neither in this save nor carried is refused.
 export const saveDeployment = async (repository, scope, objects, { entry = null, payload, accept = false, overwrite = false }) => {
-  const draft = { ...payload, names: { subject: null, alternative: null, from: null, to: null, returnTo: null } }
+  const draft = { ...payload, names: { subject: null, alternative: null, from: null, to: null, returnTo: null, ...(payload.stops ? { stops: payload.stops.map(() => null) } : {}) } }
   const problems = deploymentProblems(draft)
 
   if (problems.length) return refused('invalid-deployment', problems.join(' '))
@@ -211,9 +228,8 @@ export const saveDeployment = async (repository, scope, objects, { entry = null,
 
     if (kept) {
       const { payload: before } = entry
-      const slot = type === 'place' ? PLACE_KEYS.find((key) => before[key] === id) : 'subject'
 
-      names.set(id, before.names[type === 'plan' ? 'alternative' : slot])
+      names.set(id, type === 'place' ? placeNameOf(before, id) : before.names[type === 'plan' ? 'alternative' : 'subject'])
       links.push({ type, id, fingerprint: kept.fingerprint })
     } else if (object) {
       names.set(id, object.name)
@@ -228,7 +244,7 @@ export const saveDeployment = async (repository, scope, objects, { entry = null,
   const own = names.get(idOf(draft.subject))
   const called = draft.subject.type === 'plan' ? { subject: objects.plan.get(draft.subject.uuid)?.name ?? entry.payload.names.subject, alternative: own } : { subject: own, alternative: null }
   // The page can go on editing while write access is granted.
-  const patch = { payload: JSON.parse(JSON.stringify({ ...draft, names: { ...called, ...Object.fromEntries(PLACE_KEYS.map((key) => [key, names.get(draft[key]) ?? null])) } })), links }
+  const patch = { payload: JSON.parse(JSON.stringify({ ...draft, names: { ...called, ...Object.fromEntries(PLACE_KEYS.map((key) => [key, names.get(draft[key]) ?? null])), ...(draft.stops ? { stops: draft.stops.map((stop) => names.get(stop.place) ?? null) } : {}) } })), links }
 
   return write(repository, scope, () => {
     if (!entry) return repository.create(scope, { kind: DEPLOYMENT_KIND, policy: 'branch', ...patch })

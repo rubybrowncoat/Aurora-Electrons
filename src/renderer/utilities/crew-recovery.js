@@ -52,11 +52,18 @@ const eventCapture = (ship, events, hulls, archiveRecord) => {
   return match
 }
 
-export const colonyShoreLeave = (ship, population) => {
+// Whether a colony has the people for shore leave, by its row of the orbital census: null while the save cannot tell.
+export const populationGivesLeave = (population) => {
   const total = population?.totalPopulation
-  if (ship.RaceNPR === 1 || ship.SpecialNPRID > 0 || ship.MoraleCheckRequired === 0 || ship.Training === 1 || (known(ship.PlannedDeployment) && ship.PlannedDeployment <= 0) || (total && compare(total.hi, leaveMinimum) < 0)) return false
-  if (ship.RaceNPR !== 0 || ship.SpecialNPRID !== 0 || ship.MoraleCheckRequired !== 1 || ship.Training !== 0 || !(ship.PlannedDeployment > 0) || !total || compare(total.lo, leaveMinimum) < 0) return null
-  return true
+
+  return !total ? null : compare(total.hi, leaveMinimum) < 0 ? false : compare(total.lo, leaveMinimum) < 0 ? null : true
+}
+
+export const colonyShoreLeave = (ship, population) => {
+  const enough = populationGivesLeave(population)
+  if (ship.RaceNPR === 1 || ship.SpecialNPRID > 0 || ship.MoraleCheckRequired === 0 || ship.Training === 1 || (known(ship.PlannedDeployment) && ship.PlannedDeployment <= 0) || enough === false) return false
+  if (ship.RaceNPR !== 0 || ship.SpecialNPRID !== 0 || ship.MoraleCheckRequired !== 1 || ship.Training !== 0 || !(ship.PlannedDeployment > 0)) return null
+  return enough
 }
 
 const routesFrom = (ship, points, systems) => {

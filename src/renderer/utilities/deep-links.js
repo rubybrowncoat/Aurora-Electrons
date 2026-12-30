@@ -21,7 +21,7 @@
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
 // | `/propulsion`      | `class=<ShipClassID>` (the hull of a saved class) or `engine=<SDComponentID>` (an existing engine) |
 // | `/class-planner`   | `class=<ShipClassID>` (a saved class of the race, opened with an editable copy) or the class plan keys below (a saved class plan with that alternative selected; with `class` beside `plan`, the saved class of the plan is selected) |
-// | `/deployment`      | one of `fleet=<FleetID>`, `class=<ShipClassID>` (a saved class of the race), `plan=<uuid>` with `alternative=1` to `3` (one alternative of a saved class plan; 1 when left out) or `scenario=<uuid>` (a saved deployment); `from=<place>` (the start of a class or a plan: a fleet starts where it is), `to=<place>` or `days=<days>` (a route or a duration, never both), `return=none`, `origin` or `<place>`, and `cruise=<percent>` (of the top speed, above 0 to 100). `queryDeployment` reads them |
+// | `/deployment`      | one of `fleet=<FleetID>` (with `ship=<ShipID>`, the one of its ships the link is about), `class=<ShipClassID>` (a saved class of the race), `plan=<uuid>` with `alternative=1` to `3` (one alternative of a saved class plan; 1 when left out) or `scenario=<uuid>` (a saved deployment); `from=<place>` (the start of a class or a plan: a fleet starts where it is), `to=<place>` or `days=<days>` (a route or a duration, never both), `return=none`, `origin` or `<place>`, and `cruise=<percent>` (of the top speed, above 0 to 100). `queryDeployment` reads them |
 // | `/sensors`         | `mode=active`, `passive` or `beam`, `sensor=<SDComponentID>` (an existing sensor or fire control design), or in Active mode a missile as the target (the missile target keys below) |
 // | `/missile-designer` | `missile=<MissileID>` (a saved missile of the race, pinned as the baseline) and `name=<its name>` (a link from another page names it, so a missile that changed is told) |
 // | `/designed-tech`   | `design=<SDComponentID>` (a component design: its category opens with the design picked) or `missile=<MissileID>` (a missile design: the Missiles category opens with it picked) |
@@ -218,12 +218,12 @@ export const queryClassPlan = (query) => {
   return { uuid, alternative, name: given('name') && alternative !== null ? String(single(query.name)) : null, problems }
 }
 
-// The mission a `/deployment` query names: null when the query has none of its keys, else { subject, from, to, returnTo, cruise, days, problems }. `subject` is { type: 'fleet' | 'class', id }, { type: 'plan', uuid, alternative } (the alternative counted from 1) or { type: 'scenario', uuid }; `from` and `to` are place keys; `returnTo` is 'none', 'origin' or a place key; `cruise` is a share above 0 to 1 and `days` a duration above 0. A part the query leaves out is null. With any problem every part is null, so a page tells why the link was not applied and never applies part of it.
+// The mission a `/deployment` query names: null when the query has none of its keys, else { subject, name, ship, from, to, returnTo, cruise, days, problems }. `subject` is { type: 'fleet' | 'class', id }, { type: 'plan', uuid, alternative } (the alternative counted from 1) or { type: 'scenario', uuid }; `name` is the alternative's own name, which tells one that moved from one that is gone (utilities/class-links.js `planLinkState`); `ship` is the ShipID of the ship of the fleet the link is about; `from` and `to` are place keys; `returnTo` is 'none', 'origin' or a place key; `cruise` is a share above 0 to 1 and `days` a duration above 0. A part the query leaves out is null. With any problem every part is null, so a page tells why the link was not applied and never applies part of it.
 export const queryDeployment = (query) => {
   const given = (key) => Boolean(query) && single(query[key]) !== undefined && single(query[key]) !== null && single(query[key]) !== ''
-  const empty = { subject: null, from: null, to: null, returnTo: null, cruise: null, days: null }
+  const empty = { subject: null, name: null, ship: null, from: null, to: null, returnTo: null, cruise: null, days: null }
 
-  if (![...DEPLOYMENT_SUBJECTS, 'alternative', 'from', 'to', 'return', 'cruise', 'days'].some(given)) {
+  if (![...DEPLOYMENT_SUBJECTS, 'alternative', 'ship', 'from', 'to', 'return', 'cruise', 'days'].some(given)) {
     return null
   }
 
@@ -240,6 +240,7 @@ export const queryDeployment = (query) => {
     return found ? place[found.kind](found.id) : null
   }
   let subject = null
+  let name = null
 
   if (named.length > 1) {
     problems.push(`${named.join(' and ')} are named together, and a deployment is of one of them`)
@@ -253,6 +254,7 @@ export const queryDeployment = (query) => {
     const plan = queryClassPlan(query)
 
     subject = { type, uuid: plan.uuid, alternative: plan.alternative || 1 }
+    name = plan.name
     problems.push(...plan.problems)
   } else if (type) {
     const uuid = String(single(query[type]))
@@ -266,6 +268,14 @@ export const queryDeployment = (query) => {
 
   if (given('alternative') && type !== 'plan') {
     problems.push('an alternative is named without a class plan')
+  }
+
+  const ship = given('ship') ? queryId(query.ship) : null
+
+  if (given('ship') && type !== 'fleet') {
+    problems.push('a ship is named without its fleet')
+  } else if (given('ship') && ship === null) {
+    problems.push('the ship ID (ship) is not a whole number above 0')
   }
 
   const from = placeOf('from')
@@ -293,7 +303,7 @@ export const queryDeployment = (query) => {
     problems.push('a return to a place needs a destination (to), and the link names a duration')
   }
 
-  return problems.length ? { ...empty, problems } : { subject, from, to, returnTo, cruise: percent === null ? null : percent / 100, days, problems }
+  return problems.length ? { ...empty, problems } : { subject, name, ship, from, to, returnTo, cruise: percent === null ? null : percent / 100, days, problems }
 }
 
 // What the Colonization Planner and the Mineral Breakdown need to name a body before their reads are in.
@@ -370,8 +380,8 @@ export const linkTo = Object.freeze({
   propulsion: ({ class: classId, engine } = {}) => link('/propulsion', { class: classId, engine }),
   // `plan`, `alternative` and `name` are those of `classPlanValues`.
   classPlanner: ({ class: classId, ...plan } = {}) => link('/class-planner', { class: classId, ...classPlanValues(plan) }),
-  // `subject` is one of `fleet`, `class`, `plan` (the uuid of a class plan record, with `alternative` from 1) or `scenario` (the uuid of a saved deployment); `cruise` is a share above 0 to 1, `returnTo` 'none', 'origin' or a place key. A value that does not belong to the subject is left out.
-  deployment: ({ fleet, class: classId, plan, alternative, scenario, from, to, returnTo, cruise, days } = {}) => link('/deployment', { fleet, class: classId, plan, alternative: plan ? alternative : null, scenario, from: fleet ? null : from, to, return: returnTo, cruise: figureText(cruise === undefined || cruise === null ? null : cruise * 100), days: to ? null : figureText(days) }),
+  // `subject` is one of `fleet` (with `ship`, the one of its ships the link is about), `class`, `plan` (the uuid of a class plan record, with `alternative` from 1 and its `name`) or `scenario` (the uuid of a saved deployment); `cruise` is a share above 0 to 1, `returnTo` 'none', 'origin' or a place key. A value that does not belong to the subject is left out.
+  deployment: ({ fleet, ship, class: classId, plan, alternative, name, scenario, from, to, returnTo, cruise, days } = {}) => link('/deployment', { fleet, ship: fleet ? ship : null, class: classId, ...classPlanValues({ plan, alternative, name }), scenario, from: fleet ? null : from, to, return: returnTo, cruise: figureText(cruise === undefined || cruise === null ? null : cruise * 100), days: to ? null : figureText(days) }),
   designedTech: ({ design, missile } = {}) => link('/designed-tech', { design, missile }),
   sensors: ({ mode, sensor, target } = {}) => link('/sensors', { mode: target && !mode ? 'active' : mode, sensor, ...missileTargetValues(target) }),
   missileDesigner: ({ missile, name } = {}) => link('/missile-designer', { missile, name: missile ? name : undefined }),

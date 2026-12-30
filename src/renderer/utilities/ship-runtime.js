@@ -321,6 +321,9 @@ export const deploymentModeOf = (ship, context) => {
   return { mode: 'checked', reason: '' }
 }
 
+// The months of deployment age a ship loses in a month at a shore-leave location, below 0 where the age still rises there. `crewShare` is its crew over that of its class.
+export const shoreLeaveRecovery = (crewShare, hangared = false) => SHORE_LEAVE_MULTIPLIER * crewShare + (hangared ? 1 : 0) - 1
+
 const deploymentOf = (ship, support, crew, context) => {
   const { mode, reason } = deploymentModeOf(ship, context)
   const ageSeconds = timeOf(ship.LastShoreLeave, context)
@@ -329,8 +332,8 @@ const deploymentOf = (ship, support, crew, context) => {
   const checked = mode === 'checked'
   const margin = !checked ? lacks(DEPLOYMENT_MARGIN, reason || 'a class with a deployment check') : age.value === null ? lacks(DEPLOYMENT_MARGIN, 'the deployment age') : ofRule({ rule: DEPLOYMENT_MARGIN, value: ship.PlannedDeployment - age.value, inputs: { present: ['the deployment age', 'the class\'s planned deployment'] } })
   const overdue = margin.value === null ? null : margin.value < 0
-  const gain = crew.fraction.value === null ? null : SHORE_LEAVE_MULTIPLIER * crew.fraction.value + (support.hangared === true ? 1 : 0)
-  const recovery = !checked ? lacks(RECOVERY, reason || 'a class with a deployment check') : support.hangared === null ? lacks(RECOVERY, 'the ship\'s hangar link: whether the ship is docked is not in the save') : gain === null ? lacks(RECOVERY, 'the ship\'s crew share') : ofRule({ rule: RECOVERY, value: gain - 1, inputs: { present: ['the crew share', 'the ship\'s hangar link', 'the class\'s deployment check'] } })
+  const gain = crew.fraction.value === null ? null : shoreLeaveRecovery(crew.fraction.value, support.hangared === true)
+  const recovery = !checked ? lacks(RECOVERY, reason || 'a class with a deployment check') : support.hangared === null ? lacks(RECOVERY, 'the ship\'s hangar link: whether the ship is docked is not in the save') : gain === null ? lacks(RECOVERY, 'the ship\'s crew share') : ofRule({ rule: RECOVERY, value: gain, inputs: { present: ['the crew share', 'the ship\'s hangar link', 'the class\'s deployment check'] } })
   const eta = recovery.value === null ? lacks(RECOVERY_ETA, recovery.inputs.missing.length ? recovery.inputs.missing : 'the recovery') : recovery.value <= 0 ? lacks(RECOVERY_ETA, 'a recovery above 0: the age does not fall at this crew share') : age.value === null ? lacks(RECOVERY_ETA, 'the deployment age') : combine({ rule: RECOVERY_ETA, parts: { age, recovery }, compute: (values) => Math.max(0, values.age) / values.recovery })
 
   return { lastShoreLeave: observed('LastShoreLeave', ship.LastShoreLeave, 's'), mode, reason, age, planned, margin, overdue, recovery, eta, carried: support.hangared === true }

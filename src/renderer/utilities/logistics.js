@@ -210,6 +210,9 @@ const mspOutputTotal = (outputs) => {
   return total.unknown && !isAvailable(total.result) ? { ...total, result: unavailable({ rule: 'logistics.mspOutput', missing: [...new Set(outputs.flatMap((output) => output.inputs.missing))] }) } : total
 }
 
+// What radiation, unrest and the political status leave of a colony's capacity, in SQL over FCT_Population, FCT_SystemBody and DIM_PopPoliticalStatus.
+export const CAPACITY_MODIFIER = 'max(0, min(1, 1 - coalesce(FCT_SystemBody.RadiationLevel, 0) / 10000.0)) * max(0, min(1, 1 - FCT_Population.UnrestPoints / 100.0)) * coalesce(DIM_PopPoliticalStatus.ProductionMod, 1)'
+
 // Tons the colony's facilities can maintain (docs `maintenance`, rule 6), as a number or null while any of its factors is not in the save (a colony with no facilities maintains 0 whatever else is missing). Never negative: a bombarded or rioting colony's modifier bottoms out at zero. The race's economic modifier is not a factor of the capacity: it multiplies the coverage of the tonnage there (`maintenanceLocations`).
 export const facilityCapacity = (colony) => {
   if (colony.MaintenanceFacilities === 0) {
