@@ -91,6 +91,7 @@ export default {
   }
 }
 
+// The line is soft beside a light panel, and with the shade under it still at least 3 to 1 against the panel in both themes.
 .wide-table__edge {
   position: absolute;
   top: 0;
@@ -100,13 +101,13 @@ export default {
 
 .wide-table__edge--before {
   left: 0;
-  border-left: 2px solid var(--ae-muted);
+  border-left: 1px solid color-mix(in srgb, var(--ae-muted) 60%, transparent);
   background: linear-gradient(to right, color-mix(in srgb, var(--ae-ink) 22%, transparent), transparent);
 }
 
 .wide-table__edge--after {
   right: 0;
-  border-right: 2px solid var(--ae-muted);
+  border-right: 1px solid color-mix(in srgb, var(--ae-muted) 60%, transparent);
   background: linear-gradient(to left, color-mix(in srgb, var(--ae-ink) 22%, transparent), transparent);
 }
 </style>
