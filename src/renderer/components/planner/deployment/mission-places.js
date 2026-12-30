@@ -1,9 +1,9 @@
-import { systemBodyName } from '../../../utilities/aurora'
 import { loadJumpPoints } from '../../../utilities/jump-graph'
 import { allLoaded, tracked } from '../../../utilities/load-tracking'
-import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../../../utilities/place-data'
+import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadNamedLagrangePoints, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../../../utilities/place-data'
 import { PLACE_GROUPS, colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, searchable, systemPlaces } from '../../../utilities/places'
 import { failureWords } from '../../../utilities/provenance'
+import { namelessPlace } from '../../../utilities/route-position'
 import { loadAvoidSystems } from '../../../utilities/safe-routes'
 
 // The places a mission can start at, go to and return to, grouped as Route Finder's place picker takes them, with the reads behind them. The page has `database`, `GameID`, `RaceID`, `loadErrors` and the formats of `count-format` and `ship-class-label`.
@@ -64,7 +64,7 @@ export default {
       const name = this.systemName
 
       return Object.freeze([
-        ...searchable([...colonyPlaces(this.colonies, name), ...systemPlaces(this.systems), ...jumpPointPlaces(this.jumpPoints, name), ...lagrangePlaces(this.lagrangePoints, name, this.lagrangeName), ...fleetPlaces(this.fleets.filter(({ SystemID, Ships }) => Ships > 0 && this.systemNames.has(SystemID)), name, this.count)], name),
+        ...searchable([...colonyPlaces(this.colonies, name), ...systemPlaces(this.systems), ...jumpPointPlaces(this.jumpPoints, name), ...lagrangePlaces(this.lagrangePoints, name), ...fleetPlaces(this.fleets.filter(({ SystemID, Ships }) => Ships > 0 && this.systemNames.has(SystemID)), name, this.count)], name),
         ...this.smallPlaces.map((item) => displaySmallPlace(item, this)),
       ])
     },
@@ -93,12 +93,9 @@ export default {
     systemName(id) {
       return this.systemNames.get(id) || `System #${id}`
     },
-    lagrangeName(point) {
-      return systemBodyName(point, { Name: point.SystemName })
-    },
     // The place of a key. One that is not in the save is `unavailable`, and `reading` while a body or survey location is still looked up.
     placeOf(key) {
-      return this.placeByKey.get(key) || this.extraPlaces[key] || { key, name: key, unavailable: true, reading: isLazy(key) && !this.lookedUp[key] }
+      return this.placeByKey.get(key) || this.extraPlaces[key] || { key, name: namelessPlace(key), unavailable: true, reading: isLazy(key) && !this.lookedUp[key] }
     },
     keepPlace(item) {
       if (!isLazy(item.key)) return
@@ -163,7 +160,7 @@ export default {
     colonies: read('colonies', (database, { GameID, RaceID }) => rowsOf(database, `select FCT_Population.PopulationID, FCT_Population.PopName, FCT_Population.SystemID, FCT_Population.Capital, FCT_SystemBody.Xcor, FCT_SystemBody.Ycor from FCT_Population inner join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_Population.SystemBodyID where FCT_Population.GameID = ${GameID} and FCT_Population.RaceID = ${RaceID} order by FCT_Population.Capital desc, FCT_Population.Population desc, FCT_Population.PopName`), NONE),
     // Every fleet of the race, those without ships too, so that a link or a saved deployment of one is told apart from a fleet that is gone.
     fleets: read('fleets', (database, { GameID, RaceID }) => rowsOf(database, `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.Speed, FCT_Fleet.ShippingLine, FCT_Fleet.AvoidDanger, FCT_Fleet.AvoidAlienSystems, (select count(*) from FCT_Ship where FCT_Ship.FleetID = FCT_Fleet.FleetID and FCT_Ship.GameID = FCT_Fleet.GameID) as Ships from FCT_Fleet where FCT_Fleet.GameID = ${GameID} and FCT_Fleet.RaceID = ${RaceID} order by FCT_Fleet.FleetName`), NONE),
-    lagrangePoints: read('lagrangePoints', (database, { GameID, RaceID }) => rowsOf(database, `select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.SystemID, FCT_LagrangePoint.Xcor, FCT_LagrangePoint.Ycor, FCT_LagrangePoint.Distance, FCT_RaceSysSurvey.Name as SystemName, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber from FCT_LagrangePoint inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_LagrangePoint.SystemID and FCT_RaceSysSurvey.RaceID = ${RaceID} and FCT_RaceSysSurvey.GameID = ${GameID} left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_LagrangePoint.PlanetID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_LagrangePoint.PlanetID and FCT_SystemBodyName.RaceID = ${RaceID} and FCT_SystemBodyName.GameID = ${GameID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID where FCT_LagrangePoint.GameID = ${GameID}`), NONE),
+    lagrangePoints: read('lagrangePoints', loadNamedLagrangePoints, NONE),
     smallPlaces: read('smallPlaces', function (database, scope) {
       return loadSmallPlaces(database, scope, this.count)
     }, NONE),

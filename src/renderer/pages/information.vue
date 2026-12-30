@@ -380,6 +380,7 @@ import { loadSiteDeposits } from '../utilities/deficit-sites'
 import { labelRefWords } from '../utilities/label-ref'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { NOT_LEARNT, rangeFigure, rangeText } from '../utilities/math'
+import { loadNamedLagrangePoints } from '../utilities/place-data'
 import { colonyPlaces, filterPlace, searchable, systemPlaces } from '../utilities/places'
 import { sortNullLast } from '../utilities/production'
 import { combine, isAvailable, isUnlearnt, sumLearnt, unavailable } from '../utilities/provenance'
@@ -1775,7 +1776,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.SystemID, FCT_LagrangePoint.Xcor, FCT_LagrangePoint.Ycor from FCT_LagrangePoint inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_LagrangePoint.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} where FCT_LagrangePoint.GameID = ${this.GameID}`).then(([items]) => Object.freeze(items))
+        return await loadNamedLagrangePoints(this.database, this)
       }),
       default: [],
     },

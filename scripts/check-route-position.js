@@ -223,7 +223,7 @@ const worldOf = (edits = []) => {
   const loaded = (seconds) => {
     const utilitySources = sourceOf(seconds)
     const pageSources = pageSourcesOf(utilitySources)
-    const modules = memo(() => loadUtilities(['route-position', 'route-plan', 'orbit-propagation', 'jump-graph', 'transport', 'haul-plan', 'provenance', 'places', 'fleet-profile', 'route-time', 'replenishment-sources', 'deployment-plan', 'deployment-stops'], { sources: utilitySources }))
+    const modules = memo(() => loadUtilities(['route-position', 'route-plan', 'orbit-propagation', 'jump-graph', 'transport', 'haul-plan', 'provenance', 'places', 'fleet-profile', 'route-time', 'replenishment-sources', 'deployment-plan', 'deployment-stops', 'place-data', 'deep-links'], { sources: utilitySources }))
     const component = memo(() => loadPage('components/page/RoutePositions', { sources: pageSources }))
     const load = (name) => memo(() => loadPage(name, { sources: pageSources, modules: { 'mixins/load-state': labelsOf } }))
     // Export the cache function from the page's own private graph, so its database wrapper and cached calculations use one WeakMap even when another page loads between them.
@@ -2307,6 +2307,25 @@ check('strip-component', 'the strip says it is reading while the read is in flig
   assert.ok(ageFiguresOf(ready.ageValue).includes(8.3), 'the rendered age carries the stored duration')
   assert.equal(ready.groups.length, rp.describePositions(positions).length)
   assert.ok(ready.groups.some((group) => group.conditions.some((condition) => condition.code === 'fleet-orders')), 'a fleet with orders is listed with its condition')
+
+  // A place without a name, or whose name is its key, is called by its kind.
+  const nameless = rp.routePositions([...rp.FAMILY_NAMES, 'other'].flatMap((family, index) => [null, `${family}:${index + 1}`].map((name, second) => ({ family, key: `${family}:${index + 1}${second ? '' : '0'}`, id: index + 1, name, SystemID: 1, Xcor: index, Ycor: second }))), { facts: FACTS })
+  const drawn = vmOf(nameless, { loading: false, failed: '', error: '' })
+
+  drawn.groups.flatMap((group) => group.names).forEach((name) => assert.ok(name && !/:\d/.test(name), `a place is drawn by its key: ${name}`))
+  assert.equal(new Set(nameless.records.map((record) => rp.positionName(record.identity))).size, rp.FAMILY_NAMES.length + 1, 'each kind has words of its own')
+
+  // A place the save does not hold is known by its key alone, and neither its name nor the reason of its mission draws it.
+  const deployment = (await w.modules())['deployment-plan']
+
+  Object.values((await w.modules())['deep-links'].place).map((keyOf) => keyOf(4321)).forEach((key) => {
+    const name = rp.namelessPlace(key)
+    const { status, reason } = deployment.missionRoute({ place: FIXED }, { destination: { key, name, unavailable: true }, jumpPoints: [] })
+
+    assert.equal(status, 'unavailable')
+    ;[name, reason].forEach((text) => assert.ok(text && !text.includes('4321') && !text.includes(key), `a key is drawn: ${text}`))
+    assert.ok(reason.includes(name), 'and the reason names the kind of place')
+  })
 
   const loading = vmOf(positions, { loading: true, failed: '', error: '' })
 

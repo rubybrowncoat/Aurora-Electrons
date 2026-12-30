@@ -454,19 +454,14 @@ export default {
       return {
         system: this.systemName,
         beyond: ({ Explored, WPLink }) => (Explored && far.has(WPLink) ? this.systemName(far.get(WPLink).SystemID) : null),
-        lagrange: this.lagrangeName,
       }
     },
 
-    // The points a route passes through, by the names the notes on positions list them under.
+    // The jump points a route passes through, by the names the notes on positions list them under.
     namedJumpPoints() {
       const { beyond } = this.placeNames
 
       return this.jumpPoints.map((point) => ({ ...point, name: beyond(point) ? `Jump point to ${beyond(point)}` : `Jump point in ${this.systemName(point.SystemID)}` }))
-    },
-
-    namedLagrangePoints() {
-      return this.lagrangePoints.map((point) => ({ ...point, name: this.lagrangeName(point) }))
     },
 
     // The places to look up by key: the mission's and those of every saved deployment, whose links read as missing otherwise. `done` runs the watcher again when the places are read anew.
@@ -524,7 +519,7 @@ export default {
       if (!this.flight || this.flight.mode !== 'route' || !this.flight.to) return '[]'
       const ends = this.routePlaces.filter((item) => isObject(item) && !item.unavailable).map(placeEndpoint).filter(({ family }) => ORBIT_FAMILIES.includes(family))
 
-      return JSON.stringify([...ends, ...(this.useLagrange ? this.namedLagrangePoints.map(lagrangeEndpoint) : [])])
+      return JSON.stringify([...ends, ...(this.useLagrange ? this.lagrangePoints.map(lagrangeEndpoint) : [])])
     },
 
     orbitEndpoints() {
@@ -862,7 +857,7 @@ export default {
     },
 
     routeWith(avoid) {
-      return missionRoute(this.basis, { ...this.routeEnds, jumpPoints: this.namedJumpPoints, facts: this.positionRead, options: { order: this.routeOrder, lagrangePoints: this.useLagrange ? this.namedLagrangePoints : [], ...(avoid ? { canEnter: avoid.canEnter } : {}) } })
+      return missionRoute(this.basis, { ...this.routeEnds, jumpPoints: this.namedJumpPoints, facts: this.positionRead, options: { order: this.routeOrder, lagrangePoints: this.useLagrange ? this.lagrangePoints : [], ...(avoid ? { canEnter: avoid.canEnter } : {}) } })
     },
 
     // The largest fleet that moves, so that the page opens on ships and not on an empty form.
@@ -977,7 +972,7 @@ export default {
       if (subject && subject.type === 'scenario' && !this.deployments.entries.some(({ uuid }) => uuid === subject.uuid)) return 'its saved deployment is not among those of the race on this branch'
       if (from && !(subject ? isOwnSubject(subject) : this.isOwn)) return 'it names a start for a fleet, which starts where it is'
 
-      return lost ? `the ${lost[0]} (${lost[1]}) is not a place the race knows in this save` : ''
+      return lost ? `the ${lost[0]} is not a place the race knows in this save` : ''
     },
 
     missionOf({ uuid, revision, subject, stops, payload: { name, cruise, from, to, days, returnTo, limits, state } }) {

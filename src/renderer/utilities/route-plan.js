@@ -3,7 +3,7 @@
 import { flyRoute, routeLegs, routeObstacle, routeResults, searchRoutes } from './jump-graph'
 import { ARRIVAL_MAX_EVALUATIONS, ARRIVAL_TOLERANCE_SECONDS, REASONS } from './orbit-propagation'
 import { combine, envelope, isAvailable, isUnlearnt, joinAssumptions, ofRule, registerRule, sumLearnt, unavailable, weakestStatus } from './provenance'
-import { NO_ADAPTERS, POSITION_BASIS, ROUTE_MODE, isServed, jumpEndpoint, lagrangeEndpoint, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions } from './route-position'
+import { NO_ADAPTERS, POSITION_BASIS, ROUTE_MODE, isServed, jumpEndpoint, lagrangeEndpoint, placeEndpoint, positionName, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions } from './route-position'
 import { NEBULA_GAP, carriedDelay, elapsedResult, rangeWalk, routeClock, routeEvents, searchTiming, timingGaps, waitResult, walkEvents } from './route-time'
 
 // A system's own place is its centre, (0, 0); any other place is where the save has it, and a place with no position there reaches nothing (`searchRoutes`).
@@ -167,7 +167,7 @@ const keptWith = (records, facts, shared = []) => {
   const own = new Map()
 
   records.filter(refused).forEach((record) => {
-    const { reasons, details, name } = own.get(record.identity.key) || { reasons: [], details: [], name: record.identity.name || record.identity.key }
+    const { reasons, details, name } = own.get(record.identity.key) || { reasons: [], details: [], name: positionName(record.identity) }
 
     own.set(record.identity.key, { name, reasons: [...reasons, ...refusalsOf([record])], details: [...new Set([...details, ...(record.details || [])])] })
   })

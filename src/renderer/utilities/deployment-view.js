@@ -488,6 +488,6 @@ export const legRows = (evaluation, names) => (evaluation.mission.segments || []
     planned: isPlanned(evaluation, valueOrNull(arrival)),
     mostFuel: isMost(evaluation, 'fuel', valueOrNull(arrival)),
     fuel: index === mission.destinationLeg ? fleet.fuel.destination : segments[index + 1] && segments[index + 1].kind === 'stop' ? fuelAtStop(ships, passed, 'arrival') : fleet.fuel.home,
-    steps: steps.filter(({ kind, km: flown }) => kind === 'fly' && flown > 0).map((step, number) => ({ key: number, system: names.system(step.SystemID), SystemID: step.SystemID, from: pointName(step.from, 'from'), to: pointName(step.to, 'to'), via: step.via ? step.via.map(names.lagrange).join(' to ') : '', km: step.km, kmLow: step.kmLow ?? step.km })),
+    steps: steps.filter(({ kind, km: flown }) => kind === 'fly' && flown > 0).map((step, number) => ({ key: number, system: names.system(step.SystemID), SystemID: step.SystemID, from: pointName(step.from, 'from'), to: pointName(step.to, 'to'), via: step.via ? step.via.map(({ name }) => name).join(' to ') : '', km: step.km, kmLow: step.kmLow ?? step.km })),
   }
 })

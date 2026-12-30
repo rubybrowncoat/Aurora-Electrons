@@ -21,7 +21,7 @@ import { ORDINARY_STATE, OVERHAUL_STATE, STEPPED_MODES, loadMaintenanceShips, sh
 import { loadOrbitalCensus } from './orbital-census'
 import { SOURCE_REASONS, colonyResupply, demandOf, loadReplenishmentSources, supplyShipService } from './replenishment-sources'
 import { flyFoundRoute, statesArrival } from './route-plan'
-import { CONDITIONS } from './route-position'
+import { CONDITIONS, positionName } from './route-position'
 import { carriedDelay, fleetTimingOf, handleEvent, nebulaGapOf, rangeWalk, routeEvents, speedIn, timingGaps, walkEvents } from './route-time'
 import { clockModeOf } from './ship-runtime'
 import { SECONDS_PER_YEAR } from './transport'
@@ -82,7 +82,7 @@ const ELSEWHERE = ['contact-motion', 'stale-contact', 'fleet-orders', 'fleet-anc
 const movingReason = (record) => {
   const code = record && ELSEWHERE.find((condition) => record.conditions.includes(condition))
 
-  return code ? `${record.identity.name || 'the place'}: ${CONDITIONS[code]}` : null
+  return code ? `${positionName(record.identity)}: ${CONDITIONS[code]}` : null
 }
 
 // What the fleet starts its flights with, for `flyLeg`. `holdsSpeed` is a fleet that is not set to its maximum speed, which a nebula leaves at the lower speed for good.

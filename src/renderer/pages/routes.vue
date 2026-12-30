@@ -197,14 +197,13 @@ import loadState from '../mixins/load-state'
 import persistedView, { oneOf, tableView } from '../mixins/persisted-view'
 import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route-position'
 import { activeAppearance } from '../utilities/appearance'
-import { systemBodyName } from '../utilities/aurora'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
 import { missionOfRoute } from '../utilities/deployment-links'
 import { ROUTES_TOPICS } from '../utilities/guide/routes'
 import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeObstacle, routeResults, searchRoutes } from '../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { NOT_LEARNT, figureText, rangeFigure, rangeText } from '../utilities/math'
-import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
+import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadNamedLagrangePoints, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
 import { colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, PLACE_GROUPS, searchable, systemPlaces } from '../utilities/places'
 import { pageByRoute } from '../utilities/navigation'
 import { sortNullLast } from '../utilities/production'
@@ -379,7 +378,7 @@ export default {
           ...colonyPlaces(this.colonies, name),
           ...systemPlaces(this.systems),
           ...jumpPointPlaces(this.jumpPoints, name),
-          ...lagrangePlaces(this.lagrangePoints, name, (point) => this.lagrangeName(point)),
+          ...lagrangePlaces(this.lagrangePoints, name),
           ...fleetPlaces(this.fleets, name, this.count),
         ], name),
         ...this.smallPlaces.map((place) => displaySmallPlace(place, this)),
@@ -968,7 +967,7 @@ export default {
               from: this.pointName(step.from, leg, 'from'),
               to: this.pointName(step.to, leg, 'to'),
               gate: Boolean(step.to.WarpPointID && step.to.JumpGateStrength > 0),
-              via: step.via && step.via.map((point) => this.lagrangeName(point)),
+              via: step.via && step.via.map((point) => point.name),
               km: step.km,
               kmLow: step.kmLow === undefined ? step.km : step.kmLow,
               kmResult: distanceResult(step.km, undefined, leg.positions),
@@ -1587,10 +1586,6 @@ export default {
       return leg.to.name
     },
 
-    lagrangeName(point) {
-      return systemBodyName(point, { Name: point.SystemName })
-    },
-
     // A name split before its last word, so an icon after it wraps with that word.
     lastWord(text) {
       const at = text.lastIndexOf(' ') + 1
@@ -1716,7 +1711,7 @@ export default {
           return []
         }
 
-        return await this.database.query(`select FCT_LagrangePoint.LagrangePointID, FCT_LagrangePoint.SystemID, FCT_LagrangePoint.Xcor, FCT_LagrangePoint.Ycor, FCT_LagrangePoint.Distance, FCT_RaceSysSurvey.Name as SystemName, FCT_SystemBody.SystemBodyID, FCT_SystemBody.BodyClass, FCT_SystemBody.PlanetNumber, FCT_SystemBody.OrbitNumber, FCT_SystemBodyName.Name as SystemBodyName, FCT_Star.ComponentNumber from FCT_LagrangePoint inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_LagrangePoint.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} left join FCT_SystemBody on FCT_SystemBody.SystemBodyID = FCT_LagrangePoint.PlanetID left join FCT_SystemBodyName on FCT_SystemBodyName.SystemBodyID = FCT_LagrangePoint.PlanetID and FCT_SystemBodyName.RaceID = ${this.RaceID} and FCT_SystemBodyName.GameID = ${this.GameID} left join FCT_Star on FCT_Star.StarID = FCT_SystemBody.StarID where FCT_LagrangePoint.GameID = ${this.GameID}`).then(([items]) => Object.freeze(items))
+        return await loadNamedLagrangePoints(this.database, this)
       }),
       default: [],
     },

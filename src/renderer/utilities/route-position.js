@@ -608,6 +608,15 @@ export const ageText = (seconds) => {
   return seconds < 0 ? `${durationText(-seconds)} ahead` : durationText(seconds)
 }
 
+// What a place without a name is called, by family.
+const UNNAMED = Object.freeze({ system: 'a system', 'jump-point': 'a jump point', waypoint: 'a waypoint', 'survey-location': 'a survey location', 'aether-gate': 'an aether gate', body: 'a body', colony: 'a colony', 'lagrange-point': 'a Lagrange point', wreck: 'a wreck', lifepod: 'a life pod', salvo: 'a missile salvo', fleet: 'a fleet', contact: 'a contact' })
+
+// The name a page writes for the `identity` of a position record: its own, or words for its kind, never its key.
+export const positionName = ({ family, key, name }) => (name && name !== key ? name : UNNAMED[family] || 'a place')
+
+// The words for a place that is known by its key alone, because the save does not hold it.
+export const namelessPlace = (key) => UNNAMED[KIND_FAMILY[String(key).split(':')[0]]] || 'a place'
+
 // The positions in words for a panel: `groups` are the endpoints that share an assumption and the conditions that go with it, as { key, assumption, text, names, count, ages, conditions: [{ code, text }], supported }, in the order the endpoints first appear. Fixed places are one group.
 export const describePositions = (positions) => {
   if (!positions) {
@@ -626,7 +635,7 @@ export const describePositions = (positions) => {
     const group = groups.get(key)
 
     group.count += 1
-    group.names.push(record.identity.name || record.identity.key)
+    group.names.push(positionName(record.identity))
     group.ages.push(record.age)
   })
 

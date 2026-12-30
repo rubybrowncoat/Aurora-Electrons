@@ -354,7 +354,7 @@ export const missionRoute = (basis, { origin = basis.place, destination, returnT
   const gone = stops.find((stop) => stop.unavailable)
 
   if (gone) {
-    return noRoute('unavailable', `${gone.name || gone.key} is not in this save.`)
+    return noRoute('unavailable', `The route goes to a place that is not in this save: ${gone.name}.`)
   }
 
   const transit = transitOptions({ gatesOnly: !basis.canTransit, civilian: false }, jumpPoints)
