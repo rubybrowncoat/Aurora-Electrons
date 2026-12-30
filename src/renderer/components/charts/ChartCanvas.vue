@@ -28,7 +28,7 @@ const merge = (base, extra) => {
   return result
 }
 
-// A vertical hairline under the pointer (line charts), labelled vertical markers at fixed x values (`options.plugins.guides.markers`: [{ x, label }]) and labelled dashed horizontal levels at fixed y values (`options.plugins.guides.levels`: [{ y, label, axis = 'y' }]).
+// A vertical hairline under the pointer (line charts), labelled vertical markers at fixed x values (`options.plugins.guides.markers`: [{ x, label, low, row }], `low` puts the label at the foot of the chart and `row` that many lines further in; `options.plugins.guides.backing` is the colour laid behind the labels, so that no line runs through them) and labelled dashed horizontal levels at fixed y values (`options.plugins.guides.levels`: [{ y, label, axis = 'y' }]).
 const guides = {
   id: 'guides',
   afterDatasetsDraw (chart, _args, pluginOptions) {
@@ -79,9 +79,17 @@ const guides = {
         const width = ctx.measureText(marker.label).width
         const alignRight = x + 6 + width > chartArea.right
 
+        const inwards = (marker.row || 0) * (size + 4)
+        const baseline = marker.low ? chartArea.bottom - 6 - inwards : chartArea.top + size + inwards
+
+        if (pluginOptions.backing) {
+          ctx.fillStyle = pluginOptions.backing
+          ctx.fillRect(alignRight ? x - 8 - width : x + 4, baseline - size, width + 4, size + 4)
+        }
+
         ctx.fillStyle = textColor
         ctx.textAlign = alignRight ? 'right' : 'left'
-        ctx.fillText(marker.label, alignRight ? x - 6 : x + 6, chartArea.top + size)
+        ctx.fillText(marker.label, alignRight ? x - 6 : x + 6, baseline)
       }
     })
 

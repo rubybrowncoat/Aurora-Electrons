@@ -9,7 +9,7 @@
 ## Contents
 
 - [Feature networks](#feature-networks)
-- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Lagrange Points](#lagrange-points)
+- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Lagrange Points](#lagrange-points)
 - [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner-wip) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner-wip) · [Missile Designer](#missile-designer-wip) · [Game Log](#game-log)
 - [Campaign tracking and customisation](#campaign-tracking-and-customisation): [Empire History](#empire-history) · [Intelligence](#intelligence) · [Designed Tech](#designed-tech) · [Custom Pages & Section Curation](#custom-pages--section-curation) · [Theme Manager](#theme-manager) · [Project Notebook](#project-notebook-wip)
 - [App-wide tools and safety](#app-wide-tools-and-safety)
@@ -27,7 +27,7 @@ Most pages link directly into each other so clicking a colony, system, fleet, cl
 
 - **Minerals and freight:** **Mineral Outlook** flags an upcoming deficit and ranks replacement sites, **Hauling Planner** matches surplus stockpiles to colony shortages and checks repeating freighter loops, **Transport Capacity** checks civilian work orders and class throughput, and **Route Finder** checks multi-jump paths and fleet fuel.
 - **Expansion and colonies:** **Survey Progress** tracks grav, geo, ground, and xenoarchaeology work, **Colonization Planner** ranks worlds by colony cost and terraforming time, **Colony Outlook** projects worker shortfalls and spare colonists, and **Production Recap** watches the build queues.
-- **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Shipyard Planner** checks cross-class refits and which yard can start first, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
+- **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Deployment Planner** tells you whether it lasts the mission, **Shipyard Planner** checks cross-class refits and which yard can start first, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
 - **Turn-start triage:** **Warnings** catches idle capacity, wasted mines, unstaffed posts, and low-MSP ships; **Game Log** isolates combat and 5-second increment causes; **Galaxy Map** keeps jump topology, recovery sites, and body tags readable; and **Custom Pages** lets you pin only the panels and stat tiles you want on one screen.
 
 ---
@@ -151,6 +151,18 @@ Open one of your classes, or start from a blank hull, and change its parts, armo
 If a warship runs out of supplies too soon, set a target life in **Engineering and storage packages** and it recommends the cheapest mix of engineering spaces and storage it finds that gets you there, next to other ways to do it. **Hangar bays** takes a list of craft and tells you which ones fit and which bays would hold them all. **Fuel and sensor sweeps** shows what each fuel load does to size, speed and range. **Jump drives** sizes a drive for the finished hull, or a tender for the largest class it has to take along. **Military or commercial** tells you what keeps a class out of your commercial yards.
 
 **Ships of this class** lists the ships you already have, with their maintenance clocks and supplies. Plans are saved on your PC and never change your game, so you still build the class in Aurora yourself. Works with **Propulsion Planner**, **Designed Tech**, **Sensor Planner** and **Shipyard Planner**.
+
+---
+
+### Deployment Planner *(WIP)*
+
+![Deployment Planner for a fleet on a round trip with a rest stop at the destination, above the checklist of fuel, supplies and deployment and the timeline of the mission](media/readme/28-deployment-planner.png)
+
+Will the fleet make it there and back? Pick a fleet, one of your classes or a plan from **Class Planner**, give it a destination or a number of days, and the **Checklist** compares the fuel, MSP and deployment time the mission needs with what the ships have. Each line names the ship that runs out first and the day it does, and **Timeline** shows how the stocks and the maintenance clock develop on the way.
+
+If something runs short, add **Stops**. You can order the fleet to refuel, resupply or overhaul at a colony, a tanker or a supply ship, and crews get shore leave wherever the place offers it. Jump shock and nebulae count as well, always at their longest. **Carriers and craft** goes through what sits in your hangars and tells you which craft recover aboard, by about when, and what keeps the others from it.
+
+When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder** and **Class Planner**.
 
 ---
 

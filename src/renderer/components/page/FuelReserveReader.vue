@@ -21,11 +21,11 @@ export default {
       return !this.reserveState.loading && !this.reserveState.failed && !this.reserveRepositoryError && !this.reserveRead.error && Boolean(this.reserveScope)
     },
 
-    // Whether the recorder has ended its pass on the open copy of the save without settling a campaign for the game (another window records the save, or the pass failed): the records are kept under the campaign, so none can be found, and none is assumed to be kept.
+    // Whether the recorder has ended its pass on the open copy of the save without settling a campaign for the game (another window records the save, or the pass failed). The latest end can be that of an earlier copy, because passes end in any order, so a failure the pass on this copy reported says it as well: the records are kept under the campaign, so none can be found, and none is assumed to be kept.
     unsettled() {
-      const { ended } = this.$store.state.history
+      const { ended, failures } = this.$store.state.history
 
-      return !this.reserveResolved && Boolean(ended) && ended.generation === this.$store.state.freshness.generation
+      return !this.reserveResolved && ((Boolean(ended) && ended.generation === this.$store.state.freshness.generation) || failures.some(({ GameID }) => GameID === null || GameID === this.GameID))
     },
 
     // The words of the failure of the reads, empty when none has failed.

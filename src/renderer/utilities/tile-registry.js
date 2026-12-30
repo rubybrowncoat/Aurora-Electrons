@@ -34,6 +34,7 @@ const PAGES = {
     row([tile('shipyards', 'Shipyards'), tile('free-slipways', 'Free slipways'), tile('work-running', 'Work running'), tile('operations', 'Shipyard operations')], view('yards')),
     row([tile('can-take', 'Yards that can take the class now'), tile('busy', 'Yards busy for the class'), tile('after-retool', 'Yards for the class after a retool'), tile('cannot-take', 'Yards that cannot take the class')], view('classes')),
   ],
+  deployment: [row([tile('duration', 'Duration of the deployment'), tile('fuel', 'Fuel at the end of the deployment'), tile('supplies', 'Supplies at the end of the deployment'), tile('clock', 'Highest maintenance clock at the end of the deployment'), tile('deployment', 'Deployment of the limiting ship at the end'), tile('verdict', 'Deployment checklist')])],
 }
 
 // Every tile, page by page in the order above and each page's tiles in the order it draws them: `{ key, page, hook, label, view, also }`.

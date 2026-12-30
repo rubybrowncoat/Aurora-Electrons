@@ -16,7 +16,7 @@
 // | `/colony-outlook`  | `colony=<PopulationID>`                                                  |
 // | `/production`      | `colony=<PopulationID>`                                                  |
 // | `/commanders`      | `commander=<CommanderID>`, or `colony=<PopulationID>` for its governor   |
-// | `/logistics`       | `view=fuel`, `maintenance`, `reserves`, `summary`, `stations` or `replenish` |
+// | `/logistics`       | `view=fuel`, `maintenance`, `reserves`, `summary`, `stations` or `replenish`; with `replenish`, `fleet=<FleetID>` and `service=fuel` or `msp` (the fleet whose sources are ranked, and for what) |
 // | `/log`             | `system=<SystemID>` or `colony=<PopulationID>`                           |
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
 // | `/propulsion`      | `class=<ShipClassID>` (the hull of a saved class) or `engine=<SDComponentID>` (an existing engine) |
@@ -215,7 +215,28 @@ export const queryClassPlan = (query) => {
     problems.push(`the alternative is not a whole number from 1 to ${DEPLOYMENT_ALTERNATIVES}`)
   }
 
+  if (given('name') && !given('alternative')) {
+    problems.push('the name of an alternative stands without its number (alternative)')
+  }
+
   return { uuid, alternative, name: given('name') && alternative !== null ? String(single(query.name)) : null, problems }
+}
+
+// The fleet and the service a `/logistics` query names for the Replenishment view: { fleet, service, problems }, null for one it leaves out. With a problem nothing of the link is applied.
+export const queryReplenish = (query) => {
+  const [fleetText, service] = [query.fleet, query.service].map((value) => single(value) || null)
+  const fleet = queryId(query.fleet)
+  const problems = []
+
+  if (fleetText !== null && fleet === null) {
+    problems.push('the fleet ID (fleet) is not a whole number above 0')
+  }
+
+  if (service !== null && !['fuel', 'msp'].includes(service)) {
+    problems.push(`the service is ${cutText(service)}, not fuel or maintenance supplies`)
+  }
+
+  return problems.length ? { fleet: null, service: null, problems } : { fleet, service, problems }
 }
 
 // The mission a `/deployment` query names: null when the query has none of its keys, else { subject, name, ship, from, to, returnTo, cruise, days, problems }. `subject` is { type: 'fleet' | 'class', id }, { type: 'plan', uuid, alternative } (the alternative counted from 1) or { type: 'scenario', uuid }; `name` is the alternative's own name, which tells one that moved from one that is gone (utilities/class-links.js `planLinkState`); `ship` is the ShipID of the ship of the fleet the link is about; `from` and `to` are place keys; `returnTo` is 'none', 'origin' or a place key; `cruise` is a share above 0 to 1 and `days` a duration above 0. A part the query leaves out is null. With any problem every part is null, so a page tells why the link was not applied and never applies part of it.
@@ -374,7 +395,8 @@ export const linkTo = Object.freeze({
   colonyOutlook: (populationId) => link('/colony-outlook', { colony: populationId }),
   production: (populationId) => link('/production', { colony: populationId }),
   commanders: ({ commander, colony } = {}) => link('/commanders', { commander, colony }),
-  logistics: (view) => link('/logistics', { view }),
+  // `fleet` and `service` ('fuel' or 'msp') are the picks of the Replenishment view, and left out of any other.
+  logistics: (view, { fleet, service } = {}) => link('/logistics', { view, ...(view === 'replenish' ? { fleet, service } : {}) }),
   log: ({ system, colony } = {}) => link('/log', { system, colony }),
   warnings: ({ check, severity, group } = {}) => link('/warnings', { check, severity, group }),
   propulsion: ({ class: classId, engine } = {}) => link('/propulsion', { class: classId, engine }),

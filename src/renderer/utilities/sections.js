@@ -248,6 +248,16 @@ export const SECTION_PAGES = Object.freeze({
     section('shipyards.batches', 'Release batches', { view: { field: 'view', value: 'batches' } }),
     section('shipyards.bridging', 'Bridging', { view: { field: 'view', value: 'bridging' } }),
   ]),
+  deployment: page('flex', [
+    section('deployment.start', 'Clocks and stocks at the start'),
+    section('deployment.stops', 'Stops'),
+    section('deployment.checklist', 'Checklist', { width: '5/12', from: 'xl' }),
+    section('deployment.timeline', 'Timeline', { width: '7/12', from: 'xl' }),
+    section('deployment.ships', 'Ships'),
+    section('deployment.carriers', 'Carriers and craft'),
+    section('deployment.route', 'Route legs', { width: '7/12', from: 'xl' }),
+    section('deployment.gaps', 'What is not counted', { width: '5/12', from: 'xl' }),
+  ]),
   empires: page('flex', [
     section('empires.save', 'Save'),
   ], { hostable: false, reason: 'app' }),
