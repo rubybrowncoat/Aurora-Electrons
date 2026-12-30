@@ -31,4 +31,27 @@ const openRoute = async (context, url, { game, race, GameID, RaceID, route }) =>
   return { page }
 }
 
-module.exports = { openRoute, LIMIT }
+// Closes `page` and waits until the browser has let go of its locks, which it can keep for seconds: the next page then records at once instead of waiting for them. The app blames no window for such a wait, and check-recording-lock.js holds it to that. `witness` is a plain document of the same origin in the same context. The loop runs in the page, since `waitForFunction` takes the promise of an async predicate for a yes.
+const closePage = async (witness, page) => {
+  // A page finds its own client ID as the holder of a lock of a name nobody else uses.
+  const closed = await page.evaluate(() => {
+    const own = `check:${Math.random()}`
+
+    return navigator.locks.request(own, async () => (await navigator.locks.query()).held.find(({ name }) => name === own).clientId)
+  })
+
+  await page.close()
+  await witness.evaluate(async ({ closed, limit }) => {
+    const deadline = Date.now() + limit
+
+    while ((await navigator.locks.query()).held.some(({ clientId }) => clientId === closed)) {
+      if (Date.now() > deadline) {
+        throw new Error('the closed page still holds a lock')
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }, { closed, limit: LIMIT })
+}
+
+module.exports = { openRoute, closePage, LIMIT }

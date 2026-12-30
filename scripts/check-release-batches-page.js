@@ -285,7 +285,23 @@ const main = async () => {
         assert.deepStrictEqual([await field(again, 'name').inputValue(), (await stored(again))[0].payload.name], ['Not the owner', NAME])
         await other.close()
         // The closed tab can hold its claim a moment longer. It then passes to this one, which has asked for it.
-        await again.waitForFunction((name) => navigator.locks.query().then(({ held, pending }) => held.some((lock) => lock.name.includes(name)) && !pending.some((lock) => lock.name.includes(name))), campaign, { timeout: LIMIT })
+        // The loop runs in the page, since `waitForFunction` takes the promise of a query for a yes.
+        await again.evaluate(async ({ name, limit }) => {
+          const deadline = Date.now() + limit
+          const ours = async () => {
+            const { held, pending } = await navigator.locks.query()
+
+            return held.some((lock) => lock.name.includes(name)) && !pending.some((lock) => lock.name.includes(name))
+          }
+
+          while (!(await ours())) {
+            if (Date.now() > deadline) {
+              throw new Error('the claim did not pass to this tab')
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+        }, { name: campaign, limit: LIMIT })
         await action(again, 'cancel')
         await closed(again)
       })

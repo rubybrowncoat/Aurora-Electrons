@@ -26,7 +26,7 @@ const { chromium } = require('playwright')
 const assert = require('./lib/bounded-assert')
 const { PLAYED } = require('./lib/fixtures')
 const { startPageServer } = require('./lib/page-server')
-const { openRoute } = require('./lib/app-page')
+const { openRoute, closePage } = require('./lib/app-page')
 const { observe } = require('./lib/browser-observe')
 const { errorsTold } = require('./lib/page-errors')
 
@@ -241,12 +241,9 @@ const main = async () => {
         opened.on('console', (message) => message.type() === 'error' && !message.text().includes(PLANTED) && errors.push({ step: phase, text: `${message.text()} (${message.location().url || 'no address'})` }))
       })
 
-      // A closed page can hold the recording lock for a moment longer, and the next one would find another window recording. A plain document of the same origin sees the locks go.
+      // A closed page can hold the recording lock for seconds longer, and the next one would wait for it. A plain document of the same origin sees the locks go.
       await first.goto(new URL('/utilities/deployment-view.js', server.url).href)
-      const leave = async (opened) => {
-        await opened.close()
-        await first.waitForFunction(async () => (await navigator.locks.query()).held.length === 0, null, { timeout: LIMIT })
-      }
+      const leave = (opened) => closePage(first, opened)
 
       // ---- A fleet there and back --------------------------------------------------------------------------------------
 

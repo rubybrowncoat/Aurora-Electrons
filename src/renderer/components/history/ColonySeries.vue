@@ -6,7 +6,7 @@
     </div>
     <section-guide topic="history.colony-series" />
     <div class="panel-body">
-      <div v-if="!view" class="caption text--secondary" data-colony-unavailable>Colony series are unavailable: the campaign of the open save is not settled yet, so there is no history to add them to.</div>
+      <div v-if="!view" class="caption text--secondary" data-colony-unavailable data-history-unmatched>{{ unmatched('colony series') }}</div>
       <template v-else>
         <v-alert v-if="view.error" type="warning" outlined dense data-colony-error>The colonies followed could not be read from the settings: {{ view.error }}.</v-alert>
 
@@ -44,7 +44,7 @@
 import SectionGuide from '../guide/SectionGuide.vue'
 import PageSection from '../page/PageSection.vue'
 import { COLONY_BYTES, ColonyLimit, MAX_COLONIES, colonyEstimate, saveEntries, withColony, withoutColony } from '../../utilities/colony-series'
-import { campaignStorage } from '../../utilities/history'
+import { campaignStorage, unmatchedText } from '../../utilities/history'
 import { UNKNOWN_TEXT, countText } from '../../utilities/math'
 import { failureWords } from '../../utilities/provenance'
 
@@ -148,6 +148,7 @@ export default {
     this.load()
   },
   methods: {
+    unmatched: unmatchedText,
     count(value, decimals = 0) {
       return countText(value, decimals, this.separator)
     },

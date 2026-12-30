@@ -44,21 +44,24 @@ let tabCount = 0
 const loadModules = async (base) => {
   const names = ['campaign', 'campaign-attach', 'history'].map((name) => `renderer/utilities/${name}`)
   const loaded = await loadUtilities([...names, 'renderer/store/history', 'renderer/mixins/persisted-view', 'renderer/utilities/remembered-views', 'renderer/utilities/preferences'], { stubs: STUBS, directory: base })
-  // A tab of the web build: its own copy of the modules (so its own recording ownership), with the web build's stand-in for electron-store over the global `localStorage`. Modules load from a data URL of their source, so two tabs would share one instance unless the source differs: each tab's copy of the ownership module ends in its own comment.
+  // A tab of the web build: its own copy of the modules (so its own recording ownership), with the web build's stand-in for electron-store over the global `localStorage`. Modules load from a data URL of their source, so two tabs would share one instance unless the source differs: each tab's copy of the ownership module ends in its own line.
   const tab = async () => {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-tab-'))
 
     fs.cpSync(path.join(base, 'renderer', 'utilities'), path.join(copy, 'renderer', 'utilities'), { recursive: true })
     fs.mkdirSync(path.join(copy, 'renderer', 'plugins'), { recursive: true })
     fs.copyFileSync(path.join(base, 'renderer', 'plugins', 'history.js'), path.join(copy, 'renderer', 'plugins', 'history.js'))
-    fs.appendFileSync(path.join(copy, 'renderer', 'utilities', 'recording-owner.js'), `\n// tab ${++tabCount}\n`)
+    // The tab's own view of the one lock manager and its channels, so that a tab can close and leave its lock behind.
+    const id = ++tabCount
+
+    fs.appendFileSync(path.join(copy, 'renderer', 'utilities', 'recording-owner.js'), `\nconst navigator = { get locks () { return globalThis.navigator?.locks?.of(${id}) } }\nconst BroadcastChannel = globalThis.navigator?.locks?.channelOf(${id})\n`)
 
     const shimSource = fs.readFileSync(path.join(repo, 'scripts', 'web', 'shims', 'electron-store.js'), 'utf8')
     const own = await loadUtilities([...['campaign', 'campaign-attach', 'history', 'recording-owner'].map((name) => `renderer/utilities/${name}`), 'renderer/plugins/history'], { stubs: { ...STUBS, 'electron-store': shimSource }, directory: copy })
 
     fs.rmSync(copy, { recursive: true, force: true })
 
-    return { campaign: own['renderer/utilities/campaign'], attach: own['renderer/utilities/campaign-attach'], history: own['renderer/utilities/history'], owner: own['renderer/utilities/recording-owner'], plugin: own['renderer/plugins/history'] }
+    return { id, campaign: own['renderer/utilities/campaign'], attach: own['renderer/utilities/campaign-attach'], history: own['renderer/utilities/history'], owner: own['renderer/utilities/recording-owner'], plugin: own['renderer/plugins/history'] }
   }
   // The web build's stand-in for electron-store, over the global `localStorage` the check gives it: two tabs are two stores over one storage.
   const shim = await loadUtilities(['../scripts/web/shims/electron-store'], { directory: src })
@@ -1083,9 +1086,11 @@ const defineSuite = (m) => {
     }
   })
 
-  // Two windows or tabs: each its own copy of the modules (so its own ownership), over one fake localStorage and one fake lock manager that queues requests per lock name as the browser does. A lock is held until the callback's promise settles; the recording lock's callback never settles, so only `close()` (a window closing) frees it. `held()` lists the names held now.
+  // Two windows or tabs: each its own copy of the modules (so its own ownership), over one fake localStorage and one fake lock manager that queues requests per lock name as the browser does. A lock is held until the callback's promise settles; the recording lock's callback never settles, so only `close()` (a window closing) frees it. `held()` lists the names held now, `of(tab)` is the manager as one tab sees it. While `late` is set no recording lock is granted, until `arrive()`. The channels carry a message to every other channel of the name, a turn later: `die(tab)` ends those of a tab and leaves its locks, as the browser can for a closed page, while `busy` is a list the messages wait in it, and with `silent` set before a tab is made it has no channels.
   const fakeLocks = () => {
     const names = new Map()
+    const channels = new Set()
+    const recording = (name) => name.startsWith('aurora-electrons:recording-owner')
     const entry = (name) => {
       if (!names.has(name)) {
         names.set(name, { queue: [], holder: null })
@@ -1096,12 +1101,12 @@ const defineSuite = (m) => {
     const grant = (name) => {
       const lock = entry(name)
 
-      if (lock.holder || !lock.queue.length) {
+      if (lock.holder || !lock.queue.length || (locks.late && recording(name))) {
         return
       }
 
-      const { callback, resolve, reject } = lock.queue.shift()
-      const holder = { done: false }
+      const { callback, tab, resolve, reject } = lock.queue.shift()
+      const holder = { done: false, tab }
       const free = () => {
         if (!holder.done) {
           holder.done = true
@@ -1114,22 +1119,64 @@ const defineSuite = (m) => {
       lock.free = free
       Promise.resolve().then(callback).then(resolve, reject).finally(free)
     }
+    const request = (tab, name, callback) => new Promise((resolve, reject) => {
+      entry(name).queue.push({ callback, tab, resolve, reject })
+      grant(name)
+    })
+    const locks = {
+      late: false,
+      busy: null,
+      silent: false,
+      channels,
+      of: (tab) => ({ request: (name, callback) => request(tab, name, callback) }),
+      channelOf: (tab) => (locks.silent ? undefined : class {
+        constructor (name) {
+          this.name = name
+          this.tab = tab
+          channels.add(this)
+        }
 
-    return {
-      request: (name, callback) => new Promise((resolve, reject) => {
-        entry(name).queue.push({ callback, resolve, reject })
-        grant(name)
+        postMessage (data) {
+          const deliver = () => channels.forEach((other) => {
+            if (other !== this && other.name === this.name && other.onmessage) {
+              other.onmessage({ data })
+            }
+          })
+
+          if (locks.busy) {
+            locks.busy.push(deliver)
+          } else {
+            setTimeout(deliver, 0)
+          }
+        }
+
+        close () {
+          channels.delete(this)
+        }
       }),
+      die: (tab) => channels.forEach((channel) => {
+        if (channel.tab === tab) {
+          channels.delete(channel)
+        }
+      }),
+      arrive: () => {
+        locks.late = false
+        names.forEach((_lock, name) => grant(name))
+      },
+      request: (name, callback) => request('check', name, callback),
       // Frees the locks held whose name starts with `prefix` (the window that holds them is gone).
       close: (prefix = 'aurora-electrons:recording-owner') => {
         for (const [name, lock] of names) {
           if (name.startsWith(prefix) && lock.holder) {
+            locks.die(lock.holder.tab)
             lock.free()
           }
         }
       },
       held: () => [...names].filter(([, lock]) => lock.holder).map(([name]) => name),
     }
+
+    return locks
   }
 
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -1331,6 +1378,208 @@ const defineSuite = (m) => {
       locks.close()
       await new Promise((resolve) => setTimeout(resolve, 300))
       assert.equal(commits.filter(([type]) => type === 'history/resolved').length, 1)
+      assert.deepEqual(rejected(), [], 'the recorder made calls the root store does not answer')
+    })
+  })
+
+  // Waits for a condition of the case itself, never for a time.
+  const until = async (condition, what) => {
+    const deadline = Date.now() + 20000
+
+    while (!condition()) {
+      assert.ok(Date.now() < deadline, `timed out: ${what}`)
+      await tick()
+    }
+  }
+  const saveA = 'C:/saves/a.db'
+  // A pass of a tab that recorded nothing yet: `run` is its result once it has one, `rounds` how often it has waited in vain.
+  const passOf = (tab, options = {}) => {
+    const pass = { run: null, rounds: 0 }
+    const isCurrent = () => {
+      pass.rounds++
+
+      return true
+    }
+
+    tab.history.recordHistory(saveOf({ n: 100 }), { storage: tab.history.campaignStorage(), path: saveA, now: () => 10, newId: () => 'c-l', ownerGrace: 5, isCurrent, ...options }).then((run) => { pass.run = run })
+
+    return pass
+  }
+  const waits = (pass) => {
+    const from = pass.rounds
+
+    return until(() => pass.rounds >= from + 3 || pass.run, 'the tab waits on')
+  }
+  // Another tab that has the lock of the save.
+  const ownerOf = async () => {
+    const owner = await m.tab()
+
+    owner.owner.claimRecording({ database: saveA })
+    await until(() => owner.owner.ownsRecording(), 'the owner')
+
+    return owner
+  }
+
+  for (const [what, prepare, come] of [
+    ['is not granted yet', async (locks) => { locks.late = true }, (locks) => locks.arrive()],
+    ['is still held for a tab that was closed', async (locks) => { locks.die((await ownerOf()).id) }, (locks) => locks.close()],
+    ['is held where no tab can be asked', async (locks) => { locks.silent = true; await ownerOf() }, (locks) => locks.close()],
+  ]) {
+    test('review', `a tab whose lock ${what} waits on without a refusal or a write, and records once it comes`, async () => {
+      await withBrowser(async ({ locks, stored }) => {
+        await prepare(locks)
+
+        const tab = await m.tab()
+
+        tab.owner.claimRecording({ database: saveA })
+
+        const before = stored()
+        const pass = passOf(tab)
+
+        await waits(pass)
+        assert.equal(pass.run, null)
+        assert.equal(tab.owner.ownsRecording(), false)
+        assert.throws(() => tab.owner.requireRecording(), readOnly)
+        assert.equal(stored(), before)
+
+        come(locks)
+        await until(() => pass.run, 'the end of the pass')
+        assert.deepEqual([pass.run.failed, pass.run.superseded], [[], false])
+        assert.ok(pass.run.recorded > 0)
+        assert.notEqual(stored(), before)
+      })
+    })
+  }
+
+  test('review', 'a tab that waits is refused once another tab that asked first gets the lock, and only then names it', async () => {
+    await withBrowser(async ({ locks, stored }) => {
+      const first = await m.tab()
+      const second = await m.tab()
+      const reason = () => {
+        try {
+          second.owner.requireRecording()
+        } catch (error) {
+          return error.message
+        }
+      }
+
+      locks.late = true
+      first.owner.claimRecording({ database: saveA })
+      second.owner.claimRecording({ database: saveA })
+
+      const before = stored()
+      const pass = passOf(second)
+
+      await waits(pass)
+      assert.equal(pass.run, null)
+
+      const waiting = reason()
+
+      locks.arrive()
+      await until(() => pass.run, 'the end of the pass')
+      assert.deepEqual(pass.run.failed.map(({ GameID, stage }) => [GameID, stage]), [[null, 'readonly']])
+      assert.equal(stored(), before)
+      assert.ok(waiting && reason())
+      assert.notEqual(reason(), waiting)
+    })
+  })
+
+  test('review', 'an owner too busy to answer is named when its answer comes, and not when the lock comes first', async () => {
+    for (const gone of [false, true]) {
+      await withBrowser(async ({ locks }) => {
+        await ownerOf()
+
+        const next = await m.tab()
+
+        next.owner.claimRecording({ database: saveA })
+        locks.busy = []
+
+        const pass = passOf(next)
+        const deliver = () => locks.busy.splice(0).forEach((message) => message())
+
+        await waits(pass)
+        assert.equal(pass.run, null)
+        // The questions reach the owner, whose answers stay on their way.
+        deliver()
+        assert.ok(locks.busy.length > 0)
+
+        if (gone) {
+          locks.close()
+        }
+
+        deliver()
+        await until(() => pass.run, 'the end of the pass')
+        assert.deepEqual(pass.run.failed.map(({ stage }) => stage), gone ? [] : ['readonly'])
+        assert.equal(pass.run.recorded > 0, gone)
+      })
+    }
+  })
+
+  test('review', 'a pass that waits for the lock ends at once and writes nothing when its save is left', async () => {
+    await withBrowser(async ({ locks, stored }) => {
+      const tab = await m.tab()
+      let open = true
+
+      locks.late = true
+      tab.owner.claimRecording({ database: saveA })
+
+      const before = stored()
+      const pass = passOf(tab, { ownerGrace: 1e8, isCurrent: () => open })
+
+      await tick()
+      open = false
+      tab.owner.releaseRecording()
+      tab.owner.claimRecording({ database: 'C:/saves/b.db' })
+      await until(() => pass.run, 'the end of the pass')
+      assert.deepEqual(pass.run, { recorded: 0, failed: [], superseded: true })
+      locks.arrive()
+      await until(() => tab.owner.ownsRecording(), 'the lock of the other save')
+      assert.equal(stored(), before)
+      assert.deepEqual(locks.held(), ['aurora-electrons:recording-owner:C:/saves/b.db'])
+      // The pass has closed its channel, and the tab listens for the save it holds only.
+      assert.deepEqual([...locks.channels].map(({ name }) => name), locks.held())
+      tab.owner.releaseRecording()
+      assert.equal(locks.channels.size, 0)
+    })
+  })
+
+  test('review', 'the recorder reports nothing while its lock is late and records the open copy in one pass, whatever was asked for meanwhile', async () => {
+    await withBrowser(async ({ locks }) => {
+      const tab = await m.tab()
+      const commits = []
+      const state = { freshness: { generation: 1 }, database: null, savePath: saveA, history: { captures: 0 } }
+      const watchers = []
+      const { store, rejected } = recorderStore(state, commits, (callback) => watchers.push(callback))
+      const open = (generation) => {
+        state.freshness.generation = generation
+        state.database = saveOf({ n: 100 })
+        watchers[0](state.database)
+      }
+      const capture = () => watchers[1](++state.history.captures)
+      const of = (type) => commits.filter(([committed]) => committed === type).map(([, payload]) => payload)
+
+      locks.late = true
+      tab.plugin.default({ store, ownerGrace: 5 })
+      open(1)
+      await tick()
+      capture()
+      assert.deepEqual(commits, [])
+      open(2)
+      await until(() => of('history/ended').length, 'the end of the pass of the first copy')
+      capture()
+      await tick()
+      capture()
+      assert.deepEqual(of('history/failures'), [])
+      locks.arrive()
+      await until(() => of('history/ended').length === 2, 'the end of the pass of the second copy')
+      assert.deepEqual(of('history/ended'), [{ from: 1, to: 1, generation: 1, outcome: 'superseded' }, { from: 2, to: 3, generation: 2, outcome: 'passed' }])
+      assert.deepEqual(of('history/failures'), [[]])
+      assert.deepEqual(of('history/resolved').map(({ generation }) => generation), [2])
+
+      // A request made once the pass has read is a pass of its own.
+      capture()
+      await until(() => of('history/ended').length === 3, 'the end of the pass asked for')
+      assert.deepEqual(of('history/ended')[2], { from: 4, to: 4, generation: 2, outcome: 'passed' })
       assert.deepEqual(rejected(), [], 'the recorder made calls the root store does not answer')
     })
   })
@@ -2242,10 +2491,13 @@ const MUTATIONS = [
   { name: 'an empty recorded ledger is taken as evidence under a thin anchor', file: 'campaign.js', find: '!!known && !!agrees && (n > 0 || anchor === \'agree\')', replace: '!!known && !!agrees', fails: ['an empty recorded ledger'] },
   { name: 'a registry write ignores a change made since its read', file: 'campaign.js', find: 'if (read !== undefined && JSON.stringify(io.registry.store) !== read) {', replace: 'if (false) {', fails: ['two tabs sharing one browser storage'] },
   { name: 'a changed registry is not decided again', file: 'history.js', find: 'const SETTLE_ATTEMPTS = 3', replace: 'const SETTLE_ATTEMPTS = 1', fails: ['two tabs sharing one browser storage'] },
-  { name: 'a tab that is not the owner may write', file: 'recording-owner.js', find: 'if (state !== \'owner\') {\n    throw new ReadOnly()', replace: 'if (false) {\n    throw new ReadOnly()', fails: ['a tab that does not own recording'] },
-  { name: 'a tab that is not the owner starts a pass', file: 'recording-owner.js', find: 'if (state === \'owner\') {\n    return true\n  }\n\n  let timer', replace: 'if (true) {\n    return true\n  }\n\n  let timer', fails: ['a tab that does not own recording'] },
+  { name: 'a tab that is not the owner may write', file: 'recording-owner.js', find: 'if (state !== \'owner\') {\n    throw new ReadOnly(claim)', replace: 'if (false) {\n    throw new ReadOnly(claim)', fails: ['a tab that does not own recording'] },
+  { name: 'a tab that is not the owner starts a pass', file: 'recording-owner.js', find: 'if (state === \'owner\') {\n    return true\n  }\n\n  const mine', replace: 'if (true) {\n    return true\n  }\n\n  const mine', fails: ['a tab that does not own recording'] },
   { name: 'a waiting tab is never told it owns the recording', file: 'recording-owner.js', find: 'onOwner()\n', replace: '', fails: ['a tab that does not own recording'] },
-  { name: 'a tab does not wait for the lock a reloaded page is releasing', file: 'recording-owner.js', find: 'return await Promise.race([granted, late])', replace: 'return await late', fails: ['a reloaded tab'] },
+  { name: 'a waiting tab blames another one without an answer', file: 'recording-owner.js', find: 'setTimeout(() => resolve(false), grace)', replace: 'setTimeout(() => resolve(true), grace)', fails: ['a tab whose lock is not granted yet', 'a tab whose lock is still held for a tab that was closed', 'a tab whose lock is held where no tab can be asked'] },
+  { name: 'an owner does not say that it holds the lock', file: 'recording-owner.js', find: 'channel.postMessage({ holds: data.asks })', replace: '', fails: ['a tab that waits is refused once another tab', 'an owner too busy to answer'] },
+  { name: 'an answer counts more than the lock', file: 'recording-owner.js', find: 'if (claim !== mine || state === \'owner\') {\n        return claim === mine', replace: 'if (!elsewhere && (claim !== mine || state === \'owner\')) {\n        return claim === mine', fails: ['an owner too busy to answer'] },
+  { name: 'a request made while a pass waits starts a pass of its own', file: 'renderer/plugins/history.js', find: "latest.status === 'running' && latest.waiting", replace: 'false', fails: ['the recorder reports nothing while its lock is late'] },
   { name: 'a player\'s answer ignores the ownership', file: 'campaign-attach.js', find: 'export const keepSeparate = (io, campaignId) => {\n  requireRecording()', replace: 'export const keepSeparate = (io, campaignId) => {', fails: ['a tab that does not own recording'] },
   { name: 'an attach ignores the ownership', file: 'campaign-attach.js', find: 'guard = () => {} }) => {\n  requireRecording()', replace: 'guard = () => {} }) => {', fails: ['a tab that does not own recording'] },
   { name: 'a history store writes whole for a tab that is not the owner', file: 'history.js', find: 'set store (value) {\n        requireRecording()\n', replace: 'set store (value) {\n', fails: ['a tab that does not own recording'] },

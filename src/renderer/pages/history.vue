@@ -12,7 +12,7 @@
           <v-row dense align="center" class="mb-1">
             <v-col class="caption text--secondary">
               <template v-if="recording">{{ recording.headline }}<provenance-mark rule="history.recordedSpan" /></template>
-              <template v-if="!failure">The app records local snapshots for every player race and NPR empire when it reads a save.<provenance-mark :result="timeAxis" /></template>
+              <template v-if="!failure && resolved">The app records local snapshots for every player race and NPR empire when it reads a save.<provenance-mark :result="timeAxis" /></template>
               <div v-if="recording" class="history-recording-note" data-recording-sampling>{{ recording.sampling }}</div>
               <div v-if="recording && recording.note" class="history-recording-note">{{ recording.note }}</div>
             </v-col>
@@ -32,7 +32,7 @@
         <section-guide topic="history.toolbar" />
       </div>
 
-      <v-alert v-if="failure && failure.stage === 'readonly'" type="info" outlined dense class="mt-3">
+      <v-alert v-if="failure && failure.stage === 'readonly'" type="info" outlined dense class="mt-3" data-history-readonly>
         Recording is unavailable here while another window or tab records this database. No campaign is matched or race settings saved here until the other window closes.
       </v-alert>
       <v-alert v-else-if="failure && failure.stage === 'registry'" type="warning" outlined dense class="mt-3">
@@ -45,11 +45,12 @@
         The latest save could not be read for a snapshot (the game may have been writing it), so this history is missing it. The app tries again at the next save. The console has the details.
       </v-alert>
 
-      <v-alert v-if="awaitingSnapshot" type="info" outlined dense class="mt-3">
+      <v-alert v-if="awaitingSnapshot && resolved" type="info" outlined dense class="mt-3">
         Reading local snapshots for this save.
       </v-alert>
       <v-alert v-else-if="!allSnapshots.length" type="info" outlined dense class="mt-3" tabindex="-1" data-history-notice>
-        <template v-if="failure">No local snapshots are available here for this race.</template>
+        <template v-if="!resolved"><span data-history-unmatched>{{ unmatched('its snapshots') }}</span><template v-if="!failure"> No action is needed: they appear here once it is matched.</template></template>
+        <template v-else-if="failure">No local snapshots are available here for this race.</template>
         <template v-else>No local snapshots for this race on this branch yet. Keep the app open as Aurora saves to record new game dates. Earlier dates are not filled in.</template>
         For income and spending from the save, see <router-link to="/finances">Finances</router-link>.
       </v-alert>
@@ -204,7 +205,7 @@
         <div class="panel-body">
           <v-alert v-if="milestoneRead.error" type="warning" outlined dense data-milestone-error>The milestones cannot be read here: {{ milestoneRead.error.message }}</v-alert>
           <v-alert v-else-if="records && records.error" type="info" outlined dense data-milestone-error>The scenario records are not available in this window, so milestones are not kept: {{ records.error }}</v-alert>
-          <div v-else-if="!milestoneScope" class="caption text--secondary" data-milestone-waiting>The campaign of this save is not settled yet, so milestones wait for it.</div>
+          <div v-else-if="!milestoneScope" class="caption text--secondary" data-history-unmatched>{{ unmatched('milestones') }}</div>
           <template v-else>
             <div v-guide-anchor="'history.milestones.form'" class="history-milestones__form" data-milestone-form>
               <v-text-field v-model="milestoneDraft.date" label="Game date and time" :placeholder="gameDateOfOpen" :error-messages="milestoneTime.ok ? [] : [milestoneTime.error]" :hint="milestoneTimeHint" persistent-hint dense outlined class="history-milestones__date" data-milestone-date />
@@ -285,10 +286,11 @@
       <v-card is="page-section" section="history.retention" class="panel history-retention" data-summary="Review the history's retained sample count, sample spacing and record size." elevation="1">
         <div class="panel-head">
           <span>Retention</span>
-          <span class="caption text--secondary">{{ retentionView.sampling }}</span>
+          <span class="caption text--secondary">{{ resolved ? retentionView.sampling : 'Unavailable' }}</span>
         </div>
         <section-guide topic="history.retention" />
-        <div class="panel-body">
+        <div v-if="!resolved" class="panel-body caption text--secondary" data-history-unmatched>{{ unmatched('its retained samples') }}</div>
+        <div v-else class="panel-body">
           <div class="history-retention__row"><span class="history-retention__label">Samples</span><span class="history-retention__value" data-retention-samples><span data-retention-count>{{ count(retentionView.stats.count, 0) }}</span> kept for the race; the {{ retentionView.profile.label }} profile keeps at most {{ count(retentionView.profile.cap, 0) }} per series<template v-if="retentionView.over">. This series is above that, and is thinned when the recorder next saves it</template></span></div>
           <div class="history-retention__row"><span class="history-retention__label">Time covered</span><span class="history-retention__value">{{ duration(retentionView.stats.seconds) }}<template v-if="retentionView.stats.first !== null"> ({{ date(retentionView.stats.first) }} to {{ date(retentionView.stats.last) }})</template></span></div>
           <div class="history-retention__row"><span class="history-retention__label">Time between samples</span><span class="history-retention__value" data-retention-gaps>largest {{ duration(retentionView.stats.gaps.largest) }}, typical {{ duration(retentionView.stats.gaps.typical) }}</span></div>
@@ -558,7 +560,7 @@ import { csvCell } from '../utilities/csv-cell'
 import { linkTo } from '../utilities/deep-links'
 import { EVENT_BYTES, EVENT_CAP, EVENT_CAPS, archiveOn, capRecord, eventEstimate, eventFileProblem, gapsOf, recordDepth, recordEvents } from '../utilities/event-archive'
 import { CAPTURES_KEPT, CAPTURE_BYTES, OBJECT_BYTES, OBSERVED_KINDS, observationEstimate, observationEverChosen, observationFileProblem, observedKinds, raceObservations } from '../utilities/observations'
-import { CLEAR_WORDS, DEFAULT_RETENTION, RETENTION_PROFILES, SNAPSHOT_FIELDS, SPAN_YEARS, branchStore, bytesText, campaignStorage, changeResult, clearPlan, clearRaceHistory, colonyStore, durationText, eventStore, installationResult, measuredBytes, mineralResult, observationStore, predictRetention, recordedSpan, retentionNote, retentionProfile, retentionStats, samplingText, seriesOverCap, shownBranch, snapshotResult, sparseColumns, thinningStatus, thinningText, totalResult } from '../utilities/history'
+import { CLEAR_WORDS, DEFAULT_RETENTION, RETENTION_PROFILES, SNAPSHOT_FIELDS, SPAN_YEARS, branchStore, bytesText, campaignStorage, changeResult, clearPlan, clearRaceHistory, colonyStore, durationText, eventStore, installationResult, measuredBytes, mineralResult, observationStore, predictRetention, recordedSpan, retentionNote, retentionProfile, retentionStats, samplingText, seriesOverCap, shownBranch, snapshotResult, sparseColumns, thinningStatus, thinningText, totalResult, unmatchedText } from '../utilities/history'
 import { Changed, MAX_BYTES, Rejected, abandonRestore, annotationsOf, applyRestore, backupFileName, buildBackup, defaultChoices, keptBackups, parseBackup, planRestore, recoveryFileName, unfinishedProblem, unfinishedRestore } from '../utilities/history-backup'
 import { captionLines, drawExport, exportCsv, exportModel } from '../utilities/history-export'
 import { LINK_STATUS_TEXT, LINK_TYPES, LINK_TYPE_KEYS, MILESTONE_TYPES, TEXT_LENGTH, adoptMilestone, branchLineage, deleteMilestone, gameDateText, gameSecondsOf, incrementsOf, linkChoices, loadObjects, markersOf, moveMilestone, nearestSample, readAttachedMilestones, readMilestones, registerMilestones, saveMilestone, scopeOf as milestoneScopeOf, typeText, withinSamples } from '../utilities/history-milestones'
@@ -1042,6 +1044,10 @@ export default {
     },
 
     milestoneCaption() {
+      if (!this.resolved) {
+        return 'Unavailable'
+      }
+
       const drawn = this.milestoneEntries.filter((entry) => entry.drawn).length
 
       return this.milestoneEntries.length ? `${this.milestoneEntries.length} kept, ${drawn} drawn on the charts` : 'Pin a note to an exact game time'
@@ -1230,7 +1236,7 @@ export default {
       const budget = this.colonyBudget
 
       if (!budget) {
-        return 'Unavailable: the campaign of the open save is not settled.'
+        return 'Unavailable.'
       }
 
       if (budget.error) {
@@ -1293,7 +1299,7 @@ export default {
       const budget = this.eventBudget
 
       if (!budget) {
-        return 'Unavailable: the campaign of the open save is not settled.'
+        return 'Unavailable.'
       }
 
       if (budget.error) {
@@ -1368,7 +1374,7 @@ export default {
       const budget = this.observationBudget
 
       if (!budget) {
-        return 'Unavailable: the campaign of the open save is not settled.'
+        return 'Unavailable.'
       }
 
       if (budget.error) {
@@ -1779,6 +1785,7 @@ export default {
     this.spyNPR = this.config.get('spyNPR', false)
   },
   methods: {
+    unmatched: unmatchedText,
     ...mapActions('snackbar', ['activateSnackbar']),
 
     applyLink(query) {

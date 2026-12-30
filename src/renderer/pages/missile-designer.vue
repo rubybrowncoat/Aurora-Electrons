@@ -210,7 +210,8 @@
               </div>
             </div>
             <v-alert v-if="recordConflict" type="warning" outlined dense class="mt-2" data-designer="record-conflict">The comparison {{ recordConflict.name }} was changed elsewhere since it was opened. <v-btn x-small text class="ml-1" data-action="record-overwrite" @click="saveRecord(true)">Write over it</v-btn></v-alert>
-            <div v-if="!recordsRead.entries.length" class="caption text--secondary mt-3" data-designer="no-records">No comparison is kept for the race on this branch.</div>
+            <div v-if="!scope" class="caption text--secondary mt-3" data-history-unmatched>{{ unmatched('kept comparisons') }}</div>
+            <div v-else-if="!recordsRead.entries.length" class="caption text--secondary mt-3" data-designer="no-records">No comparison is kept for the race on this branch.</div>
             <v-list v-else v-guide-anchor="'missile-designer.records.list'" dense class="mt-2">
               <v-list-item v-for="entry in recordsRead.entries" :key="entry.uuid" :class="{ 'is-selected-row': entry.uuid === recordOrigin }" :data-record="entry.uuid">
                 <v-list-item-content>
@@ -257,6 +258,7 @@ import { loadSensorFixture, SENSOR_COMPONENT_TYPES } from '../utilities/design-d
 import { SENSOR_RESOLUTIONS_HS, SENSOR_RULES } from '../utilities/design-rules'
 import { MISSILE_DESIGNER_TOPICS } from '../utilities/guide/missile-designer'
 import { LAUNCH_ROLES, emptySelection, launcherView, normaliseSelection, sensorOfSelection } from '../utilities/launcher-coverage'
+import { unmatchedText } from '../utilities/history'
 import { tracked } from '../utilities/load-tracking'
 import { DESIGN_LINES, DESIGN_LINE_TYPES, LINE_LABELS, MAX_ALTERNATIVES, NO_DESIGNS, addAlternative, carryOf, compareDesigns, deleteDesign, designerContext, emptyDraft, loadDesigns, moveDesign, payloadOf, pdProblem, problemsOf, readDesigns, registerDesigner, removeAlternative, saveDesign, savedAlternative, savedChoices, scenarioOf, seedAlternative, summaryText, techChoicesOf, techFigures, techLinksOf } from '../utilities/missile-designer'
 import { entered } from '../utilities/missile-hit'
@@ -854,6 +856,7 @@ export default {
     this.stopOptimiser(TERMINATION.CLOSED)
   },
   methods: {
+    unmatched: unmatchedText,
     setBaseline(id) {
       this.baselineId = id === undefined || id === null ? null : id
       this.releaseLink('missile', this.baselineId)

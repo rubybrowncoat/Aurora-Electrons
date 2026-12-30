@@ -84,7 +84,7 @@ const windowText = (window, date) => `${window.span ? `The last ${window.span} y
 // The window of a view that draws several races, each over its own samples: the span is counted back from the selected race's latest snapshot, and the first and last sample, the count and the retained snapshots are each race's own.
 const racesWindowText = (span, races, date) => `${span ? `The last ${span} years before the selected race's latest snapshot` : 'Every retained snapshot'}, race by race: ${races.map((race) => `${race.label}: ${spanText(race.window, date)}`).join('; ')}.`
 
-const raceText = (scope) => `Race: ${scope.race} (race ${scope.RaceID}) in game ${scope.GameID}, campaign ${scope.campaignId === null || scope.campaignId === undefined ? 'not settled' : scope.campaignId}, branch ${scope.branchId === null || scope.branchId === undefined ? 'not settled' : scope.branchId}.`
+const raceText = (scope) => `Race: ${scope.race} (race ${scope.RaceID}) in game ${scope.GameID}, campaign ${scope.campaignId === null || scope.campaignId === undefined ? 'not known' : scope.campaignId}, branch ${scope.branchId === null || scope.branchId === undefined ? 'not known' : scope.branchId}.`
 
 const viewerText = (scope) => (scope.spy ? 'Spy mode: the recorded history of other races is included because spy mode is on and the Rivals chart shows it.' : 'Scope: the selected race only; no other race is included.')
 

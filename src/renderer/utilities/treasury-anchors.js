@@ -159,7 +159,7 @@ export const reconcileTreasury = ({ settled, anchors, live, log, ledger = null }
   const none = (reason) => ({ reason, windows: [], total: null })
 
   if (!settled) {
-    return none('The campaign this save belongs to is not settled yet')
+    return none('The save is not matched to a campaign yet')
   }
 
   if (!live || !finite(live.t) || !finite(live.wealth)) {
