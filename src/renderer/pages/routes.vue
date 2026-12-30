@@ -67,7 +67,7 @@
         </div>
 
         <stat-tiles :tiles="tiles" class="mt-1" />
-        <route-positions :positions="shownPositions" :state="positionState" class="mt-1" @retry="retryPosition" />
+        <route-positions :positions="shownPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="mt-1" @retry="retryPosition" />
 
         <v-row>
           <v-col cols="12" lg="5" xl="4">
@@ -96,6 +96,7 @@
         <v-card is="page-section" v-if="detailRows.length" section="routes.detail" class="panel" data-summary="Review each route leg, its jump points, distance and travel time." data-leg-detail elevation="1">
           <div class="panel-head">
             <span>Route detail<provenance-mark rule="route.detailTotal" label /></span>
+            <v-btn v-if="deployment" small outlined :to="deployment.link" data-route-deployment><v-icon small left>{{ deployment.icon }}</v-icon>Open in Deployment Planner</v-btn>
           </div>
           <section-guide topic="routes.detail" />
           <v-data-table v-guide-anchor="'routes.detail.table'" :headers="legHeaders" :items="detailRows" item-key="id" group-by="leg" disable-pagination disable-sort hide-default-footer dense>
@@ -104,7 +105,7 @@
                 <v-btn icon x-small :aria-label="isOpen ? 'Collapse this leg' : 'Expand this leg'" class="mr-2" @click="toggle"><v-icon small>{{ isOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>
                 <span class="font-weight-medium">{{ group + 1 }}. {{ legTitle(group) }}</span>
                 <span v-if="isUnlearnt(plan.legs[group].gap)" class="unlearnt ml-3" data-unlearnt>Not learnt<provenance-mark :result="plan.legs[group].gap" /></span>
-                <span v-else class="text--secondary ml-3">{{ legFigures(group) }}<provenance-mark v-if="legTimeResult(group)" :result="legTimeResult(group)" /></span>
+                <span v-else class="text--secondary ml-3"><template v-if="legFigures(group)">{{ legFigures(group).way }} · <span class="text-no-wrap">{{ legFigures(group).time }}<provenance-mark v-if="legTimeResult(group)" :result="legTimeResult(group)" /></span><template v-if="legFigures(group).held"> · {{ legFigures(group).held }}</template></template><template v-else>Route unavailable</template></span>
               </td>
             </template>
             <template #[`item.SystemName`]="{ item }">
@@ -123,8 +124,8 @@
                 <div v-if="item.via" class="caption text--secondary">Lagrange jump from {{ item.via[0] }} to {{ item.via[1] }}</div>
               </div>
             </template>
-            <template #[`item.km`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text-no-wrap">{{ distance(item.km) }}</span><provenance-mark v-if="item.kmResult.status !== 'confirmed'" :result="item.kmResult" /></template>
-            <template #[`item.total`]="{ item }"><span v-if="isUnlearnt(item.totalResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text-no-wrap">{{ bound(item.totalResult, distance) }}</span><provenance-mark v-if="item.totalResult.status !== 'confirmed' || item.totalResult.inputs.hidden.length" :result="item.totalResult" /><div v-if="item.coverage" class="caption text--secondary">{{ item.coverage }}</div></template>
+            <template #[`item.km`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text-no-wrap" data-leg="km">{{ distanceRange(item.kmLow, item.km) }}</span><provenance-mark v-if="item.kmResult.status !== 'confirmed'" :result="item.kmResult" /></template>
+            <template #[`item.total`]="{ item }"><span v-if="isUnlearnt(item.totalResult)" class="unlearnt" data-unlearnt>Not learnt</span><span v-else class="text-no-wrap" data-leg="total">{{ bound(item.totalResult, (km) => distanceRange(item.totalLow, km)) }}</span><provenance-mark v-if="item.totalResult.status !== 'confirmed' || item.totalResult.inputs.hidden.length" :result="item.totalResult" /><div v-if="item.coverage" class="caption text--secondary">{{ item.coverage }}</div></template>
             <template #[`item.flight`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.kmResult" /></span><span v-else class="text-no-wrap" data-leg="flight">{{ flightText(item.flight, item.flightHi) }}</span></template>
             <template #[`item.transit`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.kmResult" /></span><span v-else class="text-no-wrap" data-leg="transit">{{ item.transit === undefined ? '—' : span(item.transit) }}</span></template>
             <template #[`item.wait`]="{ item }"><span v-if="isUnlearnt(item.kmResult)" class="unlearnt" data-unlearnt>Not learnt<provenance-mark :result="item.kmResult" /></span><span v-else class="text-no-wrap" data-leg="wait">{{ waitText(item.wait) }}</span><provenance-mark v-if="item.waitResult" :result="item.waitResult" /></template>
@@ -135,6 +136,7 @@
               <span v-else class="text-no-wrap">{{ timeText(item.totalResult.value) }}</span><provenance-mark :result="item.timeResult" /><div v-if="item.coverage && item.timeResult.value !== null" class="caption text--secondary">{{ item.coverage }}</div>
             </template>
           </v-data-table>
+          <div v-if="deployment" class="panel-body caption text--secondary pb-0" data-route-deployment-note>{{ deployment.text }}</div>
           <div class="panel-body caption text--secondary" data-route-detail-note><span v-if="plan.time && plan.time.startDelay > 0" data-start-offset>The fleet starts with <span data-part="offset">{{ span(plan.time.startDelay) }}</span> of jump shock left from a jump just made, which the first jump waits out. </span>Times are for flying {{ speedText }}, counted from the first stop.<template v-if="shockFoot">{{ ' ' }}<ui-prose :text="shockFoot" /></template><provenance-mark :result="speedResult" /></div>
         </v-card>
 
@@ -197,18 +199,20 @@ import routePosition, { POSITION_INPUTS, POSITION_LABELS } from '../mixins/route
 import { activeAppearance } from '../utilities/appearance'
 import { systemBodyName } from '../utilities/aurora'
 import { linkTo, queryId, queryPlace, queryPlaceKeys } from '../utilities/deep-links'
+import { missionOfRoute } from '../utilities/deployment-links'
 import { ROUTES_TOPICS } from '../utilities/guide/routes'
 import { jumpLinks, KM_PER_AU, loadJumpPoints, routeLegs, routeObstacle, routeResults, searchRoutes } from '../utilities/jump-graph'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
-import { NOT_LEARNT, rangeText } from '../utilities/math'
+import { NOT_LEARNT, figureText, rangeFigure, rangeText } from '../utilities/math'
 import { countLargePlaces, displaySmallPlace, loadBodyPlaces, loadPlacesByKeys, loadSmallPlaces, loadSurveyPlaces } from '../utilities/place-data'
 import { colonyPlaces, fleetPlaces, jumpPointPlaces, lagrangePlaces, PLACE_GROUPS, searchable, systemPlaces } from '../utilities/places'
+import { pageByRoute } from '../utilities/navigation'
 import { sortNullLast } from '../utilities/production'
 import { describeResultRuns, describeRuleRuns, failureWords, isUnlearnt, sumLearnt, valueOrNull } from '../utilities/provenance'
 import { fleetProfile, loadFleetShips } from '../utilities/fleet-profile'
 import { SERVICE_BOUNDS, SERVICE_KINDS, SERVICE_REASONS, SERVICE_VERDICTS, fuelLedger, fuelSiteCandidates, ledgerNote, ledgerRows, loadFuelSites } from '../utilities/fuel-ledger'
-import { avoidance, detailTotal, distanceResult, flightSpeed, planResults, planRoute, stepCounts, transitOptions, travelTime, withoutWaits } from '../utilities/route-plan'
-import { ADAPTERS, ORBIT_FAMILIES, lagrangeEndpoint, lagrangeWords, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
+import { avoidance, burnedKms, detailTotal, distanceResult, flightSpeed, planResults, planRoute, searchFromLeg, stepCounts, transitOptions, travelTime, withoutWaits } from '../utilities/route-plan'
+import { ADAPTERS, ORBIT_FAMILIES, POSITION_BASIS, lagrangeEndpoint, lagrangeWords, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions, withSavedComparison } from '../utilities/route-position'
 import { NEBULA_GAP, elapsedResult, fleetTimingOf, loadSystemDust, routeEvents, searchTiming, speedIn, timingGaps, waitResult, walkEvents } from '../utilities/route-time'
 import { AVOID_OPTIONS, loadAvoidSystems } from '../utilities/safe-routes'
 import { fleetCanTransit, JUMP_DRIVE_COLUMNS } from '../utilities/transport'
@@ -242,7 +246,7 @@ const OPTIONS = [
 const ORDERS = [
   { value: 'jumps', label: 'Fewest jumps', hint: 'The game\'s auto-route: the fewest transits, then the shorter way.' },
   { value: 'km', label: 'Shortest', hint: 'The fewest kilometres, as the galactic map\'s distances measure.' },
-  { value: 'time', label: 'Fastest time', hint: 'Ranks routes by elapsed time for the fleet taken as the first stop, counting the longest jump shock waits, with every body where the save has it. Without a fleet\'s crew it ranks by distance.' },
+  { value: 'time', label: 'Fastest time', hint: 'Ranks routes by elapsed time for the fleet taken as the first stop, counting the longest jump shock waits, with every body where the fleet meets it at that time. Without a fleet\'s crew it ranks by distance.' },
 ]
 const SECONDS_PER_DAY = 86400
 const DISTANCE_PAGE_SIZES = [15, 30, -1]
@@ -293,6 +297,7 @@ export default {
       speed: { key: 'routesSpeed', default: null, scope: 'race', valid: (value) => value > 0 },
       order: { key: 'routesOrder', default: 'jumps', valid: oneOf(ORDERS.map((option) => option.value)) },
       ...OPTION_FIELDS,
+      positionsCollapsed: { key: 'routesPositionsCollapsed', default: true, valid: (value) => typeof value === 'boolean' },
       search: { key: 'routesSearch', default: '', scope: 'race' },
       distanceTable: tableView('routesDistancesTable', { sortBy: ['jumpsSort'], sortDesc: [false], itemsPerPage: 15, itemsPerPageOptions: DISTANCE_PAGE_SIZES }),
     }),
@@ -483,7 +488,7 @@ export default {
       return { speed, speedIn: speedIn({ speed, dust: this.systemDust, armour: crew ? crew.armour : null }), shock: crew ? crew.shock : null, shockMissing: crew ? crew.shockMissing : ['the crew of a fleet (take a fleet as the first stop)'], startDelay: crew ? crew.startDelay : null, retry: crew ? crew.retry : 0 }
     },
 
-    // What the leg table's note says about missing waits or saved-position evaluation.
+    // What the leg table's note says about missing waits, the end the fastest time compares and an arrival that is a range.
     shockFoot() {
       if (!this.plan.time) {
         return 'The jump shock after each jump and nebula speed limits are not counted without a speed.'
@@ -494,20 +499,14 @@ export default {
       if (!crew || !crew.shock) {
         const text = `Jump shock wait requires a fleet crew (${this.crewState}), so jump routes take longer than shown; nebula dust speed limits apply only when fleet armour is known.`
 
-        return this.order === 'time' ? [{ text }, ...parseLabelRefs(' [[ui:Fastest time]] falls back to saved positions without moving bodies ahead.')] : [{ text }]
+        return this.order === 'time' ? [{ text }, ...parseLabelRefs(' [[ui:Fastest time]] falls back to the shortest distance.')] : [{ text }]
       }
 
       if (this.order === 'time') {
-        return '[[ui:Fastest time]] ranks routes by the upper end of each trip\'s travel time, including jump shock waits, with every body where the save has it.'
+        return '[[ui:Fastest time]] ranks routes by the upper end of each trip\'s travel time, including jump shock waits, with every body where the fleet meets it at that time.'
       }
 
-      const { total, wait } = this.plan.time
-
-      if (!this.plan.static && total && total.hi > total.lo && wait.hi > wait.lo) {
-        return 'Elapsed times use the saved body positions, because a jump shock wait that is a range gives no single arrival time.'
-      }
-
-      return ''
+      return this.plan.low ? 'The wait for the jump shock or a nebula cap makes a later arrival a range, so distances and times are given with the bodies where the fleet meets them at each end of it.' : ''
     },
 
     // The order the routes are searched by: fastest time needs the shock a crew draws, so without it the route follows the distance and nothing is called fastest.
@@ -549,24 +548,51 @@ export default {
       return this.fuelReserveRead && this.fuelReserveRead.ready ? this.fuelReserveRead.reader : null
     },
 
-    // The fuel of the route's fleet over the planned legs (`fuelLedger`), when the first stop is that fleet and its ships are read; null otherwise. A colony or a fleet other than the route's own among the stops is a refuelling stop (a fleet with no ship that can give fuel is rejected for it) and every other stop is passed through; a leg with no route has no kilometres, so the run is not known from it. Nothing is ordered: the ledger only reads the save.
+    // The mission of the fleet at the first stop in the Deployment Planner, with what it leaves out or takes otherwise. Null for a route of no fleet.
+    deployment() {
+      const fleet = this.routeFleetRow
+      // The fleets of the shipping lines take no orders from the race, and the planner does not offer them.
+      const mission = fleet && !(fleet.ShippingLine > 0) && pageByRoute['/deployment'] ? missionOfRoute({ stops: this.stopKeys, cycle: this.cycle }, fleet.FleetID) : null
+
+      if (!mission) return null
+      const { to, returnTo, left } = mission
+      const nameOf = (key) => (this.placeByKey[key] ? this.placeByKey[key].name : 'a place that is not read yet')
+      const speed = this.effectiveSpeed
+      // Nothing is said of the speed until the ships are read.
+      const staysBehind = this.loadErrors.routeFleetShips !== undefined && !(this.routeProfile && this.routeProfile.effectiveMax === speed)
+      // Where the ledger of this page fills the tanks on a stop that goes over. The planner fills them on an order alone.
+      const fuelled = this.routeFuel ? this.routeFuel.stops.filter((stop) => stop.index > left.length && stop.permission === 'allowed' && stop.receivedTotal > 0).map(({ stop }) => stop.name) : []
+      const back = returnTo === 'origin' ? ' and returns to its start' : returnTo ? ` and ends at ${nameOf(returnTo)}` : ''
+
+      return { link: linkTo.deployment({ fleet: fleet.FleetID, to, returnTo }), icon: pageByRoute['/deployment'].icon, text: `In the Deployment Planner the fleet goes to ${nameOf(to)}${back}, at its top speed, and avoids danger and alien systems as the fleet is set to in the game.${staysBehind ? ` The speed${speed > 0 ? ` of ${this.count(speed)} km/s` : ''} set here does not go with it.` : ''}${fuelled.length ? ` It does not refuel at ${joinLabels(fuelled)} there without a stop with that order.` : ''}${left.length ? ` Left out, because the link takes only the destination and where the trip ends: ${joinLabels(left.map(nameOf))}.` : ''}` }
+    },
+
+    // The route's fleet at its top speed (`fleetProfile`), null until its ships are read.
+    routeProfile() {
+      const fleet = this.routeFleetRow
+      const ships = this.routeFleetShips
+
+      return fleet && this.loadErrors.routeFleetShips === null && ships.length && ships.every((ship) => ship.FleetID === fleet.FleetID) ? fleetProfile(ships, fleet, { basis: 'maximum' }) : null
+    },
+
+    // The fuel of the route's fleet over the planned legs (`fuelLedger`), when the first stop is that fleet and its ships are read; null otherwise. A colony or a fleet other than the route's own among the stops is a refuelling stop (a fleet with no ship that can give fuel is rejected for it) and every other stop is passed through; a leg with no route has no kilometres, so the run is not known from it, and a plan whose arrivals are ranges burns the fuel of the end that flies farther (`burnedKms`). Nothing is ordered: the ledger only reads the save.
     routeFuel() {
       const fleet = this.routeFleetRow
       const first = this.plannedStops[0]
-      const ships = this.routeFleetShips
+      const profile = this.routeProfile
       const { legs } = this.plan
 
-      if (!fleet || !first || first.key !== this.routeFleet || !legs.length || this.loadErrors.routeFleetShips !== null || !ships.length || ships.some((ship) => ship.FleetID !== fleet.FleetID)) {
+      if (!profile || !first || first.key !== this.routeFleet || !legs.length) {
         return null
       }
 
       const sites = this.fuelSitesRead
       const stops = [legs[0].from, ...legs.map((leg) => leg.to)].map((place) => fuelStopOf(place, fleet.FleetID))
 
-      return fuelLedger({ profile: fleetProfile(ships, fleet, { basis: 'maximum' }), legs: legs.map((leg) => (leg.route ? leg.route.km : null)), stops, sites, reserves: this.fuelReserveReader, cycle: this.cycle })
+      return fuelLedger({ profile, legs: burnedKms(this.plan), stops, sites, reserves: this.fuelReserveReader, cycle: this.cycle })
     },
 
-    // Where the route's fleet runs dry, the fuel sites on that leg (`fuelSiteCandidates`), with the kilometres to each over the route's options from where the leg starts, and the place in the stops an Insert takes: before the end of the dry leg. Null for a run that does not run dry.
+    // Where the route's fleet runs dry, the fuel sites on that leg (`fuelSiteCandidates`), with the kilometres to each over the route's options from where and when the leg starts to where the site will be when the fleet reaches it (`saved` marks one that moves and is held at its saved position), and the place in the stops an Insert takes: before the end of the dry leg. Null for a run that does not run dry.
     fuelCandidates() {
       const ledger = this.routeFuel
 
@@ -575,16 +601,22 @@ export default {
       }
 
       const leg = this.plan.legs[ledger.dryLeg]
-      const search = searchRoutes(this.jumpPoints, [leg.start], { ...this.searchOptions, timing: this.searchClock })
+      const search = searchFromLeg(leg, { ...this.flightOptions, ...this.searchOptions, timing: this.timing })
+      const saved = new Set()
       const distanceOf = (site) => {
         const place = this.placeByKey[`${site.kind === 'colony' ? 'colony' : 'fleet'}:${site.id}`]
         const route = place ? search.toPlace(place) : null
+        const record = route && route.arrival && route.arrival.record
+
+        if (route && !(record && record.basis === POSITION_BASIS.PROPAGATED) && positionRecord(placeEndpoint(place), { facts: this.positionRead }).moves !== false) {
+          saved.add(`${site.kind}:${site.id}`)
+        }
 
         return route ? route.km : null
       }
       const sites = fuelSiteCandidates(ledger, { sites: this.fuelSitesRead, reserves: this.fuelReserveReader, systems: legSystems(leg), distanceOf })
 
-      return { leg, at: leg.closing ? this.stopKeys.length : leg.to.stopIndex, sites, reach: sites.reach }
+      return { leg, at: leg.closing ? this.stopKeys.length : leg.to.stopIndex, sites, saved, reach: sites.reach }
     },
 
     // What the optional reads behind the fuel ledger say while they are in flight or failed: a note for each, with the read to try again when it failed.
@@ -674,13 +706,25 @@ export default {
         notes: this.fuelNotes,
         verdict: FUEL_STATUS[ledger.status] ? ledgerNote(ledger, { litres, hours: (value) => this.span(value * 3600) }) : 'The fleet cannot be planned on this route.',
         hours: this.routeFuelHours,
+        basis: this.fuelBasis,
         columns,
         ships: ledgerRows(ledger).map((row) => ({ id: row.id, name: row.name, cells: columns.map((column) => cellOf(row, column)), returned: row.returned === null ? '—' : litres(row.returned) })),
         stops: ledger.stops.filter((stop) => stop.serving).map((stop) => ({ key: `stop-${stop.index}`, index: stop.index, title: `Refuelling at ${stop.stop.name}`, permission: stop.permission, verdict: stop.service ? '' : SERVICE_REASONS['sites-unread'], parts: stop.service ? stop.service.services.map((part) => partOf(part, stop.index)) : [] })),
         limiting: limiting ? `Limiting ship: ${limiting.name}, ${limiting.dry ? `runs dry on the way to ${limiting.stop}, short by ${litres(limiting.shortfall)}` : `arrives at ${limiting.stop} with ${this.count(limiting.share * 100)}%`}` : '',
-        sites: found ? { before: found.leg.to.name, caption: found.sites.length ? `On the way from ${found.leg.from.name} to ${found.leg.to.name} the fuel aboard reaches ${this.distance(found.reach)}; these sites in the systems of that leg can serve the fleet.` : `No colony or tanker fleet in the systems of the leg from ${found.leg.from.name} to ${found.leg.to.name} can serve the fleet within the ${this.distance(found.reach)} the fuel aboard reaches.`, rows: found.sites.map((site) => ({ key: `${site.kind}:${site.id}`, name: site.name, kind: SERVICE_KINDS[site.kind], km: this.distance(site.km), litres: litres(site.litres), candidate: site })) } : null,
+        sites: found ? { before: found.leg.to.name, caption: found.sites.length ? `On the way from ${found.leg.from.name} to ${found.leg.to.name} the fuel aboard reaches ${this.distance(found.reach)}; these sites in the systems of that leg can serve the fleet.` : `No colony or tanker fleet in the systems of the leg from ${found.leg.from.name} to ${found.leg.to.name} can serve the fleet within the ${this.distance(found.reach)} the fuel aboard reaches.`, rows: found.sites.map((site) => ({ key: `${site.kind}:${site.id}`, name: site.name, kind: SERVICE_KINDS[site.kind], km: this.distance(site.km), litres: litres(site.litres), saved: found.saved.has(`${site.kind}:${site.id}`), candidate: site })) } : null,
         notices: [...conditional, ...[...new Set(ledger.legs.flatMap((leg) => leg.underway || []))].map((name) => `${name} passes fuel to the ships its refuel status serves as the fleet sails`)],
       }
+    },
+
+    // What the distances of the fuel rest on, where a place of the route moves: the arrivals, the end of a range the fuel is for, or the saved positions.
+    fuelBasis() {
+      const { positions, low } = this.plan
+
+      if (positions.mode === 'static') {
+        return positions.records.some((record) => record.moves !== false && record.identity.key !== this.routeFleet) ? 'The distances are to the saved positions of the stops.' : ''
+      }
+
+      return `The distances are to where each stop will be when the fleet arrives${positions.mode === 'mixed' ? ', or to the saved position of one that could not be worked out' : ''}, with no time added for refuelling.${low ? ' Where the arrival is a range, the fuel of each leg is that of the end that flies farther on it.' : ''}`
     },
 
     routeFleetShipsState() {
@@ -706,17 +750,23 @@ export default {
       }
     },
 
-    // The endpoints whose orbits the page reads: the stops that sit on a body or that a Lagrange point carries (the point is read with the stop) and the Lagrange points a route may jump between.
+    // What the plan and the search for a fuel site are flown with.
+    flightOptions() {
+      return { jumpPoints: this.jumpPoints, facts: this.positionRead, adapters: ADAPTERS, speed: this.effectiveSpeed }
+    },
+
+    // The endpoints whose orbits the page reads: the stops that sit on a body or that a Lagrange point carries (the point is read with the stop) the Lagrange points a route may jump between and, for a route with a fleet, the sites that could refuel it.
     orbitEndpoints() {
       const stops = this.routeStops.map(placeEndpoint).filter((endpoint) => ORBIT_FAMILIES.includes(endpoint.family))
       const points = this.options.useLagrange ? this.lagrangePoints.map(lagrangeEndpoint) : []
+      const sites = this.routeFleetRow && this.fuelSitesRead ? [...this.fuelSitesRead.colonies.map((colony) => `colony:${colony.PopulationID}`), ...this.fuelSitesRead.fleets.map((fleet) => `fleet:${fleet.FleetID}`)].map((key) => this.placeByKey[key]).filter(Boolean).map(placeEndpoint) : []
 
-      return [...stops, ...points]
+      return [...stops, ...points, ...sites]
     },
 
     // The plan flown at the chosen speed: bodies are where they will be on arrival where the orbits are known (utilities/orbit-propagation.js), and each leg also has its figure on the saved positions.
     plan() {
-      return planRoute(this.plannedStops, { cycle: this.cycle, jumpPoints: this.jumpPoints, facts: this.positionRead, adapters: ADAPTERS, speed: this.effectiveSpeed, ...this.searchOptions, timing: this.timing })
+      return planRoute(this.plannedStops, { cycle: this.cycle, ...this.flightOptions, ...this.searchOptions, timing: this.timing })
     },
 
     // The plan's jumps and distance as results, null for a plan with no leg. Flags the save lacks that the options read are stated as assumptions on them.
@@ -845,7 +895,7 @@ export default {
           key,
           status: place ? 'ok' : reading ? 'loading' : 'missing',
           place,
-          leg: leg ? { closing: leg.closing, toName: leg.to.name, summary: this.figures(leg), note: this.legNotes[leg.index] || '', result: leg.route ? this.travelResult(leg.route.km, leg.positions) : leg.gap } : null,
+          leg: leg ? { closing: leg.closing, toName: leg.to.name, figures: this.figures(leg), note: this.legNotes[leg.index] || '', result: leg.route ? this.travelResult(leg.route.km, leg.positions) : leg.gap } : null,
         }
       })
     },
@@ -856,6 +906,7 @@ export default {
       const { speedResult } = this
       const timed = this.plan.time || null
       let total = 0
+      let totalLow = 0
       const skipped = []
       let clock = { lo: 0, hi: 0 }
       const flown = []
@@ -867,7 +918,7 @@ export default {
 
         const passed = summarisePositions(flown, { merge: true })
         const row = (id, fields) => {
-          const found = { id: `${leg.index}:${id}`, leg: leg.index, km: 0, total, kmResult: distanceResult(0, undefined, leg.positions), totalResult: detailTotal(total, skipped, passed), ...fields }
+          const found = { id: `${leg.index}:${id}`, leg: leg.index, km: 0, total, totalLow, kmResult: distanceResult(0, undefined, leg.positions), totalResult: detailTotal(total, skipped, passed), ...fields }
 
           found.timeResult = travelTime(found.totalResult, speedResult)
 
@@ -887,7 +938,7 @@ export default {
           skipped.push(leg.gap)
           const totalResult = skipped.length === leg.index + 1 ? sumLearnt({ rule: 'route.detailTotal', results: skipped }) : detailTotal(total, skipped, passed)
 
-          row('none', { SystemID: leg.start ? leg.start.SystemID : null, SystemName: leg.start ? this.systemNameOf(leg.start.SystemID) : leg.from.name, note: this.legNotes[leg.index] || 'No explored route', km: null, total: null, kmResult: leg.gap, totalResult })
+          row('none', { SystemID: leg.start ? leg.start.SystemID : null, SystemName: leg.start ? this.systemNameOf(leg.start.SystemID) : leg.from.name, note: this.legNotes[leg.index] || 'No explored route', km: null, total: null, totalLow: null, kmResult: leg.gap, totalResult })
 
           return
         }
@@ -899,6 +950,7 @@ export default {
         leg.steps.forEach((step, number) => {
           if (step.kind === 'fly') {
             total += step.km
+            totalLow += step.kmLow === undefined ? step.km : step.kmLow
 
             // A flight ends at the jump point it jumps through, where the fleet waits and transits; the wait follows the flight, so the row carries both.
             const timing = timed ? this.stepTiming(leg, number) : {}
@@ -918,6 +970,7 @@ export default {
               gate: Boolean(step.to.WarpPointID && step.to.JumpGateStrength > 0),
               via: step.via && step.via.map((point) => this.lagrangeName(point)),
               km: step.km,
+              kmLow: step.kmLow === undefined ? step.km : step.kmLow,
               kmResult: distanceResult(step.km, undefined, leg.positions),
             })
           }
@@ -1047,7 +1100,7 @@ export default {
         {
           label: 'Distance',
           hook: 'distance',
-          value: this.bound(km, this.distance),
+          value: this.bound(km, (value) => this.distanceRange(plan.low && plan.low.km, value)),
           result: plan.missing ? km : null,
           titleProse: km ? describeResultRuns(km) : describeRuleRuns('route.distanceKm'),
           note: unrouted || (km && km.value !== null ? `${this.count(km.value / KM_PER_AU, 1)} AU${plan.static ? `; ${this.distance(plan.static.km)} on the saved positions` : ''}` : ''),
@@ -1387,7 +1440,7 @@ export default {
       }
 
       if (plan.static) {
-        groups.push([{ text: `${this.timeText(plan.static.km)} static` }])
+        groups.push([{ text: `${this.heldTime(plan.static.time, plan.static.km)} on the saved positions` }])
       }
 
       if (this.routeFuelHours) {
@@ -1405,13 +1458,13 @@ export default {
       return { flight: events[number].seconds, flightHi: events[number].secondsHi, transit: next ? 0 : undefined, wait: next ? next.wait : undefined }
     },
 
-    // A flight as a range from the lowest to the highest case: one figure when they agree, a dash for no flight or one whose either case is not known (a cap the armour cannot weigh leaves the highest case unknown).
+    // A flight as a range from the lowest to the highest case: one figure when they agree, a dash for no flight or one whose either case is not known (a cap the armour cannot weigh leaves the highest case unknown). A body coming nearer can make the flight to it shorter at the highest case of the whole trip.
     flightText(flight, flightHi) {
       if (flight === undefined || flight === null || flightHi === null) {
         return '—'
       }
 
-      return this.spanRange(flight, flightHi)
+      return this.spanRange(Math.min(flight, flightHi), Math.max(flight, flightHi))
     },
 
     // A wait as a range from the lowest to the highest draw of the jump shock: one figure when they agree, a dash for no jump.
@@ -1466,29 +1519,41 @@ export default {
       return hidden && result.status !== 'unavailable' ? `Not learnt for ${hidden} of ${legs} ${legs === 1 ? 'leg' : 'legs'}` : ''
     },
 
-    distance(km) {
-      if (!Number.isFinite(km)) {
-        return '—'
-      } else if (km >= 1e9) {
-        return `${this.count(km / 1e9, 2)} bn km`
+    distanceFigure(km) {
+      if (km >= 1e9) {
+        return rangeFigure(this.count(km / 1e9, 2), { magnitude: 'bn', unit: ' km' })
       } else if (km >= 1e6) {
-        return `${this.count(km / 1e6, 1)} M km`
+        return rangeFigure(this.count(km / 1e6, 1), { magnitude: 'M', unit: ' km' })
       }
 
-      return `${this.count(km)} km`
+      return rangeFigure(this.count(km), { unit: ' km' })
     },
 
-    // A leg's jumps, distance and time, or nothing for one with no route.
+    distance(km) {
+      return Number.isFinite(km) ? figureText(this.distanceFigure(km)) : '—'
+    },
+
+    // A distance flown at both ends of a range of arrivals, the shorter first; the one distance where there is no other end.
+    distanceRange(other, km) {
+      return Number.isFinite(other) && Number.isFinite(km) ? rangeText(Math.min(other, km), Math.max(other, km), { format: (value) => this.distanceFigure(value) }) : this.distance(km)
+    },
+
+    // The elapsed time on the saved positions as the figure beside it is written: with the waits where the time counts them, the flight alone otherwise.
+    heldTime(time, km) {
+      return time ? this.span(time.hi) : this.timeText(km)
+    },
+
+    // A leg's figures: { way (jumps and distance), time, held (the time on the saved positions, or nothing where it is the same) }, or null for one with no route.
     figures(leg) {
       if (!leg.route) {
-        return ''
+        return null
       }
 
-      const held = Number.isFinite(leg.staticKm) ? ` (${this.timeText(leg.staticKm)} static)` : ''
-
-      const elapsed = leg.time && leg.time.total ? this.span(leg.time.total.hi) : this.timeText(leg.route.km)
-
-      return `${leg.route.jumps} ${leg.route.jumps === 1 ? 'jump' : 'jumps'} · ${this.distance(leg.route.km)} · ${elapsed}${held}`
+      return {
+        way: `${leg.route.jumps} ${leg.route.jumps === 1 ? 'jump' : 'jumps'} · ${this.distanceRange(leg.kmLow, leg.route.km)}`,
+        time: leg.time && leg.time.total ? this.span(leg.time.total.hi) : this.timeText(leg.route.km),
+        held: Number.isFinite(leg.staticKm) ? `${this.heldTime(leg.staticTime, leg.staticKm)} on the saved positions` : '',
+      }
     },
 
     legTitle(index) {
@@ -1500,7 +1565,7 @@ export default {
     legFigures(index) {
       const leg = this.plan.legs[index]
 
-      return leg ? this.figures(leg) || 'Route unavailable' : ''
+      return leg ? this.figures(leg) : null
     },
 
     systemNameOf(systemId) {
@@ -1625,7 +1690,7 @@ export default {
         }
 
         const [[fleets], [ships]] = await Promise.all([
-          this.database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.Speed, FCT_Fleet.AvoidDanger, FCT_Fleet.AvoidAlienSystems, count(FCT_Ship.ShipID) as Ships from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} where FCT_Fleet.GameID = ${this.GameID} and FCT_Fleet.RaceID = ${this.RaceID} group by FCT_Fleet.FleetID order by FCT_Fleet.FleetName`),
+          this.database.query(`select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.ShippingLine, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Fleet.Speed, FCT_Fleet.AvoidDanger, FCT_Fleet.AvoidAlienSystems, count(FCT_Ship.ShipID) as Ships from FCT_Fleet inner join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID inner join FCT_RaceSysSurvey on FCT_RaceSysSurvey.SystemID = FCT_Fleet.SystemID and FCT_RaceSysSurvey.RaceID = ${this.RaceID} and FCT_RaceSysSurvey.GameID = ${this.GameID} where FCT_Fleet.GameID = ${this.GameID} and FCT_Fleet.RaceID = ${this.RaceID} group by FCT_Fleet.FleetID order by FCT_Fleet.FleetName`),
           this.database.query(`select FCT_Ship.FleetID, FCT_Ship.MothershipID, FCT_ShipClass.Size, FCT_ShipClass.MilitaryEngines, ${JUMP_DRIVE_COLUMNS} from FCT_Ship inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where FCT_Ship.GameID = ${this.GameID} and FCT_Ship.RaceID = ${this.RaceID}`),
         ])
         const shipsByFleet = groupBy(ships, 'FleetID')

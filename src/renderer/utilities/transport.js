@@ -430,9 +430,12 @@ const STOPS = [
 // The upper bound of a cycle's time and the lower one are both a sum of what the walk gives, so a flight that cannot be timed at the highest case (a nebula cap with no armour known, crossed or held) and a shock that is not known are the two things a cycle can lack.
 const timingProblemOf = (timed, timing) => (timed.flightHi === null ? { where: 'fleet', status: 'unknown', code: 'dust', text: nebulaGapOf(timing) } : { where: 'fleet', status: 'unknown', code: 'shock', text: timingGaps({ speed: 1, shock: timing.shock, shockMissing: timing.shockMissing }, { cyclic: true }).join(', ') })
 
+// The clock a fleet's `timing` gives a cycle sailed at `speed`, as the walk of the cycle and the simulation of its year (utilities/route-plan.js `simulateCycles`) take it.
+export const cycleClock = (timing, speed) => ({ speed, speedIn: speedIn({ speed, dust: timing.dust, armour: timing.armour }), shock: timing.shock, retry: timing.retry })
+
 // One cycle of a route as the events a fleet goes through: loading at the origin, the route flown, unloading at the destination and the route back, walked as a repeating cycle so the shock of the last jump runs down over the stops. `timing` is { steps (`routeLegs`), flights ({ out, back }, optional: the km of each flight of the way out and of the way back as the simulation of the year flew them, in the order of the steps, which keeps a flight between two jump points at its own distance), dust, armour, shock ({ lo, hi } or null), shockMissing }; without `flights` each flight is the step's own.
 const cycleOf = (timing, speed, stops, service) => {
-  const clock = { speed, speedIn: speedIn({ speed, dust: timing.dust, armour: timing.armour }) }
+  const clock = cycleClock(timing, speed)
   const handling = (where) => stops.filter((stop) => stop.where === where).reduce((total, stop) => total + stop.seconds, 0) + service[where]
   const flights = timing.flights || {}
 
@@ -526,6 +529,9 @@ export const roundTrip = (ships, km, endpoints, shuttleTechnology, { colonists =
     fuelShare: fuelPerShip === null ? null : shipClass.FuelCapacity > 0 ? fuelPerShip / shipClass.FuelCapacity : 0,
   }
 }
+
+// A `trip` over the mean of a year, judged by the longest one of it (`longest`, the same trip over that distance): whether a tank lasts and the share of it a trip takes are the longest's, the times and the litres stay the mean's. The share of each ship of a fleet (`fuel`) follows.
+export const judgedBy = (trip, longest) => (trip.status === 'ok' || trip.status === 'range' ? { ...trip, status: longest.status, fuelShare: longest.fuelShare, ...(longest.fuelLimiting === undefined ? {} : { fuelLimiting: longest.fuelLimiting, fuel: trip.fuel.map((entry, index) => ({ ...entry, share: longest.fuel[index].share })) }) } : trip)
 
 // The round trip's time as a provenance result: the rule's own status when the trip can run, unavailable naming what is missing when it is 'unknown' or 'immobile', and null for a trip that is blocked or has nothing to time (the status says why). The officers whose Logistics bonus applies are inputs it read, the ones the save cannot settle are missing inputs it counted as 1.
 export const tripResult = (trip) => {

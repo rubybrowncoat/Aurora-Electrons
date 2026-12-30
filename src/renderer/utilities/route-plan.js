@@ -1,10 +1,10 @@
 // A route through several stops, as Route Finder plans it: each leg is the route from one stop to the next over the explored jump points (utilities/jump-graph.js `searchRoutes`), and a cycle adds one back to the first stop.
 
-import { flyRoute, routeLegs, routeObstacle, routeRecords, routeResults, searchRoutes } from './jump-graph'
-import { REASONS } from './orbit-propagation'
+import { flyRoute, routeLegs, routeObstacle, routeResults, searchRoutes } from './jump-graph'
+import { ARRIVAL_MAX_EVALUATIONS, ARRIVAL_TOLERANCE_SECONDS, REASONS } from './orbit-propagation'
 import { combine, envelope, isAvailable, isUnlearnt, joinAssumptions, ofRule, registerRule, sumLearnt, unavailable, weakestStatus } from './provenance'
 import { NO_ADAPTERS, POSITION_BASIS, ROUTE_MODE, isServed, jumpEndpoint, lagrangeEndpoint, placeEndpoint, positionRecord, routePositions, summarisePositions, viaEndpoints, withPositions } from './route-position'
-import { NEBULA_GAP, carriedDelay, elapsedResult, routeEvents, searchTiming, timingGaps, waitResult, walkEvents } from './route-time'
+import { NEBULA_GAP, carriedDelay, elapsedResult, rangeWalk, routeClock, routeEvents, searchTiming, timingGaps, waitResult, walkEvents } from './route-time'
 
 // A system's own place is its centre, (0, 0); any other place is where the save has it, and a place with no position there reaches nothing (`searchRoutes`).
 const positionOf = (place) => (place.kind === 'system' ? { SystemID: place.SystemID, Xcor: 0, Ycor: 0 } : { SystemID: place.SystemID, Xcor: place.Xcor, Ycor: place.Ycor })
@@ -32,27 +32,30 @@ export const offsetOrderPosition = (from, target, minimum) => {
 // - `jumps` and `km`: the totals of the legs that have a route; `missing` counts the ones that haven't, those of unavailable stops too.
 // - `systems`: the SystemIDs the route passes through in order, with a break (null) at each gap so the map draws only explored legs.
 // - `positions`: the positions the plan's figures rest on (utilities/route-position.js `routePositions`), one summary for the whole plan and, on each leg, its own (null for a leg with no endpoints to state). A leg's endpoints are where it is flown from (the stop before it, or the jump point a system stop was reached at, or where the fleet already was when the system is the one it is in) and where it goes, with the Lagrange points it jumps between. `facts` is `loadPositionFacts`' read (null while it is not in); with none the age of a moving endpoint is unknown.
-// With no `adapters` the search and the distances use the positions the save stores, so the plan is static. With `adapters` (route-position.js `ADAPTERS`), the read clock and a `speed` (km/s) the plan is flown: each leg leaves at the time the one before arrives, the places that move are where they are when the fleet reaches them (`searchRoutes`' `motion`), a stop that moves is left from the position the fleet met it at, and the legs, the totals and the positions are those of that flight. The plan then also has `static` ({ jumps, km, missing, positions }, the same plan on the saved positions) and each leg its `staticKm`, so both read side by side; an endpoint no adapter moves keeps its saved position and states why in `positions`. Nothing changes without adapters or a read clock.
+// With no `adapters` the search and the distances use the positions the save stores, so the plan is static. With `adapters` (route-position.js `ADAPTERS`), the read clock and a `speed` (km/s) the plan is flown: each leg leaves at the time the one before arrives, the places that move are where they are when the fleet reaches them (`searchRoutes`' `motion`), a stop that moves is left from the position the fleet met it at, and the legs, the totals and the positions are those of that flight. The plan then also has `static` ({ jumps, km, missing, positions }, the same plan on the saved positions) and each leg its `staticKm`, so both read side by side; an endpoint no adapter moves keeps its saved position and states why in `positions`. With a `timing` that gives the plan an elapsed time the clock counts the waits for the jump shock and the nebula caps, so an arrival is a range: every leg is searched at the longest time and flown at both ends of it (`flyFoundRoute`), `km` and `route.km` are those of the longest time, and the plan has `low` ({ km }) and each leg and flight its `kmLow` where the shortest time meets the bodies elsewhere (absent where the two ends are one). The elapsed time on the saved positions is `static.time` and `staticTime`, null where there is none. A leg that cannot be worked out at either end keeps its saved positions at both and says why. Nothing changes without adapters or a read clock.
 export const planRoute = (stops, { cycle, jumpPoints, facts = null, adapters = NO_ADAPTERS, speed = null, timing = null, ...options }) => {
-  const timed = options.order === 'time'
   const held = walkPlan(stops, { cycle, jumpPoints, facts, options, timing, flight: null })
-  const flight = timed || held.missing || !flightClock(held, speed) ? null : flightOf({ facts, adapters, speed })
+  const flight = held.missing ? null : flightOf({ facts, adapters, speed })
+  const clocked = Boolean(held.time && held.time.total)
 
-  if (!flight) {
+  // The time order ranks by the elapsed time, so a plan with none has no fastest route to fly.
+  if (!flight || (options.order === 'time' && !clocked)) {
     return held
   }
 
-  const moved = walkPlan(stops, { cycle, jumpPoints, facts, options, timing, flight })
+  const moved = walkPlan(stops, { cycle, jumpPoints, facts, options, timing, flight, clocked })
 
-  // The bodies moved on can bring a jump point nearer, so that a flight no longer runs the delay down: the plan flown then has a wait, its time is a range again, and it keeps the saved positions.
-  if (!flightClock(moved, speed)) {
-    return held
+  if (options.order === 'time' || (clocked && !flightClock(held, speed))) {
+    // Nothing on the route moves, so the plan on the saved positions is the whole answer.
+    if (!moved.positions.records.some((record) => record.basis === POSITION_BASIS.PROPAGATED || record.conditions.includes('propagation-unavailable'))) {
+      return held
+    }
   }
 
-  return { ...moved, legs: moved.legs.map((leg, index) => ({ ...leg, staticKm: held.legs[index].route ? held.legs[index].route.km : null })), static: { jumps: held.jumps, km: held.km, missing: held.missing, positions: held.positions } }
+  return { ...moved, legs: moved.legs.map((leg, index) => ({ ...leg, staticKm: held.legs[index].route ? held.legs[index].route.km : null, staticTime: held.legs[index].time ? held.legs[index].time.total : null })), static: { jumps: held.jumps, km: held.km, missing: held.missing, positions: held.positions, time: held.time ? held.time.total : null } }
 }
 
-// Whether the elapsed time of a plan is the flight's own clock: it has none (nothing is claimed as time), or its flights are all at `speed` and no jump waits, so the arrival at a body is the one instant `km / speed` gives. A plan whose elapsed time is a range (a wait for the jump shock, a nebula cap or the cap a fleet keeps) stays on the saved positions: a body cannot be moved on to the arrival of a range, and the distances and the time would otherwise rest on different instants.
+// Whether the elapsed time of a plan is the distance over the speed: it has none (nothing is claimed as time), or no jump waits and every flight is at `speed`.
 const flightClock = (plan, speed) => !plan.time || !plan.time.total || (plan.time.wait.hi === 0 && plan.time.flightHi === plan.time.flight && Math.abs(plan.time.flight * speed - plan.km) <= 1e-9 * plan.km)
 
 const isPositive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -85,16 +88,63 @@ const endpointOf = (point) => {
   return endpointCache.get(point)
 }
 
-// Where the fleet meets `point`, as `searchRoutes`' `motion` and `flyRoute` take it: { Xcor, Ycor, time, record }. A point no adapter serves is where the save has it (and has no record); one that is served is the position record of its endpoint (propagated or, with the reasons on it, static), and the time is the arrival at the flight's speed from `from`.
-export const reachPoint = (flight, point, from, time) => {
+const distanceTo = (from, position) => Math.hypot(position.Xcor - from.Xcor, position.Ycor - from.Ycor)
+
+// The record of an endpoint that keeps the saved position where an arrival was to be worked out, with the reasons.
+const keptRecord = (endpoint, facts, reasons, details = []) => {
+  const base = positionRecord(endpoint, { facts })
+
+  return Object.freeze({ ...base, conditions: [...new Set([...base.conditions, 'propagation-unavailable', ...reasons])], ...(details.length ? { details } : {}), unknown: true })
+}
+
+// The record of an endpoint flown to from `from` at `time` (no `from`: where it is at `time`). The adapters solve an arrival at one speed; where the flight's own `pace` (the seconds of its first km) runs at several, because a cap it carries runs out under way, the speed is the average that pace gives over the distance the arrival has, worked out again until the two agree.
+const arrivalRecord = (endpoint, flight, from, time, pace) => {
+  const recordAt = (speed) => positionRecord(endpoint, { facts: flight.facts, adapters: flight.adapters, at: time, from, speed })
+
+  if (!Number.isFinite(time)) {
+    return keptRecord(endpoint, flight.facts, ['speed-unknown'])
+  } else if (!from || !pace) {
+    return recordAt(flight.speed)
+  }
+
+  const averageOver = (km) => {
+    const seconds = pace(km)
+
+    return seconds === null ? null : !(km > 0) || Math.abs(seconds * flight.speed - km) <= 1e-9 * km ? flight.speed : km / seconds
+  }
+  let speed = averageOver(distanceTo(from, endpoint))
+
+  for (let round = 0; round < ARRIVAL_MAX_EVALUATIONS; round += 1) {
+    const record = recordAt(speed)
+
+    if (record.basis !== POSITION_BASIS.PROPAGATED) {
+      return record
+    }
+
+    const km = distanceTo(from, record.position)
+    const average = averageOver(km)
+
+    if (average !== null && Math.abs(km / average - km / speed) <= ARRIVAL_TOLERANCE_SECONDS) {
+      return record
+    }
+
+    speed = average
+  }
+
+  return keptRecord(endpoint, flight.facts, ['arrival-diverged'])
+}
+
+// Where the fleet meets `point`, as `searchRoutes`' `motion` and `flyRoute` take it: { Xcor, Ycor, time, record }. A point no adapter serves is where the save has it (and has no record); one that is served is the position record of its endpoint (propagated or, with the reasons on it, static), and the time is the arrival from `from` at the flight's speed, or by `pace` (the seconds of the first km of this flight) where the clock is not the distance over the speed. A flight with `kept` (`keptWith`) leaves every endpoint that moves at its saved position and says why.
+export const reachPoint = (flight, point, from, time, pace = null) => {
   const endpoint = endpointOf(point)
-  const seconds = (position) => (from && flight.speed ? Math.hypot(position.Xcor - from.Xcor, position.Ycor - from.Ycor) / flight.speed : 0)
+  const seconds = (position) => (!from ? 0 : pace ? pace(distanceTo(from, position)) || 0 : flight.speed ? distanceTo(from, position) / flight.speed : 0)
 
   if (!endpoint || !isServed(endpoint, flight)) {
     return { Xcor: point.Xcor, Ycor: point.Ycor, time: time + seconds(point), record: null }
   }
 
-  const record = positionRecord(endpoint, { facts: flight.facts, adapters: flight.adapters, at: time, from, speed: flight.speed })
+  const found = flight.kept ? positionRecord(endpoint, { facts: flight.facts }) : arrivalRecord(endpoint, flight, from, time, pace)
+  const record = flight.kept && (found.moves !== false || found.anchor) ? flight.kept(endpoint) : found
 
   if (record.basis === POSITION_BASIS.PROPAGATED) {
     return { Xcor: record.position.Xcor, Ycor: record.position.Ycor, time: from ? record.observedAt : time, record }
@@ -103,19 +153,111 @@ export const reachPoint = (flight, point, from, time) => {
   return { Xcor: point.Xcor, Ycor: point.Ycor, time: time + seconds(point), record }
 }
 
-// The `motion` of a flight started at `start` (game seconds), or null for the static plan. Without a speed a flight takes no time, and the adapters then decline each arrival.
-export const motionOf = (flight, start) => (flight ? { speed: flight.speed || Infinity, start, reach: (point, from, time) => reachPoint(flight, point, from, time) } : null)
+// The `motion` of a flight started at `start` (game seconds), or null for the static plan. Without a speed a flight takes no time, and the adapters then decline each arrival. `clock` (`routeClock`) counts the waits and the caps where the flight is timed with them.
+export const motionOf = (flight, start, clock = null) => (flight ? { speed: flight.speed || Infinity, start, clock, reach: (point, from, time, pace) => reachPoint(flight, point, from, time, pace) } : null)
+
+// A record that kept the saved position where an arrival was to be worked out. The departure, validated at the game time, is where a flight sets out from and refuses nothing, and a place that never moves has no arrival to work out.
+const refused = (record) => record.basis !== POSITION_BASIS.PROPAGATED && !record.departure && record.moves !== false
+
+// Why the records that were refused keep their saved positions, each code once.
+const refusalsOf = (records) => [...new Set(records.filter(refused).flatMap((record) => record.conditions).filter((code) => code === 'propagation-unavailable' || REASONS.includes(code)))].sort()
+
+// The records of places that keep their saved positions together because some of `records` were refused: a function of an endpoint. One that was refused states its own reasons, and any other names the places it is held with. `shared` are reasons that hold for every one of them.
+const keptWith = (records, facts, shared = []) => {
+  const own = new Map()
+
+  records.filter(refused).forEach((record) => {
+    const { reasons, details, name } = own.get(record.identity.key) || { reasons: [], details: [], name: record.identity.name || record.identity.key }
+
+    own.set(record.identity.key, { name, reasons: [...reasons, ...refusalsOf([record])], details: [...new Set([...details, ...(record.details || [])])] })
+  })
+
+  const others = own.size ? [`the place that cannot be worked out: ${[...own.values()].map(({ name }) => name).join(', ')}`] : []
+
+  return (endpoint) => {
+    const found = own.get(endpoint.key)
+
+    return found ? keptRecord(endpoint, facts, [...shared, ...found.reasons], found.details) : keptRecord(endpoint, facts, own.size ? [...shared, 'other-place-held'] : shared, others)
+  }
+}
+
+const rangeOf = (value) => (value !== null && typeof value === 'object' && 'hi' in value ? value : { lo: value, hi: value })
+
+// A route found on the saved positions (`steps`, its `routeLegs`) flown by a fleet that leaves `from` ({ Xcor, Ycor }) at `depart` (game seconds), every place that moves being where it is when the fleet reaches it. Every page that states a flown route takes it from here, and nothing is kept between calls: a walk of several legs passes the position and the time it has reached. `flight` is `flightOf`'s. `timing` ({ speed, speedIn, holdsSpeed, shock, retry }) counts the waits for the jump shock and the nebula caps, with the `startDelay` and the caps (`slow`) the fleet starts with; without it the time is the distance over the speed.
+// An elapsed time with a wait or a cap is a range, and so is the arrival. The route is then flown at both ends: `from` and `depart` may be { lo, hi } where a leg before left a range. Where an endpoint cannot be worked out at either end, both ends keep the saved positions, and the records tell it from the places held with it.
+// Gives { km, savedKm (the found route's own distance), seconds, end ({ Xcor, Ycor, time, record }), flights, steps, records (the position records of both ends), low }: the figures are those of the longest time, `low` is { km, seconds, end, flights, steps } at the shortest, null where the two are one. Null for no flight.
+export const flyFoundRoute = (steps, { flight, from, depart, lagrangePoints = [], timing = null, startDelay = 0, slow = [] }) => {
+  if (!flight) {
+    return null
+  }
+
+  const start = rangeOf(from)
+  const leaves = rangeOf(depart)
+  const flyEnd = (end, kept) => {
+    const clock = timing ? routeClock(timing, end, { startDelay, slow }) : null
+    const run = flyRoute(steps, { from: start[end], time: leaves[end], lagrangePoints, motion: motionOf(kept ? { ...flight, kept } : flight, leaves[end], clock) })
+
+    return { ...run, exact: !clock || clock.exact }
+  }
+  const flyEnds = (kept) => {
+    const high = flyEnd('hi', kept)
+
+    return { high, low: high.exact && start.lo === start.hi && leaves.lo === leaves.hi ? null : flyEnd('lo', kept) }
+  }
+  const found = flyEnds(null)
+  const met = found.low ? [...found.high.records, ...found.low.records] : []
+  const { high, low } = met.some(refused) ? flyEnds(keptWith(met, flight.facts)) : found
+
+  return {
+    km: high.km,
+    savedKm: steps.reduce((total, step) => (step.kind === 'fly' ? total + step.km : total), 0),
+    seconds: high.seconds,
+    end: high.end,
+    flights: high.flights,
+    steps: high.steps,
+    records: [...high.records, ...(low ? low.records : [])],
+    low: low && { km: low.km, seconds: low.seconds, end: low.end, flights: low.flights, steps: low.steps },
+  }
+}
+
+// Whether a fleet that stays at `point` goes round with it: on a body, a colony or a waypoint on a body, and beside a fleet that a Lagrange point carries once that fleet has `served` it with fuel or supplies.
+const carriesFleet = (point, facts, served = false) => {
+  const endpoint = endpointOf(point)
+
+  if (endpoint && endpoint.family === 'fleet') {
+    return served && Boolean(positionRecord(endpoint, { facts }).anchor)
+  }
+
+  return Boolean(endpoint) && (endpoint.family === 'body' || endpoint.family === 'colony' || Boolean(endpoint.family === 'waypoint' && facts && facts.waypoints && facts.waypoints[endpoint.id] && facts.waypoints[endpoint.id].orbit > 0))
+}
+
+// Where a fleet that has stayed at `place` leaves it at `time` (game seconds): { Xcor, Ycor, record }, or null where the place does not take the fleet along, which then leaves from where it arrived.
+export const carriedTo = (flight, place, time, served = false) => (carriesFleet(place, flight.facts, served) ? reachPoint(flight, place, null, time) : null)
+
+// Whether the place of a record was moved on. One that never moves is where the save has it, unless a Lagrange point carries it there.
+export const isMovedOn = (record) => record.basis === POSITION_BASIS.PROPAGATED && !record.departure && (record.moves !== false || Boolean(record.anchor))
+
+// Whether a record says something of an arrival: the place was moved on, or kept its saved position with the reason.
+export const statesArrival = (record) => isMovedOn(record) || record.conditions.includes('propagation-unavailable')
+
+// The positions of legs that are not flown, each place whose arrival would have been worked out at its saved position with `reasons`; the same positions where there is none.
+export const unflownPositions = (positions, flight, reasons) => {
+  const waits = (record) => record.moves !== false && isServed({ ...record.identity, ...record.position }, flight)
+
+  return positions.records.some(waits) ? summarisePositions(positions.records.map((record) => (waits(record) ? Object.freeze({ ...record, conditions: [...new Set([...record.conditions, 'propagation-unavailable', ...reasons])], unknown: true }) : record)), { merge: true }) : positions
+}
 
 // A gap restarts at the next available stop without advancing the flight clock.
 const restartDeparture = (departure, to, facts, flight, time) => {
   departure.arrivalGap = null
   departure.start = to.unavailable ? null : positionOf(to)
+  departure.low = null
   departure.origin = to.unavailable ? null : placeEndpoint(to)
-  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
+  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time.hi }) : null
 }
 
 // A system arrival keeps the current departure unless the route comes in through a jump point.
-const advanceDeparture = (departure, to, route, facts, flight) => {
+const advanceDeparture = (departure, to, route, run, facts, flight) => {
   if (to.kind === 'system' && route) {
     const arrival = route.end && route.end.at
 
@@ -124,24 +266,26 @@ const advanceDeparture = (departure, to, route, facts, flight) => {
     }
 
     departure.start = { SystemID: to.SystemID, Xcor: arrival.Xcor, Ycor: arrival.Ycor }
+    departure.low = null
     departure.origin = jumpEndpoint(arrival)
     departure.originRecord = flight ? positionRecord(departure.origin, { facts }) : null
     return
   }
 
-  const reached = route && route.arrival && route.arrival.record ? route.arrival : null
+  const reached = run && run.end.record ? run.end : null
   const met = reached && reached.record.basis === POSITION_BASIS.PROPAGATED ? reached : null
 
   departure.start = met ? { SystemID: to.SystemID, Xcor: met.Xcor, Ycor: met.Ycor } : positionOf(to)
+  departure.low = met && run.low ? { Xcor: run.low.end.Xcor, Ycor: run.low.end.Ycor } : null
   departure.origin = placeEndpoint(to)
   departure.originRecord = flight ? (reached ? reached.record : positionRecord(departure.origin, { facts })) : null
 }
 
-// Keep a flown arrival ahead of the saved-position placeholder for the same destination.
-const flownLegPositions = (originRecord, to, route, facts) => {
-  const flown = summarisePositions([originRecord, ...routeRecords(route)].filter(Boolean), { merge: true })
+// The positions a flown route rests on: its departure, the records of its flight, and the destination where the flight has none for it. A flown arrival stays ahead of the saved placeholder of the same place.
+export const flownPositionsOf = (departed, records, destination, facts) => {
+  const flown = summarisePositions([departed, ...records].filter(Boolean), { merge: true })
 
-  return summarisePositions([...flown.records, positionRecord(placeEndpoint(to), { facts })])
+  return summarisePositions([...flown.records, positionRecord(destination, { facts })])
 }
 
 // A leg without steps contributes its departure system instead of a visited system.
@@ -156,7 +300,7 @@ const appendLegSystems = (systems, steps, start) => {
   }
 }
 
-const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) => {
+const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight, clocked = false }) => {
   const targets = stops.slice(1)
 
   if (cycle && stops.length > 1) {
@@ -164,15 +308,15 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
   }
 
   const searches = new Map()
-  // The fastest-time order searches with the fleet's timing, the delay it carries into the leg (the retry's allowance on it once, `searchTiming`) and the cap it carries; every other order searches without it, and the waits are worked out over the route it finds.
+  // The fastest-time order searches with the fleet's timing, the delay it carries into the leg (the retry's allowance on it once, `searchTiming`) and the cap it carries. A flown plan with an elapsed time searches every order with it, so the bodies are where the longest time meets them; otherwise the waits are worked out over the route found without it.
   const searchFrom = (start, time, delay, slow) => {
-    const priced = options.order === 'time' ? searchTiming({ ...timing, startDelay: delay, slow }) : null
-    const id = `${start.SystemID}:${start.Xcor}:${start.Ycor}@${time}#${priced ? `${priced.startDelay}~${priced.slow.map((cap) => `${cap.speed}/${cap.budget}`).join(',')}` : ''}`
+    const priced = options.order === 'time' || (flight && clocked) ? searchTiming({ ...timing, startDelay: delay, slow }) : null
+    const id = `${start.SystemID}:${start.Xcor}:${start.Ycor}@${time.hi}#${priced ? `${priced.startDelay}~${priced.slow.map((cap) => `${cap.speed}/${cap.budget}`).join(',')}` : ''}`
 
     if (!searches.has(id)) {
       const searched = priced ? { ...options, timing: priced } : options
 
-      searches.set(id, searchRoutes(jumpPoints, [start], flight ? { ...searched, motion: motionOf(flight, time) } : searched))
+      searches.set(id, searchRoutes(jumpPoints, [start], flight ? { ...searched, motion: motionOf(flight, time.hi) } : searched))
     }
 
     return searches.get(id)
@@ -180,16 +324,19 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
   const legs = []
   const systems = []
   const first = stops[0]
-  let time = flight ? flight.gameTime : 0
+  // The game time each end of the elapsed time has reached.
+  let time = rangeOf(flight ? flight.gameTime : 0)
   const departure = {
     start: first && !first.unavailable ? positionOf(first) : null,
+    low: null,
     origin: first && !first.unavailable ? placeEndpoint(first) : null,
     originRecord: null,
   }
 
-  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time }) : null
+  departure.originRecord = flight && departure.origin ? positionRecord(departure.origin, { facts, adapters: flight.adapters, at: time.hi }) : null
   let jumps = 0
   let km = 0
+  let kmLow = 0
   let missing = 0
   let delay = timing ? timing.startDelay : null
   let slow = []
@@ -217,9 +364,14 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
 
     // Only the first system stop starts at its centre. After a gap, a flight from a system depends on its unobserved entry point until a concrete stop restores a position.
     const search = departure.arrivalGap ? null : searchFrom(start, time, delay, slow)
-    const route = !search ? null : to.kind === 'system' ? search.toSystem(to.SystemID) : search.toPlace(to)
-    const steps = route ? routeLegs(route) : []
-    const walk = timing && route ? walkEvents(routeEvents(steps, timing), timing.shock, { startDelay: delay, retry: timing.retry, slow }) : null
+    const chosen = !search ? null : to.kind === 'system' ? search.toSystem(to.SystemID) : search.toPlace(to)
+    const found = chosen ? routeLegs(chosen) : []
+    const run = chosen ? flyFoundRoute(found, { flight, from: departure.low ? { lo: departure.low, hi: start } : start, depart: time, lagrangePoints: options.lagrangePoints, timing: clocked ? timing : null, startDelay: delay, slow }) : null
+    const route = run ? { ...chosen, km: run.km } : chosen
+    const steps = !run ? found : run.low ? run.steps.map((step, number) => (step.kind === 'fly' ? { ...step, kmLow: run.low.steps[number].km } : step)) : run.steps
+    const walkOf = (flights) => walkEvents(routeEvents(found, timing, flights), timing.shock, { startDelay: delay, retry: timing.retry, slow })
+    const walk = !timing || !route ? null : run && run.low ? rangeWalk(walkOf(run.low.flights), walkOf(run.flights)) : walkOf(run ? run.flights : null)
+    const leaves = flight && route ? { departs: time.hi, startDelay: delay, slow } : {}
 
     delay = walk ? carriedDelay(walk) : null
     slow = walk ? walk.slow : []
@@ -228,7 +380,7 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
       timeLegs.push(walk)
     }
 
-    const positions = flight ? flownLegPositions(originRecord, to, route, facts) : routePositions([origin, !route && to.kind === 'system' ? null : placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
+    const positions = flight ? flownPositionsOf(originRecord, run ? run.records : [], placeEndpoint(to), facts) : routePositions([origin, !route && to.kind === 'system' ? null : placeEndpoint(to), ...viaEndpoints(route)], { facts, adapters: NO_ADAPTERS })
     let gap = null
 
     if (!route) {
@@ -251,12 +403,13 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
       }
     }
 
-    legs.push({ index, from: stops[index], to, start, route, gap, steps, unavailable: false, closing, positions, ...(flight && route ? { seconds: flight.speed ? route.km / flight.speed : null, departs: time } : {}), ...(timing ? { time: walk } : {}) })
+    legs.push({ index, from: stops[index], to, start, route, gap, steps, unavailable: false, closing, positions, ...(run ? { seconds: flight.speed ? run.seconds : null } : {}), ...leaves, ...(run && run.low ? { kmLow: run.low.km } : {}), ...(timing ? { time: walk } : {}) })
 
     if (route) {
       jumps += route.jumps
       km += route.km
-      time = flight && flight.speed ? time + route.km / flight.speed : time
+      kmLow += run && run.low ? run.low.km : route.km
+      time = run ? { lo: run.low ? run.low.end.time : run.end.time, hi: run.end.time } : time
     } else {
       missing += 1
     }
@@ -266,10 +419,11 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
     departure.arrivalGap = to.kind === 'system' ? gap : null
     if (departure.arrivalGap) {
       departure.start = { SystemID: to.SystemID, Xcor: null, Ycor: null }
+      departure.low = null
       departure.origin = null
       departure.originRecord = null
     } else {
-      advanceDeparture(departure, to, route, facts, flight)
+      advanceDeparture(departure, to, route, run, facts, flight)
     }
   })
 
@@ -283,7 +437,7 @@ const walkPlan = (stops, { cycle, jumpPoints, facts, options, timing, flight }) 
 
   const positions = summarisePositions(legs.flatMap((leg) => (leg.positions ? leg.positions.records : [])), { merge: true })
 
-  return { legs, jumps, km, missing, systems: systems.filter((id, index) => id !== systems[index - 1]), positions, ...(timing ? { time: timeTotals(timeLegs, timing, delay) } : {}) }
+  return { legs, jumps, km, ...(legs.some((leg) => leg.kmLow !== undefined) ? { low: { km: kmLow } } : {}), missing, systems: systems.filter((id, index) => id !== systems[index - 1]), positions, ...(timing ? { time: timeTotals(timeLegs, timing, delay) } : {}) }
 }
 
 // The time of a whole plan from the walks of its routed legs: { flight (at the lowest case), flightHi (at the highest), handling, transit, wait, total } as `walkEvents` gives them summed (null when a leg's is), `startDelay` what the fleet carried into the plan and `remaining` ({ lo, hi, ready }) what it still carries at the end. `missing` is what the total lacks: the nebula's cap where a flight has no highest case (a nebula the armour cannot weigh caps it, or holds it after it), else `timingGaps`.
@@ -297,26 +451,34 @@ const timeTotals = (walks, timing, remaining) => {
   return { flight: summed((walk) => walk.flight), flightHi, handling: summed((walk) => walk.handling), transit: summed((walk) => walk.transit), wait: waits('lo') === null ? null : { lo: waits('lo'), hi: waits('hi') }, total, startDelay: timing.startDelay, remaining, missing: flightHi === null ? [NEBULA_GAP] : timingGaps(timing) }
 }
 
+// The distance of each leg of a plan for what the fleet burns, null for a leg with no route: that of the end of the elapsed time that flies farther on it, because a leg after a refuelling has to be covered by itself.
+export const burnedKms = (plan) => plan.legs.map((leg) => (!leg.route ? null : leg.kmLow === undefined ? leg.route.km : Math.max(leg.kmLow, leg.route.km)))
+
+// The search from where a leg of a plan starts, at the time and with the jump shock and the caps the fleet leaves with (`options` as `planRoute` takes them), so a place off the plan is reached where it will be. A leg of a plan on the saved positions is searched on them.
+export const searchFromLeg = (leg, { jumpPoints, facts = null, adapters = NO_ADAPTERS, speed = null, timing = null, ...options }) => {
+  const flight = leg.departs === undefined ? null : flightOf({ facts, adapters, speed })
+  const priced = timing && (options.order === 'time' || (flight && leg.time && leg.time.total)) ? searchTiming({ ...timing, startDelay: leg.startDelay === undefined ? timing.startDelay : leg.startDelay, slow: leg.slow }) : null
+
+  return searchRoutes(jumpPoints, [leg.start], { ...options, timing: priced, motion: motionOf(flight, leg.departs) })
+}
+
 const YEAR_SECONDS = 31536000
 const MAX_CYCLES = 1000
 
-// The last flight of `steps` made to `to` (the endpoint itself, which moves), so a route walked back arrives at the place it left and not at a bare position.
-const retarget = (steps, to) => {
+// The last flight of `steps` made to `to` (the endpoint itself, which moves), so a route arrives at a place and not at a bare position.
+export const retarget = (steps, to) => {
   const last = steps.map((step) => step.kind).lastIndexOf('fly')
 
   return steps.map((step, index) => (index === last ? { ...step, to } : step))
 }
 
-// A record that kept the saved position where an arrival was to be worked out. The departure, validated at the game time, is where a flight sets out from and refuses nothing, and a place that never moves has no arrival to work out.
-const refused = (record) => record.basis !== POSITION_BASIS.PROPAGATED && !record.departure && record.moves !== false
-
-// A repeated trip flown cycle after cycle for `horizon` seconds (a year): `hops` is the cycle, [{ steps (a found route's `routeLegs`, or `reverseSteps` of one), from, to (endpoints or places with a position, the saved one), wait (seconds spent at `to` before the next hop), leave (optional: the endpoint the fleet leaves from after the wait, when an order exits somewhere other than where it arrived; `to` by default) }], the last hop's `to` being the first hop's `from`. The fleet leaves the first stop at the game time, and each hop is flown (`flyRoute`) from where the fleet is when it starts and at the time it starts: it arrives at the body where it will be, waits there, carried by the body, and leaves from where the body is by then, so the next hop starts from the arrival position and not from the saved one. `flightOf`'s `facts`, `adapters` and `speed` are the same as a plan's. Returns null for a static plan (no adapters, or the clock unread), else:
+// A repeated trip flown cycle after cycle for `horizon` seconds (a year): `hops` is the cycle, [{ steps (a found route's `routeLegs`, or `reverseSteps` of one), from, to (endpoints or places with a position, the saved one), wait (seconds spent at `to` before the next hop), leave (optional: the endpoint the fleet leaves from after the wait, when an order exits somewhere other than where it arrived; `to` by default), transit (optional: { shock } where the fleet jumps out after the wait, the window that jump draws, `timing`'s own when absent) }], the last hop's `to` being the first hop's `from`. The fleet leaves the first stop at the game time, and each hop is flown (`flyRoute`) from where the fleet is when it starts and at the time it starts: it arrives at the body where it will be, waits there, carried by the body, and leaves from where the body is by then, so the next hop starts from the arrival position and not from the saved one. `flightOf`'s `facts`, `adapters` and `speed` are the same as a plan's. Returns null for a static plan (no adapters, or the clock unread), else:
 // - `first`: the first cycle, { km (per hop), kmTotal, seconds (the cycle's time, flights and waits), positions }.
-// - `annual`: the cycles within the horizon, { status ('propagated' when a moving endpoint was moved on to its arrival and none that moves was refused, else 'static': the status follows the mode of the year's positions, so a year in which nothing moves is static), reasons (the condition codes behind a static one; none for a year in which nothing moves), compared (whether the year says anything about propagation: it flew on moved positions, or it states why the saved ones stand; false when no endpoint moves, and a figure beside it has no comparison to show), cycles, hops, meanKm (the mean flight of a hop: the propagated mean, or the static when the status is static), covered (seconds simulated), positions }. One endpoint that no adapter moves, in any hop of any cycle, makes the annual figure static and says why; the first cycle states its own.
+// - `annual`: the cycles within the horizon, { status ('propagated' when a moving endpoint was moved on to its arrival and none that moves was refused, else 'static': the status follows the mode of the year's positions, so a year in which nothing moves is static), reasons (the condition codes behind a static one; none for a year in which nothing moves), compared (whether the year says anything about propagation: it flew on moved positions, or it states why the saved ones stand; false when no endpoint moves, and a figure beside it has no comparison to show), cycles, hops, meanKm (the mean flight of a hop: the propagated mean, or the static when the status is static), covered (seconds simulated), longest ({ ways, the longest km of each hop in the year at either end of the time, and trip, their sum, at least the longest whole cycle because the ways can be of different ones }: what a tank has to cover, where the means are what a year adds up to), positions }. One endpoint that no adapter moves, in any hop of any cycle, makes the annual figure static and says why; the first cycle states its own.
 // - `static`: { km (per hop), meanKm }, the same cycle on the saved positions.
 // `annual.flights` and `static.flights` give, for each hop, the km of each flight inside it in the order of its steps (the mean over the cycles of the year for the first): a body that moved changes the flights that end at it and never a flight between two jump points.
-// `timed`: the elapsed time of the cycle is a range (a wait for the jump shock, a nebula cap, `flightOnly` of utilities/route-time.js) and not the flight's own clock, so a body that moves is not moved on to an arrival: the year states the saved positions and the reason `timed-clock` (the first cycle too). The same year is flown when it is not, with the bodies where the flights reach them.
-export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, speed = null, lagrangePoints = [], horizon = YEAR_SECONDS, timed = false }) => {
+// `timing` ({ speed, speedIn, holdsSpeed, shock, retry }) counts the waits for the jump shock and the nebula caps, the cycle before the first one having left its delay. Where that makes the elapsed time a range the year is flown at both ends of it: the figures are those of the longest time, and `first` and `annual` have `low`, the same figures at the shortest (null where the two are one). An endpoint refused at either end makes both static.
+export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, speed = null, lagrangePoints = [], horizon = YEAR_SECONDS, timing = null }) => {
   const flight = flightOf({ facts, adapters, speed })
 
   if (!flight || !hops.length) {
@@ -327,111 +489,156 @@ export const simulateCycles = ({ hops, facts = null, adapters = NO_ADAPTERS, spe
   const heldRuns = walks.map((hop) => flyRoute(hop.steps, { from: hop.from, time: 0, lagrangePoints }))
   const held = heldRuns.map((run) => run.km)
   const staticMean = held.reduce((sum, value) => sum + value, 0) / held.length
-  const records = []
-  const cycles = []
-  let time = flight.gameTime
-  let at = { Xcor: hops[0].from.Xcor, Ycor: hops[0].from.Ycor }
-  let firstSeconds = 0
-
   const start = endpointOf(hops[0].from)
-  const departure = start && isServed(start, { facts, adapters }) ? [positionRecord(start, { facts, adapters, at: time })] : []
+  const departure = start && isServed(start, { facts, adapters }) ? [positionRecord(start, { facts, adapters, at: flight.gameTime })] : []
   const unserved = [...new Map(walks.flatMap((hop) => [hop.from, hop.to, hop.leave]).map((point) => (point ? endpointOf(point) : null)).filter((endpoint) => endpoint && !isServed(endpoint, { facts, adapters })).map((endpoint) => [endpoint.key, endpoint])).values()].map((endpoint) => positionRecord(endpoint, { facts }))
-  // Association is assigned by the arrival action, not merely by the destination's motion. A body-associated waypoint uses the game's body guard; point-only waypoints assign nothing. Nonzero-time Salvage (107) copies wreck associations. The stationary-fleet branch copies associations for ordnance hub actions 191/192/194 and refuel/resupply actions 210/224/230/231/233/234.
-  const carries = (point, action, wait) => {
-    const endpoint = endpointOf(point)
 
-    if (endpoint && (endpoint.family === 'wreck' || endpoint.family === 'fleet')) {
-      const record = positionRecord(endpoint, { facts })
+  // The year at one end of the elapsed time.
+  const flyYear = (end) => {
+    const clock = timing ? routeClock(timing, end) : null
+    const records = []
+    const cycles = []
+    let time = flight.gameTime
+    let at = { Xcor: hops[0].from.Xcor, Ycor: hops[0].from.Ycor }
+    let firstSeconds = 0
 
-      if (!record.anchor) {
-        return false
+    // A stop always takes its seconds; only a timed cycle waits before it jumps out.
+    const stop = (seconds) => (clock ? clock.stop(seconds) : seconds)
+    const jumpOut = (hop) => (clock && hop.transit ? clock.transit(hop.transit.shock) : 0)
+
+    // Association is assigned by the arrival action, not merely by the destination's motion. A body-associated waypoint uses the game's body guard; point-only waypoints assign nothing. Nonzero-time Salvage (107) copies wreck associations. The stationary-fleet branch copies associations for ordnance hub actions 191/192/194 and refuel/resupply actions 210/224/230/231/233/234.
+    const carries = (point, action, wait) => {
+      const endpoint = endpointOf(point)
+
+      if (endpoint && (endpoint.family === 'wreck' || endpoint.family === 'fleet')) {
+        const record = positionRecord(endpoint, { facts })
+
+        if (!record.anchor) {
+          return false
+        }
+
+        if (!Number.isInteger(action)) {
+          records.push(Object.freeze({ ...record, moves: null, conditions: [...record.conditions, 'propagation-unavailable', 'visitor-association-unread'], unknown: true }))
+
+          return false
+        }
+
+        return endpoint.family === 'wreck' ? action === 107 && wait > 0 : carriesFleet(point, facts, [191, 192, 194, 210, 224, 230, 231, 233, 234].includes(action))
       }
 
-      if (!Number.isInteger(action)) {
-        records.push(Object.freeze({ ...record, moves: null, conditions: [...record.conditions, 'propagation-unavailable', 'visitor-association-unread'], unknown: true }))
-
-        return false
-      }
-
-      const assigns = endpoint.family === 'wreck' ? action === 107 && wait > 0 : [191, 192, 194, 210, 224, 230, 231, 233, 234].includes(action)
-
-      return assigns
+      return carriesFleet(point, facts)
     }
 
-    return endpoint && (endpoint.family === 'body' || endpoint.family === 'colony' || (endpoint.family === 'waypoint' && facts && facts.waypoints && facts.waypoints[endpoint.id] && facts.waypoints[endpoint.id].orbit > 0))
-  }
+    if (clock) {
+      walks.forEach((hop, index) => {
+        let number = 0
 
-  for (let cycle = 0; cycle < MAX_CYCLES && (!cycle || time - flight.gameTime < horizon); cycle += 1) {
-    const kms = []
-    const flown = []
-    const mark = records.length
+        if (hop.delay > 0) {
+          clock.stop(hop.delay)
+        }
 
-    walks.forEach((hop, index) => {
-      const previous = walks[(index + walks.length - 1) % walks.length]
-      // A delay is spent where the visiting fleet is; only an association assigned by arrival carries it on.
-      if (hop.delay > 0) {
-        time += hop.delay
+        hop.steps.forEach((step) => {
+          if (step.kind === 'jump') {
+            clock.transit()
+          } else {
+            clock.fly(heldRuns[index].flights[number], step.SystemID)
+            number += 1
+          }
+        })
+        clock.stop(hop.wait || 0)
+        jumpOut(hop)
+      })
+      clock.exact = true
+    }
 
-        const waited = carries(hop.from, previous.action, previous.wait) && endpointOf(hop.from) && isServed(endpointOf(hop.from), { facts, adapters }) ? reachPoint(flight, hop.from, null, time) : null
+    for (let cycle = 0; cycle < MAX_CYCLES && (!cycle || time - flight.gameTime < horizon); cycle += 1) {
+      const kms = []
+      const flown = []
+      const mark = records.length
 
-        if (waited) {
-          at = { Xcor: waited.Xcor, Ycor: waited.Ycor }
+      walks.forEach((hop, index) => {
+        const previous = walks[(index + walks.length - 1) % walks.length]
+        // A delay is spent where the visiting fleet is; only an association assigned by arrival carries it on.
+        if (hop.delay > 0) {
+          time += stop(hop.delay)
 
-          if (waited.record) {
-            records.push(waited.record)
+          const waited = carries(hop.from, previous.action, previous.wait) && endpointOf(hop.from) && isServed(endpointOf(hop.from), { facts, adapters }) ? reachPoint(flight, hop.from, null, time) : null
+
+          if (waited) {
+            at = { Xcor: waited.Xcor, Ycor: waited.Ycor }
+
+            if (waited.record) {
+              records.push(waited.record)
+            }
           }
         }
+
+        const run = flyRoute(hop.steps, { from: at, time, lagrangePoints, motion: motionOf(flight, time, clock) })
+
+        kms.push(run.km)
+        flown.push(run.flights)
+        records.push(...run.records)
+        time = run.end.time + stop(hop.wait || 0)
+
+        // A different exit is resolved at arrival (e.g. an intra-system jump). Otherwise a visitor without an assigned orbit/point keeps its arrival coordinates through waits as well as delays.
+        const target = hop.leave || hop.to
+        const stay = hop.wait > 0 && carries(target, hop.action, hop.wait) ? reachPoint(flight, target, null, time) : hop.leave && hop.leave.key !== hop.to.key ? reachPoint(flight, hop.leave, null, run.end.time) : run.end
+
+        at = { Xcor: stay.Xcor, Ycor: stay.Ycor }
+
+        if (stay !== run.end && stay.record) {
+          records.push(stay.record)
+        }
+
+        time += jumpOut(hop)
+      })
+
+      cycles.push({ km: kms, flights: flown, records: records.slice(mark) })
+
+      if (cycle === 0) {
+        firstSeconds = time - flight.gameTime
       }
 
-      const run = flyRoute(hop.steps, { from: at, time, lagrangePoints, motion: motionOf(flight, time) })
-
-      kms.push(run.km)
-      flown.push(run.flights)
-      records.push(...run.records)
-      time = run.end.time + (hop.wait || 0)
-
-      // A different exit is resolved at arrival (e.g. an intra-system jump). Otherwise a visitor without an assigned orbit/point keeps its arrival coordinates through waits as well as delays.
-      const target = hop.leave || hop.to
-      const stay = hop.wait > 0 && carries(target, hop.action, hop.wait) ? reachPoint(flight, target, null, time) : hop.leave && hop.leave.key !== hop.to.key ? reachPoint(flight, hop.leave, null, run.end.time) : run.end
-
-      at = { Xcor: stay.Xcor, Ycor: stay.Ycor }
-
-      if (stay.record) {
-        records.push(stay.record)
+      // A cycle that kept a saved position makes the year static (its mean is the saved one), so the cycles after it add no figure.
+      if (cycles[cycles.length - 1].records.some(refused)) {
+        break
       }
-    })
-
-    cycles.push({ km: kms, flights: flown, records: records.slice(mark) })
-
-    if (cycle === 0) {
-      firstSeconds = time - flight.gameTime
     }
 
-    // A cycle that kept a saved position makes the year static (its mean is the saved one), so the cycles after it add no figure.
-    if (cycles[cycles.length - 1].records.some(refused)) {
-      break
-    }
+    return { records, cycles, firstSeconds, covered: time - flight.gameTime, exact: !clock || clock.exact }
   }
 
+  const high = flyYear('hi')
+  const low = high.exact ? null : flyYear('lo')
+  const years = low ? [high, low] : [high]
   const unmovedFirst = (list) => [...list.filter((record) => record.basis !== POSITION_BASIS.PROPAGATED), ...list.filter((record) => record.basis === POSITION_BASIS.PROPAGATED)]
-  const everything = [...departure, ...records]
-  const capped = everything.some((record) => record.moves !== false) && cycles.length >= MAX_CYCLES && time - flight.gameTime < horizon
-  const clockHeld = timed && everything.some((record) => record.moves !== false)
-  const unmoved = capped || clockHeld || everything.some(refused)
-  const reasons = [...new Set([...(capped ? ['cycles-capped'] : []), ...(clockHeld ? ['timed-clock'] : []), ...everything.filter(refused).flatMap((record) => record.conditions).filter((code) => code === 'propagation-unavailable' || REASONS.includes(code))])].sort()
+  const everything = [...departure, ...years.flatMap((year) => year.records)]
+  const capped = everything.some((record) => record.moves !== false) && years.some((year) => year.cycles.length >= MAX_CYCLES && year.covered < horizon)
+  const unmoved = capped || everything.some(refused)
+  const reasons = [...new Set([...(capped ? ['cycles-capped'] : []), ...refusalsOf(everything)])].sort()
   const served = [...new Map([...walks.flatMap((hop) => [hop.from, hop.to, hop.leave]), ...heldRuns.flatMap((run) => run.points)].map((point) => (point ? endpointOf(point) : null)).filter((endpoint) => endpoint && isServed(endpoint, { facts, adapters })).map((endpoint) => [endpoint.key, endpoint])).values()]
-  const kept = served.map((endpoint) => { const base = positionRecord(endpoint, { facts }); return Object.freeze({ ...base, conditions: [...new Set([...base.conditions, ...(unmoved ? ['propagation-unavailable', ...reasons.filter((code) => code !== 'propagation-unavailable')] : [])])], unknown: true }) })
-  const all = cycles.flatMap((cycle) => cycle.km)
+  const kept = unmoved ? served.map(keptWith(everything, facts, capped ? ['cycles-capped'] : [])) : []
   const flownPositions = summarisePositions(unmoved ? [...unserved, ...kept] : [...unserved, ...unmovedFirst(everything)], { merge: true })
   const status = unmoved || flownPositions.mode === ROUTE_MODE.STATIC ? 'static' : 'propagated'
-  const firstKm = clockHeld ? held : cycles[0].km
+  // A first cycle that is a range stands on one basis at both ends: the saved positions where the year keeps them.
+  const firstHeld = Boolean(low) && unmoved
+  const sum = (list) => list.reduce((total, value) => total + value, 0)
+  const firstOf = (year) => ({ km: year.cycles[0].km, kmTotal: sum(year.cycles[0].km), seconds: year.firstSeconds })
   const heldFlights = heldRuns.map((run) => run.flights)
-  const meanFlights = heldFlights.map((flights, hop) => flights.map((_km, flight) => cycles.reduce((total, cycle) => total + cycle.flights[hop][flight], 0) / cycles.length))
+  const yearOf = (year) => {
+    const all = year.cycles.flatMap((cycle) => cycle.km)
+
+    return { cycles: year.cycles.length, hops: all.length, meanKm: status === 'static' ? staticMean : sum(all) / all.length, flights: status === 'static' ? heldFlights : heldFlights.map((flights, hop) => flights.map((_km, flight) => year.cycles.reduce((total, cycle) => total + cycle.flights[hop][flight], 0) / year.cycles.length)), covered: year.covered }
+  }
+  const moving = low && status === 'propagated' ? low : null
+  const flownCycles = status === 'propagated' ? years.flatMap((year) => year.cycles.map((cycle) => cycle.km)) : [held]
+  const longestWays = held.map((_km, hop) => flownCycles.reduce((most, kms) => Math.max(most, kms[hop]), 0))
+  const longest = { ways: longestWays, trip: sum(longestWays) }
 
   return {
     speed: flight.speed,
-    first: { km: firstKm, kmTotal: firstKm.reduce((sum, value) => sum + value, 0), seconds: firstSeconds, positions: clockHeld ? flownPositions : summarisePositions([...unserved, ...unmovedFirst([...departure, ...cycles[0].records])], { merge: true }) },
-    annual: { status, reasons: unmoved ? (reasons.length ? reasons : ['propagation-unavailable']) : [], compared: status === 'propagated' || unmoved, cycles: cycles.length, hops: all.length, meanKm: status === 'static' ? staticMean : all.reduce((sum, value) => sum + value, 0) / all.length, flights: status === 'static' ? heldFlights : meanFlights, covered: time - flight.gameTime, positions: flownPositions },
+    first: { ...firstOf(high), ...(firstHeld ? { km: held, kmTotal: sum(held) } : {}), low: moving && firstOf(moving), positions: firstHeld ? flownPositions : summarisePositions([...unserved, ...unmovedFirst([...departure, ...years.flatMap((year) => year.cycles[0].records)])], { merge: true }) },
+    annual: { status, reasons: unmoved ? (reasons.length ? reasons : ['propagation-unavailable']) : [], compared: status === 'propagated' || unmoved, ...yearOf(high), low: moving && yearOf(moving), longest, positions: flownPositions },
     static: { km: held, flights: heldFlights, meanKm: staticMean },
   }
 }

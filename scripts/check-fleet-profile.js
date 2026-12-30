@@ -1328,7 +1328,7 @@ check('template', 'the pages show the profile of each fleet bound to its row, wi
   const { trip } = await tripOf(w, [tug(), barge()])
   const participants = fp.participantRows(profile, trip)
   const component = await w.component()
-  const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { participants, speeds: { cruise: 500, cruiseSource: 'maximum', saved: 300, useMaximum: false, effectiveMax: 500, designMax: 1000, limiting: 'Hauler' }, reasons: [], conditions: [], handlingRows: [] } })
+  const vm = instantiate(component, { $store: { getters: {}, state: {} }, data: { participants, speeds: { cruise: 500, cruiseSource: 'maximum', saved: 300, useMaximum: false, effectiveMax: 500, designMax: 1000, limiting: 'Hauler' }, reasons: [], conditions: [], handlingRows: [], yearTrips: false } })
   const nodes = elementsOf(templateOf(w.text.component, 'FleetProfile.vue'))
   const scopeOf = (alias, value) => componentScope(vm, { [alias]: value })
   const [rowLoop] = nodes.filter((node) => attrOf(node, 'data-participant') !== undefined)

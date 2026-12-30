@@ -43,8 +43,12 @@
           <template #[`item.km`]="{ item }">
             <div class="text-no-wrap" data-replenish-figure="km">{{ km(item.km) }}</div>
             <div class="caption text--secondary text-no-wrap">{{ item.jumps }} {{ item.jumps === 1 ? 'jump' : 'jumps' }}<template v-if="item.detour"> · detour</template></div>
+            <div v-if="item.saved" class="caption text--secondary text-no-wrap" data-replenish-figure="saved-km">{{ km(item.saved.km) }} saved</div>
           </template>
-          <template #[`item.travelSeconds`]="{ item }"><span class="text-no-wrap" data-replenish-figure="travel">{{ span(item.travelSeconds) }}</span></template>
+          <template #[`item.travelSeconds`]="{ item }">
+            <div class="text-no-wrap" data-replenish-figure="travel">{{ span(item.travelSeconds) }}</div>
+            <div v-if="item.saved" class="caption text--secondary text-no-wrap" data-replenish-figure="saved-travel">{{ span(item.saved.seconds) }} saved</div>
+          </template>
           <template #[`item.transferHours`]="{ item }"><span class="text-no-wrap" data-replenish-figure="transfer">{{ item.bound === 'at-least' ? 'at least ' : '' }}{{ span(item.transferHours * 3600) }}</span></template>
           <template #[`item.elapsedSeconds`]="{ item }"><span class="text-no-wrap font-weight-medium" data-replenish-figure="elapsed">{{ span(item.elapsedSeconds) }}<provenance-mark :result="item.result" /></span></template>
           <template #[`item.received`]="{ item }">
@@ -58,7 +62,9 @@
           <template #[`item.basis`]="{ item }">
             <div :data-replenish-conditional="item.conditions.length ? item.conditions.join(' ') : 'none'">
               <div :class="item.conditions.length ? 'warning--text' : 'success--text'">{{ item.conditions.length ? 'Conditional' : 'Firm' }}</div>
+              <div v-if="item.onArrival" class="caption text--secondary" data-replenish-arrival>at its position on arrival</div>
               <div v-for="code in item.conditions" :key="code" class="caption text--secondary">{{ conditionText(code) }}</div>
+              <div v-for="code in item.reasons" :key="`kept-${code}`" class="caption text--secondary" :data-replenish-kept="code">Saved position kept: {{ keptText(code) }}</div>
             </div>
           </template>
         </v-data-table>
@@ -74,7 +80,7 @@
           <tbody>
             <tr v-for="item in ranking.nearby" :key="item.key" :data-replenish-rejected="item.key" :data-replenish-reason="item.reason" :data-replenish-permission="item.permission">
               <td><span class="font-weight-medium">{{ item.name }}</span><span class="caption text--secondary"> · {{ kindText(item) }}</span></td>
-              <td class="text-end text-no-wrap"><span v-if="isUnlearnt(item.gap)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ km(item.km) }}</template><provenance-mark v-if="item.gap" :result="item.gap" /></td>
+              <td class="text-end text-no-wrap"><span v-if="isUnlearnt(item.gap)" class="unlearnt" data-unlearnt>Not learnt</span><template v-else>{{ km(item.km) }}</template><provenance-mark v-if="item.gap" :result="item.gap" /><div v-if="item.saved" class="caption text--secondary">{{ km(item.saved.km) }} saved</div></td>
               <td>
                 <span :class="item.permission === 'unknown' ? 'text--secondary' : 'warning--text'">{{ item.permission === 'unknown' ? 'Not known: ' : '' }}{{ reasonText(item) }}</span>
                 <span v-if="item.stock !== undefined && item.stock !== null" class="caption text--secondary"> · holds {{ amount(item.stock) }}</span>
@@ -84,7 +90,7 @@
         </v-simple-table>
         <div v-if="ranking.nearbyLeft" class="px-4 pt-1 caption text--secondary" data-replenish-nearby-left>{{ count(ranking.nearbyLeft) }} more {{ ranking.nearbyLeft === 1 ? 'source' : 'sources' }} not shown.</div>
       </template>
-      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Times are at the fleet's maximum speed from the saved positions, without jump shock waits or nebula caps. A tanker or supply ship transfer time is a lower bound. A conditional source may not be the closest feasible one: it moves, or its transfer rate is not validated.</div>
+      <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>Distances and times are to where each source will be when the fleet arrives at its maximum speed, without jump shock waits or nebula caps. The figure for the saved position is beside one that differs from it by more than 1%. A tanker or supply ship transfer time is a lower bound. A conditional source may not be the closest feasible one: it moves in a way that is not worked out and is held at its saved position, or its transfer rate is not validated.</div>
     </template>
   </v-card>
 </template>
@@ -113,7 +119,7 @@ import { UNKNOWN_TEXT, isKnownNumber } from '../../utilities/math'
 import { isUnlearnt } from '../../utilities/provenance'
 import { derive } from '../../utilities/query-cache'
 import { CONDITIONS, SERVICES, SOURCE_KINDS, SOURCE_REASONS, loadReplenishmentSources, loadResupplyPriorities, rankSources } from '../../utilities/replenishment-sources'
-import { colonyPlaceEndpoint } from '../../utilities/route-position'
+import { CONDITIONS as POSITION_CONDITIONS, colonyPlaceEndpoint } from '../../utilities/route-position'
 import { avoidFields, loadAvoidSystems } from '../../utilities/safe-routes'
 import { loadShipRuntime } from '../../utilities/ship-runtime'
 
@@ -260,6 +266,11 @@ export default {
 
     conditionText(code) {
       return CONDITIONS[code]
+    },
+
+    // Why a source that moves is timed to its saved position.
+    keptText(code) {
+      return POSITION_CONDITIONS[code]
     },
 
     reasonText(item) {

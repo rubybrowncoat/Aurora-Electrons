@@ -3,7 +3,7 @@
 import { burnPerHour, classSpeed } from './design-rules'
 import { bonusProvenance } from './handling-bonuses'
 import { joinAssumptions, ofRule, registerRule, unavailable } from './provenance'
-import { RETRY_ASSUMPTION } from './route-time'
+import { RETRY_ASSUMPTION, rangeWalk } from './route-time'
 import { JUMP_DRIVE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, missingInputsOf, roundTrip } from './transport'
 
 const SECONDS_PER_DAY = 86400
@@ -372,6 +372,14 @@ export const fleetTrip = (profile, km, endpoints, { colonists = true, support = 
     tonsYear: runs ? cargo * trip.trips : null,
     colonistsYear: runs && colonists ? counted.colonists * trip.trips : null,
   }
+}
+
+// One round trip from the trips flown at the shortest (`low`) and at the longest time (`high`), where the bodies are met at other places at each: the times run from the one to the other, the trips and deliveries a year are those of the longest, and the fuel, with whether a tank lasts, is that of whichever flies farther. `farther` is 'lo' or 'hi', the end that does.
+export const rangedTrip = (low, high) => {
+  const farther = low.cycle.km > high.cycle.km ? 'lo' : 'hi'
+  const { status, problems, fuel, fuelPerTrip, fuelShare, fuelLimiting, fuelSeconds, fuelPerShip } = farther === 'lo' ? low : high
+
+  return { ...high, status, problems, fuel, fuelPerTrip, fuelShare, fuelLimiting, fuelSeconds, fuelPerShip, farther, cycle: rangeWalk(low.cycle, high.cycle), waitSeconds: { lo: low.waitSeconds.lo, hi: high.waitSeconds.hi }, tripSecondsLow: low.tripSecondsLow }
 }
 
 // The cycle's days as a provenance result. Unresolved trips name the missing inputs; a blocked or empty trip has no time to mark.

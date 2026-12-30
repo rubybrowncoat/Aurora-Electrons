@@ -2553,7 +2553,7 @@ const HOURS_OF_STOP = 'this.span(stop.hours * 3600)'
 const CYCLE_RANGE = 'this.spanRange(low, high)'
 
 // Keep the precise trip input with the cycleRows array the expanded template binds, without changing its entries.
-const fixtureTimingInput = swap('this.cycleRows(trip, ledger, known)', 'Object.assign(this.cycleRows(trip, ledger, known), { timingInput: trip })')
+const fixtureTimingInput = swap('this.cycleRows(trip, meanLedger, known)', 'Object.assign(this.cycleRows(trip, meanLedger, known), { timingInput: trip })')
 
 const fixtureNoteAmounts = swap(/(\bledgerNote\(ledger, \{ litres: \(value\) => )(.+?)(, hours: \(value\) => )(.+?)( \}\))/, (_, start, litres, hours, span, end) => `${start}('⟦' + (${litres}) + '⟧')${hours}('⟦' + (${span}) + '⟧'), ordinal: (position) => '⟦' + position + '⟧'${end}`)
 

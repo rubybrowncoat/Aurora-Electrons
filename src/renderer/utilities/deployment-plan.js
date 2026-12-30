@@ -3,7 +3,8 @@
 // Speed, burn and carried or towed ships come from utilities/fleet-profile.js, the clocks and stocks from utilities/ship-runtime.js, the maintenance arithmetic from utilities/design-rules.js and the figures of a class plan from utilities/class-plan.js. This module only runs them through the time the mission takes.
 //
 // - The mission is a list of `segments`, one after the other: flights, and the stops between them. Only a flight burns fuel (`flownAt`).
-// - On a route a flight takes its distance at the cruise speed, slower where a nebula caps it, and the waits for the jump shock. Both are taken at their longest, because that is what costs a ship more of every budget.
+// - On a route a flight goes to where a place that moves will be when the fleet arrives, from the time the mission has reached, and to its saved position with the reason where that cannot be worked out. What a stop gives is found by the place itself, not by where it will be.
+// - A flight takes its distance at the cruise speed, slower where a nebula caps it, and the waits for the jump shock. Both are taken at their longest, because that is what costs a ship more of every budget.
 // - A stop changes the stocks and clocks of the ships once. From then on each ship is run from its state after the stop (`pieces`). A fleet with maintenance or recreational modules is served by them under way too.
 // - Where a stop, a flight or the place it goes to cannot be told, nothing is told of the mission from there on (`blind`). The figures before it stay. Where only what moves the clocks or the supplies of a ship cannot be told, only those are unknown afterwards (`lost`).
 // - What a tanker or a supply ship gives is the most it can be, because nothing tells when its transfer is done. A budget that is met only by it is unknown.
@@ -22,8 +23,8 @@ import { classLifeAge, classLifeSpend, clockStep, enduranceHours, incrementFailu
 import { fleetProfile, loadFleetShips } from './fleet-profile'
 import { NO_OVERHAULS, loadGameOption } from './game-options'
 import { combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, sumResults, unavailable } from './provenance'
-import { distanceResult, planResults, planRoute, transitOptions, travelTime, withoutWaits } from './route-plan'
-import { ageResult } from './route-position'
+import { carriedTo, distanceResult, flightOf, flownPositionsOf, isMovedOn, planResults, planRoute, statesArrival, transitOptions, travelTime, unflownPositions, withoutWaits } from './route-plan'
+import { ADAPTERS, ageResult, placeEndpoint, positionRecord, summarisePositions } from './route-position'
 import { loadSystemDust } from './route-time'
 import { loadResupplyPriorities } from './replenishment-sources'
 import { clockModeOf, deploymentModeOf, loadShipRuntime, shoreLeaveRecovery } from './ship-runtime'
@@ -336,9 +337,9 @@ export const loadDeploymentBasis = (database, scope, subject, { generation = nul
 
 const noRoute = (status, reason) => Object.freeze({ status, reason, segments: [], destinationLeg: 0, returns: false, stops: 0, plan: null, positions: null, km: null, jumps: null, age: null })
 
-// The route of a mission on the saved positions (the static mode of utilities/route-position.js): { status, reason, segments, destinationLeg, returns, stops, plan, positions, km, jumps, age }. `origin`, `destination` and `returnTo` are places as Route Finder has them; `returnTo` is also 'none' or 'origin'. `basis` is that of `loadDeploymentBasis`: a fleet or class that cannot open a jump point uses stabilised ones only. `options` are `planRoute`'s `order`, `canEnter` and `lagrangePoints`. `status` is 'ok', 'incomplete' (an end is not picked), 'unavailable' (an end is not in the save) or 'noroute'.
+// The route of a mission, found on the saved positions; `evaluateDeployment` flies it to where the places will be: { status, reason, segments, destinationLeg, returns, stops, plan, positions, km, jumps, age, facts, lagrangePoints, assumptions }. `origin`, `destination` and `returnTo` are places as Route Finder has them; `returnTo` is also 'none' or 'origin'. `basis` is that of `loadDeploymentBasis`: a fleet or class that cannot open a jump point uses stabilised ones only. `options` are `planRoute`'s `order`, `canEnter` and `lagrangePoints`. `status` is 'ok', 'incomplete' (an end is not picked), 'unavailable' (an end is not in the save) or 'noroute'.
 // `stops` are { place, phase, orders, days, rest } in the order of the mission. Those of `phase` 'out' come before the destination, those of 'back' after the fleet has arrived there, so one at the destination itself is a 'back' stop. `orders` are of `STOP_ORDERS` (utilities/deployment-scenarios.js), `days` is the least length of the stay, or null for as long as its orders take, and `rest` keeps the fleet there until its crews are rested.
-// Each segment is { kind: 'flight', phase: 'out' or 'back', from, to, km, jumps, steps, positions }, or { kind: 'stop', phase, from, to, place, asked, declared, rest, km: 0, jumps: 0, steps: [] }. No flight leads to a stop that is where the fleet is already. `destinationLeg` is the segment that ends at the destination. A speed turns them into times in `evaluateDeployment`.
+// Each segment is { kind: 'flight', phase: 'out' or 'back', from, to, start (the saved position it is flown from), km, jumps, steps, positions }, or { kind: 'stop', phase, from, to, place, asked, declared, rest, km: 0, jumps: 0, steps: [] }. No flight leads to a stop that is where the fleet is already. `destinationLeg` is the segment that ends at the destination. A speed turns them into times in `evaluateDeployment`.
 export const missionRoute = (basis, { origin = basis.place, destination, returnTo = 'none', stops: visits = [], jumpPoints, facts = null, options = {} }) => {
   if (!origin || !destination) {
     return noRoute('incomplete', origin ? 'No destination is picked.' : 'A class has no position of its own. Pick where the mission starts.')
@@ -358,7 +359,8 @@ export const missionRoute = (basis, { origin = basis.place, destination, returnT
 
   const transit = transitOptions({ gatesOnly: !basis.canTransit, civilian: false }, jumpPoints)
   const plan = planRoute(stops, { cycle: false, jumpPoints, facts, order: 'km', canTransit: transit.canTransit, ...options })
-  const figures = planResults(plan, [...transit.assumptions, ...(basis.canTransit ? [] : ['Only stabilised jump points are used, because the ships cannot open one'])])
+  const assumptions = [...transit.assumptions, ...(basis.canTransit ? [] : ['Only stabilised jump points are used, because the ships cannot open one'])]
+  const figures = planResults(plan, assumptions)
   const broken = plan.legs.find((leg) => !leg.route)
 
   if (broken) {
@@ -372,7 +374,7 @@ export const missionRoute = (basis, { origin = basis.place, destination, returnT
     const { phase, place: at, visit } = points[index]
 
     if (!visit || leg.route.km > 0 || leg.route.jumps > 0) {
-      segments.push(Object.freeze({ kind: 'flight', phase, from: leg.from, to: leg.to, km: leg.route.km, jumps: leg.route.jumps, steps: leg.steps, positions: leg.positions }))
+      segments.push(Object.freeze({ kind: 'flight', phase, from: leg.from, to: leg.to, start: leg.start, km: leg.route.km, jumps: leg.route.jumps, steps: leg.steps, positions: leg.positions }))
     }
 
     if (visit) {
@@ -382,7 +384,7 @@ export const missionRoute = (basis, { origin = basis.place, destination, returnT
     }
   })
 
-  return Object.freeze({ status: 'ok', reason: null, segments, destinationLeg, returns: Boolean(home), stops: visits.length, plan, positions: plan.positions, km: figures.km, jumps: figures.jumps, age: ageResult(plan.positions) })
+  return Object.freeze({ status: 'ok', reason: null, segments, destinationLeg, returns: Boolean(home), stops: visits.length, plan, positions: plan.positions, km: figures.km, jumps: figures.jumps, age: ageResult(plan.positions), facts, lagrangePoints: options.lagrangePoints || [], assumptions })
 }
 
 // A mission of `days` with no place to go: one flight out, or out for half of the time and back for the rest.
@@ -568,6 +570,54 @@ const coverLeg = (basis, participants, flows, segments, levels, serving) => {
   })
 }
 
+// Flies the segments of a route to where the places will be: `fly(segment, state, leg, times)` is `flyLeg` from where the fleet is, `stay(place, times, served)` moves it on with the place it stayed at (`served` is whether it was ordered to take fuel or supplies there), and `unflown(segment)` is a segment whose arrival has no time. `times` are { lo, hi }, the seconds into the mission at the shortest waits and at the longest. A segment that rests on an arrival has its `km` at the longest waits, `kmLow` at the shortest where that is another distance, `savedKm` and the position records of the flight. One to a fixed place from a fixed place is left as it is, and so is every one of a route with no read clock.
+const pilotOf = (route, cruise) => {
+  const flight = flightOf({ facts: route.facts, adapters: ADAPTERS, speed: cruise })
+  // Where the fleet is when that is not where the save has the place: { from, record }.
+  let met = null
+  // The record of the place it leaves, null before the first flight.
+  let departed = null
+  const together = (lo, hi) => (lo.Xcor === hi.Xcor && lo.Ycor === hi.Ycor ? hi : { lo, hi })
+  const gameTimes = ({ lo, hi }) => ({ lo: flight.gameTime + lo, hi: flight.gameTime + hi })
+
+  return {
+    fly(segment, state, { home, times }) {
+      const flown = flyLeg({ ...segment, home }, state, { cruise, motion: flight && { flight, from: met ? met.from : segment.start, depart: gameTimes(times), lagrangePoints: route.lagrangePoints, rests: Boolean(met || (departed && statesArrival(departed))) } })
+      const { run } = flown
+
+      if (flown.reason || !flight) return { ...flown, segment }
+      if (!run) {
+        departed = positionRecord(placeEndpoint(segment.to), { facts: route.facts })
+
+        return { ...flown, segment }
+      }
+
+      const leaves = departed || positionRecord(placeEndpoint(segment.from), { facts: route.facts, adapters: ADAPTERS, at: flight.gameTime })
+      const { record } = run.end
+      const moved = Boolean(record) && isMovedOn(record)
+
+      departed = record || positionRecord(placeEndpoint(segment.to), { facts: route.facts })
+      met = moved ? { from: run.low ? together(run.low.end, run.end) : run.end, record } : null
+
+      return { ...flown, segment: { ...segment, km: run.km, ...(run.low ? { kmLow: run.low.km } : {}), savedKm: segment.km, steps: run.low ? run.steps.map((step, index) => (step.kind === 'fly' ? { ...step, kmLow: run.low.steps[index].km } : step)) : run.steps, positions: flownPositionsOf(leaves, run.records, placeEndpoint(segment.to), route.facts) } }
+    },
+    stay(place, times, served) {
+      // A place whose arrival kept the saved position is left from there too.
+      if (!flight || (departed && !met && statesArrival(departed))) return
+      const { lo, hi } = gameTimes(times)
+      const left = carriedTo(flight, place, hi, served)
+
+      if (!left || !left.record) return
+      const first = lo === hi ? left : carriedTo(flight, place, lo, served)
+      const refused = [left, first].find(({ record }) => !isMovedOn(record))
+
+      departed = (refused || left).record
+      met = refused ? null : { from: together(first, left), record: left.record }
+    },
+    unflown: (segment) => (flight && segment.positions ? { ...segment, positions: unflownPositions(segment.positions, flight, ['arrival-unknown']) } : segment),
+  }
+}
+
 // Runs the ships through a route: { segments, flows, blind, fuelBound, suppliesBound, shortest }. Each segment has its `startSeconds` and `endSeconds`, null from where nothing is known, and the parts of its time in seconds. `blind` is { leg, seconds, reason, place, needsDays } for the first segment whose end cannot be told, or null. A flow has under `lost` the same for the supplies, the clock and the months of its ship where only those cannot, and the bounds are where a transfer first counts as the most it can be. The ships are run as planned, with an empty tank where one runs dry, and `stopOf` says from where that does not happen.
 const walkMission = (basis, route, participants, { flows: start, cruise, holdsSpeed, dust, services, reserves, modules }) => {
   const flows = start.map((flow) => ({ ...flow, pieces: piecesOf(flow) }))
@@ -576,6 +626,7 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
   const levels = startLevels()
   const travels = modules.recreation !== false || modules.maintenance
   const bounds = { fuelBound: null, suppliesBound: null }
+  const pilot = pilotOf(route, cruise)
   let state = startTiming(participants, { dust, cruise, holdsSpeed })
   let clock = 0
   let shortest = 0
@@ -586,7 +637,7 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
       blind = blind || { leg, seconds: clock, reason, place: segment.to.name, needsDays }
       const unread = { gives: null, reason: blind.reason }
 
-      segments.push({ ...segment, ...(segment.kind === 'stop' ? { services: segment.asked.map((key) => ({ key, permission: 'unknown', reason: blind.reason, needsDays: null, ...(key === 'overhaul' ? {} : { left: { value: null, reserve: null, reason: blind.reason } }) })), leave: unread, upkeep: { ...unread, capacity: null, tons: null, coverage: null, ships: 0 }, cycles: null } : {}), startSeconds: blind.leg === leg ? clock : null, endSeconds: null })
+      segments.push({ ...pilot.unflown(segment), ...(segment.kind === 'stop' ? { services: segment.asked.map((key) => ({ key, permission: 'unknown', reason: blind.reason, needsDays: null, ...(key === 'overhaul' ? {} : { left: { value: null, reserve: null, reason: blind.reason } }) })), leave: unread, upkeep: { ...unread, capacity: null, tons: null, coverage: null, ships: 0 }, cycles: null } : {}), startSeconds: blind.leg === leg ? clock : null, endSeconds: null })
     }
 
     if (blind || (segment.kind === 'stop' && !services)) {
@@ -595,14 +646,14 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
     }
 
     if (segment.kind === 'flight') {
-      const flown = flyLeg({ ...segment, home: basis.subject.type === 'fleet' && segment.to.key === route.segments[0].from.key }, state, { cruise })
+      const flown = pilot.fly(segment, state, { home: basis.subject.type === 'fleet' && segment.to.key === route.segments[0].from.key, times: { lo: shortest, hi: clock } })
 
       if (flown.reason) {
         stopHere(flown.reason)
         return
       }
 
-      segments.push({ ...segment, startSeconds: clock, endSeconds: clock + flown.seconds, slack: clock + flown.seconds - shortest - flown.shortest, moves: flown.moves.map((move) => ({ ...move, startSeconds: clock + move.startSeconds, endSeconds: clock + move.endSeconds })), sea: flown.seconds - flown.waiting, transfer: 0, waiting: flown.waiting, recovery: 0 })
+      segments.push({ ...flown.segment, startSeconds: clock, endSeconds: clock + flown.seconds, slack: clock + flown.seconds - shortest - flown.shortest, moves: flown.moves.map((move) => ({ ...move, startSeconds: clock + move.startSeconds, endSeconds: clock + move.endSeconds })), sea: flown.seconds - flown.waiting, transfer: 0, waiting: flown.waiting, recovery: 0 })
       if (travels) coverLeg(basis, participants, flows, segments, levels, servingOf(basis, { services: basis.services, reserves }, modules, clock))
       state = flown.state
       clock += flown.seconds
@@ -625,6 +676,7 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
     state = stayStill(state, segment.place.name, seconds)
     clock += seconds
     shortest += seconds
+    pilot.stay(segment.place, { lo: shortest, hi: clock }, segment.asked.includes('refuel') || segment.asked.includes('resupply'))
   })
 
   return { segments, flows, blind: blind && Object.freeze(blind), ...bounds, shortest: blind ? null : shortest }
@@ -676,7 +728,7 @@ const RESTS_ABOARD = 'The crew rests on the way, because a recreational module t
 const KEPT_ABOARD = 'how long it lasts after the mission: maintenance modules travel with the fleet, and what they draw on then is not worked out'
 
 // The budgets of a ship on a mission with stops. For each of them: `ahead(state)`, the days it lasts from a state on when the fleet flies on without another stop (null when it cannot be told, Infinity when it is not used up), and `first`, the days since the start until it runs out, with the stops counted. `need` and `have` are those of the tightest stretch between two services: a refill starts a new stretch of the tanks, and shore leave or maintenance one of the clocks. `end` is where the mission ends or where it is not known any further. `doubt` is true for a stretch that only a transfer nothing tells the end of gets the ship through.
-const stagedBudgets = (flow, { segments, blind }, { fuelReserve, fuelFullReserve, supplyReserve, allowed, life }) => {
+const stagedBudgets = (flow, { segments, blind, stop, route }, { fuelReserve, fuelFullReserve, supplyReserve, allowed, planned, life }) => {
   const end = blind ? blind.seconds : segments[segments.length - 1].endSeconds
   const whole = flownAt(segments, end)
   const last = stateAt({ segments, route: true, stop: null, stopFull: null }, flow, end)
@@ -747,14 +799,26 @@ const stagedBudgets = (flow, { segments, blind }, { fuelReserve, fuelFullReserve
 
     return { ahead: suppliesAhead, first: firstOf(suppliesIn, suppliesAhead, pieces.length), ...needs.reduce((worst, stretch) => (stretch.have - stretch.need < worst.have - worst.need ? stretch : worst)), doubt: needs.some(({ have, need }, index) => open[index] > 0 && !within(need, have - open[index])) }
   }
-  const monthsAhead = ({ months }) => (months === null || allowed === null ? null : flow.rests ? (within(months, allowed) ? Infinity : 0) : Math.max(0, allowed - months) * DAYS_PER_MONTH)
+  const monthsAhead = (limit) => ({ months }) => (months === null || limit === null ? null : flow.rests ? (within(months, limit) ? Infinity : 0) : Math.max(0, limit - months) * DAYS_PER_MONTH)
+  // When the months pass the whole planned deployment, whatever share of it is the limit. A fleet that runs dry on a route gets no leave behind that point, so its months only go on from there.
+  const crossingOf = () => {
+    if (!route || !stop) return firstOf(monthsIn(planned), monthsAhead(planned))
+    for (const { piece, seconds } of spans.filter(({ piece: { startSeconds } }) => startSeconds < stop.seconds)) {
+      const passed = monthsIn(planned)(piece, seconds)
+
+      if (passed !== null && passed < days(Math.min(seconds, stop.seconds - piece.startSeconds))) return days(piece.startSeconds) + passed
+    }
+    const more = monthsAhead(planned)(stateAt({ segments, route, stop: null, stopFull: null }, flow, stop.seconds))
+
+    return more === null ? null : days(stop.seconds) + more
+  }
   const clockAhead = ({ clock }) => (clock === null || life === null || flow.maintained ? null : flow.mode === 'support' || flow.mode === 'supply' ? Math.max(0, life - clock) * DAYS_PER_YEAR : Infinity)
   // The points of a clock in a stretch where a place or a module moves it, with its end, or null.
   const pointsIn = ({ stay }, key, seconds, length) => (stay && stay[key] ? [...stay[key], { at: seconds, value: sinceLast(stay[key], seconds, length) }] : null)
-  const monthsIn = (piece, seconds) => {
+  const monthsIn = (limit) => (piece, seconds) => {
     const points = pointsIn(piece, 'months', seconds, SECONDS_PER_MONTH)
 
-    return points && allowed !== null ? dayOf(points, allowed) : flow.rests ? null : monthsAhead(piece)
+    return points && limit !== null ? dayOf(points, limit) : flow.rests ? null : monthsAhead(limit)(piece)
   }
   const agesIn = (piece, seconds) => {
     const points = pointsIn(piece, 'ages', seconds, SECONDS_PER_YEAR)
@@ -767,7 +831,8 @@ const stagedBudgets = (flow, { segments, blind }, { fuelReserve, fuelFullReserve
     fuel: tankOf('fuel', 'received', fuelReserve),
     fuelFull: tankOf('fuelFull', 'receivedFull', fuelFullReserve),
     supplies: storeOf(),
-    deployment: { ahead: monthsAhead, first: firstOf(monthsIn, monthsAhead), need: peak([...flow.pieces.map(({ months }) => months), last.months]), have: allowed },
+    crossing: crossingOf(),
+    deployment: { ahead: monthsAhead(allowed), first: firstOf(monthsIn(allowed), monthsAhead(allowed)), need: peak([...flow.pieces.map(({ months }) => months), last.months]), have: allowed },
     classLife: { ahead: clockAhead, first: firstOf(agesIn, clockAhead), need: peak([...flow.pieces.flatMap(({ age, stay }) => (stay?.ages ? stay.ages.map(({ value }) => value) : [age])), last.clock]), have: life },
   }
 }
@@ -879,7 +944,17 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
   }
 
   // ---- Stops
-  const stages = staged ? stagedBudgets(flow, voyage, { fuelReserve: present.reserve.value, fuelFullReserve: full.reserve.value, supplyReserve: supplyReserve.value, allowed: allowed.value, life: lifeYears.value }) : null
+  const stages = staged ? stagedBudgets(flow, voyage, { fuelReserve: present.reserve.value, fuelFullReserve: full.reserve.value, supplyReserve: supplyReserve.value, allowed: allowed.value, planned: deployment.planned.value, life: lifeYears.value }) : null
+  // When the months pass the planned deployment, with the rest at the stops counted.
+  const passing = () => {
+    const base = crossing(1)
+
+    if (!stages || !isAvailable(base) || same(stages.crossing, base.value)) return base
+    if (stages.crossing === null) return lacks(RULE.CROSSING, (monthsBlind || blind).reason)
+    if (stages.crossing === Infinity) return lacks(RULE.CROSSING, RESTS_ABOARD)
+
+    return combine({ rule: RULE.CROSSING, parts: isAvailable(elapsed.end) ? { base, time: elapsed.end } : { base }, compute: () => stages.crossing })
+  }
   const stageOf = ({ key, units }) => {
     const { need, have, first, doubt } = stages[key]
     const budget = budgets[key]
@@ -952,7 +1027,7 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
     clock: { mode: clock.mode, now: clock.age, end: clockEnd, clearAt: clearAt === null || !segments || clearAt > (blind ? blind.seconds : seconds) || (voyage.route && comesBefore(stop, clearAt)) ? null : clearAt, life: lifeYears, lifeShare: combine({ rule: RULE.LIFE, parts: { clockEnd, life: lifeYears }, compute: (values) => values.clockEnd / values.life }) },
     failure: { state: clock.untested ? 'untested' : clock.stop || !isAvailable(clock.failureRate) || !isAvailable(clock.age) ? 'unknown' : 'tested', reason: clock.untested || clock.stop || null, rateNow: rateAt(clock.age), rateEnd: rateAt(clockEnd), rateWorst: rateAt(oldest ? { ...clockEnd, value: oldest.value } : clockEnd), worstDay: isAvailable(clockEnd) && !clock.untested ? (oldest ? oldest.days : seconds / SECONDS_PER_DAY) : null, chanceNow: chanceAt(clock.age), chanceEnd: chanceAt(clockEnd, { crewStop: tired, crew: ['Crew performance stays as it is now'] }) },
     supplies: { capacity: ship.supplyCapacity, now: ship.supplies, use, received: supplied, end: suppliesEnd },
-    deployment: { mode: deployment.mode, reason: free, now: deployment.age, end: monthsEnd, planned: deployment.planned, shareNow: shareOf(deployment.age), shareEnd, crossing: crossing(1) },
+    deployment: { mode: deployment.mode, reason: free, now: deployment.age, end: monthsEnd, planned: deployment.planned, shareNow: shareOf(deployment.age), shareEnd, crossing: passing() },
     budgets: staged ? Object.fromEntries(BUDGETS.map((budget) => [budget.key, stageOf(budget)])) : budgets,
     stops: visits,
     flow,
@@ -960,7 +1035,7 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
 }
 
 // The ship whose budget runs out first, with the names of the ships it cannot be told for. `complete` is false while there is one, because it could run out sooner.
-const limitOf = (ships, { key }) => {
+export const limitOf = (ships, { key }) => {
   const limited = ships.filter(({ budgets }) => budgets[key].state === 'limited')
   const unknown = ships.filter(({ budgets }) => budgets[key].state === 'unknown').map(({ name }) => name)
   const first = limited.reduce((worst, ship) => (!worst || ship.budgets[key].lasts.value < worst.budgets[key].lasts.value ? ship : worst), null)
@@ -969,7 +1044,7 @@ const limitOf = (ships, { key }) => {
 }
 
 // One line of the checklist: what the limiting ship needs and has, or the first ship that cannot be told when there is none. A ship that falls short decides the status, then a ship that cannot be told.
-const checkOf = (ships, budget, limit) => {
+export const checkOf = (ships, budget, limit) => {
   const statuses = ships.map((ship) => ship.budgets[budget.key].status)
   const status = ['not-met', 'unknown', 'met'].find((value) => statuses.includes(value)) || 'none'
   const shown = ships.find(({ key, budgets }) => (limit.ship ? key === limit.ship.key : budgets[budget.key].state === 'unknown'))
@@ -978,18 +1053,18 @@ const checkOf = (ships, budget, limit) => {
 }
 
 // Which ship limits each budget from the stop `index` of the mission on, when the fleet flies on without another one.
-const limitingAfter = (ships, index) => Object.fromEntries(BUDGETS.map((budget) => [budget.key, limitOf(ships.map(({ key, name, stops }) => ({ key, name, budgets: stops[index].budgets })), budget)]))
+export const limitingAfter = (ships, index) => Object.fromEntries(BUDGETS.map((budget) => [budget.key, limitOf(ships.map(({ key, name, stops }) => ({ key, name, budgets: stops[index].budgets })), budget)]))
 
 // What a time says when the waits in it could be up to `slack` seconds shorter.
 const waitNote = (slack) => (slack > TOLERANCE ? [`The waits on the way are taken at their longest, which can be up to ${Number((slack / SECONDS_PER_HOUR).toFixed(1))} hours more than they turn out to be`] : [])
 
 // The segments of a route, with the moments of each as results. The positions are those of the whole route, because a later leg starts from where an earlier one ends.
-const timedSegments = ({ segments, blind }, { route, cruise }) => {
+const timedSegments = ({ segments, blind }, { positions, cruise }) => {
   let km = 0
 
   return segments.map((segment) => {
     km += segment.km
-    const flight = travelTime(distanceResult(km, undefined, route.positions), cruise)
+    const flight = travelTime(distanceResult(km, undefined, positions), cruise)
     const { startSeconds, endSeconds, slack } = segment
     const at = (seconds) => (seconds === null ? lacks(RULE.ELAPSED, blind.reason) : combine({ rule: RULE.ELAPSED, parts: { flight }, compute: () => seconds / SECONDS_PER_DAY, assumptions: waitNote(slack) }))
 
@@ -998,12 +1073,35 @@ const timedSegments = ({ segments, blind }, { route, cruise }) => {
 }
 
 // The parts of the time a route takes, in days: under way, the transfer of fuel and supplies, waiting at a jump point or at a stop, and recovery at a stop. `total` is their sum at the longest waits, `shortest` at the shortest, and `nominal` the distance at the cruise speed.
-const timesOf = ({ segments, blind, shortest }, { route, cruise }) => {
-  const nominal = withoutWaits(travelTime(distanceResult(segments.reduce((total, { km }) => total + km, 0), undefined, route.positions), cruise), [])
+const timesOf = ({ segments, blind, shortest }, { positions, cruise }) => {
+  const nominal = withoutWaits(travelTime(distanceResult(segments.reduce((total, { km }) => total + km, 0), undefined, positions), cruise), [])
   const part = (read) => (blind ? lacks(RULE.ELAPSED, blind.reason) : combine({ rule: RULE.ELAPSED, parts: { nominal }, compute: () => read() / SECONDS_PER_DAY }))
   const sum = (key) => part(() => segments.reduce((total, segment) => total + segment[key], 0))
 
   return { nominal, sea: sum('sea'), transfer: sum('transfer'), waiting: sum('waiting'), recovery: sum('recovery'), total: part(() => segments[segments.length - 1].endSeconds), shortest: part(() => shortest) }
+}
+
+const kmOf = (segments, read) => segments.reduce((total, segment) => total + read(segment), 0)
+
+// The distance and the positions of a route as the mission flies it: { km, positions, age, low, saved }. `segments` are those of its walk, or null for a fleet that cannot be flown. `low` ({ km }) is the distance at the shortest waits where that is another one, and `saved` ({ km, positions }) the route on the saved positions where a place was moved on.
+const flownRoute = (route, segments, cruise) => {
+  const flight = flightOf({ facts: route.facts, adapters: ADAPTERS, speed: cruise })
+
+  if (!flight || !route.plan || route.status !== 'ok') return { km: route.km, positions: route.positions, age: route.age, low: null, saved: null }
+  if (!segments) {
+    const positions = unflownPositions(route.positions, flight, ['speed-unknown'])
+
+    return { km: planResults({ ...route.plan, positions }, route.assumptions).km, positions, age: ageResult(positions), low: null, saved: null }
+  }
+
+  const rests = segments.some((segment, leg) => segment.positions !== route.segments[leg].positions)
+
+  if (!rests) return { km: route.km, positions: route.positions, age: route.age, low: null, saved: null }
+  const positions = summarisePositions(segments.flatMap((segment) => (segment.positions ? segment.positions.records : [])), { merge: true })
+  const km = kmOf(segments, (segment) => segment.km)
+  const lowest = kmOf(segments, (segment) => (segment.kmLow === undefined ? segment.km : segment.kmLow))
+
+  return { km: planResults({ ...route.plan, km, positions }, route.assumptions).km, positions, age: ageResult(positions), low: lowest === km ? null : { km: lowest }, saved: positions.records.some(isMovedOn) ? { km: route.km, positions: route.positions } : null }
 }
 
 const NO_BLINDS = Object.freeze({ suppliesBlind: null, clockBlind: null, monthsBlind: null, fuelBound: null, suppliesBound: null })
@@ -1023,7 +1121,7 @@ const profileOf = (basis, share) => {
 
 // What the mission does to the ships of `basis` (loadDeploymentBasis). `cruise` is a share of the top speed above 0 to 1. The mission is a `route` (missionRoute) or a number of `days`, for which `returnTo` 'origin' turns back half-way; `limits` are { fuelReserve, supplyReserve, deploymentShare }.
 // - `status`: 'ok', the basis's own when it is not, 'incomplete', 'unavailable' or 'noroute' for a mission with no time, or the fleet profile's ('unsupported', 'unknown', 'immobile') when the fleet cannot be flown. `reasons` says why. What the save holds now is given in every case with ships, and a mission in days still runs the clocks.
-// - `speed`: { top, cruise, share, limiting }; `mission`: { mode, segments (each with its startSeconds, endSeconds and `arrival` in days), days, destinationDays, km, jumps, positions, age, returns }.
+// - `speed`: { top, cruise, share, limiting }; `mission`: { mode, segments (each with its startSeconds, endSeconds and `arrival` in days), days, destinationDays, km, low, saved, jumps, positions, age, returns } (`flownRoute`).
 // - `ships`: one record a ship, every figure a provenance result; `fleet`: the totals of the ships' figures.
 // - `limiting` by budget, `checklist` and `verdict` ('met', 'not-met' or 'unknown').
 // - `reaches`: { destination, home }, whether the fuel aboard takes every ship there; null when it is not known, or when there is no such place.
@@ -1048,17 +1146,14 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
   const flights = missionStop ? null : mode === 'duration' ? durationSegments(days, returnTo) : sails ? route.segments : null
   const walk = flights && mode === 'route' ? walkMission(basis, route, profile.participants, { flows: start, cruise: profile.cruise, holdsSpeed: share !== 1, dust: basis.dust, services, reserves, modules }) : null
   const blind = walk ? walk.blind : null
+  const flownWay = route ? flownRoute(route, walk && walk.segments, sails ? profile.cruise : null) : null
   let clock = 0
-  let km = 0
-  const planned = walk ? timedSegments(walk, { route, cruise }) : flights && flights.map((segment) => {
+  const planned = walk ? timedSegments(walk, { positions: flownWay.positions, cruise }) : flights && flights.map((segment) => {
     const startSeconds = clock
-    const distance = segment.km === null ? (sails ? segment.seconds * profile.cruise : null) : segment.km
 
-    clock += segment.km === null ? segment.seconds : segment.km / profile.cruise
-    km += distance === null ? 0 : distance
+    clock += segment.seconds
 
-    // The positions of the whole route, because a later leg starts from where an earlier one ends.
-    return { ...segment, km: distance, startSeconds, endSeconds: clock, arrival: mode === 'duration' ? ofRule({ rule: RULE.DURATION, value: clock / SECONDS_PER_DAY, inputs: { present: ['the duration entered'] } }) : withoutWaits(travelTime(distanceResult(km, undefined, route.positions), cruise), []) }
+    return { ...segment, km: sails ? segment.seconds * profile.cruise : null, startSeconds, endSeconds: clock, arrival: ofRule({ rule: RULE.DURATION, value: clock / SECONDS_PER_DAY, inputs: { present: ['the duration entered'] } }) }
   })
   const flows = walk ? walk.flows : planned && (modules.recreation !== false || modules.maintenance) ? walkDuration(basis, planned, profile.participants, { flows: start, modules, reserves }) : start
   const none = () => lacks(mode === 'duration' ? RULE.DURATION : 'route.travelTime', missionStop || stops, 'days')
@@ -1095,7 +1190,7 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
     limits,
     cycle,
     speed: { top: top.effectiveMax, cruise, share: sails ? profile.cruise / top.cruise : null, limiting: top.limiting ? { key: top.limiting.ship.ShipID, name: top.limiting.name } : null },
-    mission: { mode, segments: walk ? segments.map((segment, leg) => (segment.kind === 'stop' ? { ...segment, limiting: limitingAfter(ships, visited.indexOf(segment)), reached: comesBefore(voyage.stop, segment.startSeconds) ? false : segment.startSeconds === null ? null : true, leg } : segment)) : segments, destinationLeg, destinationLeave: walk ? (there ? there.leave : unread) : null, destinationUpkeep: walk ? (there ? there.upkeep : unread) : null, time: walk ? timesOf(walk, { route, cruise }) : null, days: elapsed.end, destinationDays: elapsed.destination, returns, km: route ? route.km : covered === null ? null : distanceResult(covered), jumps: route ? route.jumps : null, positions: route ? route.positions : null, age: route ? route.age : null },
+    mission: { mode, segments: walk ? segments.map((segment, leg) => (segment.kind === 'stop' ? { ...segment, limiting: limitingAfter(ships, visited.indexOf(segment)), reached: comesBefore(voyage.stop, segment.startSeconds) ? false : segment.startSeconds === null ? null : true, leg } : segment)) : segments, destinationLeg, destinationLeave: walk ? (there ? there.leave : unread) : null, destinationUpkeep: walk ? (there ? there.upkeep : unread) : null, time: walk ? timesOf(walk, { positions: flownWay.positions, cruise }) : null, days: elapsed.end, destinationDays: elapsed.destination, returns, km: route ? flownWay.km : covered === null ? null : distanceResult(covered), low: route ? flownWay.low : null, saved: route ? flownWay.saved : null, jumps: route ? route.jumps : null, positions: route ? flownWay.positions : null, age: route ? flownWay.age : null },
     ships,
     fleet: {
       fuel: { now: total(({ fuel }) => fuel.now, RULE.FUEL), capacity: total(({ fuel }) => fuel.capacity, RULE.FUEL), burn: total(({ fuel }) => fuel.burn, RULE.BURN), used: total(({ fuel }) => fuel.used, RULE.FUEL_NEED), received: walk ? total(({ fuel }) => fuel.received, RULE.RECEIVED) : null, destination: total(({ fuel }) => fuel.destination, RULE.FUEL), home: returns ? total(({ fuel }) => fuel.home, RULE.FUEL) : null, end: total(({ fuel }) => fuel.end, RULE.FUEL), full: { destination: total(({ fuel }) => fuel.full.destination, RULE.FUEL), home: returns ? total(({ fuel }) => fuel.full.home, RULE.FUEL) : null, end: total(({ fuel }) => fuel.full.end, RULE.FUEL) } },

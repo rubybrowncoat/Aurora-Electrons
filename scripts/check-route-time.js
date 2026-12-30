@@ -938,11 +938,48 @@ const fixtures = (world) => {
     assert.ok(flown.plan.static)
     assert.equal(unflown.plan.static, undefined)
     assert.equal(unflown.plan.time.total.lo, unflown.plan.time.total.hi)
-    assert.equal(capped.plan.static, undefined)
+    assert.equal(capped.plan.static.km, capped.plan.km, 'a plan refused its arrivals stands on the saved distances')
+    assert.equal(capped.plan.low.km, capped.plan.km, 'at both ends')
     assert.ok(capped.plan.time.total.hi > capped.plan.time.total.lo)
     assert.deepEqual(capped.plan.time.wait, { lo: 0, hi: 0 })
-    assert.equal(shock.plan.static, undefined)
+    assert.equal(shock.plan.static.km, shock.plan.km)
+    assert.equal(shock.plan.low.km, shock.plan.km)
     assert.ok(shock.plan.time.wait.hi > shock.plan.time.wait.lo)
+  })
+
+  add('clock: the clock of a flight worked out as it is flown gives each end the seconds the walk of the finished flight gives it, over waits, stops, caps held past a jump and a carried delay', () => {
+    const speeds = { 1: 25, 3: 40 }
+    const timing = { speed: SPEED, speedIn: (id) => speeds[id] || SPEED, shock: { lo: 300, hi: 900 }, retry: 1200 }
+    const plan = [['fly', 5e5, 1], ['jump'], ['fly', 2e4, 2], ['stop', 400], ['jump'], ['fly', 9e5, 3], ['jump'], ['fly', 0, 2], ['jump'], ['fly', 3e6, 4]]
+    const events = plan.map(([kind, value, system]) => (kind === 'fly' ? time.flyEvent(value, system, timing) : kind === 'stop' ? time.handleEvent('stop', value) : { kind: 'jump' }))
+
+    ;[0, 50000, { lo: 1000, hi: 4000, ready: 6000 }].forEach((startDelay) => {
+      const walk = time.walkEvents(events, timing.shock, { startDelay, retry: timing.retry })
+      const totals = ['lo', 'hi'].map((end) => {
+        const clock = time.routeClock(timing, end, { startDelay })
+
+        return plan.reduce((total, [kind, value, system]) => total + (kind === 'fly' ? clock.fly(value, system) : kind === 'stop' ? clock.stop(value) : clock.transit()), 0)
+      })
+
+      near(totals[0], walk.total.lo, 1e-6)
+      near(totals[1], walk.total.hi, 1e-6)
+      assert.ok(totals[1] > totals[0], 'the two ends differ')
+    })
+
+    // A fleet that holds its speed keeps the lowest cap it has met.
+    const holding = time.routeClock({ speed: 100, shock: null, hold: (speed, id) => Math.min(speed, speeds[id] || SPEED) }, 'hi')
+
+    assert.deepEqual([holding.fly(1000, 4), holding.secondsFor(1000, 3), holding.fly(1000, 3), holding.fly(1000, 4), holding.fly(1000, 1), holding.fly(1000, 3)], [10, 25, 25, 25, 40, 40])
+
+    // A clock is exact while the two ends run the same seconds.
+    const calm = time.routeClock({ ...timing, speedIn: null }, 'hi')
+
+    calm.fly(1e6, 1)
+    assert.equal(calm.exact, true)
+    calm.transit()
+    assert.equal(calm.exact, true, 'a first jump with no delay waits for nothing')
+    calm.transit()
+    assert.equal(calm.exact, false)
   })
 
   add('page: a delay the fleet still carries is a stated start offset on the route and the first jump waits it out', () => {

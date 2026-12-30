@@ -1325,8 +1325,28 @@ const onStops = async () => {
     holds(shipIn(evaluation, FIRST).deployment.end, drive / 30)
     holds(shipIn(evaluation, SECOND).budgets.deployment.required, arrival)
     holds(shipIn(evaluation, SECOND).budgets.deployment.lasts, drive + stay + 12 * 30)
+    // The planned deployment is passed that much later too, whatever share of it is the limit.
+    const strict = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(epsilon, [], null, true)] }, { limits: { deploymentShare: 0.5 } })
+
+    holds(shipIn(evaluation, SECOND).deployment.crossing, drive + stay + 12 * 30)
+    holds(shipIn(strict, SECOND).deployment.crossing, drive + stay + 12 * 30)
+    holds(shipIn(strict, SECOND).budgets.deployment.lasts, 0)
     assert.equal(counted(6), 1)
     holds(stagesOf(shipIn(brief, SECOND), 1).deployment.departure, arrival - 9 * cycle / 30 + (6 - cycle) / 30)
+  })
+
+  await planted('stops: the day the planned deployment is passed counts only the rest a fleet gets before it runs dry', played, [`${awayFor(6)} where FleetID = ${FLEET}`, `update FCT_Ship set Fuel = 500000 where ShipID = ${FIRST}`], async () => {
+    const stranded = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(epsilon, [], null, true)] })
+
+    assert.deepEqual([stranded.stop.leg, stranded.reaches.destination], [0, false])
+    for (const ship of stranded.ships) holds(ship.deployment.crossing, (12 - 6) * 30)
+    // With fuel for one way and a half, the rest at the destination counts and the one behind the run-dry does not.
+    db.run(`update FCT_Ship set Fuel = (select 1.5 * ${24 * drive} * EnginePower * FuelEfficiency from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) where ShipID = ${FIRST}`)
+    const once = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(epsilon, [], null, true), back(earth, [], null, true)] })
+    const stay = Math.ceil((6 * 30 + drive) / (9 * cycle)) * cycle
+
+    assert.deepEqual(once.mission.segments.filter(({ kind }) => kind === 'stop').map(({ reached }) => reached), [true, false])
+    for (const ship of once.ships) holds(ship.deployment.crossing, drive + stay + 12 * 30)
   })
 
   await planted('stops: shore leave passes the limit of a ship before it reaches the place, and that is not undone', played, [`${awayFor(11.8)} where ShipID = ${SECOND}`], async () => {
@@ -1681,6 +1701,90 @@ const onStops = async () => {
     holds(evaluation.ships[0].fuel.destination, evaluation.ships[0].fuel.end.value)
     assert.deepEqual(evaluation.mission.positions.mode, 'static')
     partsAddUp(evaluation)
+  })
+
+  // ---- Places that move ----------------------------------------------------------------------------------------------
+
+  // Epsilon's body on a circle through its saved position, once in 400 days. Its bearing falls with time.
+  const AU = 149600000
+  const radius = Math.hypot(epsilon.Xcor, epsilon.Ycor)
+  const phase = Math.atan2(epsilon.Ycor, epsilon.Xcor)
+  const circling = { id: 1, systemId: epsilon.SystemID, starId: 1, bodyClass: 3, trojan: 0, distance: radius / AU, bearing: (phase * 180 / Math.PI + 450) % 360, year: 9600, eccentricity: 0, direction: 0, parentId: 0, parentType: 0, fixed: 0, xcor: epsilon.Xcor, ycor: epsilon.Ycor }
+  const epsilonAt = (days) => ({ Xcor: radius * Math.cos(phase - 2 * Math.PI * days / 400), Ycor: radius * Math.sin(phase - 2 * Math.PI * days / 400) })
+  const orbitsOf = (bodies) => ({ bodies: Object.fromEntries(bodies.map((body) => [body.id, body])), stars: { 1: { id: 1, component: 1, xcor: 0, ycor: 0 } }, points: {}, hidden: {}, hiddenPoints: {}, bodyOf: { [EPSILON]: 1 } })
+  const flyMoving = async (route, bodies, options = {}) => {
+    const [basis, jumpPoints, facts, services] = await Promise.all([fleetOf(FLEET), loadJumpPoints(database, SCOPE), loadPositionFacts(database, SCOPE), loadMissionServices(database, SCOPE)])
+
+    return evaluateDeployment(basis, { route: missionRoute(basis, { jumpPoints, facts: { ...facts, clock: { ...facts.clock, orbitalMotion: 1 }, orbits: orbitsOf(bodies) }, ...route }), services, reserves: NOTHING_KEPT, ...options })
+  }
+  const toSol = away(earth, point(SOL_POINT))
+  // Days from Earth to where the body is met, by going round until the time no longer changes.
+  const meets = () => {
+    let days = drive
+
+    for (let round = 0; round < 50; round++) days = (toSol + away(point(EPSILON_POINT), epsilonAt(days))) / 4000 / DAY
+
+    return days
+  }
+  const nearKm = (actual, expected, what) => assert.ok(Math.abs(actual - expected) <= 60000, `${what}: ${actual} km against ${expected}`)
+
+  await check('moving: a stop is reached where its body will be, the way back leaves from where the stay has taken it, and the place gives what it gives at its saved position', async () => {
+    const route = { destination: epsilon, returnTo: earth, stops: [back(epsilon, ['refuel'], 40)] }
+    const [evaluation, held] = [await flyMoving(route, [circling]), await fly(route)]
+    const [there, stay, home] = evaluation.mission.segments
+    const arrives = meets()
+    const homeward = away(epsilonAt(arrives + 40), point(EPSILON_POINT)) + toSol
+
+    // Within the 30 minutes of a fixed step of the orbits.
+    assert.equal(evaluation.mission.positions.mode, 'mixed')
+    nearKm(there.km, arrives * 4000 * DAY, 'the way there')
+    nearKm(home.km, homeward, 'the way back, forty days on')
+    holds(evaluation.mission.km, there.km + home.km)
+    holds(evaluation.mission.time.nominal, (there.km + home.km) / 4000 / DAY)
+    holds(evaluation.mission.days, (there.km + home.km) / 4000 / DAY + 40)
+    closeTo(there.savedKm, earthToEpsilon())
+    holds(evaluation.mission.saved.km, held.mission.km.value)
+    assert.ok(Math.abs(home.km - home.savedKm) > 1e6, 'forty days take the body away')
+    assert.deepEqual(stay.services.map(({ key, permission }) => [key, permission]), held.mission.segments[1].services.map(({ key, permission }) => [key, permission]))
+    assert.deepEqual([stay.place.Xcor, stay.place.Ycor], [epsilon.Xcor, epsilon.Ycor])
+    for (const ship of evaluation.ships) holds(ship.fuel.used, ship.fuel.burn.value * (there.km + home.km) / 4000 / DAY)
+  })
+
+  await check('moving: a change of the orbit moves every figure that rests on it, and one that is not read leaves the figures of the saved positions with the reason', async () => {
+    const route = { destination: epsilon, returnTo: 'origin' }
+    const [slow, fast, unread, held] = [await flyMoving(route, [circling]), await flyMoving(route, [{ ...circling, year: 4800 }]), await flyMoving(route, []), await fly(route)]
+    const figures = ({ mission, ships, fleet }) => [mission.km, mission.days, mission.destinationDays, mission.time.sea, ships[0].fuel.end, ships[0].clock.end, ships[0].deployment.end, fleet.fuel.end].map(({ value }) => value)
+
+    figures(fast).forEach((value, index) => assert.notEqual(value, figures(slow)[index], `figure ${index}`))
+    assert.deepEqual(figures(unread), figures(held))
+    assert.equal(unread.mission.positions.mode, 'static')
+    assert.equal(unread.mission.saved, null)
+    assert.ok(unread.mission.positions.conditions.some(({ code }) => code === 'orbit-missing'))
+  })
+
+  await check('moving: with the departure not known a leg has no arrival, and a fleet that cannot be flown has none either', async () => {
+    const evaluation = await flyMoving({ destination: earth, returnTo: epsilon, stops: [out(contactAt('Unknown ship'), [], 2)] }, [circling])
+    const last = evaluation.mission.segments[evaluation.mission.segments.length - 1]
+
+    assert.equal(last.to.key, epsilon.key)
+    isUnknown(last.arrival)
+    assert.ok(last.positions.conditions.some(({ code }) => code === 'arrival-unknown'))
+    assert.ok(evaluation.mission.positions.conditions.some(({ code }) => code === 'arrival-unknown'))
+    const basis = await fleetOf(FLEET)
+    const facts = { ...(await loadPositionFacts(database, SCOPE)), orbits: orbitsOf([circling]) }
+    const grounded = { ...basis, ships: basis.ships.map((ship) => ({ ...ship, row: { ...ship.row, EnginePower: 0, UndamagedEnginePower: 0, MaxSpeed: 0 } })) }
+    const still = evaluateDeployment(grounded, { route: missionRoute(grounded, { destination: epsilon, jumpPoints: await loadJumpPoints(database, SCOPE), facts }) })
+
+    assert.equal(still.mission.segments, null)
+    assert.equal(still.mission.positions.mode, 'static')
+    assert.ok(still.mission.positions.conditions.some(({ code }) => code === 'speed-unknown'))
+  })
+
+  await check('moving: a stop at the place the fleet starts from adds no flight, however far its body goes', async () => {
+    const evaluation = await flyMoving({ origin: epsilon, destination: earth, stops: [out(epsilon, [], 20)] }, [circling])
+
+    assert.deepEqual(evaluation.mission.segments.map(({ kind }) => kind), ['stop', 'flight'])
+    nearKm(evaluation.mission.segments[1].km, away(epsilonAt(20), point(EPSILON_POINT)) + toSol, 'the flight from where the body is after twenty days')
   })
 
   await check('stops: where a contact is met is not known, so nothing is told from the flight to it on', async () => {

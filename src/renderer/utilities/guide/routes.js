@@ -9,7 +9,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Path mode, speed, options, and reverse',
         body: 'Switch [[ui:Route]] between [[ui:Fewest jumps]], [[ui:Shortest]], and [[ui:Fastest time]], enter [[ui:Speed]] directly or pick a ship class, tick the [[ui:Movement settings]] under [[ui:Options]], or reverse stops.',
-        detail: '[[ui:Fastest time]] ranks routes by the longest the trip can take, counting the wait for jump shock after each jump, with every body at its saved position. Without a fleet whose crew is known it ranks by shortest distance. The [[ui:Options]] are the checks a fleet\'s own auto-route makes: danger to avoid, military restricted systems, stabilised jump points and Lagrange jumps.',
+        detail: '[[ui:Fastest time]] ranks routes by the longest the trip can take, counting the wait for jump shock after each jump, with every body where the fleet meets it at that time. Without a fleet whose crew is known it ranks by shortest distance. The [[ui:Options]] are the checks a fleet\'s own auto-route makes: danger to avoid, military restricted systems, stabilised jump points and Lagrange jumps.',
         anchor: 'routes.toolbar.controls',
       },
     ],
@@ -28,7 +28,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Reordering, replacing, and leg arrival positions',
         body: 'Drag a stop by its handle, or use the buttons on its row to move it, change it, add a stop after it or remove it. The summary of the leg to the next stop is shown under each stop.',
-        detail: 'A route to a system ends at the jump point it enters by, and the next leg leaves from there; a route that starts at a system starts at its centre. Bodies on circular orbits, moons, trojans and bodies on eccentric orbits within one orbit of their last update are placed where they will be when each leg arrives, and the next leg leaves from that position. The saved-position times keep every body still.',
+        detail: 'A route to a system ends at the jump point it enters by, and the next leg leaves from there; a route that starts at a system starts at its centre. Bodies on circular orbits, moons, trojans and bodies on eccentric orbits within one orbit of their last update are placed where they will be when each leg arrives, and the next leg leaves from that position. The figures on the saved positions keep every body where the save has it.',
         anchor: 'routes.stops.items',
       },
     ],
@@ -62,7 +62,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Leg breakdown and elapsed-time rules',
         body: 'Expand or collapse each leg to inspect step distances, Lagrange jumps, stabilised jump-point icons, flight time ranges, and wait bounds.',
-        detail: 'A jump takes no time, but it leaves the fleet with jump shock, and the fleet cannot jump again until the shock has cleared. Only the part of the shock that is left when the fleet reaches the next jump point is added as a wait, with up to 12 hours more because the game tries a blocked jump again only at the next subpulse. In nebula systems, dust caps fleet speed at (thinnest armour × 2,500) / dust density. A route whose time is a range, because of a jump shock wait or a nebula cap, keeps the saved body positions, since a range gives no single arrival time. So does every route under [[ui:Fastest time]].',
+        detail: 'A jump takes no time, but it leaves the fleet with jump shock, and the fleet cannot jump again until the shock has cleared. Only the part of the shock that is left when the fleet reaches the next jump point is added as a wait, with up to 12 hours more because the game tries a blocked jump again only at the next subpulse. In nebula systems, dust caps fleet speed at (thinnest armour × 2,500) / dust density. Where a jump shock wait or a nebula cap makes the time a range, each later arrival is one too: the leg is flown at both ends, so its distance can be a range as well, and a leg that cannot be worked out at either end keeps the saved positions. [[ui:Fastest time]] compares routes by the longest time.',
         anchor: 'routes.detail.table',
       },
     ],
@@ -81,7 +81,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       },
       {
         title: 'Fuel sites on the way',
-        body: 'Where a leg runs dry, the colonies and tanker fleets in the systems it crosses that would serve the fleet and that the fuel aboard reaches, nearest first. [[ui:Insert]] puts the site in the stops before the end of that leg.',
+        body: 'Where a leg runs dry, the colonies and tanker fleets in the systems it crosses that would serve the fleet and that the fuel aboard reaches, nearest first. The distances run from where the leg starts to where the site will be when the fleet gets there, or to its saved position where the row says so. [[ui:Insert]] puts the site in the stops before the end of that leg.',
         anchor: 'routes.fuel.sites',
       },
     ],

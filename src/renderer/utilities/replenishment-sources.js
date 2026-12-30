@@ -6,8 +6,10 @@ import { MAINTENANCE_MODULE, undamagedCount } from './maintenance-pools'
 import { colonyService, fuelLedger, stationaryOf, tankerService } from './fuel-ledger'
 import { fleetProfile } from './fleet-profile'
 import { planRun } from './safe-routes'
+import { routeLegs } from './jump-graph'
 import { SECONDS_PER_YEAR, SHUTTLE_SERVICE_COLUMNS, SHUTTLE_STRENGTH_COLUMNS, fleetCanTransit, shuttleServiceJoin, transitRule } from './transport'
-import { colonyPlaceEndpoint, routePositions, withPositions } from './route-position'
+import { flightOf, flownPositionsOf, flyFoundRoute, retarget } from './route-plan'
+import { ADAPTERS, POSITION_BASIS, colonyPlaceEndpoint, positionRecord, routePositions, withPositions, withSavedComparison } from './route-position'
 import { place } from './deep-links'
 import { isUnlearnt, ofRule, registerRule, unavailable } from './provenance'
 
@@ -19,6 +21,8 @@ export const MSP_RATE_PER_HOUR = 10
 export const SMALL_CRAFT_HS = 10
 // How many rejected sources a ranking keeps when none can serve.
 const NEARBY = 10
+// The share of the saved distance a flight to where the source will be must differ by before the saved figure is shown beside it.
+const COMPARED_SHARE = 0.01
 
 registerRule({
   id: 'replenish.elapsed',
@@ -26,7 +30,7 @@ registerRule({
   units: 's',
   verification: 'estimated',
   structure: ['FCT_JumpPoint.Xcor, Ycor', 'FCT_Fleet.Xcor, Ycor, Speed', 'FCT_ShipClass.MaxSpeed, EnginePower', 'FCT_Race.MaxRefuellingRate', 'FCT_ShipClass.RefuellingRate'],
-  note: 'The time from now until the fleet is served at a source: the route\'s distance at the fleet\'s speed, then the hours of the transfer the source gives. The route is the one the danger preferences allow; the transfer fills each ship as the game does at the source.',
+  note: 'The time from now until the fleet is served at a source: the route\'s distance at the fleet\'s speed, then the hours of the transfer the source gives. The route is the one the danger preferences allow, flown to where the source will be when the fleet arrives where its orbit is known, and to its saved position otherwise; the transfer fills each ship as the game does at the source.',
   assumptions: ['the fleet sails at its maximum speed', 'jump shock waits and nebula speed caps on the way are not counted'],
 })
 
@@ -88,7 +92,7 @@ export const SOURCE_REASONS = Object.freeze({
 
 // The conditions that keep a ranked source from being a guaranteed closest feasible one, by code.
 export const CONDITIONS = Object.freeze({
-  'source-moves': 'The source moves: the time is from its saved position',
+  'source-moves': 'The source moves: the time is to its saved position',
   'source-motion-unknown': 'Whether the source moves, or where it is now, is not known',
   'unvalidated-rate': 'The transfer rate is not validated against the game: the officers\' Logistics bonuses are not read',
   'upkeep-unknown': 'The supplies a ship draws on the way are not known',
@@ -254,8 +258,11 @@ export const candidatesOf = (service, { sites, sources, fleetId }) => {
   ]
 }
 
-// The conditions of a source's position (`record` of utilities/route-position.js): a source that moves, or whose motion or position is not known, which is every source while the position facts are not read.
-const positionConditions = (record) => (record.moves === true ? ['source-moves'] : record.moves === null || record.unknown ? ['source-motion-unknown'] : [])
+// The conditions of a source's position (`record` of utilities/route-position.js): a source that moves and is held at its saved position, or whose motion or position is not known, which is every source while the position facts are not read. One flown to where it will be has none.
+const positionConditions = (record) => (record.basis === POSITION_BASIS.PROPAGATED ? [] : record.moves === true ? ['source-moves'] : record.moves === null || record.unknown ? ['source-motion-unknown'] : [])
+
+// Why a source that moves keeps its saved position, as the condition codes of utilities/route-position.js; none for one flown to where it will be or never worked out.
+const keptReasons = (record) => (record.conditions.includes('propagation-unavailable') ? record.conditions.filter((code) => code !== 'propagation-unavailable') : [])
 
 // What each ship is to take when the fleet needs less than every ship lacks: each ship's want cut in the same proportion, `needed` (at most the sum of the wants) over that sum, so the ships end with the same share of what they lack filled.
 export const spreadNeed = (recipients, needed) => {
@@ -281,7 +288,7 @@ const serviceOf = (service, candidate, recipients, { sites, reserves }) => {
 }
 
 // The ranking of the sources of `service` ('fuel' or 'msp') for one fleet. `fleet`: { FleetID, FleetName, SystemID, Xcor, Ycor }; `ships`: its ships as `loadFleetShips` (utilities/fleet-profile.js) gives them, each with its `ResupplyPriority` and `ClassResupplyPriority` (`loadResupplyPriorities`); `runtime`: Map of ShipID to the ship's runtime record (utilities/ship-runtime.js); `amount`: the amount the fleet asks for (null: what every ship lacks of a full tank or store); `sites`: `loadFuelSites`; `sources`: `loadReplenishmentSources`; `jumpPoints`, `avoid` (`avoidRules`, or null), `facts` (`loadPositionFacts`, null while not read), `reserves` (the reserve reader: { colony, ship, supplies }, null while the records are not read). The fleet is the race's own, never a shipping line's, so the systems the race restricts to military ships do not bar its routes.
-// Returns { status ('ok'; 'nothing-wanted' when the fleet asks for nothing; the profile's status when the fleet cannot be planned), profile, reasons, asked (what the fleet asks for now: the amount set, else what every ship lacks of a full tank or store), excess (what a set amount asks for beyond what the ships lack now, which no tank or store can hold and no source is ranked for; 0 without an amount), ranked, rejected, nearby, nearbyLeft, best, firstFirm, upkeepRuled }. A ranked row can serve: { …candidate, km, jumps, detour, travelSeconds, transferHours, bound, elapsedSeconds, result, received, perShip (Map of ShipID to what the ship takes), requested (what the fleet needs at the source: what it asks for and what the trip burns or draws, at most what every ship lacks there; each ship takes its share of it, `spreadNeed`), fulfilment ('full' or 'partial'), shortfall, stock, reserve, available, residual, conditions, position, rank }, full fulfilment before partial, then by elapsed time, distance and key. A rejected row has `permission` ('blocked' or 'unknown'), `reason` and the figures known of it. `nearby`: the rejected sources no farther than the best ranked one and up to ten of those whose distance is not known (all of them up to ten, nearest first, when none ranks); `nearbyLeft` the number of the sources of that kind left out. `best` the first ranked row and `firstFirm` the first that is not conditional.
+// Returns { status ('ok'; 'nothing-wanted' when the fleet asks for nothing; the profile's status when the fleet cannot be planned), profile, reasons, asked (what the fleet asks for now: the amount set, else what every ship lacks of a full tank or store), excess (what a set amount asks for beyond what the ships lack now, which no tank or store can hold and no source is ranked for; 0 without an amount), ranked, rejected, nearby, nearbyLeft, best, firstFirm, upkeepRuled }. Each source is flown to once from the game time (`flyFoundRoute` of utilities/route-plan.js), and the distance, the fuel on arrival, the upkeep on the way and the times are all of that flight. A ranked row can serve: { …candidate, km, jumps, detour, saved ({ km, seconds } of the flight to the saved position, null where the two differ by less than `COMPARED_SHARE` of it), reasons (why a source that moves keeps its saved position), travelSeconds, transferHours, bound, elapsedSeconds, result, received, perShip (Map of ShipID to what the ship takes), requested (what the fleet needs at the source: what it asks for and what the trip burns or draws, at most what every ship lacks there; each ship takes its share of it, `spreadNeed`), fulfilment ('full' or 'partial'), shortfall, stock, reserve, available, residual, conditions, position, rank }, full fulfilment before partial, then by elapsed time, distance and key. A rejected row has `permission` ('blocked' or 'unknown'), `reason` and the figures known of it. `nearby`: the rejected sources no farther than the best ranked one and up to ten of those whose distance is not known (all of them up to ten, nearest first, when none ranks); `nearbyLeft` the number of the sources of that kind left out. `best` the first ranked row and `firstFirm` the first that is not conditional.
 export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount = null, sites, sources, jumpPoints, avoid = null, facts = null, reserves = null }) => {
   const profile = fleetProfile(ships, { FleetID: fleet.FleetID, FleetName: fleet.FleetName }, { basis: 'maximum' })
 
@@ -300,6 +307,18 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
   const own = { family: 'fleet', key: place.fleet(fleet.FleetID), id: fleet.FleetID, name: fleet.FleetName, ...origin }
   const jumpPointById = Object.fromEntries(jumpPoints.map((jumpPoint) => [jumpPoint.WarpPointID, jumpPoint]))
   const transit = transitRule({ gates: !fleetCanTransit(ships), civilian: false }, jumpPointById)
+  const flight = flightOf({ facts, adapters: ADAPTERS, speed: profile.cruise })
+  const departed = flight ? positionRecord(own, { facts, adapters: ADAPTERS, at: flight.gameTime }) : null
+  // A route found on the saved positions as it is flown to a source: { km, saved, records }. One that does not move is where the save has it.
+  const flownOver = (route, { endpoint }, moves) => {
+    const run = moves === false ? null : flyFoundRoute(retarget(routeLegs(route), endpoint), { flight, from: origin, depart: flight && flight.gameTime })
+
+    if (!run) {
+      return { km: route.km, saved: null, records: null }
+    }
+
+    return { km: run.km, saved: Math.abs(run.km - run.savedKm) > run.savedKm * COMPARED_SHARE ? { km: run.savedKm, seconds: run.savedKm / profile.cruise } : null, records: run.records }
+  }
   const ranked = []
   const rejected = []
   const { upkeepRuled } = now
@@ -312,20 +331,25 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
       return
     }
 
+    const held = routePositions([own, candidate.endpoint], { facts })
+    const { moves } = held.records.find((one) => one.identity.key === candidate.key)
     const run = planRun({ jumpPoints, origin, destination: candidate, order: 'jumps', transit, avoid })
 
     if (run.status === 'unreached') {
       reject('blocked', isUnlearnt(run.gap) ? 'no-route' : 'route-unavailable', { gap: run.gap })
       return
     } else if (run.status === 'blocked') {
-      reject('blocked', 'cut-off', { km: run.baseline.km, cutOff: run.cutOff })
+      const { km, saved } = flownOver(run.baseline, candidate, moves)
+
+      reject('blocked', 'cut-off', { km, saved, cutOff: run.cutOff })
       return
     }
 
-    const { km, jumps } = run.route
+    const { jumps } = run.route
+    const { km, saved, records } = flownOver(run.route, candidate, moves)
     const stops = [{ name: fleet.FleetName, PopulationID: null, SystemID: origin.SystemID, Xcor: origin.Xcor, Ycor: origin.Ycor, service: false }, { name: candidate.name, PopulationID: null, SystemID: candidate.SystemID, Xcor: candidate.Xcor, Ycor: candidate.Ycor, service: false }]
     const ledger = fuelLedger({ profile, legs: [km], stops, sites, reserves })
-    const figures = { km, jumps, detour: run.detour }
+    const figures = { km, saved, jumps, detour: run.detour }
 
     if (ledger.status === 'range') {
       reject('blocked', 'out-of-range', { ...figures, dry: ledger.legs[0].ships.filter((row) => row.status === 'dry').map((row) => row.name) })
@@ -341,8 +365,10 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
     // What the fleet needs at the source: what it asks for now and what the trip burns or draws on the way, held to what the ships lack there.
     const requested = Math.min(demand.requested, asked + Math.max(0, demand.requested - now.requested))
     const part = serviceOf(service, candidate, spreadNeed(demand.recipients, requested), { sites, reserves })
-    const positions = routePositions([own, candidate.endpoint], { facts })
-    const record = positions.records.find((one) => one.identity.key === candidate.key)
+    const flown = records ? flownPositionsOf(departed, records, candidate.endpoint, facts) : held
+    const positions = saved ? withSavedComparison(flown.records, held.records) : flown
+    const record = flown.records.find((one) => one.identity.key === candidate.key)
+    const reasons = keptReasons(record)
     const conditions = [...positionConditions(record), ...(service === 'msp' ? ['unvalidated-rate'] : []), ...(demand.upkeepUnknown.length ? ['upkeep-unknown'] : [])]
     const stocks = { stock: part.stock, reserve: part.reserve, available: part.available, residual: part.residual }
 
@@ -359,7 +385,7 @@ export const rankSources = ({ service, fleet, ships, runtime = new Map(), amount
     const result = withPositions(ofRule({ rule: 'replenish.elapsed', value: elapsedSeconds, inputs: { present: ['the route', 'the fleet\'s speed', 'the transfer rate'] }, assumptions: part.bound === 'at-least' ? ['the transfer hours are a lower bound'] : [] }), positions)
     const full = part.received >= requested * (1 - 1e-9) - 1e-9
 
-    ranked.push({ ...candidate, ...figures, ...stocks, travelSeconds, transferHours, bound: part.bound, elapsedSeconds, result, received: part.received, perShip: part.perShip, requested, fulfilment: full ? 'full' : 'partial', shortfall: full ? 0 : requested - part.received, conditions, position: record })
+    ranked.push({ ...candidate, ...figures, ...stocks, travelSeconds, transferHours, bound: part.bound, elapsedSeconds, result, received: part.received, perShip: part.perShip, requested, fulfilment: full ? 'full' : 'partial', shortfall: full ? 0 : requested - part.received, conditions, reasons, onArrival: record.basis === POSITION_BASIS.PROPAGATED, position: record })
   })
 
   ranked.sort((a, b) => (a.fulfilment === b.fulfilment ? 0 : a.fulfilment === 'full' ? -1 : 1) || a.elapsedSeconds - b.elapsedSeconds || a.km - b.km || a.key.localeCompare(b.key))

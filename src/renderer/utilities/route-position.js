@@ -33,6 +33,31 @@ const FAMILIES = Object.freeze({
 
 export const FAMILY_NAMES = Object.freeze(Object.keys(FAMILIES))
 
+// Why a round trip keeps the saved positions, in the few words a table cell has room for, by refusal code (`REASONS` of utilities/orbit-propagation.js); `CONDITIONS` has the whole reason.
+export const SHORT_REASONS = Object.freeze({
+  'clock-unread': 'game time not read',
+  'clock-inconsistent': 'dated after the game time',
+  'motion-switch': 'motion setting not recorded',
+  'motion-classification': 'body type not read',
+  'movement-phase-unread': 'order of movement not recorded',
+  'cadence-budget': 'too many steps to work out',
+  'orbit-unread': 'orbits not read',
+  'orbit-unsurveyed': 'system not surveyed',
+  'orbit-missing': 'orbit not in the save',
+  'orbit-mismatch': 'orbit does not fit the save',
+  'orbit-family': 'kind of orbit not covered',
+  'orbit-star': 'orbits another star',
+  'orbit-horizon': 'past one full orbit',
+  'anchor-unread': 'Lagrange point not read',
+  'visitor-association-unread': 'arrival order not recorded',
+  'arrival-diverged': 'arrival did not settle',
+  'fleet-immobile': 'no speed',
+  'fleet-slower': 'slower than the body',
+  'speed-unknown': 'speed not known',
+  'cycles-capped': 'too many trips in a year',
+  'propagation-unavailable': 'arrival not worked out',
+})
+
 // Why a position is not known, by condition code.
 export const CONDITIONS = Object.freeze({
   'clock-unread': 'the game time is not read',
@@ -55,9 +80,10 @@ export const CONDITIONS = Object.freeze({
   'contact-age-unread': 'the time the contact was last seen is not recorded',
   'stale-contact': 'the contact was last seen before the game time and is not carried forward',
   'cycles-capped': 'the year holds more cycles than the simulation takes, so no yearly figure is worked out and the saved positions stand',
-  'timed-clock': 'the elapsed time is a range (the wait for the jump shock, a nebula cap), so no single arrival is worked out and the saved positions stand',
   'order-offset': 'an order carries a minimum-distance offset, so the cycle keeps the destinations at their saved positions rather than predicting a moving-body arrival with an offset',
   'propagation-unavailable': 'the position at arrival could not be worked out, so the saved position stands',
+  'other-place-held': 'it keeps the saved position together with another place of the same way, so the distances rest on one set of positions',
+  'arrival-unknown': 'the time of the arrival is not known, so the distance is to the saved position',
   'orbit-unread': 'the orbits of the bodies on the route are not read',
   'orbit-unsurveyed': 'the system is not surveyed, so its orbits are not read and the saved position stands',
   'orbit-missing': 'the save lacks the orbit of the body or Lagrange point, so no later position is worked out',
@@ -521,13 +547,13 @@ export const summarisePositions = (list, { merge = false } = {}) => {
   })
 }
 
-// The summary of what a page's figures rest on when some of them are measured on the saved positions beside others worked out for the arrival: `simulated` records are summarised as they are (merge: true); a record of `saved` whose endpoint a simulation did move stays a separate observation (`comparison: true`), so it never replaces the worked-out one and the strip reads mixed with both assumptions, and any other saved record joins the summary as it stands.
+// The summary of what a page's figures rest on when some of them are measured on the saved positions beside others worked out for the arrival: `simulated` records are summarised as they are (merge: true); a record of `saved` whose endpoint a simulation did move stays a separate observation (`comparison: true`), so it never replaces the worked-out one and the strip reads mixed with both assumptions, and so does one that another simulation kept at its saved position, with its reasons, and any other saved record joins the summary as it stands.
 export const withSavedComparison = (simulated, saved) => {
   const keyOf = (record) => `${record.identity.family}|${record.identity.key}`
-  const flown = summarisePositions(simulated, { merge: true })
-  const moved = new Set(flown.records.filter((record) => record.basis === POSITION_BASIS.PROPAGATED).map(keyOf))
+  const moved = new Set(simulated.filter((record) => record.basis === POSITION_BASIS.PROPAGATED).map(keyOf))
+  const beside = (record) => (moved.has(keyOf(record)) && record.basis !== POSITION_BASIS.PROPAGATED && !record.departure ? Object.freeze({ ...record, comparison: true }) : record)
 
-  return summarisePositions([...flown.records, ...saved.map((record) => (moved.has(keyOf(record)) ? Object.freeze({ ...record, comparison: true }) : record))], { merge: true })
+  return summarisePositions([...simulated, ...saved].map(beside), { merge: true })
 }
 
 // The positions of a route: the records of `endpoints` (each { family, key, id, … }, a falsy one left out) and their summary. The one gate every route output goes through: `facts` and `adapters` are the same for every consumer, so a route states the same mode and unknown conditions wherever it is shown.

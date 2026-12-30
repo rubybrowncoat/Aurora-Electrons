@@ -20,8 +20,9 @@ import { CAPACITY_MODIFIER, loadMspFacilities, maintenanceLocations } from './lo
 import { ORDINARY_STATE, OVERHAUL_STATE, STEPPED_MODES, loadMaintenanceShips, shipFigures, simulatePool, withinUnits } from './maintenance-pools'
 import { loadOrbitalCensus } from './orbital-census'
 import { SOURCE_REASONS, colonyResupply, demandOf, loadReplenishmentSources, supplyShipService } from './replenishment-sources'
+import { flyFoundRoute, statesArrival } from './route-plan'
 import { CONDITIONS } from './route-position'
-import { carriedDelay, fleetTimingOf, handleEvent, nebulaGapOf, routeEvents, speedIn, timingGaps, walkEvents } from './route-time'
+import { carriedDelay, fleetTimingOf, handleEvent, nebulaGapOf, rangeWalk, routeEvents, speedIn, timingGaps, walkEvents } from './route-time'
 import { clockModeOf } from './ship-runtime'
 import { SECONDS_PER_YEAR } from './transport'
 
@@ -114,21 +115,32 @@ const joined = (moves) => moves.reduce((list, move) => {
 }, [])
 
 // One flight of the mission from `state` (`startTiming`, or the `state` an earlier flight or stay left): { reason, seconds, shortest, waiting, moves, state }. The times are the longest case, `shortest` the shortest. `moves` are the stretches under way, { startSeconds, endSeconds, flown } from the start of the flight, with the seconds each would take at `cruise`. A flight nothing can time has its `reason` and no times.
-export const flyLeg = (segment, state, { cruise }) => {
+// With a `motion` ({ flight, from, depart, lagrangePoints }, as `flyFoundRoute` of utilities/route-plan.js takes them, and `rests`, whether where it sets out from rests on an arrival) the places that move are where they are when the fleet reaches them, and `run` is that flight, null where nothing on it rests on an arrival. A wait makes the arrival a range, whose two ends meet them elsewhere: the times are those of each end, and the fuel is that of the end that flies farther.
+export const flyLeg = (segment, state, { cruise, motion = null }) => {
   const { records } = segment.positions
   const moving = movingReason(records.find(({ identity }) => identity.key === segment.to.key))
 
   if (moving && !segment.home) return { reason: moving }
-  const { events, speed } = eventsOf(segment.steps, state)
   const { timing } = state
-  const walk = walkEvents(events, timing.shock, { startDelay: state.delay, retry: timing.retry, slow: state.slow })
+  const walkOf = (steps) => {
+    const { events, speed } = eventsOf(steps, state)
 
-  if (!walk.total) {
-    const gaps = walk.flightHi === null ? [nebulaGapOf(timing)] : timingGaps({ ...timing, speed: cruise })
+    return { ...walkEvents(events, timing.shock, { startDelay: state.delay, retry: timing.retry, slow: state.slow }), speed }
+  }
+  const saved = walkOf(segment.steps)
+
+  if (!saved.total) {
+    const gaps = saved.flightHi === null ? [nebulaGapOf(timing)] : timingGaps({ ...timing, speed: cruise })
 
     return { reason: `the flight to ${segment.to.name} cannot be timed. Missing: ${gaps.join('; ')}` }
   }
 
+  const capped = (speed) => speedIn({ ...timing, speed })
+  const flown = motion && flyFoundRoute(segment.steps, { ...motion, timing: { speed: state.speed, shock: timing.shock, retry: timing.retry, ...(timing.holdsSpeed ? { holdsSpeed: true, hold: (speed, systemId) => capped(speed)(systemId) } : { speedIn: capped(state.speed) }) }, startDelay: state.delay, slow: state.slow })
+  const run = flown && (motion.rests || flown.records.some(statesArrival)) ? flown : null
+  const longest = run ? walkOf(run.steps) : saved
+  const walk = run && run.low ? { ...rangeWalk(walkOf(run.low.steps), longest), speed: longest.speed } : longest
+  const farther = run && run.low && run.km > 0 && run.low.km > run.km ? run.low.km / run.km : 1
   let clock = 0
   const moves = walk.events.flatMap((event) => {
     if (event.kind === 'jump') {
@@ -141,10 +153,10 @@ export const flyLeg = (segment, state, { cruise }) => {
 
     clock += event.secondsHi
 
-    return [{ startSeconds, endSeconds: clock, flown: event.km / cruise }]
+    return [{ startSeconds, endSeconds: clock, flown: event.km * farther / cruise }]
   })
 
-  return { reason: null, seconds: clock, shortest: walk.total.lo, waiting: walk.wait.hi, moves: joined(moves), state: { timing, speed, delay: carriedDelay(walk), slow: walk.slow } }
+  return { reason: null, run, seconds: clock, shortest: walk.total.lo, waiting: walk.wait.hi, moves: joined(moves), state: { timing, speed: walk.speed, delay: carriedDelay(walk), slow: walk.slow } }
 }
 
 // The state of the flights after the fleet has stayed `seconds` at a place: the shock of the last transit runs down.

@@ -342,8 +342,79 @@ export const walkEvents = (events, shock, { startDelay = 0, cyclic = false, retr
 // The delay a plan's next leg starts with: what this walk leaves of the delay at both ends of the draw and at the end of the retry's allowance, { lo, hi, ready } in seconds; null when it is not known. The cap state it leaves is `walk.slow`.
 export const carriedDelay = (walk) => walk.remaining
 
-// Whether the clock of a walk is the one of its flights at `speed` and its stops: no jump waits and no flight slower than `speed` (a nebula cap, a cap held), so the arrival at a body is one instant that `km / speed` and the stops give. A walk with no total (nothing to claim as elapsed time) is. Where it is not, the elapsed time is a range, and a body cannot be moved on to the arrival of a range.
-export const flightOnly = (walk, speed) => !walk || !walk.total || (walk.wait.hi === 0 && walk.events.filter((event) => event.kind === 'fly').every((event) => event.km === 0 || (Math.abs(event.seconds * speed - event.km) <= 1e-9 * event.km && event.secondsHi === event.seconds)))
+// Two walks of the same events as one, where the places that move are met at another time at each end of the elapsed time and the flights to them are of other lengths: `low` gives the lowest case (its flights, waits and start delay left) and `high` the highest. Each end is that of one flight, so a flight that ends at a body coming nearer can be shorter at the highest case. Beside what `walkEvents` gives, the result has `kmLow`, the distance at the lowest case, and so does each flight.
+export const rangeWalk = (low, high) => {
+  const between = (a, b) => (a === null || b === null ? null : { lo: a.lo, hi: b.hi })
+
+  return {
+    ...high,
+    events: high.events.map((event, index) => {
+      const other = low.events[index]
+
+      return event.kind === 'fly' ? { ...event, seconds: other.seconds, kmLow: other.km } : event.kind === 'jump' ? { ...event, wait: between(other.wait, event.wait) } : event
+    }),
+    flight: low.flight,
+    kmLow: low.km,
+    wait: between(low.wait, high.wait),
+    total: between(low.total, high.total),
+    remaining: low.remaining === null || high.remaining === null ? null : { ...high.remaining, lo: low.remaining.lo },
+  }
+}
+
+// What the clock of a flight rests on besides its route, as a string for a cache key: the shock's window, the retry and the speed in each of `systems` (SystemIDs). Null for no timing.
+export const timingKey = (timing, systems) => (timing ? JSON.stringify([timing.speed, Boolean(timing.holdsSpeed), timing.shock, timing.retry, [...new Set(systems)].map((systemId) => (timing.speedIn ? timing.speedIn(systemId) : timing.speed))]) : null)
+
+// The clock of a flight at one end of its elapsed time, `end` 'lo' or 'hi', worked out as `walkEvents` works out that end, for a flight whose distances are only known as it is flown (a body that moves is met where it is at that clock). `timing` is { speed, speedIn, holdsSpeed, shock, retry }, `startDelay` and `slow` are the delay and the caps the fleet starts with, as `carriedDelay` and `walk.slow` leave them. With `hold(speed, systemId)` a fleet that holds its speed flies at what it gives from the speed of the flight before, the first of them `timing.speed`.
+// - `secondsFor(km, systemId)`: the seconds of the next flight if it were of `km`, null when no speed is known; it changes nothing.
+// - `fly(km, systemId)`, `stop(seconds)`, `transit(shock)`: the flight, a stop, and a jump after the wait it gives, each run and its seconds returned.
+// - `exact`: whether the other end would run the same seconds: nothing waited so far and no carried cap slowed a flight.
+export const routeClock = (timing, end, { startDelay = 0, slow = [] } = {}) => {
+  const longest = end === 'hi'
+  const readyAfter = (delay) => (longest ? startReady(delay, timing.retry || 0) : delay !== null && typeof delay === 'object' ? delay.lo : delay)
+  let caps = slow
+  let delay = readyAfter(startDelay)
+  let since = 0
+  let here = null
+  let held = timing.speed
+  const heldIn = (systemId) => (held === null ? null : timing.hold(held, systemId))
+  const flown = (km, systemId) => {
+    const event = flyEvent(km, systemId, timing.hold ? { speed: heldIn(systemId), holdsSpeed: true } : timing)
+
+    return { ...(longest ? carriedFlight(event, caps) : { seconds: event.seconds, slow: caps }), plain: event.seconds, cap: event.capSpeed }
+  }
+
+  return {
+    exact: true,
+    secondsFor: (km, systemId) => flown(km, systemId).seconds,
+    fly(km, systemId) {
+      const leg = flown(km, systemId)
+
+      this.exact = this.exact && leg.seconds === leg.plain
+      since += leg.seconds
+      caps = leg.slow
+      here = leg.cap
+      held = timing.hold ? heldIn(systemId) : held
+
+      return leg.seconds
+    },
+    stop(seconds) {
+      since += seconds
+      caps = aged(caps, seconds)
+
+      return seconds
+    },
+    transit(shock = timing.shock) {
+      const waited = Math.max(0, delay - since)
+
+      this.exact = this.exact && waited === 0
+      caps = leaving(aged(caps, waited), here)
+      delay = readyAfter(shock)
+      since = 0
+
+      return waited
+    },
+  }
+}
 
 // What the search takes of a timing: the upper case of the shock and the start delay with the retry's seconds on each that holds anything (a start delay that is a range keeps the `ready` it carries), as the search prices a flight before a transit at the larger of its flight and the delay, the speed mode and the cap state the leg starts with (`slow`, as a walk before it left it), which the search carries as `walkEvents` does. `timing` is { speed, speedIn, holdsSpeed, shock ({ lo, hi } or null), startDelay (seconds, or { lo, hi, ready }), retry (seconds, none when absent), slow ([{ speed, budget }], `aged`; none when absent) }.
 export const searchTiming = (timing) => ({ speed: timing.speed, speedIn: timing.speedIn || null, holdsSpeed: Boolean(timing.holdsSpeed), shock: timing.shock ? retried(timing.shock.hi, timing.retry || 0) : null, startDelay: known(delayHigh(timing.startDelay)) ? startReady(timing.startDelay, timing.retry || 0) : null, slow: timing.slow || [] })
