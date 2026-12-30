@@ -433,6 +433,13 @@ const turnOf = ({ next: { kind, item }, refit, yard }) => {
   return kind === 'ships' ? 'blocked' : kind === 'check' ? 'unknown' : 'act'
 }
 
+// How far the research of a technology is, by its ID: a design the race holds as a prototype only is not researched, whatever its project says. `data` is loadBatchData's.
+export const techStatusOf = ({ research, prototypes }, id) => {
+  const { status } = research.info.get(id)
+
+  return status === DONE && prototypes.has(id) ? (research.state.queued.has(id) ? QUEUED : PROTOTYPE) : status
+}
+
 // The states of the batches over one read of the save, as a function of an entry of `readBatches`: { items, technology, components, refit, yard, fleet, next, turn }. `data` is loadBatchData's, `shipCounts` loadShipCounts's, and the rest is what `classReadiness` takes. `items` are the technologies with { id, name, status, prototype (the race holds it as a prototype only), paused, missing (the names it needs first), component }. A class that is missing or changed in the save leaves its refit, yard and ship count unresolved. The yards are judged once for each pair of classes.
 export const batchEvaluator = ({ data, shipCounts, yards, components, context, colonies, researched = null, modifiersOf, ...inputs }) => {
   const { research, prototypes } = data
@@ -470,9 +477,8 @@ export const batchEvaluator = ({ data, shipCounts, yards, components, context, c
 
     if (link !== 'linked' || !tech) return { id, name, status: UNRESOLVED, prototype: false, paused: false, missing: [], component: null }
     const { status, missing } = research.info.get(id)
-    const prototype = prototypes.has(id)
 
-    return { id, name: tech.name, status: status === DONE && prototype ? (research.state.queued.has(id) ? QUEUED : PROTOTYPE) : status, prototype, paused: status === ACTIVE && research.state.pausedProjects.has(id), missing: missing.map((need) => research.graph.techs.get(need).name), component: componentOf(tech, target, data) }
+    return { id, name: tech.name, status: techStatusOf(data, id), prototype: prototypes.has(id), paused: status === ACTIVE && research.state.pausedProjects.has(id), missing: missing.map((need) => research.graph.techs.get(need).name), component: componentOf(tech, target, data) }
   }
 
   const classIn = (part) => (part && part.link === 'linked' ? context.classesById[part.id] || null : null)

@@ -149,7 +149,7 @@ import { gameTime } from '../../utilities/aurora'
 import { linkTo } from '../../utilities/deep-links'
 import { tracked } from '../../utilities/load-tracking'
 import { valueOrNull } from '../../utilities/provenance'
-import { BATCH_NAME_LENGTH, MAX_BATCH_SHIPS, TURNS, batchEvaluator, batchScopeKey, deleteBatch, loadBatchData, moveBatch, readBatches, registerReleaseBatches, saveBatch } from '../../utilities/release-batches'
+import { BATCH_NAME_LENGTH, MAX_BATCH_SHIPS, TURNS, batchEvaluator, batchScopeKey, deleteBatch, loadBatchData, moveBatch, readBatches, registerReleaseBatches, saveBatch, techStatusOf } from '../../utilities/release-batches'
 import { STATUS_LABELS } from '../../utilities/research'
 import { readResearchGoals, registerResearchGoals } from '../../utilities/research-goals'
 import { scopeOf } from '../../utilities/tech-scenarios'
@@ -315,7 +315,7 @@ export default {
       const gone = [...new Set([...picked, ...kept.keys()])].filter((id) => !graph.techs.has(id)).map((id) => ({ id, name: kept.get(id) || `Technology ${id}` }))
       const listed = [...graph.techs.values()].filter(({ id }) => picked.has(id) || info.get(id).status !== 'blocked').sort((a, b) => Number(goals.has(b.id)) - Number(goals.has(a.id)) || a.name.localeCompare(b.name))
 
-      return [...gone.map(({ id, name }) => ({ value: id, name, text: `${name} (not in this save)` })), ...listed.map(({ id, name, typeName }) => ({ value: id, name, text: [name, typeName, STATUS_LABELS[info.get(id).status], ...(goals.has(id) ? ['research goal'] : [])].join(' · ') }))]
+      return [...gone.map(({ id, name }) => ({ value: id, name, text: `${name} (not in this save)` })), ...listed.map(({ id, name, typeName }) => ({ value: id, name, text: [name, typeName, this.statusText({ status: techStatusOf(this.batchData, id) }), ...(goals.has(id) ? ['research goal'] : [])].join(' · ') }))]
     },
     shipNumber() {
       const number = Number(this.work.ships)

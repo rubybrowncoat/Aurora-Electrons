@@ -84,6 +84,7 @@ const states = ({ technology, components, refit, yard }) => [technology.state, c
 const worked = async (m, world) => {
   const { run, yard, data } = world
   const { valueOrNull, isAvailable } = m['utilities/provenance']
+  const { techStatusOf } = m['utilities/release-batches']
   const task = { id: 1, taskType: 0, classId: 2, className: 'New', refitId: null, name: 'Ship', totalBP: 500, completedBP: 400, remaining: 100, hulls: 1, paused: false, size: 100, commercial: false, targetSize: null, targetCommercial: null }
 
   await check('met: a researched technology fitted to the target, a refit of 240 BP and a free slipway leave only the order', () => {
@@ -280,6 +281,9 @@ const worked = async (m, world) => {
 
     assert.deepEqual([batch.technology.state, batch.items[0].status, batch.turn], ['waiting', 'prototype', 'act'])
     assert.deepEqual([queued.technology.state, queued.items[0].status, queued.turn, queued.technology.remaining], ['waiting', 'queued', 'waiting', null])
+  })
+  await check('prototype: the menu of technologies gives a prototype-only design the status its batch gives it, and a researched one stays done', () => {
+    assert.deepEqual([techStatusOf({ ...data, prototypes: new Set([1]) }, 1), techStatusOf({ ...data, prototypes: new Set() }, 1)], ['prototype', 'done'])
   })
 }
 
