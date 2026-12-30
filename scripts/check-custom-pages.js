@@ -626,6 +626,11 @@ const observe = async (texts, parts) => {
 
         try {
           const { page } = await openRoute(own, ENV.server.url, { ...IDS, route: '/about' })
+
+          // Production opens when a race is picked and can be left before it reads anything. What it reads is shared with the pages counted here, so it is loaded in full in every window: a count from an empty cache is not compared with one from a filled cache.
+          await go(page, '/production')
+          await go(page, '/about')
+
           let count = 0
 
           page.on('request', (request) => { if (request.url().includes('/__aurora-db/') && !request.url().endsWith('/stat')) count += 1 })
