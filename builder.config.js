@@ -1,4 +1,5 @@
 const { version } = require('./package.json')
+const { unusedModules } = require('./scripts/lib/packaged-modules')
 
 const ICONS_DIR = 'build/icons/'
 
@@ -72,12 +73,14 @@ module.exports = {
     output: 'build',
   },
   // default files: https://www.electron.build/configuration/contents. The dependencies in package.json (the
-  // modules electron-vite leaves external) are added on their own. out/smoke is the smoke test's build.
+  // modules electron-vite leaves external) are added on their own, with everything under them, so the modules that
+  // the app cannot load (what installs or compiles sqlite3) are taken out. out/smoke is the smoke test's build.
   files: [
     'package.json',
     'out/main/**',
     'out/preload/**',
     'out/renderer/**',
+    ...unusedModules(__dirname).map((name) => `!**/node_modules/${name}/**`),
   ],
   ...windowsOS,
   ...linuxOS,

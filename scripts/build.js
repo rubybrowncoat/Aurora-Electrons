@@ -49,5 +49,5 @@ console.log(DB_WRITE ? 'Building the variant that writes Save positions to the s
 run([path.join(__dirname, 'run-vite.js'), 'node_modules/electron-vite/bin/electron-vite.js', 'build'])
 run([require.resolve('electron-builder/cli.js'), ...builderArguments()])
 
-checkPackaged(BUILD_DIR).forEach((folder) => console.log(`sqlite3 binary present in ${folder}`))
+checkPackaged(BUILD_DIR).forEach((folder) => console.log(`sqlite3 binary present in ${folder}, with the modules the app loads and without the install tools`))
 if (SIGNED_MAC && !fs.existsSync(receipt)) throw new Error('Mac release did not produce a verified signing receipt.')
