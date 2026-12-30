@@ -81,13 +81,23 @@ export default {
   gap: 2px;
   margin-left: 4px;
   vertical-align: middle;
-  opacity: 0.75;
   cursor: help;
 }
 
 .provenance-mark:has(.provenance-mark__label) {
-  opacity: 1;
   white-space: nowrap;
+}
+
+// Secondary ink a step fainter, so the mark reads at 3:1 or more in every appearance and stays behind the figure beside it (scripts/check-contrast.js measures both).
+.provenance-mark .provenance-mark__icon {
+  color: var(--ae-muted);
+  opacity: 0.85;
+}
+
+// A filled chip has a fill of its own, on which only the chip's text is sure to read.
+.v-chip .provenance-mark .provenance-mark__icon,
+.v-chip .provenance-mark ::v-deep .ae-help-popover__trigger {
+  color: inherit;
 }
 
 td .provenance-mark--unlearnt .provenance-mark__label {

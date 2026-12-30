@@ -10,6 +10,7 @@
   For every preset it measures WCAG 2.x contrast ratios of the resolved tokens against the surfaces they are drawn on:
   - text (4.5:1): the inks on the page, card and chrome surfaces, the tooltip ink on the tooltip, axis ticks, links and the sky's labels;
   - essential graphics and state cues (3:1): the focus colour, the severities, the contact relationships, the status colours, the selection mark, each categorical slot and each section accent (as a graphic at 3:1 and as text at 4.5:1: the nine of `sections.accents` as they are, mixed halfway toward the neutral accent for the restrained mode, and the neutral accent alone for the off mode), against the card and page surfaces; the system view's orbit and jump point lines against its sky;
+  - the mark after a figure (3:1, and never above the secondary text beside it): the colour and the opacity the compiled style of components/page/ProvenanceMark.vue finally declares for its icon (Vuetify's own icon ink when it declares none), the colour resolved through the theme, on the page, the card and the chrome and on the card under every wash of a table row, the hovered one included; in a chip (3:1) the ink is the chip's own, on Vuetify's grey fill and on every colour that fills a chip;
   - text on a table row's washes (4.5:1): the inks and severity tones on the card under the hover wash, the selected row's wash and the wash of a compared row that differs, and under the two layered whenever styles/appearance.scss leaves a washed row's hover unsettled, so a row state never takes the text or a severity figure below its own contrast;
   - the pressed-button bar of a toggle group (3:1) on the button as drawn: the selected-row wash over Vuetify's pressed fill, which the wash keeps the same focused, hovered or not;
   - selection against warnings (CIEDE2000 of 20 or more): for a preset that adapts a reference (`reference` in appearance.js), the focus colour against each of the three warning severities, so a selected row, a link or a focus ring is never taken for a warning.
@@ -130,6 +131,16 @@ const WASHED_ROWS = [
 const STYLESHEET = join(__dirname, '..', 'src', 'renderer', 'styles', 'appearance.scss')
 const readSource = () => fs.readFileSync(STYLESHEET, 'utf8')
 
+// The mark after a figure: its icon, the elements whose opacity dims it, and Vuetify's own icon ink of each theme, which is drawn where the style declares no colour.
+const MARK_FILE = join(__dirname, '..', 'src', 'renderer', 'components', 'page', 'ProvenanceMark.vue')
+const MARK_ICON = '.provenance-mark .provenance-mark__icon'
+const MARK_DIMMERS = ['.provenance-mark', MARK_ICON]
+const VUETIFY_ICON_INK = { light: 'rgba(0, 0, 0, 0.54)', dark: '#ffffff' }
+// The rules that hand the mark in a chip the chip's ink (both have to, since the icon inherits from the button it sits in), and Vuetify's fill of a chip without a colour (`chips` of its two themes).
+const MARK_CHIP_RULES = ['.v-chip .provenance-mark .provenance-mark__icon', '.v-chip .provenance-mark ::v-deep .ae-help-popover__trigger']
+const VUETIFY_CHIP_FILL = { light: '#e0e0e0', dark: '#555555' }
+const readMarkStyle = () => sass.compileString(/<style lang="scss" scoped>([\s\S]*?)<\/style>/.exec(fs.readFileSync(MARK_FILE, 'utf8'))[1]).css
+
 // The Galaxy Map page, whose `createMenu` the gate runs for the options it hands the menu library (icon ink, wedge colours): the method's source is cut out of the page and executed with a stub for `graph.cxtmenu` and a stand-in `this` that carries the preset, so a comment, a string or an explicit white cannot pass for the live option. The library draws icons white where `itemColor` is not given.
 const MAP_PAGE = join(__dirname, '..', 'src', 'renderer', 'pages', 'map.vue')
 const readMapSource = () => fs.readFileSync(MAP_PAGE, 'utf8')
@@ -193,6 +204,34 @@ const declaredColor = (rules, selector) => rules.filter((rule) => rule.selectors
 
 // The value the compiled stylesheet finally declares for a property of a selector (the selector as the stylesheet lists it, whitespace normalised), or null.
 const declaredProperty = (css, selector, property) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors, body]) => selectors.split(',').some((candidate) => candidate.replace(/\s+/g, ' ').trim() === selector) && new RegExp(`(?:^|[;\\s])${property}\\s*:`).test(body)).map(([, , body]) => new RegExp(`(?:^|[;\\s])${property}\\s*:\\s*([^;]+)`).exec(body)[1].trim()).pop() || null
+
+// The mark drawn on every surface the secondary text is measured on (`measured`, of `measureAppearance`): one row for its contrast and one for its standing behind that text.
+const measureMark = (css, appearance, style, measured) => {
+  const { GRAPHIC, parseColor, over, ratio, hex } = contrast
+  const declared = declaredProperty(css, MARK_ICON, 'color')
+  const ink = parseColor(declared === null ? VUETIFY_ICON_INK[appearance.mode] : resolveVariable(declared, style))
+  const opacity = MARK_DIMMERS.reduce((product, selector) => product * Number(declaredProperty(css, selector, 'opacity') ?? 1), 1)
+  const card = parseColor(appearance.surfaces.card)
+  const inherits = MARK_CHIP_RULES.every((selector) => declaredProperty(css, selector, 'color') === 'inherit')
+  const chips = [['a grey', appearance.inks.text, VUETIFY_CHIP_FILL[appearance.mode]], ...measured.fills.filter(({ surfacePath }) => surfacePath).map(({ label, foreground, surface }) => [`a ${label}`, foreground, surface])].map(([fill, text, color]) => {
+    const surface = over(parseColor(color), card)
+    const chipInk = inherits ? parseColor(text) : ink
+    const drawn = over({ ...chipInk, a: chipInk.a * opacity }, surface)
+    const value = ratio(drawn, surface)
+
+    return { label: `Mark in ${fill} chip`, foreground: hex(drawn), surface: hex(surface), ratio: value, minimum: GRAPHIC, pass: value >= GRAPHIC }
+  })
+
+  return [...chips, ...[...measured.text, ...measured.rows].filter(({ path }) => path === 'inks.textMuted').flatMap((text) => {
+    const surface = over(parseColor(text.surface), card)
+    const drawn = over({ ...ink, a: ink.a * opacity }, surface)
+    const value = ratio(drawn, surface)
+    const where = text.layers ? text.label.replace(/^.*? on a /, '') : text.surfacePath.split('.')[1]
+    const row = { foreground: hex(drawn), surface: hex(surface), ratio: value }
+
+    return [{ ...row, label: `Mark after a figure (${where})`, minimum: GRAPHIC, pass: value >= GRAPHIC }, { ...row, label: `Mark after a figure behind the secondary text (${where})`, maximum: text.ratio, pass: value <= text.ratio }]
+  })]
+}
 
 // The selector of the stylesheet's link rule as the compiled stylesheet writes it, and the `text-decoration-line` the stylesheet finally declares for a selector, or null.
 const LINK_SELECTOR = '.v-application[style*="--ae-link-line"] a:not([class^=v-]):not([class*=" v-"])'
@@ -301,6 +340,7 @@ const analyse = ({ resolveAppearance, listAppearances, SERIES_ENCODINGS, appeara
   const rules = parseRules(stylesheet)
   const mapSource = options.mapSource === undefined ? readMapSource() : options.mapSource
   const components = options.components === undefined ? readComponents() : options.components
+  const markStyle = readMarkStyle()
 
   appearances.forEach((appearance) => {
     const { TEXT, GRAPHIC, VUETIFY_ON_COLOR, parseColor, over, ratio, hex, at, measureAppearance, measureNamedFills } = contrast
@@ -397,6 +437,8 @@ const analyse = ({ resolveAppearance, listAppearances, SERIES_ENCODINGS, appeara
 
     const style = appearanceStyle(appearance)
 
+    report.mark = measureMark(markStyle, appearance, style, measured)
+
     const linkDelta = Math.min(deltaE(resolve('focus.primary'), resolve('inks.body')), deltaE(resolve('focus.primary'), resolve('inks.text')))
     const linkLine = declaredLine(stylesheet, LINK_SELECTOR)
 
@@ -488,12 +530,13 @@ const analyse = ({ resolveAppearance, listAppearances, SERIES_ENCODINGS, appeara
   return results
 }
 
-const ROW_SETS = ['text', 'graphics', 'rows', 'categorical', 'sections', 'sectionWashes', 'washText', 'listText', 'sectionText', 'selection', 'disabled', 'fills', 'inkRules', 'colourSurfaces', 'menu', 'inkTokens', 'surfaceRules', 'veilRules']
+const ROW_SETS = ['text', 'graphics', 'rows', 'mark', 'categorical', 'sections', 'sectionWashes', 'washText', 'listText', 'sectionText', 'selection', 'disabled', 'fills', 'inkRules', 'colourSurfaces', 'menu', 'inkTokens', 'surfaceRules', 'veilRules']
 
 const failures = (reports) => reports.flatMap((report) => [
   ...report.text.filter((row) => !row.pass).map((row) => `${report.id}: ${row.label} ${row.foreground} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1`),
   ...report.graphics.filter((row) => !row.pass).map((row) => `${report.id}: ${row.label} ${row.foreground} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1`),
   ...report.rows.filter((row) => !row.pass).map((row) => `${report.id}: ${row.label} ${row.foreground} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1`),
+  ...report.mark.filter((row) => !row.pass).map((row) => `${report.id}: ${row.label} ${row.foreground} on ${row.surface} is ${row.ratio.toFixed(2)}:1, ${row.minimum ? `under ${row.minimum}:1` : `above ${row.maximum.toFixed(2)}:1`}`),
   ...report.categorical.filter((row) => !row.pass).map((row) => `${report.id}: slot ${row.slot} ${row.color} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1 (a marker or pattern does not stand in for the colour)`),
   ...report.sections.filter((row) => !row.pass).map((row) => `${report.id}: ${row.section === null ? 'the neutral section accent (accents off)' : `section ${row.section} accent (${row.mode})`} ${row.color} on ${row.surface} is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1 (a label and an icon tell the section, but its colour must still be seen)`),
   ...report.sectionWashes.filter((row) => !row.pass).map((row) => `${report.id}: ${row.section === null ? 'the neutral section accent (accents off)' : `section ${row.section} accent (${row.mode})`} ${row.color} on its ${row.state} over the ${row.surfacePath.split('.')[1]}, ${row.surface}, is ${row.ratio.toFixed(2)}:1, under ${row.minimum}:1 (the icon of a rail pill, the dot of the current step and the icon plate of a flyout or palette row are drawn on it)`),
@@ -527,6 +570,8 @@ const format = (reports, verbose) => {
     report.graphics.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  ${row.label}: ${row.foreground} on ${row.surfacePath.split('.')[1]} ${row.surface}`))
     lines.push('Text on table row washes (the card under the wash), minimum 4.5:1')
     report.rows.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  ${row.label}: ${row.foreground} on ${row.surface}`))
+    lines.push('The mark after a figure, minimum 3:1 and at most the secondary text beside it')
+    report.mark.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  ${row.label}: ${row.foreground} on ${row.surface}${row.maximum ? `, text ${row.maximum.toFixed(2)}` : ''}`))
     lines.push('Categorical slots against the card and the page, minimum 3:1 (the encodings come on top of the colour, they do not replace it)')
     report.categorical.forEach((row) => lines.push(`  ${mark(row.pass)} ${row.ratio.toFixed(2).padStart(5)}  slot ${row.slot}: ${row.color} on ${row.surfacePath.split('.')[1]} ${row.surface}`))
     lines.push('Section accents (on, restrained, and the neutral accent of the off mode) against the card and the page, minimum 3:1')
