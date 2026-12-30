@@ -9,7 +9,7 @@
 ## Contents
 
 - [Feature networks](#feature-networks)
-- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Lagrange Points](#lagrange-points)
+- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Weapon Readiness](#weapon-readiness-wip) · [Lagrange Points](#lagrange-points)
 - [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner-wip) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner-wip) · [Missile Designer](#missile-designer-wip) · [Game Log](#game-log)
 - [Campaign tracking and customisation](#campaign-tracking-and-customisation): [Empire History](#empire-history) · [Intelligence](#intelligence) · [Designed Tech](#designed-tech) · [Custom Pages & Section Curation](#custom-pages--section-curation) · [Theme Manager](#theme-manager) · [Project Notebook](#project-notebook-wip)
 - [App-wide tools and safety](#app-wide-tools-and-safety)
@@ -163,6 +163,16 @@ Will the fleet make it there and back? Pick a fleet, one of your classes or a pl
 If something runs short, add **Stops**. You can order the fleet to refuel, resupply or overhaul at a colony, a tanker or a supply ship, and crews get shore leave wherever the place offers it. Jump shock and nebulae count as well, always at their longest. **Carriers and craft** goes through what sits in your hangars and tells you which craft recover aboard, by about when, and what keeps the others from it.
 
 When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder** and **Class Planner**.
+
+---
+
+### Weapon Readiness *(WIP)*
+
+Is the fleet ready to shoot? Pick a fleet, or one of its ships, and **Weapons** goes through every launcher, turret and beam weapon aboard: ready, blocked or unknown. A blocked weapon comes with its reason, such as a missing fire control assignment, an empty magazine or damage, and with the time left on a reload when it is known. What holds back a whole ship stands apart: a hangar stops all fire under a fire control, a fire delay or synchronous fire only attacks, a sensor delay only point defence.
+
+**Point defence** compares the shots a ship could fire in one pass with the shots you have assigned, and tells you how many are lost because a turret has no fire control. Try another setup with **Assume other assignments** before you go through the ship window: your save stays as it is and the outcome gets a column of its own.
+
+A weapon that is ready may still have no target or no order to fire, and the list says that too. When the save can't settle a state, it stays unknown. Open the page from the ships in **Deployment Planner**, or from **Warnings** when a ship still has fire controls set to open fire.
 
 ---
 

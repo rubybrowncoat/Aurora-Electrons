@@ -16,7 +16,7 @@
         <template #item="{ item: { id, name, ship, first, limits, crossingMost, crossingPlanned } }">
           <tr :data-ship="id" :data-role="ship.role" :data-linked="id === linked ? '' : null" :class="{ 'deployment-ships__linked': id === linked }">
             <td>
-              <div class="text-no-wrap">{{ name }}<page-link v-if="classLink(ship)" :to="classLink(ship)" :name="planName || shipClassLabel(ship.className, ship.ShipClassID)" class="ml-1" /></div>
+              <div class="text-no-wrap">{{ name }}<page-link v-if="classLink(ship)" :to="classLink(ship)" :name="planName || shipClassLabel(ship.className, ship.ShipClassID)" class="ml-1" /><page-link v-if="subject.type === 'fleet'" :to="linkTo.weaponReadiness({ fleet: subject.id, ship: id })" :name="name" data-ship-readiness /></div>
               <div v-if="ship.className !== name" class="caption text--secondary text-no-wrap">{{ shipClassLabel(ship.className, ship.ShipClassID) }}</div>
               <div v-if="id === linked || ship.role !== 'independent' || ship.clock.mode === 'reset'" class="deployment-ships__chips">
                 <v-chip v-if="id === linked" x-small label outlined color="primary">From the link</v-chip>
@@ -74,6 +74,7 @@
 <script>
 import persistedView, { oneOf, tableView } from '../../../mixins/persisted-view'
 import classLabels from '../../../mixins/ship-class-label'
+import { linkTo } from '../../../utilities/deep-links'
 import { shipClassLink } from '../../../utilities/deployment-links'
 import { BUDGET_WORDS, clockNotes, isExempt, sentence, shipRows } from '../../../utilities/deployment-view'
 import { sortNullLast } from '../../../utilities/production'
@@ -115,7 +116,7 @@ export default {
     // The ship a link was made for, which stays on top whatever the order is.
     linked: { type: Number, default: null },
   },
-  data: () => ({ budgetWords: BUDGET_WORDS, pageSizes: SHIP_PAGE_SIZES }),
+  data: () => ({ budgetWords: BUDGET_WORDS, linkTo, pageSizes: SHIP_PAGE_SIZES }),
   computed: {
     table() {
       return this.view === 'stocks' ? this.stocksTable : this.clocksTable

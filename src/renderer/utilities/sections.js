@@ -40,6 +40,10 @@ export const SECTION_PAGES = Object.freeze({
   warnings: page('masonry', [
     section('warnings.group', 'Warnings group', { ...half('xl'), family: family(WARNING_GROUPS) }),
   ]),
+  'weapon-readiness': page('flex', [
+    section('weapon-readiness.weapons', 'Weapons'),
+    section('weapon-readiness.defence', 'Point defence'),
+  ]),
   log: page('flex', [
     section('log.pinned', 'Pinned'),
     section('log.archive', 'Event archive'),

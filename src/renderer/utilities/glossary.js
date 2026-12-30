@@ -67,6 +67,11 @@ export const TERMS = Object.freeze([
   term('game-events-window', 'Events window (game)', 'The game\'s own list of logged events, which draws on the same log the [[ui:Game Log]] page reads. Its Show All Events option brings back the event types the race hid there, so an event absent from that window can still be in the log.', ''),
   term('fleet-cease-fire', 'Cease fire fleet (Fleet window)', 'A control of the game\'s Fleet window, Cease Fire Fleet, that closes the fire controls of every ship of the selected fleet, ships carried by a mothership included; a selected ship stands for its fleet. It leaves each fire control\'s target in place, and it is not known to end combat or stop a boarding already under way.', ''),
   term('ship-open-fire', 'Open and cease fire toggles (Fleet window)', 'Two controls of the game\'s Fleet window for the selected ship. Open Fire All opens working fire controls with a target, and Cease Fire All closes all working fire controls; Open Fire FC and Cease Fire FC flip the one fire control picked in the ship\'s combat list. Neither changes a target, and neither is known to end combat or stop a boarding already under way.', ''),
+  term('weapon-readiness', 'Weapon readiness', 'Whether a weapon could fire at the end of the next increment of 5 seconds, by its damage, fire control, power, reload and missiles. A target and an order to fire are no part of it. A weapon the save does not say enough about is unknown, not ready or blocked.', ''),
+  term('sensor-delay', 'Sensor delay', 'The time in which a ship cannot use its fire controls in defence, such as after a jump. Missiles that arrive before it ends are not met by weapons on a fire control. CIWS and decoys do not wait for it. The fire delay is a time of its own and holds back attacks.', 'seconds'),
+  term('synchronous-fire', 'Synchronous fire', 'A setting of a ship that makes it wait with its attack while another ship of the fleet with the same setting still has a fire delay, so that they fire together. Point defence does not wait.', ''),
+  term('single-weapon-control', 'Single-weapon fire control', 'A beam fire control built to serve one weapon, which may be a turret with several barrels. Any other beam fire control serves every weapon assigned to it.', ''),
+  term('shots-per-pass', 'Shots in one pass', 'What the beam weapons of a ship fire when each fires once, with every barrel of a turret counted. It is an upper limit for the missiles they can stop, because a shot can miss.', 'shots'),
   term('electronic-hardening', 'Hardening and ECCM', 'Protection a sensor or fire control is built with. Under the current design rule electronic hardening sets the chance its electronics are destroyed by electronic damage and adds no cost, while ECCM adds Corbomite on top of the sensor\'s Uridium, raising the BP cost according to the ECCM level; a design stored under an older rule keeps the cost it was built with. ECCM lowers the jammer a sensor meets, so a higher level keeps more of its range against a jamming target.', 'BP'),
 ])
 
@@ -95,6 +100,16 @@ const PAGE_HELP = Object.freeze({
       'Open [[ui:Options]] to show muted and snoozed warnings again or to clear every mute. The same menu sets the maintenance level below which a ship is listed, and whether fleets parked at colonies and anchorages count as idle.',
     ],
     terms: ['warning-check', 'maintenance-supply', 'fuel-litres', 'mineral-shortage', 'estimated-output'],
+  },
+  '/weapon-readiness': {
+    overview: '[[ui:Weapon Readiness]] lists the weapons of a fleet or of one ship, whether each can fire and what stops it, and compares the point defence the ship could put up with what its fire controls are assigned. It reads the save and gives no order in the game.',
+    usage: [
+      'Pick a [[ui:Fleet]], and a [[ui:Ship]] to see that one alone. The ships of a fleet are folded, with their weapons counted by state.',
+      '[[ui:Weapons]] gives the state of each weapon with the reason, the fire control, the missile and the target. Holds on the whole ship, such as a fire delay, stand apart.',
+      '[[ui:Point defence]] shows the shots possible in one pass against those assigned, and what is lost for want of assignments. [[ui:Assume other assignments]] tries others without changing the figures of the save.',
+      '[[ui:Warnings]] links here from a ship set to open fire, and the [[ui:Deployment Planner]] from the ships of a fleet.',
+    ],
+    terms: ['weapon-readiness', 'fire-control', 'single-weapon-control', 'sensor-delay', 'synchronous-fire', 'shots-per-pass', 'estimated-output'],
   },
   '/log': {
     overview: '[[ui:Game Log]] displays events logged for the race, newest first, with filtering, custom colours, pins and an optional event archive that retains events dropped by later saves. Pins and archives are stored locally per race and branch; filter presets are shared by every race and campaign.',
