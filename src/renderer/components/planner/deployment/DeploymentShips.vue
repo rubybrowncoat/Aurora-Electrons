@@ -44,7 +44,7 @@
             </template>
             <template v-else>
               <td class="text-right" data-cell="clock"><now-end :now="ship.clock.now" :end="ship.clock.end" :digits="2" /></td>
-              <td class="text-right" data-cell="life"><mission-figure :result="ship.clock.life" :digits="2" :words="ship.budgets.classLife.state === 'unlimited' ? 'None' : ''" /><div v-if="known(ship.clock.lifeShare)" class="caption text--secondary">{{ count(ship.clock.lifeShare.value * 100) }}% at the end</div></td>
+              <td class="text-right" data-cell="life"><mission-figure :result="ship.clock.life" :digits="2" :words="isExempt(ship) ? 'Not tested' : ship.budgets.classLife.state === 'unlimited' ? 'None' : ''" /><div v-if="known(ship.clock.lifeShare)" class="caption text--secondary">{{ count(ship.clock.lifeShare.value * 100) }}% at the end</div></td>
               <td class="text-right" data-cell="rate"><now-end :now="ship.failure.rateNow" :end="ship.failure.rateEnd" :digits="1" :words="ship.failure.state === 'untested' ? 'Not tested' : ''" /><div v-if="peaks(ship)" class="caption text--secondary text-no-wrap" data-peak>Worst {{ count(ship.failure.rateWorst.value, 1) }} on day {{ count(ship.failure.worstDay, 1) }}</div></td>
               <td class="text-right" data-cell="chance"><now-end :now="ship.failure.chanceNow" :end="ship.failure.chanceEnd" :digits="2" :words="ship.failure.state === 'untested' ? 'Not tested' : ''" /></td>
               <td class="text-right" data-cell="months"><now-end :now="ship.deployment.now" :end="ship.deployment.end" :digits="1" :words="ship.budgets.deployment.state === 'unlimited' ? 'Not limited' : ''" /><div v-if="ship.budgets.deployment.state !== 'unlimited' && known(ship.deployment.planned)" class="caption text--secondary">of {{ count(ship.deployment.planned.value, 1) }} planned</div></td>
@@ -75,7 +75,7 @@
 import persistedView, { oneOf, tableView } from '../../../mixins/persisted-view'
 import classLabels from '../../../mixins/ship-class-label'
 import { shipClassLink } from '../../../utilities/deployment-links'
-import { BUDGET_WORDS, clockNotes, sentence, shipRows } from '../../../utilities/deployment-view'
+import { BUDGET_WORDS, clockNotes, isExempt, sentence, shipRows } from '../../../utilities/deployment-view'
 import { sortNullLast } from '../../../utilities/production'
 import { isAvailable } from '../../../utilities/provenance'
 import SectionGuide from '../../guide/SectionGuide.vue'
@@ -159,6 +159,7 @@ export default {
     },
   },
   methods: {
+    isExempt,
     sentence,
     sorted(items, sortBy, sortDesc) {
       const list = sortNullLast(items, sortBy, sortDesc)

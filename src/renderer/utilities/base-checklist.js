@@ -6,7 +6,7 @@
 
 import { MINERALS } from './minerals'
 import { MSP_MINERALS } from './logistics'
-import { shipFigures, undamagedCount, withinUnits } from './maintenance-pools'
+import { isSkipped, shipFigures, skippedColumn, undamagedCount, withinUnits } from './maintenance-pools'
 import { checkLink, failure, mayWrite, resolveLink } from './history-milestones'
 import { STATION_TARGETS, VERDICTS, verdictOf } from './fleet-stations'
 import { RESERVE_TARGETS } from './resource-reserves'
@@ -66,14 +66,14 @@ const flagOf = (value) => (value === null || value === undefined ? null : Number
 
 // ---- The reads -------------------------------------------------------------------------------------------------------
 
-const CLASS_SQL = 'select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.HullDescriptionID, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.ProtectionValue, FCT_ShipClass.PlannedDeployment from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName'
+const CLASS_SQL = `select FCT_ShipClass.ShipClassID, FCT_ShipClass.ClassName, FCT_ShipClass.HullDescriptionID, FCT_ShipClass.Size, FCT_ShipClass.Cost, FCT_ShipClass.Commercial, FCT_ShipClass.ProtectionValue, FCT_ShipClass.PlannedDeployment, ${skippedColumn()} from FCT_ShipClass where FCT_ShipClass.GameID = :GameID and FCT_ShipClass.RaceID = :RaceID order by FCT_ShipClass.ClassName`
 
-// The race's ship classes, as a Map of id to the row a roster line names: the link row of a class (`RESERVE_TARGETS.class`) with the size in hull spaces, the cost, the commercial flag, the protection value and the planned deployment in months, null where the save gives none.
+// The race's ship classes, as a Map of id to the row a roster line names: the link row of a class (`RESERVE_TARGETS.class`) with the size in hull spaces, the cost, the commercial flag, the protection value and the planned deployment in months, null where the save gives none, and `skipped`, whether maintenance leaves its ships out.
 export const loadChecklistClasses = async (database, { GameID, RaceID }) => {
   const [rows] = await database.query(CLASS_SQL, { replacements: { GameID, RaceID } })
 
   return new Map(rows.map((source) => {
-    const row = { ...RESERVE_TARGETS.class.row(source), sizeHS: numberOrNull(source.Size), cost: numberOrNull(source.Cost), commercial: source.Commercial === null || source.Commercial === undefined ? null : Number(source.Commercial) === 1, protection: numberOrNull(source.ProtectionValue), deployment: numberOrNull(source.PlannedDeployment) }
+    const row = { ...RESERVE_TARGETS.class.row(source), sizeHS: numberOrNull(source.Size), cost: numberOrNull(source.Cost), commercial: source.Commercial === null || source.Commercial === undefined ? null : Number(source.Commercial) === 1, protection: numberOrNull(source.ProtectionValue), deployment: numberOrNull(source.PlannedDeployment), skipped: isSkipped(source) }
 
     return [row.id, Object.freeze(row)]
   }))
@@ -134,7 +134,7 @@ export const loadBaseSite = async (database, { GameID, RaceID, bodyId, colonyIds
 // ---- The checklist ---------------------------------------------------------------------------------------------------
 
 // A ship row of a class as the maintenance step reads one at ordinary upkeep, so a roster line's tonnage and cost are those `shipFigures` gives a ship of it.
-const shipOfClass = (cls) => ({ Size: cls.sizeHS, Cost: cls.cost, Commercial: cls.commercial === null ? null : cls.commercial ? 1 : 0, SupplyShip: 0, MaintenanceState: 0, MothershipID: 0, CurrentMaintSupplies: 0, MinimumSupplies: 0 })
+const shipOfClass = (cls) => ({ Size: cls.sizeHS, Cost: cls.cost, Commercial: cls.commercial === null ? null : cls.commercial ? 1 : 0, SupplyShip: 0, MaintenanceSkipped: cls.skipped ? 1 : 0, MaintenanceState: 0, MothershipID: 0, CurrentMaintSupplies: 0, MinimumSupplies: 0 })
 
 // The tonnage, the yearly upkeep at full support and the counts of the roster: a line whose class is not known (not held, or not in the save) or whose figures the save does not give leaves the total unknown.
 export const rosterFigures = (roster) => {

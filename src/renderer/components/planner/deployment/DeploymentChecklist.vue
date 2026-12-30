@@ -9,6 +9,7 @@
         <plan-number v-for="field in fields" :key="field.key" :value="percent(limits[field.key])" :name="field.name" :label="field.label" suffix="%" :min="0" :above="field.above" :max="field.max" :data-limit="field.key" @change="(value) => $emit('limits', { ...limits, [field.key]: value / 100 })" />
       </div>
     </div>
+    <div v-if="cause" class="panel-body pt-0 pb-2 body-2" :data-cause="cause.names.length">{{ causeText }}</div>
     <v-simple-table v-guide-anchor="'deployment.checklist.table'" dense class="deployment-checklist">
       <thead>
         <tr>
@@ -30,9 +31,10 @@
             <td class="text-right" data-cell="actual"><mission-figure v-if="row.figures" :result="row.actual" :digits="row.digits" :bound="row.mostActual ? 'most' : null" /></td>
             <td class="text-right" data-cell="lasts"><mission-figure v-if="row.ship" :result="row.lasts" :digits="1" :bound="row.mostLasts ? 'most' : null" /></td>
           </tr>
-          <tr v-if="row.failing.length > (row.limiter ? 1 : 0) || row.reasons.length" :key="`${row.key}-why`" class="deployment-checklist__why">
+          <tr v-if="row.failing.length > (row.limiter ? 1 : 0) || row.reasons.length || row.exempt" :key="`${row.key}-why`" class="deployment-checklist__why">
             <td colspan="6" class="body-2">
               <div v-if="row.failing.length > (row.limiter ? 1 : 0)">Not met by {{ nameList(row.failing, 5) }}.</div>
+              <div v-if="row.exempt" class="text--secondary" data-exempt>{{ count(row.exempt) }} {{ row.exempt === 1 ? 'ship is exempt from maintenance, draws no upkeep and is not counted.' : 'ships are exempt from maintenance, draw no upkeep and are not counted.' }}</div>
               <div v-for="group in row.reasons" :key="group.reason" class="text--secondary">{{ single ? sentence(group.reason) : group.text }}</div>
             </td>
           </tr>
@@ -49,11 +51,12 @@
 <script>
 import classLabels from '../../../mixins/ship-class-label'
 import { shipClassLink, supportLink } from '../../../utilities/deployment-links'
-import { checklistRows, haltOf, nameList, sentence } from '../../../utilities/deployment-view'
+import { checklistCause, checklistRows, haltOf, nameList, sentence } from '../../../utilities/deployment-view'
 import SectionGuide from '../../guide/SectionGuide.vue'
 import PageLink from '../../page/PageLink.vue'
 import PageSection from '../../page/PageSection.vue'
 import ProvenanceMark from '../../page/ProvenanceMark.vue'
+import planFormat from '../class/plan-format'
 import PlanNumber from '../class/PlanNumber.vue'
 import MissionFigure from './MissionFigure.vue'
 
@@ -69,7 +72,7 @@ const ANSWERS = Object.freeze({ true: (fuel) => `${sentence(fuel)} takes every s
 export default {
   name: 'DeploymentChecklist',
   components: { MissionFigure, PageLink, PageSection, PlanNumber, ProvenanceMark, SectionGuide },
-  mixins: [classLabels],
+  mixins: [planFormat, classLabels],
   props: {
     evaluation: { type: Object, required: true },
     limits: { type: Object, required: true },
@@ -82,6 +85,15 @@ export default {
   computed: {
     rows() {
       return Object.freeze(checklistRows(this.evaluation))
+    },
+    cause() {
+      return checklistCause(this.evaluation)
+    },
+    causeText() {
+      const { names, all, reason } = this.cause
+      const of = this.single ? '' : all ? ` for all ${this.count(names.length)} ships` : ` for ${nameList(names, 5)}`
+
+      return `Unknown${of}. ${sentence(reason).replace(/\.$/, '')}.`
     },
     halted() {
       return haltOf(this.evaluation) !== null

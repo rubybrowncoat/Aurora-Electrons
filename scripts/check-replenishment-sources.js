@@ -377,7 +377,7 @@ const PURE_FAULTS = [
   { name: 'the reserve kept back for each ship', change: swap('      left -= give\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves', '      left -= give + reserve\n      perShip.set(recipient.id, give)\n    })\n  }\n\n  const received = sum([...perShip.values()])\n  const hours = serves'), fails: ['reserve-once'] },
   { name: 'a source whose motion is not known is firm', change: swap("record.moves === null || record.unknown ? ['source-motion-unknown'] : []", '[]'), fails: ['conditional', 'unknown-distance'] },
   { name: 'the supply rate stated as validated', change: swap("...(service === 'msp' ? ['unvalidated-rate'] : []), ", ''), fails: ['conditional', 'no-overhauls'] },
-  { name: 'upkeep drawn where the clock is reset', change: swap("if (clockMode === 'reset') {", "if (clockMode === 'never') {"), fails: ['no-overhauls'] },
+  { name: 'upkeep drawn where the clock is reset', change: swap("if (clockMode === 'reset' || ", 'if ('), fails: ['no-overhauls'] },
   { name: 'the avoid settings left out of the routes', change: swap("order: 'jumps', transit, avoid })", "order: 'jumps', transit, avoid: null })"), fails: ['route-gates'] },
   { name: 'a source beyond the fuel aboard ranked', change: swap("if (ledger.status === 'range') {", "if (ledger.status === 'never') {"), fails: ['route-gates'] },
   { name: 'every tank filled whatever the amount', change: swap('serviceOf(service, candidate, spreadNeed(demand.recipients, requested), ', 'serviceOf(service, candidate, demand.recipients, '), fails: ['amount'] },

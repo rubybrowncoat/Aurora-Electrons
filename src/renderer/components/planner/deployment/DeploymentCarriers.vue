@@ -53,13 +53,13 @@
                   <td :key="`${key}-months`" class="text-right" :data-cell="`months-${key}`"><mission-figure :result="row.ship.rest.planned[key]" :digits="2" trace :words="row.ship.rest.free ? 'Not limited' : ''" /></td>
                 </template>
                 <td class="deployment-carriers__first deployment-carriers__recovery" :colspan="row.host ? 2 : 1" data-cell="recovery">
-                  <div v-if="row.verdict" class="deployment-carriers__state" :class="{ 'error--text': row.verdict.color === 'error' }"><v-icon small :color="row.verdict.color" class="mr-1">{{ row.verdict.icon }}</v-icon>{{ row.verdict.text }}</div>
+                  <div v-if="row.verdict" class="deployment-carriers__state" :class="{ 'error--text': row.verdict.color === 'error' }"><v-icon v-if="row.verdict.icon" small :color="row.verdict.color" class="mr-1">{{ row.verdict.icon }}</v-icon>{{ row.verdict.text }}</div>
                   <div v-for="line in narrow ? [] : row.lines" :key="line.text" class="caption" :class="line.warn ? 'warning--text' : 'text--secondary'" :data-line="line.key">{{ line.text }}</div>
                   <v-btn v-if="row.bays" x-small outlined :class="{ 'mt-1': !narrow }" :to="row.bays" data-carriers-link="bays"><v-icon x-small left>{{ planner.icon }}</v-icon>Hangar bays</v-btn>
                 </td>
                 <td v-if="!row.host" class="text-no-wrap" data-cell="ready">
                   <span v-if="row.ship.state === 'recovered'">Now</span>
-                  <span v-else-if="row.ship.state === 'blocked'" class="text--secondary">{{ row.ship.aboard ? 'None aboard' : 'None' }}<provenance-mark :result="row.ship.ready" /></span>
+                  <span v-else-if="row.ship.state === 'blocked' || row.ship.maintenance.state === 'exempt'" class="text--secondary">{{ row.ship.aboard ? 'None aboard' : 'None' }}<provenance-mark :result="row.ship.ready" /></span>
                   <template v-else-if="isKnown(row.ship.ready)"><div>{{ dateOf(row.ship.ready.value) }}<provenance-mark :result="row.ship.ready" /></div><div class="caption text--secondary">{{ inDays(row.ship.ready.value) }}</div></template>
                   <mission-figure v-else :result="row.ship.ready" />
                 </td>
@@ -87,6 +87,7 @@ import { TONS_PER_HS } from '../../../utilities/design-rules'
 import { gameDateText } from '../../../utilities/history-milestones'
 import { tracked } from '../../../utilities/load-tracking'
 import { pageByRoute } from '../../../utilities/navigation'
+import { EXEMPT } from '../../../utilities/maintenance-pools'
 import { isAvailable } from '../../../utilities/provenance'
 import SectionGuide from '../../guide/SectionGuide.vue'
 import LoadState from '../../page/LoadState.vue'
@@ -105,6 +106,7 @@ const STATES = Object.freeze({
   late: { text: 'Not recovered by the end', icon: 'mdi-clock-alert-outline', color: 'warning' },
   blocked: { text: 'Cannot recover aboard', icon: 'mdi-alert-circle-outline', color: 'error' },
   unknown: { text: 'Unknown', icon: 'mdi-help-circle-outline', color: 'warning' },
+  exempt: { text: EXEMPT },
   away: { text: 'Not aboard', icon: 'mdi-minus-circle-outline', color: undefined },
 })
 // A craft that is not aboard has no hangar that could fail it.
@@ -231,6 +233,7 @@ export default {
       else if (maintenance.state === 'falls') lines.push(line('maintenance', `Maintenance: ${hangar}, falls 4 years a year`))
       else if (maintenance.state === 'free') lines.push(line('maintenance', maintenance.commercial ? 'Maintenance: none for a commercial craft' : 'Maintenance: the game keeps the clock at now'))
       else if (maintenance.state === 'runs') lines.push(line('maintenance', `Maintenance: a ${hangar} does nothing for a military craft, so its clock runs on`, true))
+      else if (maintenance.state === 'exempt') lines.push(line('maintenance', `${state === 'exempt' ? 'Maintenance' : EXEMPT}: the class was copied from a Swarm class, so its clock runs on`))
       else lines.push(line('maintenance', `Maintenance: unknown, missing ${maintenance.reason}`, true))
 
       return [...lines, ...this.leaveLines(craft, group), ...(state === 'late' ? [line('late', this.lateText(craft), true)] : []), ...(halt && state === 'unknown' ? [line('halt', `Unknown after day ${this.count(halt.seconds / SECONDS_PER_DAY, 1)}: ${halt.reason}`, true)] : [])]

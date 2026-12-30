@@ -45,9 +45,9 @@ const near = (actual, expected, message = '') => assert.ok(Number.isFinite(actua
 
 const SCHEMA = `
   create table FCT_Game (GameID integer, GameTime real, NoOverhauls integer);
-  create table FCT_Race (RaceID integer, GameID integer, NPR integer, NoResearchProjects integer, CargoShuttleLoadModifier real);
+  create table FCT_Race (RaceID integer, GameID integer, NPR integer, SpecialNPRID integer, NoResearchProjects integer, CargoShuttleLoadModifier real);
   create table FCT_Fleet (FleetID integer, FleetName text, Speed integer, UseMaximumSpeed integer, ParentCommandID integer, ShippingLine integer, CycleMoves integer);
-  create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
+  create table FCT_ShipClass (ShipClassID integer, ClassName text, GameID integer, RaceID integer, OtherRaceClassID integer, CargoCapacity real, ColonistCapacity real, Size real, Crew integer, MaxSpeed integer, EnginePower real, FuelEfficiency real, FuelCapacity real, MilitaryEngines integer, PlannedDeployment real, MaintSupplies real, BaseFailureChance real, MaxDACRoll integer, Commercial integer, MoraleCheckRequired integer, CommercialHangar integer, SupplyShip integer, ArmourThickness integer, FuelTanker integer, MinimumFuel real, CargoShuttleStrength real, RefuelPriority integer);
   create table FCT_Ship (ShipID integer, GameID integer, RaceID integer, ShipName text, FleetID integer, ShipClassID integer, CurrentCrew integer, Fuel real, OverhaulFactor real, MaintenanceState integer, MothershipID integer, TractorTargetShipID integer, TractorParentShipID integer, TractorTargetShipyardID integer, ShipSeniorCO integer, LastOverhaul real, LastShoreLeave real, GradePoints real, CrewMorale real, CurrentMaintSupplies real, RefuelPriority integer, RefuelStatus integer, SubFleetID integer, SensorDelay integer);
   create table FCT_ClassComponent (ClassID integer, ComponentID integer, NumComponent integer, ChanceToHit integer);
   create table FCT_ShipDesignComponents (SDComponentID integer, ComponentTypeID integer, ComponentValue real, SpecialFunction integer, Cost real, NoMaintFailure integer);
@@ -60,7 +60,7 @@ const SCHEMA = `
 const insert = (table, rows) => rows.map((row) => `insert into ${table} (${Object.keys(row).join(', ')}) values (${Object.values(row).map((value) => (typeof value === 'string' ? `'${value}'` : value === null ? 'null' : value)).join(', ')});`).join('\n')
 
 // A class of the race: military, 100 crew, a plan of 12 months and 300 MSP, failing 2% a year, with a damage roll of 10, in no commercial hangar and not a supply ship.
-const klass = (id, name, extra = {}) => ({ ShipClassID: id, ClassName: name, GameID: GAME, RaceID: RACE, CargoCapacity: 0, ColonistCapacity: 0, Size: 10, Crew: 100, MaxSpeed: 1000, EnginePower: 0, FuelEfficiency: 1, FuelCapacity: 0, MilitaryEngines: 0, PlannedDeployment: 12, MaintSupplies: 300, BaseFailureChance: 2, MaxDACRoll: 10, Commercial: 0, MoraleCheckRequired: 1, CommercialHangar: 0, SupplyShip: 0, ...extra })
+const klass = (id, name, extra = {}) => ({ ShipClassID: id, ClassName: name, GameID: GAME, RaceID: RACE, OtherRaceClassID: 0, CargoCapacity: 0, ColonistCapacity: 0, Size: 10, Crew: 100, MaxSpeed: 1000, EnginePower: 0, FuelEfficiency: 1, FuelCapacity: 0, MilitaryEngines: 0, PlannedDeployment: 12, MaintSupplies: 300, BaseFailureChance: 2, MaxDACRoll: 10, Commercial: 0, MoraleCheckRequired: 1, CommercialHangar: 0, SupplyShip: 0, ...extra })
 
 // A ship of the race in fleet 5: 100 crew aboard, in no hangar and under no tow, maintenance state 0, its last overhaul 1.5 years and its last shore leave 6 months before the game time, a morale of 0.9 and 150 grade points (a 2% bonus).
 const vessel = (id, name, shipClass, extra = {}) => ({ ShipID: id, GameID: GAME, RaceID: RACE, ShipName: name, FleetID: 5, ShipClassID: shipClass, CurrentCrew: 100, Fuel: 1000 + id, OverhaulFactor: 1, MaintenanceState: 0, MothershipID: 0, TractorTargetShipID: 0, TractorParentShipID: 0, TractorTargetShipyardID: 0, LastOverhaul: NOW - 1.5 * YEAR, LastShoreLeave: NOW - 6 * MONTH, GradePoints: 150, CrewMorale: 0.9, CurrentMaintSupplies: 40 + id, ...extra })
@@ -99,7 +99,7 @@ const SHIPS = [
 
 // Warship parts: two failure-eligible parts, thresholds 4 and 10, costing 10 and 20, so a failure costs 10 x 0.4 + 20 x 0.6 = 16 MSP. Ship 9 has engineering damaged (component 200, DIM_ComponentType 31).
 const world = (edits) => `${insert('FCT_Game', [{ GameID: GAME, GameTime: NOW, NoOverhauls: 0 }, { GameID: 2, GameTime: 5, NoOverhauls: 0 }])}
-  ${insert('FCT_Race', [{ RaceID: RACE, GameID: GAME, NPR: 0, CargoShuttleLoadModifier: 1.5 }, { RaceID: FOE, GameID: GAME, NPR: 0, CargoShuttleLoadModifier: 1.5 }])}
+  ${insert('FCT_Race', [{ RaceID: RACE, GameID: GAME, NPR: 0, SpecialNPRID: 0, CargoShuttleLoadModifier: 1.5 }, { RaceID: FOE, GameID: GAME, NPR: 0, SpecialNPRID: 0, CargoShuttleLoadModifier: 1.5 }])}
   ${insert('FCT_Fleet', [{ FleetID: 5, FleetName: 'Fleet', Speed: 500, UseMaximumSpeed: 1, ParentCommandID: 10, ShippingLine: 0, CycleMoves: 1 }, { FleetID: 6, FleetName: 'Raiders', Speed: 500, UseMaximumSpeed: 1, ParentCommandID: 11, ShippingLine: 0, CycleMoves: 1 }])}
   ${insert('FCT_ShipClass', CLASSES)}
   ${insert('FCT_Ship', SHIPS)}
@@ -568,6 +568,33 @@ check('clock-modes', 'a clock is reset for a commercial class and an unplayed ra
   assert.equal(byId(await read(w, await newDatabase('update FCT_ShipClass set CommercialHangar = null where ShipClassID = 13;')))[6].maintenance.clockMode, 'unknown', 'a carrier whose hangar kind is unstated')
   assert.equal(byId(await read(w, await newDatabase('update FCT_ShipClass set CommercialHangar = null where ShipClassID = 12;')))[3].maintenance.clockMode, 'unknown', 'a carrier whose hangar kind is unstated')
   assert.equal(byId(await read(w, await newDatabase('update FCT_ShipClass set Commercial = null where ShipClassID = 10;')))[1].maintenance.clockMode, 'unknown', 'a class that does not say whether it is commercial')
+})
+
+check('skipped', 'a ship of a class copied from a Swarm class ages a year a year in every state, with no failure test and no upkeep draw; a shipyard task, an unplayed race and overhauls switched off come first, and a copy of the copy is ordinary', async (w) => {
+  const swarm = (id) => `update FCT_Race set SpecialNPRID = 2 where RaceID = ${FOE}; update FCT_ShipClass set OtherRaceClassID = 20 where ShipClassID in (${id});`
+  const worldWith = async (sql) => byId(await read(w, await newDatabase(sql)))
+  const ships = await worldWith(swarm('10, 11, 14'))
+  const skipped = [1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14]
+
+  assert.deepEqual(Object.values(ships).filter((ship) => ship.maintenance.clockMode === 'skipped').map((ship) => ship.ShipID), skipped, 'under overhaul, in both hangars, under tow, commercial and a supply ship alike')
+  skipped.forEach((id) => {
+    const { age, ageRate, clockReason, failureNow, incrementChance, supplyDraw } = ships[id].maintenance
+
+    assert.equal(ageRate.value, 1, `ship ${id} ages a year a year`)
+    near(age.value, id === 3 ? 2.5 : 1.5, `the age of ship ${id}`)
+    assert.deepEqual([failureNow.value, incrementChance.value, supplyDraw.value], [null, null, 0], `ship ${id}`)
+    assert.ok(clockReason && incrementChance.inputs.missing[0] === clockReason, `ship ${id} names its reason`)
+  })
+  assert.equal(ships[5].maintenance.clockMode, 'support', 'a class of the race\'s own is as it was')
+
+  const mode = async (sql, id = 1) => (await worldWith(swarm('10') + sql))[id].maintenance.clockMode
+
+  assert.equal(await mode(`insert into FCT_ShipyardTask values (1, ${GAME}, ${RACE}, 1, 0);`), 'yard')
+  assert.equal(await mode(`update FCT_Race set NPR = 1 where RaceID = ${RACE};`), 'reset')
+  assert.equal(await mode('update FCT_Game set NoOverhauls = 1;'), 'reset')
+  assert.equal(await mode(`update FCT_Race set SpecialNPRID = 1 where RaceID = ${FOE};`), 'support', 'a class copied from another special race')
+  assert.equal(await mode('update FCT_ShipClass set OtherRaceClassID = 12 where ShipClassID = 10; update FCT_ShipClass set OtherRaceClassID = 20 where ShipClassID = 12;'), 'support', 'a copy of the copy')
+  assert.equal(await mode('update FCT_ShipClass set OtherRaceClassID = 999 where ShipClassID = 10;'), 'support', 'a class that is not in the game')
 })
 
 check('docked', 'a docked ship keeps the clocks and the morale the save gives it, with the saved age, the recovery mode beside it and no value held for it', async (w) => {

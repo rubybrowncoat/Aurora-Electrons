@@ -198,7 +198,7 @@ export const supplyShipService = (fleet, recipients, { gameTime = null } = {}) =
   return { kind: 'supply-ships', ...decided, stock: surplus, reserve: null, available: serves ? surplus : null, perShip, received, residual: serves ? surplus - received : null, hours: serves ? (received > 0 && pooled > 0 ? Math.max(received / pooled, largest / top) : 0) : null, bound: 'at-least', exhausted: serves && order.some((recipient) => (perShip.get(recipient.id) || 0) < recipient.want) }
 }
 
-// The supplies a ship draws on the way to a source, from its runtime record (utilities/ship-runtime.js): 0 and not applicable where its clock is reset (overhauls switched off, a commercial class), its yearly draw over the trip's years where its clock follows its support, and null (not known) otherwise. Returns { msp, applicable, reason }.
+// The supplies a ship draws on the way to a source, from its runtime record (utilities/ship-runtime.js): 0 and not applicable where its clock is reset (overhauls switched off, a commercial class) or where maintenance leaves it out, its yearly draw over the trip's years where its clock follows its support, and null (not known) otherwise. Returns { msp, applicable, reason }.
 export const upkeepOnTheWay = (runtime, seconds) => {
   if (!runtime) {
     return { msp: null, applicable: true, reason: 'the ship\'s maintenance clock is not read' }
@@ -206,7 +206,7 @@ export const upkeepOnTheWay = (runtime, seconds) => {
 
   const { clockMode, clockReason, supplyDraw } = runtime.maintenance
 
-  if (clockMode === 'reset') {
+  if (clockMode === 'reset' || clockMode === 'skipped') {
     return { msp: 0, applicable: false, reason: clockReason }
   } else if (clockMode === 'support' && supplyDraw && isNumber(supplyDraw.value) && isNumber(seconds)) {
     return { msp: supplyDraw.value * (seconds / SECONDS_PER_YEAR), applicable: true, reason: '' }

@@ -108,6 +108,18 @@ const clustersCheck = {
     assert.equal(pool.sources.find((source) => source.kind === 'module').tons, 150, 'the platform adds its modules\' capacity: 3 modules of 50 t')
     assert.equal(pool.supplyShips.some((entry) => entry.ShipID === 27), false, 'a module platform with no supply designation adds no stock to the shared pool')
 
+    const left = clusterOf(m, [colony(1)], [
+      ship(50),
+      ship(51, { MaintenanceSkipped: 1 }),
+      ship(52, { MaintenanceSkipped: 1, SupplyShip: 1, CurrentMaintSupplies: 500 }),
+      ship(53, { MaintenanceSkipped: 1, Modules: 2 }),
+      ship(54, { MaintenanceSkipped: 1, Xcor: 900 }),
+    ])
+
+    assert.deepEqual([idsOf(left.clusters[0].assigned), idsOf(left.clusters[0].supplyShips), left.places.length], [[50], [], 0], 'ships that maintenance leaves out are neither maintained nor drawn on, and are no ships without a location')
+    assert.deepEqual(sourcesOf(left), ['c1+m53'], 'the modules of such a ship are still a source')
+    assert.equal(m.shipFigures(ship(51, { MaintenanceSkipped: 1 })).MaintainedTons, 0, 'it weighs nothing there')
+
     const assigned = clusterOf(m, [colony(1), colony(2, { Xcor: 500 }), colony(5, { Xcor: 5000, MaintenanceFacilities: 0 }), colony(6, { Xcor: 6000, MaintenanceFacilities: 0 })], [
       ship(30, { Modules: 1, Commercial: 1, AssignedPopulationID: 2 }),
       ship(31, { Modules: 1, Commercial: 1, Xcor: 900, AssignedPopulationID: 2 }),

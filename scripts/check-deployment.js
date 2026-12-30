@@ -15,6 +15,7 @@
   - Shore leave needs a colony of 0.05 million people and moves the date forward by 10 times the crew share of the time.
   - Leave, upkeep, overhaul and hangar act when a construction cycle ends. A stay of d days counts floor(d / c) of the shortest cycles of c days for the clocks and ceil(d / c) for the supplies upkeep draws. An overhaul gets one cycle more than it needs.
   - Supplies are filled by ID at 10 MSP an hour times the shuttle strength of the ship, with one more where the colony has facilities.
+  - A ship whose class was copied from a class of the Swarm is left out of maintenance: its clock runs with time, it draws and fails nothing, and its tonnage takes no capacity.
   - A transit holds the fleet for (120 + 1 to 60) seconds times (2 - crew performance), and at the longest for two subpulses of 6 hours more.
   - A year is 365 days, a month of deployment 30 days.
 
@@ -28,6 +29,10 @@ import { loadPlanContext, planOf } from '../src/renderer/utilities/class-plan'
 import { linkTo, queryDeployment } from '../src/renderer/utilities/deep-links'
 import { deploymentSeries, evaluateDeployment, loadDeploymentBasis, missionRoute } from '../src/renderer/utilities/deployment-plan'
 import { loadMissionServices } from '../src/renderer/utilities/deployment-stops'
+import { maintenanceLocations } from '../src/renderer/utilities/logistics'
+import { upkeepOnTheWay } from '../src/renderer/utilities/replenishment-sources'
+import { loadShipRuntime } from '../src/renderer/utilities/ship-runtime'
+import { checklistCause, checklistRows, clockNotes, deploymentTiles, highestClock, isExempt, timelineOf, toldSeries, withDoubt } from '../src/renderer/utilities/deployment-view'
 import { deleteDeployment, deploymentProblems, loadDeploymentObjects, moveDeployment, readDeployments, registerDeployments, saveDeployment } from '../src/renderer/utilities/deployment-scenarios'
 import { fullPowerRangeKm } from '../src/renderer/utilities/design-rules'
 import { fuelLedger, loadFuelSites } from '../src/renderer/utilities/fuel-ledger'
@@ -1204,6 +1209,159 @@ const onStops = async () => {
     partsAddUp(evaluation)
   })
 
+  await planted('a class that carries no supplies has a life of 0, no share of it, and does not stop the fleet from being worked out', played, [`update FCT_ShipClass set MaintSupplies = 0 where ShipClassID = ${CZECH}`], async () => {
+    const evaluation = evaluateDeployment(await fleetOf(FLEET), { days: 30 })
+    const stored = storedShips(db, FLEET)
+
+    for (const [id, row] of stored) {
+      const { clock, budgets } = shipIn(evaluation, id)
+
+      if (row.ShipClassID !== CZECH) {
+        nearLife(clock.life.value, lifeOf(firstYear(db, row), row.MaintSupplies), row.ShipName)
+        assert.equal(clock.lifeShare.status === 'unavailable', false)
+      } else {
+        assert.equal(clock.life.value, 0)
+        isUnknown(clock.lifeShare)
+        // The supplies the save has aboard still count.
+        holds(budgets.supplies.actual, row.CurrentMaintSupplies)
+        assert.deepEqual([budgets.classLife.state, budgets.classLife.status], ['limited', 'not-met'])
+        holds(budgets.classLife.lasts, 0)
+      }
+    }
+  })
+
+  await planted('a class that never fails uses no supplies, and does not stop the fleet from being worked out', played, [`update FCT_ShipClass set BaseFailureChance = 0 where ShipClassID = ${CZECH}`, `${agedBy(0.4)} where FleetID = ${FLEET}`], async () => {
+    const evaluation = evaluateDeployment(await fleetOf(FLEET), { days: 30 })
+    const { budgets, supplies } = shipIn(evaluation, FIRST)
+
+    holds(supplies.use, 0)
+    assert.equal(budgets.supplies.state, 'unlimited')
+    assert.notEqual(storedShips(db, FLEET).get(evaluation.limiting.supplies.ship.key).ShipClassID, CZECH)
+  })
+
+  // The Czech class as a copy of a class of the other race, which becomes the Swarm.
+  const swarmCopy = [`update FCT_Race set SpecialNPRID = 2 where RaceID = ${OTHER_RACE} and GameID = ${SCOPE.GameID}`, `update FCT_ShipClass set OtherRaceClassID = (select min(ShipClassID) from FCT_ShipClass where RaceID = ${OTHER_RACE} and GameID = ${SCOPE.GameID}) where ShipClassID = ${CZECH}`]
+
+  await planted('stops: a ship copied from the Swarm ages on, draws nothing and limits nothing, and the others get the capacity it leaves', played, [...swarmCopy, `${agedBy(0.4)} where FleetID = ${FLEET}`, facilities(126)], async () => {
+    const tons = db.query('select sum(c.Size * 50) as tons from FCT_Ship s join FCT_ShipClass c on c.ShipClassID = s.ShipClassID join FCT_Fleet f on f.FleetID = s.FleetID where f.RaceID = ? and f.GameID = ? and f.OrbitBodyID = (select SystemBodyID from FCT_Population where PopulationID = ?) and c.Commercial = 0 and c.ShipClassID <> ?').get(SCOPE.RaceID, SCOPE.GameID, EARTH, CZECH).tons
+    const cover = 126000 / tons
+    const evaluation = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'], 30)] })
+    const worked = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel', 'overhaul'])] })
+    const stored = storedShips(db, FLEET)
+    const copied = [...stored.values()].filter(({ ShipClassID }) => ShipClassID === CZECH)
+    const ordinary = [...stored.values()].find(({ ShipClassID }) => ShipClassID !== CZECH)
+    const services = await loadMissionServices(database, SCOPE)
+    const records = new Map((await loadShipRuntime(database, { ...SCOPE, fleetIds: [FLEET] })).ships.map((ship) => [ship.ShipID, ship]))
+    const location = maintenanceLocations({ ...services, modifierOf: () => null }).find(({ pool }) => pool && pool.colonies.some(({ PopulationID }) => PopulationID === EARTH))
+
+    assert.ok(cover > covered(126) && cover < 1 && copied.length === 4)
+    holds({ value: location.rate }, cover, 'the coverage of the location')
+    holds({ value: location.tons }, tons, 'its tonnage')
+    holds({ value: evaluation.mission.segments[2].upkeep.coverage }, cover, 'the coverage of the stop')
+    // The overhaul of the four never ends, so nothing is known of the fleet behind that stop.
+    assert.deepEqual([worked.blind.leg, serviceOf(worked, 2, 'overhaul').permission], [2, 'unknown'])
+    holds({ value: worked.blind.seconds }, 2 * drive * DAY)
+    // The checklist tells the reason once and not again under a budget.
+    assert.deepEqual([checklistCause(worked).reason, checklistCause(worked).names.length, checklistCause(worked).all], [worked.blind.reason, stored.size, true])
+    assert.deepEqual(checklistRows(worked).map(({ status, reasons }) => [status, reasons.length]), Array(4).fill(['unknown', 0]))
+    assert.equal(checklistCause(evaluation), null)
+    isUnknown(shipIn(worked, ordinary.ShipID).clock.end)
+    isUnknown(worked.mission.days)
+    holds(evaluation.mission.days, 3 * drive + 30)
+    // The clocks of the four are older by a year than the others, and the page still leaves them out of the highest one.
+    db.run(`${agedBy(1.4)} where ShipClassID = ${CZECH} and FleetID = ${FLEET}`)
+    const older = evaluateDeployment(await fleetOf(FLEET), { days: 30 })
+    const [note] = clockNotes(older)
+    const all = older.ships.filter(({ key }) => stored.get(key).ShipClassID === CZECH)
+
+    db.run(`${agedBy(0.4)} where FleetID = ${FLEET}`)
+    assert.notEqual(stored.get(highestClock(older.ships).ship.key).ShipClassID, CZECH)
+    assert.notEqual(stored.get(timelineOf(older, toldSeries(older)).clockHolder.key).ShipClassID, CZECH)
+    assert.equal(stored.get(highestClock(all).ship.key).ShipClassID, CZECH)
+    assert.deepEqual([note.key, note.groups.length, [...note.groups[0].names].sort()], ['exempt', 1, copied.map(({ ShipName }) => ShipName).sort()])
+    assert.deepEqual(checklistRows(older).map(({ key, exempt }) => [key, exempt]), [['fuel', 0], ['supplies', 4], ['deployment', 0], ['fuelFull', 0]])
+    for (const { ShipID } of copied) {
+      const ship = shipIn(evaluation, ShipID)
+
+      holds(ship.clock.end, 0.4 + (3 * drive + 30) / 365, ship.name)
+      holds(ship.supplies.use, 0, ship.name)
+      isUnknown(ship.clock.lifeShare, ship.name)
+      assert.deepEqual([ship.failure.state, ship.failure.chanceEnd.value, ship.budgets.supplies.state, ship.budgets.classLife.state], ['untested', null, 'unlimited', 'unlimited'])
+      const way = upkeepOnTheWay(records.get(ShipID), 86400)
+
+      assert.deepEqual([way.msp, way.applicable], [0, false])
+    }
+    for (const key of ['supplies', 'classLife']) assert.notEqual(stored.get(evaluation.limiting[key].ship.key).ShipClassID, CZECH, key)
+    const arrival = 0.4 + 2 * drive / 365
+
+    holds(stagesOf(shipIn(evaluation, ordinary.ShipID), 2).clock.departure, arrival + (30 - cover * counted(30) * cycle) / 365, 'an ordinary ship of the fleet')
+  })
+
+  await planted('stops: a ship of the saved class that was copied from the Swarm ages on too', played, swarmCopy, async () => {
+    const stated = { clockYears: 1, deploymentMonths: 0, fuelShare: 1, supplyShare: 1 }
+    const ship = (await fly({ origin: earth, destination: earth, returnTo: earth, stops: [back(earth, [], 30)] }, { subject: { type: 'class', id: CZECH }, state: stated })).ships[0]
+
+    holds(ship.clock.end, 1 + 30 / 365)
+    assert.deepEqual([ship.failure.state, ship.budgets.classLife.state], ['untested', 'unlimited'])
+    const alone = evaluateDeployment(await load(played, SCOPE, { type: 'class', id: CZECH }, { planContext: await loadPlanContext(database, { ...SCOPE, generation: 1 }), state: stated }), { days: 30 })
+
+    assert.equal(isExempt(timelineOf(alone, toldSeries(alone)).clockHolder), true)
+    // A plan that starts from the class is a class of its own, and no copy.
+    const uuid = '22222222-2222-4222-8222-222222222222'
+    const context = await loadPlanContext(database, { ...SCOPE, generation: 1 })
+    const plan = evaluateDeployment(await load(played, SCOPE, { type: 'plan', uuid, alternative: 1 }, { planContext: context, planEntries: [{ uuid, name: 'Copy', payload: { alternatives: [planOf(context.classById.get(CZECH))] }, issues: [] }], state: stated }), { days: 30 }).ships[0]
+
+    assert.equal(context.classById.get(CZECH).skipped, true)
+    assert.deepEqual([plan.clock.mode, plan.failure.state === 'untested', plan.budgets.classLife.state], ['support', false, 'limited'])
+  })
+
+  await planted('stops: under a Training command only the clocks of ships copied from the Swarm are known, no figure is taken from them, and their overhaul does not end', played, [...swarmCopy, `update FCT_NavalAdminCommand set AdminCommandTypeID = ${TRAINING_TYPE} where NavalAdminCommandID = (select ParentCommandID from FCT_Fleet where FleetID = ${FLEET})`], async () => {
+    const evaluation = evaluateDeployment(await fleetOf(FLEET), { days: 30 })
+    const { result } = deploymentTiles(evaluation, { count: String, duration: String, stock: String }).find(({ hook }) => hook === 'clock')
+
+    for (const ship of evaluation.ships) assert.equal(ship.clock.end.value !== null, isExempt(ship), ship.name)
+    // The first ship of the fleet is one of them.
+    assert.deepEqual([isExempt(evaluation.ships[0]), highestClock(evaluation.ships).ship], [true, null])
+    isUnknown(result)
+    const worked = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul'], 5)] })
+
+    assert.deepEqual([serviceOf(worked, 2, 'overhaul').permission, worked.blind.leg], ['unknown', 2])
+    db.run(facilities(0))
+    assert.equal(serviceOf(await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul'], 5)] }), 2, 'overhaul').permission, 'blocked')
+  })
+
+  for (const [name, edit] of [['commercial', `update FCT_ShipClass set Commercial = 1 where ShipClassID = ${CZECH}`], ['carried', `update FCT_Ship set MothershipID = (select min(ShipID) from FCT_Ship where FleetID = ${FLEET} and ShipClassID <> ${CZECH}) where FleetID = ${FLEET} and ShipClassID = ${CZECH}`]]) {
+    await planted(`stops: a ${name} ship copied from the Swarm is not put into the overhaul, which ends for the others`, played, [...swarmCopy, edit, `${agedBy(0.1)} where FleetID = ${FLEET}`], async () => {
+      const evaluation = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul'])] })
+      const order = serviceOf(evaluation, 2, 'overhaul')
+
+      assert.equal(evaluation.ships.filter(isExempt).length, 4)
+      assert.deepEqual([order.permission, order.ships, evaluation.blind], ['allowed', evaluation.ships.length - 4, null])
+    })
+  }
+
+  await planted('stops: a supply ship copied from the Swarm pays for no upkeep, so its unread stock hides nothing', played, [...swarmCopy, `${agedBy(0.4)} where FleetID = ${FLEET}`, facilities(5000), 'update FCT_ShipClass set SupplyShip = 1 where ShipClassID in (select ShipClassID from FCT_Ship where FleetID = 624419)', 'update FCT_Ship set CurrentMaintSupplies = null where FleetID = 624419', `update FCT_Population set MaintenanceStockpile = 0 where PopulationID = ${EARTH}`], async () => {
+    const mission = { destination: epsilon, returnTo: epsilon, stops: [back(earth, [], 30)] }
+
+    assert.ok((await fly(mission)).suppliesBlind)
+    db.run(`update FCT_ShipClass set OtherRaceClassID = (select OtherRaceClassID from FCT_ShipClass where ShipClassID = ${CZECH}) where ShipClassID in (select ShipClassID from FCT_Ship where FleetID = 624419)`)
+    assert.equal((await fly(mission)).suppliesBlind, null)
+  })
+
+  await planted('stops: a fleet of nothing but ships copied from the Swarm never leaves an overhaul', played, [...swarmCopy, `update FCT_ShipClass set OtherRaceClassID = (select OtherRaceClassID from FCT_ShipClass where ShipClassID = ${CZECH}) where ShipClassID in (select ShipClassID from FCT_Ship where FleetID = ${FLEET})`], async () => {
+    for (const days of [null, 5]) {
+      const { blind, mission } = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul'], days)] })
+      const [order] = mission.segments[2].services
+
+      assert.deepEqual([order.permission, order.ships, blind.leg], ['unknown', 12, 2])
+    }
+    // Where nothing can be overhauled the order is not carried out, and the fleet flies on.
+    db.run(facilities(0))
+    const none = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul'], 5)] })
+
+    assert.deepEqual([none.mission.segments[2].services[0].permission, none.blind], ['blocked', null])
+  })
+
   await planted('stops: an overhaul lasts until the last clock is at 0, by the capacity of the place', played, [`${agedBy(0.4)} where FleetID = ${FLEET}`, `${agedBy(0.6)} where ShipID = ${FIRST}`, facilities(126)], async () => {
     const mission = (days) => ({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel', 'overhaul'], days)] })
     const evaluation = await fly(mission(null))
@@ -1252,6 +1410,23 @@ const onStops = async () => {
     holds(bare.mission.time[people ? 'recovery' : 'waiting'], 30)
     assert.deepEqual([serviceOf(small, 1, 'overhaul').permission, small.blind.leg], ['unknown', 1])
     isUnknown(shipIn(small, FIRST).clock.end)
+  })
+
+  await planted('stops: the checklist tells what nothing is known after once, and a budget keeps every other reason', played, [`${agedBy(0.4)} where FleetID = ${FLEET}`, facilities(1), `update FCT_Population set MaintenanceStockpile = null where PopulationID = ${LUNA}`, `update FCT_Ship set Fuel = (select EnginePower * FuelEfficiency from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) * ${12 * drive} where ShipID = ${FIRST}`], async () => {
+    const evaluation = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(luna, ['resupply'], 2), back(earth, ['overhaul'])] })
+    const { blind, suppliesBlind, ships, stop } = evaluation
+    const { reason, names, all } = checklistCause(evaluation)
+    const rows = checklistRows(evaluation)
+    const [fuel, supplies] = rows
+    const dry = storedShips(db, FLEET).get(FIRST).ShipName
+
+    assert.deepEqual([ships.some(isExempt), blind.leg, stop.leg, reason, names.length, all], [false, 4, 0, blind.reason, ships.length, true])
+    // The ship that ran dry before is still named, and the others are not told for.
+    assert.deepEqual([fuel.key, fuel.status, fuel.failing, fuel.reasons.flatMap(({ names: others }) => others).includes(dry)], ['fuel', 'not-met', [dry], false])
+    for (const row of rows.filter(({ status }) => status === 'unknown')) assert.equal(row.reasons.some((group) => group.reason === blind.reason), false, row.key)
+    // The supplies were lost sight of at an earlier stop, for a reason of their own.
+    assert.notEqual(suppliesBlind.reason, blind.reason)
+    assert.deepEqual([supplies.key, supplies.status, supplies.reasons.map((group) => [group.reason, group.names.length])], ['supplies', 'unknown', [[suppliesBlind.reason, ships.length]]])
   })
 
   await planted('stops: two refills at one colony draw on one stock', played, [`update FCT_Population set FuelStockpile = 0 where PopulationID = ${EARTH}`], async () => {
@@ -1599,6 +1774,12 @@ const onStops = async () => {
     const said = ({ assumptions }) => assumptions.includes(evaluation.fuelBound.reason)
 
     assert.deepEqual([evaluation.stop, evaluation.fuelBound.leg, evaluation.verdict, checkFor(evaluation, 'fuel').status], [null, 2, 'unknown', 'unknown'])
+    // The checklist tells the doubt once too.
+    const doubted = withDoubt(evaluation)
+    const unsure = checklistRows(doubted).filter(({ status }) => status === 'unknown')
+
+    assert.equal(checklistCause(doubted).reason, doubted.doubt.reason)
+    assert.ok(unsure.length > 1 && unsure.every(({ reasons }) => reasons.every(({ reason }) => reason !== doubted.doubt.reason)))
     assert.equal(evaluation.reaches.home, null)
     for (const { fuel, budgets, stops } of evaluation.ships) {
       assert.deepEqual([said(fuel.end), said(stops[0].fuel.departure), said(fuel.destination), said(stops[0].fuel.arrival)], [true, true, false, false])

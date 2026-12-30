@@ -21,6 +21,7 @@ import { place } from './deep-links'
 import { coverFlight, flyLeg, loadMissionServices, modulesOf, placeGives, serveStop, startLevels, startTiming, stayStill } from './deployment-stops'
 import { classLifeAge, classLifeSpend, clockStep, enduranceHours, incrementFailureChance } from './design-rules'
 import { fleetProfile, loadFleetShips } from './fleet-profile'
+import { SKIPPED_REASON } from './maintenance-pools'
 import { NO_OVERHAULS, loadGameOption } from './game-options'
 import { combine, envelope, isAvailable, joinAssumptions, ofRule, registerRule, sumResults, unavailable } from './provenance'
 import { carriedTo, distanceResult, flightOf, flownPositionsOf, isMovedOn, planResults, planRoute, statesArrival, transitOptions, travelTime, unflownPositions, withoutWaits } from './route-plan'
@@ -138,7 +139,10 @@ const crowdingSql = (fleetId, GameID) => {
 
 // Why a ship's clock cannot be run forward, or null. `training` is the reason its fleet's command gives, if any.
 const clockStop = (mode, reason, { training, overhaul, yardTask }) => {
-  if (training) {
+  // Neither a Training command nor an overhaul moves the clock of a ship maintenance leaves out.
+  if (mode === 'skipped') {
+    return null
+  } else if (training) {
     return training
   } else if (yardTask === 'active') {
     return YARD_REASON
@@ -153,6 +157,7 @@ const UNTESTED = {
   reset: 'the clock of the ship is always now, so the game does not test it for failures',
   supply: 'the game does not test a supply ship away from maintenance for failures',
   advanced: 'the game does not test a ship in a military hangar for failures',
+  skipped: SKIPPED_REASON,
 }
 
 const shipOf = (row, record, { training, noOverhauls, crowded }) => {
@@ -160,7 +165,7 @@ const shipOf = (row, record, { training, noOverhauls, crowded }) => {
   // The game's maintenance pass has no case of its own for a ship under tow: its clock runs as it would alone.
   const { mode, reason } = support.towed === true && support.hangared === false ? clockModeOf(row, false, support.yardTask, { noOverhauls, npr: row.RaceNPR === 1 }) : { mode: maintenance.clockMode, reason: maintenance.clockReason }
   const overhaul = row.MaintenanceState === UNDER_OVERHAUL
-  const stop = support.case === 'unknown' ? support.reason : clockStop(mode, reason, { training, overhaul, yardTask: support.yardTask })
+  const stop = support.case === 'unknown' && mode !== 'skipped' ? support.reason : clockStop(mode, reason, { training, overhaul, yardTask: support.yardTask })
   const carried = support.hangared === true
   const deploymentStop = deployment.mode === 'unknown' ? deployment.reason : training || (carried ? 'the ship is carried: its months since shore leave do not rise, but how fast they fall follows the carrier\'s deployment, which is not worked out here' : crowded.has(row.ShipID) ? 'the ship has survivors aboard, or more people than its undamaged quarters hold, and crowding speeds up its deployment' : null)
 
@@ -288,11 +293,13 @@ const loadClassBasis = async (database, scope, subject, { planContext, planEntri
   // A saved class keeps the type it is stored with.
   const commercial = maintenance.basis === 'saved' ? planContext.classById.get(plan.baseId).commercial : evaluation.classification.commercial
   const context = { noOverhauls, npr: game.NPR === 1 }
-  const { mode, reason } = clockModeOf({ Commercial: commercial, SupplyShip: game.SupplyShip }, false, 'none', context)
+  // A plan becomes a class of its own, which is no copy whatever it started from.
+  const skipped = subject.type === 'class' && planContext.classById.get(plan.baseId).skipped ? 1 : 0
+  const { mode, reason } = clockModeOf({ Commercial: commercial, SupplyShip: game.SupplyShip, MaintenanceSkipped: skipped }, false, 'none', context)
   const deployment = deploymentModeOf({ MoraleCheckRequired: moraleChecked(entries), PlannedDeployment: plan.months }, context)
   const own = { ...NO_STATE, ...state }
   // A planned ship at a maintenance location, in the shape of `loadMaintenanceShips`.
-  const maintained = { Size: figures.sizeHS.value, Cost: figures.costBP.value, Commercial: commercial ? 1 : 0, SupplyShip: game.SupplyShip, MinimumSupplies: 0, MaintPriority: null, Modules: countOf(entries, MAINTENANCE_MODULE), Bays: countOf(entries, CARGO_SHUTTLE_BAY) }
+  const maintained = { Size: figures.sizeHS.value, Cost: figures.costBP.value, Commercial: commercial ? 1 : 0, SupplyShip: game.SupplyShip, MaintenanceSkipped: skipped, MinimumSupplies: 0, MaintPriority: null, Modules: countOf(entries, MAINTENANCE_MODULE), Bays: countOf(entries, CARGO_SHUTTLE_BAY) }
   const row = { ShipID: 0, ShipName: name, ClassName: name, FleetID: 0, FleetName: name, Size: figures.sizeHS.value, EnginePower: power, UndamagedEnginePower: power, MaxSpeed: figures.speedKmS.value, OverhaulFactor: 1, MaintenanceState: 0, FuelEfficiency: power > 0 && isAvailable(figures.burnPerHour) ? figures.burnPerHour.value / power : power === 0 ? 0 : null, FuelCapacity: figures.fuelLitres.value, Fuel: null, CargoCapacity: 0, ColonistCapacity: 0, MothershipID: 0, GradePoints: AVERAGE_GRADE, CrewMorale: 1, SensorDelay: 0, RaceNPR: game.NPR, ArmourThickness: plan.noArmour ? null : plan.layers, MaintSupplies: figures.msp.value, ShuttleTechnology: game.ShuttleTechnology, ShuttleStrength: bays.reduce((total, { component, count }) => total + count * strengthOf.get(component.id), 0), TractorTargetShipID: 0, TractorParentShipID: 0, TractorTargetShipyardID: 0 }
 
   return Object.freeze({
@@ -921,7 +928,7 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
   const supplied = !staged || !voyage.route ? null : suppliesBlind && ended && !comesBefore(stop, seconds) ? lacks(RULE.SUPPLIED, suppliesBlind.reason) : arrived(combine({ rule: RULE.SUPPLIED, parts: { time: elapsed.end }, compute: () => flow.pieces.reduce((total, { stay }) => total + (stay ? stay.supplied : 0), 0), assumptions: openly(suppliesBound, seconds) }))
   const supplyReserve = combine({ rule: RULE.SUPPLIES, parts: { capacity: ship.supplyCapacity }, compute: ({ capacity }) => capacity * limits.supplyReserve })
   const costless = !clock.stop && (clock.untested || (flow.firstYear === 0 ? 'No failure of this ship costs supplies.' : null))
-  const supplyLasts = clock.stop ? lacks(RULE.SUPPLY_REACH, clock.stop) : combine({ rule: RULE.SUPPLY_REACH, parts: { stock: ship.supplies, reserve: supplyReserve, yearOne, age: clock.age }, compute: (values) => Math.max(0, classLifeAge({ firstYear: values.yearOne, spend: classLifeSpend({ firstYear: values.yearOne, ageYears: values.age }) + Math.max(0, values.stock - values.reserve) }) - values.age) * DAYS_PER_YEAR })
+  const supplyLasts = clock.stop || flow.firstYear === 0 ? lacks(RULE.SUPPLY_REACH, clock.stop || costless) : combine({ rule: RULE.SUPPLY_REACH, parts: { stock: ship.supplies, reserve: supplyReserve, yearOne, age: clock.age }, compute: (values) => Math.max(0, classLifeAge({ firstYear: values.yearOne, spend: classLifeSpend({ firstYear: values.yearOne, ageYears: values.age }) + Math.max(0, values.stock - values.reserve) }) - values.age) * DAYS_PER_YEAR })
 
   // ---- Deployment
   const free = checked || deployment.mode === 'unknown' ? null : deployment.reason
@@ -1024,7 +1031,7 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
     fraction: known(participant.fraction) ? participant.fraction : null,
     conditions: participant.conditions,
     fuel: { capacity: ship.fuelCapacity, burn, used, received, doubtAt: stages ? stages.fuel.doubtAt ?? null : null, now: present.now, destination: present.destination, home: present.home, end: present.end, range: present.range, full: { destination: full.destination, home: full.home, end: full.end, range: full.range } },
-    clock: { mode: clock.mode, now: clock.age, end: clockEnd, clearAt: clearAt === null || !segments || clearAt > (blind ? blind.seconds : seconds) || (voyage.route && comesBefore(stop, clearAt)) ? null : clearAt, life: lifeYears, lifeShare: combine({ rule: RULE.LIFE, parts: { clockEnd, life: lifeYears }, compute: (values) => values.clockEnd / values.life }) },
+    clock: { mode: clock.mode, now: clock.age, end: clockEnd, clearAt: clearAt === null || !segments || clearAt > (blind ? blind.seconds : seconds) || (voyage.route && comesBefore(stop, clearAt)) ? null : clearAt, life: lifeYears, lifeShare: clock.mode === 'skipped' ? lacks(RULE.LIFE, clock.untested, '×') : lifeYears.value === 0 ? lacks(RULE.LIFE, 'a life above 0.00 years: the supplies of the class last no longer', '×') : combine({ rule: RULE.LIFE, parts: { clockEnd, life: lifeYears }, compute: (values) => values.clockEnd / values.life }) },
     failure: { state: clock.untested ? 'untested' : clock.stop || !isAvailable(clock.failureRate) || !isAvailable(clock.age) ? 'unknown' : 'tested', reason: clock.untested || clock.stop || null, rateNow: rateAt(clock.age), rateEnd: rateAt(clockEnd), rateWorst: rateAt(oldest ? { ...clockEnd, value: oldest.value } : clockEnd), worstDay: isAvailable(clockEnd) && !clock.untested ? (oldest ? oldest.days : seconds / SECONDS_PER_DAY) : null, chanceNow: chanceAt(clock.age), chanceEnd: chanceAt(clockEnd, { crewStop: tired, crew: ['Crew performance stays as it is now'] }) },
     supplies: { capacity: ship.supplyCapacity, now: ship.supplies, use, received: supplied, end: suppliesEnd },
     deployment: { mode: deployment.mode, reason: free, now: deployment.age, end: monthsEnd, planned: deployment.planned, shareNow: shareOf(deployment.age), shareEnd, crossing: passing() },

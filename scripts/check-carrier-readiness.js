@@ -197,6 +197,23 @@ const onGroup = async (save) => {
     isUnknown(craft.ready)
   })
 
+  const swarmCraft = [`update FCT_Race set SpecialNPRID = 2 where GameID = ${GROUP.scope.GameID} and RaceID = (select min(RaceID) from FCT_ShipClass where GameID = ${GROUP.scope.GameID} and RaceID <> ${GROUP.scope.RaceID})`, `update FCT_ShipClass set OtherRaceClassID = (select min(c.ShipClassID) from FCT_ShipClass c join FCT_Race r on r.RaceID = c.RaceID and r.GameID = c.GameID where r.SpecialNPRID = 2 and c.GameID = ${GROUP.scope.GameID}) where ShipClassID = ${TARTARUS}`]
+
+  await planted('craft copied from the Swarm: a military hangar does nothing for its clock either, and it is exempt, not blocked', save, [aged(fighters, { years: 0.3 }), ...swarmCraft], async () => {
+    const craft = craftIn(await read(save, { days: 40 }), CRAFT)
+
+    assert.deepEqual([craft.maintenance.hangar, craft.maintenance.state, craft.state], ['military', 'exempt', 'exempt'])
+    closeTo(craft.clock.planned.end.value, 0.3 + 40 / 365)
+    isUnknown(craft.ready)
+  })
+
+  await planted('craft copied from the Swarm: shore leave that takes too long is still said', save, [plan(6), aged(fighters, { years: 0.3, months: 5 }), aged(`FleetID = ${GROUP.fleet} and MothershipID = 0`, { months: 6 }), ...swarmCraft], async () => {
+    const craft = craftIn(await read(save, { days: 10 }), CRAFT)
+
+    assert.deepEqual([craft.maintenance.state, craft.leave.state, craft.leave.clearAt, craft.state], ['exempt', 'falls', null, 'late'])
+    isUnknown(craft.ready)
+  })
+
   await planted('one commercial deck: the carrier\'s line and the clocks aboard both take the whole hangar as commercial', save, [commercialFlag, `insert into FCT_ClassComponent (GameID, ClassID, ComponentID, NumComponent) values (${GROUP.scope.GameID}, ${ICARUS}, ${COMMERCIAL_DECK}, 1)`, aged(fighters, { years: 0.3 })], async () => {
     const result = await read(save, { days: 40 })
     const craft = craftIn(result, CRAFT)

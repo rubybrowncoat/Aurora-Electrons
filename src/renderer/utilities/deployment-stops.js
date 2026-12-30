@@ -366,7 +366,7 @@ const upkeepAt = (point, ships, { supplies: levels }, { services, modules, train
   // An age that is not known is not told afterwards either, and only the order in which the ships are served rests on this one. Between two cycles the age has the time since the last one in it, which the step to the next counts whole.
   const rows = ships.map((ship) => ({ ...rowAt(ship, at, overhauled.has(ship.key), services), LastOverhaul: services.gameTime - Math.max(0, (ship.state.age ?? 0) * SECONDS_PER_YEAR - schedule.since) }))
   // A supply ship with an unread stock counts as empty in a run, and what the ships then pay themselves is not known.
-  const openStock = point !== null && services.ships.some((ship) => ship.SupplyShip === 1 && !own.has(ship.ShipID) && ship.SystemID === at.SystemID && withinUnits(at, ship) && levels.left(shipStock(ship.ShipID), ship.CurrentMaintSupplies) === null)
+  const openStock = point !== null && services.ships.some((ship) => ship.SupplyShip === 1 && !shipFigures(ship).skipped && !own.has(ship.ShipID) && ship.SystemID === at.SystemID && withinUnits(at, ship) && levels.left(shipStock(ship.ShipID), ship.CurrentMaintSupplies) === null)
   const colonies = services.colonies.map((colony) => ({ ...colony, MaintenanceStockpile: levels.left(colonyStock(colony.PopulationID), colony.MaintenanceStockpile) }))
   const locations = maintenanceLocations({ colonies, ships: [...others, ...rows], modifierOf: () => null, maintenanceCapacity: services.maintenanceCapacity, economicModifier: services.economicModifier, noOverhauls: services.noOverhauls })
   const location = poolAt({ systemId: at.SystemID, x: at.Xcor, y: at.Ycor }, locations)
@@ -526,11 +526,16 @@ const overhaulAt = (point, ships, levels, options, schedule) => {
   const { noOverhauls } = options.services
   const takers = ships.filter(({ key, row, flow, maintenance }) => STEPPED_MODES.includes(flow.mode) && !flow.clockStop && !(row.MothershipID > 0) && shipFigures(recordOf(options.services, key) || { MothershipID: 0, ...maintenance }).maintained === true)
 
-  if (!takers.length) return { order: blocked('overhaul', noOverhauls === true ? 'The game has overhauls switched off, so no ship ages' : 'No ship of the fleet takes an overhaul') }
-  const upkeep = upkeepAt(point, ships, levels, { ...options, schedule }, new Set(takers.map(({ key }) => key)))
-  const figures = { capacity: upkeep.capacity, tons: upkeep.tons, coverage: upkeep.coverage, ships: takers.length }
+  // The order puts every ship under overhaul that is neither carried nor commercial, and for a ship that maintenance leaves out nothing ends it.
+  const stuck = ships.filter(({ key, row, flow, maintenance }) => flow.mode === 'skipped' && !(row.MothershipID > 0) && !shipFigures(recordOf(options.services, key) || maintenance).commercial)
+
+  if (!takers.length && !stuck.length) return { order: blocked('overhaul', noOverhauls === true ? 'The game has overhauls switched off, so no ship ages' : 'No ship of the fleet takes an overhaul') }
+  // A Training command ends the upkeep, not the order, so only the place can keep such a ship out of the overhaul.
+  const upkeep = upkeepAt(point, ships, levels, { ...options, training: stuck.length ? null : options.training, schedule }, new Set(takers.map(({ key }) => key)))
+  const figures = { capacity: upkeep.capacity, tons: upkeep.tons, coverage: upkeep.coverage, ships: takers.length + stuck.length }
 
   if (upkeep.gives === false) return { order: blocked('overhaul', upkeep.reason, figures) }
+  if (stuck.length) return { order: unknown('overhaul', `the overhaul of ${stuck[0].name}${stuck.length > 1 ? ` and ${stuck.length - 1} more` : ''} never ends, because ${stuck.length > 1 ? 'they are' : 'it is'} exempt from maintenance: the class was copied from a Swarm class. A fleet with a ship under overhaul has almost no speed`, figures) }
   const unread = takers.find(({ state }) => state.age === null)
   const reason = upkeep.gives === null ? upkeep.reason : unread ? `how long the overhaul of ${unread.name} takes is not known, because its maintenance clock is not` : null
 

@@ -3,6 +3,7 @@
 import { ARMOUR_COMPONENT_TYPE, ENGINEERING_COMPONENT_TYPE, MAINTENANCE_STORAGE_COMPONENT_TYPE, MIN_SENSOR_MSP, MISSILE_STORED_MINERALS, MSP_PER_HS, TONS_PER_HS, agrees, missileLaserStrength, missileReactorMsp, missileReactorOutput, missileSensorStrength, missileWarheadStrength, roundHalfEven } from './design-rules'
 import { combine, getRule, ofRule, registerRule, satisfies, unavailable } from './provenance'
 import { STATED_FORMULA_VERSION } from './capabilities'
+import { isSkipped, skippedColumn } from './maintenance-pools'
 
 const ENGINE_TECH_TYPE = 40
 const FUEL_TECH_TYPE = 65
@@ -632,7 +633,7 @@ const requireSource = (database, { GameID, RaceID }, source) => {
   }
 }
 
-const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ReactorPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
+const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ReactorPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll, ${skippedColumn('s')} from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
 const DESIGN_ENTRIES_SQL = `select p.ClassID, p.ComponentID, p.NumComponent, p.ChanceToHit ${MOUNTED_FROM} left join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID and c.GameID in (0, :GameID) where ${OWN_CLASSES} order by p.ClassID, p.ChanceToHit, case when c.ComponentTypeID = ${ARMOUR_COMPONENT_TYPE} then 0 else 1 end, p.ComponentID`
 const DESIGN_COMPONENTS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS})`
 
@@ -684,6 +685,7 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
     baseFailureChance: numberOf(row.BaseFailureChance),
     maintSupplies: numberOf(row.MaintSupplies),
     maxDacRoll: numberOf(row.MaxDACRoll),
+    skipped: isSkipped(row),
     entries: Object.freeze(byClass.get(row.ShipClassID) || []),
   })))
 }

@@ -123,6 +123,12 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
         anchor: 'logistics.maintenance.table',
       },
       {
+        title: 'Ships exempt from maintenance',
+        body: 'A ship is exempt from maintenance when its class was copied from a Swarm class. Its tonnage does not count at a location, it draws no upkeep and it is not tested for failures.',
+        detail: 'Its clock grows by a year each year, and neither a hangar nor an overhaul takes it back. Maintenance modules aboard still add capacity. The ships are named above the table.',
+        anchor: 'logistics.maintenance.skipped',
+      },
+      {
         title: 'At a location and away from it',
         body: '[[ui:Lasts]] is how long the shared stock of a location covers the upkeep of the ships there. The [[ui:Deployment Planner]] works out how long a ship away from support lasts on the supplies it has aboard, so the two figures differ for the same ship.',
         detail: 'Both start from the clock and the supplies of the ship in the save. The link beside a ship opens the deployment of its fleet with that ship marked.',

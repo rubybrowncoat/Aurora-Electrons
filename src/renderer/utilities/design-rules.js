@@ -564,8 +564,8 @@ export const incrementFailureChance = ({ baseFailureChance, clockYears, elapsedY
 
 // Ship maintenance clocks. A supported overhaul moves the ship's last-overhaul date this many times as fast as time at full support, so its age falls four years a year; ordinary upkeep moves it as fast as time at full support, so its age holds.
 export const OVERHAUL_CLOCK_PROGRESS = 5
-// The ways a ship's clock runs, as the runtime records name them (utilities/ship-runtime.js): its age follows the support at its location ('support', and a supply ship's 'supply'), is set to now ('reset': a commercial class, a race that is not played, overhauls switched off), moves with time in a shipyard task ('yard'), is moved by a military hangar ('advanced') or is not known.
-export const CLOCK_MODES = Object.freeze(['support', 'supply', 'reset', 'yard', 'advanced', 'unknown'])
+// The ways a ship's clock runs, as the runtime records name them (utilities/ship-runtime.js): its age follows the support at its location ('support', and a supply ship's 'supply'), is set to now ('reset': a commercial class, a race that is not played, overhauls switched off), moves with time in a shipyard task ('yard'), is moved by a military hangar ('advanced'), only grows because maintenance leaves the ship out ('skipped') or is not known.
+export const CLOCK_MODES = Object.freeze(['support', 'supply', 'reset', 'yard', 'advanced', 'skipped', 'unknown'])
 
 // The rule a stepped clock is worked out by: the recovery rule for an overhaul or a share between 0 and 1, the clock rule otherwise.
 const clockRuleOf = (overhaul, share) => (overhaul === true || overhaul === 1 || (share > 0 && share < 1) ? 'design.maintenanceClockRecovery' : 'design.maintenanceClock')
@@ -582,6 +582,10 @@ export const clockStep = ({ mode, overhaul, ageYears, elapsedYears, support }) =
 
   if (mode === 'yard') {
     return { ageYears, overhaul, completed: false }
+  }
+
+  if (mode === 'skipped') {
+    return { ageYears: ageYears + elapsedYears, overhaul, completed: false }
   }
 
   if ((mode !== 'support' && mode !== 'supply') || typeof overhaul !== 'boolean' || !(support >= 0 && support <= 1)) {
@@ -1852,7 +1856,7 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Ship.LastOverhaul, MaintenanceState', 'FCT_Game.GameTime'],
-  note: 'How a ship\'s maintenance age moves in ordinary upkeep: at full support the last-overhaul date moves with time, so the age holds; with no support it stays put, so the age grows by the time that passes. A clock set to now (a commercial class, a race that is not played, overhauls switched off) is 0, and a ship in a shipyard task keeps its age. Read from the game; no pair of saves of a supported version a few days apart shows it yet.',
+  note: 'How a ship\'s maintenance age moves in ordinary upkeep: at full support the last-overhaul date moves with time, so the age holds; with no support it stays put, so the age grows by the time that passes. A clock set to now (a commercial class, a race that is not played, overhauls switched off) is 0, and a ship in a shipyard task keeps its age. A ship whose class was copied from a Swarm class is left out of maintenance, so its age grows by the time that passes whatever the support or the state. Read from the game; no pair of saves of a supported version a few days apart shows it yet.',
 })
 
 registerRule({

@@ -111,7 +111,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       },
       {
         title: 'Reading the table',
-        body: 'The ship that runs out first is on top. [[ui:As planned]] marks a day that comes after the fleet has run dry. A ship in a hangar or under tow burns nothing. [[ui:No clock]] marks a ship whose maintenance clock the game keeps at now.',
+        body: 'The ship that runs out first is on top. [[ui:As planned]] marks a day that comes after the fleet has run dry. A ship in a hangar or under tow burns nothing. [[ui:No clock]] marks a ship whose maintenance clock the game keeps at now. A ship whose class was copied from a Swarm class is exempt from maintenance: its clock runs on, and it is not tested for failures.',
         detail: 'The failure rate is the annual failure rate of the ship times its maintenance clock in years. The chance for one construction cycle is that rate over the length of the cycle, raised by a poor crew. The engineering bonus of an officer would lower it and is left out. It is unknown once the crew is past its planned deployment, because morale falls from there. The expected use of supplies follows the yearly series behind the maintenance life in the class window. [[ui:Class life (years)]] starts from a fresh clock and full stores, so it is a yardstick and not the limit of one ship.',
         anchor: 'deployment.ships.table',
       },
@@ -131,7 +131,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       },
       {
         title: 'Recovery aboard',
-        body: '[[ui:Recovery aboard]] names the rule each clock follows. A military hangar takes four years off the maintenance clock of a military craft each year. A commercial hangar does nothing for it. A commercial craft has no maintenance clock.',
+        body: '[[ui:Recovery aboard]] names the rule each clock follows. A military hangar takes four years off the maintenance clock of a military craft each year. A commercial hangar does nothing for it. A commercial craft has no maintenance clock. A craft that is exempt from maintenance keeps a clock that only grows, and nothing follows from it.',
         detail: 'Under way, the months since shore leave fall by 11 a month aboard a carrier just back from its own shore leave, and by less the longer it is away. Once it is away longer than the months planned for the craft, they fall by 1 a month. The limit is that of the craft, not of the carrier, so a fighter planned for a few days soon gets the slowest rate. At a colony that gives shore leave, whether or not the stop was planned for it, or in a fleet with a working recreational module, the share of the crew aboard sets the rate instead: 10 a month for a full one. A ship on its own gets 1 less, so with a tenth of its crew it gets nothing back. An over-full or damaged hangar does not change any of this.',
         anchor: 'deployment.carriers.table',
       },

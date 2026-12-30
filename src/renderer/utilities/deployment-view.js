@@ -4,9 +4,12 @@
 
 import { doubtOf } from './carrier-readiness'
 import { BUDGETS, checkOf, deploymentSeries, limitOf, limitingAfter } from './deployment-plan'
+import { EXEMPT } from './maintenance-pools'
 import { isAvailable, sumResults, unavailable, valueOrNull } from './provenance'
 
 const NAMES_SHOWN = 3
+// The ships that are exempt from maintenance are few, and the page has no other list of them.
+export const EXEMPT_NAMES_SHOWN = 10
 
 export const BUDGET_WORDS = Object.freeze({
   fuel: Object.freeze({ label: 'Fuel aboard', short: 'Fuel', digits: 0 }),
@@ -28,21 +31,27 @@ const COUNTED = BUDGETS.filter(({ hypothetical, yardstick }) => !hypothetical &&
 
 export const sentence = (text) => text.replace(/^./, (letter) => letter.toUpperCase())
 
-// "A, B, C and 4 more".
+// "A, B, C and 4 more", with every name where that is no longer.
 export const nameList = (names, shown = NAMES_SHOWN) => {
-  if (names.length > shown) return `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
+  const full = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || ''
 
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || ''
+  if (names.length <= shown) return full
+  const short = `${names.slice(0, shown).join(', ')} and ${names.length - shown} more`
+
+  return full.length <= short.length ? full : short
 }
 
 // The ships that share a reason under one line: [{ reason, names, text }].
-export const byReason = (list) => {
+export const byReason = (list, shown) => {
   const groups = new Map()
 
   list.filter(({ reason }) => reason).forEach(({ name, reason }) => groups.set(reason, [...(groups.get(reason) || []), name]))
 
-  return [...groups].map(([reason, names]) => ({ reason, names, text: `${nameList(names)}: ${reason.replace(/\.$/, '')}.` }))
+  return [...groups].map(([reason, names]) => ({ reason, names, text: `${nameList(names, shown)}: ${reason.replace(/\.$/, '')}.` }))
 }
+
+// Whether maintenance leaves the ship out.
+export const isExempt = ({ clock }) => clock.mode === 'skipped'
 
 // Whether the page still waits for a destination, a start or a duration, which is no fault of the ships.
 export const isPending = ({ status }) => status === 'incomplete'
@@ -183,9 +192,19 @@ const whyUnknown = ({ inputs: { missing } }) => missing.join('; ')
 const ORDER = ['fuel', 'supplies', 'deployment', 'fuelFull']
 const stockNow = (key, { fuel, supplies }) => ({ fuel: fuel.now, fuelFull: fuel.capacity, supplies: supplies.now }[key] || null)
 
+// What nothing can be told after, a stop or a doubt, in the budgets that are unknown for it: { reason, names, all }, or null. The checklist tells it once for all of them.
+export const checklistCause = ({ checklist, ships, blind, doubt }) => {
+  const cause = blind || doubt
+  const without = cause ? checklist.filter(({ status }) => status === 'unknown').flatMap(({ unknown }) => unknown.filter(({ reason }) => reason === cause.reason).map(({ name }) => name)) : []
+  const names = ships.map(({ name }) => name).filter((name) => without.includes(name))
+
+  return names.length ? { reason: cause.reason, names, all: names.length === ships.length } : null
+}
+
 // The checklist with the full tanks last, each line with the days its limiting ship lasts and why a line is unknown or not limited.
 export const checklistRows = (evaluation) => {
   const { checklist, limiting, ships } = evaluation
+  const cause = checklistCause(evaluation)
   const classOf = new Map(ships.map(({ key, ShipClassID, className }) => [key, { ShipClassID, className }]))
 
   return ORDER.map((key) => checklist.find((item) => item.key === key)).filter(Boolean).map((item) => ({
@@ -193,6 +212,8 @@ export const checklistRows = (evaluation) => {
     ...BUDGET_WORDS[item.key],
     ...STATUS_WORDS[item.status],
     failing: item.short,
+    // The ships that need no supplies for upkeep or failures by a rule of the game.
+    exempt: item.key === 'supplies' ? ships.filter(isExempt).length : 0,
     // Beside other ships a figure needs the name of the ship it is of.
     figures: item.ship !== null && (ships.length === 1 || limiting[item.key].state === 'limited'),
     // Without a ship that runs out nothing limits the budget, and `unsure` names the ones it cannot be told for.
@@ -204,7 +225,7 @@ export const checklistRows = (evaluation) => {
     // What a ship has after a stop is more than it has now, and only the most it can be behind a tanker or a supply ship.
     mostActual: Boolean(boundOf(evaluation, item.key)) && item.ship !== null && isAvailable(item.actual) && item.actual.value !== valueOrNull(stockNow(item.key, ships.find(({ key }) => key === item.ship.key))),
     // When a budget runs out can be unknown though the mission itself is met.
-    reasons: isPending(evaluation) ? [] : item.status !== 'none' && item.status !== 'unknown' ? byReason(ships.map(({ name, budgets }) => ({ name, reason: budgets[item.key].state === 'unknown' ? budgets[item.key].reason : '' }))) : item.status === 'none' ? byReason(ships.map(({ name, budgets }) => ({ name, reason: budgets[item.key].reason }))) : byReason(item.unknown),
+    reasons: isPending(evaluation) ? [] : item.status !== 'none' && item.status !== 'unknown' ? byReason(ships.map(({ name, budgets }) => ({ name, reason: budgets[item.key].state === 'unknown' ? budgets[item.key].reason : '' }))) : item.status === 'none' ? byReason(ships.map(({ name, budgets }) => ({ name, reason: budgets[item.key].reason }))) : byReason(item.unknown.filter(({ reason }) => !cause || reason !== cause.reason)),
   }))
 }
 
@@ -293,24 +314,29 @@ export const clockNotes = (evaluation) => {
   const { ships, blind } = evaluation
   // What cuts the whole mission short, or leaves all of it in doubt, is told once and not here.
   const told = [haltOf(evaluation), blind, evaluation.doubt].filter(Boolean).map(({ reason }) => reason)
-  const noted = (key, title, list) => {
-    const groups = byReason(list)
+  const noted = (key, title, list, shown) => {
+    const groups = byReason(list, shown)
 
     return groups.length ? [{ key, title, groups }] : []
   }
 
   return [
-    ...noted('untested', 'Not tested for failures', ships.filter(({ failure }) => failure.state === 'untested').map(({ name, failure }) => ({ name, reason: failure.reason }))),
+    ...noted('exempt', EXEMPT, ships.filter(isExempt).map(({ name, failure }) => ({ name, reason: failure.reason })), EXEMPT_NAMES_SHOWN),
+    ...noted('untested', 'Not tested for failures', ships.filter((ship) => ship.failure.state === 'untested' && !isExempt(ship)).map(({ name, failure }) => ({ name, reason: failure.reason }))),
     ...noted('clock', 'Clock unknown', ships.filter(({ clock }) => !isAvailable(clock.end) && !clock.end.inputs.missing.some((reason) => told.includes(reason))).map(({ name, clock }) => ({ name, reason: whyUnknown(clock.end) }))),
     ...noted('free', 'Deployment not limited', ships.filter(isFree).map(({ name, budgets }) => ({ name, reason: budgets.deployment.reason }))),
   ]
 }
 
-// The ship with the highest maintenance clock at `time`, 'end' or 'now', with the names of the ships whose clock is not known then.
-export const highestClock = (ships, time = 'end') => {
+// The name of a ship beside its clock.
+const clockName = (ship) => (isExempt(ship) ? `${ship.name}, exempt` : ship.name)
+
+// The ship with the highest maintenance clock at `time`, 'end' or 'now', with the names of the ships whose clock is not known then and `among`, the ships it is looked for in. A ship that is exempt from maintenance is left out unless every ship is.
+export const highestClock = (fleet, time = 'end') => {
+  const ships = fleet.every(isExempt) ? fleet : fleet.filter((ship) => !isExempt(ship))
   const known = ships.filter(({ clock }) => isAvailable(clock[time]))
 
-  return { ship: known.reduce((highest, ship) => (!highest || ship.clock[time].value > highest.clock[time].value ? ship : highest), null), unknown: ships.filter((ship) => !known.includes(ship)).map(({ name }) => name) }
+  return { among: ships, ship: known.reduce((highest, ship) => (!highest || ship.clock[time].value > highest.clock[time].value ? ship : highest), null), unknown: ships.filter((ship) => !known.includes(ship)).map(({ name }) => name) }
 }
 
 // ---- Tiles -------------------------------------------------------------------------------------------------------------
@@ -353,7 +379,7 @@ export const deploymentTiles = (evaluation, format) => {
   const { time } = mission
   const extra = time && isAvailable(time.total) && time.total.value - time.sea.value > 1e-6 * time.total.value ? `${format.duration(time.sea.value)} under way` : ''
   const clock = highestClock(ships)
-  const untimed = clock.ship || halt ? '' : lost || unstated('clock') || shared(ships.map((ship) => whyUnknown(ship.clock.end)))
+  const untimed = clock.ship || halt ? '' : lost || unstated('clock') || shared(clock.among.map((ship) => whyUnknown(ship.clock.end)))
   const stays = ships.every(({ clock: { mode } }) => mode === 'reset')
   const { deployment } = limiting
   const away = deployment.ship && ships.find(({ key }) => key === deployment.ship.key)
@@ -365,7 +391,7 @@ export const deploymentTiles = (evaluation, format) => {
     figure('duration', mission.days, format.duration, !isAvailable(mission.days) && lost ? lost : halt ? `${halt.full ? 'Full tanks last' : 'Out of fuel after'} ${isMost(evaluation, 'fuel', halt.days.value) ? 'at most ' : ''}${format.duration(halt.days.value)}` : isAvailable(speed.cruise) ? joined(`${format.count(speed.cruise.value)} km/s${held}`, extra) : 'No speed to sail at', halt || doubt ? 'Planned duration' : TILES.duration),
     figure('fuel', fleet.fuel.end, (value) => format.stock(value, 'L'), reasoned('fuel', lasting('fuel', 'runs out', 'run out')), `${TILES.fuel}${fuelBound ? ', at most' : ''}`),
     figure('supplies', fleet.supplies.end, (value) => format.stock(value, 'MSP'), reasoned('supplies', lasting('supplies', 'runs out', 'run out')), `${TILES.supplies}${suppliesBound && !doubt ? ', at most' : ''}`),
-    figure('clock', clock.ship ? clock.ship.clock.end : ships[0].clock.end, (value) => `${format.count(value, 2)} years`, stays ? 'The game keeps these clocks at now' : untimed || (halt && !clock.ship && mission.mode === 'route' ? 'The fleet does not get there' : joined(clock.ship && clock.ship.name, clock.ship && cycleNote && 'by construction cycles', unknownWords(clock.unknown)))),
+    figure('clock', (clock.ship || clock.among[0]).clock.end, (value) => `${format.count(value, 2)} years`, stays ? 'The game keeps these clocks at now' : untimed || (halt && !clock.ship && mission.mode === 'route' ? 'The fleet does not get there' : joined(clock.ship && clockName(clock.ship), clock.ship && cycleNote && 'by construction cycles', unknownWords(clock.unknown)))),
     deployment.state === 'unlimited' ? { hook: 'deployment', label: TILES.deployment, value: 'Not limited', note: 'No ship has a deployment to use up' } : figure('deployment', away ? away.deployment.shareEnd : ships[0].deployment.shareEnd, (value) => `${format.count(value * 100, 1)}%`, reasoned('deployment', lasting('deployment', 'reaches the limit', 'reach the limit'))),
     { hook: 'verdict', label: TILES.verdict, value: text, icon, iconColor: color, note: short.length ? short.join('; ') : open.length ? `${sentence(nameList(open))} cannot be told` : 'Fuel, supplies and deployment' },
   ]
@@ -431,7 +457,7 @@ export const timelineOf = (evaluation, series) => {
   const charts = [
     { key: 'fuel', title: 'Fuel', unit: '% of the tanks', suffix: '%', digits: 1, max: 100, lines: known([...(single ? [] : [line('fleet', 'Fleet', 0, series.fleet.fuel, shareOf(fleet.fuel.capacity))]), ...(fuel ? [line('ship', fuel.name, 1, fuel.fuel, shareOf(fuel.ship.fuel.capacity))] : []), line('full', single ? 'From full tanks' : 'Fleet, from full tanks', 2, series.fleet.fuelFull, shareOf(fleet.fuel.capacity), [4, 4])]), reason: whyNot('fuel') },
     { key: 'supplies', title: 'Supplies', unit: '% of the stores', suffix: '%', digits: 1, max: 100, lines: known([...(single ? [] : [line('fleet', 'Fleet', 0, series.fleet.supplies, shareOf(fleet.supplies.capacity))]), ...(supplies ? [line('ship', supplies.name, 1, supplies.supplies, shareOf(supplies.ship.supplies.capacity))] : [])]), reason: whyNot('supplies') },
-    { key: 'clock', title: 'Maintenance clock', unit: 'years', suffix: ' years', digits: 2, max: null, lines: known(clocks.map((ship, index) => line(`ship-${ship.key}`, ship.name, index ? 3 : 1, ship.clock))), reason: `Unknown. ${byReason(ships.map(({ name, clock }) => ({ name, reason: isAvailable(clock.end) ? '' : whyUnknown(clock.end) }))).map(({ text }) => text).join(' ')}` },
+    { key: 'clock', title: 'Maintenance clock', unit: 'years', suffix: ' years', digits: 2, max: null, lines: known(clocks.map((ship, index) => line(`ship-${ship.key}`, clockName(ship.ship), index ? 3 : 1, ship.clock))), reason: `Unknown. ${byReason(ships.map(({ name, clock }) => ({ name, reason: isAvailable(clock.end) ? '' : whyUnknown(clock.end) }))).map(({ text }) => text).join(' ')}` },
     { key: 'deployment', title: 'Deployment', unit: '% of the planned months', suffix: '%', digits: 1, max: 100, level: { y: limits.deploymentShare * 100, label: 'Limit' }, lines: known(deployment ? [line('ship', deployment.name, 1, deployment.share, 100)] : []), reason: whyNot('deployment') },
   ]
   const at = (days) => series.days.reduce((nearest, day, index) => (Math.abs(day - days) < Math.abs(series.days[nearest] - days) ? index : nearest), 0)
@@ -448,7 +474,7 @@ export const timelineOf = (evaluation, series) => {
 
   const mostFrom = (key) => (series.days[series.days.length - 1] * DAY > (boundOf(evaluation, key)?.seconds ?? Infinity) ? boundOf(evaluation, key).seconds / DAY : null)
 
-  return { charts: charts.map((chart) => ({ ...chart, mostFrom: mostFrom(chart.key) })), moments, marks: series.marks, days: series.days[series.days.length - 1], clockShip: first && first.name, clockHolder: first && first.ship, deploymentShip: deployment && deployment.name, free: limiting.deployment.state === 'unlimited' }
+  return { charts: charts.map((chart) => ({ ...chart, mostFrom: mostFrom(chart.key) })), moments, marks: series.marks, days: series.days[series.days.length - 1], clockShip: first && clockName(first.ship), clockHolder: first && first.ship, deploymentShip: deployment && deployment.name, free: limiting.deployment.state === 'unlimited' }
 }
 
 // ---- Route -------------------------------------------------------------------------------------------------------------

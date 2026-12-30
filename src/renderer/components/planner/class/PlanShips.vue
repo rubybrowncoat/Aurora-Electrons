@@ -11,11 +11,12 @@
         <div v-guide-anchor="'class-planner.ships.estimate'" class="panel-body" data-plan="ships-estimate">
           <div class="body-2 text--secondary">Estimate for a new ship of the saved class<provenance-mark status="estimated" label /></div>
           <dl class="plan-ships__estimate">
-            <div v-for="line in estimate" :key="line.key" :data-estimate="line.key">
+            <div v-for="line in estimate" :key="line.key" :data-estimate="line.key" :data-state="line.state">
               <dt class="caption text--secondary">{{ line.label }}</dt>
               <dd><span v-if="line.text">{{ line.text }}</span><template v-else><plan-figure :value="line.value" :digits="line.digits" :result="line.result" />{{ line.unit }}</template></dd>
             </div>
           </dl>
+          <div v-if="exempt && projection && !rows.length" class="mt-2 body-2" data-plan="ships-exempt"><strong>{{ exemptWords.lead }}.</strong> {{ exemptWords.reason }}. {{ exemptWords.plan }}</div>
         </div>
         <div v-if="loadErrors.runtime || !projection" class="panel-body"><load-state :failed="loadErrors.runtime ? 'the ships of the class' : ''" :error="loadErrors.runtime || ''" loading @retry="$asyncComputed.runtime.update()" /></div>
         <div v-else-if="!rows.length" class="panel-body text--secondary" data-plan="ships-none">The race has no ship of this class in the save at {{ saveDate }}.</div>
@@ -37,7 +38,7 @@
           </v-data-table>
           <div v-guide-anchor="'class-planner.ships.failures'" class="panel-body pt-3 body-2" data-plan="ships-failures">
             <div v-if="tested"><strong>Failure rate without support</strong> is an estimate for a year at the present clock. A ship with full support has no failures. Crew performance is left out. The officers' engineering bonus, training and support at the ship's location are unknown here.</div>
-            <div v-for="note in failureNotes" :key="note.text" class="mt-1"><strong>{{ gapWords[note.state] }}, {{ count(note.ships) }} {{ note.ships === 1 ? 'ship' : 'ships' }}.</strong> {{ note.text }}.</div>
+            <div v-for="note in failureNotes" :key="note.text" class="mt-1" :data-exempt="note.exempt ? note.ships : null"><strong>{{ note.lead || gapWords[note.state] }}, {{ count(note.ships) }} {{ note.ships === 1 ? 'ship' : 'ships' }}.</strong> {{ note.text }}.{{ note.exempt ? ` ${exemptWords.plan}` : '' }}</div>
           </div>
         </template>
       </template>
@@ -53,6 +54,7 @@ import { gameTime } from '../../../utilities/aurora'
 import { FIGURES, shownFigure } from '../../../utilities/class-plan-view'
 import { linkTo, place } from '../../../utilities/deep-links'
 import { tracked } from '../../../utilities/load-tracking'
+import { EXEMPT, SKIPPED_REASON } from '../../../utilities/maintenance-pools'
 import { sortNullLast } from '../../../utilities/production'
 import { valueOrNull } from '../../../utilities/provenance'
 import { createRuntimeReader, isCurrentRuntime } from '../../../utilities/ship-runtime'
@@ -66,14 +68,16 @@ import planFormat from './plan-format'
 import { openSection } from './plan-section'
 
 // The clock modes under which the game does not test a ship for maintenance failures.
-const UNTESTED = ['reset', 'yard', 'advanced']
+const UNTESTED = ['reset', 'yard', 'advanced', 'skipped']
 const sentence = (text) => text.replace(/^./, (letter) => letter.toUpperCase())
 
 const GAP_WORDS = Object.freeze({ untested: 'Not tested', unknown: 'Unknown' })
 
 // Why a ship has no failure rate, null when it has one.
 const failureGap = ({ support, maintenance, class: { failureRate } }) => {
-  if (UNTESTED.includes(maintenance.clockMode)) return { state: 'untested', text: sentence(maintenance.clockReason) }
+  const exempt = maintenance.clockMode === 'skipped'
+
+  if (UNTESTED.includes(maintenance.clockMode)) return { state: 'untested', exempt, lead: exempt ? EXEMPT : GAP_WORDS.untested, text: sentence(maintenance.clockReason) }
   if (support.case === 'towed') return { state: 'unknown', text: `${sentence(maintenance.clockReason)}. The Deployment Planner takes its clock to run as it would without the tow` }
   if (support.case === 'unknown' || maintenance.clockMode !== 'support') return { state: 'unknown', text: sentence(support.reason || maintenance.clockReason) }
   if (failureRate.value === null || maintenance.age.value === null) return { state: 'unknown', text: 'The save lacks the failure rate of the class or the game date the maintenance clock is counted to' }
@@ -92,9 +96,12 @@ export default {
     classId: { type: Number, default: null },
     label: { type: String, default: '' },
     evaluation: { type: Object, default: null },
+    // Whether maintenance leaves the ships of the class out.
+    exempt: { type: Boolean, default: false },
   },
   data: () => ({
     gapWords: GAP_WORDS,
+    exemptWords: Object.freeze({ lead: EXEMPT, reason: sentence(SKIPPED_REASON), plan: 'A plan that starts from this class is an ordinary class, so its ships are maintained and tested.' }),
     loadErrors: {},
     headers: [
       { text: 'Ship', value: 'name' },
@@ -128,8 +135,11 @@ export default {
       const { failureRate, maintenanceLife, msp } = FIGURES
       const line = (column, label, unit) => ({ key: column.key, label, unit, digits: column.digits, value: shownFigure(evaluation, column), result: evaluation.figures[column.key] })
       const supplies = line(msp, 'Supplies when full', ' MSP')
+      const [life, rate] = [line(maintenanceLife, FIGURES.maintenanceLife.label, ' years'), line(failureRate, 'Failure rate at a clock of 1 year', '% a year')]
 
-      return evaluation.classification && evaluation.classification.commercial ? [{ key: maintenanceLife.key, label: FIGURES.maintenanceLife.label, text: 'No failures' }, supplies] : [line(maintenanceLife, FIGURES.maintenanceLife.label, ' years'), line(failureRate, 'Failure rate at a clock of 1 year', '% a year'), supplies]
+      if (this.exempt) return [life, rate].map(({ key, label }) => ({ key, label, state: 'untested', text: GAP_WORDS.untested })).concat(supplies)
+
+      return evaluation.classification && evaluation.classification.commercial ? [{ key: maintenanceLife.key, label: FIGURES.maintenanceLife.label, text: 'No failures' }, supplies] : [life, rate, supplies]
     },
     rows() {
       return Object.freeze(this.projection.ships.map((ship) => {

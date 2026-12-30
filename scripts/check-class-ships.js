@@ -6,11 +6,14 @@
   - The read: for every class of every played race in the line saves, the ships the section takes from the runtime adapter are the ones SQL counts for that race and class, each once.
   - The section, in a browser: each row of four classes shows the stored supplies and crew, and the clocks as the game time less the stored dates (years of 365 days, months of 30). Class 76210 has three clocks and several stocks, 63034 has 386 ships.
   - The failure cell is a rate, "Not tested" or "Unknown" as the save's overhaul option, tow, yard task and class type say.
+  - On a copy of a save with one class made a copy of a Swarm class, its ships are not tested and the section, the maintenance locations of /logistics and the fallback policy of /survey-progress say that they are exempt.
   - The ships are read once for a class, and not again for an edit of the plan. A failed read says so, and its retry lists the ships.
   - A read is held back with its real answer in hand while the class, race or save changes, and is let through afterwards.
 
   The oracle is SQL on the saves and that arithmetic, never the app's modules. Prints `N of N class ships checks passed`; a failed check sets exit code 1.
 */
+const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const { Database } = require('bun:sqlite')
 const { chromium } = require('playwright')
@@ -32,6 +35,22 @@ const NO_SHIPS = 76211
 const OTHER_RACE = 910
 const YEAR = 31536000
 const MONTH = 2592000
+
+// A copy of the save with `SMALL` copied from a class of the other race, which is made the Swarm.
+const plantSwarm = (folder) => {
+  const file = path.join(folder, 'swarm.db')
+
+  fs.copyFileSync(path.resolve(__dirname, '..', PLAYED.file), file)
+  const db = new Database(file)
+
+  assert.ok(db.query('update FCT_Race set SpecialNPRID = 2 where GameID = ? and RaceID = ?').run(PLAYED.gameId, OTHER_RACE).changes === 1)
+  assert.ok(db.query('update FCT_ShipClass set OtherRaceClassID = (select min(ShipClassID) from FCT_ShipClass where GameID = ? and RaceID = ?) where ShipClassID = ?').run(PLAYED.gameId, OTHER_RACE, SMALL).changes === 1)
+  const names = db.query('select ShipName from FCT_Ship where GameID = ? and RaceID = ? and ShipClassID = ? order by ShipID').all(PLAYED.gameId, PLAYED.raceId, SMALL).map((row) => row.ShipName)
+
+  db.close()
+
+  return { file, names }
+}
 
 const openSave = (file) => new Database(path.resolve(__dirname, '..', file), { readonly: true })
 
@@ -166,6 +185,8 @@ const main = async () => {
     assert.ok(ships > 1000, 'too few ships were read for the check to mean anything')
   })
 
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-class-ships-'))
+  const swarm = plantSwarm(folder)
   const server = await startPageServer({ save: FIXTURE.file })
   const browser = await chromium.launch({ headless: true })
 
@@ -179,6 +200,39 @@ const main = async () => {
       await check('many: every ship of the class has one row with the stored figures', () => lists(page, stored(FIXTURE, FIXTURE.raceId, MANY)))
       await check('many: no ship is tested in a game with overhauls switched off', () => showsFailures(page, failures(FIXTURE, FIXTURE.raceId, MANY), { untested: 386 }))
       await check('many: the date is the one of the save', () => showsDate(page, FIXTURE))
+    })
+
+    await server.useSave(swarm.file)
+    const left = await observe(browser, async ({ page: first, step }) => {
+      step('a class copied from the Swarm')
+      const { page } = await openRoute(first.context(), server.url, { game: PLAYED.gameName, race: 'United Earth Federation', GameID: PLAYED.gameId, RaceID: PLAYED.raceId, route: `/class-planner?class=${SMALL}` })
+      const small = stored(PLAYED, PLAYED.raceId, SMALL)
+
+      await check('swarm: the ships keep their stored figures, and none is tested', async () => {
+        await lists(page, small)
+        await showsFailures(page, Object.fromEntries(Object.keys(small).map((id) => [id, 'untested'])), { untested: swarm.names.length })
+      })
+      await check('swarm: the section names the reason, and the estimate of the saved class says the same as the table', async () => {
+        assert.equal(await page.locator('[data-plan="ships-failures"] [data-exempt]').getAttribute('data-exempt'), String(swarm.names.length))
+        assert.deepEqual(await page.locator('[data-estimate]').evaluateAll((list) => list.map((cell) => cell.dataset.state || null)), ['untested', 'untested', null])
+      })
+      await page.evaluate(() => window.$app.$router.push('/logistics?view=maintenance', () => {}, () => {}))
+
+      await check('swarm: the maintenance locations name the ships left out and the reason', async () => {
+        const line = page.locator('[data-maintenance-skipped]')
+        const text = await line.innerText({ timeout: LIMIT })
+
+        swarm.names.forEach((name) => assert.ok(text.includes(name), `${name} is not in: ${text}`))
+        assert.equal(await line.getAttribute('data-maintenance-skipped'), String(swarm.names.length))
+      })
+      await page.evaluate(() => window.$app.$router.push('/survey-progress', () => {}, () => {}))
+      await check('swarm: the fallback policy of a survey fleet advises no overhaul for such a ship, and says that the one its rules order does not end', async () => {
+        await page.getByRole('button', { name: 'Fallback policy for Geo 1', exact: true }).click({ timeout: LIMIT })
+        const line = page.locator('[data-exempt]')
+
+        await line.waitFor({ timeout: LIMIT })
+        assert.deepEqual([await line.locator('..').locator('[data-life]').count(), await line.locator('[data-endless]').count()], [0, 1])
+      })
     })
 
     await server.useSave(PLAYED.file)
@@ -337,12 +391,13 @@ const main = async () => {
     })
 
     await check('the page raises no error beside the refused read', () => {
-      assert.deepEqual([many.error, played.error, failed.scene], [null, null, null])
+      assert.deepEqual([many.error, left.error, played.error, failed.scene], [null, null, null, null])
       assert.deepEqual(failed.unexpected.filter((text) => !text.includes(REFUSED)), [])
     })
   } finally {
     await browser.close()
     await server.stop()
+    fs.rmSync(folder, { recursive: true, force: true })
   }
 
   console.log(`${passed} of ${checks} class ships checks passed`)

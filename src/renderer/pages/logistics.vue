@@ -235,6 +235,7 @@
             </div>
             <section-guide topic="logistics.maintenance" />
             <div v-if="noOverhauls === true" class="selection-bar caption warning--text" data-no-overhauls>Overhauls are switched off in this game: each production cycle sets every ship's last overhaul to now, so no ship ages, draws upkeep or is tested for failures. Damage repairs still draw MSP.</div>
+            <div v-if="skippedShips.length" v-guide-anchor="'logistics.maintenance.skipped'" class="px-4 pb-3 caption" :data-maintenance-skipped="skippedShips.length"><strong>{{ exemptLead }}: {{ skippedNames }}.</strong> {{ skippedReason }}</div>
             <v-data-table v-keyboard-rows v-guide-anchor="'logistics.maintenance.table'" class="maintenance-location-table" :headers="locationHeaders" :items="visibleLocations" item-key="key" show-expand single-expand :expanded.sync="expandedLocations" :custom-sort="sortNullLast" :sort-by.sync="locationsTable.sortBy" :sort-desc.sync="locationsTable.sortDesc" :items-per-page.sync="locationsTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
               <template #[`item.name`]="{ item }">
                 <div class="py-2" :data-location="item.key">
@@ -377,11 +378,12 @@ import productionModifiers from '../mixins/production-modifiers'
 import { activeAppearance } from '../utilities/appearance'
 import { populationName, systemBodyName } from '../utilities/aurora'
 import { linkTo, place as placeKey, queryReplenish } from '../utilities/deep-links'
+import { EXEMPT_NAMES_SHOWN, nameList, sentence } from '../utilities/deployment-view'
 import { LOGISTICS_TOPICS } from '../utilities/guide/logistics'
 import { allLoaded, joinLabels, tracked } from '../utilities/load-tracking'
 import { NO_OVERHAULS, loadGameOption } from '../utilities/game-options'
 import { CAPACITY_MODIFIER, MSP_MINERALS, columnTotal, compact, compactFigure, fullPowerBurn, harvesterReport, loadMspFacilities, loadMspPopulation, maintenanceLocations, maintenanceSupplyTotals, refineryYield, soriumLasts } from '../utilities/logistics'
-import { POOL_WORDS, SETTLED_POINTS, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
+import { EXEMPT, POOL_WORDS, SETTLED_POINTS, SKIPPED_REASON, loadMaintenanceShips, periodDays, shipFigures } from '../utilities/maintenance-pools'
 import { donorTexts, drainTexts, harvesterDrains, loadFuelDonors, loadHarvesterFleets, tankerReport } from '../utilities/fuel-donors'
 import { fuelReserveOf } from '../utilities/resource-reserves'
 import { NOT_LEARNT, UNKNOWN_TEXT, isKnownNumber, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
@@ -773,6 +775,23 @@ export default {
 
     visibleLocations() {
       return this.showIdleLocations ? this.locations : this.locations.filter((location) => location.tons > 0 || location.tons === null || location.supply > 0 || location.supplyUnknown > 0)
+    },
+
+    // The ships the game leaves out of maintenance, which join no location. With overhauls off no ship is maintained, and the line above the table says so.
+    skippedShips() {
+      return this.noOverhauls === true ? [] : this.maintenanceShips.filter((ship) => shipFigures(ship).skipped)
+    },
+
+    skippedNames() {
+      return nameList(this.skippedShips.map(({ ShipName, FleetName }) => `${ShipName} (${FleetName})`), EXEMPT_NAMES_SHOWN)
+    },
+
+    exemptLead() {
+      return EXEMPT
+    },
+
+    skippedReason() {
+      return `${sentence(SKIPPED_REASON)}.`
     },
 
     // Spare supplies aboard the supply ships, grouped by fleet.

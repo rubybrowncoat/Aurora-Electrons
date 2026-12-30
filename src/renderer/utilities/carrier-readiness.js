@@ -243,12 +243,13 @@ const carrierOf = (ship, planned, mission, facts, craft, aboard) => {
   }
 }
 
-// How the maintenance clock of a craft moves aboard: 'clear', 'falls', 'free' (the game keeps it at now), 'runs' (nothing aboard moves it back) or 'unknown', with the `hangar` it is in. `clearAt` is that of the evaluation, null where the mission is not known that far.
+// How the maintenance clock of a craft moves aboard: 'clear', 'falls', 'free' (the game keeps it at now), 'runs' (nothing aboard moves it back), 'exempt' (maintenance leaves the class out, so nothing ever does) or 'unknown', with the `hangar` it is in. `clearAt` is that of the evaluation, null where the mission is not known that far.
 const maintenanceOf = ({ clock, row }, planned, facts, mission) => {
   const hangar = hangarKind(facts, row.MothershipID)
 
   if (clock.stop) return { hangar, state: 'unknown', reason: clock.stop }
   if (clock.mode === 'reset') return { hangar, state: 'free', reason: null, clearAt: 0, commercial: clock.commercial === true }
+  if (clock.mode === 'skipped') return { hangar, state: 'exempt', reason: 'a class that is not exempt from maintenance' }
   if (clock.mode === 'supply') return { hangar, state: 'unknown', reason: 'the maintenance the supply ship is assigned to' }
   if (clock.mode !== 'advanced') return mission.upkeep ? { hangar, state: 'unknown', reason: `how far the upkeep of ${mission.upkeep} takes it back` } : { hangar, state: 'runs', reason: 'a hangar that maintains a military craft' }
   const clear = isClear(clock.age.value * SECONDS_PER_YEAR, facts)
@@ -286,8 +287,14 @@ const restOf = ({ deployment, row }, facts, mission, host, crew) => {
   return { state: reason ? 'unknown' : held ? 'held' : 'falls', reason: reason || stopped, clearAt: course.clearAt, here, way: reason || rate === null ? null : { rate, place, uncounted }, course }
 }
 
-// The state of a craft aboard. 'recovered': both clocks are clear and stay so. 'recovers': they get there, on a known day or, without a mission, on none. 'late': not by the end of the mission. 'blocked': the hangar or the crew does not let one of them fall. 'unknown', also for one that has not recovered by the moment the mission is known to.
+// The state of a craft aboard. 'recovered': both clocks are clear and stay so. 'recovers': they get there, on a known day or, without a mission, on none. 'late': not by the end of the mission. 'blocked': the hangar or the crew does not let one of them fall. 'exempt': the maintenance clock never falls, by a rule of the game, and nothing is wrong with the shore leave. 'unknown', also for one that has not recovered by the moment the mission is known to.
 const stateOf = (maintenance, rest, mission) => {
+  if (maintenance.state === 'exempt') {
+    const state = stateOf({ state: 'free', clearAt: 0 }, rest, mission)
+
+    return state === 'recovered' || state === 'recovers' ? 'exempt' : state
+  }
+
   if (maintenance.state === 'runs' || rest.state === 'held') return 'blocked'
   if (maintenance.state === 'unknown' || rest.state === 'unknown') return 'unknown'
   if (['clear', 'free'].includes(maintenance.state) && ['clear', 'free'].includes(rest.state)) return 'recovered'
@@ -300,6 +307,7 @@ const stateOf = (maintenance, rest, mission) => {
 }
 
 const readyOf = (state, maintenance, rest, mission) => {
+  if (maintenance.state === 'exempt') return lacks(READY, [maintenance.reason, ...(rest.state === 'held' ? ['a crew that can rest'] : [])])
   if (state === 'recovered') return ofRule({ rule: READY, value: 0, inputs: { present: ['the clocks of the save'] } })
   if (state === 'recovers' && !mission.pending) return ofRule({ rule: READY, value: Math.max(maintenance.clearAt, rest.clearAt) / SECONDS_PER_DAY, inputs: { present: ['the clocks of the save', 'the hangar and shore leave of the carrier', 'the length of the mission'] } })
   if (state === 'recovers') return lacks(READY, mission.reasons)

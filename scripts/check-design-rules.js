@@ -3191,6 +3191,7 @@ const clockChecks = (library) => {
       const reset = clock('reset', false, 3, 1, null)
       const yard = clock('yard', false, 3, 1, null)
       const carried = clock('advanced', false, 3, 1, 1)
+      const skipped = [[false, 0], [false, 1], [true, 1]].map(([overhaul, share]) => ageOf(clock('skipped', overhaul, 3, 0.5, share)))
       const unknown = clock('unknown', false, 3, 1, 1)
       const over = clock('support', false, 3, 1, 1.5)
       const negativeAge = clock('support', false, -1, 1, 1)
@@ -3198,6 +3199,7 @@ const clockChecks = (library) => {
       return firstFailure(
         expectThat(`a set-to-now clock of age 3 gives ${ageOf(reset)}, expected 0`, ageOf(reset) === 0),
         expectThat(`a ship in a shipyard task of age 3 gives ${ageOf(yard)}, expected 3`, ageOf(yard) === 3),
+        expectThat(`a ship left out of maintenance ages from 3 to ${skipped} in half a year, expected 3.5 whatever its support and state`, skipped.every((age) => age === 3.5)),
         expectThat(`a ship carried in a military hangar is ${carried.status}, expected unavailable`, carried.status === 'unavailable' && carried.value === null),
         expectThat(`a clock not known is ${unknown.status}, expected unavailable`, unknown.status === 'unavailable' && unknown.value === null),
         expectThat(`a share of 1.5 is ${over.status}, expected unavailable`, over.status === 'unavailable'),
@@ -3485,7 +3487,7 @@ const ALL_MUTANTS = [...MISSILE_MUTANTS, ...SENSOR_MUTANTS, ...PIN_MUTANTS, ...C
 
 // What a planted fault can change: the rules and the loaders of the utilities and the reconciliation of scripts/lib. `UTILITY_CLOSURE` is every utility the first two load, copied with them so the mutant loads on its own.
 const PLANTABLE = [{ name: 'design-rules', directory: UTILITIES }, { name: 'design-data', directory: UTILITIES }, { name: 'missile-reconcile', directory: MISSILE_LIBRARY }, { name: 'sensor-reconcile', directory: MISSILE_LIBRARY }]
-const UTILITY_CLOSURE = ['design-rules', 'design-data', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'decimal']
+const UTILITY_CLOSURE = ['design-rules', 'design-data', 'maintenance-pools', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'decimal']
 
 // Copies the utilities and the reconciliation into a temporary folder with `replace` in place of `find`, which must be found once in one of the files that can be planted. Returns the folder and the two folders to load from.
 const plantedFault = (find, replace) => {

@@ -6,6 +6,7 @@ const known = Number.isFinite
 const fuelThreshold = (id) => id === 1 ? null : FUEL_PERCENT[id] || null
 const supplyThreshold = (id) => ({ 7: 20, 8: 10, 14: 30 }[id] || null)
 const fuelActions = new Set([33, 51, 53, 55, 56])
+const overhaulActions = new Set([41, 51])
 const serviceActions = new Set([...fuelActions, 41, 43])
 export const surveyStanding = new Set([1, 2, 3, 4, 5, 6, 9, 10, 13, 14, 49, 52])
 const review = (reason) => ({ status: 'review', reason })
@@ -15,6 +16,9 @@ const all = (...terms) => terms.includes(false) ? false : terms.includes(null) ?
 const any = (terms) => terms.includes(true) ? true : terms.includes(null) ? null : false
 const positive = (n) => known(n) ? n > 0 : null
 const flag = (n) => n === 1 ? true : n === 0 ? false : null
+
+// Whether a stored rule of the fleet, standing or conditional, orders an overhaul.
+export const ordersOverhaul = ({ standing, conditional }) => standing.some((row) => overhaulActions.has(row.StandingOrderID)) || conditional.some((row) => overhaulActions.has(row.ConditionalOrderID))
 
 export const distanceLimit = (raw) => known(raw) && raw >= 0 ? raw || 10000000000 : null
 

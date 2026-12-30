@@ -74,7 +74,7 @@
           <mission-brief-panel v-bind="briefPanel" :axis-labels="axisLabels" requirements-anchor="class-planner.mission-brief.requirements" preferences-anchor="class-planner.mission-brief.preferences" results-anchor="class-planner.mission-brief.results" v-on="briefListeners" />
         </v-card>
 
-        <plan-ships :class-id="base && base.id" :label="baseLabel" :evaluation="basePlan && evaluationOf(basePlan)" />
+        <plan-ships :class-id="base && base.id" :label="baseLabel" :evaluation="basePlan && evaluationOf(basePlan)" :exempt="Boolean(base) && base.skipped" />
       </template>
     </v-container>
   </div>

@@ -326,7 +326,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Failure rate',
         body: '[[ui:Failure rate without support (% a year)]] is the annual failure rate of the class times the maintenance clock of the ship in years. A ship with full maintenance support has no failures. The rate can pass 100%, which means more than one failure expected in a year.',
-        detail: 'Commercial ships, ships in a shipyard task and ships in a military hangar are not tested for failures. Damaged engineering makes a ship fail more often than its class. How much more is not worked out, so its rate is unknown until it is repaired.',
+        detail: 'Commercial ships, ships in a shipyard task, ships in a military hangar and ships that are exempt from maintenance, because their class was copied from a Swarm class, are not tested for failures. Damaged engineering makes a ship fail more often than its class. How much more is not worked out, so its rate is unknown until it is repaired.',
         anchor: 'class-planner.ships.failures',
       },
     ],
