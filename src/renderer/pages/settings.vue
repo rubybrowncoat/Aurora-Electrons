@@ -66,6 +66,25 @@
 
       <v-row class="my-0" :inert="settingsError ? '' : null">
         <v-col cols="12" class="d-flex flex-column py-0">
+          <v-card is="page-section" section="settings.buoy-history" class="panel flex-grow-1" data-summary="Choose whether to record deployed buoys for the selected empire." elevation="1">
+            <div class="panel-head"><span>Buoy history</span></div>
+            <section-guide topic="settings.buoy-history" />
+            <div class="panel-body">
+              <div class="setting">
+                <div class="setting__text">
+                  <div class="body-2">Record buoy changes</div>
+                  <div v-if="canRecordBuoys" class="caption text--secondary">Keep deployed buoys for {{ empireName }} from the next save read. Review changes on <router-link to="/lagrange">Lagrange Points</router-link>. Switching off keeps past observations.</div>
+                  <div v-else class="caption text--secondary">Select a player empire in a recognised campaign to record its buoys.</div>
+                </div>
+                <v-switch :input-value="canRecordBuoys && !!buoyRun(stored, campaignId, RaceID)" aria-label="Record buoy changes" :disabled="!canRecordBuoys" class="setting__switch" inset dense hide-details @change="save(`${racePrefix}.historyBuoys`, $event ? Date.now() : false)" />
+              </div>
+            </div>
+          </v-card>
+        </v-col>
+      </v-row>
+
+      <v-row class="my-0" :inert="settingsError ? '' : null">
+        <v-col cols="12" class="d-flex flex-column py-0">
           <v-card is="page-section" section="settings.display" class="panel flex-grow-1" data-summary="Choose separate themes for Electrons and Aurora, edit colours and manage game artwork." elevation="1">
             <div class="panel-head">
               <span>Theme Manager</span>
@@ -329,7 +348,7 @@
               <div class="setting">
                 <div class="setting__text">
                   <div class="body-2">Check automatically</div>
-                  <div class="caption text--secondary">Asks GitHub for the published releases at most once a day. No save, race or system details are sent.<template v-if="!updates.automatic"> This build does not check by itself.</template></div>
+                  <div class="caption text--secondary">Asks GitHub for releases when the app starts and once a day while it stays open. No save, race or system details are sent.<template v-if="!updates.automatic"> This build does not check by itself.</template></div>
                 </div>
                 <v-switch :input-value="checkForUpdates" aria-label="Check automatically" class="setting__switch" inset dense hide-details data-updates-automatic @change="setCheckForUpdates" />
               </div>
@@ -404,6 +423,7 @@ import { FONT_KEY, loadFont, previewFont, readFont } from '../utilities/appearan
 import { separatedNumber, thousandsSeparator } from '../utilities/math'
 import { declaredViews } from '../mixins/persisted-view'
 import { legacyCampaignOf } from '../utilities/campaign'
+import { buoyRun } from '../utilities/buoy-history'
 import { campaignStorage, unmatchedText } from '../utilities/history'
 import { appViews as appViewsOf, empireViews, withoutViews as withoutViewsOf } from '../utilities/remembered-views'
 import { CATEGORIES, MAX_BYTES, adoptBackup, buildExport, buildSchema, commitImport, exportName, parseBundle, planImport, sameValue, shorten, undoImport } from '../utilities/preferences'
@@ -489,7 +509,10 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['config', 'GameID', 'RaceID', 'campaignId']),
+    ...mapGetters(['config', 'GameID', 'RaceID', 'campaignId', 'racePrefix']),
+    canRecordBuoys() {
+      return !!this.racePrefix && !this.$store.state.RaceNPR
+    },
     ...mapState('empires', ['games']),
     ...mapState({ updates: 'appUpdates' }),
     ...mapGetters('appUpdates', ['newer']),
@@ -881,6 +904,7 @@ export default {
   },
   methods: {
     ...mapActions(['reinstantiateConfig']),
+    buoyRun,
     ...mapActions('snackbar', ['activateSnackbar']),
 
     // Every reader of the settings (number formats, the empire list, the layout) takes the change from a new settings instance.

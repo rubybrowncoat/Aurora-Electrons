@@ -69,6 +69,44 @@ export const LAGRANGE_TOPICS = admitTopics('lagrange', [
     terms: ['jump-point', 'stabilisation', 'estimated-output'],
   },
   {
+    id: 'lagrange.deployed-buoys',
+    title: 'Deployed buoys',
+    subtitle: 'Find deployed buoys and check fleet distances at monitored jump points.',
+    cards: [
+      {
+        title: 'Buoy inventory',
+        body: 'Each row is a stationary salvo without a target in a known system. [[ui:Missiles]] counts the rounds saved with that salvo. Ordnance in a magazine or colony is not deployed.',
+        detail: '[[ui:Sensors]] lists fitted sensor kinds, not detection ranges. Geological sensors alone do not monitor for contacts. The save does not give a buoy expiry date.',
+        anchor: 'lagrange.deployed-buoys.assets',
+      },
+      {
+        title: 'Jump point guard scenario',
+        body: 'Enter a [[ui:Guard radius (km)]] to find charted jump points with a contact-sensor buoy but no fleet within that radius. The scenario counts buoys under the jump point placement rule: less than 1,000 km away on each axis. That box is not a sensor range.',
+        detail: 'Fleet distance is measured in a straight line from the jump point in the same system. A fleet exactly on the radius counts as within it. The comparison uses saved positions, not orders, readiness or the other race\'s intentions.',
+        anchor: 'lagrange.deployed-buoys.guard',
+      },
+    ],
+    terms: ['jump-point'],
+  },
+  {
+    id: 'lagrange.buoy-changes',
+    title: 'Buoy changes',
+    subtitle: 'Check which deployed salvos changed or disappeared between two saves.',
+    cards: [
+      {
+        title: 'What the observations establish',
+        body: 'Enable buoy history in [[ui:Settings]]. Choose a recorded date to compare it with the preceding observation on this branch. A failed or incomplete read breaks the comparison.',
+        detail: 'A new salvo number at the same position with the same design may mean a replacement. A reused number with a different design or launch time also leaves identity uncertain. The saves say nothing about movements between observations.',
+      },
+      {
+        title: 'Evidence of destruction',
+        body: 'A missing salvo alone gives no cause. Only a self-destruct report in a complete interval of the event archive can identify a sensorless salvo here.',
+        detail: 'The report must match the system, position, design name and number of missiles without ambiguity. An open log increment or a conflicting event rules out attribution. A sensor buoy cannot be identified as destroyed from this report.',
+      },
+    ],
+    terms: ['buoy-observation'],
+  },
+  {
     id: 'lagrange.buoys',
     title: 'Buoys in other races\' territory',
     subtitle: 'List the race\'s buoys in systems another race controls with the stance toward each controlling race; whether that race fires on them is not in the save.',
@@ -111,6 +149,8 @@ export const LAGRANGE_ANCHORS = freezeContent({
   'lagrange.bodies.table': { component: 'pages/lagrange.vue', reason: 'Always shown once Lagrange inputs load.' },
   'lagrange.ships.table': { component: 'pages/lagrange.vue', reason: 'Shown when ships with jump point stabilisation modules are listed.' },
   'lagrange.infrastructure.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has charted at least one jump point.' },
+  'lagrange.deployed-buoys.assets': { component: 'components/exploration/BuoyInventory.vue', reason: 'Shown when deployed buoys are listed.' },
+  'lagrange.deployed-buoys.guard': { component: 'components/exploration/BuoyInventory.vue', reason: 'Shown when deployed buoys are listed.' },
   'lagrange.buoys.table': { component: 'pages/lagrange.vue', reason: 'Shown when the race has a buoy in a system another race controls.' },
   'lagrange.aether.table': { component: 'pages/lagrange.vue', reason: 'Shown whenever the race knows any system.' },
   'lagrange.aether.techs': { component: 'pages/lagrange.vue', reason: 'Shown when the save lists the Aether Gate techs.' },

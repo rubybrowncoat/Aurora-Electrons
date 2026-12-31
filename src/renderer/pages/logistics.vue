@@ -3,10 +3,11 @@
     <v-container fluid class="logistics-page">
       <v-row dense align="center" class="mb-1">
         <v-col cols="auto" class="d-flex align-center mr-4">
-          <v-btn-toggle v-model="view" mandatory dense>
+          <v-btn-toggle v-model="view" mandatory dense class="flex-wrap">
             <v-btn value="fuel" small><v-icon small left>mdi-gas-station</v-icon>Fuel</v-btn>
             <v-btn value="maintenance" small><v-icon small left>mdi-wrench</v-icon>Maintenance supplies</v-btn>
             <v-btn value="reserves" small><v-icon small left>mdi-shield-lock-outline</v-icon>Reserves</v-btn>
+            <v-btn value="ordnance" small><v-icon small left>mdi-rocket-outline</v-icon>Ordnance</v-btn>
             <v-btn value="summary" small><v-icon small left>mdi-table-large</v-icon>Empire summary</v-btn>
             <v-btn value="stations" small><v-icon small left>mdi-flag-variant</v-icon>Fleet stations</v-btn>
             <v-btn value="replenish" small><v-icon small left>mdi-map-marker-path</v-icon>Replenishment</v-btn>
@@ -17,7 +18,7 @@
       <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" class="mt-3" @retry="retryFailedInputs" />
 
       <template v-if="ready">
-        <stat-tiles :tiles="tiles" class="mt-2" />
+        <stat-tiles v-if="view !== 'ordnance'" :tiles="tiles" class="mt-2" />
 
         <template v-if="view === 'fuel'">
           <v-row>
@@ -325,6 +326,10 @@
           <resource-reserves :key="`${GameID}-${RaceID}`" data-guide-host kind="supplies" :colonies="colonies" :place="place" :modifier-of="modifierOf"><section-guide topic="logistics.reserves" /></resource-reserves>
         </template>
 
+        <template v-else-if="view === 'ordnance'">
+          <ordnance-stock :key="`${GameID}-${RaceID}`" />
+        </template>
+
         <template v-else-if="view === 'summary'">
           <empire-summary :key="`${GameID}-${RaceID}`" :rows="summaryTable" :state="summaryState" :order="summaryOrder" @order="summaryOrder = $event" @retry="retrySummary" />
         </template>
@@ -354,6 +359,7 @@ import ForwardRepairSites from '../components/logistics/ForwardRepairSites.vue'
 import MaintenancePool from '../components/logistics/MaintenancePool.vue'
 import EmpireSummary from '../components/logistics/EmpireSummary.vue'
 import MspSupply from '../components/logistics/MspSupply.vue'
+import OrdnanceStock from '../components/logistics/OrdnanceStock.vue'
 import FleetStations from '../components/fleets/FleetStations.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import FuelFigures from '../components/logistics/FuelFigures.vue'
@@ -422,7 +428,7 @@ const DRAIN_INPUTS = ['harvesterFleets']
 const CORE_INPUTS = Object.keys(INPUT_LABELS).filter((key) => !OPTIONAL_INPUTS.includes(key) && !DRAIN_INPUTS.includes(key) && !STATION_INPUTS.includes(key))
 // Classes shown in the burn chart; the rest are folded into "Other classes".
 const BURN_CLASSES = 12
-const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', summary: 'Empire summary', stations: 'Fleet stations', replenish: 'Replenishment' }
+const VIEW_NAMES = { fuel: 'Fuel', maintenance: 'Maintenance supplies', reserves: 'Reserves', ordnance: 'Ordnance', summary: 'Empire summary', stations: 'Fleet stations', replenish: 'Replenishment' }
 const PAGE_SIZES = [15, 30, -1]
 // How far ahead the harvesters' obtainable fuel looks, in years.
 const HARVESTER_HORIZONS = [
@@ -437,7 +443,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 
 export default {
   name: 'LogisticsPage',
-  components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, ForwardRepairSites, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
+  components: { BaseChecklist, ChartCanvas, EmpireSummary, FleetStations, ForwardRepairSites, FuelFigures, FuelReserves, HarvesterSizing, HelpTooltip, LoadState, MaintenancePool, MspSupply, OrdnanceStock, PageLink, PageSection, ProvenanceMark, ReplenishmentSources, ResourceReserves, SectionGuide, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,

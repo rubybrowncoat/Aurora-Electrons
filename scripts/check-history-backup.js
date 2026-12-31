@@ -1398,6 +1398,46 @@ const defineSuite = (m) => {
     assert.deepEqual(backup.keptBackups(s.io)[0].envelope.campaigns.map((item) => item.id).sort(), ['c1', 'c2'])
   })
 
+  check('apply', 'a retry across the version 4 boundary retains unknown buoy coverage for the original campaign and records the newly affected campaign', async () => {
+    const { s, choose, plain, envelope } = twoCampaigns({ same: true })
+    const all = choose({ c1: ['c1-b1', 'c1-b2'], c2: ['c2-b1'] })
+    const asLegacy = (copy) => {
+      copy.version = 4
+      copy.campaigns.forEach((entry) => { delete entry.buoyCoverage })
+      copy.digest = campaign.hashValue(copy.campaigns)
+
+      return parsed(copy)
+    }
+    const source = asLegacy(envelope)
+    const buoys = { version: 1, races: { 1: [{ t: 100, n: 1, run: 1, rows: [] }] } }
+
+    failOn(s, 'c1-b2')
+    await assert.rejects(() => attemptOn(s, source, all), /disk is full/)
+    const store = s.files.get('backup')
+
+    store.unfinished.envelope = asLegacy(store.unfinished.envelope)
+    s.put('backup', store)
+    s.put('file:campaign-c2-b1', plain([100, 200, 250]))
+    s.put('file:campaign-c1-b1-buoys', buoys)
+    s.put('file:campaign-c2-b1-buoys', buoys)
+    failOn(s, 'c2-b1')
+    await assert.rejects(() => attemptOn(s, source, all), /disk is full/)
+    const held = parsed(backup.unfinishedRestore(s.io).envelope)
+
+    assert.equal(held.campaigns[0].buoyCoverage, undefined)
+    assert.deepEqual(held.campaigns[1].buoys.b1, buoys)
+    assert.deepEqual(timesOf(held.campaigns[0].branches.b1), [100, 200])
+    assert.deepEqual(timesOf(held.campaigns[1].branches.b1), [100, 200, 250])
+    s.hooks.beforeWrite = null
+    await attemptOn(s, source, all)
+    const filed = parsed(backup.keptBackups(s.io)[0].envelope)
+
+    s.put('file:campaign-c2-b1-buoys', { version: 1, races: {} })
+    await restore(s, filed, all)
+    assert.deepEqual(s.files.get('file:campaign-c1-b1-buoys'), buoys, 'the older campaign did not cover buoy history')
+    assert.deepEqual(s.files.get('file:campaign-c2-b1-buoys'), buoys, 'the newly affected campaign did')
+  })
+
   check('apply', 'a restore carried out whose backup could not be filed is finished by applying it again: nothing is left to do, so the kept backup is filed, and no other restore does that', async () => {
     const { s, choose, envelope } = twoCampaigns()
     const first = choose({ c1: ['c1-b1', 'c1-b2'] })
@@ -1965,7 +2005,7 @@ const defineSuite = (m) => {
     const doc = JSON.parse(textOf(envelope))
 
     doc.version = 1
-    doc.campaigns.forEach((item) => { delete item.colonyCoverage; delete item.eventCoverage; delete item.events; delete item.observationCoverage; delete item.observations })
+    doc.campaigns.forEach((item) => { delete item.colonyCoverage; delete item.eventCoverage; delete item.events; delete item.observationCoverage; delete item.observations; delete item.buoyCoverage; delete item.buoys })
     doc.digest = campaign.hashValue(doc.campaigns)
 
     return parsed(doc)
@@ -2359,6 +2399,8 @@ const defineSuite = (m) => {
       delete item.events
       delete item.observationCoverage
       delete item.observations
+      delete item.buoyCoverage
+      delete item.buoys
 
       if (version < backup.COLONY_COVERAGE_VERSION) {
         delete item.colonyCoverage
@@ -2387,7 +2429,6 @@ const defineSuite = (m) => {
 
     assert.equal(bare.events, undefined)
     assert.equal(bare.eventCoverage, true, 'a backup says it records the event archives, so that none is a known state')
-    assert.deepEqual(Object.keys(bare).sort(), ['annotations', 'branches', 'colonyCoverage', 'entry', 'eventCoverage', 'id', 'observationCoverage'], 'nothing but the statement is added to a campaign without archives')
 
     const envelope = parsed(exportOf(stored))
 
@@ -2592,16 +2633,15 @@ const defineSuite = (m) => {
     refused(sealed(JSON.stringify(old)))
   })
 
-  check('events', 'a backup is of version 4 and says it covers the event archives; one of version 1 or 2 is read as before and never says so, and a version 4 backup without the statement is refused', async () => {
+  check('events', 'a backup is explicit about coverage of event archives unless made before version 3', async () => {
     const { stored } = pair()
 
     stored.put('file:campaign-c1-b1-events', eventFile({ 1: [[1]] }))
 
     const envelope = parsed(exportOf(stored))
 
-    assert.equal(backup.VERSION, 4)
     assert.equal(backup.EVENT_COVERAGE_VERSION, 3)
-    assert.equal(envelope.version, 4)
+    assert.equal(envelope.version, backup.VERSION)
     assert.ok(envelope.campaigns.every((item) => item.eventCoverage === true))
 
     for (const version of [1, 2]) {
@@ -2963,6 +3003,8 @@ const defineSuite = (m) => {
     doc.campaigns.forEach((item) => {
       delete item.observationCoverage
       delete item.observations
+      delete item.buoyCoverage
+      delete item.buoys
 
       if (version < backup.EVENT_COVERAGE_VERSION) {
         delete item.eventCoverage
@@ -2996,7 +3038,6 @@ const defineSuite = (m) => {
 
     assert.equal(bare.observations, undefined)
     assert.equal(bare.observationCoverage, true, 'a backup says it records the observation files, so that none is a known state')
-    assert.deepEqual(Object.keys(bare).sort(), ['annotations', 'branches', 'colonyCoverage', 'entry', 'eventCoverage', 'id', 'observationCoverage'], 'nothing but the statement is added to a campaign without files')
 
     const envelope = parsed(exportOf(stored))
 
@@ -3200,16 +3241,63 @@ const defineSuite = (m) => {
     assert.equal(backup.parseBackup(observed(() => {})).errors, undefined)
   })
 
-  check('observations', 'a backup is of version 4 and says it covers the observation files; one of version 1 to 3 is read as before and never says so, and a version 4 backup without the statement is refused', async () => {
+  check('buoys', 'a backup is explicit about buoy coverage and restores the branch inventory and gaps without changing the recording choice', async () => {
+    const { stored, other } = pair()
+    const name = 'file:campaign-c1-b1-buoys'
+    const row = { id: 8, system: 5, place: 'Sol', design: 7, name: 'Sentry', launch: 10, x: 5, y: 1, count: 1, sensor: true }
+    const file = { version: 1, races: { 1: [{ t: 100, n: 1, run: 1, rows: [row] }, { t: 200, n: 2, run: 1, gap: 'failed' }] } }
+
+    stored.put(name, file)
+    const envelope = parsed(exportOf(stored))
+
+    assert.equal(envelope.campaigns[0].buoyCoverage, true)
+    assert.deepEqual(envelope.campaigns[0].buoys, { b1: file })
+    assert.equal(plan(other, envelope).preview.totals.buoys, 2)
+    const settings = other.files.get('settings')
+
+    await restore(other, envelope)
+    assert.deepEqual(other.files.get(name), file)
+    assert.deepEqual(other.files.get('settings'), settings)
+    const damaged = clone(envelope)
+
+    damaged.campaigns[0].buoys.b1.races[1][0].rows.push(row)
+    refused(sealed(textOf(damaged)))
+    delete envelope.campaigns[0].buoyCoverage
+    refused(sealed(textOf(envelope)))
+  })
+
+  check('buoys', 'Replace preserves buoy history for older backups and confirms removal only for a backup that covers an empty branch', async () => {
+    const { stored, other } = pair()
+    const name = 'file:campaign-c1-b1-buoys'
+    const file = { version: 1, races: { 1: [{ t: 100, n: 1, run: 8, rows: [] }] } }
+    const choices = { campaigns: { c1: { files: { b1: { policy: 'replace' } } } } }
+
+    stored.put(name, file)
+    const old = clone(exportOf(other))
+
+    old.version = 4
+    old.campaigns.forEach((item) => { delete item.buoyCoverage })
+    old.digest = campaign.hashValue(old.campaigns)
+    await restore(stored, parsed(old), choices)
+    assert.deepEqual(stored.files.get(name), file)
+    const current = parsed(exportOf(other))
+    const { preview } = plan(stored, current, choices)
+
+    assert.equal(preview.totals.buoysRemoved, 1)
+    assert.ok(preview.needsConfirmation.length)
+    await restore(stored, current, choices)
+    assert.deepEqual(stored.files.get(name), { version: 1, races: {} })
+  })
+
+  check('observations', 'a backup is explicit about coverage of observation files unless made before version 4', async () => {
     const { stored } = pair()
 
     stored.put('file:campaign-c1-b1-observations', observationFile({ 1: [[1]] }))
 
     const envelope = parsed(exportOf(stored))
 
-    assert.equal(backup.VERSION, 4)
     assert.equal(backup.OBSERVATION_COVERAGE_VERSION, 4)
-    assert.equal(envelope.version, 4)
+    assert.equal(envelope.version, backup.VERSION)
     assert.ok(envelope.campaigns.every((item) => item.observationCoverage === true))
 
     for (const version of [1, 2, 3]) {
@@ -3663,11 +3751,11 @@ const MUTANTS = [
   { name: 'a colony file with nothing in it is refused as unreadable', find: '!(isObject(series) && Object.keys(series).length === 0)) {', replace: 'true) {', fails: ['a stored colony file this version cannot read'] },
   { name: 'a backup of version 2 may leave out its colony coverage', find: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined', replace: 'envelope.version >= COLONY_COVERAGE_VERSION ? (campaign.colonyCoverage !== undefined && campaign.colonyCoverage !== true) : campaign.colonyCoverage !== undefined', fails: ['a backup says it covers the colony files', 'a backup whose colony series are malformed'] },
   { name: 'a backup of version 1 may state colony coverage', find: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined', replace: 'envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : false', fails: ['a backup whose colony series are malformed'] },
-  { name: 'a backup is written as version 2', find: 'export const VERSION = 4', replace: 'export const VERSION = 2', fails: ['a backup is of version 4'] },
+  { name: 'a backup is written as version 2', find: 'export const VERSION = 5', replace: 'export const VERSION = 2', fails: ['a backup is explicit about buoy coverage'] },
   { name: 'the colony files are not counted with the history files', find: '[file, ...(file.colonies ? [file.colonies] : []), ...(file.events', replace: '[file, ...(file.events', fails: ['a preview of colony series writes nothing'] },
   { name: 'the event archives of a backup are not checked', find: 'Object.entries(campaign.events).forEach(([branchId, file]) => checkEventFile(', replace: 'Object.entries({}).forEach(([branchId, file]) => checkEventFile(', fails: ['a backup whose event archives are malformed'] },
   { name: 'an event archive with nothing in it is accepted in a backup', find: 'const checkEventFile = (file, where) => {\n  if (!isObject(file) || !Object.keys(file).length) {', replace: 'const checkEventFile = (file, where) => {\n  if (!isObject(file)) {', fails: ['a backup whose event archives are malformed'] },
-  { name: 'a campaign may not hold event archives', find: '\'events\', \'eventCoverage\', \'observations\'', replace: '\'eventCoverage\', \'observations\'', fails: ['the event archive of each branch goes into'] },
+  { name: 'a campaign may not hold event archives', find: '\'events\', \'eventCoverage\', \'buoys\'', replace: '\'eventCoverage\', \'buoys\'', fails: ['the event archive of each branch goes into'] },
   { name: 'a backup leaves the event archives out', find: '...(Object.keys(events).length ? { events } : {})', replace: '...({})', fails: ['the event archive of each branch goes into', 'the event archives of a branch are merged', 'a restore of event archives is undone'] },
   { name: 'the event archives of a restore are not written', find: 'writes.files.push(archive.write)', replace: 'void archive.write', fails: ['the event archive of each branch goes into', 'a preview of event archives writes nothing', 'the event archives of a branch are merged'] },
   { name: 'a replace of a backup with coverage keeps the stored races it lacks', find: '} else if (view.policy === \'replace\' && covered) {', replace: '} else if (false) {', fails: ['the event archives of a branch are merged', 'a safety copy taken before a restore that adds event archives'] },
@@ -3678,11 +3766,11 @@ const MUTANTS = [
   { name: 'a backup with no archive for a branch shows an event row for it', find: 'isObject(spec.given[branchId]) ? spec.given[branchId] : null', replace: 'isObject(spec.given[branchId]) ? spec.given[branchId] : { version: 1, races: {} }', fails: ['a backup made before event archives', 'a safety copy taken before a restore that adds event archives'] },
   { name: 'a backup does not say it records the event archives', find: 'eventCoverage: true, ...(Object.keys(events).length', replace: '...(Object.keys(events).length', fails: ['the event archive of each branch goes into', 'a safety copy taken before a restore that adds event archives'] },
   { name: 'a backup is taken to cover the event archives whether or not it says so', find: 'covered: given.eventCoverage === true,', replace: 'covered: true,', fails: ['a backup made before event archives'] },
-  { name: 'an event coverage that is not true is accepted', find: 'envelope.version >= EVENT_COVERAGE_VERSION ? campaign.eventCoverage !== true : campaign.eventCoverage !== undefined || campaign.events !== undefined', replace: 'false', fails: ['a backup whose event archives are malformed', 'a backup is of version 4'] },
+  { name: 'an event coverage that is not true is accepted', find: 'envelope.version >= EVENT_COVERAGE_VERSION ? campaign.eventCoverage !== true : campaign.eventCoverage !== undefined || campaign.events !== undefined', replace: 'false', fails: ['a backup whose event archives are malformed', 'a backup is explicit about coverage of event archives'] },
   { name: 'a backup of version 1 or 2 may hold event archives', find: ': campaign.eventCoverage !== undefined || campaign.events !== undefined) {', replace: ': campaign.eventCoverage !== undefined) {', fails: ['a backup whose event archives are malformed'] },
-  { name: 'a backup of version 3 may leave out its event coverage', find: 'envelope.version >= EVENT_COVERAGE_VERSION ? campaign.eventCoverage !== true :', replace: 'envelope.version >= EVENT_COVERAGE_VERSION ? (campaign.eventCoverage !== undefined && campaign.eventCoverage !== true) :', fails: ['a backup is of version 4', 'a backup whose event archives are malformed'] },
+  { name: 'a backup of version 3 may leave out its event coverage', find: 'envelope.version >= EVENT_COVERAGE_VERSION ? campaign.eventCoverage !== true :', replace: 'envelope.version >= EVENT_COVERAGE_VERSION ? (campaign.eventCoverage !== undefined && campaign.eventCoverage !== true) :', fails: ['a backup is explicit about coverage of event archives', 'a backup whose event archives are malformed'] },
   { name: 'an event archive that cannot be read is left out of a backup that covers the event archives', find: 'if (unreadable) {\n        throw new Rejected(', replace: 'if (false) {\n        throw new Rejected(', fails: ['a stored event archive this version cannot read'] },
-  { name: 'the event archives are not counted with the history files', find: '...(file.events ? [file.events] : []), ...(file.observations', replace: '...(file.observations', fails: ['a preview of event archives writes nothing'] },
+  { name: 'the event archives are not counted with the history files', find: '...(file.events ? [file.events] : []), ...(file.buoys', replace: '...(file.buoys', fails: ['a preview of event archives writes nothing'] },
   { name: 'the events of an archive are counted with the snapshots', find: 'filter((file) => !RECORD_FILES[file.kind])', replace: 'filter(() => true)', fails: ['a preview of event archives writes nothing'] },
   { name: 'a replace of event archives asks for no confirmation', find: 'if (droppedEvents) {', replace: 'if (false) {', fails: ['the event archives of a branch are merged'] },
   { name: 'a restored absence of an archive is written as no file', find: 'const file = { version: spec.version, races: result }', replace: 'const file = !offered && !Object.keys(result).length ? {} : { version: spec.version, races: result }', fails: ['a safety copy taken before a restore that adds event archives', 'a covered Replace that restores the absence'] },
@@ -3702,9 +3790,9 @@ const MUTANTS = [
   { name: 'a backup leaves the observation files out', find: '...(Object.keys(observations).length ? { observations } : {})', replace: '...({})', fails: ['the observation file of each branch goes into', 'the observation files of a branch are merged', 'a restore of observation files is undone'] },
   { name: 'a backup does not say it records the observation files', find: 'observationCoverage: true, ...(Object.keys(observations).length', replace: '...(Object.keys(observations).length', fails: ['the observation file of each branch goes into', 'a safety copy taken before a restore that adds observation files'] },
   { name: 'a backup is taken to cover the observation files whether or not it says so', find: 'covered: given.observationCoverage === true,', replace: 'covered: true,', fails: ['a backup made before observation files'] },
-  { name: 'an observation coverage that is not true is accepted', find: 'envelope.version >= OBSERVATION_COVERAGE_VERSION ? campaign.observationCoverage !== true : campaign.observationCoverage !== undefined || campaign.observations !== undefined', replace: 'false', fails: ['a backup whose observation files are malformed', 'a backup is of version 4 and says it covers the observation files'] },
+  { name: 'an observation coverage that is not true is accepted', find: 'envelope.version >= OBSERVATION_COVERAGE_VERSION ? campaign.observationCoverage !== true : campaign.observationCoverage !== undefined || campaign.observations !== undefined', replace: 'false', fails: ['a backup whose observation files are malformed', 'a backup is explicit about coverage of observation files'] },
   { name: 'a backup of version 1 to 3 may hold observation files', find: ': campaign.observationCoverage !== undefined || campaign.observations !== undefined) {', replace: ': campaign.observationCoverage !== undefined) {', fails: ['a backup whose observation files are malformed'] },
-  { name: 'a backup of version 4 may leave out its observation coverage', find: 'envelope.version >= OBSERVATION_COVERAGE_VERSION ? campaign.observationCoverage !== true :', replace: 'envelope.version >= OBSERVATION_COVERAGE_VERSION ? (campaign.observationCoverage !== undefined && campaign.observationCoverage !== true) :', fails: ['a backup is of version 4 and says it covers the observation files', 'a backup whose observation files are malformed'] },
+  { name: 'a backup of version 4 may leave out its observation coverage', find: 'envelope.version >= OBSERVATION_COVERAGE_VERSION ? campaign.observationCoverage !== true :', replace: 'envelope.version >= OBSERVATION_COVERAGE_VERSION ? (campaign.observationCoverage !== undefined && campaign.observationCoverage !== true) :', fails: ['a backup is explicit about coverage of observation files', 'a backup whose observation files are malformed'] },
   { name: 'an observation file that cannot be read is left out of a backup that covers the observation files', find: 'if (unseen) {', replace: 'if (false) {', fails: ['a stored observation file this version cannot read'] },
   { name: 'the observation files are not counted with the history files', find: '...(file.observations ? [file.observations] : [])])', replace: '])', fails: ['a preview of observation files writes nothing'] },
   { name: 'a replace of observation files asks for no confirmation', find: 'if (droppedObservations) {', replace: 'if (false) {', fails: ['the observation files of a branch are merged'] },

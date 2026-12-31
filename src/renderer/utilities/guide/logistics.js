@@ -206,6 +206,24 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     terms: ['fuel-litres', 'maintenance-supply', 'estimated-output'],
   },
   {
+    id: 'logistics.ordnance',
+    title: 'Ordnance coverage',
+    subtitle: 'Check which rounds already cover a loadout and where to find the rest.',
+    cards: [
+      {
+        title: 'Rounds aboard',
+        body: 'Select a ship count to inspect individual magazines. A ship with its own loadout uses that instead of the class loadout.',
+        detail: 'The requested round comes first, then fallbacks in the same series in descending priority order. Only lower numbers qualify. A round outside a series has no fallback. [[ui:Short]] counts missing rounds after reserving alternatives for their own requests and crediting each spare round once.',
+      },
+      {
+        title: 'Stock and magazine space',
+        body: 'Choose a [[ui:Fleet]] to start with the colony it orbits. Use [[ui:Colony or collier]] to compare another stockpile. [[ui:In stock]] shows the original count even when several requests share it.',
+        detail: '[[ui:Can load]] shares stock in ship ID order. Colonies need an ordnance transfer point and fill requests in descending missile ID order. Colliers supply other ship types in their fleet, largest requests first. Free magazine space must fit the requested round, then each round loaded takes its own size. The estimate uses saved loadouts and class capacity without predicting replacements, damage or transfer times.',
+      },
+    ],
+    terms: [],
+  },
+  {
     id: 'logistics.empire-summary',
     title: 'Empire summary',
     subtitle: 'Read each colony\'s maintenance, fuel and services as the game\'s empire logistics list gives them, with warnings in colour.',

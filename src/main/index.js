@@ -52,7 +52,7 @@ ipcMain.on('aurora-store', (event, request) => {
 
 // The saves a window can switch to (src/main/saves.js): the recent ones live in their own file beside config.json, opened when first needed so that a damaged one cannot stop the launch.
 const recentStore = { read: () => storeHost.store({ name: 'recent-saves' }).store, write: (value) => { storeHost.store({ name: 'recent-saves' }).store = value } }
-// The app's own releases (src/main/app-updates.js), with the last answer in a file of its own beside config.json. Only a packaged build asks by itself: once it is ready, and then as the hours pass, of which one in 24 leads to a request.
+// Keep release notices in a separate file so their update history does not affect app settings.
 const updates = createUpdateService({
   fetch: (url, options) => net.fetch(url, options),
   store: { read: () => storeHost.store({ name: 'app-updates' }).store, write: (value) => { storeHost.store({ name: 'app-updates' }).store = value } },
@@ -68,7 +68,7 @@ ipcMain.handle('app-updates:dismiss', (_event, tag) => updates.dismiss(tag))
 
 if (primary) {
   app.whenReady().then(() => {
-    updates.check()
+    updates.check({ startup: true })
     setInterval(updates.check, 60 * 60 * 1000)
   })
 }

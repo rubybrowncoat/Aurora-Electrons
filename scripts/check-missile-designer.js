@@ -652,6 +652,16 @@ const sourceChecks = (m) => [
 
     return result.columns[1].source === 'researched' ? true : short(result.columns[1].source)
   }],
+  ['sources: a stale warhead choice affects the armed alternative but not an unarmed probe', () => {
+    const base = STOCK_CONTEXT(m)
+    const resolution = { ...base.resolution, 12: { ...base.resolution[12], unresolved: { techId: 999999, reason: 'Missing level' } } }
+    const ctx = m.md.designerContext({ fixture: base.fixture, resolution })
+    const armed = draftOf(m, ctx, ORDINARY, { warheadMsp: '5' })
+    const probe = draftOf(m, ctx, ORDINARY, { warheadMsp: '0', geoMsp: '1' })
+    const [{ unresolvedTech: armedUnresolved }, { unresolvedTech: probeUnresolved }] = compareOf(m, ctx, null, withKeys([armed, probe])).columns
+
+    return armedUnresolved === true && probeUnresolved === false ? true : short([armedUnresolved, probeUnresolved])
+  }],
   ['sources: typed tech figures make a manual design, blank is unknown and never 0, and the race\'s levels are not read', () => {
     const ctx = STOCK_CONTEXT(m)
     const manual = { ...emptyManualOf(m), engine: '20', fuel: '0.5', maxThrust: '3', warhead: '10' }

@@ -3,6 +3,7 @@
 import { combine, envelope, getRule, isAvailable, ofRule, registerRule, STATUS, unavailable } from './provenance'
 import { divide, fitsDouble, floor, fromDouble, fromString, greater, less, multiply, negate, negative, round, toDouble, toInteger, toNumber } from './decimal'
 import { HIT_RULES, hitScenario } from './missile-hit'
+import { ADVANCED_MODEL, ADVANCED_RULES, conventionalWarheads } from './missile-advanced'
 import { PACKAGE_STATUS, packerFor } from './tank-packing'
 
 export { PACKAGE_STATUS, REQUEST_TOLERANCE, createTankPacker, meetsRequest, packerFor } from './tank-packing'
@@ -1164,6 +1165,16 @@ const readResult = (result) => (isAvailable(result) ? { value: result.value, rea
 
 const readFigure = (name) => ({ figures }) => readResult(figures[name])
 
+// A design alone supplies neither the defensive shots nor the decoys still in play.
+const needsPass = (reason) => () => ({ value: null, reason })
+
+const allMiss = ({ input, figures, hit }) => {
+  const conventional = !input.shipDecoy && !input.options.laser && !input.groundPod && !input.enhancedRadiation
+  const strike = conventionalWarheads({ target: 'ship', payload: conventional ? 'conventional' : 'unsupported', stages: input.stages, survivors: 1, warheads: input.warheads, strength: figures.warheadStrength.value, cappedPercent: hit.roll.value })
+
+  return isAvailable(strike) ? { value: strike.value.allMissShare, status: strike.status } : readResult(strike)
+}
+
 // What a candidate's options are expected to do, each effect `{ id, option, label, units, rule, applies, read }`: `rule` the id of the rule that models it (null where no rule does), `applies` whether the candidate has the option, `read` the figure as { value, reason }. An effect counts toward a ranking only when its rule is confirmed against saved data; the hit effects rest on the missile-hit rules, which are not.
 export const MISSILE_EFFECTS = Object.freeze([
   { id: 'warheadStrength', option: 'warhead', label: 'Warhead strength', units: 'damage', rule: MISSILE_RULES.accounting, applies: ({ input }) => input.warheadMsp > 0 && !input.shipDecoy, read: readFigure('warheadStrength') },
@@ -1175,10 +1186,12 @@ export const MISSILE_EFFECTS = Object.freeze([
   { id: 'eccmHit', option: 'eccm', label: 'Hit chance multiplier against a jammer', units: 'multiplier', rule: HIT_RULES.jammer, applies: ({ input, scenario }) => input.options.eccm > 0 && scenario !== null, read: ({ hit }) => readResult(hit.effect) },
   { id: 'terminalHit', option: 'terminal', label: 'Hit chance with terminal guidance', units: '%', rule: HIT_RULES.raw, applies: ({ input, scenario }) => input.options.terminal > 1 && scenario !== null, read: ({ hit }) => readResult(hit.raw) },
   { id: 'warheadHits', option: 'extraWarheads', label: 'Expected warhead hits', units: 'hits', rule: HIT_RULES.hits, applies: ({ input, scenario }) => input.warheads > 1 && scenario !== null, read: ({ hit }) => readResult(hit.hitsCapped) },
-  { id: 'retargeting', option: 'retarget', label: 'Retargeting', units: '', rule: null, applies: ({ input }) => input.options.retarget > 0, read: () => ({ value: null, reason: null }) },
+  { id: 'allMiss', option: 'extraWarheads', label: 'Chance all warheads miss before diversion', units: 'fraction', rule: ADVANCED_RULES.multipleWarheads, applies: ({ input, scenario }) => input.warheads > 1 && scenario !== null, read: allMiss },
+  { id: 'retargeting', option: 'retarget', label: 'Missiles retained after one pass', units: 'missiles', rule: ADVANCED_RULES.retargeting, applies: ({ input }) => input.options.retarget > 0, read: needsPass('Retention needs the hits before diversion or the number of interceptors expended. It gives no extra attack this increment.') },
   { id: 'lurker', option: 'lurker', label: 'Lurker', units: '', rule: null, applies: ({ input }) => input.options.lurker, read: () => ({ value: null, reason: null }) },
-  { id: 'shipDecoy', option: 'warhead', label: 'Ship decoy', units: '', rule: null, applies: ({ input }) => input.shipDecoy, read: () => ({ value: null, reason: null }) },
-  { id: 'ecmDecoys', option: 'decoys', label: 'ECM decoys', units: '', rule: null, applies: ({ input }) => input.decoys > 0, read: () => ({ value: null, reason: null }) },
+  { id: 'shipDecoy', option: 'warhead', label: 'Ship decoy diversion', units: 'fraction', rule: ADVANCED_RULES.shipDecoy, applies: ({ input }) => input.shipDecoy, read: needsPass('Diversion needs the decoys actually launched this pass, the ship tonnage and the striking ECCM.') },
+  { id: 'ecmDecoys', option: 'decoys', label: 'Remaining on-board decoys', units: 'decoys', rule: ADVANCED_RULES.onboardDecoys, applies: ({ input }) => input.decoys > 0, read: needsPass('Decoy losses depend on the shots against this missile and which decoys they struck.') },
+  { id: 'missileEcm', option: 'decoys', label: 'Missile selection after a defensive hit', units: 'fraction', rule: ADVANCED_RULES.missileEcm, applies: ({ input }) => input.decoys > 0, read: needsPass('Selection needs the remaining decoys, missile ECM and the defensive weapon and ECCM.') },
   { id: 'secondStageHit', option: 'secondStage', label: 'Hit of the second stage', units: '', rule: null, applies: ({ input }) => input.stages > 0, read: () => ({ value: null, reason: null }) },
 ])
 
@@ -1190,7 +1203,7 @@ const missileEffect = (definition, context) => {
   const unverifiedReason = rule ? (rule.verification === STATUS.CONFIRMED ? `the figure is ${status} here, not confirmed against saved data: ${caveats.join('; ')}` : `the rule for this effect is ${rule.verification}, not confirmed against saved data`) : 'no rule models this effect'
   const counted = verified && value !== null
 
-  return { id: definition.id, option: definition.option, label: definition.label, units: definition.units, rule: definition.rule, verification: rule ? rule.verification : null, verified, counted, value, reason: counted ? null : verified ? unavailableReason : unverifiedReason }
+  return { id: definition.id, option: definition.option, label: definition.label, units: definition.units, rule: definition.rule, verification: rule ? rule.verification : null, verified, counted, value, reason: counted ? null : unavailableReason || unverifiedReason }
 }
 
 // The effects of the candidate's options. Only an effect whose rule is confirmed against saved data counts: `counted` lists those for a ranking to use, `excluded` the others with the reason, and no effect gives a score of its own. A hit effect is worked out only when a scenario `{ targetSpeed, jammer, modifier, version }` is given.
@@ -1201,7 +1214,7 @@ const missileEfficacy = ({ input, figures, scenario, effects }) => {
   const context = { input, figures, scenario, hit }
   const listed = effects.filter((definition) => definition.applies(context)).map((definition) => missileEffect(definition, context))
 
-  return { rule: MISSILE_RULES.efficacy, scenario, effects: listed, counted: listed.filter((effect) => effect.counted).map(({ id, value, units }) => ({ id, value, units })), excluded: listed.filter((effect) => !effect.counted).map(({ id, reason }) => ({ id, reason })) }
+  return { rule: MISSILE_RULES.efficacy, advancedModel: ADVANCED_MODEL, scenario, effects: listed, counted: listed.filter((effect) => effect.counted).map(({ id, value, units }) => ({ id, value, units })), excluded: listed.filter((effect) => !effect.counted).map(({ id, reason }) => ({ id, reason })) }
 }
 
 const over = (found, allowed) => found > allowed && !agrees(found, allowed)
@@ -1914,8 +1927,8 @@ registerRule({
   versions: DESIGN_VERSIONS,
   units: '',
   verification: 'assumed',
-  structure: ['design.missileAccounting', 'the missileHit rules'],
-  note: 'The effects a candidate\'s options are meant to have, apart from the accounting. Only an effect whose rule is confirmed against saved data counts toward a ranking, and no effect adds a score of its own: the planner\'s own policy, since the game has no such rule.',
+  structure: ['design.missileAccounting', 'the missileHit rules', 'the missileAdvanced rules'],
+  note: 'The design lists confirmed figures separately from estimates. The planner uses total strength, capped hit chance and the point defence allowance. Retention, decoy effects and the distribution of hits across warheads do not change that figure.',
   assumptions: ['An effect counts only when its rule is confirmed against saved data'],
 })
 

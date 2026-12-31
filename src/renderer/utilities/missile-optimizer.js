@@ -10,11 +10,11 @@
 
 import { csvCell } from './csv-cell'
 import { MISSILE_RULES, admitMissiles, agrees, evaluateMissile, missileAccounting, missileEngineDesign, missileSensorRange, missileSignature, normaliseMissileCandidate, sensorEffectiveRange } from './design-rules'
-import { missileStageOf } from './design-data'
+import { MISSILE_TECH, missileStageOf } from './design-data'
 import { HIT_CAP, HIT_RULES, cappedHitChance, entered, rawHitChance } from './missile-hit'
 import { DESIGN_LINES, MAX_ALTERNATIVES, NAME_LENGTH, emptyDraft, pdProblem, plannerFigure } from './missile-designer'
 import { FRONT_LIMIT, createFront, describeEmpty, describeFront, normaliseAxes } from './pareto'
-import { STATUS, combine, isAvailable, unavailable, valueOrNull } from './provenance'
+import { STATUS, combine, isAvailable, ofRule, registerRule, unavailable, valueOrNull } from './provenance'
 import { TERMINATION, UNPACED, countText, createRun } from './search-run'
 import { combinationCount, describeSweep, sweepDomain } from './sweep-domain'
 import { hypotheticalOf, markHypothetical } from './tech-scenarios'
@@ -51,11 +51,21 @@ const MISSILE_AXES = Object.freeze({
   size: axisOf('Size', 'size', 'min', (set) => finite(set.figures.size)),
   costPerWarhead: axisOf('BP per warhead', 'BP per warhead', 'min', (set) => finite(set.figures.costPerWarhead)),
   deviation: axisOf('Deviation', 'deviation from the reference', 'min', (set) => (set.figures.deviation ? finite(set.figures.deviation.greatest) : null)),
+  arrivalGap: axisOf('Arrival gap (s)', 'arrival gap', 'min', (set) => finite(set.figures.arrivalGap)),
+})
+
+const arrival = registerRule({
+  id: 'missileDesigner.arrivalGap',
+  versions: ['*'],
+  units: 's',
+  verification: STATUS.ASSUMED,
+  note: 'Absolute difference in flight time at the chosen launch distance, assuming simultaneous launches and constant speeds.',
+  assumptions: ['The unarmed missile is a possible decoy for planning purposes only. The comparison measures flight time, not combat effectiveness.'],
 })
 
 const rank = (spec) => Object.freeze(spec)
 
-// The five goals. `needs` names the limits the goal cannot be searched without; `ties` the figures that order what ties on the objective, in order, before the candidate's name; `key(figures)` the figures as the list a ranking compares, each smaller-is-better.
+// `needs` names required limits. Each ranking key compares smaller figures first, then the candidate ID.
 export const GOALS = Object.freeze({
   warhead: rank({
     id: 'warhead',
@@ -101,6 +111,15 @@ export const GOALS = Object.freeze({
     ties: 'Ties go to the lower sum of the deviations, then the lower BP, then the smaller size.',
     axes: Object.freeze([{ key: 'deviation', goal: 'min' }, { key: 'cost', goal: 'min' }, { key: 'size', goal: 'min' }]),
     key: (figures) => [figures.deviation.greatest, figures.deviation.sum, figures.cost, figures.size],
+  }),
+  decoy: rank({
+    id: 'decoy',
+    label: 'Match decoy arrival',
+    objective: 'Minimise the gap between arrival times for simultaneous launches at constant speed.',
+    needs: Object.freeze(['reference']),
+    ties: 'Ties favour lower BP, then smaller size, then candidate ID in alphabetical order.',
+    axes: Object.freeze([{ key: 'arrivalGap', goal: 'min' }, { key: 'cost', goal: 'min' }, { key: 'size', goal: 'min' }]),
+    key: (figures) => [figures.arrivalGap, figures.cost, figures.size],
   }),
 })
 
@@ -286,7 +305,10 @@ export const stageOfDraft = (fixture, draft) => {
   return fixture ? missileStageOf(fixture, { SecondStageID: carried.stageId, NumSS: carried.stages }) : { missing: true }
 }
 
-const FIELD_TEXT = Object.freeze({ goal: 'warhead', keep: '10', maxMsp: '20', maxBp: '', minRangeKm: '', minSpeed: '', hitChance: '50' })
+// The designer fixture contains researched own designs and any other designs needed as second stages.
+export const offensiveReference = ({ race: owner, stageOnly, row }, race) => owner === race && !stageOnly && row.ShipDecoy === 0 && !(row.GroundShots > 0) && (row.WarheadStrength > 0 || row.LaserWarhead > 0) && finite(row.Speed) > 0 && finite(row.MaxRange) > 0
+
+const FIELD_TEXT = Object.freeze({ goal: 'warhead', keep: '10', maxMsp: '20', maxBp: '', minRangeKm: '', minSpeed: '', hitChance: '50', decoyType: 'unarmed', launchKm: '1000000', speedTolerance: '10', rangeTolerance: '10' })
 
 // The form as it starts: each swept figure as { min, max, step } of text, each option as a mode, the limits as text and `axes` null for the goal's own front.
 const DEFAULT_FIELDS = Object.freeze({
@@ -335,14 +357,17 @@ export const normaliseFields = (stored) => {
   return fields
 }
 
-const TECH_FIELDS = Object.freeze(['engine', 'fuel', 'maxThrust', 'warhead', 'laserEfficiency', 'reactor', 'active', 'thermal', 'em', 'geo', 'eccm', 'terminal', 'retarget'])
+const ENGINE_LINES = Object.freeze(['engine', 'fuel', 'maxThrust'])
+const TECH_FIELDS = Object.freeze([...ENGINE_LINES, 'warhead', 'laserEfficiency', 'reactor', 'active', 'thermal', 'em', 'geo', 'eccm', 'terminal', 'retarget'])
 
 // The tech figures a request reads, each a number or null: the lines the designer designs a missile with.
-export const techOf = (figures) => Object.fromEntries(TECH_FIELDS.map((name) => [name, finite(figures && figures[name])]))
+export const techOf = (figures, lines = TECH_FIELDS) => Object.fromEntries(lines.map((name) => [name, finite(figures && figures[name])]))
 
 // The tech lines a search of `fields` over the draft the base is read from may read, by the names of the designer's lines: the engine lines always, the warhead when a warhead is swept (and is no ship decoy), each option that is not off, the sensors of the base and what they need. A line a search does not read does not make its figures hypothetical.
 export const usedTechLines = ({ fields, baseDraft = null }) => {
-  const used = new Set(['engine', 'fuel', 'maxThrust'])
+  if (fields.goal === 'decoy') return [...ENGINE_LINES]
+
+  const used = new Set(ENGINE_LINES)
   const carried = (baseDraft && baseDraft.carried) || {}
   const reads = (value) => entered(value) === null || entered(value) > 0
   const sensors = baseDraft ? ['active', 'thermal', 'em', 'geo'].filter((name) => entered(baseDraft[`${name}Msp`]) > 0) : []
@@ -384,13 +409,13 @@ export const usedTechLines = ({ fields, baseDraft = null }) => {
 export const techNotesOf = (resolution, { fields, baseDraft = null }) => (resolution ? hypotheticalOf(resolution, usedTechLines({ fields, baseDraft }).map((name) => DESIGN_LINES[name])).assumptions : [])
 
 // The request of a run from the fields of the page, as the plain object the run is named by: `{ ok, errors, warnings, input }`. `fields` holds `goal`, `keep`, the swept figures and options of the sweep, the limits (`maxMsp`, `maxBp`, `minRangeKm`, `minSpeed`, `hitChance`) and `axes` (the front's, or null for the goal's own); `scenario` is the texts of the target speed, the missile jammer, the tactical modifier and the point-defence figure; `reference` is a reference missile (referenceOfColumn) or null; `baseDraft` the draft the base is read from, or null for a missile with no sensors; `stage` the second stage of a seeded design, if it has one; `techNotes` the assumptions of the hypothetical tech levels the design lines of the search read (techNotesOf), which every figure of the result then carries. A request that is not ok has an error for each field that is wrong and no input.
-export const readRequest = ({ fields, scenario, tech, reference = null, baseDraft = null, stage = null, techNotes = [] }) => {
+export const readRequest = ({ fields, scenario, tech, reference = null, baseDraft = null, stage = null, techNotes = [], fixture = null, race = null }) => {
   const errors = {}
   const warnings = {}
   const goal = GOALS[fields.goal]
 
   if (!goal) {
-    errors.goal = 'Choose one of the five goals'
+    errors.goal = 'Choose a goal'
   }
 
   const keep = numberField(fields.keep, 'Results to keep', { whole: true, above: 0 })
@@ -399,7 +424,41 @@ export const readRequest = ({ fields, scenario, tech, reference = null, baseDraf
     errors.keep = keep.error || `Results to keep: enter a whole number from 1 to ${KEEP_MAX}`
   }
 
-  const figures = techOf(tech)
+  const decoy = goal?.id === 'decoy'
+  let match = null
+
+  if (decoy) {
+    const saved = fixture?.designs.find((design) => design.id === reference?.id && offensiveReference(design, race))
+    const row = saved?.row
+    const launch = numberField(fields.launchKm, 'Launch distance', { above: 0 })
+    const speed = numberField(fields.speedTolerance, 'Speed tolerance')
+    const range = numberField(fields.rangeTolerance, 'Range tolerance')
+
+    if (!row) {
+      errors.reference = 'Pin a researched offensive missile with a known speed and range as the baseline.'
+    } else {
+      reference = Object.freeze({ id: saved.id, name: row.Name, game: fixture.game, race, speed: row.Speed, maxRange: row.MaxRange })
+      if (launch.value > reference.maxRange) errors.launchKm = 'The saved missile cannot reach this launch distance.'
+    }
+    if (launch.error) errors.launchKm = launch.error
+    if (speed.error) errors.speedTolerance = speed.error
+    if (range.error) errors.rangeTolerance = range.error
+
+    if (fields.decoyType === 'ship') {
+      errors.decoyType = fixture?.races[race]?.held[MISSILE_TECH.shipDecoy]?.includes(89) ? 'A ship decoy has no engines or fuel and cannot fly to the target.' : 'A ship decoy requires Decoy Missiles research and has no powered flight.'
+    } else if (fields.decoyType !== 'unarmed') {
+      errors.decoyType = 'Choose a decoy type.'
+    }
+    if (techNotes.length) errors.tech = 'Choose researched engine, fuel consumption and thrust levels for a decoy match.'
+
+    match = Object.freeze({ type: fields.decoyType, launchKm: launch.value, speedTolerance: speed.value, rangeTolerance: range.value })
+    fields = { ...fields, warheadMsp: { min: '0', max: '0', step: '' }, warheads: DEFAULT_FIELDS.warheads, eccm: 'off', terminal: 'off', laser: 'off', hitChance: '', axes: null }
+    baseDraft = null
+    stage = null
+    scenario = {}
+  }
+
+  const figures = techOf(tech, decoy ? ENGINE_LINES : TECH_FIELDS)
   const plan = missileSweep({ fields, tech: figures })
 
   Object.assign(errors, plan.errors)
@@ -442,7 +501,7 @@ export const readRequest = ({ fields, scenario, tech, reference = null, baseDraf
     errors.modifier = 'Tactical modifier: enter a number above 0 to reach a hit chance'
   }
 
-  const pdError = pdProblem(scenario.pd)
+  const pdError = decoy ? '' : pdProblem(scenario.pd)
 
   if (pdError) {
     warnings.pd = pdError
@@ -487,7 +546,8 @@ export const readRequest = ({ fields, scenario, tech, reference = null, baseDraf
     domain,
     constraints: { maxMsp: limits.maxMsp.value, maxBp: limits.maxBp.value, minRangeKm: limits.minRangeKm.value, minSpeed: limits.minSpeed.value, hitChance: limits.hitChance.value },
     scenario: { targetSpeed, jammer, modifier, targetSignature: signature, pd: pdError ? null : entered(scenario.pd) },
-    reference: goal.id === 'reference' ? { id: reference.id === undefined ? null : reference.id, name: reference.name || '', speed: finite(reference.speed), maxRange: finite(reference.maxRange), damage: finite(reference.damage), size: finite(reference.size), cost: finite(reference.cost) } : null,
+    reference: goal.id === 'reference' ? { id: reference.id === undefined ? null : reference.id, name: reference.name || '', speed: finite(reference.speed), maxRange: finite(reference.maxRange), damage: finite(reference.damage), size: finite(reference.size), cost: finite(reference.cost) } : decoy ? reference : null,
+    ...(decoy ? { match } : {}),
     axes,
     techNotes: Object.freeze(techNotes.filter(isText)),
   }
@@ -605,6 +665,9 @@ const deviationOf = (figures, reference) => {
 
 const overLimit = (found, allowed) => found > allowed && !agrees(found, allowed)
 
+// Allow only arithmetic round-off at a decimal boundary, not the wider tolerance used to reconcile saved designs.
+const outsideTolerance = (value, reference, percent) => Math.abs(value - reference) > reference * (percent / 100 + 2 * Number.EPSILON)
+
 // ---- The search ----------------------------------------------------------------------------------------------------
 
 const NO_PRUNES = () => ({ size: 0, cost: 0, speed: 0, hit: 0, 'hit-cap': 0, 'hit-unknown': 0, unsupported: 0, redundant: 0 })
@@ -620,7 +683,8 @@ export function* searchMissiles({ plan = null, maxCandidates = null, slice = SLI
   }
 
   const goal = GOALS[input.goal]
-  const { tech, base, constraints, scenario, reference, keep } = input
+  const { tech, base, constraints, scenario, reference, keep, match } = input
+  const referenceSeconds = match ? match.launchKm / reference.speed : null
   const { axes, options } = sweep
   const total = sweep.total
   const exact = Number.isSafeInteger(total)
@@ -857,7 +921,11 @@ export function* searchMissiles({ plan = null, maxCandidates = null, slice = SLI
                     } else if (constraints.minSpeed !== null && raw.speed < constraints.minSpeed) {
                       outcomes.speed++
                       reason = 'speed'
-                    } else if (constraints.minRangeKm !== null && raw.maxRange < constraints.minRangeKm) {
+                    } else if (match && (!(raw.speed > 0) || outsideTolerance(raw.speed, reference.speed, match.speedTolerance))) {
+                      // A faster missile may slow into tolerance as fuel is added.
+                      outcomes.speed++
+                      reason = 'speedTolerance'
+                    } else if ((constraints.minRangeKm !== null && raw.maxRange < constraints.minRangeKm) || (match && (raw.maxRange < match.launchKm || outsideTolerance(raw.maxRange, reference.maxRange, match.rangeTolerance)))) {
                       outcomes.range++
                       reason = 'range'
                     }
@@ -889,6 +957,9 @@ export function* searchMissiles({ plan = null, maxCandidates = null, slice = SLI
                       matched++
 
                       const figures = { size: raw.size, sizeSum: raw.sizeSum, cost: raw.cost, speed: raw.speed, maxRange: raw.maxRange, endurance: raw.endurance, damage, warheadsCarried: carried, hitChance: hit, costPerWarhead: carried > 0 ? raw.cost / carried : null, signature: missileSignature({ sizeMsp: raw.size }), deviation: reference ? deviationOf({ speed: raw.speed, maxRange: raw.maxRange, damage }, reference) : null }
+                      if (match) {
+                        figures.arrivalGap = Math.abs(match.launchKm / raw.speed - referenceSeconds)
+                      }
                       const entry = { id: candidateId(values), values: { ...values }, figures, key: null }
 
                       entry.key = goal.key(figures)
@@ -957,7 +1028,7 @@ export const nominations = (outcome, { baseDraft = null, limit = MAX_ALTERNATIVE
     return []
   }
 
-  return result.entries.slice(0, Math.max(0, Math.min(limit, MAX_ALTERNATIVES))).map((entry, index) => nominationDraft(entry, { baseDraft, name: `${GOALS[input.goal].label} ${index + 1}` }))
+  return result.entries.slice(0, Math.max(0, Math.min(limit, MAX_ALTERNATIVES))).map((entry, index) => nominationDraft(entry, { baseDraft: input.match ? null : baseDraft, name: `${GOALS[input.goal].label} ${index + 1}` }))
 }
 
 const wholeAround = (value) => (Number.isInteger(value) && value >= 1 ? { min: String(Math.max(1, value - 1)), max: String(value + 1), step: '1' } : null)
@@ -1010,7 +1081,7 @@ const frontFigure = (key, set) => {
 }
 
 // The result an axis of the front is a figure of: the deviation, written in percent against a reference, has none.
-const FRONT_RESULT = Object.freeze({ damage: 'damage', speed: 'speed', range: 'maxRange', hitChance: 'hitChance', cost: 'cost', size: 'size', costPerWarhead: 'costPerWarhead' })
+const FRONT_RESULT = Object.freeze({ damage: 'damage', speed: 'speed', range: 'maxRange', hitChance: 'hitChance', cost: 'cost', size: 'size', costPerWarhead: 'costPerWarhead', arrivalGap: 'arrivalGap' })
 
 // The efficient front of a result as a table: the axes it was compared on with their headings, and a row for each member with its figure on each axis (null where unknown), the provenance result of that figure (`results`, null where the figure is no result of the save, as the deviation) and how many candidates are alike it. The deviation is written in percent, as the listed candidates have it. A member need not be one of the listed candidates, so its results are worked out from its own evaluation under the request `input` the result was searched for.
 export const frontTable = (front, input) => ({
@@ -1045,6 +1116,12 @@ export const COLUMNS = Object.freeze([
   Object.freeze({ id: 'planner', label: 'Planner figure' }),
 ])
 
+const DECOY_COLUMNS = Object.freeze([
+  COLUMNS[0],
+  Object.freeze({ id: 'arrivalGap', label: 'Arrival gap (s)' }),
+  ...['cost', 'size', 'speed', 'maxRange', 'engines', 'engineMsp', 'thrust', 'fuelMsp', 'id'].map((id) => COLUMNS.find((column) => column.id === id)),
+])
+
 const resultSets = new WeakMap()
 
 const HIT_UNKNOWN = 'the hit chance is not known for this base and scenario (a missile on a second stage or with a decoy warhead has none, and the target speed, jammer and modifier must be numbers)'
@@ -1066,7 +1143,12 @@ export const resultsOf = (input, entry) => {
     const costPerWarhead = carried > 0 ? combine({ rule: MISSILE_RULES.accounting, parts: { cost }, compute: (parts) => parts.cost / carried, units: 'BP' }) : unavailable({ rule: MISSILE_RULES.accounting, missing: ['a missile with no warhead has no BP per warhead'], units: 'BP' })
     const planner = plannerFigure({ warhead: damage, hitChance, speed, pd: scenario.pd === null ? '' : scenario.pd }).result
 
-    resultSets.set(entry, Object.freeze({ size, speed, maxRange, damage, cost, hitChance, costPerWarhead, planner }))
+    const results = { size, speed, maxRange, damage, cost, hitChance, costPerWarhead, planner }
+
+    if (input.match) {
+      results.arrivalGap = ofRule({ value: figures.arrivalGap, rule: arrival.id, inputs: { present: [matchSummary(input)] } })
+    }
+    resultSets.set(entry, Object.freeze(results))
   }
 
   return resultSets.get(entry)
@@ -1096,6 +1178,8 @@ export const cellOf = (input, entry, column) => {
 // What a run explored, as the one line a row of an export and a caption carry: 'complete: ...' for a run that explored its whole domain, else 'incomplete (<why it stopped>): ...' with the counts of what was explored.
 export const searchLine = (outcome, format = defaultFormat) => `${outcome.incomplete ? `incomplete (${outcome.termination || outcome.status})` : 'complete'}: ${countText(outcome.counts, format)}`
 
+export const matchSummary = ({ reference, match }, format = String) => `Unarmed companion to ${reference.name} (game ${reference.game}, race ${reference.race}, missile ${reference.id}). Saved speed ${format(reference.speed)} km/s and range ${format(reference.maxRange)} km. Launch distance ${format(match.launchKm)} km. Speed tolerance ±${format(match.speedTolerance)}%, range tolerance ±${format(match.rangeTolerance)}%.`
+
 const limitLines = (input, format) => {
   const { constraints, scenario } = input
   const parts = [`size at most ${format(constraints.maxMsp)} MSP`]
@@ -1115,6 +1199,8 @@ const limitLines = (input, format) => {
   if (constraints.hitChance !== null) {
     parts.push(`hit chance at least ${format(constraints.hitChance)}%`)
   }
+
+  if (input.match) return [`Limits: ${parts.join('; ')}.`, matchSummary(input, format)]
 
   const assumptions = [`target speed ${scenario.targetSpeed === null ? 'not given' : `${format(scenario.targetSpeed)} km/s`}`, `missile jammer ${scenario.jammer === null ? 'not given' : format(scenario.jammer)}`, `tactical modifier ${scenario.modifier === null ? 'not given' : format(scenario.modifier)}`, `point-defence figure ${scenario.pd === null ? 'not given' : `${format(scenario.pd)} km/s`}`]
 
@@ -1158,9 +1244,10 @@ export const describeStatus = (outcome, format = defaultFormat) => {
 export const tableOf = (outcome) => {
   const result = outcome.result
   const input = outcome.descriptor.input
-  const rows = result ? result.entries.map((entry, at) => ({ entry, cells: Object.fromEntries(COLUMNS.map((column) => [column.id, column.id === 'rank' ? at + 1 : cellOf(input, entry, column.id)])), results: resultsOf(input, entry) })) : []
+  const columns = input.match ? DECOY_COLUMNS : COLUMNS
+  const rows = result ? result.entries.map((entry, at) => ({ entry, cells: Object.fromEntries(columns.map((column) => [column.id, column.id === 'rank' ? at + 1 : cellOf(input, entry, column.id)])), results: resultsOf(input, entry) })) : []
 
-  return { header: COLUMNS.map((column) => column.label), columns: COLUMNS, rows, incomplete: Boolean(outcome.incomplete), status: searchLine(outcome) }
+  return { header: columns.map((column) => column.label), columns, rows, incomplete: Boolean(outcome.incomplete), status: searchLine(outcome) }
 }
 
 // The export of an outcome: `{ csv, text, status, rows }`. Both carry the status of the search with the counts, so a run that was stopped or limited is never read as a whole answer, and a figure that is not known is empty in the CSV and 'unknown' in the text. A figure the save does not confirm (an extrapolated cost, the hit chance, the planner figure, anything built on a hypothetical tech level) is named with its status and rule in the CSV (`Basis`, `Assumptions`) and in the text, beside the tech assumptions the request carries.
@@ -1171,19 +1258,21 @@ export const exportOutcome = (outcome, format = defaultFormat) => {
   const status = searchLine(outcome, format)
   const table = tableOf(outcome)
   const cell = (value) => (value === null || value === undefined ? '' : typeof value === 'number' ? Number(value.toPrecision(12)) : value)
-  const unconfirmed = (row) => COLUMNS.filter((column) => row.results[column.id] && row.results[column.id].status !== STATUS.CONFIRMED).map((column) => ({ column, result: row.results[column.id] }))
+  const { columns } = table
+  const unconfirmed = (row) => columns.filter((column) => row.results[column.id] && row.results[column.id].status !== STATUS.CONFIRMED).map((column) => ({ column, result: row.results[column.id] }))
   const basisCell = (row) => unconfirmed(row).map(({ column, result: figure }) => `${column.label}: ${figure.status} (${figure.rule.id})`).join('; ')
   const assumptionCell = (row) => [...new Set(unconfirmed(row).flatMap(({ result: figure }) => figure.assumptions))].join('; ')
 
-  const line = (row) => [...COLUMNS.map((column) => cell(row.cells[column.id])), basisCell(row), assumptionCell(row), goal.label, status]
+  const source = input.match ? [matchSummary(input), limitLines(input, defaultFormat)[0], goal.objective, goal.ties] : []
+  const line = (row) => [...columns.map((column) => cell(row.cells[column.id])), basisCell(row), assumptionCell(row), ...source, goal.label, status]
 
-  const empty = [...COLUMNS.map((_column, at) => (at === 1 ? (outcome.incomplete ? 'none found so far' : 'none meets the limits') : '')), '', '', goal.label, status]
-  const csv = [[...table.header, 'Basis', 'Assumptions', 'Goal', 'Search'], ...(table.rows.length ? table.rows.map(line) : [empty])].map((row) => row.map((value) => csvCell(value)).join(',')).join('\n')
+  const empty = [...columns.map((column) => (column.id === 'id' ? (outcome.incomplete ? 'none found so far' : 'none meets the limits') : '')), '', '', ...source, goal.label, status]
+  const csv = [[...table.header, 'Basis', 'Assumptions', ...(input.match ? ['Reference and scenario', 'Limits', 'Objective', 'Ties'] : []), 'Goal', 'Search'], ...(table.rows.length ? table.rows.map(line) : [empty])].map((row) => row.map((value) => csvCell(value)).join(',')).join('\n')
   const first = `Missile optimisation, ${goal.label}. ${goal.objective} ${goal.ties}`
   const shown = (row) => unconfirmed(row).filter(({ result: figure }) => figure.status !== STATUS.UNAVAILABLE)
   const marked = (row, column) => (shown(row).some((item) => item.column === column) ? ` (${row.results[column.id].status})` : '')
   const figureText = (row, column) => (row.cells[column.id] === null ? 'unknown' : `${typeof row.cells[column.id] === 'number' ? format(row.cells[column.id]) : row.cells[column.id]}${marked(row, column)}`)
-  const body = table.rows.map((row) => `${row.cells.rank}. ${row.entry.id}: ${COLUMNS.filter((column) => !['rank', 'id'].includes(column.id)).map((column) => `${column.label} ${figureText(row, column)}`).join(', ')}`)
+  const body = table.rows.map((row) => `${row.cells.rank}. ${row.entry.id}: ${columns.filter((column) => !['rank', 'id'].includes(column.id)).map((column) => `${column.label} ${figureText(row, column)}`).join(', ')}`)
   const grouped = new Map()
 
   table.rows.forEach((row) => shown(row).forEach(({ column, result: figure }) => {

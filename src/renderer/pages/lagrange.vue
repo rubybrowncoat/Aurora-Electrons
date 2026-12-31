@@ -144,6 +144,18 @@
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>None detected is not none there. {{ unknownText }} is never 0.</div>
         </v-card>
 
+        <v-card is="page-section" v-if="database && GameID && RaceID" section="lagrange.deployed-buoys" class="panel" data-summary="List deployed buoys and compare nearby fleet positions at charted jump points." elevation="1">
+          <div class="panel-head"><span>Deployed buoys<provenance-mark rule="buoyRisk.fire" /></span></div>
+          <section-guide topic="lagrange.deployed-buoys" />
+          <buoy-inventory :key="`${GameID}:${RaceID}`" :jump-points="loadErrors.jumpPoints === null ? jumpPoints : null" />
+        </v-card>
+
+        <v-card is="page-section" v-if="database && GameID && RaceID && !$store.state.RaceNPR" section="lagrange.buoy-changes" class="panel" data-summary="Compare recorded buoy positions and identify salvos missing from a later save." elevation="1">
+          <div class="panel-head"><span>Buoy changes</span></div>
+          <section-guide topic="lagrange.buoy-changes" />
+          <buoy-changes :key="`${GameID}:${RaceID}:changes`" />
+        </v-card>
+
         <v-card is="page-section" v-if="riskRows.length" section="lagrange.foreign-buoys" class="panel" data-buoy-risk data-summary="List the race's buoys in systems another race controls and what that race can do to them." elevation="1">
           <div class="panel-head">
             <span>Buoys in other races' territory<provenance-mark rule="buoyRisk.relations" label /><provenance-mark rule="buoyRisk.fire" /></span>
@@ -215,6 +227,8 @@ import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import LoadState from '../components/page/LoadState.vue'
+import BuoyInventory from '../components/exploration/BuoyInventory.vue'
+import BuoyChanges from '../components/exploration/BuoyChanges.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -271,7 +285,7 @@ const BODY_PAGE_SIZES = [15, 30, -1]
 
 export default {
   name: 'LagrangePage',
-  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
+  components: { BuoyChanges, BuoyInventory, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
   mixins: [
     classLabels,
     countFormat,
