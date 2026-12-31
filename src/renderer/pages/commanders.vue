@@ -289,6 +289,12 @@
           <section-guide topic="commanders.structure" />
           <load-state :failed="structureState.failed" :error="structureState.error" :loading="structureState.loading" class="px-6" @retry="retryStructure" />
           <template v-if="structureExportable">
+            <div v-if="structureView === 'naval'" v-guide-anchor="'commanders.structure.ships'" role="group" aria-label="CSV and Markdown ship details" class="panel-body d-flex flex-wrap align-center ship-export">
+              <span class="body-2 font-weight-medium">CSV and Markdown</span>
+              <v-select v-model="shipExport.shipDetail" :items="shipDetails" label="Ships" dense outlined hide-details class="ship-detail" data-structure-ships />
+              <v-switch v-model="shipExport.includeParasites" :disabled="shipExport.shipDetail === 'none'" label="Include parasites" dense hide-details class="mt-0" data-structure-parasites />
+              <v-switch v-model="shipExport.includeSystem" label="Include systems" dense hide-details class="mt-0" data-structure-systems />
+            </div>
             <div v-guide-anchor="'commanders.structure.branch'" class="panel-body d-flex flex-wrap align-center pt-0 branch-export">
               <v-autocomplete v-model="structureBranch" :items="structureBranches" label="Branch" placeholder="Any command or formation" dense hide-details clearable class="branch-picker mt-0 pt-0" aria-label="Branch to show and export on its own" data-structure-branch @change="revealBranch" />
               <span class="d-flex">
@@ -395,6 +401,12 @@ const STRUCTURE_VIEWS = [
   { value: 'naval', text: 'Naval' },
   { value: 'ground', text: 'Ground' },
 ]
+const SHIP_DETAILS = [
+  { value: 'class', text: 'By class' },
+  { value: 'hull', text: 'By hull type' },
+  { value: 'individual', text: 'Individual ships' },
+  { value: 'none', text: 'No ships' },
+]
 const STRUCTURE_HEADERS = [
   { text: 'Name', value: 'Name', sortable: false },
   { text: 'Kind', value: 'Kind', sortable: false },
@@ -441,6 +453,8 @@ export default {
       shipPageSizes: SHIP_PAGE_SIZES,
       formerPageSizes: FORMER_PAGE_SIZES,
       structureViews: STRUCTURE_VIEWS,
+      shipDetails: SHIP_DETAILS,
+      shipExport: { shipDetail: 'class', includeParasites: true, includeSystem: true },
       diagramLimit: DIAGRAM_LIMIT,
       focusCommanderId: null,
       focusColonyId: null,
@@ -1196,7 +1210,7 @@ export default {
     },
     // The text, file name and type of the chosen structure in a format ('csv', 'markdown' or 'svg'), or of one of its branches as Markdown or SVG, or null while there is nothing to export.
     structureExport(format, branch = null) {
-      return this.structureExportable ? hierarchyExport(this.structureModel, this.structureView, format, this.empireName, branch) : null
+      return this.structureExportable ? hierarchyExport(this.structureModel, this.structureView, format, this.empireName, branch, this.shipExport) : null
     },
     // Keeps what the tree reports of the listed structure (`part` is 'open' or 'search'), for the race it is shown for.
     setStructureFold(part, value) {
@@ -1393,7 +1407,7 @@ export default {
           return null
         }
 
-        return Object.freeze(await loadNavalHierarchy(this.database, { GameID: this.GameID, RaceID: this.RaceID, shippingLines: this.shippingLines }))
+        return Object.freeze(await loadNavalHierarchy(this.database, { orderOfBattle: true, GameID: this.GameID, RaceID: this.RaceID, shippingLines: this.shippingLines }))
       }),
       default: null,
     },
@@ -1441,6 +1455,17 @@ export default {
 .commanders-page {
   td {
     font-variant-numeric: tabular-nums;
+  }
+
+  .ship-export {
+    gap: 8px 20px;
+    padding-top: 4px;
+    padding-bottom: 12px;
+
+    .ship-detail {
+      flex: 0 1 200px;
+      min-width: 0;
+    }
   }
 
   .branch-export {

@@ -223,7 +223,9 @@ In Aurora, checking cross-class refit costs and figuring out which yard can refi
 
 ![Commanders showing better specialist ship assignments alongside weighted officer suitability scores and rank pyramid preview](media/readme/14-commanders.png)
 
-Lists unassigned officers who beat current post holders in **Better assignments** (split across governors, specialist ships, light naval ships, and research), audits naval admin commands and fleets for rank, range, and staffing problems in **Naval command review**, and provides a multi-filter **Roster**, exportable **Command structure** trees (Naval and Ground hierarchies in CSV, Markdown, or SVG), and **Former commanders** (prisoners, retired, dead, and alien prisoners).
+**Better assignments** lists unassigned officers who beat the current governors, specialist and light naval ship commanders, and scientists. **Naval command review** checks admin commands and fleets for rank, range and staffing problems. Filter the **Roster** or look up retired officers, the dead, prisoners and captured aliens under **Former commanders**.
+
+Export your **Command structure** as CSV or Markdown to see which ships belong to each sub-fleet, which are aboard a mothership and which system each fleet is in. You can group ships by class or hull type, list them individually or leave them out. Ground formations include their symbol, echelon and unit counts by class. For a diagram of the chain of command, download the SVG.
 
 **Officer suitability** ranks serving naval and ground officers using customizable bonus weights and includes **Rank preview**, a hypothetical rank-pyramid view that checks proposed rank distributions against occupied-post rank requirements with saved scenarios and CSV export. Cuts down the micromanagement of large officer pools and helps keep admin command chains valid. Connects to **Warnings**, **Tech Tree (Allocation)**, and **Production Recap**.
 
