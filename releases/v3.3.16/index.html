@@ -93,8 +93,8 @@
         </div>
         <div class="feature-copy">
           <p>This 150 HS ship already has damage in columns 7 and 9. A 7.5-point conventional hit uses up the last half point of shields. The armour absorbs the remaining seven points across columns 7 to 11 without a breach.</p>
-          <p>Next, a six-point laser hits column 7. Four points strip away the last intact cells in columns 7 to 9. All three columns are open, but only column 8 lets damage through. Both remaining points go in there.</p>
-          <p class="caveat">The replay stops at the hull. It doesn't tell you which components took damage.</p>
+          <p>Next, a six-point laser hit spreads across columns 7 to 9, starting at column 7. Four points strip away the last intact cells in all three columns. Both remaining points get through column 8.</p>
+          <p class="caveat">The replay assumes the hits have already landed. It skips rolls to hit, shield recharge and repairs, and stops before damage to individual components.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -147,7 +147,7 @@
         </div>
         <div class="feature-copy">
           <p>Keep the original hull as A and give B one extra layer. Each trial picks new impact positions but uses the same ones for both ships.</p>
-          <p>With four layers, every trial opened at least one new hole. Damage got through in <strong>310 of 1,000</strong> trials. With five layers, 310 trials opened a hole and only <strong>144</strong> let damage through. For this ship and these two hits, that's a drop of 16.6 percentage points in the chance of penetration.</p>
+          <p>With four layers, every trial opened at least one new hole. Damage got through in <strong>310 of 1,000</strong> trials. With five layers, 310 trials opened a hole and only <strong>144</strong> let damage through. For this ship and these two hits, that's an estimated drop of 16.6 percentage points in the chance of penetration.</p>
           <p>Export a run or comparison as JSON to reopen it later or send it to another player.</p>
         </div>
       </div>
@@ -169,9 +169,10 @@
           <span class="status-tag status-ready">Missile Designer · Out of WIP</span>
         </div>
         <div class="feature-copy">
-          <p>Pin a saved offensive missile, choose <strong>Match decoy arrival</strong> and set the launch distance. The optimiser searches for unarmed designs you can build with your current tech. You can now read the full tech name even when it doesn't fit in the box.</p>
+          <p>Pin a saved offensive missile, choose <strong>Match decoy arrival</strong> and set the launch distance. The optimiser searches for unarmed designs you can build with your current tech.</p>
           <p>Only 16 of the 4,200 designs meet the limits. The two closest matches each cost 0.47 BP and take up 1 MSP. At 18,800 km/s they arrive about 7.65 seconds ahead of the missile if you launch them together from 10 million km away.</p>
           <p class="caveat">Arrival timing is an estimate, and the optimiser can't predict whether point defence will fire at the decoy.</p>
+          <p>Elsewhere in Missile Designer, you can now read the full tech name even when it doesn't fit in the input box.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -212,7 +213,7 @@
       <div class="more-grid">
         <div class="more-item">
           <h3>Logistics</h3>
-          <p>Checks each ship's loadout against stock at colonies and aboard colliers. When rounds are short, you can see which other missiles in the same series will fit.</p>
+          <p>Checks each ship's loadout against stock at colonies and aboard colliers. When rounds are short, you can see which other missiles in the same series can fill the gaps.</p>
         </div>
         <div class="more-item">
           <h3>Lagrange Points</h3>
