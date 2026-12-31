@@ -24,6 +24,7 @@
 
 import Config from 'electron-store'
 import { readRegistry } from './campaign'
+import { lockPresence } from './lock-presence'
 
 export const FILE_VERSION = 1
 export const BUNDLE_FORMAT = 'aurora-scenario-records'
@@ -879,7 +880,7 @@ export const createRepository = ({ storage, adapters = defaultAdapters, newId = 
   const entriesOf = (file, s, { kind, status, context } = {}) => Object.values(file.records).filter((record) => visible(record, s) && (kind === undefined || record.kind === kind)).sort(oldestFirst).map((record) => entryOf(record, s, context)).filter((entry) => status === undefined || entry.status === status)
 
   return {
-    // Whether this window may write the records of `campaignId`, waiting up to `grace` ms for it: always in Electron (every window writes, through the main process), in a browser tab only while it holds the Web Lock of the file (storage.writable). A planner asks before its first write; a write before it is granted is refused with the code 'not-owner'.
+    // In web mode a slow grant is not a refusal. After each grace period, ask whether another tab holds the file. Electron writes through the main process.
     writable (campaignId, grace) {
       scenarioFileName(campaignId)
 
@@ -1172,30 +1173,28 @@ export const createScenarioStorage = ({ Store = Config, locks = typeof navigator
 
   const claimOf = (name) => {
     if (!claims.has(name)) {
-      const claim = { state: locks ? 'waiting' : 'unavailable', free: () => {}, granted: Promise.resolve(false) }
+      const claim = { state: locks ? 'waiting' : 'unavailable', free: null, presence: null }
 
       if (locks) {
-        let grant = () => {}
-
-        claim.granted = new Promise((resolve) => {
-          grant = resolve
-        })
-        // The lock is held while the promise the request's callback returns is pending; `claim.free` settles it.
-        locks.request(`${LOCK_PREFIX}${name}`, () => new Promise((resolve) => {
-          if (claim.state === 'released') {
-            resolve()
-            grant(false)
-
-            return
-          }
-
-          claim.state = 'owner'
-          claim.free = resolve
-          grant(true)
-        })).catch(() => {
+        const key = `${LOCK_PREFIX}${name}`
+        claim.presence = lockPresence(key)
+        const unavailable = () => {
           claim.state = 'unavailable'
-          grant(false)
-        })
+          claim.presence.close()
+        }
+
+        try {
+          locks.request(key, () => {
+            if (claim.state === 'released') return
+
+            claim.state = 'owner'
+            claim.presence.hold()
+
+            return new Promise((resolve) => { claim.free = resolve })
+          }).catch(unavailable)
+        } catch (error) {
+          unavailable()
+        }
       }
 
       claims.set(name, claim)
@@ -1204,7 +1203,7 @@ export const createScenarioStorage = ({ Store = Config, locks = typeof navigator
     return claims.get(name)
   }
 
-  const refusal = (campaignId, claim) => (claim && claim.state === 'unavailable' ? refuse('not-owner', 'This browser has no Web Locks, so no tab can be the only one to write the scenario records, and nothing was written', { campaignId }) : refuse('not-owner', `Another tab writes the scenario records of campaign ${campaignId} (or this one has not asked for the right to yet), so nothing was written; this tab only reads them`, { campaignId }))
+  const refusal = (campaignId, claim) => refuse('not-owner', claim?.state === 'unavailable' ? 'The browser could not lock the campaign records. Nothing was written.' : 'This tab does not hold the campaign records lock. Nothing was written.', { campaignId })
 
   return {
     open: (campaignId) => {
@@ -1248,15 +1247,7 @@ export const createScenarioStorage = ({ Store = Config, locks = typeof navigator
 
       const claim = claimOf(scenarioFileName(campaignId))
 
-      if (claim.state === 'waiting') {
-        let timer
-        const late = new Promise((resolve) => {
-          timer = setTimeout(resolve, grace, false)
-        })
-
-        await Promise.race([claim.granted, late])
-        clearTimeout(timer)
-      }
+      if (claim.state === 'waiting') await claim.presence.ask(grace)
 
       return claim.state === 'owner'
     },
@@ -1267,7 +1258,8 @@ export const createScenarioStorage = ({ Store = Config, locks = typeof navigator
       if (claim) {
         claims.delete(name)
         claim.state = 'released'
-        claim.free()
+        claim.presence?.close()
+        claim.free?.()
       }
     },
   }

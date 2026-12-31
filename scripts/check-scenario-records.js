@@ -1427,9 +1427,10 @@ const defineSuite = (m) => {
     const key = 'aurora-electrons:scenarios/campaign-cweb'
 
     globalThis.localStorage = storage
+    const tab = m.records.createScenarioStorage({ Store: m.Shim, locks: fakeLocks() })
 
     try {
-      const repository = m.records.createRepository({ storage: m.records.createScenarioStorage({ Store: m.Shim, locks: fakeLocks() }), adapters: adapters(m) })
+      const repository = m.records.createRepository({ storage: tab, adapters: adapters(m) })
       const where = scope('cweb', 7)
 
       assert.equal(await repository.writable('cweb', 200), true)
@@ -1449,6 +1450,7 @@ const defineSuite = (m) => {
       refusal(() => repository.listAttached(where), 'registry-unreadable')
       assert.equal(storage.items.get('aurora-electrons:history/campaigns'), '{broken')
     } finally {
+      tab.release('cweb')
       delete globalThis.localStorage
     }
   })
@@ -1458,9 +1460,10 @@ const defineSuite = (m) => {
     const key = 'aurora-electrons:scenarios/campaign-cweb'
 
     globalThis.localStorage = storage
+    const tab = m.records.createScenarioStorage({ Store: m.Shim, locks: fakeLocks() })
 
     try {
-      const repository = m.records.createRepository({ storage: m.records.createScenarioStorage({ Store: m.Shim, locks: fakeLocks() }), adapters: adapters(m) })
+      const repository = m.records.createRepository({ storage: tab, adapters: adapters(m) })
       const where = scope('cweb', 7)
 
       assert.equal(await repository.writable('cweb', 200), true)
@@ -1473,6 +1476,7 @@ const defineSuite = (m) => {
         assert.equal(storage.items.get(key), raw)
       })
     } finally {
+      tab.release('cweb')
       delete globalThis.localStorage
     }
   })
@@ -1944,9 +1948,10 @@ const defineSuite = (m) => {
 
     globalThis.localStorage = storage
 
+    const tabA = m.records.createScenarioStorage({ Store: m.Shim, locks })
+    const tabB = m.records.createScenarioStorage({ Store: m.Shim, locks })
+
     try {
-      const tabA = m.records.createScenarioStorage({ Store: m.Shim, locks })
-      const tabB = m.records.createScenarioStorage({ Store: m.Shim, locks })
       const repoA = m.records.createRepository({ storage: tabA, adapters: registry })
       const repoB = m.records.createRepository({ storage: tabB, adapters: registry })
       const where = scope('cweb', 7)
@@ -1999,6 +2004,35 @@ const defineSuite = (m) => {
       storage.items.set(key, JSON.stringify({ version: m.records.FILE_VERSION + 1, records: {} }))
       refusal(() => repoB.list(where), 'newer-version')
     } finally {
+      tabA.release('cweb')
+      tabB.release('cweb')
+      delete globalThis.localStorage
+    }
+  })
+
+  check('wiring', 'a released request cannot resume an old save when the campaign lock arrives', async () => {
+    const locks = fakeLocks()
+    const tab = m.records.createScenarioStorage({ Store: m.Shim, locks })
+    const repository = m.records.createRepository({ storage: tab, adapters: adapters(m) })
+    const where = scope('late', 7)
+    const storage = fakeLocalStorage()
+    globalThis.localStorage = storage
+
+    let release
+    const held = locks.request('aurora-electrons:scenario-records:campaign-late', () => new Promise((resolve) => { release = resolve }))
+
+    try {
+      const writes = [1, 2].map(async () => await repository.writable('late') && design(repository, where))
+      await Promise.resolve()
+      tab.release('late')
+      release()
+      await held
+      assert.deepEqual(await Promise.all(writes), [false, false])
+      assert.equal(await repository.writable('late'), true)
+      assert.deepEqual(repository.list(where), [])
+      assert.equal(storage.items.size, 0)
+    } finally {
+      tab.release('late')
       delete globalThis.localStorage
     }
   })
@@ -2027,8 +2061,9 @@ const defineSuite = (m) => {
 
     globalThis.localStorage = storage
 
+    const tab = m.records.createScenarioStorage({ Store: m.Shim, locks })
     try {
-      const repository = m.records.createRepository({ storage: m.records.createScenarioStorage({ Store: m.Shim, locks }), adapters: adapters(m) })
+      const repository = m.records.createRepository({ storage: tab, adapters: adapters(m) })
       const where = scope('cweb', 7)
 
       storage.items.set('aurora-electrons:history/campaigns', JSON.stringify({ campaigns: { cweb: campaignEntry('cweb'), good: campaignEntry('good', { campaignId: 'cweb', branchId: 'b1', at: 1 }), bad: campaignEntry('bad', { campaignId: 'cweb', branchId: 'b1', at: 2 }) } }))
@@ -2052,6 +2087,8 @@ const defineSuite = (m) => {
         assert.equal(storage.items.get(key), raw)
       })
     } finally {
+      tab.release('good')
+      tab.release('bad')
       delete globalThis.localStorage
     }
   })
@@ -2134,7 +2171,7 @@ const MUTANTS = [
   { name: 'a restore preview is not tied to its policy', find: 'restore ? [bundle, target, !!keepUuids, \'restore\'] : [bundle, target, !!keepUuids]', replace: '[bundle, target, !!keepUuids]', fails: ['a restore of records'] },
   { name: 'a write needs no owner', find: "if (!claim || claim.state !== 'owner') {\n              throw refusal(campaignId, claim)\n            }", replace: 'if (false) {\n              throw refusal(campaignId, claim)\n            }', fails: ['two tabs of web mode', 'a browser with no Web Locks'] },
   { name: 'a browser with no Web Locks owns its file', find: "state: locks ? 'waiting' : 'unavailable'", replace: "state: locks ? 'waiting' : 'owner'", fails: ['a browser with no Web Locks'] },
-  { name: 'a tab that released its file keeps writing', find: "claims.delete(name)\n        claim.state = 'released'\n        claim.free()", replace: 'claim.free()', fails: ['two tabs of web mode'] },
+  { name: 'a tab that released its file keeps writing', find: "claims.delete(name)\n        claim.state = 'released'", replace: '', fails: ['two tabs of web mode'] },
   { name: 'web mode is not marked as needing a write owner', file: 'scripts/web/shims/electron-store.js', find: 'Store.writesNeedOwner = true', replace: 'Store.writesNeedOwner = false', fails: ['two tabs of web mode'] },
   { name: 'a damaged browser storage entry is read as empty', file: 'scripts/web/shims/electron-store.js', find: '    return strict ? parsed : (parsed || {})\n  } catch (e) {\n    if (strict) {', replace: '    return strict ? parsed : (parsed || {})\n  } catch (e) {\n    if (false) {', fails: ['a malformed browser storage entry'] },
   { name: 'a browser storage entry of null, false or 0 is read as empty', file: 'scripts/web/shims/electron-store.js', find: 'return strict ? parsed : (parsed || {})', replace: 'return parsed || {}', fails: ['a browser storage entry that parses to null'] },
@@ -2157,7 +2194,7 @@ const MODULE_FILE = 'src/renderer/utilities/scenario-records.js'
 
 const mutatedTree = (mutant) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-scenario-mutant-'))
-  const files = [MODULE_FILE, 'src/renderer/utilities/campaign.js', 'src/main/store-host.js', 'src/preload/store-client.js', 'scripts/web/shims/electron-store.js']
+  const files = [MODULE_FILE, 'src/renderer/utilities/campaign.js', 'src/renderer/utilities/lock-presence.js', 'src/main/store-host.js', 'src/preload/store-client.js', 'scripts/web/shims/electron-store.js']
 
   files.forEach((file) => {
     fs.mkdirSync(path.dirname(path.join(directory, file)), { recursive: true })
