@@ -34,7 +34,9 @@ export const applyAttackBatch = (ctx) => {
     record.inward = 0
     for (let i = 0; i < record.count; i++) {
       ctx.check()
+      ctx.hitOrigin = record.origins?.[i]
       const hit = applyHit(ctx, a, record)
+      ctx.hitOrigin = undefined
       record.inward += hit.inward
       if (hit.destroyed) break
       if (hit.inward) record.penetratedAlive = true

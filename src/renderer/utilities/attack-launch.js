@@ -382,8 +382,18 @@ export const launchInterceptors = (ctx) => {
         const targetId = target.id
         const sent = enRoute.get(targetId) || 0
         const quota = (mode - 4) * target.rounds.length - sent
-        if (quota <= 0 || rangeKm < known(ctx, control.MinimumAMMRange, 'launch-minimum') || rangeKm > missileControlReach(ctx, design, 3, target)) {
-          blocked(ctx, { ...details, targetId, rangeKm }, quota <= 0 ? 'quota' : 'control-range')
+        if (quota <= 0) {
+          blocked(ctx, { ...details, targetId, rangeKm }, 'quota')
+          continue
+        }
+        const minimum = known(ctx, control.MinimumAMMRange, 'launch-minimum')
+        if (rangeKm < minimum) {
+          blocked(ctx, { ...details, targetId, rangeKm, minimum }, 'inside-minimum')
+          continue
+        }
+        const limit = missileControlReach(ctx, design, 3, target)
+        if (rangeKm > limit) {
+          blocked(ctx, { ...details, targetId, rangeKm, limit }, 'control-range')
           continue
         }
         const launched = fireGroup(ctx, actor, control, slots, { path: 'amm', targetType: 3, targetId, target, rangeKm }, quota)

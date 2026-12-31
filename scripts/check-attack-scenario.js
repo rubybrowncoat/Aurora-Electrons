@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
+import { attackRequest } from '../src/renderer/utilities/attack-run'
 import { attackChoices, attackSource, newAttackSide } from '../src/renderer/utilities/attack-sources'
 import { attackFit, attackInputFile, attackParticipant, attackScenario } from '../src/renderer/utilities/attack-scenario'
 import assert from './lib/bounded-assert'
@@ -129,6 +130,21 @@ await check('a damaged turret remains one fitted mount with its own firing flags
   assert.deepEqual(fit.mounts.map((mount) => [mount.profile.kind, mount.working, mount.design.NumberOfShots]), [['turret-meson-zero', 0, 6]])
   assert.deepEqual(fit.controls.map((control) => control.id), [2])
 })
+await check('roll mode separates one-based dice from fractional draws and never starts a comparison', () => {
+  const values = { current: { options: { increments: [{ seconds: 5 }] } }, saved: { options: { increments: [{ seconds: 10 }] } }, mode: 'rolls', supplied: '0, 0.125  1, 10000' }
+  const input = attackRequest(values)
+  assert.deepEqual([input.rolls, input.count, input.b], [[0, 0.125, 1, 10000], 1, null])
+  for (const supplied of ['', '1,,3', '4,', '1.1', 'Infinity', '-1', '0x10', '1 '.repeat(30001)]) assert.throws(() => attackRequest({ ...values, supplied }), RangeError)
+})
+
+await check('trials reject a mixed time horizon, empty seed, fractional count or over-budget batch', () => {
+  const current = { options: { increments: [{ seconds: 5 }, { seconds: 5 }] } }
+  const values = { current, saved: { options: { increments: [{ seconds: 10 }] } }, mode: 'trials', trials: '100000', seed: '4294967295' }
+  const input = attackRequest(values)
+  assert.deepEqual([input.a.options.increments, input.b.options.increments, input.count, input.seed, input.rolls], [[{ seconds: 10 }], [{ seconds: 5 }, { seconds: 5 }], 100000, 4294967295, null])
+  for (const edit of [{ trials: '1' }, { trials: '2.5' }, { trials: '100001' }, { seed: '' }, { seed: '-1' }, { seed: '4294967296' }, { saved: { options: { increments: [{ seconds: 15 }] } } }]) assert.throws(() => attackRequest({ ...values, ...edit }), RangeError)
+})
+
 await check('repeat IDs cannot republish inputs after changing viewer, fork, spy setting or save generation', async () => {
   const stubs = Object.fromEntries(['dayjs', 'dayjs/plugin/utc.js', 'romanum'].map((name) => [name, `import { createRequire } from 'node:module'\nexport default createRequire(${JSON.stringify(path.resolve('package.json'))})(${JSON.stringify(name)})`]))
   const options = await loadPage('components/armour/AttackSetup', { stubs })
@@ -144,6 +160,10 @@ await check('repeat IDs cannot republish inputs after changing viewer, fork, spy
   }
   options.created.call(vm)
   for (const change of [{ RaceID: 8 }, { GameID: 2 }, { branchId: 'B' }, { campaignId: 'other' }, { generation: 2 }, { spy: true }]) {
+    vm.exampleId = 'missile'
+    vm.loadExample()
+    assert.equal(vm.target.mounts[0].kind, 'ciws')
+    const previous = vm.scope.scopeGeneration
     vm.sides.attacker.edits.crew = 20
     vm.sides.target = { ...newAttackSide('contact'), id: 10, choices: tracks, basis: live.basis }
     vm.range = '17'
@@ -155,6 +175,7 @@ await check('repeat IDs cannot republish inputs after changing viewer, fork, spy
     await pending
     assert.equal(attackInputFile(vm.scenario), null)
     assert.equal(vm.target.basis, null)
+    assert.deepEqual([vm.orders.attacker.confirmed, vm.orders.target.confirmed, vm.example, vm.scope.scopeGeneration > previous], [false, false, null, true])
     assert.equal(vm.attacker.values.crew, null)
     assert.equal(vm.scenario.geometry.rangeKm, null)
   }

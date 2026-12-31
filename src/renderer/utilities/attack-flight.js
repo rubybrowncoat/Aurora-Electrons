@@ -131,7 +131,7 @@ export const deploy = (ctx, parent) => {
   const { x, y, raceId, systemId, origin, control, modifier, targetType, targetId, method, lurker, detonation, aim, designs } = parent
   const speed = known(ctx, design.Speed, 'stage-speed')
   const endurance = known(ctx, design.Endurance, 'stage-endurance')
-  const child = ctx.newSalvo({ design, designs, ancestry, x, y, raceId, systemId, origin, control, modifier, targetType, targetId, method, lurker, detonation, aim, speed, endurance }, count)
+  const child = ctx.newSalvo({ design, designs, ancestry, x, y, raceId, systemId, origin, control, modifier, targetType, targetId, method, lurker, detonation, aim, speed, endurance }, count, parent)
   if (parent.linkedShipId != null) child.linkedShipId = parent.linkedShipId
   if (!control) assignStage(ctx, child)
   if (!speed || lurker) {

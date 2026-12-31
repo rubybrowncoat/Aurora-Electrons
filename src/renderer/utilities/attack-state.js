@@ -179,13 +179,14 @@ export const attackContext = ({ ships = [], ground = [], salvos = [], sensors = 
   const sample = (sides, tag, details) => {
     check()
     const index = ctx.draws.length
-    const value = draw ? draw(sides, tag, details, index) : rolls[index]
+    const value = draw ? draw(sides, tag, details, index, ctx) : rolls[index]
     if (value == null) stop('missing-roll', { index, tag, sides })
     if (sides === null ? !(Number.isFinite(value) && value >= 0 && value < 1) : !Number.isSafeInteger(value) || value < 1 || value > sides) stop('invalid-roll', { index, tag, sides, value })
     ctx.draws.push({ ...details, time: ctx.now, index, tag, sides, value })
 
     return value
   }
+  let origins
   const ctx = {
     ships,
     ground,
@@ -211,6 +212,8 @@ export const attackContext = ({ ships = [], ground = [], salvos = [], sensors = 
     emit (type, details) {
       check()
       ctx.events.push({ ...details, time: ctx.now, type, draws: ctx.draws.length })
+      // A grouped damage record still needs the individual shots that landed, in firing order.
+      if (draw && (type === 'impact-landed' || (type === 'direct-hit' && details.targetType !== 3))) (origins ??= []).push(details)
     },
     hit (record) {
       check()
@@ -219,6 +222,12 @@ export const attackContext = ({ ships = [], ground = [], salvos = [], sensors = 
       const previous = ctx.hits.find((held) => !held.salvo && sameRecord(held, hit))
       if (previous) previous.count += record.count
       else ctx.hits.push(hit)
+      if (origins) {
+        if (previous) {
+          for (const origin of origins) previous.origins.push(origin)
+        } else hit.origins = origins
+        origins = undefined
+      }
     },
     salvoHit (record) {
       check()
@@ -230,16 +239,17 @@ export const attackContext = ({ ships = [], ground = [], salvos = [], sensors = 
       a.assignments = a.assignments.filter((row) => !sameControl(row, control))
       a.controls = a.controls.filter((row) => !sameControl(row, control))
     },
-    addRounds (salvo, count) {
+    addRounds (salvo, count, parent) {
       if (!Number.isSafeInteger(count) || count <= 0) stop('invalid-round-count', { count })
       check(count)
       const decoys = known(ctx, salvo.design.NumDecoys, 'missile-decoys')
       for (let i = 0; i < count; i++) salvo.rounds.push({ id: ++nextRound, decoys })
+      draw?.registerRounds?.(salvo, count, false, parent)
     },
-    newSalvo (fields, count) {
+    newSalvo (fields, count, parent) {
       const salvo = { aim: null, method: 0, contacts: {}, moved: false, control: null, origin: 0, lurker: false, detonation: 0, launched: ctx.now, lastX: fields.x, lastY: fields.y, ...fields, id: ++nextSalvo, rounds: [], resolved: false }
 
-      ctx.addRounds(salvo, count)
+      ctx.addRounds(salvo, count, parent)
       salvos.push(salvo)
 
       return salvo

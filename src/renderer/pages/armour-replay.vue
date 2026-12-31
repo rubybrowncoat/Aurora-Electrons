@@ -113,7 +113,7 @@
             <section-guide topic="armour-replay.samples" />
             <armour-samples :key="`${campaignId}:${GameID}:${RaceID}:${$store.state.freshness.generation}`" :current="sampleInput" />
           </v-card>
-          <v-card is="page-section" section="armour-replay.attack" class="panel" data-summary="Set up a firing ship and target with their weapons, positions and starting damage." elevation="1">
+          <v-card is="page-section" section="armour-replay.attack" class="panel" data-summary="Replay a ship attack from the first shot to the damage aboard, or compare two attacks over repeated trials." elevation="1">
             <div class="panel-head"><span>Attack setup</span></div>
             <section-guide topic="armour-replay.attack" />
             <attack-setup />

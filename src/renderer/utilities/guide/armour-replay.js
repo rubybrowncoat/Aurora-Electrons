@@ -68,8 +68,14 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
   {
     id: 'armour-replay.attack',
     title: 'Attack setup',
-    subtitle: 'Compare the equipment and starting conditions of two ships without assuming that any shots have hit.',
+    subtitle: 'Follow an attack from the order to fire to the equipment left working on the target.',
     cards: [
+      {
+        title: 'Try a worked attack',
+        body: 'Choose a [[ui:Worked example]] and select [[ui:Load example]] to replace both sides with editable assumptions. Use [[ui:Replay controls]] to go straight to the supplied rolls.',
+        detail: 'The examples cover a direct shot, missile defence, acid and electronic damage. They leave the target and hits in [[ui:Armour and hits]] alone.',
+        anchor: 'armour-replay.attack.examples',
+      },
       {
         title: 'Separation and motion',
         body: 'Enter [[ui:Assumed range (km)]] or leave it blank to measure the distance between two positions in the same system. Use [[ui:Position and velocity]] to enter both velocity components for each ship.',
@@ -85,8 +91,32 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
       {
         title: 'Assumptions',
         body: 'Enter missing values or use [[ui:Add assumed mount]] for a weapon outside the saved fit. A turret already counts all its barrels in the shots per mount.',
-        detail: '[[ui:Export inputs]] saves both sides, including the original figures and any assumptions. Unknowns stay unknown. The file contains no combat results. Changing the save, branch or viewing race clears the setup.',
+        detail: 'The selected sources need not describe opposing ships. Check the orders and specify any missing conditions. [[ui:Export inputs]] saves the starting figures, not a replay. Changing the save, branch or viewing race clears the setup.',
         anchor: 'armour-replay.attack.sides',
+      },
+      {
+        title: 'Replay one attack',
+        body: 'Set [[ui:Calculation]] to [[ui:Seeded attack]] or [[ui:Supplied rolls]], then select [[ui:Replay attack]]. A seed repeats the modelled draws. It cannot recover rolls from a played battle.',
+        detail: 'For [[ui:Rolls in order]], give a whole number from 1 to the number of sides for each die. A random fraction starts at 0 and must be less than 1. The next roll depends on the earlier results. The calculation stops at a missing roll or an unknown value it needs.',
+        anchor: 'armour-replay.attack.run',
+      },
+      {
+        title: 'Compare two setups',
+        body: 'Use [[ui:Keep as A]], edit the setup for B, then select [[ui:Compare A and B]]. Keep the total duration the same. Matching events use the same draws in each pair.',
+        detail: 'Choose [[ui:Trials]] without keeping A to sample one setup. Check how many trials finished before interpreting an estimate. A missile still in flight or an acid burn still due can change the outcome.',
+        anchor: 'armour-replay.attack.run',
+      },
+      {
+        title: 'Read the damage',
+        body: 'Follow [[ui:Attack sequence]] in time order. Use [[ui:Inspect hit]] to examine the armour after a landed hit. Check [[ui:Equipment at last event]] for the condition at the end of the run.',
+        detail: 'A shot that never fired is not a miss. Several successful rolls may precede the destruction of the target, but no more hits are applied to it afterwards. A stopped calculation does not establish that the ship survived.',
+        anchor: 'armour-replay.attack.result',
+      },
+      {
+        title: 'Reopen a report',
+        body: 'Use [[ui:Export report]] for the inputs, assumptions, draws and results. [[ui:Open report]] recalculates the attack from the file before showing it.',
+        detail: 'A report uses its own snapshot, not the current save. If the file is incompatible or its results differ, the current result stays in place. Files from [[ui:Armour samples]] open there instead.',
+        anchor: 'armour-replay.attack.run',
       },
     ],
     terms: ['hull-space'],
@@ -94,6 +124,9 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
 ])
 
 export const ARMOUR_REPLAY_ANCHORS = freezeContent({
+  'armour-replay.attack.examples': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
+  'armour-replay.attack.run': { component: 'components/armour/AttackRun.vue', reason: 'Shown in Attack setup.' },
+  'armour-replay.attack.result': { component: 'components/armour/AttackRun.vue', reason: 'Shown after replaying an attack or opening a report.' },
   'armour-replay.attack.range': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
   'armour-replay.attack.sides': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
   'armour-replay.samples.controls': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown in Armour samples.' },

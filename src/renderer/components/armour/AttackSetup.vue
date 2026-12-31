@@ -1,24 +1,33 @@
 <template>
   <div class="panel-body attack-setup" data-attack-setup>
+    <div v-guide-anchor="'armour-replay.attack.examples'" class="attack-toolbar attack-examples mb-4">
+      <v-select v-model="exampleId" :items="examples" dense outlined hide-details label="Worked example" data-attack-example />
+      <v-btn small outlined data-attack-example-load @click="loadExample">Load example</v-btn>
+      <span class="caption text--secondary">Replaces both ships with editable assumptions.</span>
+      <v-spacer />
+      <v-btn small text data-attack-go @click="$refs.run.focusControls()">Replay controls<v-icon small right>mdi-arrow-down</v-icon></v-btn>
+    </div>
     <div v-guide-anchor="'armour-replay.attack.range'" class="attack-toolbar">
-      <v-text-field v-model="range" label="Assumed range (km)" inputmode="decimal" dense outlined hide-details clearable :error="scenario.invalidRange" data-attack-range />
+      <v-text-field ref="range" v-model="range" label="Assumed range (km)" inputmode="decimal" dense outlined hide-details clearable :error="scenario.invalidRange" data-attack-range />
       <div aria-live="polite" class="body-2">
         <div><strong>Range:</strong> {{ figure(scenario.geometry.rangeKm, 'km') }}<span v-if="scenario.geometry.rangeOrigin !== 'unknown'"> · {{ scenario.geometry.rangeOrigin === 'positions' ? 'From positions' : 'Assumed' }}</span></div>
         <div><strong>Relative speed:</strong> {{ figure(scenario.geometry.relativeSpeed, 'km/s') }}</div>
+        <div v-if="assumedMotion" class="caption">The replay uses zero for missing velocity components.</div>
       </div>
       <v-spacer />
       <v-btn small outlined :disabled="!scenario.canExport" data-attack-export @click="download">Export inputs</v-btn>
     </div>
     <div v-if="scenario.invalidRange" role="alert" class="error--text body-2">Enter a non-negative range or clear the field to use the positions.</div>
     <div v-else-if="scenario.geometry.differentSystems" class="warning--text body-2">The two positions are in different systems. Only an assumed range applies.</div>
+    <div v-else-if="overridesPositions" class="caption">The replay uses the assumed range and bearing instead of the offset between the two positions.</div>
     <div v-else-if="scenario.geometry.dx !== null && scenario.geometry.dy !== null" class="caption">Target offset: X {{ figure(scenario.geometry.dx, 'km') }}, Y {{ figure(scenario.geometry.dy, 'km') }}</div>
-    <p class="caption text--secondary mt-2 mb-0">These inputs describe a possible attack. They do not predict hits or change the armour replay. Blank values are unknown.</p>
+    <p class="caption text--secondary mt-2 mb-0"><span v-if="example">Worked example · {{ example.name }}. </span>Blank values are unknown. This setup is separate from hits entered by hand.</p>
     <div v-guide-anchor="'armour-replay.attack.sides'" class="attack-pair">
       <section v-for="(draft, side) in sides" :key="`${side}:${scope.scopeGeneration}`" :data-attack-side="side" :aria-label="names[side]" class="attack-side">
         <div class="d-flex align-center mb-3">
           <h3 class="subtitle-1 font-weight-medium">{{ names[side] }}</h3>
           <v-spacer />
-          <v-btn v-if="draft.mounts.length || Object.keys(draft.edits).length" small text @click="clearEdits(draft)">Clear assumptions</v-btn>
+          <v-btn v-if="draft.mounts.length || Object.keys(draft.edits).length" small text @click="clearEdits(side)">Clear assumptions</v-btn>
         </div>
         <div class="attack-source">
           <v-select :value="draft.source" :items="sources" label="Source" dense outlined hide-details data-attack-source @change="select(side, $event)" />
@@ -70,10 +79,10 @@
             </div>
           </details>
           <div v-for="(mount, index) in draft.mounts" :key="mount.key" class="attack-mount">
-            <div class="d-flex align-center mb-3"><strong class="body-2 font-weight-medium">Assumed mount {{ index + 1 }}</strong><v-spacer /><v-btn small text @click="draft.mounts.splice(index, 1)">Remove mount</v-btn></div>
+            <div class="d-flex align-center mb-3"><strong class="body-2 font-weight-medium">Assumed mount {{ index + 1 }}</strong><v-spacer /><v-btn small text @click="removeMount(side, index)">Remove mount</v-btn></div>
             <div class="attack-fields">
-              <v-autocomplete :value="mount.kind" :items="weaponTypes" label="Weapon" dense outlined hide-details class="attack-wide" data-attack-mount @change="setMount(mount, $event)" />
-              <v-select v-if="launcher(mount.kind)" v-model="mount.payload" :items="payloadTypes" label="Payload" dense outlined hide-details clearable class="attack-wide" data-attack-payload />
+              <v-autocomplete :value="mount.kind" :items="weaponTypes" label="Weapon" dense outlined hide-details class="attack-wide" data-attack-mount @change="setMount(side, index, $event)" />
+              <v-select v-if="launcher(mount.kind)" :value="mount.payload" :items="payloadTypes" label="Payload" dense outlined hide-details clearable class="attack-wide" data-attack-payload @change="setPayload(side, index, $event)" />
               <template v-if="mount.kind">
                 <v-text-field v-for="field in mountFields(mount.kind, mount.payload)" :key="field.key" :value="mount.values[field.key]" :label="field.label" :error="scenario[side].mounts[index].errors.includes(field.key)" :data-mount-field="field.key" dense outlined hide-details inputmode="decimal" @input="$set(mount.values, field.key, $event)" />
               </template>
@@ -86,6 +95,7 @@
         </template>
       </section>
     </div>
+    <attack-run ref="run" :key="scope.scopeGeneration" :scenario="scenario" :example="example" :orders="orders" @orders="orders = $event" @edit="editSetup" />
   </div>
 </template>
 
@@ -93,12 +103,14 @@
 import countFormat from '../../mixins/count-format'
 import { ATTACK_MOUNTS } from '../../utilities/attack-mounts'
 import { ATTACK_PAYLOADS } from '../../utilities/attack-payloads'
+import { ATTACK_EXAMPLES, attackExample, newAttackOrders, resetAttackMount } from '../../utilities/attack-plan'
 import { attackInputFile, attackParticipant, attackScenario, isLauncher, MOTION_FIELDS, mountFields, SHIP_FIELDS } from '../../utilities/attack-scenario'
 import { ATTACK_SOURCES, newAttackSide, readAttackSide } from '../../utilities/attack-sources'
 import { gameTime } from '../../utilities/aurora'
 import { downloadText } from '../../utilities/download'
 import { separatedNumber } from '../../utilities/math'
 import AttackEquipment from './AttackEquipment.vue'
+import AttackRun from './AttackRun.vue'
 
 const newSides = () => ({ attacker: newAttackSide(), target: newAttackSide() })
 const damageText = (values) => values.length ? values.map(({ column, depth }) => `${column}:${depth}`).join(', ') : '0'
@@ -106,12 +118,16 @@ const text = (value) => Array.isArray(value) ? damageText(value) : value ?? ''
 
 export default {
   name: 'AttackSetup',
-  components: { AttackEquipment },
+  components: { AttackEquipment, AttackRun },
   mixins: [countFormat],
   data() {
     return {
       sides: newSides(),
       range: '',
+      examples: ATTACK_EXAMPLES,
+      exampleId: 'direct',
+      example: null,
+      orders: newAttackOrders(),
       scope: null,
       nextKey: 0,
       names: { attacker: 'Firing ship', target: 'Target ship' },
@@ -128,6 +144,16 @@ export default {
     attacker() { return attackParticipant(this.sides.attacker) },
     target() { return attackParticipant(this.sides.target) },
     scenario() { return attackScenario(this.scope, this.attacker, this.target, this.range) },
+    overridesPositions() {
+      const { dx, dy, rangeOrigin, rangeKm } = this.scenario.geometry
+
+      return rangeOrigin === 'assumed' && dx !== null && dy !== null && Math.hypot(dx, dy) !== rangeKm
+    },
+    assumedMotion() {
+      if (!this.scenario.canExport || this.scenario.geometry.relativeSpeed !== null) return false
+
+      return ['attacker', 'target'].every((side) => this.orders[side].stationary || (this.scenario[side].values.vx != null && this.scenario[side].values.vy != null))
+    },
   },
   created() {
     this.stopWatching = this.$store.watch(({ database, GameID, RaceID, GameTime, StartYear, config, freshness }, getters) => {
@@ -139,12 +165,30 @@ export default {
       this.scope = Object.freeze({ ...scope, scopeGeneration: (this.scope?.scopeGeneration || 0) + 1 })
       this.sides = newSides()
       this.range = ''
+      this.resetOrders()
     }, { immediate: true, sync: true })
   },
   beforeDestroy() { this.stopWatching() },
   methods: {
     mountFields,
     launcher: isLauncher,
+    resetOrders(side) {
+      const blank = newAttackOrders()
+      this.orders = side ? { ...this.orders, [side]: blank[side] } : blank
+      this.example = null
+    },
+    loadExample() {
+      const { sides, range, orders, rolls, seed } = attackExample(this.exampleId)
+      this.example = { name: this.examples.find((item) => item.value === this.exampleId).text, rolls, seed }
+      this.orders = orders
+      this.range = range
+      this.sides = sides
+      this.nextKey = Math.max(0, ...Object.values(sides).flatMap((side) => side.mounts.map((m) => m.key)))
+    },
+    editSetup() {
+      this.$refs.range.focus()
+      this.$refs.range.$el.scrollIntoView({ block: 'center' })
+    },
     select(side, source, id = null) {
       const draft = newAttackSide(source)
 
@@ -154,11 +198,13 @@ export default {
       }
       this.sides[side] = draft
       this.range = ''
+      this.resetOrders(side)
       return readAttackSide(this.scope, draft)
     },
-    clearEdits(draft) {
-      draft.edits = {}
-      draft.mounts = []
+    clearEdits(side) {
+      this.sides[side].edits = {}
+      this.sides[side].mounts = []
+      this.resetOrders(side)
     },
     pickLabel(source) { return source === 'ship' ? 'Ship' : source === 'contact' ? 'Contact' : 'Ship class' },
     itemLabel(item) { return `${item.name || 'Unnamed'} · ${item.id}${item.channel ? ` · ${item.channel}${item.held ? '' : ' (lost)'}` : ''}` },
@@ -184,10 +230,23 @@ export default {
     addMount(draft) {
       draft.mounts.push({ key: ++this.nextKey, kind: null, payload: null, values: {} })
     },
-    setMount(mount, kind) {
+    removeMount(side, index) {
+      this.sides[side].mounts.splice(index, 1)
+      this.orders = resetAttackMount(this.orders, side, index, true)
+    },
+    setMount(side, index, kind) {
+      const mount = this.sides[side].mounts[index]
+      if (mount.kind === kind) return
       mount.kind = kind
       mount.payload = null
       mount.values = {}
+      this.orders = resetAttackMount(this.orders, side, index)
+    },
+    setPayload(side, index, payload) {
+      const mount = this.sides[side].mounts[index]
+      if (mount.payload === payload) return
+      mount.payload = payload
+      this.orders = resetAttackMount(this.orders, side, index)
     },
     mountRole(mount) {
       const profile = this.weaponTypes.find((option) => option.value === mount.kind)
@@ -228,6 +287,8 @@ export default {
     gap: 12px 20px;
   }
   .attack-toolbar .v-input { flex: 0 1 200px; }
+  .attack-examples .v-input { flex-basis: 252px; }
+  .attack-examples { gap: 12px; }
   .attack-source .v-input { flex: 1 1 180px; }
   .attack-source .v-autocomplete { flex: 2 1 220px; }
   .v-input { min-width: 0; }
@@ -249,7 +310,7 @@ export default {
   .attack-record { margin-top: 8px; }
   .attack-mount { border-top: 1px solid var(--ae-border); padding: 12px 0; }
   .attack-motion { margin-bottom: 12px; }
-  .attack-motion .v-input__slot { box-sizing: border-box; min-width: 0; max-width: 100%; }
+  details .v-input__slot { box-sizing: border-box; min-width: 0; max-width: 100%; }
   .attack-equipment details[open] { padding-bottom: 4px; }
   summary { cursor: pointer; font-size: calc(14px * var(--ae-font-scale)); font-weight: 500; padding: 6px 0; }
   .attack-sighting { margin: 4px 0; }

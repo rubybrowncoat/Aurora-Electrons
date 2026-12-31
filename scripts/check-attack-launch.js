@@ -240,6 +240,14 @@ check('a later AMM control counts interceptors sent by an earlier control in the
   assert.deepEqual([a.stock[0].Amount, a.recharges.length, ctx.salvos.length], [1, 1, 2])
 })
 
+check('an AMM held inside its minimum reports the near boundary, not the control limit', () => {
+  const { ctx, control } = scenario()
+  control.PointDefenceMode = 5
+  incoming(ctx, 1, 99999)
+  launchInterceptors(ctx)
+  assert.deepEqual(ctx.events.filter((event) => event.type === 'launch-blocked').map(({ reason, minimum, rangeKm }) => [reason, minimum, rangeKm]), [['inside-minimum', 100000, 99999]])
+})
+
 check('automatic quota counts own missiles en route and precludes subsequent offensive use', () => {
   const { ctx, a, control } = scenario(3)
   control.PointDefenceMode = 6

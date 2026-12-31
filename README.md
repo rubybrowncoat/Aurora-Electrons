@@ -293,15 +293,17 @@ Copy a missile’s figures or save the comparison as JSON to reopen it later. Th
 
 ### Armour Sandbox *(WIP)*
 
-![Armour after two hits, with breached columns and the damage that got through](media/readme/30-armour-sandbox.png)
+![Armour after two landed hits, then a separate comparison of 64 paired attacks against two layers of armour and one](media/readme/30-armour-sandbox.png)
 
 How much difference does a second hit in the same spot make? Pick one of your ships or enter the starting armour and shields by hand. Try a warhead from **Missile Designer**, then change the hit to a laser of the same strength. The grid shows exactly which cells each hit takes out. A shot can open a hole without getting a single point through it.
 
-You supply the hits and any rolls. If an intensity roll is missing, you can still see how many points penetrated the armour, but the total reaching the interior stays unknown. The replay stops there, before damage to individual components.
+In **Armour and hits** you supply the hits and any rolls. If an intensity roll is missing, you can still see how many points penetrated the armour, but the total reaching the interior stays unknown. This mode stops before damage to individual components.
 
 **Armour samples** repeats the hits at different columns. Keep one target as A and change the thickness to see how often the same strikes penetrate each grid. Export the comparison as JSON to replay it later. For an observed alien class, enter the missing dimensions yourself. The class record doesn't tell you how many columns its armour has.
 
-**Attack setup** lets you inspect the firing ship and target side by side. Pick a ship to see which weapons still work, what they're assigned to and how much ammunition is aboard. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. You can export the starting conditions as JSON. This doesn't fire the weapons or change the hits in your replay.
+In **Attack setup** you can start before the first shot. Pick a firing ship and a target or load a worked example. Try a missile salvo against point defence, inspect the armour after each hit and see which components still work. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. A missing damage chart stops the calculation when a hit reaches the interior.
+
+Keep the attack as A, change the defence and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. A seed repeats the simulation, not a battle from your save.
 
 ---
 
