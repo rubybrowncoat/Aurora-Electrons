@@ -1,7 +1,8 @@
 <template>
   <div>
     <v-container fluid class="deployment-page">
-      <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
+      <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready && !matching" @retry="retryFailedInputs" />
+      <campaign-wait v-if="matching" />
 
       <template v-if="ready && work">
         <div data-guide-host="toolbar" class="deployment-page__head">
@@ -92,6 +93,7 @@ import { mapGetters } from 'vuex'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
 import FuelReserveReader from '../components/page/FuelReserveReader.vue'
+import CampaignWait from '../components/page/CampaignWait.vue'
 import LoadState from '../components/page/LoadState.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import DeploymentCarriers from '../components/planner/deployment/DeploymentCarriers.vue'
@@ -181,7 +183,7 @@ const ROUTE_FIELDS = {
 
 export default {
   name: 'DeploymentPage',
-  components: { DeploymentCarriers, DeploymentChecklist, DeploymentGaps, DeploymentRoute, DeploymentShips, DeploymentStart, DeploymentStops, DeploymentTimeline, FuelReserveReader, LoadState, MissionControls, SectionGuide, StatTiles, UiProse },
+  components: { CampaignWait, DeploymentCarriers, DeploymentChecklist, DeploymentGaps, DeploymentRoute, DeploymentShips, DeploymentStart, DeploymentStops, DeploymentTimeline, FuelReserveReader, LoadState, MissionControls, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     classLabels,
@@ -239,6 +241,10 @@ export default {
     // The campaign or branch of the save is not known yet, so the work remembered may be another one's.
     settling() {
       return !this.scope && !this.$store.state.history.failures.some(({ GameID }) => GameID === null || GameID === this.GameID)
+    },
+
+    matching() {
+      return this.settling && !this.campaignId
     },
 
     // The first fleet and the places of a link are taken from the rows of the reads, so these have to be in place.

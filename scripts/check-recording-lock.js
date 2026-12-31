@@ -92,6 +92,7 @@ const claimsOf = (page) => page.evaluate((figures) => {
 
 // The other pages that count or list what a campaign keeps.
 const OTHER_PAGES = ['/finances', '/missile-designer', '/settings']
+const WAITING_PAGES = ['/class-planner', '/deployment', '/weapon-readiness', '/warnings', '/log']
 const goTo = async (page, route) => {
   await page.evaluate((target) => window.$app.$router.push(target, () => {}, () => {}), route)
   await page.waitForFunction(pageLoading.arrived, route, { timeout: LIMIT })
@@ -181,6 +182,17 @@ const main = async () => {
     await check('second window: no section shows a count or an empty history while the campaign is not known', async () => {
       assert.deepStrictEqual(await claimsOf(other), UNKNOWN_HISTORY)
     })
+    await check('second window: Warnings and Game Log leave loading without opening another campaign or writing history', async () => {
+      for (const route of ['/warnings', '/log']) {
+        await goTo(other, route)
+        await other.locator(NOTICE).waitFor({ timeout: LIMIT })
+        await other.waitForFunction(() => !document.querySelector('main .v-progress-linear__indeterminate--active'), null, { timeout: LIMIT })
+        assert.strictEqual(await other.evaluate(() => window.$app.$store.getters.racePrefix), null)
+        assert.strictEqual(await other.locator('main .toolbar').count(), 0)
+      }
+      assert.deepStrictEqual((await stateOf(other)).writes, [])
+      assert.ok(await stored(other) === before, 'the history changed')
+    })
     await check('takeover: once the recording window closes, the other holds the lock and records the open save', async () => {
       await owner.close()
       await ended(other, 'passed')
@@ -190,6 +202,12 @@ const main = async () => {
       assert.ok(writes.some((key) => key.includes('/campaign-')), 'no campaign file was written')
       assert.deepStrictEqual([stages, held], [[], 1])
       await other.locator(NOTICE).waitFor({ state: 'detached', timeout: LIMIT })
+      await other.locator('[data-section="log.events"]').waitFor({ timeout: LIMIT })
+      assert.ok(await other.evaluate(() => window.$app.$store.getters.racePrefix))
+      await goTo(other, '/warnings')
+      await other.locator('.warnings-page .toolbar').waitFor({ timeout: LIMIT })
+      await goTo(other, ROUTE)
+      await other.locator('[data-retention-count]').waitFor({ timeout: LIMIT })
     })
     await check('second window: the window that records raises no error', () => assert.ok(!errors.some(({ page }) => page !== other), errorsTold(errors)))
 
@@ -237,6 +255,15 @@ const main = async () => {
           assert.strictEqual(await page.locator('[data-designer="no-records"]').count(), 0)
         }
 
+        await goTo(page, ROUTE)
+      })
+      await check(`late lock, ${late}: pages waiting for campaign settings have no race keys or claims of another writer`, async () => {
+        for (const route of WAITING_PAGES) {
+          await goTo(page, route)
+          await page.locator('main [data-history-unmatched]').first().waitFor({ timeout: LIMIT })
+          assert.strictEqual(await page.locator(NOTICE).count(), 0)
+          assert.strictEqual(await page.evaluate(() => window.$app.$store.getters.racePrefix), null)
+        }
         await goTo(page, ROUTE)
       })
       await check(`late lock, ${late}: the save is recorded in one pass once the lock is there, and answers what was asked for meanwhile`, async () => {

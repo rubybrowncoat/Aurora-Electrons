@@ -1,7 +1,8 @@
 <template>
   <div>
     <v-container fluid class="class-planner-page">
-      <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
+      <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready && !matching" @retry="retryFailedInputs" />
+      <campaign-wait v-if="matching" />
 
       <template v-if="ready && work && fit">
         <div data-guide-host="toolbar" class="class-planner-page__head">
@@ -84,6 +85,7 @@
 import { mapGetters } from 'vuex'
 
 import SectionGuide from '../components/guide/SectionGuide.vue'
+import CampaignWait from '../components/page/CampaignWait.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageSection from '../components/page/PageSection.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -156,7 +158,7 @@ const AXIS_LABELS = Object.freeze({ costBP: 'BP of the class' })
 
 export default {
   name: 'ClassPlannerPage',
-  components: { LoadState, MissionBriefActions, MissionBriefChips, MissionBriefPanel, PageSection, PlanAlternatives, PlanArmour, PlanBays, PlanClassType, PlanCrew, PlanFigures, PlanFittings, PlanJump, PlanMaintenance, PlanMinerals, PlanPackages, PlanPower, PlanShips, PlanShipyards, PlanSignatures, PlanSweeps, SectionGuide, StatTiles },
+  components: { CampaignWait, LoadState, MissionBriefActions, MissionBriefChips, MissionBriefPanel, PageSection, PlanAlternatives, PlanArmour, PlanBays, PlanClassType, PlanCrew, PlanFigures, PlanFittings, PlanJump, PlanMaintenance, PlanMinerals, PlanPackages, PlanPower, PlanShips, PlanShipyards, PlanSignatures, PlanSweeps, SectionGuide, StatTiles },
   mixins: [
     planFormat,
     classLabels,
@@ -206,6 +208,10 @@ export default {
     // The campaign or branch of the save is not known yet, so the work remembered may be another one's.
     settling() {
       return !this.scope && !this.$store.state.history.failures.some(({ GameID }) => GameID === null || GameID === this.GameID)
+    },
+
+    matching() {
+      return this.settling && !this.campaignId
     },
 
     ready() {

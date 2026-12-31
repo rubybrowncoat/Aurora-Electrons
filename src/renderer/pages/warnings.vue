@@ -1,6 +1,7 @@
 <template>
   <v-container fluid class="warnings-page">
-    <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
+    <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!!campaignId && !ready" @retry="retryFailedInputs" />
+    <campaign-wait v-if="!campaignId" />
 
     <template v-if="ready">
       <div class="toolbar">
@@ -186,6 +187,7 @@ import { mapGetters, mapState } from 'vuex'
 
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import CampaignWait from '../components/page/CampaignWait.vue'
 import LoadState from '../components/page/LoadState.vue'
 import CrewRecovery from '../components/page/CrewRecovery.vue'
 import PageLink from '../components/page/PageLink.vue'
@@ -248,7 +250,7 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 }]))
 
 export default {
-  components: { HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, CrewRecovery },
+  components: { CampaignWait, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, CrewRecovery },
   mixins: [
     countFormat,
     classLabels,
