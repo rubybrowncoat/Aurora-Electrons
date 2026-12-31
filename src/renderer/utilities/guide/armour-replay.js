@@ -65,9 +65,37 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
     ],
     terms: ['estimated-output'],
   },
+  {
+    id: 'armour-replay.attack',
+    title: 'Attack setup',
+    subtitle: 'Compare the equipment and starting conditions of two ships without assuming that any shots have hit.',
+    cards: [
+      {
+        title: 'Separation and motion',
+        body: 'Enter [[ui:Assumed range (km)]] or leave it blank to measure the distance between two positions in the same system. Use [[ui:Position and velocity]] to enter both velocity components for each ship.',
+        detail: 'A speed alone gives no direction. The relative speed is the length of the difference between the two velocity vectors. A lost contact gives a last known position, not a current range.',
+        anchor: 'armour-replay.attack.range',
+      },
+      {
+        title: 'What the save supplies',
+        body: 'Choose a [[ui:Source]] for each side. A saved ship gives the equipment still working and the ammunition aboard. A class gives the design. A contact supplies only what the race detected.',
+        detail: 'Class detection, the last firing of a weapon and the latest contact are separate dates. Reported armour strength gives neither grid dimension. Enter lost cells as column:depth pairs separated by commas, or 0 for intact armour.',
+        anchor: 'armour-replay.attack.sides',
+      },
+      {
+        title: 'Assumptions',
+        body: 'Enter missing values or use [[ui:Add assumed mount]] for a weapon outside the saved fit. A turret already counts all its barrels in the shots per mount.',
+        detail: '[[ui:Export inputs]] saves both sides, including the original figures and any assumptions. Unknowns stay unknown. The file contains no combat results. Changing the save, branch or viewing race clears the setup.',
+        anchor: 'armour-replay.attack.sides',
+      },
+    ],
+    terms: ['hull-space'],
+  },
 ])
 
 export const ARMOUR_REPLAY_ANCHORS = freezeContent({
+  'armour-replay.attack.range': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
+  'armour-replay.attack.sides': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
   'armour-replay.samples.controls': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown in Armour samples.' },
   'armour-replay.samples.results': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown after a sampling run.' },
   'armour-replay.hits.target': { component: 'pages/armour-replay.vue', reason: 'Always shown in Armour and hits.' },

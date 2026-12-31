@@ -1642,13 +1642,16 @@ check('rearming', 'ordnance coverage stays in Logistics, apart from fleet profil
 
     return { where: path.relative(root, file), text }
   })
-  // The class summary shows the stored loadout; buoy risk counts missiles in a salvo; weapon readiness reads the missile chosen for a launcher and the stock aboard. None of them computes rearming.
+  // The attack inputs distinguish actual stock and launcher choices from planned loadouts. Only Logistics compares them with replacements and resupply.
   const summary = path.join('src', 'renderer', 'utilities', 'class-summary.js')
   const buoyReaders = ['buoy-risk.js', 'stationary-salvos.js'].map((file) => path.join('src', 'renderer', 'utilities', file))
   const readiness = path.join('src', 'renderer', 'utilities', 'weapon-readiness.js')
+  const attack = path.join('src', 'renderer', 'utilities', 'attack-ship-data.js')
   const logistics = path.join('src', 'renderer', 'utilities', 'ordnance-stock.js')
   const coverage = ['FCT_OrdnanceSeries', 'FCT_OrdnanceSeriesMissileType', 'FCT_ClassOrdnanceTemplate', 'FCT_ShipOrdnanceTemplate', 'FCT_ShipWeapon', 'FCT_PopulationWeapon', 'OrdnanceSeriesID', 'MissileTypeID']
-  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && buoyReaders.includes(where)) || (['FCT_MissileAssignment', 'FCT_ShipWeapon'].includes(name) && where === readiness) || (where === logistics && coverage.includes(name))
+  const mounted = ['FCT_MissileAssignment', 'FCT_ShipWeapon']
+  const loadouts = ['FCT_ClassOrdnanceTemplate', 'FCT_ShipOrdnanceTemplate']
+  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && buoyReaders.includes(where)) || (where === readiness && mounted.includes(name)) || (where === attack && (mounted.includes(name) || loadouts.includes(name))) || (where === logistics && coverage.includes(name))
   const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no other reader uses a rearming table or column')

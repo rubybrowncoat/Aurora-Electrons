@@ -328,7 +328,7 @@ export const weaponStates = ({ ship, parts, slots, chosen, missiles, stock, rech
 // ---------- target and order ----------
 
 // How far a beam weapon reaches, in km: its stored range, or its damage times its range modifier where none is stored.
-const weaponReach = (design) => (design.MaxWeaponRange > 0 ? design.MaxWeaponRange : Math.trunc(design.DamageOutput * design.RangeModifier))
+export const weaponReach = (design) => (design.MaxWeaponRange > 0 ? design.MaxWeaponRange : Math.trunc(design.DamageOutput * design.RangeModifier))
 
 // How far a missile fire control reaches the smallest missile there is, in km.
 const leastMissileReach = (control) => sensorEffectiveRange({ rangeKm: control.MaxSensorRange, resolution: control.Resolution, signature: missileFireControlSignature({ sizeMsp: 0 }) }).value

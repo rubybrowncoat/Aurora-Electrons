@@ -301,6 +301,8 @@ You supply the hits and any rolls. If an intensity roll is missing, you can stil
 
 **Armour samples** repeats the hits at different columns. Keep one target as A and change the thickness to see how often the same strikes penetrate each grid. Export the comparison as JSON to replay it later. For an observed alien class, enter the missing dimensions yourself. The class record doesn't tell you how many columns its armour has.
 
+**Attack setup** lets you inspect the firing ship and target side by side. Pick a ship to see which weapons still work, what they're assigned to and how much ammunition is aboard. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. You can export the starting conditions as JSON. This doesn't fire the weapons or change the hits in your replay.
+
 ---
 
 ### Game Log
