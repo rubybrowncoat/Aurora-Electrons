@@ -1,0 +1,74 @@
+* { box-sizing: border-box }
+:root { --ink: #0a1c26; --aqua: #79dfd4; --line: #cbd6da; --sky: #7daed0; --hit: #ff7468; color: var(--ink); background: #f5f8f8; font: 17px/1.6 'Segoe UI', system-ui, sans-serif }
+body, h1, h2, p, figure, fieldset { margin: 0 }
+header, footer, .archive { background: var(--ink); color: #f5fbff }
+nav, main, .hero, footer > div { width: min(1200px, 90%); margin: auto }
+nav, .brand, .key, .shots p { display: flex; align-items: center }
+nav, .shots p { justify-content: space-between }
+nav { padding: 16px 0; border-bottom: 1px solid #33505f; font-size: .94rem; gap: 8px; flex-wrap: wrap }
+nav a, footer a { display: inline-flex; min-height: 44px; align-items: center }
+.skip { position: absolute; top: 8px; left: 5%; background: var(--ink); padding: 8px 16px; transform: translateY(-160%) }
+.skip:focus { transform: none }
+a { color: var(--aqua); text-underline-offset: .23em }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible, input:focus-visible + label { outline: 3px solid #efae4c; outline-offset: 4px }
+section a:focus-visible { outline-color: #14615e }
+a:active, label:active { text-decoration: underline double }
+.brand { color: inherit; text-decoration: none; font-weight: 600; font-size: 1.15rem; gap: .55rem }
+.hero, section { display: grid; align-items: center; grid-template-columns: 2fr 3fr; gap: 6%; padding: clamp(40px, 5vw, 64px) 0 }
+.hero { grid-template-columns: 1fr 1.08fr; padding: clamp(48px, 6vw, 80px) 0 }
+.hero > *, section > * { min-width: 0 }
+h1, h2, p, a { overflow-wrap: anywhere }
+h1, h2 { font-weight: 600; line-height: 1.1; text-wrap: balance }
+h1 { font-size: clamp(3rem, 6.4vw, 4.7rem); letter-spacing: -.03em }
+h2 { font-size: clamp(1.7rem, 3vw, 2.35rem); letter-spacing: -.025em }
+p { margin-top: 1em; max-width: 62ch }
+.version { color: var(--aqua); margin: 0 0 .7rem; font-variant-numeric: tabular-nums }
+.lead { font-size: 1.35rem; line-height: 1.32; text-wrap: balance }
+.hero p:last-child, footer p { color: #c0d2db }
+fieldset { padding: 0; border: 0; min-width: 0 }
+legend, input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+label { display: inline-block; cursor: pointer; color: #bdd2dc; min-height: 44px; padding: 8px 16px; border-bottom: 2px solid #668997 }
+label:hover { color: white; background: #163241 }
+input:checked + label { color: var(--aqua); border-color: currentColor; font-weight: 600 }
+#one:checked ~ .shots .second, #two:checked ~ .shots .first { display: none }
+img { max-width: 100%; height: auto; display: block }
+.shots img { margin: 20px 0 12px; width: 100% }
+.key { gap: .45em 1.2em; flex-wrap: wrap; color: #cde1eb; font-size: .84rem }
+.key span::before { content: ''; display: inline-block; vertical-align: middle; width: 1em; height: .85em; margin-right: .4em; background: var(--sky) }
+.key span:nth-child(2)::before { background: repeating-linear-gradient(135deg,#7996a4 0 1px,#1b3c4b 1px 5px) }
+.key span:last-child::before { background: var(--hit); outline: 1px solid var(--ink); outline-offset: -3px }
+.shots p { border-top: 1px solid #35515e; padding-top: 16px; font-variant-numeric: tabular-nums; max-width: none; flex-wrap: wrap; gap: 8px }
+.shots .second b { color: #ff968a }
+section + section { border-top: 1px solid var(--line) }
+section p { color: #354c55 }
+strong { color: var(--ink); font-weight: 600 }
+figure a { display: block; cursor: zoom-in; color: #08605a; font-size: .94rem }
+figure a img { margin-bottom: 8px; border: 1px solid var(--line); background: white; padding: 1.2% }
+figure a:hover img { border-color: #12786f }
+footer p { max-width: none; text-wrap: balance }
+.more { align-items: start }
+.more p:first-child { margin: 0 }
+footer > div { padding: 48px 0 }
+footer a { margin: 16px 1em 0 0 }
+.archive { min-height: 100vh }
+.archive main a { display: block }
+.archive main { max-width: 850px; padding: 60px 0 }
+.archive h1 { font-size: 2.4rem; margin-bottom: 36px }
+.archive main img { border: 1px solid #45606b; margin-bottom: 12px }
+@media (max-width: 850px) {
+  .hero, section { grid-template-columns: 1fr; gap: 32px }
+  nav, main, .hero, footer > div { max-width: 640px }
+  h1 { font-size: clamp(2.5rem, 10.4vw, 4rem) }
+  .lead { font-size: 1.22rem }
+}
+@media (max-width: 540px) {
+  :root { font-size: 16px }
+  nav { font-size: .8rem; padding: 8px 0 }
+  .brand { font-size: .98rem; gap: .3em }
+  .brand img { width: 28px }
+  .shots p, label { font-size: .91rem }
+  label { padding: 10px 8px }
+  .key { font-size: .77rem; gap: .5em .9em }
+}
+@media (max-width: 365px) { nav, .shots p { flex-wrap: wrap; gap: 8px 1em } }

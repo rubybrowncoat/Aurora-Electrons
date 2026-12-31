@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Armour Sandbox | Aurora Electrons 3.3.16</title>
+  <meta name="description" content="Replay two hits on the same patch of armour, compare four layers with five and see how closely a decoy can match your missile’s arrival time.">
+  <link rel="canonical" href="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.16/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Aurora Electrons">
+  <meta property="og:title" content="Armour Sandbox | Aurora Electrons 3.3.16">
+  <meta property="og:description" content="What gets through on the second hit? Replay the damage, then try the same shots against an extra layer of armour.">
+  <meta property="og:url" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.16/">
+  <meta property="og:image" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.16/armour-sandbox.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Armour Sandbox: a second hit breaches three columns and puts two points through the armour.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Armour Sandbox | Aurora Electrons 3.3.16">
+  <meta name="twitter:description" content="What gets through on the second hit? Try four layers of armour against five.">
+  <meta name="twitter:image" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.16/armour-sandbox.png">
+  <meta name="twitter:image:alt" content="Armour Sandbox: three columns breached, two points through.">
+  <link rel="icon" href="../../electron.png">
+  <link rel="stylesheet" href="../../release.css">
+</head>
+<body>
+  <a class="skip" href="#details">Skip to release details</a>
+  <header>
+    <nav aria-label="Project"><a class="brand" href="../../index.html"><img src="../../electron.png" width="44" height="44" alt="">Aurora Electrons</a><a href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.16">Download from GitHub ↗</a></nav>
+    <div class="hero">
+      <div>
+        <p class="version">Version 3.3.16</p>
+        <h1>Armour Sandbox</h1>
+        <p class="lead">What gets through on the second hit?</p>
+        <p>Pick a ship from your save or set up a hull by hand. Hit the same patch of armour twice, then step back through the damage one shot at a time.</p>
+      </div>
+      <figure class="simulation">
+        <fieldset>
+          <legend>Replay the hits</legend>
+          <input type="radio" name="hit" id="one"><label for="one">1 · Conventional</label>
+          <input type="radio" name="hit" id="two" checked><label for="two">2 · Laser</label>
+          <div class="shots" aria-live="polite">
+            <img class="first" src="first.svg" width="588" height="212" alt="After hit one, columns 7 to 11 have lost seven cells in total to this hit. None is breached.">
+            <img class="second" src="second.svg" width="588" height="212" fetchpriority="high" alt="After hit two, columns 7, 8 and 9 have no armour left. Two points penetrated at column 8.">
+            <div class="key"><span>Intact</span><span>Earlier damage</span><span>Lost this hit</span></div>
+            <p class="first">No breach <b>0 points through</b></p>
+            <p class="second">3 columns breached <b>2 points through</b></p>
+          </div>
+        </fieldset>
+      </figure>
+    </div>
+  </header>
+  <main id="details" tabindex="-1">
+    <section>
+      <div><h2>A hole in the armour</h2>
+        <p>The ship starts with damage in columns 7 and 9. Its last half point of shields takes the edge off the first hit. All seven remaining points go into the armour.</p>
+        <p>Now a six-point laser hits. Four points strip away the last cells in columns 7 to 9. Two get through, both in column 8.</p>
+        <p>Armour Sandbox is still a work in progress. The replay stops at the hull. It doesn’t tell you which components the hit knocked out.</p>
+      </div>
+      <figure><a href="replay.png"><img src="replay.png" width="1280" height="814" alt="Armour and hits in the app, showing the damaged grid and the shield and penetration totals for both hits.">Armour and hits · Open full size</a></figure>
+    </section>
+    <section>
+      <div><h2>Is another layer worth it?</h2>
+        <p>Keep the original ship as A and give B one more layer. In each trial the shots land in the same places on both ships.</p>
+        <p>With four layers, at least one point got through in <strong>310 of 1,000</strong> trials. A fifth layer cut that to <strong>144</strong> for this ship and these two hits.</p>
+        <p>Export the comparison as JSON to reopen it later or send it to another player.</p>
+      </div>
+      <figure><a href="trials.png"><img src="trials.png" width="1140" height="531" alt="Paired trials: four layers had a 31% penetration rate and five layers had a 14.4% rate.">Armour samples · Open full size</a></figure>
+    </section>
+    <section>
+      <div><h2>Matching a decoy to a missile</h2>
+        <p>Missile Designer is out of WIP. Pin a saved offensive missile, choose <strong>Match decoy arrival</strong> and set the launch distance. The optimiser looks for unarmed designs you can build with your current tech.</p>
+        <p>Only 16 of the 4,200 designs in this search meet the limits. Launch the closest match alongside the missile from 10 million km away and the decoy arrives about 7.65 seconds earlier. The optimiser can’t predict whether point defence will fire at it.</p>
+      </div>
+      <figure><a href="arrival.png"><img src="arrival.png" width="1144" height="258" alt="Five designs ranked by arrival gap, with speed, range, size and build cost.">Missile optimiser · Open full size</a></figure>
+    </section>
+    <section>
+      <div><h2>When does the probe lose coverage?</h2>
+        <p>Survey Progress compares travel time and the time to finish a geo survey if the probe stays in range. Try a design from Missile Designer alongside the probes in your save.</p>
+        <p>The probe stays at Volturn’s starting position. As Volturn orbits, it moves beyond the 10 million km radius between the samples on 20 and 21 June. Those dates bracket the crossing, not a detection.</p>
+      </div>
+      <figure><a href="coverage.png"><img src="coverage.png" width="1143" height="544" alt="Volturn is in range for the first four daily samples. Its distance then rises above the dashed line.">Probe coverage · Open full size</a></figure>
+    </section>
+    <section class="more">
+      <h2>Also in 3.3.16</h2>
+      <div>
+        <p><strong>Logistics</strong> checks your ships’ loadouts against stock at colonies and aboard colliers. If there aren’t enough rounds, see what else in the same missile series will fit.</p>
+        <p><strong>Lagrange Points</strong> lists deployed buoys and lets you try different guard radii. Switch on buoy history in Settings to spot changes between saves. A missing salvo alone doesn’t prove it was destroyed.</p>
+        <p><strong>Designed Tech</strong> separates the chance of picking out a missile among its decoys from the chance of a ship’s decoys diverting a hit. It can start with an observed alien class, as can Sensor Planner and Armour Sandbox.</p>
+        <p>If you’ve enabled automatic update checks, Electrons checks at startup and every 24 hours while it stays open.</p>
+      </div>
+    </section>
+  </main>
+  <footer><div><h2>Get Aurora Electrons 3.3.16</h2><p>Windows x64 portable EXE, macOS Apple silicon DMG and Linux amd64 Deb.</p><a href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.16">Download from GitHub ↗</a> <a href="https://github.com/rubybrowncoat/Aurora-Electrons/discussions">Questions and feedback</a></div></footer>
+</body>
+</html>
