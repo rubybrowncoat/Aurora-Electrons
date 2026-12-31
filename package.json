@@ -1,7 +1,7 @@
 {
   "name": "aurora-electrons-new",
   "desktopName": "aurora-electrons-new.desktop",
-  "version": "3.3.13",
+  "version": "3.3.16",
   "description": "Aurora Electrons",
   "main": "./out/main/index.js",
   "scripts": {

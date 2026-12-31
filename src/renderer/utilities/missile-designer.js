@@ -652,11 +652,12 @@ const designedColumn = ({ role, key, draft, context, scenario, name }) => {
   const { values, errors } = readDraft(draft)
   const manual = draft.techMode === 'manual'
   const used = usedLines(values, draft)
-  const hypothetical = manual ? { lines: [], assumptions: [] } : hypotheticalOf(context.resolution, used.map((line) => DESIGN_LINES[line]))
+  const types = used.map((line) => DESIGN_LINES[line])
+  const hypothetical = manual ? { lines: [], assumptions: [] } : hypotheticalOf(context.resolution, types)
   const source = manual ? SOURCES.MANUAL : hypothetical.lines.length ? SOURCES.HYPOTHETICAL : SOURCES.RESEARCHED
   const assumptions = manual ? [MANUAL_ASSUMPTION] : hypothetical.assumptions
   const levels = manual ? [] : used.map((line) => ({ line, type: DESIGN_LINES[line], resolved: context.resolution[DESIGN_LINES[line]] })).filter(({ resolved }) => resolved && resolved.level).map(({ line, type, resolved }) => Object.freeze({ line, type, id: resolved.level.id, name: resolved.level.name, kind: resolved.hypothetical ? 'hypothetical' : 'researched' }))
-  const base = { key, role, kind: 'designed', name, source, savedId: null, seededFrom: draft.seededFrom || null, hypothetical: hypothetical.assumptions, assumptions, tech: Object.freeze(levels), errors }
+  const base = { key, role, kind: 'designed', name, source, savedId: null, seededFrom: draft.seededFrom || null, hypothetical: hypothetical.assumptions, assumptions, tech: Object.freeze(levels), unresolvedTech: !manual && types.some((type) => context.resolution[type]?.unresolved), errors }
   const carried = draft.carried
   const gatedFrom = (blocked, evaluation) => GATED_OPTIONS.map((option) => {
     const carriedNow = { secondStage: carried.stages > 0, shipDecoy: carried.shipDecoy, enhancedRadiation: carried.enhancedRadiation }[option.id]

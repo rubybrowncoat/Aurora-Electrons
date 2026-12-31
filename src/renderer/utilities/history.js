@@ -5,6 +5,7 @@ import Config from 'electron-store'
 import { toBoolean, toNumber } from './aurora'
 import { GAMES_SQL, MIGRATION_NAME, Superseded, branchFileName, marksOf, observeGame, readRegistry, readThinning, seriesFrom, settle, witnessOf, writeRegistry } from './campaign'
 import { COLONY_COLUMNS, colonyBase, colonyChosen, colonyFileName, colonyForkFile, colonyRows, colonySnapshot, colonyWish, entriesAt, idsToRead, joinColonies, readColonies } from './colony-series'
+import { BUOY_VERSION, buoyBase, buoyFileName, buoyFileProblem, buoyWanted, buoyWish, buoysFrom, mergeBuoys, readBuoys } from './buoy-history'
 import { archiveChosen, archiveKept, archiveWanted, archiveWish, eventBase, eventCapOfSettings, eventFileName, eventFileProblem, eventForkFile, eventsFrom, mergeEvents, readLogWindow, readRaceEvents, withFailure } from './event-archive'
 import { mergeObservations, observationBase, observationChosen, observationEverChosenIn, observationFileName, observationFileProblem, observationForkFile, observationKept, observationWanted, observationWish, observationsFrom, readObservations } from './observations'
 import { SERVING_COMMANDER } from './commanders'
@@ -252,6 +253,8 @@ export const eventStore = (campaignId, branchId) => openStore(HISTORY_FOLDER, ev
 // The observation record of one branch (utilities/observations.js), beside its branch file: a store with `.store`, `.get(path, default)` and `.path`, empty until a race that observes is captured.
 export const observationStore = (campaignId, branchId) => openStore(HISTORY_FOLDER, observationFileName(campaignId, branchId))
 
+export const buoyStore = (campaignId, branchId) => openStore(HISTORY_FOLDER, buoyFileName(campaignId, branchId))
+
 // The branch a page of one campaign shows and an answer attaches to: the one the player picked when the campaign has it, else the branch the open save settled to (which stays where the recorder put it).
 export const shownBranch = (branchIds, picked, settled) => (picked && branchIds.includes(picked) ? picked : settled)
 
@@ -262,8 +265,7 @@ export const clearRaceHistory = ({ campaignId, branchId, RaceID, before = null }
   }
 
   // The store's file with the race cut, or null when nothing in it changes. Nothing is written here: a read that throws or a cut that fails must leave every file as it was.
-  const planned = (store, cutRecord) => {
-    const stored = store.store
+  const planned = (store, cutRecord, stored = store.store) => {
     const record = stored.races && stored.races[RaceID]
 
     if (!record) {
@@ -285,12 +287,34 @@ export const clearRaceHistory = ({ campaignId, branchId, RaceID, before = null }
     return { store, stored }
   }
 
+  // A fork interrupted before seeding still inherits the parent's observations. Resolve them before the cut and freeze even an empty result so the next capture cannot inherit them again.
+  const planBuoys = () => {
+    const store = buoyStore(campaignId, branchId)
+    const file = store.store
+    const problem = buoyFileProblem(file)
+
+    if (problem) throw new Error(problem)
+    if (file?.races) return planned(store, buoysFrom, file)
+    const io = campaignStorage()
+    const campaign = readRegistry(io).campaigns[campaignId]
+    const branch = campaign?.branches[branchId]
+
+    if (!branch?.parent || branch.buoysSeeded || !Number.isFinite(branch.fork?.t)) return null
+    const reason = recordProblem(io, campaign, branchId, BUOY_RECORD)
+
+    if (reason) throw new Error(reason)
+    const base = buoyBase(io, campaign, branchId)
+
+    return planned(store, buoysFrom, base) || { store, stored: base.races ? base : { version: BUOY_VERSION, races: {} } }
+  }
+
   // Every store is read and cut before the first is written, and none is skipped once another changed.
   const changes = [
     planned(branchStore(campaignId, branchId), seriesFrom),
     planned(colonyStore(campaignId, branchId), seriesFrom),
     planned(eventStore(campaignId, branchId), eventsFrom),
     planned(observationStore(campaignId, branchId), observationsFrom),
+    planBuoys(),
   ].filter(Boolean)
 
   changes.forEach(({ store, stored }) => {
@@ -786,7 +810,7 @@ const eventReadsOf = async (database, archive, { GameID, races }, options) => {
 }
 
 // Everything one pass takes from the save: { read, failed }. `read` is [{ GameID, observation, taken, intel }] per game of the save, `observation` being what identifies its campaign (utilities/campaign.js `observeGame`), `taken` [{ RaceID, raceName, npr, gameName, snapshot }] for each recorded race and `intel` { [ViewRaceID]: takeIntel() }; `failed` is the games that couldn't be read, [{ GameID, stage: 'read', error }]. `marks` is { [GameID]: [increment counts] }, the stored tips the ledger is compared at exactly. It all happens in one read transaction, so a save written meanwhile can't give one race's snapshot the old save and the next one's the new. In SQLite a read transaction holds a shared lock from its first SELECT, which in rollback-journal mode (Aurora's) makes the game wait to commit: the reads are a few dozen small queries and one scan of the game's increments, and the history files are written after it ends.
-const readSave = (database, marks = {}, wish = {}, archive = {}, observe = {}) => database.transaction(async (transaction) => {
+const readSave = (database, marks = {}, wish = {}, archive = {}, observe = {}, buoys = {}) => database.transaction(async (transaction) => {
   const options = { transaction }
   const [races] = await database.query('select FCT_Race.GameID, FCT_Race.RaceID, FCT_Race.NPR, FCT_Race.SpecialNPRID from FCT_Race', options)
   const [games] = await database.query(GAMES_SQL, options)
@@ -823,7 +847,9 @@ const readSave = (database, marks = {}, wish = {}, archive = {}, observe = {}) =
           const eventRead = await eventReadFor(race, result.snapshot.t)
           const observationRead = await observationReadOf(database, observe, { GameID, RaceID: race.RaceID, npr: toBoolean(race.NPR) }, options)
 
-          taken.push({ RaceID: race.RaceID, raceName: result.raceName, npr: toBoolean(race.NPR), gameName: result.gameName, snapshot: withChain(result.snapshot, observation), ...(colonyRead ? { colonyRead } : {}), ...(eventRead ? { eventRead } : {}), ...(observationRead ? { observationRead } : {}) })
+          const buoyRead = !toBoolean(race.NPR) && buoyWanted(buoys, GameID, race.RaceID) ? await readBuoys(database, { GameID, RaceID: race.RaceID }, options) : null
+
+          taken.push({ RaceID: race.RaceID, raceName: result.raceName, npr: toBoolean(race.NPR), gameName: result.gameName, snapshot: withChain(result.snapshot, observation), ...(colonyRead ? { colonyRead } : {}), ...(eventRead ? { eventRead } : {}), ...(observationRead ? { observationRead } : {}), ...(buoyRead ? { buoyRead } : {}) })
           intel[race.RaceID] = await takeIntel(database, { GameID: game.GameID, RaceID: race.RaceID }, options)
         }
       }
@@ -856,6 +882,7 @@ const settleAgain = (storage, options) => {
 // The record files a branch keeps beside its history file, as `recordProblem` reads them: how each is named, how a stored file is judged readable, the registry mark that says a fork was seeded, and what the file is called in a refusal.
 const EVENT_RECORD = Object.freeze({ fileName: eventFileName, problem: eventFileProblem, seeded: 'eventsSeeded', noun: 'event archive' })
 const OBSERVATION_RECORD = Object.freeze({ fileName: observationFileName, problem: observationFileProblem, seeded: 'observationsSeeded', noun: 'observation record' })
+const BUOY_RECORD = Object.freeze({ fileName: buoyFileName, problem: buoyFileProblem, seeded: 'buoysSeeded', noun: 'buoy history' })
 
 // Why the record file (`spec`) a branch would merge into or be seeded from cannot be read by this version, or null when it can: its own file, and while it has none and was never given its seed, the file of the branch it forks from, and so on up (the files `eventBase`/`observationBase` and the fork files read). A store that throws when read (damaged JSON, an I/O error) is a file that cannot be read like any other. The recorder leaves such a branch alone, so a file a later version wrote, or a damaged one, is never replaced by a version-1 file, and a read that throws never reaches the pass's outer catch, which would skip the empire's snapshot.
 const recordProblem = (storage, campaign, branchId, spec) => {
@@ -958,9 +985,10 @@ export const recordHistory = async (database, { onSaved = () => {}, onResolved =
       const coloniesChosen = colonyChosen(settings)
       const eventsChosen = archiveChosen(settings)
       const observationsChosen = observationChosen(settings)
-      const campaigns = coloniesChosen || eventsChosen || observationsChosen ? readRegistry(storage).campaigns : null
+      let campaigns = coloniesChosen || eventsChosen || observationsChosen ? readRegistry(storage).campaigns : null
+      const buoys = buoyWish(settings, () => (campaigns ||= readRegistry(storage).campaigns))
 
-      return { marks: marksOf(storage), wish: coloniesChosen ? colonyWish(settings, campaigns) : {}, archive: eventsChosen ? archiveWish(settings, campaigns) : {}, observe: observationsChosen ? observationWish(settings, campaigns) : {} }
+      return { marks: marksOf(storage), wish: coloniesChosen ? colonyWish(settings, campaigns) : {}, archive: eventsChosen ? archiveWish(settings, campaigns) : {}, observe: observationsChosen ? observationWish(settings, campaigns) : {}, buoys }
     } catch (error) {
       return { failure: { recorded: 0, failed: [{ GameID: null, stage: 'registry', error }], superseded: false } }
     }
@@ -973,7 +1001,7 @@ export const recordHistory = async (database, { onSaved = () => {}, onResolved =
   }
 
   // The save is read outside the registry lock, so a read that hangs cannot hold every window's recording up.
-  let { read, failed } = await readSave(database, first.marks, first.wish, first.archive, first.observe)
+  let { read, failed } = await readSave(database, first.marks, first.wish, first.archive, first.observe, first.buoys)
   let wish = first.wish
   let archive = first.archive
   let observe = first.observe
@@ -991,8 +1019,8 @@ export const recordHistory = async (database, { onSaved = () => {}, onResolved =
       return current.failure
     }
 
-    if (JSON.stringify(current.marks) !== JSON.stringify(first.marks)) {
-      ;({ read, failed } = await readSave(database, current.marks, current.wish, current.archive, current.observe))
+    if (JSON.stringify(current.marks) !== JSON.stringify(first.marks) || JSON.stringify(current.buoys) !== JSON.stringify(first.buoys)) {
+      ;({ read, failed } = await readSave(database, current.marks, current.wish, current.archive, current.observe, current.buoys))
       wish = current.wish
       archive = current.archive
       observe = current.observe
@@ -1036,7 +1064,18 @@ export const recordHistory = async (database, { onSaved = () => {}, onResolved =
 
           const branch = campaign.branches[resolution.branchId]
 
-          if (branch && (branch.coloniesSeeded !== true || (eventsFine && branch.eventsSeeded !== true))) {
+          const problem = recordProblem(storage, campaign, resolution.branchId, BUOY_RECORD)
+          const buoySeed = problem ? { problem } : recordTry(() => buoyBase(storage, campaign, resolution.branchId), BUOY_RECORD.noun)
+
+          if (buoySeed.problem) {
+            failed.push({ GameID, stage: 'buoys', error: new Error(buoySeed.problem) })
+          } else if (buoySeed.value.races) {
+            guard()
+            storage.file(buoyFileName(resolution.campaignId, resolution.branchId)).store = buoySeed.value
+          }
+
+          if (branch && (branch.coloniesSeeded !== true || (eventsFine && branch.eventsSeeded !== true) || (!buoySeed.problem && branch.buoysSeeded !== true))) {
+            if (!buoySeed.problem) branch.buoysSeeded = true
             campaign.branches[resolution.branchId].coloniesSeeded = true
 
             if (eventsFine) {
@@ -1059,6 +1098,27 @@ export const recordHistory = async (database, { onSaved = () => {}, onResolved =
           store.store = mergeGame(store.store, { gameName: observation.gameName, races: taken, intel }, { limit: retentionOfSettings(storage.settings).cap, now })
           recorded += taken.length
           onSaved(GameID)
+
+          const runs = current.buoys[resolution.campaignId]?.races
+          const buoys = runs ? taken.filter(({ RaceID, buoyRead }) => buoyRead && runs[RaceID]).map(({ RaceID, snapshot, buoyRead }) => ({ RaceID, capture: { t: snapshot.t, n: observation.count, run: runs[RaceID], ...buoyRead } })) : []
+
+          if (buoys.length) {
+            const campaign = readRegistry(storage).campaigns[resolution.campaignId]
+            const problem = recordProblem(storage, campaign, resolution.branchId, BUOY_RECORD)
+            const base = problem ? { problem } : recordTry(() => buoyBase(storage, campaign, resolution.branchId), BUOY_RECORD.noun)
+
+            if (base.problem) {
+              failed.push({ GameID, stage: 'buoys', error: new Error(base.problem) })
+            } else {
+              const merged = mergeBuoys(base.value, buoys, retentionOfSettings(storage.settings).cap)
+
+              if (merged) {
+                guard()
+                storage.file(buoyFileName(resolution.campaignId, resolution.branchId)).store = merged
+                onSaved(GameID)
+              }
+            }
+          }
 
           // The colony series is written after the empire's file, behind the same guard, and only for a race with a colony chosen at this save's time in the campaign it settled to: a failed colony read is in it as not read, and never fails the empire's snapshot.
           const captured = taken.filter(({ colonyRead }) => colonyRead).flatMap(({ RaceID, snapshot, colonyRead }) => {

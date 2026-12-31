@@ -6,15 +6,16 @@
     </div>
     <section-guide topic="designed-tech.hit-chance" />
     <div class="panel-body">
+      <combat-class-input v-model="classInput" purpose="missile" class="mb-3" />
       <div v-guide-anchor="'designed-tech.hit-chance.inputs'" class="missile-hit__inputs">
         <div class="missile-hit__group">
           <div class="subtitle-2">Scenario</div>
           <div class="missile-hit__fields">
-            <div class="missile-hit__field">
+            <div v-if="!classInput" class="missile-hit__field">
               <div class="caption text--secondary">Target speed</div>
               <v-text-field v-model="hitTargetSpeed" type="number" min="0" suffix="km/s" aria-label="Target speed in km/s" :error-messages="errors.targetSpeed" dense outlined hide-details="auto" />
             </div>
-            <div class="missile-hit__field">
+            <div v-if="!classInput" class="missile-hit__field">
               <div class="caption text--secondary">Target missile jammer</div>
               <v-text-field v-model="hitJammer" type="number" min="0" aria-label="Strength of the target's missile jammer" :error-messages="errors.jammer" dense outlined hide-details="auto" />
             </div>
@@ -147,11 +148,13 @@
           </v-simple-table>
         </v-col>
       </v-row>
+      <missile-sensitivity v-if="!classInput || !classInput.pending" v-guide-anchor="'designed-tech.hit-chance.sensitivity'" :missile="focus" :design="focusDesign" :scenario="scenario" :class-input="classInput" />
     </div>
   </v-card>
 </template>
 
 <script>
+import CombatClassInput from '../design/CombatClassInput.vue'
 import countFormat from '../../mixins/count-format'
 import persistedView, { tableView } from '../../mixins/persisted-view'
 import { sortRows } from '../../utilities/designed-tech'
@@ -164,6 +167,7 @@ import UiProse from '../help/UiProse.vue'
 import ProvenanceMark from '../page/ProvenanceMark.vue'
 import StatTiles from '../page/StatTiles.vue'
 import PageSection from '../page/PageSection.vue'
+import MissileSensitivity from './MissileSensitivity.vue'
 
 const PAGE_SIZES = [15, 30, -1]
 
@@ -194,7 +198,7 @@ const need = (value, test, message) => {
 // The hit chance panel compares the shown designs and one proposed missile against the same target, jammer and tactical modifier.
 export default {
   name: 'MissileHitScenarios',
-  components: { HelpMarker, HelpTooltip, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  components: { CombatClassInput, HelpMarker, HelpTooltip, MissileSensitivity, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
   mixins: [
     countFormat,
     persistedView({
@@ -214,6 +218,7 @@ export default {
   data() {
     return {
       focusKey: null,
+      classInput: null,
       pageSizes: PAGE_SIZES,
       rules: HIT_RULES,
       sortRows,
@@ -233,8 +238,8 @@ export default {
       const entering = String(proposed.speed).trim() !== ''
 
       return {
-        targetSpeed: need(this.hitTargetSpeed, (value) => value >= 0, 'Enter a speed of 0 or more'),
-        jammer: need(this.hitJammer, (value) => value >= 0, 'Enter a strength of 0 or more'),
+        targetSpeed: need(this.scenario.targetSpeed, (value) => value >= 0, 'Enter a speed of 0 or more'),
+        jammer: need(this.scenario.jammer, (value) => value >= 0, 'Enter a strength of 0 or more'),
         modifier: need(this.hitModifier, (value) => value > 0, 'Enter a modifier above 0'),
         proposedSpeed: entering ? need(proposed.speed, (value) => value > 0, 'Enter a speed above 0') : '',
         proposedGuidance: entering ? need(proposed.atg, (value) => value >= 0, 'Enter a number') : '',
@@ -245,7 +250,7 @@ export default {
 
     // The assumptions every figure below is worked under, written beside the results.
     assumptionText() {
-      const jammer = this.errors.jammer ? 'no valid jammer strength' : `a target missile jammer of ${this.count(entered(this.hitJammer), 2)}`
+      const jammer = this.errors.jammer ? 'no valid jammer strength' : `a target missile jammer of ${this.count(entered(this.scenario.jammer), 2)}`
       const modifier = this.errors.modifier ? 'no valid tactical modifier' : `a tactical modifier of ${this.count(entered(this.hitModifier), 2)}, entered here and not read from the save`
 
       return `Results assume ${this.targetText}, ${jammer} and ${modifier}. A figure with no valid input shows a dash, never 0.`
@@ -260,7 +265,13 @@ export default {
     },
 
     scenario() {
-      return { targetSpeed: this.hitTargetSpeed, jammer: this.hitJammer, modifier: this.hitModifier }
+      const values = this.classInput?.values
+
+      return { targetSpeed: values ? values.speed : this.hitTargetSpeed, jammer: values ? values.jammer : this.hitJammer, modifier: this.hitModifier }
+    },
+
+    focusDesign() {
+      return this.focus?.kind === 'saved' ? this.missiles.find((row) => `missile-${row.MissileID}` === this.focus.key) || null : null
     },
 
     rows() {
@@ -281,13 +292,13 @@ export default {
     },
 
     targetText() {
-      return this.errors.targetSpeed ? 'no valid target speed' : `a target moving at ${this.count(entered(this.hitTargetSpeed), 2)} km/s`
+      return this.errors.targetSpeed ? 'no valid target speed' : `a target moving at ${this.count(entered(this.scenario.targetSpeed), 2)} km/s`
     },
 
     tiles() {
       const { focus } = this
       const speedTile = (label, chance, note) => {
-        const result = targetSpeedForChance({ missile: focus, chance, jammer: this.hitJammer, modifier: this.hitModifier })
+        const result = targetSpeedForChance({ missile: focus, chance, jammer: this.scenario.jammer, modifier: this.hitModifier })
 
         return { label, value: isAvailable(result) ? `${this.count(result.value)} km/s` : '—', note, result }
       }

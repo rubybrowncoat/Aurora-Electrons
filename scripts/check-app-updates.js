@@ -202,36 +202,66 @@ const main = async () => {
     assert.equal(options.beforeBreadcrumb(other), other)
     assert.deepEqual(options.beforeBreadcrumb({ category: 'console' }), { category: 'console' })
   })
-  check('one automatic request in 24 hours, across restarts', async () => {
+  check('a fresh start picks up a newer release inside 24 hours and starts the daily wait over', async () => {
     const app = world()
 
-    await app.service.check()
+    await app.service.check({ startup: true })
     app.clock += 23 * HOUR
     await app.service.check()
-    app.restart()
-    await app.service.check()
     assert.equal(app.requests.length, 1)
-    assert.deepEqual(app.known(), ['v3.3.12', 'v2.7.11'], 'the kept answer after a restart')
-    app.clock += HOUR
+
+    app.respond = answer([entry('3.3.13')])
+    app.restart()
+    assert.equal((await windowOver(app)).notice().tag, 'v3.3.12', 'the kept notice is available before the startup request')
+    await app.service.check({ startup: true })
+    assert.equal(app.requests.length, 2)
+    assert.equal((await windowOver(app)).notice().tag, 'v3.3.13', 'the startup request refreshes the notice')
+
+    app.clock += 24 * HOUR - 1
     await app.service.check()
     assert.equal(app.requests.length, 2)
+    app.clock += 1
+    await app.service.check()
+    assert.equal(app.requests.length, 3)
   })
-  check('a failed automatic request counts for the 24 hours, and so does one the app did not outlive', async () => {
+  check('a failed check counts for the daily wait but does not stop the next startup check', async () => {
     const app = world({ respond: () => Promise.reject(new Error('net::ERR_INTERNET_DISCONNECTED')) })
 
-    await app.service.check()
-    app.restart()
+    await app.service.check({ startup: true })
     app.clock += 23 * HOUR
     await app.service.check()
     assert.equal(app.requests.length, 1)
 
-    const quit = world({ respond: () => new Promise(() => {}), timeout: 20 })
-    const pending = quit.service.check()
+    app.restart()
+    await app.service.check({ startup: true })
+    assert.equal(app.requests.length, 2)
+    assert.equal(app.service.state().asked.result.reason, 'unreachable')
+  })
+  check('an unfinished request from the previous process does not stop a startup check', async () => {
+    const app = world()
 
-    quit.restart()
-    await quit.service.check()
-    assert.equal(quit.requests.length, 1)
-    await pending
+    app.file = JSON.stringify({ dayFrom: START, asked: { at: START, byPlayer: false, result: null } })
+    app.restart()
+    await app.service.check({ startup: true })
+    assert.equal(app.requests.length, 1)
+    assert.equal((await windowOver(app)).notice().tag, 'v3.3.12')
+  })
+  check('startup respects a persisted GitHub backoff but can check at its boundary', async () => {
+    const app = world({ respond: answer('{}', { status: 429, headers: { 'retry-after': '3600' } }) })
+
+    await app.service.check({ startup: true })
+    app.clock += HOUR - 1
+    app.restart()
+    await app.service.check({ startup: true })
+    assert.equal(app.requests.length, 1)
+    assert.equal(app.service.state().asked.result.retryAt, START + HOUR)
+
+    app.clock += 1
+    app.respond = answer([entry('3.3.12')])
+    app.restart()
+    await app.service.check({ startup: true })
+    assert.equal(app.requests.length, 2)
+    assert.equal((await windowOver(app)).notice().tag, 'v3.3.12')
   })
   check('a clock set back sends nothing early and does not silence the app for good', async () => {
     const app = world()
@@ -271,7 +301,7 @@ const main = async () => {
     app.file = '{"dayFrom":'
     app.restart()
     app.clock += 48 * HOUR
-    await app.service.check()
+    await app.service.check({ startup: true })
     assert.equal(app.requests.length, 1)
     assert.equal(app.service.state().fault, 'read')
     app.respond = answer([entry('3.3.13'), entry('3.3.12')])
@@ -318,7 +348,7 @@ const main = async () => {
     const fresh = world()
 
     fresh.writable = false
-    await fresh.service.check()
+    await fresh.service.check({ startup: true })
     assert.equal(fresh.requests.length, 0)
     assert.deepEqual([fresh.service.state().asked, fresh.service.state().fault], [null, 'write'])
 
@@ -357,7 +387,7 @@ const main = async () => {
     const app = world()
 
     app.allowed = false
-    await app.service.check()
+    await app.service.check({ startup: true })
     app.allowed = new Error('config.json is damaged')
     await app.service.check()
     assert.equal(app.requests.length, 0)
@@ -374,7 +404,7 @@ const main = async () => {
   check('a development build sends nothing by itself', async () => {
     const app = world({ automatic: false })
 
-    await app.service.check()
+    await app.service.check({ startup: true })
     assert.equal(app.requests.length, 0)
     assert.equal((await app.service.checkNow()).state.asked.result.ok, true)
   })
@@ -390,7 +420,7 @@ const main = async () => {
   })
   check('two requests at the same time are one', async () => {
     const app = world()
-    const results = await Promise.all([app.service.checkNow(), app.service.checkNow(), app.service.check()])
+    const results = await Promise.all([app.service.checkNow(), app.service.checkNow(), app.service.check({ startup: true })])
 
     assert.equal(app.requests.length, 1)
     assert.deepEqual(results.slice(0, 2).map(({ wait, state }) => [wait, state.asked.result.ok]), [[null, true], [null, true]])

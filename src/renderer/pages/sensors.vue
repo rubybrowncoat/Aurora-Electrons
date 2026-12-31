@@ -27,7 +27,7 @@
                 <div class="tool__label caption text--secondary">Target class</div>
                 <v-autocomplete :value="targetClass ? targetClass.id : null" :items="classItems" item-text="text" item-value="value" placeholder="None" prepend-inner-icon="mdi-ferry" aria-label="Class the sensor is sized against" clearable dense outlined hide-details data-sensors="target-class" @change="targetClassId = Number.isInteger($event) ? $event : null" />
               </div>
-              <div v-else class="tool tool--figure">
+              <div v-else-if="targetKind === 'missile'" class="tool tool--figure">
                 <div class="tool__label caption text--secondary">Missile size</div>
                 <v-text-field v-model="targetMsp" type="text" suffix="MSP" placeholder="Unknown" aria-label="Missile size in MSP, blank when unknown" dense outlined hide-details data-sensors="target-msp" />
               </div>
@@ -97,6 +97,10 @@
             </div>
           </div>
           <section-guide topic="sensors.toolbar" />
+        </div>
+        <div v-if="targetKind === 'import' && (mode === 'active' || mode === 'fleet')" class="mt-3">
+          <combat-class-input v-model="classInput" purpose="sensor" />
+          <div class="caption text--secondary mt-1">Uses the class tonnage as an uncloaked target. The jammer is a separate assumption.</div>
         </div>
 
         <v-alert v-for="problem in shownProblems" :key="problem" type="warning" outlined dense class="mt-3" data-sensors="input-problem">{{ problem }}</v-alert>
@@ -621,6 +625,7 @@
 import { mapGetters } from 'vuex'
 
 import ActiveSizingPanel from '../components/sensors/ActiveSizingPanel.vue'
+import CombatClassInput from '../components/design/CombatClassInput.vue'
 import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import SeriesKey from '../components/charts/SeriesKey.vue'
 import { chartTheme } from '../components/charts/theme'
@@ -675,8 +680,7 @@ const VIEWS = ['chart', 'table']
 const MODES = Object.freeze([{ value: 'active', text: 'Active' }, { value: 'passive', text: 'Passive' }, { value: 'beam', text: 'Beam FC' }, { value: 'fleet', text: 'Fleet' }, { value: 'lead', text: 'Lead time' }])
 const MODE_VALUES = MODES.map((mode) => mode.value)
 
-// What an active sensor is sized against: a size in tons, a class of the race or a missile size in MSP.
-const TARGET_KINDS = Object.freeze([{ value: 'tons', text: 'Tons' }, { value: 'class', text: 'Own class' }, { value: 'missile', text: 'Missile' }])
+const TARGET_KINDS = Object.freeze([{ value: 'tons', text: 'Tons' }, { value: 'class', text: 'Own class' }, { value: 'missile', text: 'Missile' }, { value: 'import', text: 'Class size' }])
 
 // The resolution choices: the best of them, or one of the window's.
 const RESOLUTION_ITEMS = Object.freeze([{ text: 'Best', value: 'best' }, ...SENSOR_RESOLUTIONS_HS.map((value) => ({ text: `${value} HS`, value: String(value) }))])
@@ -733,7 +737,7 @@ const storedFigure = (value, name, rule, units) => ofRule({ rule, value, units, 
 // A page for what a sensor sees and what it takes to see it. Active mode sizes the search sensor and the missile fire control that reach a target, passive mode shows what the classes of the race give off and how far passive sensors reach (utilities/signatures.js), and beam mode sizes the beam fire control for a range and a tracking speed (utilities/sensor-planner.js). The three read the same tech levels. Fleet mode designs nothing: it takes the sensors a saved fleet carries against the target of Active mode and shows what is left when one of them is lost (utilities/sensor-redundancy.js). Lead time mode takes a missile salvo, a sensor and a defence, and shows the time and the moments to fire they leave (utilities/pd-lead-time.js).
 export default {
   name: 'SensorsPage',
-  components: { ActiveSizingPanel, ChartCanvas, FleetRedundancy, HelpMarker, HelpTooltip, LeadTime, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
+  components: { ActiveSizingPanel, ChartCanvas, CombatClassInput, FleetRedundancy, HelpMarker, HelpTooltip, LeadTime, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
   mixins: [
     classLabels,
     countFormat,
@@ -779,6 +783,7 @@ export default {
   data() {
     return {
       guideTopics: SENSORS_TOPICS,
+      classInput: null,
       leadTechText: LEAD_TECH_TEXT,
       linkTo,
       pageSizes: PAGE_SIZES,
@@ -1094,6 +1099,7 @@ export default {
     },
 
     target() {
+      if (this.targetKind === 'import') return targetOf({ kind: 'tons', tons: this.classInput?.values.tons ?? null })
       return targetOf({ kind: this.targetKind, tons: this.targetTons, cls: this.targetClass, msp: this.targetMsp, origin: this.handoffLive && this.handoffResolution.applies ? this.handoffResolution.origin : null })
     },
 
@@ -1468,7 +1474,11 @@ export default {
     },
 
     context() {
+      this.classInput = null
       this.readStandings()
+    },
+    targetKind() {
+      this.classInput = null
     },
   },
   asyncComputed: {

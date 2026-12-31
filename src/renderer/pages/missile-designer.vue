@@ -121,7 +121,7 @@
           <section-guide topic="missile-designer.optimiser" />
           <div class="panel-body">
             <div v-guide-anchor="'missile-designer.optimiser.inputs'">
-              <missile-optimiser :fields="optimiserFieldsRead" :errors="optimiserErrors" :goals="optimiserGoals" :goal-text="optimiserGoalText" :axes="optimiserAxes" :options="optimiserOptions" @field="setOptimiserField" @axis="setOptimiserAxis" />
+              <missile-optimiser :fields="optimiserFieldsRead" :errors="optimiserErrors" :goals="optimiserGoals" :goal-text="optimiserGoalText" :axes="optimiserAxes" :options="optimiserOptions" :baseline="baselineId" :missiles="offensiveMissiles" @baseline="setBaseline" @field="setOptimiserField" @axis="setOptimiserAxis" />
               <div class="toolbar mt-3">
                 <div class="tool tool--actions">
                   <div class="tool__buttons">
@@ -143,6 +143,7 @@
               <v-alert v-if="optimiserStale && !optimiserRunning" type="info" outlined dense class="mt-3" data-search="stale">The inputs changed after this result was found. Run the optimisation again to refresh it.</v-alert>
               <v-alert v-if="optimiserIncomplete" type="warning" outlined dense class="mt-3" data-search="incomplete">Incomplete search. {{ optimiserStatus }}</v-alert>
               <div v-else class="caption text--secondary mt-2" data-search="outcome">{{ optimiserStatus }}</div>
+              <div v-if="optimiserMatch" class="body-2 mt-2" data-optimiser="match">{{ optimiserMatch }}</div>
               <div v-if="optimiserOutcome.result && optimiserOutcome.result.output.omitted > 0" class="caption text--secondary" data-search="omitted">The best {{ count(optimiserOutcome.result.output.listed) }} are listed; {{ count(optimiserOutcome.result.output.omitted) }} more meet the limits.</div>
               <missile-optimiser-results v-guide-anchor="'missile-designer.optimiser.results'" :headers="optimiserHeaders" :rows="optimiserRows" :front="optimiserFront" :empty-text="optimiserEmptyText" class="mt-3" />
             </template>
@@ -262,7 +263,7 @@ import { unmatchedText } from '../utilities/history'
 import { tracked } from '../utilities/load-tracking'
 import { DESIGN_LINES, DESIGN_LINE_TYPES, LINE_LABELS, MAX_ALTERNATIVES, NO_DESIGNS, addAlternative, carryOf, compareDesigns, deleteDesign, designerContext, emptyDraft, loadDesigns, moveDesign, payloadOf, pdProblem, problemsOf, readDesigns, registerDesigner, removeAlternative, saveDesign, savedAlternative, savedChoices, scenarioOf, seedAlternative, summaryText, techChoicesOf, techFigures, techLinksOf } from '../utilities/missile-designer'
 import { entered } from '../utilities/missile-hit'
-import { AXIS_ORDER, COLUMNS, GOALS, GOAL_IDS, OPTION_LABELS, SWEEP_AXES, describeMissileFront, describeStatus, domainAround, exportOutcome, frontTable, missileRun, nominations, normaliseFields, readRequest, referenceOfColumn, stageOfDraft, tableOf, techNotesOf } from '../utilities/missile-optimizer'
+import { AXIS_ORDER, GOALS, GOAL_IDS, OPTION_LABELS, SWEEP_AXES, describeMissileFront, describeStatus, domainAround, exportOutcome, frontTable, matchSummary, missileRun, nominations, normaliseFields, offensiveReference, readRequest, referenceOfColumn, stageOfDraft, tableOf, techNotesOf } from '../utilities/missile-optimizer'
 import { MISSILE_COLUMNS, missileContext, missileReport, missileSummaryLines } from '../utilities/missile-report'
 import { STANDING, beginRead, isCurrentRead, loadMissileStanding, missileHandoff, missileLinkState } from '../utilities/planner-links'
 import { STATUS, envelope, unavailable } from '../utilities/provenance'
@@ -286,7 +287,7 @@ const NO_SENSORS = Object.freeze({ components: Object.freeze([]) })
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 // How many decimals each figure of the optimiser's tables is written with.
-const OPTIMISER_DECIMALS = { engineMsp: 3, thrust: 3, fuelMsp: 3, warheadMsp: 3, size: 2, damage: 2, hitChance: 1, cost: 2, costPerWarhead: 2, deviation: 1, planner: 2 }
+const OPTIMISER_DECIMALS = { engineMsp: 3, thrust: 3, fuelMsp: 3, warheadMsp: 3, size: 2, damage: 2, hitChance: 1, cost: 2, costPerWarhead: 2, deviation: 1, planner: 2, arrivalGap: 4 }
 
 // How many members of the efficient front the table lists: a front can hold thousands, and the caption states how many there are.
 const FRONT_ROWS = 25
@@ -642,6 +643,12 @@ export default {
       return normaliseFields(this.optimiserFields)
     },
 
+    offensiveMissiles() {
+      if (this.optimiserFieldsRead.goal !== 'decoy' || !this.designs.fixture) return []
+
+      return this.designs.fixture.designs.filter((design) => offensiveReference(design, this.RaceID)).map(({ id, row }) => ({ value: id, text: `${row.Name}${this.designs.obsolete[id] ? ' (obsolete)' : ''}`, flight: `Saved speed ${this.figureText(row.Speed)} km/s · Range ${this.figureText(row.MaxRange)} km` }))
+    },
+
     optimiserGoals() {
       return GOAL_IDS.map((id) => ({ id, label: GOALS[id].label }))
     },
@@ -653,7 +660,9 @@ export default {
     },
 
     optimiserAxes() {
-      return AXIS_ORDER.map((name) => ({ name, label: SWEEP_AXES[name].label, unit: SWEEP_AXES[name].unit }))
+      const axes = this.optimiserFieldsRead.goal === 'decoy' ? AXIS_ORDER.filter((name) => !['warheadMsp', 'warheads'].includes(name)) : AXIS_ORDER
+
+      return axes.map((name) => ({ name, label: SWEEP_AXES[name].label, unit: SWEEP_AXES[name].unit }))
     },
 
     optimiserOptions() {
@@ -684,7 +693,7 @@ export default {
     },
 
     optimiserRequest() {
-      return readRequest({ fields: this.optimiserFieldsRead, scenario: this.scenarioInput, tech: this.optimiserTech, reference: this.optimiserBaseline ? referenceOfColumn(this.optimiserBaseline) : null, baseDraft: this.optimiserBaseDraft, stage: stageOfDraft(this.designs.fixture, this.optimiserBaseDraft), techNotes: techNotesOf(this.techResolution, { fields: this.optimiserFieldsRead, baseDraft: this.optimiserBaseDraft }) })
+      return readRequest({ fields: this.optimiserFieldsRead, scenario: this.scenarioInput, tech: this.optimiserTech, reference: this.optimiserBaseline ? referenceOfColumn(this.optimiserBaseline) : null, fixture: this.designs.fixture, race: this.RaceID, baseDraft: this.optimiserBaseDraft, stage: stageOfDraft(this.designs.fixture, this.optimiserBaseDraft), techNotes: techNotesOf(this.techResolution, { fields: this.optimiserFieldsRead, baseDraft: this.optimiserBaseDraft }) })
     },
 
     optimiserErrors() {
@@ -710,11 +719,19 @@ export default {
     },
 
     optimiserHypothetical() {
-      return this.techLines.some((line) => line.hypothetical)
+      const input = this.optimiserOutcome && !this.optimiserRunning ? this.optimiserOutcome.descriptor.input : this.optimiserRequest.input
+
+      return Boolean(input?.techNotes.length)
     },
 
     optimiserStatus() {
       return this.optimiserOutcome ? describeStatus(this.optimiserOutcome, this.figureText) : ''
+    },
+
+    optimiserMatch() {
+      const input = this.optimiserOutcome?.descriptor.input
+
+      return input?.match ? matchSummary(input, this.figureText) : ''
     },
 
     optimiserExport() {
@@ -734,7 +751,7 @@ export default {
         return []
       }
 
-      return this.optimiserTable.rows.map((row) => ({ key: row.entry.id, cells: COLUMNS.map((column) => this.cellOf(column.id, row.cells[column.id], row.results[column.id] || null)) }))
+      return this.optimiserTable.rows.map((row) => ({ key: row.entry.id, cells: this.optimiserTable.columns.map((column) => this.cellOf(column.id, row.cells[column.id], row.results[column.id] || null)) }))
     },
 
     optimiserFront() {
@@ -1436,6 +1453,10 @@ export default {
 
 <style lang="scss">
 .missile-designer-page {
+  .v-autocomplete input {
+    text-overflow: ellipsis;
+  }
+
   .toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -1461,6 +1482,12 @@ export default {
 
   .tool--number {
     flex: 0 0 170px;
+    align-self: flex-end;
+
+    .tool__label {
+      height: auto;
+      white-space: normal;
+    }
   }
 
   .tool--name {

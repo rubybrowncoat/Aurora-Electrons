@@ -1,0 +1,77 @@
+import { admitTopics, freezeContent } from './registration'
+
+export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
+  {
+    id: 'armour-replay.hits',
+    title: 'Armour and hits',
+    subtitle: 'Try different hits on the same armour and follow the damage from one hit to the next.',
+    cards: [
+      {
+        title: 'Starting damage',
+        body: 'Choose [[ui:Manual]] to enter a target or [[ui:Saved ship]] for its current shields and armour. [[ui:Class]] starts with intact armour. Enter any missing dimensions and the assumed shield strength. Changing targets keeps the hits.',
+        detail: 'Enter the current shield strength, not the maximum. For damaged armour, give each affected column once with the number of cells already lost, separated by a colon. Leave the field empty for intact armour. [[ui:No armour]] sends all whole points past the shields straight inside.',
+        anchor: 'armour-replay.hits.target',
+      },
+      {
+        title: 'Hits in order',
+        body: 'Enter [[ui:Damage]] at impact, before shields. [[ui:First column]] takes the first part of the pattern, not necessarily the strongest. The pattern wraps from the last column to the first.',
+        detail: 'A particle lance puts all its damage in one column. A laser concentrates damage more than a conventional warhead. High-power microwaves cost three shield points per point of damage, ignore armour and affect only electronics. Each shot starts with the shields and armour left by the last one.',
+        anchor: 'armour-replay.hits.shots',
+      },
+      {
+        title: 'Meson hits',
+        body: 'A meson cannon ignores shields and does one point of damage. Enter [[ui:Retardation]] as a fraction from 0 to 1. Supply a [[ui:Meson d1000]] roll only for positive retardation on a column with armour left.',
+        detail: 'With half retardation and two cells left, a roll under 250 passes straight through and leaves both cells intact. A roll of 250 or more removes one cell instead. With one cell left the threshold rises to 500.',
+        anchor: 'armour-replay.hits.shots',
+      },
+      {
+        title: 'Extra damage',
+        body: 'In [[ui:Intensity rolls (optional)]], separate rolls with commas. Start with a d1000. On success, add a d100 for rounding, then a damage roll if the rounded number of sides is positive.',
+        detail: 'Divide damage left after shields by hull size in HS and multiply by 1,000. An intensity of at least 50 allows a bonus if the first roll is less than the intensity. Divide the remaining damage by five for the die size. Round up if the d100 is at most the fractional part times 100. At 7.5 damage against 150 HS, rolls of 49, 50, 2 give two extra points.',
+        anchor: 'armour-replay.hits.shots',
+      },
+      {
+        title: 'Reading the grid',
+        body: 'Select a hit number to see the armour just after that shot. Layer 1 faces outwards. [[ui:Lost]] counts all missing cells in each column, including any lost before the first hit.',
+        detail: 'A column can lose its last cell without passing a point inside. Another hit on the same column can then penetrate without making a new breach. A wide pattern can visit the same column more than once in a single hit.',
+        anchor: 'armour-replay.hits.grid',
+      },
+      {
+        title: 'Points reaching the interior',
+        body: '[[ui:Overflow]] is damage left after shields. Drop the fraction for each hit to get [[ui:Whole points]]. Armour absorbs some or all of these unless the hit bypasses it.',
+        detail: '[[ui:Inward]] adds [[ui:Penetration]], [[ui:Bypass]] and [[ui:Intensity bonus]]. Extra damage can reach the interior even if armour absorbs every whole point. Where a roll could change the result, leaving it blank keeps the total unknown.',
+        anchor: 'armour-replay.hits.results',
+      },
+    ],
+    terms: ['hull-space'],
+  },
+  {
+    id: 'armour-replay.samples',
+    title: 'Armour samples',
+    subtitle: 'Compare how often repeated hits open a hole and how often points get through.',
+    cards: [
+      {
+        title: 'Same hits, different columns',
+        body: 'Set [[ui:Trials]] and a [[ui:Seed]], then select [[ui:Run samples]]. Each trial starts from the same initial grid and shields. Impact columns and meson rolls are sampled afresh, not taken from the replay.',
+        detail: 'Select [[ui:Keep as A]], change the target or hits in [[ui:Armour and hits]], then select [[ui:Compare A and B]]. Each pair uses the same draw for each hit, scaled to the width of each grid. [[ui:Import JSON]] previews a saved file without changing the open target.',
+        anchor: 'armour-replay.samples.controls',
+      },
+      {
+        title: 'Reading the sample',
+        body: 'A new breach means a column lost its last intact cell in the trial. A hit can penetrate through an existing hole without opening another one. The percentiles count only points that crossed the grid.',
+        detail: 'The intervals describe sampling uncertainty, not uncertainty about the ship or weapon. A comparison uses paired differences, so the two results are not independent. An incomplete run describes only the trials that finished.',
+        anchor: 'armour-replay.samples.results',
+      },
+    ],
+    terms: ['estimated-output'],
+  },
+])
+
+export const ARMOUR_REPLAY_ANCHORS = freezeContent({
+  'armour-replay.samples.controls': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown in Armour samples.' },
+  'armour-replay.samples.results': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown after a sampling run.' },
+  'armour-replay.hits.target': { component: 'pages/armour-replay.vue', reason: 'Always shown in Armour and hits.' },
+  'armour-replay.hits.shots': { component: 'pages/armour-replay.vue', reason: 'Always shown in Armour and hits.' },
+  'armour-replay.hits.grid': { component: 'pages/armour-replay.vue', reason: 'Shown when the target and all hits are valid.' },
+  'armour-replay.hits.results': { component: 'pages/armour-replay.vue', reason: 'Shown after at least one valid hit on a known target.' },
+})

@@ -1,7 +1,7 @@
 import { makeReport, stat } from './design-export'
 import { MISSILE_RULES, SENSOR_RULES } from './design-rules'
 import { DESIGN_LINES, rowOf } from './missile-designer'
-import { GOALS, resultsOf, usedTechLines } from './missile-optimizer'
+import { GOALS, matchSummary, resultsOf, usedTechLines } from './missile-optimizer'
 import { STATUS, combine, getRule, ofRule, registerRule, unavailable } from './provenance'
 import { markHypothetical } from './tech-scenarios'
 
@@ -71,7 +71,12 @@ const sensorFields = ({ rangeKm, reason, reachKm, reachReason }, notes) => {
 const candidateRow = (input, entry, index, sensors) => {
   const { values, figures } = entry
   const results = resultsOf(input, entry)
-  const fields = Object.fromEntries(Object.entries(results).map(([key, result]) => [key, figure(result)]))
+  const { arrivalGap } = results
+  const fields = {}
+
+  for (const [key, result] of Object.entries(results)) {
+    if (key !== 'arrivalGap') fields[key] = figure(result)
+  }
 
   // Endurance and range share the same staged-flight qualification.
   fields.endurance = stat(figures.endurance, results.maxRange)
@@ -86,7 +91,11 @@ const candidateRow = (input, entry, index, sensors) => {
   fields.warheads = component('warheads', figures.warheadsCarried, input.techNotes)
   fields.laser = component('laser', Number(values.laser), input.techNotes)
 
-  return { id: entry.id, name: `${GOALS[input.goal].label} ${index + 1}`, origin: input.techNotes.length ? 'Next tech' : 'Researched tech', inputs: values, fields }
+  // Keep the goal-specific timing beside the candidate without changing the columns of saved comparisons.
+  const inputs = arrivalGap ? { ...values, arrivalGapSeconds: figure(arrivalGap) } : values
+  const name = `${GOALS[input.goal].label} ${index + 1}${arrivalGap ? ` (${Number(arrivalGap.value.toPrecision(6))} s)` : ''}`
+
+  return { id: entry.id, name, origin: input.techNotes.length ? 'Next tech' : 'Researched tech', inputs, fields }
 }
 
 // Use the same rebuilt figures as referenceOfColumn. A stored number is not a substitute for one the rules cannot calculate.
@@ -127,6 +136,8 @@ export const missileReport = ({ outcome, baseline = null, levels = [] }) => {
   const sensors = result && result.entries.length ? sensorFields(result.sensor, input.techNotes) : null
   const rows = result ? result.entries.map((entry, index) => candidateRow(input, entry, index, sensors)) : []
   const assumptions = [target, ...input.techNotes, ...(pinned ? baseline.assumptions : [])].filter(Boolean)
+
+  if (input.match) assumptions.push(matchSummary(input), GOALS.decoy.objective, GOALS.decoy.ties)
 
   return makeReport({ kind: 'missile', outcome, scenario: { levels }, brief: null, columns: MISSILE_COLUMNS, baseline: pinned, rows, assumptions })
 }

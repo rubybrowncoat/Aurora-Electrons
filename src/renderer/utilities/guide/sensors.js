@@ -16,10 +16,10 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
         title: 'Mode inputs',
         state: (s) => {
           if (s.mode === 'passive') return { body: 'Enter [[ui:Speed shares]], [[ui:Enemy thermal sensitivity]], [[ui:Enemy EM sensitivity]], [[ui:Enemy active range]], [[ui:Enemy resolution]], [[ui:Proposed sensor size]], and [[ui:Class for the speed and reduction panels]].', detail: '[[ui:Speed shares]] list percentages of top speed, always keeping idle and full columns visible.' }
-          if (s.mode === 'fleet') return { body: 'Choose the [[ui:Target]] ([[ui:Tons]], [[ui:Own class]], or [[ui:Missile]]) with its size, and its [[ui:Jammer]].', detail: 'The fleet, the signatures and the distance of the target are entered in the row below.' }
+          if (s.mode === 'fleet') return { body: 'Choose the [[ui:Target]] and enter its [[ui:Jammer]]. Use [[ui:Class size]] for an own or observed class at its uncloaked tonnage.', detail: 'The fleet, the signatures and the distance of the target are entered separately.' }
           if (s.mode === 'lead') return { body: 'The salvo, the sensor and the defence are entered in the rows below.' }
           if (s.mode === 'beam') return { body: 'Enter [[ui:Wanted range]] and [[ui:Wanted tracking speed]], and toggle [[ui:Single weapon]] where the race holds that technology.', detail: 'The range and the tracking speed are sized separately, each by its own multiplier.' }
-          return { body: 'Choose [[ui:Target]] ([[ui:Tons]], [[ui:Own class]], or [[ui:Missile]]), [[ui:Target size]] or target selection, [[ui:Wanted range]], [[ui:Resolution]], and [[ui:Jammer]].', detail: 'A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target.' }
+          return { body: 'Choose a [[ui:Target]], then set [[ui:Wanted range]], [[ui:Resolution]] and [[ui:Jammer]]. Use [[ui:Own class]] for the fitted cloak or [[ui:Class size]] to try an own or observed class at its uncloaked tonnage.', detail: 'A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target.' }
         },
         anchor: 'sensors.toolbar.inputs',
       },

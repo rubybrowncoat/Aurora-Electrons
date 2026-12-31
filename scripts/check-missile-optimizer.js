@@ -20,6 +20,7 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const assert = require('./lib/bounded-assert')
 const { loadUtilities } = require('./lib/utilities')
 const { instantiate, loadPage, replacing } = require('./lib/page-loader')
 const { strictRecords } = require('./lib/csv-records')
@@ -1182,6 +1183,14 @@ const EXTRAPOLATED = { goal: 'warhead', keep: '3', maxMsp: '60', hitChance: '1',
 const NOTE = '__OPTIMIZER_TECH_INPUT__'
 
 const plannerChecks = (m) => [
+  ['planner: unsupported reacquisition and decoy survival assumptions change neither rankings nor scores', () => {
+    const input = inputOf(m, { goal: 'warhead', hitChance: '40', keep: '5' })
+    const ranked = (request) => finish(m, request).result.entries.map((entry) => [entry.id, m.opt.cellOf(request, entry, 'planner')])
+    const plain = ranked(input)
+    const advanced = ranked({ ...input, scenario: { ...input.scenario, reacquisition: 1, decoySurvival: 0.25 } })
+
+    return plain.length > 1 && plain.some(([, score]) => score > 0) && equal(plain, advanced) ? true : short({ plain, advanced })
+  }],
   ['planner: the figure of a listed candidate is warhead x hit chance x (1 - PD / speed), with no point defence and with some', () => {
     for (const pd of ['0', '100']) {
       const input = inputOf(m, { goal: 'warhead', hitChance: '40', keep: '5' }, { scenario: { ...SCENARIO, pd } })
@@ -1287,7 +1296,122 @@ const provenanceChecks = (m) => [
   }],
 ]
 
-const GROUPS = (m) => [...domainChecks(m), ...goalChecks(m), ...cheapestChecks(m), ...unreachableChecks(m), ...keepChecks(m), ...incompleteChecks(m), ...unknownChecks(m), ...coverageChecks(m), ...nominateChecks(m), ...helperChecks(m), ...redundantChecks(m), ...plannerChecks(m), ...provenanceChecks(m)]
+// At thrust 1 a 2 MSP engine gives 1 EP, costs 0.5 BP and burns 10 L/h. With 2 MSP of fuel the 4 MSP missile travels at 5,000 km/s for 1,800,000 s.
+const decoyChecks = (m) => {
+  const fixed = (value) => ({ min: String(value), max: String(value), step: '' })
+  const fields = { goal: 'decoy', decoyType: 'unarmed', launchKm: '500000', speedTolerance: '0', rangeTolerance: '0', engineMsp: fixed(2), thrust: fixed(1), fuelMsp: fixed(2), engines: fixed(1), maxMsp: '4', maxBp: '0.5' }
+  const fixture = () => ({ game: 42, races: { 7: { held: { 281: [89] } } }, designs: [{ id: 33, race: 7, row: { Name: 'Strike', Speed: 5000, MaxRange: 9000000000, ShipDecoy: 0, WarheadStrength: 4, NumDecoys: 2 } }] })
+  const source = () => ({ reference: { id: 33 }, fixture: fixture(), race: 7 })
+  const request = (over = {}, extra = {}) => requestOf(m, { ...fields, ...over }, { ...source(), ...extra })
+  const search = (over = {}, extra = {}) => finish(m, inputOf(m, { ...fields, ...over }, { ...source(), ...extra }))
+
+  return [
+    ['decoy: a saved offensive reference stays fixed and equal speeds give zero gap at the range boundary', () => {
+      const extra = source()
+      const { input } = request({ launchKm: '9000000000' }, extra)
+
+      extra.fixture.designs[0].row.Speed = 50
+      extra.fixture.designs[0].row.MaxRange = 1
+      const outcome = finish(m, input)
+      const best = outcome.result.best
+
+      assert.deepEqual(input.reference, { id: 33, name: 'Strike', game: 42, race: 7, speed: 5000, maxRange: 9000000000 })
+      assert.equal(best.figures.arrivalGap, 0)
+      assert.equal(best.figures.damage, 0)
+      assert.equal(best.figures.hitChance, null)
+      assert.equal(best.figures.maxRange, 9000000000)
+      assert.equal(m.opt.admitEntries(input, [best]).admitted.length, 1)
+      assert.deepEqual(m.opt.frontTable(outcome.result.front, input).rows[0].cells, [0, 0.5, 4])
+      return true
+    }],
+    ['decoy: engine and fuel only, even when the baseline carries onboard decoys and a stage', () => {
+      const draft = m.md.emptyDraft('Strike')
+
+      draft.decoys = '2'
+      draft.carried.stages = 1
+      const outcome = search({ laser: 'on', terminal: 'on' }, { baseDraft: draft, stage: { missing: true } })
+      const [copy] = m.opt.nominations(outcome, { baseDraft: draft })
+
+      assert.deepEqual([copy.warheadMsp, copy.decoys, copy.carried.stages, copy.carried.shipDecoy, copy.options.laser, copy.options.terminal], ['0', '0', 0, false, false, false])
+      assert.equal(draft.decoys, '2')
+      assert.equal(outcome.result.best.figures.size, 4)
+      return true
+    }],
+    ['decoy: matching speed cannot excuse short range, a tolerance miss or either budget overrun', () => {
+      const longer = source()
+
+      longer.fixture.designs[0].row.MaxRange = 10000000000
+      assert.equal(search({ launchKm: '9000000001', rangeTolerance: '10' }, longer).result.counts.feasible, 0)
+      assert.equal(search({ rangeTolerance: '10' }, longer).result.counts.feasible, 1)
+      assert.equal(search({ rangeTolerance: '9.99' }, longer).result.counts.feasible, 0)
+      for (const limit of [{ maxBp: '0.49' }, { maxMsp: '3.99' }, { fuelMsp: fixed(1), rangeTolerance: '100' }]) {
+        assert.equal(search(limit).result.counts.feasible, 0)
+      }
+      return true
+    }],
+    ['decoy: no ship decoy flies, no unresearched engine or invalid scenario is admitted', () => {
+      const missing = source()
+
+      missing.fixture.races[7].held = {}
+      for (const over of [{ decoyType: 'ship' }, { decoyType: '' }, { launchKm: '0' }, { launchKm: '9000000001' }, { speedTolerance: '-1' }, { rangeTolerance: '' }]) {
+        assert.equal(request(over).input, null)
+      }
+      assert.equal(request({ decoyType: 'ship' }, missing).input, null)
+      for (const line of ['engine', 'fuel', 'maxThrust']) assert.equal(request({}, { tech: { ...TECH, [line]: null } }).input, null)
+      assert.equal(request({}, { techNotes: ['Unresearched engine'] }).input, null)
+      return true
+    }],
+    ['decoy: no other race, missing design, second stage, unarmed missile or ship decoy can be the reference', () => {
+      for (const extra of [{ race: 9 }, { reference: null }, { reference: { id: 77 } }]) assert.equal(request({}, extra).input, null)
+      for (const patch of [{ stageOnly: true }, { row: { ShipDecoy: 1 } }, { row: { WarheadStrength: 0 } }, { row: { Speed: null } }, { row: { MaxRange: 0 } }]) {
+        const extra = source()
+        const design = extra.fixture.designs[0]
+
+        Object.assign(design, patch.row ? { row: { ...design.row, ...patch.row } } : patch)
+        assert.equal(request({}, extra).input, null)
+      }
+      return true
+    }],
+    ['decoy: arrival outranks cost, equal arrivals favour lower BP, then size and stable ID', () => {
+      // 1 × 1 and 2 × 1 MSP engines, then 1 × 2 MSP, at matching fuel loads. The two 4 MSP designs tie on cost. A cheaper slow result must follow both.
+      const sweep = { min: '1', max: '2', step: '1' }
+      const over = { engineMsp: sweep, engines: sweep, fuelMsp: sweep, rangeTolerance: '100', speedTolerance: '50' }
+      const { entries } = search(over).result
+
+      assert.deepEqual(entries.slice(0, 3).map((entry) => [entry.values.engineMsp, entry.values.engines, entry.values.fuelMsp, entry.figures.cost, entry.figures.arrivalGap]), [[1, 1, 1, 0.25, 0], [1, 2, 2, 0.5, 0], [2, 1, 2, 0.5, 0]])
+      const slower = entries.find((entry) => entry.figures.cost === 0.25 && entry.values.fuelMsp === 2)
+
+      assert.ok(close(slower.figures.arrivalGap, 500000 / 3333.3 - 100))
+      assert.equal(search({ ...over, speedTolerance: '0' }).result.counts.feasible, 3)
+      return true
+    }],
+    ['decoy: smaller size wins a cost tie at the speed cap even when its ID sorts last', () => {
+      const extra = source()
+
+      extra.fixture.designs[0].row.Speed = 270000
+      const { entries } = search({ rangeTolerance: '100', maxBp: '50', fuelMsp: { min: '0.9', max: '1', step: '0.1' } }, { ...extra, tech: { ...TECH, engine: 1000 } }).result
+
+      assert.deepEqual(entries.map(({ figures }) => [figures.arrivalGap, figures.cost, figures.size]), [[0, 50, 2.9], [0, 50, 3]])
+      assert.ok(entries[0].id > entries[1].id)
+      return true
+    }],
+    ['decoy: exported gap carries an assumed basis and the frozen reference and launch settings', () => {
+      const outcome = search()
+      const table = m.opt.tableOf(outcome)
+      const exported = m.opt.exportOutcome(outcome)
+      const [, row] = strictRecords(exported.csv)
+
+      assert.equal(table.rows[0].results.arrivalGap.status, m.pv.STATUS.ASSUMED)
+      assert.equal(row[table.columns.findIndex(({ id }) => id === 'arrivalGap')], '0')
+      for (const text of [exported.text, exported.csv]) {
+        assert.ok(text.includes('Strike') && text.includes('9000000000') && text.includes('500000'))
+      }
+      return true
+    }],
+  ]
+}
+
+const GROUPS = (m) => [...domainChecks(m), ...goalChecks(m), ...decoyChecks(m), ...cheapestChecks(m), ...unreachableChecks(m), ...keepChecks(m), ...incompleteChecks(m), ...unknownChecks(m), ...coverageChecks(m), ...nominateChecks(m), ...helperChecks(m), ...redundantChecks(m), ...plannerChecks(m), ...provenanceChecks(m)]
 
 // ---------- the page ----------
 
@@ -1385,6 +1509,32 @@ const pageStatements = async (mutate, m) => {
       const data = rows.slice(1)
 
       return outcome && outcome.status === 'cancelled' && vm.optimiserIncomplete && !vm.optimiserRunning && vm.optimiserTable.incomplete && data.length > 0 && data.every((row) => row[searchAt] === exported.status) && exported.text.includes(outcome.termination) && exported.status.includes(outcome.termination) ? true : short([outcome && outcome.status, vm.optimiserIncomplete, vm.optimiserStatus, data.length, data[0] && data[0][searchAt], vm.optimiserError])
+    }],
+    ['page: an unused hypothetical warhead leaves the companion result researched and both exports current', async () => {
+      // Tech 16 at thrust 3 gives 1.2 EP from 0.5 MSP. At the 1 MSP floor, 5 L takes it 2,308,800 km at 24,000 km/s.
+      const vm = page({ optimiserFields: { goal: 'decoy', speedTolerance: '3', rangeTolerance: '25', engineMsp: { min: '0.5', max: '0.5' }, thrust: { min: '3', max: '3' }, engines: { min: '1', max: '1' }, fuelMsp: { min: '0.002', max: '0.002', step: '' } } })
+      const hypothetical = (typeId) => ({ typeId, level: { id: 999, name: 'Next level', info: 20 }, hypothetical: true, candidate: { status: 'other', statusLabel: 'Queued' } })
+
+      await vm.runOptimiser()
+      const report = vm.comparisonReport()
+      const csv = vm.optimiserExport.csv
+
+      assert.equal(report.rows[0].fields.speed.value, 24000)
+      assert.equal(report.rows[0].fields.maxRange.value, 2308800)
+      vm.techResolution[12] = hypothetical(12)
+      assert.equal(vm.optimiserHypothetical, false)
+      assert.equal(vm.optimiserStale, false)
+      assert.equal(vm.canNominate, true)
+      assert.equal(vm.optimiserExport.csv, csv)
+      assert.deepEqual(vm.comparisonReport(), report)
+      assert.deepEqual(report.run.descriptor.input.tech, { engine: 16, fuel: 0.5, maxThrust: 3 })
+      vm.techResolution[40] = hypothetical(40)
+      assert.equal(vm.optimiserStale, true)
+      assert.equal(vm.comparisonReport(), null)
+      vm.resetOptimiser()
+      vm.setOptimiserField('goal', 'fastest')
+      assert.equal(vm.optimiserHypothetical, true)
+      return true
     }],
     ['page: a database replacement with unchanged game and race IDs discards the old comparison and baseline', async () => {
       const vm = ready()

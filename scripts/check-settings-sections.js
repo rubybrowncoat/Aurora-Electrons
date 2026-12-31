@@ -423,7 +423,6 @@ const observe = async (texts, parts) => {
 }
 
 const MOVED_FINANCES = ['finances.cycles', 'finances.sources', 'finances.treasury', 'finances.payouts', 'finances.reconciliation', 'finances.shipping-runway']
-const SETTINGS_KEYS = ['settings.display-numbers', 'settings.remembered-views', 'settings.display', 'settings.preferences-io', 'settings.updates', 'settings.sections']
 
 const rowsOf = (keys, hidden, startsFolded) => keys.map((key) => ({ key, shown: !hidden.includes(key), startsFolded: startsFolded.includes(key) }))
 
@@ -474,10 +473,12 @@ const CHECKS = [
     id: 'live-both-ways',
     part: 'agree',
     name: 'live-both-ways: on one page, the drawer\'s choice shows at once in the panel and the panel\'s in the drawer',
-    run: async (_sections, seen) => {
+    run: async ({ SECTION_PAGES }, seen) => {
+      const keys = SECTION_PAGES.settings.sections.map(({ key }) => key)
+
       assert.deepEqual(seen.liveClicks, [true, true, true], 'the controls could be pressed')
-      assert.deepEqual([seen.liveFromDrawer.rows.filter((row) => row.key.startsWith('settings.')), seen.liveFromDrawer.display.drawn], [rowsOf(SETTINGS_KEYS, ['settings.display'], []), false], 'the panel after the drawer hid Display')
-      assert.deepEqual([seen.liveFromPanel.rows, seen.liveFromPanel.display.drawn], [rowsOf(SETTINGS_KEYS, [], ['settings.remembered-views']), true], 'the drawer after the panel showed Display and started Remembered views folded')
+      assert.deepEqual([seen.liveFromDrawer.rows.filter((row) => row.key.startsWith('settings.')), seen.liveFromDrawer.display.drawn], [rowsOf(keys, ['settings.display'], []), false], 'the panel after the drawer hid Display')
+      assert.deepEqual([seen.liveFromPanel.rows, seen.liveFromPanel.display.drawn], [rowsOf(keys, [], ['settings.remembered-views']), true], 'the drawer after the panel showed Display and started Remembered views folded')
     },
   },
   {

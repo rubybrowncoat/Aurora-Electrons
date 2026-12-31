@@ -2033,7 +2033,7 @@ const evaluatorChecks = (library, data) => {
         expectThat('the payload figures are not verified and counted', payload.every((effect) => Boolean(effect) && effect.verified && effect.counted && effect.value !== null && effect.rule === 'design.missileAccounting')),
         expectThat('the speed counted is not the speed of the candidate', near(effectOf(evaluation, 'speed').value, speed)),
         expectThat('the terminal guidance hit chance is not the raw chance of the missile hit rules', near(effectOf(evaluation, 'terminalHit').value, raw)),
-        expectThat('retargeting with no rule is counted', Boolean(retargeting) && retargeting.rule === null && !retargeting.verified && !retargeting.counted),
+        expectThat('a design alone gave a retention count or a ranking bonus', Boolean(retargeting) && retargeting.rule === 'missileAdvanced.retargeting' && retargeting.value === null && !retargeting.verified && !retargeting.counted),
         expectThat('an effect that is not counted is not excluded', evaluation.efficacy.effects.filter((effect) => !effect.counted).every((effect) => evaluation.efficacy.excluded.some((entry) => entry.id === effect.id)) && evaluation.efficacy.counted.length === evaluation.efficacy.effects.filter((effect) => effect.counted).length),
         expectThat('a candidate has a score of its own', !('score' in evaluation) && !('score' in evaluation.efficacy) && evaluation.efficacy.counted.every((entry) => Object.keys(entry).sort().join() === 'id,units,value')),
         expectThat('a hit effect is worked out with no scenario', plain.efficacy.scenario === null && ['eccmHit', 'terminalHit', 'warheadHits'].every((id) => !effectOf(plain, id))),
@@ -3487,7 +3487,7 @@ const ALL_MUTANTS = [...MISSILE_MUTANTS, ...SENSOR_MUTANTS, ...PIN_MUTANTS, ...C
 
 // What a planted fault can change: the rules and the loaders of the utilities and the reconciliation of scripts/lib. `UTILITY_CLOSURE` is every utility the first two load, copied with them so the mutant loads on its own.
 const PLANTABLE = [{ name: 'design-rules', directory: UTILITIES }, { name: 'design-data', directory: UTILITIES }, { name: 'missile-reconcile', directory: MISSILE_LIBRARY }, { name: 'sensor-reconcile', directory: MISSILE_LIBRARY }]
-const UTILITY_CLOSURE = ['design-rules', 'design-data', 'maintenance-pools', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'capabilities', 'decimal']
+const UTILITY_CLOSURE = ['design-rules', 'design-data', 'maintenance-pools', 'provenance', 'features', 'label-ref', 'tank-packing', 'missile-hit', 'missile-advanced', 'capabilities', 'decimal']
 
 // Copies the utilities and the reconciliation into a temporary folder with `replace` in place of `find`, which must be found once in one of the files that can be planted. Returns the folder and the two folders to load from.
 const plantedFault = (find, replace) => {

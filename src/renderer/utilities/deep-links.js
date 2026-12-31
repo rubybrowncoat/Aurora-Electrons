@@ -16,7 +16,7 @@
 // | `/colony-outlook`  | `colony=<PopulationID>`                                                  |
 // | `/production`      | `colony=<PopulationID>`                                                  |
 // | `/commanders`      | `commander=<CommanderID>`, or `colony=<PopulationID>` for its governor   |
-// | `/logistics`       | `view=fuel`, `maintenance`, `reserves`, `summary`, `stations` or `replenish`; with `replenish`, `fleet=<FleetID>` and `service=fuel` or `msp` (the fleet whose sources are ranked, and for what) |
+// | `/logistics`       | `view=fuel`, `maintenance`, `reserves`, `ordnance`, `summary`, `stations` or `replenish`; with `replenish`, `fleet=<FleetID>` and `service=fuel` or `msp` (the fleet whose sources are ranked, and for what) |
 // | `/log`             | `system=<SystemID>` or `colony=<PopulationID>`                           |
 // | `/warnings`        | `check=<check key>`, or `severity=<severity key>` and `group=<group key>` |
 // | `/weapon-readiness` | `fleet=<FleetID>`, and `ship=<ShipID>` for one of its ships |

@@ -300,6 +300,7 @@
           <div class="history-retention__row"><span class="history-retention__label">Colony series</span><span class="history-retention__value" data-retention-colonies>{{ colonyBudgetText }}</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Event archive</span><span class="history-retention__value" data-retention-events>{{ eventBudgetText }} Turning it on or off is on the <router-link to="/log">Game Log</router-link> page.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Observation record</span><span class="history-retention__value" data-retention-observations>{{ observationBudgetText }} Turning it on or off is on the <router-link to="/survey-progress">Survey Progress</router-link> page.</span></div>
+          <div class="history-retention__row"><span class="history-retention__label">Buoy history</span><span class="history-retention__value">{{ buoyBudgetText }} <router-link to="/settings">Settings</router-link></span></div>
 
           <div v-guide-anchor="'history.retention.profile'" class="history-retention__profiles mt-3">
             <table>
@@ -320,7 +321,7 @@
             </table>
           </div>
 
-          <div class="caption text--secondary mt-2" data-guide-notice data-retention-notice><ui-prose text="A retention profile applies only to samples that are observed or still kept. It cannot restore samples that were thinned, and a larger cap brings none back; a smaller cap thins each series when the recorder next saves it, and saves are only read, never changed. A backup taken before [[ui:Clear]] still holds what it removed: [[ui:Merge]] brings back removed snapshots and any whole removed event archive or observation record, while a record only cut comes back with [[ui:Replace]]." /></div>
+          <div class="caption text--secondary mt-2" data-guide-notice data-retention-notice><ui-prose text="A smaller cap thins each snapshot series and drops the oldest buoy captures at the next recording. A larger cap cannot restore discarded samples. A backup taken before [[ui:Clear]] still holds what it removed. [[ui:Merge]] restores removed snapshots and any whole archive, observation record or buoy history removed. A record only cut comes back with [[ui:Replace]]." /></div>
 
           <v-alert v-if="retentionChange" type="warning" outlined dense class="mt-3" data-retention-confirm>
             <div>Change the retention profile from {{ retentionChange.current.label }} ({{ count(retentionChange.current.cap, 0) }}) to {{ retentionChange.picked.label }} ({{ count(retentionChange.picked.cap, 0) }})?</div>
@@ -359,7 +360,7 @@
             <help-tooltip prose="Only the campaign this save belongs to"><template #activator="{ on, attrs }"><v-btn small outlined :disabled="backupBusy || !resolved" v-bind="attrs" v-on="on" @click="exportBackup(false)"><v-icon small left>mdi-download</v-icon>Export this campaign</v-btn></template></help-tooltip>
             <v-file-input :key="backupInput" accept="application/json,.json" label="Restore from a backup file" prepend-icon="" prepend-inner-icon="mdi-upload" dense outlined hide-details class="history-backup__file" :disabled="backupBusy" @change="readBackup" />
           </div>
-          <div class="caption text--secondary mt-2" data-guide-notice>A backup holds the campaign records, the history of every race, what each race knows of the others, colony series, the observed-event archive and observation record of each branch that keeps one, and the annotations. The unattached history from before campaigns were recorded, the migration record and the settings of each race are not in it. A restore only adds to a campaign record; it never changes an answer already given and never merges two campaigns.</div>
+          <div class="caption text--secondary mt-2" data-guide-notice>A backup holds campaign records, race histories, intelligence, colony series, event archives, object observations, buoy history and annotations. Unattached history from before campaigns were recorded, the migration record and each race's settings are not in it. A restore only adds to a campaign record. It never changes an answer already given or merges two campaigns.</div>
 
           <v-alert v-if="backupErrors.length" type="error" outlined dense class="mt-3">
             <div>{{ backupFile }} was not read, and nothing was changed:</div>
@@ -379,7 +380,7 @@
           <div v-if="backupPlan" v-guide-anchor="'history.backup.preview'" class="history-backup__preview mt-3">
             <div class="font-weight-medium">{{ backupFile }}<span class="caption text--secondary ml-2">made {{ stamp(backupPlan.preview.exportedAt) }}</span></div>
             <div class="caption text--secondary" data-guide-notice><ui-prose text="Nothing is written until the restore is applied. [[ui:Merge]] keeps what is stored where both have a snapshot at the same game time; [[ui:Replace]] takes the backup's and drops stored snapshots it lacks; [[ui:Keep]] leaves the target as it is. A branch's colony series are restored under the same policy and races, branch by branch and never merged with another branch's; [[ui:Replace]] drops the colony series the backup lacks, except for a backup made before colony series were recorded in it, which says nothing about them. Which colonies are followed is a setting of the race and is not in the backup. A branch's event archive follows the same policy and races: [[ui:Merge]] adds the races whose archive is not stored and keeps the stored archive of any other; [[ui:Replace]] gives the branch exactly the backup's archive, so the archive of a race the backup lacks is removed, except for a backup made before event archives were recorded in it, which says nothing about them. Which races keep an archive is a setting of the race and is not in the backup." /></div>
-            <div class="caption text--secondary" data-guide-notice><ui-prose text="A branch's observation record follows the same policy and races: [[ui:Merge]] adds the races whose record is not stored and keeps the stored record of any other; [[ui:Replace]] gives the branch exactly the backup's record, so the record of a race the backup lacks is removed, except for a backup made before observation records were kept in it, which says nothing about them. Which kinds are observed is a setting of the race and is not in the backup." /></div>
+            <div class="caption text--secondary" data-guide-notice><ui-prose text="Object observations and buoy history follow the branch policy for the selected races. [[ui:Merge]] adds only missing records. [[ui:Replace]] restores the records in the backup and removes those it lacks. Older backups leave records they did not cover untouched. Recording choices stay as set." /></div>
 
             <div v-for="item in backupPlan.preview.campaigns" :key="item.id" class="history-backup__campaign mt-3">
               <div class="history-backup__title">
@@ -438,7 +439,7 @@
                       <td class="text-right">{{ count(file.totals.thinned) }}</td>
                       <td class="text-right">{{ count(file.totals.result) }}</td>
                     </tr>
-                    <tr v-if="file.locked || file.series.length || file.colonies || file.events || file.observations" :key="`${file.branchId}-detail`" class="history-backup__detail">
+                    <tr v-if="file.locked || file.series.length || file.colonies || file.events || file.observations || file.buoys" :key="`${file.branchId}-detail`" class="history-backup__detail">
                       <td colspan="11">
                         <div v-if="file.locked" class="caption text--secondary">Kept as stored: {{ file.locked }}.</div>
                         <details v-if="file.series.length">
@@ -456,6 +457,10 @@
                           <div v-for="row in file.events.series" :key="row.key" class="caption">{{ row.label }}: {{ count(row.stored) }} stored, {{ count(row.backup) }} in the backup, {{ count(row.added) }} added, {{ count(row.identical) }} the same, {{ count(row.conflicts) }} in conflict<template v-if="file.events.policy === 'replace'">, {{ count(row.removed) }} removed</template></div>
                         </details>
                         <div v-if="file.observations" class="caption" data-backup-observations>Observation record of branch {{ file.branchId }}: {{ file.observations.status === 'new' ? 'new here' : file.observations.status === 'changes' ? 'changed' : file.observations.status === 'unchanged' ? 'stored already' : 'kept as stored' }}; {{ count(file.observations.totals.stored) }} observations stored, {{ count(file.observations.totals.backup) }} in the backup, {{ count(file.observations.policy === 'keep' ? 0 : file.observations.totals.added) }} added, {{ count(file.observations.totals.identical) }} the same, {{ count(file.observations.totals.conflicts) }} in conflict<template v-if="file.observations.policy === 'replace'">, {{ count(file.observations.totals.removed) }} removed</template><template v-if="file.observations.locked"> ({{ file.observations.locked }})</template></div>
+                        <div v-if="file.buoys" class="caption">
+                          Buoy history of branch {{ file.branchId }}: {{ file.buoys.locked || file.buoys.policy }}
+                          <div v-for="row in file.buoys.series" :key="row.key">{{ row.label }}: {{ count(row.stored) }} stored, {{ count(row.backup) }} in the backup, {{ count(row.added) }} added, {{ count(row.conflicts) }} in conflict<template v-if="file.buoys.policy === 'replace'">, {{ count(row.removed) }} removed</template></div>
+                        </div>
                         <details v-if="file.observations && file.observations.series.length">
                           <summary class="caption text--secondary">Every observation record in branch {{ file.branchId }}, one by one</summary>
                           <div v-for="row in file.observations.series" :key="row.key" class="caption">{{ row.label }}: {{ count(row.stored) }} stored, {{ count(row.backup) }} in the backup, {{ count(row.added) }} added, {{ count(row.identical) }} the same, {{ count(row.conflicts) }} in conflict<template v-if="file.observations.policy === 'replace'">, {{ count(row.removed) }} removed</template></div>
@@ -517,7 +522,7 @@
               <div data-clear-figure="removed"><strong data-clear-value>{{ count(clearView.removed, 0) }}</strong> {{ clearView.removed === 1 ? 'snapshot' : 'snapshots' }} {{ clearWords.removed }}<template v-if="campaignView && campaignView.branches.length > 1"> from branch {{ shownBranchId }}</template></div>
               <div data-clear-figure="kept"><strong data-clear-value>{{ count(clearView.kept, 0) }}</strong> {{ clearView.kept === 1 ? 'snapshot' : 'snapshots' }} {{ clearWords.kept }}</div>
             </div>
-            <div class="mt-2" data-clear-effect>{{ clearView.effect }}<ui-prose text=" Other races and other branches are untouched. The colonies chosen to follow, the event archive choice and the observation choice stay chosen. The save isn't touched, and recording goes on at the next save. A backup taken before the clear still holds what it removes. A [[ui:Merge]] restore brings back the removed snapshots and any event archive or observation record the clear removed whole; a record of either that the clear only cut is kept as it is under [[ui:Merge]] and comes back with a [[ui:Replace]] restore." /></div>
+            <div class="mt-2" data-clear-effect>{{ clearView.effect }}<ui-prose text=" Other races, branches and recording choices stay unchanged. The save isn't touched. Recording continues at the next save. From an earlier backup, [[ui:Merge]] restores removed snapshots and any whole event archive, object record or buoy history removed. Use [[ui:Replace]] to restore a record that was only cut." /></div>
           </v-card-text>
           <v-card-actions>
             <v-spacer />
@@ -553,6 +558,7 @@ import { HISTORY_TOPICS } from '../utilities/guide/history'
 import { activeAppearance } from '../utilities/appearance'
 import { whenFontsReady } from '../utilities/appearance-font'
 import { gameTime } from '../utilities/aurora'
+import { BUOY_ROW_LIMIT, buoyFileProblem, buoyRun } from '../utilities/buoy-history'
 import { readRegistry } from '../utilities/campaign'
 import { attach, keepSeparate, previewAttach } from '../utilities/campaign-attach'
 import { COLONY_BYTES, chosenNow, colonyEstimate, colonyWish } from '../utilities/colony-series'
@@ -560,7 +566,7 @@ import { csvCell } from '../utilities/csv-cell'
 import { linkTo } from '../utilities/deep-links'
 import { EVENT_BYTES, EVENT_CAP, EVENT_CAPS, archiveOn, capRecord, eventEstimate, eventFileProblem, gapsOf, recordDepth, recordEvents } from '../utilities/event-archive'
 import { CAPTURES_KEPT, CAPTURE_BYTES, OBJECT_BYTES, OBSERVED_KINDS, observationEstimate, observationEverChosen, observationFileProblem, observedKinds, raceObservations } from '../utilities/observations'
-import { CLEAR_WORDS, DEFAULT_RETENTION, RETENTION_PROFILES, SNAPSHOT_FIELDS, SPAN_YEARS, branchStore, bytesText, campaignStorage, changeResult, clearPlan, clearRaceHistory, colonyStore, durationText, eventStore, installationResult, measuredBytes, mineralResult, observationStore, predictRetention, recordedSpan, retentionNote, retentionProfile, retentionStats, samplingText, seriesOverCap, shownBranch, snapshotResult, sparseColumns, thinningStatus, thinningText, totalResult, unmatchedText } from '../utilities/history'
+import { CLEAR_WORDS, DEFAULT_RETENTION, RETENTION_PROFILES, SNAPSHOT_FIELDS, SPAN_YEARS, branchStore, buoyStore, bytesText, campaignStorage, changeResult, clearPlan, clearRaceHistory, colonyStore, durationText, eventStore, installationResult, measuredBytes, mineralResult, observationStore, predictRetention, recordedSpan, retentionNote, retentionProfile, retentionStats, samplingText, seriesOverCap, shownBranch, snapshotResult, sparseColumns, thinningStatus, thinningText, totalResult, unmatchedText } from '../utilities/history'
 import { Changed, MAX_BYTES, Rejected, abandonRestore, annotationsOf, applyRestore, backupFileName, buildBackup, defaultChoices, keptBackups, parseBackup, planRestore, recoveryFileName, unfinishedProblem, unfinishedRestore } from '../utilities/history-backup'
 import { captionLines, drawExport, exportCsv, exportModel } from '../utilities/history-export'
 import { LINK_STATUS_TEXT, LINK_TYPES, LINK_TYPE_KEYS, MILESTONE_TYPES, TEXT_LENGTH, adoptMilestone, branchLineage, deleteMilestone, gameDateText, gameSecondsOf, incrementsOf, linkChoices, loadObjects, markersOf, moveMilestone, nearestSample, readAttachedMilestones, readMilestones, registerMilestones, saveMilestone, scopeOf as milestoneScopeOf, typeText, withinSamples } from '../utilities/history-milestones'
@@ -928,7 +934,7 @@ export default {
     // What the Clear dialog says for the chosen option: the snapshots it removes and keeps (`clearPlan`, from the race's latest snapshot) and what happens to the records kept with them.
     clearView() {
       const plan = clearPlan(this.allSnapshots, this.clearYears)
-      const effect = this.clearYears ? `The snapshots older than ${this.clearYears} years before the latest one are removed, and the colony series, the event archive and the observation record kept with them are cut at the same date.` : 'Every snapshot is removed, and the colony series, the event archive and the observation record kept with them.'
+      const effect = this.clearYears ? `Snapshots more than ${this.clearYears} years before the latest one are removed. Colony series, archived events, object observations and buoy history are cut at the same date.` : 'Every snapshot is removed, together with the colony series, archived events, object observations and buoy history.'
 
       return { ...plan, effect: plan.removed || !this.clearYears ? effect : `No snapshot is older than ${this.clearYears} years before the latest one, so nothing is removed.` }
     },
@@ -1320,6 +1326,28 @@ export default {
       return `${state}; ${kept}; ${measured}; about ${this.size(budget.predicted)} predicted at the cap, at about ${EVENT_BYTES} bytes an event.${gaps}${cut}${depth}`
     },
 
+    buoyBudgetText() {
+      if (!this.resolved || !this.shownBranchId || !this.RaceID || this.record?.npr) return 'Only player empires can record buoys.'
+      // eslint-disable-next-line no-unused-expressions
+      this.$store.state.history.revision + this.cleared + this.campaignChanges
+
+      try {
+        const id = this.resolved.campaignId
+        const file = buoyStore(id, this.shownBranchId).store
+        const problem = buoyFileProblem(file)
+
+        if (problem) return `Unreadable: ${problem}.`
+        const kept = file.races?.[this.RaceID]
+        const choice = buoyRun(this.config.store, id, this.RaceID) ? 'On' : 'Off'
+        const gaps = kept?.filter((capture) => capture.gap).length
+        const used = kept ? `${this.count(kept.length, 0)} ${kept.length === 1 ? 'capture' : 'captures'} (${this.count(gaps, 0)} ${gaps === 1 ? 'gap' : 'gaps'}), ${this.size(measuredBytes(kept))}` : 'no captures'
+
+        return `${choice}, ${used}. Keeps the newest ${this.count(this.retentionView.profile.cap, 0)} captures up to ${this.count(BUOY_ROW_LIMIT, 0)} salvo rows per race and branch.`
+      } catch (error) {
+        return `Buoy history could not be read: ${error.message}`
+      }
+    },
+
     // The shown branch's observation file as stored, or why it could not be read: { file, error }. The file is null when the branch has none; the error is '' when the read worked and names the problem of a file this version cannot read, never a count of 0.
     observationRecord() {
       // eslint-disable-next-line no-unused-expressions
@@ -1442,7 +1470,7 @@ export default {
       const thinned = colonyHeld ? ` The next save thins ${colonyHeld.next.thins} of the ${colonyHeld.series} colony series of this branch to at most ${cap} samples and discards up to ${this.count(colonyHeld.next.dropped, 0)} stored samples in all.` : ''
       const colonies = this.colonyRecord.error ? ` The colony series of this branch could not be read (${this.colonyRecord.error}), so whether they are thinned is not shown.` : colonyHeld && colonyHeld.next.thins ? thinned : colonyHeld ? unthinned : ''
 
-      return { picked, current, text: `${consequence}${colonies} Samples that are already thinned are gone for good: a larger cap keeps the samples observed from now on and never brings them back.` }
+      return { picked, current, text: `${consequence}${colonies} Each buoy history drops whole captures beyond the newest ${cap} at its next recording. A larger cap cannot bring back discarded samples.` }
     },
 
     timeAxis() {
@@ -2351,6 +2379,7 @@ export default {
       ]
       if (totals.events || totals.eventsRemoved) runs.push({ text: `; adds ${plural(totals.events, 'event')} and drops or overwrites ${plural(totals.eventsRemoved, 'stored event')} under ` }, replace)
       if (totals.observations || totals.observationsRemoved) runs.push({ text: `; adds ${plural(totals.observations, 'observation')} and drops or overwrites ${plural(totals.observationsRemoved, 'stored observation')} under ` }, replace)
+      if (totals.buoys || totals.buoysRemoved) runs.push({ text: `; adds ${plural(totals.buoys, 'buoy capture')} and drops or overwrites ${plural(totals.buoysRemoved, 'stored buoy capture')} under ` }, replace)
       runs.push({ text: `; restores ${plural(totals.annotations, 'annotation')}; changes ${plural(totals.registry, 'campaign record')}. A copy of what it touches is kept first.` })
 
       return runs

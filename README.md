@@ -10,7 +10,7 @@
 
 - [Feature networks](#feature-networks)
 - [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner-wip) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Weapon Readiness](#weapon-readiness-wip) · [Lagrange Points](#lagrange-points)
-- [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner-wip) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner-wip) · [Missile Designer](#missile-designer-wip) · [Game Log](#game-log)
+- [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner-wip) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner-wip) · [Missile Designer](#missile-designer) · [Armour Sandbox](#armour-sandbox-wip) · [Game Log](#game-log)
 - [Campaign tracking and customisation](#campaign-tracking-and-customisation): [Empire History](#empire-history) · [Intelligence](#intelligence) · [Designed Tech](#designed-tech) · [Custom Pages & Section Curation](#custom-pages--section-curation) · [Theme Manager](#theme-manager) · [Project Notebook](#project-notebook-wip)
 - [App-wide tools and safety](#app-wide-tools-and-safety)
 - [Supported Aurora versions and installation](#supported-aurora-versions-and-installation)
@@ -108,10 +108,11 @@ Useful for catching worker crunches and infrastructure caps years early and for 
 
 ![Fuel and Maintenance combining empire fuel balance, burn by class, and colony maintenance locations](media/readme/08-fuel-and-maintenance.png)
 
-Combines empire fuel and MSP tracking across six views:
+Tracks fuel, MSP and ordnance across seven views:
 
 - **Fuel:** **Fuel balance per year**, **Burn by class** (lifetime average and moving full-power burn), **Colony fuel and refineries** (with Sorium runways), **Tankers and fuel service**, **Sorium harvesters** (tank fill times and gas-giant depletion), and **Harvester fleet sizing**.
 - **Maintenance supplies:** **Maintenance locations** (tonnage capacity, MSP stock, production, upkeep, and runway), **Maintenance supplies with incoming minerals**, **Supply ships** (transferable surplus above class minimums), and **Frontier base checklist** (service-by-service check for a prospective forward base and ship roster).
+- **Ordnance:** Compare class and ship loadouts with the rounds aboard. Pick a colony or collier to see how much it could supply, including lower-priority missiles or buoys in the same series.
 - **Reserves**, **Empire summary**, **Fleet stations and supply bases** (local station notes against actual fleet positions), and **Replenishment sources** (ranks reachable fuel and MSP sources for any chosen fleet).
 
 Helpful once your fleets operate away from Sol, letting you size harvester groups, verify forward maintenance bases before deploying combat fleets, and catch Sorium or MSP shortfalls early. Works with **Mineral Outlook**, **Route Finder & Distances**, and **Warnings**.
@@ -184,6 +185,8 @@ A weapon that is ready may still have no target or no order to fire, and the lis
 
 Maps stable Lagrange points across known space (**Lagrange map**), lists candidate planets and moons with estimated stabilisation times (**Planets and moons**), and tracks active **Stabilisation ships** with their captains, crews, multipliers, and current orders. **Jump point infrastructure** lists gate status, stabilisation orders, mines, sensor buoys, and detected alien salvos per charted jump point, while **Buoys in other races' territory** checks exposure of your buoys in alien-controlled space and **Aether Gate monitoring** tracks station coverage, cost, and the two ruin-only techs.
 
+**Deployed buoys** lists your buoys and their sensors. Set a guard radius to see which monitored jump points have no fleet nearby. This is a distance check, not a prediction of NPR attacks. The public guidance for Aurora 2.7.1 described buoys as persistent and tolerated by NPRs; the current territory panel describes the conditions under which they may be fired on.
+
 Handy for seeing which systems only need one more stable Lagrange point to open intra-system jumps and for auditing border jump-point defences in one place. Connects with **Galaxy Map**, **Route Finder & Distances**, and **Survey Progress**.
 
 ---
@@ -240,7 +243,9 @@ Gives you a visual tech tree and a combined RP budget when planning a new ship g
 
 ![Survey Progress map above system completion times and ruins/ancient constructs excavation and activation table](media/readme/16-survey-progress.png)
 
-Shades known systems by remaining survey work (**Survey map**), lists grav and geo points left with estimated completion times (**Systems**), tracks active **Survey fleets**, and compares travel time against survey work through a fleet's **Saved survey queue**.
+Shades known systems by remaining survey work (**Survey map**), lists grav and geo points left with estimated completion times (**Systems**), tracks active **Survey fleets**, and compares travel time against survey work through a fleet's **Saved survey queue**. **Probe comparison** ranks saved designs and alternatives from **Missile Designer** by travel time plus remaining geo survey time, so you can see when a stronger sensor is worth a slower flight.
+
+**Probe coverage** shows when a body could drift out of range of a stationary probe. Leave the probe at the body's saved position or enter coordinates, then compare the separation over time with a saved sensor's range or a radius of your choice. The dates bracket changes between samples, not actual detections.
 
 For ground teams, it tracks **Ground surveys** (bodies with mineral potential), **Specialist deployments** (geo survey and xenoarchaeology formations), **Survey targets** (with a filter for unworked sites), **Ruins and ancient constructs** (identification and activation odds plus estimated annual installation recovery), **Xenoarchaeology research** (colony artifacts and construct bonuses), and **Ground formations** (template comparison and local observation history). Keeps survey ships and specialist formations from sitting idle unnoticed. Pairs with **Galaxy Map**, **Colonization Planner**, and **Route Finder & Distances**.
 
@@ -272,13 +277,27 @@ Saves you from running resolution squared-falloff, jammer/ECCM, and stealth dete
 
 ---
 
-### Missile Designer *(WIP)*
+### Missile Designer
 
 ![Missile optimiser limits and the resulting designs compared with a saved missile](media/readme/19-missile-designer.png)
 
 Pins a saved missile (**Baseline and scenario**) against target speed, missile jammer, tactical modifier, point-defence figure, and target signature, then compares custom or next-tech **Alternatives** side by side (**Comparison** and **Tech levels**). **Missile optimiser** runs a bounded search over engine, fuel, warhead, and guidance options to list top candidates and the Pareto-efficient set; **Launcher coverage** and **Sensor sizing for the target** check whether launching ships can lock the target at missile range (with one-click handoff to **Sensor Planner**); and **Saved comparisons** keeps named runs locally per race and branch.
 
-Open **Compare results** to see how much range you’d give up for a heavier warhead. Copy a missile’s figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven’t researched yet. See also **Sensor Planner**, **Designed Tech** and **Tech Tree**.
+Open **Compare results** to see how much range you’d give up for a heavier warhead. **Match decoy arrival** finds unarmed companions that reach the target alongside a saved missile. It compares flight times, not whether the other side will shoot at the decoy.
+
+Copy a missile’s figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven’t researched yet. See also **Sensor Planner**, **Designed Tech** and **Tech Tree**.
+
+---
+
+### Armour Sandbox *(WIP)*
+
+![Armour after two hits, with breached columns and the damage that got through](media/readme/30-armour-sandbox.png)
+
+How much difference does a second hit in the same spot make? Pick one of your ships or enter the starting armour and shields by hand. Try a warhead from **Missile Designer**, then change the hit to a laser of the same strength. The grid shows exactly which cells each hit takes out. A shot can open a hole without getting a single point through it.
+
+You supply the hits and any rolls. If an intensity roll is missing, you can still see how many points penetrated the armour, but the total reaching the interior stays unknown. The replay stops there, before damage to individual components.
+
+**Armour samples** repeats the hits at different columns. Keep one target as A and change the thickness to see how often the same strikes penetrate each grid. Export the comparison as JSON to replay it later. For an observed alien class, enter the missing dimensions yourself. The class record doesn't tell you how many columns its armour has.
 
 ---
 
@@ -370,7 +389,7 @@ Stores local campaign notes and tags per race and branch without modifying the s
 - **Aurora 2.7.x saves:** Supported on the `release/2.7` branch (fixes only; latest release [v2.7.11](https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v2.7.11)).
 - **Pre-2.7 saves:** Use Aurora Electrons `0.11.0`, the last release that read them.
 - **Downloads:** Prebuilt Windows portable `.exe`, signed Apple Silicon macOS `.dmg`, and Linux amd64 `.deb` packages are on the [GitHub Releases](https://github.com/rubybrowncoat/Aurora-Electrons/releases) page.
-- **New versions:** Once a day the app asks GitHub for its list of releases and tells you in the footer when a newer one reads your save. It sends nothing about you or your game and never downloads anything by itself. You can turn it off in **Settings**.
+- **New versions:** The app checks GitHub when you start it, then once a day while it stays open. The footer tells you when a newer release reads your save. The check sends nothing about you or your game and downloads nothing. You can turn it off in **Settings**.
 - **Linux save reopening:** On Linux, the installed app reopens the most recent available save. On first launch, or if recent saves are unavailable, choose **Open a save…** on the Empires page. Launching the app again brings the open window to the front.
 
 ### Galaxy Map positions: SQL file (default) vs. direct write

@@ -146,6 +146,22 @@
           </div>
         </v-card>
 
+        <v-card is="page-section" section="survey-progress.probes" class="panel" data-summary="Compare travel and remaining geological survey time for saved and proposed probes." elevation="1">
+          <div class="panel-head">
+            <span>Probe comparison</span>
+          </div>
+          <section-guide topic="survey-progress.probes" />
+          <probe-comparison v-if="database && GameID && RaceID" :key="`${campaignId}:${branchId}:${GameID}:${RaceID}`" :branch-id="branchId" :game="game" />
+        </v-card>
+
+        <v-card is="page-section" section="survey-progress.coverage" class="panel" data-summary="See when a known body moves into or out of range of a stationary probe." elevation="1">
+          <div class="panel-head">
+            <span>Probe coverage</span>
+          </div>
+          <section-guide topic="survey-progress.coverage" />
+          <probe-coverage v-if="database && GameID && RaceID" :key="`${campaignId}:${branchId}:${GameID}:${RaceID}:${$store.state.freshness.generation}`" :branch-id="branchId" :systems="systems" :game-time="game && game.GameTime" />
+        </v-card>
+
         <v-card is="page-section" v-if="groundRows.length" section="survey-progress.ground-surveys" class="panel" data-summary="Compare bodies with ground-survey mineral potential, their survey progress and time left." elevation="1">
           <div class="panel-head">
             <span>Ground surveys</span>
@@ -480,6 +496,8 @@ import { mapGetters } from 'vuex'
 import { chartTheme, withAlpha } from '../components/charts/theme'
 import { activeAppearance } from '../utilities/appearance'
 import SectionGuide from '../components/guide/SectionGuide.vue'
+import ProbeComparison from '../components/exploration/ProbeComparison.vue'
+import ProbeCoverage from '../components/exploration/ProbeCoverage.vue'
 import SystemMap from '../components/exploration/SystemMap.vue'
 import SurveyPolicy from '../components/exploration/SurveyPolicy.vue'
 import SurveyQueue from '../components/exploration/SurveyQueue.vue'
@@ -556,7 +574,7 @@ const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['I
 
 export default {
   name: 'SurveyProgressPage',
-  components: { LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SurveyQueue, SystemMap },
+  components: { LoadState, PageLink, PageSection, ProbeComparison, ProbeCoverage, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SurveyQueue, SystemMap },
   mixins: [
     countFormat,
     deepLink,
@@ -1494,7 +1512,7 @@ export default {
           return null
         }
 
-        return await this.database.query(`select FCT_Game.SurveySpeed from FCT_Game where FCT_Game.GameID = ${this.GameID}`).then(([items]) => items[0] || null)
+        return await this.database.query(`select FCT_Game.SurveySpeed, FCT_Game.SubPulseLength, FCT_Game.GameTime from FCT_Game where FCT_Game.GameID = ${this.GameID}`).then(([items]) => items[0] || null)
       }),
       default: null,
     },

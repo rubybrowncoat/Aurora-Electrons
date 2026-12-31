@@ -14,7 +14,7 @@
   - the race's military and commercial tonnage (the History snapshot) is the hull spaces of its ships summed as the class sizes are stored, fractional, and converted once at 50 t: on the fixture and on the played save it equals a sum written apart from the module, while the earlier line's cut of the summed hull spaces and a rounding of each ship's tons each give another figure;
   - a carried ship counts under its own fleet row: the fixture and played save compare the profile's membership and counted holds against the fleet rows;
   - the fleet's speed follows the game's refresh after a transfer: a hand-set speed below the maximum is kept, one above it is held to the maximum, and a fleet set to its maximum takes it. Neither save states a hand-set speed, so these cases are planted on the real fleet rows, which only changes the two fleet values;
-  - no source reads a rearming figure: the class summary shows the stored loadout and the buoy risk counts missiles in a salvo, but neither computes rearming.
+  - only Logistics computes ordnance coverage. The class summary, weapon readiness and buoy risk use selected ordnance rows for other purposes.
 
   Each planted fault (a copy of one source with one change, loaded in place of it) must fail the checks it names, both on the real sources and on the sources with every benign edit (wording, attribute order) applied. Each benign edit, and all of them together, must leave every check green. Prints `N of N checks passed`; a check that fails, a fault that no named check catches and a fault whose anchor does not match each set exit code 1. `--no-mutations` skips the faults and the benign edits. `--only=text|text` selects edits by name and always runs the head and complete benign composition; `--detail` prints the named check's failure for each caught fault.
 
@@ -1634,7 +1634,7 @@ const REARMING_COLUMNS = ['OrdnanceSeriesID', 'MissileTypeID', 'MissileNumber', 
 // The rearming names a text states. Each name counts as a whole word: `_` is a word character, so a bare `OrdnanceSeries` never stands for `FCT_OrdnanceSeries`, and only the full table and column names find a read.
 const rearmingNamesIn = (text) => [...REARMING_TABLES, ...REARMING_COLUMNS].filter((name) => new RegExp(`\\b${name}\\b`).test(text))
 
-check('rearming', 'the app reads no stored missile stock, loadout or substitution list for rearming, and its ordnance figures come from the stored production and capacity rows', async (w) => {
+check('rearming', 'ordnance coverage stays in Logistics, apart from fleet profiles and production capacity', async (w) => {
   const edited = new Map(Object.entries(FILES).map(([name, file]) => [file, name]))
   const sources = filesUnder(inRenderer()).map((file) => {
     const name = edited.get(file)
@@ -1644,14 +1644,16 @@ check('rearming', 'the app reads no stored missile stock, loadout or substitutio
   })
   // The class summary shows the stored loadout; buoy risk counts missiles in a salvo; weapon readiness reads the missile chosen for a launcher and the stock aboard. None of them computes rearming.
   const summary = path.join('src', 'renderer', 'utilities', 'class-summary.js')
-  const buoy = path.join('src', 'renderer', 'utilities', 'buoy-risk.js')
+  const buoyReaders = ['buoy-risk.js', 'stationary-salvos.js'].map((file) => path.join('src', 'renderer', 'utilities', file))
   const readiness = path.join('src', 'renderer', 'utilities', 'weapon-readiness.js')
-  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && where === buoy) || (['FCT_MissileAssignment', 'FCT_ShipWeapon'].includes(name) && where === readiness)
+  const logistics = path.join('src', 'renderer', 'utilities', 'ordnance-stock.js')
+  const coverage = ['FCT_OrdnanceSeries', 'FCT_OrdnanceSeriesMissileType', 'FCT_ClassOrdnanceTemplate', 'FCT_ShipOrdnanceTemplate', 'FCT_ShipWeapon', 'FCT_PopulationWeapon', 'OrdnanceSeriesID', 'MissileTypeID']
+  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && buoyReaders.includes(where)) || (['FCT_MissileAssignment', 'FCT_ShipWeapon'].includes(name) && where === readiness) || (where === logistics && coverage.includes(name))
   const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
-  assert.deepEqual(readers, [], 'no source names a rearming table or column, a stored loadout or a substitution list')
+  assert.deepEqual(readers, [], 'no other reader uses a rearming table or column')
 
-  // The ordnance figures the app has are the stored production and capacity rows, so the absence above is a fact about the app and not a missing page.
+  // Production and capacity remain independent of stored rounds.
   const production = fs.readFileSync(inRenderer('mixins', 'production-modifiers.js'), 'utf8')
   const designed = fs.readFileSync(inRenderer('pages', 'designed-tech.vue'), 'utf8')
 

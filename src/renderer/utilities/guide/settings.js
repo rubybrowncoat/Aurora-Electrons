@@ -26,6 +26,18 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
     ],
   },
   {
+    id: 'settings.buoy-history',
+    title: 'Buoy history',
+    subtitle: 'Keep a local record of deployed buoys for one player empire.',
+    cards: [
+      {
+        title: 'Recording a branch',
+        body: 'Turn on [[ui:Record buoy changes]] to start at the next save read. Each campaign branch keeps its own observations. After a pause, the first complete reading starts a new comparison.',
+        detail: 'Resetting remembered views leaves this choice alone. [[ui:Empire History]] sets the retention limit and can back up or clear the observations.',
+      },
+    ],
+  },
+  {
     id: 'settings.display',
     title: 'Theme Manager',
     subtitle: 'Choose a theme for each app. Saving a theme does not apply it to either app.',
@@ -121,8 +133,8 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
       },
       {
         title: 'What is sent',
-        body: '[[ui:Check automatically]] asks GitHub for the list of published releases at most once in 24 hours. Turn it off to send that request only with [[ui:Check now]].',
-        detail: 'The request names the app and nothing else: no save, race, system or version, and no account or identifier. As with any web request, GitHub sees the network address it comes from. The time of the last request and what came of it stand beside [[ui:Check now]]. A failed request also counts for the 24 hours, and crash reports leave this request out.',
+        body: '[[ui:Check automatically]] asks GitHub for published releases when the app starts, then waits 24 hours between checks while the app stays open. Turn it off to check only with [[ui:Check now]].',
+        detail: 'The request names the app and nothing else: no save, race, system or version, and no account or identifier. As with any web request, GitHub sees the network address it comes from. The last request and its outcome appear beside [[ui:Check now]]. Manual and failed requests also restart the 24-hour wait. If GitHub asks the app to wait, even a restart respects that wait. Crash reports leave this request out.',
       },
     ],
   },

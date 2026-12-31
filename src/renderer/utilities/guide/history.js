@@ -151,7 +151,7 @@ export const HISTORY_TOPICS = admitTopics('history', [
     cards: [
       {
         title: 'Retention profile for snapshots and colony series',
-        body: 'Review stored counts and sizes across snapshots, colony series, event archives, and observation records, or apply a snapshot retention profile after confirmation.',
+        body: 'Review stored counts and sizes or change the retention profile. Buoy history drops whole captures, oldest first, to keep consecutive observations together.',
         detail: 'A retention profile caps and thins the snapshot and colony series when the recorder next saves them; a series it does not save then is left as it is. An observation record always keeps its newest 500 captures, whatever the profile. Raising a cap never brings back samples that were thinned.',
         anchor: 'history.retention.profile',
       },
@@ -171,7 +171,7 @@ export const HISTORY_TOPICS = admitTopics('history', [
     cards: [
       {
         title: 'Export all or current campaign and restore file selection',
-        body: 'Write all campaigns or only the active campaign (including branches, race snapshots, intelligence, colony series, event archives, observation records, milestones, and tags) to a backup file, or load a backup file to preview.',
+        body: 'Write all campaigns or only the active campaign to a backup file, or load a file to preview. A backup includes branches, race snapshots, intelligence, colony series, event archives, object observations, buoy history, milestones and tags.',
         detail: 'The history from before campaigns were recorded that is still unattached, the migration record and each race\'s settings are not in a backup. A restore never changes an answer already given about a campaign and never merges two campaigns.',
         anchor: 'history.backup.actions',
       },

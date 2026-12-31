@@ -80,6 +80,46 @@ export const SURVEY_PROGRESS_TOPICS = admitTopics('survey-progress', [
     terms: ['survey-progress', 'speed', 'estimated-output'],
   },
   {
+    id: 'survey-progress.probes',
+    title: 'Probe comparison',
+    subtitle: 'Find the quickest probe design for the geological survey work left on one body.',
+    cards: [
+      {
+        title: 'Launch and target',
+        body: 'Select a [[ui:Launch fleet]] and a [[ui:Survey body]] in the same system. Set [[ui:Probe count]] to compare salvos of equal size. Proposed designs come from saved comparisons in [[ui:Missile Designer]].',
+        detail: 'The fleet supplies the launch position only. The comparison assumes a normal waypoint on the body and holds both positions fixed. It does not check launchers or ammunition. A staged probe has no rank if its deployment or arrival is uncertain.',
+        anchor: 'survey-progress.probes.controls',
+      },
+      {
+        title: 'Time to finish',
+        body: '[[ui:Total]] adds [[ui:Travel]] to the time needed at the body. Only points already credited to probes reduce the work left. A completed survey needs no launch.',
+        detail: 'Multiply the geological strength per probe by the number of probes and apply the game\'s survey speed percentage to get the hourly rate. Aurora credits surviving probes at construction updates. A powered probe needs at least one subpulse of endurance left on arrival, and it may run out before the next update.',
+        anchor: 'survey-progress.probes.results',
+      },
+    ],
+    terms: ['survey-progress', 'speed', 'estimated-output'],
+  },
+  {
+    id: 'survey-progress.coverage',
+    title: 'Probe coverage',
+    subtitle: 'Estimate when a body leaves a stationary probe behind.',
+    cards: [
+      {
+        title: 'Fixed position and range',
+        body: 'Select a system and body. [[ui:Body at save]] leaves the probe where the body was at the time of the save. Choose [[ui:Coordinates]] to enter a different position in that system.',
+        detail: 'Choose a [[ui:Saved active sensor]] to use its range against an unjammed target at design resolution, or clear the sensor and enter a [[ui:Hypothetical radius (km)]]. The body counts as in range even at the boundary. Its signature is unknown and the probe need not carry the selected sensor in Aurora.',
+        anchor: 'survey-progress.coverage.controls',
+      },
+      {
+        title: 'Reading the forecast',
+        body: 'Leave [[ui:Start date]] blank to begin at the save, or enter YYYY-MM-DD with an optional time (HH:mm:ss). Move the slider to read the separation at each sample. Shorten [[ui:Sample every (h)]] to narrow the gap between samples.',
+        detail: 'Each row groups consecutive samples with the same result. Missing positions break a run. An eccentric orbit limits the forecast to less than one orbit from the save, including for moons and trojans that follow the parent body. The interval between samples bounds a change in the model, not the timing error in Aurora.',
+        anchor: 'survey-progress.coverage.samples',
+      },
+    ],
+    terms: ['estimated-output'],
+  },
+  {
     id: 'survey-progress.ground',
     title: 'Ground surveys',
     subtitle: 'Review the surveyed bodies where a ground survey could still find minerals, with the time left.',
@@ -189,6 +229,10 @@ export const SURVEY_PROGRESS_ANCHORS = freezeContent({
   'survey-progress.systems.controls': { component: 'pages/survey-progress.vue', reason: 'Always shown once survey inputs load.' },
   'survey-progress.systems.table': { component: 'pages/survey-progress.vue', reason: 'Always shown once survey inputs load.' },
   'survey-progress.fleets.table': { component: 'pages/survey-progress.vue', reason: 'Always shown once survey inputs load.' },
+  'survey-progress.probes.controls': { component: 'components/exploration/ProbeComparison.vue', reason: 'Shown while choosing a launch fleet and survey body.' },
+  'survey-progress.probes.results': { component: 'components/exploration/ProbeComparison.vue', reason: 'Shows design availability and estimates for the selected body.' },
+  'survey-progress.coverage.controls': { component: 'components/exploration/ProbeCoverage.vue', reason: 'Shown while choosing a fixed position, radius and dates.' },
+  'survey-progress.coverage.samples': { component: 'components/exploration/ProbeCoverage.vue', reason: 'Shows the dated separations and coverage intervals for the selected body.' },
   'survey-progress.ground.table': { component: 'pages/survey-progress.vue', reason: 'Shown when one or more surveyed bodies hold ground survey potential.' },
   'survey-progress.deployments.table': { component: 'pages/survey-progress.vue', reason: 'Shown when specialist ground formations data loads.' },
   'survey-progress.targets.table': { component: 'pages/survey-progress.vue', reason: 'Shown when specialist ground formations data loads.' },

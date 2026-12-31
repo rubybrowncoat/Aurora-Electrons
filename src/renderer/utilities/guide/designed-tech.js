@@ -123,8 +123,14 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
       },
       {
         title: 'Speed and jammer curves',
-        body: 'Click a missile\'s row, or pick a missile beside [[ui:Where the chance changes]], to see how its hit chance and expected hits vary with target speed and jammer strength.',
+        body: 'Select a missile to see how its hit chance and expected hits vary with target speed and jammer strength. A class observation gives a speed seen so far, not a confirmed maximum. An unobserved jammer needs an assumption.',
         anchor: 'designed-tech.hit-chance.focus',
+      },
+      {
+        title: 'Missile ECM and decoys',
+        body: 'Compare the chance of selecting the missile after a defensive hit with the share of successful strikes diverted by ship decoys. The two tables describe different stages of the engagement.',
+        detail: 'Missile ECM affects discrimination between the missile and its own decoys. Ship decoys compete with the target only after a strike hits. Neither calculation gives the chance of surviving point defence or of making a second attack.',
+        anchor: 'designed-tech.hit-chance.sensitivity',
       },
     ],
     terms: ['speed', 'sensor-jammer', 'electronic-hardening', 'estimated-output'],
@@ -146,4 +152,5 @@ export const DESIGNED_TECH_ANCHORS = freezeContent({
   'designed-tech.hit-chance.inputs': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
   'designed-tech.hit-chance.table': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles.' },
   'designed-tech.hit-chance.focus': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown when the selected category is Missiles and at least one saved or proposed missile is listed.' },
+  'designed-tech.hit-chance.sensitivity': { component: 'components/missiles/MissileHitScenarios.vue', reason: 'Shown for the selected missile.' },
 })

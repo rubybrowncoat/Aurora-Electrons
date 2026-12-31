@@ -48,6 +48,7 @@ export const TERMS = Object.freeze([
   term('stabilisation', 'Stabilisation time', 'The days a ship with a stabilisation module needs to make a body\'s Lagrange point stable. The page estimates it from the body\'s mass and the multiplier of the quickest ship with a working module, up to the game\'s time limit.', 'days'),
   term('commander-bonus', 'Commander bonus', 'A rating that scales the output of the post a commander holds: a governor\'s bonus works on a colony, a ship commander\'s on the ship, and a scientist\'s on research.', 'bonus'),
   term('snapshot', 'History snapshot', 'A record the app writes from a save when it reads it, in its own file and not in the game\'s. A trend only spans the dates recorded, so a gap in the line is a missing value for that figure.', ''),
+  term('buoy-observation', 'Buoy observation', 'A local record of the stationary salvos without targets or second stages in one save. An empty inventory is an observation. A failed read leaves a gap.', ''),
   term('observed-intel', 'Observed figure', 'What the race has learned of another empire through sensors, contact and translation. A figure is an observation and not the empire\'s full state, and what has not been observed is unknown, not zero.', ''),
   term('research-project', 'Research project', 'A technology with a cost in RP and prerequisites. Its prerequisites must be complete before research can start. The RP left is the stored remainder of a running project, or the development cost less the points banked in paused research, and its remaining time is estimated by dividing the RP left by the yearly research output.', 'RP'),
   term('component-design', 'Component design', 'A saved design of one ship component, with its size in HS, cost in BP and the figures of its type. A design is in use when a class mounts it, unused when none does, and obsolete when the race has marked it obsolete.', 'HS, BP'),
@@ -189,7 +190,7 @@ const PAGE_HELP = Object.freeze({
   '/logistics': {
     overview: '[[ui:Fuel & Maintenance]] compares fuel and maintenance supply production against fleet burn and upkeep by colony and ship, alongside reserve records and fleet station notes. Fuel burn, upkeep and how long stocks last are estimates; reserve records and station notes are stored locally.',
     usage: [
-      'The view toggle switches the page between [[ui:Fuel]], [[ui:Maintenance supplies]], [[ui:Reserves]], [[ui:Empire summary]] and [[ui:Fleet stations]].',
+      'Under [[ui:Ordnance]], compare saved loadouts with the rounds aboard each ship. Choose a colony or collier to check stock, including lower-priority alternatives in the same series.',
       'Under [[ui:Fuel]], review [[ui:Fuel balance per year]], [[ui:Burn by class]], [[ui:Colony fuel and refineries]] and Sorium runways, [[ui:Tankers and fuel service]] with local reserve records, and [[ui:Sorium harvesters]].',
       'Under [[ui:Maintenance supplies]], expand a maintenance location to see where its capacity and stock come from. The tables below it show the supplies each colony makes once incoming minerals are counted over the chosen horizon, and the supplies that supply ships carry above their class minimums.',
       'Under [[ui:Reserves]], simulate colony fuel and maintenance supply stocks day by day against reserves and planned withdrawals using local scenario records.',
@@ -248,6 +249,8 @@ const PAGE_HELP = Object.freeze({
       '[[ui:Systems]] lists each system\'s gravitational and geological progress, points left and estimated completion time; [[ui:Show fully surveyed]] includes finished systems and [[ui:Search systems]] filters by name.',
       '[[ui:Survey fleets]] lists each survey fleet\'s location, activity and points per day. The chip above the table gives the game\'s survey speed, and the link beside a fleet name opens [[ui:Route Finder & Distances]].',
       'Select a fleet in [[ui:Saved survey queue]] to compare flight and work through the last saved survey. The system estimate still measures work alone.',
+      '[[ui:Probe comparison]] estimates travel and remaining geological survey time for saved and proposed probe designs.',
+      '[[ui:Probe coverage]] plots the distance from a fixed probe position to a body and shows which samples fall within range.',
       '[[ui:Ground surveys]], shown where bodies still have potential mineral deposits to uncover, lists the bodies a ground survey team can inspect with progress and time remaining; [[ui:Specialist deployments]] tracks each geosurvey and xenoarchaeology formation with its state.',
       '[[ui:Survey targets]] lists the surveyed bodies and ruins that still have work for a formation, and [[ui:Without a formation only]] keeps those where none is working. [[ui:Ground formations]] compares each formation with its [[ui:Original template]] or [[ui:Replacement template]], and [[ui:Observe formations]] records since when each has been seen where it is. Travel between targets is omitted from duration estimates.',
     ],
@@ -271,8 +274,10 @@ const PAGE_HELP = Object.freeze({
       '[[ui:Planets and moons]] lists the bodies [[ui:To stabilise]], the [[ui:Stable]] ones or [[ui:All]], and can be limited to [[ui:Systems with colonies]] or searched. Each body links to the [[ui:Colonization Planner]] and the [[ui:Galaxy Map]].',
       '[[ui:Stabilisation ships]] appears where the race has ships with a stabilisation module, listing captains, crews, multipliers and current orders; a system with two or more stable points lets ships jump between them.',
       '[[ui:Jump point infrastructure]] appears once charted jump points exist, tracking gate status, fleet stabilisation orders, mines, sensor buoys, and detected alien salvos; any unrecorded count reads Unknown rather than zero.',
+      '[[ui:Deployed buoys]] lists buoy positions and sensor kinds. Enter a [[ui:Guard radius (km)]] to compare fleet distances at charted jump points with a nearby sensor buoy.',
+      '[[ui:Buoy changes]] compares consecutive observations on this branch when recording is enabled in [[ui:Settings]].',
     ],
-    terms: ['lagrange-point', 'stabilisation', 'jump-point', 'estimated-output'],
+    terms: ['lagrange-point', 'stabilisation', 'jump-point', 'estimated-output', 'buoy-observation'],
   },
   '/history': {
     overview: '[[ui:Empire History]] charts snapshots recorded locally each time a save is read—population, wealth, fleet tonnage, research, minerals, installations and supplies—alongside rivals when spy mode is enabled. History, milestones and backups are stored by campaign and branch; rewound saves start a new branch rather than overwriting earlier records.',
@@ -353,6 +358,15 @@ const PAGE_HELP = Object.freeze({
       'Store and reopen named comparisons in [[ui:Saved comparisons]]; the guide of each section gives its rules and caps, and says what is shown when a figure is missing.',
     ],
     terms: ['speed', 'range-endurance', 'engine-power', 'fuel-litres', 'sensor-resolution', 'sensor-jammer', 'estimated-output'],
+  },
+  '/armour-replay': {
+    overview: '[[ui:Armour Sandbox]] follows a sequence of assumed hits on a manual target or a ship from the save. It shows how much damage reaches the interior, not which components the ship loses.',
+    usage: [
+      'Set the starting armour and shields or pick a [[ui:Saved ship]]. Use [[ui:Add hit]] to try another shot against the armour that remains.',
+      'Select a hit number to inspect its pattern, change the shot or remove it. Later hits use the revised damage.',
+      'Use [[ui:Armour samples]] to compare the same attacks at different impact columns. [[ui:Keep as A]] fixes one set of inputs for a paired comparison.',
+    ],
+    terms: ['hull-space', 'estimated-output'],
   },
   '/sensors': {
     overview: '[[ui:Sensor Planner]] sizes active search sensors, missile fire controls and beam fire controls to meet target range and tracking requirements, evaluates class thermal and EM signatures against assumed enemy passive sensors, shows what a fleet still detects after losing a sensor, and works out how long before its arrival a missile salvo is seen.',

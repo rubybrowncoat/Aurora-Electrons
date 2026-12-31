@@ -18,6 +18,7 @@
 
 import { EARLY_COUNTS, REGISTRY_VERSION, STEP, anchorRelation, branchFileName, commonPrefix, hashValue, mergeAnchors, readRegistry, readThinning, writeRegistry } from './campaign'
 import { COLONY_COLUMNS, COLONY_STATES, colonyFileName } from './colony-series'
+import { BUOY_VERSION, buoyBase, buoyFileName, buoyFileProblem } from './buoy-history'
 import { EVENT_ARCHIVE_VERSION, eventBase, eventFileName, eventFileProblem, recordEvents } from './event-archive'
 import { OBSERVATION_VERSION, observationBase, observationFileName, observationFileProblem, raceObservations } from './observations'
 import { MAX_SNAPSHOTS, isChain, recordedSpan, thinCounted, thinningOfMerge } from './history'
@@ -25,7 +26,8 @@ import { requireRecording } from './recording-owner'
 import { BUNDLE_FORMAT, BUNDLE_VERSION } from './scenario-records'
 
 export const FORMAT = 'aurora-electrons-history'
-export const VERSION = 4
+export const VERSION = 5
+const BUOY_COVERAGE_VERSION = 5
 // The first version whose campaigns say they record the colony files of every branch (`colonyCoverage`). A version 1 backup never says so, and a restore of it never removes colony series.
 export const COLONY_COVERAGE_VERSION = 2
 // The first version whose campaigns say they record the event archive of every branch (`eventCoverage`) and may hold `events`. A backup of an earlier version never does, and a restore of it never removes an event archive.
@@ -523,6 +525,24 @@ const checkObservationFile = (file, where) => {
   }
 }
 
+const checkCoverage = (campaign, envelope) => {
+  if (envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined) {
+    bad(`Campaign ${campaign.id}`, envelope.version >= COLONY_COVERAGE_VERSION ? 'its colony coverage is not true' : `holds colonyCoverage, which a version ${envelope.version} backup does not state`)
+  }
+
+  if (envelope.version >= EVENT_COVERAGE_VERSION ? campaign.eventCoverage !== true : campaign.eventCoverage !== undefined || campaign.events !== undefined) {
+    bad(`Campaign ${campaign.id}`, envelope.version >= EVENT_COVERAGE_VERSION ? 'its event coverage is not true' : `holds eventCoverage or events, which a version ${envelope.version} backup does not state`)
+  }
+
+  if (envelope.version >= OBSERVATION_COVERAGE_VERSION ? campaign.observationCoverage !== true : campaign.observationCoverage !== undefined || campaign.observations !== undefined) {
+    bad(`Campaign ${campaign.id}`, envelope.version >= OBSERVATION_COVERAGE_VERSION ? 'its observation coverage is not true' : `holds observationCoverage or observations, which a version ${envelope.version} backup does not state`)
+  }
+
+  if (envelope.version >= BUOY_COVERAGE_VERSION ? campaign.buoyCoverage !== true : campaign.buoyCoverage !== undefined || campaign.buoys !== undefined) {
+    bad(`Campaign ${campaign.id}`, 'its buoy coverage does not match the backup version')
+  }
+}
+
 const checkEnvelope = (envelope) => {
   if (!isObject(envelope) || envelope.format !== FORMAT) {
     throw new Rejected('This file is not a history backup of Aurora Electrons')
@@ -588,7 +608,7 @@ const checkEnvelope = (envelope) => {
     }
 
     ids.add(campaign.id)
-    allowed(campaign, ['id', 'entry', 'branches', 'annotations', 'colonies', 'colonyCoverage', 'events', 'eventCoverage', 'observations', 'observationCoverage'], where)
+    allowed(campaign, ['id', 'originalVersion', 'entry', 'branches', 'annotations', 'colonies', 'colonyCoverage', 'events', 'eventCoverage', 'buoys', 'buoyCoverage', 'observations', 'observationCoverage'], where)
     checkEntry(campaign.entry, campaign.id, `Campaign ${campaign.id}`)
     entries[campaign.id] = campaign.entry
 
@@ -598,17 +618,12 @@ const checkEnvelope = (envelope) => {
       bad(`Campaign ${campaign.id}`, 'does not hold a history file for each of its branches, and no other')
     }
 
-    if (envelope.version >= COLONY_COVERAGE_VERSION ? campaign.colonyCoverage !== true : campaign.colonyCoverage !== undefined) {
-      bad(`Campaign ${campaign.id}`, envelope.version >= COLONY_COVERAGE_VERSION ? 'its colony coverage is not true' : `holds colonyCoverage, which a version ${envelope.version} backup does not state`)
-    }
+    const original = campaign.originalVersion
 
-    if (envelope.version >= EVENT_COVERAGE_VERSION ? campaign.eventCoverage !== true : campaign.eventCoverage !== undefined || campaign.events !== undefined) {
-      bad(`Campaign ${campaign.id}`, envelope.version >= EVENT_COVERAGE_VERSION ? 'its event coverage is not true' : `holds eventCoverage or events, which a version ${envelope.version} backup does not state`)
+    if (original !== undefined && (envelope.version < 5 || !Number.isInteger(original) || original < 1 || original >= envelope.version)) {
+      bad(where, 'invalid original backup version')
     }
-
-    if (envelope.version >= OBSERVATION_COVERAGE_VERSION ? campaign.observationCoverage !== true : campaign.observationCoverage !== undefined || campaign.observations !== undefined) {
-      bad(`Campaign ${campaign.id}`, envelope.version >= OBSERVATION_COVERAGE_VERSION ? 'its observation coverage is not true' : `holds observationCoverage or observations, which a version ${envelope.version} backup does not state`)
-    }
+    checkCoverage(campaign, original === undefined ? envelope : { version: original })
 
     branchIds.forEach((branchId) => checkFile(campaign.branches[branchId], `Campaign ${campaign.id} branch ${branchId}`, envelope.units))
 
@@ -626,6 +641,15 @@ const checkEnvelope = (envelope) => {
       }
 
       Object.entries(campaign.events).forEach(([branchId, file]) => checkEventFile(file, `Campaign ${campaign.id} branch ${branchId} event archive`))
+    }
+
+    if (campaign.buoys !== undefined) {
+      if (!isObject(campaign.buoys) || !Object.keys(campaign.buoys).length || !Object.keys(campaign.buoys).every((branchId) => branchIds.includes(branchId))) {
+        bad(`Campaign ${campaign.id}`, 'its buoy files do not match its branches')
+      }
+      for (const [branchId, file] of Object.entries(campaign.buoys)) {
+        if (!isObject(file) || !Object.keys(file).length || buoyFileProblem(file)) bad(`Campaign ${campaign.id} branch ${branchId}`, 'invalid buoy history')
+      }
     }
 
     if (campaign.observations !== undefined) {
@@ -758,6 +782,7 @@ export const buildBackup = (io, { campaignIds = null, at, annotations = null } =
     const colonies = {}
     const events = {}
     const observations = {}
+    const buoys = {}
 
     Object.keys(entry.branches).sort(branchOrder).forEach((branchId) => {
       const file = io.file(branchFileName(id, branchId)).store
@@ -789,6 +814,12 @@ export const buildBackup = (io, { campaignIds = null, at, annotations = null } =
         events[branchId] = clone(archive)
       }
 
+      const buoyFile = io.file(buoyFileName(id, branchId)).store
+      const buoyProblem = buoyFileProblem(buoyFile)
+
+      if (buoyProblem) throw new Rejected(`The buoy history of branch ${branchId} of campaign ${id} cannot be read (${buoyProblem}).`)
+      if (buoyFile?.races) buoys[branchId] = clone(buoyFile)
+
       const observed = io.file(observationFileName(id, branchId)).store
       const unseen = observationFileProblem(observed)
 
@@ -808,7 +839,7 @@ export const buildBackup = (io, { campaignIds = null, at, annotations = null } =
       return { ...bundle, records: bundle.records.filter((record) => record.association && record.association.branchId === group.branchId) }
     }).filter((bundle) => bundle.records.length) : []
 
-    return { id, entry: clone(entry), branches, colonyCoverage: true, ...(Object.keys(colonies).length ? { colonies } : {}), eventCoverage: true, ...(Object.keys(events).length ? { events } : {}), observationCoverage: true, ...(Object.keys(observations).length ? { observations } : {}), annotations: bundles }
+    return { id, entry: clone(entry), branches, colonyCoverage: true, ...(Object.keys(colonies).length ? { colonies } : {}), eventCoverage: true, ...(Object.keys(events).length ? { events } : {}), observationCoverage: true, ...(Object.keys(observations).length ? { observations } : {}), buoyCoverage: true, ...(Object.keys(buoys).length ? { buoys } : {}), annotations: bundles }
   })
   const plain = clone(campaigns)
   const envelope = {
@@ -1239,6 +1270,7 @@ const planColonies = (io, { campaignId, branchId, offered, covered, row }) => {
 
 // The per-branch files that keep one record for each race, by the `kind` their preview rows carry: what each is called, how it is named, read, counted and written.
 const RECORD_FILES = Object.freeze({
+  buoys: { fileName: buoyFileName, problem: buoyFileProblem, count: (captures) => captures.length, version: BUOY_VERSION, noun: 'buoy history', unit: 'buoy captures' },
   events: { fileName: eventFileName, problem: eventFileProblem, count: recordEvents, version: EVENT_ARCHIVE_VERSION, noun: 'event archive', plural: 'archives', unit: 'events' },
   observations: { fileName: observationFileName, problem: observationFileProblem, count: raceObservations, version: OBSERVATION_VERSION, noun: 'observation file', plural: 'files', unit: 'observations' },
 })
@@ -1324,13 +1356,14 @@ const planRecords = (io, kind, { campaignId, branchId, offered, covered, row, in
 }
 
 // The record files a branch keeps beside its history file, as the files a restore counts and asks a confirmation for. Each is counted in its own unit, so the event archive and the observation file join the files but not the snapshot figures (`snapshotFiled`).
-const filed = (campaign) => campaign.files.flatMap((file) => [file, ...(file.colonies ? [file.colonies] : []), ...(file.events ? [file.events] : []), ...(file.observations ? [file.observations] : [])])
+const filed = (campaign) => campaign.files.flatMap((file) => [file, ...(file.colonies ? [file.colonies] : []), ...(file.events ? [file.events] : []), ...(file.buoys ? [file.buoys] : []), ...(file.observations ? [file.observations] : [])])
 
 const snapshotFiled = (campaign) => filed(campaign).filter((file) => !RECORD_FILES[file.kind])
 
 const eventFiled = (campaign) => filed(campaign).filter((file) => file.kind === 'events')
 
 const observationFiled = (campaign) => filed(campaign).filter((file) => file.kind === 'observations')
+const buoyFiled = (campaign) => campaign.files.filter((file) => file.buoys).map((file) => file.buoys)
 
 const NO_CHANGE = Object.freeze({ names: 0, gameIds: 0, attachments: 0, branches: 0, tips: 0, anchor: 0 })
 
@@ -1452,6 +1485,7 @@ const planCampaign = ({ io, registry, given, choice, annotations }) => {
     ;[
       { kind: 'events', field: 'events', given: given.events, covered: given.eventCoverage === true, fileName: eventFileName, base: eventBase },
       { kind: 'observations', field: 'observations', given: given.observations, covered: given.observationCoverage === true, fileName: observationFileName, base: observationBase },
+      { kind: 'buoys', field: 'buoys', given: given.buoys, covered: given.buoyCoverage === true, fileName: buoyFileName, base: buoyBase },
     ].forEach((spec) => {
       const offered = isObject(spec.given) && isObject(spec.given[branchId]) ? spec.given[branchId] : null
       const held = io.file(spec.fileName(given.id, branchId)).store
@@ -1535,6 +1569,12 @@ export const planRestore = ({ io, envelope, choices = {}, annotations = null }) 
       confirmations.push(`Replacing the event archive of "${campaign.name}" drops or overwrites ${droppedEvents} stored event${droppedEvents === 1 ? '' : 's'}`)
     }
 
+    const droppedBuoys = buoyFiled(campaign).filter((file) => file.policy === 'replace').reduce((sum, file) => sum + file.totals.removed + file.totals.conflicts, 0)
+
+    if (droppedBuoys) {
+      confirmations.push(`Replacing the buoy history of "${campaign.name}" drops or overwrites ${droppedBuoys} stored buoy capture${droppedBuoys === 1 ? '' : 's'}`)
+    }
+
     if (droppedObservations) {
       confirmations.push(`Replacing the observation record of "${campaign.name}" drops or overwrites ${droppedObservations} stored observation${droppedObservations === 1 ? '' : 's'}`)
     }
@@ -1553,11 +1593,13 @@ export const planRestore = ({ io, envelope, choices = {}, annotations = null }) 
     removed: sum.removed + snapshotFiled(campaign).reduce((total, file) => total + (file.policy === 'replace' ? file.totals.removed : 0), 0),
     events: sum.events + eventFiled(campaign).reduce((total, file) => total + (file.policy === 'keep' ? 0 : file.totals.added), 0),
     eventsRemoved: sum.eventsRemoved + eventFiled(campaign).reduce((total, file) => total + (file.policy === 'replace' ? file.totals.removed + file.totals.conflicts : 0), 0),
+    buoys: sum.buoys + buoyFiled(campaign).reduce((total, file) => total + (file.policy === 'keep' ? 0 : file.totals.added), 0),
+    buoysRemoved: sum.buoysRemoved + buoyFiled(campaign).reduce((total, file) => total + (file.policy === 'replace' ? file.totals.removed + file.totals.conflicts : 0), 0),
     observations: sum.observations + observationFiled(campaign).reduce((total, file) => total + (file.policy === 'keep' ? 0 : file.totals.added), 0),
     observationsRemoved: sum.observationsRemoved + observationFiled(campaign).reduce((total, file) => total + (file.policy === 'replace' ? file.totals.removed + file.totals.conflicts : 0), 0),
     annotations: sum.annotations + campaign.annotations.groups.reduce((total, group) => total + group.add, 0),
     registry: sum.registry + (campaign.association.changed ? 1 : 0),
-  }), { campaigns: 0, files: 0, added: 0, conflicts: 0, removed: 0, events: 0, eventsRemoved: 0, observations: 0, observationsRemoved: 0, annotations: 0, registry: 0 })
+  }), { campaigns: 0, files: 0, added: 0, conflicts: 0, removed: 0, events: 0, eventsRemoved: 0, buoys: 0, buoysRemoved: 0, observations: 0, observationsRemoved: 0, annotations: 0, registry: 0 })
   const writes = { files, registry: Object.keys(registryChanges).length ? registry : null, imports, affected }
   const digest = hashValue({ files, registry: registryChanges, imports: imports.map((work) => [work.campaignId, work.target, work.preview.digest]), preview: campaigns, confirmations })
 
@@ -1649,9 +1691,12 @@ const pinBackup = (io, { ids, at, key, annotations }) => {
     envelope = buildBackup(io, { campaignIds: missing, at, annotations })
 
     if (held) {
-      const campaigns = [...held.envelope.campaigns, ...envelope.campaigns]
+      // An older pin did not observe every kind of record. Preserve its coverage per campaign rather than treating an unknown file as a confirmed absence on Replace.
+      const prior = held.envelope
+      const originals = prior.version === envelope.version ? prior.campaigns : prior.campaigns.map((campaign) => ({ originalVersion: prior.version, ...campaign }))
+      const campaigns = [...originals, ...envelope.campaigns]
 
-      envelope = checkedBackup({ ...held.envelope, campaigns, digest: hashValue(campaigns) })
+      envelope = checkedBackup({ ...envelope, exportedAt: prior.exportedAt, campaigns, digest: hashValue(campaigns) })
     }
   } catch (error) {
     if (error instanceof Rejected) {

@@ -1,4 +1,4 @@
-// Asks GitHub which releases of the app are published: by itself at most once in 24 hours, or when the player asks. It downloads nothing. The request carries no save, race, system or user details; the headers are set here because Electron's own would name the operating system, its version and the system's language, and src/main/sentry.js keeps Sentry from adding its own.
+// Only the primary app process checks at startup. Later automatic checks wait 24 hours from the last request. The request carries no save, race, system or user details; the headers are set here because Electron's own would name the operating system, its version and the system's language, and src/main/sentry.js keeps Sentry from adding its own.
 import { RELEASES_API, compareVersions, isTag, keptReleases, parseReleases, readKept } from '../renderer/utilities/app-updates'
 
 const MINUTE_MS = 60 * 1000
@@ -179,22 +179,22 @@ export const createUpdateService = ({ fetch, store, system, automatic, allowed, 
 
   return {
     state,
-    // The request the app makes by itself. None goes while the kept record cannot be read, as it holds the time of the last one. A time that is none, or that lies ahead of the clock, says nothing about the hours since, so the 24 hours start over from now.
-    async check () {
+    async check ({ startup = false } = {}) {
       if (!automatic || running || !permitted()) {
         return
       }
 
-      const { dayFrom } = load()
+      const { dayFrom, retryAt } = load()
       const at = now()
 
-      if (!record) {
+      if (!record || (retryAt > at && retryAt <= at + DAY_MS)) {
         return
       }
 
-      if (dayFrom === null || dayFrom > at) {
+      // Startup skips the daily wait, but not GitHub's backoff. For daily checks, a missing or future time starts the wait over rather than triggering a request.
+      if (!startup && (dayFrom === null || dayFrom > at)) {
         keep({ dayFrom: at })
-      } else if (dayFrom === undefined || at - dayFrom >= DAY_MS) {
+      } else if (startup || dayFrom === undefined || at - dayFrom >= DAY_MS) {
         await ask(false)
       }
     },

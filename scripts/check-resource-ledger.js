@@ -1906,7 +1906,10 @@ const browser = (ctx) => {
 
     const view = persisted.view
 
-    return same(seen.views, ['fuel', 'maintenance', 'reserves', 'summary', 'stations', 'replenish']) === true && Object.entries(seen.byView).every(([name, { shown }]) => name === shown) && view.key === 'logisticsView' && view.default === 'fuel' && seen.views.every((name) => view.valid(name)) && !view.valid('other') ? true : short([seen.views, Object.entries(seen.byView).map(([name, { shown }]) => [name, shown])])
+    const expected = ['fuel', 'maintenance', 'reserves', 'ordnance', 'summary', 'stations', 'replenish']
+    const offered = new Set(seen.views)
+
+    return expected.every((name) => offered.has(name)) && offered.size === seen.views.length && seen.views.every((name) => seen.byView[name]?.shown === name && view.valid(name)) && view.key === 'logisticsView' && view.default === 'fuel' && !view.valid('other') ? true : short([seen.views, Object.entries(seen.byView).map(([name, { shown }]) => [name, shown])])
   })
   add('browser-hauling-mount: Hauling draws the minerals panel once, on screen, embedded in the Hauling plan panel, as a component the page resolved, with the colonies, the plan and the days of its hauls', () => {
     const seen = part('hauling')
