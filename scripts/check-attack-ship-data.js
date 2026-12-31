@@ -82,6 +82,12 @@ if (!fs.existsSync(fresh)) {
       update FCT_ShipClass set Size = 30.75 where GameID = 700 and ShipClassID = 20;
       insert into FCT_Ship (GameID, RaceID, ShipID, ShipClassID, TractorTargetShipyardID, TractorParentShipID, TractorTargetShipID) values (700,7,90,20,900100,0,0), (700,7,91,20,0,14,0);
       insert into FCT_Shipyard (GameID, RaceID, ShipyardID, Capacity, Slipways) values (700,7,900100,500,3);
+      insert into FCT_DamageControlQueue (GameID,ShipID,ComponentID,RepairOrder) values (700,11,40,1),(701,11,50,1),(700,11,42,2);
+      insert into FCT_ShipCargo (GameID,ShipID,CargoTypeID,CargoID,Amount) values (700,11,1,1,47),(700,11,6,40,4),(700,11,6,43,3),(701,11,3,1,999);
+      insert into FCT_MoveOrders (GameID,RaceID,FleetID,MoveActionID) values (700,7,15,217),(700,8,15,64);
+      update FCT_Commander set TransportShipID = 11 where GameID = 700;
+      update FCT_MissileType set EngineID = case MissileID when 50 then 40 else 43 end where GameID = 700;
+      update FCT_ShipDesignComponents set ComponentValue = 15 where GameID = 700;
       drop table FCT_ECCMAssignment;
       pragma query_only = on;
     `)
@@ -115,6 +121,19 @@ if (!fs.existsSync(fresh)) {
       assert.deepEqual(technologies.map((row) => row.AdditionalInfo), [4000])
       assert.equal('ShipNotes' in ship || 'Notes' in officers[0], false)
     })
+    await check('Repair, hold, passenger and engine state is scoped to the participant', async () => {
+      const { runtime, missiles } = await load()
+
+      assert.deepEqual(runtime.damageOrder, [40, 42])
+      assert.deepEqual(runtime.repairQueue, [40, 42])
+      assert.deepEqual(runtime.orders.map((row) => row.MoveActionID), [217])
+      assert.deepEqual(runtime.colonists, [{ amount: 47 }])
+      assert.deepEqual(runtime.cargo.map(({ amount, unitTonnes }) => [amount, unitTonnes]), [[4, 75], [3, null]])
+      assert.deepEqual(runtime.passengers.map((row) => row.CommanderID), [80, 82])
+      assert.equal(missiles.find((row) => row.MissileID === 50).EngineValue, 15)
+      assert.equal(missiles.find((row) => row.MissileID === 51).EngineValue, null)
+      assert.equal((await loadAttackClass(database, scope, 20)).runtime, null)
+    })
     await check('The turret keeps its own flags, shots and chart after a loss', async () => {
       const data = await load()
       const gun = part(data, 40)
@@ -143,6 +162,36 @@ if (!fs.existsSync(fresh)) {
       assert.deepEqual(data.classLoadout.map((row) => [row.MissileID, row.Amount]), [[54, 9]])
       assert.deepEqual(ids(data.missiles), [54])
       for (const key of ['stock', 'shipLoadout', 'chosen', 'officers', 'recharges', 'assignments', 'controls', 'acid']) assert.deepEqual(data[key], [])
+    })
+    await check('A shared technology key or duplicate design cannot authorise an engine, mount or stage', async () => {
+      db.exec(`
+        pragma query_only = off;
+        insert into FCT_TechSystem (GameID,RaceID,TechSystemID,TechTypeID) values (700,8,40,111),(700,8,51,122);
+        insert into FCT_ShipDesignComponents (GameID,SDComponentID,Name) values (700,42,'Private duplicate');
+        insert into FCT_MissileType (GameID,MissileID,Name) values (700,52,'Private duplicate');
+        pragma query_only = on;
+      `)
+      const data = await load()
+
+      assert.equal(part(data, 40).design, null)
+      assert.equal(part(data, 42).design, null)
+      assert.equal(data.runtime.cargo[0].unitTonnes, null)
+      assert.deepEqual(ids(data.missiles), [50, 54, 55])
+      assert.equal(data.missiles.find((row) => row.MissileID === 50).EngineValue, null)
+    })
+    await check('Embarked units retain their counts but not a size from an ambiguous class or technology', async () => {
+      db.exec(`
+        pragma query_only = off;
+        create temp table FCT_GroundUnitClass as select * from main.FCT_GroundUnitClass where 0;
+        insert into FCT_GroundUnitFormation (GameID,RaceID,ShipID,FormationID,BoardingStatus) values (700,7,11,900005,0),(700,8,11,900006,1);
+        insert into FCT_GroundUnitFormationElement (GameID,FormationID,ClassID,Units) values (700,900005,1,7),(700,900005,2,11),(700,900005,3,13),(700,900006,4,99);
+        insert into FCT_TechSystem (GameID,RaceID,TechSystemID) values (700,7,91),(700,7,92),(700,8,92),(700,7,93);
+        insert into FCT_GroundUnitClass (GameID,GroundUnitClassID,TechSystemID,Size) values (700,1,91,5),(700,2,92,50),(700,3,93,13),(700,3,93,99);
+        pragma query_only = on;
+      `)
+      const { runtime } = await load()
+
+      assert.deepEqual(runtime.formations.map((row) => row.elements), [[{ units: 7, size: 5 }, { units: 11, size: null }, { units: 13, size: null }]])
     })
     await check('A failed magazine read rejects rather than reporting an empty ship', async () => {
       db.exec('pragma query_only = off; alter table temp.FCT_ShipWeapon rename column Amount to Absent; pragma query_only = on;')

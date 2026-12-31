@@ -297,3 +297,5 @@ export const replayArmour = (scenario) => {
     return { ok: false, hitIndex, reason: error.message }
   }
 }
+
+export { shieldStep, patternOf, penetrationOf }
