@@ -351,9 +351,9 @@ Consolidates what Aurora splits across its `Diplomacy and Intelligence` tabs int
 
 Lists known component designs by category (**Designs of the chosen category**) with obsolete, commercial, civilian, and unused filters plus per-HS columns. Tick 2 or 3 designs to open **Compare designs** (side-by-side diff with differing rows tinted and best/worst figures marked), inspect **Classes that mount the design** (full class component list and ships in service), or compare **Missile hit chance** across saved and proposed missiles.
 
-Before marking an old sensor obsolete, check which ships still use it. If the replacement hasn’t been designed yet, enter its size and cost in **Manual components** to see how much room and how many BP a pair would take. Leave the crew blank if you don’t know it yet. The size and cost still add up, but the crew total stays unknown.
+Before marking an old sensor obsolete, check which ships still use it. If the replacement hasn't been designed yet, enter its size and cost in **Manual components** to see how much room and how many BP a pair would take. Leave the crew blank if you don't know it yet. The size and cost still add up, but the crew total stays unknown.
 
-Save alternative fits for the campaign or exchange them as JSON. Open a saved fit, change a component and use **Compare results** to see the difference before saving. The list doesn’t change any design in the game. See also **Shipyard Planner**, **Sensor Planner** and **Missile Designer**.
+Save alternative fits for the campaign or exchange them as JSON. Open a saved fit, change a component, and use **Compare results** to see the difference before saving. Unlike the flat lists in Aurora's `Class Design` and `Research` windows, this doesn't change any design in the game. See also **Shipyard Planner**, **Sensor Planner**, and **Missile Designer**.
 
 ---
 
