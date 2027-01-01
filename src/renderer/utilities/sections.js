@@ -234,6 +234,7 @@ export const SECTION_PAGES = Object.freeze({
   'armour-replay': page('flex', [
     section('armour-replay.hits', 'Armour and hits'),
     section('armour-replay.samples', 'Armour samples'),
+    section('armour-replay.attack', 'Attack setup'),
   ]),
   sensors: page('flex', [
     section('sensors.missile-handoff', 'Missile from the Missile Designer'),

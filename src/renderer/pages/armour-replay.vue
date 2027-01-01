@@ -113,6 +113,11 @@
             <section-guide topic="armour-replay.samples" />
             <armour-samples :key="`${campaignId}:${GameID}:${RaceID}:${$store.state.freshness.generation}`" :current="sampleInput" />
           </v-card>
+          <v-card is="page-section" section="armour-replay.attack" class="panel" data-summary="Replay a ship attack from the first shot to the damage aboard, or compare two attacks over repeated trials." elevation="1">
+            <div class="panel-head"><span>Attack setup</span></div>
+            <section-guide topic="armour-replay.attack" />
+            <attack-setup />
+          </v-card>
         </v-col>
       </v-row>
     </v-container>
@@ -124,6 +129,7 @@ import { mapGetters } from 'vuex'
 
 import ArmourGrid from '../components/armour/ArmourGrid.vue'
 import ArmourSamples from '../components/armour/ArmourSamples.vue'
+import AttackSetup from '../components/armour/AttackSetup.vue'
 import CombatClassInput from '../components/design/CombatClassInput.vue'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import PageSection from '../components/page/PageSection.vue'
@@ -147,7 +153,7 @@ const manualDamage = (text) => text.trim() ? text.split(',').map((pair) => {
 
 export default {
   name: 'ArmourReplayPage',
-  components: { ArmourGrid, ArmourSamples, CombatClassInput, PageSection, ProvenanceMark, SectionGuide },
+  components: { ArmourGrid, ArmourSamples, AttackSetup, CombatClassInput, PageSection, ProvenanceMark, SectionGuide },
   mixins: [guideTopics],
   data() {
     return {

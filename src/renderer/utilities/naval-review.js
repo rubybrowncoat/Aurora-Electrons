@@ -75,7 +75,7 @@ export const navalReviewSql = ({ GameID, RaceID }) => {
     work: `select FCT_Ship.FleetID, count(*) as Ships, sum(FCT_ShipClass.GeoSurvey > 0 or FCT_ShipClass.GravSurvey > 0) as survey, sum(FCT_ShipClass.FuelTanker > 0 or FCT_ShipClass.CargoCapacity > 0 or FCT_ShipClass.Collier > 0 or FCT_ShipClass.SupplyShip > 0 or FCT_ShipClass.ColonistCapacity > 0) as logistics, sum(FCT_ShipClass.Harvesters > 0 or FCT_ShipClass.MiningModules > 0 or FCT_ShipClass.Terraformers > 0) as industrial from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID where ${own('FCT_Ship')} group by FCT_Ship.FleetID`,
     captains: `select FCT_Ship.FleetID, FCT_Commander.CommanderID as id, FCT_Commander.Name as name, FCT_Ranks.Priority from FCT_Ship inner join FCT_Commander on FCT_Commander.CommandID = FCT_Ship.ShipID and FCT_Commander.CommandType = 1 and FCT_Commander.RaceID = FCT_Ship.RaceID left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where ${own('FCT_Ship')} order by FCT_Commander.CommanderID`,
     officers: `select FCT_Commander.CommanderID as id, FCT_Commander.Name as name, FCT_Commander.CommanderType, FCT_Commander.CommandType, FCT_Commander.CommandID, FCT_Ranks.Priority from FCT_Commander left join FCT_Ranks on FCT_Ranks.RankID = FCT_Commander.RankID where ${own('FCT_Commander')} and (FCT_Commander.CommanderType = 0 or FCT_Commander.CommandType = 12) and ${SERVING_COMMANDER} order by FCT_Commander.CommanderID`,
-    bonuses: `select FCT_CommanderBonuses.CommanderID, FCT_CommanderBonuses.BonusID, FCT_CommanderBonuses.BonusValue from FCT_CommanderBonuses inner join FCT_Commander on FCT_Commander.CommanderID = FCT_CommanderBonuses.CommanderID where ${own('FCT_Commander')} and FCT_Commander.CommandType = 12 and FCT_CommanderBonuses.BonusID in (${[...new Set(REVIEW_BONUSES.map((bonus) => bonus.bonusId))].join(', ')})`,
+    bonuses: `select FCT_CommanderBonuses.CommanderID, FCT_CommanderBonuses.BonusID, FCT_CommanderBonuses.BonusValue from FCT_CommanderBonuses inner join FCT_Commander on FCT_Commander.CommanderID = FCT_CommanderBonuses.CommanderID where ${own('FCT_Commander')} and (FCT_Commander.CommandType = 12 or (FCT_Commander.CommanderType = 0 and ${SERVING_COMMANDER})) and FCT_CommanderBonuses.BonusID in (${[...new Set(REVIEW_BONUSES.map((bonus) => bonus.bonusId))].join(', ')})`,
     ladder: `select FCT_Ranks.Priority, FCT_Ranks.RankName from FCT_Ranks where FCT_Ranks.RaceID = ${RaceID} and FCT_Ranks.RankType = 0 order by FCT_Ranks.Priority`,
     systems: `select FCT_RaceSysSurvey.SystemID, FCT_RaceSysSurvey.Name from FCT_RaceSysSurvey where ${own('FCT_RaceSysSurvey')}`,
   }
@@ -578,7 +578,10 @@ export const loadNavalReview = async (database, { GameID, RaceID }, model) => {
     ;[rows[name]] = await database.query(sql)
   }
 
-  return { ...navalReview(model, rows, await loadJumpLinks(database, { GameID, RaceID })), GameID, RaceID }
+  const links = await loadJumpLinks(database, { GameID, RaceID })
+  const review = navalReview(model, rows, links)
+
+  return { ...review, GameID, RaceID, inputs: { rows, links } }
 }
 
 // The columns of the exports, in order.

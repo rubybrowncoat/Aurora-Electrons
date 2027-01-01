@@ -7,6 +7,7 @@
 import { csvCell } from './csv-cell'
 import { fileSlug } from './file-slug'
 import { hierarchySvg } from './hierarchy-svg'
+import { navalOrderOfBattle } from './naval-order-of-battle'
 import { POSTS } from './commanders'
 
 export const HIERARCHY_TREES = ['naval', 'ground']
@@ -26,13 +27,14 @@ export const DIAGRAM_LIMIT = 150
 const LEVEL = '    '
 
 // The columns of the CSV, in order.
-export const HIERARCHY_COLUMNS = ['Tree', 'Game ID', 'Race ID', 'Kind', 'ID', 'Name', 'Shipping line', 'Senior CO', 'Depth', 'Path', 'Path IDs', 'Parent kind', 'Parent ID', 'Parent state', 'Post', 'Holder ID', 'Holder', 'Vacancy', 'Anchor', 'Note']
+const DETAILS = ['Hull or class summary', 'Parasites', 'System', 'Symbol', 'Echelon', 'Units']
+export const HIERARCHY_COLUMNS = ['Tree', 'Game ID', 'Race ID', 'Kind', 'ID', 'Name', 'Shipping line', 'Senior CO', 'Depth', 'Path', 'Path IDs', 'Parent kind', 'Parent ID', 'Parent state', 'Post', 'Holder ID', 'Holder', 'Vacancy', 'Anchor', 'Note', ...DETAILS]
 
 // The columns of numbers, which are never guarded against a spreadsheet formula.
 const NUMBER_COLUMNS = new Set(['Game ID', 'Race ID', 'ID', 'Depth', 'Parent ID', 'Holder ID'])
 
 // The problems that are about the structure or the posts, which the Note column and the outline list by kind.
-const NOTE_KINDS = new Set(['orphan-parent', 'foreign-parent', 'parent-unknown', 'parent-cycle', 'post-shared', 'shipping-line-unknown'])
+const NOTE_KINDS = new Set(['orphan-parent', 'foreign-parent', 'parent-unknown', 'parent-cycle', 'post-shared', 'shipping-line-unknown', 'sub-fleet-unknown', 'sub-fleet-cycle'])
 
 const VACANCIES = { held: 'held', vacant: 'vacant', shared: 'several holders', unread: 'not read', none: 'not a post' }
 
@@ -105,17 +107,64 @@ export const hierarchyRows = (model, tree) => {
   return rows
 }
 
-// The CSV of a supported model: the header, then one line per entry, lines ending in a line feed.
-export const hierarchyCsv = (model, tree) => {
-  const line = (row) => HIERARCHY_COLUMNS.map((column) => csvCell(row[column], { guard: !NUMBER_COLUMNS.has(column) })).join(',')
+// Elements of different species can belong to the same class. An unknown count leaves the whole class total unknown.
+const formationUnits = (elements) => {
+  const classes = new Map()
 
-  return `${[HIERARCHY_COLUMNS.join(','), ...hierarchyRows(model, tree).map(line)].join('\n')}\n`
+  for (const { classId, className, size, units } of elements) {
+    const group = classes.get(classId) || { name: className || (classId ? `class ${classId} (not read)` : 'class not read'), units: 0, mass: 0 }
+
+    group.units = units === null || group.units === null ? null : group.units + units
+    group.mass = size === null || group.units === null ? -1 : size * group.units
+    classes.set(classId, group)
+  }
+
+  return Array.from(classes.values()).sort((a, b) => b.mass - a.mass || a.name.localeCompare(b.name)).map(({ name, units }) => `${units ?? 'not read'} ${name}`).join('; ') || 'not read'
+}
+
+// Export options change the list and its paths, never the tree being browsed or the units drawn in a diagram.
+const exportModel = (model, tree, options) => (tree === 'naval' && model.orderOfBattle ? navalOrderOfBattle(model, options) : model)
+
+const exportRows = (model, tree, part = null) => {
+  const all = hierarchyRows(model, tree)
+  const rows = part ? all.slice(part.start, part.end) : all
+
+  for (const row of rows) {
+    if (tree === 'ground') {
+      const { organisation, elements } = model.byId.get(row.ID)
+
+      row.Symbol = organisation.symbol.value?.label ?? 'not read'
+      row.Echelon = organisation.echelon.value?.label ?? 'not read'
+      row.Units = formationUnits(elements)
+    } else {
+      const entry = model.byKey.get(`${row.Kind}:${row.ID}`)
+
+      row['Hull or class summary'] = entry.shipSummary
+      row.Parasites = entry.parasites
+      row.System = entry.system
+    }
+  }
+
+  return rows
+}
+
+export const hierarchyCsv = (model, tree, options = {}) => {
+  const line = (row) => HIERARCHY_COLUMNS.map((column) => csvCell(row[column], { guard: !NUMBER_COLUMNS.has(column) })).join(',')
+  const rows = exportRows(exportModel(model, tree, options), tree)
+
+  return `${[HIERARCHY_COLUMNS.join(','), ...rows.map(line)].join('\n')}\n`
 }
 
 // A text made safe to read as Markdown: a line break is a space, and a character Markdown reads as markup (a backslash, a backtick, `*`, `_`, brackets, angle brackets, `|`, `#`, `&`) is escaped, as is a list marker or a number with a full stop at the start.
 export const markdownText = (value) => String(value ?? '').replace(/\s*[\r\n]+\s*/g, ' ').replace(/[\\`*_[\]<>|#&]/g, (character) => `\\${character}`).replace(/^(\s*)([+-])/, '$1\\$2').replace(/^(\s*\d+)([.)])/, '$1\\$2')
 
 const counted = (count, one, many) => `${count} ${count === 1 ? one : many}`
+
+const navalCounts = ({ commands, fleets, subFleets, ships, shipsOmitted }) => {
+  const sub = subFleets === undefined ? '' : subFleets === null ? 'sub-fleets not read, ' : `${counted(subFleets, 'sub-fleet', 'sub-fleets')}, `
+
+  return `${counted(commands, 'command', 'commands')}, ${counted(fleets, 'fleet', 'fleets')}, ${sub}${shipsOmitted ? 'ships omitted' : counted(ships, 'ship', 'ships')}`
+}
 
 // One line on what a supported model holds: the entries, the entries left out (the shipping lines' fleets and ships, unless they are listed), the posts and the problems.
 export const hierarchySummary = (model, tree) => {
@@ -127,9 +176,10 @@ export const hierarchySummary = (model, tree) => {
     return `${counted(summary.formations, 'formation', 'formations')}${postText}; ${counted(summary.orphans + summary.foreignParents + summary.unknownParents, 'unresolved parent link', 'unresolved parent links')}, ${counted(summary.cycles, 'loop', 'loops')}`
   }
 
-  const lineText = `${counted(summary.civilian.fleets, 'shipping-line fleet', 'shipping-line fleets')} and ${counted(summary.civilian.ships, 'shipping-line ship', 'shipping-line ships')} ${model.shippingLines ? 'included' : 'left out'}`
+  const civilianShips = summary.shipsOmitted ? '' : ` and ${counted(summary.civilian.ships, 'shipping-line ship', 'shipping-line ships')}`
+  const lineText = `${counted(summary.civilian.fleets, 'shipping-line fleet', 'shipping-line fleets')}${civilianShips} ${model.shippingLines ? 'included' : 'left out'}`
 
-  return `${counted(summary.commands, 'command', 'commands')}, ${counted(summary.fleets, 'fleet', 'fleets')}, ${counted(summary.ships, 'ship', 'ships')}${postText}; ${lineText}; ${counted(summary.orphans + summary.foreignParents + summary.unknownParents, 'unresolved parent link', 'unresolved parent links')}, ${counted(summary.cycles, 'loop', 'loops')}`
+  return `${navalCounts(summary)}${postText}; ${lineText}; ${counted(summary.orphans + summary.foreignParents + summary.unknownParents, 'unresolved parent link', 'unresolved parent links')}, ${counted(summary.cycles, 'loop', 'loops')}`
 }
 
 // A unit of the diagram and a branch that can be exported on its own: an admin command of the naval tree, or a formation that heads other formations.
@@ -212,7 +262,8 @@ const branchSummary = (model, tree, branch, text) => {
   const posts = (state) => branch.places.filter(({ entry }) => entry.post.state === state).length
   const postText = model.holders.read ? `, posts: ${posts('held')} held, ${posts('vacant')} vacant, ${posts('shared')} with several holders` : ', serving commanders not read'
   const place = branch.above.length ? `under ${text(branch.above.join(' / '))}` : 'at the top'
-  const counts = tree === 'ground' ? counted(kinds('formation'), 'formation', 'formations') : `${counted(kinds('command'), 'command', 'commands')}, ${counted(kinds('fleet'), 'fleet', 'fleets')}, ${counted(kinds('ship'), 'ship', 'ships')}`
+  const subFleets = model.summary.subFleets == null ? model.summary.subFleets : kinds('sub-fleet')
+  const counts = tree === 'ground' ? counted(kinds('formation'), 'formation', 'formations') : navalCounts({ commands: kinds('command'), fleets: kinds('fleet'), subFleets, ships: kinds('ship'), shipsOmitted: model.summary.shipsOmitted })
 
   return `A branch of the ${TREE_NOUNS[tree]}, ${place}: ${counts}${postText}`
 }
@@ -265,7 +316,8 @@ const diagramLines = (tree, units, whole) => {
 }
 
 // The Markdown document of a supported model for the empire named `empire` (the race's title; without one the game and the race are named by id): the title, the summary, the diagram of the organisation, one bullet per entry nested under its parent (with the post, the holders and the notes), then the loops and the serving commanders whose post is not an entry. With `branch` (the key of a unit, as `hierarchyBranches` gives it) the document is that branch alone: titled with the branch, placed under the entries above it, its own diagram and its entries nested from the branch down; null when the model has no such entry.
-export const hierarchyMarkdown = (model, tree, empire = '', branch = null) => {
+export const hierarchyMarkdown = (source, tree, empire = '', branch = null, options = {}) => {
+  const model = exportModel(source, tree, options)
   const places = placesOf(model, tree)
   const part = branch === null ? null : branchOf(places, branch)
 
@@ -273,11 +325,11 @@ export const hierarchyMarkdown = (model, tree, empire = '', branch = null) => {
     return null
   }
 
-  const all = hierarchyRows(model, tree)
-  const rows = part ? all.slice(part.start, part.end) : all
+  const rows = exportRows(model, tree, part)
   const base = part ? part.depth : 0
   const head = headOf(model, tree, empire, part, markdownText)
-  const lines = [`# ${head.title}`, '', head.summary, ...diagramLines(tree, diagramUnits(tree, part ? part.places : places), !part), '', `## ${LIST_TITLES[tree]}`, '']
+  const title = model.summary.shipsOmitted ? 'Commands and fleets' : LIST_TITLES[tree]
+  const lines = [`# ${head.title}`, '', head.summary, ...diagramLines(tree, diagramUnits(tree, part ? part.places : places), !part), '', `## ${title}`, '']
 
   rows.forEach((row) => {
     const label = row.Name === null || row.Name === '' ? `${row.Kind} ${row.ID}` : markdownText(row.Name)
@@ -287,8 +339,9 @@ export const hierarchyMarkdown = (model, tree, empire = '', branch = null) => {
     const notes = row.Note === '' ? '' : ` — ${row.Note.split('; ').map((note) => `\`${note}\``).join(' ')}`
     const line = row['Shipping line'] === '' ? '' : ', shipping line'
     const senior = row['Senior CO'] === 'yes' ? ', Senior CO' : ''
+    const details = DETAILS.filter((column) => row[column]).map((column) => `${column}: ${markdownText(row[column])}`).join('; ')
 
-    lines.push(`${LEVEL.repeat(row.Depth - base)}- ${label} (${row.Kind} ${row.ID}${line}${senior}${top})${post}${notes}`)
+    lines.push(`${LEVEL.repeat(row.Depth - base)}- ${label} (${row.Kind} ${row.ID}${line}${senior}${top})${post}${notes}${details ? `. ${details}` : ''}`)
   })
 
   if (part) {
@@ -319,18 +372,18 @@ const hierarchyDrawing = (model, tree, empire, branch) => {
 }
 
 const FORMATS = {
-  csv: { type: 'text/csv', extension: 'csv', text: hierarchyCsv },
+  csv: { type: 'text/csv', extension: 'csv', text: (model, tree, _empire, _branch, options) => hierarchyCsv(model, tree, options) },
   markdown: { type: 'text/markdown', extension: 'md', text: hierarchyMarkdown },
   svg: { type: 'image/svg+xml', extension: 'svg', text: hierarchyDrawing },
 }
 
 // The text, the file name and the type of an export of a supported model: `format` is 'csv', 'markdown' or 'svg'. Each is named for the empire (`empire`, the race's title, made a file name by `fileSlug`), and for the game and the race by id when there is no name to use. With `branch` (a unit's key) the Markdown or the SVG is that branch, named with its kind and id after the structure; null when the model has no such entry, and for an SVG with no unit to draw. The CSV is always the whole structure.
-export const hierarchyExport = (model, tree, format, empire = '', branch = null) => {
+export const hierarchyExport = (model, tree, format, empire = '', branch = null, options = {}) => {
   const { type, extension, text: textOf } = FORMATS[format]
   const slug = fileSlug(empire)
   const prefix = slug ? `${slug}-${TREE_FILES[tree]}` : `${TREE_FILES[tree]}-g${model.GameID}-r${model.RaceID}`
   const part = format === 'csv' ? null : branch
-  const text = textOf(model, tree, empire, part)
+  const text = textOf(model, tree, empire, part, options)
 
   if (text === null) {
     return null

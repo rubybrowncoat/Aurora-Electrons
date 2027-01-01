@@ -101,6 +101,7 @@ const FIXTURES = {
   'planner.missionBrief': { payload: { name: 'Blank', preset: null, requirements: { maxSizeHS: null, minSpeedKmS: null, minRangeKm: null, minEnduranceDays: null, minPayloadHS: null, minCargoTons: null, minHangarHS: null, minDeploymentMonths: null, classification: null }, cruiseShare: null, axes: [], unmodelled: [] } },
   'planner.rankPreview': { policy: 'branch', payload: { name: 'Even', type: 0, profileId: 'naval', weights: [3, 2, 1], rankIds: [9, 10], shares: [1, 1] }, links: [{ type: 'rank', id: 9, fingerprint: '[0,1,"Captain","Capt"]' }, { type: 'rank', id: 10, fingerprint: '[0,2,"Lieutenant","Lt"]' }] },
   'planner.releaseBatch': { policy: 'branch', payload: { name: 'Mk II', techs: [{ id: 1, name: 'Engine' }], source: { id: 5, name: 'Corvette' }, target: null, ships: 3 }, links: [{ type: 'tech', id: 1, fingerprint: '40|Engine|1|0|100' }, { type: 'class', id: 5, fingerprint: '["class","Corvette"]' }] },
+  'planner.naval': { policy: 'campaign', payload: { edits: [{ op: 'holder', id: 8, to: null }] }, links: [{ type: 'command', id: 8, fingerprint: 'Navy' }] },
   'planner.techChoice': { policy: 'branch', payload: { choices: {} } },
   'planner.researchGoals': { policy: 'branch', payload: { goals: [{ id: 1, name: 'Engine' }] } },
   'research-allocation': { policy: 'branch', payload: { name: 'Research plan', assignments: [{ projectId: 1, scientistId: 2, labs: 3, successorId: 4, after: 1 }] } },

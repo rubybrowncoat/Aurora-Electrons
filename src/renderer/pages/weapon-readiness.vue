@@ -1,7 +1,8 @@
 <template>
   <div>
     <v-container fluid class="weapon-readiness-page">
-      <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
+      <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready && !matching" @retry="retryFailedInputs" />
+      <campaign-wait v-if="matching" />
 
       <template v-if="ready">
         <div data-guide-host="toolbar">
@@ -26,7 +27,8 @@
             <div class="panel-head"><span>Weapons</span><subject-basis v-if="hosted" :chips="chips" :to="pageLink" :pinned="pinned" /></div>
             <section-guide topic="weapon-readiness.weapons" />
             <div v-guide-anchor="'weapon-readiness.weapons.list'" class="panel-body">
-              <load-state v-if="!ready" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" loading @retry="retryFailedInputs" />
+              <campaign-wait v-if="matching && !failedInputsText" />
+              <load-state v-else-if="!ready" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" loading @retry="retryFailedInputs" />
               <div v-else-if="emptyText" class="text--secondary" data-readiness-empty><ui-prose :text="emptyText.weapons" /></div>
               <weapon-checklist v-else :fleet-id="subject.fleet" :ship-id="subject.ship" />
             </div>
@@ -37,7 +39,8 @@
             <div class="panel-head"><span>Point defence</span><subject-basis v-if="hosted" :chips="chips" :to="pageLink" :pinned="pinned" /></div>
             <section-guide topic="weapon-readiness.defence" />
             <div v-guide-anchor="'weapon-readiness.defence.list'" class="panel-body">
-              <load-state v-if="!ready" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" loading @retry="retryFailedInputs" />
+              <campaign-wait v-if="matching && !failedInputsText" />
+              <load-state v-else-if="!ready" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" loading @retry="retryFailedInputs" />
               <div v-else-if="emptyText" class="text--secondary" data-readiness-empty><ui-prose :text="emptyText.defence" /></div>
               <point-defence-capacity v-else :fleet-id="subject.fleet" :ship-id="subject.ship" />
             </div>
@@ -53,6 +56,7 @@ import { mapGetters } from 'vuex'
 
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import UiProse from '../components/help/UiProse.vue'
+import CampaignWait from '../components/page/CampaignWait.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageSection from '../components/page/PageSection.vue'
 import PointDefenceCapacity from '../components/readiness/PointDefenceCapacity.vue'
@@ -81,7 +85,7 @@ const INPUT_LABELS = { forces: 'the fleets' }
 
 export default {
   name: 'WeaponReadinessPage',
-  components: { LoadState, PageSection, PointDefenceCapacity, SectionGuide, SubjectBasis, UiProse, WeaponChecklist },
+  components: { CampaignWait, LoadState, PageSection, PointDefenceCapacity, SectionGuide, SubjectBasis, UiProse, WeaponChecklist },
   mixins: [
     countFormat,
     classLabels,
@@ -103,7 +107,7 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['database', 'savePath', 'GameID', 'RaceID']),
+    ...mapGetters(['database', 'savePath', 'GameID', 'RaceID', 'campaignId']),
 
     // IDs repeat between saves, so the save's file is part of it.
     scope() {
@@ -122,6 +126,10 @@ export default {
     // The campaign of the save is not known yet, so the fleet remembered may be another one's.
     settling() {
       return !this.persistedViewPrefix && !this.$store.state.history.failures.some(({ GameID }) => GameID === null || GameID === this.GameID)
+    },
+
+    matching() {
+      return this.settling && !this.campaignId
     },
 
     held() {

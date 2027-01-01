@@ -286,6 +286,7 @@ const BODY_PAGE_SIZES = [15, 30, -1]
 export default {
   name: 'LagrangePage',
   components: { BuoyChanges, BuoyInventory, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, SystemMap },
+  deferRaceLink: true,
   mixins: [
     classLabels,
     countFormat,

@@ -286,42 +286,65 @@
       <v-card is="page-section" section="history.retention" class="panel history-retention" data-summary="Review the history's retained sample count, sample spacing and record size." elevation="1">
         <div class="panel-head">
           <span>Retention</span>
-          <span class="caption text--secondary">{{ resolved ? retentionView.sampling : 'Unavailable' }}</span>
+          <span class="caption text--secondary">{{ resolved && RaceID ? retentionView.sampling : 'Unavailable' }}</span>
         </div>
         <section-guide topic="history.retention" />
         <div v-if="!resolved" class="panel-body caption text--secondary" data-history-unmatched>{{ unmatched('its retained samples') }}</div>
+        <div v-else-if="!RaceID" class="panel-body body-2">Select a race to review its history and change the retention settings.</div>
         <div v-else class="panel-body">
           <div class="history-retention__row"><span class="history-retention__label">Samples</span><span class="history-retention__value" data-retention-samples><span data-retention-count>{{ count(retentionView.stats.count, 0) }}</span> kept for the race; the {{ retentionView.profile.label }} profile keeps at most {{ count(retentionView.profile.cap, 0) }} per series<template v-if="retentionView.over">. This series is above that, and is thinned when the recorder next saves it</template></span></div>
-          <div class="history-retention__row"><span class="history-retention__label">Time covered</span><span class="history-retention__value">{{ duration(retentionView.stats.seconds) }}<template v-if="retentionView.stats.first !== null"> ({{ date(retentionView.stats.first) }} to {{ date(retentionView.stats.last) }})</template></span></div>
-          <div class="history-retention__row"><span class="history-retention__label">Time between samples</span><span class="history-retention__value" data-retention-gaps>largest {{ duration(retentionView.stats.gaps.largest) }}, typical {{ duration(retentionView.stats.gaps.typical) }}</span></div>
-          <div class="history-retention__row"><span class="history-retention__label">Thinning</span><span class="history-retention__value" data-retention-thinning :data-status="retentionView.status">{{ retentionView.thinning }}.</span></div>
-          <div class="history-retention__row"><span class="history-retention__label">Size, measured</span><span class="history-retention__value" data-retention-measured>{{ size(retentionView.measured) }} for the race's series, {{ size(retentionView.file) }} for the whole branch file. Measured as compact JSON; the file on disk is larger by its indentation.</span></div>
-          <div class="history-retention__row"><span class="history-retention__label">Size, predicted</span><span class="history-retention__value" data-retention-predicted>About {{ size(retentionView.current.bytesAtCap) }} for this series once it holds {{ count(retentionView.profile.cap, 0) }} samples, predicted from the average size of its samples.</span></div>
+          <div v-if="retentionView.stats.first !== null" class="history-retention__row">
+            <span class="history-retention__label">Time covered</span>
+            <span class="history-retention__value">
+              <template v-if="retentionView.stats.seconds !== null">{{ duration(retentionView.stats.seconds) }} ({{ date(retentionView.stats.first) }} to {{ date(retentionView.stats.last) }})</template>
+              <template v-else>{{ date(retentionView.stats.first) }}</template>
+            </span>
+          </div>
+          <div v-if="retentionView.stats.gaps.count" class="history-retention__row"><span class="history-retention__label">Time between samples</span><span class="history-retention__value" data-retention-gaps>largest {{ duration(retentionView.stats.gaps.largest) }}, typical {{ duration(retentionView.stats.gaps.typical) }}</span></div>
+          <div v-if="retentionView.stats.count" class="history-retention__row"><span class="history-retention__label">Thinning</span><span class="history-retention__value" data-retention-thinning :data-status="retentionView.status">{{ retentionView.thinning }}.</span></div>
+          <div v-if="retentionView.file !== null" class="history-retention__row">
+            <span class="history-retention__label">Size, measured</span>
+            <span class="history-retention__value" data-retention-measured><template v-if="retentionView.measured !== null">{{ size(retentionView.measured) }} for the race's series, </template>{{ size(retentionView.file) }} for the whole branch file. Measured as compact JSON; the file on disk is larger by its indentation.</span>
+          </div>
+          <div v-if="retentionView.current.bytesAtCap !== null" class="history-retention__row"><span class="history-retention__label">Size, predicted</span><span class="history-retention__value" data-retention-predicted>About {{ size(retentionView.current.bytesAtCap) }} for this series once it holds {{ count(retentionView.profile.cap, 0) }} samples, predicted from the average size of its samples.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Colony series</span><span class="history-retention__value" data-retention-colonies>{{ colonyBudgetText }}</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Event archive</span><span class="history-retention__value" data-retention-events>{{ eventBudgetText }} Turning it on or off is on the <router-link to="/log">Game Log</router-link> page.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Observation record</span><span class="history-retention__value" data-retention-observations>{{ observationBudgetText }} Turning it on or off is on the <router-link to="/survey-progress">Survey Progress</router-link> page.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Buoy history</span><span class="history-retention__value">{{ buoyBudgetText }} <router-link to="/settings">Settings</router-link></span></div>
+          <div v-if="navalBudgetText" class="history-retention__row"><span class="history-retention__label">Naval scenarios</span><span class="history-retention__value" data-retention-naval>{{ navalBudgetText }}</span></div>
 
-          <div v-guide-anchor="'history.retention.profile'" class="history-retention__profiles mt-3">
+          <div v-guide-anchor="'history.retention.profile'" class="history-retention__profiles mt-3" @focusin="showProfileChoice">
             <table>
               <thead>
-                <tr><th>Profile</th><th>Cap per series</th><th>Kept if the stored samples were thinned now</th><th>Largest gap then</th><th>Size if thinned now (predicted)</th><th>Size at the cap (predicted)</th><th /></tr>
+                <tr>
+                  <th>Profile</th>
+                  <th>Cap per series</th>
+                  <template v-if="retentionView.stats.count">
+                    <th>Kept if thinned now</th>
+                    <th v-if="retentionView.stats.gaps.count">Largest gap then</th>
+                    <th>Size if thinned now (predicted)</th>
+                    <th>Size at the cap (predicted)</th>
+                  </template>
+                  <th />
+                </tr>
               </thead>
               <tbody>
                 <tr v-for="option in retentionView.profiles" :key="option.id" :class="{ 'history-retention__active': option.active }" :data-profile="option.id">
                   <td>{{ option.label }}<template v-if="option.active"> (in force)</template></td>
-                  <td>{{ count(option.cap, 0) }}</td>
-                  <td>{{ count(option.kept, 0) }}<template v-if="option.thins"> ({{ count(option.dropped, 0) }} thinned)</template></td>
-                  <td>{{ duration(option.largestGap) }}</td>
-                  <td>{{ size(option.bytes) }}</td>
-                  <td>{{ size(option.bytesAtCap) }}</td>
-                  <td><v-btn x-small outlined :disabled="option.active" :data-retention="option.id" @click="pickRetention(option.id)">Choose</v-btn></td>
+                  <td><span aria-hidden="true">Cap per series</span>{{ count(option.cap, 0) }}</td>
+                  <template v-if="retentionView.stats.count">
+                    <td><span aria-hidden="true">Kept if thinned now</span>{{ count(option.kept, 0) }}<template v-if="option.thins"> ({{ count(option.dropped, 0) }} thinned)</template></td>
+                    <td v-if="retentionView.stats.gaps.count"><span aria-hidden="true">Largest gap then</span>{{ duration(option.largestGap) }}</td>
+                    <td><span aria-hidden="true">Size if thinned now (predicted)</span>{{ size(option.bytes) }}</td>
+                    <td><span aria-hidden="true">Size at the cap (predicted)</span>{{ size(option.bytesAtCap) }}</td>
+                  </template>
+                  <td><v-btn small outlined :disabled="option.active" :data-retention="option.id" :aria-label="`Choose ${option.label}`" @click="pickRetention(option.id)">Choose</v-btn></td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <div class="caption text--secondary mt-2" data-guide-notice data-retention-notice><ui-prose text="A smaller cap thins each snapshot series and drops the oldest buoy captures at the next recording. A larger cap cannot restore discarded samples. A backup taken before [[ui:Clear]] still holds what it removed. [[ui:Merge]] restores removed snapshots and any whole archive, observation record or buoy history removed. A record only cut comes back with [[ui:Replace]]." /></div>
+          <div class="caption text--secondary mt-2" data-guide-notice data-retention-notice><ui-prose text="A smaller cap can discard older snapshots and the oldest buoy captures at the next recording. A larger cap cannot restore discarded samples. A backup taken before [[ui:Clear]] still holds what it removed. [[ui:Merge]] restores removed snapshots and any whole archive, observation record or buoy history removed. A record only cut comes back with [[ui:Replace]]." /></div>
 
           <v-alert v-if="retentionChange" type="warning" outlined dense class="mt-3" data-retention-confirm>
             <div>Change the retention profile from {{ retentionChange.current.label }} ({{ count(retentionChange.current.cap, 0) }}) to {{ retentionChange.picked.label }} ({{ count(retentionChange.picked.cap, 0) }})?</div>
@@ -573,6 +596,7 @@ import { LINK_STATUS_TEXT, LINK_TYPES, LINK_TYPE_KEYS, MILESTONE_TYPES, TEXT_LEN
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { MINERAL_SCALES, compareMinerals, comparisonCsv, mineralStyle } from '../utilities/mineral-compare'
 import { MINERALS } from '../utilities/minerals'
+import { navalBudget } from '../utilities/naval-scenario-records'
 import { describeResultsRuns, isAvailable, ofRule, valueOrNull } from '../utilities/provenance'
 import { withRegistry } from '../utilities/recording-owner'
 import { sectionOf } from '../utilities/sections'
@@ -1167,6 +1191,11 @@ export default {
       }
     },
 
+    // A clear can remove the race's last series without changing which race is selected.
+    retentionNPR() {
+      return this.record?.npr ?? this.$store.state.RaceNPR
+    },
+
     // The Retention panel: the readouts of the shown race's series (samples, gaps, thinning, measured size), what each profile would do to it now, and the choice waiting for confirmation. Predicted sizes are never shown as measured ones.
     retentionView() {
       const record = this.record
@@ -1294,7 +1323,7 @@ export default {
         const file = this.eventRecord.file
         const record = file ? file.races[this.RaceID] || null : null
 
-        return { on: archiveOn(io.settings.store, this.resolved.campaignId, this.RaceID), player: !(this.record && this.record.npr), cap, events: record ? recordEvents(record) : null, measured: record ? measuredBytes(record) : null, predicted: eventEstimate(cap), gaps: record ? gapsOf(record).filter((gap) => gap.from !== null).length : null, cut: record && isKnownNumber(record.cut) ? record.cut : null, depth: record ? recordDepth(record) : null, error: '' }
+        return { on: archiveOn(io.settings.store, this.resolved.campaignId, this.RaceID), player: !this.retentionNPR, cap, events: record ? recordEvents(record) : null, measured: record ? measuredBytes(record) : null, predicted: eventEstimate(cap), gaps: record ? gapsOf(record).filter((gap) => gap.from !== null).length : null, cut: record && isKnownNumber(record.cut) ? record.cut : null, depth: record ? recordDepth(record) : null, error: '' }
       } catch (error) {
         return { on: false, player: true, cap, events: null, measured: null, predicted: null, gaps: null, cut: null, depth: null, error: error.message }
       }
@@ -1326,8 +1355,23 @@ export default {
       return `${state}; ${kept}; ${measured}; about ${this.size(budget.predicted)} predicted at the cap, at about ${EVENT_BYTES} bytes an event.${gaps}${cut}${depth}`
     },
 
+    navalBudgetText() {
+      if (!this.records || !this.milestoneScope) return ''
+      if (this.records.error) return this.records.error
+      // eslint-disable-next-line no-unused-expressions
+      this.$store.state.history.revision + this.milestoneRevision + this.campaignChanges
+
+      try {
+        const { count, bytes } = navalBudget(this.milestoneRepository, this.milestoneScope, measuredBytes)
+
+        return count ? `${this.count(count, 0)} ${count === 1 ? 'scenario' : 'scenarios'} for this race across the campaign, ${this.size(bytes)}. Included in history backups.` : ''
+      } catch (error) {
+        return `Unreadable: ${error.message}`
+      }
+    },
+
     buoyBudgetText() {
-      if (!this.resolved || !this.shownBranchId || !this.RaceID || this.record?.npr) return 'Only player empires can record buoys.'
+      if (!this.resolved || !this.shownBranchId || !this.RaceID || this.retentionNPR) return 'Only player empires can record buoys.'
       // eslint-disable-next-line no-unused-expressions
       this.$store.state.history.revision + this.cleared + this.campaignChanges
 
@@ -1358,7 +1402,7 @@ export default {
       }
 
       try {
-        if ((this.record && this.record.npr) || !observationEverChosen(campaignStorage(this.config).settings.store, this.resolved.campaignId, this.RaceID)) {
+        if (this.retentionNPR || !observationEverChosen(campaignStorage(this.config).settings.store, this.resolved.campaignId, this.RaceID)) {
           return { file: null, error: '' }
         }
 
@@ -1391,7 +1435,7 @@ export default {
         const records = race ? Object.values(race.kinds) : []
         const objects = race ? raceObservations(race) : null
 
-        return { kinds: observedKinds(io.settings.store, this.resolved.campaignId, this.RaceID), player: !(this.record && this.record.npr), objects, captures: race ? records.reduce((sum, record) => sum + record.captures.length, 0) : null, measured: race ? measuredBytes(race) : null, predicted: race ? observationEstimate({ objects, captures: CAPTURES_KEPT * records.length }) : null, failures: race ? records.reduce((sum, record) => sum + (record.failures ? record.failures.length : 0), 0) : null, error: '' }
+        return { kinds: observedKinds(io.settings.store, this.resolved.campaignId, this.RaceID), player: !this.retentionNPR, objects, captures: race ? records.reduce((sum, record) => sum + record.captures.length, 0) : null, measured: race ? measuredBytes(race) : null, predicted: race ? observationEstimate({ objects, captures: CAPTURES_KEPT * records.length }) : null, failures: race ? records.reduce((sum, record) => sum + (record.failures ? record.failures.length : 0), 0) : null, error: '' }
       } catch (error) {
         return { kinds: [], player: true, objects: null, captures: null, measured: null, predicted: null, failures: null, error: error.message }
       }
@@ -1464,9 +1508,9 @@ export default {
       const cap = this.count(picked.cap, 0)
       const stored = held.over ? ` (${held.over} ${held.over === 1 ? 'holds' : 'hold'} more than ${cap} now, and thinning only the samples stored now would drop ${this.count(held.dropped, 0)})` : ''
       const replaced = held.next.replaced ? ` The figure also allows for an observation that matches the intelligence sample before it, which removes the sample stored at its time before the thinning runs; that adds up to ${this.count(held.next.replaced, 0)} to what thinning alone would discard.` : ''
-      const none = colonyHeld && colonyHeld.next.thins ? `No series of the empire history in this branch holds as many as ${cap} samples, so the next save thins none of them.` : `No series in this branch holds as many as ${cap} samples, so the next save thins nothing.`
-      const consequence = held.next.thins ? `The next save thins ${held.next.thins} of the ${held.series} series in this branch to at most ${cap} samples and discards up to ${this.count(held.next.dropped, 0)} stored samples in all${stored}. A series is thinned by dropping every other sample of its older half, repeated until it fits, once the new sample is in; the newest samples stay.${replaced}` : `${none} A series is thinned when the recorder saves a sample that takes it past ${cap}.`
-      const unthinned = ` No colony series of this branch holds as many as ${cap} samples, so none of them is thinned.`
+      const none = `No empire history series in this branch holds as many as ${cap} samples.`
+      const consequence = held.next.thins ? `The next save thins ${held.next.thins} of the ${held.series} series in this branch to at most ${cap} samples and discards up to ${this.count(held.next.dropped, 0)} stored samples in all${stored}. A series is thinned by dropping every other sample of its older half, repeated until it fits, once the new sample is in; the newest samples stay.${replaced}` : none
+      const unthinned = ` No colony series in this branch holds as many as ${cap} samples.`
       const thinned = colonyHeld ? ` The next save thins ${colonyHeld.next.thins} of the ${colonyHeld.series} colony series of this branch to at most ${cap} samples and discards up to ${this.count(colonyHeld.next.dropped, 0)} stored samples in all.` : ''
       const colonies = this.colonyRecord.error ? ` The colony series of this branch could not be read (${this.colonyRecord.error}), so whether they are thinned is not shown.` : colonyHeld && colonyHeld.next.thins ? thinned : colonyHeld ? unthinned : ''
 
@@ -1792,6 +1836,10 @@ export default {
         element.focus({ preventScroll: true })
         window.scrollTo(0, notice && this.failure ? 0 : window.scrollY + element.getBoundingClientRect().top - bar - top - 12)
       }))
+    },
+    RaceID() {
+      this.retentionPick = null
+      this.eventCapPick = null
     },
     // Another campaign or branch: the picked branch belonged to the last one.
     'resolved.campaignId'() {
@@ -2305,7 +2353,10 @@ export default {
         this.milestoneBusy = false
       }
     },
-    // Picks a retention profile: the choice waits for confirmation, which states what it does and does not do.
+    // A button behind the fixed section tabs is still inside the browser's viewport.
+    showProfileChoice({ target }) {
+      if (target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    },
     pickRetention(id) {
       this.retentionPick = id === this.retentionProfile ? null : id
     },
@@ -2703,14 +2754,77 @@ export default {
   }
 
   .history-retention__profiles {
+    container-type: inline-size;
     overflow-x: auto;
-  }
 
-  .history-retention__profiles th,
-  .history-retention__profiles td {
-    padding: 2px 12px 2px 0;
-    text-align: left;
-    white-space: nowrap;
+    th,
+    td {
+      padding: 4px 12px 4px 0;
+      text-align: left;
+    }
+
+    th {
+      vertical-align: bottom;
+    }
+
+    td > span[aria-hidden] {
+      display: none;
+    }
+
+    [data-retention] {
+      scroll-margin-block: 120px 48px;
+    }
+
+    @container (max-width: 44em) {
+      table,
+      tbody {
+        display: block;
+      }
+
+      thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+
+      tr[data-profile] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        padding: 8px 4px;
+        row-gap: 4px;
+        align-items: center;
+      }
+
+      td {
+        padding: 0;
+        overflow-wrap: anywhere;
+      }
+
+      td:last-child {
+        grid-area: 1 / 2;
+      }
+
+      .v-btn[data-retention] {
+        padding-inline: 8px;
+      }
+
+      td:not(:first-child):not(:last-child) {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) fit-content(45%);
+        column-gap: 8px;
+        text-align: right;
+      }
+
+      td > span[aria-hidden] {
+        display: block;
+        text-align: left;
+        font-weight: 400;
+        opacity: 0.75;
+      }
+    }
   }
 
   .history-retention__active {

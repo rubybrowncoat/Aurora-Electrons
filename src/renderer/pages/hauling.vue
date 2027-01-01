@@ -90,10 +90,8 @@
         <v-card is="page-section" section="hauling.repeating-routes" class="panel" data-summary="Compare repeating fleets by their stops, cycle time, yearly moves and fuel use." elevation="1" data-hauling-routes>
           <div class="panel-head">
             <span>Repeating routes<provenance-mark rule="hauling.cycleTime" label /></span>
-            <v-chip x-small label color="warning" data-wip-chip>WIP</v-chip>
           </div>
           <section-guide topic="hauling.routes" />
-          <wip-notice title="The repeating routes section" panel />
           <div v-if="handlingSupportNote" class="panel-body py-2 caption" :class="handlingSupportNote.tone" data-handling-note>{{ handlingSupportNote.text }}<v-btn v-if="handlingSupportState.failed" x-small text class="ml-2" @click="retryHandlingSupport">Retry</v-btn></div>
           <route-positions v-if="fleetPositions.records.length" :positions="fleetPositions" :state="positionState" :collapsed.sync="positionsCollapsed" class="panel-body py-2" @retry="retryPosition" />
           <v-data-table v-keyboard-rows v-guide-anchor="'hauling.routes.table'" data-hauling-fleets :headers="routeHeaders" :items="routeRows" item-key="FleetID" :expanded.sync="expanded" show-expand single-expand :sort-by.sync="routesTable.sortBy" :sort-desc.sync="routesTable.sortDesc" :items-per-page.sync="routesTable.itemsPerPage" :footer-props="{ itemsPerPageOptions: routePageSizes }" @click:row="(item, { expand, isExpanded }) => expand(!isExpanded)">
@@ -114,7 +112,7 @@
             </template>
             <template #[`item.cycleSort`]="{ item }">
               <template v-if="item.year">
-                <help-tooltip :text="`${fixed(item.year.movingDays, 1)} days moving, ${fixed(item.handlingHours, 1)} hours loading and unloading${item.delayHours > 0 ? `, ${fixed(item.delayHours, 1)} hours of order delays` : ''}${item.waitText ? `, ${item.waitText} waiting for the jump shock` : ''}`" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" data-haul="cycle" v-bind="attrs" v-on="on">{{ fixed(item.year.cycleDays, 1) }} d</span></template></help-tooltip><span v-if="item.year.cycleLowDays !== item.year.cycleDays" class="caption text--secondary ml-1 text-no-wrap">(from <span data-haul="cycle-low">{{ fixed(item.year.cycleLowDays, 1) }} d</span>)</span><provenance-mark :result="item.results.cycle" />
+                <help-tooltip :text="`${cycleTime(item.year.movingDays, 2)} moving, ${stopTime(item.handlingHours)} loading and unloading${item.delayHours > 0 ? `, ${stopTime(item.delayHours)} of order delays` : ''}${item.waitText ? `, ${item.waitText} waiting for the jump shock` : ''}`" dedicated><template #activator="{ on, attrs }"><span class="text-no-wrap" data-haul="cycle" v-bind="attrs" v-on="on">{{ cycleTime(item.year.cycleDays) }}</span></template></help-tooltip><span v-if="item.year.cycleLowDays !== item.year.cycleDays" class="caption text--secondary ml-1 text-no-wrap">(from <span data-haul="cycle-low">{{ cycleTime(item.year.cycleLowDays) }}</span>)</span><provenance-mark :result="item.results.cycle" />
               </template>
               <template v-else>
                 <span class="text--secondary">—</span><provenance-mark v-if="item.results" :result="item.results.cycle" />
@@ -168,7 +166,7 @@
                   </v-simple-table>
                 </div>
                 <div v-else class="caption warning--text">{{ item.route.problem }}</div>
-                <div v-if="item.year" class="caption text--secondary mt-2" data-cycle-parts>Each cycle: <span data-part="moving">{{ fixed(item.year.movingDays, 2) }}</span> days moving{{ item.waitText || item.delayHours > 0 ? ',' : ' and' }} <span data-part="handling">{{ fixed(item.handlingHours, 1) }}</span> hours loading and unloading<template v-if="item.delayHours > 0">{{ item.waitText ? ',' : ' and' }} <span data-part="delay">{{ fixed(item.delayHours, 1) }}</span> hours of order delays</template><template v-if="item.waitText"> and <span data-part="wait">{{ item.waitText }}</span> waiting for the jump shock<provenance-mark v-if="item.results.wait" :result="item.results.wait" /></template>.<span v-if="item.limiting"> The slowest stop is {{ item.limiting.place }}, set by {{ item.limiting.ship.ShipName }} at a loading strength of {{ fixed(item.limiting.strength, 1) }}.</span></div>
+                <div v-if="item.year" class="caption text--secondary mt-2" data-cycle-parts>Each cycle: <span data-part="moving">{{ cycleTime(item.year.movingDays, 2) }}</span> moving{{ item.waitText || item.delayHours > 0 ? ',' : ' and' }} <span data-part="handling">{{ stopTime(item.handlingHours) }}</span> loading and unloading<template v-if="item.delayHours > 0">{{ item.waitText ? ',' : ' and' }} <span data-part="delay">{{ stopTime(item.delayHours) }}</span> of order delays</template><template v-if="item.waitText"> and <span data-part="wait">{{ item.waitText }}</span> waiting for the jump shock<provenance-mark v-if="item.results.wait" :result="item.results.wait" /></template>.<span v-if="item.limiting"> The slowest stop is {{ item.limiting.place }}, set by {{ item.limiting.ship.ShipName }} at a loading strength of {{ fixed(item.limiting.strength, 1) }}.</span></div>
                 <handling-breakdown v-if="item.cargo.settled" :rows="item.handlingRows" class="mt-2" />
                 <div v-else class="caption text--secondary mt-2" data-cargo-unsettled>{{ item.cargo.unmodelled || cargoUnsettled }}</div>
                 <fleet-profile :participants="item.participantRows" :speeds="item.speeds" :reasons="[]" :conditions="item.profileNotes" class="mt-2" />
@@ -236,7 +234,6 @@ import AvoidOptions from '../components/page/AvoidOptions.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import ProvenanceMark from '../components/page/ProvenanceMark.vue'
-import WipNotice from '../components/page/WipNotice.vue'
 import RoutePositions from '../components/page/RoutePositions.vue'
 import ResourceReserves from '../components/logistics/ResourceReserves.vue'
 import RouteDesires from '../components/hauling/RouteDesires.vue'
@@ -245,6 +242,7 @@ import StandingFleets from '../components/hauling/StandingFleets.vue'
 import StatTiles from '../components/page/StatTiles.vue'
 import PageSection from '../components/page/PageSection.vue'
 import avoidRoutes from '../mixins/avoid-routes'
+import countFormat from '../mixins/count-format'
 import guideTopics from '../mixins/guide-topics'
 import handlingSupport from '../mixins/handling-support'
 import loadState from '../mixins/load-state'
@@ -265,7 +263,7 @@ import { avoidFields, cutOffRuns, detourRuns, loadAvoidSystems, pathResult, unre
 import { ofRule, unavailable } from '../utilities/provenance'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { derive } from '../utilities/query-cache'
-import { rangeFigure, rangeText, roundToDecimal, separatedNumber } from '../utilities/math'
+import { figureText, rangeFigure, rangeText, roundToDecimal } from '../utilities/math'
 import { capacitySum, capacityTerms } from '../utilities/mining-data'
 import { orderPlaceKey } from '../utilities/places'
 import { distanceResult, simulateCycles, yearWords } from '../utilities/route-plan'
@@ -348,10 +346,11 @@ const cycleInput = (key, read) => tracked(key, function () {
 
 export default {
   name: 'HaulingPage',
-  components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse, WipNotice },
+  components: { AvoidOptions, FleetOrderDecision, FleetProfile, HandlingBreakdown, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, ResourceReserves, RouteDesires, RouteGroups, RoutePositions, SectionGuide, StandingFleets, StatTiles, UiProse },
   mixins: [
     classLabels,
     avoidRoutes,
+    countFormat,
     guideTopics,
     handlingSupport,
     routeDesires,
@@ -383,7 +382,7 @@ export default {
     }
   },
   computed: {
-    ...mapGetters(['config', 'database', 'GameID', 'RaceID']),
+    ...mapGetters(['database', 'GameID', 'RaceID']),
 
     // The reads that hold the page back: every one but the officers' bonuses, which have their own note.
     failedInputs() {
@@ -392,12 +391,6 @@ export default {
 
     inputsLoaded() {
       return allLoaded(this.loadErrors, CORE_INPUTS)
-    },
-
-    separator() {
-      const selectedSeparator = this.config.get('selectedSeparator', 'Tick')
-
-      return selectedSeparator === 'Tick' ? "'" : selectedSeparator === 'Comma' ? ',' : selectedSeparator === 'Dash' ? '-' : selectedSeparator === 'Space' ? ' ' : ''
     },
 
     shipsByFleet() {
@@ -512,7 +505,7 @@ export default {
         // A year whose time is a range meets the bodies at other places at each end of it, so each end is the walk of its own flights.
         const walk = !flown ? heldWalk : annual.low ? rangeWalk(cycleWalk(orders, sailing, propagatedRoute(route, annual.low.flights), handling, timing), flownWalk) : flownWalk
         const year = flown ? routeYear(sailing, flown, cargo, handling, delay, walk) : held
-        const waitText = year && year.waitDays !== null ? (year.waitLowDays === year.waitDays ? `${this.fixed(year.waitDays * 24, 1)} hours` : rangeText(year.waitLowDays * 24, year.waitDays * 24, { format: (value) => rangeFigure(this.fixed(value, 1), { unit: ' hours' }) })) : ''
+        const waitText = year && year.waitDays > 0 ? (year.waitLowDays === year.waitDays ? this.stopTime(year.waitDays * 24) : rangeText(year.waitLowDays * 24, year.waitDays * 24, { format: (value) => this.stopFigure(value) })) : ''
         const speedText = profile.status === 'ok' ? `${this.count(profile.cruise)} km/s` : 'no speed'
         const savedText = profile.status === 'ok' && Number.isFinite(profile.savedSpeed) && profile.savedSpeed !== profile.cruise ? `(saved ${this.count(profile.savedSpeed)})` : ''
         const capital = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
@@ -857,8 +850,17 @@ export default {
     retryStandingFleets() {
       this.$asyncComputed.standingFleets.update()
     },
-    count(value) {
-      return known(value) ? separatedNumber(roundToDecimal(value, 0), this.separator) : '—'
+    cycleFigure(days, decimals) {
+      return days < 1 ? this.spanFigure(days * 86400) : rangeFigure(this.fixed(days, decimals), { unit: ' d' })
+    },
+    cycleTime(days, decimals = 1) {
+      return figureText(this.cycleFigure(days, decimals))
+    },
+    stopFigure(value) {
+      return value < 1 ? this.spanFigure(value * 3600) : rangeFigure(this.fixed(value, 1), { unit: ' hours' })
+    },
+    stopTime(hours) {
+      return figureText(this.stopFigure(hours))
     },
     fixed(value, decimals) {
       return known(value) ? roundToDecimal(value, decimals).toFixed(decimals) : '—'
@@ -960,7 +962,7 @@ export default {
       // A route has no longest trip on the page.
       const { mean, note } = this.yearWordsOf(simulation.annual, false)
       const ranged = Boolean(simulation.annual.low)
-      const days = (value) => (ranged ? rangeText(value.cycleLowDays, value.cycleDays, { format: (day) => rangeFigure(this.fixed(day, 2), { unit: ' d' }) }) : `${this.fixed(value.cycleDays, 2)} d`)
+      const days = (value) => (ranged ? rangeText(value.cycleLowDays, value.cycleDays, { format: (day) => this.cycleFigure(day, 2) }) : this.cycleTime(value.cycleDays, 2))
 
       return `${days(year)} with arrival positions, ${mean}, against ${days(held)} on the saved positions; ${signed(year.trips - held.trips, (value) => this.fixed(value, 2))} trips/yr, ${signed(moved(year) - moved(held), compact)} t/yr${ranged ? ' at the longest time' : ''}. ${note}`.trim()
     },

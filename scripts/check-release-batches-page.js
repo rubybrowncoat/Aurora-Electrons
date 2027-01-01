@@ -187,6 +187,38 @@ const main = async () => {
         assert.deepStrictEqual((await again.locator('[data-batch="editor"] .v-chip').allInnerTexts()).map((text) => text.trim()).sort(), [TECH.name, GOAL.name, LAST_GOAL.name].sort())
       })
 
+      // After a reload the browser can still hold the old document's lock. Hold that same lock without a responder until the save has waited through two unanswered questions.
+      await check('a delayed grant keeps the batch pending, then stores that edit once without a second Save', async () => {
+        await again.evaluate(() => new Promise((resolve) => {
+          const key = `aurora-electrons:scenario-records:campaign-${window.$app.$store.getters['history/campaign'].campaignId}`
+          const monitor = new BroadcastChannel(key)
+          window.__batchQuestions = 0
+          monitor.onmessage = ({ data }) => {
+            if (data.asks) window.__batchQuestions++
+          }
+          navigator.locks.request(key, () => {
+            const held = new Promise((resolve) => { window.__releaseBatch = resolve })
+            resolve()
+
+            return held.finally(() => monitor.close())
+          })
+        }))
+
+        try {
+          await field(again, 'name').fill('Later refit')
+          await action(again, 'save')
+          await again.waitForFunction(() => window.__batchQuestions >= 2 || document.querySelector('[data-batch="refusal"]') || !document.querySelector('[data-batch="editor"]'), null, { timeout: LIMIT })
+          assert.deepStrictEqual(await stored(again), [record])
+          assert.strictEqual(await again.locator('[data-batch="refusal"]').count(), 0)
+          assert.strictEqual(await again.locator('[data-batch-action="save"]').isDisabled(), true)
+        } finally {
+          await again.evaluate(() => window.__releaseBatch())
+        }
+        await closed(again)
+        assert.deepStrictEqual((await stored(again)).map(({ uuid, revision, payload }) => [uuid, revision, payload.name]), [[record.uuid, record.revision + 1, 'Later refit']])
+        await again.getByRole('button', { name: 'Edit Later refit' }).click({ timeout: LIMIT })
+      })
+
       step('the edit')
       const revised = async (wanted) => {
         await action(again, 'save')
@@ -280,9 +312,11 @@ const main = async () => {
         assert.strictEqual(await other.evaluate(async ({ url, id }) => (await import(url)).openScenarioRecords().writable(id), { url: records, id: campaign }), true)
         await openEditor(again)
         await field(again, 'name').fill('Not the owner')
+        const before = await stored(again)
         await action(again, 'save')
         await refused(again)
         assert.deepStrictEqual([await field(again, 'name').inputValue(), (await stored(again))[0].payload.name], ['Not the owner', NAME])
+        assert.deepStrictEqual(await stored(again), before)
         await other.close()
         // The closed tab can hold its claim a moment longer. It then passes to this one, which has asked for it.
         // The loop runs in the page, since `waitForFunction` takes the promise of a query for a yes.

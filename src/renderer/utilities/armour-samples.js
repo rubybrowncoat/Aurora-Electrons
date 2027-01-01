@@ -1,9 +1,11 @@
-import { prepareArmourTrials } from './armour-replay'
+import { armourSalvoPlan, armourTrialPlan, prepareArmourTrials } from './armour-replay'
 import { createRun, TERMINATION } from './search-run'
 
 export const SAMPLE_MODEL = 'armour-grid-1'
 export const SAMPLE_STREAM = 'mulberry32-indexed-1'
 export const MAX_TRIALS = 100000
+export const MAX_SALVOS = 32
+export const MAX_SALVO_HITS = 1000
 const CRITICAL = 1.959963984540054
 const PROBABILITIES = ['breach', 'penetration']
 const PERCENTILES = [10, 50, 90, 95]
@@ -92,8 +94,8 @@ function * sample(input, pace) {
   const snapshot = () => ({ ...summary(left, right, differences), counts: counts(count, left.n), termination: null })
   const checkpoint = { progress: 0, counts: counts(count, 0), snapshot }
   const patterns = new Map()
-  const a = yield * prepareArmourTrials(input.a, patterns, pace, checkpoint)
-  const b = input.b ? yield * prepareArmourTrials(input.b, patterns, pace, checkpoint) : null
+  const a = yield * prepareArmourTrials(armourTrialPlan(input.a), patterns, pace, checkpoint)
+  const b = input.b ? yield * prepareArmourTrials(armourTrialPlan(input.b), patterns, pace, checkpoint) : null
   let trial = 0
   const draw = (shot, purpose) => armourDraw(seed, trial, shot, purpose)
 
@@ -113,10 +115,60 @@ function * sample(input, pace) {
   return { ...snapshot(), termination: TERMINATION.EXHAUSTED }
 }
 
-export const armourSampleRun = ({ a, b = null, count, seed }, options = {}) => {
+const validateSample = (count, seed) => {
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new RangeError('Enter a whole seed from 0 to 4,294,967,295.')
   if (!Number.isSafeInteger(count) || count < 1 || count > MAX_TRIALS) throw new RangeError('Enter 1 to 100,000 trials.')
+}
+
+export const armourSampleRun = ({ a, b = null, count, seed }, options = {}) => {
+  validateSample(count, seed)
   const input = structuredClone({ a, b, count, seed, model: SAMPLE_MODEL, stream: SAMPLE_STREAM })
 
   return createRun({ kind: 'armour-samples', input, domain: { total: count, signature: SAMPLE_STREAM }, budget: { ms: 30000 }, now: options.now, search: (pace) => sample(input, pace) })
+}
+
+function * salvo({ count, seed, minLayers, maxLayers }, plan, pace) {
+  let completed = 0
+  const totals = Array.from({ length: maxLayers - minLayers + 1 }, (_, index) => ({ layers: minLayers + index, points: 0n, penetration: 0, breach: 0, pending: null }))
+  const snapshot = () => ({
+    completed,
+    rows: completed ? totals.map(({ layers, points, penetration, breach }) => ({ layers, mean: meanOf(points, completed), penetration: estimate(penetration, completed), breach: estimate(breach, completed), bypass: plan.bypass })) : [],
+    counts: counts(count, completed),
+    termination: null,
+  })
+  const checkpoint = () => ({ progress: completed / count, counts: counts(count, completed), snapshot })
+  const simulate = yield * prepareArmourTrials(plan, new Map(), pace, checkpoint())
+  // Each block of 100 hits occupies a separate bank of trials. The first bank matches the manual sample stream.
+  const draws = new Float64Array(2 * plan.hits.length)
+  const draw = (shot, purpose) => draws[2 * shot + purpose]
+
+  while (completed < count) {
+    for (let shot = 0; shot < plan.hits.length; shot++) {
+      const trial = completed + Math.floor(shot / 100) * MAX_TRIALS
+
+      draws[2 * shot] = armourDraw(seed, trial, shot % 100, 0)
+      if (plan.hits[shot].complement !== null) draws[2 * shot + 1] = armourDraw(seed, trial, shot % 100, 1)
+    }
+    for (const row of totals) {
+      row.pending = simulate(draw, row.layers)
+      if (row.layers !== maxLayers && pace.expired()) yield checkpoint()
+    }
+    for (const row of totals) {
+      row.points += BigInt(row.pending.penetration)
+      row.penetration += Number(row.pending.penetration > 0)
+      row.breach += Number(row.pending.breached)
+    }
+    completed++
+    if (completed < count && (completed % 256 === 0 || pace.expired())) yield checkpoint()
+  }
+  return { ...snapshot(), termination: TERMINATION.EXHAUSTED }
+}
+
+export const armourSalvoRun = ({ width, minLayers, maxLayers, shields, recharge, groups, count, seed }, options = {}) => {
+  validateSample(count, seed)
+  const input = { width, minLayers, maxLayers, shields, recharge, groups, count, seed }
+  const plan = armourSalvoPlan(input, MAX_SALVOS, MAX_SALVO_HITS)
+  const stream = 'mulberry32-salvo-1'
+
+  return createRun({ kind: 'armour-salvo', input: structuredClone(input), domain: { total: count, signature: stream }, budget: { ms: 30000 }, now: options.now, search: (pace) => salvo(input, plan, pace) })
 }

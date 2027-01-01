@@ -8,7 +8,8 @@
       <v-select v-if="view === 'findings'" v-model="kind" :items="kindItems" label="Finding" placeholder="Every kind" dense outlined hide-details clearable class="review-kind" aria-label="Show one kind of finding" data-review-kind />
     </div>
 
-    <div v-if="view === 'findings'" v-guide-anchor="'commanders.review.findings'" class="panel-body pt-0">
+    <naval-scenario v-if="view === 'scenario'" :review="review" />
+    <div v-else-if="view === 'findings'" v-guide-anchor="'commanders.review.findings'" class="panel-body pt-0">
       <v-data-table :headers="findingHeaders" :items="shownFindings" item-key="rowKey" dense :items-per-page="25" :footer-props="{ itemsPerPageOptions: [25, 100, -1] }" no-data-text="No finding: every command and fleet the save settles meets the rules." data-review-findings>
         <template #[`item.label`]="{ item }">
           <span :class="item.kind === 'vacant' || item.kind === 'junior' ? 'warning--text' : ''" :data-review-finding="item.kind">{{ item.label }}</span>
@@ -82,11 +83,13 @@ import { linkTo, place } from '../../utilities/deep-links'
 import { countText } from '../../utilities/math'
 import { FINDING_KINDS, REVIEW_BONUSES, reviewSummaryText } from '../../utilities/naval-review'
 import { sortNullLast } from '../../utilities/production'
+import NavalScenario from './NavalScenario.vue'
 
 const VIEWS = [
   { value: 'findings', text: 'Findings' },
   { value: 'fleets', text: 'Fleet chains' },
   { value: 'ranks', text: 'Ranks' },
+  { value: 'scenario', text: 'What if' },
 ]
 
 const STOPS = {
@@ -99,7 +102,7 @@ const STOPS = {
 // The panel of the naval command review (utilities/naval-review.js): the findings with the action in the game that fixes each and the rows the save cannot settle, each fleet's chain of commands with where it stops and the bonus factors that reach it, and the commands requiring each rank against the officers of that rank. A command's name emits `reveal` with its id, so the page can open the structure tree at it.
 export default {
   name: 'NavalReview',
-  components: { PageLink },
+  components: { NavalScenario, PageLink },
   props: {
     review: {
       type: Object,
@@ -211,8 +214,9 @@ export default {
 
 <style lang="scss" scoped>
 .review-kind {
-  flex: 0 1 360px;
-  min-width: 220px;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 360px;
 }
 
 .review-search {

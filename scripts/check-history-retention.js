@@ -1617,6 +1617,26 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     assert.deepEqual(reads(), [], 'the file of the branch is not opened')
   }))
 
+  check('page: clearing the last NPR series does not enable player archives or read player observations', () => observed(observationFile({ 7: observationRace([1]) }), observing(), { gameName: 'Game', races: {} }, ({ vm, reads }) => {
+    vm.$store.state.RaceNPR = true
+    assert.deepEqual([vm.eventBudget.player, vm.observationBudget.player], [false, false])
+    assert.deepEqual(reads(), [])
+  }))
+
+  check('page: losing the race selection withdraws both cap confirmations and does not report an empty branch', async () => {
+    const { vm, tree } = mount({ file: longFile })
+    vm.pickRetention('compact')
+    vm.pickEventCap(25000)
+    assert.ok(vm.retentionChange && vm.eventCapChange)
+    vm.$store.getters.RaceID = null
+    await flush()
+    const root = tree()
+    assert.equal(find(root, 'data-retention-count'), undefined)
+    assert.equal(find(root, 'data-retention'), undefined)
+    assert.equal(find(root, 'data-event-cap-choice'), undefined)
+    assert.deepEqual([vm.retentionChange, vm.eventCapChange, vm.retentionProfile, vm.eventCap], [null, null, 'standard', 50000])
+  })
+
   check('page: the Retention panel opens no observation file for a race never chosen, and opens one for a race that chose and turned it off', async () => {
     await observed(observationFile({ 7: observationRace([1, 2, 3]) }), new MemoryConfig(), longFile, ({ vm, reads }) => {
       assert.deepEqual({ kinds: vm.observationBudget.kinds, objects: vm.observationBudget.objects, reads: reads() }, { kinds: [], objects: null, reads: [] })
@@ -1743,20 +1763,15 @@ const pageSuite = async ({ history, observations }, variant = {}) => {
     assert.ok(kept.length < 12)
   })
 
-  check('page: an empty history shows no sample, a dash for what cannot be told, and no size predicted', () => {
+  check('page: an empty history has no gap, thinning status or predicted size', () => {
     const { vm, tree } = mount({ file: { gameName: 'Game', races: { 7: { raceName: 'Test Race', npr: false, snapshots: [] } } } })
     const root = tree()
 
     assertFigures(textOf(find(root, 'data-retention-samples')), [0, 2000])
-    const gaps = textOf(find(root, 'data-retention-gaps'))
-
-    assertFigures(partOf(gaps, 'largest'), [])
-    assertFigures(partOf(gaps, 'typical'), [])
     assert.deepEqual([vm.retentionView.stats.gaps.largest, vm.retentionView.stats.gaps.typical], [null, null])
-    const predicted = textOf(find(root, 'data-retention-predicted'))
-
-    assertFigures(predicted, [2000])
-    assertFigures(partOf(predicted, 'atCap'), [])
+    assert.equal(find(root, 'data-retention-gaps'), undefined)
+    assert.equal(find(root, 'data-retention-thinning'), undefined)
+    assert.equal(find(root, 'data-retention-predicted'), undefined)
     assert.equal(vm.recording, null)
   })
 
@@ -1868,7 +1883,7 @@ const PAGE_MUTATIONS = [
   { name: 'the CSV without the retention note', mutate: replacing('retentionNote(this.record, (t) => this.date(t)))\n      const header', '\'\')\n      const header'), fails: ['page: the CSV reflects the retained rows'] },
   { name: 'the profile in force can be chosen again', change: (text) => text.replace(':disabled="option.active" :data-retention', ':data-retention'), fails: ['page: the confirmed profile is kept across a restart'] },
   { name: 'the gaps shown as one figure', change: replacing('duration(retentionView.stats.gaps.typical)', "''"), fails: ['page: the readouts give the sample count'] },
-  { name: 'an unknown size shown as 0', change: replacing('size(retentionView.current.bytesAtCap)', 'size(retentionView.current.bytesAtCap ?? 0)'), fails: ['page: an empty history'] },
+  { name: 'an unknown size shown as 0', mutate: replacing('current: profiles.find((option) => option.active),', 'current: { ...profiles.find((option) => option.active), bytesAtCap: 0 },'), fails: ['page: an empty history'] },
   { name: 'the confirmation counts the stored samples as the next save\'s', mutate: replacing('const held = seriesOverCap(this.gameHistory, picked.cap)', 'const base = seriesOverCap(this.gameHistory, picked.cap)\n      const held = { ...base, next: { thins: base.over, dropped: base.dropped } }'), fails: ['page: the confirmation counts what the next save would discard'] },
   { name: 'the confirmation swaps the next-save and stored-only discard figures', mutate: replacing('const held = seriesOverCap(this.gameHistory, picked.cap)', 'const base = seriesOverCap(this.gameHistory, picked.cap)\n      const held = { ...base, dropped: base.next.dropped, next: { ...base.next, dropped: base.dropped } }'), fails: ['page: the confirmation counts what the next save would discard'] },
   { name: 'the mineral CSV without the retention note', mutate: replacing(', retention: retentionNote(this.record, (t) => this.date(t)) })', ' })'), fails: ['page: the mineral CSV of a thinned history'] },
@@ -1889,7 +1904,7 @@ const PAGE_MUTATIONS = [
   { name: 'a branch with no observation record is shown as holding none counted as 0', mutate: replacing('const kept = budget.objects === null ?', 'const kept = false ?'), fails: ['page: the Retention panel states the observation record of a branch that holds none'] },
   { name: 'a failed capture is not counted in the observation line', mutate: replacing('failures: race ? records.reduce((sum, record) => sum + (record.failures ? record.failures.length : 0), 0) : null', 'failures: null'), fails: ['page: the Retention panel says how many captures failed'] },
   { name: 'the observation file opened for a race that never chose', mutate: replacing(' || !observationEverChosen(campaignStorage(this.config).settings.store, this.resolved.campaignId, this.RaceID)', ''), fails: ['page: the Retention panel opens no observation file'] },
-  { name: 'the observation file opened for a race that is not a player', mutate: replacing('if ((this.record && this.record.npr) || ', 'if ('), fails: ['page: the Retention panel says the observation record is for player races only'] },
+  { name: 'the observation file opened for a race that is not a player', mutate: replacing('if (this.retentionNPR || ', 'if ('), fails: ['page: the Retention panel says the observation record is for player races only'] },
   { name: 'the object count and the capture count of the observation line taken from each other', mutate: replacing('this.count(budget.objects, 0)', 'this.count(budget.captures, 0)'), fails: ['page: the Retention panel states the observation record of the shown race'] },
   { name: 'the object count of the observation line shown negative', mutate: replacing('this.count(budget.objects, 0)', '-this.count(budget.objects, 0)'), fails: ['page: the Retention panel states the observation record of the shown race'] },
   { name: 'the object count of the observation line shown with a decimal prefix', mutate: replacing('this.count(budget.objects, 0)', '(\'1.\' + this.count(budget.objects, 0))'), fails: ['page: the Retention panel states the observation record of the shown race'] },

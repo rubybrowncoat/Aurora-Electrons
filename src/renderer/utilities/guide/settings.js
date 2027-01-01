@@ -128,7 +128,7 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
     cards: [
       {
         title: 'What is offered',
-        body: 'The footer announces a release only when it is newer than this one, has a file for this system and reads the open save. Select the notice for the release notes and a link to the download page. The app downloads and replaces nothing.',
+        body: 'The footer announces a newer release if it has a file for this system and reads the open save. Select the notice for the notes and [[ui:Open the release page]] for the files on GitHub. [[ui:Download]] saves the file to Downloads only if its size and SHA-256 match the figures from GitHub. Nothing is installed or replaced.',
         detail: 'A dismissed version, and any before it, is not announced again; a later one is. [[ui:About]] keeps a link to it. When a save of an older Aurora version is refused, the refusal names the release that reads such saves.',
       },
       {

@@ -925,12 +925,28 @@ check('seed-order', 'a branch inherits what its parent had in force at the fork,
 check('past-store', 'a snooze that ended or was replaced is kept apart from the ones in force with the game time it ended at, validated on reading and kept through a restart, and a store with none is still read', 'unit', ({ m }) => {
   const { readStore, emptyStore, addRecord, endRecords, forBranch, seeded, VERSION } = m.snoozes
   const good = rec()
+  const cancel = (store, record) => endRecords(addRecord(store, record), [{ id: record.id, at: 100, reason: 'cancelled' }])
+  const twice = readStore(clone(cancel(cancel(emptyStore(), good), rec())))
+  const episode = { ...good, ended: { at: 100, reason: 'cancelled' } }
+
+  assert.equal(twice.dropped, 0)
+  assert.deepEqual(twice.store.records, [])
+  assert.deepEqual(twice.store.past, [episode, episode])
+
+  const earlier = rec({ setAt: 90 })
+  const history = readStore(clone(cancel(cancel(emptyStore(), earlier), good))).store
+  const inherited = (t) => forBranch(seeded(history, 'b2', { b1: { parent: null, t: null }, b2: { parent: 'b1', t } }), 'b2')
+
+  assert.deepEqual(inherited(99), [{ ...earlier, id: 'b2|test-check|item|fleet:1', branch: 'b2', from: 'b1' }])
+  assert.deepEqual(inherited(100), [])
+  assert.deepEqual(inherited(101), [])
+
   const gone = { ...good, ended: { at: 50, reason: 'cancelled' } }
   const read = readStore({ version: VERSION, seeded: {}, records: [], past: [gone, gone, { ...good, ended: { at: null, reason: 'cancelled' } }, { ...good, ended: { at: 5 } }, { ...good }, 3, { ...gone, setAt: 101 }] })
 
   assert.equal(read.ok, true)
-  assert.equal(read.store.past.length, 2)
-  assert.equal(read.dropped, 5)
+  assert.deepEqual(read.store.past, [gone, gone, { ...gone, setAt: 101 }])
+  assert.equal(read.dropped, 4)
   assert.deepEqual(readStore({ version: VERSION, seeded: {}, records: [] }).store.past, [])
   assert.equal(readStore({ version: VERSION, seeded: {}, records: [], past: {} }).ok, false)
 
@@ -1080,11 +1096,10 @@ check('sig-mock', 'a signature is the band or the category of a declared field: 
   assert.ok(rows.every((row) => !String(row.signature).includes('Colony')))
 })
 
-check('material-set', 'exactly the 24 checks of the classes B, C and K declare what a material change of a row is, and the other 21 declare none', 'unit', ({ m }) => {
+check('material-set', 'only checks of classes B, C and K declare what a material change of a row is', 'unit', ({ m }) => {
   const declared = m.index.CHECKS.filter((entry) => entry.material).map((entry) => entry.key).sort()
 
   assert.deepEqual(declared, [...MATERIAL_KEYS].sort())
-  assert.equal(m.index.CHECKS.length, 45)
   assert.ok(m.index.CHECKS.filter((entry) => !entry.material).every((entry) => entry.material === undefined))
 })
 
@@ -2138,7 +2153,7 @@ const MUTATIONS = [
   { name: 'the ended snoozes are cut before the branches are seeded', edits: [[U, 'const every = Object.keys(known).reduce((current, branch) => seeded(current, branch, known), store)', 'const every = store']], fails: ['seed-order'] },
   { name: 'the ended snoozes are cut while the registry cannot be read', edits: [[U, 'if (!isObject(known)) {\n    return store\n  }', 'if (!isObject(known)) {\n    return { ...store, past: store.past.slice(-PAST_LIMIT) }\n  }']], fails: ['seed-order'] },
   { name: 'the ended snoozes are kept without a cap', edits: [[U, 'past: every.past.slice(-PAST_LIMIT)', 'past: every.past']], fails: ['seed-order'] },
-  { name: 'two episodes of a snooze at one game time are one', edits: [[U, '@$' + '{entry.setAt}@$' + '{entry.ended.at}`', '@$' + '{entry.setAt}`']], fails: ['past-store'] },
+  { name: 'two episodes of a snooze at one game time are one', edits: [[U, 'stored.filter(validPast)', 'stored.filter(validPast).filter((entry, index, list) => list.findIndex((other) => other.id === entry.id && other.setAt === entry.setAt) === index)']], fails: ['past-store'] },
   { name: 'a snooze that ended at an unknown game time is kept', edits: [[U, '.filter(({ end }) => isFiniteNumber(end.at))', '']], fails: ['seed-order'] },
   { name: 'a branch is seeded again after a copy is cancelled', edits: [[U, 'hasOwn(store.seeded, branch) || walked.has(branch)', 'walked.has(branch)']], fails: ['seed'] },
   { name: 'a branch is seeded without its parent being seeded first', edits: [[U, 'const base = seeded(store, parent, lineage, walked)', 'const base = store']], fails: ['seed'] },

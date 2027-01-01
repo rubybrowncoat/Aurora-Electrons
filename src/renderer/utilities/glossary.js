@@ -360,11 +360,12 @@ const PAGE_HELP = Object.freeze({
     terms: ['speed', 'range-endurance', 'engine-power', 'fuel-litres', 'sensor-resolution', 'sensor-jammer', 'estimated-output'],
   },
   '/armour-replay': {
-    overview: '[[ui:Armour Sandbox]] follows a sequence of assumed hits on a manual target or a ship from the save. It shows how much damage reaches the interior, not which components the ship loses.',
+    overview: '[[ui:Armour Sandbox]] follows a ship attack from firing orders to damage aboard. Use [[ui:Armour and hits]] instead to start with hits that have already landed.',
     usage: [
       'Set the starting armour and shields or pick a [[ui:Saved ship]]. Use [[ui:Add hit]] to try another shot against the armour that remains.',
       'Select a hit number to inspect its pattern, change the shot or remove it. Later hits use the revised damage.',
-      'Use [[ui:Armour samples]] to compare the same attacks at different impact columns. [[ui:Keep as A]] fixes one set of inputs for a paired comparison.',
+      'In [[ui:Armour samples]], repeat the replay hits at different columns or use [[ui:Weapon salvos]] to compare several armour thicknesses at once.',
+      'In [[ui:Attack setup]], choose both ships or use [[ui:Load example]]. Follow the rolls in [[ui:Attack sequence]] or use [[ui:Keep as A]] to compare two setups over repeated trials.',
     ],
     terms: ['hull-space', 'estimated-output'],
   },

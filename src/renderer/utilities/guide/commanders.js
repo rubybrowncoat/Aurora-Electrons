@@ -109,10 +109,16 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
     subtitle: 'Review naval and ground hierarchies with post holders and export them as CSV, Markdown or SVG.',
     cards: [
       {
-        title: 'View, shipping lines, and exports',
-        body: 'Toggle between [[ui:Naval]] and [[ui:Ground]] hierarchies, optionally include [[ui:Shipping lines]] in [[ui:Naval]] view, or download the full structure as [[ui:CSV]] (one row per entry with path), nested [[ui:Markdown]] with a Mermaid diagram, or [[ui:SVG]], a drawing that opens offline in a browser.',
-        detail: 'The drawing holds every admin command, or every formation that heads others, with its commander. Fleets, ships and formations that head no others are only in [[ui:CSV]] and [[ui:Markdown]]. Every file holds the whole structure, whatever is folded or searched in the tree.',
+        title: 'Export the command structure',
+        body: 'Choose [[ui:Naval]] or [[ui:Ground]]. Turn on [[ui:Shipping lines]] to include civilian fleets and ships. Folding or searching the tree has no effect on the files.',
+        detail: '[[ui:CSV]] gives each entry and its path. [[ui:Markdown]] includes a nested list and a diagram. Both files show the symbol, echelon and units by class for each ground formation. The diagram and the [[ui:SVG]] drawing show only admin commands or formations that head others, with their commanders.',
         anchor: 'commanders.structure.controls',
+      },
+      {
+        title: 'Fleets and sub-fleets',
+        body: 'For [[ui:CSV]] and [[ui:Markdown]], set [[ui:Ships]] to group each fleet or sub-fleet by class or hull type, list individual ships or leave ships out. Each ship has its own entry even when the summary groups them.',
+        detail: '[[ui:Include parasites]] lists carried ships under their mothership and counts them in the summary. [[ui:Include systems]] adds the current system to each fleet.',
+        anchor: 'commanders.structure.ships',
       },
       {
         title: 'Single-branch export',
@@ -147,6 +153,12 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
         body: '[[ui:Fleet chains]] lists each fleet with the commands its bonuses pass through, where the chain stops and why, and the bonus factors that reach it. [[ui:Ranks]] sets the commands requiring each rank against the serving officers of that rank and those without a command. [[ui:CSV]] and [[ui:Markdown]] export the findings and the rows not evaluated.',
         anchor: 'commanders.review.views',
       },
+      {
+        title: 'Try a change',
+        body: 'Open [[ui:What if]] and choose a change. [[ui:Apply to scenario]] keeps it for this race across the campaign and runs the review again. Moving an officer leaves the old post vacant. Compare the findings and fleet chains, then use [[ui:Download checklist]] for the actions to take in Aurora.',
+        detail: 'The scenario uses the review rules, not every restriction on dragging commands in the game. It assumes no automatic replacements or promotions. History backups include the scenario. The review exports still describe the save.',
+        anchor: 'commanders.review.views',
+      },
     ],
     terms: ['commander-bonus'],
   },
@@ -164,6 +176,7 @@ export const COMMANDER_ANCHORS = freezeContent({
   'commanders.former.group': { component: 'pages/commanders.vue', reason: 'Shown in the Former commanders header once commander inputs finish loading.' },
   'commanders.former.table': { component: 'pages/commanders.vue', reason: 'Shown in Former commanders when the chosen group contains at least one commander.' },
   'commanders.structure.controls': { component: 'pages/commanders.vue', reason: 'Shown in the Command structure header once commander inputs finish loading.' },
+  'commanders.structure.ships': { component: 'pages/commanders.vue', reason: 'Shown when the naval structure is available for export.' },
   'commanders.structure.branch': { component: 'pages/commanders.vue', reason: 'Shown in Command structure when structure data loads and is exportable.' },
   'commanders.structure.table': { component: 'pages/commanders.vue', reason: 'Shown in Command structure when structure data loads and is exportable.' },
   'commanders.review.views': { component: 'components/commanders/NavalReview.vue', reason: 'Shown in Naval command review once the review is read.' },

@@ -54,7 +54,8 @@ const loadModules = async (base) => {
     // The tab's own view of the one lock manager and its channels, so that a tab can close and leave its lock behind.
     const id = ++tabCount
 
-    fs.appendFileSync(path.join(copy, 'renderer', 'utilities', 'recording-owner.js'), `\nconst navigator = { get locks () { return globalThis.navigator?.locks?.of(${id}) } }\nconst BroadcastChannel = globalThis.navigator?.locks?.channelOf(${id})\n`)
+    fs.appendFileSync(path.join(copy, 'renderer', 'utilities', 'recording-owner.js'), `\nconst navigator = { get locks () { return globalThis.navigator?.locks?.of(${id}) } }\n`)
+    fs.appendFileSync(path.join(copy, 'renderer', 'utilities', 'lock-presence.js'), `\nconst BroadcastChannel = globalThis.navigator?.locks?.channelOf(${id})\n`)
 
     const shimSource = fs.readFileSync(path.join(repo, 'scripts', 'web', 'shims', 'electron-store.js'), 'utf8')
     const own = await loadUtilities([...['campaign', 'campaign-attach', 'history', 'recording-owner'].map((name) => `renderer/utilities/${name}`), 'renderer/plugins/history'], { stubs: { ...STUBS, 'electron-store': shimSource }, directory: copy })
@@ -2494,9 +2495,9 @@ const MUTATIONS = [
   { name: 'a tab that is not the owner may write', file: 'recording-owner.js', find: 'if (state !== \'owner\') {\n    throw new ReadOnly(claim)', replace: 'if (false) {\n    throw new ReadOnly(claim)', fails: ['a tab that does not own recording'] },
   { name: 'a tab that is not the owner starts a pass', file: 'recording-owner.js', find: 'if (state === \'owner\') {\n    return true\n  }\n\n  const mine', replace: 'if (true) {\n    return true\n  }\n\n  const mine', fails: ['a tab that does not own recording'] },
   { name: 'a waiting tab is never told it owns the recording', file: 'recording-owner.js', find: 'onOwner()\n', replace: '', fails: ['a tab that does not own recording'] },
-  { name: 'a waiting tab blames another one without an answer', file: 'recording-owner.js', find: 'setTimeout(() => resolve(false), grace)', replace: 'setTimeout(() => resolve(true), grace)', fails: ['a tab whose lock is not granted yet', 'a tab whose lock is still held for a tab that was closed', 'a tab whose lock is held where no tab can be asked'] },
-  { name: 'an owner does not say that it holds the lock', file: 'recording-owner.js', find: 'channel.postMessage({ holds: data.asks })', replace: '', fails: ['a tab that waits is refused once another tab', 'an owner too busy to answer'] },
-  { name: 'an answer counts more than the lock', file: 'recording-owner.js', find: 'if (claim !== mine || state === \'owner\') {\n        return claim === mine', replace: 'if (!elsewhere && (claim !== mine || state === \'owner\')) {\n        return claim === mine', fails: ['an owner too busy to answer'] },
+  { name: 'a waiting tab blames another one without an answer', file: 'lock-presence.js', find: 'else channel?.postMessage({ asks: question })', replace: 'else finish(true)', fails: ['a tab whose lock is not granted yet', 'a tab whose lock is still held for a tab that was closed', 'a tab whose lock is held where no tab can be asked'] },
+  { name: 'an owner does not say that it holds the lock', file: 'lock-presence.js', find: 'channel.postMessage({ holds: data.asks })', replace: 'return', fails: ['a tab that waits is refused once another tab', 'an owner too busy to answer'] },
+  { name: 'an answer counts more than the lock', file: 'recording-owner.js', find: 'if (claim !== mine || state === \'owner\') {\n    return claim === mine', replace: 'if (!elsewhere && (claim !== mine || state === \'owner\')) {\n    return claim === mine', fails: ['an owner too busy to answer'] },
   { name: 'a request made while a pass waits starts a pass of its own', file: 'renderer/plugins/history.js', find: "latest.status === 'running' && latest.waiting", replace: 'false', fails: ['the recorder reports nothing while its lock is late'] },
   { name: 'a player\'s answer ignores the ownership', file: 'campaign-attach.js', find: 'export const keepSeparate = (io, campaignId) => {\n  requireRecording()', replace: 'export const keepSeparate = (io, campaignId) => {', fails: ['a tab that does not own recording'] },
   { name: 'an attach ignores the ownership', file: 'campaign-attach.js', find: 'guard = () => {} }) => {\n  requireRecording()', replace: 'guard = () => {} }) => {', fails: ['a tab that does not own recording'] },

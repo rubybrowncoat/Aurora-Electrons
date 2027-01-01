@@ -48,26 +48,99 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
   {
     id: 'armour-replay.samples',
     title: 'Armour samples',
-    subtitle: 'Compare how often repeated hits open a hole and how often points get through.',
+    subtitle: 'Compare the damage that gets through different thicknesses of armour.',
     cards: [
       {
         title: 'Same hits, different columns',
-        body: 'Set [[ui:Trials]] and a [[ui:Seed]], then select [[ui:Run samples]]. Each trial starts from the same initial grid and shields. Impact columns and meson rolls are sampled afresh, not taken from the replay.',
+        body: 'For [[ui:Replay hits]], set [[ui:Trials]] and a [[ui:Seed]], then select [[ui:Run samples]]. Each trial starts from the same initial grid and shields. Impact columns and meson rolls are sampled afresh, not taken from the replay.',
         detail: 'Select [[ui:Keep as A]], change the target or hits in [[ui:Armour and hits]], then select [[ui:Compare A and B]]. Each pair uses the same draw for each hit, scaled to the width of each grid. [[ui:Import JSON]] previews a saved file without changing the open target.',
         anchor: 'armour-replay.samples.controls',
       },
       {
+        title: 'Compare armour thicknesses',
+        body: 'Select [[ui:Weapon salvos]] to start with intact armour instead of the replay target. Set [[ui:Columns]], [[ui:Fewest layers]] and [[ui:Most layers]]. Enter the damage at impact and the number of hits that landed, then select [[ui:Compare layers]].',
+        detail: 'Compare up to 32 consecutive thicknesses. Each trial uses the same columns and meson rolls at every thickness. Use the same [[ui:Seed]] to repeat the comparison.',
+        anchor: 'armour-replay.samples.mode',
+      },
+      {
+        title: 'Timing the hits',
+        body: 'Use [[ui:Add salvo]] for another weapon or a later volley. [[ui:Gap before (s)]] is the time since the preceding salvo. With a gap of zero, hits still land in list order but shields have no time to recharge.',
+        detail: 'Each trial starts at [[ui:Full shields]]. During a gap, multiply the seconds by [[ui:Recharge (points/s)]] to find how much strength returns, up to the starting strength. Armour stays damaged. The limit is 32 salvos and 1,000 hits in all.',
+        anchor: 'armour-replay.samples.salvos',
+      },
+      {
         title: 'Reading the sample',
-        body: 'A new breach means a column lost its last intact cell in the trial. A hit can penetrate through an existing hole without opening another one. The percentiles count only points that crossed the grid.',
-        detail: 'The intervals describe sampling uncertainty, not uncertainty about the ship or weapon. A comparison uses paired differences, so the two results are not independent. An incomplete run describes only the trials that finished.',
+        body: 'A breach means a column lost its last intact cell. Penetration means at least one point got through. The mean counts internal damage from the whole sequence, including trials where nothing got through. Extra intensity damage is not modelled.',
+        detail: 'In [[ui:Weapon salvos]], the mean includes microwave damage that bypasses armour. In [[ui:Replay hits]], bypass is separate and the percentiles count only points that crossed the grid. Intervals describe sampling uncertainty. Paired results share the same draws. An incomplete run includes only finished trials.',
         anchor: 'armour-replay.samples.results',
       },
     ],
     terms: ['estimated-output'],
   },
+  {
+    id: 'armour-replay.attack',
+    title: 'Attack setup',
+    subtitle: 'Follow an attack from the order to fire to the equipment left working on the target.',
+    cards: [
+      {
+        title: 'Try a worked attack',
+        body: 'Choose a [[ui:Worked example]] and select [[ui:Load example]] to replace both sides with editable assumptions. Use [[ui:Replay controls]] to go straight to the supplied rolls.',
+        detail: 'The examples cover a direct shot, missile defence, acid and electronic damage. They leave the target and hits in [[ui:Armour and hits]] alone.',
+        anchor: 'armour-replay.attack.examples',
+      },
+      {
+        title: 'Separation and motion',
+        body: 'Enter [[ui:Assumed range (km)]] or leave it blank to measure the distance between two positions in the same system. Use [[ui:Position and velocity]] to enter both velocity components for each ship.',
+        detail: 'A speed alone gives no direction. The relative speed is the length of the difference between the two velocity vectors. A lost contact gives a last known position, not a current range.',
+        anchor: 'armour-replay.attack.range',
+      },
+      {
+        title: 'What the save supplies',
+        body: 'Choose a [[ui:Source]] for each side. A saved ship gives the equipment still working and the ammunition aboard. A class gives the design. A contact supplies only what the race detected.',
+        detail: 'Class detection, the last firing of a weapon and the latest contact are separate dates. Reported armour strength gives neither grid dimension. Enter lost cells as column:depth pairs separated by commas, or 0 for intact armour.',
+        anchor: 'armour-replay.attack.sides',
+      },
+      {
+        title: 'Assumptions',
+        body: 'Enter missing values or use [[ui:Add assumed mount]] for a weapon outside the saved fit. A turret already counts all its barrels in the shots per mount.',
+        detail: 'The selected sources need not describe opposing ships. Check the orders and specify any missing conditions. [[ui:Export inputs]] saves the starting figures, not a replay. Changing the save, branch or viewing race clears the setup.',
+        anchor: 'armour-replay.attack.sides',
+      },
+      {
+        title: 'Replay one attack',
+        body: 'Set [[ui:Calculation]] to [[ui:Seeded attack]] or [[ui:Supplied rolls]], then select [[ui:Replay attack]]. A seed repeats the modelled draws. It cannot recover rolls from a played battle.',
+        detail: 'For [[ui:Rolls in order]], give a whole number from 1 to the number of sides for each die. A random fraction starts at 0 and must be less than 1. The next roll depends on the earlier results. The calculation stops at a missing roll or an unknown value it needs.',
+        anchor: 'armour-replay.attack.run',
+      },
+      {
+        title: 'Compare two setups',
+        body: 'Use [[ui:Keep as A]], edit the setup for B, then select [[ui:Compare A and B]]. Keep the total duration the same. Matching events use the same draws in each pair.',
+        detail: 'Choose [[ui:Trials]] without keeping A to sample one setup. Check how many trials finished before interpreting an estimate. A missile still in flight or an acid burn still due can change the outcome.',
+        anchor: 'armour-replay.attack.run',
+      },
+      {
+        title: 'Read the damage',
+        body: 'Follow [[ui:Attack sequence]] in time order. Use [[ui:Inspect hit]] to examine the armour after a landed hit. Check [[ui:Equipment at last event]] for the condition at the end of the run.',
+        detail: 'A shot that never fired is not a miss. Several successful rolls may precede the destruction of the target, but no more hits are applied to it afterwards. A stopped calculation does not establish that the ship survived.',
+        anchor: 'armour-replay.attack.result',
+      },
+      {
+        title: 'Reopen a report',
+        body: 'Use [[ui:Export report]] for the inputs, assumptions, draws and results. [[ui:Open report]] recalculates the attack from the file before showing it.',
+        detail: 'A report uses its own snapshot, not the current save. If the file is incompatible or its results differ, the current result stays in place. Files from [[ui:Armour samples]] open there instead.',
+        anchor: 'armour-replay.attack.run',
+      },
+    ],
+    terms: ['hull-space'],
+  },
 ])
 
 export const ARMOUR_REPLAY_ANCHORS = freezeContent({
+  'armour-replay.attack.examples': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
+  'armour-replay.attack.run': { component: 'components/armour/AttackRun.vue', reason: 'Shown in Attack setup.' },
+  'armour-replay.attack.result': { component: 'components/armour/AttackRun.vue', reason: 'Shown after replaying an attack or opening a report.' },
+  'armour-replay.attack.range': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
+  'armour-replay.attack.sides': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
   'armour-replay.samples.controls': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown in Armour samples.' },
   'armour-replay.samples.results': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown after a sampling run.' },
   'armour-replay.hits.target': { component: 'pages/armour-replay.vue', reason: 'Always shown in Armour and hits.' },

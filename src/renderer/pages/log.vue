@@ -1,6 +1,7 @@
 <template>
   <v-container fluid class="log-page">
-    <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!ready" @retry="retryFailedInputs" />
+    <load-state :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" :loading="!!campaignId && !ready" @retry="retryFailedInputs" />
+    <campaign-wait v-if="!campaignId" />
 
     <template v-if="ready">
       <div data-guide-host="toolbar-center">
@@ -141,6 +142,7 @@ import ChartCanvas from '../components/charts/ChartCanvas.vue'
 import { chartTheme } from '../components/charts/theme'
 import SectionGuide from '../components/guide/SectionGuide.vue'
 import HelpTooltip from '../components/help/HelpTooltip.vue'
+import CampaignWait from '../components/page/CampaignWait.vue'
 import LoadState from '../components/page/LoadState.vue'
 import PageLink from '../components/page/PageLink.vue'
 import StatTiles from '../components/page/StatTiles.vue'
@@ -178,7 +180,8 @@ const HIDDEN_TITLE = 'The race hid this event type in the game\'s Events window;
 const INTERRUPT_TITLE = 'The game flags this event type to interrupt the player; the flag is read from the open save.'
 
 export default {
-  components: { ArchivePanel, ChartCanvas, CombatSummary, DiagnosticPanel, GroundBattles, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
+  components: { ArchivePanel, CampaignWait, ChartCanvas, CombatSummary, DiagnosticPanel, GroundBattles, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     deepLink,

@@ -282,6 +282,7 @@ const legSystems = (leg) => [...new Set([leg.start.SystemID, ...leg.steps.map((s
 export default {
   name: 'RoutesPage',
   components: { FuelReserveReader, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RouteFuel, RoutePositions, SectionGuide, StatTiles, StopList, SystemMap, UiProse },
+  deferRaceLink: true,
   mixins: [
     classLabels,
     countFormat,
@@ -1155,7 +1156,9 @@ export default {
     },
 
     // Another game or race: its stops are restored by the mixin; a route carried over from the old two-place pair joins them, and a race with none starts from its capital.
-    persistedViewPrefix() {
+    persistedViewPrefix(prefix) {
+      if (!prefix || prefix === this.routePrefix) return
+      this.routePrefix = prefix
       this.needsOrigin = !this.stopKeys.length
       this.adoptLegacyRoute()
       this.pendingFleet = null
@@ -1169,6 +1172,7 @@ export default {
   },
   created() {
     this.largeToken = 0
+    this.routePrefix = this.persistedViewPrefix
     this.largeRequests = {}
     this.needsOrigin = !this.stopKeys.length
     this.adoptLegacyRoute()

@@ -15,7 +15,7 @@ const COMMAND_POST = 12
 const SHIP_POST = 1
 
 // The order of the kinds among the children of one entry.
-const NAVAL_KINDS = ['command', 'fleet', 'ship']
+const NAVAL_KINDS = ['command', 'fleet', 'sub-fleet', 'ship']
 
 const isId = (value) => Number.isInteger(value) && value > 0
 const kindRank = (kind) => NAVAL_KINDS.indexOf(kind)
@@ -27,8 +27,10 @@ const requireIds = ({ GameID, RaceID }) => {
 }
 
 // The outside rows distinguish a parent of another game or race from a parent that no longer exists.
-export const navalHierarchySql = ({ GameID, RaceID }) => {
+export const navalHierarchySql = ({ GameID, RaceID }, has = () => false) => {
   requireIds({ GameID, RaceID })
+
+  const extra = (table, columns) => columns.filter((column) => has(table, column)).map((column) => `, ${table}.${column} as ${column}`).join('')
 
   const own = (table) => `${table}.GameID = ${GameID} and ${table}.RaceID = ${RaceID}`
   const foreign = (table) => `not (${own(table)})`
@@ -37,9 +39,9 @@ export const navalHierarchySql = ({ GameID, RaceID }) => {
   return {
     commands: `select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.AdminCommandName, FCT_NavalAdminCommand.ParentAdminCommandID, FCT_NavalAdminCommand.GameID, FCT_NavalAdminCommand.RaceID from FCT_NavalAdminCommand where ${own('FCT_NavalAdminCommand')} order by FCT_NavalAdminCommand.NavalAdminCommandID`,
     outsideCommands: `select FCT_NavalAdminCommand.NavalAdminCommandID, FCT_NavalAdminCommand.GameID, FCT_NavalAdminCommand.RaceID from FCT_NavalAdminCommand where FCT_NavalAdminCommand.NavalAdminCommandID in (${commandParents}) and ${foreign('FCT_NavalAdminCommand')} order by FCT_NavalAdminCommand.NavalAdminCommandID`,
-    fleets: `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID, FCT_Fleet.ShippingLine, FCT_Fleet.GameID, FCT_Fleet.RaceID from FCT_Fleet where ${own('FCT_Fleet')} order by FCT_Fleet.FleetID`,
+    fleets: `select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ParentCommandID, FCT_Fleet.ShippingLine, FCT_Fleet.GameID, FCT_Fleet.RaceID${extra('FCT_Fleet', ['SystemID'])} from FCT_Fleet where ${own('FCT_Fleet')} order by FCT_Fleet.FleetID`,
     outsideFleets: `select FCT_Fleet.FleetID, FCT_Fleet.GameID, FCT_Fleet.RaceID from FCT_Fleet where FCT_Fleet.FleetID in (select FCT_Ship.FleetID from FCT_Ship where ${own('FCT_Ship')}) and ${foreign('FCT_Fleet')} order by FCT_Fleet.FleetID`,
-    ships: `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShippingLineID, FCT_Ship.ShipSeniorCO, FCT_Ship.GameID, FCT_Ship.RaceID from FCT_Ship where ${own('FCT_Ship')} order by FCT_Ship.ShipID`,
+    ships: `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Ship.ShippingLineID, FCT_Ship.ShipSeniorCO, FCT_Ship.GameID, FCT_Ship.RaceID${extra('FCT_Ship', ['SubFleetID', 'ShipClassID', 'MothershipID', 'HullNumber'])} from FCT_Ship where ${own('FCT_Ship')} order by FCT_Ship.ShipID`,
   }
 }
 
@@ -94,7 +96,6 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
   const keptFleetIds = new Set(keptFleets.map((row) => row.FleetID))
   const keptShips = shippingLines ? shipSet.kept : shipSet.kept.filter((row) => !isCivilianShip(row))
   const nodes = new Map()
-  const parentOf = new Map()
   const commandParent = new Map()
 
   // The parent link of an entry: `raw` is the stored id, `kind` what it names, `found` whether the race has it, `foreign` the other races' and games' rows of that kind.
@@ -124,10 +125,6 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
     const key = keyOf(kind, id)
 
     nodes.set(key, { key, kind, id, name: name ?? null, shippingLine, seniorCO, parent: link.parent, children: [], anchor: null, resolved: false, depth: 0, post, problems: [...link.problems, ...extra, ...postProblems(post)] })
-
-    if (link.parent.state === 'resolved') {
-      parentOf.set(key, link.parent.key)
-    }
   }
 
   commandSet.kept.forEach((row) => {
@@ -151,7 +148,6 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
   })
 
   const cycles = findCycles(commandParent).map((members) => ({ id: `cycle:${members[0]}`, members, cutAt: members[0] }))
-  const cut = new Set(cycles.map((cycle) => keyOf('command', cycle.cutAt)))
 
   cycles.forEach((cycle) => {
     cycle.members.forEach((id) => {
@@ -162,7 +158,19 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
     })
   })
 
-  const compare = (a, b) => kindRank(a.kind) - kindRank(b.kind) || a.id - b.id
+  const counts = {
+    excluded: { commands: commandSet.excluded, fleets: fleetSet.excluded, ships: shipSet.excluded },
+    duplicateRows: { commands: commandSet.duplicates, fleets: fleetSet.duplicates, ships: shipSet.duplicates },
+    civilian: { fleets: civilianFleets.size, ships: shipSet.kept.filter(isCivilianShip).length },
+    strayHolders: { command: strayHolders(commandHolders, commandSet.ids), ship: strayHolders(shipHolders, shipSet.ids) },
+  }
+
+  return finishNavalHierarchy({ GameID, RaceID, shippingLines, cycles, holders: { read: commandHolders !== null } }, nodes, counts)
+}
+
+// Both trees start with fresh nodes and their parent links. Only a resolved link adds a child, so a cut loop has a top-level entry too.
+export const finishNavalHierarchy = ({ GameID, RaceID, shippingLines, cycles, holders }, nodes, counts) => {
+  const compare = (a, b) => kindRank(a.kind) - kindRank(b.kind) || (a.kind === 'sub-fleet' && a.name.localeCompare(b.name)) || a.id - b.id
 
   nodes.forEach((node) => {
     if (node.parent.state === 'resolved') {
@@ -173,7 +181,7 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
   nodes.forEach((node) => node.children.sort((a, b) => compare(nodes.get(a), nodes.get(b))))
 
   const rank = (node) => (node.parent.state === 'none' ? 0 : node.parent.state === 'orphan' ? 1 : 2)
-  const topLevel = Array.from(nodes.values()).filter((node) => !parentOf.has(node.key) || cut.has(node.key)).sort((a, b) => rank(a) - rank(b) || compare(a, b))
+  const topLevel = Array.from(nodes.values()).filter((node) => node.parent.state !== 'resolved').sort((a, b) => rank(a) - rank(b) || compare(a, b))
   const order = []
   const stack = []
 
@@ -207,9 +215,7 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
     commands: ofKind('command').length,
     fleets: ofKind('fleet').length,
     ships: ofKind('ship').length,
-    excluded: { commands: commandSet.excluded, fleets: fleetSet.excluded, ships: shipSet.excluded },
-    duplicateRows: { commands: commandSet.duplicates, fleets: fleetSet.duplicates, ships: shipSet.duplicates },
-    civilian: { fleets: civilianFleets.size, ships: shipSet.kept.filter(isCivilianShip).length },
+    ...counts,
     roots: topLevel.filter((node) => node.parent.state === 'none').length,
     topLevel: topLevel.length,
     orphans: count('orphan-parent'),
@@ -220,21 +226,89 @@ export const buildNavalHierarchy = (rows, ids, options = {}) => {
     cycleMembers: cycles.reduce((sum, cycle) => sum + cycle.members.length, 0),
     unresolved: order.filter((node) => !node.resolved).length,
     posts: postCounts(order),
-    strayHolders: { command: strayHolders(commandHolders, commandSet.ids), ship: strayHolders(shipHolders, shipSet.ids) },
   }
 
-  return { GameID, RaceID, shippingLines, nodes: order, byKey: nodes, roots: topLevel.map((node) => node.key), cycles, problems, summary, holders: { read: commandHolders !== null } }
+  return { GameID, RaceID, shippingLines, nodes: order, byKey: nodes, roots: topLevel.map((node) => node.key), cycles, problems, summary, holders }
 }
 
-// Read the race's commands, fleets, ships and serving commanders. Shipping-line fleets and ships are included only on request.
-export const loadNavalHierarchy = async (database, { GameID, RaceID, shippingLines = false }) => {
+const detailTables = ['FCT_Fleet', 'FCT_Ship', 'FCT_SubFleets', 'FCT_ShipClass', 'FCT_HullDescription', 'FCT_Race', 'FCT_RaceSysSurvey']
+const detailSchema = detailTables.map((table) => `select '${table}' as tbl, name from pragma_table_xinfo('${table}')`).join(' union all ')
+
+const detailColumns = async (database) => {
+  const [rows] = await database.query(detailSchema)
+  const fields = new Set(rows.map(({ tbl, name }) => `${tbl}.${name.toLowerCase()}`))
+
+  return (table, column) => fields.has(`${table}.${column.toLowerCase()}`)
+}
+
+// The hull descriptions are common to all games. Every other lookup needs both scope columns even when the save has only one game.
+const loadDetails = async (database, model, rows, has) => {
+  const { GameID, RaceID, byKey } = model
+  const lookup = async (table, key, columns, usedBy) => {
+    const scoped = table !== 'FCT_HullDescription'
+    const fields = columns.filter((column) => has(table, column))
+
+    if (!has(table, key) || !fields.length || (scoped && (!has(table, 'GameID') || !has(table, 'RaceID')))) {
+      return null
+    }
+
+    const select = [key, ...fields].map((column) => `${table}.${column} as ${column}`).join(', ')
+    const where = scoped ? ` where ${table}.GameID = ${GameID} and ${table}.RaceID = ${RaceID}` : ''
+    const used = usedBy ? ` and ${table}.${key} in (select ${key} from ${usedBy} where GameID = ${GameID} and RaceID = ${RaceID})` : ''
+    const [records] = await database.query(`select ${select} from ${table}${where}${used}`)
+
+    return new Map(records.map((row) => [row[key], row]))
+  }
+
+  const ships = new Map()
+  const fleets = new Map()
+  const omittedParasites = new Set()
+
+  rows.ships.forEach((row) => {
+    if (!byKey.has(`ship:${row.ShipID}`)) {
+      if (isId(row.MothershipID)) {
+        omittedParasites.add(row.ShipID)
+      }
+    } else if (!ships.has(row.ShipID)) {
+      ships.set(row.ShipID, row)
+    }
+  })
+  rows.fleets.forEach((row) => {
+    if (byKey.has(`fleet:${row.FleetID}`) && !fleets.has(row.FleetID)) {
+      fleets.set(row.FleetID, row)
+    }
+  })
+
+  const subFleets = has('FCT_SubFleets', 'ParentFleetID') ? await lookup('FCT_SubFleets', 'SubFleetID', ['ParentFleetID', 'ParentSubFleetID', 'SubFleetName']) : null
+  const classes = has('FCT_Ship', 'ShipClassID') ? await lookup('FCT_ShipClass', 'ShipClassID', ['ClassName', 'Size', 'HullDescriptionID', 'ClassHullNumbers'], 'FCT_Ship') : null
+  const hulls = classes && has('FCT_ShipClass', 'HullDescriptionID') ? await lookup('FCT_HullDescription', 'HullDescriptionID', ['Description', 'HullAbbr']) : null
+  const race = hulls && has('FCT_ShipClass', 'ClassHullNumbers') ? await lookup('FCT_Race', 'RaceID', ['chkUseHullNumbers']) : null
+  const systems = has('FCT_Fleet', 'SystemID') ? await lookup('FCT_RaceSysSurvey', 'SystemID', ['Name'], 'FCT_Fleet') : null
+
+  const subFleetLinks = subFleets && has('FCT_SubFleets', 'ParentSubFleetID') && has('FCT_SubFleets', 'SubFleetName') && has('FCT_Ship', 'SubFleetID')
+
+  return { ships, fleets, omittedParasites: omittedParasites.size, subFleets, subFleetLinks, classes, hulls, useHullNumbers: race?.get(RaceID)?.chkUseHullNumbers, systems }
+}
+
+// The optional order of battle leaves the on-screen tree alone.
+export const loadNavalHierarchy = async (database, { GameID, RaceID, shippingLines = false, orderOfBattle = false }) => {
+  const ids = { GameID, RaceID }
   const rows = {}
 
-  for (const [name, sql] of Object.entries(navalHierarchySql({ GameID, RaceID }))) {
+  requireIds(ids)
+  const has = orderOfBattle ? await detailColumns(database) : undefined
+
+  for (const [name, sql] of Object.entries(navalHierarchySql(ids, has))) {
     ;[rows[name]] = await database.query(sql)
   }
 
-  ;[rows.commanders] = await database.query(holderSql({ GameID, RaceID }, [COMMAND_POST, SHIP_POST]))
+  ;[rows.commanders] = await database.query(holderSql(ids, [COMMAND_POST, SHIP_POST]))
 
-  return buildNavalHierarchy(rows, { GameID, RaceID }, { shippingLines })
+  const model = buildNavalHierarchy(rows, ids, { shippingLines })
+
+  if (orderOfBattle) {
+    model.orderOfBattle = await loadDetails(database, model, rows, has)
+  }
+
+  return model
 }

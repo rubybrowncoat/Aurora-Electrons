@@ -575,6 +575,7 @@ const FORECAST_STATES = { found: ['Builders not identified', 0], identified: ['I
 export default {
   name: 'SurveyProgressPage',
   components: { LoadState, PageLink, PageSection, ProbeComparison, ProbeCoverage, ProvenanceMark, SectionGuide, StatTiles, SurveyPolicy, SurveyQueue, SystemMap },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     deepLink,

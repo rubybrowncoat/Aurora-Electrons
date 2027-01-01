@@ -1,11 +1,12 @@
 // One window or tab records a database. The registry and the history files are read, changed and written whole, so two writers of one database would drop each other's campaigns or settle a save against a stale tip. The app is one process with a window per database (src/main/launch.js), and the web build's tabs share one browser storage; in both a window asks the browser for a Web Lock named for its database and holds it for as long as it is open. The window granted it owns the recording of that database (the recorder, the player's answers about campaigns, clearing a history, the migration); any other window or tab of the same database only reads and takes over when the owner closes. Windows of different databases record at the same time, their steps taken one at a time under one shared registry lock (`withRegistry`), because the registry and the campaigns are shared by every database. Where the browser has no Web Locks every window owns, and the registry's compare before every write (utilities/campaign.js `RegistryChanged`) is the only guard.
 
+import { lockPresence } from './lock-presence'
+
 const OWNER_PREFIX = 'aurora-electrons:recording-owner:'
 const REGISTRY_LOCK = 'aurora-electrons:registry'
 const GRACE = 2000
 
 let state = 'owner'
-let granted = null
 let claim = null
 
 // A write was asked for by a window that is not the recording owner of its database. Nothing was written. `elsewhere` is whether another window has said that it is the owner; without that the window still waits for its turn, and no other one is blamed.
@@ -14,15 +15,6 @@ export class ReadOnly extends Error {
     super(elsewhere ? 'Another window or tab of this app records this database, so this one only reads the history and the campaigns' : 'This window still waits for its turn to record this database, so nothing was written. Try again in a moment')
     this.name = 'ReadOnly'
     this.readOnly = true
-  }
-}
-
-// The channel the windows of `database` talk over, or null where there is none or the browser refuses it: the recording goes by the lock alone, and nobody is blamed.
-const channelOf = (database) => {
-  try {
-    return new BroadcastChannel(`${OWNER_PREFIX}${database}`)
-  } catch (error) {
-    return null
   }
 }
 
@@ -38,74 +30,48 @@ export const claimRecording = ({ database = '', onOwner = () => {} } = {}) => {
     claim.release()
   }
 
-  // `elsewhere` is whether another window has said that it holds the lock, `end` tells the passes that wait that this claim is over.
-  const mine = { database, released: false, elsewhere: false, free: () => {}, end: () => {}, release: () => {} }
+  const mine = { database, released: false, elsewhere: false, presence: null, free: null }
 
   mine.release = () => {
     mine.released = true
-    mine.free()
-    mine.end()
+    mine.presence?.close()
+    mine.free?.()
   }
   claim = mine
 
   if (!hasLocks()) {
     state = 'owner'
-    granted = Promise.resolve(true)
 
     return
   }
 
   state = 'waiting'
-  granted = new Promise((resolve) => {
-    mine.end = () => resolve(false)
-
-    const own = () => {
-      if (claim === mine) {
-        state = 'owner'
-        mine.elsewhere = false
-      }
-
-      resolve(true)
+  mine.presence = lockPresence(`${OWNER_PREFIX}${database}`)
+  const own = () => {
+    if (claim === mine) {
+      state = 'owner'
+      mine.elsewhere = false
     }
+  }
+  const unavailable = () => {
+    mine.presence.close()
+    own()
+  }
 
-    try {
-      navigator.locks.request(`${OWNER_PREFIX}${database}`, async () => {
-        if (mine.released) {
-          return
-        }
+  try {
+    navigator.locks.request(`${OWNER_PREFIX}${database}`, async () => {
+      if (mine.released) return
 
-        own()
-
-        if (claim === mine) {
-          onOwner()
-        }
-
-        // While it holds the lock, and only then, the window says so to any other that asks.
-        const channel = channelOf(database)
-
-        if (channel) {
-          channel.onmessage = ({ data }) => {
-            if (data.asks) {
-              channel.postMessage({ holds: data.asks })
-            }
-          }
-        }
-
-        // Held until the window closes, or claims another database.
-        await new Promise((resolve) => {
-          mine.free = () => {
-            if (channel) {
-              channel.close()
-            }
-
-            resolve()
-          }
-        })
-      }).catch(own)
-    } catch (error) {
       own()
-    }
-  })
+      mine.presence.hold()
+      const held = new Promise((resolve) => { mine.free = resolve })
+
+      onOwner()
+      await held
+    }).catch(unavailable)
+  } catch (error) {
+    unavailable()
+  }
 }
 
 // Gives up the recording lock held or waited for, at once: a window that moves to another save no longer records the first, and another window of that database may take over. The next `claimRecording` asks for the new database's.
@@ -116,7 +82,6 @@ export const releaseRecording = () => {
   }
 
   state = 'owner'
-  granted = null
 }
 
 export const ownsRecording = () => state === 'owner'
@@ -135,49 +100,16 @@ export const recordingOwner = async (grace = GRACE, isCurrent = () => true) => {
   }
 
   const mine = claim
-  const ended = granted.then(() => false)
-  const channel = channelOf(mine.database)
-  const question = String(Math.random())
-  const answered = new Promise((resolve) => {
-    if (channel) {
-      channel.onmessage = ({ data }) => {
-        if (data.holds === question) {
-          resolve(true)
-        }
-      }
-    }
-  })
+  const elsewhere = await mine.presence.ask(grace, isCurrent)
 
-  try {
-    for (;;) {
-      let timer
-      const late = new Promise((resolve) => {
-        timer = setTimeout(() => resolve(false), grace)
-      })
-      const elsewhere = await Promise.race([ended, answered, late])
-
-      clearTimeout(timer)
-
-      // The lock counts, whatever was answered.
-      if (claim !== mine || state === 'owner') {
-        return claim === mine
-      }
-
-      mine.elsewhere = elsewhere
-
-      if (elsewhere || !isCurrent()) {
-        return false
-      }
-
-      if (channel) {
-        channel.postMessage({ asks: question })
-      }
-    }
-  } finally {
-    if (channel) {
-      channel.close()
-    }
+  // A grant or switch wins even if a reply was already on its way.
+  if (claim !== mine || state === 'owner') {
+    return claim === mine
   }
+
+  mine.elsewhere = elsewhere
+
+  return false
 }
 
 // Runs `work` as the only step of any window on the registry: every read-decide-write of it (a recorder pass, a player's answer, clearing a history) goes through here, so a window of another database cannot change what `work` has read before it writes. The callback is async so that a throw rejects the request, which releases the lock.
