@@ -1,6 +1,6 @@
 ---
 name: aurora-electrons-release
-description: "Cut an Aurora Electrons release, verify the Windows portable, signed Apple silicon DMG and Linux amd64 Deb, and prepare or update the GitHub draft."
+description: "Cut an Aurora Electrons release, verify the Windows portable, signed Apple silicon DMG and Linux amd64 Deb, and prepare the GitHub draft and illustrated gh-pages release page."
 ---
 
 # Aurora Electrons release
@@ -51,6 +51,16 @@ Use a copy of `AuroraDB.db` from `fixtures/AuroraDB.zip`. Record its SHA-256. St
 - Close the window and check process exit and the unchanged fixture hash. On macOS terminate the app parent after closing its window. If cleanup is needed, target only the test PID tree or the owner of its debugging port, never an image name. Remove only this run's private files after retrieving the results.
 - Record each final asset's exact filename, byte count and SHA-256 on its build host. Recheck all three after transfer. Keep the source SHA, gate results, logs, screenshots and signing receipt with the release evidence. Never upload test logs, credentials or the receipt as downloads.
 
+## Prepare the illustrated release on gh-pages
+
+Every cut includes an illustrated release page. The draft is not ready until the article, archive entry, share image and link from the GitHub notes are prepared and checked. A local Pages commit is part of the draft. Pushing `gh-pages` publishes the site and requires explicit permission.
+
+1. Start from the current `gh-pages` branch in a separate site checkout. Check it against `origin/gh-pages` and preserve local work. Keep the app checkout on the release revision. Add `releases/vX.Y.Z/index.html` and its images to the site, not to the app branch. Put the new release first in the root `index.html` and keep earlier articles and links working.
+2. Follow the previous article and `release.css`. Lead with a worked example of the main change, using figures from the tested build. Show the controls and results in real screenshots that open at full size. Explain assumptions and WIP limits. Use the release-notes voice and meaningful image alternatives. Cite only public sources. Keep unpublished research, build-host details, private paths, signing details and personal save data out of both the text and the screenshots.
+3. Give the article its canonical URL `https://rubybrowncoat.github.io/Aurora-Electrons/releases/vX.Y.Z/`. Set the article and archive Open Graph and Twitter metadata to the new 1200 × 630 PNG. Check the version, headline and figures in the image. Point the download links at `https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/vX.Y.Z`, never the private draft URL.
+4. Serve the site locally under `/Aurora-Electrons/`. Check the archive, new article and previous link in a browser at 320, 390, 820 and 1440 px, including 200% text, keyboard navigation, interactive examples, section links, full-size images, metadata and failed requests. Review the screenshots. On a recut, recheck the screenshots, copy and examples against the replacement build.
+5. Commit the reviewed site locally. Add `[Illustrated release notes and screenshots](https://rubybrowncoat.github.io/Aurora-Electrons/releases/vX.Y.Z/)` before the Downloads line in the GitHub draft. Record the site commit, preview path, checks and pending publication in the release evidence. Report whether each of the draft and site is local, staged or public.
+
 ## Draft and publish
 
 Follow [the release-notes skill](../release-notes/SKILL.md) and its [examples](../release-notes/references/examples.md). Mention the verified platforms, architectures and package formats. Use `skill://deslop-prose` if available. The prescribed bold headings and gitmoji are intentional. The title is the version and theme only, not the Aurora compatibility line.
@@ -68,5 +78,6 @@ For an earlier 2.7 release after a 3.x release, use `--latest=false` and only th
 - Edit a draft by ID, even if its tag already exists. Always resend the tag and target: `gh api -X PATCH repos/rubybrowncoat/Aurora-Electrons/releases/<id> -F body=@notes.md -f tag_name=vX.Y.Z -f target_commitish=<merge-sha>`. Omitting the tag can reset it to `untagged-<hash>`. Preserve owner edits. Do not send a body for a title-only change.
 - For a pre-publication fix, merge through the integration branch and repeat the gates. Only with explicit recut approval, move the **unpublished** tag to the new merge (`git tag -f vX.Y.Z <merge-sha>`, `git push -f origin vX.Y.Z`, verify with `git ls-remote --tags origin vX.Y.Z`). Rebuild and verify all release assets from that commit before replacing any. Delete only the authorised old asset IDs with `gh api -X DELETE repos/rubybrowncoat/Aurora-Electrons/releases/assets/<asset-id>`, upload the replacements and update the draft target. Never move a published tag.
 - Publish only on explicit instruction. Recheck the approved text, target, tag and every asset immediately beforehand. PATCH the release ID with `-F draft=false`, the same tag and target, and the intended latest status. Fetch the published release by tag and verify the text, downloads, hashes and latest status. Record the release ID and URL.
+- When the owner authorises publication of both the release and the site, publish them together. Push the reviewed `gh-pages` commit without force, check that Pages deployed that revision, and verify the public archive, article, images and links in both directions. Record the live URLs and deployment result. If only one surface is authorised, keep the other private and do not publish a link to a missing page.
 
 Dependabot closes PRs that the merge made redundant by itself.
