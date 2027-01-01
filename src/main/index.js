@@ -7,6 +7,7 @@ import envPaths from 'env-paths'
 
 // Before the window and its handlers, so their errors are reported too.
 import './sentry'
+import { version } from '../../package.json'
 import { validateIcon } from '../renderer/utilities/atm/icons-svg'
 import { createUpdateService } from './app-updates'
 import { RENDERER_URL } from './boot'
@@ -55,6 +56,11 @@ const recentStore = { read: () => storeHost.store({ name: 'recent-saves' }).stor
 // Keep release notices in a separate file so their update history does not affect app settings.
 const updates = createUpdateService({
   fetch: (url, options) => net.fetch(url, options),
+  // Node's fetch exposes the Location header for manual redirects.
+  fetchFile: (url, options) => fetch(url, options),
+  downloads: () => app.getPath('downloads'),
+  version,
+  progress: (transfer) => BrowserWindow.getAllWindows().forEach((window) => window.webContents.send('app-updates:progress', transfer)),
   store: { read: () => storeHost.store({ name: 'app-updates' }).store, write: (value) => { storeHost.store({ name: 'app-updates' }).store = value } },
   system: `${process.platform}-${process.arch}`,
   automatic: app.isPackaged,
@@ -65,6 +71,18 @@ const updates = createUpdateService({
 ipcMain.handle('app-updates:state', () => updates.state())
 ipcMain.handle('app-updates:check', () => updates.checkNow())
 ipcMain.handle('app-updates:dismiss', (_event, tag) => updates.dismiss(tag))
+ipcMain.handle('app-updates:dismissResult', (_event, digest) => updates.dismissResult(digest))
+ipcMain.handle('app-updates:download', (_event, tag) => updates.download(tag))
+ipcMain.handle('app-updates:cancel', (_event, tag) => updates.cancel(tag))
+
+app.on('before-quit', (event) => {
+  const cleanup = updates.stop()
+
+  if (cleanup) {
+    event.preventDefault()
+    cleanup.then(() => app.quit())
+  }
+})
 
 if (primary) {
   app.whenReady().then(() => {

@@ -8,6 +8,7 @@
   Prints `N of N checks passed`; a failed check sets exit code 1.
 */
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 const assert = require('./lib/bounded-assert')
@@ -62,9 +63,13 @@ const main = async () => {
   const lineOf = async (rows) => lineToRead(await preflight({ query: () => Promise.resolve([rows.map(([tbl, name]) => ({ tbl, name }))]) }))
 
   // The service over a kept file (JSON text) and a clock, which a restart carries on.
-  const world = ({ respond = answer([entry('3.3.12')]), automatic = true, system = WINDOWS, timeout = 5000 } = {}) => {
+  const world = ({ respond = answer([entry('3.3.12')]), automatic = true, system = WINDOWS, timeout = 5000, fetchFile, downloads, progress, create = createUpdateService } = {}) => {
     const self = { file: '{}', clock: START, allowed: true, respond, requests: [], writable: true, told: [] }
-    const open = () => createUpdateService({
+    const open = () => create({
+      version: '3.3.9',
+      fetchFile,
+      downloads,
+      progress,
       fetch: async (url, options) => {
         self.requests.push({ url, options })
 
@@ -519,6 +524,256 @@ const main = async () => {
   check('malformed entries are left out and the sound ones are kept', () => assert.deepEqual(parsed([null, 7, { tag_name: 'v3.3.13' }, entry('3.3.12'), entry('9', { tag_name: 'latest' }), entry('3.3.11', { assets: [null, {}, { name: 5, state: 'uploaded' }] })]).map(({ tag, files }) => [tag, files.length]), [['v3.3.12', 3], ['v3.3.11', 0]]))
   check('an answer without releases is an answer', async () => assert.equal((await world({ respond: answer([]) }).service.checkNow()).state.asked.result.ok, true))
 
+  // ---- manual downloads to a private, empty directory. SHA-256 of the three ASCII bytes abc (FIPS 180 test vector). ----
+
+  const digest = 'sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+  const tag = 'v3.3.12'
+  const windowsFile = 'aurora-electrons-3.3.12.exe'
+  const assets = [windowsFile, 'aurora-electrons-3.3.12.dmg', 'aurora-electrons-3.3.12-amd64.deb'].map((name) => ({ ...file(name), size: 3, digest, browser_download_url: 'https://other.invalid/file' }))
+  const fixture = (name, run) => check(name, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-update-'))
+    const saved = () => fs.readdirSync(dir)
+    const start = async ({ system = WINDOWS, files = assets, send = () => new Response('abc'), progress, downloads = () => dir, create } = {}) => {
+      const requests = []
+      const app = world({
+        system,
+        create,
+        respond: answer([entry('3.3.12', { assets: files }), entry('4.0.0', { assets: [{ ...assets[0], name: 'aurora-electrons-4.0.0.exe' }] })]),
+        downloads,
+        progress,
+        fetchFile: (url, options) => {
+          requests.push({ url, options })
+
+          return send(options)
+        },
+      })
+
+      await app.service.check({ startup: true })
+      app.restart()
+
+      return { app, requests, service: app.service, result: () => app.service.state().transfer }
+    }
+
+    try {
+      await run({ dir, saved, start })
+    } finally {
+      for (const name of saved()) fs.unlinkSync(path.join(dir, name))
+      fs.rmdirSync(dir)
+    }
+  })
+
+  for (const [system, name] of [[WINDOWS, windowsFile], [MAC, 'aurora-electrons-3.3.12.dmg'], [LINUX, 'aurora-electrons-3.3.12-amd64.deb']]) {
+    fixture(`a manual download on ${system} uses the kept release and publishes only its verified package`, async ({ dir, saved, start }) => {
+      const { service, requests, result } = await start({ system })
+
+      assert.deepEqual(requests, [])
+      await service.download(tag)
+      assert.deepEqual(requests.map(({ url }) => url), [`${REPOSITORY}/releases/download/v3.3.12/${name}`])
+      assert.equal(result().phase, 'saved')
+      assert.deepEqual(saved(), [name])
+      assert.equal(fs.readFileSync(path.join(dir, name), 'utf8'), 'abc')
+    })
+  }
+
+  fixture('a renderer cannot supply a URL, another line, a dismissed tag or an asset', async ({ start, saved }) => {
+    const { service, requests } = await start()
+
+    for (const input of ['https://other.invalid', 'v4.0.0', 'v2.7.11', assets[0], { tag }, null]) await service.download(input)
+    service.dismiss(tag)
+    await service.download(tag)
+    assert.deepEqual(requests, [])
+    assert.deepEqual(saved(), [])
+  })
+
+  fixture('rejects ambiguous, unsafe, oversized and unverifiable packages, including in the kept record', async ({ start, saved }) => {
+    const first = assets[0]
+
+    for (const patch of [{ name: '../' + windowsFile }, { name: 'aurora-electrons-3.3.12-arm64.exe' }, { name: 'aurora-electrons-3.3.12-db-write.exe' }, { state: 'starter' }, { size: 0 }, { size: 3.1 }, { size: 536870913 }, { digest: undefined }, { digest: 'sha256:bad' }, { digest: digest.slice(7) }, null]) {
+      const { app, service, requests } = await start({ files: patch ? [{ ...first, ...patch }] : [first, first] })
+
+      await service.download(tag)
+      assert.deepEqual(requests, [])
+      const record = JSON.parse(app.file)
+
+      record.releases = [{ tag, title: '', notes: '', files: [WINDOWS], packages: [{ ...first, name: '../' + windowsFile }] }]
+      app.file = JSON.stringify(record)
+      app.restart()
+      await app.service.download(tag)
+      assert.deepEqual(requests, [])
+    }
+    assert.deepEqual(saved(), [])
+  })
+
+  fixture('progress, duplicate starts, cancellation and quit leave no file and never publish partial bytes', async ({ start, saved }) => {
+    for (const stop of [false, true]) {
+      let cleanup
+      const seen = []
+      const { service, requests, result } = await start({
+        send: () => new Response(new ReadableStream({
+          start (stream) {
+            stream.enqueue(Buffer.from('a'))
+            stream.close()
+          },
+        })),
+        progress: ({ received }) => {
+          seen.push([received, saved().map((name) => path.extname(name))])
+          service.download(tag)
+          service.dismiss(tag)
+          cleanup = stop ? service.stop() : service.cancel(tag)
+        },
+      })
+
+      await service.download(tag)
+      await cleanup
+      assert.deepEqual(seen, [[1, ['.part']]])
+      assert.equal(requests.length, 1)
+      assert.equal(requests[0].options.signal.aborted, true)
+      assert.equal(result().phase, 'cancelled')
+      assert.equal(result().removed, true)
+      assert.deepEqual(service.state().dismissed, [])
+      assert.deepEqual(saved(), [])
+    }
+  })
+
+  fixture('a file arriving in Downloads during the transfer is not replaced', async ({ start, saved, dir }) => {
+    const target = path.join(dir, windowsFile)
+    const { service, result } = await start({
+      progress: ({ received, phase }) => {
+        if (received === 3 && phase === 'downloading') fs.writeFileSync(target, 'original', { flag: 'wx' })
+      },
+    })
+
+    await service.download(tag)
+    assert.equal(result().reason, 'exists')
+    assert.deepEqual(saved(), [windowsFile])
+    assert.equal(fs.readFileSync(target, 'utf8'), 'original')
+  })
+
+  for (const [label, body, reason] of [['short', 'ab', 'size'], ['long', 'abcd', 'size'], ['wrong SHA-256', 'abd', 'digest']]) {
+    fixture(`${label} body is deleted instead of published`, async ({ start, saved }) => {
+      const { service, result } = await start({ send: () => new Response(body, { headers: { 'Content-Length': '3' } }) })
+
+      await service.download(tag)
+      assert.deepEqual([result().phase, result().reason, result().removed], ['failed', reason, true])
+      assert.deepEqual(saved(), [])
+    })
+  }
+
+  fixture('verification catches damaged bytes in the temporary file even when the response was correct', async ({ start, saved, dir }) => {
+    const { service, result } = await start({
+      progress: ({ phase }) => {
+        if (phase === 'downloading') fs.writeFileSync(path.join(dir, saved()[0]), 'xyz')
+      },
+    })
+
+    await service.download(tag)
+    assert.deepEqual([result().phase, result().reason, result().removed], ['failed', 'digest', true])
+    assert.deepEqual(saved(), [])
+  })
+
+  fixture('follows one GitHub release redirect without credentials and hashes across chunks', async ({ start, dir }) => {
+    const location = 'https://release-assets.githubusercontent.com/asset?signature=fixture'
+    let count = 0
+    const { requests, service } = await start({
+      send: () => count++ ? new Response(new ReadableStream({
+        start (stream) {
+          stream.enqueue(Buffer.from('a'))
+          stream.enqueue(Buffer.from('bc'))
+          stream.close()
+        },
+      })) : new Response(null, { status: 302, headers: { location } }),
+    })
+
+    await service.download(tag)
+    assert.deepEqual(requests.map(({ options }) => [options.redirect, options.credentials]), [['manual', 'omit'], ['manual', 'omit']])
+    assert.equal(requests[1].url, location)
+    assert.equal(fs.readFileSync(path.join(dir, windowsFile), 'utf8'), 'abc')
+  })
+
+  fixture('rejects further redirects, other hosts, HTTP, error pages and broken connections', async ({ start, saved }) => {
+    for (const [location, count] of [['https://release-assets.githubusercontent.com/again', 2], ['https://release-assets.githubusercontent.com.other.invalid/', 1], ['http://release-assets.githubusercontent.com/', 1], ['error', 1], [null, 1]]) {
+      const { service, result, requests } = await start({
+        send: () => {
+          if (!location) throw new Error('offline')
+
+          return new Response('abc', { status: location === 'error' ? 404 : 302, headers: { location } })
+        },
+      })
+
+      await service.download(tag)
+      assert.equal(requests.length, count)
+      assert.deepEqual([result().phase, result().reason, result().removed], ['failed', 'network', true])
+      assert.deepEqual(saved(), [])
+    }
+  })
+
+  fixture('a missing Downloads directory reports a disk failure without claiming a deletion', async ({ start, saved, dir }) => {
+    const { service, requests, result } = await start({ downloads: () => path.join(dir, 'absent') })
+
+    await service.download(tag)
+    assert.deepEqual(requests, [])
+    assert.deepEqual([result().phase, result().reason, result().removed], ['failed', 'disk', undefined])
+    assert.deepEqual(saved(), [])
+  })
+
+  const delivery = (service, line = 3) => {
+    const state = { ...service.state(), line }
+    const notice = store.getters.notice(state, { newer: store.getters.newer(state) })
+
+    return store.getters.delivery(state, { notice })
+  }
+
+  fixture('a new offer during a failed transfer keeps the undeleted file visible even without a compatible save', async ({ start, saved }) => {
+    const denied = await loadUtilities(['main/app-updates'], { directory: path.join(root, 'src'), stubs: { 'fs/promises': "export { open, link } from 'node:fs/promises'; export const unlink = async () => { throw new Error('in use') }" } })
+    const next = { ...assets[0], name: 'aurora-electrons-3.3.13.exe' }
+    let during
+    const { app, service } = await start({
+      create: denied['main/app-updates'].createUpdateService,
+      async send () {
+        app.clock += HOUR
+        app.respond = answer([entry('3.3.13', { assets: [next] })])
+        await service.checkNow()
+        during = delivery(service, null)
+
+        return new Response('bad')
+      },
+    })
+
+    await service.download(tag)
+    assert.equal(during.asset.name, windowsFile)
+    assert.equal(during.transfer.phase, 'downloading')
+    const { asset, transfer, previous } = delivery(service)
+
+    assert.deepEqual([asset.name, transfer], [next.name, null])
+    assert.deepEqual([previous.asset.name, previous.reason, previous.removed], [windowsFile, 'digest', undefined])
+    assert.deepEqual(saved(), [previous.leftover])
+    assert.deepEqual(delivery(service, null), { asset: null, transfer: null, previous })
+    service.dismissResult(previous.asset.digest)
+    assert.equal(delivery(service, null).previous, null)
+    assert.equal(delivery(service).asset.name, next.name)
+  })
+
+  fixture('a replacement under the same tag is not marked saved and can be requested separately', async ({ start }) => {
+    const { app, service, requests } = await start()
+
+    await service.download(tag)
+    assert.equal(delivery(service).transfer.phase, 'saved')
+    for (const patch of [{ size: 4 }, { digest: `sha256:${'0'.repeat(64)}` }]) {
+      app.clock += HOUR
+      app.respond = answer([entry('3.3.12', { assets: [{ ...assets[0], ...patch }] })])
+      await service.checkNow()
+      const { asset, transfer, previous } = delivery(service)
+
+      assert.deepEqual(asset, { name: windowsFile, size: 3, digest, ...patch })
+      assert.equal(transfer, null)
+      assert.deepEqual(previous.asset, { name: windowsFile, size: 3, digest })
+      assert.equal(previous.phase, 'saved')
+    }
+    await service.download(tag)
+    assert.equal(requests.length, 2)
+    assert.equal(delivery(service).transfer.reason, 'digest')
+  })
+
   // ---- dismissal, through the store the window uses ----
 
   const windowOver = async (app) => {
@@ -671,7 +926,7 @@ const main = async () => {
   check('the notice draws the notes as text nodes and opens only the release page', () => {
     const [notice] = parsed([entry('3.3.12', { name: 'v3.3.12 - <i>Title</i>', body: HOSTILE })])
     const source = fs.readFileSync(path.join(root, 'src/renderer/components/navigation/UpdateNotice.vue'), 'utf8')
-    const { tree, texts, errors } = renderTree(source, { notice, version: '3.3.12', published: '', lines: noteLines(notice.notes), url: releaseUrl(notice.tag), status: '', open: true, dismissNotice: () => {} })
+    const { tree, texts, errors } = renderTree(source, { notice, version: '3.3.12', published: '', lines: noteLines(notice.notes), url: releaseUrl(notice.tag), summary: '', previous: null, asset: null, busy: false, status: '', open: true, dismissNotice: () => {} })
     const nodes = treeOf(tree)
     const links = nodes.filter((node) => attrsOf(node).href !== undefined)
 

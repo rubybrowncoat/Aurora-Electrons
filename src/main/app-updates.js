@@ -1,5 +1,6 @@
 // Only the primary app process checks at startup. Later automatic checks wait 24 hours from the last request. The request carries no save, race, system or user details; the headers are set here because Electron's own would name the operating system, its version and the system's language, and src/main/sentry.js keeps Sentry from adding its own.
-import { RELEASES_API, compareVersions, isTag, keptReleases, parseReleases, readKept } from '../renderer/utilities/app-updates'
+import { RELEASES_API, compareVersions, isDismissed, isTag, keptReleases, lineToRead, newerRelease, packageFor, parseReleases, readKept } from '../renderer/utilities/app-updates'
+import { saveUpdate } from './update-download'
 
 const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * 60 * MINUTE_MS
@@ -70,7 +71,7 @@ const withDismissed = (dismissed, tag) => {
 }
 
 // `fetch` is Electron's `net.fetch`. `store` reads and writes the kept record. `system` is `<platform>-<arch>`. `automatic` is false in a build that must not ask by itself, and `allowed` reads the player's switch. `changed(state)` is told of every request that ended, every dismissal, and every automatic request held back because its time could not be written.
-export const createUpdateService = ({ fetch, store, system, automatic, allowed, changed = () => {}, now = Date.now, timeout = TIMEOUT_MS }) => {
+export const createUpdateService = ({ fetch, fetchFile, downloads, version, store, system, automatic, allowed, changed = () => {}, progress = () => {}, now = Date.now, timeout = TIMEOUT_MS }) => {
   // What the file holds, once it has been read. The main process alone writes the file, so it is read once.
   let record = null
   // What changed while the file could not be read. Such a file is left as it is, and the changes last for the session or until it can be read.
@@ -78,6 +79,15 @@ export const createUpdateService = ({ fetch, store, system, automatic, allowed, 
   // Whether the latest write failed.
   let unwritten = false
   let running = null
+  let transfer = null
+  let transferring = null
+  let pending = null
+  let controller = null
+
+  const report = (change) => {
+    transfer = { ...transfer, ...change }
+    progress(transfer)
+  }
 
   const load = () => {
     if (!record) {
@@ -119,7 +129,7 @@ export const createUpdateService = ({ fetch, store, system, automatic, allowed, 
   const state = () => {
     const { asked, answeredAt, releases, dismissed } = load()
 
-    return { asked, answeredAt, releases, dismissed, system, automatic, fault: !record ? 'read' : unwritten ? 'write' : null }
+    return { asked, answeredAt, releases, dismissed, system, automatic, transfer, transferring, fault: !record ? 'read' : unwritten ? 'write' : null }
   }
 
   const read = async (signal) => {
@@ -216,14 +226,64 @@ export const createUpdateService = ({ fetch, store, system, automatic, allowed, 
 
       return { wait, state: state() }
     },
+    // A window can request only the tag on offer. The main process chooses the package and destination. Progress is separate so each percentage point need not carry the release notes.
+    download (tag) {
+      if (pending) return
+
+      const { releases, dismissed } = load()
+      const release = newerRelease({ releases, running: version, system, line: lineToRead(null) })
+
+      if (!release || release.tag !== tag || isDismissed(release, dismissed)) return
+
+      const asset = packageFor(release, system)
+
+      if (!asset) return
+
+      controller = new AbortController()
+      const timer = setTimeout(() => controller.abort('timeout'), 30 * MINUTE_MS)
+
+      transfer = { tag, asset, phase: 'downloading', received: 0 }
+      transferring = release
+      changed(state())
+      pending = saveUpdate({ fetchFile, downloads, tag, asset, signal: controller.signal, report }).then((result) => {
+        clearTimeout(timer)
+        controller = null
+        pending = null
+        transferring = null
+        transfer = { ...transfer, ...result }
+        changed(state())
+      })
+
+      return pending
+    },
+    cancel (tag) {
+      if (pending && transfer.tag === tag && transfer.phase === 'downloading') controller.abort('cancelled')
+    },
+    stop () {
+      if (pending) {
+        this.cancel(transfer.tag)
+
+        return pending
+      }
+    },
+    // A window without a current offer can dismiss just the last download result.
+    dismissResult (digest) {
+      if (!pending && transfer && transfer.asset.digest === digest) {
+        transfer = null
+        changed(state())
+      }
+
+      return state()
+    },
     // Takes the tag of a kept release only.
     dismiss (tag) {
       const { dismissed, releases } = load()
 
-      if (releases.some((release) => release.tag === tag)) {
+      if (!pending && releases.some((release) => release.tag === tag)) {
         const next = withDismissed(dismissed, tag)
 
         if (next !== dismissed) {
+          if (transfer?.tag === tag) transfer = null
           keep({ dismissed: next })
           changed(state())
         }

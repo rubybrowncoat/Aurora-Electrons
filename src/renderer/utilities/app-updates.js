@@ -1,6 +1,6 @@
 // The published releases of Aurora Electrons as the app reads them: what GitHub's answer holds, which release is newer than the running one, has a file for the system and reads the save now open, and the release notes as text. The main process (src/main/app-updates.js) asks and keeps the answer; the store (store/appUpdates.js) and the pages choose from it. Everything here is pure.
 //
-// A release is { tag, title, notes, publishedAt, files }: `files` lists the systems (keys of SYSTEM_FILES) the release has a file for. No address of the answer is kept: `releaseUrl` builds the page's from the tag.
+// `files` lists the systems the release has a file for. `packages` holds only files with a size and SHA-256. No addresses from the answer are kept.
 
 import { READ_SAVES } from './capabilities'
 
@@ -13,10 +13,23 @@ const TAG = /^v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-[0-9A-Za-z][0-9A-Za-z.-]{0,40
 
 // The systems a release is built for, as `<platform>-<arch>` of the running process, with the file each one runs.
 const SYSTEM_FILES = {
-  'win32-x64': /(?<!-(?:arm64|ia32))\.exe$/i,
-  'darwin-arm64': /(?<!-x64)\.dmg$/i,
-  'linux-x64': /-amd64\.deb$/i,
+  'win32-x64': '.exe',
+  'darwin-arm64': '.dmg',
+  'linux-x64': '-amd64.deb',
 }
+
+const packageName = (tag, system) => `aurora-electrons-${tag.replace(/^v/, '')}${SYSTEM_FILES[system]}`
+
+// A release can be announced without a digest, but the app cannot verify its file. Check kept records against the same rules as new answers.
+const packagesOf = (tag, files, assets) => files.flatMap((system) => {
+  const name = packageName(tag, system)
+  const matches = assets.filter((asset) => asset?.name === name)
+  const { size, digest } = matches[0] || {}
+
+  return matches.length === 1 && Number.isSafeInteger(size) && size > 0 && size <= 512 * 1024 * 1024 && typeof digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(digest) ? [{ name, size, digest }] : []
+})
+
+export const packageFor = (release, system) => release.packages?.find(({ name }) => name === packageName(release.tag, system))
 
 // As GitHub writes a time.
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/
@@ -49,20 +62,30 @@ export const isTag = (value) => typeof value === 'string' && TAG.test(value)
 const timeOf = (value) => (typeof value === 'string' && TIME.test(value) && !Number.isNaN(Date.parse(value)) ? value : null)
 
 // The sound releases of a kept list, each time that is none left out.
-export const readKept = (list) => (Array.isArray(list) ? list : []).filter((value) => value && isTag(value.tag) && [value.title, value.notes].every((text) => typeof text === 'string') && Array.isArray(value.files)).map(({ tag, title, notes, publishedAt, files }) => ({ tag, title, notes, publishedAt: timeOf(publishedAt), files }))
+export const readKept = (list) => (Array.isArray(list) ? list : []).filter((value) => value && isTag(value.tag) && [value.title, value.notes].every((text) => typeof text === 'string') && Array.isArray(value.files)).map(({ tag, title, notes, publishedAt, files: systems, packages }) => {
+  const files = Object.keys(SYSTEM_FILES).filter((system) => systems.includes(system))
+
+  return { tag, title, notes, publishedAt: timeOf(publishedAt), files, packages: packagesOf(tag, files, Array.isArray(packages) ? packages : []) }
+})
 
 // Without the control characters and the marks that reorder text, which could make a line read as something else.
 // eslint-disable-next-line no-control-regex
 const plain = (text, limit) => (typeof text === 'string' ? text : '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').slice(0, limit)
 
-const toRelease = ({ tag_name: tag, name, body, published_at: publishedAt, assets }) => ({
-  tag,
-  // The titles repeat the tag ("v3.3.9 - Ship design assistants").
-  title: plain(name, TITLE_LIMIT).replace(/\s+/g, ' ').trim().replace(/^v?\d+\.\d+\.\d+\S*\s*[-:–]?\s*/, ''),
-  notes: plain(body, NOTES_LIMIT).trim(),
-  publishedAt: timeOf(publishedAt),
-  files: Object.keys(SYSTEM_FILES).filter((system) => assets.some((asset) => asset && asset.state === 'uploaded' && SYSTEM_FILES[system].test(asset.name))),
-})
+const toRelease = ({ tag_name: tag, name, body, published_at: publishedAt, assets }) => {
+  const uploaded = assets.filter((asset) => asset?.state === 'uploaded')
+  const files = Object.keys(SYSTEM_FILES).filter((system) => uploaded.some((asset) => asset.name === packageName(tag, system)))
+
+  return {
+    tag,
+    // The titles repeat the tag ("v3.3.9 - Ship design assistants").
+    title: plain(name, TITLE_LIMIT).replace(/\s+/g, ' ').trim().replace(/^v?\d+\.\d+\.\d+\S*\s*[-:–]?\s*/, ''),
+    notes: plain(body, NOTES_LIMIT).trim(),
+    publishedAt: timeOf(publishedAt),
+    files,
+    packages: packagesOf(tag, files, uploaded),
+  }
+}
 
 const isEntry = (entry) => Boolean(entry) && typeof entry.tag_name === 'string' && typeof entry.draft === 'boolean' && typeof entry.prerelease === 'boolean' && Array.isArray(entry.assets)
 
