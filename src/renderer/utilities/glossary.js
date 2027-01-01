@@ -364,7 +364,7 @@ const PAGE_HELP = Object.freeze({
     usage: [
       'Set the starting armour and shields or pick a [[ui:Saved ship]]. Use [[ui:Add hit]] to try another shot against the armour that remains.',
       'Select a hit number to inspect its pattern, change the shot or remove it. Later hits use the revised damage.',
-      'Use [[ui:Armour samples]] to compare the same landed hits at different impact columns.',
+      'In [[ui:Armour samples]], repeat the replay hits at different columns or use [[ui:Weapon salvos]] to compare several armour thicknesses at once.',
       'In [[ui:Attack setup]], choose both ships or use [[ui:Load example]]. Follow the rolls in [[ui:Attack sequence]] or use [[ui:Keep as A]] to compare two setups over repeated trials.',
     ],
     terms: ['hull-space', 'estimated-output'],

@@ -48,18 +48,30 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
   {
     id: 'armour-replay.samples',
     title: 'Armour samples',
-    subtitle: 'Compare how often repeated hits open a hole and how often points get through.',
+    subtitle: 'Compare the damage that gets through different thicknesses of armour.',
     cards: [
       {
         title: 'Same hits, different columns',
-        body: 'Set [[ui:Trials]] and a [[ui:Seed]], then select [[ui:Run samples]]. Each trial starts from the same initial grid and shields. Impact columns and meson rolls are sampled afresh, not taken from the replay.',
+        body: 'For [[ui:Replay hits]], set [[ui:Trials]] and a [[ui:Seed]], then select [[ui:Run samples]]. Each trial starts from the same initial grid and shields. Impact columns and meson rolls are sampled afresh, not taken from the replay.',
         detail: 'Select [[ui:Keep as A]], change the target or hits in [[ui:Armour and hits]], then select [[ui:Compare A and B]]. Each pair uses the same draw for each hit, scaled to the width of each grid. [[ui:Import JSON]] previews a saved file without changing the open target.',
         anchor: 'armour-replay.samples.controls',
       },
       {
+        title: 'Compare armour thicknesses',
+        body: 'Select [[ui:Weapon salvos]] to start with intact armour instead of the replay target. Set [[ui:Columns]], [[ui:Fewest layers]] and [[ui:Most layers]]. Enter the damage at impact and the number of hits that landed, then select [[ui:Compare layers]].',
+        detail: 'Compare up to 32 consecutive thicknesses. Each trial uses the same columns and meson rolls at every thickness. Use the same [[ui:Seed]] to repeat the comparison.',
+        anchor: 'armour-replay.samples.mode',
+      },
+      {
+        title: 'Timing the hits',
+        body: 'Use [[ui:Add salvo]] for another weapon or a later volley. [[ui:Gap before (s)]] is the time since the preceding salvo. With a gap of zero, hits still land in list order but shields have no time to recharge.',
+        detail: 'Each trial starts at [[ui:Full shields]]. During a gap, multiply the seconds by [[ui:Recharge (points/s)]] to find how much strength returns, up to the starting strength. Armour stays damaged. The limit is 32 salvos and 1,000 hits in all.',
+        anchor: 'armour-replay.samples.salvos',
+      },
+      {
         title: 'Reading the sample',
-        body: 'A new breach means a column lost its last intact cell in the trial. A hit can penetrate through an existing hole without opening another one. The percentiles count only points that crossed the grid.',
-        detail: 'The intervals describe sampling uncertainty, not uncertainty about the ship or weapon. A comparison uses paired differences, so the two results are not independent. An incomplete run describes only the trials that finished.',
+        body: 'A breach means a column lost its last intact cell. Penetration means at least one point got through. The mean counts internal damage from the whole sequence, including trials where nothing got through. Extra intensity damage is not modelled.',
+        detail: 'In [[ui:Weapon salvos]], the mean includes microwave damage that bypasses armour. In [[ui:Replay hits]], bypass is separate and the percentiles count only points that crossed the grid. Intervals describe sampling uncertainty. Paired results share the same draws. An incomplete run includes only finished trials.',
         anchor: 'armour-replay.samples.results',
       },
     ],

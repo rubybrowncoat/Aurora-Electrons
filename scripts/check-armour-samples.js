@@ -19,7 +19,7 @@ const starts = [
 const zeroDelta = { value: 0, discordant: 0, standardError: 0 }
 
 const main = async () => {
-  const { 'armour-samples': { armourSampleRun }, 'armour-replay': { replayArmour } } = await loadUtilities(['armour-samples', 'armour-replay'])
+  const { 'armour-samples': { armourSampleRun, armourSalvoRun }, 'armour-replay': { replayArmour } } = await loadUtilities(['armour-samples', 'armour-replay'])
   const cases = []
   const check = (name, run) => cases.push([name, run])
   const sample = (a, b = null, count = starts.length, seed = 0) => {
@@ -216,6 +216,130 @@ const main = async () => {
     assert.equal(a.mean, totals.reduce((sum, points) => sum + points, 0) / totals.length)
     assert.deepEqual(a.histogram.flatMap(([value, n]) => Array(n).fill(value)), totals)
     assert.deepEqual(a.percentiles, { 10: totals[0], 50: totals[4], 90: totals[8], 95: totals[9] })
+  })
+
+  const group = { ...hit, retardation: null, hits: 1, delay: 0 }
+  const input = { width: 1, minLayers: 1, maxLayers: 2, shields: 0, recharge: 0, count: 10, seed: 0, groups: [group] }
+  const salvo = (changes) => {
+    const run = armourSalvoRun({ ...input, ...changes }, { now: () => 0 })
+
+    run.advance()
+    const { status, error, result } = run.outcome()
+
+    assert.equal(status, 'complete', error || 'salvo completion')
+    assert.equal(result.completed, changes.count ?? input.count)
+    return result.rows
+  }
+  const figures = (row) => [row.layers, row.mean, row.penetration.events, row.breach.events, row.bypass]
+
+  check('same-time groups spend shields in order and HPM bypass never counts as penetration', () => {
+    const lance = { ...group, family: 'lance', damage: 3 }
+    const hpm = { ...group, family: 'hpm', damage: 2 }
+
+    assert.deepEqual(salvo({ shields: 3, recharge: 1, groups: [lance, hpm] }).map(figures), [[1, 0, 0, 0, 2], [2, 0, 0, 0, 2]])
+    assert.deepEqual(salvo({ shields: 3, recharge: 1, groups: [hpm, lance] }).map(figures), [[1, 2, 10, 10, 1], [2, 1, 10, 10, 1]])
+  })
+  check('fractional recharge precedes the group once, stops at capacity and leaves armour damage in place', () => {
+    const first = { ...group, damage: 2 }
+    const second = { ...group, damage: 1.4, hits: 2, delay: 4 }
+    const last = { ...group, damage: 2, delay: 100 }
+
+    // One point from the first group, two after regaining 0.4 shields, then one after regaining the full shield.
+    assert.deepEqual(salvo({ shields: 1, recharge: 0.1, groups: [first, second, last] }).map(figures), [[1, 3, 10, 10, 0], [2, 2, 10, 10, 0]])
+    // One more second restores 0.5 points instead of 0.4. The next hit leaves 0.9, which does no armour damage.
+    assert.deepEqual(salvo({ shields: 1, recharge: 0.1, groups: [first, { ...second, delay: 5 }, last] }).map(figures), [[1, 2, 10, 10, 0], [2, 1, 10, 10, 0]])
+    assert.deepEqual(salvo({ shields: 1, recharge: 0, groups: [first, second, last] }).map(figures), [[1, 4, 10, 10, 0], [2, 3, 10, 10, 0]])
+  })
+  check('every thickness receives the same meson rolls and impact columns as explicit replays', () => {
+    const groups = [{ ...group, family: 'meson', retardation: 0.5 }, { ...group, family: 'laser', damage: 4 }, { ...group, family: 'railgun', damage: 3 }]
+    const rolls = [1, 868, 95, 799, 951, 286, 341, 626, 955, 661]
+    const rows = salvo({ width: 6, shields: 1, maxLayers: 4, groups })
+
+    for (const thickness of [1, 2, 3, 4]) {
+      const trials = starts.map((columns, i) => {
+        const shots = groups.map((shot, j) => ({ ...shot, column: columns[j], retardationRolls: j === 0 ? [rolls[i]] : null }))
+        const replay = replayArmour(scenario(shots, { width: 6, thickness, shields: 1 }))
+
+        assert.ok(replay.ok, replay.reason)
+        return { breach: replay.final.breached > 0, points: replay.rows.reduce((sum, row) => sum + row.penetration, 0) }
+      })
+
+      assert.deepEqual(figures(rows[thickness - 1]), [thickness, trials.reduce((sum, trial) => sum + trial.points, 0) / 10, trials.filter((trial) => trial.points).length, trials.filter((trial) => trial.breach).length, 0])
+    }
+  })
+  check('120 four-point carronade hits use fresh draws beyond hit 100 on 89 columns', () => {
+    // Step two Mulberry32 streams sequentially. The second starts after all 100,000 trials of the first.
+    const stream = (skip) => {
+      let state = Number((1n + 0x6d2b79f5n * skip) & 0xffffffffn)
+
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0
+        let word = Math.imul(state ^ (state >>> 15), state | 1)
+        word ^= word + Math.imul(word ^ (word >>> 7), word | 61)
+        return Math.floor(((word ^ (word >>> 14)) >>> 0) * 89 / 4294967296)
+      }
+    }
+    const streams = [stream(0n), stream(20000000n)]
+    const expected = [5, 6].map((layers) => ({ layers, points: 0, penetration: 0, breach: 0 }))
+
+    for (let trial = 0; trial < 1000; trial++) {
+      const depth = Array(89).fill(0)
+
+      for (const [bank, next] of streams.entries()) {
+        for (let shot = 0; shot < 100; shot++) {
+          const start = next()
+          next()
+          if (bank === 1 && shot >= 20) continue
+          depth[start]++
+          depth[(start + 1) % 89] += 2
+          depth[(start + 2) % 89]++
+        }
+      }
+      for (const row of expected) {
+        const points = depth.reduce((sum, d) => sum + Math.max(0, d - row.layers), 0)
+
+        row.points += points
+        row.penetration += Number(points > 0)
+        row.breach += Number(Math.max(...depth) >= row.layers)
+      }
+    }
+
+    const settings = { width: 89, minLayers: 5, maxLayers: 6, groups: [{ ...group, damage: 4, hits: 120 }], seed: 1, count: 1000 }
+    const rows = salvo(settings)
+
+    assert.deepEqual(rows.map(figures), expected.map((row) => [row.layers, row.points / 1000, row.penetration, row.breach, 0]))
+    assert.deepEqual(salvo({ ...settings, groups: [{ ...group, damage: 4, hits: 60 }, { ...group, damage: 4, hits: 60 }] }), rows)
+    assert.notDeepEqual(salvo({ ...settings, seed: 2 }), rows)
+    assert.equal(replayArmour(scenario(Array(101).fill({ ...hit, column: 1 }))).ok, false)
+  })
+  check('a partial thickness sweep contributes nothing on cancellation or timeout', () => {
+    let time = 0
+    const settings = { ...input, groups: [{ ...group, hits: 3 }] }
+    const run = armourSalvoRun(settings, { now: () => time })
+
+    run.advance(0)
+    run.cancel()
+    assert.deepEqual([run.status, run.outcome().result.completed, run.outcome().result.rows], ['cancelled', 0, []])
+
+    const timed = armourSalvoRun(settings, { now: () => time })
+    while (timed.progress === 0 && timed.running) timed.advance(0)
+    time = 30000
+    timed.advance()
+    const { termination, result, counts } = timed.outcome()
+
+    assert.deepEqual([termination, result.completed, counts.evaluated, counts.unexplored], ['time-budget', 1, 1, 9])
+    assert.deepEqual(result.rows, salvo({ ...settings, count: 1 }))
+  })
+  check('invalid salvo ranges and incompatible groups fail rather than losing hits or rounding inputs', () => {
+    for (const changes of [{ width: 0 }, { width: 10001 }, { width: 1.5 }, { minLayers: 0 }, { minLayers: 3 }, { maxLayers: 33 }, { maxLayers: 2.5 }, { shields: -1 }, { shields: 2147483648 }, { recharge: Infinity }, { recharge: -1 }, { recharge: 1e-40 }, { seed: -1 }, { count: 100001 }, { groups: [] }, { groups: Array(33).fill(group) }, { groups: [group, { ...group, hits: 1000 }] }]) {
+      assert.throws(() => armourSalvoRun({ ...input, ...changes }), RangeError)
+    }
+    for (const changes of [{ hits: 0 }, { hits: 1.1 }, { delay: 1 }, { delay: -1 }, { delay: 0.5 }, { family: 'unknown' }, { damage: -1 }, { damage: NaN }, { retardation: 0 }, { family: 'meson' }, { family: 'meson', damage: 2, retardation: 0 }, { family: 'meson', retardation: 1.1 }]) {
+      assert.throws(() => armourSalvoRun({ ...input, groups: [{ ...group, ...changes }] }), RangeError)
+    }
+    const rows = salvo({ count: 1, maxLayers: 32, groups: [{ ...group, hits: 1000 }] })
+
+    assert.deepEqual(figures(rows[31]), [32, 968, 1, 1, 0])
   })
 
   let passed = 0

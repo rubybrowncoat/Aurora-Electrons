@@ -1,4 +1,4 @@
-import { ZERO, compare, divide, floor, fromString, minimum, multiply, positive, subtract, toDouble, toInteger, toNumber } from './decimal'
+import { ZERO, add, compare, divide, floor, fromString, minimum, multiply, positive, subtract, toDouble, toInteger, toNumber } from './decimal'
 import { registerRule } from './provenance'
 
 const PROFILES = {
@@ -211,39 +211,85 @@ const hitOf = (shot, initial, depths, shield, size) => {
 }
 
 // Shield depletion and weapon patterns do not depend on the impact column. Prepare them once. The sample counts grid penetration only, never bypass or an intensity bonus.
-export const armourTrialPlan = ({ target, shots }) => {
-  if (!Array.isArray(shots) || shots.length > MAX_SHOTS) throw new RangeError('Supply a sequence of at most 100 hits.')
-  const initial = stateOf(target)
-  let shield = initial.shields === null ? null : fromString(initial.shields)
+const planTrials = (initial, shots, recharge = null) => {
+  const capacity = initial.shields === null ? null : fromString(initial.shields)
+  let shield = capacity
   let bypass = 0
-  const hits = shots.map((shot) => {
-    const plan = planHit(shot, initial, shield)
-    if (plan.family === 'meson' && plan.damage !== 1) throw new RangeError('A standard meson hit has one damage point.')
+  const hits = []
 
-    shield = plan.step.shield
-    bypass += plan.bypass
-    return { points: plan.points, spread: plan.spread, complement: plan.complement }
-  })
+  for (const shot of shots) {
+    let remaining = recharge === null ? 1 : shot.hits
+
+    if (recharge && shot.delay && positive(recharge)) shield = minimum(capacity, add(shield, multiply(recharge, fromString(shot.delay))))
+    while (remaining > 0) {
+      const plan = planHit(shot, initial, shield)
+      if (plan.family === 'meson' && plan.damage !== 1) throw new RangeError('A standard meson hit has one damage point.')
+
+      const hit = { points: plan.points, spread: plan.spread, complement: plan.complement }
+      const copies = positive(plan.step.spent) ? 1 : remaining
+
+      shield = plan.step.shield
+      bypass += plan.bypass * copies
+      for (let j = 0; j < copies; j++) hits.push(hit)
+      remaining -= copies
+    }
+  }
 
   return { initial, hits, bypass }
 }
 
-export function * prepareArmourTrials(scenario, patterns, pace, checkpoint) {
-  const { initial, hits, bypass } = armourTrialPlan(scenario)
-  const { width, thickness } = initial
-  const working = initial.depths.slice()
+export const armourTrialPlan = ({ target, shots }) => {
+  if (!Array.isArray(shots) || shots.length > MAX_SHOTS) throw new RangeError('Supply a sequence of at most 100 hits.')
+  return planTrials(stateOf(target), shots)
+}
+
+const supportedAmount = (value) => nonnegative(value) && value <= MAX_DAMAGE && toNumber(fromString(value)) === value
+
+export const armourSalvoPlan = ({ width, minLayers, maxLayers, shields, recharge, groups }, maxGroups, maxHits) => {
+  if (!rollIn(width, MAX_WIDTH)) throw new RangeError('Enter a whole number of columns from 1 to 10,000.')
+  if (!Number.isSafeInteger(minLayers) || minLayers < 1 || !Number.isSafeInteger(maxLayers) || maxLayers < minLayers || maxLayers - minLayers >= 32) throw new RangeError('Choose up to 32 consecutive thicknesses, starting at one layer or more.')
+  if (!supportedAmount(shields)) throw new RangeError('Enter a shield strength from 0 to 2,147,483,647 within decimal precision.')
+  if (!supportedAmount(recharge)) throw new RangeError('Enter a recharge rate from 0 to 2,147,483,647 points per second within decimal precision.')
+  if (!Array.isArray(groups) || !rollIn(groups.length, maxGroups)) throw new RangeError(`Enter 1 to ${maxGroups} salvos.`)
+
+  let total = 0
+  for (const [index, group] of groups.entries()) {
+    const name = `Salvo ${index + 1}`
+
+    if (!isRecord(group) || typeof group.family !== 'string' || !Object.hasOwn(PROFILES, group.family)) throw new RangeError(`${name}: choose a damage family.`)
+    if (!rollIn(group.hits, maxHits)) throw new RangeError(`${name}: enter 1 to ${maxHits.toLocaleString('en-GB')} whole hits.`)
+    total += group.hits
+    if (total > maxHits) throw new RangeError(`Enter at most ${maxHits.toLocaleString('en-GB')} landed hits across all salvos.`)
+    if (!Number.isSafeInteger(group.delay) || group.delay < 0 || group.delay > MAX_DAMAGE) throw new RangeError(`${name}: enter a delay of 0 to 2,147,483,647 whole seconds.`)
+    if (index === 0 && group.delay !== 0) throw new RangeError('The first salvo must have zero delay.')
+    if (!supportedAmount(group.damage)) throw new RangeError(`${name}: enter damage from 0 to 2,147,483,647 within decimal precision.`)
+    if (group.family === 'meson') {
+      if (group.damage !== 1) throw new RangeError(`${name}: a meson hit has one damage point.`)
+      if (!supportedAmount(group.retardation) || group.retardation > 1) throw new RangeError(`${name}: enter meson retardation as a fraction from 0 to 1.`)
+    } else if (group.retardation !== null) throw new RangeError(`${name}: only meson hits use retardation.`)
+  }
+
+  return planTrials(stateOf({ width, thickness: minLayers, noArmour: false, damage: [], shields, sizeHS: null }), groups, fromString(recharge))
+}
+
+export function * prepareArmourTrials({ initial, hits, bypass }, patterns, pace, checkpoint) {
+  const { width } = initial
+  const working = new Float64Array(width)
+  const intact = !initial.depths.some(Boolean)
 
   for (const hit of hits) {
+    if (hit.pattern) continue
     const key = `${hit.points}:${hit.spread}`
 
     if (!patterns.has(key)) patterns.set(key, yield * patternOf(hit.points, hit.spread, pace, checkpoint))
     hit.pattern = patterns.get(key)
   }
 
-  return (draw) => {
+  return (draw, thickness = initial.thickness) => {
     let breached = false
     let penetration = 0
-    for (let column = 0; column < width; column++) working[column] = initial.depths[column]
+    if (intact) working.fill(0)
+    else working.set(initial.depths)
     for (let index = 0; index < hits.length; index++) {
       const { pattern, complement } = hits[index]
       let column = Math.floor(draw(index, 0) * width)

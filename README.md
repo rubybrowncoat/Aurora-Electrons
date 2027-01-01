@@ -301,7 +301,9 @@ How much difference does a second hit in the same spot make? Pick one of your sh
 
 In **Armour and hits** you supply the hits and any rolls. If an intensity roll is missing, you can still see how many points penetrated the armour, but the total reaching the interior stays unknown. This mode stops before damage to individual components.
 
-**Armour samples** repeats the hits at different columns. Keep one target as A and change the thickness to see how often the same strikes penetrate each grid. Export the comparison as JSON to replay it later. For an observed alien class, enter the missing dimensions yourself. The class record doesn't tell you how many columns its armour has.
+In **Armour samples**, choose **Weapon salvos** to see how much difference another layer makes. Try 120 plasma carronade hits on 89 columns with five and six layers of armour. Enter the damage per hit once. Each trial uses the same strikes against both thicknesses and the table shows the average internal damage for each. Add another weapon with a gap of zero, or leave time for shields to recharge between salvos.
+
+**Replay hits** repeats the hits from **Armour and hits** at different columns. Keep one target as A and change the thickness to see how often the same strikes penetrate each grid. Export the comparison as JSON to replay it later. For an observed alien class, enter the missing dimensions yourself. The class record doesn't tell you how many columns its armour has.
 
 In **Attack setup** you can start before the first shot. Pick a firing ship and a target or load a worked example. Try a missile salvo against point defence, inspect the armour after each hit and see which components still work. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. A missing damage chart stops the calculation when a hit reaches the interior.
 
