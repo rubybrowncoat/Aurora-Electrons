@@ -47,7 +47,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       },
       {
         title: 'Interactive system map',
-        body: 'Click any system on the map to append it as the last stop of the route.',
+        body: 'Select any system on the map to append it as the last stop of the route.',
         detail: 'A system the game left at the centre of its map is drawn beside a system it links to. The route line breaks where no explored route joins two stops.',
         anchor: 'routes.map.canvas',
       },
@@ -82,7 +82,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       {
         title: 'Fuel of each ship and the stops that serve',
         body: 'Each ship\'s litres on leaving each stop and on reaching the next, what a colony or a stationary tanker fleet among the stops gives, and why a stop cannot serve.',
-        detail: 'The fleet starts at the first stop with the fuel it has aboard now; with [[ui:Return to start]] on, the closing visit at the first stop fills the ships again from what the opening visit left. A colony with a spaceport or refuelling station serves from its stock above the local reserve, at the race\'s refuelling rate for each ship. A stationary tanker fleet serves from the fuel above its class minimum and the local reserve. A fleet among the stops with no ship that can give fuel is listed as one that cannot serve. Systems, jump points and the fleet\'s own place are not refuelling stops. A tanker of the fleet with a refuel status passes fuel to the ships its status serves as the fleet sails, worked out in steps of at most an hour, and the cell of a ship says what it took or gave on the way. The hours of refuelling are shown beside the travel time and are not added to it, so the travel time stays the time in flight that the routes are compared by; Transport adds them to the time of a trip, as its trips a year count every hour of a cycle. The assumptions of the figures are listed in the mark beside the title.',
+        detail: 'The fleet starts at the first stop with its current fuel; with [[ui:Return to start]] on, the closing visit fills tanks again from what the opening visit left. Colonies with a spaceport or refuelling station serve above local reserves at the race\'s refuelling rate; stationary tanker fleets serve above class minimums and local reserves. Fleet stops unable to give fuel are listed with reasons, and systems, jump points, and the fleet\'s starting place are not refuelling stops. Fleet tankers with a refuel status transfer fuel underway in steps of at most one hour (each ship\'s cell notes fuel taken or given). Refuelling hours stand beside travel time rather than inside it so routes remain compared on flight time ([[ui:Transport Capacity]] adds them for trips per year). The mark beside the title lists all assumptions.',
         anchor: 'routes.fuel.ledger',
       },
       {
@@ -105,7 +105,7 @@ export const ROUTES_TOPICS = admitTopics('routes', [
       },
       {
         title: 'Reachability table and quick append',
-        body: 'Sort systems by [[ui:Jumps]], [[ui:Distance]], or [[ui:Status]] and click any row to append that system as the next stop.',
+        body: 'Sort systems by [[ui:Jumps]], [[ui:Distance]], or [[ui:Status]] and select any row to append that system as the next stop.',
         detail: 'Routes to a system finish at the entry jump point and routes from a system begin at system centre using only explored jump points and active movement options.',
         anchor: 'routes.distances.table',
       },

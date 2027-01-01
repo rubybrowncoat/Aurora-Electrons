@@ -261,7 +261,7 @@ For ground teams, it tracks **Ground surveys** (bodies with mineral potential), 
 
 Plans multi-stop itineraries across explored jump points for *Fewest jumps*, *Shortest*, or *Fastest time* at a chosen speed or saved ship class's speed (**Stops** and **Route map**). **Route detail** lists each leg's jump transits, Lagrange shortcuts, orbital-motion arrivals, nebula speed limits, and jump-shock wait ranges; **Fuel on the route** follows a fleet's fuel leg by leg with refuelling stops; and **Distances from the first stop** lists jumps, distance, and travel time to every known system.
 
-Useful for checking whether an expeditionary fleet can make a multi-system trip on internal fuel or where tankers need to stage. Connects to **Fuel & Maintenance**, **Lagrange Points**, and **Hauling Planner**.
+Instead of tracing jumps one leg at a time on Aurora's `Galactic Map` and `Fleet` window, this shows whether an expeditionary fleet can make a multi-system trip on internal fuel or where tankers need to stage. Connects to **Fuel & Maintenance**, **Lagrange Points**, and **Hauling Planner**.
 
 ---
 

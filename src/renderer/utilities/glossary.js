@@ -261,8 +261,8 @@ const PAGE_HELP = Object.freeze({
     overview: '[[ui:Route Finder & Distances]] plans multi-stop routes across explored jump points, estimates travel time at a chosen speed, and lists distances from the first stop to every known system.',
     usage: [
       'Choose [[ui:Fewest jumps]], [[ui:Shortest]], or [[ui:Fastest time]] on the toolbar, set a [[ui:Speed]] directly or pick a ship class, adjust movement [[ui:Options]], or reverse stops.',
-      'Add, reorder, replace, or remove places in [[ui:Stops]], switch on [[ui:Return to start]] to bring the route back to its first stop, and click systems on [[ui:Route map]] or rows in the Distances table to append them.',
-      'Expand legs in [[ui:Route detail]] to inspect jump transits, Lagrange shortcuts, flight times, and the range of each jump shock wait.',
+      'Add, reorder, replace, or remove places in [[ui:Stops]], switch on [[ui:Return to start]] to bring the route back to its first stop, and select systems on [[ui:Route map]] or rows in the Distances table to append them.',
+      'Expand legs in [[ui:Route detail]] to inspect jump transits, Lagrange shortcuts, flight times, and jump-shock wait ranges; [[ui:Fuel on the route]] tracks a starting fleet\'s fuel leg by leg with refuelling stops.',
       'The section guide of each panel explains its rules, among them stabilised jump points, nebula speed limits and where moving bodies are when a leg arrives.',
       'For a computer-run empire the shock of a standard transit, in whole seconds after the crew\'s effect, is halved and the fraction dropped; the shock of a squadron transit is not changed. Where the save\'s race flag cannot be read, the shock of a standard transit is not timed.',
     ],
