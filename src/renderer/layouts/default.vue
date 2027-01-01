@@ -67,7 +67,7 @@
 
     <page-palette v-model="paletteOpen" :pages="openPages" :locked="!RaceID" @go="go" />
 
-    <!-- Sizes your content based upon application components -->
+    <!-- Sizes main content around application chrome -->
     <v-main>
       <v-snackbar v-model="snackbarStatus" :timeout="2000" :color="snackbar.color">
         <ui-prose v-if="snackbar.prose !== null" :text="snackbar.prose" /><template v-else>{{ snackbar.text }}</template>
