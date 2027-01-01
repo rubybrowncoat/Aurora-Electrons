@@ -25,7 +25,7 @@ Features are ordered roughly by how often players open them in an active campaig
 
 Most pages link directly into each other so clicking a colony, system, fleet, class, or warning opens the next screen already filtered. A few groups work particularly well together:
 
-- **Minerals and freight:** **Mineral Outlook** flags an upcoming deficit and ranks replacement sites, **Hauling Planner** matches surplus stockpiles to colony shortages and checks repeating freighter loops, **Transport Capacity** checks civilian work orders and class throughput, and **Route Finder** checks multi-jump paths and fleet fuel.
+- **Minerals and freight:** **Mineral Outlook** flags an upcoming deficit and ranks replacement sites, **Hauling Planner** matches surplus stockpiles to colony shortages and checks repeating freighter loops, **Transport Capacity** checks civilian work orders and class throughput, and **Route Finder & Distances** checks multi-jump paths and fleet fuel.
 - **Expansion and colonies:** **Survey Progress** tracks grav, geo, ground, and xenoarchaeology work, **Colonization Planner** ranks worlds by colony cost and terraforming time, **Colony Outlook** projects worker shortfalls and spare colonists, and **Production Recap** watches the build queues.
 - **Ship design and refits:** **Tech Tree** plans shared prerequisites and lab handovers, **Missile Designer** sizes ordnance and hands target stats straight into **Sensor Planner**, **Propulsion Planner** sizes engines, tanks, and jump drives, **Class Planner** works out the finished hull, **Deployment Planner** tells you whether it lasts the mission, **Shipyard Planner** checks cross-class refits and which yard can start first, and **Production Recap (Procurement manifest)** tallies component shortfalls before you lay keels.
 - **Turn-start triage:** **Warnings** catches idle capacity, wasted mines, unstaffed posts, and low-MSP ships; **Weapon Readiness** shows which weapons of a fleet can't fire and why; **Game Log** isolates combat and 5-second increment causes; **Galaxy Map** keeps jump topology, recovery sites, and body tags readable; and **Custom Pages** lets you pin only the panels and stat tiles you want on one screen.
@@ -38,9 +38,9 @@ Most pages link directly into each other so clicking a colony, system, fleet, cl
 
 ![Production Recap showing active work in progress, free capacity tiles, completions timeline, and idle capacity by colony](media/readme/01-production-recap.png)
 
-Shows every active construction, ordnance, light naval, shipyard, research, ground-training, and terraforming job across all colonies on one searchable screen (**Work in progress**), with mineral-shortage flags and estimated finish dates. **Idle capacity by colony** lists unused BP, RP, and slipways, **Completions** groups upcoming finish waves by month, quarter, or year, and **Assumed arrivals** lets you enter expected mineral or fuel deliveries to check whether a stalled queue clears.
+Shows every active construction, ordnance, light naval, shipyard, research, ground-training, and terraforming job across all colonies on one searchable screen (**Work in progress**), with mineral-shortage flags, development-project and component-credit details, and estimated finish dates. **Idle capacity by colony** lists unused BP, RP, and slipways, **Completions** groups upcoming finish waves by month, quarter, or year, and **Assumed arrivals** lets you enter expected mineral or fuel deliveries to check whether a stalled queue clears.
 
-Also includes **Component calculator** to estimate what share of construction capacity a ship class's components need by a deadline, and **Procurement manifest** to tally local stock, remote stock, and required transfers for a batch of hulls (with CSV and plain-text export). Once you pass 15 or 20 colonies, this keeps you from clicking through every colony's Industry, Research, Training, and Shipyard tabs each turn. Pairs closely with **Warnings** (which flags idle pools and mineral-short projects), **Colony Outlook**, **Shipyard Planner**, and **Hauling Planner**.
+Also includes **Component calculator** to estimate what share of construction capacity a ship class's components need by a deadline, and **Procurement manifest** to tally local stock, remote stock, shipyard claims, and required transfers for a batch of hulls (with CSV and plain-text export). Once you pass 15 or 20 colonies, this replaces stepping through every colony's Industry, Research, Training, Shipyards, and SY Tasks tabs in Aurora's Economics window each turn. Pairs closely with **Warnings** (which flags idle pools and mineral-short projects), **Colony Outlook**, **Shipyard Planner**, and **Hauling Planner**.
 
 ---
 
@@ -48,9 +48,9 @@ Also includes **Component calculator** to estimate what share of construction ca
 
 ![Mineral Outlook stockpile and mining charts linked down to Mineral Breakdown by-mineral table and system deposit map](media/readme/02-minerals-and-outlook.png)
 
-**Mineral Breakdown** shows empire-wide deposit totals (**By mineral**), a system deposit map (**Deposits by system**), searchable **Bodies with deposits**, colony stockpiles against reserves and queues (**Minerals in the colonies**), and three civilian mining panels (**Civilian mining candidates**, **Civilian mining by system**, and **Civilian mining policy** to check which colonies are set to tax instead of buy).
+**Mineral Breakdown** gathers what Aurora spreads across the Economics window's `Empire Mining`, `Mineral Data`, `CMC Potential`, and per-colony `Mining` tabs: empire-wide deposit totals (**By mineral**), a system deposit map (**Deposits by system**), searchable **Bodies with deposits** (with multi-mineral **Also require** filtering), colony stockpiles against reserves and queues (**Minerals in the colonies**), and three civilian mining panels (**Civilian mining candidates**, **Civilian mining by system**, and **Civilian mining policy** to spot colonies set to tax instead of buy).
 
-**Mineral Outlook** projects each mineral's stockpile and mining output over a 25–250 year horizon (**Outlook of the chosen mineral** and **Mineral runway**), lists currently active **Deposits being mined** with depletion dates, lets you toggle individual **Mineral uses** out of the runway, traces **Extraction, export and delivered supply**, ranks **Sites for a deficit mineral** by how soon a first load can reach a colony, and compares ground mines against an orbital mining platform in **Mining investment** through first delivery and payback. Together they let you spot a Sorium or Gallicite crunch years before stocks run dry instead of tracking depletion in spreadsheets. Feeds directly into **Hauling Planner**, **Fuel & Maintenance** (for refinery Sorium runways), and **Colonization Planner**.
+**Mineral Outlook** projects each mineral's stockpile and mining output over a 25–250 year horizon (**Outlook of the chosen mineral** and **Mineral runway**), lists active **Deposits being mined** with depletion dates, lets you toggle individual **Mineral uses** out of the runway, traces **Extraction, export and delivered supply**, ranks **Sites for a deficit mineral** by how soon a first load can reach a colony, and compares ground mines against an orbital mining platform in **Mining investment** through first delivery and payback. Together they let you spot a Sorium or Gallicite crunch years before stocks run dry instead of tracking depletion in spreadsheets. Feeds directly into **Hauling Planner**, **Fuel & Maintenance** (for refinery Sorium runways), and **Colonization Planner**.
 
 ---
 
@@ -60,7 +60,7 @@ Also includes **Component calculator** to estimate what share of construction ca
 
 **Hauling plan** finds every colony short of minerals for its queue (or reserves, when **Fill reserves** is switched on), pairs it with the nearest colony holding spare stock, picks the fastest freighter class for the run, avoids hazard systems if configured, and compares round trips on saved positions against orbital movement alongside a day-by-day reserve ledger.
 
-Below it, **Repeating routes**, **Route coverage**, and **Deliveries by destination** inspect fleets already running cycle orders so you can see the cycle time, annual tonnage and fuel burn for each route. **Freighter classes** compares cargo, speed, yearly distance, and full-power fuel burn, **Standing-order fleets** lists fleets on standing orders (including Civilian Contract payouts and a priority trace of each conditional order), and **Desired routes** keeps a local list of routes you want set up compared against active ones. This makes wide, multi-system industrial chains much easier to tune to the right freighter count. Works alongside **Mineral Outlook**, **Transport Capacity**, and **Route Finder & Distances**.
+**Repeating routes**, **Route coverage**, and **Deliveries by destination** inspect fleets already running cycle orders so you can check cycle time, annual tonnage, and fuel burn per route instead of walking each fleet's orders in Aurora's Fleet window. **Freighter classes** compares cargo, speed, yearly distance, and full-power fuel burn, **Standing-order fleets** lists fleets on standing orders (with Civilian Contract fuel and payment notes plus a priority trace of conditional orders), and **Desired routes** keeps a local list of routes you want set up compared against active ones. Works alongside **Mineral Outlook**, **Transport Capacity**, and **Route Finder & Distances**.
 
 ---
 
@@ -70,7 +70,7 @@ Below it, **Repeating routes**, **Route coverage**, and **Deliveries by destinat
 
 Times freighters and colony ships between any two colonies or systems, both per class (**Fleets on this run**, including estimated civilian shipping-line payouts) and as whole fleets moving at their slowest ship (**Fleets sailing together**, with jump waits and colony/tanker refuelling). **Cargo manifest** sizes cargo holds for mineral and installation loads, and **Tug and barge comparison** checks a tug-and-barge pair against a conventional freighter on the same run.
 
-At the bottom, **Civilian work orders** pulls every colony's installation supply, demand, net balance, and in-transit civilian shipments into one table, saving you from clicking through each colony's Civilian tab to see whether you have more supply than demand or forgotten open orders. Connects naturally to **Hauling Planner**, **Colony Outlook** (for exportable colonist numbers), and **Finances** (for civilian shipping payouts).
+**Civilian work orders** pulls every colony's installation supply, demand, net balance, and in-transit civilian shipments into one table, replacing stepping through each colony's Civilian tab in Aurora's Economics window to find surplus supply, unfilled demand, or forgotten open orders. Connects naturally to **Hauling Planner**, **Colony Outlook** (for exportable colonist numbers), and **Finances** (for civilian shipping payouts).
 
 ---
 
@@ -78,9 +78,9 @@ At the bottom, **Civilian work orders** pulls every colony's installation supply
 
 ![Colonization Planner ranking candidate worlds with expanded terraforming blueprint, stage limits, and mineral deposits](media/readme/05-colonization-planner.png)
 
-Ranks every surveyed planet, moon, asteroid, and comet across known space for any species by population capacity, mineral deposits, colony cost, terraforming work, and transit time (**Colonization candidates**). Expanding a row shows the full terraforming blueprint: target gas pressures, what limits colony cost at each stage (accounting for periapsis, apoapsis, seasonal dampening, and tidal locking), water and ice milestones, terraformers needed for 3–50 year targets, and surveyed deposits. You can pin candidates into **Colony comparison** above the table to sort colony cost, population limit, and minerals side by side.
+Ranks every surveyed planet, moon, asteroid, and comet across known space for any species by population capacity, mineral deposits, colony cost, terraforming work, and transit time (**Colonization candidates**). Expanding a row shows the full terraforming blueprint: target gas pressures, **Best** vs. **Fastest** plan choice where they differ, what limits colony cost at each stage (accounting for periapsis and apoapsis, seasonal dampening, and tidal locking), water and ice milestones, terraformers needed for 5–50 year targets, and surveyed deposits. Pin candidates into **Colony comparison** to sort colony cost, population limit, and minerals side by side.
 
-Most useful for spotting worlds that can be brought down to 0 colony cost with modest gas work and avoiding long terraforming projects on bodies blocked by eccentric orbits. Works with **Survey Progress**, **Colony Outlook**, **Galaxy Map**, and **Lagrange Points**.
+Replaces toggling Aurora's System View between `All System View` and individual systems and manually checking perihelion/aphelion colony costs and `Environment` tab gas limits. Most useful for spotting worlds that reach 0 colony cost with modest gas work and avoiding long terraforming projects blocked by eccentric orbits. Works with **Survey Progress**, **Colony Outlook**, **Galaxy Map**, and **Lagrange Points**.
 
 ---
 
@@ -88,7 +88,7 @@ Most useful for spotting worlds that can be brought down to 0 colony cost with m
 
 ![Warnings dashboard displaying severity counts and expandable empire-wide hygiene checks](media/readme/06-warnings.png)
 
-Runs checks across seven groups (**Colonies**, **Industry**, **Fleets**, **Ships**, **Administration**, **Research**, and **Contacts and space**) and sorts findings into *Needs action*, *Attention*, and *Info*. It catches common mid- and late-game oversights that Aurora does not flag on its own: wasted mines and terraformers, mining colonies with no mass-driver export, idle factories, labs, and slipways, projects short of minerals, shipyards tooled to obsolete classes, idle fleets, ships holding cargo with no orders, blind survey orders, vacant governors and naval admin commands, low-MSP or over-deployed ships, and pooled hangar/bay-fit roster mismatches.
+Runs checks across seven groups (**Colonies**, **Industry**, **Fleets**, **Ships**, **Administration**, **Research**, and **Contacts and space**) and sorts findings into *Needs action*, *Attention*, and *Info*. It catches mid- and late-game oversights Aurora does not flag on its own across the Economics, Fleet, Commanders, and Class Design windows: wasted mines and terraformers, mining colonies with no mass-driver export, idle factories, labs, and slipways, projects short of minerals, shipyards tooled to obsolete classes, idle fleets, ships holding cargo with no orders, blind survey orders, vacant governors and naval admin commands, low-MSP, over-deployed, or maintenance-exempt ships stuck in overhaul, and pooled hangar/bay-fit roster mismatches.
 
 Each row links straight to the page where you can inspect it. Local **Mute** and **Snooze** options (until a game date, until cleared, or until materially changed) hide intentional setups so the list stays focused.
 
@@ -98,9 +98,9 @@ Each row links straight to the page where you can inspect it. Local **Mute** and
 
 ![Colony Outlook projecting 10-year population growth, worker shortfalls, and exportable colonist floors](media/readme/07-colony-outlook.png)
 
-Projects population growth, crowding against body capacity, infrastructure support, and worker shortfalls over 5–50 years (**Colonies**, with expandable growth charts and queued installation/shipyard worker demand). **Colonist floor** calculates how many millions of colonists each colony can safely export without understaffing industry, **Mine bootstrap** compares importing mines, building them locally, and deploying ground engineers at a new mining colony, and **Ark population** tracks colonists and empty berths aboard Ark ships.
+Projects population growth, crowding against body capacity, infrastructure support (including periapsis and apoapsis colony costs), and worker shortfalls over 5–50 years (**Colonies**, with expandable growth charts and queued installation/shipyard worker demand). **Colonist floor** calculates how many millions of colonists each colony can safely export without understaffing industry and compares Aurora's two emigration-pressure calculations, **Mine bootstrap** compares importing mines, building them locally, and deploying ground engineers at a new mining colony, and **Ark population** tracks colonists and empty standard berths aboard Ark ships.
 
-Useful for catching worker crunches and infrastructure caps years early and for draining mature core worlds down to a safe staffing floor during colonization pushes. Connects directly to **Colonization Planner**, **Transport Capacity**, and **Production Recap**.
+Replaces checking only today's snapshot on Aurora's `Economics` `Summary` and `Infrastructure` tabs, letting you spot worker crunches and infrastructure caps years early and drain mature core worlds down to a safe staffing floor during colonisation pushes. Connects directly to **Colonization Planner**, **Transport Capacity**, and **Production Recap**.
 
 ---
 
@@ -111,11 +111,11 @@ Useful for catching worker crunches and infrastructure caps years early and for 
 Tracks fuel, MSP and ordnance across seven views:
 
 - **Fuel:** **Fuel balance per year**, **Burn by class** (lifetime average and moving full-power burn), **Colony fuel and refineries** (with Sorium runways), **Tankers and fuel service**, **Sorium harvesters** (tank fill times and gas-giant depletion), and **Harvester fleet sizing**.
-- **Maintenance supplies:** **Maintenance locations** (tonnage capacity, MSP stock, production, upkeep, and runway), **Maintenance supplies with incoming minerals**, **Supply ships** (transferable surplus above class minimums), and **Frontier base checklist** (service-by-service check for a prospective forward base and ship roster).
+- **Maintenance supplies:** **Maintenance locations** (tonnage capacity, MSP stock, production, upkeep, runway, ordinary upkeep vs. overhaul clocks, and **Forward repair sites** for damaged ships), **Maintenance supplies with incoming minerals**, **Supply ships** (transferable surplus above class minimums), and **Frontier base checklist** (service-by-service check for a prospective forward base and ship roster).
 - **Ordnance:** Compare class and ship loadouts with the rounds aboard. Pick a colony or collier to see how much it could supply, including lower-priority missiles or buoys in the same series.
 - **Reserves**, **Empire summary**, **Fleet stations and supply bases** (local station notes against actual fleet positions), and **Replenishment sources** (ranks reachable fuel and MSP sources for any chosen fleet).
 
-Helpful once your fleets operate away from Sol, letting you size harvester groups, verify forward maintenance bases before deploying combat fleets, and catch Sorium or MSP shortfalls early. Works with **Mineral Outlook**, **Route Finder & Distances**, and **Warnings**.
+Pulls together what is otherwise split across Aurora's `Economics` `Empire Logistics` tab, colony supply panels, and individual fleet views, helping you size harvester groups, verify forward maintenance bases before deploying combat fleets, and catch Sorium or MSP shortfalls early. Works with **Mineral Outlook**, **Route Finder & Distances**, and **Warnings**.
 
 ---
 
@@ -125,7 +125,7 @@ Helpful once your fleets operate away from Sol, letting you size harvester group
 
 Aggregates Aurora's logged wealth history over 30–365 days into per-cycle bar charts and tables (**Income and spending per cycle**), annualised category shares (**Income and spending by source**), and a reconstructed balance chart (**Treasury**), with a direct link to open recorded wealth history in **Empire History**. **Treasury against the log** compares recorded branch snapshots against logged cycles to expose unlogged wealth changes, **Civilian shipping-line payouts** estimates contract payouts by units and billion km, and **Treasury runway under shipping scenarios** models how shipping tax, paused contracts, or government transport costs affect how long the treasury lasts.
 
-Makes it clear whether maintenance supplies, shipyard/installation builds, or civilian shipping contracts are behind a wealth deficit. Connects to **Transport Capacity** and **Empire History**.
+Goes beyond the flat income, expenditure, and wealth-history lists on Aurora's `Economics` `Wealth` tab so you can tell whether maintenance supplies, shipyard/installation builds, or civilian shipping contracts are behind a wealth deficit. Connects to **Transport Capacity** and **Empire History**.
 
 ---
 
@@ -133,13 +133,13 @@ Makes it clear whether maintenance supplies, shipyard/installation builds, or ci
 
 ![Propulsion Planner comparing a saved ship with replacement engine and tank sets and plotting fuel burn against hull share](media/readme/10-propulsion-planner.png)
 
-Pick a class to try a refit without changing the rest of the ship. The planner takes out the engines and fuel tanks but leaves the jump drive in place. It shows the power and fuel rate saved for the class alongside the figures from the engines themselves. A fraction of an EP can make a noticeable difference to a fighter’s range.
+Pick a class to try a refit without changing the rest of the ship, avoiding trial-and-error swaps inside Aurora's `Class Design` window. The planner takes out the engines and fuel tanks but leaves the jump drive in place. It shows the power and fuel rate saved for the class alongside the figures from the engines themselves. A fraction of an EP can make a noticeable difference to a fighter's range.
 
 **Propulsion sets** ranks the engines and tanks that meet your targets (and any finished-tonnage limit) by how much space they take, explaining how the selected set compares with the leader and when a search stops early. If your hauler already keeps up with the convoy, switch **Trade-off** to **Burn** to see how much fuel you could save per hour by giving the engines more room. **Efficient sets** lets you compare other priorities, such as BP and speed.
 
-Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set’s figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
+Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set's figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
 
-**Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it’s worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
+**Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it's worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
 
 ---
 
@@ -147,9 +147,9 @@ Open **Compare results** to check how much speed a refit buys for the extra BP. 
 
 ![Class Planner with a saved cruiser beside two alternatives, comparing their size, cost, armour, speed and range, above a sweep of seven fuel loads](media/readme/27-class-planner.png)
 
-Open one of your classes, or start from a blank hull, and change its parts, armour or deployment time. The planner works out the finished ship the way the game does: armour grows with the hull, crew quarters follow the crew and deployment, and speed, range and maintenance life are read from the result. Keep up to three alternatives next to the saved class to see what each change costs you.
+Open one of your classes, or start from a blank hull, and change its parts, armour, or deployment time without cloning drafts inside Aurora's `Class Design` window. The planner recalculates the finished ship the way the game does: armour grows with the hull, crew quarters follow the crew and deployment, and speed, range, and maintenance life update from the result. Keep up to three alternatives beside the saved class to see what each change costs you.
 
-If a warship runs out of supplies too soon, set a target life in **Engineering and storage packages** and it recommends the cheapest mix of engineering spaces and storage it finds that gets you there, next to other ways to do it. **Hangar bays** takes a list of craft and tells you which ones fit and which bays would hold them all. **Fuel and sensor sweeps** shows what each fuel load does to size, speed and range. **Jump drives** sizes a drive for the finished hull, or a tender for the largest class it has to take along. **Military or commercial** tells you what keeps a class out of your commercial yards.
+If a warship runs out of supplies too soon, set a target life in **Engineering and storage packages** and it recommends the cheapest mix of engineering spaces and storage it finds, alongside other trade-offs. **Weapon power** searches researched reactors to cover beam recharge demand, **Hangar bays** checks which craft fit and which bays hold the whole roster, and **Fuel and sensor sweeps** shows what each fuel load or sensor count does to size, speed, and range. **Jump drives** sizes drives for the finished hull (or a tender), **Signatures** checks cloaked cross-section, **Mission brief** scores each fit against your requirements, and **Military or commercial** lists what keeps a class out of commercial yards.
 
 **Ships of this class** lists the ships you already have, with their maintenance clocks and supplies. Plans are saved on your PC and never change your game, so you still build the class in Aurora yourself. Works with **Propulsion Planner**, **Designed Tech**, **Sensor Planner** and **Shipyard Planner**.
 
@@ -159,11 +159,11 @@ If a warship runs out of supplies too soon, set a target life in **Engineering a
 
 ![Deployment Planner for a fleet on a round trip with a rest stop at the destination, above the checklist of fuel, supplies and deployment and the timeline of the mission](media/readme/28-deployment-planner.png)
 
-Will the fleet make it there and back? Pick a fleet, one of your classes or a plan from **Class Planner**, give it a destination or a number of days, and the **Checklist** compares the fuel, MSP and deployment time the mission needs with what the ships have. Each line names the ship that runs out first and the day it does, and **Timeline** shows how the stocks and the maintenance clock develop on the way.
+Instead of doing the arithmetic by hand from Aurora's `Fleet` window, pick a fleet, one of your classes, or a plan from **Class Planner**, give it a destination or a number of days, and the **Checklist** compares the fuel, MSP, and deployment time the mission needs with what the ships have. Each line names the ship that runs out first and the day it does, and **Timeline** shows how the stocks and the maintenance clock develop on the way.
 
 If something runs short, add **Stops**. You can order the fleet to refuel, resupply or overhaul at a colony, a tanker or a supply ship, and crews get shore leave wherever the place offers it. Jump shock and nebulae count as well, always at their longest. **Carriers and craft** goes through what sits in your hangars and tells you which craft recover aboard, by about when, and what keeps the others from it.
 
-When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder** and **Class Planner**.
+When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder & Distances**, and **Class Planner**.
 
 ---
 
@@ -171,7 +171,7 @@ When the save can't tell something, such as how long a tanker needs for the tran
 
 ![Weapon Readiness for a base whose weapons are all without a fire control, above its point defence with 267 of 267 shots lost and a hypothetical assignment that recovers 256](media/readme/29-weapon-readiness.png)
 
-Is the fleet ready to shoot? Pick a fleet, or one of its ships, and **Weapons** goes through every launcher, turret and beam weapon aboard: ready, blocked or unknown. A blocked weapon comes with its reason, such as a missing fire control assignment, an empty magazine or damage, and with the time left on a reload when it is known. What holds back a whole ship stands apart: a hangar stops all fire under a fire control, a fire delay or synchronous fire only attacks, a sensor delay only point defence.
+Rather than opening ships one by one in Aurora's `Naval Organization` window, pick a fleet or one of its ships and **Weapons** goes through every launcher, turret, and beam weapon aboard: ready, blocked, or unknown. Blocked weapons carry a reason (such as a missing fire control, empty magazine, or damage) plus remaining reload time when known. Ship-wide holds stand apart: a hangar stops all fire under a fire control, fire delays or synchronous fire block attacks only, and sensor delays block point defence only.
 
 **Point defence** compares the shots a ship could fire in one pass with the shots you have assigned, and tells you how many are lost because a turret has no fire control. Try another setup with **Assume other assignments** before you go through the ship window: your save stays as it is and the outcome gets a column of its own.
 
@@ -187,7 +187,7 @@ Maps stable Lagrange points across known space (**Lagrange map**), lists candida
 
 **Deployed buoys** lists your buoys and their sensors. Set a guard radius to see which monitored jump points have no fleet nearby. This is a distance check, not a prediction of NPR attacks. The public guidance for Aurora 2.7.1 described buoys as persistent and tolerated by NPRs; the current territory panel describes the conditions under which they may be fired on.
 
-Handy for seeing which systems only need one more stable Lagrange point to open intra-system jumps and for auditing border jump-point defences in one place. Connects with **Galaxy Map**, **Route Finder & Distances**, and **Survey Progress**.
+Instead of checking Lagrange points and gates one system at a time in Aurora's `System View` and `Galactic Map`, this collects them empire-wide: handy for seeing which systems only need one more stable point to open intra-system jumps and for auditing border jump-point defences in one place. Connects with **Galaxy Map**, **Route Finder & Distances**, and **Survey Progress**.
 
 ---
 
@@ -199,7 +199,7 @@ Handy for seeing which systems only need one more stable Lagrange point to open 
 
 Interactive Pixi.js star map with `Colour by` layers (geological survey, gravitational survey, colonies, sectors, alien control, and discovery era with a year slider), sector and control **Borders**, **Tag** filtering, marker overlays with dimming, a corner minimap, and PNG export.
 
-The **Arrange** layout places systems on a grid with straight or 45° links, nexus centering, manual clusters, and pinned systems, and **Save positions** writes the moved coordinates out as an SQL file you can apply to `AuroraDB.db` when Aurora is closed (with a free force-directed layout as an alternative). Selecting a system opens its inspector panel with contacts, ruins, ancient construct activation and 1 M colony eligibility checks, jump point details, shared body tags, a **System view** orbital diagram, and the **Recovery** ledger for tracking life pods and wrecks. Saves hours of dragging systems by hand on large star maps. Links directly into **Minerals**, **Colonization Planner**, **Survey Progress**, **Lagrange Points**, **Route Finder**, **Game Log**, and **Project Notebook**.
+The **Arrange** layout places systems on a grid with straight or 45° links, nexus centering, manual clusters, and pinned systems, and **Save positions** writes the moved coordinates out as an SQL file you can apply to `AuroraDB.db` when Aurora is closed (with a free force-directed layout as an alternative). Selecting a system opens its inspector panel with contacts, ruins, ancient construct activation and 1 M colony eligibility checks, jump point details, shared body tags, a **System view** orbital diagram, and the **Recovery** ledger for tracking life pods and wrecks. Replaces hours of dragging systems by hand on Aurora's `Galactic Map`. Links directly into **Minerals**, **Colonization Planner**, **Survey Progress**, **Lagrange Points**, **Route Finder & Distances**, **Game Log**, and **Project Notebook**.
 
 ---
 
@@ -215,7 +215,7 @@ Waiting for a new engine before you refit? Keep the refit in **Batches** with th
 
 If you plan to build several classes at one yard, **Bridging** finds designs whose tooling covers all of them and compares the cost of preparing each yard. If no design qualifies, the size range gives you a starting point for a new hull. You still need to check the component costs.
 
-In Aurora, checking cross-class refit costs and figuring out which yard can refit or repair a class takes a lot of manual switching. This lets you price refit paths and slipway expansions before committing yards. Works with **Production Recap (Procurement manifest)** and **Designed Tech**.
+In Aurora's `Economics` `Shipyards` and `SY Tasks` tabs, checking cross-class refit costs and figuring out which yard can refit or repair a class takes a lot of manual switching. This lets you price refit paths and slipway expansions before committing yards. Works with **Production Recap (Procurement manifest)** and **Designed Tech**.
 
 ---
 
@@ -229,7 +229,7 @@ In Aurora, checking cross-class refit costs and figuring out which yard can refi
 
 Export your **Command structure** as CSV or Markdown to see which ships belong to each sub-fleet, which are aboard a mothership and which system each fleet is in. You can group ships by class or hull type, list them individually or leave them out. Ground formations include their symbol, echelon and unit counts by class. For a diagram of the chain of command, download the SVG.
 
-**Officer suitability** ranks serving naval and ground officers using customizable bonus weights and includes **Rank preview**, a hypothetical rank-pyramid view that checks proposed rank distributions against occupied-post rank requirements with saved scenarios and CSV export. Cuts down the micromanagement of large officer pools and helps keep admin command chains valid. Connects to **Warnings**, **Tech Tree (Allocation)**, and **Production Recap**.
+**Officer suitability** ranks serving naval and ground officers using customisable bonus weights and includes **Rank preview**, a hypothetical rank-pyramid view that checks proposed rank distributions against occupied-post rank requirements with saved scenarios and CSV export. Cuts down manual filtering in Aurora's `Commanders` window and helps keep admin command chains valid. Connects to **Warnings**, **Tech Tree (Allocation)**, and **Production Recap**.
 
 ---
 
@@ -239,7 +239,7 @@ Export your **Command structure** as CSV or Markdown to see which ships belong t
 
 Five research views in one page: **Fields** (cross-field search, status groups, and starting tech point notices), **Lines** (upgrade lines level by level with shipyard links), **Path** (Cytoscape prerequisite graph, ordered remaining steps, and technologies unlocked), **Goals** (multi-tech worksheet that counts shared prerequisites once and exports the research order to CSV), and **Allocation** (what-if lab assignment and scientist handover planner comparing finish times before touching live queues).
 
-Gives you a visual tech tree and a combined RP budget when planning a new ship generation or preparing for retiring scientists. Connects to **Propulsion Planner (Engine research)**, **Commanders**, and **Production Recap**.
+Unlike the flat project list on Aurora's `Economics` `Research` tab, this gives you a visual tech tree and a combined RP budget when planning a new ship generation or preparing for retiring scientists. Connects to **Propulsion Planner (Engine research)**, **Commanders**, and **Production Recap**.
 
 ---
 
@@ -251,7 +251,7 @@ Shades known systems by remaining survey work (**Survey map**), lists grav and g
 
 **Probe coverage** shows when a body could drift out of range of a stationary probe. Leave the probe at the body's saved position or enter coordinates, then compare the separation over time with a saved sensor's range or a radius of your choice. The dates bracket changes between samples, not actual detections.
 
-For ground teams, it tracks **Ground surveys** (bodies with mineral potential), **Specialist deployments** (geo survey and xenoarchaeology formations), **Survey targets** (with a filter for unworked sites), **Ruins and ancient constructs** (identification and activation odds plus estimated annual installation recovery), **Xenoarchaeology research** (colony artifacts and construct bonuses), and **Ground formations** (template comparison and local observation history). Keeps survey ships and specialist formations from sitting idle unnoticed. Pairs with **Galaxy Map**, **Colonization Planner**, and **Route Finder & Distances**.
+For ground teams, it tracks **Ground surveys** (bodies with mineral potential), **Specialist deployments** (geo survey and xenoarchaeology formations), **Survey targets** (with a filter for unworked sites), **Ruins and ancient constructs** (identification and activation odds plus estimated annual installation recovery), **Xenoarchaeology research** (colony artifacts and construct bonuses), and **Ground formations** (template comparison and local observation history). Brings together what is otherwise split across Aurora's `System View`, `Galactic Map`, and `Ground Forces` views, keeping survey ships and specialist formations from sitting idle unnoticed. Pairs with **Galaxy Map**, **Colonization Planner**, and **Route Finder & Distances**.
 
 ---
 
@@ -261,7 +261,7 @@ For ground teams, it tracks **Ground surveys** (bodies with mineral potential), 
 
 Plans multi-stop itineraries across explored jump points for *Fewest jumps*, *Shortest*, or *Fastest time* at a chosen speed or saved ship class's speed (**Stops** and **Route map**). **Route detail** lists each leg's jump transits, Lagrange shortcuts, orbital-motion arrivals, nebula speed limits, and jump-shock wait ranges; **Fuel on the route** follows a fleet's fuel leg by leg with refuelling stops; and **Distances from the first stop** lists jumps, distance, and travel time to every known system.
 
-Useful for checking whether an expeditionary fleet can make a multi-system trip on internal fuel or where tankers need to stage. Connects to **Fuel & Maintenance**, **Lagrange Points**, and **Hauling Planner**.
+Instead of tracing jumps one leg at a time on Aurora's `Galactic Map` and `Fleet` window, this shows whether an expeditionary fleet can make a multi-system trip on internal fuel or where tankers need to stage. Connects to **Fuel & Maintenance**, **Lagrange Points**, and **Hauling Planner**.
 
 ---
 
@@ -277,7 +277,7 @@ Three modes size sensors and fire controls, with optional hypothetical next-leve
 - **Fleet:** Shows how far a fleet's working sensors and fire controls reach a target you describe (**Fleet coverage**), and what is left after it loses one sensor or one ship (**Losses**). **Other sources in the system** lists what else gives your race contacts there.
 - **Lead time:** Shows how long before its arrival a missile salvo is seen and how often one weapon can fire at it (**Time to respond**), and tries one input over a range (**Lead time sweep**). It counts chances to fire, not hits.
 
-Saves you from running resolution squared-falloff, jammer/ECCM, and stealth detection math in external spreadsheets. Works directly with **Missile Designer**, **Designed Tech**, and **Intelligence**.
+Instead of designing sensors one trial at a time in Aurora's `Research` window or running resolution squared-falloff, jammer/ECCM, and stealth detection math in spreadsheets, you can compare every legal option here. Works directly with **Missile Designer**, **Designed Tech**, and **Intelligence**.
 
 ---
 
@@ -285,11 +285,11 @@ Saves you from running resolution squared-falloff, jammer/ECCM, and stealth dete
 
 ![Missile optimiser limits and the resulting designs compared with a saved missile](media/readme/19-missile-designer.png)
 
-Pins a saved missile (**Baseline and scenario**) against target speed, missile jammer, tactical modifier, point-defence figure, and target signature, then compares custom or next-tech **Alternatives** side by side (**Comparison** and **Tech levels**). **Missile optimiser** runs a bounded search over engine, fuel, warhead, and guidance options to list top candidates and the Pareto-efficient set; **Launcher coverage** and **Sensor sizing for the target** check whether launching ships can lock the target at missile range (with one-click handoff to **Sensor Planner**); and **Saved comparisons** keeps named runs locally per race and branch.
+Instead of drafting missiles one by one in Aurora's `Research` missile designer, pin a saved missile (**Baseline and scenario**) against target speed, missile jammer, tactical modifier, point-defence figure, and target signature, then compare custom or next-tech **Alternatives** side by side (**Comparison** and **Tech levels**). **Missile optimiser** runs a bounded search over engine, fuel, warhead, and guidance options to list top candidates and the Pareto-efficient set; **Launcher coverage** and **Sensor sizing for the target** check whether launching ships can lock the target at missile range (with a direct handoff to **Sensor Planner**); and **Saved comparisons** keeps named runs locally per race and branch.
 
-Open **Compare results** to see how much range you’d give up for a heavier warhead. **Match decoy arrival** finds unarmed companions that reach the target alongside a saved missile. It compares flight times, not whether the other side will shoot at the decoy.
+Open **Compare results** to see how much range you'd give up for a heavier warhead. **Match decoy arrival** finds unarmed companions that reach the target alongside a saved missile. It compares flight times, not whether the other side will shoot at the decoy.
 
-Copy a missile’s figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven’t researched yet. See also **Sensor Planner**, **Designed Tech** and **Tech Tree**.
+Copy a missile's figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven't researched yet. See also **Sensor Planner**, **Designed Tech**, and **Tech Tree**.
 
 ---
 
@@ -307,7 +307,7 @@ In **Armour samples**, choose **Weapon salvos** to see how much difference anoth
 
 In **Attack setup** you can start before the first shot. Pick a firing ship and a target or load a worked example. Try a missile salvo against point defence, inspect the armour after each hit and see which components still work. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. A missing damage chart stops the calculation when a hit reaches the interior.
 
-Keep the attack as A, change the defence and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. A seed repeats the simulation, not a battle from your save.
+Keep the attack as A, change the defence, and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. Aurora has no sandbox for replaying hits or comparing paired armour thicknesses before committing a class to the yards; here, a seed repeats the simulation, not a battle from your save.
 
 ---
 
@@ -315,7 +315,7 @@ Keep the attack as A, change the defence and run paired trials. Matching events 
 
 ![Game Log with the Combat summary of a fight between STO regiments and an alien ship, above the monthly timeline and the event feed](media/readme/23-game-log.png)
 
-Newest-first **Events** browser with message search, keyword matching, system/colony filter, event-type filters, saved **Presets**, custom colours, daily-repeat collapsing, and quick links to **Galaxy Map** and **Colonization Planner**. Includes a clickable monthly **Timeline**, **Pinned** events with notes, an optional local **Event archive** (keeping older events after later saves drop them), and a **Short-interval checklist** showing recent fire and boarding events.
+Newest-first **Events** browser adding what Aurora's `Events` window lacks: message search, keyword matching, system/colony and event-type filters, saved **Presets**, custom colours, daily-repeat collapsing, and quick links to **Galaxy Map** and **Colonization Planner**. Includes a clickable monthly **Timeline**, **Pinned** events with notes, an optional local **Event archive** (keeping older events after later saves drop them), and a **Short-interval checklist** showing recent fire and boarding events.
 
 The **Short-interval checklist** is particularly useful when trying to find which ship's fire control or boarding action is keeping the game stuck in 5-second increments. After a fight in space, **Combat summary** adds up the launches, point defence, hits and damage your log reports, for the newest fight or any interval you set. After a ground war, open a battle under **Ground battles** to see your losses and the kills credited to your troops and supporting ships, increment by increment. Both tell you where your log does not cover the fighting, and **Ground battles** also lists the losses it could not tie to a battle.
 
@@ -331,7 +331,7 @@ Connects to **Warnings**, **Galaxy Map**, and **Empire History**.
 
 Records a local snapshot each time Aurora saves while Electrons is open, plotting seven charts (**Population**, **Wealth**, **Fleet tonnage**, **Research and exploration**, **Mineral stockpiles**, **Installations**, and **Fuel and maintenance supplies**) alongside **Stock rates**, a **Snapshot table**, dated **Milestones** linked to game objects, **Colony series**, and **Rivals** (when computer-run empires are enabled). Rewound saves branch automatically in **Campaign** instead of overwriting earlier data, with **Retention**, **Backup** (export and previewed restore), and CSV/PNG exports.
 
-Useful for tracking long-term empire growth, checking stock change rates between saves, and exporting AAR charts. Shares its snapshot store with **Finances** and **Intelligence**.
+Aurora stores only the current state (and 365 days of wealth entries), so this fills the gap for long-term empire tracking, checking stock change rates between saves, and exporting AAR charts. Shares its snapshot store with **Finances** and **Intelligence**.
 
 ---
 
@@ -341,7 +341,7 @@ Useful for tracking long-term empire growth, checking stock change rates between
 
 Collects everything your race has observed about encountered alien races: **Known races** (stance, communication, prisoners, diplomatic points), **The chosen race** (race colour and silenced hostile-contact interrupts), **Observed** details (ship classes grouped into Military, Commercial, Light Naval, and Unknown with mismatch notes; colonies; sensors; ground units; systems and species), **Communication attempt** (prisoners processed, contact rating breakdown, and roll bands), and three charts (**Diplomatic points**, **Ships tracked**, and **Intelligence and translation**). Unobserved values stay marked *Not learnt* rather than showing as zero.
 
-Keeps alien intel organized without spoiling hidden game state, and helps you track observed enemy classes against **Sensor Planner**, **Missile Designer**, and **Galaxy Map**.
+Consolidates what Aurora splits across its `Diplomacy and Intelligence` tabs into one organised view without spoiling hidden game state, and helps you track observed enemy classes against **Sensor Planner**, **Missile Designer**, and **Galaxy Map**.
 
 ---
 
@@ -351,9 +351,9 @@ Keeps alien intel organized without spoiling hidden game state, and helps you tr
 
 Lists known component designs by category (**Designs of the chosen category**) with obsolete, commercial, civilian, and unused filters plus per-HS columns. Tick 2 or 3 designs to open **Compare designs** (side-by-side diff with differing rows tinted and best/worst figures marked), inspect **Classes that mount the design** (full class component list and ships in service), or compare **Missile hit chance** across saved and proposed missiles.
 
-Before marking an old sensor obsolete, check which ships still use it. If the replacement hasn’t been designed yet, enter its size and cost in **Manual components** to see how much room and how many BP a pair would take. Leave the crew blank if you don’t know it yet. The size and cost still add up, but the crew total stays unknown.
+Before marking an old sensor obsolete, check which ships still use it. If the replacement hasn't been designed yet, enter its size and cost in **Manual components** to see how much room and how many BP a pair would take. Leave the crew blank if you don't know it yet. The size and cost still add up, but the crew total stays unknown.
 
-Save alternative fits for the campaign or exchange them as JSON. Open a saved fit, change a component and use **Compare results** to see the difference before saving. The list doesn’t change any design in the game. See also **Shipyard Planner**, **Sensor Planner** and **Missile Designer**.
+Save alternative fits for the campaign or exchange them as JSON. Open a saved fit, change a component, and use **Compare results** to see the difference before saving. Unlike the flat lists in Aurora's `Class Design` and `Research` windows, this doesn't change any design in the game. See also **Shipyard Planner**, **Sensor Planner**, and **Missile Designer**.
 
 ---
 
@@ -361,7 +361,7 @@ Save alternative fits for the campaign or exchange them as JSON. Open a saved fi
 
 ![Custom Command Desk page with multi-page KPI tile strip above the Sections drawer for hiding, folding, and reordering panels](media/readme/24-custom-pages.png)
 
-Every curated page has a **Sections** drawer (also manageable centrally under **Settings → Sections**) to hide, fold, start-folded, or reorder individual panels. **Custom Pages** (`/custom`) let you assemble panels from any hostable page alongside cross-page **Tile strips** and row/column **Containers**, place them under custom sidebar categories and icons, and export/import page definitions as JSON.
+Unlike Aurora's fixed windows, every curated page has a **Sections** drawer (also manageable centrally under **Settings → Sections**) to hide, fold, start-folded, or reorder individual panels. **Custom Pages** (`/custom`) let you assemble panels from any hostable page alongside cross-page **Tile strips** and row/column **Containers**, place them under custom sidebar categories and icons, and export/import page definitions as JSON.
 
 If you only want five or six everyday panels visible, you can put them together on one Command Desk and fold or hide everything else. Under **Settings → Sections**, **Preview turn review** also creates an editable Turn review custom page pre-populated with key Production, Mineral Outlook, and Civilian Work Orders tiles and tables.
 
@@ -371,7 +371,7 @@ If you only want five or six everyday panels visible, you can put them together 
 
 ![Theme Manager showing live side-by-side Electrons and Aurora game colour editing, contrast tools, and icon previews](media/readme/25-theme-manager.png)
 
-Available under **Settings → Theme Manager** for both **Aurora Electrons** and **Aurora 3.x** (`AuroraConfig.xml`). Includes built-in presets (*Light*, *Dark*, *Aurora Classic*, *Solaris*, *T2D*), side-by-side previews of Electrons and Aurora windows/maps/charts, `AuroraConfig.xml` import and conflict resolution, contrast checks with undoable fixes and colourblindness/greyscale previews, per-race **Event colours**, **Toolbar icons** (with favourites), **Images** (with shared-artwork tracking), a **Medals** and ribbon generator, read-only Aurora folder auditing, font choice, and portable `.aurora-theme.json` bundles.
+Available under **Settings → Theme Manager** for both **Aurora Electrons** and **Aurora 3.x** (`AuroraConfig.xml`), replacing raw XML editing and trial-and-error restarts. Includes built-in presets (*Light*, *Dark*, *Aurora Classic*, *Solaris*, *T2D*), side-by-side previews of Electrons and Aurora windows/maps/charts, `AuroraConfig.xml` import and conflict resolution, contrast checks with undoable fixes and colourblindness/greyscale previews, per-race **Event colours**, **Toolbar icons** (with favourites), **Images** (with shared-artwork tracking), a **Medals** and ribbon generator, read-only Aurora folder auditing, font choice, and portable `.aurora-theme.json` bundles.
 
 ---
 
@@ -379,7 +379,7 @@ Available under **Settings → Theme Manager** for both **Aurora Electrons** and
 
 ![Project Notebook showing economic changes since baseline, linked project note editor, project notes list, and body tags](media/readme/26-project-notebook.png)
 
-Stores local campaign notes and tags per race and branch without modifying the save: **Economic changes since baseline** summarizes net changes since a chosen save, **Note editor** and **Project notes** attach a plan, status, and next action to any body, colony, fleet, or tech (flagging stale links if an object disappears and optionally sharing notes across campaign branches), and **Body tags** sync directly with the **Galaxy Map**. Useful when returning to a campaign after a break.
+Aurora has no built-in campaign notebook or body tags, so this stores local notes and tags per race and branch without modifying the save: **Economic changes since baseline** summarises net changes since a chosen save, **Note editor** and **Project notes** attach a plan, status, and next action to any body, colony, fleet, or tech (flagging stale links if an object disappears and optionally sharing notes across campaign branches), and **Body tags** sync directly with the **Galaxy Map**. Useful when returning to a campaign after a break.
 
 ---
 

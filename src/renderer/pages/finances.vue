@@ -193,7 +193,7 @@
               </tbody>
             </v-simple-table>
             <div v-else class="caption text--secondary">{{ steps.length ? 'None of the civilian uses logged an amount in this window.' : 'No wealth history in this window, so no civilian use is listed.' }}</div>
-            <div class="mt-3">Logged spending of the race, every use: {{ money(spendingPerYear) }} a year, of which the civilian spending uses above are {{ money(civilianSpending) }}<provenance-mark :result="ledger.spending" /></div>
+            <div class="mt-3">Logged spending of the race, every use: {{ money(spendingPerYear) }} a year, of which these civilian spending uses are {{ money(civilianSpending) }}<provenance-mark :result="ledger.spending" /></div>
             <div class="mt-1">Net cost of shipping-line payouts to the treasury: <span class="font-weight-medium">{{ netCost.value === null ? '—' : signed(netCost.value) }}</span><provenance-mark :result="netCost" label /></div>
             <div class="caption text--secondary" :data-guide-notice="netCost.value !== null ? '' : null">{{ netCost.value === null ? financeNotices.mapping : 'The window\'s logged payout uses less the logged taxes on them.' }}</div>
           </div>

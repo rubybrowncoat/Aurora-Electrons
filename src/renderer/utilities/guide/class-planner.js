@@ -140,7 +140,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
     cards: [
       {
         title: 'Finding packages',
-        body: 'Set a [[ui:Target life]] and the [[ui:Most parts]] to use, then select [[ui:Compare packages]]. [[ui:Stop]] keeps the packages found so far. A change of the fit, the target or the save clears them.',
+        body: 'Set a [[ui:Target life]] and the [[ui:Most parts]] to use, then select [[ui:Compare packages]]. [[ui:Stop]] keeps the packages found so far. Changing the fit, target, or save clears them.',
         detail: 'Only engineering spaces and maintenance storage change, with researched designs that are not obsolete. All other parts, the armour layers and the deployment stay, and a new jump drive or cloak is resized with the hull. With a small part limit every package is tried. Otherwise each amount of engineering is tried with the least storage that reaches the target.',
         anchor: 'class-planner.packages.search',
       },
@@ -153,7 +153,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Comparing packages',
         body: 'Each row is the whole ship with that package, settled again with its armour and crew quarters. The small figures are the changes from the [[ui:Current fit]]. [[ui:Use]] puts a package in the fit.',
-        detail: 'No other package found beats an efficient one on cost and supplies together. When every package of the part limit was tried, life counts as well. The lighter ones cost more or carry fewer supplies. Packages outside the brief come after the others, and those that turn the class military or commercial come last. [[ui:Mission brief]] gives the shortfall.',
+        detail: 'Efficient packages are not beaten on both cost and supplies together (and life as well when every package within the part limit was tried). Lighter ones cost more or carry fewer supplies; packages failing the brief follow the rest, and those switching military or commercial type come last. [[ui:Mission brief]] names the shortfall.',
         anchor: 'class-planner.packages.table',
       },
       {
@@ -172,7 +172,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Range to try',
         body: 'Pick what to [[ui:Sweep]] and set [[ui:From]], [[ui:To]] and [[ui:Step]]. The points are listed before [[ui:Run sweep]] starts, and [[ui:Stop]] keeps those worked out so far.',
-        detail: 'Until a value is typed, the range follows the fit. One sweep has at most 200 points. A change of the fit, the range or the save clears the result.',
+        detail: 'Until a value is typed, the range follows the fit. One sweep has at most 200 points. Changing the fit, range, or save clears the result.',
         anchor: 'class-planner.sweeps.range',
       },
       {
@@ -218,7 +218,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Craft roster',
         body: 'Pick a ship class or another alternative of the plan in [[ui:Add craft]], then set its [[ui:Count]]. The roster is kept with the saved plan and is the same for every alternative.',
-        detail: 'Craft are loaded in the order of the list, so those listed first take the space first. A craft of unknown size leaves the space for the rest unknown too. The size of an alternative is that of the plan, so a fit that rests on it is marked as assumed.',
+        detail: 'Craft are loaded in the order of the list, so those listed first take the space first. A craft of unknown size leaves the space for the rest unknown too. An alternative\'s size comes from the plan, so fits relying on it are marked assumed.',
         anchor: 'class-planner.bays.roster',
       },
       {
@@ -263,7 +263,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       },
       {
         title: 'Reasons',
-        body: 'Any one of these makes a class military. All of them have to go for it to be commercial.',
+        body: 'Any one of these makes a class military. Every listed reason must be cleared for it to be commercial.',
         anchor: 'class-planner.type.reasons',
       },
     ],
@@ -319,7 +319,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       },
       {
         title: 'Ships in the save',
-        body: 'Each ship of the race is listed once, with links to the route and the deployment of its fleet. [[ui:Maintenance clock (years)]] is the time since its last overhaul. [[ui:Supplies (MSP)]], [[ui:Deployment (months)]] and [[ui:Crew]] stand against what the class is planned for.',
+        body: 'Each ship is listed once, with links to the route and the deployment of its fleet. [[ui:Maintenance clock (years)]] is the time since its last overhaul. [[ui:Supplies (MSP)]], [[ui:Deployment (months)]], and [[ui:Crew]] stand against what the class is planned for.',
         detail: 'The deployment clock runs from the last shore leave. A ship past the planned deployment is marked [[ui:Overdue]] and loses morale. Some classes are exempt from the deployment check and are marked [[ui:Not checked]].',
         anchor: 'class-planner.ships.table',
       },

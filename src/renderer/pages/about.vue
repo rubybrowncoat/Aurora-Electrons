@@ -25,7 +25,7 @@
               <v-list-item>
                 <v-list-item-icon><v-icon>mdi-scale-balance</v-icon></v-list-item-icon>
                 <v-list-item-content>
-                  <v-list-item-title>License</v-list-item-title>
+                  <v-list-item-title>Licence</v-list-item-title>
                   <v-list-item-subtitle>MIT. Copyright (c) 2020 rubybrowncoat</v-list-item-subtitle>
                 </v-list-item-content>
               </v-list-item>
@@ -115,7 +115,7 @@
         </v-col>
 
         <v-col cols="12" class="py-0">
-          <v-card is="page-section" section="about.credits" class="panel" data-summary="Review the fonts, icons and community themes used by the app, with their authors and licenses." elevation="1" data-credits>
+          <v-card is="page-section" section="about.credits" class="panel" data-summary="Review the fonts, icons and community themes used by the app, with their authors and licences." elevation="1" data-credits>
             <div class="panel-head"><span><v-btn icon x-small class="mr-1" :aria-label="creditsOpen ? 'Hide the credits' : 'Show the credits'" :aria-expanded="String(creditsOpen)" aria-controls="about-credits" data-about-toggle="credits" @click="creditsOpen = !creditsOpen"><v-icon small>{{ creditsOpen ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn>Credits</span></div>
             <section-guide topic="about.credits" />
             <div v-show="creditsOpen" id="about-credits">
@@ -125,7 +125,7 @@
                     <th>Asset</th>
                     <th>Author</th>
                     <th>Source</th>
-                    <th>License</th>
+                    <th>Licence</th>
                     <th>Details</th>
                   </tr>
                 </thead>
@@ -270,7 +270,7 @@ export default {
         ['Run ', { code: 'bun run dev' }, ' for the app, or ', { code: 'bun run web' }, ' for the renderer in a browser.'],
         ['With ', { code: 'bun run web' }, ' running, check every page with ', { code: 'bun run web:smoke' }, '.'],
         ['Lint only the files the change touches. The repo-wide baseline is not clean.'],
-        ['Commit as ', { code: '<gitmoji> Summary description' }, ', capitalized, with no trailing period.'],
+        ['Commit as ', { code: '<gitmoji> Summary description' }, ', capitalised, with no trailing period.'],
         ['Open a pull request.'],
       ],
     }
@@ -388,7 +388,7 @@ export default {
   vertical-align: top;
 }
 
-// A notice opens in a dialog; it reads as a link, like the source and license beside it.
+// A notice opens in a dialog; it reads as a link, like the source and licence beside it.
 .credit-notice {
   display: block;
   padding: 0;

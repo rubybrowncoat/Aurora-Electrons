@@ -79,7 +79,7 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
       },
       {
         title: 'Complete themes',
-        body: 'Choose [[ui:Import or export a complete theme…]] under [[ui:Theme actions]] to exchange both applications’ settings in one .aurora-theme.json file. Include event colours, medal definitions or ribbon designs as needed. Pictures are not included.',
+        body: 'Choose [[ui:Import or export a complete theme…]] under [[ui:Theme actions]] to exchange both applications\' settings in one .aurora-theme.json file. Include event colours, medal definitions or ribbon designs as needed. Pictures are not included.',
         detail: 'Import adds a new library theme. Applying either side and restoring optional sections to the working tools are separate actions. Supply any referenced artwork separately.',
       },
       {
@@ -89,7 +89,7 @@ export const SETTINGS_TOPICS = admitTopics('settings', [
       },
       {
         title: 'Pictures and recovery',
-        body: 'Use [[ui:Installation audit]] to check backups, missing files and known uses. Review repairs before writing, or enable automatic repairs for this installation during authorized sessions. An unavailable save may still use a picture.',
+        body: 'Use [[ui:Installation audit]] to check backups, missing files and known uses. Review repairs before writing, or enable automatic repairs for this installation during authorised sessions. An unavailable save may still use a picture.',
         detail: 'Under [[ui:Images]], the basket keeps selections across filters and pages. Review all selected files before deleting. Restoring one folder differs from restoring all five from the initial archive. Neither restores XML or toolbar artwork. [[ui:Toolbar icons]] has separate original backups and credits.',
       },
       {

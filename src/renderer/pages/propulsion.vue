@@ -534,8 +534,8 @@
             <div class="panel-body pt-3 caption text--secondary">
               <div data-guide-notice>Squadron limits of the automatic design: {{ jumpSquadron }}.</div>
               <div data-guide-notice>The race's own techs, as reference: {{ jumpReference }}.</div>
-              <div v-if="selectedClass && selectedClass.drives.length" data-guide-notice>The saved class already mounts {{ driveList }}; the figures above are for the hull without them.</div>
-              <div v-if="jumpAssumptions.length" class="warning--text" data-tech="jump-hypothetical">{{ jumpAssumptions.join('; ') }}. The figures above rest on it and are not the race's today.</div>
+              <div v-if="selectedClass && selectedClass.drives.length" data-guide-notice>The saved class already mounts {{ driveList }}; these figures are for the hull without them.</div>
+              <div v-if="jumpAssumptions.length" class="warning--text" data-tech="jump-hypothetical">{{ jumpAssumptions.join('; ') }}. These figures rest on it and are not the race's today.</div>
             </div>
           </template>
         </v-card>
@@ -1997,7 +1997,7 @@ export default {
         return [{ text: `${fuel}This is the lightest package for the packing request of ${request}. The mark reads ` }, { label: 'Assumed' }, { text: ' because the game has no packing rule.' }]
       }
 
-      return [{ text: `${fuel}The package holds the requested ${request} but is not proved the lightest. The mark reads ` }, { label: 'Estimated' }, { text: '. The basis above names why.' }]
+      return [{ text: `${fuel}The package holds the requested ${request} but is not proved the lightest. The mark reads ` }, { label: 'Estimated' }, { text: '. The basis explains why.' }]
     },
 
     // A result's rule note, assumptions and missing inputs on one line, as runs whose registered labels stay marked.

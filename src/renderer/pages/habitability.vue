@@ -130,7 +130,7 @@
                 <v-card class="pa-4 planner-menu" :style="sectionColors">
                   <div class="subtitle-2 mb-1">What each plan state means<provenance-mark :result="countsResult" /></div>
                   <div class="caption text--secondary mb-3">
-                    <ui-prose text="The [[ui:Plan]] column says what it takes to settle a body. Colony cost bands are read before the race's colonisation tech" />{{ skillNote }}, as the game's Minerals window colours them; the infrastructure per million people (/M) is what the race actually pays. Click a state to show only those bodies.
+                    <ui-prose text="The [[ui:Plan]] column says what it takes to settle a body. Colony cost bands are read before the race's colonisation tech" />{{ skillNote }}, as the game's Minerals window colours them; the infrastructure per million people (/M) is what the race actually pays. Select a state to show only those bodies.
                   </div>
                   <div v-for="group in stateGroups" :key="group.group" class="mb-2">
                     <div class="overline">{{ group.group }}</div>

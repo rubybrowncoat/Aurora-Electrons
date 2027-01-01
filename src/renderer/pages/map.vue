@@ -50,7 +50,7 @@
                 <div v-if="arrange.keepTogether.includes('stabilised')" class="caption text--secondary mt-2">Only jumps stabilised at both ends join a network.</div>
                 <div v-if="arrange.keepTogether.length > 1" class="caption text--secondary mt-2">With several choices, systems stay with those that share all of them.</div>
                 <div v-if="groupList.length" class="mt-4">
-                  <div class="caption text--secondary">Clusters, which stay together ahead of the choices above</div>
+                  <div class="caption text--secondary">Clusters, which stay together ahead of these choices</div>
                   <div v-for="group in groupList" :key="group.index" class="group-row">
                     <help-tooltip :text="group.title" :disabled="!group.title" dedicated><template #activator="{ on, attrs }"><span class="body-2 text-truncate" v-bind="attrs" v-on="on"><v-icon x-small :color="group.color" class="mr-1">mdi-circle</v-icon>{{ group.name }} ({{ group.systems }})</span></template></help-tooltip>
                     <help-tooltip :text="`Delete the ${group.name}`"><template #activator="{ on, attrs }"><v-btn icon x-small :aria-label="`Delete the ${group.name}`" v-bind="attrs" v-on="on" @click="dropGroup(group.index)"><v-icon x-small>mdi-close</v-icon></v-btn></template></help-tooltip>

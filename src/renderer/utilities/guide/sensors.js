@@ -17,7 +17,7 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
         state: (s) => {
           if (s.mode === 'passive') return { body: 'Enter [[ui:Speed shares]], [[ui:Enemy thermal sensitivity]], [[ui:Enemy EM sensitivity]], [[ui:Enemy active range]], [[ui:Enemy resolution]], [[ui:Proposed sensor size]], and [[ui:Class for the speed and reduction panels]].', detail: '[[ui:Speed shares]] list percentages of top speed, always keeping idle and full columns visible.' }
           if (s.mode === 'fleet') return { body: 'Choose the [[ui:Target]] and enter its [[ui:Jammer]]. Use [[ui:Class size]] for an own or observed class at its uncloaked tonnage.', detail: 'The fleet, the signatures and the distance of the target are entered separately.' }
-          if (s.mode === 'lead') return { body: 'The salvo, the sensor and the defence are entered in the rows below.' }
+          if (s.mode === 'lead') return { body: 'Enter the salvo, sensor, and defence in [[ui:Salvo, sensor and defence]].' }
           if (s.mode === 'beam') return { body: 'Enter [[ui:Wanted range]] and [[ui:Wanted tracking speed]], and toggle [[ui:Single weapon]] where the race holds that technology.', detail: 'The range and the tracking speed are sized separately, each by its own multiplier.' }
           return { body: 'Choose a [[ui:Target]], then set [[ui:Wanted range]], [[ui:Resolution]] and [[ui:Jammer]]. Use [[ui:Own class]] for the fitted cloak or [[ui:Class size]] to try an own or observed class at its uncloaked tonnage.', detail: 'A missile target takes no jammer, for the search sensor or the missile fire control. The figure is kept for a ship target.' }
         },
@@ -228,7 +228,7 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
       {
         title: 'Independent axis sizing table',
         body: 'Read the smallest multiplier that reaches the wanted range and the one that reaches the wanted tracking speed, each sized on its own.',
-        detail: 'The chip beside the title says whether the control sized is unrestricted or a single weapon one, and the tiles above give the size and cost of the control with both multipliers.',
+        detail: 'The chip beside the title says whether the control sized is unrestricted or a single weapon one, and the summary tiles give the size and cost of the control with both multipliers.',
         anchor: 'sensors.beam-requirement.axes',
       },
     ],
@@ -270,7 +270,7 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
       {
         title: 'Fleet, signatures and distance',
         body: 'Pick the [[ui:Fleet]] and enter the target\'s [[ui:Thermal signature]], [[ui:EM signature]], and [[ui:Target distance]].',
-        detail: 'Active sensors and missile fire controls read the size and the jammer from the row above, thermal and EM sensors only the signature of their own kind. A blank signature is unknown, and a blank distance leaves out whether the target is reached.',
+        detail: 'Active sensors and missile fire controls read the size and jammer from the toolbar, thermal and EM sensors only the signature of their own kind. A blank signature is unknown, and a blank distance leaves out whether the target is reached.',
         anchor: 'sensors.fleet-target.inputs',
       },
       {
@@ -369,7 +369,7 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
     cards: [
       {
         title: 'Firings, detection and tracking',
-        body: 'Read how often one weapon or launcher can fire, the distance the salvo is seen at, the lead time and the tracking bonus on arrival. The line below counts the other moments by what they are lost to.',
+        body: 'Read how often one weapon or launcher can fire, the distance the salvo is seen at, the lead time, and the tracking bonus on arrival. The accompanying summary counts the other moments by what they are lost to.',
         detail: 'A firing is a chance to shoot, for a turret with all its barrels, and says nothing about hits. The salvo can arrive unseen when it covers the detection distance in one step of the game.',
         anchor: 'sensors.lead-time.answers',
       },
@@ -390,13 +390,13 @@ export const SENSORS_TOPICS = admitTopics('sensors', [
       {
         title: 'Input and range',
         body: 'Choose what to [[ui:Sweep]] and enter [[ui:From]], [[ui:To]], and [[ui:Step]].',
-        detail: 'The other inputs stay as entered and are named below the range. The start distance is not used, so the firings are the least and the most.',
+        detail: 'The other inputs stay as entered and are listed alongside the range. The start distance is not used, so the firings are the least and the most.',
         anchor: 'sensors.lead-sweep.range',
       },
       {
         title: 'Lead time and firings',
-        body: 'The upper chart shows the lead time, the lower one the least and the most firings of one weapon.',
-        detail: 'A gap in a line has no figure, and its reason stands below the charts. The table lists every value.',
+        body: 'One chart plots the lead time and the other plots the fewest and most firings for one weapon.',
+        detail: 'A gap in a line has no figure, and its reason appears in the accompanying note. The table lists every value.',
         anchor: 'sensors.lead-sweep.plot',
       },
     ],

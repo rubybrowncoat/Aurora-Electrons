@@ -50,13 +50,13 @@ export const HISTORY_TOPICS = admitTopics('history', [
     cards: [
       {
         title: 'Mineral stockpile scale and Reset range',
-        body: 'Switch the [[ui:Mineral stockpiles]] chart between [[ui:Stock (t)]] and [[ui:Change (%)]] from the first snapshot in the window, or click [[ui:Reset range]] to restore the full page span while keeping selected minerals and scale.',
+        body: 'Switch the [[ui:Mineral stockpiles]] chart between [[ui:Stock (t)]] and [[ui:Change (%)]] from the first snapshot in the window, or select [[ui:Reset range]] to restore the full page span while keeping selected minerals and scale.',
         detail: 'The chips of the [[ui:Installations]] chart pick the installation types it draws. [[ui:Annual income]] is a stored value, and whether it counts income or net is not verified. [[ui:Commercial]] tonnage leaves out the ships of shipping lines.',
         anchor: 'history.charts.compare',
       },
       {
         title: 'Series picker toggles',
-        body: 'Click a chip above the chart to show or hide that mineral or installation.',
+        body: 'Select a chip to show or hide that mineral or installation.',
         anchor: 'history.charts.picker',
       },
       {
@@ -177,7 +177,7 @@ export const HISTORY_TOPICS = admitTopics('history', [
       },
       {
         title: 'Merge, Replace, Keep, and preview table columns',
-        body: 'Choose [[ui:Add]] or [[ui:Keep]] for the [[ui:Campaign record]] and for the [[ui:Annotations]], and [[ui:Merge]], [[ui:Replace]] or [[ui:Keep]] for each branch, then click [[ui:Apply]].',
+        body: 'Choose [[ui:Add]] or [[ui:Keep]] for the [[ui:Campaign record]] and for the [[ui:Annotations]], and [[ui:Merge]], [[ui:Replace]], or [[ui:Keep]] for each branch, then select [[ui:Apply]].',
         detail: 'The preview table counts snapshots for each branch: [[ui:Stored]] is the number kept now and [[ui:Backup]] the number in the file. Of the backup\'s snapshots, [[ui:Added]] are at a game time with none stored, [[ui:Same]] are equal to the stored one and [[ui:Conflicts]] differ from the stored one at the same game time. [[ui:Removed]] are the stored snapshots that [[ui:Replace]] drops, [[ui:Thinned]] are those cut to fit the retention cap, and [[ui:After]] is the number once the restore is applied.',
         anchor: 'history.backup.preview',
       },

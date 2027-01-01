@@ -49,12 +49,12 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
       {
         title: 'Size filter and legend',
         body: 'Keep [[ui:Within 20% of the size]] active for near-size pairs, filter with [[ui:Classes with ships]] or [[ui:Hide obsolete]], or search class names.',
-        detail: 'Each cell shows time, cost shares S and T against the source and target classes, and counts of yards able to start or retool. Full BP cost appears in each cell tooltip and in [[ui:Selected refit]] below.',
+        detail: 'Each cell shows time, cost shares S and T against the source and target classes, and counts of yards able to start or retool. Full BP cost appears in each cell tooltip and in [[ui:Selected refit]].',
         anchor: 'shipyards.refit-matrix.controls',
       },
       {
         title: 'Refit matrix cells',
-        body: 'Click any priced pair in the matrix to load that source-to-target refit into [[ui:Selected refit]] and [[ui:Yards for the selected refit]].',
+        body: 'Select any priced pair in the matrix to load that source-to-target refit into [[ui:Selected refit]] and [[ui:Yards for the selected refit]].',
         detail: 'Each cell is directional (row From to column To) because only the added components are paid for and removed ones give no credit, and reports counts of yards ready to start versus requiring a retool.',
         anchor: 'shipyards.refit-matrix.table',
       },
@@ -68,7 +68,7 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
     cards: [
       {
         title: 'From class, To class, and swap pickers',
-        body: 'Pick [[ui:From class]] and [[ui:To class]] directly, or click the swap button between them to reverse the refit direction.',
+        body: 'Pick [[ui:From class]] and [[ui:To class]] directly, or select the swap button between them to reverse the refit direction.',
         detail: '[[ui:Selected refit]] inspects one direction ([[ui:From class]] to [[ui:To class]]) at a time; swapping reverses the direction so cost and mineral differences can be compared. A link from the [[ui:Class Planner]] puts an alternative of a saved plan in one of the pickers as a hypothetical class.',
         anchor: 'shipyards.selected-refit.pickers',
       },
@@ -94,7 +94,7 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
       {
         title: 'Work and class scope',
         state: (s) => {
-          if (s.view === 'refits') return { body: 'Every shipyard is judged against the refit chosen in [[ui:Selected refit]] above.', detail: 'Under [[ui:Refits]], both work kind and classes come directly from [[ui:Selected refit]] without extra pickers here.' }
+          if (s.view === 'refits') return { body: 'Every shipyard is judged against the refit chosen in [[ui:Selected refit]].', detail: 'Under [[ui:Refits]], both work kind and classes come directly from [[ui:Selected refit]] without extra pickers here.' }
           return { body: 'Choose [[ui:Build]], [[ui:Refit to]], or [[ui:Repair]] alongside the target class (and source class for [[ui:Refit to]]) to test every shipyard.', detail: 'Under [[ui:Class to yards]], switching work kind changes capacity, tooling, and retooling checks.' }
         },
         anchor: 'shipyards.class-yards.controls',
@@ -141,7 +141,7 @@ export const SHIPYARDS_TOPICS = admitTopics('shipyards', [
     cards: [
       {
         title: 'Active refits and retools table',
-        body: 'Track active yard refits and retool orders, compare stored cost against rule cost, and click the eye button beside a refit\'s target class to inspect a refit pair.',
+        body: 'Track active yard refits and retool orders, compare stored cost against rule cost, and select the eye button beside a refit\'s target class to inspect a refit pair.',
         detail: 'A refit\'s time left covers every ship left in the task at the colony\'s shipyard rate for the class. A retool\'s time left is its build points left divided by the product of the yard\'s modification rate and its number of slipways.',
         anchor: 'shipyards.running.table',
       },

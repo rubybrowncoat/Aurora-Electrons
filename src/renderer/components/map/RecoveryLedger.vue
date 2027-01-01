@@ -40,7 +40,7 @@
       </div>
       <v-alert v-if="message" :type="messageType" outlined dense class="mx-4" data-recovery-message>{{ message }}</v-alert>
 
-      <v-data-table v-guide-anchor="'map.recovery.table'" :headers="headers" :items="items" item-key="key" dense disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" :no-data-text="presentRows.length ? 'No life pod or wreck matches the choices above in the systems the race knows.' : 'No life pod or wreck is known in the save.'" class="recovery-ledger__table" data-recovery-table>
+      <v-data-table v-guide-anchor="'map.recovery.table'" :headers="headers" :items="items" item-key="key" dense disable-sort :items-per-page="15" :footer-props="{ itemsPerPageOptions: [15, 30, -1] }" :no-data-text="presentRows.length ? 'No life pod or wreck matches these filters in known systems.' : 'No life pod or wreck is known in the save.'" class="recovery-ledger__table" data-recovery-table>
         <template #[`item.label`]="{ item }">
           <div class="py-1" :data-recovery-row="item.key" :data-recovery-place="item.place" :data-recovery-own="String(item.own)">
             <div class="font-weight-medium text-no-wrap" data-recovery-label>{{ item.label }}</div>

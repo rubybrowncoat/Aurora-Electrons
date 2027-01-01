@@ -14,6 +14,7 @@ Write release notes in a direct, natural developer-to-player voice modeled on th
 
 - **No opening fluff.** Start straight with the changes, with no install/guide line and no marketing hook paragraph.
 - **Group only when helpful.** Small releases need no section headers at all. For larger releases, use **bold section headers** to group related work naturally instead of splitting one feature across several small headers.
+- **Illustrated release.** Link to the [release skill's illustrated page](../aurora-electrons-release/SKILL.md#prepare-the-illustrated-release-on-gh-pages) before the Downloads line. Use the new version's public URL, not a local preview or the previous article. Keep the link in the draft until the page can go live with the release.
 - **Standard footer.** End with these two lines separated by a blank line:
 
   ```markdown

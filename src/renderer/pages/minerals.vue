@@ -146,7 +146,7 @@
               <section-guide topic="minerals.map" />
               <div class="panel-body">
                 <system-map :systems="mapNodes" :links="mapLinks" :selected="mapSelected" :height="mapHeight" :aria-label="`Known systems sized by the ${focusName} in their deposits`" @select="selectSystem" />
-                <div class="caption text--secondary" data-guide-notice>Positions as on the game's galactic map. Size shows the tonnes of {{ focusName }} in the deposits that pass the options and the deposit view; colour, the best accessibility among them. Click a system to list only its deposits and colonies, and again to show them all.</div>
+                <div class="caption text--secondary" data-guide-notice>Positions match the game's galactic map. Circle size shows tonnes of {{ focusName }} passing the options and deposit filter; colour shows the best accessibility among them. Select a system to focus the deposit and colony tables, and select it again to show all systems.</div>
               </div>
             </v-card>
           </v-col>
@@ -247,7 +247,7 @@
                   <template #activator="{ on, attrs }"><v-chip x-small label outlined v-bind="attrs" v-on="on">CMC</v-chip></template>
                 </help-tooltip>
                 <help-tooltip v-if="item.body.GroundMineralSurvey" :prose="groundSurveyProse(groundSurvey[item.body.GroundMineralSurvey])">
-                  <template #activator="{ on, attrs }"><v-chip x-small label outlined to="/survey-progress" :aria-label="`Ground: ${groundSurvey[item.body.GroundMineralSurvey]} — open Survey Progress`" v-bind="attrs" v-on="on">Ground: {{ groundSurvey[item.body.GroundMineralSurvey] }}</v-chip></template>
+                  <template #activator="{ on, attrs }"><v-chip x-small label outlined to="/survey-progress" :aria-label="`Ground: ${groundSurvey[item.body.GroundMineralSurvey]}, open Survey Progress`" v-bind="attrs" v-on="on">Ground: {{ groundSurvey[item.body.GroundMineralSurvey] }}</v-chip></template>
                 </help-tooltip>
               </div>
             </template>
@@ -404,8 +404,8 @@
             </span>
           </div>
           <section-guide topic="minerals.cmc-systems" />
-          <rule-notice v-if="raceRules.AllowCMC === false" text="Civilian mining complexes are switched off for the game: the game founds and expands none, so the figures below show the potential the race's bodies hold, not complexes this game creates." panel data-cmc-off />
-          <rule-notice v-else-if="race && raceRules.AllowCMC === null" unknown text="Whether civilian mining complexes are switched on for the game is not stored in the save, so the figures below show the potential the race's bodies hold and no body is ranked as a candidate." panel data-cmc-unknown />
+          <rule-notice v-if="raceRules.AllowCMC === false" text="Civilian mining complexes are switched off in this game: none are founded or expanded, so these figures show potential rather than active complexes." panel data-cmc-off />
+          <rule-notice v-else-if="race && raceRules.AllowCMC === null" unknown text="Whether civilian mining complexes are enabled is not stored in the save, so these figures show potential only and no body is ranked as a candidate." panel data-cmc-unknown />
           <v-data-table :headers="summaryHeaders" :items="summary.rows" :custom-sort="sortNullLast" item-key="key" :sort-by.sync="summaryTable.sortBy" :sort-desc.sync="summaryTable.sortDesc" disable-pagination hide-default-footer no-data-text="No known system holds a surveyed body that could host a civilian mining complex of the race.">
             <template v-for="(rule, column) in summaryRules" #[`header.${column}`]="{ header }">
               <span :key="column">{{ header.text }}<provenance-mark :rule="rule" /></span>

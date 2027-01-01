@@ -424,7 +424,7 @@ export default {
       const { TerraformingRate, TerraformingSpeed } = this.rules
       const base = `Each moves ${TerraformingRate} atm a year${TerraformingSpeed === 100 ? '' : ` at ${TerraformingSpeed}% game speed`}, before commander and colony modifiers.`
 
-      return this.ownColonies.length ? `${base} The race's colonies on this body are broken down below.` : base
+      return this.ownColonies.length ? `${base} Active colonies on this body are detailed in this panel.` : base
     },
     // The race's own colonies on the body that terraform, each with what its capacity is made of and the years this plan takes at it (the figures of the Production recap).
     ownColonies() {

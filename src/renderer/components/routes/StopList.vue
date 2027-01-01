@@ -12,7 +12,7 @@
       </span>
     </div>
     <section-guide topic="routes.stops" />
-    <div v-if="!rows.length" class="stop-list__empty caption text--secondary">No stops yet. Add the places the route visits, or click a system on the map.</div>
+    <div v-if="!rows.length" class="stop-list__empty caption text--secondary">No stops yet. Add places the route visits, or select a system on the map.</div>
     <ol v-else v-guide-anchor="'routes.stops.items'" class="stop-list__items">
       <li v-for="row in rows" :key="`${row.index}:${row.key}`" class="stop" :class="{ 'stop--over': overIndex === row.index && dragIndex !== row.index, 'stop--dragging': dragIndex === row.index }" draggable="true" @dragstart="dragStart($event, row.index)" @dragover.prevent="overIndex = row.index" @drop.prevent="drop(row.index)" @dragend="dragEnd">
         <div class="stop__main">

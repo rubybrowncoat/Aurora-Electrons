@@ -78,7 +78,7 @@ registerRule({
   units: 'wealth/yr',
   verification: 'estimated',
   structure: WEALTH_STRUCTURE,
-  note: 'What the wealth log holds for one use over the window, scaled to a year. The fuel income is the fifth the race takes of a civilian harvester\'s fuel sale. It is listed apart from the shipping taxes and still counts in the net of civilian shipping.',
+  note: 'What the wealth log holds for one use over the window, scaled to a year. Fuel income is the 20% share the race takes from civilian harvester fuel sales; it is listed apart from shipping taxes and still counts in the net of civilian shipping.',
   assumptions: ['window rates continue for a year'],
 })
 
@@ -118,7 +118,7 @@ registerRule({
   units: 'years',
   verification: 'estimated',
   structure: ['FCT_Race.WealthPoints', ...WEALTH_STRUCTURE],
-  note: 'Years until reserves reach zero at the scenario\'s initial and subsequent annual net rates; a net that is not a loss never runs the reserves out, and an exhaustion that falls after the chosen horizon is shown as none within the horizon.',
+  note: 'Years until reserves reach zero at the scenario\'s initial and subsequent annual net rates; a non-negative net never runs the reserves out, and exhaustion past the selected horizon reads as none within the horizon.',
   assumptions: ['projected net rates remain constant'],
 })
 

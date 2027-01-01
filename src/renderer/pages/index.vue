@@ -25,6 +25,7 @@ import { sectionStyle } from '../components/navigation/section-style'
 import UnsupportedSave from '../components/page/UnsupportedSave.vue'
 import guideTopics from '../mixins/guide-topics'
 import { activeAppearance } from '../utilities/appearance'
+import { FEATURES } from '../utilities/features'
 import { EMPIRE_TOPICS } from '../utilities/guide/empires'
 import { pageByRoute } from '../utilities/navigation'
 
@@ -63,6 +64,9 @@ export default {
 
     neutralStyle () {
       return sectionStyle(activeAppearance())
+    },
+    guideState () {
+      return { positionsAsSqlFile: FEATURES.positionsAsSqlFile }
     },
     // The page a pick opens.
     target () {

@@ -14,7 +14,7 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       {
         title: 'Governor ranking',
         body: 'Governor suggestions consider unassigned administrators who hold the colony\'s required bonus, ranking by required, then secondary, then tertiary bonus.',
-        detail: 'Unrated colonies are listed below the table with the missing input.',
+        detail: 'Unrated colonies are listed separately with the missing input.',
         anchor: 'commanders.suggestions.content',
       },
       {
@@ -46,7 +46,7 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       },
       {
         title: 'Age, health risk, bonuses, and traits',
-        body: '[[ui:Age]] is the species\' graduation age plus the elapsed career years, rounded down to whole years. Hover an icon, a rank, a bonus chip or a trait count for its full description.',
+        body: '[[ui:Age]] is the species\' graduation age plus the elapsed career years, rounded down to whole years. Inspect an icon, rank, bonus chip, or trait count for its full description.',
         detail: '[[ui:Health risk]] values at 6 or higher are highlighted in warning colour; story characters display a book icon because they never retire.',
         anchor: 'commanders.roster.table',
       },
@@ -61,12 +61,12 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       {
         title: 'Weights',
         body: 'Choose a [[ui:Profile]] and set whole weights from 0 to 100. At least one must be positive. The naval and ground reference profiles use the public 3/2/1 and 5/4/3/2/1 weights. The other four profiles favour a particular ground role.',
-        detail: 'These are planning preferences, not promotion rules. A stored multiplier of 1 is neutral. A missing bonus stays marked. The naval comparison substitutes 1 and the ground comparisons substitute 0.',
+        detail: 'These are planning preferences, not promotion rules. A stored multiplier of 1 is neutral; missing bonuses stay marked, with naval comparisons substituting 1 and ground comparisons substituting 0.',
         anchor: 'commanders.profiles.weights',
       },
       {
         title: 'Reading the order',
-        body: '[[ui:Preset]] shows the original position. [[ui:Order]] uses the edited weights. Each bonus column shows its contribution above the stored multiplier and weight. [[ui:Score]] is the sum of those contributions.',
+        body: '[[ui:Preset]] shows the original position. [[ui:Order]] uses the edited weights. Each bonus column shows its contribution alongside the stored multiplier and weight. [[ui:Score]] is the sum of those contributions.',
         detail: 'Ties favour the higher sum of all saved bonuses, then the lower officer ID. [[ui:Find officer]] matches a name or exact ID without changing positions. [[ui:Reset weights]] restores the preset.',
         anchor: 'commanders.profiles.order',
       },
@@ -78,7 +78,7 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       },
       {
         title: 'Review posts and keep a scenario',
-        body: 'In [[ui:Officer changes]], compare current and proposed ranks. A captain’s promotion can raise a command’s requirement even when its holder stays at the same rank. Fixed post shortages show targets that cannot accommodate existing requirements. No warning does not guarantee a legal assignment.',
+        body: 'In [[ui:Officer changes]], compare current and proposed ranks. A captain\'s promotion can raise a command\'s requirement even when its holder stays at the same rank. Fixed post shortages show targets that cannot cover existing post ranks. No warning does not guarantee rank and range rules are satisfied.',
         detail: '[[ui:Save scenario]] keeps the profile, weights and shares on this branch. [[ui:Load scenario]] recalculates them for the current roster of the same service. [[ui:CSV]] exports all officers, regardless of the displayed filter.',
       },
     ],
@@ -97,7 +97,7 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
       {
         title: 'Retention, captors, and tooltips',
         body: 'The game always keeps prisoners, but deletes retired and dead commanders when it saves unless Retain is pressed in Aurora. A prisoner\'s captor is the race that owns the ship or colony holding them, where that is known. [[ui:Alien prisoners]] lists other races\' commanders held on the race\'s ships or colonies.',
-        detail: '[[ui:Age at death]] runs to the commander\'s last career record. Hover [[ui:Kills (t)]] for military and commercial tonnage, [[ui:Medals]] for award names, ranks for full titles, and bonus chips for bonus descriptions.',
+        detail: '[[ui:Age at death]] runs to the commander\'s last career record. Inspect [[ui:Kills (t)]] for military and commercial tonnage, [[ui:Medals]] for award names, ranks for full titles, and bonus chips for bonus descriptions.',
         anchor: 'commanders.former.table',
       },
     ],

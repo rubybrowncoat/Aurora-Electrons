@@ -22,12 +22,12 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
     cards: [
       {
         title: 'Comparison picks',
-        body: 'Check two or three designs in the table to open the side-by-side comparison below; picks are remembered per category and race.',
+        body: 'Check two or three designs in the table to open the side-by-side comparison; picks are remembered per category and race.',
         anchor: 'designed-tech.table.selection',
       },
       {
         title: 'Design specs and class expansion',
-        body: 'Sort designs, inspect column help markers for definitions, hover cells for breakdowns, or expand a design to see every class that mounts it (obsolete classes included) and [[ui:Ships in service]].',
+        body: 'Sort designs, check column help markers for definitions, inspect cells for breakdowns, or expand a design to see every class that mounts it (obsolete classes included) and [[ui:Ships in service]].',
         detail: '[[ui:Commercial]] covers non-military systems plus jump drives built as commercial drives; [[ui:Civilian]] covers shipping-line designs; [[ui:Baseline]] marks base game components. An obsolete design is hidden from the game\'s design lists, and classes that already mount it keep it.',
         anchor: 'designed-tech.table.rows',
       },
@@ -60,7 +60,7 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
     cards: [
       {
         title: 'Class picker',
-        body: 'Pick a class in [[ui:Class]], or press the arrow beside a class in an expanded design of the table above to open it here; obsolete classes are listed too.',
+        body: 'Pick a class in [[ui:Class]], or press the arrow beside a class in an expanded design in [[ui:Component designs]] to open it here; obsolete classes are listed too.',
         anchor: 'designed-tech.class.picker',
       },
       {
@@ -77,7 +77,7 @@ export const DESIGNED_TECH_TOPICS = admitTopics('designed-tech', [
       },
       {
         title: 'Ships in service',
-        body: 'Each ship of the class reads as the game names it: the hull abbreviation, a dash and the hull number before the name where the race uses hull numbers and the class numbers its hulls; a shipping line\'s ship has no number. [[ui:Hull number]] is the number the save stores. [[ui:Assigned mothership]] names the ship each one is assigned to, with that ship\'s fleet below; the map button beside a system opens the Galaxy Map centred on the system of the ship\'s fleet.',
+        body: 'Each ship of the class reads as the game names it: the hull abbreviation, a dash and the hull number before the name where the race uses hull numbers and the class numbers its hulls; a shipping line\'s ship has no number. [[ui:Hull number]] is the number the save stores. [[ui:Assigned mothership]] names the ship each one is assigned to, with that ship\'s fleet alongside; the map button beside a system opens the Galaxy Map centred on the system of the ship\'s fleet.',
         detail: 'The assigned mothership is named as the game displays a ship\'s name; a dash means the ship is assigned to none. Unknown with its mark means the save holds no assigned mothership column, the cell is empty, or the stored mothership is not a ship of the race in service (gone, another race\'s, or marked destroyed); the mark names which. A hull number the save does not hold reads as a dash with its mark, never as 0.',
         anchor: 'designed-tech.class.ships',
       },

@@ -28,13 +28,13 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
       {
         title: 'Growth and workforce projections',
         body: 'Review population forecasts, body crowding (tick mark at one-third capacity where growth begins slowing), infrastructure limits, and worker surpluses; expand a row for charts, tables, and queued jobs.',
-        detail: 'Growth is worked out month by month, with the climate, colony cost, radiation and governor held as the save has them. Crowding counts the surface residents of every race on the body, with the other races kept at today\'s numbers. A colony short of infrastructure loses people gradually; its population is not simply capped. Only ordinary infrastructure supplies support, with low gravity doubling the requirement. Agriculture draws from surface colonists first, then services draw from surface plus fixed orbital colonists; shipboard shipyards need no colony workers. Under [[ui:With the queue]], the headline forecast counts jobs with supported completion dates while [[ui:At worst]] includes every completion that could happen; colonies with low efficiency also appear on Warnings.',
+        detail: 'Growth runs month by month with climate, colony cost, radiation, and governor held fixed. Crowding counts every race\'s surface residents (other races held at snapshot values). Infrastructure deficits shrink population gradually rather than imposing a hard cap; only ordinary infrastructure counts (doubled on low-gravity worlds). Agriculture draws from surface colonists first, then services draw from surface plus fixed orbital colonists; shipboard shipyards need no colony workers. Under [[ui:With the queue]], the headline forecast uses supported completion dates while [[ui:At worst]] includes every possible completion.',
         anchor: 'colony-outlook.colonies.table',
       },
       {
         title: 'Orbital support',
-        body: 'Expand a colony to compare its cost and infrastructure per million surface residents now, at periapsis (nearest the star) and at apoapsis (farthest away). A moon follows its parent planet’s orbit.',
-        detail: 'The highest of the three costs sets the infrastructure needed to cover the orbit. Each estimate uses the colony’s species and the race’s colonisation skill. Low gravity doubles the infrastructure requirement. The estimates use the saved atmosphere and give no dates. Changing [[ui:Horizon]] affects the population forecast, not these costs.',
+        body: 'Expand a colony to compare colony cost and infrastructure per million surface residents now, at periapsis, and at apoapsis. Moons follow their parent planet\'s orbit.',
+        detail: 'The highest of the three costs sets the infrastructure needed to cover the orbit, using the colony\'s species and colonisation skill (low gravity doubles the requirement). Estimates use the saved atmosphere with no dates; changing [[ui:Horizon]] affects the population forecast only.',
         anchor: 'colony-outlook.colonies.orbit',
       },
     ],
@@ -47,8 +47,8 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
     cards: [
       {
         title: 'Orbital colonists and ship breakdown',
-        body: 'Compare orbital population and empty standard berths by colony body; expand a row to inspect ships in orbit, or check the lower list for Ark ships not counted toward a colony.',
-        detail: 'An Ark ship is counted at a colony when its fleet has no move orders, is not civilian and sits at the coordinates of the colony\'s body. Systems are not compared, so bodies at the same coordinates each list the ship, while the totals count it once. A fleet assigned to a colony on the body is counted at that colony. Cryogenic berths and colonists beyond standard berths are excluded. Orbital colonists contribute to services and industry workers (not surface growth or agriculture) and stay fixed over the forecast horizon.',
+        body: 'Compare orbital population and empty standard berths by colony body; expand a row to inspect ships in orbit, or inspect the separate list of Ark ships not counted toward a colony.',
+        detail: 'An Ark ship counts at a colony when its fleet is non-civilian, has no move orders, and sits at the body\'s coordinates (matching coordinates across systems list the ship on each body, while totals count it once). A fleet assigned to a colony on the body counts there. Cryogenic berths and colonists beyond standard berths are excluded. Orbital colonists contribute to services and industrial workers (not surface growth or agriculture) and stay fixed over the horizon.',
         anchor: 'colony-outlook.ark.table',
       },
     ],
@@ -66,14 +66,14 @@ export const COLONY_OUTLOOK_TOPICS = admitTopics('colony-outlook', [
       },
       {
         title: 'Staffing floor and retained limits',
-        body: '[[ui:Staffing floor]] is the smallest population that still staffs the colony\'s installations and planetary shipyards. Enter a [[ui:Retained floor, M]] to make a colony keep at least that many people; a blank means no floor, not zero. Expand a row for the worker split and the emigrant pool.',
-        detail: '[[ui:Can give]] follows the tighter limit and drops to zero if a colony is already short of workers. People living aboard Ark ships cannot be taken and are not counted as surface population. The emigrant pool only limits what civilian shipping lines can pick up, and they load only at an imperial colony that is marked as a source and not restricted to military use. What shipping lines will pick up later is not known, because it depends on ships not yet built or assigned, on loads already queued and on the colonization pressure at the next refresh.',
+        body: '[[ui:Staffing floor]] is the smallest population that still staffs existing installations and planetary shipyards. Enter a [[ui:Retained floor, M]] to keep at least that many colonists (blank means no floor, not zero). Expand a row for the worker split and emigrant pool.',
+        detail: '[[ui:Can give]] follows the tighter limit and drops to zero if the colony is already short of workers. Colonists aboard Ark ships cannot be removed and are excluded from surface population. The emigrant pool limits only civilian shipping-line pickups, which require an imperial colony marked as a source and not restricted to military use; future pickups depend on unassigned ships, queued loads, and the next refresh\'s colonisation pressure.',
         anchor: 'colony-outlook.floor.table',
       },
       {
         title: 'Emigration pressure',
-        body: 'Expand a colony to compare the two calculations. Each starts at two percentage points plus the colony cost. A time increment uses the current cost. The Economics window uses the highest cost over the orbit. Only the stored pressure sets the pool ceiling shown here: that percentage of the surface population.',
-        detail: 'Radiation adds one point per 50 units. Multiply the fraction of infrastructure missing by 25 times the current cost. If growth is still positive before crowding, add the fraction of all surface residents above the body’s capacity. Outside the capital, player colonies above 10 million people need protection based on population, species militancy and political status. Divide the unmet fraction by ten for a time increment or multiply it by ten for the Economics window. A missing contribution leaves that total unknown. Neither calculation predicts pickups.',
+        body: 'Expand a colony to compare the two calculations: both start at 2 percentage points plus colony cost (current cost on a time increment; highest orbital cost in Aurora\'s Economics window). Only stored pressure sets the pool ceiling (that percentage of surface population).',
+        detail: 'Radiation adds 1 point per 50 units; missing infrastructure adds the missing fraction × 25 × current cost; positive pre-crowding growth adds the fraction of all surface residents over body capacity. Outside the capital, player colonies over 10 million people require protection based on population, species militancy, and political status (unmet fraction divided by 10 on a time increment, or multiplied by 10 in the Economics window). Missing inputs leave a total unknown; neither calculation predicts pickups.',
         anchor: 'colony-outlook.floor.pressure',
       },
     ],

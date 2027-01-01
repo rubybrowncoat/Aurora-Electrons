@@ -190,7 +190,7 @@ export default {
 
       const { failed, error, loading } = this.readState
 
-      if (failed) return [{ text: `Couldn't read ${failed}: ${error}. ` }, ...parseLabelRefs(this.hosted ? 'Open the [[ui:Fleet]] mode of the [[ui:Sensor Planner]] to try again.' : '[[ui:Retry]] is above.')]
+      if (failed) return [{ text: `Couldn't read ${failed}: ${error}. ` }, ...parseLabelRefs(this.hosted ? 'Open the [[ui:Fleet]] mode of the [[ui:Sensor Planner]] to try again.' : 'Select [[ui:Retry]] to try again.')]
       if (loading) return [{ text: 'The fleet\'s sensors are being read.' }]
 
       return parseLabelRefs(this.hosted ? 'No fleet is picked. The fleet and the target are set in the [[ui:Fleet]] mode of the [[ui:Sensor Planner]].' : 'Pick a [[ui:Fleet]] to see what its sensors reach.')

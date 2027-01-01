@@ -7,7 +7,7 @@
         <v-btn v-if="!writable" outlined small :disabled="locked || !!progress" data-atm-authorize @click="run(authorize)">Enable changes</v-btn>
         <v-btn small text :disabled="locked || !!progress" data-atm-audit :aria-expanded="String(auditing)" @click="auditing = !auditing">Installation audit</v-btn>
       </template>
-      <span v-else class="theme-folder">Inspect the open save’s folder without changing any files.</span>
+      <span v-else class="theme-folder">Inspect the open save's folder without changing any files.</span>
       <v-btn outlined small :loading="connecting" :disabled="locked || !!progress || !savePath" data-atm-connect @click="run(toggleFolder)">{{ workspace ? 'Disconnect folder' : 'Inspect Aurora folder' }}</v-btn>
     </div>
     <div v-if="connecting" role="status" class="caption">Reading the installation…</div>
@@ -535,7 +535,7 @@ export default {
       if (!await this.ask({ heading: 'Create AuroraConfig.xml?', message: 'Create the missing configuration from the current Aurora draft. Electrons is unchanged.', path: `${this.workspace.path}/${CONFIG_NAME}`, action: 'Create file' })) return
       await this.writeInstalled(files)
       if (files !== this.files) return
-      // Retain the bytes that were published. A subsequent external change is not the draft’s common base.
+      // Retain the bytes that were published. A subsequent external change is not the draft's common base.
       this.missing = false
       this.common = true
       this.installed = CONFIG_NAME

@@ -9,7 +9,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Mission',
         body: 'Pick a [[ui:Fleet]], a [[ui:Class]] or one alternative of a saved [[ui:Class plan]]. Then set a [[ui:Destination]] or a [[ui:Duration]], the [[ui:Return]] and the [[ui:Cruise speed]].',
-        detail: 'A fleet starts where it is. A class needs a start before it has a route. The cruise speed is a share of the top speed of the slowest ship under its own power, cut to whole km/s. A slower fleet burns less each day and takes longer, so the range stays the same. A duration with [[ui:Back to the start]] turns around halfway.',
+        detail: 'A fleet starts where it is. A class needs a start before it has a route. The cruise speed is a share of the top speed of the slowest ship under its own power, rounded down to whole km/s. A slower fleet burns less each day and takes longer, so the range stays the same. A duration with [[ui:Back to the start]] turns around halfway.',
         anchor: 'deployment.toolbar.mission',
       },
       {
@@ -93,7 +93,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Moments',
         body: 'The figures of the charts at the start, at each arrival and stop, and wherever a ship runs out or reaches a limit.',
-        detail: 'Waits for the jump shock and the speed limits of nebulae count at their longest. Where they or a stop make the mission longer than its distance, the time is split above the charts.',
+        detail: 'Waits for the jump shock and the speed limits of nebulae count at their longest. Where they or a stop make the mission longer than its distance, the time breakdown is shown alongside the charts.',
         anchor: 'deployment.timeline.moments',
       },
     ],
@@ -111,7 +111,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       },
       {
         title: 'Reading the table',
-        body: 'The ship that runs out first is on top. [[ui:As planned]] marks a day that comes after the fleet has run dry. A ship in a hangar or under tow burns nothing. [[ui:No clock]] marks a ship whose maintenance clock the game keeps at now. A ship whose class was copied from a Swarm class is exempt from maintenance: its clock runs on, and it is not tested for failures.',
+        body: 'The ship that runs out first is listed first. [[ui:As planned]] marks a day that comes after the fleet has run dry. A ship in a hangar or under tow burns nothing. [[ui:No clock]] marks a ship whose maintenance clock the game keeps at now. A ship whose class was copied from a Swarm class is exempt from maintenance: its clock runs on, and it is not tested for failures.',
         detail: 'The failure rate is the annual failure rate of the ship times its maintenance clock in years. The chance for one construction cycle is that rate over the length of the cycle, raised by a poor crew. The engineering bonus of an officer would lower it and is left out. It is unknown once the crew is past its planned deployment, because morale falls from there. The expected use of supplies follows the yearly series behind the maintenance life in the class window. [[ui:Class life (years)]] starts from a fresh clock and full stores, so it is a yardstick and not the limit of one ship.',
         anchor: 'deployment.ships.table',
       },
@@ -132,13 +132,13 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Recovery aboard',
         body: '[[ui:Recovery aboard]] names the rule each clock follows. A military hangar takes four years off the maintenance clock of a military craft each year. A commercial hangar does nothing for it. A commercial craft has no maintenance clock. A craft that is exempt from maintenance keeps a clock that only grows, and nothing follows from it.',
-        detail: 'Under way, the months since shore leave fall by 11 a month aboard a carrier just back from its own shore leave, and by less the longer it is away. Once it is away longer than the months planned for the craft, they fall by 1 a month. The limit is that of the craft, not of the carrier, so a fighter planned for a few days soon gets the slowest rate. At a colony that gives shore leave, whether or not the stop was planned for it, or in a fleet with a working recreational module, the share of the crew aboard sets the rate instead: 10 a month for a full one. A ship on its own gets 1 less, so with a tenth of its crew it gets nothing back. An over-full or damaged hangar does not change any of this.',
+        detail: 'Underway, months since shore leave fall by 11 per month aboard a carrier just back from its own shore leave, and by less the longer it is away; once away longer than the months planned for the craft, they fall by 1 per month (limited by the craft\'s planned deployment, so a fighter planned for days soon hits the slowest rate). At a colony that gives shore leave (whether or not planned as a stop) or in a fleet with a working recreational module, crew share sets the rate instead: 10 per month at full crew, minus 1 for a ship on its own (so a ship at a tenth of its crew gains nothing back). Over-full or damaged hangars do not change any of this.',
         anchor: 'deployment.carriers.table',
       },
       {
         title: 'Clocks at zero',
         body: '[[ui:Clocks at zero]] is the day on which the maintenance clock and the months since shore leave are both gone. It is unknown when anything it depends on is, and the mark names what is missing.',
-        detail: 'The game moves these clocks once a construction cycle, so the day is that of a cycle of the shortest length, which the foot of the table shows. Longer cycles can make it earlier or later. A craft that needs longer than the mission has no day, because where the carrier is afterwards is not planned. The same goes for a craft that has not recovered when the fleet runs dry, or when it would without fuel that only a tanker may have given. A stay counts shore leave for the whole construction cycles of that length that fit in it, so a shorter stay counts none. Longer cycles can bring less. After a longer stop with shore leave, how rested the carrier is has not been worked out, so the craft that depend on it are unknown from there on.',
+        detail: 'The game moves these clocks once a construction cycle, so the day shown uses the shortest cycle length (noted with the table); longer cycles can make it earlier or later. A craft needing longer than the mission has no day, because where the carrier goes afterwards is not planned, and the same holds if the fleet runs dry or would need tanker fuel. A stay counts shore leave only for whole construction cycles of that length that fit inside it. After a longer stop with shore leave, carrier rest is not worked out, leaving dependent craft unknown from there on.',
         anchor: 'deployment.carriers.table',
       },
       {
@@ -157,7 +157,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Route order',
         body: '[[ui:Fewest jumps]] or [[ui:Shortest]] decides the way. The choice is shared with [[ui:Route Finder & Distances]], and [[ui:Open in Route Finder]] plans the same places there.',
-        detail: 'A fleet keeps to its own movement settings. A class follows the settings of the Route Finder. This page has no [[ui:Fastest time]] order and does not read [[ui:Stabilised jump points only]]. It takes the cruise speed set above, and the Route Finder the stored speed of the fleet. With either of these settings on, the Route Finder can take another way, and the settings line says so.',
+        detail: 'A fleet keeps to its own movement settings. A class follows the settings of the Route Finder. This page has no [[ui:Fastest time]] order and does not read [[ui:Stabilised jump points only]]. It uses the configured cruise speed, while the Route Finder uses the fleet\'s stored speed. With either setting on, the Route Finder can take another way, and the settings line says so.',
         anchor: 'deployment.route.order',
       },
       {
@@ -168,7 +168,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Positions',
         body: 'The legs are flown to every body where the fleet meets it, at both ends of a wait for the jump shock. The distance on the saved positions stands beside them.',
-        detail: 'The way itself is found on the saved positions. A place that cannot be worked out keeps its saved position, and the note gives the reason and the age of the save behind it. After a stop of unknown length, the legs keep the saved positions.',
+        detail: 'Pathfinding runs on saved positions; places whose orbits cannot be projected keep their saved positions (with the reason and save age noted), as do legs after a stop of unknown length.',
         anchor: 'deployment.route.positions',
       },
     ],

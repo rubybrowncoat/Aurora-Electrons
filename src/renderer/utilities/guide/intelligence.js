@@ -8,13 +8,13 @@ export const INTELLIGENCE_TOPICS = admitTopics('intelligence', [
     cards: [
       {
         title: 'Race table and selection',
-        body: 'Compare stance, communication state, prisoners processed, diplomatic points, contact dates, and tracked ship totals across the alien races met; click any row to inspect that race below.',
+        body: 'Compare stance, communication state, prisoners processed, diplomatic points, contact dates, and tracked ship totals across encountered alien races; select any row to inspect that race.',
         detail: 'Every count is what the race has observed, not the alien race\'s full strength.',
         anchor: 'intelligence.races.table',
       },
       {
         title: 'Lost Colonies game option',
-        body: 'A line above the race table states the Lost Colonies game option while it is on, or while the save does not hold it; with the option off, no line is shown.',
+        body: 'A notice in this section states the Lost Colonies game option while it is on, or while the save does not hold it; with the option off, no notice is shown.',
         detail: 'The save stores nothing that marks a colony as founded by the option, so no colony is labelled as one: only the option itself is stated.',
       },
     ],

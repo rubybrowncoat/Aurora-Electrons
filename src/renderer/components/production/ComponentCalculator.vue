@@ -54,7 +54,7 @@
         </template>
       </v-data-table>
       <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
-        Other colonies' stock is not counted. Edited stock figures are temporary assumptions dropped when the save is reloaded.
+        Other colonies' stock is not counted. Edited stock figures are temporary assumptions and reset when the save reloads.
       </div>
     </template>
   </v-card>
