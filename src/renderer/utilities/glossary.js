@@ -390,7 +390,7 @@ const PAGE_HELP = Object.freeze({
       'Use [[ui:Readiness]] to see when each shipyard can start building a class, and what extra slipways, more capacity or a retool would cost and change.',
       'Use [[ui:Batches]] to keep refits that wait for research, with the ships planned for each, and see what each one waits for next.',
       'Use [[ui:Bridging]] to find a class that fits the tooling limits for several target classes and compare the cost of preparing a yard. The tonnage range alone does not establish that a new design would qualify.',
-      'Under [[ui:Yards]], expand a yard to list its tasks and upgrade prices. Under [[ui:Growth]], compare the cost of adding a slipway, of each capacity step and of a [[ui:Continual target (t)]] for one yard; a light yard can only add slipways, and a ship-based yard cannot be upgraded.',
+      'Under [[ui:Yards]], expand a yard to list its tasks and upgrade prices. Under [[ui:Growth]], compare costs for adding a slipway, each capacity step, and a [[ui:Continual target (t)]]; light yards only add slipways, and ship-based yards cannot be upgraded.',
       'Under [[ui:Refits]], browse the [[ui:Refit matrix]], pick a cell to inspect cost breakdown, minerals, and component changes in [[ui:Selected refit]], and monitor [[ui:Running refits and retools]].',
       'Under [[ui:Class to yards]], judge every shipyard on [[ui:Build]], [[ui:Refit to]], or [[ui:Repair]] work alongside [[ui:Platform production paths]] for station versus shipyard construction; each section guide states the pricing and eligibility rules.',
     ],

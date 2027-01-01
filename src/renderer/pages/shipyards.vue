@@ -214,7 +214,7 @@
                         </span>
                       </th>
                       <td v-for="cell in row.cells" :key="cell.target.id" class="matrix-cell" :class="{ 'is-same': cell.state === 'same', 'is-selected': row.source.id === fromId && cell.target.id === toId }">
-                        <help-tooltip v-if="cell.state === 'outside'" prose="Outside the size window: clear the filter to price it, or pick the two classes below." dedicated>
+                        <help-tooltip v-if="cell.state === 'outside'" prose="Outside the size window: clear the filter to price it, or pick the two classes directly." dedicated>
                           <template #activator="{ on, attrs }"><span tabindex="0" class="text--secondary" v-bind="attrs" v-on="on">·</span></template>
                         </help-tooltip>
                         <help-tooltip v-else-if="cell.state === 'priced'" :text="cellTitle(row.source, cell)" :max-width="360">

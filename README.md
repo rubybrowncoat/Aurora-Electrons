@@ -215,7 +215,7 @@ Waiting for a new engine before you refit? Keep the refit in **Batches** with th
 
 If you plan to build several classes at one yard, **Bridging** finds designs whose tooling covers all of them and compares the cost of preparing each yard. If no design qualifies, the size range gives you a starting point for a new hull. You still need to check the component costs.
 
-In Aurora, checking cross-class refit costs and figuring out which yard can refit or repair a class takes a lot of manual switching. This lets you price refit paths and slipway expansions before committing yards. Works with **Production Recap (Procurement manifest)** and **Designed Tech**.
+In Aurora's `Economics` `Shipyards` and `SY Tasks` tabs, checking cross-class refit costs and figuring out which yard can refit or repair a class takes a lot of manual switching. This lets you price refit paths and slipway expansions before committing yards. Works with **Production Recap (Procurement manifest)** and **Designed Tech**.
 
 ---
 
