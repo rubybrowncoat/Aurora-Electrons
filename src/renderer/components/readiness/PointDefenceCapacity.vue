@@ -18,10 +18,12 @@
             <v-chip v-if="!isOpen(ship) && assumedDefence(ship, assumptionOf(ship))" x-small outlined color="warning" data-assumption-set>Assumption set</v-chip>
           </ship-head>
           <ship-defence v-if="isOpen(ship)" :ship="ship" :assumed="assumptionOf(ship)" class="mt-2" :class="{ 'defence-capacity__inset': many }" @assume="assume(ship, $event)" />
+          <slot v-if="isOpen(ship)" name="replay" :ship="ship" :assumed="assumptionOf(ship)" />
         </div>
         <div v-if="defence.closeIn.length" class="caption text--secondary mt-2" data-close-in>CIWS alone, for the ship's own defence and without a fire control: <span v-for="(ship, index) in defence.closeIn" :key="ship.shipId" :data-close-in-ship="ship.shipId" :data-close-in-shots="ship.shots" :data-close-in-designed="ship.designed">{{ index ? ', ' : '' }}{{ ship.name }} ({{ ship.shots < ship.designed ? `${count(ship.shots)} of ${count(ship.designed)} shots` : `${count(ship.shots)} ${ship.shots === 1 ? 'shot' : 'shots'}` }})</span>.</div>
         <div v-if="defence.unarmed.length" class="caption text--secondary mt-2" data-unarmed>No beam weapons aboard: {{ defence.unarmed.join(', ') }}.</div>
       </template>
+      <slot v-if="shipId && !ships.length && !defence.gone" name="replay" :ship="null" :assumed="null" />
     </template>
   </div>
 </template>
@@ -59,6 +61,9 @@ export default {
   },
   watch: {
     subject() {
+      this.assumptions = {}
+    },
+    current() {
       this.assumptions = {}
     },
   },

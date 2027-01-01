@@ -17,7 +17,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
-import { NOTHING_ASSUMED, assumedDefence, fleetDefence, mixedControls } from '../src/renderer/utilities/defence-view'
+import Vue from 'vue'
+import { NOTHING_ASSUMED, assumedDefence, editAssignments, fleetDefence, mixedControls, replayAssignments } from '../src/renderer/utilities/defence-view'
 import { asDesigned, assumedAssignments, avoidableLoss, hypotheticalPd, pdCapacity, pdConfiguration, withAdded } from '../src/renderer/utilities/pd-capacity'
 import { loadFleetWeapons, weaponSlots } from '../src/renderer/utilities/weapon-readiness'
 import assert from './lib/bounded-assert'
@@ -185,7 +186,14 @@ const on = (row, ShipID = 1) => ({ ...row, ShipID })
 const figure = ({ value, atLeast, result }) => [value, atLeast, result && result.status]
 // Ship 1 has three turrets on one single-weapon control, the first assigned in mode 2.
 const LONE = loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 1, 3], [9, 12, 1]], assignments: [on(assign(1, 1, 12))], controls: [on(policy(12, 1, { PointDefenceMode: 2 }))] })
-const ADDED = { added: { normal: 1, single: 0 }, choices: { 1: 'added' }, modes: { added: 2 } }
+const target = (controlId, controlNumber = 1) => ({ controlId, controlNumber })
+const change = (ship, assumed, weaponId, destination, number) => editAssignments(ship, assumed, assumedDefence(ship, assumed), { weaponId, number, target: destination })
+const group = (ship, weaponId, controlId, mode, normal = 0) => {
+  const result = change(ship, { ...NOTHING_ASSUMED, added: { normal, single: 0 } }, weaponId, target(controlId))
+
+  return { ...result, modes: Object.fromEntries(Object.values(result.choices).map(({ controlId, controlNumber }) => [`${controlId}:${controlNumber}`, mode])) }
+}
+const ADDED = group(fleetDefence(LONE).ships[0], 1, 'added', 2, 1)
 
 const allOf = (column) => [column.possible, column.loss, ...Object.values(column.shots)]
 
@@ -198,7 +206,7 @@ await check('shown: an assumption fills its own column, marked, and leaves the r
   assert.deepEqual([figure(ship.stored.possible), figure(ship.stored.shots.assigned), figure(ship.stored.loss)], [[64, false, 'estimated'], [64, false, 'confirmed'], [0, false, 'estimated']])
   // An estimate stays one, as it is the weaker of the two.
   assert.deepEqual([assumption.possible, assumption.shots.assigned, assumption.shots.arrival, assumption.loss].map(figure), [[192, false, 'estimated'], [192, false, 'assumed'], [192, false, 'assumed'], [0, false, 'estimated']])
-  assert.deepEqual(assumption.basis, [{ kind: 'added', id: 'added', count: 1 }, { kind: 'control', weaponId: 1, id: 'added', numbers: [1, 2, 3] }, { kind: 'mode', id: 'added', mode: 2 }])
+  assert.deepEqual(assumption.basis, [{ kind: 'added', id: 'added', count: 1 }, { kind: 'control', weaponId: 1, id: 'added', controlNumber: 1, numbers: [1, 2, 3] }, { kind: 'mode', id: 'added', number: 1, mode: 2 }])
   // Each figure of the column carries what the stored figure of the same kind has and all it rests on beside it.
   const added = (index) => allOf(assumption)[index].result.assumptions.filter((entry) => !allOf(ship.stored)[index].result.assumptions.includes(entry)).length
 
@@ -210,15 +218,15 @@ await check('shown: weapons on too few single-weapon controls, and a refused one
 
   // One of three can be assigned and is; the two without a control are told whatever is lost.
   assert.deepEqual([ship.stored.assignable, ship.stored.working, ship.stored.onControl, ship.stored.unassigned].map(({ value }) => value), [1, 3, 1, 2])
-  const crowded = assumedDefence(ship, { added: { normal: 0, single: 0 }, choices: { 1: 12 }, modes: { 12: 1 } })
+  const crowded = assumedDefence(ship, group(ship, 1, 12, 1))
 
   assert.deepEqual([crowded.refused.map(({ reason, numbers }) => [reason, numbers]), crowded.used.map(({ id, mode, stored }) => [id, mode, stored])], [[['single-weapon-control', [2, 3]]], [[12, 1, false]]])
   assert.deepEqual([crowded.shots.area.value, ship.stored.shots.arrival.value, ship.stored.shots.area.value], [64, 64, 0])
   // One turret stands, and only that one is told as assigned.
-  assert.deepEqual([crowded.basis, crowded.notes.length], [[{ kind: 'control', weaponId: 1, id: 12, numbers: [1] }, { kind: 'mode', id: 12, mode: 1 }, { kind: 'refused', weaponId: 1, reason: 'single-weapon-control', numbers: [2, 3] }], 2])
+  assert.deepEqual(crowded.basis, [{ kind: 'control', weaponId: 1, id: 12, controlNumber: 1, numbers: [1] }, { kind: 'mode', id: 12, number: 1, mode: 1 }, { kind: 'refused', weaponId: 1, reason: 'single-weapon-control', numbers: [2, 3] }])
   // Gun 2 is refused on the control turret 1 keeps: no assignment is told, and the mode is neither offered nor said to be assumed.
   const [pair] = fleetDefence(loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 1, 1], [9, 2, 1], [9, 12, 1]], assignments: [on(assign(1, 1, 12))], controls: [on(policy(12, 1, { PointDefenceMode: 2 }))] })).ships
-  const refused = assumedDefence(pair, { added: { normal: 0, single: 0 }, choices: { 2: 12 }, modes: { 12: 1 } })
+  const refused = assumedDefence(pair, { ...NOTHING_ASSUMED, choices: { '2:1': target(12) }, modes: { '12:1': 1 } })
 
   assert.deepEqual([refused.used, refused.basis, refused.notes, refused.shots.arrival.value, refused.shots.area.value], [[], [{ kind: 'refused', weaponId: 2, reason: 'single-weapon-control', numbers: [1] }], [], 64, 0])
   // The column stays marked, as Gun 2 is in it without a control.
@@ -229,7 +237,7 @@ await check('shown: a design without a working weapon is not offered, and assumi
   const loaded = { ...loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 1, 1], [9, 2, 1], [9, 11, 1]] }), damage: [on({ ComponentID: 2, Number: 1 })] }
   const [ship] = fleetDefence(loaded).ships
 
-  assert.deepEqual([ship.weapons.map(({ id }) => id), assumedDefence(ship, { added: { normal: 0, single: 0 }, choices: { 2: 11 }, modes: {} })], [[1], null])
+  assert.deepEqual([ship.weapons.map(({ id }) => id), assumedDefence(ship, group(ship, 2, 11, 1))], [[1], null])
 })
 
 await check('shown: a normal control with copies in different modes is named, as its first copy takes the weapons', () => {
@@ -294,7 +302,7 @@ const mounted = async (name, getters, data, options = {}) => {
   const source = fs.readFileSync(path.resolve(import.meta.dir, '..', `src/renderer/components/readiness/${name}.vue`), 'utf8')
   const vm = instantiate(await loadPage(`components/readiness/${name}`), { $store: { getters: Object.assign(getters, { config: { get: (_key, fallback) => fallback } }) }, data, ...options })
 
-  return { vm, draw: () => treeOf(renderTree(source, vm).tree) }
+  return { vm, draw: () => treeOf(renderTree(source, vm, { _t: (tag, _fallback, attrs) => ({ tag, data: { attrs }, children: [] }) }).tree) }
 }
 
 await check('component: a sole component not in the save and destroyed reports unresolvedDamaged in both folded and opened views', async () => {
@@ -349,12 +357,12 @@ await check('component: the shots assigned stand with their three parts, apart f
   const { draw } = await mounted('ShipDefence', {}, { ship, assumed: NOTHING_ASSUMED })
   const bodies = draw().filter(({ tag }) => tag === 'tbody').map((body) => treeOf(body).map((node) => attrsOf(node)).filter((attrs) => attrs['data-row']).map((attrs) => [attrs['data-row'], 'data-part' in attrs && attrs['data-part'] !== null])).filter((rows) => rows.length)
 
-  assert.deepEqual(bodies, [[['assigned', false], ['arrival', true], ['area', true], ['noMode', true]], [['loss', false]], [['weapons', false], ['unassigned', false]]])
+  assert.deepEqual(bodies, [[['assigned', false], ['arrival', true], ['area', true], ['noMode', true]], [['loss', false]], [['charged', false], ['available', false]], [['weapons', false], ['unassigned', false]]])
 })
 
 await check('component: what is refused is drawn beside the hypothetical column while the editor is folded', async () => {
   const [ship] = fleetDefence(LONE).ships
-  const { vm, draw } = await mounted('ShipDefence', {}, { ship, assumed: { added: { normal: 0, single: 0 }, choices: { 1: 12 }, modes: {} } })
+  const { vm, draw } = await mounted('ShipDefence', {}, { ship, assumed: group(ship, 1, 12, 1) })
 
   assert.equal(vm.assuming, false)
   assert.deepEqual(draw().map((node) => attrsOf(node)).filter((attrs) => attrs['data-refused']).map((attrs) => [attrs['data-refused'], attrs['data-numbers']]), [['single-weapon-control', '2 3']])
@@ -371,16 +379,145 @@ await check('component: each input hands on the whole assumption, and an added c
   ;['2', '', '-1', '1.5', '500'].forEach((typed) => vm.add('single', typed))
   assert.deepEqual(sent.splice(0).map(({ added }) => added), [2, 0, 0, 0, 99].map((single) => ({ normal: 1, single })))
   vm.add('normal', '0')
-  vm.choose(1, 12)
-  vm.choose(1, 'saved')
-  vm.setMode('added', 1)
-  assert.deepEqual(sent, [{ added: { normal: 0, single: 0 }, choices: {}, modes: {} }, { ...ADDED, choices: { 1: 12 }, modes: {} }, { ...ADDED, choices: {}, modes: {} }, { ...ADDED, modes: { added: 1 } }])
+  vm.setModes([vm.groups[0].copies[0]], 1)
+  assert.deepEqual(sent, [{ added: { normal: 0, single: 0 }, choices: {}, modes: {}, refused: [] }, { added: ADDED.added, choices: ADDED.choices, modes: { 'added:1': 1 } }])
   assert.equal(JSON.stringify(ADDED), before)
-  // The mode of a control another weapon still goes on stays.
-  const { vm: shared } = await mounted('AssumedDefence', {}, { ...data, assumed: { ...ADDED, choices: { 1: 'added', 2: 'added' } } }, { emit: (_name, value) => sent.push(value) })
+  const moved = change(ship, ADDED, 1, target(12))
+  const restored = change(ship, ADDED, 1, 'saved')
 
-  shared.choose(1, 'saved')
-  assert.deepEqual(sent.pop(), { ...ADDED, choices: { 2: 'added' } })
+  assert.deepEqual([moved.choices, moved.modes, restored.choices, restored.modes], [{ '1:1': target(12), '1:2': target('added'), '1:3': target('added') }, { 'added:1': 2 }, {}, {}])
+})
+
+await check('copies: removing an added control cannot take back an occupied single-weapon control', async () => {
+  const [ship] = fleetDefence(LONE).ships
+  const assumed = change(ship, ADDED, 1, target(12), 2)
+  const sent = []
+  const { vm } = await mounted('AssumedDefence', {}, { ship, assumed, outcome: assumedDefence(ship, assumed) }, { emit: (_name, value) => sent.push(value) })
+
+  vm.add('normal', '0')
+  assert.deepEqual(replayAssignments(ship, sent[0]), { slots: [{ weaponId: 1, number: 1, controlId: null, controlNumber: null }, { weaponId: 1, number: 2, controlId: 12, controlNumber: 1 }], controls: [] })
+  assert.deepEqual(sent[0].refused, [{ weaponId: 1, number: 1, reason: 'restore-occupied' }])
+})
+
+const splitShip = () => {
+  const loaded = loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 1, 4], [9, 11, 3], [9, 12, 1], [9, 21, 2]], assignments: [1, 2, 3].map((number) => on(assign(1, number, 11))), controls: [on(policy(11, 1, { PointDefenceMode: 2 })), on(policy(11, 2, { PointDefenceMode: 1 })), on(policy(12))] })
+
+  loaded.damage = [on({ ComponentID: 1, Number: 1 }), on({ ComponentID: 11, Number: 1 })]
+  loaded.recharges = [on({ WeaponID: 1, WeaponNumber: 2, RechargeRemaining: 1 }), on({ WeaponID: 1, WeaponNumber: 4, RechargeRemaining: 9 })]
+
+  return loaded
+}
+
+await check('copies: three working turrets split across area, arrival and unassigned, with no speculative recharge or CIWS', () => {
+  const loaded = splitShip()
+  const [ship] = fleetDefence(loaded).ships
+  const before = JSON.stringify([loaded, ship])
+  const grouped = group(ship, 1, 11, 2)
+  const moved = change(ship, grouped, 1, target(11, 2), 1)
+  const split = change(ship, moved, 1, target(null, null), 3)
+  const result = assumedDefence(ship, split)
+
+  assert.deepEqual([ship.designed.value, ship.stored.possible.value, ship.stored.shots.arrival.value, ship.stored.available.value, ship.ciwsShots], [256, 192, 192, 128, 20])
+  assert.deepEqual([result.shots.area.value, result.shots.arrival.value, result.loss.value, result.charged.value, result.available.value], [64, 64, 64, 64, 64])
+  assert.deepEqual(replayAssignments(ship, split), { slots: [{ weaponId: 1, number: 1, controlId: 11, controlNumber: 2 }, { weaponId: 1, number: 3, controlId: null, controlNumber: null }], controls: [] })
+  assert.equal(replayAssignments(ship, grouped), null)
+  assert.equal(replayAssignments(ship, change(ship, split, 1, 'saved')), null)
+  assert.equal(JSON.stringify([loaded, ship]), before)
+})
+
+for (const picker of [1, 2]) {
+  await check(`copies: setting a shared mode through turret #${picker} survives unassigning turret #1`, async () => {
+    const [ship] = fleetDefence(splitShip()).ships
+    const sent = []
+    const { vm } = await mounted('AssumedDefence', {}, { ship, assumed: NOTHING_ASSUMED, outcome: null }, { emit: (_name, value) => sent.push(value) })
+
+    vm.setModes([vm.groups[0].copies[picker - 1]], 0)
+    const edited = sent[0]
+    const controls = [{ id: 11, number: 1, mode: 0 }]
+
+    assert.deepEqual(replayAssignments(ship, edited), { slots: [], controls })
+    const changed = change(ship, edited, 1, target(null, null), 1)
+    const result = assumedDefence(ship, changed)
+
+    assert.deepEqual([result.shots.arrival.value, result.available.value, result.shots.noMode.value], [0, 0, 128])
+    assert.deepEqual(replayAssignments(ship, changed), { slots: [{ weaponId: 1, number: 1, controlId: null, controlNumber: null }], controls })
+    assert.deepEqual(replayAssignments(ship, change(ship, changed, 1, target(null, null))), { slots: [1, 2, 3].map((number) => ({ weaponId: 1, number, controlId: null, controlNumber: null })), controls: [] })
+  })
+}
+
+await check('component: an edited allocation cannot return after changing fleet, race, save or snapshot with reused IDs', async () => {
+  const component = await loadPage('components/readiness/PointDefenceCapacity')
+  const database = Object.freeze({})
+  const getters = Vue.observable({ database, savePath: 'a', GameID: 1, RaceID: 2 })
+  const state = Vue.observable({ freshness: { generation: 1 } })
+  const read = Object.freeze({ ...getters, fleetId: 5, attempt: 0, generation: 1, loaded: splitShip(), error: '' })
+  const Host = Vue.extend({ ...component, render: (h) => h() })
+  const vm = new Host({ propsData: { fleetId: 5 }, data: { fleetWeapons: read }, beforeCreate() { this.$store = { getters, state } } })
+
+  try {
+    for (const [source, key, value] of [[vm, 'fleetId', 6], [getters, 'RaceID', 3], [getters, 'GameID', 2], [getters, 'savePath', 'b'], [getters, 'database', Object.freeze({})], [state.freshness, 'generation', 2]]) {
+      const back = source[key]
+      const [ship] = vm.ships
+
+      vm.assume(ship, change(ship, NOTHING_ASSUMED, 1, target(null, null), 1))
+      assert.equal(assumedDefence(ship, vm.assumptionOf(ship)).shots.assigned.value, 128)
+      source[key] = value
+      await vm.$nextTick()
+      assert.equal(vm.ships.length, 0, key)
+      source[key] = back
+      await vm.$nextTick()
+      const [returned] = vm.ships
+
+      assert.equal(assumedDefence(returned, vm.assumptionOf(returned)), null, key)
+      assert.equal(returned.stored.shots.assigned.value, 192, key)
+    }
+  } finally {
+    vm.$destroy()
+  }
+})
+
+await check('copies: a later claim cannot displace an accepted copy, release its old control or change the shared mode', () => {
+  const [ship] = fleetDefence(splitShip()).ships
+  const prior = change(ship, group(ship, 1, 11, 1), 1, target(12), 3)
+  const denied = change(ship, prior, 1, target(12), 1)
+  const result = assumedDefence(ship, denied)
+
+  assert.deepEqual([result.refused.map(({ numbers, reason }) => [numbers, reason]), result.shots.area.value, result.available.value], [[[[1], 'single-weapon-control']], 128, 64])
+  assert.deepEqual(replayAssignments(ship, denied), { slots: [{ weaponId: 1, number: 3, controlId: 12, controlNumber: 1 }], controls: [{ id: 11, number: 1, mode: 1 }] })
+  const released = change(ship, denied, 1, target(11), 3)
+
+  assert.deepEqual(replayAssignments(ship, released), { slots: [], controls: [{ id: 11, number: 1, mode: 1 }] })
+})
+
+await check('copies: simultaneous claims, a destroyed mount and a destroyed control leave refused assignments in place', () => {
+  const [ship] = fleetDefence(splitShip()).ships
+  const requests = { ...NOTHING_ASSUMED, choices: { '1:1': target(12), '1:2': target(12), '1:3': target(11, 3), '1:4': target(11) }, modes: { '11:3': 1 } }
+  const result = assumedDefence(ship, requests)
+
+  assert.deepEqual(result.refused.map(({ numbers, reason }) => [numbers, reason]), [[[2], 'single-weapon-control'], [[3], 'no-such-control'], [[4], 'no-such-slot']])
+  assert.deepEqual([result.shots.assigned.value, result.shots.arrival.value, result.shots.noMode.value], [192, 128, 64])
+  assert.deepEqual(replayAssignments(ship, requests), { slots: [{ weaponId: 1, number: 1, controlId: 12, controlNumber: 1 }], controls: [] })
+})
+
+await check('copies: saved unknowns, ship-wide holds, and added controls stay distinct in the comparison', () => {
+  const loaded = splitShip()
+
+  loaded.assignments[2].FCTypeID = 98
+  const [ship] = fleetDefence(loaded).ships
+  const moved = change(ship, NOTHING_ASSUMED, 1, target(11, 2), 1)
+
+  assert.deepEqual(figure(assumedDefence(ship, moved).available), [64, true, null])
+  const added = replayAssignments(ship, ADDED)
+
+  assert.deepEqual([added.slots.map(({ controlId }) => controlId), added.controls], [['added', 'added', 'added'], [{ id: 'added', number: 1, mode: 2 }]])
+  assert.equal(replayAssignments(ship, { ...NOTHING_ASSUMED, added: ADDED.added }), null)
+  loaded.ships[0].SensorDelay = 1
+  const [held] = fleetDefence(loaded).ships
+
+  assert.deepEqual([held.stored.charged.value, figure(held.stored.available), assumedDefence(held, ADDED).available.value], [64, [0, false, null], 0])
+  loaded.ships[0].SensorDelay = 0
+  loaded.ships[0].MothershipID = 9876
+  assert.equal(fleetDefence(loaded).ships[0].stored.available.value, null)
 })
 
 // ---------- a save ----------
@@ -435,7 +572,7 @@ if (fs.existsSync(source)) {
       const before = JSON.stringify([bare, set])
 
       // Four turrets of 64 fire as missiles arrive; the other seven weapons stay without a control.
-      for (const assumed of [{ added: { normal: 0, single: 0 }, choices: { [TURRET]: TURRET_CONTROL }, modes: { [TURRET_CONTROL]: 2 } }, { added: { normal: 1, single: 0 }, choices: { [TURRET]: 'added' }, modes: { added: 3 } }]) {
+      for (const assumed of [group(bare, TURRET, TURRET_CONTROL, 2), group(bare, TURRET, 'added', 3, 1)]) {
         const column = assumedDefence(bare, assumed)
 
         assert.deepEqual([column.shots.arrival.value, column.unassigned.value, column.possible.value, column.refused], [256, 7, 267, []])

@@ -42,13 +42,14 @@
           </tbody>
         </table>
       </wide-table>
+      <div class="caption text--secondary mt-2">Current charge excludes weapons still recharging. Available shots also exclude ship-wide holds, before any check of targets, range or chance to hit. {{ holds[ship.hold] }}</div>
       <template v-if="assumption">
         <div class="caption mt-2" data-assumed-notes>Hypothetical: {{ assumption.notes.length ? assumption.notes.join('; ') : 'no assumed assignment is possible' }}. {{ assumption.possible.value === null ? '' : `${count(assumption.possible.value)} shots are possible then.` }}</div>
         <ul v-if="assumption.refused.length" class="ship-defence__refused" aria-label="Assumed assignments not possible">
-          <li v-for="row in assumption.refused" :key="row.key" :data-refused="row.reason" :data-numbers="row.numbers.join(' ')"><v-icon small class="mr-1" color="warning" aria-hidden="true">mdi-alert-outline</v-icon>{{ row.name }} {{ copiesText(row.numbers) }} not assigned: {{ row.text }}.</li>
+          <li v-for="row in assumption.refused" :key="row.key" :data-refused="row.reason" :data-numbers="row.numbers.join(' ')"><v-icon small class="mr-1" color="warning" aria-hidden="true">mdi-alert-outline</v-icon>{{ row.name }} {{ copiesText(row.numbers) }} {{ row.reason === 'restore-occupied' ? 'unassigned' : 'unchanged' }}: {{ row.text }}.</li>
         </ul>
       </template>
-      <div v-if="ship.ciwsShots" class="caption text--secondary mt-2" data-ciws>CIWS fire {{ count(ship.ciwsShots) }} more shots in defence of the ship alone. They need no fire control and are in no figure here.</div>
+      <div v-if="ship.ciwsDesigned" class="caption text--secondary mt-2" data-ciws>CIWS: {{ count(ship.ciwsShots) }}<template v-if="ship.ciwsShots !== ship.ciwsDesigned"> of {{ count(ship.ciwsDesigned) }}</template> shots for this ship alone, separate from beam fire control totals.</div>
       <template v-if="ship.controls.length || ship.missing.length">
         <div class="font-weight-medium mt-4" data-controls-heading>Fire controls in the save</div>
         <wide-table :label="`Beam fire controls of ${ship.name}`">
@@ -84,7 +85,7 @@
           </table>
         </wide-table>
       </template>
-      <v-btn small text class="mt-3" :aria-expanded="String(assuming)" data-assume-toggle @click="assuming = !assuming"><v-icon small left>{{ assuming ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon>Assume other assignments</v-btn>
+      <v-btn v-if="ship.weapons.length" small text class="mt-3" :aria-expanded="String(assuming)" data-assume-toggle @click="assuming = !assuming"><v-icon small left>{{ assuming ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon>Assume other assignments</v-btn>
       <assumed-defence v-if="assuming" :ship="ship" :assumed="assumed" :outcome="assumption" @assume="$emit('assume', $event)" />
     </template>
   </div>
@@ -117,7 +118,7 @@ export default {
     assumed: { type: Object, required: true },
   },
   data() {
-    return { copiesText, inSentence, linkTo, assuming: false }
+    return { copiesText, inSentence, linkTo, assuming: false, holds: { docked: 'The ship is in a hangar.', 'sensor-delay': 'Sensor delay currently prevents defensive fire.', 'carrier-unknown': 'The carrier is missing from the save.', morale: 'Crew morale is zero.' } }
   },
   computed: {
     // Worked out here, so that a change of it touches this ship alone.
@@ -139,6 +140,7 @@ export default {
         [{ ...row('assigned', 'All beam weapons', ({ shots }) => shots.assigned, stored.possible), damaged: designed.value !== stored.possible.value },
           ...[row('arrival', 'As missiles arrive', ({ shots }) => shots.arrival), row('area', 'In area defence', ({ shots }) => shots.area), row('noMode', 'In no point defence mode', ({ shots }) => shots.noMode)].map((part) => ({ ...part, part: true }))],
         [row('loss', 'Lost for want of assignments', ({ loss }) => loss)],
+        [row('charged', 'Point defence at current charge', ({ charged }) => charged), row('available', 'Available now', ({ available }) => available)],
       ]
     },
   },
