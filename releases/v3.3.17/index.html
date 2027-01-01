@@ -68,7 +68,7 @@
               </div>
             </div>
             <div class="key" aria-hidden="true"><span>Intact</span><span>Earlier damage</span><span>Lost now</span></div>
-            <p class="sim-readout impact">The hit strips two cells from column 3. The last layer holds. Engineering still works and all ten crew survive.</p>
+            <p class="sim-readout impact">The hit strips two cells from column 3, leaving the inner layer intact. Engineering still works and all ten crew survive.</p>
             <p class="sim-readout breach">The acid eats through the last cell in column 3. The hole is open, but nothing has hit Engineering yet.</p>
             <p class="sim-readout loss">One more point goes straight through the hole. The ship loses Engineering and two of its ten crew.</p>
           </div>
@@ -93,10 +93,10 @@
           <span class="status-tag">Armour Sandbox · WIP</span>
         </div>
         <div class="feature-copy">
-          <p>In <strong>Attack setup</strong>, choose <strong>Delayed acid burn</strong> and select <strong>Load example</strong>. Open <strong>Replay controls</strong> and replay the attack with the supplied rolls. At 10,000 km the weapon fires once. The hit and the two later burns each have their own entry in the sequence.</p>
-          <p>Select the last hit. The armour grid shows no fresh loss at 125 seconds because the acid already opened that column a minute earlier. The equipment list shows what the last point cost the ship.</p>
-          <p>For a different defence, try <strong>Multiple warheads against CIWS</strong>. Of the two incoming missiles, the CIWS destroys one. Only one warhead from the other missile hits the target.</p>
-          <p class="caveat">A replay uses the orders and rolls in the scenario. It can't recover the rolls from a battle in your save. Check for missiles still in flight or acid still burning when the replay ends.</p>
+          <p>Aurora's combat log tells you what broke after the turn resolves, not how an attack unfolded step by step. In <strong>Attack setup</strong>, pick <strong>Delayed acid burn</strong>, select <strong>Load example</strong>, and step through the supplied rolls under <strong>Replay controls</strong>. At 10,000 km the weapon fires once, logging the initial impact and both delayed acid burns as separate entries.</p>
+          <p>Select the final burn at 125 seconds: the armour grid shows no new damage because column 3 was already breached a minute earlier, while the equipment list shows that the penetrating point knocked out Engineering and killed two crew.</p>
+          <p>To see point defence in action, load <strong>Multiple warheads against CIWS</strong> instead: the CIWS shoots down one of the two incoming missiles, leaving a single warhead from the second missile to strike the hull.</p>
+          <p class="caveat">A replay runs on the orders and rolls defined in the scenario and cannot recover the dice rolls from a past battle in your save. Check whether missiles are still in flight or acid is still burning when the replay finishes.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -121,9 +121,9 @@
           </div>
         </div>
         <div class="feature-copy">
-          <p>Start with <strong>Particle beam burst</strong>. Keep the target with two layers as A, reduce B to one layer and compare 64 pairs with seed 25. Each attack has two shots. Exactly 63 of the 128 shots hit each target.</p>
-          <p>With one layer, 45 attacks penetrated the armour but only 18 destroyed the ship. With two layers, just six attacks got through. All six destroyed it.</p>
-          <p>The comparison uses the same draws for matching events. These counts describe this run, not the odds for every ship. Export the report to repeat it or share the setup with another player.</p>
+          <p>Before committing a class to a shipyard in Aurora, you can test whether an extra layer of armour is worth the tonnage. Start with <strong>Particle beam burst</strong>, keep the two-layer target as A, drop B to one layer, and run 64 paired attacks with seed 25. Both targets face the same two-shot attacks, with 63 of the 128 shots landing on each.</p>
+          <p>At one layer, 45 attacks penetrated the armour and 18 destroyed the ship. At two layers, only 6 attacks got through, though every one of those six was fatal.</p>
+          <p>Both sides share the same random rolls for matching events so the gap comes from the armour rather than luck. Those counts reflect this specific run rather than general odds for every hull; export the report to repeat it or share the setup with another player.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -137,10 +137,10 @@
       <div class="feature-head">
         <div class="feature-title"><h2>120 carronade hits on 89 columns</h2></div>
         <div class="feature-copy">
-          <p>If you already know how many shots hit, choose <strong>Weapon salvos</strong> in <strong>Armour samples</strong>. Enter four points per hit and compare five layers with six. There's no need to pick 120 impact columns. Each trial picks them for you and uses the same strikes at both thicknesses.</p>
-          <p>With no shields, both targets took internal damage in every one of the 1,000 trials. The extra layer still cut the average damage from <strong>115.733 to 75.948 points</strong> per salvo.</p>
-          <p>Add a row for each weapon or volley. The hits land in order. A gap of zero gives the shields no time to recharge. For later volleys, enter the gap in seconds and the recharge rate.</p>
-          <p class="caveat">These estimates exclude extra intensity damage. Use the full attack to see which components a hit might destroy.</p>
+          <p>When you already know how many hits are landing, switch to <strong>Weapon salvos</strong> under <strong>Armour samples</strong>, enter four damage per hit, and compare five layers against six. Rather than placing 120 impact columns by hand, each trial rolls them automatically and applies the exact same strikes to both hulls.</p>
+          <p>With no shields, internal damage got through in all 1,000 trials on both hulls, but the sixth layer cut average internal damage per salvo from <strong>115.733 to 75.948 points</strong>.</p>
+          <p>Add a row for each weapon or volley so hits resolve in order. Leaving the gap at zero denies shields any recharge between hits; for staggered volleys, enter the gap in seconds alongside the shield recharge rate.</p>
+          <p class="caveat">These estimates leave out extra intensity damage and internal component rolls. Use the full attack sequence to see which components a penetrating hit can knock out.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -154,10 +154,10 @@
       <div class="feature-head">
         <div class="feature-title"><h2>One appointment changes 142 fleet chains</h2></div>
         <div class="feature-copy">
-          <p>In the Galactic Shogunate, the Ministry of Space is vacant. The 1st Fleet's chain of command stops there. In <strong>Commanders</strong>, open <strong>Naval command review</strong> and use <strong>What if</strong> to put Suzuki Ashikaga in the post.</p>
-          <p>The appointment changes the chain of command for 142 fleets. The 1st Fleet now reaches the Ministry, and its crew training multiplier rises from ×1.329 to ×1.395. You can compare each fleet's bonuses in the save with those in the plan.</p>
-          <p>Try moving a fleet or setting up a new command. The plan stays in Electrons and doesn't change your save. Download the checklist to give the orders yourself in Aurora.</p>
-          <p>To share the current order of battle instead, export the command structure as CSV or Markdown. You can group ships by class or hull type, or see the individual ships under their sub-fleets and motherships.</p>
+          <p>In Aurora's Naval Organization window, reorganising admin commands happens live with no way to preview downstream bonus changes. In this Galactic Shogunate save, the Ministry of Space sits vacant and cuts off the 1st Fleet's chain of command. Open <strong>Naval command review</strong> in <strong>Commanders</strong> and use <strong>What if</strong> to test putting Suzuki Ashikaga in the post.</p>
+          <p>That single appointment reshapes the chain of command for 142 fleets: the 1st Fleet now reaches the Ministry, lifting its crew training multiplier from ×1.329 to ×1.395, with every fleet's save bonuses shown beside the planned ones.</p>
+          <p>You can move fleets or draft new commands freely without touching your save, then download the resulting checklist to issue the orders in Aurora.</p>
+          <p>To share your current order of battle, export the command hierarchy as CSV or Markdown, either grouped by class or hull type or expanded down to individual ships under their sub-fleets and motherships.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -170,10 +170,10 @@
     <section id="more" class="more">
       <h2>Also in 3.3.17</h2>
       <div class="more-grid">
-        <div class="more-item"><h3>Download an update</h3><p>Choose the download in the update notice. Electrons checks the file size and SHA-256 against GitHub and leaves the package in Downloads. It won't install it or replace an existing file.</p></div>
-        <div class="more-item"><h3>Out of WIP</h3><p>Project Notebook and the Propulsion, Sensor and Shipyard planners are out of WIP. So are the component calculator in Production and repeating routes in Hauling. Short trips now show minutes and seconds instead of 0.0 days.</p></div>
-        <div class="more-item"><h3>Ships stuck in overhaul</h3><p>The Warnings page flags maintenance-exempt ships still in overhaul. An independent ship in that state can slow the fleet to 1 km/s. Use Leave Overhaul in Aurora to release it.</p></div>
-        <div class="more-item"><h3>Reopening a save</h3><p>Links keep the mineral, log filter or warning severity you followed even if remembered settings load later. You can also snooze and cancel the same warning twice at the same game time without an invalid record notice.</p></div>
+        <div class="more-item"><h3>Download an update</h3><p>Select <strong>Download</strong> in the footer update notice to save the release package to your Downloads folder. Electrons verifies the file size and SHA-256 against GitHub before renaming it and never runs the installer or overwrites an existing file.</p></div>
+        <div class="more-item"><h3>Out of WIP</h3><p>Project Notebook and the Propulsion, Sensor, and Shipyard planners have graduated out of WIP, along with the component calculator in Production Recap and repeating routes in Hauling Planner. Short trips now display minutes and seconds instead of 0.0 days.</p></div>
+        <div class="more-item"><h3>Ships stuck in overhaul</h3><p>Warnings now flags maintenance-exempt ships left stuck in overhaul, where an independent ship can drag its fleet down to 1 km/s until you release it with Leave Overhaul in Aurora.</p></div>
+        <div class="more-item"><h3>Reopening a save</h3><p>Deep links now keep the mineral, Game Log filter, or Warnings severity you clicked even when remembered page settings load afterwards. Snoozing and cancelling the same warning twice at the same game date no longer triggers an invalid-record notice.</p></div>
       </div>
     </section>
   </main>
