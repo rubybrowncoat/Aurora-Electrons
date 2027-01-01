@@ -292,6 +292,7 @@ const MINERAL_COLUMNS = MINERALS.map((mineral) => `FCT_ShipDesignComponents.${mi
 export default {
   name: 'DesignedTechPage',
   components: { ClassComponents, ClassShips, ClassSummary, DesignMarks, HelpMarker, HelpTooltip, LoadState, ManualComponents, MissileHitScenarios, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, UiProse },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     classLabels,

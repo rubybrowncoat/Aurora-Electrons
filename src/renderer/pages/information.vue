@@ -482,6 +482,7 @@ const capitalised = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 export default {
   name: 'TransportPage',
   components: { AvoidOptions, CargoManifest, FleetProfile, FuelReserveReader, HandlingBreakdown, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, RoutePositions, RuleNotice, SectionGuide, StatTiles, TugPackages, UiProse },
+  deferRaceLink: true,
   mixins: [
     classLabels,
     avoidRoutes,

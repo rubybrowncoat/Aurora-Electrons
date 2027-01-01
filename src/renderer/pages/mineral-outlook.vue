@@ -325,6 +325,7 @@ const stripHtml = (text) => text.replace(/&mdash;/g, '—')
 export default {
   name: 'MineralOutlookPage',
   components: { ChartCanvas, DeficitSites, HelpMarker, HelpTooltip, LoadState, MineralSupply, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  deferRaceLink: true,
   mixins: [
     deepLink,
     guideTopics,

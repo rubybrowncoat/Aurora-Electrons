@@ -812,6 +812,7 @@ const engineCard = (engine, name, count) => ({
 export default {
   name: 'PropulsionPage',
   components: { ChartCanvas, DesignComparison, EngineResearch, HelpTooltip, LoadState, MissionBriefActions, MissionBriefChips, MissionBriefPanel, PageLink, PageSection, ProvenanceMark, SectionGuide, SeriesKey, StatTiles, UiProse },
+  deferRaceLink: true,
   mixins: [
     classLabels,
     countFormat,

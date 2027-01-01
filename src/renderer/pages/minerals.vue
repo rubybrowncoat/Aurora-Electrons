@@ -1632,6 +1632,7 @@ export default {
     // A picked system or set of bodies belongs to one race's map, so another race starts without them.
     RaceID(_value, previous) {
       if (previous) {
+        this.linkPending = false
         this.clearSelection()
       }
     },
@@ -1639,7 +1640,8 @@ export default {
     // A link followed before the campaign settled holds the route as it is; the race's settings are restored when the campaign settles, and the link is applied over them.
     persistedViewPrefix(prefix, previous) {
       if (prefix && !previous && this.linkPending) {
-        this.applyLink(this.linkedQuery())
+        this.linkPending = false
+        this.reopenLink()
       }
     },
 

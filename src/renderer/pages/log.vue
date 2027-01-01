@@ -181,6 +181,7 @@ const INTERRUPT_TITLE = 'The game flags this event type to interrupt the player;
 
 export default {
   components: { ArchivePanel, CampaignWait, ChartCanvas, CombatSummary, DiagnosticPanel, GroundBattles, HelpTooltip, LoadState, LogPresets, LogTypeFilter, PageLink, PageSection, PinnedPanel, SectionGuide, StatTiles, WindowVirtualScroll },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     deepLink,

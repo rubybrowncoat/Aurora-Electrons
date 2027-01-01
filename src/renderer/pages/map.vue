@@ -747,6 +747,7 @@ const ARRANGE_DEFAULTS = { mode: GRID_LAYOUT_DEFAULTS.mode, spacing: GRID_LAYOUT
 export default {
   name: 'MapPage',
   components: { HelpTooltip, LoadState, MapGlyph, ProvenanceMark, RecoveryLedger, SectionGuide, SystemView, UiProse, WorldTags },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     deepLink,

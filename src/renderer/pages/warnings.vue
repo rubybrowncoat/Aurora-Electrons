@@ -251,6 +251,7 @@ const checkReads = Object.fromEntries(CHECKS.map((check) => [readName(check), {
 
 export default {
   components: { CampaignWait, HelpTooltip, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, StatTiles, CrewRecovery },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     classLabels,

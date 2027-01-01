@@ -321,7 +321,10 @@ export default {
     persistedViewPrefix(prefix, previous) {
       if (prefix && !previous) {
         if (this.pendingView) this.setView(this.pendingView)
-        else if (this.linkPending) this.applyLink(this.linkedQuery())
+        else if (this.linkPending) {
+          this.linkPending = false
+          this.reopenLink()
+        }
       }
     },
     recorderEnded(ended) {

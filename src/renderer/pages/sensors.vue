@@ -738,6 +738,7 @@ const storedFigure = (value, name, rule, units) => ofRule({ rule, value, units, 
 export default {
   name: 'SensorsPage',
   components: { ActiveSizingPanel, ChartCanvas, CombatClassInput, FleetRedundancy, HelpMarker, HelpTooltip, LeadTime, LoadState, PageLink, PageSection, ProvenanceMark, SectionGuide, SensorTechLevels, SeriesKey, StatTiles, UiProse },
+  deferRaceLink: true,
   mixins: [
     classLabels,
     countFormat,

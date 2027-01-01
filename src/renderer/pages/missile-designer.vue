@@ -307,6 +307,7 @@ const validAlternatives = (value) => Array.isArray(value) && problemsOf({ name: 
 export default {
   name: 'MissileDesignerPage',
   components: { ActiveSizingPanel, DesignComparison, LauncherCoverage, LoadState, MissileCompareTable, MissileDraftEditor, MissileOptimiser, MissileOptimiserResults, PageLink, PageSection, SectionGuide, UiProse },
+  deferRaceLink: true,
   mixins: [
     countFormat,
     deepLink,

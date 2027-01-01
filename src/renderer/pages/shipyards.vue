@@ -572,6 +572,7 @@ const isNumber = (value) => typeof value === 'number' && Number.isFinite(value)
 export default {
   name: 'ShipyardsPage',
   components: { ClassReadiness, HelpMarker, HelpTooltip, LoadState, PageLink, PageSection, PlatformPaths, ProvenanceMark, ReleaseBatches, SectionGuide, ShipyardBridging, StatTiles, UiProse, VariantNotice },
+  deferRaceLink: true,
   mixins: [
     classLabels,
     countFormat,
