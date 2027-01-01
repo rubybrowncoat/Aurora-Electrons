@@ -108,7 +108,7 @@ export const checks = checksOf([
     material: 'the crew aboard crossing 75% of what the class needs',
     captured: [bandWords('crew under 75% of what the class needs', 'crew at 75% or more of what the class needs')],
     title: (count) => `${amount(count, 'ship')} short of crew`,
-    rule: 'A ship has fewer crew aboard than its class needs, so its holds and its survey, harvester, orbital mining, maintenance, salvage, terraforming and stabilisation modules work at the share aboard (estimates read from the game\'s rules; over-crewing adds nothing). Morale and crew grade are separate, and a class with no morale check still loses this throughput; replacement crew joins at a colony of strictly over a million surface and orbital residents.',
+    rule: 'A ship holds less crew than its class requires, reducing holds and survey, harvester, orbital mining, maintenance, salvage, terraforming, and stabilisation modules proportionally (over-crewing adds nothing). Morale and crew grade are separate, so a ship without morale checks still loses this output; replacement crew joins at colonies with strictly over 1 million surface and orbital residents.',
     evidence: {
       verification: 'estimated',
       versions: ['3.3.x'],

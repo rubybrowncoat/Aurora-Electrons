@@ -92,13 +92,13 @@ const PAGE_HELP = Object.freeze({
     terms: ['build-points', 'research-points', 'production-capacity', 'mineral-shortage', 'slipway', 'estimated-output'],
   },
   '/warnings': {
-    overview: '[[ui:Warnings]] runs checks across fleets, ships, industry, colonies, research, administration and contacts. Flagged items stay listed until resolved in the save, muted, or snoozed; mutes and snoozes are stored locally per race.',
+    overview: '[[ui:Warnings]] runs checks across fleets, ships, industry, colonies, research, administration, and contacts. Flagged items stay listed until resolved in the save, muted, or snoozed; mutes and snoozes are stored locally per race.',
     usage: [
-      'Filter warnings by [[ui:Severity]] ([[ui:Needs action]], [[ui:Attention]] or [[ui:Info]]), [[ui:Group]] or [[ui:Search warnings]], or isolate a single check from its header.',
+      'Filter warnings by [[ui:Severity]] ([[ui:Needs action]], [[ui:Attention]], or [[ui:Info]]), [[ui:Group]], or [[ui:Search warnings]], or isolate a single check from its header.',
       'Summary tiles count active warnings by severity, with muted and snoozed counts shown separately.',
-      'Each group lists its checks with their row counts. A check with more than ten rows shows ten of them until [[ui:Show all]] is clicked, and rows link to the page that deals with them.',
-      'Mute hides a row or check for good, and [[ui:Snooze]] hides it until a game date, until it clears, or until it changes materially.',
-      'Open [[ui:Options]] to show muted and snoozed warnings again or to clear every mute. The same menu sets the maintenance level below which a ship is listed, and whether fleets parked at colonies and anchorages count as idle.',
+      'Each group lists its checks with row counts; checks with more than ten rows show ten until [[ui:Show all]] is selected, and each row links to the page that handles it.',
+      'Mute hides a row or check until unmuted; [[ui:Snooze]] hides it until a game date, until it clears, or until it changes materially.',
+      'Open [[ui:Options]] to show muted or snoozed warnings again, clear every mute, set the low-MSP threshold and excluded classes, and decide whether fleets parked at colonies and anchorages count as idle.',
     ],
     terms: ['warning-check', 'maintenance-supply', 'fuel-litres', 'mineral-shortage', 'estimated-output'],
   },

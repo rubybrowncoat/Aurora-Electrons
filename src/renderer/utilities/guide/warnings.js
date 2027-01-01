@@ -15,13 +15,13 @@ export const WARNING_TOPICS = admitTopics('warnings', [
       },
       {
         title: 'Rows',
-        body: 'Each row is one finding of the check. The buttons at the end of a row open the page that deals with it, or mute or snooze that row alone. A ship low on supplies also has a link to the deployment of its fleet, where that ship is marked.',
+        body: 'Each row is one finding of the check. The buttons at the end of a row open the page that handles it, or mute or snooze that row alone. Ships low on supplies also link to their fleet\'s deployment view with that ship highlighted.',
         anchor: 'warnings.group.rows',
       },
       {
         title: 'Crew recovery',
-        body: 'Expand a ship that is short of crew to compare possible replacement colonies, routes and fuel needs. Replace the missing crew before taking shore leave at the full rate.',
-        detail: 'Surrender events record the ship name but not its ID. Without a matching event, the crew, overhaul and deployment reset can suggest a capture. Without either, capture is unknown.',
+        body: 'Expand an undermanned ship to compare replacement colonies, routes, and fuel needs. Replace missing crew before taking shore leave at the full rate.',
+        detail: 'Surrender events record the ship name without its ID. Without a matching event, a crew, overhaul, and deployment reset can suggest a capture; without either, capture stays unknown.',
         anchor: 'warnings.group.recovery',
       },
     ],
