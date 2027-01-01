@@ -229,7 +229,7 @@ In Aurora's `Economics` `Shipyards` and `SY Tasks` tabs, checking cross-class re
 
 Export your **Command structure** as CSV or Markdown to see which ships belong to each sub-fleet, which are aboard a mothership and which system each fleet is in. You can group ships by class or hull type, list them individually or leave them out. Ground formations include their symbol, echelon and unit counts by class. For a diagram of the chain of command, download the SVG.
 
-**Officer suitability** ranks serving naval and ground officers using customizable bonus weights and includes **Rank preview**, a hypothetical rank-pyramid view that checks proposed rank distributions against occupied-post rank requirements with saved scenarios and CSV export. Cuts down the micromanagement of large officer pools and helps keep admin command chains valid. Connects to **Warnings**, **Tech Tree (Allocation)**, and **Production Recap**.
+**Officer suitability** ranks serving naval and ground officers using customisable bonus weights and includes **Rank preview**, a hypothetical rank-pyramid view that checks proposed rank distributions against occupied-post rank requirements with saved scenarios and CSV export. Cuts down manual filtering in Aurora's `Commanders` window and helps keep admin command chains valid. Connects to **Warnings**, **Tech Tree (Allocation)**, and **Production Recap**.
 
 ---
 
