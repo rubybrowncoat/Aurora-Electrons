@@ -129,7 +129,7 @@
             </template>
           </v-data-table>
           <div class="px-4 pb-3 pt-2 caption text--secondary" data-guide-notice>
-            <ui-prose text="~ marks an approximate figure: the earliest of a range of orders, a terraforming forecast, or a continual upgrade. A dash in [[ui:Finishes]] means the job has no date; its mark explains why. Terraforming has no completion below 0.1 g, and its forecast gives no date beyond 100,000 increments for an ordinary gas or 200 years for water vapour." />
+            <ui-prose text="~ marks an approximate figure: the earliest date across competing project orders, a terraforming forecast, or a continual shipyard upgrade. A dash in [[ui:Finishes]] means the job has no date; its mark explains why. Terraforming never completes below 0.1 g, and forecasts stop at 100,000 increments for ordinary gases or 200 years for water vapour." />
           </div>
         </v-card>
 
@@ -172,7 +172,7 @@
                 <chart-canvas v-if="timeline.total" type="bar" :data="timelineChart" :options="timelineOptions" :height="240" :label="`Jobs finishing per ${timeline.option.unit} over the next ${timeline.option.label}, by kind`" />
                 <div v-else class="caption text--secondary">None of the jobs shown finishes in the next {{ timeline.option.label }}.</div>
                 <div class="caption text--secondary mt-2" data-guide-notice>
-                  Paused jobs, jobs that never start, and jobs the colony's stock cannot finish are left out<span v-if="timeline.later">, and {{ timeline.later }} {{ timeline.later === 1 ? 'finishes' : 'finish' }} later</span>.<span v-if="timeline.skipped.unknown"> {{ timeline.skipped.unknown }} {{ timeline.skipped.unknown === 1 ? 'job has' : 'jobs have' }} no finish time known and {{ timeline.skipped.unknown === 1 ? 'is' : 'are' }} not counted<provenance-mark :result="timeline.result" />.</span><span v-else><provenance-mark :result="timeline.result" /></span>
+                  Paused jobs, jobs that never start, and jobs short of stock are omitted<span v-if="timeline.later">; {{ timeline.later }} {{ timeline.later === 1 ? 'finishes' : 'finish' }} beyond this horizon</span>.<span v-if="timeline.skipped.unknown"> {{ timeline.skipped.unknown }} {{ timeline.skipped.unknown === 1 ? 'job has' : 'jobs have' }} no known finish time and {{ timeline.skipped.unknown === 1 ? 'is' : 'are' }} not counted<provenance-mark :result="timeline.result" />.</span><span v-else><provenance-mark :result="timeline.result" /></span>
                 </div>
               </div>
             </v-card>

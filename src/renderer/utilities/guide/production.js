@@ -22,14 +22,19 @@ export const PRODUCTION_TOPICS = admitTopics('production', [
     cards: [
       {
         title: 'Search and colony focus',
-        body: 'Filter the job list by job or colony name with [[ui:Search]], or click the filter icon beside a colony to focus both [[ui:Work in progress]] and [[ui:Idle capacity by colony]] on that colony.',
+        body: 'Filter the job list by job or colony name with [[ui:Search]], or select the filter icon beside a colony to focus both [[ui:Work in progress]] and [[ui:Idle capacity by colony]] on that colony.',
         anchor: 'production.jobs.search',
       },
       {
-        title: 'Job forecast, credits, and terraforming',
-        body: 'Inspect status, mineral shortfalls, capacity share, rate, and estimated finish dates across research, industry, ship, shipyard, ground training, and terraforming jobs.',
-        detail: 'A colony\'s industrial projects are forecast one production cycle at a time, and they all draw on the colony\'s single stock of minerals and fuel. Each mineral request is rounded down to four decimals before the fuel and conversion limits are applied. An Engineering, Ordnance or Ground Unit Project develops an item the race designed, normally for twice the item\'s stored development cost; the line under the job gives both figures. An Ordnance Project draws on ordnance capacity. A Light Naval or Space Station project takes the components in stock when it is created. The lines under it give the credit per unit and the Use Components setting inferred from it. A construction, refit or automatic refit task at a shipyard stores that setting itself. Where the order of a colony\'s projects changes the result, [[ui:Finishes]] shows the earliest date and the latest one across the orders tried. A queued project starts in the cycle after a project of the same category finishes and frees enough share. A colony the cycle forecast cannot run is checked project by project instead, and the reason is shown under the job. A terraforming forecast assumes each increment lasts the minimum construction period and holds gravity and the rate steady. A target of 0 means unlimited addition, so the job has no finish date. For water vapour, condensation is modelled at or below 369 K: temperature, water phase, albedo and gas freezing are updated at each step, while orbital distance, dust and the other gases stay fixed.',
+        title: 'Job forecast and project terms',
+        body: 'Inspect status, mineral shortfalls, capacity share, rate, and estimated finish dates across research, industry, ship, shipyard, ground training, and terraforming jobs. Where the order of a colony\'s projects changes the result, [[ui:Finishes]] shows the earliest and latest dates across the orders tried.',
+        detail: 'Industrial projects are forecast one production cycle at a time against the colony\'s single stock of minerals and fuel, flooring each mineral request to four decimals before fuel and conversion limits apply. Queued projects start in the cycle after a project of the same category finishes and frees enough share. If the cycle forecast cannot run a colony, the page falls back to a per-project check and states the reason on the job row.',
         anchor: 'production.jobs.table',
+      },
+      {
+        title: 'Development projects, component credits, and terraforming',
+        body: 'Extra lines on a job row show development costs, component credits from colony stock, and stored Use Components settings where the save records them.',
+        detail: 'Engineering, Ordnance, and Ground Unit Projects develop race-designed items, usually at twice the stored development cost (Ordnance Projects use ordnance capacity). Light Naval and Space Station projects deduct stocked components when created; their extra lines show the credit per unit and what the stored cost implies about Use Components, whereas shipyard construction, refit, and automatic refit tasks store that flag directly. Terraforming forecasts hold gravity and rate steady at the minimum construction period; a 0 atm target adds without limit and has no finish date. Water vapour condenses at or below 369 K, updating temperature, phase, albedo, and gas freezing each step while holding orbital distance, dust, and other gases fixed.',
       },
     ],
     terms: ['production-capacity', 'mineral-shortage', 'build-points', 'terraforming', 'estimated-output'],
@@ -41,13 +46,13 @@ export const PRODUCTION_TOPICS = admitTopics('production', [
     cards: [
       {
         title: 'Entering manual deliveries',
-        body: 'Pick a [[ui:Colony]], [[ui:Stock]], [[ui:Days from now]], [[ui:Tonnes]] or [[ui:Litres]], and optional [[ui:Source]], then click [[ui:Add arrival]] to include those quantities in [[ui:Work in progress]], [[ui:Completions]], and [[ui:Component calculator]] forecasts.',
+        body: 'Select a [[ui:Colony]], [[ui:Stock]], [[ui:Days from now]], [[ui:Tonnes]] or [[ui:Litres]], and an optional [[ui:Source]], then choose [[ui:Add arrival]] to include those quantities in [[ui:Work in progress]], [[ui:Completions]], and [[ui:Component calculator]] forecasts.',
         detail: 'Entered quantities count as stock from the first forecast cycle ending on or after the chosen day. Entries are kept only until the page is left or the race changes.',
         anchor: 'production.arrivals.form',
       },
       {
         title: 'Entered arrivals list',
-        body: 'This table lists the arrivals that have been entered and are counted in the forecasts.',
+        body: 'Shows every manual delivery currently counted in the page\'s forecasts. Remove individual rows or choose [[ui:Remove all]] to revert to save stock.',
         anchor: 'production.arrivals.list',
       },
     ],
@@ -78,7 +83,7 @@ export const PRODUCTION_TOPICS = admitTopics('production', [
     cards: [
       {
         title: 'Reading unused capacity',
-        body: 'Each figure is the unused capacity, with the colony\'s total under it. A colony with less than half a point free in every column is left out. "none" means the colony has no installations of that kind, and a dash means the figure is not known, not 0.',
+        body: 'Each figure shows unused capacity with the colony\'s total beneath it. Colonies with less than half a point free in every column are omitted; "none" means no installations of that type are built, and a dash means the figure is unknown rather than 0.',
         detail: 'Construction, ordnance, light naval, and ground training (whole GFCCs only) are measured in build points per year; research laboratories and slipways are counted as the number not assigned to a project or a task. Paused industrial shares count as idle here, whereas paused research projects and shipyard tasks still hold their laboratories and slipways.',
         anchor: 'production.idle-capacity.table',
       },
@@ -103,7 +108,7 @@ export const PRODUCTION_TOPICS = admitTopics('production', [
       },
       {
         title: 'Component stock and build table',
-        body: 'The stock the colony holds is counted once for the whole batch, not once for each hull. A figure typed over [[ui:In stock]] is used until [[ui:Reset stock]] is clicked or the save is read again.',
+        body: 'The colony\'s stock is counted once across the whole batch, not per hull. Any figure entered in [[ui:In stock]] overrides the save until [[ui:Reset stock]] is chosen or the save reloads.',
         detail: 'One project runs per buildable component on shared construction capacity and minerals. Armour and prototypes are built with the hull, missile engines with their missile, and civilian-line, obsolete, or unresearched components cannot be built by a colony project, so none enter the share.',
         anchor: 'production.component-calculator.table',
       },
@@ -123,7 +128,7 @@ export const PRODUCTION_TOPICS = admitTopics('production', [
       {
         title: 'Component supply and shortage table',
         body: 'Each class takes stock at the build colony first, then stock at other colonies, then queued projects. A component the race has not researched can only come from stock. Where some supply is not known and so is not counted, the shortage reads "at most".',
-        detail: 'Where the save leaves a stock amount blank, the total is not known, not zero, and the cell shows how many units are known. Paused projects and freight already in transit do not count as supply. Queued Engineering Projects count as component supply because completed units enter stock, while Ordnance and Ground Unit Projects are not component supply and are only counted in the line above the table.',
+        detail: 'Where the save leaves a stock amount blank, the total is unknown rather than zero and the cell shows how many units are known. Paused projects and freight already in transit do not count as supply. Queued Engineering Projects count as component supply because completed units enter stock; Ordnance and Ground Unit Projects do not, and are tallied separately alongside the table.',
         anchor: 'production.procurement.rows',
       },
       {

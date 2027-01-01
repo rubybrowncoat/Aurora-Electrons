@@ -79,15 +79,15 @@ export const TERMS = Object.freeze([
 // What each page's help shows: terms in reading order, by route. A route is a page of the registry (utilities/navigation.js); scripts/check-glossary.js holds every page that belongs to a section to an entry.
 const PAGE_HELP = Object.freeze({
   '/production': {
-    overview: '[[ui:Production Recap]] lists every job the colonies are building, researching, training or terraforming, along with remaining time and each colony\'s idle capacity. Finish dates are estimates based on current capacity and colony stock.',
+    overview: '[[ui:Production Recap]] collects every colony\'s construction, ordnance, light naval, shipyard, research, ground training, and terraforming jobs alongside remaining time and idle capacity. Finish dates are estimates based on current capacity and colony stock.',
     usage: [
-      'Use [[ui:Show]] to filter job types, [[ui:Rows]] to switch between one row per job and jobs grouped by colony, and [[ui:Options]] to toggle queued and paused jobs.',
-      '[[ui:Work in progress]] lists each job\'s status and estimated finish date. The list can be searched by job or colony, and can also be focused on one colony.',
-      '[[ui:Assumed arrivals]] adds manual mineral or fuel deliveries to a colony; entered quantities count as stock in [[ui:Work in progress]] status and finish-date calculations until the page is left or the race changes.',
-      '[[ui:Completions]] counts jobs finishing per month, quarter or year over the chosen horizon ([[ui:1 y]], [[ui:5 y]] or [[ui:20 y]]), broken down by kind.',
-      '[[ui:Idle capacity by colony]] shows unused capacity per colony, with links to [[ui:Colony Outlook]], [[ui:Colonization Planner]] and [[ui:Commanders]].',
-      '[[ui:Component calculator]] determines the share of a colony\'s construction capacity needed to build a ship class\'s components by a deadline; its stock figures can be edited.',
-      '[[ui:Procurement manifest]] lists component shortfalls for selected ship classes and hull counts at a target colony, showing local stock, remote stock and transfers needed, with [[ui:CSV]] and [[ui:Copy text]] exports.',
+      'Use [[ui:Show]] to filter job types, [[ui:Rows]] to switch between [[ui:Jobs]] and [[ui:By colony]], and [[ui:Options]] to include or hide [[ui:Queued jobs]] and [[ui:Paused jobs]].',
+      '[[ui:Work in progress]] lists each job\'s status and estimated finish date, with search and single-colony focus.',
+      '[[ui:Assumed arrivals]] adds temporary mineral or fuel deliveries that feed into [[ui:Work in progress]], [[ui:Completions]], and [[ui:Component calculator]] until the page is left or the race changes.',
+      '[[ui:Completions]] groups upcoming finishes by month, quarter, or year over [[ui:1 y]], [[ui:5 y]], or [[ui:20 y]], split by job kind.',
+      '[[ui:Idle capacity by colony]] shows unused BP, research labs, and slipways per colony, with links to [[ui:Colony Outlook]], [[ui:Colonization Planner]], and [[ui:Commanders]].',
+      '[[ui:Component calculator]] finds the construction share needed to build a ship class\'s components by a deadline, with editable stock figures.',
+      '[[ui:Procurement manifest]] tallies component shortfalls for a batch of hulls at a target colony, including remote stock, transfers needed, and shipyard claims, with [[ui:CSV]] and [[ui:Copy text]] exports.',
     ],
     terms: ['build-points', 'research-points', 'production-capacity', 'mineral-shortage', 'slipway', 'estimated-output'],
   },
