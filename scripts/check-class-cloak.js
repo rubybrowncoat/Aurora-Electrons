@@ -168,7 +168,9 @@ invented.exec(`
   create table FCT_Race (GameID, RaceID, CrewDesignEfficiency, SpecialNPRID);
   create table FCT_RaceTech (GameID, RaceID, TechID, Obsolete);
   create table FCT_TechSystem (TechSystemID, GameID, TechTypeID, Name, ComponentName, AdditionalInfo, AdditionalInfo2, DevelopCost);
-  create table FCT_ShipClass (ShipClassID, GameID, RaceID, OtherRaceClassID, ClassName, Size, Cost, Crew, Commercial, PlannedDeployment, CrewQuartersHS, CrewDesignEfficiency, RequiredPower, ReactorPower, ArmourThickness, ArmourWidth, NoArmour, BaseFailureChance, MaintSupplies, MaxDACRoll);
+  create table FCT_ShipClass (ShipClassID, GameID, RaceID, OtherRaceClassID, ClassName, Size, Cost, Crew, Commercial, PlannedDeployment, CrewQuartersHS, CrewDesignEfficiency, RequiredPower, ReactorPower, ArmourThickness, ArmourWidth, NoArmour, BaseFailureChance, MaintSupplies, MaxDACRoll, FuelTanker, MinimumFuel);
+  create table FCT_ClassOrdnanceTemplate (GameID, ShipClassID, MissileID, Amount);
+  create table FCT_MissileType (GameID, MissileID, Name, Size, ShipDecoy);
   create table FCT_ClassComponent (GameID, ClassID, ComponentID, NumComponent, ChanceToHit);
   create table FCT_ShipDesignComponents (SDComponentID, GameID, Name, ComponentTypeID, Size, Cost, Crew, PowerRequirement, HTK, ${MINERALS.map((mineral) => `${mineral} default 0`).join(', ')}, MilitarySystem, ShippingLineSystem, NoMaintFailure, SingleSystemOnly, ShipyardRepairOnly, BGTech1, BGTech2, BGTech3, BGTech4, BGTech5, BGTech6, BGTech7, ${typed});
   insert into FCT_ShipClass (ShipClassID, GameID, RaceID, ClassName, ArmourThickness) values (1, 1, 2, 'Invented', 1);

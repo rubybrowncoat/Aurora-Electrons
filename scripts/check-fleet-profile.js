@@ -1644,6 +1644,7 @@ check('rearming', 'ordnance coverage stays in Logistics, apart from fleet profil
   })
   // The attack inputs distinguish actual stock and launcher choices from planned loadouts. Only Logistics compares them with replacements and resupply.
   const summary = path.join('src', 'renderer', 'utilities', 'class-summary.js')
+  const designData = path.join('src', 'renderer', 'utilities', 'design-data.js')
   const buoyReaders = ['buoy-risk.js', 'stationary-salvos.js'].map((file) => path.join('src', 'renderer', 'utilities', file))
   const readiness = path.join('src', 'renderer', 'utilities', 'weapon-readiness.js')
   const attack = path.join('src', 'renderer', 'utilities', 'attack-ship-data.js')
@@ -1651,7 +1652,7 @@ check('rearming', 'ordnance coverage stays in Logistics, apart from fleet profil
   const coverage = ['FCT_OrdnanceSeries', 'FCT_OrdnanceSeriesMissileType', 'FCT_ClassOrdnanceTemplate', 'FCT_ShipOrdnanceTemplate', 'FCT_ShipWeapon', 'FCT_PopulationWeapon', 'OrdnanceSeriesID', 'MissileTypeID']
   const mounted = ['FCT_MissileAssignment', 'FCT_ShipWeapon']
   const loadouts = ['FCT_ClassOrdnanceTemplate', 'FCT_ShipOrdnanceTemplate']
-  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && where === summary) || (name === 'FCT_Missile' && buoyReaders.includes(where)) || (where === readiness && mounted.includes(name)) || (where === attack && (mounted.includes(name) || loadouts.includes(name))) || (where === logistics && coverage.includes(name))
+  const exempt = (name, where) => (name === 'FCT_ClassOrdnanceTemplate' && (where === summary || where === designData)) || (name === 'FCT_Missile' && buoyReaders.includes(where)) || (where === readiness && mounted.includes(name)) || (where === attack && (mounted.includes(name) || loadouts.includes(name))) || (where === logistics && coverage.includes(name))
   const readers = sources.flatMap(({ where, text }) => rearmingNamesIn(text).filter((name) => !exempt(name, where)).map((name) => `${where}: ${name}`))
 
   assert.deepEqual(readers, [], 'no other reader uses a rearming table or column')
