@@ -1,6 +1,6 @@
 <template>
   <div class="attack-run" data-attack-run>
-    <attack-orders v-if="!archive && scenario.canExport" :value="orders" :scenario="scenario" @input="$emit('orders', $event)" />
+    <attack-orders v-if="!archive && scenario.canExport" :value="orders" :scenario="scenario" :comparing="comparing" @input="$emit('orders', $event)" />
     <div v-guide-anchor="'armour-replay.attack.run'" class="attack-run-head">
       <div class="attack-toolbar mb-3">
         <h3 ref="heading" tabindex="-1" class="subtitle-1 font-weight-medium">Replay and trials</h3>
@@ -13,20 +13,23 @@
       </div>
       <template v-if="!archive">
         <div class="attack-toolbar attack-run-options">
-          <v-select v-model="mode" dense outlined hide-details label="Calculation" :items="modes" data-attack-mode />
+          <v-select v-model="mode" dense outlined hide-details label="Calculation" :items="calculations" data-attack-mode />
           <v-text-field v-if="sampling" v-model="trials" type="number" min="2" :max="maximum" dense outlined hide-details label="Trials" data-attack-trials />
           <v-text-field v-if="mode !== 'rolls'" v-model="seed" type="number" min="0" max="4294967295" dense outlined hide-details label="Seed" data-attack-seed />
           <v-text-field v-else v-model="supplied" dense outlined hide-details label="Rolls in order" class="attack-rolls" data-attack-rolls />
-          <v-btn v-if="!running" ref="start" small color="primary" :disabled="!prepared.plan" data-attack-start @click="run">{{ sampling ? saved ? 'Compare A and B' : 'Run trials' : 'Replay attack' }}</v-btn>
+          <v-btn v-if="!running" ref="start" small color="primary" :disabled="!prepared.plan" data-attack-start @click="run">{{ comparing ? 'Compare defences' : sampling ? saved ? 'Compare A and B' : 'Run trials' : 'Replay attack' }}</v-btn>
           <v-btn v-else ref="cancel" small outlined data-attack-cancel @click="cancel">Cancel</v-btn>
-          <v-btn small outlined :disabled="running || !prepared.plan" data-attack-keep @click="keep">{{ saved ? 'Replace A' : 'Keep as A' }}</v-btn>
-          <v-btn v-if="saved" small text :disabled="running" data-attack-forget @click="forget">Clear A</v-btn>
+          <v-btn v-if="!comparing" small outlined :disabled="running || !prepared.plan" data-attack-keep @click="keep">{{ saved ? 'Replace A' : 'Keep as A' }}</v-btn>
+          <v-btn v-if="saved && !comparing" small text :disabled="running" data-attack-forget @click="forget">Clear A</v-btn>
         </div>
         <p v-if="!scenario.canExport" class="body-2 mt-2 mb-0">{{ scenario.support === null ? 'Select the supporting ship or remove support.' : 'Select a source for each ship. For a manual ship, start with the hull size and armour, then add any weapons. Correct any marked inputs or load a worked example.' }} A report can be opened without changing the setup.</p>
         <p v-else-if="prepared.problem" class="body-2 mt-2 mb-0" role="status" data-attack-problem>{{ prepared.problem }}</p>
         <p v-else-if="mode === 'rolls'" class="caption text--secondary mt-2 mb-0">Separate rolls with commas. The calculation stops at the first missing or invalid roll.</p>
         <p v-else class="caption text--secondary mt-2 mb-0">A seed repeats the modelled draws, not a battle from the save. {{ sampling ? 'Each trial starts from the same ship states.' : '' }}</p>
-        <div v-if="saved" class="mt-3 body-2" data-attack-pair>
+        <div v-if="comparing" class="mt-2 body-2" data-defence-pair>
+          <strong>A · Saved assignments</strong> and <strong>B · Proposed assignments</strong> face the same attack. B uses the hypothetical column from Weapon Readiness. Matching events use the same rolls.
+        </div>
+        <div v-else-if="saved" class="mt-3 body-2" data-attack-pair>
           <div><strong>A · Kept</strong> · {{ description(saved) }}</div>
           <div v-if="prepared.plan"><strong>B · Current</strong> · {{ description(prepared.plan) }}</div>
           <div class="caption text--secondary">{{ sampling ? 'Change the setup for B. Both attacks use the same seed and match draws by event.' : 'The single replay uses the current setup. A is kept for the next comparison.' }}</div>
@@ -54,10 +57,14 @@
       </div>
       <attack-statistics v-if="request.count > 1" :outcome="outcome" />
       <div v-if="request.count > 1" class="attack-toolbar my-3">
-        <v-select v-if="request.b" v-model="selected" :items="choices" label="Inspect attack" dense outlined hide-details data-attack-variant />
+        <v-select v-if="request.b" v-model="selected" :items="comparing && !archive ? defenceChoices : choices" label="Inspect attack" dense outlined hide-details data-attack-variant />
         <v-checkbox v-if="side.partial" v-model="showPartial" dense hide-details class="mt-0" label="Inspect unfinished trial" data-attack-partial />
         <strong class="body-2">Trial {{ count(trialNumber) }} of {{ count(request.count) }}</strong>
       </div>
+      <p v-if="fire" class="body-2 mt-2 mb-0" data-defence-outcome>
+        <strong>Target's beam and CIWS fire this trial:</strong> {{ count(fire.shots) }} shots · {{ count(fire.misses) }} misses · {{ count(fire.decoys) }} decoy hits · {{ count(fire.surplus) }} surplus shots · {{ count(fire.kills) }} missiles destroyed.
+        <br>Warheads reaching the target: {{ count(fire.warheads) }} · Hits: {{ count(fire.landed) }}.
+      </p>
       <div v-if="replay.pending.salvos || replay.pending.burns || replay.pending.hits" class="body-2 mt-2" data-attack-pending>
         <strong>{{ replay.stopped ? 'Pending when the attack stopped' : 'Still pending at the end of the planned increments' }}</strong> · Salvos: {{ count(replay.pending.salvos) }} · Acid burns: {{ count(replay.pending.burns) }} · Hit records: {{ count(replay.pending.hits) }}
       </div>
@@ -72,6 +79,7 @@ import { prepareAttackPlan } from '../../utilities/attack-plan'
 import { exportAttackReport, MAX_ATTACK_REPORT_BYTES } from '../../utilities/attack-report'
 import { attackJob, attackRequest } from '../../utilities/attack-run'
 import { MAX_ATTACK_TRIALS } from '../../utilities/attack-trials'
+import { defencePair, defensiveFire } from '../../utilities/defence-replay'
 import { downloadText } from '../../utilities/download'
 import { createRunSlot, TERMINATION } from '../../utilities/search-run'
 import AttackChronology from './AttackChronology.vue'
@@ -88,11 +96,13 @@ export default {
     scenario: { type: Object, required: true },
     orders: { type: Object, required: true },
     example: { type: Object, default: null },
+    defender: { type: Object, default: null },
   },
   data() {
     return {
       modes: [{ value: 'seed', text: 'Seeded attack' }, { value: 'rolls', text: 'Supplied rolls' }, { value: 'trials', text: 'Trials' }],
-      mode: this.example ? 'rolls' : 'seed',
+      mode: this.defender?.changes ? 'defence' : this.example ? 'rolls' : 'seed',
+      defenceChoices: [{ value: 'a', text: 'A · Saved' }, { value: 'b', text: 'B · Proposed' }],
       seed: String(this.example?.seed ?? 1),
       supplied: this.example?.rolls.join(', ') ?? '',
       trials: '1000',
@@ -112,8 +122,20 @@ export default {
     }
   },
   computed: {
-    prepared() { return this.scenario.canExport ? prepareAttackPlan(this.scenario, this.orders) : { plan: null } },
-    sampling() { return this.mode === 'trials' },
+    comparing() { return this.mode === 'defence' && Boolean(this.defender?.changes) },
+    calculations() { return this.defender?.changes ? [{ value: 'defence', text: 'Defence trials' }, ...this.modes] : this.modes },
+    prepared() {
+      if (!this.scenario.canExport) return { plan: null }
+
+      return this.comparing ? defencePair(this.scenario, this.orders, this.defender) : prepareAttackPlan(this.scenario, this.orders)
+    },
+    sampling() { return this.mode === 'trials' || this.comparing },
+    fire() {
+      if (!this.published || this.replay.stopped || !this.replay.ships[1]) return null
+      if (this.archive ? !this.replay.events.some(({ type }) => type === 'launch-fired' || type === 'defence-blocked') : !this.defender) return null
+
+      return defensiveFire(this.replay)
+    },
     published() { return this.archive || this.live },
     request() { return this.published.request },
     outcome() { return this.published.outcome },
@@ -136,6 +158,10 @@ export default {
   },
   watch: {
     scenario: 'reset',
+    defender(value) {
+      if (this.mode === 'defence' || value?.changes) this.mode = value?.changes ? 'defence' : 'seed'
+      this.forget()
+    },
     example(value) {
       this.supplied = value?.rolls.join(', ') ?? ''
       if (this.saved) this.mode = 'trials'
@@ -192,7 +218,7 @@ export default {
     run() {
       this.reset()
       try {
-        const request = attackRequest({ current: this.prepared.plan, saved: this.saved, mode: this.mode, seed: this.seed, trials: this.trials, supplied: this.supplied })
+        const request = attackRequest({ current: this.prepared.plan, saved: this.comparing ? this.prepared.baseline : this.saved, mode: this.comparing ? 'trials' : this.mode, seed: this.seed, trials: this.trials, supplied: this.supplied })
         this.start({ request })
       } catch (error) {
         this.problem = error.message

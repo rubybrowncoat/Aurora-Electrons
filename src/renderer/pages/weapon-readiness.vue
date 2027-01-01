@@ -42,7 +42,14 @@
               <campaign-wait v-if="matching && !failedInputsText" />
               <load-state v-else-if="!ready" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" loading @retry="retryFailedInputs" />
               <div v-else-if="emptyText" class="text--secondary" data-readiness-empty><ui-prose :text="emptyText.defence" /></div>
-              <point-defence-capacity v-else :fleet-id="subject.fleet" :ship-id="subject.ship" />
+              <point-defence-capacity v-else :fleet-id="subject.fleet" :ship-id="subject.ship">
+                <template #replay="{ ship: defender, assumed }">
+                  <div class="mt-2">
+                    <span v-if="attackHidden" class="caption">Show Attack setup in Armour Sandbox to test this ship.</span>
+                    <v-btn v-else small outlined data-test-defence @click="testDefence(defender, assumed)">Test defence<v-icon small right>mdi-shield-outline</v-icon></v-btn>
+                  </div>
+                </template>
+              </point-defence-capacity>
             </div>
           </v-card>
         </v-col>
@@ -69,6 +76,7 @@ import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
 import classLabels from '../mixins/ship-class-label'
 import { linkTo, queryWeaponReadiness } from '../utilities/deep-links'
+import { replayAssignments } from '../utilities/defence-view'
 import { WEAPON_READINESS_TOPICS } from '../utilities/guide/weapon-readiness'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { beginRead, isCurrentRead } from '../utilities/planner-links'
@@ -109,6 +117,10 @@ export default {
     // IDs repeat between saves, so the save's file is part of it.
     scope() {
       return [this.savePath, this.GameID, this.RaceID].join(':')
+    },
+
+    attackHidden() {
+      return this.$store.getters['sections/isHidden']('armour-replay.attack')
     },
 
     hosted() {
@@ -228,6 +240,10 @@ export default {
     },
   },
   methods: {
+    testDefence(ship, assumed) {
+      return this.$store.dispatch('defenceTrial/open', { fleet: this.subject.fleet, ship: ship?.shipId ?? this.subject.ship, changes: ship ? replayAssignments(ship, assumed) : null })
+    },
+
     pickFleet(fleet) {
       this.problem = null
       this.subject = { fleet: fleet || null, ship: null }

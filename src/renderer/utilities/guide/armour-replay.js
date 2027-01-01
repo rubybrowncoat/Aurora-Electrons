@@ -125,6 +125,12 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
         anchor: 'armour-replay.attack.run',
       },
       {
+        title: 'Test a ship from Weapon Readiness',
+        body: 'Choose a firing ship or select [[ui:Use example salvo]]. With a proposed assignment, select [[ui:Compare defences]] to run the saved and proposed defences against the same attack.',
+        detail: 'Check [[ui:Inspect attack]] for the shots spent and missiles destroyed in each replay. A missed shot used charge. A weapon without a detection, enough charge or sufficient range may never fire. Check the launch as well: jamming can keep the attacker from firing.',
+        anchor: 'armour-replay.attack.run',
+      },
+      {
         title: 'Compare two setups',
         body: 'Use [[ui:Keep as A]], edit the setup for B, then select [[ui:Compare A and B]]. Keep the total duration the same. Matching events use the same draws in each pair.',
         detail: 'Choose [[ui:Trials]] without keeping A to sample one setup. Check how many trials finished before interpreting an estimate. A missile still in flight or an acid burn still due can change the outcome.',

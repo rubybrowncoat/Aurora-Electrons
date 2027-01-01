@@ -44,7 +44,7 @@
       </wide-table>
       <div class="caption text--secondary mt-2">Current charge excludes weapons still recharging. Available shots also exclude ship-wide holds, before any check of targets, range or chance to hit. {{ holds[ship.hold] }}</div>
       <template v-if="assumption">
-        <div class="caption mt-2" data-assumed-notes>Hypothetical: {{ assumption.notes.length ? assumption.notes.join('; ') : 'no assumed assignment is possible' }}. {{ assumption.possible.value === null ? '' : `${count(assumption.possible.value)} shots are possible then.` }}</div>
+        <div class="caption mt-2" data-assumed-notes>Hypothetical: {{ assumption.notes.length ? assumption.notes.join('; ') : 'no assumed assignment is possible' }}.</div>
         <ul v-if="assumption.refused.length" class="ship-defence__refused" aria-label="Assumed assignments not possible">
           <li v-for="row in assumption.refused" :key="row.key" :data-refused="row.reason" :data-numbers="row.numbers.join(' ')"><v-icon small class="mr-1" color="warning" aria-hidden="true">mdi-alert-outline</v-icon>{{ row.name }} {{ copiesText(row.numbers) }} {{ row.reason === 'restore-occupied' ? 'unassigned' : 'unchanged' }}: {{ row.text }}.</li>
         </ul>

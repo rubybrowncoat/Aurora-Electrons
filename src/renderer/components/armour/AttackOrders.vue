@@ -20,7 +20,8 @@
             <v-checkbox :input-value="value.attacker.readyOrdnance" label="Launch ready ordnance" dense hide-details class="mt-2" data-order-ready @change="set(side, 'readyOrdnance', $event)" />
             <div class="caption">{{ value.attacker.readyOrdnance ? 'Ready launchers with missile controls launch without a target before normal fire, even under a hold order. A strike needs its own seeker and a detected ship.' : 'Leave off for normal fire orders. Switch on to launch without a target at the first movement step.' }}</div>
           </template>
-          <div v-if="row.fit" class="order-installed">
+          <div v-if="side === 'target' && comparing" class="body-2 mt-2">Defence trials use the saved and proposed assignments from Weapon Readiness. Choose another calculation to edit the target's orders here.</div>
+          <div v-else-if="row.fit" class="order-installed">
             <div class="caption mt-2">Saved targets do not apply. Select a control to change its orders. Only weapons assigned to it can fire under those orders.</div>
             <div v-for="(automatic, index) in row.automatic" :key="`auto${index}`" class="body-2 mt-1">{{ automatic.name }} · {{ count(automatic.copies) }} · {{ automatic.kind === 'ciws' ? 'Automatic self-defence' : 'Unknown weapon' }}</div>
             <div v-if="row.slots.length" class="attack-fields">
@@ -121,6 +122,7 @@ export default {
   props: {
     scenario: { type: Object, required: true },
     value: { type: Object, required: true },
+    comparing: { type: Boolean, default: false },
   },
   data() {
     return { picks: { attacker: selection(), target: selection(), support: selection() }, partTypes: ORDER_PARTS, conditions }
