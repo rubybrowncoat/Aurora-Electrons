@@ -656,14 +656,24 @@ const main = async () => {
         assert.ok(day.value >= arrives.value && day.value < arrives.value + 10, `the worst day ${day.value} is not that of the arrival ${arrives.value}`)
         await page.locator('[data-ships-view="stocks"]').click()
       })
-      await check('stops: order sequence toggles overhaul after and first when combined with refuel or resupply', async () => {
-        const seqBtn = page.locator('[data-stop="2"] [data-stop-action="order-sequence"]')
+      await check('stops: service order can put the overhaul between transfers and keeps the remaining order when a service is removed', async () => {
+        const choose = async (position, orders) => {
+          await page.locator('[data-stop="2"] [data-stop-action="order-sequence"]').click()
+          await page.locator('.menuable__content__active .v-list-item').nth(position).click()
+          await holds(page, '(planner, wanted) => planner.work.stops[2].orders.join() === wanted && planner.evaluation', orders)
+        }
+        const toggle = (order) => page.locator(`[data-stop="2"] [data-order="${order}"]`).click()
 
-        await seqBtn.waitFor({ timeout: LIMIT })
-        await seqBtn.click()
-        await holds(page, '(planner) => planner.work.stops[2].orders[0] === "overhaul" && planner.evaluation')
-        await seqBtn.click()
-        await holds(page, '(planner) => planner.work.stops[2].orders[planner.work.stops[2].orders.length - 1] === "overhaul" && planner.evaluation')
+        await choose(1, 'overhaul,refuel')
+        await toggle('resupply')
+        await holds(page, '(planner) => planner.work.stops[2].orders.join() === "overhaul,refuel,resupply" && planner.evaluation')
+        await choose(3, 'resupply,overhaul,refuel')
+        await toggle('overhaul')
+        await holds(page, '(planner) => planner.work.stops[2].orders.join() === "resupply,refuel" && planner.evaluation')
+        await toggle('overhaul')
+        await choose(1, 'refuel,overhaul,resupply')
+        await toggle('resupply')
+        await holds(page, '(planner) => planner.work.stops[2].orders.join() === "refuel,overhaul" && planner.evaluation')
       })
       await check('stops: interrupted overhaul renders open badge, overhaul stay hint and unknown checklist past the stop', async () => {
         await page.locator('[data-stop="2"] [data-stop-action="state-days"]').click()

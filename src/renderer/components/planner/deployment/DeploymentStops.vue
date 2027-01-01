@@ -17,10 +17,10 @@
           <div class="deployment-stops__controls">
             <span class="deployment-stops__number" aria-hidden="true">{{ item.index + 1 }}</span>
             <place-field :label="`Stop ${item.index + 1}`" :item="places[item.index]" :groups="groups" :clearable="false" class="deployment-stops__place" @need="(group) => $emit('need', group)" @pick="(place) => pick(item.index, place)" />
-            <v-btn-toggle :value="item.stop.orders" multiple dense :aria-label="`Orders at stop ${item.index + 1}`" @change="(orders) => patch(item.index, { orders: sorted(orders, item.stop.orders) })">
+            <v-btn-toggle :value="item.stop.orders" multiple dense :aria-label="`Orders at stop ${item.index + 1}`" @change="(orders) => selectOrders(item.index, orders)">
               <v-btn v-for="order in orders" :key="order.key" :value="order.key" small :data-order="order.key">{{ order.text }}</v-btn>
             </v-btn-toggle>
-            <v-btn v-if="canReorderOverhaul(item.stop.orders)" small outlined data-stop-action="order-sequence" @click="toggleOrderSequence(item.index)">{{ overhaulFirst(item.stop.orders) ? 'Overhaul first' : 'Overhaul after' }}</v-btn>
+            <v-select v-if="item.stop.orders.length > 1" :value="item.stop.orders.join(',')" :items="sequences(item.stop.orders)" label="Service order" :aria-label="`Service order at stop ${item.index + 1}`" dense outlined hide-details class="deployment-stops__sequence" data-stop-action="order-sequence" @change="(value) => patch(item.index, { orders: value.split(',') })" />
             <v-checkbox :input-value="Boolean(item.stop.rest)" label="Rest the crews" dense hide-details class="deployment-stops__rest" data-stop-rest @change="(rest) => patch(item.index, { rest: Boolean(rest) })" />
             <div class="deployment-stops__stay" data-stay>
               <template v-if="asks(item)">
@@ -87,6 +87,8 @@ import MissionNumber from './mission-number'
 import PlaceField from './PlaceField.vue'
 import StopAdder from './StopAdder.vue'
 
+const permutations = (items) => items.length ? items.flatMap((first) => permutations(items.filter((item) => item !== first)).map((rest) => [first, ...rest])) : [[]]
+const serviceOrders = [ORDERS, ...ORDERS.map((skip) => ORDERS.filter((order) => order !== skip))].map((group) => permutations(group).map((items) => ({ value: items.map(({ key }) => key).join(','), text: items.map(({ text }) => text).join(' → ') })))
 const PART_WORDS = Object.freeze({ transfer: 'transfer', waiting: 'waiting', recovery: 'recovery' })
 const LIMIT_WORDS = Object.freeze({ fuel: 'fuel runs out', supplies: 'supplies run out', deployment: 'the deployment limit is reached' })
 const ICONS = Object.freeze({ given: 'mdi-check-circle-outline', open: 'mdi-help-circle-outline', short: 'mdi-alert-outline', blocked: 'mdi-minus-circle-outline', unknown: 'mdi-help-circle-outline' })
@@ -167,25 +169,13 @@ export default {
     remove(index) {
       this.change(this.stops.filter((_stop, at) => at !== index))
     },
-    canReorderOverhaul(orders) {
-      return orders.includes('overhaul') && (orders.includes('refuel') || orders.includes('resupply'))
+    sequences(orders) {
+      return serviceOrders[1 + ORDERS.findIndex(({ key }) => !orders.includes(key))]
     },
-    overhaulFirst(orders) {
-      return this.canReorderOverhaul(orders) && orders.indexOf('overhaul') < Math.min(...orders.filter((key) => key !== 'overhaul').map((key) => orders.indexOf(key)))
-    },
-    toggleOrderSequence(index) {
+    selectOrders(index, orders) {
       const current = this.stops[index].orders
-      const transfers = ['refuel', 'resupply'].filter((key) => current.includes(key))
 
-      this.patch(index, { orders: this.overhaulFirst(current) ? [...transfers, 'overhaul'] : ['overhaul', ...transfers] })
-    },
-    // Preserve whether overhaul runs before or after transfers when toggling individual order buttons.
-    sorted(orders, previous = []) {
-      const transfers = ['refuel', 'resupply'].filter((key) => orders.includes(key))
-
-      if (!orders.includes('overhaul')) return transfers
-
-      return this.overhaulFirst(previous) && transfers.length ? ['overhaul', ...transfers] : [...transfers, 'overhaul']
+      this.patch(index, { orders: [...current.filter((key) => orders.includes(key)), ...orders.filter((key) => !current.includes(key))] })
     },
     // Whether only the player can tell the length of the stay.
     asks({ stop, index, row }) {
@@ -196,7 +186,7 @@ export default {
       const least = needs ? needs.atLeast : null
 
       if (least && needs.kind === 'overhaul') return `The stop needs at least ${this.stay(least)} for the overhaul to finish.`
-      if (least) return `The transfer takes at least ${this.stay(least)}. How much longer is not known.`
+      if (least) return `Allow at least ${this.stay(least)} for the orders. The transfer may take longer.`
 
       return isOpenStay(stop) ? 'Nothing is ordered, so state how long the fleet stays.' : 'The days are stated for the plan.'
     },
@@ -262,6 +252,10 @@ export default {
 
   .v-btn-toggle .v-btn {
     height: 40px !important;
+  }
+
+  .deployment-stops__sequence {
+    flex: 0 1 calc(320px * var(--ae-font-scale));
   }
 
   .deployment-stops__rest {

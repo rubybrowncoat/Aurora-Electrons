@@ -143,10 +143,10 @@ export default {
     headers() {
       const shared = [{ text: 'Ship', value: 'name' }, { text: 'Runs out first', value: 'firstDays' }]
 
-      const { fuelBound, suppliesBound, doubt } = this.evaluation
-      const [fuelMost, storesMost, leftMost] = [fuelBound, suppliesBound, suppliesBound && !doubt].map((bound) => (bound ? ', at most' : ''))
+      const { fuelBound, fuelFullBound, suppliesBound, doubt } = this.evaluation
+      const [fuelMost, fullMost, storesMost, leftMost] = [fuelBound, fuelFullBound, suppliesBound, suppliesBound && !doubt].map((bound) => (bound ? ', at most' : ''))
 
-      if (this.view === 'stocks') return [...shared, end('Burn a day (L)', 'burn'), end('Fuel now (L)', 'fuelNow'), ...(this.returns ? [end(this.evaluation.mission.mode === 'route' ? 'At destination (L)' : 'At the turn (L)', 'fuelThere')] : []), ...(this.takes.refuel ? [end(`Fuel taken${fuelMost} (L)`, 'fuelReceived')] : []), end(`Fuel end${fuelMost} (L)`, 'fuelEnd'), end(`Full tanks${fuelMost} (L)`, 'fullEnd'), end('MSP now', 'suppliesNow'), end('MSP use', 'suppliesUse'), ...(this.takes.resupply ? [end(`MSP taken${storesMost}`, 'suppliesReceived')] : []), end(`MSP end${leftMost}`, 'suppliesEnd')]
+      if (this.view === 'stocks') return [...shared, end('Burn a day (L)', 'burn'), end('Fuel now (L)', 'fuelNow'), ...(this.returns ? [end(this.evaluation.mission.mode === 'route' ? 'At destination (L)' : 'At the turn (L)', 'fuelThere')] : []), ...(this.takes.refuel ? [end(`Fuel taken${fuelMost} (L)`, 'fuelReceived')] : []), end(`Fuel end${fuelMost} (L)`, 'fuelEnd'), end(`Full tanks${fullMost} (L)`, 'fullEnd'), end('MSP now', 'suppliesNow'), end('MSP use', 'suppliesUse'), ...(this.takes.resupply ? [end(`MSP taken${storesMost}`, 'suppliesReceived')] : []), end(`MSP end${leftMost}`, 'suppliesEnd')]
 
       return [...shared, end('Clock (years)', 'clock'), end('Class life (years)', 'life'), end('Failures (% a year)', 'rate'), end('Failure chance per cycle (%)', 'chance'), end('Months away', 'months'), end('Of the plan (%)', 'share'), end('100% on day', 'crossing')]
     },

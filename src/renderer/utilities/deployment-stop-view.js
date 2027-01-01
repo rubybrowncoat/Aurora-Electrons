@@ -96,10 +96,12 @@ const orderNote = ({ key, permission, reason, short = [], left, bound }, certain
 
   if (!certain) return { key, state: 'open', text: `${label}: allowed. Whether it is done is unknown.` }
 
-  if (bound === 'at-least') return { key, state: 'open', text: `${label}: allowed, and not known to be finished${short.length ? `. It is not enough for ${nameList(short)}` : ''}.${kept}` }
-  if (short.length) return { key, state: 'short', text: `${label}: not enough for ${nameList(short)}.${kept}` }
+  if (bound === 'at-least') return { key, state: 'open', text: `${label}: the transfer may not finish${short.length ? `. Even a full transfer leaves ${nameList(short)} short` : ''}.${kept}` }
+  if (short.length) return { key, state: 'short', text: `${label}: the transfer leaves ${nameList(short)} short.${kept}` }
 
-  return { key, state: 'given', text: `${label}: ${key === 'overhaul' ? 'done for every ship that takes one.' : 'every ship leaves full.'}${kept}` }
+  const result = key === 'overhaul' ? 'done for every ship that takes one' : key === 'resupply' ? 'all MSP stores are full at transfer' : 'all fuel tanks are full at transfer'
+
+  return { key, state: 'given', text: `${label}: ${result}.${kept}` }
 }
 
 const GIFTS = Object.freeze([{ key: 'leave', label: 'Shore leave' }, { key: 'upkeep', label: 'Maintenance' }])
@@ -136,7 +138,8 @@ const boundOfPart = (part, services) => (services.some(({ bound, permission }) =
 // - `cycles` says by which construction cycles the stay was worked out, empty where none counts.
 // - `needsDays` is { atLeast } when only the days of the stay are missing.
 export const stopRows = (evaluation) => {
-  const { mission, blind, stop } = evaluation
+  const { mission, blind } = evaluation
+  const stop = haltOf(evaluation)
   const segments = (mission && mission.mode === 'route' && mission.segments) || []
   const visits = segments.filter(({ kind }) => kind === 'stop')
   const lost = blind && visits.find(({ leg }) => leg >= blind.leg)
@@ -148,7 +151,7 @@ export const stopRows = (evaluation) => {
     const certain = !doubt || !(startSeconds > doubt.seconds)
     // An overhaul without stated days lasts until it is done.
     const waits = services.filter(({ key }) => key !== 'overhaul').map((service) => service.needsDays).filter(Boolean)
-    const days = (blind && blind.leg === leg && blind.needsDays) || (waits.length ? { atLeast: Math.max(0, ...waits.map(({ atLeast }) => atLeast || 0)) || null } : null)
+    const days = reached === false ? null : (blind && blind.leg === leg && blind.needsDays) || (waits.length ? { atLeast: Math.max(0, ...waits.map(({ atLeast }) => atLeast || 0)) || null } : null)
 
     return {
       leg,
