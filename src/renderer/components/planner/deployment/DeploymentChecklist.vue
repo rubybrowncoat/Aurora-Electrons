@@ -50,6 +50,7 @@
 
 <script>
 import classLabels from '../../../mixins/ship-class-label'
+import { place } from '../../../utilities/deep-links'
 import { shipClassLink, supportLink } from '../../../utilities/deployment-links'
 import { checklistCause, checklistRows, haltOf, nameList, sentence } from '../../../utilities/deployment-view'
 import SectionGuide from '../../guide/SectionGuide.vue'
@@ -66,7 +67,7 @@ const FIELDS = Object.freeze([
   { key: 'deploymentShare', label: 'Deployment limit', name: 'Deployment limit in percent of the planned months', max: 1000, above: true },
 ])
 
-const ANSWERS = Object.freeze({ true: (fuel) => `${sentence(fuel)} takes every ship to`, false: (fuel) => `${sentence(fuel)} does not take every ship to`, null: (fuel) => `It is unknown whether ${fuel} takes every ship to` })
+const ANSWERS = Object.freeze({ true: (fuel) => `${sentence(fuel)} takes every ship`, false: (fuel) => `${sentence(fuel)} does not take every ship`, null: (fuel) => `It is unknown whether ${fuel} takes every ship` })
 
 // What the mission asks of each budget against what the ship that runs out first has, under the limits the player sets.
 export default {
@@ -109,9 +110,17 @@ export default {
 
       const { segments, destinationLeg, returns } = mission
       const fuel = segments.some(({ kind }) => kind === 'stop') ? 'the fuel aboard with that of the stops' : 'the fuel aboard'
-      const line = (key, answer, { to }, more = '') => ({ key, answer, text: `${ANSWERS[answer](fuel)} ${to.name}${more}.` })
+      const line = (key, answer, where) => ({ key, answer, text: `${ANSWERS[answer](fuel)} ${where}.` })
+      const lines = [line('out', reaches.destination, `to ${segments[destinationLeg].to.name}`)]
 
-      return [line('out', reaches.destination, segments[destinationLeg]), ...(returns ? [line('back', reaches.home, segments[segments.length - 1], ' on the way back')] : [])]
+      if (returns) {
+        const { to } = segments[segments.length - 1]
+        const start = this.subject.type === 'fleet' && to.key === place.fleet(this.subject.id)
+
+        lines.push(line('back', reaches.home, start ? 'back to the start' : `to ${to.name} on the way back`))
+      }
+
+      return lines
     },
   },
   methods: {

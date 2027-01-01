@@ -382,7 +382,7 @@ export const deploymentTiles = (evaluation, format) => {
     figure('duration', mission.days, format.duration, !isAvailable(mission.days) && lost ? lost : halt ? `${halt.full ? 'Full tanks last' : 'Out of fuel after'} ${isMost(evaluation, halt.full ? 'fuelFull' : 'fuel', halt.days.value) ? 'at most ' : ''}${format.duration(halt.days.value)}` : isAvailable(speed.cruise) ? joined(`${format.count(speed.cruise.value)} km/s${held}`, extra) : 'No speed to sail at', halt || doubt ? 'Planned duration' : TILES.duration),
     figure('fuel', fleet.fuel.end, (value) => format.stock(value, 'L'), reasoned('fuel', lasting('fuel', 'runs out', 'run out')), `${TILES.fuel}${fuelBound ? ', at most' : ''}`),
     figure('supplies', fleet.supplies.end, (value) => format.stock(value, 'MSP'), reasoned('supplies', lasting('supplies', 'runs out', 'run out')), `${TILES.supplies}${suppliesBound && !doubt ? ', at most' : ''}`),
-    figure('clock', (clock.ship || clock.among[0]).clock.end, (value) => `${format.count(value, 2)} years`, stays ? 'The game keeps these clocks at now' : untimed || (halt && !clock.ship && mission.mode === 'route' ? 'The fleet does not get there' : joined(clock.ship && clockName(clock.ship), clock.ship && cycleNote && 'by construction cycles', unknownWords(clock.unknown)))),
+    figure('clock', (clock.ship || clock.among[0]).clock.end, (value) => (value > 0 && value < 0.01 ? '< 0.01 years' : `${format.count(value, 2)} years`), stays ? 'The game keeps these clocks at now' : untimed || (halt && !clock.ship && mission.mode === 'route' ? 'The fleet does not get there' : joined(clock.ship && clockName(clock.ship), clock.ship && cycleNote && 'by construction cycles', unknownWords(clock.unknown)))),
     deployment.state === 'unlimited' ? { hook: 'deployment', label: TILES.deployment, value: 'Not limited', note: 'No ship has a deployment to use up' } : figure('deployment', away ? away.deployment.shareEnd : ships[0].deployment.shareEnd, (value) => `${format.count(value * 100, 1)}%`, reasoned('deployment', lasting('deployment', 'reaches the limit', 'reach the limit'))),
     { hook: 'verdict', label: TILES.verdict, value: text, icon, iconColor: color, note: short.length ? short.join('; ') : open.length ? `${sentence(nameList(open))} cannot be told` : 'Fuel, supplies and deployment' },
   ]
@@ -406,6 +406,8 @@ export const timelineKeys = (evaluation) => [...new Set([...BUDGETS.map(({ key }
 const ENDS = Object.freeze({ fuel: 'runs out of fuel', fuelFull: 'would run out of fuel from full tanks', supplies: 'runs out of supplies', deployment: 'reaches its deployment limit', classLife: 'passes the life of its class' })
 const RESERVED = Object.freeze({ fuel: 'reaches its fuel reserve', fuelFull: 'would reach its fuel reserve from full tanks', supplies: 'reaches its supply reserve' })
 
+const arrivalName = (to) => (to.kind === 'fleet' ? `the position of ${to.name}` : to.name)
+
 const momentText = ({ key, leg }, { mission, limiting, limits, stop, blind, fullBlind, doubt }) => {
   const { segments } = mission
   const out = segments[mission.destinationLeg]
@@ -416,8 +418,8 @@ const momentText = ({ key, leg }, { mission, limiting, limits, stop, blind, full
   if (key === 'blind') return `Nothing is known after this (${blind.place})`
   if (key === 'fullBlind') return `Fuel from full tanks is unknown after ${fullBlind.place}`
   if (key === 'doubt') return `${doubt.ship.name} needs fuel that only a tanker may have given`
-  if (key === 'destination') return out.to ? `Arrives at ${out.to.name}` : back ? 'Turns back' : 'End of the mission'
-  if (key === 'home') return back.to ? `Arrives at ${back.to.name}` : 'Back at the start'
+  if (key === 'destination') return out.to ? `Arrives at ${arrivalName(out.to)}` : back ? 'Turns back' : 'End of the mission'
+  if (key === 'home') return !back.to || (back.to.kind === 'fleet' && back.to.key === segments[0].from.key) ? 'Back at the start' : `Arrives at ${arrivalName(back.to)}`
   if (key === 'stop') return `${stop.ship.name} runs out of fuel, and the fleet gets no further`
   const reserve = key === 'supplies' ? limits.supplyReserve : key === 'deployment' || key === 'classLife' ? 0 : limits.fuelReserve
 
@@ -511,7 +513,7 @@ export const legRows = (evaluation, names) => (evaluation.mission.segments || []
   const { from, to, steps, phase, km, kmLow = km, savedKm = null, jumps, arrival } = segment
   const pointName = (point, end) => {
     if (point.WarpPointID) return names.beyond(point) ? `Jump point to ${names.beyond(point)}` : 'Jump point'
-    if (end === 'to') return to.name
+    if (end === 'to') return arrivalName(to)
 
     return from.kind === 'system' && !(point.Xcor === 0 && point.Ycor === 0) ? 'Where the last leg arrived' : from.name
   }
@@ -520,7 +522,7 @@ export const legRows = (evaluation, names) => (evaluation.mission.segments || []
     key: `${phase}-${index}`,
     stop: null,
     phase,
-    title: `${phase === 'out' ? 'Out' : 'Back'}: ${from.name} to ${to.name}`,
+    title: `${phase === 'out' ? 'Out' : 'Back'}: ${from.name} to ${arrivalName(to)}`,
     km,
     kmLow,
     savedKm,

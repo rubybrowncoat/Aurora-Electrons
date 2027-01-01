@@ -1252,8 +1252,26 @@ export default {
 
 <style lang="scss">
 .deployment-page {
+  --plan-control-height: max(40px, 2.5rem);
+
+  .v-input.v-text-field--outlined.v-input--dense > .v-input__control > .v-input__slot {
+    min-height: var(--plan-control-height);
+
+    .v-input__prepend-inner,
+    .v-input__append-inner {
+      margin-top: calc((var(--plan-control-height) - 24px) / 2);
+    }
+  }
+
   .deployment-page__head {
     row-gap: 12px;
+  }
+
+  .deployment-stops__table,
+  .deployment-carriers__table {
+    thead th {
+      white-space: normal !important;
+    }
   }
 
   [data-guide-host="toolbar"]:has(> .section-guide) > .deployment-page__bar,
@@ -1268,13 +1286,18 @@ export default {
     gap: 12px;
 
     > .v-btn {
-      height: 40px !important;
+      height: var(--plan-control-height) !important;
     }
   }
 
   .deployment-page__saved {
-    flex: 1 1 240px;
-    max-width: 380px;
+    flex: 2 1 16rem;
+    max-width: 36rem;
+  }
+
+  .deployment-page__saved input,
+  .deployment-page__name input {
+    text-overflow: ellipsis;
   }
 
   .deployment-page__name {

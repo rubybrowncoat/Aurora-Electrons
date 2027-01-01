@@ -172,8 +172,9 @@ export default {
     gap: 8px;
   }
 
-  .v-btn-toggle .v-btn {
-    height: 40px !important;
+  .v-btn-toggle .v-btn,
+  .place-field__button {
+    height: var(--plan-control-height) !important;
   }
 
   .mission-controls__field--subject {
@@ -182,13 +183,17 @@ export default {
   }
 
   .mission-controls__field--place {
-    flex: 1 1 170px;
+    flex: 1 1 calc(190px * var(--ae-font-scale));
     max-width: 260px;
   }
 
   .mission-controls__field--goal {
-    flex: 1 1 400px;
+    flex: 1 1 calc(408px * var(--ae-font-scale));
     max-width: 520px;
+  }
+
+  .place-field__button .v-btn__content {
+    flex-shrink: 1;
   }
 
   .mission-controls__field--return {
@@ -196,7 +201,7 @@ export default {
   }
 
   .mission-controls__field--cruise {
-    flex: 0 0 180px;
+    flex: 0 0 calc(196px * var(--ae-font-scale));
   }
 
   .mission-controls__subject,
@@ -210,18 +215,13 @@ export default {
   }
 
   .mission-controls__field--return .mission-controls__place {
-    flex: 0 1 190px;
-    width: 190px;
+    flex: 0 1 calc(200px * var(--ae-font-scale));
+    width: calc(200px * var(--ae-font-scale));
   }
 
-  // Narrower to begin with, so that the cruise speed stays on the one row a wide window has for all of them.
   @media (min-width: 1900px) {
     .mission-controls__field--subject {
       flex-basis: calc(490px * var(--ae-font-scale));
-    }
-
-    .mission-controls__field--goal {
-      flex-basis: 370px;
     }
   }
 
@@ -230,13 +230,13 @@ export default {
   }
 
   .mission-controls__return {
-    flex: 0 0 190px;
+    flex: 0 0 calc(190px * var(--ae-font-scale));
   }
 
   .mission-controls__fixed {
     display: flex;
     align-items: center;
-    min-height: 40px;
+    min-height: var(--plan-control-height);
   }
 }
 </style>
