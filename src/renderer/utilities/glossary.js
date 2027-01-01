@@ -200,11 +200,11 @@ const PAGE_HELP = Object.freeze({
     terms: ['fuel-litres', 'sorium', 'maintenance-supply', 'maintenance-capacity', 'maintenance-life', 'deployment-time', 'runway', 'estimated-output'],
   },
   '/hauling': {
-    overview: '[[ui:Hauling Planner]] finds the colonies that are short of minerals and pairs each with the nearest colony that has stock to spare and the freighter class that would carry the haul soonest. It also reviews the freight routes that fleets already run on repeat. Planned hauls and desired routes issue no game orders.',
+    overview: '[[ui:Hauling Planner]] matches colonies short of minerals with the nearest colony holding spare stock and identifies the fastest freighter class for each run. It also audits repeating freighter routes, standing-order fleets, and local desired-route records without issuing game orders.',
     usage: [
-      'In [[ui:Hauling plan]], switch on [[ui:Fill reserves]] to count what colonies lack of their reserves too, and set [[ui:Avoid]] to route hauls around hazardous systems. Expand a haul to compare the freighter classes, and to see the round trip on saved positions beside the one with the bodies moved on. Use the ledger under the table to follow the colonies\' minerals day by day against their reserves.',
-      'In [[ui:Repeating routes]], check the fleets that run cycle orders. In [[ui:Route coverage]], see those fleets grouped by the route they fly, and in [[ui:Desired routes]] keep a record of the routes wanted between colonies.',
-      'Use [[ui:Deliveries by destination]] to see the cargo each colony receives in a year, and [[ui:Freighter classes]] to compare cargo, speed, yearly distance and full-power fuel burn per ship.',
+      'In [[ui:Hauling plan]], switch on [[ui:Fill reserves]] to include reserve shortfalls, and set [[ui:Avoid]] to route hauls around hazardous systems. Expand a haul to compare freighter classes and [[ui:Saved positions]] against moving-body arrivals, or use the reserve ledger to follow stocks day by day.',
+      'In [[ui:Repeating routes]], inspect cycle-order fleets and [[ui:Saved order policy]]; in [[ui:Route coverage]], review fleets grouped by identical order loops; and in [[ui:Desired routes]], track wanted colony connections locally.',
+      'In [[ui:Standing-order fleets]], filter fleets assigned to the Civilian Contract. Use [[ui:Deliveries by destination]] for annual colony receipts and [[ui:Freighter classes]] to compare capacity, speed, yearly distance, and full-power fuel burn per ship.',
       'Cycle times, trips, and fuel are estimates described in each panel guide; unsettled Logistics bonuses count as 1, and fleets unable to load or missing crew data are excluded from totals with reasons shown.',
     ],
     terms: ['haul-shortfall', 'mineral-shortage', 'mass-driver', 'round-trip', 'ton', 'speed', 'fuel-litres', 'estimated-output'],
