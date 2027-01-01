@@ -12,7 +12,7 @@
       <template #[`item.activeRangeKm`]="{ item }"><span class="text-no-wrap" :class="{ 'text--secondary': item.activeRangeKm === null }">{{ item.activeText }}</span></template>
       <template #[`item.distanceKm`]="{ item }"><span class="text-no-wrap">{{ item.distanceText }}</span></template>
     </v-data-table>
-    <div v-if="sources" class="panel-body pt-2 caption text--secondary">A contact any of these holds is a contact of the whole race. Those away from the fleet are never counted above: the target is stated by its distance from the fleet and not by a direction, so its distance from them is not known.</div>
+    <div v-if="sources" class="panel-body pt-2 caption text--secondary">A contact any of these holds is a contact of the whole race. Those away from the fleet are excluded from fleet coverage: the target is stated by its distance from the fleet and not by a direction, so its distance from them is not known.</div>
   </v-card>
 </template>
 

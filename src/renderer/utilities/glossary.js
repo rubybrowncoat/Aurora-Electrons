@@ -381,7 +381,7 @@ const PAGE_HELP = Object.freeze({
       'In [[ui:Beam FC]] mode, size the [[ui:Wanted range]] and the [[ui:Wanted tracking speed]] separately in [[ui:Requirement]], for a single weapon control when [[ui:Single weapon]] is switched on, compare [[ui:Multipliers]], and judge [[ui:Existing beam fire controls]] against wanted range and tracking speed.',
       'In [[ui:Fleet]] mode, pick a [[ui:Fleet]] and enter what is known of the target. [[ui:Fleet coverage]] then shows what its working sensors reach, [[ui:Losses]] what is left after one sensor or one ship is gone, and [[ui:Other sources in the system]] what else gives the race contacts there.',
       'In [[ui:Lead time]] mode, enter a missile salvo, what detects it and what answers it. [[ui:Time to respond]] then shows the lead time and how often one weapon can fire, and [[ui:Lead time sweep]] tries one input over a range.',
-      'A missile handed over from [[ui:Missile Designer]] opens the page in [[ui:Active]] mode with the missile as the target. Its panel stays at the top and is marked [[ui:Edited since]] once the [[ui:Mode]], [[ui:Target]], [[ui:Missile size]], [[ui:Wanted range]] or [[ui:Resolution]] is changed.',
+      'A missile handed over from [[ui:Missile Designer]] opens the page in [[ui:Active]] mode with the missile as the target. Its handover panel remains visible and is marked [[ui:Edited since]] once the [[ui:Mode]], [[ui:Target]], [[ui:Missile size]], [[ui:Wanted range]], or [[ui:Resolution]] is changed.',
     ],
     terms: ['hull-space', 'sensor-resolution', 'sensor-jammer', 'fire-control', 'lead-time', 'electronic-hardening', 'engine-power', 'speed', 'observed-intel', 'estimated-output'],
   },

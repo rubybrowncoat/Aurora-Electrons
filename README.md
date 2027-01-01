@@ -277,7 +277,7 @@ Three modes size sensors and fire controls, with optional hypothetical next-leve
 - **Fleet:** Shows how far a fleet's working sensors and fire controls reach a target you describe (**Fleet coverage**), and what is left after it loses one sensor or one ship (**Losses**). **Other sources in the system** lists what else gives your race contacts there.
 - **Lead time:** Shows how long before its arrival a missile salvo is seen and how often one weapon can fire at it (**Time to respond**), and tries one input over a range (**Lead time sweep**). It counts chances to fire, not hits.
 
-Saves you from running resolution squared-falloff, jammer/ECCM, and stealth detection math in external spreadsheets. Works directly with **Missile Designer**, **Designed Tech**, and **Intelligence**.
+Instead of designing sensors one trial at a time in Aurora's `Research` window or running resolution squared-falloff, jammer/ECCM, and stealth detection math in spreadsheets, you can compare every legal option here. Works directly with **Missile Designer**, **Designed Tech**, and **Intelligence**.
 
 ---
 

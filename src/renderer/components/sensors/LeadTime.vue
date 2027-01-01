@@ -230,7 +230,7 @@ export default {
 
     // Why the sections are empty, as runs of prose: the read of the game's setting failed or is out.
     emptyText() {
-      if (this.failed) return [{ text: `Couldn't read the game's settings: ${this.failed}. ` }, ...parseLabelRefs(this.hosted ? 'Open the [[ui:Lead time]] mode of the [[ui:Sensor Planner]] to try again.' : '[[ui:Retry]] is above.')]
+      if (this.failed) return [{ text: `Couldn't read the game's settings: ${this.failed}. ` }, ...parseLabelRefs(this.hosted ? 'Open the [[ui:Lead time]] mode of the [[ui:Sensor Planner]] to try again.' : 'Select [[ui:Retry]] to try again.')]
 
       return this.settled ? EMPTY_LIST : [{ text: 'The game\'s settings are being read.' }]
     },
