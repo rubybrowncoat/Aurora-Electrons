@@ -27,7 +27,7 @@
         <v-text-field v-model="batch.minLayers" label="Fewest layers" inputmode="numeric" dense outlined hide-details data-salvo-field="minLayers" />
         <v-text-field v-model="batch.maxLayers" label="Most layers" inputmode="numeric" dense outlined hide-details data-salvo-field="maxLayers" />
         <v-text-field v-model="batch.shields" label="Full shields" inputmode="decimal" dense outlined hide-details data-salvo-field="shields" />
-        <v-text-field v-model="batch.recharge" label="Recharge (points/s)" inputmode="decimal" dense outlined hide-details data-salvo-field="recharge" />
+        <v-text-field v-model="batch.recharge" label="Recharge (points/s)" class="salvo-recharge" inputmode="decimal" dense outlined hide-details data-salvo-field="recharge" />
       </div>
       <div class="caption text--secondary mt-2">Each trial starts with intact armour and full shields. All thicknesses face the same strikes. Only the time between salvos allows shields to recharge, up to full strength.</div>
       <div v-for="(group, index) in batch.groups" :key="group.id" class="salvo-group mt-4" role="group" :aria-label="`Salvo ${index + 1}`">
@@ -68,12 +68,12 @@
     </div>
     <div v-if="salvoArchive" class="mt-3" data-salvo-archive>
       <div class="armour-line">
-        <strong>Verified salvo report · {{ count(salvoArchive.summary.completed) }} of {{ count(salvoArchive.summary.requested) }} trials · Seed {{ salvoArchive.input.seed }}</strong>
+        <strong>Verified salvo report · {{ count(salvoArchive.summary.completed) }} of {{ count(salvoArchive.summary.requested) }} {{ salvoArchive.summary.requested === 1 ? 'trial' : 'trials' }} · Seed {{ salvoArchive.input.seed }}</strong>
         <v-btn small outlined class="ml-auto" :disabled="running || verifying" data-sample-load-salvos @click="loadSalvoArchive">Load into editor</v-btn>
         <v-btn small text :disabled="running || verifying" data-sample-close-file @click="closeSalvoArchive">Close file</v-btn>
       </div>
-      <div class="caption mt-1">Model {{ salvoArchive.input.model }} · Stream {{ salvoArchive.input.stream }} · {{ count(salvoArchive.input.width) }} columns · {{ layerRange(salvoArchive.input.minLayers, salvoArchive.input.maxLayers) }} · Full shields {{ count(salvoArchive.input.shields) }} · Recharge {{ count(salvoArchive.input.recharge) }} points/s</div>
-      <div class="caption mt-1">Salvos: <span v-for="(group, index) in salvoArchive.input.groups" :key="index"><span v-if="index"> · </span>#{{ index + 1 }} {{ group.weapon || families[group.family] }} × {{ count(group.hits) }} ({{ group.family === 'meson' ? `retardation ${group.retardation}` : `${group.damage} damage` }}{{ index ? `, +${count(group.delay)} s` : '' }})</span></div>
+      <div class="caption mt-1">Model {{ salvoArchive.input.model }} · Stream {{ salvoArchive.input.stream }} · {{ count(salvoArchive.input.width) }} {{ salvoArchive.input.width === 1 ? 'column' : 'columns' }} · {{ layerRange(salvoArchive.input.minLayers, salvoArchive.input.maxLayers) }} · Full shields {{ salvoArchive.input.shields }} · Recharge {{ salvoArchive.input.recharge }} {{ salvoArchive.input.recharge === 1 ? 'point/s' : 'points/s' }}</div>
+      <div class="caption mt-1">Salvos: <span v-for="(group, index) in salvoArchive.input.groups" :key="index"><span v-if="index"> · </span>#{{ index + 1 }} {{ group.weapon || families[group.family] }} × {{ count(group.hits) }} ({{ group.family === 'meson' ? `retardation ${group.retardation}` : `${group.damage} damage` }}{{ index ? `, +${group.delay} s` : '' }})</span></div>
       <div class="caption mt-1">Assumptions: {{ salvoArchive.assumptions.join(' ') }}</div>
       <div class="caption">Omissions: {{ salvoArchive.omissions.join(' ') }}</div>
     </div>
@@ -96,7 +96,7 @@
     <div v-if="displayedOutcome" v-guide-anchor="'armour-replay.samples.results'" class="mt-3">
       <armour-distribution v-if="!salvoOutcome" :outcome="displayedOutcome" />
       <template v-else>
-        <div class="run-line body-2" role="status" data-sample-status>
+        <div v-if="!salvoArchive" class="run-line body-2" role="status" data-sample-status>
           <strong>{{ salvoStatus }}: {{ count(salvoOutcome.counts.evaluated) }} of {{ count(salvoOutcome.descriptor.input.count) }} {{ salvoOutcome.descriptor.input.count === 1 ? 'trial' : 'trials' }}</strong>
           <span class="caption">Seed {{ salvoOutcome.descriptor.input.seed }}</span>
           <span class="caption">Model {{ salvoOutcome.descriptor.input.model }}</span>
@@ -128,7 +128,7 @@
               </tr>
             </tbody>
           </v-simple-table>
-          <div class="caption text--secondary mt-1" data-salvo-boundary>This calculation stops at the hull and does not allocate component losses, extra intensity damage, repairs or ship survival. A breach opens a hole and is not itself internal damage. Electronic bypass affects electronics only and does not count as grid penetration.</div>
+          <div v-if="!salvoArchive" class="caption text--secondary mt-1" data-salvo-boundary>This calculation stops at the hull and does not allocate component losses, extra intensity damage, repairs or ship survival. A breach opens a hole and is not itself internal damage. Electronic bypass affects electronics only and does not count as grid penetration.</div>
         </template>
         <div v-else class="body-2 mt-1">No trial finished at every thickness.</div>
       </template>
@@ -265,7 +265,7 @@ export default {
       return value
     },
     description({ target, shots }) {
-      return `${target.noArmour ? 'No armour' : `${target.width} columns × ${target.thickness} layers`} · Shields ${target.shields ?? 'unknown'} · ${shots.length} ${shots.length === 1 ? 'hit' : 'hits'}`
+      return `${target.noArmour ? 'No armour' : `${target.width} ${target.width === 1 ? 'column' : 'columns'} × ${target.thickness} ${target.thickness === 1 ? 'layer' : 'layers'}`} · Shields ${target.shields ?? 'unknown'} · ${shots.length} ${shots.length === 1 ? 'hit' : 'hits'}`
     },
     dismiss() {
       this.fileGeneration++
@@ -408,7 +408,10 @@ export default {
       }
       try {
         this.salvoArchive = verifyArmourSalvoReport(text, outcome)
-        this.imported = null
+        if (this.imported) {
+          this.outcome = null
+          this.imported = null
+        }
         this.problem = ''
       } catch (error) {
         this.problem = `File not opened: ${error.message}${this.keptNote()}`
@@ -456,6 +459,10 @@ export default {
 }
 .salvo-editor {
   container-type: inline-size;
+}
+.salvo-editor .armour-line .salvo-recharge {
+  flex: 0 0 calc(184px * var(--ae-font-scale));
+  max-width: 100%;
 }
 .salvo-group {
   display: flex;

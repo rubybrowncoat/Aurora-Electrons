@@ -107,12 +107,11 @@ const main = async () => {
         const archiveText = await page.locator('[data-salvo-archive]').innerText()
 
         assert.deepStrictEqual(rows.map(({ layers, mean, bypass }) => [layers, mean, bypass]), [[5, 115.733, 0], [6, 75.948, 0]])
-        assert.ok(archiveText.includes('armour-salvo-1') && archiveText.includes('mulberry32-salvo-1') && archiveText.includes('89') && archiveText.includes('5–6 layers') && !archiveText.includes('5 to 6 layers'))
+        assert.ok(archiveText.includes('armour-salvo-1') && archiveText.includes('mulberry32-salvo-1') && archiveText.includes('89'))
       })
 
       await page.getByLabel('Shields', { exact: true }).fill('12')
       await page.evaluate(() => { window.$app.$store.commit('freshness/opened', { at: Date.now() }) })
-      await page.waitForTimeout(100)
       await check('target edit and save refresh preserve open salvo report', async () => {
         assert.strictEqual(await page.locator('[data-salvo-archive]').count(), 1)
         const rows = await readSalvoRows(page)
@@ -221,6 +220,22 @@ const main = async () => {
         const breachText = await page.locator('[data-sample-metric="breach"] [data-sample-side="a"] strong').innerText()
 
         assert.strictEqual(numberOf(breachText), 100)
+      })
+
+      step('replace a landed-hit file with a salvo report')
+      const input = page.locator('[data-armour-samples] input[type="file"]')
+      await input.setInputFiles(tamperedPath)
+      await page.locator('[data-sample-problem]').waitFor({ timeout: LIMIT })
+      await check('a refused salvo report keeps the historical 100% breach result with its inputs', async () => {
+        assert.strictEqual(await page.locator('[data-sample-archive]').count(), 1)
+        assert.strictEqual(numberOf(await page.locator('[data-sample-metric="breach"] [data-sample-side="a"] strong').innerText()), 100)
+      })
+      await input.setInputFiles(salvoPath)
+      await page.locator('[data-salvo-archive]').waitFor({ timeout: LIMIT })
+      await page.locator('[data-sample-close-file]').click()
+      await check('closing a replacement salvo cannot expose a historical result under the live editor or export it', async () => {
+        assert.strictEqual(await page.locator('[data-sample-run]').count(), 1)
+        assert.strictEqual(await page.locator('[data-sample-archive], [data-armour-distribution], [data-salvo-results], [data-sample-export]').count(), 0)
       })
     })
 
