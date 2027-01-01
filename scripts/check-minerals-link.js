@@ -12,6 +12,8 @@
   Prints `N of N checks passed`; any failed check sets exit code 1, a harness failure 2.
 */
 const { chromium } = require('playwright')
+const assert = require('./lib/bounded-assert')
+const { holdRecorder } = require('./lib/held-recorder')
 const { installScreen, settled } = require('./lib/browser-observe')
 const { mutating } = require('./lib/no-mutations')
 const pageLoading = require('./page-loading')
@@ -23,8 +25,8 @@ const PICKED = 5
 const LINKED = 3
 
 const FAULTS = [
-  { name: 'the link is not applied again over the restored settings', find: 'if (prefix && !previous && this.linkPending) {', replace: 'if (false) {', bites: ['early'] },
-  { name: 'the held link is not released when the recorder ends', find: 'if (ended) {', replace: 'if (false) {', bites: ['never'] },
+  { name: 'the link is not applied again over the restored settings', find: 'if (prefix && !previous && this.linkPending) {', replace: 'if (false) {', early: { focus: 0, address: '/minerals' } },
+  { name: 'the held link is not released when the recorder ends', find: 'if (ended) {', replace: 'if (false) {', never: { focus: PICKED, address: `/minerals?mineral=${LINKED}` } },
 ]
 
 // The page's own state: the focus mineral and the route it keeps, read from the mounted Minerals page.
@@ -54,28 +56,7 @@ const follow = async (browser, { early, never = false, fault }) => {
       })
     }
 
-    // The recorder settles the campaign a moment after the save opens, and how long it takes varies: in the early cases the settling is held back from the moment the app exists until the page has opened, so the page builds with no settled campaign every time.
-    await page.addInitScript((hold) => {
-      let app
-
-      Object.defineProperty(window, '$app', {
-        configurable: true,
-        get: () => app,
-        set: (value) => {
-          const { $store } = value
-          const commit = $store.commit
-
-          app = value
-          window.__held = []
-          window.__hold = hold
-          $store.commit = (type, ...rest) => (window.__hold && ['history/resolved', 'history/ended'].includes(type) ? window.__held.push([type, ...rest]) : commit(type, ...rest))
-          window.__release = (drop) => {
-            window.__hold = false
-            window.__held.splice(0).filter((call) => !drop || call[0] !== 'history/resolved').forEach((call) => commit(...call))
-          }
-        },
-      })
-    }, early)
+    if (early) await holdRecorder(page)
 
     await page.goto(BASE, { timeout: LIMIT })
     await installScreen(page)
@@ -98,8 +79,14 @@ const follow = async (browser, { early, never = false, fault }) => {
     const unsettled = await followed
 
     await page.waitForFunction(pageLoading.arrived, '/minerals', { timeout: LIMIT })
-    await page.evaluate((drop) => window.__release(drop), never)
-    await page.waitForFunction((drop) => (drop ? window.$app.$store.state.history.ended : window.$app.$store.getters.racePrefix), never, { timeout: LIMIT })
+    if (early) {
+      await page.waitForFunction(() => window.recorder.complete, null, { timeout: LIMIT })
+      const before = await page.evaluate(READ)
+
+      assert.equal(before.prefix, null, 'the page opened before the campaign settled')
+      assert.equal(before.focus, LINKED, 'the link opened on its mineral')
+      await page.evaluate((drop) => window.recorder.release(drop), never)
+    }
     await settled(page, { limit: LIMIT, loading: pageLoading })
 
     if (early && !unsettled) {
@@ -107,12 +94,19 @@ const follow = async (browser, { early, never = false, fault }) => {
     }
 
     if (never) {
-      // The player picks a mineral: the address follows it, though no campaign settled.
+      const opened = await page.evaluate(READ)
+
+      assert.equal(opened.prefix, null, 'the recorder ended without a campaign')
+      assert.equal(opened.focus, LINKED, 'ending without a campaign kept the mineral')
+      assert.equal(opened.address, `/minerals?mineral=${LINKED}`, 'ending without a campaign kept the address')
       await page.evaluate((id) => { window.$app.$route.matched[0].instances.default.focusId = id }, PICKED)
-      await page.waitForFunction((address) => window.$app.$route.fullPath === address, `/minerals?mineral=${PICKED}`, { timeout: 10000 }).catch(() => {})
+      await settled(page, { limit: LIMIT, loading: pageLoading })
     }
 
-    return await page.evaluate(READ)
+    const { prefix, focus, address } = await page.evaluate(READ)
+
+    assert.equal(Boolean(prefix), !never, 'only the unresolved case has no race settings')
+    return { focus, address }
   } finally {
     await context.close()
   }
@@ -128,37 +122,17 @@ const run = async () => {
   const browser = await chromium.launch()
   let passed = 0
   let total = 0
-  const verdict = (name, seen, expected) => {
-    total++
-
-    if (seen.focus === expected.focus && seen.address === expected.address) {
-      passed++
-
-      return true
-    }
-
-    console.log(`FAIL ${name}: the focus is ${seen.focus} at ${seen.address}, expected ${expected.focus} at ${expected.address}`)
-
-    return false
-  }
-
   try {
-    for (const [name, options, expected] of CHECKS) {
-      verdict(name, await follow(browser, options), expected)
-    }
-
-    for (const fault of mutating() ? FAULTS : []) {
+    for (const fault of mutating() ? [null, ...FAULTS] : [null]) {
       for (const [name, options, expected] of CHECKS) {
         const seen = await follow(browser, { ...options, fault })
-        const holds = seen.focus === expected.focus && seen.address === expected.address
-        const bites = fault.bites.includes(name)
 
         total++
-
-        if (holds !== bites) {
+        try {
+          assert.deepEqual(seen, fault?.[name] || expected, `${name}: ${fault?.name || 'unmodified'}`)
           passed++
-        } else {
-          console.log(`FAIL fault "${fault.name}" on ${name}: ${bites ? 'the check does not fail' : 'the check fails'} (focus ${seen.focus} at ${seen.address})`)
+        } catch (error) {
+          console.error(error.message)
         }
       }
     }
