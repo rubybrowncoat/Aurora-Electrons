@@ -78,9 +78,9 @@ Times freighters and colony ships between any two colonies or systems, both per 
 
 ![Colonization Planner ranking candidate worlds with expanded terraforming blueprint, stage limits, and mineral deposits](media/readme/05-colonization-planner.png)
 
-Ranks every surveyed planet, moon, asteroid, and comet across known space for any species by population capacity, mineral deposits, colony cost, terraforming work, and transit time (**Colonization candidates**). Expanding a row shows the full terraforming blueprint: target gas pressures, what limits colony cost at each stage (accounting for periapsis, apoapsis, seasonal dampening, and tidal locking), water and ice milestones, terraformers needed for 3–50 year targets, and surveyed deposits. You can pin candidates into **Colony comparison** above the table to sort colony cost, population limit, and minerals side by side.
+Ranks every surveyed planet, moon, asteroid, and comet across known space for any species by population capacity, mineral deposits, colony cost, terraforming work, and transit time (**Colonization candidates**). Expanding a row shows the full terraforming blueprint: target gas pressures, **Best** vs. **Fastest** plan choice where they differ, what limits colony cost at each stage (accounting for periapsis and apoapsis, seasonal dampening, and tidal locking), water and ice milestones, terraformers needed for 5–50 year targets, and surveyed deposits. Pin candidates into **Colony comparison** to sort colony cost, population limit, and minerals side by side.
 
-Most useful for spotting worlds that can be brought down to 0 colony cost with modest gas work and avoiding long terraforming projects on bodies blocked by eccentric orbits. Works with **Survey Progress**, **Colony Outlook**, **Galaxy Map**, and **Lagrange Points**.
+Replaces toggling Aurora's System View between `All System View` and individual systems and manually checking perihelion/aphelion colony costs and `Environment` tab gas limits. Most useful for spotting worlds that reach 0 colony cost with modest gas work and avoiding long terraforming projects blocked by eccentric orbits. Works with **Survey Progress**, **Colony Outlook**, **Galaxy Map**, and **Lagrange Points**.
 
 ---
 

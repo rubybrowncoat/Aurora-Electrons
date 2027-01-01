@@ -20,7 +20,7 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
       },
       {
         title: 'Systems, filters, and plan states',
-        body: 'Narrow candidates by [[ui:Active systems]] or [[ui:Filters]], click a state in [[ui:Plan states]] to show only the bodies in it, and use [[ui:Isolate in Planner]] to list only the bodies picked for comparison.',
+        body: 'Narrow candidates by [[ui:Active systems]] or [[ui:Filters]], select a state in [[ui:Plan states]] to show only bodies in that state, and use [[ui:Isolate in Planner]] to list only bodies picked for comparison.',
         anchor: 'habitability.toolbar.filters',
       },
     ],
@@ -38,8 +38,8 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
       },
       {
         title: 'Best or fastest plan',
-        body: 'Where the two give a body different plans, a toggle beside the terraforming blueprint of an expanded row chooses between them: [[ui:Best]] the plan that leaves the lowest colony cost and then holds the most people, [[ui:Fastest]] the plan that leaves the same lowest colony cost and then has the shortest terraforming time the planner states. A body whose two plans are the same shows its one plan and no toggle. The choice applies to every body and species: the ranking, the plan state, the colony cost and the stage table all follow it, and it is kept with the planner settings of the campaign.',
-        detail: 'A plan\'s time is its work over the colony\'s terraforming capacity. A plan that drains surface water has only a minimum time, since the water evaporates into the air at its own pace, so [[ui:Fastest]] takes a drain over another plan only when the drain\'s minimum is shorter than that plan\'s time. The two modes differ where people and time pull apart, as on an oxygen breather\'s ocean above 75 %: [[ui:Best]] drains it to 75 %, which holds more people, and [[ui:Fastest]] can keep it as it is, which takes less time. Neither mode ever leaves a higher colony cost than the other.',
+        body: 'Where the two give different plans, a toggle beside the terraforming blueprint chooses between [[ui:Best]] (lowest colony cost, then highest population capacity) and [[ui:Fastest]] (same lowest colony cost, then shortest stated terraforming time). Bodies with only one plan show no toggle. The choice applies across all bodies and species and persists with the campaign\'s planner settings.',
+        detail: 'Plan time equals work divided by terraforming capacity. Draining surface water gives only a minimum time because evaporation limits the pace, so [[ui:Fastest]] picks a drain over another plan only if that minimum is shorter. The two modes differ when capacity and speed diverge (such as oxygen breathers over 75% ocean cover, where [[ui:Best]] drains to 75% while [[ui:Fastest]] may keep the water). Neither mode leaves a higher colony cost.',
         anchor: 'habitability.bodies.plan-mode',
       },
       {
@@ -58,8 +58,8 @@ export const HABITABILITY_TOPICS = admitTopics('habitability', [
     cards: [
       {
         title: 'Side-by-side figures',
-        body: 'Compare raw colony cost, population limit, and every mineral\'s tonnage and accessibility for the selected bodies. Pick a [[ui:Species]] in the panel header to compare all selected bodies for that species.',
-        detail: 'Colony cost uses the worst point in each body\'s orbit. [[ui:Not learnt]] means the race has not surveyed the body geologically. A surveyed body with no deposit shows 0 tonnes and no accessibility. Each column sorts separately. The comparison has no combined score.',
+        body: 'Compare raw colony cost, population limit, and every mineral\'s tonnage and accessibility for selected bodies. Select a [[ui:Species]] in the panel header to compare all selected bodies for that species.',
+        detail: 'Colony cost uses the worst point in each body\'s orbit. [[ui:Not learnt]] means the body lacks a geological survey; a surveyed body with no deposit shows 0 tonnes and no accessibility. Each column sorts separately with no combined score.',
       },
     ],
     terms: ['colony-cost', 'body-capacity', 'deposit', 'accessibility'],

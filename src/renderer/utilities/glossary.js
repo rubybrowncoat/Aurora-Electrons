@@ -178,12 +178,12 @@ const PAGE_HELP = Object.freeze({
     terms: ['population-growth', 'body-capacity', 'infrastructure', 'workers', 'ark', 'estimated-output'],
   },
   '/habitability': {
-    overview: '[[ui:Colonization Planner]] ranks known bodies as settlement candidates for each species by population capacity, mineral deposits, colony cost, terraforming work, and distance. The ranking is the planner\'s own scoring.',
+    overview: '[[ui:Colonization Planner]] ranks known bodies as settlement candidates for each species by population capacity, mineral deposits, colony cost, terraforming work, and distance. Rankings reflect the planner\'s own scoring.',
     usage: [
-      'Select a [[ui:Species]], scoring [[ui:Goal]], [[ui:Terraformers]] count, and [[ui:Active systems]] in the toolbar, or tune [[ui:Ranking]], [[ui:Filters]], and [[ui:Transit]].',
-      'Use the view buttons, body classes and [[ui:Plan states]] to narrow the candidate table. [[ui:Zero cost]] includes settled worlds and excludes bodies that still need terraforming to reach zero colony cost.',
-      'Expand any row in [[ui:Colonization candidates]] to inspect per-species suitability, orbital seasons, limiting factors, terraforming stages, and mineral deposits.',
-      'Select bodies with the add icon at the start of each row to open [[ui:Colony comparison]] above the table and sort raw colony cost, population limit, and surveyed mineral deposits side by side.',
+      'Select a [[ui:Species]], scoring [[ui:Goal]], [[ui:Terraformers]] count, and [[ui:Active systems]], or tune [[ui:Ranking]], [[ui:Filters]], and [[ui:Transit]].',
+      'Use the view buttons, body classes, and [[ui:Plan states]] to narrow candidates. [[ui:Zero cost]] includes settled worlds and excludes bodies that still need terraforming to reach zero colony cost.',
+      'Expand any row in [[ui:Colonization candidates]] to inspect per-species suitability, orbital seasons, limiting factors, terraforming stages (with [[ui:Best]] or [[ui:Fastest]] where plans differ), and mineral deposits.',
+      'Add bodies with the add icon on each row to open [[ui:Colony comparison]] and sort raw colony cost, population limit, and surveyed mineral deposits side by side.',
     ],
     terms: ['colony-cost', 'infrastructure', 'body-capacity', 'terraforming', 'accessibility', 'jump-point', 'estimated-output'],
   },
