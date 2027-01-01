@@ -147,7 +147,7 @@ export const LOG_TOPICS = admitTopics('log', [
       },
       {
         title: 'Monthly event chart',
-        body: 'The bars count the events that match [[ui:Search messages]], [[ui:Keywords (any)]], [[ui:System or colony]] and [[ui:Event types]], whatever dates are set; click any bar to select or clear that month.',
+        body: 'The bars count the events that match [[ui:Search messages]], [[ui:Keywords (any)]], [[ui:System or colony]], and [[ui:Event types]], whatever dates are set; select any bar to select or clear that month.',
         anchor: 'log.timeline.chart',
       },
     ],
@@ -160,7 +160,7 @@ export const LOG_TOPICS = admitTopics('log', [
     cards: [
       {
         title: 'Reading, pinning, and markers',
-        body: 'Click a message to read it in full, expand daily repeats, pin an event, hide an event type, or follow linked systems and colonies; rows preserve the race\'s alert and text colours.',
+        body: 'Select a message to read it in full, expand daily repeats, pin an event, hide an event type, or follow linked systems and colonies; rows preserve the race\'s alert and text colours.',
         detail: '[[ui:New]] marks events newer than the newest increment seen on the previous visit to this branch (a branch\'s first visit inherits its parent\'s mark up to the fork). [[ui:Hidden in the game]] marks event types hidden in Aurora\'s Events window (kept in the log anyway), and [[ui:(I)]] marks types flagged in the open save to interrupt.',
         anchor: 'log.events.list',
       },
