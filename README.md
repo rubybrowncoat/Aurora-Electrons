@@ -133,13 +133,13 @@ Goes beyond the flat income, expenditure, and wealth-history lists on Aurora's `
 
 ![Propulsion Planner comparing a saved ship with replacement engine and tank sets and plotting fuel burn against hull share](media/readme/10-propulsion-planner.png)
 
-Pick a class to try a refit without changing the rest of the ship. The planner takes out the engines and fuel tanks but leaves the jump drive in place. It shows the power and fuel rate saved for the class alongside the figures from the engines themselves. A fraction of an EP can make a noticeable difference to a fighter’s range.
+Pick a class to try a refit without changing the rest of the ship, avoiding trial-and-error swaps inside Aurora's `Class Design` window. The planner takes out the engines and fuel tanks but leaves the jump drive in place. It shows the power and fuel rate saved for the class alongside the figures from the engines themselves. A fraction of an EP can make a noticeable difference to a fighter's range.
 
 **Propulsion sets** ranks the engines and tanks that meet your targets (and any finished-tonnage limit) by how much space they take, explaining how the selected set compares with the leader and when a search stops early. If your hauler already keeps up with the convoy, switch **Trade-off** to **Burn** to see how much fuel you could save per hour by giving the engines more room. **Efficient sets** lets you compare other priorities, such as BP and speed.
 
-Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set’s figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
+Open **Compare results** to check how much speed a refit buys for the extra BP. The saved class stays at the top while you search the alternatives. Copy a set's figures or export the matching rows as CSV. A JSON comparison keeps the search inputs and all the listed sets, even if you stopped the search early. **Open JSON** shows those results without running the search again.
 
-**Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it’s worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
+**Burn and endurance** shows how long your fuel lasts at cruise power. **Jump drive** sizes a drive for the finished ship. Save the requirements in **Mission briefs**, or check **Engine research** to see whether it's worth waiting for a new engine before you retool a yard. Works with **Tech Tree**, **Designed Tech** and **Shipyard Planner**.
 
 ---
 

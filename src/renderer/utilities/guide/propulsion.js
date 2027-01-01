@@ -66,7 +66,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Ranked sets and expanded details',
-        body: 'Select a set to compare it with the first-ranked set. Selecting the first compares it with the second, if available. Sorting the table leaves the ranks unchanged. Fuel needed uses the finished ship’s speed for a range target and cruise burn for an endurance target.',
+        body: 'Select a set to compare it with the first-ranked set. Selecting the first compares it with the second, if available. Sorting the table leaves the ranks unchanged. Fuel needed uses the finished ship\'s speed for a range target and cruise burn for an endurance target.',
         detail: 'Sets rank by the least HS taken by engines and tanks, then the least BP cost, then higher speed. An engine of 25 HS or more at thrust 0.5 or less is commercial; any other is military. Speed is the total engine power divided by the size of the finished ship in HS, fuel tanks included, times 1,000, rounded down and capped at 270,000 km/s. The speed of a saved class is confirmed when the save stores the same figure.',
         anchor: 'propulsion.sets.table',
       },
@@ -104,7 +104,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
       },
       {
         title: 'Verdict table',
-        body: 'The table gives the verdict of every set of the search and of the saved class: [[ui:Meets]], [[ui:Open]], [[ui:Fails]] or [[ui:No requirement]]. A row can be opened to see each requirement.',
+        body: 'Verdicts for each candidate set and the saved class: [[ui:Meets]], [[ui:Open]], [[ui:Fails]], or [[ui:No requirement]]. Expand a row to inspect individual requirements.',
         detail: 'Each requirement is shown with the value required, the value found and the reason. A propulsion set has no cargo, hangar or deployment figure, so those stay unknown, and it has a classification only when an engine is military. A saved class uses the values the save stores.',
         anchor: 'propulsion.mission-brief.results',
       },
@@ -147,7 +147,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
       {
         title: 'Efficient front table',
         body: 'The table lists every set that meets the targets and that no other set beats on all the axes picked. A row can be expanded to see the sets tied with it.',
-        detail: 'Every set that meets the targets is compared, and the table holds at most 2,000 sets; a comparison cut at that limit is marked [[ui:Provisional]]. A set is beaten only when another is at least as good on every axis and better on one, and nothing is added up into a score. A set with no figure on a picked axis takes no part and is counted in the note above the table, and tied sets are listed under the first one found.',
+        detail: 'Every set that meets the targets is compared, and the table holds at most 2,000 sets; a comparison cut at that limit is marked [[ui:Provisional]]. A set is beaten only when another is at least as good on every axis and better on one, and nothing is added up into a score. A set with no figure on a picked axis takes no part and is counted in the accompanying note, and tied sets are listed under the first one found.',
         anchor: 'propulsion.efficient.table',
       },
     ],
@@ -188,7 +188,7 @@ export const PROPULSION_TOPICS = admitTopics('propulsion', [
     cards: [
       {
         title: 'Drive sizing and squadron limits',
-        body: 'The table lists a military and a commercial jump drive, each sized to move the finished ship with the drive aboard, and the note under it gives the squadron limits of the design.',
+        body: 'The table lists a military and a commercial jump drive, each sized to move the finished ship with the drive aboard, with the squadron limits in the accompanying note.',
         detail: 'The size of a military drive is ship HS / (efficiency × the larger of 1 and the fourth root of (ship HS / 20)). Its cost is ship HS / efficiency × the squadron size multiplier × the squadron radius multiplier × 5. Its crew is twice its size, rounded, and its HTK is the square root of its size, rounded down. A commercial drive is five times the size and moves a ship five times as large; its crew and HTK come from the size before the five times. The design uses the jump drive efficiency level chosen in [[ui:Tech]], which starts at the game\'s pick, and the default squadron size and radius techs. It designs for the hull\'s HS rounded up (a fifth of that for a commercial drive) and raises that by 1 HS until the drive can move the hull with the drive aboard. The armour is left as it is.',
         anchor: 'propulsion.jump-drive.table',
       },

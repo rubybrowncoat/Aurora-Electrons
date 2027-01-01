@@ -78,7 +78,7 @@
           </tr>
         </tbody>
       </v-simple-table>
-      <div class="body-2 px-4 py-2" data-engine-basis>One team researches each selected level once, including higher design limits. The estimate keeps earned RP and assumes fixed bonuses, immediate restarts and a replacement queue. The cost of one new design uses the game’s research speed setting ({{ count(options.speed) }}%). Prototype conversion and construction are excluded.</div>
+      <div class="body-2 px-4 py-2" data-engine-basis>One team researches each selected level once, including higher design limits. The estimate keeps earned RP and assumes fixed bonuses, immediate restarts and a replacement queue. The cost of one new design uses the game's research speed setting ({{ count(options.speed) }}%). Prototype conversion and construction are excluded.</div>
     </div>
   </v-card>
 </template>

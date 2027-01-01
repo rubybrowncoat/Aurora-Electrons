@@ -196,7 +196,7 @@ export default {
         await navigator.clipboard.writeText(summary)
         if (generation === this.generation && this.report && this.selected && this.summary === summary) this.copyNotice = 'Copied'
       } catch (error) {
-        if (generation === this.generation) this.copyNotice = 'Could not copy. Select the text below.'
+        if (generation === this.generation) this.copyNotice = 'Could not copy. Select the summary text directly.'
       }
     },
     download(format) {
