@@ -42,13 +42,13 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
       {
         title: 'Assign labs and scientists',
         body: 'Choose a [[ui:Project]], a [[ui:Lead scientist]] and the number of [[ui:Labs]]. A scientist cannot lead two overlapping projects. A reservation sets someone aside for a later handover.',
-        detail: 'Check the number of labs at the colony and the scientist’s administration limit. Age and health risk inform the choice, not the date of a handover.',
+        detail: 'Check the number of labs at the colony and the scientist\'s administration limit. Age and health risk inform the choice, not the date of a handover.',
         anchor: 'technologies.allocation.assignments',
       },
       {
         title: 'Compare the estimates',
         body: 'Change [[ui:Reserve successor]] or [[ui:Handover after (years)]] to see how a change of lead affects the estimate. The comparison assumes uninterrupted work under the stated conditions.',
-        detail: '[[ui:Save plan]] stores the comparison locally for this campaign branch. It does not change the game’s assignments.',
+        detail: '[[ui:Save plan]] stores the comparison locally for this campaign branch. It does not change the game\'s assignments.',
         anchor: 'technologies.allocation.comparison',
       },
     ],
@@ -61,7 +61,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
     cards: [
       {
         title: 'Cross-field results',
-        body: 'Sort matching technologies by [[ui:Status]], [[ui:Technology]], or [[ui:RP left]], and click any row to inspect its prerequisite path.',
+        body: 'Sort matching technologies by [[ui:Status]], [[ui:Technology]], or [[ui:RP left]], and select any row to inspect its prerequisite path.',
         anchor: 'technologies.matches.table',
       },
     ],
@@ -74,7 +74,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
     cards: [
       {
         title: 'Status panels',
-        body: 'Expand [[ui:In progress]] (running and queued projects with estimated landing dates), [[ui:Available now]], [[ui:Waiting on a prerequisite]], [[ui:Researched]], or [[ui:Out of reach]]; click any technology to open its prerequisite path.',
+        body: 'Expand [[ui:In progress]] (running and queued projects with estimated landing dates), [[ui:Available now]], [[ui:Waiting on a prerequisite]], [[ui:Researched]], or [[ui:Out of reach]]; select any technology to open its prerequisite path.',
         detail: 'A landing date is the day the research would finish if it ran continuously. Aurora completes research at the end of an increment, so the real day can be later. Technologies marked [[ui:free with its prerequisite]] unlock automatically with their prerequisite. Technologies with saved points from cancelled research remain listed under [[ui:Waiting on a prerequisite]] or [[ui:Out of reach]] marked [[ui:Not researchable]] (for example ruin-only techs, alien techs, or entries behind an unresearchable prerequisite).',
         anchor: 'technologies.fields.panels',
       },
@@ -88,7 +88,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
     cards: [
       {
         title: 'Level squares and next targets',
-        body: 'Each square in a line is a level ordered by stored cost (slim squares unlock free with the level before them); hover or click any square to view its status and cost or open its path, and use [[ui:Hide finished lines]] to focus on unfinished lines.',
+        body: 'Each square in a line is a level ordered by stored cost (slim squares unlock free with the level before them); inspect or select any square to view its status and cost or open its path, and use [[ui:Hide finished lines]] to focus on unfinished lines.',
         anchor: 'technologies.lines.rows',
       },
     ],
@@ -106,7 +106,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
       },
       {
         title: 'Interactive prerequisite graph',
-        body: 'Arrows point from each prerequisite to what it unlocks, with the researched technologies on the left; click a technology to inspect it, scroll to zoom, and drag to pan.',
+        body: 'Arrows point from each prerequisite to what it unlocks, with the researched technologies on the left; select a technology to inspect it, scroll to zoom, and drag to pan.',
         anchor: 'technologies.prerequisites.graph',
       },
     ],
@@ -119,7 +119,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
     cards: [
       {
         title: 'Ordered steps',
-        body: 'Lists remaining prerequisites before the selected technology along with each step\'s remaining RP; click any entry to switch focus to that technology.',
+        body: 'Lists remaining prerequisites before the selected technology along with each step\'s remaining RP; select any entry to switch focus to that technology.',
         detail: 'A missing prerequisite, cycle, unreachable technology, invalid balance or unsupported custom project leaves the total and ideal duration unknown. Disabled research or no known positive output also rules out a duration.',
         anchor: 'technologies.order.list',
       },
@@ -133,7 +133,7 @@ export const TECHNOLOGY_TOPICS = admitTopics('technologies', [
     cards: [
       {
         title: 'Unlocked technologies',
-        body: 'Lists technologies that require the selected technology directly; click any entry to trace its own path.',
+        body: 'Lists technologies that require the selected technology directly; select any entry to trace its own path.',
         anchor: 'technologies.opens.list',
       },
     ],

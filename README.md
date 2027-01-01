@@ -239,7 +239,7 @@ Export your **Command structure** as CSV or Markdown to see which ships belong t
 
 Five research views in one page: **Fields** (cross-field search, status groups, and starting tech point notices), **Lines** (upgrade lines level by level with shipyard links), **Path** (Cytoscape prerequisite graph, ordered remaining steps, and technologies unlocked), **Goals** (multi-tech worksheet that counts shared prerequisites once and exports the research order to CSV), and **Allocation** (what-if lab assignment and scientist handover planner comparing finish times before touching live queues).
 
-Gives you a visual tech tree and a combined RP budget when planning a new ship generation or preparing for retiring scientists. Connects to **Propulsion Planner (Engine research)**, **Commanders**, and **Production Recap**.
+Unlike the flat project list on Aurora's `Economics` `Research` tab, this gives you a visual tech tree and a combined RP budget when planning a new ship generation or preparing for retiring scientists. Connects to **Propulsion Planner (Engine research)**, **Commanders**, and **Production Recap**.
 
 ---
 
