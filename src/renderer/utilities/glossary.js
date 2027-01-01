@@ -335,7 +335,7 @@ const PAGE_HELP = Object.freeze({
     terms: ['engine-power', 'fuel-litres', 'speed', 'range-endurance', 'hull-space', 'build-points', 'maintenance-supply', 'estimated-output'],
   },
   '/class-planner': {
-    overview: '[[ui:Class Planner]] takes a saved ship class or a blank hull, changes its fittings and compares up to three alternatives with the saved class. Plans are kept locally for the race on each branch, and the classes in the game stay as they are.',
+    overview: '[[ui:Class Planner]] takes a saved ship class or a blank hull, changes its fittings, and compares up to three alternatives with the saved class. Plans are kept locally on each branch, leaving game classes unchanged.',
     usage: [
       'Pick a [[ui:Ship class]], or leave it empty for a blank hull. Opening a class makes an editable copy beside the read-only saved class. [[ui:Save]] keeps the alternatives, and [[ui:Saved plan]] opens them again.',
       'Set armour, deployment and parts in [[ui:Fittings]]. The tiles, the warnings and every other section follow the selected fit.',
@@ -343,7 +343,7 @@ const PAGE_HELP = Object.freeze({
       '[[ui:Armour layers]], [[ui:Deployment and crew]] and [[ui:Engineering and maintenance]] show the fit at other values, and [[ui:Use]] applies a row. [[ui:Fit reactors]] searches for a package and shows it before it is applied.',
       '[[ui:Engineering and storage packages]] compares mixes of engineering spaces and maintenance storage that reach a target life, with every other part of the ship kept.',
       '[[ui:Fuel and sensor sweeps]] tries a range of fuel loads or sensor counts on the selected fit and exports the points as CSV.',
-      '[[ui:Hangar bays]] checks a roster of craft against the bays of the selected fit and offers researched bays that take all of it.',
+      '[[ui:Hangar bays]] checks a roster of craft against the bays of the selected fit and offers researched bays that hold the whole roster.',
       '[[ui:Jump drives]] and [[ui:Signatures]] size new drives and cloaks for the finished ship. [[ui:Military or commercial]] gives every reason for the type. [[ui:Mission brief]] judges the fits against what the ship is for.',
       '[[ui:Ships of this class]] lists the ships already built to the saved class, with their clocks, supplies and crew.',
     ],
