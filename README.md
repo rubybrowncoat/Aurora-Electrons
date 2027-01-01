@@ -331,7 +331,7 @@ Connects to **Warnings**, **Galaxy Map**, and **Empire History**.
 
 Records a local snapshot each time Aurora saves while Electrons is open, plotting seven charts (**Population**, **Wealth**, **Fleet tonnage**, **Research and exploration**, **Mineral stockpiles**, **Installations**, and **Fuel and maintenance supplies**) alongside **Stock rates**, a **Snapshot table**, dated **Milestones** linked to game objects, **Colony series**, and **Rivals** (when computer-run empires are enabled). Rewound saves branch automatically in **Campaign** instead of overwriting earlier data, with **Retention**, **Backup** (export and previewed restore), and CSV/PNG exports.
 
-Useful for tracking long-term empire growth, checking stock change rates between saves, and exporting AAR charts. Shares its snapshot store with **Finances** and **Intelligence**.
+Aurora stores only the current state (and 365 days of wealth entries), so this fills the gap for long-term empire tracking, checking stock change rates between saves, and exporting AAR charts. Shares its snapshot store with **Finances** and **Intelligence**.
 
 ---
 

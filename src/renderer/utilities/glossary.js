@@ -282,12 +282,12 @@ const PAGE_HELP = Object.freeze({
     terms: ['lagrange-point', 'stabilisation', 'jump-point', 'estimated-output', 'buoy-observation'],
   },
   '/history': {
-    overview: '[[ui:Empire History]] charts snapshots recorded locally each time a save is read—population, wealth, fleet tonnage, research, minerals, installations and supplies—alongside rivals when spy mode is enabled. History, milestones and backups are stored by campaign and branch; rewound saves start a new branch rather than overwriting earlier records.',
+    overview: '[[ui:Empire History]] charts snapshots recorded locally each time a save is read (population, wealth, fleet tonnage, research, minerals, installations, and supplies), alongside rivals when spy mode is enabled. History, milestones, and backups are stored by campaign and branch; rewound saves start a new branch rather than overwriting earlier records.',
     usage: [
-      'The active branch\'s history can be limited to the last [[ui:10 y]], [[ui:20 y]] or [[ui:50 y]], or shown whole with [[ui:All]], as charts or as a table. It can be exported in full with [[ui:CSV]], whatever span is shown, and trimmed with [[ui:Clear]].',
-      '[[ui:Rivals]] appears with the charts when spy mode is on and at least two races are recorded. Each chart can be exported with [[ui:Shown CSV]] or [[ui:PNG]], and the table lists each snapshot\'s date, population, colonies, treasury, military and commercial tonnage, research and systems.',
-      'Branches are switched and older history is attached in [[ui:Campaign]], and notes are pinned to an exact game time in [[ui:Milestones]], with a link to an object if wanted. [[ui:Stock rates]] shows how fast a stock changes, and the colonies it can follow are chosen in [[ui:Colony series]].',
-      'The number of snapshots kept and the size of the event archive are set in [[ui:Retention]]. In [[ui:Backup]] the history can be exported to a file and restored from one, with a preview before anything is written.',
+      'Limit the active branch to [[ui:10 y]], [[ui:20 y]], [[ui:50 y]], or [[ui:All]] as charts or a table; export in full with [[ui:CSV]] regardless of span, and trim with [[ui:Clear]].',
+      '[[ui:Rivals]] appears with the charts when spy mode is on and at least two races are recorded. Export any chart with [[ui:Shown CSV]] or [[ui:PNG]], and inspect per-snapshot date, population, colonies, treasury, military and commercial tonnage, research, and systems in the table.',
+      'Switch branches and attach older history in [[ui:Campaign]], pin notes to exact game times in [[ui:Milestones]], measure stock change rates in [[ui:Stock rates]], and pick followed colonies in [[ui:Colony series]].',
+      'Configure snapshot counts and event archive caps in [[ui:Retention]]. Export history files and preview restores in [[ui:Backup]] before anything is written.',
     ],
     terms: ['snapshot', 'wealth', 'research-points', 'estimated-output'],
   },
