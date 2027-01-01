@@ -22,7 +22,7 @@
 
           <v-alert v-if="pending" type="warning" outlined dense class="mb-0" data-mission="pending">
             This deployment has unsaved changes. Discard them to open {{ pending.name }}?
-            <v-btn small text class="ml-2" data-mission-action="discard" @click="begin(pending.mission, pending.after)">Discard</v-btn>
+            <v-btn small text class="ml-2" data-mission-action="discard" @click="discard">Discard</v-btn>
             <v-btn small text data-mission-action="keep" @click="pending = null">Keep editing</v-btn>
           </v-alert>
           <v-alert v-if="conflict" type="warning" outlined dense class="mb-0" data-mission="conflict">
@@ -1025,8 +1025,35 @@ export default {
     },
 
     request(name, mission, after) {
-      if (this.unsaved) this.pending = { name, mission, after }
-      else this.begin(mission, after)
+      if (!this.unsaved) return this.begin(mission, after)
+      this.message = ''
+      this.pending = { name, mission, after }
+    },
+
+    discard() {
+      const { mission, after } = this.pending
+      const { subject, alternativeName, record } = mission
+      if (!record && subject?.type !== 'plan') return this.begin(mission, after)
+
+      // A local record can change while the question is open. Never discard work for a stale destination.
+      this.refreshRecords()
+      if (record) {
+        const entry = this.deployments.entries.find(({ uuid }) => uuid === record.uuid)
+        if (!entry || entry.ahead || entry.revision !== record.revision) {
+          this.pending = null
+          this.message = 'The saved deployment changed or is no longer available. The current mission is still open.'
+          return
+        }
+
+        return this.begin(mission, after)
+      }
+      const plan = planLinkState({ uuid: subject.uuid, alternative: subject.alternative, name: alternativeName }, this.plans)
+      if (!plan.applies) {
+        this.pending = null
+        this.message = `The link is not applied: ${plan.text}`
+        return
+      }
+      this.begin({ ...mission, subject: { ...subject, alternative: plan.position } }, { ...after, note: plan.text || after?.note })
     },
 
     // What comes with a link once its mission is open: the ship it is about, and what to say of its alternative.

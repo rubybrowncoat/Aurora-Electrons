@@ -229,6 +229,48 @@ const main = async () => {
         assert.deepStrictEqual(await view(page, '(found) => [found.entry.payload.names.alternative, found.work.subject.alternative, found.work.days]'), ['Longer Mk II', 1, 50])
       })
 
+      step('external record changes while Discard is pending')
+      // Use the record writer directly, as above. A second app in this browser context would be refused the history lock.
+      const askForRelief = async (days) => {
+        await rewritePlan(page, '([first, second]) => [first, second, { ...second, name: "Relief" }]')
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await goTo(page, `/deployment?plan=${longerFigures.uuid}&alternative=3&name=Relief&days=${days}`)
+        await page.locator('[data-mission="pending"]').waitFor({ timeout: LIMIT })
+      }
+      const discardAfter = async (transform) => {
+        await rewritePlan(page, transform)
+        await press(page, '[data-mission-action="discard"]')
+        await page.locator('[data-mission="pending"]').waitFor({ state: 'detached', timeout: LIMIT })
+      }
+
+      await page.locator('[data-mission="days"] input').fill('47')
+      await page.locator('[data-mission="days"] input').blur()
+      await holds(page, '(found) => found.dirty && found.work.days === 47')
+      const draft = await view(page, '(found) => found.work')
+      const destination = await view(page, '(found) => found.deployments.entries.find((item) => item.uuid !== found.work.record.uuid).uuid')
+      await goTo(page, `/deployment?scenario=${destination}`)
+      await page.locator('[data-mission="pending"]').waitFor({ timeout: LIMIT })
+      await view(page, '(found, id) => { const remote = found.deployments.entries.find((item) => item.uuid === id); found.repository.delete(found.scope, remote.uuid, remote.revision) }', destination)
+      await press(page, '[data-mission-action="discard"]')
+      await check('a saved deployment deleted before Discard leaves the entire draft in place', async () => {
+        assert.deepStrictEqual(await view(page, '(found) => found.work'), draft)
+        assert.strictEqual(await view(page, '(found) => found.dirty && !found.pending'), true)
+      })
+      await askForRelief(12)
+      await discardAfter('([first, second]) => [first, second]')
+      await check('a removed alternative cannot replace the unsaved deployment on Discard', async () => {
+        assert.deepStrictEqual(await view(page, '(found) => found.work'), draft)
+        assert.strictEqual(await view(page, '(found) => found.dirty'), true)
+        assert.strictEqual(await page.locator('[data-mission="message"]').count(), 1)
+      })
+      await askForRelief(13)
+      await discardAfter('([first, second, third]) => [first, third, second]')
+      await check('Discard follows the still valid name to its new slot', async () => {
+        await holds(page, '(found) => found.evaluation && !found.planLost')
+        assert.deepStrictEqual(await view(page, '(found) => [found.work.alternativeName, found.work.subject.alternative, found.work.days, found.planned.alternative.name]'), ['Relief', 2, 13, 'Relief'])
+      })
+      await rewritePlan(page, '([first, , second]) => [first, second]')
+
       step('Class Planner second-window Open again and changedElsewhere openPlanLink')
       await goTo(page, `/class-planner?plan=${longerFigures.uuid}&alternative=1&name=Longer%20Mk%20II`)
       await holds(page, '(found) => found.ready && found.entry && !found.changedElsewhere')
