@@ -159,6 +159,7 @@ const createScreener = (plan, context, targetYears) => {
     const storage = []
 
     for (const { component, count } of picks) {
+      if (component.flags.military === null || component.flags.noMaintFailure === null) return null
       pkgSizeHS += component.size.value * count
       pkgCrew += component.crew * count
       pkgCost += component.cost * count
@@ -545,25 +546,42 @@ function* searchPackages(plan, context, { targetYears, maxParts, budget = BUDGET
     if (screenedCache.has(key)) return screenedCache.get(key)
     if (outOfCandidates()) return null
     if (!screener) {
-      const item = finalize(picks)
+      const next = partsWith(plan, context, SERVICE_TYPES, picks)
+      const evaluation = evaluatePlan(next, context)
+      const { classification, figures } = evaluation
+      const commercial = classification && classification.commercial
+      const life = figures.maintenanceLife
+      const lasts = commercial === true || outlasts(evaluation)
+      const known = lasts || (commercial === false && life.value !== null)
 
-      if (!item) {
+      if (!known) {
+        unknown++
+        ;(!classification ? evaluation.missing : commercial === null ? classification.missing : life.inputs.missing).forEach((name) => missing.add(name))
+        judged.set(key, null)
         screenedCache.set(key, null)
         return null
       }
+      const reaches = lasts || life.value >= targetYears
+      const item = reaches ? Object.freeze({ key, picks: Object.freeze(picks), plan: next, evaluation }) : null
+
+      judged.set(key, item)
+      if (item) found.set(key, item)
+      const engHS = picks.filter(({ component }) => component.type.id === ENGINEERING_COMPONENT_TYPE).reduce((sum, { component, count }) => sum + component.quantities.engineeringHS * count, 0)
+      const storMsp = picks.filter(({ component }) => component.type.id === MAINTENANCE_STORAGE_COMPONENT_TYPE).reduce((sum, { component, count }) => sum + Math.floor((component.quantities.maintenanceMSP || 0) * count + EPS), 0)
+      const msp = figures.msp.value
       const res = {
-        sizeHS: sizeOf(item),
-        costBP: costOf(item),
-        crew: item.evaluation.figures.crew.value,
-        msp: suppliesOf(item),
-        engMsp: 0,
-        engHS: picks.filter(({ component }) => component.type.id === ENGINEERING_COMPONENT_TYPE).reduce((sum, { component, count }) => sum + component.quantities.engineeringHS * count, 0),
-        afr: item.evaluation.figures.failureRate.value,
-        repair: item.evaluation.figures.repairCost.value,
-        commercial: isCommercial(item),
-        outlasts: outlasts(item.evaluation),
-        life: item.evaluation.figures.maintenanceLife.value,
-        reaches: true,
+        sizeHS: figures.sizeHS.value,
+        costBP: figures.costBP.value,
+        crew: figures.crew.value,
+        msp,
+        engMsp: engHS > 0 && msp !== null ? msp - storMsp : 0,
+        engHS,
+        afr: figures.failureRate.value,
+        repair: figures.repairCost.value,
+        commercial,
+        outlasts: outlasts(evaluation),
+        life: life.value,
+        reaches,
         picks,
       }
 
@@ -990,6 +1008,7 @@ export const packagesRun = (plan, context, { targetYears, maxParts, budget = BUD
 })
 
 const counted = (count, format) => `${format(count)} ${count === 1 ? 'package' : 'packages'}`
+const partsOf = (count, format) => `${format(count)} ${count === 1 ? 'part' : 'parts'}`
 const joined = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
 const goalOf = ({ targetYears }, format) => `${format(targetYears)} ${targetYears === 1 ? 'year' : 'years'}`
 const limitsSummary = ({ incomplete, termination, descriptor, result, counts }, format) => {
@@ -1020,7 +1039,7 @@ export const packagesLine = (outcome, format = String) => {
     const why = termination === TERMINATION.TIME_BUDGET ? `the limit of ${format(descriptor.budget.ms / 1000)} seconds` : termination === TERMINATION.CANDIDATE_BUDGET ? `the limit of ${format(descriptor.budget.candidates)} candidates` : 'the search was stopped'
     const hint = termination === TERMINATION.TIME_BUDGET ? 'Lower the most parts to finish within the limit.' : termination === TERMINATION.CANDIDATE_BUDGET ? 'Lower the most parts or raise the candidate limit to explore further.' : 'Compare packages again and let the search run to its end to finish it.'
 
-    return `Incomplete: ${counted(counts.evaluated, format)} tried (up to ${format(maxParts)} parts) before ${why}. ${some ? 'Better ones may exist.' : 'None found so far.'} ${hint}`
+    return `Incomplete: ${counted(counts.evaluated, format)} tried (up to ${partsOf(maxParts, format)}) before ${why}. ${some ? 'Better ones may exist.' : 'None found so far.'} ${hint}`
   }
   if (result.unresolved) return `The hull cannot be worked out. Missing: ${result.unknown.missing.join('; ')}.`
 
@@ -1028,11 +1047,11 @@ export const packagesLine = (outcome, format = String) => {
   const sentences = []
 
   if (!some) {
-    if (every && !result.unknown.count) sentences.push(`No package of up to ${format(maxParts)} parts reaches ${goal}. All ${format(counts.evaluated)} were tried.`)
-    else if (every) sentences.push(`No package of up to ${format(maxParts)} parts was found that reaches ${goal}. All ${format(counts.evaluated)} were tried, but ${counted(result.unknown.count, format)} could not be checked, so infeasibility is not proved.`)
-    else sentences.push(`No package of up to ${format(maxParts)} parts was found that reaches ${goal}. ${limitsSummary(outcome, format)}. Not every mix was tried, so a valid fit may exist.`)
-  } else if (every && !result.unknown.count) sentences.push(`Complete: all ${counted(counts.evaluated, format)} of up to ${format(maxParts)} parts were tried.`)
-  else if (every) sentences.push(`All ${counted(counts.evaluated, format)} of up to ${format(maxParts)} parts were tried, though ${counted(result.unknown.count, format)} could not be checked, so a global optimum is not proved.`)
+    if (every && !result.unknown.count) sentences.push(`No package of up to ${partsOf(maxParts, format)} reaches ${goal}. All ${format(counts.evaluated)} were tried.`)
+    else if (every) sentences.push(`No package of up to ${partsOf(maxParts, format)} was found that reaches ${goal}. All ${format(counts.evaluated)} were tried, but ${counted(result.unknown.count, format)} could not be checked, so infeasibility is not proved.`)
+    else sentences.push(`No package of up to ${partsOf(maxParts, format)} was found that reaches ${goal}. ${limitsSummary(outcome, format)}. Not every mix was tried, so a valid fit may exist.`)
+  } else if (every && !result.unknown.count) sentences.push(`Complete: all ${counted(counts.evaluated, format)} of up to ${partsOf(maxParts, format)} were tried.`)
+  else if (every) sentences.push(`All ${counted(counts.evaluated, format)} of up to ${partsOf(maxParts, format)} were tried, though ${counted(result.unknown.count, format)} could not be checked, so a global optimum is not proved.`)
   else {
     sentences.push(`${limitsSummary(outcome, format)}.`)
     if (result.packages.some((item) => !isCommercial(item)) && result.packages.some(isCommercial)) sentences.push('Both military and commercial packages were searched at actual BP cost.')

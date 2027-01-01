@@ -551,7 +551,7 @@ await check('unequal MSP prices: real Shogunate save selects 0.006 BP/MSP storag
     assert.ok(rates.includes(0.006) && rates.includes(0.008), `expected 0.006 and 0.008 BP/MSP, got ${rates.join(', ')}`)
     const fctx = await loadPlanContext(fixtureQuery, { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId })
     const fctxNoCheap = cloneContext(fctx, (fixed) => fixed.map((component) => ([500109, 500110].includes(component.id) ? { ...component, tech: { ...component.tech, obsolete: true } } : component)))
-    const rahanasPlan = planFor(MILITARY) && planOf(fctx.classById.get(62926))
+    const rahanasPlan = planOf(fctx.classById.get(62926))
     const smallOut = finish(packagesRun(rahanasPlan, fctx, { targetYears: TARGET, maxParts: SMALL }))
     const largeFull = finish(packagesRun(rahanasPlan, fctx, { targetYears: TARGET, maxParts: 8 }))
     const largeNoCheap = finish(packagesRun(rahanasPlan, fctxNoCheap, { targetYears: TARGET, maxParts: 8 }))
@@ -586,6 +586,15 @@ await check('unequal MSP prices: smaller or lower-density cheaper storage design
   assert.ok(smallRec.picks.some(({ component }) => component.id === 76179), `expected 76179 in ${smallRec.key}`)
   assert.ok(readOf(smallRec).costBP < readOf(baseRec).costBP - 0.1, `${readOf(smallRec).costBP} >= ${readOf(baseRec).costBP}`)
   sameAdvertised(smallRec, cheaperSmallCtx, smallRec.key)
+
+  // Exhaustive small domain with unequal MSP prices verified against the independent SQL/formula oracle.
+  const cheapSmallExact = search(plan, TARGET, SMALL, { context: cheaperSmallCtx }).result
+  const cheapOracleShip = { ...germany, rows: germany.rows.map((row) => (row.SDComponentID === 76179 ? { ...row, Cost: row.Cost / 2 } : row)) }
+  const cheapMultisets = multisets.map((rows) => rows.map((row) => (row.SDComponentID === 76179 ? { ...row, Cost: row.Cost / 2 } : row)))
+  const cheapFits = reaching(cheapMultisets.map((rows) => classWith(cheapOracleShip, rows)), TARGET)
+
+  assert.strictEqual(cheapSmallExact.proved, true)
+  assert.deepStrictEqual(figuresOf(cheapSmallExact.packages.filter((item) => item.efficient).map(readOf)), figuresOf(unbeaten(cheapFits, ['costBP'], ['msp', 'life'])))
 
   const template = context.components.get(76178)
   const bulky = { ...template, id: 990001, name: 'Bulk Maintenance Storage', size: { family: 'hs', value: 2 }, cost: 1.6, quantities: { ...template.quantities, maintenanceMSP: 800 } }
@@ -631,6 +640,28 @@ await check('search limits: proved flag, candidate budget truncation, and apply-
 
   for (const [id, parts] of [[MILITARY, 8], [MILITARY, 40], [COMMERCIAL, SMALL], [COMMERCIAL, 12]]) {
     for (const item of search(planFor(id), TARGET, parts).result.packages) sameAdvertised(item, context, `${id}:${parts}:${item.key}`)
+  }
+})
+
+await check('regressions: sized military jump drive keeps commercial search, and non-screener fallback pairs storage', () => {
+  const commWithMilJump = { ...planFor(COMMERCIAL), jump: { mode: 'sized', kind: 'military' } }
+  const jumpOut = search(commWithMilJump, TARGET, 10)
+  const commPkgs = jumpOut.result.packages.filter((item) => readOf(item).commercial)
+
+  assert.ok(commPkgs.length > 0, 'expected commercial packages with a sized military jump drive')
+  for (const item of commPkgs) sameAdvertised(item, context, `milJump:${item.key}`)
+
+  // `noArmour` and Swarm (`specialNprId === 2`) bypass `screeningBase`; both must still pair engineering with storage.
+  const shellOut = search({ ...planFor(MILITARY), noArmour: true }, TARGET, 10)
+  const swarmCtx = { ...context, classById: new Map([...context.classById, [MILITARY, { ...context.classById.get(MILITARY), specialNprId: 2 }]]) }
+  const swarmOut = search(planFor(MILITARY), TARGET, 10, { context: swarmCtx })
+
+  assert.ok(shellOut.result.packages.length > 0, 'expected packages for noArmour fallback path')
+  assert.ok(swarmOut.result.packages.length > 0, 'expected packages for Swarm fallback path')
+  for (const item of shellOut.result.packages) sameAdvertised(item, context, `noArmour:${item.key}`)
+  for (const item of swarmOut.result.packages) {
+    assert.ok(item.evaluation.figures.maintenanceLife.value >= TARGET)
+    sameAdvertised(item, swarmCtx, `swarm:${item.key}`)
   }
 })
 

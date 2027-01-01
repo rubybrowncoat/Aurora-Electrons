@@ -356,13 +356,12 @@ const main = async () => {
       await act('discard').click()
       const pakMag = saved.query('select p.ComponentID as id from FCT_ClassComponent p inner join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID where p.ClassID = 76210 and c.ComponentTypeID = 5 limit 1').get()
 
-      if (pakMag) {
-        await page.locator(`[data-part="part:${pakMag.id}"] [data-count="less"]`).click({ timeout: LIMIT })
-        await check('warning: removing the magazine from Pakistan shows an excess ordnance warning', async () => {
-          await page.locator('[data-planner="warnings"] [data-warning="excessOrdnance"]').waitFor({ timeout: LIMIT })
-          assert.match(await page.locator('[data-warning="excessOrdnance"]').innerText(), /31 MSP/)
-        })
-      }
+      assert.ok(pakMag, 'expected Pakistan magazine')
+      await page.locator(`[data-part="part:${pakMag.id}"] [data-count="less"]`).click({ timeout: LIMIT })
+      await check('warning: removing the magazine from Pakistan shows an excess ordnance warning', async () => {
+        await page.locator('[data-planner="warnings"] [data-warning="excessOrdnance"]').waitFor({ timeout: LIMIT })
+        assert.match(await page.locator('[data-warning="excessOrdnance"]').innerText(), /31 MSP/)
+      })
 
       step('another race')
       await pickRace(page, OTHER_RACE, true)

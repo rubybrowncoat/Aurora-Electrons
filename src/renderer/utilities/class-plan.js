@@ -280,7 +280,7 @@ export const screeningBase = (plan, context) => {
   const listed = plan.parts.map(({ id, count }) => ({ componentId: id, component: context.components.get(id) || null, count }))
 
   if (listed.some(({ component }) => !component)) return null
-  const coreEntries = [...listed.filter(({ component }) => !SERVICE_TYPES.includes(component.type.id)), ...manualEntries(plan.manual).map(({ component, count }) => ({ componentId: component.id, component, count }))]
+  const coreEntries = [...listed.filter(({ component }) => !SERVICE_TYPES.includes(component.type.id)), ...manualEntries(plan.manual).map(({ component, count }) => ({ componentId: component.id, component, count }))].filter(({ count }) => count !== 0)
   const armour = armourOf(plan, context)
   const cloakChoice = plan.cloak.mode === 'sized' ? hypotheticalCloak(context.techs, { source: context.source }) : null
   const jumpChoice = plan.jump.mode === 'sized' ? jumpDriveProvider(ship, { tech: context.techs, selection: context.selection, kind: plan.jump.kind }) : null
@@ -305,7 +305,7 @@ export const screeningBase = (plan, context) => {
   const coreManual = coreEntries.some(({ component }) => component.source.origin === 'manual')
 
   if (coreManual) return null
-  return { ship, armour, coreEntries, coreCrew, coreMilitary, coreBigSensor, settleWith, commercialEligible: plan.months >= 3 && !coreMilitary && !coreBigSensor && !cloakChoice && !(jumpChoice && plan.jump.kind === 'military') }
+  return { ship, armour, coreEntries, coreCrew, coreMilitary, coreBigSensor, settleWith, commercialEligible: plan.months >= 3 && !coreMilitary && !coreBigSensor && !cloakChoice }
 }
 
 const roleOf = (component, plan, { saved, bridge }) => {
@@ -365,7 +365,7 @@ const sumKnown = (rows, name, whole = false) => rows.reduce((sum, { component, c
 
   return add(sum, whole ? floor(total) : total)
 }, ZERO)
-const formatCount = (value) => (Number.isInteger(value) ? value.toLocaleString('en-GB') : String(value))
+const formatCount = (value) => (Number.isInteger(value) ? value.toLocaleString('en-GB') : Number(value).toLocaleString('en-GB', { maximumFractionDigits: 6 }))
 const troopFamilyLabel = (typeId) => TROOP_BAY_FAMILIES[typeId] || `type ${typeId}`
 
 const fitChecksOf = ({ leftOut, bridge, ship }, rows, { sizeHS, power, jump, cloak }) => {
@@ -468,8 +468,12 @@ const fitChecksOf = ({ leftOut, bridge, ship }, rows, { sizeHS, power, jump, clo
   const allKnownTroops = toNumber(sumKnown(knownTroopRows, 'troopCapacity', true))
 
   if (!shuttlePresent && knownTroops >= TROOPS_WITHOUT_SHUTTLES && !shuttleUnknown) warn('troopShuttles', `The class has ${formatCount(knownTroops)} t of troop capacity (${namesOf(primaryTroopRows)}) but no cargo shuttles (threshold: ${formatCount(TROOPS_WITHOUT_SHUTTLES)} t).`, { troopCapacity: knownTroops, threshold: TROOPS_WITHOUT_SHUTTLES, parts: primaryTroopRows.map(({ component }) => component.name) })
-  else if (!shuttlePresent && !shuttleUnknown && families.length > 1 && allKnownTroops >= TROOPS_WITHOUT_SHUTTLES) markUnchecked('troopShuttles', `Troop shuttle requirement cannot be settled while mixed troop bay types are fitted (${formatCount(allKnownTroops)} t combined; threshold: ${formatCount(TROOPS_WITHOUT_SHUTTLES)} t).`, knownTroopRows.map(({ component }) => component.name), ['compatible troop bay type'])
-  else if (!shuttlePresent && ((shuttleUnknown && (knownTroops >= TROOPS_WITHOUT_SHUTTLES || manualTroopRows.length)) || (!shuttleUnknown && manualTroopRows.length))) {
+  else if (!shuttlePresent && families.length > 1 && allKnownTroops >= TROOPS_WITHOUT_SHUTTLES) {
+    const parts = [...knownTroopRows, ...(manualTroopRows.length ? manualTroopRows : []), ...(shuttleUnknown ? manualShuttles : [])]
+    const missing = ['compatible troop bay type', ...(manualTroopRows.length ? ['troop capacity'] : []), ...(shuttleUnknown ? ['cargo shuttle strength'] : [])]
+
+    markUnchecked('troopShuttles', `Troop shuttle requirement cannot be settled while mixed troop bay types are fitted (${formatCount(allKnownTroops)} t combined; threshold: ${formatCount(TROOPS_WITHOUT_SHUTTLES)} t).`, parts.map(({ component }) => component.name), missing)
+  } else if (!shuttlePresent && ((shuttleUnknown && (knownTroops >= TROOPS_WITHOUT_SHUTTLES || manualTroopRows.length)) || (!shuttleUnknown && manualTroopRows.length))) {
     const parts = [...(manualTroopRows.length ? manualTroopRows : []), ...(shuttleUnknown ? manualShuttles : [])]
     const missing = [...(manualTroopRows.length ? ['troop capacity'] : []), ...(shuttleUnknown ? ['cargo shuttle strength'] : [])]
 

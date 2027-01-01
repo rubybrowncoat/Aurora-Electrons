@@ -444,12 +444,31 @@ await check('Missing equipment, refuelling, mixed troop bays, ordnance and tanke
   const pakistan = context.classById.get(76210)
   const pakistanMag = pakistan.entries.find(({ component }) => component.type.id === 5)
 
-  if (pakistanMag) {
-    const pakistanShort = evaluatePlan({ ...planOf(pakistan), parts: planOf(pakistan).parts.filter(({ id }) => id !== pakistanMag.componentId) }, context)
+  assert.ok(pakistanMag, 'expected Pakistan magazine')
+  const pakistanShort = evaluatePlan({ ...planOf(pakistan), parts: planOf(pakistan).parts.filter(({ id }) => id !== pakistanMag.componentId) }, context)
 
-    assert.ok(keys(pakistanShort).includes('excessOrdnance'), 'Pakistan without magazine warns')
-    assert.ok(!keys(evaluatePlan(planOf(pakistan), context)).includes('excessOrdnance'), 'Pakistan as saved is valid')
-  }
+  assert.ok(keys(pakistanShort).includes('excessOrdnance'), 'Pakistan without magazine warns')
+  assert.ok(!keys(evaluatePlan(planOf(pakistan), context)).includes('excessOrdnance'), 'Pakistan as saved is valid')
+
+  // Real-DB checks through loadPlanContext + evaluatePlan for troop bays, small craft refueller, and tanker reserve
+  const stdTroop = context.components.get(33426)
+  const boardTroop = context.components.get(65454)
+  const smallRefuelDb = context.components.get(97493)
+  const dbMixedTroops = evaluatePlan({ ...blank, parts: [{ id: stdTroop.id, count: 1 }, { id: boardTroop.id, count: 1 }] }, context)
+  const dbTroopShuttle = evaluatePlan({ ...blank, parts: [{ id: stdTroop.id, count: 5 }] }, context)
+  const dbMixedManualShuttle = evaluatePlan({ ...blank, parts: [{ id: stdTroop.id, count: 4 }, { id: boardTroop.id, count: 1 }], manual: [manual(2, { typeId: 14, name: 'Manual Shuttle' })] }, context)
+  const dbRefuelWarn = evaluatePlan({ ...blank, parts: [{ id: smallRefuelDb.id, count: 1 }, { id: context.fixed.find(({ type, size: { value } }) => type.id === 3 && value >= 20)?.id || engineOf(warship).id, count: 25 }] }, context)
+  const dbRefuelOk = evaluatePlan({ ...blank, parts: [{ id: smallRefuelDb.id, count: 2 }, { id: context.fixed.find(({ type, size: { value } }) => type.id === 3 && value >= 20)?.id || engineOf(warship).id, count: 25 }] }, context)
+  const maldives = context.classById.get(76202)
+  const maldivesNoReserve = { ...context, classById: new Map([...context.classById, [76202, { ...maldives, minimumFuel: 0 }]]) }
+
+  assert.ok(keys(dbMixedTroops).includes('mixedTroopBays'), 'real troop bays warn as mixed')
+  assert.ok(keys(dbTroopShuttle).includes('troopShuttles'), '5x real troop bay warns for missing cargo shuttles')
+  assert.ok(uncheckedKeys(dbMixedManualShuttle).includes('troopShuttles'), 'mixed troop bays with manual shuttle keep troopShuttles unchecked')
+  assert.ok(keys(dbRefuelWarn).includes('smallCraftRefuelling'), 'real 15,000 L/h refueller warns above 20 HS')
+  assert.ok(!keys(dbRefuelOk).includes('smallCraftRefuelling'), 'two real 15,000 L/h refuellers reach 30,000 L/h without warning')
+  assert.ok(!keys(evaluatePlan(planOf(maldives), context)).includes('tankerNoReserve'), 'Maldives as saved has a reserve')
+  assert.ok(keys(evaluatePlan(planOf(maldives), maldivesNoReserve)).includes('tankerNoReserve'), 'Maldives at minimumFuel 0 warns')
 
   // Tanker without reserve: FuelTanker=1 && MinimumFuel=0 && EnginePower>0 warns; engineless/non-tanker/reserve>0 valid
   assert.deepEqual(keys(evaluateParts([drive], {}, { fuelTanker: true, minimumFuel: 0 })), ['tankerNoReserve'])
@@ -460,13 +479,86 @@ await check('Missing equipment, refuelling, mixed troop bays, ordnance and tanke
 })
 
 await check('Blank hull and edited alternative reconcile size, BP, minerals, speed, range, signatures, power, jump and class type', () => {
+  const quartersSql = saved.query('select * from FCT_ShipDesignComponents where ComponentTypeID = 2 and GameID in (0, ?) order by ComponentValue desc').all(scope.GameID)
+  const bridgeSql = saved.query('select * from FCT_ShipDesignComponents where SDComponentID = 18').get()
+  const raceEff = saved.query('select CrewDesignEfficiency as e from FCT_Race where RaceID = ? and GameID = ?').get(scope.RaceID, scope.GameID).e
+  const rowSql = (id) => saved.query('select * from FCT_ShipDesignComponents where SDComponentID = ?').get(id)
+  const fitQuarters = (demand) => {
+    const offered = demand < 5 ? quartersSql : quartersSql.filter(({ Cost }) => Cost >= 1)
+    let left = demand
+
+    return offered.map((design, index) => {
+      const count = index === offered.length - 1 ? Math.ceil(left / design.ComponentValue) : Math.floor(left / design.ComponentValue)
+
+      left -= count * design.ComponentValue
+      return { row: design, count }
+    }).filter(({ count }) => count > 0)
+  }
+  // Independent SQL-only oracle for any plan whose parts are all concrete SQL component rows.
+  const oracleFit = (plan, efficiency) => {
+    const plate = rowSql(plan.armourId)
+    const fitted = plan.parts.filter(({ count }) => count > 0).map(({ id, count }) => ({ row: rowSql(id), count }))
+    const solve = (rows) => {
+      const crew = Math.max(1, rows.reduce((sum, { row, count }) => sum + row.Crew * count, 0))
+      const housed = [...rows, ...fitQuarters(crew * plan.months ** (1 / 3) * efficiency)]
+      const bare = housed.reduce((sum, { row, count }) => sum + row.Size * count, 0)
+      const sizeHS = settledSize(bare, plan.layers, plate.ComponentValue)
+
+      return { crew, housed, bare, sizeHS }
+    }
+    let solved = solve(fitted)
+
+    if (solved.sizeHS > 22 && !fitted.some(({ row }) => row.SDComponentID === 18)) solved = solve([...fitted, { row: bridgeSql, count: 1 }])
+    const { crew, housed, bare, sizeHS } = solved
+    const armourHS = sizeHS - bare
+    const costBP = housed.reduce((sum, { row, count }) => sum + row.Cost * count, 0) + armourHS / plate.Size * plate.Cost
+    const minerals = Object.fromEntries(MINERALS.map((name) => [name, housed.reduce((sum, { row, count }) => sum + (row[name] || 0) * count, 0) + armourHS / plate.Size * (plate[name] || 0)]))
+    const engineRow = housed.find(({ row }) => row.ComponentTypeID === 1)?.row
+    const enginePower = housed.filter(({ row }) => row.ComponentTypeID === 1).reduce((sum, { row, count }) => sum + row.ComponentValue * count, 0)
+    const speedKmS = enginePower > 0 ? Math.trunc(enginePower / sizeHS * 1000) : 1
+    const fuelLitres = Math.trunc(housed.filter(({ row }) => row.ComponentTypeID === 3).reduce((sum, { row, count }) => sum + row.ComponentValue * count, 0))
+    const rangeKm = engineRow ? fuelLitres / (enginePower * engineRow.FuelEfficiency) * speedKmS * 3600 : 0
+    const thermal = engineRow ? enginePower * engineRow.StealthRating : 0
+    const em = housed.filter(({ row }) => row.ComponentTypeID === 12).reduce((sum, { row, count }) => sum + row.ComponentValue * count, 0) * 30
+    const powerDemand = housed.filter(({ row }) => [15, 30, 34, 35, 36, 44, 45].includes(row.ComponentTypeID)).reduce((sum, { row, count }) => sum + row.RechargeRate * count, 0)
+    const powerOutput = housed.filter(({ row }) => row.ComponentTypeID === 18).reduce((sum, { row, count }) => sum + row.ComponentValue * count, 0)
+    const engHS = housed.filter(({ row }) => row.ComponentTypeID === 31).reduce((sum, { row, count }) => sum + row.ComponentValue * count, 0)
+    const commercial = plan.months >= 3 && engHS >= 1 - 1e-9 && !housed.some(({ row }) => row.MilitarySystem || ([8, 24, 41].includes(row.ComponentTypeID) && row.Size > 1))
+    const quartersCapacity = housed.filter(({ row }) => row.ComponentTypeID === 2).reduce((sum, { row, count }) => sum + row.ComponentValue * count, 0)
+
+    return { sizeHS, costBP, crew, quartersCapacity, minerals, enginePower, speedKmS, fuelLitres, rangeKm, crossSectionHS: sizeHS, thermal, em, powerDemand, powerOutput, commercial }
+  }
+  const matchesOracle = (label, plan, efficiency) => {
+    const res = evaluatePlan(plan, context)
+    const exp = oracleFit(plan, efficiency)
+
+    assert.equal(res.status, 'resolved', `${label} status`)
+    closeTo(res.figures.sizeHS.value, exp.sizeHS, 1e-6)
+    closeTo(res.figures.costBP.value, exp.costBP, 1e-6)
+    assert.equal(res.figures.crew.value, exp.crew, `${label} crew`)
+    closeTo(res.figures.quartersCapacity.value, exp.quartersCapacity, 1e-6)
+    closeTo(res.figures.enginePower.value, exp.enginePower, 1e-6)
+    assert.equal(res.figures.speedKmS.value, exp.speedKmS, `${label} speed`)
+    assert.equal(res.figures.fuelLitres.value, exp.fuelLitres, `${label} fuel`)
+    closeTo(res.figures.rangeKm.value, exp.rangeKm, 1e-6)
+    closeTo(res.figures.crossSectionHS.value, exp.crossSectionHS, 1e-6)
+    closeTo(res.figures.thermal.value, exp.thermal, 1e-6)
+    closeTo(res.figures.em.value, exp.em, 1e-6)
+    closeTo(res.figures.powerDemand.value, exp.powerDemand, 1e-6)
+    closeTo(res.figures.powerOutput.value, exp.powerOutput, 1e-6)
+    assert.equal(res.classification.commercial, exp.commercial, `${label} commercial`)
+    for (const name of MINERALS) closeTo(res.minerals[name], exp.minerals[name], 1e-6)
+    return res
+  }
+
   const engine = engineOf(warship)
   const tank = context.fixed.find(({ type, size: { value } }) => type.id === 3 && value === 1)
   const reactor = warship.entries.find(({ component }) => component.type.id === 18).component
   const beam = warship.entries.find(({ component }) => [15, 30, 34, 35, 36, 44, 45].includes(component.type.id)).component
   const bfc = warship.entries.find(({ component }) => component.type.id === 19).component
   const chosenArmour = context.armours[0]
-  const hullPlan = {
+  const altArmour = context.armours.find(({ id }) => id !== chosenArmour.id) || chosenArmour
+  const blankBase = {
     ...blank,
     armourId: chosenArmour.id,
     layers: 3,
@@ -478,47 +570,28 @@ await check('Blank hull and edited alternative reconcile size, BP, minerals, spe
       { id: beam.id, count: 1 },
       { id: bfc.id, count: 1 },
     ],
-    jump: { mode: 'sized', kind: 'military' },
   }
-  const res = evaluatePlan(hullPlan, context)
 
-  assert.equal(res.status, 'resolved')
-  const partRows = res.entries.filter(({ role }) => role !== 'armour')
-  const plate = res.entries.find(({ role }) => role === 'armour')
-  const bare = partRows.reduce((sum, { component, count }) => sum + component.size.value * count, 0)
-  const expectedSize = settledSize(bare, 3, chosenArmour.quantities.armourRating)
-  const expectedCost = partRows.reduce((sum, { component, count }) => sum + component.cost * count, 0) + (expectedSize - bare) / plate.component.size.value * plate.component.cost
-  const expectedPower = engine.quantities.enginePower * 2
-  const expectedSpeed = Math.trunc(expectedPower / expectedSize * 1000)
-  const expectedFuel = Math.trunc(tank.quantities.fuelLitres * 4)
-  const expectedRange = expectedFuel / (expectedPower * engine.quantities.fuelPerEph) * expectedSpeed * 3600
+  matchesOracle('blank baseline', blankBase, raceEff)
+  matchesOracle('blank armour change', { ...blankBase, armourId: altArmour.id, layers: 5 }, raceEff)
+  matchesOracle('blank deployment change', { ...blankBase, months: 12 }, raceEff)
+  matchesOracle('blank propulsion change', { ...blankBase, parts: blankBase.parts.map((part) => (part.id === engine.id ? { ...part, count: 3 } : part)) }, raceEff)
 
-  closeTo(res.figures.sizeHS.value, expectedSize, 1e-6)
-  closeTo(res.figures.costBP.value, expectedCost, 1e-6)
-  assert.equal(res.figures.speedKmS.value, expectedSpeed)
-  assert.equal(res.figures.fuelLitres.value, expectedFuel)
-  closeTo(res.figures.rangeKm.value, expectedRange, 1e-6)
-  closeTo(res.figures.crossSectionHS.value, Math.ceil(expectedSize), 1)
-  closeTo(res.figures.thermal.value, expectedPower * engine.quantities.thermalRating, 1e-6)
-  assert.equal(res.figures.em.value, 0)
-  closeTo(res.figures.powerDemand.value, beam.quantities.rechargeRate, 1e-6)
-  closeTo(res.figures.powerOutput.value, reactor.quantities.powerOutput, 1e-6)
-  assert.ok(res.jump && res.jump.covers.value === true && res.jump.accepts.value === true && res.figures.jumpCapacityHS.value >= res.figures.sizeHS.value)
-  assert.equal(res.classification.status, 'military')
-  for (const name of MINERALS) closeTo(res.minerals[name], res.entries.reduce((sum, { component, count }) => sum + (component.minerals[name] || 0) * count, 0), 1e-6)
+  const blankJump = evaluatePlan({ ...blankBase, jump: { mode: 'sized', kind: 'military' } }, context)
 
-  // Edited alternative from saved warship: add armour layers, shorten deployment, swap propulsion
+  assert.ok(blankJump.jump && blankJump.jump.covers.value === true && blankJump.jump.accepts.value === true && blankJump.figures.jumpCapacityHS.value >= blankJump.figures.sizeHS.value)
+
+  // Edited alternative from saved warship: change armour, deployment, and propulsion, reconciled against SQL oracle
+  const warshipEff = saved.query('select CrewDesignEfficiency as e from FCT_ShipClass where ShipClassID = ?').get(warship.id).e
   const baseAlt = planOf(warship)
-  const editedAlt = { ...baseAlt, layers: baseAlt.layers + 2, months: Math.max(1, baseAlt.months - 3), parts: baseAlt.parts.map((part) => (part.id === engine.id ? { ...part, count: part.count + 1 } : part)), jump: { mode: 'sized', kind: 'military' } }
-  const altRes = evaluatePlan(editedAlt, context)
+  const editedAlt = { ...baseAlt, layers: baseAlt.layers + 2, months: baseAlt.months === 6 ? 12 : 6, parts: baseAlt.parts.map((part) => (part.id === engine.id ? { ...part, count: part.count + 1 } : part)) }
 
-  assert.equal(altRes.status, 'resolved')
-  assert.ok(altRes.figures.sizeHS.value > warship.sizeHS)
-  assert.ok(altRes.figures.enginePower.value > evaluatePlan(baseAlt, context).figures.enginePower.value)
-  assert.equal(altRes.figures.deploymentMonths.value, editedAlt.months)
-  assert.ok(altRes.jump.covers.value === true && altRes.jump.accepts.value === true)
-  assert.equal(altRes.classification.status, 'military')
-  for (const name of MINERALS) closeTo(altRes.minerals[name], altRes.entries.reduce((sum, { component, count }) => sum + (component.minerals[name] || 0) * count, 0), 1e-6)
+  matchesOracle('edited warship', editedAlt, warshipEff)
+  const editedAltJump = evaluatePlan({ ...editedAlt, jump: { mode: 'sized', kind: 'military' } }, context)
+
+  assert.equal(editedAltJump.status, 'resolved')
+  assert.ok(editedAltJump.jump && editedAltJump.jump.covers.value === true && editedAltJump.jump.accepts.value === true && editedAltJump.figures.jumpCapacityHS.value >= editedAltJump.figures.sizeHS.value)
+  assert.equal(editedAltJump.classification.status, 'military')
 })
 
 await check('Planned engineering is the lightest package that reaches the target with every candidate settled in full', () => {
