@@ -9,7 +9,7 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
       {
         title: 'Starting damage',
         body: 'Choose [[ui:Manual]] to enter a target or [[ui:Saved ship]] for its current shields and armour. [[ui:Class]] starts with intact armour. Enter any missing dimensions and the assumed shield strength. Changing targets keeps the hits.',
-        detail: 'Enter the current shield strength, not the maximum. For damaged armour, give each affected column once with the number of cells already lost, separated by a colon. Leave the field empty for intact armour. [[ui:No armour]] sends all whole points past the shields straight inside.',
+        detail: 'Enter the current shield strength, not the maximum. For damaged armour, list each affected column once with cells already lost, separated by a colon (leave empty for intact armour). [[ui:No armour]] sends all whole points past shields straight inside.',
         anchor: 'armour-replay.hits.target',
       },
       {
@@ -121,7 +121,7 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
       {
         title: 'Read the damage',
         body: 'Follow [[ui:Attack sequence]] in time order. Use [[ui:Inspect hit]] to examine the armour after a landed hit. Check [[ui:Equipment at last event]] for the condition at the end of the run.',
-        detail: 'A shot that never fired is not a miss. Several successful rolls may precede the destruction of the target, but no more hits are applied to it afterwards. A stopped calculation does not establish that the ship survived.',
+        detail: 'A shot that never fired is not a miss. Several successful rolls may precede target destruction, with no further hits applied afterwards. A stopped calculation does not establish that the ship survived.',
         anchor: 'armour-replay.attack.result',
       },
       {

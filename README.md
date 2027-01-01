@@ -307,7 +307,7 @@ In **Armour samples**, choose **Weapon salvos** to see how much difference anoth
 
 In **Attack setup** you can start before the first shot. Pick a firing ship and a target or load a worked example. Try a missile salvo against point defence, inspect the armour after each hit and see which components still work. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. A missing damage chart stops the calculation when a hit reaches the interior.
 
-Keep the attack as A, change the defence and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. A seed repeats the simulation, not a battle from your save.
+Keep the attack as A, change the defence, and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. Aurora has no sandbox for replaying hits or comparing paired armour thicknesses before committing a class to the yards; here, a seed repeats the simulation, not a battle from your save.
 
 ---
 
