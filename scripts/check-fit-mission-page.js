@@ -70,7 +70,7 @@ const main = async () => {
 
       await holds(page, '(found, id) => found.ready && found.work && found.records && found.work.baseId === id', CLASS)
       await view(page, '(found) => { const first = found.fits.find(({ saved }) => !saved); found.edit({ name: "Fit mission study" }); found.renameFit({ key: first.key, name: "Baseline" }); found.copyFit(first.key) }')
-      await view(page, '(found) => { const second = found.fits.find(({ name }) => name !== "Baseline" && !name.startsWith("Saved")); const alt = found.fits.filter(({ saved }) => !saved)[1]; found.renameFit({ key: alt.key, name: "Longer" }); found.edit({ selected: alt.key }) }')
+      await view(page, '(found) => { const alt = found.fits.filter(({ saved }) => !saved)[1]; found.renameFit({ key: alt.key, name: "Longer" }); found.edit({ selected: alt.key }) }')
       await press(page, '[data-plan-action="compare-packages"]')
       await page.locator('[data-plan="packages-table"]').waitFor({ timeout: LIMIT })
       await press(page, '[data-recommended="true"] [data-plan-action="use-package"]')
@@ -146,6 +146,15 @@ const main = async () => {
       await check('renamed alternative holds figures instead of silently substituting', async () => {
         assert.strictEqual(await page.locator('tr[data-ship], [data-tile]').count(), 0)
         assert.strictEqual(await page.locator('[data-issue="plan"]').count(), 1)
+      })
+      await view(page, '(found) => found.edit({ days: 50 })')
+      await holds(page, '(found) => found.dirty')
+      await press(page, '[data-mission-action="save"]')
+      await holds(page, '(found) => !found.dirty')
+      await check('saving unrelated edit after move-then-rename preserves broken renamed plan link', async () => {
+        assert.strictEqual(await view(page, '(found) => found.work.days'), 50)
+        assert.strictEqual(await view(page, '(found) => found.entry.issues.some(({ type, reason }) => type === "plan" && reason === "renamed")'), true)
+        assert.strictEqual(await page.locator('tr[data-ship], [data-tile]').count(), 0)
       })
       await view(page, '(found) => found.edit({ subject: { type: "plan", uuid: found.work.subject.uuid, alternative: 1 } })')
       await holds(page, '(found) => found.evaluation && found.dirty')

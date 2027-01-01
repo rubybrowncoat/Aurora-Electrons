@@ -1115,17 +1115,18 @@ export default {
     async save({ asNew = false, overwrite = false, accept = false } = {}) {
       const { work, subject } = this
       const entry = asNew ? null : this.entry
-      const acceptPlan = Boolean(entry && subject.type === 'plan' && !this.onRecord)
-      const outcome = await this.answer((repository, scope) => saveDeployment(repository, scope, this.recordObjects, { entry, payload: payloadOf(work, subject), accept, acceptPlan, overwrite }))
+      const savedSubject = entry && subject.type === 'plan' && this.onRecord && !accept ? entry.subject : subject
+      const acceptPlan = Boolean(entry && savedSubject.type === 'plan' && !this.onRecord)
+      const outcome = await this.answer((repository, scope) => saveDeployment(repository, scope, this.recordObjects, { entry, payload: payloadOf(work, savedSubject), accept, acceptPlan, overwrite }))
 
       if (!outcome) return
       this.conflict = !outcome.ok && outcome.code === 'revision-conflict'
       this.message = outcome.ok || this.conflict ? '' : outcome.message
       if (outcome.ok) {
         const { uuid, revision } = outcome.record
-        const nextAlt = subject.type === 'plan' ? (accept ? this.planName : work.alternativeName || this.planName) : null
+        const nextAlt = savedSubject.type === 'plan' ? (accept ? this.planName : work.alternativeName || this.planName) : null
 
-        this.edit({ record: { uuid, revision, subject, alternativeName: nextAlt }, opened: textOf({ ...work, subject }), alternativeName: nextAlt })
+        this.edit({ subject: savedSubject, record: { uuid, revision, subject: savedSubject, alternativeName: nextAlt }, opened: textOf({ ...work, subject: savedSubject }), alternativeName: nextAlt })
       }
     },
 
