@@ -9,11 +9,11 @@
           <div v-guide-anchor="'weapon-readiness.toolbar.subject'" class="weapon-readiness-page__fields">
             <div class="weapon-readiness-page__field">
               <div class="caption text--secondary">Fleet</div>
-              <v-autocomplete :value="subject.fleet" :items="fleetItems" aria-label="Fleet" placeholder="Select a fleet" no-data-text="The race has no fleet with ships." prepend-inner-icon="mdi-rocket-outline" dense outlined hide-details clearable data-readiness-input="fleet" @change="pickFleet" />
+              <v-autocomplete :value="subject.fleet" :items="fleetItems" aria-label="Fleet" placeholder="Select a fleet" :no-data-text="fleetItems.length ? 'No matching fleet.' : noFleet" prepend-inner-icon="mdi-rocket-outline" dense outlined hide-details clearable data-readiness-input="fleet" @change="pickFleet" />
             </div>
             <div class="weapon-readiness-page__field">
               <div class="caption text--secondary">Ship</div>
-              <v-autocomplete :value="subject.ship" :items="shipItems" :disabled="subject.fleet === null" aria-label="Ship" placeholder="All ships" no-data-text="No ships in this fleet." prepend-inner-icon="mdi-ferry" dense outlined hide-details clearable data-readiness-input="ship" @change="pickShip" />
+              <v-autocomplete :value="subject.ship" :items="shipItems" :disabled="subject.fleet === null" aria-label="Ship" placeholder="All ships" :no-data-text="shipItems.length ? 'No matching ship.' : 'No ships in this fleet.'" prepend-inner-icon="mdi-ferry" dense outlined hide-details clearable data-readiness-input="ship" @change="pickShip" />
             </div>
           </div>
           <section-guide topic="weapon-readiness.toolbar" />
@@ -105,6 +105,7 @@ export default {
   data() {
     return {
       guideTopics: WEAPON_READINESS_TOPICS,
+      noFleet: 'The race has no fleet with ships outside the shipping lines.',
       // What a link names, { fleet, ship }, until it is checked against the save.
       linked: null,
       // Why the last link was not applied, null where it was: { kind, text }, `kind` one of malformed, fleet, ship and moved, `text` without its full stop.
@@ -194,6 +195,7 @@ export default {
 
       if (this.hosted && this.problem) return both(`The fleet or ship set for this section cannot be shown: ${this.problem.text}.`)
       if (this.subject.fleet !== null) return null
+      if (!this.fleetItems.length) return both(this.noFleet)
 
       return this.hosted ? both('No fleet is picked. It is set in [[ui:Weapon Readiness]].') : { weapons: 'Pick a [[ui:Fleet]] to see which of its weapons can fire.', defence: 'Pick a [[ui:Fleet]] to see its point defence.' }
     },
@@ -324,8 +326,12 @@ export default {
 
   .weapon-readiness-page__field {
     flex: 1 1 260px;
-    max-width: 400px;
+    max-width: 28rem;
     min-width: 0;
+
+    input:not(:focus) {
+      text-overflow: ellipsis;
+    }
   }
 }
 </style>

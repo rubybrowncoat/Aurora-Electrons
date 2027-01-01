@@ -68,16 +68,16 @@
               <tr v-for="control in ship.controls" :key="control.key" :data-control="control.key" :data-mode="control.mode" :data-weapons="control.weapons.value">
                 <td>{{ control.name }} <span class="text--secondary">#{{ control.number }}</span><page-link :to="linkTo.designedTech({ design: control.id })" :name="control.name" class="ml-1" /><div v-if="control.single" class="ship-defence__second">Serves one weapon</div></td>
                 <td>{{ control.modeText || 'Not in the save' }}</td>
-                <td class="text-right">{{ control.capText || '—' }}</td>
-                <td class="text-right">{{ control.priority === null ? '—' : control.priority }}</td>
+                <td class="text-right">{{ control.capText || 'Not known' }}</td>
+                <td class="text-right">{{ control.priority === null ? 'Not known' : control.priority }}</td>
                 <td class="text-right"><defence-figure :figure="control.weapons" /></td>
                 <td class="text-right"><defence-figure :figure="control.shots" /></td>
               </tr>
               <tr v-for="control in ship.missing" :key="`missing ${control.id}`" :data-control-missing="control.id" :data-numbers="control.numbers.join(' ')" :data-weapons="control.weapons">
                 <td>Design not in the save <span class="text--secondary">{{ copiesText(control.numbers) }}</span></td>
                 <td class="text--secondary">Not known</td>
-                <td class="text-right">—</td>
-                <td class="text-right">—</td>
+                <td class="text-right text--secondary">Not known</td>
+                <td class="text-right text--secondary">Not known</td>
                 <td class="text-right">{{ count(control.weapons) }}</td>
                 <td class="text-right text--secondary">Not known</td>
               </tr>

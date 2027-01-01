@@ -4,12 +4,14 @@
     <template v-if="defence">
       <div v-if="notice" class="text--secondary" :data-notice="notice.key">{{ notice.text }}</div>
       <template v-else>
-        <div v-if="ships.length" class="caption text--secondary mb-2">Shots of charged beam weapons in one pass, not missiles destroyed. A turret counts the shots of all its barrels.</div>
+        <div v-if="ships.length" class="caption text--secondary mb-2">Shots in one pass, not missiles destroyed. Capacity assumes a full charge and counts every barrel of a turret.</div>
         <div v-for="ship in ships" :key="ship.shipId" class="defence-capacity__ship" :data-ship="ship.shipId">
           <ship-head :ship="ship" subject="point defence" :folds="many" :open="isOpen(ship)" @toggle="toggle(ship)">
             <span v-if="!ship.known" class="text--secondary">Not known</span>
             <template v-else>
-              <span :class="{ 'defence-capacity__shots': many }" data-defending><defence-figure :figure="ship.stored.shots.defending" /><template v-if="ship.stored.possible.value !== null"> of <defence-figure inline :figure="ship.stored.possible" /></template> shots in point defence</span>
+              <span :class="{ 'defence-capacity__shots': many }" data-defending><defence-figure :figure="ship.stored.shots.defending" /><template v-if="ship.stored.possible.value !== null"> of <defence-figure inline :figure="ship.stored.possible" /></template> assigned to point defence</span>
+              <span data-charged><defence-figure inline :figure="ship.stored.charged" /> charged</span>
+              <span v-if="ship.hold" data-available>Available now: <defence-figure inline :figure="ship.stored.available" /></span>
               <span v-if="ship.stored.shots.noMode.value" class="text--secondary" data-no-mode><defence-figure inline :figure="ship.stored.shots.noMode" /> in no mode</span>
               <span v-if="ship.stored.loss.value" class="text-no-wrap" data-lost><v-icon small color="warning" class="mr-1" aria-hidden="true">mdi-alert-outline</v-icon><defence-figure inline :figure="ship.stored.loss" /> lost</span>
               <span v-if="ship.stored.possible.value === null" class="text--secondary">possible shots not known</span>

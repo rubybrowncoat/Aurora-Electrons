@@ -135,19 +135,22 @@ export const allocatePd = ({ parts, kept = [], previous = [], assignments = [] }
   const accepted = []
 
   assignments.forEach((assignment) => {
-    const { weaponId, number, controlId, controlNumber } = assignment
+    const { weaponId, number, controlId, controlNumber, saved } = assignment
     const control = aboard(controlId, controlNumber, isControl)
     const slotKey = keyOf(weaponId, number)
     const controlKey = keyOf(controlId, controlNumber)
     const clear = controlId === null && controlNumber === null
-    const reason = !aboard(weaponId, number, isBeam) ? 'no-such-slot' : held.has(slotKey) ? 'slot-assigned-twice' : clear ? null : !control ? 'no-such-control' : isSingle(control) && owners.has(controlKey) ? 'single-weapon-control' : null
+    // Restoring an unreadable slot preserves it verbatim. Missing settings do not free a known single-weapon control.
+    const unavailable = !clear && !control && !saved
+    const occupied = control && isSingle(control) && owners.has(controlKey)
+    const reason = !aboard(weaponId, number, isBeam) ? 'no-such-slot' : held.has(slotKey) ? 'slot-assigned-twice' : unavailable ? 'no-such-control' : occupied ? 'single-weapon-control' : null
 
     if (reason) {
       refused.push({ weaponId, number, reason })
       return
     }
-    held.set(slotKey, { weaponId, number, slot: clear ? 'unassigned' : 'assigned', control: clear ? null : { id: controlId, number: controlNumber } })
-    if (!clear) owners.set(controlKey, slotKey)
+    held.set(slotKey, saved || { weaponId, number, slot: clear ? 'unassigned' : 'assigned', control: clear ? null : { id: controlId, number: controlNumber } })
+    if (control) owners.set(controlKey, slotKey)
     accepted.push(assignment)
   })
 

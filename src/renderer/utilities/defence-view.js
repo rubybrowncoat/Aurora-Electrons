@@ -108,7 +108,7 @@ export const editAssignments = (ship, assumed, outcome, { weaponId, number, targ
   const selected = (slot) => slot.weaponId === weaponId && (number === undefined || slot.number === number)
   const restore = target === 'saved'
   const individual = number !== undefined || restore || target.controlId === null
-  const assignments = individual ? ship.slots.filter(selected).map((slot) => ({ weaponId, number: slot.number, ...(restore ? destination(slot.slot === 'assigned' ? slot : {}) : target) })) : assumedAssignments({ parts, slots: previous, choices: { [weaponId]: target.controlId } }).assignments
+  const assignments = individual ? ship.slots.filter(selected).map((slot) => ({ weaponId, number: slot.number, ...(restore ? { ...destination(slot), saved: slot } : target) })) : assumedAssignments({ parts, slots: previous, choices: { [weaponId]: target.controlId } }).assignments
   const kept = previous.filter((slot) => !selected(slot))
   const choices = { ...assumed.choices }
   const { accepted, refused, slots } = allocatePd({ parts, kept, previous, assignments })

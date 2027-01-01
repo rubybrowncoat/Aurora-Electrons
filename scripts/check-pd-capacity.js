@@ -425,6 +425,45 @@ await check('copies: three working turrets split across area, arrival and unassi
   assert.equal(JSON.stringify([loaded, ship]), before)
 })
 
+await check('component: the folded ship distinguishes 192 defensive shots from 128 currently charged and zero available under a hold', async () => {
+  const loaded = splitShip()
+
+  loaded.ships[0].SensorDelay = 3
+  loaded.ships.push(shipRow(2, 9))
+  const getters = { database: {}, savePath: 'a', GameID: 1, RaceID: 2 }
+  const fleetWeapons = { ...getters, fleetId: 5, attempt: 0, generation: null, loaded, error: '' }
+  const { draw } = await mounted('PointDefenceCapacity', getters, { fleetId: 5, shipId: null, fleetWeapons })
+  const head = treeOf(draw().find((node) => attrsOf(node)['data-ship'] === 1)).find(({ tag }) => tag === 'ship-head')
+  const figures = (attr) => treeOf(treeOf(head).find((node) => attr in attrsOf(node))).filter(({ tag }) => tag === 'defence-figure').map((node) => attrsOf(node).figure.value)
+
+  assert.deepEqual([figures('data-defending'), figures('data-charged'), figures('data-available')], [[192, 192], [128], [0]])
+})
+
+await check('copies: restoring a missing settings row cannot displace the accepted occupant or queue a rejected change', () => {
+  const loaded = loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 1, 4], [9, 2, 1], [9, 11, 1], [9, 12, 1]], assignments: [on(assign(2, 1, 12))], controls: [on(policy(11, 1, { PointDefenceMode: 2 }))] })
+  const [ship] = fleetDefence(loaded).ships
+  const moved = change(ship, NOTHING_ASSUMED, 2, target(11), 1)
+  const claimed = change(ship, moved, 1, target(12), 4)
+  const proposed = { ...claimed, modes: { '12:1': 1 } }
+  const refused = change(ship, proposed, 2, 'saved', 1)
+  const result = assumedDefence(ship, refused)
+
+  assert.deepEqual(result.refused.map(({ weaponId, numbers, reason }) => [weaponId, numbers, reason]), [[2, [1], 'single-weapon-control']])
+  assert.deepEqual([result.shots.arrival.value, result.shots.area.value, result.open], [6, 64, false])
+  assert.deepEqual(replayAssignments(ship, refused), { slots: [{ weaponId: 2, number: 1, controlId: 11, controlNumber: 1 }, { weaponId: 1, number: 4, controlId: 12, controlNumber: 1 }], controls: [{ id: 12, number: 1, mode: 1 }] })
+  const released = change(ship, refused, 1, 'saved', 4)
+
+  assert.deepEqual(replayAssignments(ship, released), { slots: [{ weaponId: 2, number: 1, controlId: 11, controlNumber: 1 }], controls: [] })
+  const restored = change(ship, released, 2, 'saved', 1)
+
+  assert.equal(replayAssignments(ship, restored), null)
+  assert.equal(assumedDefence(ship, restored), null)
+  assert.deepEqual([ship.stored.slots.unknown, ship.stored.loss.value], [1, null])
+  const retry = change(ship, restored, 1, target(12), 4)
+
+  assert.deepEqual([retry.refused, replayAssignments(ship, retry)], [[{ weaponId: 1, number: 4, reason: 'single-weapon-control' }], null])
+})
+
 for (const picker of [1, 2]) {
   await check(`copies: setting a shared mode through turret #${picker} survives unassigning turret #1`, async () => {
     const [ship] = fleetDefence(splitShip()).ships
