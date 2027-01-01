@@ -270,12 +270,13 @@ const PAGE_HELP = Object.freeze({
   '/lagrange': {
     overview: '[[ui:Lagrange Points]] maps stable Lagrange points across known systems, estimates stabilisation times for candidate planets and moons, and lists infrastructure at each charted jump point.',
     usage: [
-      '[[ui:Lagrange map]] shades each known system by how many stable points it has; click a system to filter its planets and moons in [[ui:Planets and moons]].',
-      '[[ui:Planets and moons]] lists the bodies [[ui:To stabilise]], the [[ui:Stable]] ones or [[ui:All]], and can be limited to [[ui:Systems with colonies]] or searched. Each body links to the [[ui:Colonization Planner]] and the [[ui:Galaxy Map]].',
+      '[[ui:Lagrange map]] shades each known system by how many stable points it has; select a system to filter its planets and moons in [[ui:Planets and moons]].',
+      '[[ui:Planets and moons]] switches between [[ui:To stabilise]], [[ui:Stable]], and [[ui:All]] bodies, filtered by [[ui:Systems with colonies]] or search. Each body links to [[ui:Colonization Planner]] and [[ui:Galaxy Map]].',
       '[[ui:Stabilisation ships]] appears where the race has ships with a stabilisation module, listing captains, crews, multipliers and current orders; a system with two or more stable points lets ships jump between them.',
       '[[ui:Jump point infrastructure]] appears once charted jump points exist, tracking gate status, fleet stabilisation orders, mines, sensor buoys, and detected alien salvos; any unrecorded count reads Unknown rather than zero.',
       '[[ui:Deployed buoys]] lists buoy positions and sensor kinds. Enter a [[ui:Guard radius (km)]] to compare fleet distances at charted jump points with a nearby sensor buoy.',
       '[[ui:Buoy changes]] compares consecutive observations on this branch when recording is enabled in [[ui:Settings]].',
+      '[[ui:Buoys in other races\' territory]] lists stances and presence totals for salvos in alien-controlled systems, and [[ui:Aether Gate monitoring]] tracks station coverage and the two ruin-only techs.',
     ],
     terms: ['lagrange-point', 'stabilisation', 'jump-point', 'estimated-output', 'buoy-observation'],
   },

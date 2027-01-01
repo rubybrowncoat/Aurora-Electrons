@@ -187,7 +187,7 @@ Maps stable Lagrange points across known space (**Lagrange map**), lists candida
 
 **Deployed buoys** lists your buoys and their sensors. Set a guard radius to see which monitored jump points have no fleet nearby. This is a distance check, not a prediction of NPR attacks. The public guidance for Aurora 2.7.1 described buoys as persistent and tolerated by NPRs; the current territory panel describes the conditions under which they may be fired on.
 
-Handy for seeing which systems only need one more stable Lagrange point to open intra-system jumps and for auditing border jump-point defences in one place. Connects with **Galaxy Map**, **Route Finder & Distances**, and **Survey Progress**.
+Instead of checking Lagrange points and gates one system at a time in Aurora's `System View` and `Galactic Map`, this collects them empire-wide: handy for seeing which systems only need one more stable point to open intra-system jumps and for auditing border jump-point defences in one place. Connects with **Galaxy Map**, **Route Finder & Distances**, and **Survey Progress**.
 
 ---
 
