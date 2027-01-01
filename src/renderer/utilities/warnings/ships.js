@@ -1,10 +1,13 @@
 import { CREW_MODULE_TYPES, crewEffects, crewFraction, crewFractionSql } from '../crew'
 import { linkTo, place } from '../deep-links'
 import { roundHalfEven } from '../design-rules'
+import { flagOfStored } from '../game-options'
+import { EXEMPT, OVERHAUL_STATE, skippedColumn } from '../maintenance-pools'
 import { isKnownNumber, roundToDecimal } from '../math'
 import { compare, fromString, toNumber } from '../decimal'
 import { loadOrbitalCensus } from '../orbital-census'
 import { shortClassLabel } from '../ship-class-label'
+import { clockModeOf } from '../ship-runtime'
 import { QUARTER, TRAINING_COMMAND, TRAINING_JOINS, allOf, amount, bandOf, bandWords, categoriesOf, checksOf, classText, colonyText, COLONY_COLUMNS, COLONY_JOINS, countWords, figure, lacking, levelTone, rowsOf, signatureOf, tokenWords, unknownCell, verdictRows } from './common'
 
 export const group = { key: 'ships', title: 'Ships', summary: 'Review ships and ship classes with crew, damage, maintenance, training or design problems.' }
@@ -247,6 +250,41 @@ export const checks = checksOf([
             thinnest: figure(ctx, thinnest, THICKNESS, (known) => ctx.count(known), (known) => levelTone(known / ship.ArmourThickness)),
           }, { signature: signatureOf(bandOf(isKnownNumber(thinnest) && ship.ArmourThickness > 0 ? thinnest / ship.ArmourThickness : null, [Number.EPSILON, 1 - QUARTER])) })
         },
+      })
+    },
+  },
+  {
+    key: 'exempt-overhauls',
+    group: group.key,
+    severity: 'needs-action',
+    title: (count) => `${amount(count, 'overhaul')} that will never finish`,
+    rule: 'Aurora skips exempt ships when it checks whether an overhaul has finished.',
+    evidence: {
+      verification: 'estimated',
+      structure: ['FCT_Ship.MaintenanceState, ShippingLineID, MothershipID, TractorParentShipID', 'FCT_ShipClass.OtherRaceClassID', 'FCT_Race.SpecialNPRID, NPR', 'FCT_Game.NoOverhauls', 'FCT_ShipyardTask.Paused'],
+      note: 'The save records the overhaul and the original class. A ship under overhaul limits its fleet to 1 km/s unless it is carried or under tow. No observed save shows an exempt ship under overhaul.',
+    },
+    columns: [
+      { key: 'ship', text: 'Ship' },
+      { key: 'reason', text: 'Reason' },
+      { key: 'action', text: 'Action' },
+    ],
+    async read(ctx) {
+      const { GameID, RaceID, RaceNPR } = ctx
+      const yard = '(select case when min(Paused) = 0 then \'active\' when count(*) = 0 then \'none\' when count(Paused) = count(*) then \'paused\' end from FCT_ShipyardTask where FCT_ShipyardTask.GameID = FCT_Ship.GameID and FCT_ShipyardTask.ShipID = FCT_Ship.ShipID)'
+      const ships = await rowsOf(ctx, `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.FleetID, FCT_Fleet.FleetName, FCT_Ship.MothershipID, FCT_Ship.TractorParentShipID, FCT_ShipClass.Commercial, FCT_ShipClass.SupplyShip, ${skippedColumn()}, FCT_Game.NoOverhauls, ${yard} as YardTask from FCT_Ship inner join FCT_Fleet on FCT_Fleet.FleetID = FCT_Ship.FleetID inner join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID inner join FCT_Game on FCT_Game.GameID = FCT_Ship.GameID where FCT_Ship.GameID = ${GameID} and FCT_Ship.RaceID = ${RaceID} and ${SHIP_LINE} and FCT_Ship.MaintenanceState = ${OVERHAUL_STATE} order by FCT_Fleet.FleetName, FCT_Ship.ShipName`)
+
+      return ships.flatMap((ship) => {
+        const carried = ship.MothershipID > 0
+        const clock = clockModeOf(ship, carried, ship.YardTask, { noOverhauls: flagOfStored(ship.NoOverhauls), npr: flagOfStored(RaceNPR) })
+
+        if (clock.mode !== 'skipped') {
+          return []
+        }
+
+        const action = carried || ship.TractorParentShipID > 0 ? 'Choose Leave Overhaul in Aurora.' : 'Choose Leave Overhaul in Aurora. Until then the fleet is limited to 1 km/s.'
+
+        return [shipRow(ship, { reason: `${EXEMPT} (copy of a Swarm class)`, action })]
       })
     },
   },

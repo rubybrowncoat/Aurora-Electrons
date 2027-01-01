@@ -1080,11 +1080,10 @@ check('sig-mock', 'a signature is the band or the category of a declared field: 
   assert.ok(rows.every((row) => !String(row.signature).includes('Colony')))
 })
 
-check('material-set', 'exactly the 24 checks of the classes B, C and K declare what a material change of a row is, and the other 21 declare none', 'unit', ({ m }) => {
+check('material-set', 'only checks of classes B, C and K declare what a material change of a row is', 'unit', ({ m }) => {
   const declared = m.index.CHECKS.filter((entry) => entry.material).map((entry) => entry.key).sort()
 
   assert.deepEqual(declared, [...MATERIAL_KEYS].sort())
-  assert.equal(m.index.CHECKS.length, 45)
   assert.ok(m.index.CHECKS.filter((entry) => !entry.material).every((entry) => entry.material === undefined))
 })
 

@@ -1,4 +1,4 @@
-// The damaged-ships warning's repair cost through its real SQL against an in-memory save: every damaged instance of a component counts, twice its stored cost each, and a count or a cost that is not stored is a dash and an unavailable result.
+// Ship warnings through their real SQL against an in-memory save.
 // Run: bun scripts/check-warning-ships.js [--no-mutations] [--only=<case>]
 const fs = require('fs')
 const path = require('path')
@@ -36,13 +36,13 @@ const opened = () => {
   return raw
 }
 
-const read = async (modules, plant = () => {}, key = 'damaged-ships') => {
+const read = async (modules, plant = () => {}, key = 'damaged-ships', RaceNPR = false) => {
   const raw = opened()
 
   try {
     plant(raw)
 
-    const ctx = { GameID: 1, RaceID: 1, separator: ',', count: (value) => value === null ? '[[unknown]]' : `[[cost:${value}]]`, database: { query: async (sql) => [raw.query(sql).all()] } }
+    const ctx = { GameID: 1, RaceID: 1, RaceNPR, separator: ',', count: (value) => value === null ? '[[unknown]]' : `[[cost:${value}]]`, database: { query: async (sql) => [raw.query(sql).all()] } }
 
     return await modules['warnings/index'].checkByKey[key].read(ctx)
   } finally {
@@ -55,7 +55,46 @@ const damaged = (rows) => (raw) => raw.exec(`insert into FCT_DamagedComponent va
 const repairFigures = (cell) => [...(typeof cell === 'string' ? cell : cell.text).matchAll(/\[\[cost:(-?\d+(?:\.\d+)?)\]\]/g)].map(([, figure]) => Number(figure))
 const costNotStored = (raw) => raw.exec('delete from FCT_ShipDesignComponents where SDComponentID = 10')
 
+const overhauls = (modules, extra = '', npr = false) => read(modules, (raw) => raw.exec(`
+  create table FCT_Game (GameID, NoOverhauls);
+  create table FCT_Race (RaceID, GameID, SpecialNPRID);
+  create table FCT_ShipClass (ShipClassID, GameID, RaceID, OtherRaceClassID, Commercial, SupplyShip);
+  create table FCT_ShipyardTask (GameID, ShipID, Paused);
+  alter table FCT_Ship add column MaintenanceState default 0;
+  alter table FCT_Ship add column MothershipID default 0;
+  alter table FCT_Ship add column TractorParentShipID default 0;
+  insert into FCT_Game values (1, 0);
+  insert into FCT_Race values (1, 1, 0), (2, 1, 2);
+  insert into FCT_ShipClass values (10, 1, 1, 0, 0, 0), (11, 1, 1, 12, 0, 0), (12, 1, 2, 0, 0, 0);
+  update FCT_Ship set MaintenanceState = 2;
+  insert into FCT_Ship values (2, 1, 'Vigilant', 0, 1, 1, 11, 0, 0, 0), (3, 1, 'Dauntless', 0, 1, 1, 11, 2, 0, 0), (4, 1, 'Foreign', 0, 1, 2, 11, 2, 0, 0);
+  ${extra}
+`), 'exempt-overhauls', npr)
+
 const CASES = [
+  {
+    name: 'exempt-overhauls',
+    run: async (modules) => {
+      const check = modules['warnings/index'].checkByKey['exempt-overhauls']
+      const rows = modules['warnings/common'].normalizeRows(await overhauls(modules), check)
+
+      assert.deepEqual(rows.map(({ id, cells, caption, link }) => [id, cells.ship, caption, link]), [['ship:3', 'Dauntless', 'Fleet', { path: '/routes', query: { from: 'fleet:1' } }]], 'only the exempt ship under overhaul links to its fleet')
+      assert.ok(!rows[0].unevaluated && !rows[0].ambiguous)
+      assert.deepEqual([check.group, check.severity, check.material], ['ships', 'needs-action', undefined])
+      assert.deepEqual(await overhauls(modules, 'update FCT_Ship set MaintenanceState = 0 where ShipID = 3'), [], 'ordinary overhaul and exempt operational ship')
+    },
+  },
+  {
+    name: 'exempt-overhauls-clock-precedence',
+    run: async (modules) => {
+      assert.deepEqual(await overhauls(modules, 'update FCT_Game set NoOverhauls = 1'), [], 'overhauls switched off')
+      assert.deepEqual(await overhauls(modules, '', true), [], 'non-player race')
+      assert.deepEqual(await overhauls(modules, 'insert into FCT_ShipyardTask values (1, 3, 1), (1, 3, 0)'), [], 'active shipyard task takes precedence')
+      const paused = await overhauls(modules, 'insert into FCT_ShipyardTask values (1, 3, 1), (2, 3, 0)')
+
+      assert.deepEqual(paused.map(({ id }) => id), ['ship:3'], 'paused task does not hold the clock')
+    },
+  },
   {
     name: 'quarter-warning-hull-label',
     run: async (modules) => {
@@ -175,7 +214,7 @@ const main = async () => {
     }
   }
 
-  console.log(`${cases.length} of ${cases.length} damaged-ship warning checks passed`)
+  console.log(`${cases.length} of ${cases.length} ship warning checks passed`)
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1 })
