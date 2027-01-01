@@ -328,6 +328,33 @@ const main = async () => {
       await page.locator('.class-planner-page__class .v-input__icon--clear button').click({ timeout: LIMIT })
       await check('blank: a cleared class leaves a blank hull', () => page.waitForFunction(() => document.querySelectorAll('[data-fit-choice]').length === 1, null, { timeout: LIMIT }))
 
+      step('uncheckable manual part and excess ordnance warning')
+      const manualDialog = page.locator('.v-dialog--active')
+
+      await page.locator('[data-plan-action="manual"]').click()
+      for (const [label, value] of [['Component name', 'Draft hold'], ['Size each', '10'], ['Cost in BP', '20'], ['Crew', '2']]) await manualDialog.getByLabel(label, { exact: true }).fill(value)
+      await manualDialog.getByLabel('Component type').click()
+      await page.keyboard.type('Cargo hold')
+      await page.locator('.menuable__content__active .v-list-item', { hasText: 'Cargo hold' }).first().click({ timeout: LIMIT })
+      await manualDialog.locator('.v-card__actions .v-btn').last().click()
+      await check('unchecked: a manual cargo hold shows an uncheckable notice without a warning and keeps the part', async () => {
+        await page.locator('[data-planner="unchecked"] [data-unchecked="cargoShuttles"]').waitFor({ timeout: LIMIT })
+        assert.strictEqual(await page.locator('[data-planner="warnings"] [data-warning="cargoShuttles"]').count(), 0)
+        assert.strictEqual(await page.locator('[data-part^="manual:"]').count(), 1)
+      })
+      await pickClass('Pakistan')
+      await pending().waitFor({ timeout: LIMIT })
+      await act('discard').click()
+      const pakMag = saved.query('select p.ComponentID as id from FCT_ClassComponent p inner join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID where p.ClassID = 76210 and c.ComponentTypeID = 5 limit 1').get()
+
+      if (pakMag) {
+        await page.locator(`[data-part="part:${pakMag.id}"] [data-count="less"]`).click({ timeout: LIMIT })
+        await check('warning: removing the magazine from Pakistan shows an excess ordnance warning', async () => {
+          await page.locator('[data-planner="warnings"] [data-warning="excessOrdnance"]').waitFor({ timeout: LIMIT })
+          assert.match(await page.locator('[data-warning="excessOrdnance"]').innerText(), /31 MSP/)
+        })
+      }
+
       step('another race')
       await pickRace(page, OTHER_RACE, true)
       await page.waitForFunction((race) => { const planner = window.$app.$route.matched[0].instances.default; return planner.planContext && planner.planContext.source.raceId === race && planner.work && planner.classItems.length > 0 }, OTHER_RACE, { timeout: LIMIT })

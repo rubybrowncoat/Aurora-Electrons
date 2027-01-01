@@ -41,7 +41,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Adding parts',
         body: '[[ui:Add a part]] lists the race\'s researched designs, obsolete ones last. Picking a design that is already fitted adds one more.',
-        detail: 'A [[ui:Manual part]] stands for a design that does not exist yet. It adds its size, cost, crew and minerals to the hull, but no engine power, sensor, weapon or reactor output.',
+        detail: 'A [[ui:Manual part]] stands for a design that does not exist yet. It adds its size, cost, crew and minerals to the hull, but no engine power, sensor, weapon, capacity or reactor output. Any fit check that needs a missing quantity reports what could not be checked instead of clearing the check or hiding the part.',
         anchor: 'class-planner.fittings.add',
       },
       {

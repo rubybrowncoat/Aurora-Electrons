@@ -49,6 +49,9 @@
         <v-alert v-if="fit.evaluation.warnings.length" type="warning" outlined dense class="mt-3" data-planner="warnings">
           <div v-for="warning in fit.evaluation.warnings" :key="warning.key + warning.text" :data-warning="warning.key">{{ warning.text }}</div>
         </v-alert>
+        <v-alert v-if="fit.evaluation.unchecked.length" type="info" outlined dense class="mt-2" data-planner="unchecked">
+          <div v-for="item in fit.evaluation.unchecked" :key="item.key + item.text" :data-unchecked="item.key">{{ item.text }}</div>
+        </v-alert>
 
         <v-row :key="opening" class="class-planner-page__sections my-0">
           <v-col cols="12" xl="7"><plan-fittings :fit="fit" :baseline="other" :context="planContext" :filter="partFilter" :marks="marks" @change="changePlan" @filter="(text) => (partFilter = text)" /></v-col>

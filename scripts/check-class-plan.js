@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
 import { blankPlan, briefAlternative, evaluatePlan, jumpOptions, loadPlanContext, planChanges, planEngineering, planOf, planProblems, planReactors } from '../src/renderer/utilities/class-plan'
+import { addedWarnings } from '../src/renderer/utilities/class-sweeps'
 import { MINERALS, recomputedComponent } from '../src/renderer/utilities/design-data'
 import { blankManualRow } from '../src/renderer/utilities/manual-components'
 import { emptyBrief, evaluateBrief } from '../src/renderer/utilities/mission-briefs'
@@ -38,11 +39,24 @@ const open = (file) => {
 }
 
 const CLASSES = 'select s.*, r.CrewDesignEfficiency as RaceEfficiency from FCT_ShipClass s inner join FCT_Race r on r.RaceID = s.RaceID and r.GameID = s.GameID'
-const COMPONENT_TOTALS = `select p.ClassID, ${MINERALS.map((name) => `sum(c.${name} * p.NumComponent) as ${name}`).join(', ')}, sum(cast(round(c.HTK * p.NumComponent, 9) as integer)) as HTK from FCT_ClassComponent p inner join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID group by p.ClassID`
+const COMPONENT_TOTALS = `select p.ClassID, ${MINERALS.map((name) => `sum(c.${name} * p.NumComponent) as ${name}`).join(', ')}, sum(cast(round(c.HTK * p.NumComponent, 9) as integer)) as HTK, coalesce(sum(case when c.ComponentTypeID in (5, 22) then c.ComponentValue * p.NumComponent else 0 end), 0) as MagazineCapacity, coalesce(sum(case when c.ComponentTypeID in (17, 50) then cast(c.ComponentValue * p.NumComponent as integer) else 0 end), 0) as ColonistCapacity, coalesce(sum(case when c.ComponentTypeID = 27 then cast(c.ComponentValue * p.NumComponent as integer) else 0 end), 0) as TroopCapacity, coalesce(max(case when c.ComponentTypeID = 14 then cast(c.ComponentValue * p.NumComponent as integer) else 0 end), 0) as CargoShuttleStrength, coalesce(max(case when c.ComponentTypeID = 61 then cast(c.ComponentValue * p.NumComponent as integer) else 0 end), 0) as RefuellingRate from FCT_ClassComponent p inner join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID group by p.ClassID`
 
 const FIGURES = { Size: 'sizeHS', Cost: 'costBP', Crew: 'crew', ArmourWidth: 'armourWidth', MaxSpeed: 'speedKmS', FuelCapacity: 'fuelLitres', BaseFailureChance: 'failureRate', MaintSupplies: 'msp', ClassCrossSection: 'crossSectionHS', ClassThermal: 'thermal', ShieldStrength: 'shieldStrength', CargoCapacity: 'cargoTons', ParasiteCapacity: 'hangarHS', JumpRating: 'squadronSize' }
 // The save keeps these as integers on some classes and in full on others.
 const CUT_FIGURES = { EnginePower: 'enginePower', RequiredPower: 'powerDemand', ReactorPower: 'powerOutput' }
+
+const fitQuantityDifferences = (stored, minerals) => {
+  const effectiveRefuel = minerals.RefuellingRate > 0 && minerals.RefuellingRate < 20000 && stored.Size > 20 ? 0 : minerals.RefuellingRate
+  const checks = [
+    ['MagazineCapacity', stored.MagazineCapacity, minerals.MagazineCapacity],
+    ['ColonistCapacity', stored.ColonistCapacity, minerals.ColonistCapacity],
+    ['TroopCapacity', stored.TroopCapacity, minerals.TroopCapacity],
+    ['CargoShuttleStrength', stored.CargoShuttleStrength, minerals.CargoShuttleStrength],
+    ['RefuellingRate', stored.RefuellingRate, effectiveRefuel],
+  ]
+
+  return checks.filter(([, expected, actual]) => !near(actual, expected)).map(([name, expected, actual]) => `${name} ${expected} ${actual}`)
+}
 
 const differences = (stored, minerals, { status, missing, figures, classification, minerals: totals }) => {
   if (status !== 'resolved') return [missing.join(', ')]
@@ -58,6 +72,7 @@ const differences = (stored, minerals, { status, missing, figures, classificatio
     ...(figures.jumpRadiusKm.value === stored.JumpDistance * 1000 ? [] : [`JumpDistance ${stored.JumpDistance}`]),
     ...(classification.commercial === Boolean(stored.Commercial) ? [] : [`Commercial ${stored.Commercial}`]),
     ...(figures.htk.value === minerals.HTK ? [] : [`HTK ${minerals.HTK} ${figures.htk.value}`]),
+    ...fitQuantityDifferences(stored, minerals),
     ...MINERALS.filter((name) => !near(totals[name], minerals[name])),
   ]
 }
@@ -305,8 +320,13 @@ await check('A structural shell leaves out an added engine and military part, ke
   assert.ok(undecided.missing.length === 1 && undecided.missing[0].includes('Test part'))
 })
 
-const synthetic = (id, typeId, quantities = {}, military = false) => recomputedComponent({ id: 9000000 + id, name: `Part ${id}`, typeId, sizeHS: 1, cost: 1, crew: 1, htk: 1, powerDemand: 0, minerals: {}, quantities, flags: { military, shippingLine: false, noMaintFailure: false, singleSystemOnly: false, shipyardRepairOnly: false } }, { source: context.source, rule: 'component.recomputed' })
-const evaluateParts = (parts, extra = {}) => evaluatePlan({ ...blank, parts: parts.map(({ component, count = 1 }) => ({ id: component.id, count })), ...extra }, { ...context, components: new Map([...context.components, ...parts.map(({ component }) => [component.id, component])]) })
+const synthetic = (id, typeId, quantities = {}, military = false, techTypeId = undefined) => recomputedComponent({ id: 9000000 + id, name: `Part ${id}`, typeId, sizeHS: 1, cost: 1, crew: 1, htk: 1, powerDemand: 0, minerals: {}, quantities, techTypeId, flags: { military, shippingLine: false, noMaintFailure: false, singleSystemOnly: false, shipyardRepairOnly: false } }, { source: context.source, rule: 'component.recomputed' })
+const evaluateParts = (parts, extra = {}, shipOverrides = null) => {
+  const ctx = { ...context, components: new Map([...context.components, ...parts.map(({ component }) => [component.id, component])]), ...(shipOverrides ? { blank: { ...context.blank, ...shipOverrides } } : {}) }
+
+  return evaluatePlan({ ...blank, parts: parts.map(({ component, count = 1 }) => ({ id: component.id, count })), ...extra }, ctx)
+}
+const uncheckedKeys = ({ unchecked }) => unchecked.map(({ key }) => key)
 const mounted = (...args) => ({ component: synthetic(...args) })
 
 await check('A second engine or shield design leaves every figure that depends on a single one unknown, with a warning', () => {
@@ -336,14 +356,169 @@ await check('Each warning comes with the fault and goes with its remedy', () => 
     ['controlWithoutBeams', [control], [laser, control]],
     ['launchersWithoutControl', [launcher], [launcher, director]],
     ['controlWithoutLaunchers', [director], [launcher, director]],
-    ['cargoShuttles', [cargo], [cargo, mounted(18, 14)]],
+    ['cargoShuttles', [cargo], [cargo, mounted(18, 14, { cargoShuttleStrength: 1 })]],
     ['tractorBeams', [{ ...mounted(19, 37), count: 2 }], [mounted(19, 37)]],
   ]
 
   for (const [key, fault, remedy] of cases) assert.deepEqual([keys(evaluateParts(fault)), keys(evaluateParts(remedy))], [[key], []])
   const manualLaser = evaluateParts([control], { manual: [manual(1, { typeId: 15 })] })
 
-  assert.deepEqual([keys(manualLaser), manualLaser.figures.powerDemand.value], [[], null])
+  assert.deepEqual([keys(manualLaser), uncheckedKeys(manualLaser), manualLaser.figures.powerDemand.value], [[], ['power'], null])
+  assert.ok(manualLaser.entries.some(({ role, component }) => role === 'manual' && component.name === 'Test part'))
+})
+
+await check('Missing equipment, refuelling, mixed troop bays, ordnance and tanker reserve warnings follow their exact thresholds and report uncheckable manual parts', () => {
+  const shuttle = mounted(20, 14, { cargoShuttleStrength: 1 })
+  const cargoBelow = mounted(21, 4, { cargoPoints: 24999 })
+  const cargoAt = mounted(22, 4, { cargoPoints: 25000 })
+  const colBelow = mounted(23, 17, { colonistCapacity: 9999 })
+  const colAt = mounted(24, 17, { colonistCapacity: 10000 })
+  const passengers = mounted(25, 50, { passengerCapacity: 25000 })
+  const troopBelow = mounted(26, 27, { troopCapacity: 4999 }, false, 91)
+  const troopAt = mounted(27, 27, { troopCapacity: 5000 }, false, 91)
+  const troopDrop = mounted(28, 27, { troopCapacity: 5000 }, false, 170)
+  const troopBoard = mounted(29, 27, { troopCapacity: 5000 }, false, 207)
+  const troopStd2 = mounted(30, 27, { troopCapacity: 1000 }, false, 91)
+  const smallRefuel = mounted(31, 61, { refuellingRate: 15000 })
+  const stdRefuel = mounted(32, 61, { refuellingRate: 20000 })
+  const magExact = mounted(33, 5, { magazineCapacity: 10 })
+  const magShort = mounted(34, 5, { magazineCapacity: 9.5 })
+  const launcherCap = mounted(35, 22, { magazineCapacity: 0.5 })
+  const mfc = mounted(36, 25)
+  const drive = mounted(37, 1, { enginePower: 100, thermalRating: 1, fuelPerEph: 0.5 })
+  const spacer = mounted(38, 69)
+
+  // Cargo, colonists (passengers excluded), and troops (no drop/boarding exemption)
+  assert.deepEqual([keys(evaluateParts([cargoBelow])), keys(evaluateParts([cargoAt])), keys(evaluateParts([cargoAt, shuttle]))], [[], ['cargoShuttles'], []])
+  assert.deepEqual([keys(evaluateParts([colBelow])), keys(evaluateParts([colAt])), keys(evaluateParts([colAt, shuttle])), keys(evaluateParts([passengers]))], [[], ['colonistShuttles'], [], []])
+  assert.deepEqual([keys(evaluateParts([troopBelow])), keys(evaluateParts([troopAt])), keys(evaluateParts([troopAt, shuttle])), keys(evaluateParts([troopDrop])), keys(evaluateParts([troopBoard]))], [[], ['troopShuttles'], [], ['troopShuttles'], ['troopShuttles']])
+
+  // Manual parts keep their row and emit unchecked notices instead of silently passing
+  const manCargo = evaluateParts([], { manual: [manual(1, { typeId: 4, name: 'Manual Hold' })] })
+  const manShuttle = evaluateParts([cargoAt], { manual: [manual(1, { typeId: 14, name: 'Manual Shuttle' })] })
+  const manColonist = evaluateParts([], { manual: [manual(1, { typeId: 17, name: 'Manual Cryo' })] })
+  const manTroop = evaluateParts([troopStd2], { manual: [manual(1, { typeId: 27, name: 'Manual Troop' })] })
+
+  assert.deepEqual([keys(manCargo), uncheckedKeys(manCargo), manCargo.entries.some(({ role }) => role === 'manual')], [[], ['cargoShuttles'], true])
+  assert.deepEqual([keys(manShuttle), uncheckedKeys(manShuttle)], [[], ['cargoShuttles']])
+  assert.deepEqual([keys(manColonist), uncheckedKeys(manColonist)], [[], ['colonistShuttles']])
+  assert.deepEqual([keys(manTroop), uncheckedKeys(manTroop)], [[], ['mixedTroopBays', 'troopShuttles']])
+
+  // Mixed troop bays: compatible family sums, cross-family warns with names
+  const sameFamily = evaluateParts([troopStd2, mounted(39, 27, { troopCapacity: 4000 }, false, 91)])
+
+  assert.deepEqual(keys(sameFamily), ['troopShuttles'])
+  for (const pair of [[troopStd2, troopDrop], [troopStd2, troopBoard], [troopDrop, troopBoard]]) {
+    const res = evaluateParts([...pair, shuttle])
+
+    assert.deepEqual(keys(res), ['mixedTroopBays'])
+    assert.ok(res.warnings[0].text.includes(pair[0].component.name) && res.warnings[0].text.includes(pair[1].component.name))
+  }
+
+  // Small craft refuelling: <= 20 HS valid, > 20 HS with < 20,000 LPH warns, 2x15,000 = 30,000 and 20,000 LPH valid
+  const refuelSmallHull = evaluateParts([smallRefuel, { ...spacer, count: 16 }])
+  const refuelTooBig = evaluateParts([smallRefuel, { ...spacer, count: 25 }])
+  const refuelDouble = evaluateParts([{ ...smallRefuel, count: 2 }, { ...spacer, count: 25 }])
+  const refuelStd = evaluateParts([stdRefuel, { ...spacer, count: 25 }])
+  const refuelManual = evaluateParts([{ ...spacer, count: 25 }], { manual: [manual(1, { typeId: 61, name: 'Manual Refueller' })] })
+
+  assert.ok(refuelSmallHull.figures.sizeHS.value <= 20)
+  assert.deepEqual(keys(refuelSmallHull).filter((k) => k === 'smallCraftRefuelling'), [])
+  assert.ok(refuelTooBig.figures.sizeHS.value > 20)
+  assert.deepEqual(keys(refuelTooBig).filter((k) => k === 'smallCraftRefuelling'), ['smallCraftRefuelling'])
+  assert.deepEqual(keys(refuelDouble).filter((k) => k === 'smallCraftRefuelling'), [])
+  assert.deepEqual(keys(refuelStd).filter((k) => k === 'smallCraftRefuelling'), [])
+  assert.deepEqual(uncheckedKeys(refuelManual), ['smallCraftRefuelling'])
+  // Same warning key across hull sizes is not treated as newly added in sweeps/packages
+  assert.deepEqual(addedWarnings(evaluateParts([smallRefuel, { ...spacer, count: 28 }]), refuelTooBig), [])
+
+  // Excess ordnance: non-decoy vs exact mag+launcher decimal sum, decoys ignored, manual/broken rows unchecked
+  const ordShip = { ordnance: [{ missileId: 1, name: 'AShM', amount: 4, size: 2.5, shipDecoy: false }, { missileId: 2, name: 'Decoy', amount: 20, size: 2, shipDecoy: true }] }
+  const ordBroken = { ordnance: [{ missileId: 3, name: 'Ghost Missile', amount: 2, size: null, shipDecoy: null }] }
+
+  assert.deepEqual(keys(evaluateParts([magExact], {}, ordShip)), [])
+  assert.deepEqual(keys(evaluateParts([magShort, launcherCap, mfc], {}, ordShip)), [])
+  assert.deepEqual(keys(evaluateParts([magShort], {}, ordShip)), ['excessOrdnance'])
+  assert.deepEqual(uncheckedKeys(evaluateParts([magShort], { manual: [manual(1, { typeId: 5, name: 'Manual Mag' })] }, ordShip)), ['excessOrdnance'])
+  assert.deepEqual(uncheckedKeys(evaluateParts([magExact], {}, ordBroken)), ['excessOrdnance'])
+  const pakistan = context.classById.get(76210)
+  const pakistanMag = pakistan.entries.find(({ component }) => component.type.id === 5)
+
+  if (pakistanMag) {
+    const pakistanShort = evaluatePlan({ ...planOf(pakistan), parts: planOf(pakistan).parts.filter(({ id }) => id !== pakistanMag.componentId) }, context)
+
+    assert.ok(keys(pakistanShort).includes('excessOrdnance'), 'Pakistan without magazine warns')
+    assert.ok(!keys(evaluatePlan(planOf(pakistan), context)).includes('excessOrdnance'), 'Pakistan as saved is valid')
+  }
+
+  // Tanker without reserve: FuelTanker=1 && MinimumFuel=0 && EnginePower>0 warns; engineless/non-tanker/reserve>0 valid
+  assert.deepEqual(keys(evaluateParts([drive], {}, { fuelTanker: true, minimumFuel: 0 })), ['tankerNoReserve'])
+  assert.deepEqual(keys(evaluateParts([drive], {}, { fuelTanker: true, minimumFuel: 1 })), [])
+  assert.deepEqual(keys(evaluateParts([], {}, { fuelTanker: true, minimumFuel: 0 })), [])
+  assert.deepEqual(keys(evaluateParts([drive], {}, { fuelTanker: false, minimumFuel: 0 })), [])
+  assert.deepEqual(uncheckedKeys(evaluateParts([], { manual: [manual(1, { typeId: 1, name: 'Manual Drive' })] }, { fuelTanker: true, minimumFuel: 0 })), ['tankerNoReserve'])
+})
+
+await check('Blank hull and edited alternative reconcile size, BP, minerals, speed, range, signatures, power, jump and class type', () => {
+  const engine = engineOf(warship)
+  const tank = context.fixed.find(({ type, size: { value } }) => type.id === 3 && value === 1)
+  const reactor = warship.entries.find(({ component }) => component.type.id === 18).component
+  const beam = warship.entries.find(({ component }) => [15, 30, 34, 35, 36, 44, 45].includes(component.type.id)).component
+  const bfc = warship.entries.find(({ component }) => component.type.id === 19).component
+  const chosenArmour = context.armours[0]
+  const hullPlan = {
+    ...blank,
+    armourId: chosenArmour.id,
+    layers: 3,
+    months: 6,
+    parts: [
+      { id: engine.id, count: 2 },
+      { id: tank.id, count: 4 },
+      { id: reactor.id, count: 1 },
+      { id: beam.id, count: 1 },
+      { id: bfc.id, count: 1 },
+    ],
+    jump: { mode: 'sized', kind: 'military' },
+  }
+  const res = evaluatePlan(hullPlan, context)
+
+  assert.equal(res.status, 'resolved')
+  const partRows = res.entries.filter(({ role }) => role !== 'armour')
+  const plate = res.entries.find(({ role }) => role === 'armour')
+  const bare = partRows.reduce((sum, { component, count }) => sum + component.size.value * count, 0)
+  const expectedSize = settledSize(bare, 3, chosenArmour.quantities.armourRating)
+  const expectedCost = partRows.reduce((sum, { component, count }) => sum + component.cost * count, 0) + (expectedSize - bare) / plate.component.size.value * plate.component.cost
+  const expectedPower = engine.quantities.enginePower * 2
+  const expectedSpeed = Math.trunc(expectedPower / expectedSize * 1000)
+  const expectedFuel = Math.trunc(tank.quantities.fuelLitres * 4)
+  const expectedRange = expectedFuel / (expectedPower * engine.quantities.fuelPerEph) * expectedSpeed * 3600
+
+  closeTo(res.figures.sizeHS.value, expectedSize, 1e-6)
+  closeTo(res.figures.costBP.value, expectedCost, 1e-6)
+  assert.equal(res.figures.speedKmS.value, expectedSpeed)
+  assert.equal(res.figures.fuelLitres.value, expectedFuel)
+  closeTo(res.figures.rangeKm.value, expectedRange, 1e-6)
+  closeTo(res.figures.crossSectionHS.value, Math.ceil(expectedSize), 1)
+  closeTo(res.figures.thermal.value, expectedPower * engine.quantities.thermalRating, 1e-6)
+  assert.equal(res.figures.em.value, 0)
+  closeTo(res.figures.powerDemand.value, beam.quantities.rechargeRate, 1e-6)
+  closeTo(res.figures.powerOutput.value, reactor.quantities.powerOutput, 1e-6)
+  assert.ok(res.jump && res.jump.covers.value === true && res.jump.accepts.value === true && res.figures.jumpCapacityHS.value >= res.figures.sizeHS.value)
+  assert.equal(res.classification.status, 'military')
+  for (const name of MINERALS) closeTo(res.minerals[name], res.entries.reduce((sum, { component, count }) => sum + (component.minerals[name] || 0) * count, 0), 1e-6)
+
+  // Edited alternative from saved warship: add armour layers, shorten deployment, swap propulsion
+  const baseAlt = planOf(warship)
+  const editedAlt = { ...baseAlt, layers: baseAlt.layers + 2, months: Math.max(1, baseAlt.months - 3), parts: baseAlt.parts.map((part) => (part.id === engine.id ? { ...part, count: part.count + 1 } : part)), jump: { mode: 'sized', kind: 'military' } }
+  const altRes = evaluatePlan(editedAlt, context)
+
+  assert.equal(altRes.status, 'resolved')
+  assert.ok(altRes.figures.sizeHS.value > warship.sizeHS)
+  assert.ok(altRes.figures.enginePower.value > evaluatePlan(baseAlt, context).figures.enginePower.value)
+  assert.equal(altRes.figures.deploymentMonths.value, editedAlt.months)
+  assert.ok(altRes.jump.covers.value === true && altRes.jump.accepts.value === true)
+  assert.equal(altRes.classification.status, 'military')
+  for (const name of MINERALS) closeTo(altRes.minerals[name], altRes.entries.reduce((sum, { component, count }) => sum + (component.minerals[name] || 0) * count, 0), 1e-6)
 })
 
 await check('Planned engineering is the lightest package that reaches the target with every candidate settled in full', () => {

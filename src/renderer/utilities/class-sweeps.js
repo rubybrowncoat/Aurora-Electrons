@@ -191,8 +191,10 @@ export const sweepColumns = (family, format = String) => {
   return [{ ...SWEEP_COLUMNS.fuelLitres, label: 'Fuel fitted' }, { label: 'Tanks', wide: true, text: tanksText(format) }, ...['tons', 'costBP', 'speedKmS', 'rangeKm', 'enduranceHours', 'maintenanceLife'].map((key) => SWEEP_COLUMNS[key])]
 }
 
-// The warnings of a point that the fit it was swept from does not have.
-export const addedWarnings = (evaluation, base) => evaluation.warnings.filter(({ text }) => !base.warnings.some((warning) => warning.text === text))
+const TEXT_KEYED_WARNINGS = new Set(['oneDesign', 'shellParts'])
+
+// The warnings of a point that the fit it was swept from does not have. Keyed warnings match by key so a changing hull size or quantity keeps the same warning identified.
+export const addedWarnings = (evaluation, base) => evaluation.warnings.filter((warning) => (TEXT_KEYED_WARNINGS.has(warning.key) ? !base.warnings.some((other) => other.text === warning.text) : !base.warnings.some((other) => other.key === warning.key)))
 
 // The same as a text.
 export const newWarnings = (evaluation, base) => addedWarnings(evaluation, base).map(({ text }) => text).join(' ')

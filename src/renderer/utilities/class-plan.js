@@ -32,6 +32,11 @@ const BRIDGE_NEEDED_HS = 22
 const BRIDGE_WARNING_HS = 20
 const SPEED_WITHOUT_ENGINES = 1
 const CARGO_WITHOUT_SHUTTLES_TONS = 25000
+const COLONISTS_WITHOUT_SHUTTLES = 10000
+const TROOPS_WITHOUT_SHUTTLES = 5000
+const SMALL_CRAFT_REFUELLING_LIMIT_LPH = 20000
+const SMALL_CRAFT_REFUELLING_MAX_HS = 20
+const TROOP_BAY_FAMILIES = Object.freeze({ 91: 'standard troop transport', 170: 'drop ship troop transport', 207: 'boarding troop transport' })
 const HOURS_PER_DAY = 24
 const MAX_NAME = 80
 const MAX_LAYERS = 2147483647
@@ -186,7 +191,7 @@ export const loadPlanContext = async (database, scope) => {
     techs,
     selection: selectionOf(),
     race,
-    blank: Object.freeze({ id: null, name: 'New class', source, sizeHS: null, cost: null, crew: null, commercial: null, plannedDeployment: null, crewDesignEfficiency: race.crewDesignEfficiency, raceCrewDesignEfficiency: race.crewDesignEfficiency, specialNprId: race.specialNprId, requiredPower: null, reactorPower: null, armourThickness: 1, armourWidth: null, noArmour: false, maxDacRoll: null, entries: Object.freeze([]) }),
+    blank: Object.freeze({ id: null, name: 'New class', source, sizeHS: null, cost: null, crew: null, commercial: null, plannedDeployment: null, crewDesignEfficiency: race.crewDesignEfficiency, raceCrewDesignEfficiency: race.crewDesignEfficiency, specialNprId: race.specialNprId, requiredPower: null, reactorPower: null, armourThickness: 1, armourWidth: null, noArmour: false, maxDacRoll: null, fuelTanker: false, minimumFuel: 0, ordnance: Object.freeze([]), entries: Object.freeze([]) }),
   })
 }
 
@@ -313,33 +318,178 @@ const shellWarnings = (leftOut) => (leftOut.length ? [{ key: 'shellParts', text:
 // The type tells a beam weapon, because a manual one carries no recharge figure.
 const isBeam = ({ component }) => COMPONENT_TYPES[component.type.id].quantities.some(({ name }) => name === 'rechargeRate')
 
-const warningsOf = ({ leftOut, bridge }, rows, { sizeHS, figures, power, jump, cloak }) => {
+const qtyValue = (component, name) => {
+  const result = quantityOf(component, name)
+
+  return result.value === null ? null : result.value
+}
+const namesOf = (rows) => [...new Set(rows.map(({ component }) => component.name))].join(', ')
+const sumKnown = (rows, name, whole = false) => rows.reduce((sum, { component, count }) => {
+  const total = product(qtyValue(component, name), count)
+
+  return add(sum, whole ? floor(total) : total)
+}, ZERO)
+const formatCount = (value) => (Number.isInteger(value) ? value.toLocaleString('en-GB') : String(value))
+const troopFamilyLabel = (typeId) => TROOP_BAY_FAMILIES[typeId] || `type ${typeId}`
+
+const fitChecksOf = ({ leftOut, bridge, ship }, rows, { sizeHS, power, jump, cloak }) => {
   const warnings = shellWarnings(leftOut)
+  const unchecked = []
   const warn = (key, text, detail) => warnings.push(detail ? { key, text, figures: detail } : { key, text })
+  const markUnchecked = (key, text, parts, missing) => unchecked.push({ key, text, parts, missing })
   const has = (key) => rows.some(typeOf(key))
   const beams = rows.some(isBeam)
 
   if (bridge) warn('bridgeAdded', `The class is above ${BRIDGE_NEEDED_HS} HS, so the game adds a Bridge.`, { sizeHS })
   if (sizeHS > BRIDGE_WARNING_HS && !rows.some(({ component }) => component.id === BRIDGE)) warn('noBridge', `The class is above ${BRIDGE_WARNING_HS} HS and has no Bridge.`, { sizeHS })
-  if (jump?.fits.value === false) warn('jumpCapacity', 'The jump drive is too small for the class.', { capacityHS: figures.jumpCapacityHS.value, sizeHS })
+
+  const manualJumps = rows.filter((row) => row.component.type.key === 'jumpDrive' && qtyValue(row.component, 'jumpCapacityHS') === null)
+
+  if (jump?.fits.value === false) warn('jumpCapacity', 'The jump drive is too small for the class.', { capacityHS: jump.component.quantities.jumpCapacityHS, sizeHS })
+  else if (manualJumps.length) markUnchecked('jumpCapacity', `Jump drive capacity cannot be checked: missing jump capacity for ${namesOf(manualJumps)}.`, manualJumps.map(({ component }) => component.name), ['jump capacity'])
+
+  const manualEngineFlags = rows.filter((row) => row.component.type.key === 'engine' && row.component.flags.military === null)
+
   if (jump?.accepts.value === false) warn('jumpKind', 'A commercial jump drive cannot move a class with military engines.')
+  else if (jump?.accepts.value === null && (manualJumps.length || manualEngineFlags.length)) {
+    const parts = [...manualJumps, ...manualEngineFlags]
+
+    markUnchecked('jumpKind', `Jump drive compatibility cannot be checked: missing drive or engine classification for ${namesOf(parts)}.`, parts.map(({ component }) => component.name), ['engine or jump drive classification'])
+  }
+
+  const manualCloaks = rows.filter((row) => row.component.type.key === 'cloakingDevice' && qtyValue(row.component, 'cloakCapacityHS') === null)
+
   if (cloak?.covers.value === false) warn('cloakCapacity', 'The cloaking device is too small for the class, so the class shows its full size.', { capacityHS: cloak.component.quantities.cloakCapacityHS, sizeHS })
+  else if (manualCloaks.length) markUnchecked('cloakCapacity', `Cloaking coverage cannot be checked: missing cloak capacity for ${namesOf(manualCloaks)}.`, manualCloaks.map(({ component }) => component.name), ['cloak capacity'])
+
+  const manualBeams = rows.filter((row) => isBeam(row) && qtyValue(row.component, 'rechargeRate') === null)
+  const manualReactors = rows.filter((row) => row.component.type.key === 'reactor' && qtyValue(row.component, 'powerOutput') === null)
+
   if (power.shortfall) warn('power', 'The reactors give less power than the weapons need to recharge.', { output: power.output.value, demand: power.demand.value })
+  else if ((manualBeams.length || manualReactors.length) && power.shortfall === null) {
+    const parts = [...manualBeams, ...manualReactors]
+    const missing = [...(manualBeams.length ? ['weapon recharge rate'] : []), ...(manualReactors.length ? ['reactor power output'] : [])]
+
+    markUnchecked('power', `Weapon power balance cannot be checked: missing ${missing.join(' and ')} for ${namesOf(parts)}.`, parts.map(({ component }) => component.name), missing)
+  }
+
   if (beams && !has('beamFireControl')) warn('beamsWithoutControl', 'The class has beam weapons but no beam fire control.')
   if (!beams && has('beamFireControl')) warn('controlWithoutBeams', 'The class has a beam fire control but no beam weapons.')
   if (has('missileLauncher') && !has('missileFireControl')) warn('launchersWithoutControl', 'The class has missile launchers but no missile fire control.')
   if (!has('missileLauncher') && has('missileFireControl')) warn('controlWithoutLaunchers', 'The class has a missile fire control but no missile launchers.')
-  if (figures.cargoTons.value >= CARGO_WITHOUT_SHUTTLES_TONS && !has('cargoTransfer')) warn('cargoShuttles', 'The class has cargo capacity but no cargo shuttles.', { cargoTons: figures.cargoTons.value })
+
+  const shuttleRows = rows.filter(typeOf('cargoTransfer'))
+  const knownShuttles = shuttleRows.filter(({ component }) => qtyValue(component, 'cargoShuttleStrength') !== null)
+  const manualShuttles = shuttleRows.filter(({ component }) => qtyValue(component, 'cargoShuttleStrength') === null)
+  const shuttleStrength = knownShuttles.length ? toNumber(floor(product(qtyValue(knownShuttles.at(-1).component, 'cargoShuttleStrength'), knownShuttles.at(-1).count))) : 0
+  const shuttlePresent = shuttleStrength > 0
+  const shuttleUnknown = !shuttlePresent && manualShuttles.length > 0
+
+  const cargoRows = rows.filter(typeOf('cargoHold'))
+  const knownCargoRows = cargoRows.filter(({ component }) => qtyValue(component, 'cargoPoints') !== null)
+  const manualCargoRows = cargoRows.filter(({ component }) => qtyValue(component, 'cargoPoints') === null)
+  const knownCargoTons = cargoTonsOfCapacity(toNumber(sumKnown(knownCargoRows, 'cargoPoints', true)))
+
+  if (!shuttlePresent && knownCargoTons >= CARGO_WITHOUT_SHUTTLES_TONS && !shuttleUnknown) warn('cargoShuttles', `The class has ${formatCount(knownCargoTons)} t of cargo capacity (${namesOf(knownCargoRows)}) but no cargo shuttles (threshold: ${formatCount(CARGO_WITHOUT_SHUTTLES_TONS)} t).`, { cargoTons: knownCargoTons, threshold: CARGO_WITHOUT_SHUTTLES_TONS, parts: knownCargoRows.map(({ component }) => component.name) })
+  else if (!shuttlePresent && ((shuttleUnknown && (knownCargoTons >= CARGO_WITHOUT_SHUTTLES_TONS || manualCargoRows.length)) || (!shuttleUnknown && manualCargoRows.length))) {
+    const parts = [...(manualCargoRows.length ? manualCargoRows : []), ...(shuttleUnknown ? manualShuttles : [])]
+    const missing = [...(manualCargoRows.length ? ['cargo capacity'] : []), ...(shuttleUnknown ? ['cargo shuttle strength'] : [])]
+
+    markUnchecked('cargoShuttles', `Cargo shuttle requirement cannot be checked: missing ${missing.join(' and ')} for ${namesOf(parts)}.`, parts.map(({ component }) => component.name), missing)
+  }
+
+  // Passenger modules add to stored colonist capacity only after the shuttle check runs, so only colonist transport modules trigger this warning.
+  const colonistRows = rows.filter(typeOf('colonistTransport'))
+  const knownColonistRows = colonistRows.filter(({ component }) => qtyValue(component, 'colonistCapacity') !== null)
+  const manualColonistRows = colonistRows.filter(({ component }) => qtyValue(component, 'colonistCapacity') === null)
+  const knownColonists = toNumber(sumKnown(knownColonistRows, 'colonistCapacity', true))
+
+  if (!shuttlePresent && knownColonists >= COLONISTS_WITHOUT_SHUTTLES && !shuttleUnknown) warn('colonistShuttles', `The class has ${formatCount(knownColonists)} colonist capacity (${namesOf(knownColonistRows)}) but no cargo shuttles (threshold: ${formatCount(COLONISTS_WITHOUT_SHUTTLES)}).`, { colonistCapacity: knownColonists, threshold: COLONISTS_WITHOUT_SHUTTLES, parts: knownColonistRows.map(({ component }) => component.name) })
+  else if (!shuttlePresent && ((shuttleUnknown && (knownColonists >= COLONISTS_WITHOUT_SHUTTLES || manualColonistRows.length)) || (!shuttleUnknown && manualColonistRows.length))) {
+    const parts = [...(manualColonistRows.length ? manualColonistRows : []), ...(shuttleUnknown ? manualShuttles : [])]
+    const missing = [...(manualColonistRows.length ? ['colonist capacity'] : []), ...(shuttleUnknown ? ['cargo shuttle strength'] : [])]
+
+    markUnchecked('colonistShuttles', `Colonist shuttle requirement cannot be checked: missing ${missing.join(' and ')} for ${namesOf(parts)}.`, parts.map(({ component }) => component.name), missing)
+  }
+
+  const troopRows = rows.filter(typeOf('troopTransport'))
+  const knownFamilyRows = troopRows.filter(({ component }) => Number.isInteger(component.tech?.typeId))
+  const unknownFamilyRows = troopRows.filter(({ component }) => !Number.isInteger(component.tech?.typeId))
+  const families = [...new Set(knownFamilyRows.map(({ component }) => component.tech.typeId))]
+
+  if (families.length > 1) {
+    const summary = families.map((typeId) => `${troopFamilyLabel(typeId)} (${namesOf(knownFamilyRows.filter(({ component }) => component.tech.typeId === typeId))})`).join('; ')
+
+    warn('mixedTroopBays', `Different troop transport bay types cannot be fitted on the same class: ${summary}.`, { families, parts: knownFamilyRows.map(({ component }) => component.name) })
+  } else if (unknownFamilyRows.length && troopRows.length >= 2) {
+    markUnchecked('mixedTroopBays', `Troop transport bay compatibility cannot be checked: missing troop transport bay type for ${namesOf(unknownFamilyRows)}.`, unknownFamilyRows.map(({ component }) => component.name), ['troop transport bay type'])
+  }
+
+  const knownTroopRows = troopRows.filter(({ component }) => qtyValue(component, 'troopCapacity') !== null)
+  const manualTroopRows = troopRows.filter(({ component }) => qtyValue(component, 'troopCapacity') === null)
+  const primaryTroopRows = families.length ? knownTroopRows.filter(({ component }) => component.tech?.typeId === families[0]) : knownTroopRows
+  const knownTroops = toNumber(sumKnown(primaryTroopRows, 'troopCapacity', true))
+  const allKnownTroops = toNumber(sumKnown(knownTroopRows, 'troopCapacity', true))
+
+  if (!shuttlePresent && knownTroops >= TROOPS_WITHOUT_SHUTTLES && !shuttleUnknown) warn('troopShuttles', `The class has ${formatCount(knownTroops)} t of troop capacity (${namesOf(primaryTroopRows)}) but no cargo shuttles (threshold: ${formatCount(TROOPS_WITHOUT_SHUTTLES)} t).`, { troopCapacity: knownTroops, threshold: TROOPS_WITHOUT_SHUTTLES, parts: primaryTroopRows.map(({ component }) => component.name) })
+  else if (!shuttlePresent && !shuttleUnknown && families.length > 1 && allKnownTroops >= TROOPS_WITHOUT_SHUTTLES) markUnchecked('troopShuttles', `Troop shuttle requirement cannot be settled while mixed troop bay types are fitted (${formatCount(allKnownTroops)} t combined; threshold: ${formatCount(TROOPS_WITHOUT_SHUTTLES)} t).`, knownTroopRows.map(({ component }) => component.name), ['compatible troop bay type'])
+  else if (!shuttlePresent && ((shuttleUnknown && (knownTroops >= TROOPS_WITHOUT_SHUTTLES || manualTroopRows.length)) || (!shuttleUnknown && manualTroopRows.length))) {
+    const parts = [...(manualTroopRows.length ? manualTroopRows : []), ...(shuttleUnknown ? manualShuttles : [])]
+    const missing = [...(manualTroopRows.length ? ['troop capacity'] : []), ...(shuttleUnknown ? ['cargo shuttle strength'] : [])]
+
+    markUnchecked('troopShuttles', `Troop shuttle requirement cannot be checked: missing ${missing.join(' and ')} for ${namesOf(parts)}.`, parts.map(({ component }) => component.name), missing)
+  }
+
+  const refuelRows = rows.filter(typeOf('fuelTransfer'))
+  const knownRefuelRows = refuelRows.filter(({ component }) => qtyValue(component, 'refuellingRate') !== null)
+  const manualRefuelRows = refuelRows.filter(({ component }) => qtyValue(component, 'refuellingRate') === null)
+  const refuellingRate = knownRefuelRows.length ? toNumber(floor(product(qtyValue(knownRefuelRows.at(-1).component, 'refuellingRate'), knownRefuelRows.at(-1).count))) : 0
+
+  if (sizeHS > SMALL_CRAFT_REFUELLING_MAX_HS) {
+    if (refuellingRate > 0 && refuellingRate < SMALL_CRAFT_REFUELLING_LIMIT_LPH) warn('smallCraftRefuelling', `Small craft refuelling (${namesOf([knownRefuelRows.at(-1)])}, ${formatCount(refuellingRate)} L/h) cannot be used above ${SMALL_CRAFT_REFUELLING_MAX_HS} HS (1,000 t); this hull settles at ${sizeHS.toFixed(2)} HS, so effective refuelling rate drops to 0 L/h.`, { refuellingRate, limitLph: SMALL_CRAFT_REFUELLING_LIMIT_LPH, sizeHS, maxSizeHS: SMALL_CRAFT_REFUELLING_MAX_HS, parts: [knownRefuelRows.at(-1).component.name] })
+    else if (manualRefuelRows.length) markUnchecked('smallCraftRefuelling', `Small craft refuelling limit cannot be checked above ${SMALL_CRAFT_REFUELLING_MAX_HS} HS: missing refuelling rate for ${namesOf(manualRefuelRows)}.`, manualRefuelRows.map(({ component }) => component.name), ['refuelling rate'])
+  }
+
+  const ordnanceRows = ship.ordnance || []
+  const badOrdnance = ordnanceRows.filter((item) => item.amount === null || item.size === null || item.shipDecoy === null)
+  const nonDecoyOrdnance = ordnanceRows.reduce((sum, item) => (item.shipDecoy === false && item.amount !== null && item.size !== null ? add(sum, product(item.size, item.amount)) : sum), ZERO)
+  const nonDecoyMsp = toNumber(nonDecoyOrdnance)
+  const magRows = rows.filter(({ component }) => component.type.key === 'magazine' || component.type.key === 'missileLauncher')
+  const knownMagRows = magRows.filter(({ component }) => qtyValue(component, 'magazineCapacity') !== null)
+  const manualMagRows = magRows.filter(({ component }) => qtyValue(component, 'magazineCapacity') === null)
+  const knownMagMsp = toNumber(sumKnown(knownMagRows, 'magazineCapacity', false))
+
+  if (badOrdnance.length) markUnchecked('excessOrdnance', `Ordnance template capacity cannot be checked: missing missile data for ${badOrdnance.map((item) => item.name).join(', ')}.`, badOrdnance.map((item) => item.name), ['missile size or decoy flag'])
+  else if (nonDecoyMsp > knownMagMsp) {
+    if (manualMagRows.length) markUnchecked('excessOrdnance', `Ordnance capacity cannot be checked against ${formatCount(nonDecoyMsp)} MSP of saved ordnance: missing magazine or launcher capacity for ${namesOf(manualMagRows)}.`, manualMagRows.map(({ component }) => component.name), ['magazine or launcher capacity'])
+    else {
+      const shortfall = toNumber(subtract(nonDecoyOrdnance, sumKnown(knownMagRows, 'magazineCapacity', false)))
+      const magDetail = knownMagRows.length ? namesOf(knownMagRows) : 'no magazine or missile launcher fitted'
+
+      warn('excessOrdnance', `Saved ordnance totals ${formatCount(nonDecoyMsp)} MSP against ${formatCount(knownMagMsp)} MSP of magazine and launcher capacity (${formatCount(shortfall)} MSP short; ${magDetail}).`, { ordnanceMsp: nonDecoyMsp, magazineMsp: knownMagMsp, shortfallMsp: shortfall, parts: knownMagRows.map(({ component }) => component.name) })
+    }
+  }
+
+  if (ship.fuelTanker === true && ship.minimumFuel === 0) {
+    const engineRows = rows.filter(typeOf('engine'))
+    const knownEngineRows = engineRows.filter(({ component }) => qtyValue(component, 'enginePower') !== null)
+    const manualEngineRows = engineRows.filter(({ component }) => qtyValue(component, 'enginePower') === null)
+    const knownEnginePower = toNumber(sumKnown(knownEngineRows, 'enginePower', false))
+
+    if (knownEnginePower > 0) warn('tankerNoReserve', `The tanker has a minimum fuel reserve of 0 L with ${formatCount(knownEnginePower)} EP of engines (${namesOf(knownEngineRows)}).`, { enginePower: knownEnginePower, minimumFuel: 0, parts: knownEngineRows.map(({ component }) => component.name) })
+    else if (manualEngineRows.length) markUnchecked('tankerNoReserve', `Tanker minimum fuel check cannot be completed: missing engine power for ${namesOf(manualEngineRows)}.`, manualEngineRows.map(({ component }) => component.name), ['engine power'])
+  }
+
   if (rows.filter(typeOf('tractorBeam')).reduce((sum, { count }) => sum + count, 0) > 1) warn('tractorBeams', 'A ship can have only one tractor beam.')
   for (const [key, name] of Object.entries(WARNED_DESIGNS)) if (rows.filter(typeOf(key)).length > 1) warn('oneDesign', `The game accepts only one ${name} design on a class.`)
 
-  return warnings
+  return { warnings, unchecked }
 }
 
 const unresolvedFigures = (missing, months) => Object.fromEntries(Object.entries(UNITS).map(([key, units]) => [key, key === 'deploymentMonths' ? envelope({ rule: FIT, value: months, units, status: STATUS.ASSUMED }) : unavailable({ rule: FIT, units, missing })]))
 
 // The evaluation of a class whose figures cannot be worked out, naming what is missing.
-export const unresolvedEvaluation = (missing, { months }, { entries = [], hull = null, warnings = [] } = {}) => ({ status: 'unresolved', missing, entries, figures: unresolvedFigures(missing, months), minerals: null, classification: null, crew: null, quarters: null, power: null, maintenance: null, signatures: null, hull, jump: null, cloak: null, warnings })
+export const unresolvedEvaluation = (missing, { months }, { entries = [], hull = null, warnings = [], unchecked = [] } = {}) => ({ status: 'unresolved', missing, entries, figures: unresolvedFigures(missing, months), minerals: null, classification: null, crew: null, quarters: null, power: null, maintenance: null, signatures: null, hull, jump: null, cloak: null, warnings, unchecked })
 
 // Every figure of the class a plan makes. The plan has no `planProblems`. An unedited saved class goes to the shared rules with its own entries, so its figures keep their standing.
 export const evaluatePlan = (plan, context) => {
@@ -435,6 +585,8 @@ export const evaluatePlan = (plan, context) => {
   const jump = drive ? describeJump(drive, jumpChoice, ship, rows, figures.sizeHS) : null
   const cloak = cloaking ? { component: cloaking, choice: cloakChoice, covers: combine({ rule: 'design.cloakCover', parts: { fit, capacity: quantityOf(cloaking, 'cloakCapacityHS') }, compute: ({ capacity }) => capacity >= sizeHS }) } : null
 
+  const checks = fitChecksOf(settled, rows, { sizeHS, power, jump, cloak })
+
   return {
     status: 'resolved',
     missing,
@@ -450,7 +602,8 @@ export const evaluatePlan = (plan, context) => {
     hull,
     jump,
     cloak,
-    warnings: warningsOf(settled, rows, { sizeHS, figures, power, jump, cloak }),
+    warnings: checks.warnings,
+    unchecked: checks.unchecked,
   }
 }
 
