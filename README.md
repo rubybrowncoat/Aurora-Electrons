@@ -371,7 +371,7 @@ If you only want five or six everyday panels visible, you can put them together 
 
 ![Theme Manager showing live side-by-side Electrons and Aurora game colour editing, contrast tools, and icon previews](media/readme/25-theme-manager.png)
 
-Available under **Settings → Theme Manager** for both **Aurora Electrons** and **Aurora 3.x** (`AuroraConfig.xml`). Includes built-in presets (*Light*, *Dark*, *Aurora Classic*, *Solaris*, *T2D*), side-by-side previews of Electrons and Aurora windows/maps/charts, `AuroraConfig.xml` import and conflict resolution, contrast checks with undoable fixes and colourblindness/greyscale previews, per-race **Event colours**, **Toolbar icons** (with favourites), **Images** (with shared-artwork tracking), a **Medals** and ribbon generator, read-only Aurora folder auditing, font choice, and portable `.aurora-theme.json` bundles.
+Available under **Settings → Theme Manager** for both **Aurora Electrons** and **Aurora 3.x** (`AuroraConfig.xml`), replacing raw XML editing and trial-and-error restarts. Includes built-in presets (*Light*, *Dark*, *Aurora Classic*, *Solaris*, *T2D*), side-by-side previews of Electrons and Aurora windows/maps/charts, `AuroraConfig.xml` import and conflict resolution, contrast checks with undoable fixes and colourblindness/greyscale previews, per-race **Event colours**, **Toolbar icons** (with favourites), **Images** (with shared-artwork tracking), a **Medals** and ribbon generator, read-only Aurora folder auditing, font choice, and portable `.aurora-theme.json` bundles.
 
 ---
 

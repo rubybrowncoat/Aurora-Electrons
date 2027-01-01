@@ -75,7 +75,7 @@
       <div class="event-message" role="status">
         {{ status }}
         <span v-if="scope === 'Changed'">Compared with {{ baselineName }}. Default fills excluded.</span>
-        Import the CSV in Aurora’s Events window to change a race.
+        Import the CSV in Aurora's Events window to change a race.
       </div>
       <div class="event-tools my-2">
         <span aria-live="polite">{{ selected.size }} of {{ ids.length }} selected</span>
