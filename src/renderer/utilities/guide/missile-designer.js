@@ -8,7 +8,7 @@ export const MISSILE_DESIGNER_TOPICS = admitTopics('missile-designer', [
     cards: [
       {
         title: 'Baseline pin and seed controls',
-        body: 'Select a saved missile as the baseline, create alternatives with [[ui:Seed from baseline]] or [[ui:Blank design]], or pick one via [[ui:Add a saved missile as an alternative]].',
+        body: 'Select a saved missile as the baseline, create alternatives with [[ui:Seed from baseline]] or [[ui:Blank design]], or pick one with [[ui:Add a saved missile as an alternative]].',
         detail: 'A baseline preserves the figures stored in the save, while alternatives start either as copies of an existing missile or from empty inputs.',
         anchor: 'missile-designer.scenario.baseline',
       },
@@ -43,7 +43,7 @@ export const MISSILE_DESIGNER_TOPICS = admitTopics('missile-designer', [
       {
         title: 'Columns, units, and agreement',
         body: 'Inspect [[ui:Inputs]], calculated [[ui:Figures]], and the [[ui:Options the designer does not build]] side by side, or export the table with [[ui:Copy summary]].',
-        detail: 'The column of a saved missile shows each value the save stores beside the value the rules give from the tech levels the race holds. The two agree when one of those levels gives the stored value. A missile\'s size is the sum of its parts in MSP, raised to 1 MSP when smaller (5 MSP for a ship decoy) and cut to the size limit when one is set. For a saved missile, the hit chance and the planner figure use the speed and warhead the rules give, not the stored ones.',
+        detail: 'A saved missile column shows each stored value beside the rule value from current tech levels; the two agree when one of those levels gives the stored value. Missile size equals the sum of its parts in MSP, raised to 1 MSP when smaller (5 MSP for a ship decoy) and capped at the size limit when set. For saved missiles, hit chance and planner figure use the rule-derived speed and warhead rather than stored values.',
         anchor: 'missile-designer.comparison.table',
       },
     ],
@@ -135,7 +135,7 @@ export const MISSILE_DESIGNER_TOPICS = admitTopics('missile-designer', [
       },
       {
         title: 'Saved record list',
-        body: 'A comparison saved at or before the game time of this save can be opened, and its figures are worked out again from the save. One saved at a later game time needs [[ui:Move to this save]] first. Any of them can be removed with [[ui:Delete]].',
+        body: 'A comparison saved at or before the open save\'s game time opens directly and recalculates from the save. Comparisons saved at a later game time require [[ui:Move to this save]] first. Remove any entry with [[ui:Delete]].',
         detail: 'Records created at a later game time stay listed without opening until [[ui:Move to this save]] shifts them or the save catches up. A tech level that is no longer found falls back to the game\'s pick. A saved missile that has changed or is gone is flagged on the comparison, and no other missile takes its place.',
         anchor: 'missile-designer.records.list',
       },

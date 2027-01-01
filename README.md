@@ -285,11 +285,11 @@ Instead of designing sensors one trial at a time in Aurora's `Research` window o
 
 ![Missile optimiser limits and the resulting designs compared with a saved missile](media/readme/19-missile-designer.png)
 
-Pins a saved missile (**Baseline and scenario**) against target speed, missile jammer, tactical modifier, point-defence figure, and target signature, then compares custom or next-tech **Alternatives** side by side (**Comparison** and **Tech levels**). **Missile optimiser** runs a bounded search over engine, fuel, warhead, and guidance options to list top candidates and the Pareto-efficient set; **Launcher coverage** and **Sensor sizing for the target** check whether launching ships can lock the target at missile range (with one-click handoff to **Sensor Planner**); and **Saved comparisons** keeps named runs locally per race and branch.
+Instead of drafting missiles one by one in Aurora's `Research` missile designer, pin a saved missile (**Baseline and scenario**) against target speed, missile jammer, tactical modifier, point-defence figure, and target signature, then compare custom or next-tech **Alternatives** side by side (**Comparison** and **Tech levels**). **Missile optimiser** runs a bounded search over engine, fuel, warhead, and guidance options to list top candidates and the Pareto-efficient set; **Launcher coverage** and **Sensor sizing for the target** check whether launching ships can lock the target at missile range (with a direct handoff to **Sensor Planner**); and **Saved comparisons** keeps named runs locally per race and branch.
 
-Open **Compare results** to see how much range you’d give up for a heavier warhead. **Match decoy arrival** finds unarmed companions that reach the target alongside a saved missile. It compares flight times, not whether the other side will shoot at the decoy.
+Open **Compare results** to see how much range you'd give up for a heavier warhead. **Match decoy arrival** finds unarmed companions that reach the target alongside a saved missile. It compares flight times, not whether the other side will shoot at the decoy.
 
-Copy a missile’s figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven’t researched yet. See also **Sensor Planner**, **Designed Tech** and **Tech Tree**.
+Copy a missile's figures or save the comparison as JSON to reopen it later. The file keeps the target and any tech levels you haven't researched yet. See also **Sensor Planner**, **Designed Tech**, and **Tech Tree**.
 
 ---
 

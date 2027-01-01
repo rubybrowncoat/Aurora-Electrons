@@ -422,7 +422,7 @@ export default {
     // The target of the scenario: its typed signature, taken as given and assumed; unavailable while blank or not above 0.
     embedTarget() {
       const typed = entered(this.targetSignature)
-      const signature = typed !== null && typed > 0 ? envelope({ value: typed, status: STATUS.ASSUMED, rule: SENSOR_RULES.detection, units: 'HS', inputs: { present: ['the target signature'] }, assumptions: ['the target signature is typed in the scenario above, not read from the save'] }) : unavailable({ rule: SENSOR_RULES.detection, missing: ['the target signature in HS, typed in the scenario above'], units: 'HS' })
+      const signature = typed !== null && typed > 0 ? envelope({ value: typed, status: STATUS.ASSUMED, rule: SENSOR_RULES.detection, units: 'HS', inputs: { present: ['the target signature'] }, assumptions: ['the target signature is typed in the scenario, not read from the save'] }) : unavailable({ rule: SENSOR_RULES.detection, missing: ['the target signature in HS, typed in the scenario'], units: 'HS' })
 
       return { signature }
     },
