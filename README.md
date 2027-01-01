@@ -98,9 +98,9 @@ Each row links straight to the page where you can inspect it. Local **Mute** and
 
 ![Colony Outlook projecting 10-year population growth, worker shortfalls, and exportable colonist floors](media/readme/07-colony-outlook.png)
 
-Projects population growth, crowding against body capacity, infrastructure support, and worker shortfalls over 5–50 years (**Colonies**, with expandable growth charts and queued installation/shipyard worker demand). **Colonist floor** calculates how many millions of colonists each colony can safely export without understaffing industry, **Mine bootstrap** compares importing mines, building them locally, and deploying ground engineers at a new mining colony, and **Ark population** tracks colonists and empty berths aboard Ark ships.
+Projects population growth, crowding against body capacity, infrastructure support (including periapsis and apoapsis colony costs), and worker shortfalls over 5–50 years (**Colonies**, with expandable growth charts and queued installation/shipyard worker demand). **Colonist floor** calculates how many millions of colonists each colony can safely export without understaffing industry and compares Aurora's two emigration-pressure calculations, **Mine bootstrap** compares importing mines, building them locally, and deploying ground engineers at a new mining colony, and **Ark population** tracks colonists and empty standard berths aboard Ark ships.
 
-Useful for catching worker crunches and infrastructure caps years early and for draining mature core worlds down to a safe staffing floor during colonization pushes. Connects directly to **Colonization Planner**, **Transport Capacity**, and **Production Recap**.
+Replaces checking only today's snapshot on Aurora's `Economics` `Summary` and `Infrastructure` tabs, letting you spot worker crunches and infrastructure caps years early and drain mature core worlds down to a safe staffing floor during colonisation pushes. Connects directly to **Colonization Planner**, **Transport Capacity**, and **Production Recap**.
 
 ---
 

@@ -168,12 +168,12 @@ const PAGE_HELP = Object.freeze({
     terms: ['project-note', 'body-tag', 'research-project', 'component-design'],
   },
   '/colony-outlook': {
-    overview: '[[ui:Colony Outlook]] projects each colony\'s population growth, crowding, infrastructure support and need for workers. It also shows the people living aboard Ark ships, how many colonists each colony can spare and three ways to start mining at a colony.',
+    overview: '[[ui:Colony Outlook]] projects each colony\'s population growth, crowding, infrastructure support, and worker balance alongside orbiting Ark populations, safe colonist export floors, and three ways to add mining at a colony.',
     usage: [
-      'Set [[ui:Horizon]], [[ui:Workers needed]] ([[ui:Today\'s installations]] vs. [[ui:With the queue]]), and [[ui:Only colonies that need attention]] in the toolbar to find upcoming crowding or worker shortfalls.',
-      'Expand any row in [[ui:Colonies]] to inspect its growth chart, worker breakdown, and queued installation or shipyard jobs, or check [[ui:Ark population]] for colonists aboard orbiting Arks.',
-      'Enter a colonist [[ui:Batch (M people)]] and optional [[ui:Retained floor, M]] limits in [[ui:Colonist floor]] to see how many colonists each colony can spare without understaffing industry.',
-      'Choose a [[ui:Colony to gain mining]], [[ui:Mine type]], and [[ui:Number of mines]] in [[ui:Mine bootstrap]] to compare importing mines, building locally, and deploying ground engineers.',
+      'Set [[ui:Horizon]], [[ui:Workers needed]] ([[ui:Today\'s installations]] or [[ui:With the queue]]), and [[ui:Only colonies that need attention]] to spot upcoming crowding or worker shortfalls.',
+      'Expand any row in [[ui:Colonies]] for its growth chart, orbital support across periapsis and apoapsis, worker breakdown, and queued installation or shipyard jobs. Check [[ui:Ark population]] for colonists aboard orbiting Arks.',
+      'Enter a [[ui:Batch (M people)]] and optional [[ui:Retained floor, M]] limits in [[ui:Colonist floor]] to see how many colonists each colony can spare without understaffing industry, plus its emigration pressure breakdown.',
+      'Select a [[ui:Colony to gain mining]], [[ui:Mine type]], and [[ui:Number of mines]] in [[ui:Mine bootstrap]] to compare importing mines, building locally, and deploying ground engineers.',
     ],
     terms: ['population-growth', 'body-capacity', 'infrastructure', 'workers', 'ark', 'estimated-output'],
   },
