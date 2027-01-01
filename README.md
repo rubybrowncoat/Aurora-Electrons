@@ -111,11 +111,11 @@ Replaces checking only today's snapshot on Aurora's `Economics` `Summary` and `I
 Tracks fuel, MSP and ordnance across seven views:
 
 - **Fuel:** **Fuel balance per year**, **Burn by class** (lifetime average and moving full-power burn), **Colony fuel and refineries** (with Sorium runways), **Tankers and fuel service**, **Sorium harvesters** (tank fill times and gas-giant depletion), and **Harvester fleet sizing**.
-- **Maintenance supplies:** **Maintenance locations** (tonnage capacity, MSP stock, production, upkeep, and runway), **Maintenance supplies with incoming minerals**, **Supply ships** (transferable surplus above class minimums), and **Frontier base checklist** (service-by-service check for a prospective forward base and ship roster).
+- **Maintenance supplies:** **Maintenance locations** (tonnage capacity, MSP stock, production, upkeep, runway, ordinary upkeep vs. overhaul clocks, and **Forward repair sites** for damaged ships), **Maintenance supplies with incoming minerals**, **Supply ships** (transferable surplus above class minimums), and **Frontier base checklist** (service-by-service check for a prospective forward base and ship roster).
 - **Ordnance:** Compare class and ship loadouts with the rounds aboard. Pick a colony or collier to see how much it could supply, including lower-priority missiles or buoys in the same series.
 - **Reserves**, **Empire summary**, **Fleet stations and supply bases** (local station notes against actual fleet positions), and **Replenishment sources** (ranks reachable fuel and MSP sources for any chosen fleet).
 
-Helpful once your fleets operate away from Sol, letting you size harvester groups, verify forward maintenance bases before deploying combat fleets, and catch Sorium or MSP shortfalls early. Works with **Mineral Outlook**, **Route Finder & Distances**, and **Warnings**.
+Pulls together what is otherwise split across Aurora's `Economics` `Empire Logistics` tab, colony supply panels, and individual fleet views, helping you size harvester groups, verify forward maintenance bases before deploying combat fleets, and catch Sorium or MSP shortfalls early. Works with **Mineral Outlook**, **Route Finder & Distances**, and **Warnings**.
 
 ---
 

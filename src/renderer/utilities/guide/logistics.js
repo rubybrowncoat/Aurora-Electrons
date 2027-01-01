@@ -9,7 +9,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Production versus burn estimates',
         body: 'Review combined yearly output from colony refineries and active harvesters against two ship-burn estimates: lifetime duty average and moving ships running at full power all year.',
-        detail: '[[ui:Lifetime average]] scales each class\'s full-power burn by each ship\'s distance travelled against its age at top speed; moving burn assumes every ship that moved in the last increment burns at full power all year. [[ui:Harvesters, fit in tanks]] counts the fuel the harvesters can put somewhere in a year: a harvester the game drains into its fleet fills the tanks it feeds as well as its own, every other one only the room left in its own tanks. If the drain is unknown, only the harvester’s own tank room counts. [[ui:Made]] then gives a minimum. A minimum cannot determine the annual balance or how long the stock lasts. [[ui:Harvesters, full rate]] is every harvester\'s rate for a year held only to the Sorium in its deposit, the output if every tank were emptied between harvests; it stands beside the Made total and is not added to it.',
+        detail: '[[ui:Lifetime average]] scales each class\'s full-power burn by each ship\'s distance travelled against its age at top speed; moving burn assumes every ship that moved in the last increment burns at full power all year. [[ui:Harvesters, fit in tanks]] counts the fuel harvesters can put somewhere in a year: a harvester drained into its fleet fills the tanks it feeds as well as its own, while every other one fills only its own free tank room. When the drain is unknown, only the harvester\'s own tank room counts, making [[ui:Made]] a minimum (which cannot determine annual balance or runway). [[ui:Harvesters, full rate]] sums every harvester\'s yearly rate limited only by deposit Sorium, as if tanks were emptied between harvests; it stands beside [[ui:Made]] and is not added to it.',
       },
     ],
     terms: ['fuel-litres', 'sorium', 'estimated-output'],
@@ -22,7 +22,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Burn series legend',
         body: 'Compare the two burn bars per class using the series legend: [[ui:Lifetime average]] versus [[ui:Moving now, full power]].',
-        detail: 'The full-power figure is an upper bound: it assumes each moving ship burns at full power all year. The [[ui:Deployment Planner]] takes the cruise speed of the fleet, so a ship held to a slower fleet burns less there. Hover a bar to read its estimate in litres a year.',
+        detail: 'The full-power figure is an upper bound: it assumes each moving ship burns at full power all year. The [[ui:Deployment Planner]] uses the fleet\'s cruise speed, so a ship held to a slower fleet burns less there. Select or focus a bar to read its estimate in litres per year.',
         anchor: 'logistics.burn.legend',
       },
     ],
@@ -49,7 +49,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     cards: [
       {
         title: 'Fleet fuel totals bar',
-        body: 'Read combined stored fuel, eligible transferable surplus, how many ships can serve or are blocked, and empty tanker count above the table.',
+        body: 'Shows combined stored fuel, eligible transferable surplus, how many ships can serve or are blocked, and empty tanker count.',
         anchor: 'logistics.tankers.totals',
       },
       {
@@ -60,7 +60,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       },
       {
         title: 'Local fuel reserve records',
-        body: 'Click [[ui:New record]] to keep a local reserve for a ship or class, filter which scenarios apply, edit or clear saved records, or share records across campaign branches.',
+        body: 'Select [[ui:New record]] to keep a local reserve for a ship or class, filter which scenarios apply, edit or clear saved records, or share records across campaign branches.',
         detail: 'Local reserves are stored in scenario records without modifying the save. Leaving the field blank clears a reserve, while zero sets an explicit reserve of 0.',
         anchor: 'logistics.tankers.reserves',
       },
@@ -80,7 +80,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Harvester output and deposit table',
         body: '[[ui:Not learnt]] marks Sorium and rates that need a geological survey. Compare working rate, fuel that fits over the chosen horizon, whether the fleet drains the harvester, free tank room, fill time, deposit Sorium, and fuel donor role per harvester.',
-        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet under no command), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes. Harvesters over the same body share its deposit, and the fall in accessibility once less than half of it remains is not applied. Harvesting lands once per construction cycle, into the room the ship has at that moment. The game drains a harvester by itself when its class is a tanker with an undamaged Transfer - Fuel system and a refuelling rate, the ship has a refuel status other than None, its fleet holds a ship that is not a tanker with a refuel status, and the fleet holds a ship its status serves: Fleet serves ships of classes that are not tankers, Subfleet those in its own subfleet, Fleet Tankers other tanker ships, each with undamaged tanks and, for a rate under 20,000 litres per hour, of 20 hull spaces or less. The transfer runs whether or not the fleet has orders; orders that move the harvester off its body stop the harvesting, and the figures follow the position in the save. [[ui:Drained into fleet]] names those ships; a drained harvester\'s fuel is then held to its own room plus their free room, to its refuelling rate over the horizon and to its tanks emptied to the class minimum once per cycle. Fuel moved by orders is not counted, and a drain the save cannot settle reads as not known with its reason, the figure held to the harvester\'s own tanks.',
+        detail: '[[ui:Rate / yr (uncapped)]] multiplies undamaged harvester modules by the racial fuel production rate, commander and naval administration mining bonuses (using the race\'s root command for a fleet without one), deposit accessibility, and crew share when short-crewed. The matched deposit is the first gas giant or super-Jovian within one unit on both axes; harvesters over the same body share it, and the accessibility drop below half remaining is not applied. Harvesting lands once per construction cycle into current free room. Automatic draining requires a tanker class with an undamaged Transfer - Fuel system and refuelling rate, a refuel status other than None, a non-tanker with a refuel status in the fleet, and eligible recipients: Fleet serves non-tankers, Subfleet serves its subfleet, and Fleet Tankers serves other tankers (each with undamaged tanks, and 20 hull spaces or smaller for rates under 20,000 litres per hour). Transfers run with or without orders; orders moving the harvester off its body stop harvesting, though figures follow the saved position. [[ui:Drained into fleet]] names those recipients, capping output to combined free room, refuelling rate over the horizon, and tanks emptied to the class minimum once per cycle. Fuel moved by orders is excluded; an unsettled drain reads as not known with its reason and caps output to the harvester\'s own tanks.',
         anchor: 'logistics.harvesters.table',
       },
     ],
@@ -118,14 +118,14 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       },
       {
         title: 'Pool table and row breakdown',
-        body: 'Inspect stocks, stock-only production, maintained tonnage against capacity, annual upkeep, net rate, and runway; click any row to inspect capacity sources, draw order, and ship demand.',
+        body: 'Inspect stocks, stock-only production, maintained tonnage against capacity, annual upkeep, net rate, and runway; expand any row to inspect capacity sources, draw order, and ship demand.',
         detail: 'Maintained ships draw one quarter of class cost per year, or full cost during overhaul. Commercial classes need no maintenance, and craft in a military hangar need none either, unless they are non-commercial supply ships. Ships draw at their location from the fullest colony stock first, then fullest supply ship with an undamaged cargo shuttle bay on either ship, then own stock. Where the tonnage is over capacity, every ship is still maintained, at a share equal to the capacity times the economic modifier over the maintained tonnage. Production uses whole facility units times four times racial maintenance rate times colony modifier; for supply gains including incoming minerals, see [[ui:Maintenance supplies with incoming minerals]].',
         anchor: 'logistics.maintenance.table',
       },
       {
         title: 'Ships exempt from maintenance',
-        body: 'A ship is exempt from maintenance when its class was copied from a Swarm class. Its tonnage does not count at a location, it draws no upkeep and it is not tested for failures.',
-        detail: 'Its clock grows by a year each year, and neither a hangar nor an overhaul takes it back. Maintenance modules aboard still add capacity. The ships are named above the table.',
+        body: 'A ship is exempt from maintenance when its class was copied from a Swarm class. Its tonnage does not count at a location, it draws no upkeep, and it is not tested for failures.',
+        detail: 'Its clock grows by a year each year, and neither a hangar nor an overhaul takes it back. Maintenance modules aboard still add capacity. Exempt ships are listed separately in this section.',
         anchor: 'logistics.maintenance.skipped',
       },
       {
@@ -151,11 +151,11 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Admission and repair work',
         body: 'Open a row in [[ui:Maintenance locations]] and select a [[ui:Damaged ship]]. Ships in the open maintenance group are listed first. Each yard has its own displacement limit; maintenance capacity does not repair damage.',
-        detail: 'A ship at the displacement limit fits. Admission requires a free slipway and a damaged ship with no yard task. Paused tasks still occupy slipways. Repairs require a surface or orbital population. A mobile yard is at its fleet’s position, which can differ from its assigned colony’s position. The finder counts the ship as at the colony only if both are in the same system and less than one coordinate unit apart on each axis.',
+        detail: 'A ship at the displacement limit fits. Admission requires a free slipway and a damaged ship with no yard task. Paused tasks still occupy slipways. Repairs require a surface or orbital population. A mobile yard is at its fleet\'s position, which can differ from its assigned colony\'s position. The finder counts the ship as at the colony only if both are in the same system and less than one coordinate unit apart on each axis.',
       },
       {
         title: 'Routes and mineral stocks',
-        body: '[[ui:Route from ship]] follows charted links from the saved fleet position. It considers jump drives, gates, civilian restrictions and the fleet’s danger and alien-system settings. It does not establish propulsion, fuel range or travel time.',
+        body: '[[ui:Route from ship]] follows charted links from the saved fleet position. It considers jump drives, gates, civilian restrictions, and the fleet\'s danger and alien-system settings. It does not establish propulsion, fuel range, or travel time.',
         detail: 'Open [[ui:Repair minerals]] to compare the cost of the full repair with the assigned colony’s stock. Active construction, repairs and refits draw from that stock; scrap and paused tasks do not. A colony may lack enough minerals to finish a repair without work having stopped. The finder does not predict when repairs will start or finish.',
       },
     ],
@@ -167,12 +167,12 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     cards: [
       {
         title: 'Delivery horizon selector',
-        body: 'Switch horizons in the header to set how many years of mining, packets, and freighter hauls count toward colony supply output and the pool breakdown above.',
+        body: 'Switch horizons in the header to set how many years of mining, packets, and freighter hauls count toward colony supply output and the [[ui:Maintenance locations]] pool breakdown.',
         anchor: 'logistics.msp-supply.horizon',
       },
       {
         title: 'Colony output scenarios and deliveries',
-        body: 'Compare nominal capacity, stock-only output, and queue-idle or queue-active supply estimates; click a row to trace each incoming mineral source and excluded delivery.',
+        body: 'Compare nominal capacity, stock-only output, and queue-idle or queue-active supply estimates; expand a row to trace each incoming mineral source and excluded delivery.',
         detail: 'Nominal production uses the weighted sum of maintenance facilities cut to a whole number; actual output also requires surface or orbital population. A colony\'s minerals are drawn in the game\'s order: industrial work first, then mass-driver exports of the stock above the reserve, then shipyard work, then maintenance supplies, which no reserve holds back. The queue-active figure has the industrial and shipyard queues draw what they still need as soon as stock allows; the queue-idle figure leaves both queues out. A colony gives a haul only what is left after its own demand. Each freighter serves one planned haul, in the planner\'s order. All mining on a body draws down the same deposit, and a colony keeps its own share of it, not the taxed or shipped civilian output.',
         anchor: 'logistics.msp-supply.table',
       },
@@ -230,7 +230,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     cards: [
       {
         title: 'Column sort order',
-        body: 'Use [[ui:Order by]] to choose which logistics column sorts the summary descending, keeping unknown figures at the bottom and equal figures in save storage order.',
+        body: 'Use [[ui:Order by]] to choose which logistics column sorts the summary descending, keeping unknown figures last and equal figures in save storage order.',
         anchor: 'logistics.empire-summary.order',
       },
       {
@@ -249,7 +249,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
     cards: [
       {
         title: 'Create station notes',
-        body: 'Click [[ui:New note]] to record a fleet\'s station (none, a body or a waypoint), an optional colony as its supply base and a note. The note is kept for this branch unless it is shared with every branch of the campaign.',
+        body: 'Select [[ui:New note]] to record a fleet\'s station (none, a body, or a waypoint), an optional colony as its supply base, and a note. Notes stay on this branch unless shared with every branch of the campaign.',
         anchor: 'logistics.fleet-stations.new',
       },
       {
@@ -260,7 +260,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Station checks, following, and checklists',
         body: 'Expand a fleet to compare its station note with its position and saved move queue. In [[ui:Saved order policy]], read the conditional rules in priority order, then check the separate standing list. The checklist describes steps to take in the game.',
-        detail: 'A note gives no order in the game. It applies only once the save or the player confirms that the fleet, the station and the base are the ones it named, so a reused ID never picks up a note unasked. A fleet in orbit of its station body stays on station as the body moves. A fleet that only sits at the station\'s coordinates, within the game\'s tolerance, counts as on station too but does not move with the body.',
+        detail: 'A note gives no order in the game. It applies only once confirmed by the save or in the app that the fleet, station, and base match what it named, so a reused ID never picks up a note unasked. A fleet in orbit of its station body stays on station as the body moves. A fleet sitting at the station\'s coordinates, within the game\'s tolerance, also counts as on station but does not move with the body.',
         anchor: 'logistics.fleet-stations.table',
       },
     ],
@@ -280,7 +280,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Ranked sources',
         body: 'Read the sources that can serve, fastest first: the distance and jumps of the route, the travel time, the transfer time, the total, what the fleet takes against what it needs there, and what the source holds after the service. The links beside a source open the route there and the same trip as a deployment of the fleet.',
-        detail: 'A source that fills the whole need ranks above one that can give only part of it. The need at a source is the amount asked for plus what the trip burns, or the supplies the ships draw on the way, held to what the ships lack there. An amount below what the ships lack is spread over them in proportion to what each lacks. The part of an amount beyond what the ships can hold is named once above the table and counts in no source\'s need. A colony\'s reserve is kept back once for the whole fleet, and a tanker or supply ship keeps its class minimum. A source on a known orbit is reached where it will be when the fleet arrives, and the distance, travel time, fuel burned and upkeep are all of that one flight. [[ui:Conditional]] marks a source that moves but is held at its saved position, whose motion is not known, or whose transfer rate is not validated, so it may not be the closest feasible one.',
+        detail: 'A source that fills the whole need ranks ahead of one that can give only part of it. The need at a source equals the amount asked for plus trip fuel burn (or supplies drawn en route), capped by what the ships lack there; smaller requests split proportionally across ships, and any excess beyond ship capacity is noted separately and excluded from source needs. Colony reserves stay untouched for the whole fleet, and tankers or supply ships keep their class minimums. Sources on known orbits use arrival positions for distance, travel time, burn, and upkeep. [[ui:Conditional]] marks a moving source held at its saved position, with unknown motion, or with an unvalidated transfer rate.',
         anchor: 'logistics.replenishment.ranked',
       },
       {
@@ -299,7 +299,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Base, roster and thresholds',
         body: 'Pick the [[ui:System]] and the [[ui:Body]] of the base, add each [[ui:Ship class]] of the roster with its number of [[ui:Ships]], and set the coverage, the years of supplies and the fuel asked for. Mark the services the base is meant to gain in [[ui:Planned services]], then keep the checklist with [[ui:Keep checklist]]; [[ui:Kept checklist]] opens one again.',
-        detail: 'The roster sits at the body\'s coordinates. A ship class that is renamed or rebuilt under the same ID is not taken for the one kept: its line counts as not known until the class is picked again. The checklist is the player\'s own and gives no order to the game.',
+        detail: 'The roster sits at the body\'s coordinates. A ship class renamed or rebuilt under the same ID is not taken for the one kept: its line counts as not known until the class is picked again. Checklists are stored locally and issue no game orders.',
       },
       {
         title: 'Items, each on its own',
@@ -309,7 +309,7 @@ export const LOGISTICS_TOPICS = admitTopics('logistics', [
       {
         title: 'Present, prospective and not known',
         body: 'A service counts only when the save shows it at the base now. A service queued in a colony\'s construction or marked as planned is prospective and never fills a shortfall; the roster\'s own protection value is shown beside the danger as prospective too.',
-        detail: 'A danger rating of 0 says only that the race knows of no danger there. A protection the save cannot settle, a deposit the race has not surveyed and a class that is not known stay not known, never 0. The four shortfalls at the top, maintenance, shore leave, protection and supply, are kept apart: one never makes up for another.',
+        detail: 'A danger rating of 0 says only that the race knows of no danger there. An unsettled protection value, an unsurveyed deposit, and an unknown class stay not known, never 0. The four shortfalls (maintenance, shore leave, protection, and supply) are kept apart: one never makes up for another.',
       },
     ],
     terms: ['maintenance-supply', 'fuel-litres', 'estimated-output'],
