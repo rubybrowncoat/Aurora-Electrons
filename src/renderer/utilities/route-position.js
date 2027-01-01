@@ -79,7 +79,7 @@ export const CONDITIONS = Object.freeze({
   'contact-motion': 'a contact moves on its own and its heading is not known',
   'contact-age-unread': 'the time the contact was last seen is not recorded',
   'stale-contact': 'the contact was last seen before the game time and is not carried forward',
-  'cycles-capped': 'the year holds more cycles than the simulation takes, so no yearly figure is worked out and the saved positions stand',
+  'cycles-capped': 'there are too many trips in a year to follow the bodies to every arrival',
   'order-offset': 'an order carries a minimum-distance offset, so the cycle keeps the destinations at their saved positions rather than predicting a moving-body arrival with an offset',
   'propagation-unavailable': 'the position at arrival could not be worked out, so the saved position stands',
   'other-place-held': 'it keeps the saved position together with another place of the same way, so the distances rest on one set of positions',

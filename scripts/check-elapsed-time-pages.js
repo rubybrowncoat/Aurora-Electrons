@@ -999,9 +999,9 @@ const CHECKS = [
     return verdict(overlap([shown - 0.05, shown + 0.05], expected), { year: rows.year, expected })
   })],
   ['haul-stops', 'each stop of the cycle, found by the description of its order, gives the loading strength and the hours the oracle works out from the ship, the race\'s technology and the colony', (o, x) => stopChecks(o.hauling, x, (stop) => stop.description)],
-  ['haul-delay', 'the order delays show the hours set on the load and unload orders, without inventing a delay', (o, x) => haulChecks(o, x, ({ parts, held }) => verdict(held.delay > 0 ? Math.abs(parts.delay - held.delay / 3600) <= 0.05 + 1e-9 : parts.delay === undefined, { delay: parts.delay, expected: held.delay / 3600 }))],
-  ['haul-units', 'the structured wait range has hours as its unit', (o, x) => haulChecks(o, x, ({ parts, cycle }) => verdict(cycle.wait.lo === cycle.wait.hi || (parts.waitMarks.length > 0 && parts.waitMarks.every(({ unit }) => unit === 'hours')), parts.waitMarks))],
-  ['haul-cycle', 'the Cycle cell and its lower case give the bounds of the cycle worked out from flights and stops', (o, x) => haulChecks(o, x, ({ cycleDays, expected, raw }) => verdict(within(intervalAround(cycleDays.upper, 0.05, DAY), expected.upper) && within(intervalAround(cycleDays.lower, 0.05, DAY), expected.lower), { cycle: [raw('cycle'), raw('cycle-low')], expected }))],
+  ['haul-delay', 'the order delays show the time set on the load and unload orders, without inventing a delay', (o, x) => haulChecks(o, x, ({ parts, held }) => verdict(held.delay > 0 ? within(parts.delay, held.delay) : parts.delay === undefined, { delay: parts.delay, expected: held.delay }))],
+  ['haul-units', 'short jump waits use clock time and longer waits use hours', (o, x) => haulChecks(o, x, ({ parts, cycle }) => verdict([cycle.wait.lo, cycle.wait.hi].every((seconds) => parts.waitMarks.some(({ basis, unit }) => seconds < 3600 ? basis === 's' : basis === 'h' && unit === 'hours')), parts.waitMarks))],
+  ['haul-cycle', 'the Cycle cell and its lower case give the bounds of the cycle worked out from flights and stops', (o, x) => haulChecks(o, x, ({ upper, lower, expected, raw }) => verdict(within(upper, expected.upper) && within(lower, expected.lower), { cycle: [raw('cycle'), raw('cycle-low')], expected }))],
   ['haul-parts', 'keyed moving, handling and wait figures agree with the independently clocked parts of the cycle', (o, x) => haulChecks(o, x, ({ raw, stops, cycle, parts, speed }) => {
     const handling = stops.reduce((total, stop) => plus(total, stop), [0, 0])
     const km = cycle.flight * speed
@@ -1009,16 +1009,13 @@ const CHECKS = [
     const precision = scale === 1e9 ? 0.005 : 0.05
     const distance = numberNear(raw('round-trip'), km / scale)
 
-    return verdict(within(intervalAround(parts.moving, 0.005, DAY), cycle.flight) && within(intervalAround(distance, precision, scale), km) && overlap(intervalAround(parts.handling, 0.05, 3600), handling) && within(intervalAround(parts.waitLo, 0.05, 3600), cycle.wait.lo) && within(intervalAround(parts.waitHi, 0.05, 3600), cycle.wait.hi), { parts, distance, stops, expected: { flight: cycle.flight, handling, wait: cycle.wait } })
+    return verdict(within(parts.moving, cycle.flight) && within(intervalAround(distance, precision, scale), km) && overlap(parts.handling, handling) && within(parts.waitLo, cycle.wait.lo) && within(parts.waitHi, cycle.wait.hi), { parts, distance, stops, expected: { flight: cycle.flight, handling, wait: cycle.wait } })
   })],
-  ['haul-reconcile', 'the visible flight, handling, delay and wait figures reconcile with both cycle figures and the annual trips', (o, x) => haulChecks(o, x, ({ expected, cycleDays, raw, parts }) => {
-    const delay = parts.delay === undefined ? [0, 0] : intervalAround(parts.delay, 0.05, 3600)
-    const part = (wait) => plus(plus(intervalAround(parts.moving, 0.005, DAY), intervalAround(parts.handling, 0.05, 3600)), plus(delay, intervalAround(wait, 0.05, 3600)))
-    const upper = intervalAround(cycleDays.upper, 0.05, DAY)
-    const lower = intervalAround(cycleDays.lower, 0.05, DAY)
+  ['haul-reconcile', 'the visible flight, handling, delay and wait figures reconcile with both cycle figures and the annual trips', (o, x) => haulChecks(o, x, ({ expected, upper, lower, raw, parts }) => {
+    const part = (wait) => plus(plus(parts.moving, parts.handling), plus(parts.delay || [0, 0], wait))
     const trips = numberNear(raw('trips'), YEAR / expected.upper)
 
-    return verdict(overlap(part(parts.waitHi), upper) && overlap(part(parts.waitLo), lower) && overlap(intervalAround(trips, 0.05), [YEAR / upper[1], YEAR / upper[0]]), { parts, cycleDays, trips })
+    return verdict(overlap(part(parts.waitHi), upper) && overlap(part(parts.waitLo), lower) && overlap(intervalAround(trips, 0.05), [YEAR / upper[1], YEAR / upper[0]]), { parts, upper, lower, trips })
   })],
   ['haul-year', 'the trips a year are a year over the upper cycle, and the tonnes moved are those trips of half the hold', (o, x) => haulChecks(o, x, ({ raw, expected, cargo }) => {
     const trips = YEAR / expected.upper
@@ -1092,6 +1089,27 @@ const cycleChecks = (o, x, test) => {
   return true
 }
 
+const haulInterval = (text, seconds, scale, margin = 0.05) => {
+  const figures = markedFigures(text)
+
+  // A missing component fails its own clock and reconciliation, not the independent cargo or delay checks.
+  if (seconds < scale) {
+    for (const mark of figures) {
+      if (mark.basis !== 's') continue
+      const interval = timeInterval(mark, seconds, 's')
+
+      if (interval) return interval
+    }
+
+    return [NaN, NaN]
+  }
+
+  const unit = scale === DAY ? 'd' : 'hours'
+  const values = figures.filter((mark) => mark.unit === unit).flatMap((mark) => mark.values)
+
+  return intervalAround(closest(values, seconds / scale), margin, scale)
+}
+
 // The cycle of each fleet on the Hauling page: its row by the fleet's name and its cells by their roles (`data-haul`), the figures of the sentence under the row it opened by theirs (`data-part`), the two stops and the order delays the oracle works out, and what the oracle clocks for it (the delays sit on the stops).
 const haulChecks = (o, x, test) => {
   for (const [name, screen] of Object.entries(o.hauling)) {
@@ -1110,15 +1128,20 @@ const haulChecks = (o, x, test) => {
 
       const cycle = walkCycle(x.cycles[name], stops[0][0] + delay.load, stops[1][0] + delay.unload)
       const expected = { upper: cycle.flight + held.total + cycle.wait.hi, lower: cycle.flight + held.total + cycle.wait.lo }
-      const cycleDays = { upper: numberNear(raw('cycle'), expected.upper / DAY), lower: numberNear(raw('cycle-low'), expected.lower / DAY) }
-      const wait = part('wait') ?? ''
-      const waitMarks = markedFigures(wait).filter(({ basis }) => basis === 'h')
-      const values = waitMarks.length ? waitMarks.flatMap(({ values: shown }) => shown) : numericTokens(wait)
+      const upper = haulInterval(raw('cycle'), expected.upper, DAY)
+      const lower = haulInterval(raw('cycle-low'), expected.lower, DAY)
+      const wait = part('wait')
       const delayText = numericPart(screen.parts, 'delay', (text) => !noTime(text))
-      const shownDelay = delayText === undefined ? undefined : closest(markedFigures(delayText).flatMap(({ values }) => values), held.delay / 3600)
-      const parts = { moving: numberNear(part('moving'), cycle.flight / DAY), handling: numberNear(part('handling'), (stops[0][0] + stops[1][0]) / 3600), waitLo: closest(values, cycle.wait.lo / 3600), waitHi: closest(values, cycle.wait.hi / 3600), delay: shownDelay, waitMarks }
+      const parts = {
+        moving: haulInterval(part('moving'), cycle.flight, DAY, 0.005),
+        handling: haulInterval(part('handling'), stops[0][0] + stops[1][0], 3600),
+        waitLo: haulInterval(wait, cycle.wait.lo, 3600),
+        waitHi: haulInterval(wait, cycle.wait.hi, 3600),
+        waitMarks: markedFigures(wait),
+        delay: delayText === undefined ? undefined : haulInterval(delayText, held.delay, 3600),
+      }
 
-      return test({ raw, stops, parts, held, speed: x.speed, cargo: x.cargo[name], cycle, expected, cycleDays })
+      return test({ raw, stops, parts, held, speed: x.speed, cargo: x.cargo[name], cycle, expected, upper, lower })
     })
 
     if (answer !== true) {
@@ -1235,10 +1258,10 @@ const FAULTS = [
   { name: 'the round trip is not displayed (v-show)', file: INFORMATION_FILE, scope: 'transport', change: swap('<div v-if="item.cycleRows.length" class="mb-3" data-fleet-cycle>', '<div v-if="item.cycleRows.length" v-show="false" class="mb-3" data-fleet-cycle>'), fails: ['cycle-rows'] },
   { name: 'the fleets panel is transparent (an ancestor with no opacity)', file: INFORMATION_FILE, scope: 'transport', change: swap('data-fleet-panel elevation="1">', 'data-fleet-panel style="opacity: 0" elevation="1">'), fails: ['cycle-rows'] },
   { name: 'the slot of the opened row is one nothing consumes', file: INFORMATION_FILE, scope: 'transport', change: swap(EXPANDED, EXPANDED.replace('#expanded-item=', '#expanded-items=')), fails: ['cycle-rows'] },
-  { name: 'the cycle cell states the lower case', file: HAULING_FILE, scope: 'hauling', change: swap('fixed(item.year.cycleDays, 1)', 'fixed(item.year.cycleLowDays, 1)'), fails: ['haul-cycle'] },
-  { name: 'the lower case beside the cycle states the upper', file: HAULING_FILE, scope: 'hauling', change: swap('fixed(item.year.cycleLowDays, 1)', 'fixed(item.year.cycleDays, 1)'), fails: ['haul-cycle'] },
+  { name: 'the cycle cell states the lower case', file: HAULING_FILE, scope: 'hauling', change: swap('cycleTime(item.year.cycleDays)', 'cycleTime(item.year.cycleLowDays)'), fails: ['haul-cycle'] },
+  { name: 'the lower case beside the cycle states the upper', file: HAULING_FILE, scope: 'hauling', change: swap('cycleTime(item.year.cycleLowDays)', 'cycleTime(item.year.cycleDays)'), fails: ['haul-cycle'] },
   { name: 'the wait of the cycle states the shortest wait alone', file: HAULING_FILE, scope: 'hauling', change: swap('rangeText(year.waitLowDays * 24, year.waitDays * 24,', 'rangeText(year.waitLowDays * 24, year.waitLowDays * 24,'), fails: ['haul-parts', 'haul-reconcile'] },
-  { name: 'the handling of the cycle counts the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="handling">{{ fixed(item.handlingHours, 1) }}', '<span data-part="handling">{{ fixed(item.handlingHours * 2, 1) }}'), fails: ['haul-parts', 'haul-reconcile'] },
+  { name: 'the handling of the cycle counts the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="handling">{{ stopTime(item.handlingHours) }}', '<span data-part="handling">{{ stopTime(item.handlingHours * 2) }}'), fails: ['haul-parts', 'haul-reconcile'] },
   { name: 'the trips a year follow the lower case', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-haul="trips">{{ fixed(item.year.trips, 1) }}</span>', '<span data-haul="trips">{{ fixed(item.year.trips * item.year.cycleDays / item.year.cycleLowDays, 1) }}</span>'), fails: ['haul-year'] },
   { name: 'the sentence of the cycle is not displayed (v-show)', file: HAULING_FILE, scope: 'hauling', change: swap('class="caption text--secondary mt-2" data-cycle-parts>', 'class="caption text--secondary mt-2" v-show="false" data-cycle-parts>'), fails: ['haul-parts'] },
   { name: 'the page of the routes is transparent (an ancestor with no opacity)', file: HAULING_FILE, scope: 'hauling', change: swap('<v-container fluid class="hauling-page">', '<v-container fluid class="hauling-page" style="opacity: 0">'), fails: ['haul-cycle', 'haul-year'] },
@@ -1246,7 +1269,7 @@ const FAULTS = [
   { name: 'the cycle is timed without the walk of the jump shock', file: HAULING_FILE, scope: 'hauling', change: swap('routeYear(sailing, route, cargo, handling, delay, heldWalk)', 'routeYear(sailing, route, cargo, handling, delay)'), fails: ['haul-cycle', 'haul-year'] },
   { name: 'the distance table ignores the clock of the time order', file: ROUTES_FILE, scope: 'routes', change: swap("const clock = this.planOrder === 'time' ? this.timing : null", 'const clock = null'), fails: ['distance'] },
   { name: 'the distance table states the lower case of the travel time', file: ROUTES_FILE, scope: 'routes', change: swap(': span(item.elapsed.hi) }}', ': span(item.elapsed.lo) }}'), fails: ['distance'] },
-  { name: 'the order delays of the cycle count the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="delay">{{ fixed(item.delayHours, 1) }}</span>', '<span data-part="delay">{{ fixed(item.delayHours * 2, 1) }}</span>'), fails: ['haul-delay', 'haul-reconcile'] },
+  { name: 'the order delays of the cycle count the hours twice', file: HAULING_FILE, scope: 'hauling', change: swap('<span data-part="delay">{{ stopTime(item.delayHours) }}</span>', '<span data-part="delay">{{ stopTime(item.delayHours * 2) }}</span>'), fails: ['haul-delay', 'haul-reconcile'] },
   { name: 'the walk of a cycle leaves out the delay of an order', file: HAULING_JS, scope: 'hauling', change: swap(' + (order.OrderDelay || 0)', ''), fails: ['haul-cycle', 'haul-reconcile'] },
   { name: 'a cargo point takes twice the seconds to load (Transport)', file: TRANSPORT_JS, scope: 'transport', change: swap('const HANDLING_SECONDS = { minerals: 20, installations: 20, components: 20, colonists: 10 }', 'const HANDLING_SECONDS = { minerals: 40, installations: 20, components: 20, colonists: 10 }'), fails: ['cycle-stops'] },
   { name: 'a cargo point takes twice the seconds to load (Hauling)', file: TRANSPORT_JS, scope: 'hauling', change: swap('const HANDLING_SECONDS = { minerals: 20, installations: 20, components: 20, colonists: 10 }', 'const HANDLING_SECONDS = { minerals: 40, installations: 20, components: 20, colonists: 10 }'), fails: ['haul-stops'] },
@@ -1358,21 +1381,13 @@ countFormat.methods.durationFigure = function (days) {
 }
 export default countFormat
 `
-const tagHauling = (text) => {
-  // Probe the delay's formatter call, not the other text in its keyed element.
-  const delay = text.replace(/(data-part="delay"[^>]*>[^<]*?\{\{\s*)fixed(?=\()/, '$1markedDelay')
-  const withDelay = swap('    fixed(value, decimals) {', `    markedDelay(value, decimals) {
-      return '⟦h:hours⟧' + this.fixed(value, decimals) + '⟦/⟧'
-    },
-    fixed(value, decimals) {`)(delay)
-
-  return swap('<script>', `<script>
+const tagHauling = (text) => swap('<script>', `<script>
 const rangeFigure = (value, options) => {
   const figure = makeRangeFigure(value, options)
-  return { ...figure, number: '⟦h:' + figure.unit.trim() + '⟧' + figure.number + '⟦/⟧' }
+  const unit = figure.unit.trim()
+  return { ...figure, number: '⟦' + (unit === 'd' ? 'd' : 'h') + ':' + unit + '⟧' + figure.number + '⟦/⟧' }
 }
-`)(swap('import { rangeFigure, rangeText,', 'import { rangeFigure as makeRangeFigure, rangeText,')(withDelay))
-}
+`)(swap('import { figureText, rangeFigure,', 'import { figureText, rangeFigure as makeRangeFigure,')(text))
 
 // ---------- the run ----------
 
