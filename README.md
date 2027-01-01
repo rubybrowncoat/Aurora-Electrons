@@ -379,7 +379,7 @@ Available under **Settings → Theme Manager** for both **Aurora Electrons** and
 
 ![Project Notebook showing economic changes since baseline, linked project note editor, project notes list, and body tags](media/readme/26-project-notebook.png)
 
-Stores local campaign notes and tags per race and branch without modifying the save: **Economic changes since baseline** summarizes net changes since a chosen save, **Note editor** and **Project notes** attach a plan, status, and next action to any body, colony, fleet, or tech (flagging stale links if an object disappears and optionally sharing notes across campaign branches), and **Body tags** sync directly with the **Galaxy Map**. Useful when returning to a campaign after a break.
+Aurora has no built-in campaign notebook or body tags, so this stores local notes and tags per race and branch without modifying the save: **Economic changes since baseline** summarises net changes since a chosen save, **Note editor** and **Project notes** attach a plan, status, and next action to any body, colony, fleet, or tech (flagging stale links if an object disappears and optionally sharing notes across campaign branches), and **Body tags** sync directly with the **Galaxy Map**. Useful when returning to a campaign after a break.
 
 ---
 

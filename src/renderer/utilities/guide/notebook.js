@@ -47,7 +47,7 @@ export const NOTEBOOK_TOPICS = admitTopics('notebook', [
     cards: [
       {
         title: 'Tagging bodies',
-        body: 'Choose a system and body, enter a tag, and filter or edit saved tags below. Tags shown here stay synchronised with the [[ui:Galaxy Map]].',
+        body: 'Choose a system and body, enter a tag, and filter or edit saved tags. Tags shown here stay synchronised with the [[ui:Galaxy Map]].',
       },
     ],
     terms: ['body-tag'],
