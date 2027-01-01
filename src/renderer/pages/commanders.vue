@@ -321,7 +321,7 @@
           </div>
           <section-guide topic="commanders.review" />
           <load-state :failed="reviewState.failed" :error="reviewState.error" :loading="reviewState.loading" class="px-6" @retry="retryReview" />
-          <naval-review v-if="reviewReady" :review="navalReview" :separator="separator" @reveal="revealCommand" />
+          <naval-review v-if="reviewReady" :key="`${GameID}:${RaceID}`" :review="navalReview" :separator="separator" @reveal="revealCommand" />
           <div class="panel-body caption text--secondary" data-guide-notice>The game marks a holder effective at its strategic update by the strict rule used here; the Naval Organization window may show a junior holder as effective until then. Promotions the game's auto-assign makes are not modelled.</div>
         </v-card>
       </template>
@@ -719,7 +719,7 @@ export default {
 
     // Show only the latest successful review.
     reviewReady() {
-      return this.loadErrors.navalReview === null && Boolean(this.navalReview)
+      return this.loadErrors.navalReview === null && this.navalReview?.GameID === this.GameID && this.navalReview.RaceID === this.RaceID
     },
 
     // The model of the chosen structure, null until its read is in, while it is read again for changed inputs (the plugin keeps the earlier value until then) and after it failed.

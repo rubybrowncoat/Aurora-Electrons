@@ -153,6 +153,12 @@ export const COMMANDER_TOPICS = admitTopics('commanders', [
         body: '[[ui:Fleet chains]] lists each fleet with the commands its bonuses pass through, where the chain stops and why, and the bonus factors that reach it. [[ui:Ranks]] sets the commands requiring each rank against the serving officers of that rank and those without a command. [[ui:CSV]] and [[ui:Markdown]] export the findings and the rows not evaluated.',
         anchor: 'commanders.review.views',
       },
+      {
+        title: 'Try a change',
+        body: 'Open [[ui:What if]] and choose a change. [[ui:Apply to scenario]] keeps it for this race across the campaign and runs the review again. Moving an officer leaves the old post vacant. Compare the findings and fleet chains, then use [[ui:Download checklist]] for the actions to take in Aurora.',
+        detail: 'The scenario uses the review rules, not every restriction on dragging commands in the game. It assumes no automatic replacements or promotions. History backups include the scenario. The review exports still describe the save.',
+        anchor: 'commanders.review.views',
+      },
     ],
     terms: ['commander-bonus'],
   },

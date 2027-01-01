@@ -311,6 +311,7 @@
           <div class="history-retention__row"><span class="history-retention__label">Event archive</span><span class="history-retention__value" data-retention-events>{{ eventBudgetText }} Turning it on or off is on the <router-link to="/log">Game Log</router-link> page.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Observation record</span><span class="history-retention__value" data-retention-observations>{{ observationBudgetText }} Turning it on or off is on the <router-link to="/survey-progress">Survey Progress</router-link> page.</span></div>
           <div class="history-retention__row"><span class="history-retention__label">Buoy history</span><span class="history-retention__value">{{ buoyBudgetText }} <router-link to="/settings">Settings</router-link></span></div>
+          <div v-if="navalBudgetText" class="history-retention__row"><span class="history-retention__label">Naval scenarios</span><span class="history-retention__value" data-retention-naval>{{ navalBudgetText }}</span></div>
 
           <div v-guide-anchor="'history.retention.profile'" class="history-retention__profiles mt-3" @focusin="showProfileChoice">
             <table>
@@ -595,6 +596,7 @@ import { LINK_STATUS_TEXT, LINK_TYPES, LINK_TYPE_KEYS, MILESTONE_TYPES, TEXT_LEN
 import { UNKNOWN_TEXT, countText, isKnownNumber, roundToDecimal } from '../utilities/math'
 import { MINERAL_SCALES, compareMinerals, comparisonCsv, mineralStyle } from '../utilities/mineral-compare'
 import { MINERALS } from '../utilities/minerals'
+import { navalBudget } from '../utilities/naval-scenario-records'
 import { describeResultsRuns, isAvailable, ofRule, valueOrNull } from '../utilities/provenance'
 import { withRegistry } from '../utilities/recording-owner'
 import { sectionOf } from '../utilities/sections'
@@ -1351,6 +1353,21 @@ export default {
       const depth = budget.depth && budget.depth.from !== null ? (budget.depth.from === budget.depth.to ? ` Its events all lie on ${this.date(budget.depth.from)}.` : ` It runs from ${this.date(budget.depth.from)} to ${this.date(budget.depth.to)}.`) : ''
 
       return `${state}; ${kept}; ${measured}; about ${this.size(budget.predicted)} predicted at the cap, at about ${EVENT_BYTES} bytes an event.${gaps}${cut}${depth}`
+    },
+
+    navalBudgetText() {
+      if (!this.records || !this.milestoneScope) return ''
+      if (this.records.error) return this.records.error
+      // eslint-disable-next-line no-unused-expressions
+      this.$store.state.history.revision + this.milestoneRevision + this.campaignChanges
+
+      try {
+        const { count, bytes } = navalBudget(this.milestoneRepository, this.milestoneScope, measuredBytes)
+
+        return count ? `${this.count(count, 0)} ${count === 1 ? 'scenario' : 'scenarios'} for this race across the campaign, ${this.size(bytes)}. Included in history backups.` : ''
+      } catch (error) {
+        return `Unreadable: ${error.message}`
+      }
     },
 
     buoyBudgetText() {
