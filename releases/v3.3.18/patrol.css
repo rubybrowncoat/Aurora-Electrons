@@ -1,0 +1,124 @@
+.sim-panel {
+  container-type: inline-size;
+}
+
+.sim-stage {
+  padding: clamp(12px, 4cqi, 24px);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dark-secondary);
+  overflow-wrap: anywhere;
+}
+
+.life {
+  display: grid;
+  gap: 4px;
+  line-height: 1.25;
+}
+
+.life strong {
+  grid-area: 2 / 1;
+  font-weight: 600;
+  font-size: clamp(1.65rem, 7cqi, 2.25rem);
+  color: var(--aqua);
+}
+
+.track {
+  margin: 20px 4px 8px;
+  height: 24px;
+  position: relative;
+  background: var(--border-dark);
+}
+
+.track::before {
+  content: '';
+  display: block;
+  background: var(--aqua);
+  width: calc(100% * 4.06 / 6);
+  height: 100%;
+}
+
+#suggested:checked ~ .shots .track::before {
+  width: 85%;
+}
+
+.track::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+  clip-path: inset(0 2px);
+  background: linear-gradient(to right, var(--bg-svg) 2px, transparent 2px) 0 center / calc(100% / 6) 100%;
+}
+
+.scale {
+  display: flex;
+  justify-content: space-between;
+  font: 0.85rem/1.2 var(--font-mono);
+  color: var(--text-dark-muted);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.figures div {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.figures span {
+  font-size: 0.85rem;
+  color: var(--text-dark-muted);
+}
+
+.figures b {
+  grid-area: 2 / 1;
+  font-weight: 600;
+  color: var(--text-dark-primary);
+}
+
+#current:checked ~ .shots .proposal,
+#suggested:checked ~ .shots .original {
+  visibility: hidden;
+}
+
+.sim-readout {
+  font-size: 0.95rem;
+  color: var(--text-dark-secondary);
+  align-content: start;
+}
+
+.compact {
+  max-width: 922px;
+  margin-inline: auto;
+}
+
+@container (max-width: 29rem) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 19rem) {
+  .sim-fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sim-tab {
+    flex-flow: row wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+}
+
+@container (max-width: 15rem) {
+  .sim-tab {
+    flex-direction: column;
+  }
+  .figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

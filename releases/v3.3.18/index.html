@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ship design, deployment and point defence | Aurora Electrons 3.3.18</title>
+  <meta name="description" content="Compare two maintenance fits for a Germany, take one out for 30 days and see how Palisade 001 fares against the same missiles with different fire control assignments.">
+  <link rel="canonical" href="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.18/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Aurora Electrons">
+  <meta property="og:title" content="Ship design, deployment and point defence | Aurora Electrons 3.3.18">
+  <meta property="og:description" content="On this Germany, another 51 tonnes buys just over a year of expected maintenance life. Compare the two fits in Class Planner.">
+  <meta property="og:url" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.18/">
+  <meta property="og:image" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.18/patrol-fit.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Aurora Electrons 3.3.18. Expected maintenance life rises from 4.06 to 5.10 years for 51 t and 7.77 BP more.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ship design, deployment and point defence | Aurora Electrons 3.3.18">
+  <meta name="twitter:description" content="Compare two fits for a Germany, then try changing the point defence on Palisade 001.">
+  <meta name="twitter:image" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.18/patrol-fit.png">
+  <meta name="twitter:image:alt" content="Expected maintenance life rises from 4.06 to 5.10 years for 51 t and 7.77 BP more.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="../../release.css">
+  <link rel="stylesheet" href="patrol.css">
+</head>
+<body>
+  <a class="skip" href="#details">Skip to release details</a>
+  <header class="release-header">
+    <nav class="site-nav" aria-label="Project">
+      <a class="brand" href="../../index.html"><img src="../../electron.png" width="38" height="38" alt=""><span>Aurora Electrons</span></a>
+      <a class="nav-cta" href="../../index.html">All releases</a>
+    </nav>
+    <div class="hero">
+      <div class="hero-copy">
+        <p class="version">Version 3.3.18</p>
+        <h1>A five-year fit</h1>
+        <p class="lead">How much bigger would this Germany patrol fit have to be for another year of maintenance life?</p>
+        <p>Another 51 tonnes and 7.77 BP buy just over a year. Switch between the two fits to see what changes aboard.</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.18">Download v3.3.18 <span aria-hidden="true">↗</span></a>
+          <a class="btn-secondary" href="#defence">Try point defence</a>
+        </div>
+      </div>
+      <figure class="sim-panel">
+        <figcaption class="sim-head"><span class="sim-title">GE Germany</span><span class="sim-meta">Class Planner</span></figcaption>
+        <fieldset class="sim-fieldset">
+          <legend class="sr-only">Compare maintenance packages for the Patrol design</legend>
+          <input type="radio" name="fit" id="current" checked>
+          <label for="current" class="sim-tab"><span class="tab-step">Current fit</span><span class="tab-name">Patrol</span><span class="sr-only">Expected maintenance life: 4.06 years</span></label>
+          <input type="radio" name="fit" id="suggested">
+          <label for="suggested" class="sim-tab"><span class="tab-step">Recommendation</span><span class="tab-name">Five-year fit</span><span class="sr-only">Expected maintenance life: 5.10 years</span></label>
+          <div class="shots" aria-live="polite">
+            <div class="sim-stage">
+              <div class="life"><span>Expected maintenance life</span><strong class="original">4.06 years</strong><strong class="proposal">5.10 years</strong></div>
+              <div class="track" aria-hidden="true"></div>
+              <div class="scale" aria-hidden="true"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></div>
+              <div class="figures">
+                <div><span>Size</span><b class="original">5,846 t</b><b class="proposal">5,897 t</b></div>
+                <div><span>Cost</span><b class="original">1,011.27 BP</b><b class="proposal">1,019.04 BP</b></div>
+                <div><span>Supplies</span><b class="original">1,918 MSP</b><b class="proposal">2,162 MSP</b></div>
+                <div><span>Crew</span><b class="original">139</b><b class="proposal">141</b></div>
+              </div>
+            </div>
+            <p class="sim-readout original">Patrol carries three standard and three small maintenance storage bays. Its two engineering spaces are a standard and a fighter space.</p>
+            <p class="sim-readout proposal">With four standard bays and a small engineering space in place of the fighter one, the ship carries 244 more MSP and its annual failure rate falls from 248.6% to 185.5%.</p>
+          </div>
+        </fieldset>
+      </figure>
+    </div>
+  </header>
+  <nav class="jump-nav" aria-label="Sections in 3.3.18">
+    <div class="jump-inner">
+      <a href="#class">Class Planner</a>
+      <a href="#deployment">Deployment Planner</a>
+      <a href="#defence">Weapon Readiness</a>
+      <a href="#salvo">Armour Sandbox</a>
+    </div>
+  </nav>
+  <main id="details" tabindex="-1">
+    <section id="class" class="feature">
+      <div class="feature-head">
+        <div class="feature-title"><h2>Which mix of bays and engineering spaces?</h2></div>
+        <div class="feature-copy">
+          <p>In <strong>Class Planner</strong>, I copied the Germany and called the alternative Patrol. Under <strong>Engineering and storage packages</strong> I allowed up to eight parts and asked for four years of maintenance life. I used the recommended package, saved the plan and ran the search again for five years.</p>
+          <p>Electrons prices each mix on the finished hull, including the extra quarters and armour. In this search it tried 736 mixes. The cheapest one it found that met the target without adding a warning or changing the ship's military status cost 1,019.04 BP.</p>
+          <p class="caveat">The search stopped short of trying every mix, so you might still find a cheaper one. Expected maintenance life is an estimate, not a guarantee that your ship will get through five years without running out of MSP.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="packages.png">
+          <span class="shot-frame"><img src="packages.png" width="1296" height="396" loading="lazy" alt="Target life set to 5 years and Most parts to 8. The recommended mix costs 7.77 BP more than Patrol and needs two more crew."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>Engineering and storage packages</strong> · Patrol and the five-year recommendation</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="deployment" class="feature">
+      <div class="feature-head">
+        <div class="feature-title"><h2>Take Patrol out for 30 days</h2></div>
+        <div class="feature-copy">
+          <p>I kept the lighter fit. With Patrol selected, <strong>Plan a deployment</strong> opens that particular alternative in <strong>Deployment Planner</strong>. Set <strong>Duration</strong> to 30 days, leave cruise speed at 100% and choose <strong>Fresh from the yard</strong> to start with full tanks and stores.</p>
+          <p>At 1,710 km/s, Patrol needs 10,182 L of fuel and an estimated 15.3 MSP. That leaves 406,818 L and about 1,903 MSP. These are figures for a proposed ship, not one already in service.</p>
+          <p>For a fleet already out on patrol, check the fuel aboard before counting on a tanker. A stop you can't reach no longer extends your range. At a base, the order matters too: if you resupply before an overhaul, the overhaul can use some of the supplies you've just taken aboard.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="patrol.png">
+          <span class="shot-frame"><img src="patrol.png" width="1280" height="839" loading="lazy" alt="A 30-day deployment of Survey choices: Patrol. Fuel, maintenance supplies and deployment time all meet the requirements, starting with full tanks and stores."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>Checklist</strong> · A proposed class starting fresh from the yard</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="defence" class="feature">
+      <div class="feature-head">
+        <div class="feature-title"><h2>Which guns can fire at incoming missiles?</h2></div>
+        <div class="feature-copy">
+          <p>In a different game, Palisade 001 has 267 possible beam shots in one pass. Of those, 256 are charged and assigned to point defence. The other 11 are on fire controls with no point defence mode set.</p>
+          <p>Under <strong>Assume other assignments</strong> in <strong>Weapon Readiness</strong>, you can split identical weapons between controls. Each control has one mode for all its weapons. To see how much work the four PDC-T2A1 guns were doing, I left them unassigned in the hypothetical column.</p>
+          <p>That took the available shots down to zero. To try both arrangements against the same salvo, select <strong>Test defence</strong>. The assignments in your save stay as they were.</p>
+        </div>
+      </div>
+      <figure class="shot-card compact">
+        <a class="shot-link" href="assignments.png">
+          <span class="shot-frame"><img src="assignments.png" width="896" height="505" loading="lazy" alt="Palisade 001 has 11 weapons on fire controls in the save. Leaving four unassigned in the proposal costs all 256 available point defence shots."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>Point defence</strong> · Saved and hypothetical assignments</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="salvo" class="feature">
+      <div class="feature-head">
+        <div class="feature-title"><h2>Two missiles, four warheads, no hits</h2></div>
+        <div class="feature-copy">
+          <p>In <strong>Armour Sandbox</strong>, choose <strong>Use example salvo</strong>. Each missile carries two warheads. I ran <strong>Compare defences</strong> for eight pairs with seed 1. Both sides start with the same ship and damage, and matching events use the same rolls.</p>
+          <p>In the first pair, Palisade's saved defence committed six shots. Two destroyed the missiles and the other four were surplus. With those four guns unassigned, both missiles got through. All four warheads missed, so looking at the damage alone you'd never know the difference.</p>
+          <p class="caveat">Those are the results of one pair, not the ship's odds of surviving a salvo. The example supplies the attacker and assumes sensor and fire control ranges. It doesn't reconstruct a battle from your save.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="saved.png">
+          <span class="shot-frame"><img src="saved.png" width="1130" height="298" loading="lazy" alt="Trial 1, A. The target commits six shots, destroys two missiles and has four surplus shots. No warheads reach the ship."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>A · Saved</strong> · Both missiles shot down</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+      <figure class="shot-card">
+        <a class="shot-link" href="proposed.png">
+          <span class="shot-frame"><img src="proposed.png" width="1130" height="298" loading="lazy" alt="Trial 1, B. The attacker spends the same two rounds. The target fires no shots and four warheads reach it, but none hit."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>B · Proposed</strong> · Both missiles get through</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="more" class="more">
+      <h2>Also in 3.3.18</h2>
+      <div class="more-grid">
+        <div class="more-item"><h3>Fighter crews on the way home</h3><p>In Deployment Planner, check <strong>Carriers and craft</strong> after adding a stop. Shore leave for the carrier can change how quickly the crews aboard its fighters recover on the return trip.</p></div>
+        <div class="more-item"><h3>Bring an escort</h3><p>Use <strong>Add supporting ship</strong> in Armour Sandbox to put an escort in range. Its fire controls can cover another ship, but its CIWS and decoys only protect the escort. The report lists what each ship spent.</p></div>
+        <div class="more-item"><h3>Repeat a sequence of hits</h3><p>Export an armour comparison to keep the weapon salvos in order, including the gaps for shield recharge. The samples show what gets through the armour. Use a full attack to see which components a hit knocks out.</p></div>
+        <div class="more-item"><h3>Out of WIP</h3><p>Class Planner, Deployment Planner, Weapon Readiness and Armour Sandbox are all out of WIP. You still make the changes to your classes and give orders in Aurora.</p></div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-head">
+        <div><h2>Get Aurora Electrons 3.3.18</h2><p>Windows x64 portable EXE, macOS Apple silicon DMG (signed and notarised), and Linux amd64 Deb.</p></div>
+        <a class="btn-primary" href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.18">Download v3.3.18 <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="footer-links">
+        <a href="../../index.html">All illustrated releases</a>
+        <a href="https://github.com/rubybrowncoat/Aurora-Electrons/discussions">Questions and feedback</a>
+        <a href="https://github.com/rubybrowncoat/Aurora-Electrons/blob/master/disclosure/aurora-4x-forums.md">Why Aurora Electrons isn't on the Aurora 4x forums</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
