@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ship attacks and naval command planning | Aurora Electrons 3.3.17</title>
+  <meta name="description" content="Follow a bio-acid hit into Engineering, try 120 plasma carronade hits against two armour thicknesses and see how one appointment affects 142 fleets.">
+  <link rel="canonical" href="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.17/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Aurora Electrons">
+  <meta property="og:title" content="Ship attacks and naval command planning | Aurora Electrons 3.3.17">
+  <meta property="og:description" content="Why did Engineering fail two minutes after the hit? Step through the attack in Armour Sandbox, then try changing the defence.">
+  <meta property="og:url" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.17/">
+  <meta property="og:image" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.17/ship-attacks.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Ship attacks in Aurora Electrons 3.3.17. A bio-acid hit at 5 seconds breaches the armour at 65 seconds and destroys Engineering at 125 seconds.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ship attacks and naval command planning | Aurora Electrons 3.3.17">
+  <meta name="twitter:description" content="Step through a bio-acid attack, compare armour thicknesses and try a new chain of command before giving orders in Aurora.">
+  <meta name="twitter:image" content="https://rubybrowncoat.github.io/Aurora-Electrons/releases/v3.3.17/ship-attacks.png">
+  <meta name="twitter:image:alt" content="A bio-acid hit at 5 seconds breaches the armour at 65 seconds and destroys Engineering at 125 seconds.">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="stylesheet" href="../../release.css">
+  <link rel="stylesheet" href="attack.css">
+</head>
+<body>
+  <a class="skip" href="#details">Skip to release details</a>
+  <header class="release-header">
+    <nav class="site-nav" aria-label="Project">
+      <a class="brand" href="../../index.html"><img src="../../electron.png" width="38" height="38" alt=""><span>Aurora Electrons</span></a>
+      <a class="nav-cta" href="../../index.html">All releases</a>
+    </nav>
+    <div class="hero">
+      <div class="hero-copy">
+        <p class="version">Version 3.3.17</p>
+        <h1>Ship attacks</h1>
+        <p class="lead">Why did Engineering fail two minutes after the hit?</p>
+        <p>The armour stopped the shot, but the acid kept burning. Pick a time in this replay to see what happened to the third column and the ship's crew.</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.17">Download v3.3.17 <span aria-hidden="true">↗</span></a>
+          <a class="btn-secondary" href="#attack">Try the example</a>
+        </div>
+      </div>
+      <figure class="sim-panel">
+        <div class="sim-head"><span class="sim-title">Delayed acid burn</span><span class="sim-meta">3 columns × 3 layers · No shields</span></div>
+        <fieldset class="sim-fieldset">
+          <legend class="sr-only">Choose the time to inspect in the bio-acid attack</legend>
+          <input type="radio" name="moment" id="impact" checked>
+          <label for="impact" class="sim-tab"><span class="tab-step">5 s</span><span class="tab-name">Impact</span></label>
+          <input type="radio" name="moment" id="breach">
+          <label for="breach" class="sim-tab"><span class="tab-step">65 s</span><span class="tab-name">Breach</span></label>
+          <input type="radio" name="moment" id="loss">
+          <label for="loss" class="sim-tab"><span class="tab-step">125 s</span><span class="tab-name">Inside</span></label>
+          <div class="shots" aria-live="polite">
+            <div class="sim-stage" aria-hidden="true">
+              <div class="armour">
+                <span>1</span><span>2</span><span>3</span>
+                <i></i><i></i><i class="outer"></i>
+                <i></i><i></i><i class="outer"></i>
+                <i></i><i></i><i class="inner"></i>
+              </div>
+              <div class="ship">
+                <div class="ship-label">Engineering</div>
+                <div class="reading"><strong class="working">Working</strong><strong class="lost">Destroyed</strong></div>
+                <div class="ship-label">Crew remaining</div>
+                <div class="reading"><strong class="working">10 of 10</strong><strong class="lost">8 of 10</strong></div>
+              </div>
+            </div>
+            <div class="key" aria-hidden="true"><span>Intact</span><span>Earlier damage</span><span>Lost now</span></div>
+            <p class="sim-readout impact">The hit strips two cells from column 3. The last layer holds. Engineering still works and all ten crew survive.</p>
+            <p class="sim-readout breach">The acid eats through the last cell in column 3. The hole is open, but nothing has hit Engineering yet.</p>
+            <p class="sim-readout loss">One more point goes straight through the hole. The ship loses Engineering and two of its ten crew.</p>
+          </div>
+        </fieldset>
+      </figure>
+    </div>
+  </header>
+  <nav class="jump-nav" aria-label="Sections in 3.3.17">
+    <div class="jump-inner">
+      <a href="#attack">Attack sequence</a>
+      <a href="#pairs">Paired attacks</a>
+      <a href="#salvos">Weapon salvos</a>
+      <a href="#command">Naval command</a>
+      <a href="#more">Also in 3.3.17</a>
+    </div>
+  </nav>
+  <main id="details" tabindex="-1">
+    <section id="attack" class="feature">
+      <div class="feature-head">
+        <div class="feature-title">
+          <h2>Follow a shot into the ship</h2>
+          <span class="status-tag">Armour Sandbox · WIP</span>
+        </div>
+        <div class="feature-copy">
+          <p>In <strong>Attack setup</strong>, choose <strong>Delayed acid burn</strong> and select <strong>Load example</strong>. Open <strong>Replay controls</strong> and replay the attack with the supplied rolls. At 10,000 km the weapon fires once. The hit and the two later burns each have their own entry in the sequence.</p>
+          <p>Select the last hit. The armour grid shows no fresh loss at 125 seconds because the acid already opened that column a minute earlier. The equipment list shows what the last point cost the ship.</p>
+          <p>For a different defence, try <strong>Multiple warheads against CIWS</strong>. Of the two incoming missiles, the CIWS destroys one. Only one warhead from the other missile hits the target.</p>
+          <p class="caveat">A replay uses the orders and rolls in the scenario. It can't recover the rolls from a battle in your save. Check for missiles still in flight or acid still burning when the replay ends.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="acid.png">
+          <span class="shot-frame"><img src="acid.png" width="1104" height="830" loading="lazy" alt="Attack sequence at 125 seconds. The third column is already empty. One point reaches Engineering, leaving no working Engineering component and eight crew."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>Attack sequence</strong> · Last burn at 125 seconds</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="pairs" class="feature">
+      <div class="feature-head">
+        <div class="feature-title">
+          <h2>What did the second layer save?</h2>
+          <div class="table-wrap">
+            <table class="pair-summary" aria-label="Outcomes in 64 paired attacks">
+              <thead><tr><th scope="col">In 64 attacks</th><th scope="col">2 layers</th><th scope="col">1 layer</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Armour penetrated</th><td>6</td><td>45</td></tr>
+                <tr><th scope="row">Target destroyed</th><td>6</td><td>18</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="feature-copy">
+          <p>Start with <strong>Particle beam burst</strong>. Keep the target with two layers as A, reduce B to one layer and compare 64 pairs with seed 25. Each attack has two shots. Exactly 63 of the 128 shots hit each target.</p>
+          <p>With one layer, 45 attacks penetrated the armour but only 18 destroyed the ship. With two layers, just six attacks got through. All six destroyed it.</p>
+          <p>The comparison uses the same draws for matching events. These counts describe this run, not the odds for every ship. Export the report to repeat it or share the setup with another player.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="pairs.png">
+          <span class="shot-frame"><img src="pairs.png" width="1184" height="608" loading="lazy" alt="Paired trial results with hit rates per shot, penetration and component loss per attack, and the difference between the two targets."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>Target outcomes</strong> · 64 pairs at 10,000 km, seed 25</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="salvos" class="feature">
+      <div class="feature-head">
+        <div class="feature-title"><h2>120 carronade hits on 89 columns</h2></div>
+        <div class="feature-copy">
+          <p>If you already know how many shots hit, choose <strong>Weapon salvos</strong> in <strong>Armour samples</strong>. Enter four points per hit and compare five layers with six. There's no need to pick 120 impact columns. Each trial picks them for you and uses the same strikes at both thicknesses.</p>
+          <p>With no shields, both targets took internal damage in every one of the 1,000 trials. The extra layer still cut the average damage from <strong>115.733 to 75.948 points</strong> per salvo.</p>
+          <p>Add a row for each weapon or volley. The hits land in order. A gap of zero gives the shields no time to recharge. For later volleys, enter the gap in seconds and the recharge rate.</p>
+          <p class="caveat">These estimates exclude extra intensity damage. Use the full attack to see which components a hit might destroy.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="salvos.png">
+          <span class="shot-frame"><img src="salvos.png" width="1142" height="431" loading="lazy" alt="Weapon salvos set to 120 plasma carronade hits at four damage each. Both thicknesses show 100% penetration, with less average damage through six layers."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>Armour samples</strong> · 1,000 trials, seed 1</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="command" class="feature">
+      <div class="feature-head">
+        <div class="feature-title"><h2>One appointment changes 142 fleet chains</h2></div>
+        <div class="feature-copy">
+          <p>In the Galactic Shogunate, the Ministry of Space is vacant. The 1st Fleet's chain of command stops there. In <strong>Commanders</strong>, open <strong>Naval command review</strong> and use <strong>What if</strong> to put Suzuki Ashikaga in the post.</p>
+          <p>The appointment changes the chain of command for 142 fleets. The 1st Fleet now reaches the Ministry, and its crew training multiplier rises from ×1.329 to ×1.395. You can compare each fleet's bonuses in the save with those in the plan.</p>
+          <p>Try moving a fleet or setting up a new command. The plan stays in Electrons and doesn't change your save. Download the checklist to give the orders yourself in Aurora.</p>
+          <p>To share the current order of battle instead, export the command structure as CSV or Markdown. You can group ships by class or hull type, or see the individual ships under their sub-fleets and motherships.</p>
+        </div>
+      </div>
+      <figure class="shot-card">
+        <a class="shot-link" href="command.png">
+          <span class="shot-frame"><img src="command.png" width="1142" height="466" loading="lazy" alt="Naval command review showing 142 changed fleet chains. The 1st Fleet stops at the vacant Ministry in the save and reaches it in the scenario."></span>
+          <span class="shot-bar"><span class="shot-caption"><strong>What if</strong> · The 1st Fleet before and after the appointment</span><span class="shot-action">Open full size <span aria-hidden="true">↗</span></span></span>
+        </a>
+      </figure>
+    </section>
+    <section id="more" class="more">
+      <h2>Also in 3.3.17</h2>
+      <div class="more-grid">
+        <div class="more-item"><h3>Download an update</h3><p>Choose the download in the update notice. Electrons checks the file size and SHA-256 against GitHub and leaves the package in Downloads. It won't install it or replace an existing file.</p></div>
+        <div class="more-item"><h3>Out of WIP</h3><p>Project Notebook and the Propulsion, Sensor and Shipyard planners are out of WIP. So are the component calculator in Production and repeating routes in Hauling. Short trips now show minutes and seconds instead of 0.0 days.</p></div>
+        <div class="more-item"><h3>Ships stuck in overhaul</h3><p>The Warnings page flags maintenance-exempt ships still in overhaul. An independent ship in that state can slow the fleet to 1 km/s. Use Leave Overhaul in Aurora to release it.</p></div>
+        <div class="more-item"><h3>Reopening a save</h3><p>Links keep the mineral, log filter or warning severity you followed even if remembered settings load later. You can also snooze and cancel the same warning twice at the same game time without an invalid record notice.</p></div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-head">
+        <div><h2>Get Aurora Electrons 3.3.17</h2><p>Windows x64 portable EXE, macOS Apple silicon DMG (signed and notarised), and Linux amd64 Deb.</p></div>
+        <a class="btn-primary" href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.17">Download v3.3.17 <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="footer-links">
+        <a href="../../index.html">All illustrated releases</a>
+        <a href="https://github.com/rubybrowncoat/Aurora-Electrons/discussions">Questions and feedback</a>
+        <a href="https://github.com/rubybrowncoat/Aurora-Electrons/blob/master/disclosure/aurora-4x-forums.md">Why Aurora Electrons isn't on the Aurora 4x forums</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
