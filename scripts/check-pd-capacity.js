@@ -19,10 +19,9 @@ import path from 'node:path'
 import { Database } from 'bun:sqlite'
 import { NOTHING_ASSUMED, assumedDefence, fleetDefence, mixedControls } from '../src/renderer/utilities/defence-view'
 import { asDesigned, assumedAssignments, avoidableLoss, hypotheticalPd, pdCapacity, pdConfiguration, withAdded } from '../src/renderer/utilities/pd-capacity'
-import { cacheQueries } from '../src/renderer/utilities/query-cache'
 import { loadFleetWeapons, weaponSlots } from '../src/renderer/utilities/weapon-readiness'
 import assert from './lib/bounded-assert'
-import { instantiate, loadPage } from './lib/page-loader'
+import { instantiate, loadModules, loadPage } from './lib/page-loader'
 import { attrsOf, renderTree, treeOf } from './lib/vue-render'
 
 let checks = 0
@@ -267,9 +266,9 @@ await check('shown: with an assignment that is not known the shots are the least
 
 await check('shown: a component that is not in the save and destroyed leaves the class open and the ship known', () => {
   const loaded = { ...loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 1, 2], [9, 11, 1], [9, 99, 1]] }), damage: [on({ ComponentID: 99, Number: 1 })] }
-  const [{ designed, stored }] = fleetDefence(loaded).ships
+  const [{ designed, stored, unresolvedDamaged }] = fleetDefence(loaded).ships
 
-  assert.deepEqual([figure(designed), stored.possible.value], [[null, false, null], 128])
+  assert.deepEqual([figure(designed), stored.possible.value, unresolvedDamaged], [[null, false, null], 128, 1])
 })
 
 await check('shown: ships with CIWS alone, without a beam weapon, not known, no such ship and no fleet are five answers', () => {
@@ -297,6 +296,33 @@ const mounted = async (name, getters, data, options = {}) => {
 
   return { vm, draw: () => treeOf(renderTree(source, vm).tree) }
 }
+
+await check('component: a sole component not in the save and destroyed reports unresolvedDamaged in both folded and opened views', async () => {
+  const sole = fleetDefence({ ...loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 99, 1]] }), damage: [on({ ComponentID: 99, Number: 1 })] })
+  const [soleShip] = sole.ships
+
+  assert.deepEqual([sole.unarmed, soleShip.known, soleShip.unresolvedDamaged, soleShip.designed.value, soleShip.stored.possible.value], [[], true, 1, null, 0])
+  const capSource = fs.readFileSync(path.resolve(import.meta.dir, '..', 'src/renderer/components/readiness/PointDefenceCapacity.vue'), 'utf8')
+  const capVm = instantiate(await loadPage('components/readiness/PointDefenceCapacity'), { $store: { getters: { config: { get: (_key, fallback) => fallback } } }, data: { fleetId: 5, shipId: null } })
+  const capTree = treeOf(renderTree(capSource, Object.assign(capVm, { defence: sole, ships: [soleShip, soleShip], many: true, loading: false, failed: '', notice: null, isOpen: () => false, assumptionOf: () => NOTHING_ASSUMED, assumedDefence: () => null })).tree)
+
+  assert.ok(capTree.some((node) => attrsOf(node)['data-unresolved-damaged'] === 1))
+  const { draw: drawDef } = await mounted('ShipDefence', {}, { ship: soleShip, assumed: NOTHING_ASSUMED })
+
+  assert.ok(drawDef().some((node) => attrsOf(node)['data-unresolved-damaged'] === 1))
+})
+
+await check('component: a CIWS-only ship with all CIWS destroyed stays in closeIn and is not listed as unarmed', async () => {
+  const defence = fleetDefence({ ...loadedOf({ ships: [shipRow(2, 8)], mounts: [[8, 21, 2]] }), damage: [on({ ComponentID: 21, Number: 2 }, 2)] })
+
+  assert.deepEqual([defence.unarmed, defence.closeIn], [[], [{ shipId: 2, name: 'Ship 2', shots: 0, designed: 20 }]])
+  const capSource = fs.readFileSync(path.resolve(import.meta.dir, '..', 'src/renderer/components/readiness/PointDefenceCapacity.vue'), 'utf8')
+  const capVm = instantiate(await loadPage('components/readiness/PointDefenceCapacity'), { $store: { getters: { config: { get: (_key, fallback) => fallback } } }, data: { fleetId: 5, shipId: null } })
+  const capTree = treeOf(renderTree(capSource, Object.assign(capVm, { defence, ships: [], many: false, loading: false, failed: '', notice: null })).tree)
+  const entry = capTree.map(attrsOf).find((attrs) => attrs['data-close-in-ship'] === 2)
+
+  assert.deepEqual([entry['data-close-in-shots'], entry['data-close-in-designed']], [0, 20])
+})
 
 await check('component: the hypothetical column is drawn only while something is assumed', async () => {
   const drawn = async (assumed) => {
@@ -436,13 +462,19 @@ if (fs.existsSync(source)) {
       assert.deepEqual([figure(ship.stored.working), ship.stored.onControl.atLeast], [[11, true, null], true])
     }))
     await check('component: beside the checklist the save is read once', async () => {
-      const cost = async (names) => {
-        const database = cacheQueries({ query })
-        const parts = await Promise.all(names.map((name) => mounted(name, { database, savePath: 'a', ...scope }, { fleetId: fleetOf(SET), shipId: null })))
+      // Load cacheQueries and both components from one module graph so `derive` shares the cache as the app does.
+      const shared = await loadModules(['utilities/query-cache', 'components/readiness/WeaponChecklist', 'components/readiness/PointDefenceCapacity'])
+      const cost = async (names, withTransaction = false) => {
+        const database = shared['utilities/query-cache'].cacheQueries(withTransaction ? { query, transaction: (work) => work({}) } : { query })
+        const getters = { database, savePath: 'a', ...scope, config: { get: (_key, fallback) => fallback } }
+        const parts = names.map((name) => instantiate(shared[`components/readiness/${name}`].default, { $store: { getters }, data: { fleetId: fleetOf(SET), shipId: null } }))
 
         asked = 0
-        await Promise.all(parts.map(({ vm }) => vm.runAsync('fleetWeapons')))
-        assert.ok(parts.every(({ vm }) => vm.ships.length > 0))
+        await Promise.all(parts.map((vm) => vm.runAsync('fleetWeapons')))
+        assert.ok(parts.every((vm) => vm.ships.length > 0))
+        const keys = parts.map((vm) => vm.revisionKey)
+
+        assert.ok(keys.every(Boolean) && new Set(keys).size === 1)
 
         return asked
       }
@@ -450,6 +482,7 @@ if (fs.existsSync(source)) {
 
       assert.ok(alone > 0)
       assert.equal(await cost(['WeaponChecklist', 'PointDefenceCapacity']), alone)
+      assert.equal(await cost(['WeaponChecklist', 'PointDefenceCapacity'], true), await cost(['WeaponChecklist'], true))
     })
     await check('component: a switch of the race, the save or the fleet leaves no row of the one before', async () => {
       const getters = { database: { query }, savePath: 'a', ...scope }

@@ -14,6 +14,7 @@
 import { HELD_CONTACT } from './contacts'
 import { SENSOR_COMPONENT_TYPES } from './design-data'
 import { missileFireControlSignature, sensorEffectiveRange } from './design-rules'
+import { derive } from './query-cache'
 
 // The shortest increment, in seconds.
 export const STEP_SECONDS = 5
@@ -45,7 +46,38 @@ export const STATES = Object.freeze({ ready: 'ready', blocked: 'blocked', unknow
 
 // ---------- the reads ----------
 
-const rowsOf = async (database, sql, replacements) => (await database.query(sql, { replacements }))[0]
+const rowsOf = async (database, sql, replacements, transaction = null) => (await database.query(sql, transaction ? { replacements, transaction } : { replacements }))[0]
+
+const MAX_SNAPSHOT_ATTEMPTS = 3
+
+const dataVersionOf = async (database, transaction) => {
+  const result = await database.query('pragma data_version', transaction ? { transaction } : {})
+  const row = result && result[0] && result[0][0]
+
+  return row && Number.isInteger(row.data_version) ? row.data_version : null
+}
+
+// Runs `work(transaction)` inside a database transaction when available and checks `pragma data_version` before and after to guard against non-transactional cross-connection writes.
+const readSnapshot = async (database, work) => {
+  const runOnce = async (transaction) => {
+    const before = await dataVersionOf(database, transaction)
+    const value = await work(transaction)
+    const after = await dataVersionOf(database, transaction)
+
+    return { before, after, value }
+  }
+
+  for (let attempt = 1; attempt <= MAX_SNAPSHOT_ATTEMPTS; attempt++) {
+    const { before, after, value } = typeof database.transaction === 'function' ? await database.transaction(runOnce) : await runOnce(null)
+
+    if (before === null || after === null || before === after) return { dataVersion: after ?? before, value }
+  }
+
+  throw new Error('The save changed while the fleet was being read.')
+}
+
+const FLEETS_SQL = 'select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ShippingLine, count(FCT_Ship.ShipID) as Ships from FCT_Fleet left join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID and FCT_Ship.GameID = FCT_Fleet.GameID and FCT_Ship.RaceID = FCT_Fleet.RaceID where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID group by FCT_Fleet.FleetID order by FCT_Fleet.FleetName, FCT_Fleet.FleetID'
+const SHIPS_SQL = 'select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.ShipClassID, FCT_Ship.FleetID, FCT_ShipClass.ClassName from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID and FCT_ShipClass.GameID = FCT_Ship.GameID where FCT_Ship.GameID = :GameID and FCT_Ship.RaceID = :RaceID order by FCT_Ship.ShipName, FCT_Ship.ShipID'
 
 // The race's own ships in the game. Every read of a ship keeps it, whatever selects the IDs.
 const OWN = 'FCT_Ship.GameID = :GameID and FCT_Ship.RaceID = :RaceID'
@@ -62,7 +94,7 @@ const DESIGN_COLUMNS = ['SDComponentID', 'Name', 'ComponentTypeID', 'Weapon', 'B
 const TARGETS = `(${ofFleet('FCT_FireControlAssignment', 'FCT_FireControlAssignment.TargetID, FCT_FireControlAssignment.TargetType')} and FCT_FireControlAssignment.TargetID > 0)`
 
 const SQL = Object.freeze({
-  fleet: 'select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor from FCT_Fleet where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and FCT_Fleet.FleetID = :FleetID',
+  fleet: 'select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.SystemID, FCT_Fleet.Xcor, FCT_Fleet.Ycor, FCT_Game.GameTime from FCT_Fleet left join FCT_Game on FCT_Game.GameID = FCT_Fleet.GameID where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID and FCT_Fleet.FleetID = :FleetID',
   ships: `select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.ShipClassID, FCT_Ship.FleetID, FCT_Ship.MothershipID, FCT_Ship.FireDelay, FCT_Ship.SensorDelay, FCT_Ship.SyncFire, FCT_Ship.CrewMorale, FCT_ShipClass.ClassName, FCT_ShipClass.Size from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID and FCT_ShipClass.GameID = FCT_Ship.GameID where ${OWN} and FCT_Ship.ShipID in ${SHIPS_AND_CARRIERS} order by FCT_Ship.ShipName, FCT_Ship.ShipID`,
   components: `select FCT_ClassComponent.ClassID, FCT_ClassComponent.ComponentID, FCT_ClassComponent.NumComponent from FCT_ClassComponent where FCT_ClassComponent.GameID = :GameID and FCT_ClassComponent.ClassID in ${CLASSES}`,
   damage: `select FCT_DamagedComponent.ShipID, FCT_DamagedComponent.ComponentID, FCT_DamagedComponent.Number from FCT_DamagedComponent where FCT_DamagedComponent.GameID = :GameID and FCT_DamagedComponent.ShipID in ${SHIPS_AND_CARRIERS}`,
@@ -86,13 +118,32 @@ const SQL = Object.freeze({
 
 const SURFACE_SQL = `select FCT_GroundUnitFormationElement.ElementID, FCT_GroundUnitFormationElement.Units, FCT_GroundUnitFormationElement.TargetSelection, FCT_GroundUnitFormation.FormationID, FCT_GroundUnitFormation.Name as FormationName, FCT_GroundUnitFormation.PopulationID, FCT_GroundUnitClass.ClassName, FCT_GroundUnitClass.MaxWeaponRange, FCT_GroundUnitClass.RechargeTime, exists (select 1 from FCT_ShipDesignComponents where FCT_ShipDesignComponents.SDComponentID = FCT_GroundUnitClass.STOWeapon and FCT_ShipDesignComponents.GameID in (0, :GameID) and ${withTech('FCT_ShipDesignComponents.SDComponentID')}) as WeaponKnown, (select count(*) from FCT_ElementRecharge where FCT_ElementRecharge.ElementID = FCT_GroundUnitFormationElement.ElementID and FCT_ElementRecharge.GameID = FCT_GroundUnitFormationElement.GameID and FCT_ElementRecharge.RechargeRemaining > ${STEP_SECONDS}) as Reloading from FCT_GroundUnitFormationElement inner join FCT_GroundUnitFormation on FCT_GroundUnitFormation.FormationID = FCT_GroundUnitFormationElement.FormationID and FCT_GroundUnitFormation.GameID = FCT_GroundUnitFormationElement.GameID inner join FCT_GroundUnitClass on FCT_GroundUnitClass.GroundUnitClassID = FCT_GroundUnitFormationElement.ClassID and FCT_GroundUnitClass.GameID = FCT_GroundUnitFormationElement.GameID where FCT_GroundUnitFormationElement.GameID = :GameID and FCT_GroundUnitFormation.RaceID = :RaceID and FCT_GroundUnitClass.STOWeapon > 0 order by FCT_GroundUnitFormation.Name, FCT_GroundUnitFormationElement.ElementID`
 
-// Everything the rules need of one fleet of the race, as `fleetReadiness` takes it, or null when the race has no such fleet. The rows are those of one moment only when the save is not written in between; a page keeps the latest read.
-export const loadFleetWeapons = async (database, { GameID, RaceID, FleetID }) => {
+// Everything the rules need of one fleet of the race, as `fleetReadiness` takes it, or null when the race has no such fleet. Wrapped in `derive` and a version-checked snapshot so every mounted section receives the same revision of the fleet.
+export const loadFleetWeapons = (database, { GameID, RaceID, FleetID }) => derive(database, `weapon-readiness:fleet:${GameID}:${RaceID}:${FleetID}`, [GameID, RaceID, FleetID], async () => {
   const names = Object.keys(SQL)
-  const { fleet, ...rows } = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await rowsOf(database, SQL[name], { GameID, RaceID, FleetID })])))
+  const { value, dataVersion } = await readSnapshot(database, async (transaction) => {
+    const entries = await Promise.all(names.map(async (name) => [name, await rowsOf(database, SQL[name], { GameID, RaceID, FleetID }, transaction)]))
 
-  return fleet.length ? Object.freeze({ fleet: fleet[0], ...rows }) : null
-}
+    return Object.fromEntries(entries)
+  })
+  const { fleet, ...rows } = value
+
+  if (!fleet.length) return null
+  const revision = Object.freeze({ GameID, RaceID, FleetID, gameTime: fleet[0].GameTime ?? null, dataVersion })
+
+  return Object.freeze({ fleet: fleet[0], ...rows, revision })
+})
+
+// The race's fleets and ships from one consistent snapshot, shared via `derive`.
+export const loadFleetList = (database, { GameID, RaceID }) => derive(database, `weapon-readiness:forces:${GameID}:${RaceID}`, [GameID, RaceID], async () => {
+  const { value, dataVersion } = await readSnapshot(database, async (transaction) => {
+    const [fleets, ships] = await Promise.all([FLEETS_SQL, SHIPS_SQL].map((sql) => rowsOf(database, sql, { GameID, RaceID }, transaction)))
+
+    return { fleets, ships }
+  })
+
+  return Object.freeze({ ...value, dataVersion })
+})
 
 // The race's surface-to-orbit elements, a row each, as `surfaceReadiness` takes them.
 export const loadSurfaceWeapons = (database, { GameID, RaceID }) => rowsOf(database, SURFACE_SQL, { GameID, RaceID })
@@ -231,11 +282,12 @@ export const weaponStates = ({ ship, parts, slots, chosen, missiles, stock, rech
   const decoyAt = new Set(decoys.map(({ LauncherID, LauncherNum }) => keyOf(LauncherID, LauncherNum)))
   const left = new Map(recharges.map(({ WeaponID, WeaponNumber, RechargeRemaining }) => [keyOf(WeaponID, WeaponNumber), RechargeRemaining]))
   const designAt = new Map(parts.map(({ id, design }) => [id, design]))
+  const workingAt = new Map(parts.map(({ id, working }) => [id, working]))
   const power = parts.reduce((total, { design, working }) => total + (design && design.ComponentTypeID === REACTOR ? working * design.ComponentValue : 0), 0)
   // A part the save does not hold may be a reactor unless it recharges itself, and the recharge row of such a part may take power first, at most what it still owes. The steps are worked out for the most and the least power that leaves.
   const powerOpen = parts.some(({ id, design, working }) => !design && working > 0 && !recharges.some(({ WeaponID }) => WeaponID === id))
   const rivals = recharges.reduce((total, { WeaponID, RechargeRemaining }) => total + (designAt.get(WeaponID) ? 0 : Math.max(0, RechargeRemaining)), 0)
-  const beams = recharges.filter(({ WeaponID }) => designAt.get(WeaponID)?.BeamWeapon).map(({ WeaponID, WeaponNumber, RechargeRemaining }) => ({ design: designAt.get(WeaponID), key: keyOf(WeaponID, WeaponNumber), remaining: RechargeRemaining }))
+  const beams = recharges.filter(({ WeaponID, WeaponNumber }) => designAt.get(WeaponID)?.BeamWeapon && WeaponNumber >= 1 && WeaponNumber <= (workingAt.get(WeaponID) || 0)).map(({ WeaponID, WeaponNumber, RechargeRemaining }) => ({ design: designAt.get(WeaponID), key: keyOf(WeaponID, WeaponNumber), remaining: RechargeRemaining }))
   const soonest = beamSteps(beams, powerOpen ? Infinity : power)
   const latest = powerOpen || rivals > 0 ? beamSteps(beams, Math.max(0, power - rivals)) : soonest
 
@@ -270,7 +322,8 @@ export const weaponStates = ({ ship, parts, slots, chosen, missiles, stock, rech
       return null
     }
     // The game rounds the bonus as a decimal, so a reload that ends exactly on a step of a carrier may be done with it or take one more.
-    const doubtful = docked && gain !== STEP_SECONDS && Math.abs(remaining - Math.round(remaining / gain) * gain) <= TOLERANCE
+    const rounded = Math.round(remaining / gain)
+    const doubtful = docked && gain !== STEP_SECONDS && rounded >= 1 && Math.abs(remaining - rounded * gain) <= TOLERANCE
 
     if (doubtful && remaining <= gain + TOLERANCE) unknown.push('reload-boundary')
     else if (remaining > gain + TOLERANCE) blocked.push('reloading')

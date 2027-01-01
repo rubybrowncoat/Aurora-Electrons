@@ -162,23 +162,25 @@ const capText = (cap) => (cap === null ? null : cap >= UNLIMITED ? 'Unlimited' :
 export const fleetDefence = (loaded, { shipId = null } = {}) => {
   const none = { ships: [], closeIn: [], unarmed: [] }
 
-  if (!loaded) return { gone: 'fleet', ...none }
+  if (!loaded) return { gone: 'fleet', revision: null, ...none }
   const all = fleetReadiness(loaded)
   const listed = shipId === null ? all : all.filter((ship) => ship.shipId === shipId)
 
-  if (shipId !== null && !listed.length) return { gone: 'ship', ...none }
-  const audits = listed.map((ship) => ({ ship, capacity: pdCapacity(ship.parts), bare: ship.partsKnown && !beamWeapons(ship.parts).length }))
+  if (shipId !== null && !listed.length) return { gone: 'ship', revision: loaded.revision || null, ...none }
+  const audits = listed.map((ship) => ({ ship, capacity: pdCapacity(ship.parts), designedCiws: pdCapacity(asDesigned(ship.parts)).ciwsShots, bare: ship.partsKnown && !beamWeapons(ship.parts).length }))
   const bare = audits.filter((audit) => audit.bare)
 
   return {
     gone: null,
-    closeIn: bare.filter(({ capacity }) => capacity.ciwsShots > 0).map(({ ship, capacity }) => ({ shipId: ship.shipId, name: ship.name, shots: capacity.ciwsShots })),
-    unarmed: bare.filter(({ capacity }) => !capacity.ciwsShots).map(({ ship }) => ship.name),
+    revision: loaded.revision || null,
+    closeIn: bare.filter(({ designedCiws }) => designedCiws > 0).map(({ ship, capacity, designedCiws }) => ({ shipId: ship.shipId, name: ship.name, shots: capacity.ciwsShots, designed: designedCiws })),
+    unarmed: bare.filter(({ designedCiws }) => !designedCiws).map(({ ship }) => ship.name),
     ships: audits.filter((audit) => !audit.bare).map(({ ship, capacity }) => {
       const { parts, slots, controls: rows } = ship
       const stored = columnOf({ capacity, configuration: pdConfiguration({ parts, slots, rows }), assumptions: [] })
       const weapons = beamWeapons(parts).map(({ id, design, working }) => ({ id, name: design.Name, working }))
       const doubtful = slots.filter(({ weaponId, slot }) => (slot === 'unknown' || slot === 'incompatible') && weapons.some(({ id }) => id === weaponId))
+      const unresolvedDamaged = parts.reduce((sum, { design, mounted, working }) => sum + (!design ? Math.max(0, mounted - working) : 0), 0)
 
       return {
         shipId: ship.shipId,
@@ -186,6 +188,7 @@ export const fleetDefence = (loaded, { shipId = null } = {}) => {
         classId: ship.classId,
         className: ship.className,
         known: parts.length > 0,
+        unresolvedDamaged,
         designed: figureOf(CAPACITY_RULES.possible, pdCapacity(asDesigned(parts)).shots, ['the weapons and fire controls of the class']),
         stored,
         findings: findingsOf(stored),

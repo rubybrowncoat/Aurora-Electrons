@@ -11,20 +11,35 @@ export default {
     shipId: { type: Number, default: null },
   },
   data() {
-    return { toggled: {} }
+    return { toggled: {}, attempt: 0 }
   },
   computed: {
     ...mapGetters(['database', 'savePath', 'GameID', 'RaceID']),
 
+    generation() {
+      return this.$store && this.$store.state && this.$store.state.freshness ? this.$store.state.freshness.generation : null
+    },
+
     // How the read of the fleet, race and save open now ended, null until it has. One of another is no answer, even for the moment until the next is in.
     settled() {
       const read = this.fleetWeapons
+      const updating = Boolean(this.$asyncComputed && this.$asyncComputed.fleetWeapons && this.$asyncComputed.fleetWeapons.updating)
 
-      return read && read.database === this.database && read.GameID === this.GameID && read.RaceID === this.RaceID && read.fleetId === this.fleetId ? read : null
+      return !updating && read && read.database === this.database && read.savePath === this.savePath && read.generation === this.generation && read.GameID === this.GameID && read.RaceID === this.RaceID && read.fleetId === this.fleetId && read.attempt === this.attempt ? read : null
     },
 
     current() {
       return this.settled && !this.settled.error ? this.settled : null
+    },
+
+    revision() {
+      return this.current && this.current.loaded ? this.current.loaded.revision || null : null
+    },
+
+    revisionKey() {
+      const { revision } = this
+
+      return revision ? `${revision.GameID}:${revision.RaceID}:${revision.FleetID}:${revision.gameTime ?? 'unknown'}:${revision.dataVersion ?? 'none'}` : null
     },
 
     failed() {
@@ -60,6 +75,7 @@ export default {
     },
 
     retry() {
+      this.attempt += 1
       this.$asyncComputed.fleetWeapons.update()
     },
   },
@@ -67,10 +83,10 @@ export default {
     // Stamped with what it was read for, a failure as well as the rows, so that neither stands for another fleet. Only the read asked for last is kept.
     fleetWeapons: {
       async get() {
-        const { database, GameID, RaceID, fleetId } = this
+        const { database, savePath, generation, GameID, RaceID, fleetId, attempt } = this
 
         if (!database || !GameID || !RaceID || fleetId === null) return null
-        const subject = { database, GameID, RaceID, fleetId, loaded: null, error: '' }
+        const subject = { database, savePath, generation, GameID, RaceID, fleetId, attempt, loaded: null, error: '' }
 
         try {
           return Object.freeze({ ...subject, loaded: await loadFleetWeapons(database, { GameID, RaceID, FleetID: fleetId }) })

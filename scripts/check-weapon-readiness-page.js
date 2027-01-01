@@ -63,8 +63,10 @@ const pick = async (page, name, text) => {
 const shown = (page) => page.evaluate(([weapons, defence]) => {
   const ships = (key) => [...document.querySelectorAll(`[data-section="${key}"] [data-ship]`)].map((element) => Number(element.getAttribute('data-ship'))).sort((a, b) => a - b)
   const value = (name) => (document.querySelector(`input[data-readiness-input="${name}"]`) || {}).value
+  const revision = (selector) => (document.querySelector(selector) || {}).getAttribute ? document.querySelector(selector).getAttribute('data-revision') : null
+  const scopeEl = document.querySelector('[data-scope]')
 
-  return { fleet: value('fleet'), ship: value('ship'), weapons: ships(weapons), defence: ships(defence), empty: document.querySelectorAll('[data-readiness-empty]').length, failed: document.querySelectorAll('[data-section] .v-alert').length, notices: [...document.querySelectorAll('[data-notice]')].map((element) => element.getAttribute('data-notice')), refused: Boolean(document.querySelector('[data-readiness-message]')) }
+  return { fleet: value('fleet'), ship: value('ship'), weapons: ships(weapons), defence: ships(defence), empty: document.querySelectorAll('[data-readiness-empty]').length, failed: document.querySelectorAll('[data-section] .v-alert').length, notices: [...document.querySelectorAll('[data-notice]')].map((element) => element.getAttribute('data-notice')), refused: Boolean(document.querySelector('[data-readiness-message]')), revisions: [revision('[data-weapon-checklist]'), revision('[data-defence-capacity]')], increment: scopeEl ? scopeEl.getAttribute('data-increment') : null }
 }, [WEAPONS, DEFENCE])
 const ready = (page) => settled(page, { limit: LIMIT, loading: pageLoading })
 
@@ -76,9 +78,11 @@ const shows = async (page, fleet, ship = null) => {
   const listed = { ships: ship ? [ship] : fleet.ships }
 
   assert.deepStrictEqual([state.weapons, state.defence, state.empty, state.failed], [idsOf(listed), beamsOf(listed), 0, 0])
+  assert.strictEqual(state.increment, '5')
+  assert.ok(state.revisions[0] && state.revisions[0] === state.revisions[1], `revisions diverge: ${JSON.stringify(state.revisions)}`)
   if (beamsOf(listed).length) assert.deepStrictEqual(state.notices, [])
 }
-const NOTHING = { fleet: '', ship: '', weapons: [], defence: [], empty: 2, failed: 0, notices: [], refused: false }
+const NOTHING = { fleet: '', ship: '', weapons: [], defence: [], empty: 2, failed: 0, notices: [], refused: false, revisions: [null, null], increment: null }
 
 const main = async () => {
   const absent = SAVES.filter((file) => !fs.existsSync(file))
@@ -90,34 +94,47 @@ const main = async () => {
   }
 
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ae-weapon-readiness-page-'))
-  const copies = SAVES.map((_file, index) => path.join(folder, `save-${index + 1}.db`))
+  const copies = [SAVES[0], SAVES[1], SAVES[1]].map((_file, index) => path.join(folder, `save-${index + 1}.db`))
   let server = null
   let browser = null
 
   try {
-    copies.forEach((copy, index) => fs.copyFileSync(SAVES[index], copy))
-    const [first, second] = copies.map((copy) => new Database(copy))
+    copies.forEach((copy, index) => fs.copyFileSync(index === 2 ? SAVES[1] : SAVES[index], copy))
+    const [first, second, third] = copies.map((copy) => new Database(copy))
     const own = fleetsOf(first, RACE.RaceID)
     const others = fleetsOf(first, OTHER_RACE)
     const [one, two, three, four, five, gone] = own
     const [alien, alienHome] = others
     const [moved] = alien ? alien.ships : []
     const linked = two && two.ships[1]
+    const removed = five && five.ships[0]
 
-    assert.ok(gone && alienHome && moved, 'the saves lack a fleet the check needs')
+    assert.ok(gone && alienHome && moved && removed && five.ships.length >= 2, 'the saves lack a fleet the check needs')
     assert.ok([one, two, three, four, five, gone].every((fleet) => beamsOf(fleet).length === fleet.ships.length), 'a fleet the check needs has a ship without a beam weapon')
     assert.deepStrictEqual([second.query('select count(*) as ships from FCT_Ship where FleetID = ?').get(gone.id).ships > 0, second.query('select FleetID from FCT_Ship where ShipID = ?').get(moved.id)], [true, { FleetID: alien.id }], 'the later save does not hold the fleet to lose or the ship to move')
-    ;[first, second].forEach((db) => db.run('update FCT_Race set NPR = 0 where RaceID = ?', [OTHER_RACE]))
+    ;[first, second, third].forEach((db) => db.run('update FCT_Race set NPR = 0 where RaceID = ?', [OTHER_RACE]))
     first.run('update FCT_FireControlAssignment set OpenFire = 1 where ShipID = ?', [linked.id])
     assert.ok(first.query('select count(*) as rows from FCT_FireControlAssignment where OpenFire = 1 and ShipID = ?').get(linked.id).rows > 0, 'the ship set to open fire has no fire control assigned')
     second.run('delete from FCT_Ship where FleetID = ?', [gone.id])
     second.run('delete from FCT_Fleet where FleetID = ?', [gone.id])
     second.run('update FCT_Ship set FleetID = ? where ShipID = ?', [alienHome.id, moved.id])
+    second.run('delete from FCT_WeaponAssignment where ShipID = ?', [removed.id])
+    second.run('delete from FCT_FireControlAssignment where ShipID = ?', [removed.id])
+    second.run('delete from FCT_Ship where ShipID = ?', [removed.id])
     assert.deepStrictEqual(second.query('select s.FleetID, f.RaceID from FCT_Ship s join FCT_Fleet f on f.FleetID = s.FleetID where s.ShipID = ?').get(moved.id), { FleetID: alienHome.id, RaceID: OTHER_RACE })
+    // Third save reuses exact GameID, RaceID and FleetID of `one`, with `two`'s ships swapped into `one` and a distinct GameTime.
+    const thirdTime = third.query('select GameTime from FCT_Game where GameID = ?').get(RACE.GameID).GameTime + 500
+
+    third.run('update FCT_Game set GameName = ?, GameTime = ? where GameID = ?', ['Reuse Check', thirdTime, RACE.GameID])
+    third.run('update FCT_Ship set FleetID = ? where FleetID = ?', [two.id, one.id])
+    for (const ship of two.ships) third.run('update FCT_Ship set FleetID = ? where ShipID = ?', [one.id, ship.id])
+    const reusedTime = String(thirdTime)
+
     first.close()
     second.close()
-    // The second save is one the page may open; the middleware reads the list when the server loads it.
-    process.env.AURORA_DB_SAVES = copies[1]
+    third.close()
+    // All three copies may be opened by the page; the middleware reads the list when the server loads it (startPageServer copies copies[0] to its own temp path).
+    process.env.AURORA_DB_SAVES = copies.join(path.delimiter)
     server = await startPageServer({ save: copies[0] })
     browser = await chromium.launch({ headless: true })
     await server.warm(browser, { routes: [ROUTE, '/warnings', '/deployment'] })
@@ -353,10 +370,16 @@ const main = async () => {
         await Promise.all([WEAPONS, DEFENCE].map((key) => retry(key).waitFor({ timeout: LIMIT })))
         assert.deepStrictEqual([(await shown(page)).weapons, (await shown(page)).defence], [[], []])
         reads.refuse = ''
-        for (const key of [WEAPONS, DEFENCE]) {
-          await retry(key).click({ timeout: LIMIT })
-          await page.locator(`[data-section="${key}"] [data-ship]`).first().waitFor({ timeout: LIMIT })
-        }
+        const retryHeld = holding()
+
+        await retry(WEAPONS).click({ timeout: LIMIT })
+        await retryHeld
+        // While the retry read is in flight, the stale alert is gone and the checklist reports aria-busy.
+        assert.deepStrictEqual([await page.locator(`[data-section="${WEAPONS}"] .v-alert`).count(), await page.locator('[data-weapon-checklist]').getAttribute('aria-busy')], [0, 'true'])
+        await release()
+        await page.locator(`[data-section="${WEAPONS}"] [data-ship]`).first().waitFor({ timeout: LIMIT })
+        await retry(DEFENCE).click({ timeout: LIMIT })
+        await page.locator(`[data-section="${DEFENCE}"] [data-ship]`).first().waitFor({ timeout: LIMIT })
         await ready(page)
         await shows(page, five)
       })
@@ -411,6 +434,55 @@ const main = async () => {
 
         assert.ok(state.fleet.startsWith(alien.name) && state.ship.includes(String(moved.id)), `the fields name ${state.fleet} and ${state.ship}`)
         assert.deepStrictEqual([state.weapons, state.defence, state.notices], [[], [], ['ship', 'ship']])
+      })
+      await check('a kept ship deleted from the later save is named as gone in both sections', async () => {
+        await page.evaluate((file) => { window.$app.$store.dispatch('openSave', { path: file }) }, copies[0])
+        await page.waitForFunction((file) => window.$app.$store.state.databasePath === file && window.$app.$store.state.empires.games.length > 0, copies[0], { timeout: LIMIT })
+        await openGame()
+        await visit(ROUTE)
+        await pick(page, 'fleet', five.name)
+        await pick(page, 'ship', removed.name)
+        await ready(page)
+        await shows(page, five, removed)
+        await page.evaluate((file) => { window.$app.$store.dispatch('openSave', { path: file }) }, copies[1])
+        await page.waitForFunction((file) => window.$app.$store.state.databasePath === file && window.$app.$store.state.empires.games.length > 0, copies[1], { timeout: LIMIT })
+        await openGame()
+        await visit(ROUTE)
+        await ready(page)
+        const state = await shown(page)
+
+        assert.ok(state.fleet.startsWith(five.name) && state.ship.includes(String(removed.id)), `the fields name ${state.fleet} and ${state.ship}`)
+        assert.deepStrictEqual([state.weapons, state.defence, state.notices], [[], [], ['ship', 'ship']])
+      })
+      await check('switching to a save reusing the same GameID, RaceID and FleetID during an in-flight read never mixes revisions', async () => {
+        await page.evaluate((file) => { window.$app.$store.dispatch('openSave', { path: file }) }, copies[0])
+        await page.waitForFunction((file) => window.$app.$store.state.databasePath === file && window.$app.$store.state.empires.games.length > 0, copies[0], { timeout: LIMIT })
+        await openGame()
+        await visit(ROUTE)
+        const reachedReuse = holding()
+
+        await pick(page, 'fleet', one.name)
+        await reachedReuse
+        await page.evaluate((file) => { window.$app.$store.dispatch('openSave', { path: file }) }, copies[2])
+        await page.waitForFunction((file) => window.$app.$store.state.databasePath === file && window.$app.$store.state.empires.games.length > 0, copies[2], { timeout: LIMIT })
+        await openGame()
+        await push('/about')
+        await page.waitForFunction(() => window.$app.$route.path === '/about', null, { timeout: LIMIT })
+        await push(ROUTE)
+        await field(page, 'fleet').waitFor({ timeout: LIMIT })
+        if (!(await shown(page)).fleet.startsWith(one.name)) await pick(page, 'fleet', one.name)
+        await page.waitForFunction(([weaponsKey, defenceKey, expected]) => {
+          const ids = (key) => [...document.querySelectorAll(`[data-section="${key}"] [data-ship]`)].map((element) => Number(element.getAttribute('data-ship'))).sort((a, b) => a - b)
+
+          return JSON.stringify(ids(weaponsKey)) === JSON.stringify(expected) && JSON.stringify(ids(defenceKey)) === JSON.stringify(expected)
+        }, [WEAPONS, DEFENCE, idsOf(two)], { timeout: LIMIT })
+        // Deliver the late answer for save-1 under the exact same GameID, RaceID and FleetID.
+        await release()
+        await ready(page)
+        const state = await shown(page)
+
+        assert.deepStrictEqual([state.weapons, state.defence], [idsOf(two), beamsOf(two)])
+        assert.ok(state.revisions[0] && state.revisions[0] === state.revisions[1] && state.revisions[0].includes(`:${reusedTime}:`), `unexpected revisions: ${JSON.stringify(state.revisions)}`)
       })
     })
 

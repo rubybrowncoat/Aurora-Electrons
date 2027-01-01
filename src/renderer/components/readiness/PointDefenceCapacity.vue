@@ -1,5 +1,5 @@
 <template>
-  <div class="defence-capacity" data-defence-capacity :aria-busy="String(loading)">
+  <div class="defence-capacity" data-defence-capacity :data-revision="revisionKey" :aria-busy="String(loading)">
     <load-state :failed="failed ? 'the weapons of the fleet' : ''" :error="failed" :loading="loading" @retry="retry" />
     <template v-if="defence">
       <div v-if="notice" class="text--secondary" :data-notice="notice.key">{{ notice.text }}</div>
@@ -13,12 +13,13 @@
               <span v-if="ship.stored.shots.noMode.value" class="text--secondary" data-no-mode><defence-figure inline :figure="ship.stored.shots.noMode" /> in no mode</span>
               <span v-if="ship.stored.loss.value" class="text-no-wrap" data-lost><v-icon small color="warning" class="mr-1" aria-hidden="true">mdi-alert-outline</v-icon><defence-figure inline :figure="ship.stored.loss" /> lost</span>
               <span v-if="ship.stored.possible.value === null" class="text--secondary">possible shots not known</span>
+              <span v-if="ship.unresolvedDamaged && ship.stored.possible.value !== null" class="text--secondary" :data-unresolved-damaged="ship.unresolvedDamaged">{{ count(ship.unresolvedDamaged) }} destroyed {{ ship.unresolvedDamaged === 1 ? 'component' : 'components' }} not in the save</span>
             </template>
             <v-chip v-if="!isOpen(ship) && assumedDefence(ship, assumptionOf(ship))" x-small outlined color="warning" data-assumption-set>Assumption set</v-chip>
           </ship-head>
           <ship-defence v-if="isOpen(ship)" :ship="ship" :assumed="assumptionOf(ship)" class="mt-2" :class="{ 'defence-capacity__inset': many }" @assume="assume(ship, $event)" />
         </div>
-        <div v-if="defence.closeIn.length" class="caption text--secondary mt-2" data-close-in>CIWS alone, for the ship's own defence and without a fire control: <span v-for="(ship, index) in defence.closeIn" :key="ship.shipId" :data-close-in-ship="ship.shipId">{{ index ? ', ' : '' }}{{ ship.name }} ({{ count(ship.shots) }} {{ ship.shots === 1 ? 'shot' : 'shots' }})</span>.</div>
+        <div v-if="defence.closeIn.length" class="caption text--secondary mt-2" data-close-in>CIWS alone, for the ship's own defence and without a fire control: <span v-for="(ship, index) in defence.closeIn" :key="ship.shipId" :data-close-in-ship="ship.shipId" :data-close-in-shots="ship.shots" :data-close-in-designed="ship.designed">{{ index ? ', ' : '' }}{{ ship.name }} ({{ ship.shots < ship.designed ? `${count(ship.shots)} of ${count(ship.designed)} shots` : `${count(ship.shots)} ${ship.shots === 1 ? 'shot' : 'shots'}` }})</span>.</div>
         <div v-if="defence.unarmed.length" class="caption text--secondary mt-2" data-unarmed>No beam weapons aboard: {{ defence.unarmed.join(', ') }}.</div>
       </template>
     </template>

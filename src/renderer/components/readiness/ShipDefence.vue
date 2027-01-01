@@ -3,6 +3,7 @@
     <ul class="ship-defence__findings" aria-label="What limits the point defence">
       <li v-for="finding in findings" :key="finding.code" :data-finding="finding.code" :data-count="finding.count"><v-icon small class="mr-1" :color="finding.color" aria-hidden="true">{{ finding.icon }}</v-icon>{{ finding.text }}</li>
       <li v-for="row in ship.invalid" :key="row.key" :data-invalid="row.reason" :data-numbers="row.numbers.join(' ')" class="text--secondary">{{ row.name }} {{ copiesText(row.numbers) }}: {{ inSentence(row.text) }}</li>
+      <li v-if="ship.unresolvedDamaged" :data-unresolved-damaged="ship.unresolvedDamaged" class="text--secondary">{{ count(ship.unresolvedDamaged) }} destroyed {{ ship.unresolvedDamaged === 1 ? 'component is not in the save, so capacity without damage is not known' : 'components are not in the save, so capacity without damage is not known' }}.</li>
       <li v-if="!ship.known" :data-limit="ship.stored.limit" class="text--secondary">{{ ship.stored.limitText }}</li>
     </ul>
     <template v-if="ship.known">

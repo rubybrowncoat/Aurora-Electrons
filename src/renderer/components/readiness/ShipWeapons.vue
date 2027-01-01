@@ -1,7 +1,7 @@
 <template>
   <div class="ship-weapons" :data-ship-weapons="ship.shipId">
     <ul v-if="ship.holds.length" class="ship-weapons__notes" aria-label="Holds on the whole ship">
-      <li v-for="hold in holds" :key="hold.code" :data-hold="hold.code"><v-icon small class="mr-1" aria-hidden="true">mdi-timer-sand</v-icon><span class="font-weight-medium">{{ hold.title }}.</span> {{ hold.text }}</li>
+      <li v-for="hold in holds" :key="hold.code" :data-hold="hold.code" :data-hold-scope="hold.scope"><v-icon small class="mr-1" aria-hidden="true">mdi-timer-sand</v-icon><span class="font-weight-medium">{{ hold.title }}.</span> {{ hold.text }}</li>
     </ul>
     <div v-if="ship.carrierMissing" class="caption text--secondary mb-2" data-carrier-missing>The save names a carrier for this ship but does not hold it. The game takes the ship as not docked, and so does this list.</div>
     <ul v-if="ship.shortages.length" class="ship-weapons__notes">
@@ -57,6 +57,7 @@
       </table>
     </wide-table>
     <div v-if="ship.unresolved" class="caption mt-2" :data-unresolved="ship.unresolved">{{ count(ship.unresolved) }} {{ ship.unresolved === 1 ? 'component not in the save, which may be a weapon' : 'components not in the save, which may be weapons' }}.</div>
+    <div v-if="ship.unresolvedDamaged" class="caption mt-2" :data-unresolved-damaged="ship.unresolvedDamaged">{{ count(ship.unresolvedDamaged) }} destroyed {{ ship.unresolvedDamaged === 1 ? 'component not in the save, which may have been a weapon' : 'components not in the save, which may have been weapons' }}.</div>
     <div v-if="!ship.known" class="caption mt-2" data-ship-partial>The save does not hold the components of this ship, so its weapons are not known.</div>
     <div v-if="ship.stale" class="caption text--secondary mt-2" data-ship-stale>{{ count(ship.stale) }} {{ ship.stale === 1 ? 'assignment names a weapon' : 'assignments name weapons' }} damaged or no longer aboard.</div>
   </div>
@@ -89,7 +90,7 @@ export default {
   },
   computed: {
     holds() {
-      return this.ship.holds.map((hold) => ({ code: hold.code, ...holdText(hold, this.span) }))
+      return this.ship.holds.map((hold) => ({ code: hold.code, scope: hold.scope, ...holdText(hold, this.span) }))
     },
   },
   methods: {
