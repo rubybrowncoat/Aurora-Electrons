@@ -35,7 +35,7 @@
         <p class="version">Version 3.3.16</p>
         <h1>Armour Sandbox</h1>
         <p class="lead">What gets through on the second hit?</p>
-        <p>Pick a ship from your save, start with what you know about an alien class or enter the hull by hand. Hit the same patch of armour twice, then step through the damage one shot at a time.</p>
+        <p>Pick a ship from your save, start from an observed alien class, or enter a hull by hand. Strike the same patch of armour twice, then step through the damage one shot at a time.</p>
         <div class="hero-actions">
           <a class="btn-primary" href="https://github.com/rubybrowncoat/Aurora-Electrons/releases/tag/v3.3.16">Download v3.3.16 <span aria-hidden="true">↗</span></a>
           <a class="btn-secondary" href="#replay">See the replay</a>
@@ -54,7 +54,7 @@
           <label for="two" class="sim-tab"><span class="tab-step">Hit 2</span><span class="tab-name">Laser · 6&nbsp;dmg</span></label>
           <div class="shots" aria-live="polite">
             <div class="sim-stage">
-              <img class="first" src="first.svg" width="588" height="212" alt="After hit one, columns 7 to 11 have lost seven cells in total to this hit. None is breached.">
+              <img class="first" src="first.svg" width="588" height="212" alt="After hit one, columns 7 to 11 have lost seven cells in total, with no breach.">
               <img class="second" src="second.svg" width="588" height="212" fetchpriority="high" alt="After hit two, columns 7, 8 and 9 have no armour left. Two points penetrated at column 8.">
             </div>
             <div class="key">
@@ -92,9 +92,9 @@
           <span class="status-tag">Armour Sandbox · WIP</span>
         </div>
         <div class="feature-copy">
-          <p>This 150 HS ship already has damage in columns 7 and 9. A 7.5-point conventional hit uses up the last half point of shields. The armour absorbs the remaining seven points across columns 7 to 11 without a breach.</p>
-          <p>Next, a six-point laser hit spreads across columns 7 to 9, starting at column 7. Four points strip away the last intact cells in all three columns. Both remaining points get through column 8.</p>
-          <p class="caveat">The replay assumes the hits have already landed. It skips rolls to hit, shield recharge and repairs, and stops before damage to individual components.</p>
+          <p>Aurora shows a ship's damaged armour only after a fight is over. Armour Sandbox lets you place hits on a hull ahead of time: here, a 150 HS ship starts with earlier damage in columns 7 and 9. A 7.5-point conventional hit burns off the last 0.5 shields, and the armour absorbs the remaining seven points across columns 7 to 11 without breaching.</p>
+          <p>Next, a six-point laser hit lands at column 7 and spreads across columns 7 to 9. Four points clear the last intact cells across all three columns, sending the remaining two points through column 8.</p>
+          <p class="caveat">The replay starts from hits that have already landed, skipping to-hit rolls, shield recharge, and damage control, and stops before internal component damage.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -146,9 +146,9 @@
           </div>
         </div>
         <div class="feature-copy">
-          <p>Keep the original hull as A and give B one extra layer. Each trial picks new impact positions but uses the same ones for both ships.</p>
-          <p>With four layers, every trial opened at least one new hole. Damage got through in <strong>310 of 1,000</strong> trials. With five layers, 310 trials opened a hole and only <strong>144</strong> let damage through. For this ship and these two hits, that's an estimated drop of 16.6 percentage points in the chance of penetration.</p>
-          <p>Export a run or comparison as JSON to reopen it later or send it to another player.</p>
+          <p>Keep the four-layer hull as A and give B a fifth layer. Each trial rolls fresh impact columns, applying the exact same hit locations to both ships so you can see what that extra layer actually buys.</p>
+          <p>At four layers, every single trial opened at least one new breach and <strong>310 of 1,000</strong> let internal damage through. Adding a fifth layer cut breaches to 310 trials and penetration to <strong>144</strong>, an estimated drop of 16.6 percentage points for this ship and these two hits.</p>
+          <p>Export any run or comparison as JSON to reopen it later or share it with another player.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -169,10 +169,10 @@
           <span class="status-tag status-ready">Missile Designer · Out of WIP</span>
         </div>
         <div class="feature-copy">
-          <p>Pin a saved offensive missile, choose <strong>Match decoy arrival</strong> and set the launch distance. The optimiser searches for unarmed designs you can build with your current tech.</p>
-          <p>Only 16 of the 4,200 designs meet the limits. The two closest matches each cost 0.47 BP and take up 1 MSP. At 18,800 km/s they arrive about 7.65 seconds ahead of the missile if you launch them together from 10 million km away.</p>
-          <p class="caveat">Arrival timing is an estimate, and the optimiser can't predict whether point defence will fire at the decoy.</p>
-          <p>Elsewhere in Missile Designer, you can now read the full tech name even when it doesn't fit in the input box.</p>
+          <p>Matching a decoy's flight time to an offensive salvo in Aurora's missile designer usually means guessing engine and fuel splits by hand. In <strong>Missile Designer</strong>, pin a saved offensive missile, pick <strong>Match decoy arrival</strong>, and enter the launch range to search unarmed decoys buildable with your current tech.</p>
+          <p>Out of 4,200 candidates, only 16 meet the constraints. The two closest matches cost 0.47 BP and 1 MSP each, flying at 18,800 km/s to arrive roughly 7.65 seconds ahead of the salvo when launched together from 10 million km.</p>
+          <p class="caveat">Arrival timing is an estimate, and the optimiser cannot predict whether enemy point defence will target the decoy.</p>
+          <p>Elsewhere in Missile Designer, long tech names now display in full even when they exceed the input box width.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -192,9 +192,9 @@
           <h2>Track when a body orbits out of probe range</h2>
         </div>
         <div class="feature-copy">
-          <p>Which probe finishes the geo survey first? <strong>Survey Progress</strong> adds the flight time to the survey time, assuming the probe stays in range. Compare a design from Missile Designer with the probes in your save.</p>
-          <p>In <strong>Probe coverage</strong>, a hypothetical stationary probe sits at Volturn's starting position in Canis Prime with a 10 million km radius. Volturn stays in range for 4 of the 31 daily samples, then moves past the dashed radius line between 20 and 21 June 2199.</p>
-          <p class="caveat">The chart estimates distance to the body's centre, not detections. A short visit can fall between samples, which are 24 hours apart here. A deployed probe may move with its anchor.</p>
+          <p>Aurora's System View shows a probe's current position, not which design finishes a geo survey first or how long an orbiting body stays inside sensor range. <strong>Survey Progress</strong> adds flight time to survey time (assuming the probe stays in range) so you can compare a candidate from Missile Designer straight against the probes already in your save.</p>
+          <p>In <strong>Probe coverage</strong>, placing a stationary probe at Volturn's starting point in Canis Prime with a 10 million km radius keeps Volturn in range for 4 of the 31 daily samples before it crosses the dashed radius line between 20 and 21 June 2199.</p>
+          <p class="caveat">The chart estimates distance to the body's centre rather than sensor detections. A brief pass can slip between samples (spaced 24 hours apart here), and a deployed probe may move with its anchor.</p>
         </div>
       </div>
       <figure class="shot-card">
@@ -212,7 +212,7 @@
       <h2>Also in 3.3.16</h2>
       <div class="more-grid">
         <div class="more-item">
-          <h3>Logistics</h3>
+          <h3>Fuel &amp; Maintenance</h3>
           <p>Checks each ship's loadout against stock at colonies and aboard colliers. When rounds are short, you can see which other missiles in the same series can fill the gaps.</p>
         </div>
         <div class="more-item">
@@ -221,11 +221,11 @@
         </div>
         <div class="more-item">
           <h3>Designed Tech</h3>
-          <p>Separates how missile ECM affects picking out a missile among its decoys from how often a ship's decoys might divert a hit (neither estimate changes optimiser rankings). Like Sensor Planner and Armour Sandbox, it can now start from an observed alien class so you can fill in missing figures yourself.</p>
+          <p>Separates how missile ECM affects spotting a missile among its decoys from how often a ship's decoys might divert a hit (neither estimate changes optimiser rankings). Like Sensor Planner and Armour Sandbox, it can now start from an observed alien class so you can fill in missing figures yourself.</p>
         </div>
         <div class="more-item">
           <h3>Automatic update checks</h3>
-          <p>When enabled, Electrons checks for updates at startup and every 24 hours while it stays open.</p>
+          <p>When enabled, Electrons checks GitHub for updates at startup and every 24 hours while open, without sending save data.</p>
         </div>
       </div>
     </section>
