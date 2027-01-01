@@ -70,7 +70,7 @@ Also includes **Component calculator** to estimate what share of construction ca
 
 Times freighters and colony ships between any two colonies or systems, both per class (**Fleets on this run**, including estimated civilian shipping-line payouts) and as whole fleets moving at their slowest ship (**Fleets sailing together**, with jump waits and colony/tanker refuelling). **Cargo manifest** sizes cargo holds for mineral and installation loads, and **Tug and barge comparison** checks a tug-and-barge pair against a conventional freighter on the same run.
 
-At the bottom, **Civilian work orders** pulls every colony's installation supply, demand, net balance, and in-transit civilian shipments into one table, saving you from clicking through each colony's Civilian tab to see whether you have more supply than demand or forgotten open orders. Connects naturally to **Hauling Planner**, **Colony Outlook** (for exportable colonist numbers), and **Finances** (for civilian shipping payouts).
+**Civilian work orders** pulls every colony's installation supply, demand, net balance, and in-transit civilian shipments into one table, replacing stepping through each colony's Civilian tab in Aurora's Economics window to find surplus supply, unfilled demand, or forgotten open orders. Connects naturally to **Hauling Planner**, **Colony Outlook** (for exportable colonist numbers), and **Finances** (for civilian shipping payouts).
 
 ---
 
