@@ -168,11 +168,14 @@ export const readArmourSalvoReport = (text) => {
 }
 
 const sameEstimate = (a, b) => a.events === b.events && a.value === b.value && a.low === b.low && a.high === b.high
+const sameSalvoGroup = (a, b) => a.family === b.family && a.damage === b.damage && a.hits === b.hits && a.retardation === b.retardation && a.delay === b.delay && (a.weapon || null) === (b.weapon || null)
+const sameSalvoInput = (a, b) => Boolean(a && b) && a.width === b.width && a.minLayers === b.minLayers && a.maxLayers === b.maxLayers && a.shields === b.shields && a.recharge === b.recharge && a.count === b.count && a.seed === b.seed && a.model === b.model && a.stream === b.stream && Array.isArray(a.groups) && Array.isArray(b.groups) && a.groups.length === b.groups.length && a.groups.every((group, index) => sameSalvoGroup(group, b.groups[index]))
 
 export const verifyArmourSalvoReport = (text, outcome) => {
   const report = readArmourSalvoReport(text)
 
   if (!outcome || outcome.incomplete || outcome.descriptor?.kind !== 'armour-salvo' || !outcome.result) throw new RangeError('The salvo report could not be recomputed to completion.')
+  if (!sameSalvoInput(outcome.descriptor.input, report.input)) throw new RangeError('The recomputed comparison does not match the salvo report inputs.')
   const { summary } = report
   const actual = outcome.result
 

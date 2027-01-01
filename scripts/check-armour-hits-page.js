@@ -77,6 +77,7 @@ const main = async () => {
       await page.locator('[data-armour-hull-boundary]').waitFor({ timeout: LIMIT })
       await page.locator('[data-armour-samples] button[value="salvos"]').click()
       await page.locator('[data-salvo-run]').click()
+      await page.evaluate(() => { window.$app.$store.commit('freshness/opened', { at: Date.now() }) })
       await page.locator('[data-salvo-results]').waitFor({ timeout: LIMIT })
 
       await check('default 120x4 carronade reproduces 115.733 and 75.948 with 0 electronic bypass', async () => {
@@ -106,7 +107,17 @@ const main = async () => {
         const archiveText = await page.locator('[data-salvo-archive]').innerText()
 
         assert.deepStrictEqual(rows.map(({ layers, mean, bypass }) => [layers, mean, bypass]), [[5, 115.733, 0], [6, 75.948, 0]])
-        assert.ok(archiveText.includes('armour-salvo-1') && archiveText.includes('mulberry32-salvo-1') && archiveText.includes('89'))
+        assert.ok(archiveText.includes('armour-salvo-1') && archiveText.includes('mulberry32-salvo-1') && archiveText.includes('89') && archiveText.includes('5–6 layers') && !archiveText.includes('5 to 6 layers'))
+      })
+
+      await page.getByLabel('Shields', { exact: true }).fill('12')
+      await page.evaluate(() => { window.$app.$store.commit('freshness/opened', { at: Date.now() }) })
+      await page.waitForTimeout(100)
+      await check('target edit and save refresh preserve open salvo report', async () => {
+        assert.strictEqual(await page.locator('[data-salvo-archive]').count(), 1)
+        const rows = await readSalvoRows(page)
+
+        assert.deepStrictEqual(rows.map(({ layers, mean, bypass }) => [layers, mean, bypass]), [[5, 115.733, 0], [6, 75.948, 0]])
       })
 
       step('tampered and incompatible imports preserve valid comparison')
@@ -127,6 +138,14 @@ const main = async () => {
 
         assert.deepStrictEqual(rows.map(({ layers, mean, bypass }) => [layers, mean, bypass]), [[5, 115.733, 0], [6, 75.948, 0]])
       })
+
+      await page.locator('[data-sample-close-file]').click()
+      await check('Close file clears prior import alert', async () => {
+        assert.strictEqual(await page.locator('[data-salvo-archive]').count(), 0)
+        assert.strictEqual(await page.locator('[data-sample-problem]').count(), 0)
+      })
+      await page.locator('[data-armour-samples] input[type="file"]').setInputFiles(salvoPath)
+      await page.locator('[data-salvo-archive]').waitFor({ timeout: LIMIT })
 
       await page.locator('[data-sample-load-salvos]').click()
       await page.locator('[data-salvo-field="width"]').waitFor({ timeout: LIMIT })

@@ -161,6 +161,14 @@ const run = async () => {
       ]) assert.throws(() => readArmourSalvoReport(JSON.stringify(bad)), RangeError)
       assert.throws(() => readArmourFile('{"format":"aurora-electrons-armour-salvo","__proto__":{"polluted":true}}'), RangeError)
 
+      const zeroA = armourSalvoRun({ width: 4, minLayers: 2, maxLayers: 2, shields: 10, recharge: 0, groups: [{ family: 'laser', damage: 1, hits: 1, retardation: null, delay: 0 }], count: 1, seed: 1 }, { now: () => 0 })
+      const zeroB = armourSalvoRun({ width: 4, minLayers: 2, maxLayers: 2, shields: 10, recharge: 0, groups: [{ family: 'laser', damage: 1, hits: 1, retardation: null, delay: 0 }], count: 1, seed: 2 }, { now: () => 0 })
+
+      zeroA.advance(0)
+      zeroB.advance(0)
+      assert.deepStrictEqual(zeroA.outcome().result.rows, zeroB.outcome().result.rows)
+      assert.throws(() => verifyArmourSalvoReport(JSON.stringify(armourSalvoReport(zeroA.outcome())), zeroB.outcome()), RangeError)
+
       const cancelled = armourSalvoRun({ width: 4, minLayers: 2, maxLayers: 3, shields: 0, recharge: 0, groups: [{ family: 'laser', damage: 3, hits: 5, retardation: null, delay: 0 }], count: 1000, seed: 7 }, { now: () => 0 })
 
       cancelled.advance(0)

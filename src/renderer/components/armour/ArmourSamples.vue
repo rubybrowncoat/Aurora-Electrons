@@ -18,7 +18,7 @@
       <div class="d-flex align-center ml-auto">
         <v-btn small text :disabled="running || verifying" data-sample-import @click="$refs.file.click()">Import JSON</v-btn>
         <input ref="file" type="file" accept=".json,application/json" class="d-none" @change="readFile">
-        <v-btn v-if="displayedOutcome && !displayedOutcome.incomplete" small outlined data-sample-export @click="download">Export JSON</v-btn>
+        <v-btn v-if="displayedOutcome && !displayedOutcome.incomplete" small outlined :disabled="running || verifying" data-sample-export @click="download">Export JSON</v-btn>
       </div>
     </div>
     <div v-if="salvos" v-guide-anchor="'armour-replay.samples.salvos'" class="salvo-editor mt-4">
@@ -70,9 +70,9 @@
       <div class="armour-line">
         <strong>Verified salvo report · {{ count(salvoArchive.summary.completed) }} of {{ count(salvoArchive.summary.requested) }} trials · Seed {{ salvoArchive.input.seed }}</strong>
         <v-btn small outlined class="ml-auto" :disabled="running || verifying" data-sample-load-salvos @click="loadSalvoArchive">Load into editor</v-btn>
-        <v-btn small text :disabled="running || verifying" data-sample-close-file @click="salvoArchive = null">Close file</v-btn>
+        <v-btn small text :disabled="running || verifying" data-sample-close-file @click="closeSalvoArchive">Close file</v-btn>
       </div>
-      <div class="caption mt-1">Model {{ salvoArchive.input.model }} · Stream {{ salvoArchive.input.stream }} · {{ count(salvoArchive.input.width) }} columns · {{ count(salvoArchive.input.minLayers) }} to {{ count(salvoArchive.input.maxLayers) }} layers · Full shields {{ count(salvoArchive.input.shields) }} · Recharge {{ count(salvoArchive.input.recharge) }} points/s</div>
+      <div class="caption mt-1">Model {{ salvoArchive.input.model }} · Stream {{ salvoArchive.input.stream }} · {{ count(salvoArchive.input.width) }} columns · {{ layerRange(salvoArchive.input.minLayers, salvoArchive.input.maxLayers) }} · Full shields {{ count(salvoArchive.input.shields) }} · Recharge {{ count(salvoArchive.input.recharge) }} points/s</div>
       <div class="caption mt-1">Salvos: <span v-for="(group, index) in salvoArchive.input.groups" :key="index"><span v-if="index"> · </span>#{{ index + 1 }} {{ group.weapon || families[group.family] }} × {{ count(group.hits) }} ({{ group.family === 'meson' ? `retardation ${group.retardation}` : `${group.damage} damage` }}{{ index ? `, +${count(group.delay)} s` : '' }})</span></div>
       <div class="caption mt-1">Assumptions: {{ salvoArchive.assumptions.join(' ') }}</div>
       <div class="caption">Omissions: {{ salvoArchive.omissions.join(' ') }}</div>
@@ -142,6 +142,7 @@ import { MAX_REPORT_BYTES, armourReport, changedInputs, readArmourFile, verifyAr
 import { MAX_SALVO_HITS, MAX_SALVOS, MAX_TRIALS, armourSalvoRun, armourSampleRun } from '../../utilities/armour-samples'
 import { ARMOUR_FAMILIES, SALVO_WEAPON_LABELS } from '../../utilities/armour-replay'
 import { downloadText } from '../../utilities/download'
+import { rangeFigure, rangeText } from '../../utilities/math'
 import { TERMINATION, createRunSlot } from '../../utilities/search-run'
 import HelpTooltip from '../help/HelpTooltip.vue'
 import ArmourDistribution from './ArmourDistribution.vue'
@@ -216,13 +217,22 @@ export default {
     scopeKey() {
       this.saved = null
       this.imported = null
-      if (this.outcome?.descriptor?.kind !== 'armour-salvo') {
+      if ((this.slot.current?.descriptor?.kind || this.outcome?.descriptor?.kind) !== 'armour-salvo') {
         this.slot.invalidate()
         this.running = false
         this.outcome = null
       }
     },
-    current() { if (!this.salvos && !this.hydrating) this.dismiss() },
+    current() {
+      if (this.salvos || this.hydrating) return
+      if ((this.slot.current?.descriptor?.kind || this.outcome?.descriptor?.kind) !== 'armour-salvo') {
+        this.slot.invalidate()
+        this.running = false
+        this.outcome = null
+      }
+      this.imported = null
+      if (!this.salvoArchive && !this.verifying) this.problem = ''
+    },
     mode() { if (!this.hydrating) this.dismiss() },
     batch: { deep: true, handler() { if (!this.hydrating) this.dismiss() } },
     trials() { if (!this.hydrating) this.dismiss() },
@@ -240,6 +250,13 @@ export default {
     this.verifySlot.invalidate(TERMINATION.CLOSED)
   },
   methods: {
+    layerRange(min, max) {
+      return rangeText(min, max, { format: (value) => rangeFigure(this.count(value), { unit: min === 1 && max === 1 ? ' layer' : ' layers' }) })
+    },
+    closeSalvoArchive() {
+      this.salvoArchive = null
+      this.problem = ''
+    },
     display(value) {
       if (value === null) return 'None'
       if (typeof value === 'boolean') return value ? 'Yes' : 'No'
