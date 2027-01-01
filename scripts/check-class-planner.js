@@ -259,11 +259,11 @@ const main = async () => {
       step('engineering and storage packages')
       const packages = page.locator('[data-section="class-planner.packages"]')
       const status = packages.locator('[data-plan="packages-status"]')
-      // The size in tons and the cost of each row, with its key and whether it is recommended.
+      // The size in tons, cost, crew, supplies, and life of each row, with its key and whether it is recommended.
       const rows = () => packages.locator('[data-package]').evaluateAll((list) => list.map((row) => {
         const read = (key) => Number(row.querySelector(`[data-figure="${key}"] .plan-figure > span`).innerText.replace(/[^\d.]/g, ''))
 
-        return { key: row.dataset.package, recommended: row.dataset.recommended === 'true', tons: read('tons'), cost: read('costBP') }
+        return { key: row.dataset.package, recommended: row.dataset.recommended === 'true', tons: read('tons'), cost: read('costBP'), crew: read('crew'), msp: read('msp'), life: read('maintenanceLife') }
       }))
 
       await page.locator('[data-brief="size-unit"] .v-btn', { hasText: 'HS' }).click()
@@ -275,10 +275,14 @@ const main = async () => {
       await page.waitForFunction(() => { const [list] = window.$app.$route.matched[0].instances.default.$el.querySelectorAll('[data-plan="packages-table"] .v-data-footer__pagination'); const [, end, total] = list.innerText.match(/(\d+)\D+(\d+)$/) || []; return end && end === total }, null, { timeout: LIMIT })
       const compared = await rows()
       const [advised] = compared.filter(({ recommended }) => recommended)
+      const recHeading = await packages.locator('[data-plan="recommendation"]').innerText()
 
-      await check('packages: one is recommended within the size limit of the brief, and no cheaper one within it is listed', () => {
+      await check('packages: one is recommended within the size limit of the brief, and no cheaper one within it is listed', async () => {
         const within = compared.filter(({ key, tons }) => key !== 'now' && tons <= PACKAGE_LIMIT_HS * 50)
 
+        assert.strictEqual(await status.getAttribute('data-proved'), 'false')
+        assert.strictEqual(await status.getAttribute('data-exhaustive'), 'false')
+        assert.match(recHeading, /\b40\b/)
         assert.deepStrictEqual(compared.slice(0, 2), [advised, compared.find(({ key }) => key === 'now')])
         assert.strictEqual(compared.filter(({ recommended }) => recommended).length, 1)
         assert.ok(within.length > 1 && within.length < compared.length - 1, `${within.length} of ${compared.length} within the limit`)
@@ -287,12 +291,17 @@ const main = async () => {
       })
       await packages.locator('[data-recommended="true"] [data-plan-action="use-package"]').click()
       await status.waitFor({ state: 'detached', timeout: LIMIT })
-      await check('packages: the one used is the engineering and storage of the fit, and its size is in the tiles', async () => {
+      await check('packages: the one used is the engineering and storage of the fit, and its advertised figures are reproduced', async () => {
         const services = new Set(saved.query('select SDComponentID as id from FCT_ShipDesignComponents where ComponentTypeID in (31, 47)').all().map(({ id }) => id))
         const parts = await view(page, '(page) => page.fit.plan.parts.map(({ id, count }) => ({ id, count }))')
+        const applied = await view(page, '(page) => { const f = page.fit.evaluation.figures; return { costBP: f.costBP.value, crew: f.crew.value, msp: f.msp.value, life: f.maintenanceLife.value } }')
 
         assert.strictEqual(parts.filter(({ id }) => services.has(id)).map(({ id, count }) => `${id}x${count}`).sort().join(), advised.key)
         assert.strictEqual((await tiles(page)).size, advised.tons)
+        assert.ok(Math.abs(applied.costBP - advised.cost) <= 0.01, `costBP ${applied.costBP} != ${advised.cost}`)
+        assert.strictEqual(applied.crew, advised.crew)
+        assert.strictEqual(applied.msp, advised.msp)
+        assert.ok(Math.abs(applied.life - advised.life) <= 0.01, `life ${applied.life} != ${advised.life}`)
       })
       await view(page, "(page) => page.setBriefField('maxSizeHS', null)")
       await pickPlan('Thick hide')

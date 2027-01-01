@@ -20,7 +20,7 @@ import { PACKAGE_METHOD, arrangePackages, judgePackages, packagesRun } from '../
 import { blankPlan, evaluatePlan, loadPlanContext, planOf } from '../src/renderer/utilities/class-plan'
 import { emptyBrief, withField } from '../src/renderer/utilities/mission-briefs'
 import assert from './lib/bounded-assert'
-import { PLAYED } from './lib/fixtures'
+import { FIXTURE, PLAYED } from './lib/fixtures'
 
 const MILITARY = 76207
 const COMMERCIAL = 76198
@@ -324,8 +324,7 @@ await check('large domain: every package reaches the target within the part limi
 })
 
 await check('large domain: where the part limit binds, every mix within it is tried by the oracle and none beats a listed efficient package', () => {
-  // `spare` is the share of the cost by which a mix the search does not try may be cheaper: Germany with 8 parts has one that saves 0.04 BP of 1,011 with seven small designs.
-  for (const [id, limit, spare] of [[MILITARY, 6, 0], [NO_DRIVE, 8, 0], [MILITARY, 8, 1e-4]]) {
+  for (const [id, limit] of [[MILITARY, 6], [NO_DRIVE, 8], [MILITARY, 8]]) {
     const ship = classOf(id)
     const { result } = search(planFor(id), TARGET, limit)
     const efficient = result.packages.filter((item) => item.efficient)
@@ -333,10 +332,10 @@ await check('large domain: where the part limit binds, every mix within it is tr
 
     assert.strictEqual(result.method, LEAST_STORAGE)
     assert.ok(efficient.length > 4 && good.length > 100, `${efficient.length} packages, ${good.length} mixes`)
-    if (!spare) assert.ok(efficient.some((item) => sum(pickRows(item), () => 1) === limit), `${id}: no package uses all ${limit} parts`)
+    assert.ok(efficient.some((item) => sum(pickRows(item), () => 1) === limit), `${id}: no package uses all ${limit} parts`)
     for (const item of efficient) {
       const { costBP, msp } = readOf(item)
-      const better = good.find((fit) => fit.costBP < costBP * (1 - spare) - 1e-6 && fit.msp >= msp)
+      const better = good.find((fit) => fit.costBP < costBP - 1e-6 && fit.msp >= msp)
 
       assert.ok(!better, better && `${id} with ${limit} parts: ${idsOf(better.rows)} (${better.costBP} BP, ${better.msp} MSP) beats ${item.key} (${costBP} BP, ${msp} MSP)`)
     }
@@ -390,7 +389,7 @@ await check('stop: a cancelled run and one out of time are incomplete and keep o
     const late = search(planFor(MILITARY), TARGET, parts, { budget: { candidates: null, ms: steps * 0.6 }, now: () => ++time })
 
     for (const [outcome, status] of [[stopped.outcome(), 'cancelled'], [late, 'truncated']]) {
-      assert.deepStrictEqual([outcome.status, outcome.incomplete], [status, true])
+      assert.deepStrictEqual([outcome.status, outcome.incomplete, outcome.result.proved], [status, true, false])
       assert.ok(outcome.counts.evaluated > 0 && outcome.counts.evaluated < whole.outcome().counts.evaluated, `${outcome.counts.evaluated} of ${whole.outcome().counts.evaluated}`)
       outcome.result.packages.forEach((item) => assert.ok(shown(classWith(germany, pickRows(item)).life) >= TARGET))
     }
@@ -506,6 +505,133 @@ await check('brief: each package is met or failed by its own size, with the HS o
   assert.strictEqual(judgePackages(emptyBrief(), packages), null)
   assert.deepStrictEqual(judged.map(({ verdict }) => verdict), sizes.map((size) => (size <= limit ? 'meets' : 'fails')))
   judged.forEach(({ verdict, text }, index) => verdict === 'fails' && assert.ok(Math.abs(Number(text.match(/[\d.]+/)[0]) - (sizes[index] - limit)) <= 0.00501, text))
+})
+
+const sameAdvertised = (item, ctx, label) => {
+  const applied = evaluatePlan(item.plan, ctx)
+  const want = item.evaluation.figures
+  const got = applied.figures
+
+  closeTo(got.costBP.value, want.costBP.value, `${label} costBP`)
+  assert.strictEqual(got.crew.value, want.crew.value, `${label} crew`)
+  assert.strictEqual(got.msp.value, want.msp.value, `${label} msp`)
+  assert.strictEqual(got.maintenanceLife.value, want.maintenanceLife.value, `${label} maintenanceLife`)
+}
+
+const cloneContext = (base, mutate) => {
+  const components = new Map(base.components)
+  const fixed = mutate(base.fixed, components)
+
+  return { ...base, components, fixed }
+}
+
+await check('AE-106-02: Germany with 8 parts recovers the 1,011.27 BP fit with preserved inputs and matching applied figures', () => {
+  const plan = planFor(MILITARY)
+  const { result } = search(plan, TARGET, 8)
+  const { recommended } = arrangePackages(result, { evaluation: evaluatePlan(plan, context), brief: emptyBrief() })
+
+  assert.ok(recommended)
+  assert.deepStrictEqual({ ...recommended.plan, parts: null }, { ...plan, parts: null })
+  const keptCore = recommended.plan.parts.filter(({ id }) => !services.some(({ SDComponentID }) => SDComponentID === id)).map(({ id, count }) => [id, count]).sort(([a], [b]) => a - b)
+
+  assert.deepStrictEqual(keptCore, coreOf(germany).map(({ SDComponentID, NumComponent }) => [SDComponentID, NumComponent]).sort(([a], [b]) => a - b))
+  assert.ok(readOf(recommended).costBP <= 1011.27, `${readOf(recommended).costBP} > 1011.27`)
+  sameClass(germany, recommended)
+  sameAdvertised(recommended, context, recommended.key)
+})
+
+await check('unequal MSP prices: real Shogunate save selects 0.006 BP/MSP storage over 0.008 BP/MSP designs', async () => {
+  const fixtureDb = new Database(path.resolve(import.meta.dir, '..', FIXTURE.file), { readonly: true })
+
+  try {
+    const fixtureQuery = { query: async (sql, { replacements = {} } = {}) => [fixtureDb.query(sql).all(Object.fromEntries(Object.entries(replacements).map(([name, value]) => [`:${name}`, value])))] }
+    const fixtureServices = fixtureDb.query('select c.SDComponentID, c.Cost, c.ComponentValue from FCT_ShipDesignComponents c inner join FCT_RaceTech t on t.TechID = c.SDComponentID where t.RaceID = ? and t.GameID = ? and t.Obsolete = 0 and c.ComponentTypeID = 47').all(FIXTURE.raceId, FIXTURE.gameId)
+    const rates = fixtureServices.map((row) => Number((row.Cost / row.ComponentValue).toFixed(6)))
+
+    assert.ok(rates.includes(0.006) && rates.includes(0.008), `expected 0.006 and 0.008 BP/MSP, got ${rates.join(', ')}`)
+    const fctx = await loadPlanContext(fixtureQuery, { GameID: FIXTURE.gameId, RaceID: FIXTURE.raceId })
+    const fctxNoCheap = cloneContext(fctx, (fixed) => fixed.map((component) => ([500109, 500110].includes(component.id) ? { ...component, tech: { ...component.tech, obsolete: true } } : component)))
+    const rahanasPlan = planFor(MILITARY) && planOf(fctx.classById.get(62926))
+    const smallOut = finish(packagesRun(rahanasPlan, fctx, { targetYears: TARGET, maxParts: SMALL }))
+    const largeFull = finish(packagesRun(rahanasPlan, fctx, { targetYears: TARGET, maxParts: 8 }))
+    const largeNoCheap = finish(packagesRun(rahanasPlan, fctxNoCheap, { targetYears: TARGET, maxParts: 8 }))
+
+    assert.deepStrictEqual([smallOut.result.proved, largeFull.result.proved], [true, false])
+    const cheapHit = largeFull.result.packages.filter((item) => item.efficient).find((item) => item.picks.some(({ component }) => component.id === 500109 || component.id === 500110))
+
+    assert.ok(cheapHit, 'expected 0.006 BP/MSP storage design on the efficient front')
+    const matchNoCheap = largeNoCheap.result.packages.filter((item) => item.efficient && readOf(item).commercial === readOf(cheapHit).commercial && readOf(item).msp >= readOf(cheapHit).msp).sort((a, b) => readOf(a).costBP - readOf(b).costBP)[0]
+
+    assert.ok(matchNoCheap, 'expected a 0.008 BP/MSP comparison package')
+    assert.ok(readOf(cheapHit).costBP < readOf(matchNoCheap).costBP - 1, `${readOf(cheapHit).costBP} not cheaper than ${readOf(matchNoCheap).costBP}`)
+    for (const item of [...smallOut.result.packages, ...largeFull.result.packages]) sameAdvertised(item, fctx, item.key)
+  } finally {
+    fixtureDb.close()
+  }
+})
+
+await check('unequal MSP prices: smaller or lower-density cheaper storage designs are kept and beat unmodified cost', () => {
+  const plan = planFor(MILITARY)
+  const baseEval = evaluatePlan(plan, context)
+  const baseRec = arrangePackages(search(plan, TARGET, 12).result, { evaluation: baseEval, brief: emptyBrief() }).recommended
+  const cheaperSmallCtx = cloneContext(context, (fixed, components) => fixed.map((component) => {
+    if (component.id !== 76179) return component
+    const edited = { ...component, cost: component.cost / 2 }
+
+    components.set(edited.id, edited)
+    return edited
+  }))
+  const smallRec = arrangePackages(search(plan, TARGET, 12, { context: cheaperSmallCtx }).result, { evaluation: evaluatePlan(plan, cheaperSmallCtx), brief: emptyBrief() }).recommended
+
+  assert.ok(smallRec.picks.some(({ component }) => component.id === 76179), `expected 76179 in ${smallRec.key}`)
+  assert.ok(readOf(smallRec).costBP < readOf(baseRec).costBP - 0.1, `${readOf(smallRec).costBP} >= ${readOf(baseRec).costBP}`)
+  sameAdvertised(smallRec, cheaperSmallCtx, smallRec.key)
+
+  const template = context.components.get(76178)
+  const bulky = { ...template, id: 990001, name: 'Bulk Maintenance Storage', size: { family: 'hs', value: 2 }, cost: 1.6, quantities: { ...template.quantities, maintenanceMSP: 800 } }
+  const bulkyCtx = cloneContext(context, (fixed, components) => {
+    components.set(bulky.id, bulky)
+    return [...fixed, bulky]
+  })
+  const bulkyRec = arrangePackages(search(plan, TARGET, 12, { context: bulkyCtx }).result, { evaluation: evaluatePlan(plan, bulkyCtx), brief: emptyBrief() }).recommended
+
+  assert.ok(bulkyRec.picks.some(({ component }) => component.id === 990001), `expected 990001 in ${bulkyRec.key}`)
+  assert.ok(readOf(bulkyRec).costBP < readOf(baseRec).costBP - 0.1, `${readOf(bulkyRec).costBP} >= ${readOf(baseRec).costBP}`)
+  sameAdvertised(bulkyRec, bulkyCtx, bulkyRec.key)
+})
+
+await check('type: a military-flagged service design yields both commercial and military packages in a large domain', () => {
+  const baseEng = context.components.get(25147)
+  const milEng = { ...baseEng, id: 990002, name: 'Military Engineering', cost: 2, flags: { ...baseEng.flags, military: true } }
+  const milCtx = cloneContext(context, (fixed, components) => {
+    components.set(milEng.id, milEng)
+    return [...fixed, milEng]
+  })
+  const { result } = search(planFor(COMMERCIAL), TARGET, 10, { context: milCtx })
+  const commercial = result.packages.filter((item) => readOf(item).commercial)
+  const military = result.packages.filter((item) => !readOf(item).commercial)
+
+  assert.ok(commercial.length > 0 && military.length > 0, `commercial=${commercial.length}, military=${military.length}`)
+  assert.ok(military.some((item) => item.picks.some(({ component }) => component.id === 990002)), 'expected military-flagged engineering package')
+  for (const item of result.packages) sameAdvertised(item, milCtx, item.key)
+})
+
+await check('search limits: proved flag, candidate budget truncation, and apply-reproduces-advertised invariant', () => {
+  const smallExact = search(planFor(MILITARY), TARGET, SMALL)
+  const smallUnknown = search(blankPlan(context), TARGET, SMALL)
+  const largeBounded = search(planFor(MILITARY), TARGET, 8)
+  const capped = search(planFor(MILITARY), TARGET, 40, { budget: { candidates: 35, ms: 20000 } })
+
+  assert.deepStrictEqual([smallExact.result.proved, smallExact.result.exhaustive, smallExact.result.limits.maxParts, smallExact.result.limits.targetYears], [true, true, SMALL, TARGET])
+  assert.deepStrictEqual([smallUnknown.result.proved, smallUnknown.result.exhaustive, smallUnknown.result.unknown.count], [false, true, 1])
+  assert.deepStrictEqual([largeBounded.result.proved, largeBounded.result.exhaustive, largeBounded.result.limits.maxParts], [false, false, 8])
+  assert.deepStrictEqual([capped.status, capped.incomplete, capped.termination, capped.result.proved], ['truncated', true, 'candidate-budget', false])
+  assert.ok(capped.counts.evaluated <= 35, `${capped.counts.evaluated} > 35`)
+  capped.result.packages.forEach((item) => assert.ok(shown(classWith(germany, pickRows(item)).life) >= TARGET))
+
+  for (const [id, parts] of [[MILITARY, 8], [MILITARY, 40], [COMMERCIAL, SMALL], [COMMERCIAL, 12]]) {
+    for (const item of search(planFor(id), TARGET, parts).result.packages) sameAdvertised(item, context, `${id}:${parts}:${item.key}`)
+  }
 })
 
 saved.close()

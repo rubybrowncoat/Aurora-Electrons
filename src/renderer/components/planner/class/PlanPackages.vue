@@ -22,7 +22,7 @@
         <div role="status" :class="{ 'mt-3': search.error || found }">
           <span v-if="search.error" class="error--text">The search failed: {{ search.error }}.</span>
           <template v-else-if="found">
-            <div :class="{ 'warning--text': search.outcome.incomplete }" data-plan="packages-status" :data-complete="String(!search.outcome.incomplete)"><v-icon v-if="search.outcome.incomplete" small color="warning" class="mr-1">mdi-alert-outline</v-icon>{{ statusLine }}</div>
+            <div :class="{ 'warning--text': search.outcome.incomplete }" data-plan="packages-status" :data-complete="String(!search.outcome.incomplete)" :data-proved="String(Boolean(found.proved))" :data-exhaustive="String(Boolean(found.exhaustive))"><v-icon v-if="search.outcome.incomplete" small color="warning" class="mr-1">mdi-alert-outline</v-icon><v-icon v-else-if="!found.proved" small color="info" class="mr-1">mdi-information-outline</v-icon>{{ statusLine }}</div>
             <div v-if="arranged && !arranged.recommended" class="mt-1" data-plan="no-recommendation"><strong>{{ adviceLine }}</strong></div>
           </template>
         </div>
@@ -59,7 +59,7 @@ import planSection from './plan-section'
 
 // A page with its header and the two rows above it fits a screen of 1080 px.
 const PAGE_SIZE = 10
-const COLUMNS = Object.freeze(['costBP', 'tons', 'crew', 'failureRate', 'msp', 'maintenanceLife'].map((name) => SWEEP_COLUMNS[name]))
+const COLUMNS = Object.freeze(['costBP', 'tons', 'crew', 'failureRate', 'msp', 'maintenanceLife'].map((name) => (name === 'costBP' ? { ...SWEEP_COLUMNS[name], digits: 2 } : SWEEP_COLUMNS[name])))
 const plain = (plan) => planText({ ...plan, name: '' })
 
 // `brief` is the draft of the page's mission brief. `deployment` is null while there is no Deployment Planner, else { to } with the link to the fit there, null while the plan is not saved. The packages of a run are kept until the plan, the target or the save changes.
@@ -91,7 +91,7 @@ export default {
     first() {
       const { recommended } = this.arranged
       const same = Boolean(recommended) && this.isFitted(recommended)
-      const fitted = { key: 'now', picks: fittedPackage(this.plan, this.context), evaluation: this.evaluation, current: true, recommended: same, title: same ? `${this.adviceLine}. It is already in the fit.` : 'Current fit' }
+      const fitted = { key: 'now', picks: fittedPackage(this.plan, this.context), evaluation: this.evaluation, current: true, recommended: same, title: same ? `${this.adviceLine} It is already in the fit.` : 'Current fit' }
 
       return recommended && !same ? [{ ...recommended, recommended: true, title: this.adviceLine }, fitted] : [fitted]
     },

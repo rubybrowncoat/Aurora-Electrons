@@ -272,6 +272,42 @@ const settle = (plan, context) => {
   return { ...base, missing: housing.length ? housing : hull.result.inputs.missing, entries, hull, bridge }
 }
 
+// Prepares the fixed non-service hull inputs once so package search can screen candidates with cached settled-hull sizing before finalizing kept results through evaluatePlan.
+export const screeningBase = (plan, context) => {
+  const ship = plan.baseId === null ? context.blank : context.classById.get(plan.baseId)
+
+  if (!ship || plan.noArmour || ship.specialNprId === SWARM || context.race.bioShips) return null
+  const listed = plan.parts.map(({ id, count }) => ({ componentId: id, component: context.components.get(id) || null, count }))
+
+  if (listed.some(({ component }) => !component)) return null
+  const coreEntries = [...listed.filter(({ component }) => !SERVICE_TYPES.includes(component.type.id)), ...manualEntries(plan.manual).map(({ component, count }) => ({ componentId: component.id, component, count }))]
+  const armour = armourOf(plan, context)
+  const cloakChoice = plan.cloak.mode === 'sized' ? hypotheticalCloak(context.techs, { source: context.source }) : null
+  const jumpChoice = plan.jump.mode === 'sized' ? jumpDriveProvider(ship, { tech: context.techs, selection: context.selection, kind: plan.jump.kind }) : null
+
+  if (!armour || coreEntries.some(({ component }) => unknownPart(component) || !Number.isFinite(component.crew) || !Number.isFinite(component.cost) || component.flags.noMaintFailure === null || component.flags.military === null)) return null
+  if (cloakChoice?.missing.length || jumpChoice?.missing.length) return null
+  const sizing = { ...sizingOf(plan, ship, context, cloakChoice), ...(jumpChoice ? { jumpDrive: jumpChoice.provider } : {}) }
+  const settleWith = (addedEntries) => {
+    const baseEntries = [...coreEntries, ...addedEntries]
+
+    if (!baseEntries.length) return null
+    let hull = sizeClassHull(ship, { ...sizing, entries: baseEntries })
+    const bridge = lacksBridge(baseEntries, hull)
+
+    if (bridge) hull = sizeClassHull(ship, { ...sizing, entries: withBridge(baseEntries, context) })
+    if (hull.status !== 'resolved') return null
+    return { hull: hull.result.value, bridge }
+  }
+  const coreCrew = coreEntries.reduce((sum, { component, count }) => sum + component.crew * count, 0)
+  const coreMilitary = coreEntries.some(({ component }) => component.flags.military === true)
+  const coreBigSensor = coreEntries.some(({ component }) => [8, 24, 41].includes(component.type.id) && component.size.value > 1)
+  const coreManual = coreEntries.some(({ component }) => component.source.origin === 'manual')
+
+  if (coreManual) return null
+  return { ship, armour, coreEntries, coreCrew, coreMilitary, coreBigSensor, settleWith, commercialEligible: plan.months >= 3 && !coreMilitary && !coreBigSensor && !cloakChoice && !(jumpChoice && plan.jump.kind === 'military') }
+}
+
 const roleOf = (component, plan, { saved, bridge }) => {
   if (isArmour(component)) return 'armour'
   if (isQuarters(component)) return 'quarters'
