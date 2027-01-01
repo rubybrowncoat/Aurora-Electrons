@@ -43,7 +43,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Setting a stop',
         body: '[[ui:Refuel]], [[ui:Resupply]] and [[ui:Overhaul]] are orders. A fleet at a place with the people or the modules for it gets shore leave and maintenance without one. [[ui:Rest the crews]] keeps it there until they are rested, and [[ui:Stop here]] keeps it at the destination before it goes on.',
-        detail: 'The stay is as long as the orders take. Where the rules tell only the least time, or none at all, the page asks for the days, and they are labelled [[ui:Stated stay]]. All orders of a stop run side by side. Shore leave and maintenance come once a construction cycle, so a shorter stay may give nothing.',
+        detail: 'The stay is as long as the orders take. Where the rules tell only the least time, or none at all, the page asks for the days, and they are labelled [[ui:Stated stay]]. Colony refuelling and resupply run together; stationary tankers, supply ships and overhauls run in sequence. When overhaul is combined with refuelling or resupply, its order can be switched between [[ui:Overhaul after]] and [[ui:Overhaul first]]. Shore leave and maintenance come once a construction cycle, so a shorter stay may give nothing.',
         anchor: 'deployment.stops.list',
       },
       {

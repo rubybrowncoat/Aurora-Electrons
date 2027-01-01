@@ -175,6 +175,7 @@ const shipOf = (row, record, { training, noOverhauls, crowded }) => {
     ShipClassID: record.ShipClassID,
     className: record.ClassName,
     row,
+    exemptOverhaul: mode === 'skipped' && !record.class.commercial && !carried && overhaul && !noOverhauls,
     fuel: record.stocks.fuel,
     fuelCapacity: ofRule({ rule: 'shipRuntime.observed', value: row.FuelCapacity, inputs: { present: ['the fuel capacity less damaged tanks'] }, units: 'L' }),
     supplies: record.stocks.maintSupplies,
@@ -510,14 +511,14 @@ const stateAt = ({ segments, route, stop, stopFull }, flow, seconds) => {
   const over = (halt) => route && comesBefore(halt, seconds)
   const left = (stock, used) => (stock === null || used === null ? null : Math.max(0, stock - used))
   const burnt = (halt) => (flow.burnHour === null || over(halt) ? null : flow.burnHour * (burning(flown, halt) - piece.flown) / SECONDS_PER_HOUR)
-  const taken = (stock, given, length) => (stock === null || !stay || !since ? stock : given === null ? null : stock + given * (length > 0 ? Math.min(1, since / length) : 1))
+  const taken = (stock, given, start, length) => (stock === null || !stay || since <= start ? stock : given === null ? null : stock + given * (length > 0 ? Math.min(1, (since - start) / length) : 1))
   const lost = stay && since > 0 ? stay.lost : {}
   const clock = over(stop) || lost.clock ? null : stay && stay.ages ? sinceLast(stay.ages, since, SECONDS_PER_YEAR) : clockAt({ ...flow, age: piece.age }, since, seconds)
   const months = over(stop) || lost.months || flow.deploymentStop || piece.months === null ? null : stay && stay.months ? sinceLast(stay.months, since, SECONDS_PER_MONTH) : piece.months + since / SECONDS_PER_MONTH
   const used = lost.supplies && !flow.untested ? null : stay && stay.used ? onLine(stay.used, since) : suppliesUsed({ ...flow, age: piece.age }, clock)
   const spent = over(stop) || used === null || piece.spent === null ? null : piece.spent + used
 
-  return { fuel: left(taken(piece.fuel, stay && stay.received, stay && stay.fuelling), burnt(stop)), fuelFull: left(taken(piece.fuelFull, stay && stay.receivedFull, stay && stay.fuelling), burnt(stopFull)), clock, spent, supplies: over(stop) || lost.supplies ? null : left(taken(piece.supplies, stay && stay.supplied, stay && stay.supplying), used), months: flow.deploymentLimited ? months : null, share: flow.deploymentLimited && months !== null ? months / flow.planned : null }
+  return { fuel: left(taken(piece.fuel, stay && stay.received, (stay && stay.fuelStart) || 0, stay && stay.fuelling), burnt(stop)), fuelFull: left(taken(piece.fuelFull, stay && stay.receivedFull, (stay && stay.fuelStart) || 0, stay && stay.fuelling), burnt(stopFull)), clock, spent, supplies: over(stop) || lost.supplies ? null : left(taken(piece.supplies, stay && stay.supplied, (stay && stay.supplyStart) || 0, stay && stay.supplying), used), months: flow.deploymentLimited ? months : null, share: flow.deploymentLimited && months !== null ? months / flow.planned : null }
 }
 
 // ---- The mission with its stops ----------------------------------------------------------------------------------------
@@ -546,7 +547,7 @@ const passStretch = (flows, keys, seconds, { leg, clock, segments, place }, give
 
   flows.forEach((flow, index) => {
     const state = stateAt(voyage, flow, clock)
-    const stay = { leg, lost: NO_LOSS, fuelling: 0, supplying: 0, supplied: 0, received: 0, receivedFull: 0, ages: null, used: null, months: null, support: null, fuelBound: false, suppliesBound: false, ...gives(keys[index]) }
+    const stay = { leg, lost: NO_LOSS, fuelling: 0, supplying: 0, fuelStart: 0, supplyStart: 0, supplied: 0, doubtedSupplies: 0, received: 0, receivedFull: 0, doubtedFuel: 0, doubtedFuelFull: 0, ages: null, used: null, months: null, support: null, fuelBound: false, fuelFullBound: false, suppliesBound: false, ...gives(keys[index]) }
     const reasonOf = (what) => `${place ? `${place.name}: ` : ''}${stay.lost[what]}`
 
     flow.lost = { ...(flow.lost || NO_LOSS) }
@@ -636,12 +637,13 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
   const segments = []
   const levels = startLevels()
   const travels = modules.recreation !== false || modules.maintenance
-  const bounds = { fuelBound: null, suppliesBound: null }
+  const bounds = { fuelBound: null, fuelFullBound: null, suppliesBound: null }
   const pilot = pilotOf(route, cruise)
   let state = startTiming(participants, { dust, cruise, holdsSpeed })
   let clock = 0
   let shortest = 0
   let blind = null
+  let stayChain = null
 
   route.segments.forEach((segment, leg) => {
     const stopHere = (reason, needsDays = null) => {
@@ -669,10 +671,12 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
       state = flown.state
       clock += flown.seconds
       shortest += flown.shortest
+      if (flown.seconds > 0 || flown.segment.km > 0 || flown.segment.jumps > 0) stayChain = null
       return
     }
 
-    const stay = serveStop({ place: segment.place, orders: segment.asked, days: segment.declared, rest: segment.rest }, shipsAt(basis, participants, flows, segments, clock), levels, servingOf(basis, { services, reserves }, modules, clock))
+    const activeChain = stayChain && stayChain.placeKey === segment.place.key ? { elapsed: stayChain.elapsed, charged: stayChain.charged } : null
+    const stay = serveStop({ place: segment.place, orders: segment.asked, days: segment.declared, rest: segment.rest }, shipsAt(basis, participants, flows, segments, clock), levels, { ...servingOf(basis, { services, reserves }, modules, clock), stayChain: activeChain })
     const { leave, upkeep, seconds } = stay
 
     if (stay.reason) {
@@ -681,9 +685,10 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
       return
     }
 
-    passStretch(flows, keys, seconds, { leg, clock, segments, place: segment.place }, (key) => ({ ...stay.effects.get(key), fuelling: stay.fuelling, supplying: stay.supplying, supplied: stay.supplied.get(key) || 0, storeLost: stay.lost, received: stay.received.get(key) || 0, receivedFull: stay.receivedFull.get(key) || 0, fuelBound: stay.fuelBound !== null, suppliesBound: stay.suppliesBound !== null }))
+    passStretch(flows, keys, seconds, { leg, clock, segments, place: segment.place }, (key) => ({ ...stay.effects.get(key), fuelling: stay.fuelling, supplying: stay.supplying, fuelStart: stay.fuelStart, supplyStart: stay.supplyStart, supplied: stay.supplied.get(key) || 0, doubtedSupplies: stay.doubtedSupplies.get(key) || 0, storeLost: stay.lost, received: stay.received.get(key) || 0, receivedFull: stay.receivedFull.get(key) || 0, doubtedFuel: stay.doubtedFuel.get(key) || 0, doubtedFuelFull: stay.doubtedFuelFull.get(key) || 0, fuelBound: stay.fuelBound !== null, fuelFullBound: stay.fuelFullBound !== null, suppliesBound: stay.suppliesBound !== null }))
     for (const key of Object.keys(bounds)) if (stay[key] && !bounds[key]) bounds[key] = Object.freeze({ leg, seconds: clock, reason: stay[key], place: segment.place.name })
-    segments.push({ ...segment, services: stay.services, leave, upkeep, cycles: stay.cycles, assumptions: stay.assumptions, startSeconds: clock, endSeconds: clock + seconds, slack: clock - shortest, turns: [stay.fuelling, stay.supplying], sea: 0, transfer: stay.transfer, waiting: stay.waiting, recovery: stay.recovery })
+    segments.push({ ...segment, services: stay.services, leave, upkeep, cycles: stay.cycles, assumptions: stay.assumptions, startSeconds: clock, endSeconds: clock + seconds, slack: clock - shortest, turns: [stay.fuelStart, stay.fuelStart + stay.fuelling, stay.supplyStart, stay.supplyStart + stay.supplying], sea: 0, transfer: stay.transfer, waiting: stay.waiting, recovery: stay.recovery })
+    stayChain = { placeKey: segment.place.key, elapsed: (activeChain ? activeChain.elapsed : 0) + seconds, charged: (activeChain ? activeChain.charged : 0) + stay.cyclesCharged }
     state = stayStill(state, segment.place.name, seconds)
     clock += seconds
     shortest += seconds
@@ -715,14 +720,14 @@ export const BUDGETS = Object.freeze([
 ])
 
 // One budget of one ship. `state` is 'limited', 'unlimited' (the mission takes nothing of it, with `reason`) or 'unknown'; `status` 'met', 'not-met', 'none' (nothing is required) or 'unknown'; `lasts` the days until it runs out.
-const budgetOf = ({ required, actual, lasts, unlimited = null }) => {
+const budgetOf = ({ required, actual, lasts, unlimited = null, actualBound = false }) => {
   if (unlimited) {
-    return { state: 'unlimited', status: 'none', reason: unlimited, required, actual, lasts: null }
+    return { state: 'unlimited', status: 'none', reason: unlimited, required, actual, lasts: null, actualBound: false }
   }
 
   const status = !isAvailable(required) || !isAvailable(actual) ? 'unknown' : within(required.value, actual.value) ? 'met' : 'not-met'
 
-  return { state: isAvailable(lasts) ? 'limited' : 'unknown', status, reason: isAvailable(lasts) ? null : missingOf(lasts).join('; '), required, actual, lasts }
+  return { state: isAvailable(lasts) ? 'limited' : 'unknown', status, reason: isAvailable(lasts) ? null : missingOf(lasts).join('; '), required, actual, lasts, actualBound: Boolean(actualBound) }
 }
 
 // The seconds from the start of a list of points until a line through them passes `limit`, or null when it does not.
@@ -739,45 +744,65 @@ const RESTS_ABOARD = 'The crew rests on the way, because a recreational module t
 const KEPT_ABOARD = 'how long it lasts after the mission: maintenance modules travel with the fleet, and what they draw on then is not worked out'
 
 // The budgets of a ship on a mission with stops. For each of them: `ahead(state)`, the days it lasts from a state on when the fleet flies on without another stop (null when it cannot be told, Infinity when it is not used up), and `first`, the days since the start until it runs out, with the stops counted. `need` and `have` are those of the tightest stretch between two services: a refill starts a new stretch of the tanks, and shore leave or maintenance one of the clocks. `end` is where the mission ends or where it is not known any further. `doubt` is true for a stretch that only a transfer nothing tells the end of gets the ship through.
-const stagedBudgets = (flow, { segments, blind, stop, route }, { fuelReserve, fuelFullReserve, supplyReserve, allowed, planned, life }) => {
-  const end = blind ? blind.seconds : segments[segments.length - 1].endSeconds
+const stagedBudgets = (flow, { segments, blind, walkBlind, stop, stopFull, route }, { fuelReserve, fuelFullReserve, supplyReserve, allowed, planned, life }) => {
+  const end = blind ? blind.seconds : segments[segments.length - 1].endSeconds ?? (walkBlind ? walkBlind.seconds : null)
   const whole = flownAt(segments, end)
+  const cut = route && stop ? stop.seconds : null
+  const cutFull = route && stopFull ? stopFull.seconds : null
   const last = stateAt({ segments, route: true, stop: null, stopFull: null }, flow, end)
+  const cutState = cut !== null ? stateAt({ segments, route: true, stop: null, stopFull: null }, flow, cut) : null
   const spans = flow.pieces.map((piece, index) => ({ piece, seconds: (flow.pieces[index + 1]?.startSeconds ?? end) - piece.startSeconds }))
   const days = (seconds) => seconds / SECONDS_PER_DAY
+  const reachablePieces = (cutoff) => (cutoff === null ? flow.pieces : flow.pieces.filter(({ startSeconds }) => startSeconds <= cutoff + TOLERANCE))
+  const momentSeconds = (flown) => {
+    const found = momentOf(segments, flown)
+
+    return found ? found.seconds : flown <= TOLERANCE ? 0 : end
+  }
+  const peak = (values) => (values.includes(null) ? null : Math.max(...values))
   // The first moment in the mission by `inSpan(piece)`, the days from the start of a piece or null, else the time left at its end.
-  const firstOf = (inSpan, ahead, count = spans.length) => {
-    for (const { piece, seconds } of spans.slice(0, count)) {
+  const firstOf = (inSpan, ahead, count = spans.length, cutoff = null) => {
+    const limited = cutoff === null ? spans.slice(0, count) : spans.slice(0, count).filter(({ piece: { startSeconds } }) => startSeconds < cutoff + TOLERANCE)
+
+    for (const { piece, seconds } of limited) {
+      const span = cutoff === null ? seconds : Math.min(seconds, cutoff - piece.startSeconds)
       const passed = inSpan(piece, seconds)
 
-      if (passed !== null && passed < days(seconds)) return days(piece.startSeconds) + passed
+      if (passed !== null && passed < days(span)) return days(piece.startSeconds) + passed
+    }
+
+    if (cutoff !== null) {
+      const more = ahead(cutState)
+
+      return more === null ? null : days(cutoff) + more
     }
 
     const more = ahead(last)
 
     return blind || more === null ? null : days(end) + more
   }
-  // How much of what the ship has at the start of each stretch is a transfer that may not be done.
-  const doubted = (starts, amount, bound) => starts.map((start) => flow.pieces.slice(0, flow.pieces.indexOf(start)).reduce((total, { stay }) => total + (stay?.[bound] ? stay[amount] : 0), 0))
-  const tankOf = (tank, received, reserve) => {
+  const tankOf = (tank, received, doubtedKey, reserve, cutoff) => {
     const burn = flow.burnHour
     const ahead = (state) => (burn === null || state[tank] === null || reserve === null ? null : burn > 0 ? Math.max(0, state[tank] - reserve) / burn / HOURS_PER_DAY : Infinity)
-    const starts = flow.pieces.filter((_piece, index) => !index || flow.pieces[index - 1].stay?.[received] > 0)
+    const pieces = reachablePieces(cutoff)
+    let starts = pieces.filter((_piece, index) => !index || pieces[index - 1].stay?.[received] > 0)
+
+    if (starts.length > 1 && starts[0].flown === 0 && starts[1].flown === 0) starts = starts.slice(1)
     const stretches = starts.map((piece, index) => ({ fuel: piece[tank], from: piece.flown, to: starts[index + 1]?.flown ?? whole }))
 
-    if (!(burn > 0) || reserve === null || stretches.some(({ fuel }) => fuel === null)) return { ahead, first: null, need: null, have: null }
+    if (!(burn > 0) || reserve === null || stretches.some(({ fuel }) => fuel === null)) return { ahead, first: null, need: null, have: null, actualBound: false }
     const needs = stretches.map((stretch) => ({ ...stretch, need: burn * (stretch.to - stretch.from) / SECONDS_PER_HOUR + reserve }))
-    const tightest = needs.reduce((worst, stretch) => (stretch.fuel - stretch.need < worst.fuel - worst.need ? stretch : worst))
+    const tightestIndex = needs.reduce((worst, stretch, index) => (stretch.fuel - stretch.need < needs[worst].fuel - needs[worst].need ? index : worst), 0)
+    const tightest = needs[tightestIndex]
     const short = needs.find(({ fuel, need }) => !within(need, fuel))
     const more = ahead(last)
-    const first = short ? days(momentOf(segments, short.from + Math.max(0, short.fuel - reserve) / burn * SECONDS_PER_HOUR).seconds) : blind || more === null ? null : days(end) + more
-
-    const open = doubted(starts, received, 'fuelBound')
+    const first = short ? days(momentSeconds(short.from + Math.max(0, short.fuel - reserve) / burn * SECONDS_PER_HOUR)) : blind || more === null ? null : days(end) + more
+    const open = starts.map((start) => pieces.slice(0, pieces.indexOf(start)).reduce((total, { stay }) => total + ((stay && stay[doubtedKey]) || 0), 0))
     // When the ship runs dry without a transfer that may not be done, whatever reserve is asked for.
     const dry = needs.findIndex(({ fuel, need }, index) => open[index] > 0 && !within(need - reserve, fuel - open[index]))
-    const doubtAt = dry < 0 ? null : momentOf(segments, needs[dry].from + Math.max(0, needs[dry].fuel - open[dry]) / burn * SECONDS_PER_HOUR).seconds
+    const doubtAt = dry < 0 ? null : momentSeconds(needs[dry].from + Math.max(0, needs[dry].fuel - open[dry]) / burn * SECONDS_PER_HOUR)
 
-    return { ahead, doubtAt, first, need: tightest.need, have: tightest.fuel, doubt: needs.some(({ fuel, need }, index) => open[index] > 0 && !within(need, fuel - open[index])) }
+    return { ahead, doubtAt, first, need: tightest.need, have: tightest.fuel, doubt: needs.some(({ fuel, need }, index) => open[index] > 0 && !within(need, fuel - open[index])), actualBound: open[tightestIndex] > 0 }
   }
   const suppliesAhead = ({ supplies, clock: age }) => {
     if (supplies === null || supplyReserve === null || age === null || flow.maintained) return null
@@ -791,35 +816,85 @@ const stagedBudgets = (flow, { segments, blind, stop, route }, { fuelReserve, fu
 
     return seconds === null ? null : days(seconds)
   }
-  const suppliesIn = (piece) => {
-    if (piece.supplies < supplyReserve) return 0
-    if (inStay(piece, 'supplied')) return null
+  const suppliesIn = (piece, spanSeconds) => {
+    const stay = piece.stay
 
-    return inStay(piece, 'used') ? dayOf(piece.stay.used, piece.supplies - supplyReserve) : suppliesAhead({ supplies: piece.supplies, clock: piece.age })
+    if (!stay || !stay.supplied) {
+      if (piece.supplies < supplyReserve) return 0
+
+      return inStay(piece, 'used') ? dayOf(stay.used, piece.supplies - supplyReserve) : suppliesAhead({ supplies: piece.supplies, clock: piece.age })
+    }
+
+    const sStart = stay.supplyStart || 0
+    const sLen = stay.supplying || 0
+    const usedPts = stay.used || [{ at: 0, value: 0 }, { at: spanSeconds, value: 0 }]
+    const spentAt = (at) => onLine(usedPts, at)
+    const gainedAt = (at) => (at <= sStart ? 0 : sLen > 0 ? stay.supplied * Math.min(1, (at - sStart) / sLen) : stay.supplied)
+    const times = [...new Set([0, sStart, sStart + sLen, ...usedPts.map(({ at }) => at)])].filter((at) => at >= 0 && at <= spanSeconds).sort((a, b) => a - b)
+    const netPts = []
+
+    times.forEach((at) => {
+      if (at === sStart && sLen === 0) {
+        netPts.push({ at, value: spentAt(at) })
+        netPts.push({ at, value: spentAt(at) - stay.supplied })
+      } else {
+        netPts.push({ at, value: spentAt(at) - gainedAt(at) })
+      }
+    })
+    const skipOrigin = piece.startSeconds === 0 && sStart === 0 && piece.supplies + stay.supplied >= supplyReserve
+    const checked = skipOrigin ? (sLen === 0 ? netPts.slice(1) : netPts.filter(({ at }) => at >= sStart + sLen)) : netPts
+
+    if (!checked.length) return null
+
+    return dayOf(checked, piece.supplies - supplyReserve)
   }
-  // The stores as `tankOf` has the tanks, up to where they are not known any more.
+  // The stores as `tankOf` has the tanks, up to where they are not known or the fleet runs dry.
   const storeOf = () => {
     const lost = flow.lost && flow.lost.supplies
-    const pieces = lost ? flow.pieces.filter(({ startSeconds }) => startSeconds <= lost.seconds) : flow.pieces
-    const spentAt = lost ? pieces[pieces.length - 1].spent : last.spent
-    const starts = pieces.filter((_piece, index) => !index || pieces[index - 1].stay?.supplied > 0)
+    const limitTime = lost && (cut === null || lost.seconds <= cut) ? lost.seconds : cut
+    const hasLost = Boolean(lost && (cut === null || lost.seconds <= cut))
+    const pieces = reachablePieces(limitTime)
+    let spentAt = null
 
-    if (flow.supplies === null || spentAt === null || supplyReserve === null) return { ahead: suppliesAhead, first: null, need: null, have: null }
-    const needs = starts.map((piece, index) => ({ have: piece.supplies, need: (starts[index + 1]?.spent ?? spentAt) - piece.spent + supplyReserve }))
-    const open = doubted(starts, 'supplied', 'suppliesBound')
+    if (hasLost) spentAt = pieces[pieces.length - 1].spent
+    else if (cut !== null) {
+      const postClock = flow.clockStop || cutState.clock === null ? null : clockAt({ ...flow, age: cutState.clock }, end - cut, end)
+      const postSpend = flow.untested || flow.firstYear === 0 ? 0 : suppliesUsed({ ...flow, age: cutState.clock }, postClock)
 
-    return { ahead: suppliesAhead, first: firstOf(suppliesIn, suppliesAhead, pieces.length), ...needs.reduce((worst, stretch) => (stretch.have - stretch.need < worst.have - worst.need ? stretch : worst)), doubt: needs.some(({ have, need }, index) => open[index] > 0 && !within(need, have - open[index])) }
+      spentAt = cutState.spent === null || postSpend === null ? null : cutState.spent + postSpend
+    } else spentAt = last.spent
+
+    if (flow.supplies === null || spentAt === null || supplyReserve === null) return { ahead: suppliesAhead, first: null, need: null, have: null, actualBound: false }
+    const starts = []
+    const originResupplies = flow.pieces.length > 1 && flow.pieces[1].startSeconds === 0 && flow.pieces[1].stay && flow.pieces[1].stay.supplied > 0 && ((flow.pieces[1].stay.supplyStart || 0) === 0)
+
+    if (!originResupplies) starts.push({ have: flow.supplies, spent: 0, doubtedAtStart: 0 })
+    let doubtedSoFar = 0
+
+    pieces.forEach((piece) => {
+      if (piece.stay && piece.stay.supplied > 0) {
+        const sStart = piece.stay.supplyStart || 0
+        const usedBefore = piece.stay.used && sStart > 0 ? onLine(piece.stay.used, sStart) : 0
+
+        doubtedSoFar += piece.stay.doubtedSupplies || 0
+        starts.push({ have: Math.max(0, piece.supplies - usedBefore) + piece.stay.supplied, spent: piece.spent + usedBefore, doubtedAtStart: doubtedSoFar })
+      }
+    })
+    const needs = starts.map((stretch, index) => ({ have: stretch.have, need: (starts[index + 1]?.spent ?? spentAt) - stretch.spent + supplyReserve, doubted: stretch.doubtedAtStart }))
+    const tightestIndex = needs.reduce((worst, stretch, index) => (stretch.have - stretch.need < needs[worst].have - needs[worst].need ? index : worst), 0)
+
+    return { ahead: suppliesAhead, first: firstOf(suppliesIn, suppliesAhead, pieces.length, hasLost ? null : cut), ...needs[tightestIndex], doubt: needs.some(({ have, need, doubted }) => doubted > 0 && !within(need, have - doubted)), actualBound: needs[tightestIndex].doubted > 0 }
   }
   const monthsAhead = (limit) => ({ months }) => (months === null || limit === null ? null : flow.rests ? (within(months, limit) ? Infinity : 0) : Math.max(0, limit - months) * DAYS_PER_MONTH)
-  // When the months pass the whole planned deployment, whatever share of it is the limit. A fleet that runs dry on a route gets no leave behind that point, so its months only go on from there.
-  const crossingOf = () => {
-    if (!route || !stop) return firstOf(monthsIn(planned), monthsAhead(planned))
+  // When the months pass `limit`, stopping any shore leave after a route halt.
+  const crossingOf = (limit = planned) => {
+    if (!route || !stop) return firstOf(monthsIn(limit), monthsAhead(limit))
     for (const { piece, seconds } of spans.filter(({ piece: { startSeconds } }) => startSeconds < stop.seconds)) {
-      const passed = monthsIn(planned)(piece, seconds)
+      const passed = monthsIn(limit)(piece, seconds)
 
       if (passed !== null && passed < days(Math.min(seconds, stop.seconds - piece.startSeconds))) return days(piece.startSeconds) + passed
     }
-    const more = monthsAhead(planned)(stateAt({ segments, route, stop: null, stopFull: null }, flow, stop.seconds))
+    const more = monthsAhead(limit)(cutState)
 
     return more === null ? null : days(stop.seconds) + more
   }
@@ -836,15 +911,16 @@ const stagedBudgets = (flow, { segments, blind, stop, route }, { fuelReserve, fu
 
     return points && life !== null ? dayOf(points, life) : clockAhead({ clock: piece.age })
   }
-  const peak = (values) => (values.includes(null) ? null : Math.max(...values))
+  const deploymentNeed = cut !== null ? (cutState.months === null ? null : peak([...reachablePieces(cut).flatMap(({ months, stay }) => (stay?.months ? stay.months.map(({ value }) => value) : [months])), cutState.months + (end - cut) / SECONDS_PER_MONTH])) : peak([...flow.pieces.map(({ months }) => months), last.months])
+  const classLifeNeed = cut !== null ? (cutState.clock === null ? null : peak([...reachablePieces(cut).flatMap(({ age, stay }) => (stay?.ages ? stay.ages.map(({ value }) => value) : [age])), cutState.clock + (end - cut) / SECONDS_PER_YEAR])) : peak([...flow.pieces.flatMap(({ age, stay }) => (stay?.ages ? stay.ages.map(({ value }) => value) : [age])), last.clock])
 
   return {
-    fuel: tankOf('fuel', 'received', fuelReserve),
-    fuelFull: tankOf('fuelFull', 'receivedFull', fuelFullReserve),
+    fuel: tankOf('fuel', 'received', 'doubtedFuel', fuelReserve, cut),
+    fuelFull: tankOf('fuelFull', 'receivedFull', 'doubtedFuelFull', fuelFullReserve, cutFull),
     supplies: storeOf(),
-    crossing: crossingOf(),
-    deployment: { ahead: monthsAhead(allowed), first: firstOf(monthsIn(allowed), monthsAhead(allowed)), need: peak([...flow.pieces.map(({ months }) => months), last.months]), have: allowed },
-    classLife: { ahead: clockAhead, first: firstOf(agesIn, clockAhead), need: peak([...flow.pieces.flatMap(({ age, stay }) => (stay?.ages ? stay.ages.map(({ value }) => value) : [age])), last.clock]), have: life },
+    crossing: crossingOf(planned),
+    deployment: { ahead: monthsAhead(allowed), first: crossingOf(allowed), need: deploymentNeed, have: allowed, actualBound: false },
+    classLife: { ahead: clockAhead, first: firstOf(agesIn, clockAhead, spans.length, cut), need: classLifeNeed, have: life, actualBound: false },
   }
 }
 
@@ -852,7 +928,7 @@ const stagedBudgets = (flow, { segments, blind, stop, route }, { fuelReserve, fu
 const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise, burnStop, cycle }) => {
   const { row, clock, deployment } = ship
   const role = participant.role
-  const { segments, stop, stopFull, blind, fuelBound, suppliesBound } = voyage
+  const { segments, stop, stopFull, blind, fuelBound, fuelFullBound, suppliesBound } = voyage
   const { supplies: suppliesBlind, clock: clockBlind, months: monthsBlind } = flow.lost || NO_LOSS
   const seconds = segments ? segments[segments.length - 1].endSeconds : null
   const turnSeconds = segments ? segments[voyage.destinationLeg].endSeconds : null
@@ -967,27 +1043,28 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
     return combine({ rule: RULE.CROSSING, parts: isAvailable(elapsed.end) ? { base, time: elapsed.end } : { base }, compute: () => stages.crossing })
   }
   const stageOf = ({ key, units }) => {
-    const { need, have, first, doubt } = stages[key]
+    const { need, have, first, doubt, actualBound } = stages[key]
     const budget = budgets[key]
     const { required, actual, lasts } = budget
     const short = need !== null && have !== null && !within(need, have)
     const lost = { supplies: suppliesBlind, deployment: monthsBlind, classLife: clockBlind }[key]
+    const bound = key === 'supplies' ? suppliesBound : key === 'fuel' ? fuelBound : key === 'fuelFull' ? fuelFullBound : null
 
     // Supplies the ship draws for its own maintenance count even where no failure costs any.
     if (budget.state === 'unlimited' && !(key === 'supplies' && short)) return budget
     const dark = (ended || blind ? lost : null) || blind
 
     if (dark && !short) return budgetOf({ required: lacks(required.rule.id, dark.reason, units), actual, lasts: lacks(lasts ? lasts.rule.id : RULE.SUPPLY_REACH, dark.reason, 'days') })
-    if (need === null || have === null || (first === null && !flow.maintained) || (lasts && same(need, required.value) && same(have, actual.value) && same(first, lasts.value))) return budget
+    if (need === null || have === null || (first === null && !flow.maintained) || (lasts && same(need, required.value) && same(have, actual.value) && same(first, lasts.value))) return { ...budget, actualBound: Boolean(actualBound) }
     const id = lasts ? lasts.rule.id : RULE.SUPPLY_REACH
     const resultOf = (rule, base, value, unit) => {
       const parts = Object.fromEntries(Object.entries({ base, time: elapsed.end }).filter(([, part]) => isAvailable(part)))
 
-      return combine({ rule, parts, units: unit, compute: () => value, assumptions: openly(key === 'supplies' ? suppliesBound : key === 'fuel' || key === 'fuelFull' ? fuelBound : null, seconds) })
+      return combine({ rule, parts, units: unit, compute: () => value, assumptions: openly(bound, seconds) })
     }
-    const own = budgetOf({ required: resultOf(required.rule.id, required, need, units), actual: have === actual.value ? actual : ofRule({ rule: actual.rule.id, value: have, units, inputs: { present: ['the state of the ship after the stop'] } }), lasts: first === null ? lacks(id, KEPT_ABOARD, 'days') : resultOf(id, lasts, first, 'days') })
+    const own = budgetOf({ required: resultOf(required.rule.id, required, need, units), actual: have === actual.value ? actual : ofRule({ rule: actual.rule.id, value: have, units, inputs: { present: ['the state of the ship after the stop'] } }), lasts: first === null ? lacks(id, KEPT_ABOARD, 'days') : resultOf(id, lasts, first, 'days'), actualBound: Boolean(actualBound) })
 
-    return doubt && own.status === 'met' ? { ...own, status: 'unknown', reason: (key === 'supplies' ? suppliesBound : fuelBound).reason } : own
+    return doubt && own.status === 'met' ? { ...own, status: 'unknown', reason: bound.reason } : own
   }
   const told = (id, value, units, moment) => (known(value) && moment !== null && !comesBefore(stop, moment) ? ofRule({ rule: id, value, units, inputs: { present: ['the state of the ship at the start and what every stop gives'] }, assumptions: openly(id === RULE.FUEL || id === RULE.RECEIVED ? fuelBound : units === 'MSP' ? suppliesBound : null, moment) }) : null)
   const visits = staged ? segments.map((segment, leg) => ({ segment, leg })).filter(({ segment }) => segment.kind === 'stop').map(({ segment: { startSeconds, endSeconds }, leg }) => {
@@ -1033,7 +1110,7 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
     roleText: participant.roleText,
     speed: participant.engine ? participant.engine.speed : null,
     fraction: known(participant.fraction) ? participant.fraction : null,
-    conditions: participant.conditions,
+    conditions: ship.exemptOverhaul ? participant.conditions.filter(({ code }) => code !== 'maintenance') : participant.conditions,
     fuel: { capacity: ship.fuelCapacity, burn, used, received, doubtAt: stages ? stages.fuel.doubtAt ?? null : null, now: present.now, destination: present.destination, home: present.home, end: present.end, range: present.range, full: { destination: full.destination, home: full.home, end: full.end, range: full.range } },
     clock: { mode: clock.mode, now: clock.age, end: clockEnd, clearAt: clearAt === null || !segments || clearAt > (blind ? blind.seconds : seconds) || (voyage.route && comesBefore(stop, clearAt)) ? null : clearAt, life: lifeYears, lifeShare: clock.mode === 'skipped' ? lacks(RULE.LIFE, clock.untested, '×') : lifeYears.value === 0 ? lacks(RULE.LIFE, 'a life above 0.00 years: the supplies of the class last no longer', '×') : combine({ rule: RULE.LIFE, parts: { clockEnd, life: lifeYears }, compute: (values) => values.clockEnd / values.life }) },
     failure: { state: clock.untested ? 'untested' : clock.stop || !isAvailable(clock.failureRate) || !isAvailable(clock.age) ? 'unknown' : 'tested', reason: clock.untested || clock.stop || null, rateNow: rateAt(clock.age), rateEnd: rateAt(clockEnd), rateWorst: rateAt(oldest ? { ...clockEnd, value: oldest.value } : clockEnd), worstDay: isAvailable(clockEnd) && !clock.untested ? (oldest ? oldest.days : seconds / SECONDS_PER_DAY) : null, chanceNow: chanceAt(clock.age), chanceEnd: chanceAt(clockEnd, { crewStop: tired, crew: ['Crew performance stays as it is now'] }) },
@@ -1115,9 +1192,10 @@ const flownRoute = (route, segments, cruise) => {
   return { km: planResults({ ...route.plan, km, positions }, route.assumptions).km, positions, age: ageResult(positions), low: lowest === km ? null : { km: lowest }, saved: positions.records.some(isMovedOn) ? { km: route.km, positions: route.positions } : null }
 }
 
-const NO_BLINDS = Object.freeze({ suppliesBlind: null, clockBlind: null, monthsBlind: null, fuelBound: null, suppliesBound: null })
+const NO_BLINDS = Object.freeze({ suppliesBlind: null, clockBlind: null, monthsBlind: null, fuelBound: null, fuelFullBound: null, suppliesBound: null })
 // The first moment from which on some ship has no figure of a kind.
 const firstLoss = (flows, what) => flows.map(({ lost }) => lost && lost[what]).filter(Boolean).reduce((first, loss) => (!first || loss.seconds < first.seconds ? loss : first), null)
+const maskAfter = (mark, halt, route) => (mark && route && halt && mark.seconds > halt.seconds + TOLERANCE ? null : mark)
 
 const profileOf = (basis, share) => {
   const rows = basis.ships.map(({ row }) => row)
@@ -1145,8 +1223,11 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
   }
 
   const { top, profile } = profileOf(basis, share)
-  const sails = profile.status === 'ok'
-  const stops = sails ? [] : basis.motionStop ? [basis.motionStop] : profile.reasons.map(({ text }) => text)
+  const exemptStuck = basis.ships.filter((ship) => ship.exemptOverhaul)
+  const exemptNames = exemptStuck.map(({ name }) => name)
+  const exemptReason = exemptStuck.length ? `${exemptNames.join(', ')} ${exemptStuck.length > 1 ? 'are' : 'is'} exempt from maintenance and already under overhaul, so ${exemptStuck.length > 1 ? 'their' : 'its'} overhaul never ends on its own. Leaving overhaul early holds a ship to almost no speed for a month.` : null
+  const sails = profile.status === 'ok' && !exemptStuck.length
+  const stops = exemptStuck.length ? [exemptReason] : sails ? [] : basis.motionStop ? [basis.motionStop] : profile.reasons.map(({ text }) => text)
   const cruise = sails ? ofRule({ rule: RULE.CRUISE, value: profile.cruise, inputs: { present: ['the top speed of every ship under its own power', 'the cruise share'] } }) : lacks(RULE.CRUISE, stops)
   const mode = route ? 'route' : days === null ? 'none' : 'duration'
   const missionStop = mode === 'none' ? 'a destination or a duration' : mode === 'route' && route.status !== 'ok' ? route.reason : null
@@ -1181,7 +1262,10 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
   const unstated = basis.ships.some(({ fuel }, index) => profile.participants[index].burn > 0 && !isAvailable(fuel))
   // A ship whose fuel is not known gets no further than its full tanks take it.
   const returns = Boolean(segments) && (walk ? route.returns : segments.length > 1)
-  const voyage = { segments, destinationLeg, returns, blind, fuelBound: walk && walk.fuelBound, suppliesBound: walk && walk.suppliesBound, route: mode === 'route', stop: stop || (mode === 'route' && unstated ? stopFull : null), stopFull }
+  const effectiveStop = stop || (mode === 'route' && unstated ? stopFull : null)
+  const routeMode = mode === 'route'
+  const effectiveBlind = maskAfter(blind, effectiveStop, routeMode)
+  const voyage = { segments, destinationLeg, returns, blind: effectiveBlind, walkBlind: blind, fuelBound: maskAfter(walk && walk.fuelBound, effectiveStop, routeMode), fuelFullBound: maskAfter(walk && walk.fuelFullBound, stopFull, routeMode), suppliesBound: maskAfter(walk && walk.suppliesBound, effectiveStop, routeMode), route: routeMode, stop: effectiveStop, stopFull }
   const ships = basis.ships.map((ship, index) => evaluateShip(ship, profile.participants[index], flows[index], { limits, elapsed, voyage, cruise, burnStop, cycle }))
   const limiting = Object.fromEntries(BUDGETS.map((budget) => [budget.key, limitOf(ships, budget)]))
   const checklist = BUDGETS.filter(({ yardstick }) => !yardstick).map((budget) => checkOf(ships, budget, limiting[budget.key]))
@@ -1193,11 +1277,12 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
   const there = walk && services ? placeGives(segments[destinationLeg].to, basis.ships.map(({ key, name, row, maintenance }, index) => ({ key, name, row, maintenance, flow: flows[index], state: { supplies: null, age: null } })), servingOf(basis, { services, reserves }, modules)) : null
   const unread = { gives: null, reason: 'what the destination gives is not read' }
   const visited = walk ? segments.filter(({ kind }) => kind === 'stop') : []
+  const notes = exemptStuck.length ? [...basis.notes, ...profile.notes.filter(({ code, text }) => !(code === 'maintenance' && exemptNames.some((name) => text.startsWith(`${name} `)))).map(({ text }) => text)] : [...basis.notes, ...profile.notes.map(({ text }) => text)]
 
   return {
-    status: !sails ? profile.status : mode === 'none' ? 'incomplete' : missionStop ? route.status : 'ok',
+    status: exemptStuck.length ? 'immobile' : !sails ? profile.status : mode === 'none' ? 'incomplete' : missionStop ? route.status : 'ok',
     reasons: [...stops, ...(missionStop && mode === 'route' ? [missionStop] : [])],
-    notes: [...basis.notes, ...profile.notes.map(({ text }) => text)],
+    notes,
     limits,
     cycle,
     speed: { top: top.effectiveMax, cruise, share: sails ? profile.cruise / top.cruise : null, limiting: top.limiting ? { key: top.limiting.ship.ShipID, name: top.limiting.name } : null },
@@ -1214,10 +1299,11 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
     stop,
     stopFull,
     blind,
-    suppliesBlind: firstLoss(flows, 'supplies'),
-    clockBlind: firstLoss(flows, 'clock'),
-    monthsBlind: firstLoss(flows, 'months'),
+    suppliesBlind: maskAfter(firstLoss(flows, 'supplies'), effectiveStop, routeMode),
+    clockBlind: maskAfter(firstLoss(flows, 'clock'), effectiveStop, routeMode),
+    monthsBlind: maskAfter(firstLoss(flows, 'months'), effectiveStop, routeMode),
     fuelBound: voyage.fuelBound,
+    fuelFullBound: voyage.fuelFullBound,
     suppliesBound: voyage.suppliesBound,
     modules,
     cycleNote: flows.some(({ hangar, pieces = [] }) => hangar || pieces.some(({ stay }) => stay && (stay.ages || stay.months || stay.used))) ? `worked out for construction cycles of ${Number(cycle.value.toFixed(2))} days, the shortest of this game` : null,
@@ -1234,7 +1320,7 @@ const TRACKS = Object.freeze([...TOTALS, 'clock', 'months', 'share'])
 const bendsOf = ({ kind, endSeconds, startSeconds, turns = [], moves }) => [endSeconds, ...(kind === 'stop' && startSeconds !== null ? [startSeconds, ...turns.map((turn) => startSeconds + turn)] : moves ? moves.flatMap((move) => [move.startSeconds, move.endSeconds]) : [])].filter((seconds) => seconds !== null && Number.isFinite(seconds))
 
 // The points to chart an evaluation by, or null while the mission has no time: { days, marks, fleet, ships }. `days` are the times, evenly spread with the ends of the segments and every moment a drawn ship runs out of a budget added, so a line bends where it should. `marks` are { key, days } for the destination, the way home, `visit` for each stop the fleet gets to (with its `leg`), `blind` where nothing more is known of the mission and the lines end, `stop` where the fleet runs dry, and the end of each limiting budget inside the mission. A moment the fleet does not get to has none, and on a route the tracks are null after the stop. `fleet` has the totals of fuel, full-tank fuel and supplies, `ships` one list a track (L, L, MSP, years, months and share) for the ships in `keys`, or for the limiting ships when it is null. A point that is not known is null.
-export const deploymentSeries = (evaluation, { keys = null, points = SERIES_POINTS } = {}) => {
+export const deploymentSeries = (evaluation, { keys = null, points = SERIES_POINTS, extraTimes = [] } = {}) => {
   const { mission, ships, limiting, stop, stopFull, voyage, blind } = evaluation
 
   if (!mission || !mission.segments) {
@@ -1249,7 +1335,8 @@ export const deploymentSeries = (evaluation, { keys = null, points = SERIES_POIN
   const drawn = ships.filter(({ key }) => wanted.has(key))
   const moments = drawn.flatMap(({ budgets }) => Object.values(budgets).filter(({ lasts }) => lasts && isAvailable(lasts)).map(({ lasts }) => lasts.value * SECONDS_PER_DAY)).filter((seconds) => seconds > 0 && seconds < end)
   const halts = [stop, stopFull].filter(Boolean).map(({ seconds }) => seconds)
-  const times = [...new Set([...Array.from({ length: points + 1 }, (_empty, index) => end * index / points), ...segments.flatMap(bendsOf), ...moments, ...halts])].sort((a, b) => a - b)
+  const extras = extraTimes.filter((seconds) => Number.isFinite(seconds) && seconds > 0 && seconds < end)
+  const times = [...new Set([...Array.from({ length: points + 1 }, (_empty, index) => end * index / points), ...segments.flatMap(bendsOf), ...moments, ...halts, ...extras])].sort((a, b) => a - b)
   const linesOf = ({ flow }) => {
     const states = times.map((seconds) => stateAt(voyage, flow, seconds))
 

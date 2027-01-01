@@ -17,9 +17,10 @@
           <div class="deployment-stops__controls">
             <span class="deployment-stops__number" aria-hidden="true">{{ item.index + 1 }}</span>
             <place-field :label="`Stop ${item.index + 1}`" :item="places[item.index]" :groups="groups" :clearable="false" class="deployment-stops__place" @need="(group) => $emit('need', group)" @pick="(place) => pick(item.index, place)" />
-            <v-btn-toggle :value="item.stop.orders" multiple dense :aria-label="`Orders at stop ${item.index + 1}`" @change="(orders) => patch(item.index, { orders: sorted(orders) })">
+            <v-btn-toggle :value="item.stop.orders" multiple dense :aria-label="`Orders at stop ${item.index + 1}`" @change="(orders) => patch(item.index, { orders: sorted(orders, item.stop.orders) })">
               <v-btn v-for="order in orders" :key="order.key" :value="order.key" small :data-order="order.key">{{ order.text }}</v-btn>
             </v-btn-toggle>
+            <v-btn v-if="canReorderOverhaul(item.stop.orders)" small outlined data-stop-action="order-sequence" @click="toggleOrderSequence(item.index)">{{ overhaulFirst(item.stop.orders) ? 'Overhaul first' : 'Overhaul after' }}</v-btn>
             <v-checkbox :input-value="Boolean(item.stop.rest)" label="Rest the crews" dense hide-details class="deployment-stops__rest" data-stop-rest @change="(rest) => patch(item.index, { rest: Boolean(rest) })" />
             <div class="deployment-stops__stay" data-stay>
               <template v-if="asks(item)">
@@ -166,17 +167,35 @@ export default {
     remove(index) {
       this.change(this.stops.filter((_stop, at) => at !== index))
     },
-    // In the order the buttons have, so that the same orders are the same record.
-    sorted(orders) {
-      return ORDERS.map(({ key }) => key).filter((key) => orders.includes(key))
+    canReorderOverhaul(orders) {
+      return orders.includes('overhaul') && (orders.includes('refuel') || orders.includes('resupply'))
+    },
+    overhaulFirst(orders) {
+      return this.canReorderOverhaul(orders) && orders.indexOf('overhaul') < Math.min(...orders.filter((key) => key !== 'overhaul').map((key) => orders.indexOf(key)))
+    },
+    toggleOrderSequence(index) {
+      const current = this.stops[index].orders
+      const transfers = ['refuel', 'resupply'].filter((key) => current.includes(key))
+
+      this.patch(index, { orders: this.overhaulFirst(current) ? [...transfers, 'overhaul'] : ['overhaul', ...transfers] })
+    },
+    // Preserve whether overhaul runs before or after transfers when toggling individual order buttons.
+    sorted(orders, previous = []) {
+      const transfers = ['refuel', 'resupply'].filter((key) => orders.includes(key))
+
+      if (!orders.includes('overhaul')) return transfers
+
+      return this.overhaulFirst(previous) && transfers.length ? ['overhaul', ...transfers] : [...transfers, 'overhaul']
     },
     // Whether only the player can tell the length of the stay.
     asks({ stop, index, row }) {
       return stop.days !== null || isOpenStay(stop) || this.stating === index || Boolean(row && row.needsDays)
     },
     stayHint({ stop, row }) {
-      const least = row && row.needsDays ? row.needsDays.atLeast : null
+      const needs = row && row.needsDays
+      const least = needs ? needs.atLeast : null
 
+      if (least && needs.kind === 'overhaul') return `The stop needs at least ${this.stay(least)} for the overhaul to finish.`
       if (least) return `The transfer takes at least ${this.stay(least)}. How much longer is not known.`
 
       return isOpenStay(stop) ? 'Nothing is ordered, so state how long the fleet stays.' : 'The days are stated for the plan.'

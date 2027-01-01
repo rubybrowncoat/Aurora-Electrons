@@ -161,7 +161,7 @@ export const stopRows = (evaluation) => {
       seconds: startSeconds === null || endSeconds === null ? null : endSeconds - startSeconds,
       parts: endSeconds === null ? [] : [['transfer', transfer], ['waiting', waiting], ['recovery', recovery]].filter(([, seconds]) => seconds > 0).map(([key, seconds]) => ({ key, days: seconds / 86400, bound: boundOfPart(key, services) })),
       stocks: reached === false || startSeconds === null ? [] : stockRows(evaluation, index, segment),
-      orders: reached === false ? [] : services.filter(({ key }) => ORDER_TEXT[key]).filter(({ reason }) => !lost || leg < lost.leg || reason !== blind.reason).map((service) => orderNote(service, certain)),
+      orders: reached === false ? [] : services.filter(({ key }) => ORDER_TEXT[key]).filter(({ reason }) => !lost || leg < lost.leg || reason !== blind.reason).map((service) => orderNote(service, certain && !(lost && leg === lost.leg))),
       gifts: reached === false || (lost && leg > lost.leg) ? [] : placeGifts(segment, certain),
       limits: reached === false || endSeconds === null ? [] : ['fuel', 'supplies', 'deployment'].map((key) => ({ key, ...limiting[key] })).filter(({ state }) => state !== 'unlimited').map((limit) => ({ ...limit, most: isAvailable(limit.lasts) && isMost(evaluation, limit.key, limit.lasts.value) })),
       needsDays: days,
@@ -186,7 +186,12 @@ export const missionTimes = (evaluation) => {
 
   if (plain && !mission.segments.some(({ kind }) => kind === 'stop')) return null
 
-  const services = mission.segments.flatMap((segment) => segment.services || [])
+  const hasOpenTransfer = (segment) => (segment.services || []).some(({ bound, permission }) => permission === 'allowed' && bound === 'at-least')
+  const partBound = (key) => {
+    if (!['transfer', 'waiting', 'recovery'].includes(key) || !isAvailable(time[key]) || !(time[key].value > 0)) return null
 
-  return { planned: Boolean(evaluation.doubt) || haltOf(evaluation) !== null, parts: PARTS.map(([key, label]) => ({ key, label, result: time[key], bound: ['transfer', 'waiting', 'recovery'].includes(key) && isAvailable(time[key]) && time[key].value > 0 ? boundOfPart(key, services) : null })), spare: isAvailable(total) && isAvailable(shortest) && total.value - shortest.value > SAME * total.value ? total.value - shortest.value : 0 }
+    return mission.segments.some((segment) => segment.kind === 'stop' && segment[key] > 0 && hasOpenTransfer(segment)) ? (key === 'transfer' ? 'least' : 'most') : null
+  }
+
+  return { planned: Boolean(evaluation.doubt) || haltOf(evaluation) !== null, parts: PARTS.map(([key, label]) => ({ key, label, result: time[key], bound: partBound(key) })), spare: isAvailable(total) && isAvailable(shortest) && total.value - shortest.value > SAME * total.value ? total.value - shortest.value : 0 }
 }
