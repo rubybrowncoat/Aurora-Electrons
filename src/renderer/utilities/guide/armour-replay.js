@@ -53,13 +53,13 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
       {
         title: 'Same hits, different columns',
         body: 'For [[ui:Replay hits]], set [[ui:Trials]] and a [[ui:Seed]], then select [[ui:Run samples]]. Each trial starts from the same initial grid and shields. Impact columns and meson rolls are sampled afresh, not taken from the replay.',
-        detail: 'Select [[ui:Keep as A]], change the target or hits in [[ui:Armour and hits]], then select [[ui:Compare A and B]]. Each pair uses the same draw for each hit, scaled to the width of each grid. [[ui:Import JSON]] previews a saved file without changing the open target.',
+        detail: 'Select [[ui:Keep as A]], change the target or hits in [[ui:Armour and hits]], then select [[ui:Compare A and B]]. Each pair uses the same draw for each hit, scaled to the width of each grid. [[ui:Import JSON]] opens either a saved landed-hit file or an ordered salvo report without losing the current analysis if the file fails checks.',
         anchor: 'armour-replay.samples.controls',
       },
       {
         title: 'Compare armour thicknesses',
         body: 'Select [[ui:Weapon salvos]] to start with intact armour instead of the replay target. Set [[ui:Columns]], [[ui:Fewest layers]] and [[ui:Most layers]]. Enter the damage at impact and the number of hits that landed, then select [[ui:Compare layers]].',
-        detail: 'Compare up to 32 consecutive thicknesses. Each trial uses the same columns and meson rolls at every thickness. Use the same [[ui:Seed]] to repeat the comparison.',
+        detail: 'Compare up to 32 consecutive thicknesses. Each trial uses the same columns and meson rolls at every thickness. Use the same [[ui:Seed]] to repeat the comparison, or [[ui:Export JSON]] to save the inputs, assumptions, omissions and results for later verification.',
         anchor: 'armour-replay.samples.mode',
       },
       {
@@ -70,8 +70,8 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
       },
       {
         title: 'Reading the sample',
-        body: 'A breach means a column lost its last intact cell. Penetration means at least one point got through. The mean counts internal damage from the whole sequence, including trials where nothing got through. Extra intensity damage is not modelled.',
-        detail: 'In [[ui:Weapon salvos]], the mean includes microwave damage that bypasses armour. In [[ui:Replay hits]], bypass is separate and the percentiles count only points that crossed the grid. Intervals describe sampling uncertainty. Paired results share the same draws. An incomplete run includes only finished trials.',
+        body: 'A breach means a column lost its last intact cell and is not itself internal damage. Penetration counts points that passed through the armour grid. Electronic bypass affects electronics only and is listed separately from grid penetration. Calculations stop at the hull, without extra intensity damage, component losses, repairs or ship survival.',
+        detail: 'Opening a saved ordered salvo report replays it before showing the verified results, and [[ui:Load into editor]] restores the target, salvos, trials and seed. Intervals describe sampling uncertainty. Paired results share the same draws. An incomplete run counts only trials that finished at every thickness and cannot be exported.',
         anchor: 'armour-replay.samples.results',
       },
     ],
@@ -142,6 +142,8 @@ export const ARMOUR_REPLAY_ANCHORS = freezeContent({
   'armour-replay.attack.range': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
   'armour-replay.attack.sides': { component: 'components/armour/AttackSetup.vue', reason: 'Shown in Attack setup.' },
   'armour-replay.samples.controls': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown in Armour samples.' },
+  'armour-replay.samples.mode': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown in Armour samples.' },
+  'armour-replay.samples.salvos': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown when Weapon salvos mode is selected.' },
   'armour-replay.samples.results': { component: 'components/armour/ArmourSamples.vue', reason: 'Shown after a sampling run.' },
   'armour-replay.hits.target': { component: 'pages/armour-replay.vue', reason: 'Always shown in Armour and hits.' },
   'armour-replay.hits.shots': { component: 'pages/armour-replay.vue', reason: 'Always shown in Armour and hits.' },

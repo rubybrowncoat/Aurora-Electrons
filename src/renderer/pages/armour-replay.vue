@@ -69,7 +69,8 @@
                     <span v-if="unarmoured">No armour</span>
                     <span v-else>Breached columns: {{ breaches }} of {{ result.initial.width }}</span>
                     <template v-if="row">
-                      <span v-if="unarmoured || row.electronic">Bypass: {{ row.bypass }}</span>
+                      <span v-if="row.electronic">Electronic bypass: {{ row.bypass }}</span>
+                      <span v-else-if="unarmoured">Unarmoured bypass: {{ row.bypass }}</span>
                       <span v-else>Penetration: {{ row.penetration }}</span>
                       <span>Intensity bonus: {{ figure(row.intensityBonus) }}</span>
                       <strong>Inward: {{ figure(row.inward) }}{{ row.electronic ? ' (electronics only)' : '' }}</strong>
@@ -92,26 +93,26 @@
                   <div class="subtitle-2">Damage by hit</div>
                   <div class="armour-ledger" tabindex="0" role="region" aria-label="Damage by hit">
                     <table>
-                      <thead><tr><th>Hit</th><th>Weapon</th><th>Damage</th><th>Shields left</th><th>Absorbed</th><th>New breaches</th><th>Penetration</th><th>Bypass</th><th>Intensity bonus</th><th>Inward</th></tr></thead>
+                      <thead><tr><th>Hit</th><th>Weapon</th><th>Damage</th><th>Shields left</th><th>Absorbed</th><th>New breaches</th><th>Penetration</th><th>Bypass</th><th>Electronic bypass</th><th>Intensity bonus</th><th>Inward</th></tr></thead>
                       <tbody>
                         <tr v-for="(hit, index) in result.rows" :key="index" :class="{ 'armour-active': index === selected }">
                           <td><v-btn text small :aria-label="`Edit hit ${index + 1}`" :aria-pressed="index === selected" @click="selected = index">{{ index + 1 }}</v-btn></td>
                           <td>{{ shortNames[hit.family] || families[hit.family] }}</td>
-                          <td>{{ hit.damage }}</td><td>{{ figure(hit.shieldAfter) }}</td><td>{{ hit.absorbed }}</td><td>{{ hit.newBreaches }}</td><td>{{ hit.penetration }}</td><td>{{ hit.bypass }}</td><td>{{ figure(hit.intensityBonus) }}</td><td>{{ figure(hit.inward) }}</td>
+                          <td>{{ hit.damage }}</td><td>{{ figure(hit.shieldAfter) }}</td><td>{{ hit.absorbed }}</td><td>{{ hit.newBreaches }}</td><td>{{ hit.penetration }}</td><td>{{ hit.electronic ? 0 : hit.bypass }}</td><td>{{ hit.electronic ? hit.bypass : 0 }}</td><td>{{ figure(hit.intensityBonus) }}</td><td>{{ figure(hit.inward) }}</td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
                   <div v-if="result.rows.some(hit => hit.inward === null)" class="mt-2">Where the intensity bonus is unknown, the total reaching the interior is unknown. Penetration and direct bypass still count separately.</div>
-                  <div class="caption text--secondary mt-2">A breach opens a hole. Penetration counts points that pass through armour. Inward points include bypass and any intensity bonus, before component damage.</div>
                 </div>
               </template>
+              <div class="caption text--secondary mt-2" data-armour-hull-boundary>This calculation stops at the hull and does not allocate component losses or predict ship survival. A breach opens a hole and is not itself internal damage. Penetration counts points that pass through armour; electronic bypass affects electronics only.</div>
             </div>
           </v-card>
           <v-card is="page-section" section="armour-replay.samples" class="panel" data-summary="Sample impact columns and compare the chances of a new breach and of damage penetrating the armour." elevation="1">
             <div class="panel-head"><span>Armour samples</span></div>
             <section-guide topic="armour-replay.samples" />
-            <armour-samples :key="`${campaignId}:${GameID}:${RaceID}:${$store.state.freshness.generation}`" :current="sampleInput" />
+            <armour-samples :scope-key="`${campaignId}:${GameID}:${RaceID}:${$store.state.freshness.generation}`" :current="sampleInput" />
           </v-card>
           <v-card is="page-section" section="armour-replay.attack" class="panel" data-summary="Replay a ship attack from the first shot to the damage aboard, or compare two attacks over repeated trials." elevation="1">
             <div class="panel-head"><span>Attack setup</span></div>

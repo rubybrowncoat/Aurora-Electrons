@@ -12,6 +12,7 @@ const PROFILES = {
 }
 
 export const ARMOUR_FAMILIES = Object.freeze(Object.fromEntries(Object.entries(PROFILES).map(([id, profile]) => [id, profile.label])))
+export const SALVO_WEAPON_LABELS = Object.freeze(Object.fromEntries(Object.entries(PROFILES).map(([id, profile]) => [id, id === 'conventional' ? Object.freeze(['Plasma carronade', 'Gauss cannon', 'Conventional missile']) : Object.freeze([profile.label])])))
 const MODEL = 'Aurora 3.3.1 armour replay'
 const MAX_WIDTH = 10000
 const MAX_SHOTS = 100
@@ -215,6 +216,7 @@ const planTrials = (initial, shots, recharge = null) => {
   const capacity = initial.shields === null ? null : fromString(initial.shields)
   let shield = capacity
   let bypass = 0
+  let electronicBypass = 0
   const hits = []
 
   for (const shot of shots) {
@@ -230,12 +232,13 @@ const planTrials = (initial, shots, recharge = null) => {
 
       shield = plan.step.shield
       bypass += plan.bypass * copies
+      if (plan.electronic) electronicBypass += plan.bypass * copies
       for (let j = 0; j < copies; j++) hits.push(hit)
       remaining -= copies
     }
   }
 
-  return { initial, hits, bypass }
+  return { initial, hits, bypass, electronicBypass }
 }
 
 export const armourTrialPlan = ({ target, shots }) => {
@@ -267,12 +270,13 @@ export const armourSalvoPlan = ({ width, minLayers, maxLayers, shields, recharge
       if (group.damage !== 1) throw new RangeError(`${name}: a meson hit has one damage point.`)
       if (!supportedAmount(group.retardation) || group.retardation > 1) throw new RangeError(`${name}: enter meson retardation as a fraction from 0 to 1.`)
     } else if (group.retardation !== null) throw new RangeError(`${name}: only meson hits use retardation.`)
+    if (group.weapon !== undefined && group.weapon !== null && (typeof group.weapon !== 'string' || !SALVO_WEAPON_LABELS[group.family].includes(group.weapon))) throw new RangeError(`${name}: choose a supported weapon label.`)
   }
 
   return planTrials(stateOf({ width, thickness: minLayers, noArmour: false, damage: [], shields, sizeHS: null }), groups, fromString(recharge))
 }
 
-export function * prepareArmourTrials({ initial, hits, bypass }, patterns, pace, checkpoint) {
+export function * prepareArmourTrials({ initial, hits, bypass, electronicBypass = 0 }, patterns, pace, checkpoint) {
   const { width } = initial
   const working = new Float64Array(width)
   const intact = !initial.depths.some(Boolean)
@@ -306,7 +310,7 @@ export function * prepareArmourTrials({ initial, hits, bypass }, patterns, pace,
       }
     }
 
-    return { breached, penetration, bypass }
+    return { breached, penetration, bypass, electronicBypass }
   }
 }
 

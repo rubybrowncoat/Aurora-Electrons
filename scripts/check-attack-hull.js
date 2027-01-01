@@ -1,5 +1,7 @@
 import { replayArmour } from '../src/renderer/utilities/armour-replay'
+import { armourSalvoRun, armourSampleRun } from '../src/renderer/utilities/armour-samples'
 import { applyHit, tickAcid } from '../src/renderer/utilities/attack-hull'
+import { recover } from '../src/renderer/utilities/attack-recovery'
 import { attackContext } from '../src/renderer/utilities/attack-state'
 import assert from './lib/bounded-assert'
 
@@ -288,6 +290,87 @@ check('two inward burns share one intensity test and no shooter', () => {
   assert.deepEqual([ctx.hits.length, record.count, record.damage, record.actor, a.acid.map((row) => row.LastDamageTime)], [1, 1, 2, 0, [99]])
   const result = applyHit(ctx, a, record)
   assert.deepEqual([result.bypass, result.intensityBonus, result.inward, a.ship.CurrentShieldStrength, a.ship.GradePoints], [2, 1, 3, 10, 12])
+})
+
+check('cross-engine reconciliation: wrap, repeated column, meson, shield stops, recharge, microwave and missing intensity', () => {
+  const runDone = (run) => {
+    while (run.running) run.advance()
+    return run.outcome().result
+  }
+
+  // 1. Wrap (width 3, column 3 conventional 4 -> wraps onto column 1).
+  const wrapTarget = { width: 3, thickness: 2, sizeHS: 200, noArmour: false, shields: 0, damage: [] }
+  const wrapManual = replayArmour({ target: wrapTarget, shots: [{ family: 'conventional', damage: 4, column: 3 }] })
+  const wrapAtk = fixture([3], 0, 2, 200)
+  wrapAtk.a.shipClass.ArmourWidth = 3
+  const wrapHit = wrapAtk.hit(4, null, { missile: round })
+
+  const depthsOf = (ship, width) => Array.from({ length: width }, (_, index) => ship.damage.find((row) => row.column === index + 1)?.depth || 0)
+
+  assert.deepEqual(depthsOf(wrapAtk.a, 3), wrapManual.final.depths)
+  assert.deepEqual([wrapHit.newBreaches, wrapHit.penetration], [wrapManual.rows[0].newBreaches, wrapManual.rows[0].penetration])
+  assert.deepEqual([wrapManual.final.depths, wrapHit.inward], [[2, 1, 1], 0])
+
+  // 2. Repeated column within one hit (width 2, 5-point conventional on column 2).
+  const repManual = replayArmour({ target: { width: 2, thickness: 2, sizeHS: 200, noArmour: false, shields: 0, damage: [] }, shots: [{ family: 'conventional', damage: 5, column: 2 }] })
+  const repAtk = fixture([2, ...resist], 0, 2, 200)
+  const repHit = repAtk.hit(5, null, { missile: round })
+  const repSample = runDone(armourSampleRun({ a: { target: { width: 2, thickness: 2, sizeHS: 200, noArmour: false, shields: 0, damage: [] }, shots: [{ family: 'conventional', damage: 5, retardation: null }], provenance: { kind: 'Manual' } }, count: 20, seed: 1 })).a
+
+  assert.deepEqual([repHit.penetration, repHit.newBreaches, depthsOf(repAtk.a, 2)], [repManual.rows[0].penetration, repManual.rows[0].newBreaches, repManual.final.depths])
+  assert.deepEqual([repSample.mean, repSample.breach.value, repSample.electronicBypass], [1, 1, 0])
+
+  // 3. Meson rolls (ignores shields; pass, block, breached hole without roll).
+  const mesonTarget = { width: 1, thickness: 2, sizeHS: 200, noArmour: false, shields: 5, damage: [] }
+  const mesonManual = replayArmour({ target: mesonTarget, shots: [{ family: 'meson', damage: 1, column: 1, retardation: 0.5, retardationRolls: [249] }, { family: 'meson', damage: 1, column: 1, retardation: 0.5, retardationRolls: [250] }, { family: 'meson', damage: 1, column: 1, retardation: 0.5, retardationRolls: [500] }, { family: 'meson', damage: 1, column: 1, retardation: 0.5, retardationRolls: [] }] })
+  const mesonAtk = fixture([1, 249, ...resist, 1, 250, 1, 500, 1, ...resist], 5, 2, 200)
+  mesonAtk.a.shipClass.ArmourWidth = 1
+  const mHits = [mesonAtk.hit(1, meson), mesonAtk.hit(1, meson), mesonAtk.hit(1, meson), mesonAtk.hit(1, meson)]
+
+  assert.deepEqual(mHits.map((r) => [r.absorbed, r.penetration, r.newBreaches]), mesonManual.rows.map((r) => [r.absorbed, r.penetration, r.newBreaches]))
+  assert.equal(mesonAtk.a.ship.CurrentShieldStrength, mesonManual.final.shields)
+
+  // 4. Shield stops & matching recharge between salvos (attack-recovery recharge vs armourSalvoRun).
+  const gen = { SDComponentID: 99, ComponentTypeID: 12, ComponentValue: 1, RechargeRate: 10, ElectronicCTD: 0, HTK: 5, Size: 1, Cost: 1, Crew: 0, ExplosionChance: 0 }
+  const rAtk = fixture([1, 1, 1, ...resist], 1, 2, 200)
+  rAtk.a.shipClass.ArmourWidth = 1
+  rAtk.a.ship.ShieldsActive = 1
+  rAtk.a.ship.MaintenanceState = 0
+  rAtk.a.ship.OverhaulFactor = 1
+  rAtk.a.ship.MothershipID = 0
+  rAtk.a.components.push({ id: 99, design: gen, mounted: 1, working: 1, NumComponent: 1, ChanceToHit: 1, ElectronicCTH: 1 })
+  const rFirst = rAtk.hit(2)
+  recover(rAtk.ctx, rAtk.a, 4, 'components')
+  const rSecond = rAtk.hit(1.4)
+  recover(rAtk.ctx, rAtk.a, 100, 'components')
+  const rThird = rAtk.hit(2)
+  const rSalvo = runDone(armourSalvoRun({ width: 1, minLayers: 2, maxLayers: 2, shields: 1, recharge: 0.1, groups: [{ family: 'conventional', damage: 2, hits: 1, retardation: null, delay: 0 }, { family: 'conventional', damage: 1.4, hits: 1, retardation: null, delay: 4 }, { family: 'conventional', damage: 2, hits: 1, retardation: null, delay: 100 }], count: 5, seed: 2 })).rows[0]
+
+  assert.deepEqual([rFirst.penetration + rSecond.penetration + rThird.penetration, rFirst.shieldSpent, rAtk.a.ship.CurrentShieldStrength], [rSalvo.mean, 1, 0])
+  assert.equal(rSalvo.bypass, 0)
+
+  // 5. Microwave electronic bypass (3x shield drain, fractional floor, 0 breaches, 0 grid penetration).
+  const hpmTarget = { width: 1, thickness: 2, sizeHS: 10, noArmour: false, shields: 5, damage: [] }
+  const hpmManual = replayArmour({ target: hpmTarget, shots: [{ family: 'hpm', damage: 4, column: null }] })
+  const hpmAtk = fixture(resist, 5, 2, 10)
+  hpmAtk.a.shipClass.ArmourWidth = 1
+  const hpmHit = hpmAtk.hit(4, microwave)
+  const hpmSample = runDone(armourSampleRun({ a: { target: hpmTarget, shots: [{ family: 'hpm', damage: 4, retardation: null }], provenance: { kind: 'Manual' } }, count: 10, seed: 1 })).a
+
+  assert.deepEqual([hpmHit.shieldSpent, hpmHit.bypass, hpmHit.electronic, hpmHit.penetration, hpmHit.newBreaches], [hpmManual.rows[0].shieldSpent, hpmManual.rows[0].bypass, true, 0, 0])
+  assert.deepEqual([hpmSample.mean, hpmSample.bypass, hpmSample.electronicBypass, hpmSample.breach.events, hpmSample.penetration.events], [0, 2, 2, 0, 0])
+
+  // 6. Missing intensity & hull-stop boundary without component losses.
+  const noSizeManual = replayArmour({ target: { width: 1, thickness: 2, sizeHS: null, noArmour: false, shields: 0, damage: [] }, shots: [{ family: 'laser', damage: 4, column: 1 }] })
+  assert.deepEqual([noSizeManual.rows[0].penetration, noSizeManual.rows[0].intensityBonus, noSizeManual.rows[0].inward], [2, null, null])
+  const noSizeAtk = fixture([1], 0, 2, null)
+  noSizeAtk.a.shipClass.ArmourWidth = 1
+  assert.throws(() => noSizeAtk.hit(4), (error) => error.reason === 'ship-size')
+  const noChartAtk = fixture([1], 0, 1, 200)
+  noChartAtk.a.shipClass.ArmourWidth = 1
+  noChartAtk.a.components = null
+  assert.throws(() => noChartAtk.hit(2), (error) => error.reason === 'unknown-damage-chart')
+  assert.deepEqual([noChartAtk.a.losses, noChartAtk.a.damage, noChartAtk.ctx.events.at(-1).inward], [[], [{ column: 1, depth: 1 }], 1])
 })
 
 console.log(`${passed} of ${total} attack hull checks passed`)
