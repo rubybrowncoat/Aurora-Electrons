@@ -1056,7 +1056,7 @@ const main = async () => {
       // Without the tanker each ship leaves with what it came with, so the first is dry its own days of fuel and the stays after the departure.
       const doubtful = LONG_STAY + STAY + Math.min(...fleet.map((row) => row.fuel / burnADay(row, SPEED)))
 
-      await check('doubt: no section says that a budget is met, names a day after the doubt or writes the fuel without its bound', async () => {
+      await check('doubt: no actual budget gets a later day, and the independent full-tank estimate is an upper bound', async () => {
         const told = numbersOf(await textOf(page, '[data-mission="doubt"]'))
 
         assert.ok(told.some((figure) => sameFigure(figure, doubtful)), `the doubt is told as ${JSON.stringify(told)}, expected ${doubtful}`)
@@ -1065,7 +1065,14 @@ const main = async () => {
         assert.strictEqual(await page.locator('[data-stop="1"] [data-order-result="refuel"]').getAttribute('data-state'), 'open')
         for (const row of fleet) assert.strictEqual((await cellOf(page, ship(row.id), 'first')).trim(), 'Unknown', row.name)
         for (const cell of ['supplies-use', 'supplies-end']) await isUnknown(page, ship('fleet'), cell)
-        assert.deepStrictEqual(await page.locator('tr[data-check] [data-cell="lasts"] [data-unknown]').count(), 4)
+        for (const key of ['fuel', 'supplies', 'deployment']) await isUnknown(page, `tr[data-check="${key}"]`, 'lasts')
+        // Maldives 001 retains 1 million of 20 million litres. The other ships refill before Ostrava takes the remainder.
+        const last = fleet.find(({ id }) => id === 274868)
+        const spent = sum(fleet, (row) => burnADay(row, SPEED) * 2 * way)
+        const full = 'tr[data-check="fuelFull"]'
+        assert.strictEqual(await status(page, 'fuelFull'), 'unknown')
+        draws(await cellOf(page, full, 'actual'), last.capacity + 19000000 - spent, 'upper bound on the last transfer balance')
+        draws(await cellOf(page, full, 'lasts'), LONG_STAY + STAY + 2 * way + (last.capacity + 19000000 - spent) / burnADay(last, SPEED), 'full-tank endurance with the maximum transfer')
         assert.deepStrictEqual(await page.locator('tr[data-moment]').evaluateAll((rows) => rows.map((row) => row.dataset.moment)), ['start', 'destination', 'leave', 'visit', 'leave', 'doubt', 'home'])
         assert.deepStrictEqual([await cellOf(page, 'tr[data-moment="home"]', 'supplies'), await cellOf(page, 'tr[data-moment="home"]', 'share')], ['Unknown', 'Unknown'])
         assert.ok(!(await textOf(page, '[data-stop="1"] [data-stop-lasts]')).includes('on day'))
