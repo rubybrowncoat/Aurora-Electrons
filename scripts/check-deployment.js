@@ -2683,7 +2683,7 @@ const onCarriers = async () => {
       holds(ship.clock.end, (0.3 * 365 - 4 * 3 * HANGAR_CYCLE + (18.25 - 3 * HANGAR_CYCLE)) / 365)
       assert.equal(ship.clock.clearAt, null)
       assert.equal(ship.budgets.deployment.status, 'none')
-      isUnknown(ship.deployment.end)
+      holds(ship.deployment.end, 0)
     }
     for (const ship of own) holds(ship.clock.end, 0.35)
     const cruise = Math.floor(6857 / 2)
@@ -2755,7 +2755,13 @@ const onCarriers = async () => {
 
     assert.equal(open.blind.leg, 1)
     assert.equal(stated.blind, null)
-    for (const ship of stated.ships.filter(({ role }) => role === 'hangared')) isUnknown(ship.deployment.end, ship.name)
+    for (const ship of stated.ships.filter(({ role }) => role === 'hangared')) {
+      const row = crewed.get(ship.key)
+      const now = (row.GameTime - row.LastShoreLeave) / MONTH
+      const leave = 10 * Math.min(1, row.CurrentCrew / crewOf.get(row.ShipClassID)) * HANGAR_CYCLE / 30
+
+      holds(ship.deployment.end, Math.max(0, now - leave), ship.name)
+    }
     for (const ship of stated.ships.filter(({ role }) => role !== 'hangared')) {
       const row = crewed.get(ship.key)
       const arrival = (row.GameTime - row.LastShoreLeave) / MONTH + stated.mission.destinationDays.value / 30

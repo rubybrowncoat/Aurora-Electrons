@@ -144,7 +144,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Clocks at zero',
         body: '[[ui:Clocks at zero]] is the day on which the maintenance clock and the months since shore leave are both gone. It is unknown when anything it depends on is, and the mark names what is missing.',
-        detail: 'The game moves these clocks once a construction cycle, so the day shown uses the shortest cycle length (noted with the table); longer cycles can make it earlier or later. A craft needing longer than the mission has no day, because where the carrier goes afterwards is not planned, and the same holds if the fleet runs dry or would need tanker fuel. A stay counts shore leave only for whole construction cycles of that length that fit inside it. After a longer stop with shore leave, carrier rest is not worked out, leaving dependent craft unknown from there on.',
+        detail: 'The estimate uses the shortest construction cycle. Longer cycles can move the day either way. Only whole cycles at a stop count towards shore leave. The rest a carrier gets there also helps its craft on the next leg. There is no recovery date beyond the mission or past the point where the fleet runs dry or depends on an uncertain transfer.',
         anchor: 'deployment.carriers.table',
       },
       {

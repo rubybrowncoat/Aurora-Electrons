@@ -23,7 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Database } from 'bun:sqlite'
 import { carrierReadiness, craftLines, loadCarrierFacts } from '../src/renderer/utilities/carrier-readiness'
-import { evaluateDeployment, loadDeploymentBasis, missionRoute } from '../src/renderer/utilities/deployment-plan'
+import { deploymentSeries, evaluateDeployment, loadDeploymentBasis, missionRoute } from '../src/renderer/utilities/deployment-plan'
 import { loadMissionServices } from '../src/renderer/utilities/deployment-stops'
 import { loadJumpPoints } from '../src/renderer/utilities/jump-graph'
 import assert from './lib/bounded-assert'
@@ -101,13 +101,10 @@ const isUnknown = (result, what = '') => {
   assert.ok(result.inputs.missing.length > 0, `${what} names no condition`)
 }
 
-// `settled` sets whether the stops of the route give shore leave: true, false or null for not known.
-const read = async (save, { fleet = save.fleet, route = null, settled, kept = false, ...options } = {}) => {
+const read = async (save, { fleet = save.fleet, route = null, kept = false, ...options } = {}) => {
   const basis = await loadDeploymentBasis(save.database, save.scope, { type: 'fleet', id: fleet })
-  const evaluated = evaluateDeployment(basis, { ...options, route: route && route(basis) })
-  const upkeep = kept ? { upkeep: { gives: true, reason: null } } : {}
-  const leave = { gives: settled, reason: settled === null ? 'the test' : null }
-  const evaluation = settled === undefined ? evaluated : { ...evaluated, mission: { ...evaluated.mission, segments: evaluated.mission.segments.map((segment) => (segment.kind === 'stop' ? { ...segment, leave, ...upkeep } : segment)) } }
+  const evaluation = evaluateDeployment(basis, { ...options, route: route && route(basis) })
+  if (kept) evaluation.mission.segments = evaluation.mission.segments.map((segment) => (segment.kind === 'stop' ? { ...segment, upkeep: { gives: true, reason: null } } : segment))
 
   return { evaluation, ...carrierReadiness(basis, evaluation, await loadCarrierFacts(save.database, save.scope, fleet)) }
 }
@@ -423,6 +420,16 @@ const onGroup = async (save) => {
     assert.equal(craftIn(result, OTHER_CRAFT).leave.state, 'clear')
   })
 
+  await planted('a recreational module cannot establish a recovery day under Training', save, [module, plan(2), `update FCT_Fleet set ParentCommandID = ${TRAINING} where FleetID = ${GROUP.fleet}`, aged(fighters, { months: 1 })], async () => {
+    const result = await read(save, { days: 40 })
+    const craft = craftIn(result, CRAFT)
+
+    assert.equal(craft.leave.state, 'unknown')
+    isUnknown(craft.ready)
+    isUnknown(craft.rest.planned.end)
+    isUnknown(result.evaluation.ships.find(({ key }) => key === CRAFT).deployment.end)
+  })
+
   await planted('stops: a place gives shore leave by the crew whether asked for or not, one that gives none leaves the carrier to it, and nothing is told where neither is settled', save, [plan(2), aged(`ShipID = ${FIRST}`, { months: 7 }), aged(fighters, { months: 0.5 }), aged(`ShipID = ${CRAFT}`, { months: 20 }), `update FCT_Ship set CurrentCrew = 0 where ShipID = ${CRAFT + 2}`], async () => {
     // To Gilbeau Minerals and back, half a day each way, with 29 days there: cycles 1 to 5 end during the stay and cycle 6, on day 29.86, on the way back.
     const spot = db.query('select b.Xcor as x, b.Ycor as y, p.SystemID, p.PopName as name from FCT_Population p join FCT_SystemBody b on b.SystemBodyID = p.SystemBodyID where p.PopulationID = ?').get(MINERALS)
@@ -430,21 +437,30 @@ const onGroup = async (save) => {
     const place = { key: `colony:${MINERALS}`, kind: 'colony', group: 'colony', name: spot.name, SystemID: spot.SystemID, Xcor: spot.x, Ycor: spot.y }
     const jumpPoints = await loadJumpPoints(save.database, save.scope)
     const known = await loadMissionServices(save.database, save.scope)
-    // The colony gives leave. `gives` sets another answer, so that all of them are tried at one place.
-    const flown = (days, { gives, rest = false, returnTo = 'origin', services = known } = {}) => read(save, { route: (basis) => missionRoute(basis, { destination: place, returnTo, jumpPoints, stops: [{ place, phase: 'back', orders: [], days, rest }] }), services, settled: gives })
-    const [leave, wait, stay, none, blind] = [await flown(29, { rest: true }), await flown(29), await flown(29, { returnTo: null }), await flown(29, { gives: false }), await flown(29, { services: null })]
+    const flown = (days, { rest = false, returnTo = 'origin', services = known } = {}) => read(save, { route: (basis) => missionRoute(basis, { destination: place, returnTo, jumpPoints, stops: [days].flat().map((duration) => ({ place, phase: 'back', orders: [], days: duration, rest })) }), services })
+    const [leave, wait, stay, none, blind] = [await flown(29, { rest: true }), await flown(29), await flown(29, { returnTo: null }), await flown(29, { services: { ...known, colonies: [] } }), await flown(29, { services: null })]
     const oneWay = Math.hypot(spot.x - home.x, spot.y - home.y) / leave.evaluation.speed.cruise.value / DAY
 
     assert.ok(oneWay < CYCLE / DAY && oneWay + 29 < 6 * CYCLE / DAY && 2 * oneWay + 29 > 6 * CYCLE / DAY, `${oneWay} days a way`)
     for (const result of [leave, wait]) {
       closeTo(craftIn(result, CRAFT + 1).ready.value, CYCLE / DAY)
       closeTo(craftIn(result, CRAFT).leave.way.rate, 10)
-      // 20 months are not gone by the end of the stay, and how rested the carrier is by then is not worked out.
-      assert.equal(craftIn(result, CRAFT).state, 'unknown')
-      isUnknown(craftIn(result, CRAFT).rest.planned.end)
-      closeTo(craftIn(result, CRAFT).rest.planned.destination.value, 20)
-      // Without a crew the stay brings nothing, but the way home can.
-      assert.equal(craftIn(result, CRAFT + 2).state, 'unknown')
+      // Five full cycles clear the carrier's seven months. Its clock then runs again from the last local cycle until the sixth fleet cycle.
+      const away = (CYCLE - oneWay * DAY) / MONTH
+      const end = 20 - 50 * CYCLE_MONTHS - (1 + 10 * (1 - away / 2)) * CYCLE_MONTHS
+      const craft = craftIn(result, CRAFT)
+      const ship = result.evaluation.ships.find(({ key }) => key === CRAFT)
+      const line = deploymentSeries(result.evaluation, { keys: [CRAFT], points: 2 }).ships[0]
+
+      assert.equal(craft.state, 'late')
+      closeTo(craft.rest.planned.destination.value, 20)
+      closeTo(craft.rest.planned.end.value, end)
+      closeTo(ship.stops[0].deployment.departure.value, 20 - 50 * CYCLE_MONTHS)
+      closeTo(ship.deployment.end.value, end)
+      closeTo(line.months.at(-1), end)
+      closeTo(line.share.at(-1), end / 2)
+      closeTo(groupOf(result, FIRST).carrier.rest.planned.end.value, (oneWay + 29) / 30 - 5 * CYCLE_MONTHS)
+      closeTo(craftIn(result, CRAFT + 2).ready.value, 6 * CYCLE / DAY)
     }
     // The mission ends with the stay, after five cycles of ten times their length.
     closeTo(craftIn(stay, CRAFT).rest.planned.end.value, 20 - 5 * 10 * CYCLE_MONTHS)
@@ -457,15 +473,22 @@ const onGroup = async (save) => {
     assert.ok(oneWay < CYCLE / DAY && oneWay + 4.9 > CYCLE / DAY)
     closeTo(craftIn(short, CRAFT + 1).rest.planned.end.value, 0.5 - CYCLE_MONTHS)
     closeTo(craftIn(short, CRAFT + 2).rest.planned.end.value, 0.5)
+    for (const days of [5.9, [4.9, 1], [1, 4.9]]) {
+      const joined = await flown(days, { returnTo: null })
+
+      closeTo(craftIn(joined, CRAFT + 1).ready.value, CYCLE / DAY)
+      closeTo(craftIn(joined, CRAFT).rest.planned.end.value, 20 - 10 * CYCLE_MONTHS)
+      closeTo(craftIn(joined, CRAFT + 2).rest.planned.end.value, 0.5)
+    }
     // Cycle 6 ends in this one too, but only five fit in it whole: the sixth brings back a month a month, the slowest rate there is.
     const longer = await flown(29.5, { returnTo: null })
 
     assert.ok(oneWay + 29.5 > 6 * CYCLE / DAY && 6 * CYCLE / DAY > 29.5)
     closeTo(craftIn(longer, CRAFT).rest.planned.end.value, 20 - 51 * CYCLE_MONTHS)
-    const open = await flown(29, { gives: null })
+    const open = await flown(29, { services: { ...known, census: new Map() } })
 
     assert.equal(craftIn(open, CRAFT + 1).state, 'unknown')
-    assert.ok(craftIn(open, CRAFT + 1).ready.inputs.missing.includes('the test'))
+    isUnknown(craftIn(open, CRAFT + 1).ready)
     // Without what the places give, nothing after the arrival is told.
     assert.equal(craftIn(blind, CRAFT + 1).state, 'unknown')
     isUnknown(craftIn(blind, CRAFT + 1).ready)
@@ -521,7 +544,7 @@ const onGroup = async (save) => {
     const place = { key: `colony:${MINERALS}`, kind: 'colony', group: 'colony', ...spot }
     const jumpPoints = await loadJumpPoints(save.database, save.scope)
     const services = await loadMissionServices(save.database, save.scope)
-    const craft = craftIn(await read(save, { route: (basis) => missionRoute(basis, { destination: place, returnTo: 'origin', jumpPoints, stops: [{ place, phase: 'back', orders: [], days: 29, rest: false }] }), services, settled: true, kept: true }), CRAFT)
+    const craft = craftIn(await read(save, { route: (basis) => missionRoute(basis, { destination: place, returnTo: 'origin', jumpPoints, stops: [{ place, phase: 'back', orders: [], days: 29, rest: false }] }), services, kept: true }), CRAFT)
 
     assert.deepEqual([craft.state, craft.maintenance.state], ['unknown', 'unknown'])
     assert.ok(craft.ready.inputs.missing.join().includes(spot.name))

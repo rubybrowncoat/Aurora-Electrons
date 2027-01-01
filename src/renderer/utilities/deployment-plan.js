@@ -16,7 +16,7 @@
 
 import { quartersFor } from './class-crew'
 import { evaluatePlan, planOf } from './class-plan'
-import { cycleCourse, runningAt, sinceAt } from './cycle-clock'
+import { carrierLeaveRate, cycleCourse, leftAt, runningAt, sinceAt } from './cycle-clock'
 import { place } from './deep-links'
 import { coverFlight, flyLeg, loadMissionServices, modulesOf, placeGives, serveStop, startLevels, startTiming, stayStill } from './deployment-stops'
 import { classLifeAge, classLifeSpend, clockStep, enduranceHours, incrementFailureChance } from './design-rules'
@@ -167,7 +167,7 @@ const shipOf = (row, record, { training, noOverhauls, crowded }) => {
   const overhaul = row.MaintenanceState === UNDER_OVERHAUL
   const stop = support.case === 'unknown' && mode !== 'skipped' ? support.reason : clockStop(mode, reason, { training, overhaul, yardTask: support.yardTask })
   const carried = support.hangared === true
-  const deploymentStop = deployment.mode === 'unknown' ? deployment.reason : training || (carried ? 'the ship is carried: its months since shore leave do not rise, but how fast they fall follows the carrier\'s deployment, which is not worked out here' : crowded.has(row.ShipID) ? 'the ship has survivors aboard, or more people than its undamaged quarters hold, and crowding speeds up its deployment' : null)
+  const deploymentStop = deployment.mode === 'unknown' ? deployment.reason : training || (carried ? 'the ship is carried and its recovery depends on the carrier' : crowded.has(row.ShipID) ? 'the ship has survivors aboard, or more people than its undamaged quarters hold, and crowding speeds up its deployment' : null)
 
   return {
     key: row.ShipID,
@@ -500,6 +500,69 @@ const stopOf = (ships, participants, { segments, end, flows, stockOf, tank, time
   return Object.freeze({ ship: { key: ship.key, name: ship.name }, flown, seconds, days: combine({ rule: RULE.STOP, parts: { stock, time }, compute: () => days }), leg, phase, to: to && to.name, reason: `${tanks}${ship.name} runs out of fuel ${flown > 0 ? `after ${Number(days.toFixed(1))} days` : 'at the start'}${to ? ` on the way to ${to.name}` : ''}, which holds the fleet to 1 km/s, and without fuel it covers no distance at that speed` })
 }
 
+const monthsOf = (piece, since) => {
+  if (piece.months === null || (since > 0 && piece.stay?.lost.months)) return null
+
+  return piece.stay?.months ? sinceLast(piece.stay.months, since, SECONDS_PER_MONTH) : piece.months + since / SECONDS_PER_MONTH
+}
+
+const monthsAboard = (course, seconds) => (course.stop && seconds >= course.stop.seconds ? null : leftAt(course, seconds) / SECONDS_PER_MONTH)
+
+// Work from the carrier's elapsed clock, including the rest it actually received. A carried craft's own deployment age is held between construction cycles.
+const embark = (basis, flows, segments, horizon, recreation) => {
+  if (basis.subject.type !== 'fleet' || !basis.ships.some(({ row }) => row.MothershipID > 0)) return
+  const indices = new Map(basis.ships.map(({ key }, i) => [key, i]))
+  const { seconds: cycle, since } = basis.cycle
+
+  basis.ships.forEach(({ row, deployment }, index) => {
+    const host = indices.get(row.MothershipID)
+    if (host === undefined || deployment.mode !== 'checked' || !isAvailable(deployment.age)) return
+    const carrier = basis.ships[host]
+    const flow = flows[host]
+    const parts = piecesOf(flow)
+    let leg = 0
+    let part = 0
+    let way = null
+    const atCycle = (seconds) => {
+      while (leg < segments.length - 1 && segments[leg].endSeconds !== null && segments[leg].endSeconds < seconds) leg++
+      const segment = segments[leg]
+      const leave = segment.kind === 'stop' ? segment.leave : null
+      if (basis.training !== false) return { reason: deployment.stop }
+      const extra = leave && leave.gives !== false && segment.stay && seconds > segment.stay.start + segment.stay.cycles * cycle + CYCLE_TOLERANCE
+      const rate = deployment.recovery
+      if (recreation || leave?.gives) {
+        if (rate === null) return { reason: 'the crew share of the carried ship' }
+        if (recreation || !extra) return { rate, place: recreation ? null : segment.place.name }
+      }
+      if (leave?.gives === null && !extra) return { reason: leave.reason }
+      if (recreation === null && !leave) return { reason: 'the recreational modules of the fleet' }
+
+      while (part + 1 < parts.length && parts[part + 1].startSeconds <= seconds) part++
+      const reset = carrier.deployment.mode === 'exempt' && carrier.deployment.planned.value > 0
+      const months = flow.deploymentStop ? null : reset ? cycle / SECONDS_PER_MONTH : monthsOf(parts[part], seconds - parts[part].startSeconds)
+      if (extra) {
+        // Count no more than the slower recovery if the cycle may fall outside the stay.
+        const arrival = parts.find((piece) => piece.stay?.leg === segment.stay.leg)
+        const away = arrival?.months == null ? null : arrival.months + (seconds - segment.stay.start) / SECONDS_PER_MONTH
+        const aboard = away === null || months === null ? 1 : carrierLeaveRate(Math.max(away, months), row.PlannedDeployment)
+
+        return { rate: Math.min(rate ?? 0, aboard), place: segment.place.name, uncounted: true }
+      }
+      if (months === null) return { reason: `the months ${carrier.name} has been away: ${flow.deploymentStop || flow.lost?.months?.reason || 'the initial clock is unknown'}` }
+
+      return { rate: carrierLeaveRate(months, row.PlannedDeployment) }
+    }
+    const course = cycleCourse(deployment.age.value * SECONDS_PER_MONTH, { cycle, since }, horizon, (seconds) => {
+      const current = atCycle(seconds)
+      if (!way) way = current
+
+      return current
+    })
+
+    flows[index].aboard = { course, way }
+  })
+}
+
 const spentDuring = (flow, piece, since, clock) => {
   if (piece.stay?.used) return onLine(piece.stay.used, since)
   const end = clock === undefined ? clockAt({ ...flow, age: piece.age }, since, piece.startSeconds + since) : clock
@@ -521,7 +584,7 @@ const stateAt = ({ segments, route, stop, stopFull }, flow, seconds) => {
   const taken = (stock, given, start, length) => (stock === null || !stay || since <= start ? stock : given === null ? null : stock + given * (length > 0 ? Math.min(1, (since - start) / length) : 1))
   const lost = stay && since > 0 ? stay.lost : {}
   const clock = over(stop) || lost.clock ? null : stay && stay.ages ? sinceLast(stay.ages, since, SECONDS_PER_YEAR) : clockAt({ ...flow, age: piece.age }, since, seconds)
-  const months = over(stop) || lost.months || flow.deploymentStop || piece.months === null ? null : stay && stay.months ? sinceLast(stay.months, since, SECONDS_PER_MONTH) : piece.months + since / SECONDS_PER_MONTH
+  const months = over(stop) ? null : flow.aboard ? monthsAboard(flow.aboard.course, seconds) : flow.deploymentStop ? null : monthsOf(piece, since)
   const used = lost.supplies && !flow.untested ? null : spentDuring(flow, piece, since, clock)
   const spent = over(stop) || used === null || piece.spent === null ? null : piece.spent + used
   // A later resupply cannot pay for an earlier shortfall.
@@ -691,7 +754,7 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
       return
     }
 
-    const activeChain = stayChain && stayChain.placeKey === segment.place.key ? { elapsed: stayChain.elapsed, charged: stayChain.charged } : null
+    const activeChain = stayChain && stayChain.placeKey === segment.place.key ? stayChain : null
     const stay = serveStop({ place: segment.place, orders: segment.asked, days: segment.declared, rest: segment.rest }, shipsAt(basis, participants, flows, segments, clock), levels, { ...servingOf(basis, { services, reserves }, modules, clock), stayChain: activeChain })
     const { leave, upkeep, seconds } = stay
 
@@ -708,8 +771,12 @@ const walkMission = (basis, route, participants, { flows: start, cruise, holdsSp
 
       bounds[key] = Object.freeze({ leg, seconds: clock + start, reason: stay[key], place: segment.place.name })
     }
-    segments.push({ ...segment, services: stay.services, leave, upkeep, cycles: stay.cycles, assumptions: stay.assumptions, startSeconds: clock, endSeconds: clock + seconds, slack: clock - shortest, turns: [stay.fuelStart, stay.fuelStart + stay.fuelling, stay.supplyStart, stay.supplyStart + stay.supplying], sea: 0, transfer: stay.transfer, waiting: stay.waiting, recovery: stay.recovery })
-    stayChain = { placeKey: segment.place.key, elapsed: (activeChain ? activeChain.elapsed : 0) + seconds, charged: (activeChain ? activeChain.charged : 0) + stay.cyclesCharged }
+    // A fleet cycle can fall in the first of several stays that together cover a whole local cycle.
+    stayChain = activeChain || { placeKey: segment.place.key, leg, start: clock, cycles: 0, elapsed: 0, charged: 0 }
+    stayChain.elapsed += seconds
+    stayChain.charged += stay.cyclesCharged
+    stayChain.cycles += stay.cycles
+    segments.push({ ...segment, services: stay.services, leave, upkeep, cycles: stay.cycles, stay: stayChain, assumptions: stay.assumptions, startSeconds: clock, endSeconds: clock + seconds, slack: clock - shortest, turns: [stay.fuelStart, stay.fuelStart + stay.fuelling, stay.supplyStart, stay.supplyStart + stay.supplying], sea: 0, transfer: stay.transfer, waiting: stay.waiting, recovery: stay.recovery })
     state = stayStill(state, segment.place.name, seconds)
     clock += seconds
     shortest += seconds
@@ -1052,7 +1119,9 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
   const allowed = combine({ rule: RULE.AGE, parts: { planned: deployment.planned }, compute: ({ planned }) => planned * limits.deploymentShare })
   const rests = !checked || !(deployment.age.value <= allowed.value) ? null : deployment.falls ? 'A carried ship uses up none of its deployment.' : flow.rests ? RESTS_ABOARD : null
   const monthsNeed = deployment.stop ? lacks(RULE.AGE, deployment.stop) : monthsBlind && ended ? lacks(RULE.AGE, monthsBlind.reason) : free ? lacks(RULE.AGE, free) : combine({ rule: RULE.AGE, parts: { age: deployment.age, time: elapsed.end }, compute: () => planned.months })
-  const monthsEnd = arrived(monthsNeed)
+  const aboard = flow.aboard?.course
+  const projected = aboard && ended ? aboard.stop ? lacks(RULE.AGE, aboard.stop.reason) : combine({ rule: RULE.AGE, parts: { age: deployment.age, time: elapsed.end }, compute: () => planned.months }) : monthsNeed
+  const monthsEnd = arrived(projected)
   const shareOf = (months) => (free ? lacks(RULE.SHARE, free) : combine({ rule: RULE.SHARE, parts: { months, planned: deployment.planned }, compute: (values) => values.months / values.planned }))
   const shareEnd = shareOf(monthsEnd)
   // Crew performance counts morale, which falls once the deployment is over.
@@ -1110,6 +1179,11 @@ const evaluateShip = (ship, participant, flow, { limits, elapsed, voyage, cruise
     const piece = at < 0 ? null : flow.pieces[at]
     const stateOf = ({ fuel, fuelFull, supplies, age, months }) => ({ fuel, fuelFull, supplies, clock: age, months })
     const states = [startSeconds, endSeconds].map((moment, index) => (moment === null || comesBefore(stop, moment) ? null : piece ? stateOf(flow.pieces[at + index]) : stateAt(voyage, flow, moment)))
+    if (aboard) {
+      states.forEach((state, index) => {
+        if (state) state.months = monthsAboard(aboard, index ? endSeconds : startSeconds)
+      })
+    }
     const fullDeparture = endSeconds === null || comesBefore(stopFull, endSeconds) ? null : states[1] || stateOf(flow.pieces[at + 1])
     const unread = { fuel: missingOf(ship.fuel), supplies: [...missingOf(ship.supplies), suppliesBlind && suppliesBlind.reason, ...missingOf(useNeed)], clock: [clock.stop, ...missingOf(clock.age), clockBlind && clockBlind.reason], months: [free, deployment.stop, ...missingOf(deployment.age), monthsBlind && monthsBlind.reason] }
     // A figure is not told after the fleet has run dry, after the mission is lost sight of, or for a part of the ship that was never known, in this order.
@@ -1315,6 +1389,7 @@ export const evaluateDeployment = (basis, { cruise: share = 1, route = null, day
       if (lost) for (const key of LOSSES) lost[key] = maskAfter(lost[key], effectiveStop, routeMode)
     }
   }
+  if (segments) embark(basis, flows, segments, routeMode && effectiveStop ? Math.min(known, effectiveStop.seconds) : known, modules.recreation)
   const ships = basis.ships.map((ship, index) => evaluateShip(ship, profile.participants[index], flows[index], { limits, elapsed, voyage, cruise, burnStop, cycle }))
   const limiting = Object.fromEntries(BUDGETS.map((budget) => [budget.key, limitOf(ships, budget)]))
   const checklist = BUDGETS.filter(({ yardstick }) => !yardstick).map((budget) => checkOf(ships, budget, limiting[budget.key]))

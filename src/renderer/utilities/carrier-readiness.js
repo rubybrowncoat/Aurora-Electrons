@@ -1,6 +1,6 @@
 // The carriers of a deployed fleet and the craft aboard them: the clocks and crew of each as the save has them, the clocks the mission leaves them with, which rule governs their recovery aboard, and when both clocks of a craft are back at zero. `loadCarrierFacts` reads what the deployment does not, and `carrierReadiness` joins it with an evaluation (utilities/deployment-plan.js) without the database.
 //
-// - Actual figures are the ones of the save. Planned ones come from the evaluation, but for the shore leave of a craft aboard, which follows its carrier and is run over the construction cycles here (utilities/cycle-clock.js).
+// - Actual figures come from the save. The mission supplies the same construction-cycle course to the carrier table, ship rows and timeline.
 // - A craft aboard follows the clock of its hangar and the shore leave of its carrier. Neither depends on whether the hangar is over-full or damaged, so the fit is a result of its own (utilities/bay-fit.js).
 // - Shore leave aboard: with each construction cycle the months of the craft fall by the length of the cycle, and by up to ten times more the fresher the carrier is against the months planned for the craft. At a shore leave location the share of its crew decides instead, whether or not the stop there was planned for it.
 // - A craft has a date only while every condition until then is known. Past the end of the mission none is.
@@ -121,29 +121,6 @@ const carrierClock = ({ name, deployment }, { cycle, training }) => {
   return isAvailable(age) ? { name, monthsAt: (seconds) => age.value + seconds / SECONDS_PER_MONTH } : { reason: `the months ${name} has been away` }
 }
 
-const NO_LEAVE = Object.freeze({ gives: false, reason: null })
-// Whether the crews get shore leave during a segment. The game gives it to every ship at such a place, asked for or not.
-const leaveIn = ({ kind, leave }) => (kind === 'stop' ? leave : NO_LEAVE)
-
-// The rate of shore leave of a craft aboard at each moment of the mission, as `cycleCourse` asks for it, with the `place` of a stop that gives it. A stay counts the whole cycles of the shortest length that fit in it. One more that ends in it is `uncounted`: it is taken at the lower rate of the place and the way.
-const rateUnderWay = ({ segments, cycle, module, carrier, crewShare, planned }) => (seconds) => {
-  if (module) return { rate: SHORE_LEAVE * crewShare }
-  // A segment whose end is not told holds every moment asked for past the one before it.
-  const at = segments.findIndex(({ endSeconds }) => endSeconds === null || seconds <= endSeconds + TOLERANCE)
-  const { gives, reason } = leaveIn(segments[at])
-  const uncounted = gives !== false && Math.ceil((seconds - segments[at].startSeconds) / cycle - TOLERANCE) > segments[at].cycles
-
-  if (gives && !uncounted) return { rate: SHORE_LEAVE * crewShare, place: segments[at].place.name }
-  if (gives === null && !uncounted) return { reason }
-  // The carrier may have rested too, and how far is not told by a clock that only runs on.
-  const rested = segments.slice(0, at + 1).find((segment) => leaveIn(segment).gives !== false && segment.cycles > 0)
-
-  if (uncounted) return { rate: Math.min(SHORE_LEAVE * crewShare, carrier.reason || rested ? 1 : carrierLeaveRate(carrier.monthsAt(seconds), planned)), place: segments[at].place.name, uncounted }
-  if (carrier.reason) return { reason: carrier.reason }
-
-  return rested ? { reason: `how rested ${carrier.name} is after its stay at ${rested.place.name}` } : { rate: carrierLeaveRate(carrier.monthsAt(seconds), planned) }
-}
-
 // ---- The mission -----------------------------------------------------------------------------------------------------------
 
 // Where the fleet is at a moment of the mission, in the words of a column.
@@ -259,32 +236,30 @@ const maintenanceOf = ({ clock, row }, planned, facts, mission) => {
 }
 
 // How the months since shore leave of a craft aboard move: 'free' (no deployment limit), 'clear', 'falls', 'held' (no one aboard to rest) or 'unknown'. `here` is the rate where the fleet is now and `way` what holds at the first construction cycle of the mission: { rate, place, uncounted } with the stop it falls in, null when none ends in it.
-const restOf = ({ deployment, row }, facts, mission, host, crew) => {
+const restOf = ({ deployment, row }, facts, mission, host, crew, aboard) => {
   const here = rateHere(facts.location, crew, true)
 
   if (deployment.mode !== 'checked') return deployment.mode === 'unknown' ? { state: 'unknown', reason: deployment.reason, here: null, way: null } : { state: 'free', reason: null, clearAt: 0, here: null, way: null }
   const seconds = deployment.age.value * SECONDS_PER_MONTH
 
   if (seconds <= 0) return { state: 'clear', reason: null, clearAt: 0, here, way: null, course: cycleCourse(0, facts, mission.horizon) }
-  const carrier = carrierClock(host, facts)
-  const planned = row.PlannedDeployment
-
   if (mission.pending) {
+    const carrier = carrierClock(host, facts)
+    const planned = row.PlannedDeployment
     if (here === null && !carrier.reason && facts.location.state === 'no') return { state: 'falls', reason: null, here, way: { rate: carrierLeaveRate(carrier.monthsAt(0), planned), place: null, uncounted: false } }
 
     return here === null ? { state: 'unknown', reason: carrier.reason || facts.location.reason, here, way: null } : { state: here > 0 ? 'falls' : 'held', reason: null, here, way: null }
   }
 
-  const rateAt = rateUnderWay({ segments: mission.segments, cycle: facts.cycle, module: facts.module, carrier, crewShare: crew.share, planned })
+  const { course, way } = aboard
   const first = Math.max(0, facts.cycle - facts.since)
-  // A mission that is over before the next construction cycle moves nothing.
-  const { rate, reason, place = null, uncounted = false } = first <= mission.horizon ? rateAt(first) : { rate: null }
-  const course = cycleCourse(seconds, facts, mission.horizon, rateAt)
-  const stopped = course.stop && course.stop.reason
-  // No cycle of the mission gives anything back, not only the first.
-  const held = facts.module ? crew.share === 0 : course.points.length > 1 && !stopped && course.points[course.points.length - 1].left === seconds
+  const started = way !== null && first <= mission.horizon
+  const stopped = course.stop && !isPast(mission, course.stop.seconds) ? course.stop.reason : null
+  const held = !stopped && started && !mission.halt && leftAt(course, mission.horizon) === seconds
+  const current = started && !way?.reason ? way : null
+  const clearAt = known(course.clearAt) && !isPast(mission, course.clearAt) ? course.clearAt : null
 
-  return { state: reason ? 'unknown' : held ? 'held' : 'falls', reason: reason || stopped, clearAt: course.clearAt, here, way: reason || rate === null ? null : { rate, place, uncounted }, course }
+  return { state: started && way?.reason ? 'unknown' : held ? 'held' : 'falls', reason: stopped, clearAt, here, way: current, course }
 }
 
 // The state of a craft aboard. 'recovered': both clocks are clear and stay so. 'recovers': they get there, on a known day or, without a mission, on none. 'late': not by the end of the mission. 'blocked': the hangar or the crew does not let one of them fall. 'exempt': the maintenance clock never falls, by a rule of the game, and nothing is wrong with the shore leave. 'unknown', also for one that has not recovered by the moment the mission is known to.
@@ -346,7 +321,7 @@ const craftOf = (ship, planned, mission, facts, { host, hostState, assigned }) =
   }
 
   const maintenance = maintenanceOf(ship, planned, facts, mission)
-  const { course, ...leave } = restOf(ship, facts, mission, host, crew)
+  const { course, ...leave } = restOf(ship, facts, mission, host, crew, planned.flow.aboard)
   const state = stateOf(maintenance, leave, mission)
 
   return { ...base, ...clocks(plannedRest(mission, { age: deployment.age, course, reason: leave.reason || deployment.reason })), state, maintenance, leave, ready: readyOf(state, maintenance, leave, mission) }
