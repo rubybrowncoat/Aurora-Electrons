@@ -1,11 +1,11 @@
 import { ATTACK_MOUNTS } from './attack-mounts'
 import { classifyAttackPayload } from './attack-payloads'
-import { attackFit, attackInputFile, isLauncher, mountFields } from './attack-scenario'
+import { attackFit, attackInputFile, editableFields, isLauncher } from './attack-scenario'
 import { newAttackSide } from './attack-sources'
 import { add, fromDouble, multiply, toNumber } from './decimal'
 
 const sideOrders = () => ({ confirmed: false, stationary: true, transfer: false, repair: false, shields: false, active: false, maintenance: false, sensor: 0, speed: '', grade: 100, morale: 1, fuel: 30, decoyThreshold: 1, mounts: [], parts: [], slots: [], controls: [], stock: [] })
-export const newAttackOrders = () => ({ steps: 1, seconds: 5, bearing: 0, attacker: sideOrders(), target: sideOrders() })
+export const newAttackOrders = (support = false) => ({ steps: 1, seconds: 5, bearing: 0, attacker: sideOrders(), target: sideOrders(), ...(support && { support: sideOrders() }) })
 export const resetAttackMount = (orders, side, index, removed = false) => {
   const settings = orders[side]
   if (index >= settings.mounts.length) return orders
@@ -17,7 +17,7 @@ export const resetAttackMount = (orders, side, index, removed = false) => {
 }
 
 const choice = (value, text) => ({ value, text })
-export const ATTACK_EXAMPLES = [choice('direct', 'Particle beam burst'), choice('missile', 'Multiple warheads against CIWS'), choice('acid', 'Delayed acid burn'), choice('electronic', 'Microwave hit on a sensor')]
+export const ATTACK_EXAMPLES = [choice('direct', 'Particle beam burst'), choice('missile', 'Multiple warheads against CIWS'), choice('support', 'Two salvos against an escort'), choice('acid', 'Delayed acid burn'), choice('electronic', 'Microwave hit on a sensor')]
 export const ORDER_PARTS = [choice(31, 'Engineering'), choice(18, 'Reactor'), choice(1, 'Engine'), choice(12, 'Shield generator'), choice(24, 'Active sensor'), choice(8, 'Thermal sensor'), choice(41, 'EM sensor'), choice(5, 'Magazine'), choice(82, 'Sensor jammer'), choice(192, 'Missile jammer'), choice(194, 'Fire control jammer')]
 const roles = [choice(-1, 'Fire at opposing ship'), choice(0, 'Hold fire'), choice(1, 'Area defence'), choice(2, 'Defend on arrival'), choice(3, 'Point-blank defence'), choice(4, 'Self-defence only'), ...Array.from({ length: 5 }, (_, i) => choice(i + 5, `Intercept: ${i + 1} per missile`))]
 const beamRoles = roles.slice(0, 6)
@@ -32,6 +32,7 @@ const resolution = integer('resolution', 'Resolution', 1, 1)
 const sensorRange = numeric('sensorRange', 'Active range (km)', 200000)
 const launcherStats = [numeric('capacity', 'Launcher size', 4, 0.01), numeric('size', 'Missile size', 4, 0.01), numeric('reloadTime', 'Reload time (s)', 15, 1), integer('ecm', 'Missile ECM', 0)]
 const guidance = [resolution, numeric('atg', 'Terminal guidance', 1), integer('missileECCM', 'Missile ECCM', 0), integer('decoys', 'Decoys per round', 0), integer('retarget', 'Retarget (0 or 1)', 0, 0, 1)]
+const seekers = [sensorRange, numeric('strength', 'Active strength', 1, 0.01), integer('seekerResolution', 'Seeker resolution', 1, 1), integer('lurker', 'Lurker (0 or 1)', 0, 0, 1)]
 const stage = [integer('children', 'Second stages', 2, 1, 1000), integer('separation', 'Release range (km)', 5000), integer('childSpeed', 'Stage speed (km/s)', 3000, 1), numeric('childLife', 'Stage endurance (s)', 60, 1), numeric('childDamage', 'Stage warhead', 1, 0.01), numeric('childSize', 'Stage size', 1, 0.01)]
 const laser = [numeric('laser', 'Laser strength', 1, 0.01), integer('focus', 'Laser focus (km)', 10000, 1), numeric('minimum', 'Min. detonation (km)', 0), numeric('maximum', 'Max. detonation (km)', 0)]
 const power = [numeric('power', 'Power per burst', 3), numeric('rate', 'Recharge per 5 s', 3, 0.000001)]
@@ -70,9 +71,11 @@ const mountRow = (mount, side, edits = {}) => {
   const items = automatic ? [] : surface ? groundRoles : launcher ? missileRoles : beamRoles
   const role = edits.role ?? (payload === 'interceptor' ? 5 : side === 'attacker' ? -1 : launcher ? 0 : 2)
   const fields = [eccm]
+  const canSearch = launcher && !automatic && !['sensor', 'geo-survey', 'inert', 'ground'].includes(payload)
   if (launcher) {
     fields.push(...launcherStats)
     if (!automatic) fields.push(...guidance, ...ordnanceFields(payload))
+    if (canSearch && edits.seeker) fields.push(...seekers)
   } else if (surface) {
     fields.push(numeric('period', 'Firing interval (s)', 10, 1), numeric('morale', 'Morale (%)', 100), numeric('offence', 'Offence multiplier', 1))
   } else if (!automatic) {
@@ -85,7 +88,7 @@ const mountRow = (mount, side, edits = {}) => {
     fields.push(...partStats)
   }
 
-  return { items, role, fields, label: ATTACK_MOUNTS.find((item) => item.value === kind)?.text }
+  return { items, role, fields, canSearch, label: ATTACK_MOUNTS.find((item) => item.value === kind)?.text }
 }
 
 const keyOf = (id, number) => `${id}:${number}`
@@ -93,7 +96,7 @@ const controlKey = (row) => keyOf(row.FCTypeID, row.FCNum)
 const weaponKey = (row) => keyOf(row.WeaponID, row.WeaponNum)
 const indexRows = (rows, key) => new Map(rows.map((row) => [key(row), row]))
 const slotName = (part, slot) => `${part.design.Name || part.id} · ${slot}`
-const sideName = { attacker: 'Firing ship', target: 'Target ship' }
+const sideName = { attacker: 'Firing ship', target: 'Target ship', support: 'Supporting ship' }
 const blank = (value) => value === '' || value == null
 const invalid = (message) => { throw new RangeError(message) }
 const validCopies = (part, saved) => saved ? part.working : part.mounted
@@ -108,7 +111,7 @@ const savedRows = (fit, orders) => {
     const key = keyOf(part.id, slot)
     const missile = part.design.ComponentTypeID === 25
     const edits = orders.controls[active.length] || {}
-    const role = edits.role ?? saved?.PointDefenceMode ?? 0
+    const role = edits.role ?? (saved ? saved.PointDefenceMode : 0)
     const standard = missile ? missileRoles : beamRoles
     const savedMode = roles.find((item) => item.value === saved?.PointDefenceMode)
     const items = savedMode && !standard.includes(savedMode) ? [...standard, savedMode] : standard
@@ -118,12 +121,13 @@ const savedRows = (fit, orders) => {
       return { ...field, initial: saved?.PointDefenceMode === role ? saved[column] ?? '' : field.initial }
     })
     seen.add(key)
-    active.push({ part, slot, key, saved, missile, items, fields, role, text: slotName(part, slot), value: key })
+    active.push({ part, slot, key, saved, missile, items, fields, role, index: active.length, text: slotName(part, slot), value: key })
   }
   const used = new Map()
   for (const row of fit.controls) {
     const part = byId.get(row.FCTypeID)
-    if (!part || seen.has(controlKey(row))) return { problem: 'A saved control is missing or assigned twice.' }
+    if (!part || validCopies(part, fit.ship) === 0 || !Number.isSafeInteger(row.FCNum) || row.FCNum < 1 || row.FCNum > part.mounted) continue
+    if (seen.has(controlKey(row))) return { problem: 'A saved control is assigned twice.' }
     addControl(part, row.FCNum, row)
     used.set(part.id, (used.get(part.id) || 0) + 1)
   }
@@ -140,6 +144,8 @@ const savedRows = (fit, orders) => {
   }
   if (active.length > 2048) return { problem: 'Too many controls. Use a smaller fit.' }
   const missiles = payloads.map(({ row, profile }) => ({ text: row.Name || String(row.MissileID), value: row.MissileID, profile }))
+  const available = indexRows(active, (row) => row.key)
+  const ordnance = indexRows(missiles, (row) => row.value)
   const groups = [active.filter((row) => !row.missile), active.filter((row) => row.missile)]
   const assignments = indexRows(fit.assignments, weaponKey)
   const selected = indexRows(fit.chosen, weaponKey)
@@ -159,12 +165,18 @@ const savedRows = (fit, orders) => {
     for (let slot = 1; slot <= copies; slot++) {
       const key = keyOf(part.id, slot)
       const order = orders.slots[slots.length] || {}
-      const old = assignments.get(key)
-      const original = old && seen.has(controlKey(old)) ? controlKey(old) : ''
+      const old = kind !== 'decoy' && assignments.get(key)
+      const fc = old && available.get(controlKey(old))
+      const launcher = isLauncher(kind)
+      const original = !old || (old.FCTypeID === 0 && old.FCNum === 0) ? '' : fc?.missile === launcher ? fc.key : null
       const control = order.control ?? original
-      const missile = order.missile ?? selected.get(key)?.MissileID ?? 0
+      const choice = launcher && selected.get(key)
+      const round = choice && ordnance.get(choice.MissileID)
+      const missile = order.missile ?? (!choice || choice.MissileID === 0 ? 0 : round && round.profile.kind !== 'unknown' ? round.value : null)
       const decoy = order.decoy ?? decoys.has(key)
-      slots.push({ key, slot, part, kind, text: slotName(part, slot), control, original, missile, decoy, controls: groups[Number(isLauncher(kind))] })
+      // A linked working copy without its saved order needs an explicit mode, unlike a spare control.
+      if (fc && !fc.saved && control === fc.key && original === fc.key && orders.controls[fc.index]?.role == null) fc.role = null
+      slots.push({ key, slot, part, kind, text: slotName(part, slot), control, original, missile, decoy, controls: groups[Number(launcher)] })
     }
   }
 
@@ -175,7 +187,14 @@ export const attackOrderRows = (actor, side, orders) => {
   const fit = actor?.basis?.fit
   const mounts = actor?.mounts.map((mount, index) => mount.kind ? mountRow(mount, side, orders.mounts[index]) : null) || []
 
-  return { name: sideName[side], fit, mounts, ...(fit && savedRows(fit, orders)) }
+  const rows = { name: sideName[side], fit, mounts, ...(fit && savedRows(fit, orders)) }
+  if (side === 'support') {
+    for (const row of [...mounts, ...(rows.controls || [])]) {
+      if (row?.items.length) row.items = row.items.filter((item) => item.value !== -1)
+    }
+  }
+
+  return rows
 }
 
 const number = (raw, { label, min = 0, max = 1000000000, whole, positive }) => {
@@ -220,6 +239,8 @@ const useInstalled = (actor, rows, orders, targetId, note) => {
   for (const [index, slot] of slots.entries()) {
     const { part, control, kind, missile } = slot
     keys(orders.slots[index] ?? {}, ['control', 'missile', 'decoy'])
+    if (control === null) invalid(`The saved control for ${slot.text} is unknown. Assign a working control or leave the weapon unassigned.`)
+    if (missile === null) invalid(`The saved ordnance for ${slot.text} is unknown. Select a known design or leave the launcher empty.`)
     const weapon = { WeaponID: part.id, WeaponNum: slot.slot }
     let destination = 'Unassigned'
     if (kind === 'decoy') {
@@ -250,6 +271,10 @@ const useInstalled = (actor, rows, orders, targetId, note) => {
   }
   const controlOrders = []
   for (const [index, row] of controls.entries()) {
+    if (row.role == null) {
+      if (!assigned.has(row.key)) continue
+      invalid(`The saved defence mode for ${row.text} is unknown. Choose an order for this control.`)
+    }
     const fields = valuesFor(row.fields, orders.controls[index], ['role'])
     const role = selectRole(row)
     if (!assigned.has(row.key) && row.role === 0 && !row.saved) continue
@@ -346,12 +371,12 @@ const missileDesign = (mount, v, id) => {
     LaserWarheadRangeModifier: v.focus ?? 0,
     ATG: v.atg ?? 1,
     Retargeting: v.retarget ?? 0,
-    Lurker: 0,
+    Lurker: v.lurker ?? 0,
     MissileECM: v.ecm,
     ECCM: v.missileECCM ?? 0,
     SensorRange: v.sensorRange ?? 0,
     SensorStrength: v.strength ?? 0,
-    SensorResolution: v.resolution ?? 1,
+    SensorResolution: v.seekerResolution ?? v.resolution ?? 1,
     ThermalStrength: 0,
     EMStrength: 0,
     Geostrength: Number(payload === 'geo-survey'),
@@ -370,19 +395,21 @@ const supplement = (actor, mount, settings, row, index, targetId, point, range, 
   if (!row?.label) invalid('Select a weapon for each assumed mount.')
   if (launcher && (!payload || payload === 'unknown')) invalid('Choose a known payload for each launcher.')
   if ((kind === 'decoy') !== (payload === 'ship-decoy')) invalid('Use ship decoys only with a decoy launcher.')
-  for (const field of mountFields(kind, payload)) {
-    if (kind === 'ciws' && !['count', 'shots', 'tracking'].includes(field.key)) continue
-    if (launcher && ['shots', 'tracking'].includes(field.key)) continue
-    if (kind === 'decoy' && field.key === 'controlRangeKm') continue
+  for (const field of editableFields(mount)) {
     if (!Number.isFinite(mount[field.key])) invalid(`Enter ${field.label.toLowerCase()} for assumed mount ${index + 1}.`)
   }
-  const v = valuesFor(row.fields, settings, row.items.length ? ['role'] : [])
+  const allowed = row.items.length ? ['role'] : []
+  if (row.canSearch) {
+    allowed.push('seeker')
+    if (settings?.seeker !== undefined && typeof settings.seeker !== 'boolean') invalid('Check the missile seeker selection.')
+  }
+  const v = valuesFor(row.fields, settings, allowed)
   const role = row.items.length ? selectRole(row) : 'Automatic self-defence'
   note(`Assumed ${row.label} ${index + 1}: ${role}.`)
   note(`${row.label} ${index + 1}. ${fieldsText(row.fields, v)}.`)
   if (surface) {
     const weapon = { SDComponentID: -index - 1, ComponentTypeID: 30, SpecialFunction: 0, Weapon: 1, BeamWeapon: 1, SpinalWeapon: 0, TurretWeaponID: 0, IgnoreShields: 0, IgnoreArmour: 0, ElectronicOnly: 0, ArmourRetardation: 0, MaxWeaponRange: mount.rangeKm, DamageOutput: mount.damage, NumberOfShots: mount.shots, ECCM: v.eccm }
-    const ground = { id: (side === 'attacker' ? 1 : 101) + index, targetId, selection: row.role === -1 ? 2 : row.role ? row.role + 7 : 0, ...point, active: true, hostile: true, atPopulation: true, contactRangeKm: range, morale: v.morale, offence: v.offence, eccm: v.eccm, rechargeTime: v.period }
+    const ground = { id: (side === 'attacker' ? 1 : side === 'target' ? 101 : 201) + index, targetId, selection: row.role === -1 ? 2 : row.role ? row.role + 7 : 0, ...point, active: true, hostile: true, atPopulation: true, contactRangeKm: range, morale: v.morale, offence: v.offence, eccm: v.eccm, rechargeTime: v.period }
     note('The surface battery uses particle beams at the initial ship position with an active hostile contact.')
 
     return { weapon, ground }
@@ -392,7 +419,7 @@ const supplement = (actor, mount, settings, row, index, targetId, point, range, 
   if (kind === 'ciws') return result
   if (launcher) {
     if (!actor.missiles) actor.missiles = []
-    const id = 1000000000 + index * 2
+    const id = (side === 'support' ? 1000000200 : 1000000000) + index * 2
     if (actor.missiles.some((m) => m.MissileID === id || m.MissileID === id + 1)) invalid('The assumed missile conflicts with a saved design.')
     const missile = missileDesign(mount, v, id)
     if (missile.SecondStageID) {
@@ -418,12 +445,17 @@ const supplement = (actor, mount, settings, row, index, targetId, point, range, 
   return result
 }
 
-const validateOrders = (orders) => {
-  keys(orders, ['steps', 'seconds', 'bearing', 'attacker', 'target'])
+const validateOrders = (orders, sides) => {
+  keys(orders, ['steps', 'seconds', 'bearing', ...sides])
   const defaults = sideOrders()
-  for (const side of ['attacker', 'target']) {
+  for (const side of sides) {
     const current = orders[side]
-    keys(current, Object.keys(defaults))
+    const allowed = Object.keys(defaults)
+    if (side === 'attacker') {
+      allowed.push('readyOrdnance')
+      if (current?.readyOrdnance !== undefined && typeof current.readyOrdnance !== 'boolean') invalid('Check the ready ordnance order.')
+    }
+    keys(current, allowed)
     for (const [key, value] of Object.entries(defaults)) {
       if (Array.isArray(value)) {
         const rows = current[key]
@@ -438,7 +470,7 @@ const validateOrders = (orders) => {
   }
 }
 
-const assumedPositions = ({ attacker, target, geometry }, bearing) => {
+const assumedPositions = ({ attacker, target, geometry, support }, bearing) => {
   const point = ({ values: { x, y } }) => Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
   let start = point(attacker)
   const end = point(target)
@@ -447,7 +479,7 @@ const assumedPositions = ({ attacker, target, geometry }, bearing) => {
   const angle = bearing * Math.PI / 180
   const dx = range * Math.cos(angle)
   const dy = range * Math.sin(angle)
-  if (!start && end) return { attacker: { x: end.x - dx, y: end.y - dy }, target: end }
+  if ((!start || support) && end) return { attacker: { x: end.x - dx, y: end.y - dy }, target: end }
   start ??= { x: attacker.values.x ?? (target.values.x == null ? 0 : target.values.x - dx), y: attacker.values.y ?? (target.values.y == null ? 0 : target.values.y - dy) }
 
   return { attacker: start, target: { x: start.x + dx, y: start.y + dy } }
@@ -475,7 +507,15 @@ const prepareSide = (scenario, options, orders, side, id, race, targetId, point,
   const fleet = {}
   const located = (participant) => Number.isFinite(participant.values.x) && Number.isFinite(participant.values.y)
   if (side === 'attacker' && !located(scenario.attacker) && !located(scenario.target)) Object.assign(fleet, { Xcor: point.x, Ycor: point.y })
+  if (scenario.support && side === 'attacker' && located(scenario.target) && (scenario.geometry.differentSystems || Math.hypot(scenario.geometry.dx, scenario.geometry.dy) !== scenario.geometry.rangeKm)) {
+    Object.assign(fleet, { Xcor: null, Ycor: null })
+    note('The assumed range places the firing ship relative to the target, keeping the target and supporting ship in place.')
+  }
   const actor = { ship, shipClass, fleet, velocity, transfer: orders.transfer, syncHeld: false }
+  if (orders.readyOrdnance) {
+    actor.fleetOrder = 133
+    note('At the first movement step the fleet launches ready ordnance without a target, before normal fire. Missiles must acquire a target independently.')
+  }
   note(`Velocity (${velocity.x}, ${velocity.y}) km/s. ${orders.transfer ? 'An ordnance transfer point is available' : 'No external ordnance transfer point'}. No external fleet holds fire.`)
   if (orders.speed !== '') {
     actor.modifiers = { effectiveSpeed: number(orders.speed, numeric('speed', 'effective speed', null, 1, 270000)) }
@@ -524,7 +564,8 @@ const prepareSide = (scenario, options, orders, side, id, race, targetId, point,
     options.sensors.push({ ...point, raceId: race, systemId: options.systemId, activeRange, resolution: 1, eccm: 0, thermal: 0, em: 0 })
     note(`An external active sensor stays at the starting position. Range ${activeRange} km, resolution 1, no ECCM.`)
   } else note('No external sensor coverage.')
-  options[side] = actor
+  if (side === 'support') options.support = [{ side: current, inputs: actor }]
+  else options[side] = actor
 }
 
 export const prepareAttackPlan = (input, orders) => {
@@ -532,29 +573,48 @@ export const prepareAttackPlan = (input, orders) => {
   try {
     if (!input?.scope || !input.attacker || !input.target || input.canExport === false) invalid('Complete both ships and correct any marked inputs.')
     if (!Number.isFinite(input.geometry.rangeKm) || input.geometry.rangeKm < 0) invalid('Enter a range or give both ships positions in the same system.')
-    validateOrders(orders)
+    const sides = input.support ? ['attacker', 'target', 'support'] : ['attacker', 'target']
+    validateOrders(orders, sides)
     const steps = number(orders.steps, integer('steps', 'increments', 1, 1, 720))
     const seconds = number(orders.seconds, integer('seconds', 'seconds per increment', 5, 5, 3600))
     if (steps * seconds > 3600) invalid('Reduce the number or length of increments to cover at most one hour.')
     const bearing = number(orders.bearing, numeric('bearing', 'bearing', 0, 0, 360))
     const scenario = input.canExport ? JSON.parse(attackInputFile(input)) : input
-    const { attacker, target, scope, geometry } = scenario
-    const start = attacker.basis?.fit?.ship?.ShipID
-    const end = target.basis?.fit?.ship?.ShipID
-    const left = start ?? (end === 1 ? 3 : 1)
-    const right = end ?? (start === 2 ? 3 : 2)
-    if (left === right) invalid('Choose two different ships.')
+    const { attacker, target, support, scope, geometry } = scenario
+    const ids = sides.map((side) => scenario[side].basis?.fit?.ship?.ShipID)
+    const savedIds = ids.filter((id) => id != null)
+    if (new Set(savedIds).size !== savedIds.length) invalid('Choose a different ship for each position.')
+    let spare = sides.length + 1
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i] != null) continue
+      while (ids.includes(spare)) spare++
+      ids[i] = ids.includes(i + 1) ? spare : i + 1
+    }
     const viewer = scope.RaceID
     const opposite = viewer === 2 ? 1 : 2
     const targetOwn = Boolean((target.basis?.fit || attacker.basis?.track) && !attacker.basis?.fit && !target.basis?.track)
     const points = assumedPositions(scenario, bearing)
-    const options = { systemId: attacker.systemId ?? target.systemId ?? 1, bearingDegrees: bearing, sensors: [], increments: Array.from({ length: steps }, () => ({ seconds })) }
-    const assumptions = [`${steps} increments of up to ${seconds} s with automatic timing. Only the two ships and listed batteries take part. No missiles start in flight.`, 'The ships belong to opposing races for detection and defence, even if they share a saved fleet. Only the chosen orders apply, not saved targets. Ships follow the entered velocity vectors.']
+    const systemId = support ? target.systemId ?? support.systemId ?? attacker.systemId ?? 1 : attacker.systemId ?? target.systemId ?? 1
+    const options = { systemId, bearingDegrees: bearing, sensors: [], increments: Array.from({ length: steps }, () => ({ seconds })) }
+    if (support) {
+      if (!['manual', 'ship', 'own'].includes(support.source)) invalid('Choose a supporting ship from the selected race or enter an assumed fit.')
+      if (support.systemId != null && support.systemId !== systemId) invalid('Choose a supporting ship in the target system.')
+      const { x, y } = support.values
+      if (!Number.isFinite(x) || !Number.isFinite(y)) invalid('Enter both coordinates for the supporting ship to determine defensive range.')
+      points.support = { x, y }
+    }
+    const assumptions = [`${steps} increments of up to ${seconds} s with automatic timing. Only the ${support ? 'three' : 'two'} ships and listed batteries take part. No missiles start in flight.`, support ? 'The supporting ship shares detection and defence with the target. Both oppose the firing ship. Only the chosen orders apply, not saved targets. Ships follow the entered velocity vectors.' : 'The ships belong to opposing races for detection and defence, even if they share a saved fleet. Only the chosen orders apply, not saved targets. Ships follow the entered velocity vectors.']
     if (geometry.rangeOrigin === 'assumed') assumptions.push(`Assumed separation ${geometry.rangeKm} km. If positions do not give that distance, the target bears ${bearing} degrees from positive X in a single system. Missing coordinates without a reference start at zero on the firing ship.`)
-    for (const side of ['attacker', 'target']) {
+    for (const [index, side] of sides.entries()) {
       prefix = `${sideName[side]}: `
+      const fit = scenario[side].basis?.fit
+      // An older two-ship report must still reproduce its recorded snapshot, even when the class has since lost a component line.
+      if ((input.canExport || support) && fit?.runtime?.damageOrder.length) {
+        const fitted = new Set(fit.components.map((part) => part.id))
+        if (fit.runtime.damageOrder.some((id) => !fitted.has(id))) invalid('A damaged component is missing from this class. The working fit cannot be established.')
+      }
       const firing = side === 'attacker'
-      prepareSide(scenario, options, orders[side], side, firing ? left : right, targetOwn === firing ? opposite : viewer, firing ? right : left, points[side], assumptions)
+      prepareSide(scenario, options, orders[side], side, ids[index], targetOwn === firing ? opposite : viewer, firing ? ids[1] : ids[0], points[side], assumptions)
     }
 
     return { plan: { scenario: input.canExport ? scenario : structuredClone(scenario), orders: structuredClone(orders), options: structuredClone(options), assumptions }, problem: null }
@@ -576,7 +636,8 @@ export const attackExample = (id) => {
   orders.target.confirmed = true
   orders.target.parts.push({ type: 31 })
   let rolls
-  if (id === 'missile') {
+  const sides = { attacker, target }
+  if (id === 'missile' || id === 'support') {
     attacker.mounts.push({ key: 1, kind: 'launcher', payload: 'multiple', values: { count: 2, rounds: 2, shots: 1, reload: 0, speed: 2000, endurance: 15, warheads: 2, damage: 4, rangeKm: 30000, controlRangeKm: 30000 } })
     target.mounts.push({ key: 2, kind: 'ciws', payload: null, values: { count: 1, shots: 1, tracking: 2000 } })
     orders.steps = 2
@@ -584,6 +645,17 @@ export const attackExample = (id) => {
     orders.target.sensor = 200000
     orders.target.speed = 4000
     rolls = [5000, 5, 6, 3]
+    if (id === 'support') {
+      const launcher = attacker.mounts[0]
+      launcher.values.count = 1
+      launcher.values.rounds = 1
+      attacker.mounts.push({ ...launcher, key: 3, values: { ...launcher.values } })
+      sides.support = draft(15000)
+      sides.support.mounts.push({ key: 4, kind: 'particle', payload: null, values: { count: 1, shots: 1, damage: 2, rangeKm: 20000, tracking: 2000, controlRangeKm: 20000, powerDeficit: 0 } })
+      orders.target.sensor = 0
+      orders.support = { ...sideOrders(), confirmed: true, active: true, parts: [{ type: 24, sensorRange: 200000 }] }
+      rolls = [5000, 5000]
+    }
   } else {
     const kind = { direct: 'particle', acid: 'bio-acid', electronic: 'microwave' }[id]
     attacker.mounts.push({ key: 1, kind, payload: null, values: { count: 1, shots: id === 'direct' ? 2 : 1, damage: 2, rangeKm: 20000, tracking: 2000, controlRangeKm: 20000, powerDeficit: 0 } })
@@ -604,5 +676,5 @@ export const attackExample = (id) => {
     }
   }
 
-  return { sides: { attacker, target }, range: 10000, orders, seed: 25, rolls }
+  return { sides, range: 10000, orders, seed: 25, rolls }
 }

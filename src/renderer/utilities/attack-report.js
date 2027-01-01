@@ -296,15 +296,15 @@ const participant = (side, scope) => {
 const validatePlan = (plan) => {
   shape(plan, ['scenario', 'orders', 'options', 'assumptions'])
   const { scenario, orders, options, assumptions } = plan
-  shape(scenario, ['format', 'version', 'scope', 'attacker', 'target', 'geometry'])
-  ensure(scenario.format === 'aurora-electrons-attack-input' && scenario.version === 1, 'The attack input format is not supported.')
-  const { scope, attacker, target, geometry } = scenario
+  ensure(scenario?.format === 'aurora-electrons-attack-input' && [1, 2].includes(scenario.version), 'The attack input format is not supported.')
+  const sides = scenario.version === 2 ? ['attacker', 'target', 'support'] : ['attacker', 'target']
+  shape(scenario, ['format', 'version', 'scope', ...sides, 'geometry'])
+  const { scope, attacker, target, support, geometry } = scenario
   shape(scope, ['GameID', 'RaceID', 'GameTime', 'campaignId', 'branchId', 'spy', 'generation'])
   ensure(integer(scope.GameID) && integer(scope.RaceID) && Number.isFinite(scope.GameTime) && scope.GameTime >= 0 && integer(scope.generation) && typeof scope.spy === 'boolean')
   for (const id of [scope.campaignId, scope.branchId]) ensure(id === null || text(id))
-  participant(attacker, scope)
-  participant(target, scope)
-  const expected = attackScenario(scope, attacker, target, '')
+  for (const side of sides) participant(scenario[side], scope)
+  const expected = attackScenario(scope, attacker, target, '', support)
   if (geometry?.rangeOrigin === 'assumed') {
     ensure(Number.isFinite(geometry.rangeKm) && geometry.rangeKm >= 0)
     expected.geometry.rangeKm = geometry.rangeKm
@@ -321,9 +321,10 @@ const validatePlan = (plan) => {
   list(assumptions, 12000, (value) => ensure(text(value)))
   // Rebuild every overlay from the recorded orders. An extra field could otherwise replace an actor's equipment or change the execution budget.
   const prepared = prepareAttackPlan(scenario, orders)
-  ensure(prepared.plan && equal(plan, prepared.plan), 'The recorded attack settings do not match the scenario and orders.')
-  for (const side of ['attacker', 'target']) {
-    const parts = options[side].components
+  ensure(prepared.plan, prepared.problem)
+  ensure(equal(plan, prepared.plan), 'The recorded attack settings do not match the scenario and orders.')
+  for (const side of sides) {
+    const parts = (side === 'support' ? options.support[0].inputs : options[side]).components
     if (!parts) continue
     const mounted = scenario[side].mounts.reduce((sum, mount) => sum + mount.count, 0)
     ensure(parts.reduce((sum, part) => sum + part.mounted, mounted) <= WORK, 'The attack exceeds the limit of 30,000 fitted components per ship.')
@@ -384,18 +385,19 @@ const endShip = (actor) => {
   }
 }
 
-const replayReason = (replay, request) => {
+const replayReason = (replay, request, plan) => {
   shape(replay, ['now', 'events', 'draws', 'stopped', 'pending', 'ships'])
   const { now, events, draws, stopped, pending, ships } = replay
   const start = request.a.scenario.scope.GameTime
   ensure(Number.isFinite(now) && now >= start)
   shape(pending, ['salvos', 'burns', 'hits'])
   for (const value of Object.values(pending)) ensure(integer(value))
-  list(ships, 2, endShip)
+  const participants = plan.scenario.support ? 3 : 2
+  list(ships, participants, endShip)
   if (stopped !== null) {
     flat(stopped)
     ensure(text(stopped.reason) && stopped.reason !== 'cancelled' && stopped.time === now)
-  } else ensure(ships.length === 2)
+  } else ensure(ships.length === participants)
   let time = start
   let index = 0
   list(draws, WORK, (draw) => {
@@ -432,20 +434,21 @@ const statistics = (rows) => {
 const validateOutcome = (request, outcome) => {
   bounded(outcome, MAX_NODES, true)
   shape(outcome, ['completed', 'requested', 'incomplete', 'reason', 'a', 'b', 'differences'])
-  const { requested, completed, incomplete, reason, a, b, differences } = outcome
+  const { requested, completed, incomplete, reason, b, differences } = outcome
   ensure(requested === request.count && integer(completed, 0, requested) && incomplete === (completed < requested))
   ensure(incomplete ? text(reason) && reason !== 'cancelled' : reason === null, 'A cancelled attack cannot be exported or replayed.')
   ensure((request.b === null) === (b === null))
   statistics(differences)
   ensure(b === null ? !differences.length : differences.length > 0)
   const reasons = []
-  for (const side of b === null ? [a] : [a, b]) {
+  for (const key of b === null ? ['a'] : ['a', 'b']) {
+    const side = outcome[key]
     shape(side, ['replay', 'partial', 'rows'])
     statistics(side.rows)
     ensure(side.rows.length > 0)
-    const first = replayReason(side.replay, request)
+    const first = replayReason(side.replay, request, request[key])
     if (completed) ensure(first === null)
-    if (incomplete && completed) reasons.push(replayReason(side.partial, request))
+    if (incomplete && completed) reasons.push(replayReason(side.partial, request, request[key]))
     else {
       ensure(side.partial === null)
       reasons.push(first)
@@ -457,7 +460,9 @@ const validateOutcome = (request, outcome) => {
 const report = (body) => {
   const file = parse(body)
   shape(file, ['format', 'version', 'model', 'stream', 'request', 'outcome'])
-  ensure(file.format === FORMAT && file.version === VERSION && file.model === ATTACK_MODEL && file.stream === ATTACK_STREAM, 'The file format, attack model or random stream is not supported.')
+  ensure(file.format === FORMAT && file.version === VERSION, 'The attack report format is not supported.')
+  ensure(file.model === ATTACK_MODEL, `This report needs a different attack model. Only ${ATTACK_MODEL} can be replayed.`)
+  ensure(file.stream === ATTACK_STREAM, `This report needs a different random stream. Only ${ATTACK_STREAM} can be replayed.`)
   validateAttackRequest(file.request)
   validateOutcome(file.request, file.outcome)
   return file

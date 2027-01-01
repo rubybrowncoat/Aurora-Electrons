@@ -14,6 +14,24 @@
       <span v-if="book.totals.burns">Acid records resolved: {{ count(book.totals.burns) }}</span>
     </div>
     <div v-if="book.totals.direct + book.totals.warheads > book.totals.resolved" class="caption mb-2">Some hits did not finish resolving. A hit left over when a ship is destroyed is not a miss.</div>
+    <div v-if="hasOrdnance" class="mt-3" data-attack-spending>
+      <h4>Missile defence and expenditure</h4>
+      <div class="armour-ledger spending" tabindex="0" role="region" aria-label="Missile defence and expenditure">
+        <table>
+          <thead><tr><th>Ship</th><th>PD shots assigned</th><th>PD power spent</th><th>CIWS mounts used</th><th>Rounds spent</th><th>AMMs launched</th><th>Decoys launched</th><th>Missiles destroyed</th></tr></thead>
+          <tbody>
+            <tr v-for="ship in actors" :key="ship.id">
+              <td>{{ ship.label }}</td>
+              <template v-if="ship.state">
+                <td>{{ count(ship.spending.assigned) }}</td><td>{{ number(ship.spending.power) }}</td><td>{{ count(ship.spending.ciws) }}</td><td>{{ count(ship.spending.rounds) }}</td><td>{{ count(ship.spending.interceptors) }}</td><td>{{ count(ship.spending.decoys) }}</td><td>{{ count(ship.spending.kills) }}</td>
+              </template>
+              <td v-else colspan="7">Unknown</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="caption text--secondary">Rounds spent include offensive launches, interceptors and ship decoys. A round can be spent even if launch fails. Surface batteries appear separately in the sequence.</div>
+    </div>
     <details data-attack-origins>
       <summary>Inputs and assumptions</summary>
       <div class="armour-line my-2">
@@ -31,6 +49,27 @@
           </tbody>
         </table>
       </div>
+      <div v-if="armament.length" class="mt-3" data-attack-armament>
+        <h4>Assumed mounts and payloads</h4>
+        <div class="armour-ledger armament" tabindex="0" role="region" aria-label="Assumed mounts and payloads">
+          <table>
+            <thead><tr><th>Ship and mount</th><th>Weapon and payload</th><th>Starting figures</th></tr></thead>
+            <tbody>
+              <tr v-for="(row, index) in armament" :key="index">
+                <td>{{ row.ship }} · {{ row.number }}</td>
+                <td>{{ row.weapon }}<div v-if="row.payload">{{ row.payload }}</div></td>
+                <td><span v-for="field in row.fields" :key="field.label">{{ field.label }}: {{ number(field.value) }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <template v-for="ship in actors">
+        <details v-if="ship.side.basis?.fit" :key="ship.id">
+          <summary>{{ ship.label }} · Saved fit</summary>
+          <attack-equipment :fit="ship.side.basis.fit" />
+        </details>
+      </template>
       <div v-if="plan.assumptions.length" class="mt-3">
         <h4>Assumptions</h4>
         <ul><li v-for="(line, index) in assumptions" :key="index">{{ line }}</li></ul>
@@ -79,9 +118,11 @@
         <span>Shields left: {{ number(impact.hit.shields) }}</span>
         <template v-if="hit">
           <span>Damage: {{ number(hit.damage) }}</span>
-          <span>Shields spent: {{ number(hit.shieldSpent) }}</span>
-          <span>Overflow: {{ number(hit.overflow) }}</span>
-          <span>Whole points: {{ number(hit.armourPoints) }}</span>
+          <template v-if="hit.throughBreach == null">
+            <span>Shields spent: {{ number(hit.shieldSpent) }}</span>
+            <span>Overflow: {{ number(hit.overflow) }}</span>
+            <span>Whole points: {{ number(hit.armourPoints) }}</span>
+          </template>
           <span>Absorbed: {{ number(hit.absorbed) }}</span>
           <span>New breaches: {{ number(hit.newBreaches) }}</span>
         </template>
@@ -89,8 +130,14 @@
       <armour-grid v-if="impact.initial" :initial="impact.initial" :rows="impact.rows" :selected="0" />
       <div v-else class="caption my-2">{{ impact.none ? 'No armour fitted.' : 'The starting armour grid is unknown.' }}</div>
       <div v-if="hit" class="armour-line">
-        <span>Penetration: {{ number(hit.penetration) }}</span>
-        <span>Bypass: {{ number(hit.bypass) }}</span>
+        <template v-if="hit.throughBreach != null">
+          <span>Through a breach: {{ number(hit.throughBreach) }}</span>
+          <span>Already inside: {{ number(hit.alreadyInside) }}</span>
+        </template>
+        <template v-else>
+          <span>Penetration: {{ number(hit.penetration) }}</span>
+          <span>{{ hit.electronic ? 'Electronic bypass' : 'Bypass' }}: {{ number(hit.bypass) }}</span>
+        </template>
         <span>Intensity bonus: {{ number(hit.intensityBonus) }}</span>
         <strong>{{ hit.electronic ? 'Electronic points inward' : 'Inward' }}: {{ number(hit.inward) }}</strong>
         <strong v-if="hit.destroyed" class="warning--text">Ship destroyed</strong>
@@ -127,12 +174,13 @@
 
 <script>
 import countFormat from '../../mixins/count-format'
-import { attackChronology, attackEquipment, attackImpact } from '../../utilities/attack-chronology'
+import { assumedArmament, attackChronology, attackEquipment, attackImpact } from '../../utilities/attack-chronology'
 import { attackRows, attackSource, attackStopText } from '../../utilities/attack-chronology-text'
 import { SHIP_FIELDS, MOTION_FIELDS } from '../../utilities/attack-scenario'
 import { ATTACK_SOURCES } from '../../utilities/attack-sources'
 import { separatedNumber } from '../../utilities/math'
 import ArmourGrid from './ArmourGrid.vue'
+import AttackEquipment from './AttackEquipment.vue'
 
 const size = 16
 const bound = (value, max) => Math.min(max, Math.max(1, Math.trunc(Number(value)) || 1))
@@ -141,7 +189,7 @@ const fields = [...SHIP_FIELDS.slice(0, 3), { key: 'armour', label: 'Armour' }, 
 
 export default {
   name: 'AttackChronology',
-  components: { ArmourGrid },
+  components: { ArmourGrid, AttackEquipment },
   mixins: [countFormat],
   props: {
     plan: { type: Object, required: true },
@@ -153,6 +201,8 @@ export default {
   computed: {
     book() { return attackChronology(this.plan, this.replay) },
     actors() { return Array.from(this.book.actors.values()) },
+    armament() { return assumedArmament(this.actors) },
+    hasOrdnance() { return this.plan.scenario.support || this.book.salvos.size || this.actors.some((ship) => ship.spending.rounds) },
     choices() { return this.actors.map(({ id, label }) => ({ id, text: label })) },
     rangeSource() { return origins[this.plan.scenario.geometry.rangeOrigin] },
     assumptions() { return this.plan.assumptions.slice((this.assumptionPage - 1) * size, this.assumptionPage * size) },
@@ -230,7 +280,11 @@ export default {
   .sequence :is(td, th):nth-child(2) { width: 28%; min-width: 152px; }
   .sequence :is(td, th):nth-child(3) { width: 22%; min-width: 132px; }
   .sequence :is(td, th):last-child { min-width: 184px; }
+  .armament :is(td, th):not(:last-child) { width: 18%; min-width: 128px; }
+  .armament td:last-child { min-width: 220px; }
+  .armament td span { display: inline-block; margin-right: 16px; }
   .equipment :is(td, th):not(:first-child) { width: 24%; text-align: right; }
+  .spending :is(td, th):not(:first-child) { min-width: 88px; text-align: right; }
   .selected { background: color-mix(in srgb, var(--ae-primary) 10%, transparent); box-shadow: inset 3px 0 var(--ae-primary); }
   :is(summary, .armour-ledger, .v-btn):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 }

@@ -1,6 +1,7 @@
 import { attackChronology, attackEquipment, attackImpact, attackRollTest } from '../src/renderer/utilities/attack-chronology'
 import { attackRows } from '../src/renderer/utilities/attack-chronology-text'
 import { resolveAttack } from '../src/renderer/utilities/attack-combat'
+import { attackExample, prepareAttackPlan } from '../src/renderer/utilities/attack-plan'
 import { attackParticipant, attackScenario } from '../src/renderer/utilities/attack-scenario'
 import assert from './lib/bounded-assert'
 
@@ -63,6 +64,43 @@ check('a burn opens column two before a direct hit, even though its combined dam
   assert.deepEqual(impact.hit.visits.map((v) => [v.absorbed, v.penetration]), [[0, 2]])
   assert.deepEqual([impact.hit.partial, impact.hit.event, book.totals.resolved, replay.stopped.reason], [true, null, 0, 'unknown-damage-chart'])
   assert.deepEqual(plan.scenario.target.values.damage, [{ column: 2, depth: 2 }])
+})
+
+check('the first delayed point opens column three at 65 s and the second enters through it at 125 s', () => {
+  const { sides, range, orders, rolls } = attackExample('acid')
+  const { plan } = prepareAttackPlan(attackScenario(scope, attackParticipant(sides.attacker), attackParticipant(sides.target), range), orders)
+  const replay = resolveAttack(plan.scenario, { ...plan.options, rolls })
+  const book = attackChronology(plan, replay)
+  const middle = attackImpact(book, 1)
+  const final = attackImpact(book, 2)
+  assert.deepEqual(middle.initial.depths, [0, 0, 2])
+  assert.deepEqual(middle.rows[0].visits.map((v) => [v.column, v.before, v.after]), [[3, 2, 3]])
+  assert.deepEqual(book.hits.map(({ time, event }) => [time - scope.GameTime, event.damage, event.absorbed, event.newBreaches, event.inward]), [[5, 2, 2, 0, 0], [65, 1, 1, 1, 0], [125, 1, 0, 0, 1]])
+  assert.deepEqual([final.initial.depths, final.hit.visits, final.hit.event.throughBreach, final.hit.event.alreadyInside], [[0, 0, 3], [], 1, 0])
+  assert.equal(book.sequence[middle.hit.last].damage, 1)
+  assert.equal(replay.events.find((event) => event.type === 'hull-hit' && event.time === 165).damage, 0)
+})
+
+check('simultaneous acid losses stay with their own hull and do not absorb intervening weapon visits', () => {
+  const plan = encounter({ damage: '1:2,2:3' })
+  plan.options.attacker.damage = [{ column: 3, depth: 1 }]
+  const ships = [1, 2].map((id) => ({ ...actor(id), id, shipClass: { ArmourWidth: 4, ArmourThickness: 3, NoArmour: 0 } }))
+  const events = [
+    { type: 'hull-acid-tick', column: 1, before: 2, after: 3, inward: false },
+    { type: 'hull-acid-tick', column: 1, before: 3, after: 3, inward: true },
+    { type: 'hull-acid-tick', column: 0, before: 0, after: 0, inward: true },
+    { type: 'hull-acid-tick', actor: 1, column: 3, before: 1, after: 2, inward: false },
+    { type: 'hull-visit', column: 4, before: 0, after: 2 },
+    { type: 'hull-hit', weapon: 10, damage: 2 },
+    { type: 'hull-inward', inward: 2 },
+    { type: 'hull-hit', damage: 2, inward: 2 },
+    { type: 'hull-hit', actor: 1, damage: 0, inward: 0 },
+  ].map((event) => ({ actor: 2, draws: 0, time: 105, ...event }))
+  const book = attackChronology(plan, { events, ships, draws: [] })
+  assert.deepEqual(attackImpact(book, 0).initial.depths, [3, 3, 0, 0])
+  assert.deepEqual(attackImpact(book, 1).initial.depths, [2, 3, 0, 0])
+  assert.deepEqual(book.hits.map((hit) => hit.visits.map((v) => v.column)), [[4], [1], [3]])
+  assert.deepEqual(book.hits.slice(1).map(({ event }) => [event.damage, event.newBreaches, event.throughBreach, event.alreadyInside]), [[3, 1, 1, 1], [1, 0, 0, 0]])
 })
 
 check('the last successful roll remains inspectable when the burst stops before its next roll', () => {

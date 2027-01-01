@@ -1,4 +1,6 @@
 import { ATTACK_MOUNTS } from './attack-mounts'
+import { ATTACK_PAYLOADS } from './attack-payloads'
+import { editableFields } from './attack-scenario'
 
 const stops = {
   cancelled: 'The run was cancelled.',
@@ -68,7 +70,20 @@ export const attackRollTest = (draw) => {
 }
 
 const mountLabels = new Map(ATTACK_MOUNTS.map(({ value, text }) => [value, text]))
-const roles = ['Firing ship', 'Target ship']
+const payloadLabels = new Map(ATTACK_PAYLOADS.map(({ value, text }) => [value, text]))
+export const assumedArmament = (actors) => {
+  const rows = []
+  for (const { label, side } of actors) {
+    for (const [index, mount] of side.mounts.entries()) {
+      const fields = editableFields(mount).map(({ label, key }) => ({ label, value: mount[key] }))
+      rows.push({ ship: label, number: index + 1, weapon: mountLabels.get(mount.kind), payload: payloadLabels.get(mount.payload), fields })
+    }
+  }
+
+  return rows
+}
+
+const roles = ['Firing ship', 'Target ship', 'Supporting ship']
 const actorsFor = (plan, replay) => {
   const actors = new Map()
   const sides = [plan.scenario.attacker, plan.scenario.target, ...(plan.options.support ?? []).map(({ side }) => side)]
@@ -104,14 +119,17 @@ const actorsFor = (plan, replay) => {
         if (spec?.controlLine && !lines.has(control)) lines.set(control, spec.controlLine)
       }
       if (spec?.missile) {
-        missiles.set(spec.missile.MissileID, spec.missile.Name)
+        const payload = payloadLabels.get(mount.payload)
+        missiles.set(spec.missile.MissileID, spec.missile.Name || (payload && `${payload} · mount ${i + 1}`))
+        if (spec.missile.SecondStageID && !missiles.get(spec.missile.SecondStageID)) missiles.set(spec.missile.SecondStageID, `Second stage · mount ${i + 1}`)
         stock.set(spec.missile.MissileID, 0)
       }
     }
     for (const row of state?.stock ?? []) stock.set(row.MissileID, row.Amount)
     const damage = Object.hasOwn(inputs, 'damage') ? inputs.damage : side.values.damage
     const shields = Object.hasOwn(inputs.ship ?? {}, 'CurrentShieldStrength') ? inputs.ship.CurrentShieldStrength : side.values.shields
-    actors.set(id, { id, label, side, state, parts, missiles, types, lines, stock: Array.from(stock), damage, shields })
+    const spending = { assigned: 0, power: 0, ciws: 0, rounds: 0, interceptors: 0, decoys: 0, kills: 0 }
+    actors.set(id, { id, label, side, state, parts, missiles, types, lines, stock: Array.from(stock), damage, shields, spending })
   }
 
   return actors
@@ -124,6 +142,7 @@ export const attackChronology = (plan, replay) => {
   for (const s of plan.options.salvos ?? []) salvos.set(s.id, { origin: s.origin, design: s.design.MissileID, name: s.design.Name, targetType: s.targetType })
   const sequence = []
   const hits = []
+  const burns = new Map()
   const totals = { direct: 0, warheads: 0, resolved: 0, burns: 0 }
   let draw = 0
   let first = -1
@@ -134,14 +153,37 @@ export const attackChronology = (plan, replay) => {
     sequence.push(entry)
   }
   const closeHit = (event, partial) => {
-    const start = sequence[first]
-    hits.push({ first, last: sequence.length - 1, actor: start.actor, time: start.time, shields: actors.get(start.actor).shields, event, visits, partial })
+    const { actor, time } = sequence[first]
+    const hit = { first, last: sequence.length - 1, actor, time, shields: actors.get(actor).shields, event, visits, partial }
+    // Acid changes the grid before collected fire. Only its combined internal damage goes through the later hit record.
+    if (event && event.weapon == null && event.missileType == null) {
+      const burn = burns.get(actor)
+      if (burn?.time === time) {
+        hit.gridStart = burn.first
+        hit.shields = burn.shields
+        hit.visits = burn.visits
+        hit.event = { ...event, damage: burn.absorbed + event.damage, absorbed: burn.absorbed, newBreaches: burn.newBreaches, throughBreach: burn.throughBreach, alreadyInside: burn.alreadyInside }
+        sequence[hit.last] = hit.event
+        burns.delete(actor)
+      }
+    }
+    hits.push(hit)
     visits = []
     first = -1
   }
   for (const event of replay.events) {
     while (draw < event.draws) append(replay.draws[draw++])
     append(event)
+    const spent = actors.get(event.actor)?.spending
+    if (spent) {
+      if (event.type === 'defence-assigned') spent.assigned++
+      if (event.type === 'defence-spent') spent.power += event.power
+      if (event.type === 'defence-ciws-spent') spent.ciws++
+      if (event.type === 'launch-spent') spent.rounds++
+      if (event.type === 'launch-fired' && event.path === 'amm') spent.interceptors++
+      if (event.type === 'launch-decoy') spent.decoys++
+      if (event.type === 'defence-kill' || (event.type === 'impact-interception' && event.killed)) spent.kills++
+    }
     switch (event.type) {
       case 'direct-hit':
         if (event.targetType === 1 || event.ground != null) totals.direct++
@@ -164,6 +206,23 @@ export const attackChronology = (plan, replay) => {
       case 'recovery-capacity':
         if (event.field === 'CurrentShieldStrength') actors.get(event.actor).shields = event.limit
         break
+      case 'hull-acid-tick': {
+        const { actor, time, column, before, after, inward } = event
+        const ship = actors.get(actor)
+        let burn = burns.get(actor)
+        if (burn?.time !== time) {
+          burn = { time, first: sequence.length - 1, shields: ship.shields, visits: [], absorbed: 0, newBreaches: 0, throughBreach: 0, alreadyInside: 0 }
+          burns.set(actor, burn)
+        }
+        if (!column) burn.alreadyInside++
+        else if (inward) burn.throughBreach++
+        else {
+          burn.visits.push(event)
+          burn.absorbed += after - before
+          if (before < after && after === ship.state.shipClass.ArmourThickness) burn.newBreaches++
+        }
+        break
+      }
       case 'hull-visit':
         visits.push(event)
         break
@@ -189,7 +248,8 @@ export const attackImpact = ({ actors, sequence, hits }, index) => {
   if (none || !width || !thickness || !damage) return { hit, none: none === 1, initial: null }
   const depths = Array(width).fill(0)
   for (const { column, depth } of damage) depths[column - 1] = depth
-  for (let i = 0; i < hit.first; i++) {
+  const start = hit.gridStart ?? hit.first
+  for (let i = 0; i < start; i++) {
     const row = sequence[i]
     if (row.actor !== hit.actor || !row.column) continue
     if (row.type === 'hull-visit' || row.type === 'hull-acid-tick') depths[row.column - 1] = row.after

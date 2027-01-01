@@ -16,7 +16,7 @@ const check = (name, test) => {
   }
 }
 const scope = { GameID: 31, RaceID: 9, GameTime: 100, campaignId: 'clock', branchId: 'first', generation: 1, spy: false }
-const prepare = ({ sides, range, orders }) => prepareAttackPlan(attackScenario(scope, attackParticipant(sides.attacker), attackParticipant(sides.target), range), orders)
+const prepare = ({ sides, range, orders }) => prepareAttackPlan(attackScenario(scope, attackParticipant(sides.attacker), attackParticipant(sides.target), range, sides.support && attackParticipant(sides.support)), orders)
 const prepared = (example) => {
   const { plan, problem } = prepare(example)
   assert.equal(problem, null, problem || 'valid encounter')
@@ -147,6 +147,84 @@ const savedFit = () => ({
   damage: [],
   runtime: { damageOrder: [], repairQueue: [], orders: [] },
 })
+check('the escort keeps the second control and its charge debt, never the saved offensive target', () => {
+  const example = attackExample('support')
+  const fit = savedFit()
+  Object.assign(fit.fleet, { Xcor: 15000, Ycor: 0 })
+  Object.assign(fit.ship, { Fuel: 1, CurrentShieldStrength: 0, CurrentCrew: 10, CurrentMaintSupplies: 0 })
+  fit.components[0].design.NumberOfShots = 1
+  example.sides.support = { source: 'ship', basis: { fit }, edits: {}, mounts: [] }
+  example.orders.support = newAttackOrders(true).support
+  example.orders.support.sensor = 200000
+  example.sides.attacker.edits.x = 80000
+  const result = run(example)
+  assert.equal(result.stopped, null)
+  assert.deepEqual(result.ships.map((a) => [a.id, a.fleet.Xcor]), [[1, 0], [4, 10000], [2, 15000]])
+  assert.deepEqual(events(result, 'defence-assigned').map((e) => [e.actor, e.controlSlot, e.actual, e.rangeKm, e.chance]), [[2, 2, 5000, 10000, 5000]])
+  assert.deepEqual(events(result, 'defence-kill').map((e) => e.actor), [2, 4])
+  assert.deepEqual(result.ships[2].controls.map((c) => [c.OpenFire, c.TargetID, c.PointDefenceMode]), [[0, 0, 3]])
+  assert.deepEqual([fit.controls[0].TargetID, fit.recharges.length], [77, 0])
+  fit.recharges.push({ WeaponID: 40, WeaponNumber: 1, RechargeRemaining: 3 })
+  example.rolls = [5000, 5, 6, 3]
+  const held = run(example)
+  assert.equal(held.stopped, null)
+  assert.deepEqual(events(held, 'defence-assigned'), [])
+  assert.deepEqual(held.ships[2].recharges.map((r) => r.RechargeRemaining), [3])
+  assert.deepEqual(held.ships[1].damage, [{ column: 3, depth: 1 }, { column: 1, depth: 1 }])
+})
+
+check('support cannot duplicate a ship, use an unseen fit, cross systems or attack on a defence order', () => {
+  const example = attackExample('support')
+  const support = example.sides.support
+  support.edits.y = ''
+  assert.equal(prepare(example).plan, null)
+  support.edits.y = 0
+  example.orders.support.mounts = [{ role: -1 }]
+  assert.equal(prepare(example).plan, null)
+  example.orders.support = newAttackOrders(true).support
+  example.sides.support = { source: 'ship', basis: { fit: savedFit() }, edits: { x: 10000, y: 0 }, mounts: [] }
+  example.sides.target = structuredClone(example.sides.support)
+  example.orders.target = newAttackOrders().target
+  assert.equal(prepare(example).plan, null)
+  const { fit } = example.sides.support.basis
+  fit.ship.ShipID = 5
+  fit.fleet.SystemID = 8
+  assert.equal(prepare(example).plan, null)
+  fit.fleet.SystemID = 7
+  fit.ship.RaceID = 11
+  assert.equal(prepare(example).plan, null)
+  fit.ship.RaceID = 9
+  assert.ok(prepared(example))
+  fit.runtime.damageOrder.push(800)
+  assert.equal(prepare(example).plan, null)
+})
+
+check('a single interceptor in two launchers covers only the first of two approaching salvos', () => {
+  const example = attackExample('support')
+  for (const mount of example.sides.attacker.mounts) mount.values.speed = 500
+  example.orders.steps = 3
+  example.sides.support.mounts = [{ key: 4, kind: 'launcher', payload: 'interceptor', values: { count: 2, rounds: 1, reload: 0, speed: 3000, endurance: 20, damage: 1, rangeKm: 60000, controlRangeKm: 30000 } }]
+  example.rolls = [6000]
+  const result = run(example)
+  assert.equal(result.stopped, null)
+  assert.deepEqual(events(result, 'launch-fired').filter((e) => e.path === 'amm').map((e) => [e.actor, e.time, e.rangeKm]), [[3, 110, 12500]])
+  assert.deepEqual(events(result, 'impact-interception').map((e) => [e.time, e.threshold, e.killed]), [[115, 6000, true]])
+  assert.deepEqual([result.pending.salvos, result.ships[2].stock, result.ships[2].recharges.map((r) => r.RechargeRemaining)], [1, [], [10]])
+})
+
+check('an independent ready launch waits for a detection before acquiring the target', () => {
+  const example = attackExample('missile')
+  Object.assign(example.sides.attacker.mounts[0].values, { count: 1, rounds: 1 })
+  example.orders.attacker.readyOrdnance = true
+  example.orders.attacker.mounts = [{ role: 0, seeker: true }]
+  example.rolls = [1, 5000]
+  const result = run(example)
+  assert.equal(result.stopped, null)
+  assert.deepEqual(events(result, 'launch-fired').map((e) => [e.time, e.path, e.targetId]), [[105, 'ready', 0]])
+  assert.deepEqual(events(result, 'flight-target').map((e) => [e.time, e.method, e.targetId]), [[110, 1, 2]])
+  assert.deepEqual([result.pending.salvos, result.ships[0].stock, events(result, 'defence-kill').length], [0, [], 1])
+})
+
 const installed = () => {
   const example = attackExample('direct')
   const attacker = example.sides.attacker

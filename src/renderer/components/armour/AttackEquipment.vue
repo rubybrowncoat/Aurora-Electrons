@@ -50,6 +50,21 @@
       <div v-if="fit.chosen.length" class="attack-subhead">Launcher assignments</div>
       <div v-for="(item, index) in fit.chosen" :key="`launcher-${index}`" class="attack-line">{{ name(item.WeaponID) }} #{{ item.WeaponNum }}: {{ missileName(item.MissileID) }}</div>
     </details>
+    <div v-else-if="fit.ship" class="caption">No ammunition aboard.</div>
+    <details v-if="sensors.length" data-attack-sensors>
+      <summary>Active sensors</summary>
+      <div v-if="fit.ship" class="body-2">Active switch: {{ fit.ship.ActiveSensorsOn === 1 ? 'On' : fit.ship.ActiveSensorsOn === 0 ? 'Off' : 'Unknown' }} · Maximum resolution: {{ number(fit.ship.MaxActiveResolution) }} · Sensor delay: {{ number(fit.ship.SensorDelay) }} s</div>
+      <div class="armour-ledger" tabindex="0" role="region" aria-label="Active sensor designs">
+        <table>
+          <thead><tr><th>Sensor</th><th>Working / fitted</th><th>Range (km)</th><th>Resolution</th><th>ECCM</th></tr></thead>
+          <tbody>
+            <tr v-for="part in sensors" :key="part.id">
+              <td>{{ name(part.id) }}</td><td>{{ number(part.working) }} / {{ number(part.mounted) }}</td><td>{{ Number.isFinite(part.design.MaxSensorRange) ? count(part.design.MaxSensorRange, 2) : 'Unknown' }}</td><td>{{ number(part.design.Resolution) }}</td><td>{{ number(part.design.ECCM) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
     <details data-attack-condition>
       <summary>Equipment and crew</summary>
       <template v-if="fit.ship">
@@ -85,6 +100,7 @@ export default {
   data: () => ({ posts: POSTS }),
   computed: {
     view() { return attackFit(this.fit) },
+    sensors() { return this.fit.components.filter((part) => part.design?.ComponentTypeID === 24) },
     rounds() { return this.fit.ship ? this.fit.stock : this.fit.classLoadout },
     missingRounds() { return this.rounds.filter((item) => !this.fit.missiles.some((row) => row.MissileID === item.MissileID)) },
     assignmentRows() {
@@ -100,7 +116,12 @@ export default {
   methods: {
     number(value) { return Number.isFinite(value) ? separatedNumber(value, this.separator) : 'Unknown' },
     name(id) { return this.view.equipment.get(id)?.design?.Name || `Unknown component ${id}` },
-    missileName(id) { return this.fit.missiles.find((row) => row.MissileID === id)?.Name || `Unknown missile ${id}` },
+    missileName(id) {
+      if (id === 0) return 'Unassigned'
+      if (id == null) return 'Unknown missile'
+
+      return this.fit.missiles.find((row) => row.MissileID === id)?.Name || `Unknown missile ${id}`
+    },
     amount(id) {
       const row = this.rounds.find((item) => item.MissileID === id)
 

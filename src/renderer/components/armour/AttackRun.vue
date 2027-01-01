@@ -22,7 +22,7 @@
           <v-btn small outlined :disabled="running || !prepared.plan" data-attack-keep @click="keep">{{ saved ? 'Replace A' : 'Keep as A' }}</v-btn>
           <v-btn v-if="saved" small text :disabled="running" data-attack-forget @click="forget">Clear A</v-btn>
         </div>
-        <p v-if="!scenario.canExport" class="body-2 mt-2 mb-0">Set up both ships or load a worked example. A report can be opened without changing the setup.</p>
+        <p v-if="!scenario.canExport" class="body-2 mt-2 mb-0">{{ scenario.support === null ? 'Select the supporting ship or remove support.' : 'Select a source for each ship. For a manual ship, start with the hull size and armour, then add any weapons. Correct any marked inputs or load a worked example.' }} A report can be opened without changing the setup.</p>
         <p v-else-if="prepared.problem" class="body-2 mt-2 mb-0" role="status" data-attack-problem>{{ prepared.problem }}</p>
         <p v-else-if="mode === 'rolls'" class="caption text--secondary mt-2 mb-0">Separate rolls with commas. The calculation stops at the first missing or invalid roll.</p>
         <p v-else class="caption text--secondary mt-2 mb-0">A seed repeats the modelled draws, not a battle from the save. {{ sampling ? 'Each trial starts from the same ship states.' : '' }}</p>
@@ -164,11 +164,11 @@ export default {
       this.$refs.heading.scrollIntoView({ block: 'center' })
     },
     description({ scenario, options }) {
-      const { attacker, target, geometry } = scenario
+      const { attacker, target, support, geometry } = scenario
       const grid = target.armour === 'none' ? 'No armour' : target.values.width && target.values.thickness ? `${this.count(target.values.width)} × ${this.count(target.values.thickness)} armour` : 'Armour unknown'
       const seconds = options.increments.reduce((total, step) => total + step.seconds, 0)
 
-      return `${label(attacker)} to ${label(target)} · ${this.count(geometry.rangeKm, 2)} km · ${grid} · ${this.span(seconds)}`
+      return `${label(attacker)} to ${label(target)}${support ? ` · Supporting ship: ${label(support)}` : ''} · ${this.count(geometry.rangeKm, 2)} km · ${grid} · ${this.span(seconds)}`
     },
     reset() {
       this.fileGeneration++

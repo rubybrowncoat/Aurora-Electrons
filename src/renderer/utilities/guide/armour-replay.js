@@ -84,8 +84,8 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
     cards: [
       {
         title: 'Try a worked attack',
-        body: 'Choose a [[ui:Worked example]] and select [[ui:Load example]] to replace both sides with editable assumptions. Use [[ui:Replay controls]] to go straight to the supplied rolls.',
-        detail: 'The examples cover a direct shot, missile defence, acid and electronic damage. They leave the target and hits in [[ui:Armour and hits]] alone.',
+        body: 'Choose a [[ui:Worked example]] and select [[ui:Load example]] to replace all ships and orders with editable assumptions. Use [[ui:Replay controls]] to go straight to the supplied rolls.',
+        detail: 'With a defender from Weapon Readiness, choose the attacker or select [[ui:Use example salvo]]. [[ui:Compare defences]] runs the same attack against the saved assignments and the proposed ones.',
         anchor: 'armour-replay.attack.examples',
       },
       {
@@ -104,6 +104,18 @@ export const ARMOUR_REPLAY_TOPICS = admitTopics('armour-replay', [
         title: 'Assumptions',
         body: 'Enter missing values or use [[ui:Add assumed mount]] for a weapon outside the saved fit. A turret already counts all its barrels in the shots per mount.',
         detail: 'The selected sources need not describe opposing ships. Check the orders and specify any missing conditions. [[ui:Export inputs]] saves the starting figures, not a replay. Changing the save, branch or viewing race clears the setup.',
+        anchor: 'armour-replay.attack.sides',
+      },
+      {
+        title: 'Supporting defence',
+        body: 'Select [[ui:Add supporting ship]] to give the target an escort. Check both coordinates in [[ui:Position and velocity]], then set the weapon assignments and [[ui:Order]] for each control. Use [[ui:Remove support]] to return to two ships.',
+        detail: 'The escort shares active detections with the target. An assumed separation keeps a known target in place and moves the firing ship. Controlled beams and interceptors can cover another ship, but CIWS and ship decoys cannot. Only the chosen ships and batteries take part.',
+        anchor: 'armour-replay.attack.sides',
+      },
+      {
+        title: 'Launching without a target',
+        body: 'For a mine or an independently guided missile, set [[ui:Launch ready ordnance]] on the firing ship. This fleet order uses ready launchers before normal fire, regardless of the assigned target.',
+        detail: 'An [[ui:Active missile seeker]] can acquire a detected ship within range. A stationary mine still needs the target within separation range to release its second stage. A missile waiting for a target can leave the attack unfinished.',
         anchor: 'armour-replay.attack.sides',
       },
       {
