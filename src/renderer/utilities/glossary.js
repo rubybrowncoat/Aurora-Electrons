@@ -126,20 +126,20 @@ const PAGE_HELP = Object.freeze({
   '/minerals': {
     overview: '[[ui:Mineral Breakdown]] compares surveyed mineral deposits against mining output, colony stockpiles, reserves, mass-driver exports, and civilian mining.',
     usage: [
-      'Use [[ui:Mineral]], [[ui:Systems]] and [[ui:Options]] in the toolbar to focus the map, deposit tables and colony tables on one mineral or a subset of systems.',
-      'Open [[ui:By mineral]] to compare totals by mineral, click any row to focus the page on it, or open its runway in [[ui:Mineral Outlook]].',
-      'Check [[ui:Bodies with deposits]] for surveyed deposits, [[ui:Civilian mining candidates]] and [[ui:Civilian mining by system]] for bodies that could host a civilian mining complex, and [[ui:Minerals in the colonies]] for stockpiles and mass-driver exports.',
+      'Use [[ui:Mineral]], [[ui:Also require]], [[ui:Systems]], and [[ui:Options]] to focus the map, deposit table, and colony table on one mineral, multi-mineral bodies, or selected systems.',
+      'Open [[ui:By mineral]] to compare totals by mineral, select any row to focus the page on it, or open its runway in [[ui:Mineral Outlook]].',
+      'Check [[ui:Bodies with deposits]] for surveyed deposits, [[ui:Civilian mining candidates]] and [[ui:Civilian mining by system]] for bodies eligible for civilian mining complexes, and [[ui:Minerals in the colonies]] for stockpiles and mass-driver exports.',
       'Review [[ui:Civilian mining policy]] to see which colonies buy or tax civilian output, and mark taxed colonies as intended.',
     ],
     terms: ['deposit', 'accessibility', 'mining-rate', 'mineral-shortage', 'civilian-mining', 'mass-driver', 'ton', 'estimated-output'],
   },
   '/mineral-outlook': {
-    overview: '[[ui:Mineral Outlook]] projects each mineral\'s stockpile and mining output and shows when the deposits being mined will run out. It also keeps what a site extracts apart from what is shipped to other colonies, and ranks new sites for a mineral in deficit.',
+    overview: '[[ui:Mineral Outlook]] projects each mineral\'s stockpile and mining output alongside depletion dates for active deposits. It separates local extraction from supply shipped to other colonies, ranks replacement sites for a deficit mineral, and compares ground mines against an orbital mining platform.',
     usage: [
-      'Use [[ui:Ledger window]], [[ui:Horizon]], and [[ui:Mineral]] to set how much ledger history the yearly rates use, how far ahead the forecasts run and which mineral the outlook, supply and site panels follow.',
-      'Select any row in [[ui:Mineral runway]] to switch the focus mineral, or inspect [[ui:Mineral uses]] to toggle individual uses out of the runway calculation.',
-      'Compare extraction sites against destination colonies in [[ui:Extraction, export and delivered supply]], or test hypothetical deliveries.',
-      'Configure target colonies, mine counts, and a representative carrier in [[ui:Sites for a deficit mineral]], and check [[ui:Deposits being mined]], to plan replacement mines before active deposits deplete.',
+      'Use [[ui:Ledger window]], [[ui:Horizon]], and [[ui:Mineral]] to set how much ledger history yearly rates use, how far ahead forecasts run, and which mineral the outlook, supply, and site panels follow.',
+      'Select any row in [[ui:Mineral runway]] to switch the focus mineral, or toggle individual uses in [[ui:Mineral uses]] to test runway changes.',
+      'Compare extraction sites against destination colonies in [[ui:Extraction, export and delivered supply]], or enter temporary deliveries.',
+      'Configure destination colonies, mine counts, and a representative carrier in [[ui:Sites for a deficit mineral]], compare ground mines against a platform in [[ui:Mining investment]], and check [[ui:Deposits being mined]] for upcoming depletion.',
     ],
     terms: ['runway', 'mining-rate', 'deposit', 'accessibility', 'ton', 'estimated-output'],
   },

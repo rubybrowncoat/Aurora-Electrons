@@ -4,7 +4,7 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
   {
     id: 'minerals.toolbar',
     title: 'Mineral and systems',
-    subtitle: 'Filter the deposit, map and colony panels below.',
+    subtitle: 'Filter the deposit, map, and colony panels on this page.',
     cards: [
       {
         title: 'Scope and options',
@@ -24,12 +24,12 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
   {
     id: 'minerals.by-mineral',
     title: 'By mineral',
-    subtitle: 'Compare all minerals and click a row to focus the page on it.',
+    subtitle: 'Compare all minerals and select a row to focus the page on it.',
     cards: [
       {
         title: 'Overview and shortcuts',
         body: '[[ui:Not learnt]] counts unsurveyed bodies, not deposits. Tonnage and deposit counts are lower bounds until every body in scope has a geological survey. Each row shows surveyed deposits in scope, how many are being mined, the best untapped site, colony stock free to move, and colonies running short.',
-        detail: 'Click a mineral row to focus on it, or click again to return to all minerals. A deposit counts as mined when a colony mines it (including automated mines and civilian complexes) or orbital miners are present, and untapped when unmined and unoccupied by known alien colonies.',
+        detail: 'Select a mineral row to focus on it, or select it again to return to all minerals. A deposit counts as mined when a colony mines it (including automated mines and civilian complexes) or orbital miners are present, and untapped when unmined and unoccupied by known alien colonies.',
       },
     ],
     terms: ['deposit', 'accessibility', 'mineral-shortage'],
@@ -41,7 +41,7 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
     cards: [
       {
         title: 'Picking a system',
-        body: 'Circle size reflects tonnage in scope and colour reflects the best accessibility band. Click a system to filter the deposit and colony tables to it, and click again to clear.',
+        body: 'Circle size reflects tonnage in scope and colour reflects the best accessibility band. Select a system to filter the deposit and colony tables to it, and select it again to clear.',
       },
     ],
     terms: ['deposit', 'accessibility'],
@@ -118,7 +118,7 @@ export const MINERAL_TOPICS = admitTopics('minerals', [
       {
         title: 'Purchase vs. tax and throughput',
         body: 'Until the race surveys the body, [[ui:Not learnt]] replaces output and any payments that depend on it. Bought civilian output fills local mineral reserves after other mining, then ships any excess in mass-driver packets; taxed output yields wealth instead of minerals.',
-        detail: 'Buying costs 250 wealth/yr per complex while taxing collects 125 wealth/yr (a computer-run empire keeps the output at no charge). Use [[ui:Acknowledge as intended]] on a taxed colony to mark taxation as deliberate.',
+        detail: 'Buying costs 250 wealth/yr per complex while taxing collects 125 wealth/yr (a computer-run empire keeps the output free of charge). Select [[ui:Acknowledge as intended]] on a taxed colony to mark taxation as deliberate.',
       },
     ],
     terms: ['civilian-mining', 'mass-driver', 'estimated-output'],

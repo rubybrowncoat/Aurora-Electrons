@@ -40,8 +40,8 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
     cards: [
       {
         title: 'Reading runway rows',
-        body: 'Click any mineral row to focus the outlook, supply, and deficit panels on it, and sort by [[ui:Runway]] to spot shortfalls early.',
-        detail: 'When a mineral ledger is present, [[ui:Produced / yr]] and [[ui:Used / yr]] are the ledger\'s flows over the window, scaled to a year, without the transfers between colonies by freighter or mass driver. Mining the game does not log is added; it happens at colonies that buy their civilian complexes\' output and send it on by mass driver. Without a ledger, production uses mine output and use is modelled over the next 12 months. Runway thresholds mark under 5 years critical and under 25 years as a warning; [[ui:Industry queue (12 mo)]] is what the industry queue would use in the next 12 months if capacities and shares stayed fixed and minerals and fuel never ran short; a queued job starts only when a finished one frees its full share.',
+        body: 'Select any mineral row to focus the outlook, supply, and deficit panels on it, and sort by [[ui:Runway]] to spot shortfalls early.',
+        detail: 'With a mineral ledger, [[ui:Produced / yr]] and [[ui:Used / yr]] annualise the ledger\'s flows over the window without freighter or mass-driver transfers, adding unlogged mining from colonies that buy civilian output and ship it by mass driver. Without a ledger, production uses mine output and use is modelled over the next 12 months. Runways under 5 years are critical and under 25 years are warnings. [[ui:Industry queue (12 mo)]] estimates 12 months of queue draw at fixed shares and capacities assuming minerals and fuel never run out.',
         anchor: 'mineral-outlook.runway.table',
       },
     ],
@@ -55,7 +55,7 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
       {
         title: 'Testing use cuts',
         body: 'Switch a use off under [[ui:Count in runway]] to see how much longer a mineral lasts without it.',
-        detail: 'With a ledger, each use is what the ledger logged, scaled to a year, with nothing modelled on top. Without a ledger, the uses are modelled over 12 months from the industry queues, fuel refining, maintenance supplies and active shipyards. Maintenance is capped by the stock each colony holds, with nothing hauled in; shipbuilding assumes minerals reach the yards as needed; ground unit training is not modelled. A use that is missing an input it needs leaves the runway unknown until it is switched off.',
+        detail: 'With a ledger, each use reflects the annualised ledger total with nothing extra modelled. Without a ledger, uses are modelled over 12 months from industry queues, fuel refining, maintenance supplies, and active shipyards (ground unit training is excluded). Maintenance is capped by each colony\'s local stock with nothing hauled in, while shipbuilding assumes minerals reach the yards as needed. Any use missing a required input leaves the runway unknown until switched off.',
         anchor: 'mineral-outlook.uses.table',
       },
     ],
@@ -108,19 +108,19 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
       {
         title: 'Choose the deposit and platform',
         body: 'Set the builder, destination, number of mines and carrier in [[ui:Sites for a deficit mineral]]. Choose an unworked [[ui:Deposit]], a [[ui:Platform class]] and a [[ui:Build path]] at that builder. The two ground rows use the same mine count. A forced labour camp appears separately if the race can build one.',
-        detail: 'A project needs its materials in stock at the builder. Industry uses the idle share of construction capacity, including any engineer contribution already in that capacity. No additional engineers are assigned. A shipyard needs a free slipway. Stored components reduce the new bill, assuming industry uses researched parts in stock. Retooling with an unpriced mineral bill rules out payback.',
+        detail: 'A project needs its materials in stock at the builder. Industry uses idle construction capacity (including any engineer contribution already in it, with no extra engineers assigned), while a shipyard needs a free slipway. Stored components reduce the new bill, assuming industry uses researched parts in stock. Retooling with an unpriced mineral bill rules out payback.',
         anchor: 'mineral-outlook.investment.setup',
       },
       {
         title: 'Set the scenario prices',
         body: 'Each tonne of building material costs one tonne of the selected mineral in this comparison. Add an opportunity cost per BP, a labour price per million worker-years and a freight price per day in flight. These are scenario prices, not game rates. Enter 0 to waive a cost.',
-        detail: 'Builders count for the share of factory workers or one slipway during construction. Miners count from deployment and crew from launch through the paying delivery. [[ui:Colony ready]] assumes staffing is available. Enter the one-time value of the extra cargo in [[ui:Support cost (t)]]. The freight price covers every flight, including fuel, any tug and support deliveries. [[ui:Ark]] adds orbital housing, which has no verified price. Neither Ark support nor community valuations give a payback.',
+        detail: 'Builders count for their share of factory workers (or one slipway) during construction; miners count from deployment and crew from launch through the paying delivery. [[ui:Colony ready]] assumes staffing is available. Enter the one-time value of extra cargo in [[ui:Support cost (t)]]; the freight price covers every flight, including fuel, any tug, and support deliveries. [[ui:Ark]] adds orbital housing, which has no verified price, so neither [[ui:Ark]] support nor [[ui:Community prices]] yields a payback.',
         anchor: 'mineral-outlook.investment.prices',
       },
       {
         title: 'Read the delivery schedule',
         body: 'Manufacture starts now. A separate ship carries the mines and support cargo in as many trips as needed. For a platform, enter the effective [[ui:Deployment speed (km/s)]] including any tow. The platform follows the same jump restrictions as the carrier. Its support cargo leaves after it arrives.',
-        detail: 'The mineral carrier leaves the destination now and waits for a full load at the site. Further loads wait for both the carrier and extraction as accessibility falls. Payback is the first arrival that covers all costs to date. Partial loads, other minerals, existing stock and internal transfers earn no credit. If no full load covers the cumulative cost, the project does not pay back.',
+        detail: 'The mineral carrier leaves the destination now and waits for a full load at the site; later loads wait for both the carrier and extraction as accessibility falls. Payback is the first arrival that covers cumulative costs to date. Partial loads, other minerals, existing stock, and internal transfers earn no credit, and if no full load covers cumulative costs, the project does not pay back.',
         anchor: 'mineral-outlook.investment.schedule',
       },
     ],
@@ -133,7 +133,7 @@ export const MINERAL_OUTLOOK_TOPICS = admitTopics('mineral-outlook', [
     cards: [
       {
         title: 'Deposit filters',
-        body: 'Switch on [[ui:All minerals]] to list the worked deposits of every mineral, or Empty within to list only the deposits that run out within the horizon.',
+        body: 'Switch on [[ui:All minerals]] to list the worked deposits of every mineral, or Empty within to list only deposits that run out within the horizon.',
         anchor: 'mineral-outlook.deposits.filters',
       },
       {

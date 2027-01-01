@@ -78,7 +78,7 @@ registerRule({
   units: '',
   verification: 'assumed',
   structure: ['the mineral\'s runway, production and use'],
-  note: `The page's own bands over the runway: critical under ${CRITICAL_RUNWAY_YEARS} years, a warning under ${WARNING_RUNWAY_YEARS}, otherwise falling; a mineral that holds or grows is growing, and one with no production or use shows No activity. The bands are a planning choice, not a game rule.`,
+  note: `The page's own runway bands: critical under ${CRITICAL_RUNWAY_YEARS} years, warning under ${WARNING_RUNWAY_YEARS}, otherwise falling; steady or growing stocks show growing, and minerals with no production or use show No activity. Planning thresholds, not a game rule.`,
 })
 
 registerRule({

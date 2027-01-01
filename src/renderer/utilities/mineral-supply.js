@@ -15,7 +15,7 @@ registerRule({
   units: 'route',
   verification: 'estimated',
   structure: ['FCT_Population.MassDriverDest, PurchaseCivilianMinerals', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MassDriverValue'],
-  note: 'Describes the potential route for a mining site: bought civilian output bound for a destination fills the colony\'s own stock up to its reserve first (after other mining adds its share), and only what is left goes into the packet, so a colony at or above its reserve sends all of it. Stock above reserve travels only via the colony\'s own mass drivers. The save does not record where a freighter\'s load is going or which site a packet came from.',
+  note: 'Potential route for a mining site: bought civilian output bound for a destination fills local stock up to reserve first (after other mining adds its share), and only the excess enters a packet. Stock above reserve exports only via the colony\'s own mass drivers. The save does not record freighter destinations or which site launched a packet.',
 })
 
 // The civilian output that goes into the packet, as the game works it for each mineral: what the colony mines in the step less the civilian share of it (the civilian over the total mining production, times what is mined) is added to the colony's stockpile (the mineral columns of FCT_Population) first, when it is above 0; the colony's reserve of the mineral (the Reserve<mineral> columns of FCT_Population) less that stockpile as it then stands is the shortfall; when the shortfall is above 0 the smaller of the civilian share and the shortfall is added to the stockpile as well, and what is left of the civilian share goes into the packet when it is above 0; the packet enters the game only when its total is above 0. The figure is that one step taken for a year of today's output against today's stockpile and reserve: the civilian output less the smaller of it and the reserve's shortfall after the stockpile and what the other mines add, the shortfall never below 0.
@@ -25,7 +25,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['FCT_Population.PurchaseCivilianMinerals, MassDriverDest', 'FCT_Population.<mineral>, Reserve<mineral>', 'FCT_PopulationInstallations.Amount', 'DIM_PlanetaryInstallation.MiningProductionValue', 'FCT_MineralDeposit.Accessibility'],
-  note: 'What the civilian complexes of a colony whose output the race buys send by packet a year: their share of the colony\'s mining rate, less what fills the colony\'s own stock up to its reserve first. That top-up is the reserve less the stock and less what the colony\'s other mines and orbital miners add, never below 0 and never more than the complexes\' output: a colony at or above its reserve sends all of it, and one far below it sends none. A colony that taxes its complexes, or has no destination, sends no output this way. The rate, the stock and the reserve are today\'s, and a year\'s output meets them in a single step where the game works each production step in turn, and the rate is not lowered for the accessibility that falls once a deposit is worked past half.',
+  note: 'Yearly tonnage sent by packet from bought civilian mining complexes: their share of colony mining minus whatever tops up local stock to reserve (reserve minus stock and other mines\' output, bounded between 0 and civilian output). Taxed complexes and colonies without a destination send nothing this way. Uses current rate, stock, and reserve in a single annual step without modelling future accessibility decline.',
 })
 
 // What the site adds to its own stockpile, by the same rule as above: the stockpile takes the output of the manned and automated mines and the orbital miners, and the smaller of the civilian output and the reserve's shortfall, so the site adds its extraction less what goes into the packet.
@@ -35,7 +35,7 @@ registerRule({
   units: 't/yr',
   verification: 'estimated',
   structure: ['the site\'s mining rates', 'FCT_Population.PurchaseCivilianMinerals, MassDriverDest', 'FCT_Population.<mineral>, Reserve<mineral>'],
-  note: 'What the site\'s own mines and orbital miners add a year to the site\'s own stockpile, with the civilian output that fills the stockpile up to its reserve before a packet is made: the extraction less the civilian output that goes into a packet. Industry elsewhere does not see it until a driver or a freighter moves it, so extraction at a site is never supply at another colony.',
+  note: 'Yearly output added to the site\'s own stockpile (manned, automated, and orbital mining, plus civilian output kept to top up reserve): total extraction minus civilian output sent in packets. Other colonies do not see this stock until a mass driver or freighter moves it.',
 })
 
 // What leaves the site for a destination. The civilian packet (see mineralSupply.packetOutput), whose content is the packet output above and which no ledger entry records, and the packet a mass driver builds from the stock above the reserve (recorded as entry type 12): the supply is the two together.
