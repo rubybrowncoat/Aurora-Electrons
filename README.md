@@ -361,7 +361,7 @@ Save alternative fits for the campaign or exchange them as JSON. Open a saved fi
 
 ![Custom Command Desk page with multi-page KPI tile strip above the Sections drawer for hiding, folding, and reordering panels](media/readme/24-custom-pages.png)
 
-Every curated page has a **Sections** drawer (also manageable centrally under **Settings → Sections**) to hide, fold, start-folded, or reorder individual panels. **Custom Pages** (`/custom`) let you assemble panels from any hostable page alongside cross-page **Tile strips** and row/column **Containers**, place them under custom sidebar categories and icons, and export/import page definitions as JSON.
+Unlike Aurora's fixed windows, every curated page has a **Sections** drawer (also manageable centrally under **Settings → Sections**) to hide, fold, start-folded, or reorder individual panels. **Custom Pages** (`/custom`) let you assemble panels from any hostable page alongside cross-page **Tile strips** and row/column **Containers**, place them under custom sidebar categories and icons, and export/import page definitions as JSON.
 
 If you only want five or six everyday panels visible, you can put them together on one Command Desk and fold or hide everything else. Under **Settings → Sections**, **Preview turn review** also creates an editable Turn review custom page pre-populated with key Production, Mineral Outlook, and Civilian Work Orders tiles and tables.
 
