@@ -262,6 +262,9 @@ const planOfSubject = (subject, planContext, planEntries) => {
   if (!entry) {
     return { problem: 'The saved class plan is not among the records of this campaign and race.' }
   }
+  if (entry.ahead) {
+    return { problem: `${entry.name} was saved at a later game time than this save.`, name: entry.name }
+  }
 
   return plan ? { plan, name: `${entry.name}: ${plan.name}`, notes: entry.issues.map(({ text }) => text) } : { problem: `${entry.name} has no alternative ${subject.alternative}.`, name: entry.name }
 }
@@ -281,11 +284,12 @@ const loadClassBasis = async (database, scope, subject, { planContext, planEntri
 
   const { GameID, RaceID } = scope
   const bays = evaluation.entries.filter(({ component }) => component.type.id === CARGO_SHUTTLE_BAY)
+  const savedBays = bays.filter(({ component }) => typeof component.id === 'number')
   const [[[game]], noOverhauls, dust, [strengths]] = await Promise.all([
     database.query(`select FCT_Game.MinConstructionPeriod as CycleSeconds, FCT_Game.GameTime - FCT_Game.LastGrowthTime as SinceCycle, FCT_Race.NPR, FCT_Race.CargoShuttleLoadModifier as ShuttleTechnology, coalesce((select FCT_ShipClass.SupplyShip from FCT_ShipClass where FCT_ShipClass.ShipClassID = ${plan.baseId === null ? 0 : Number(plan.baseId)} and FCT_ShipClass.GameID = FCT_Game.GameID and FCT_ShipClass.RaceID = FCT_Race.RaceID), 0) as SupplyShip from FCT_Game inner join FCT_Race on FCT_Race.GameID = FCT_Game.GameID and FCT_Race.RaceID = ${RaceID} where FCT_Game.GameID = ${GameID}`),
     loadGameOption(database, { GameID }, NO_OVERHAULS),
     loadSystemDust(database, { GameID, RaceID }),
-    bays.length ? database.query(`select FCT_ShipDesignComponents.SDComponentID as id, FCT_ShipDesignComponents.ComponentValue as strength from FCT_ShipDesignComponents where FCT_ShipDesignComponents.SDComponentID in (${bays.map(({ component }) => Number(component.id)).join(', ')})`) : [[]],
+    savedBays.length ? database.query(`select FCT_ShipDesignComponents.SDComponentID as id, FCT_ShipDesignComponents.ComponentValue as strength from FCT_ShipDesignComponents where FCT_ShipDesignComponents.SDComponentID in (${savedBays.map(({ component }) => Number(component.id)).join(', ')})`) : [[]],
   ])
   const strengthOf = new Map(strengths.map(({ id, strength }) => [id, strength]))
   const { figures, maintenance, jump, entries } = evaluation
@@ -300,7 +304,7 @@ const loadClassBasis = async (database, scope, subject, { planContext, planEntri
   const own = { ...NO_STATE, ...state }
   // A planned ship at a maintenance location, in the shape of `loadMaintenanceShips`.
   const maintained = { Size: figures.sizeHS.value, Cost: figures.costBP.value, Commercial: commercial ? 1 : 0, SupplyShip: game.SupplyShip, MaintenanceSkipped: skipped, MinimumSupplies: 0, MaintPriority: null, Modules: countOf(entries, MAINTENANCE_MODULE), Bays: countOf(entries, CARGO_SHUTTLE_BAY) }
-  const row = { ShipID: 0, ShipName: name, ClassName: name, FleetID: 0, FleetName: name, Size: figures.sizeHS.value, EnginePower: power, UndamagedEnginePower: power, MaxSpeed: figures.speedKmS.value, OverhaulFactor: 1, MaintenanceState: 0, FuelEfficiency: power > 0 && isAvailable(figures.burnPerHour) ? figures.burnPerHour.value / power : power === 0 ? 0 : null, FuelCapacity: figures.fuelLitres.value, Fuel: null, CargoCapacity: 0, ColonistCapacity: 0, MothershipID: 0, GradePoints: AVERAGE_GRADE, CrewMorale: 1, SensorDelay: 0, RaceNPR: game.NPR, ArmourThickness: plan.noArmour ? null : plan.layers, MaintSupplies: figures.msp.value, ShuttleTechnology: game.ShuttleTechnology, ShuttleStrength: bays.reduce((total, { component, count }) => total + count * strengthOf.get(component.id), 0), TractorTargetShipID: 0, TractorParentShipID: 0, TractorTargetShipyardID: 0 }
+  const row = { ShipID: 0, ShipName: name, ClassName: name, FleetID: 0, FleetName: name, Size: figures.sizeHS.value, EnginePower: power, UndamagedEnginePower: power, MaxSpeed: figures.speedKmS.value, OverhaulFactor: 1, MaintenanceState: 0, FuelEfficiency: power > 0 && isAvailable(figures.burnPerHour) ? figures.burnPerHour.value / power : power === 0 ? 0 : null, FuelCapacity: figures.fuelLitres.value, Fuel: null, CargoCapacity: 0, ColonistCapacity: 0, MothershipID: 0, GradePoints: AVERAGE_GRADE, CrewMorale: 1, SensorDelay: 0, RaceNPR: game.NPR, ArmourThickness: plan.noArmour ? null : plan.layers, MaintSupplies: figures.msp.value, ShuttleTechnology: game.ShuttleTechnology, ShuttleStrength: bays.reduce((total, { component, count }) => total + count * (strengthOf.get(component.id) || 0), 0), TractorTargetShipID: 0, TractorParentShipID: 0, TractorTargetShipyardID: 0 }
 
   return Object.freeze({
     status: 'ok',

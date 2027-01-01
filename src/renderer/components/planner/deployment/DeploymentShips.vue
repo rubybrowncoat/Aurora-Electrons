@@ -18,7 +18,8 @@
             <td>
               <div class="text-no-wrap">{{ name }}<page-link v-if="classLink(ship)" :to="classLink(ship)" :name="planName || shipClassLabel(ship.className, ship.ShipClassID)" class="ml-1" /><page-link v-if="subject.type === 'fleet'" :to="linkTo.weaponReadiness({ fleet: subject.id, ship: id })" :name="name" data-ship-readiness /></div>
               <div v-if="ship.className !== name" class="caption text--secondary text-no-wrap">{{ shipClassLabel(ship.className, ship.ShipClassID) }}</div>
-              <div v-if="id === linked || ship.role !== 'independent' || ship.clock.mode === 'reset'" class="deployment-ships__chips">
+              <div v-if="id === linked || ship.role !== 'independent' || ship.clock.mode === 'reset' || subject.type === 'plan'" class="deployment-ships__chips">
+                <v-chip v-if="subject.type === 'plan'" x-small label outlined data-chip="proposed">Proposed class</v-chip>
                 <v-chip v-if="id === linked" x-small label outlined color="primary">From the link</v-chip>
                 <v-chip v-if="ship.role !== 'independent'" x-small label outlined data-chip="role">{{ ship.roleText }}</v-chip>
                 <v-chip v-if="ship.clock.mode === 'reset'" x-small label outlined data-chip="no-clock">No clock</v-chip>

@@ -13,7 +13,7 @@
           <div v-guide-anchor="'deployment.toolbar.saved'" class="deployment-page__bar">
             <v-autocomplete :value="picked || (entry && entry.uuid)" :items="savedItems" label="Saved deployment" aria-label="Saved deployment" placeholder="None" persistent-placeholder no-data-text="No deployment saved for the race yet." dense outlined hide-details class="deployment-page__saved" data-mission="saved" @change="pickSaved" />
             <v-text-field :value="work.name" label="Deployment name" aria-label="Deployment name" :maxlength="nameLength" dense outlined hide-details class="deployment-page__name" data-mission="name" @input="(name) => edit({ name: name || '' })" />
-            <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && !dirty)" data-mission-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
+            <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && (!dirty || entry.ahead))" data-mission-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
             <v-btn v-if="entry" outlined :disabled="Boolean(saveProblem)" data-mission-action="save-new" @click="save({ asNew: true })">Save as new</v-btn>
             <v-btn v-if="entry" text data-mission-action="delete" @click="remove"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
             <span class="body-2 text--secondary" role="status" data-mission="state">{{ stateText }}</span>
@@ -33,7 +33,7 @@
           <v-alert v-if="aheadEntry" type="info" outlined dense class="mb-0" data-mission="ahead">
             {{ aheadEntry.name }} was saved at a later game time than this save.
             <v-btn small text class="ml-2" data-mission-action="move" @click="move">Use on this save</v-btn>
-            <v-btn small text @click="ahead = null">Leave it</v-btn>
+            <v-btn v-if="ahead" small text @click="ahead = null">Leave it</v-btn>
           </v-alert>
           <v-alert v-if="message" type="warning" outlined dense dismissible class="mb-0" data-mission="message" @input="message = ''">{{ message }}</v-alert>
           <v-alert v-if="recordNotice" type="warning" outlined dense class="mb-0" data-mission="notice">{{ recordNotice }}</v-alert>
@@ -42,7 +42,7 @@
           <load-state v-if="loadErrors.objectsRead" :failed="inputLabels.objectsRead" :error="loadErrors.objectsRead" class="mb-0" data-mission="links-unread" @retry="$asyncComputed.objectsRead.update()" />
           <v-alert v-if="entry && entry.issues.length" type="warning" outlined dense class="mb-0" data-mission="issues">
             <div v-for="issue in entry.issues" :key="`${issue.type}-${issue.id}`" :data-issue="issue.type" :data-issue-status="issue.status">{{ issueText(issue) }}</div>
-            <div v-if="held.length || planLost" data-mission="held">The figures wait until this is accepted or another one is selected.</div>
+            <div v-if="held.length || planLost" data-mission="held">{{ acceptable ? 'The figures wait until this is accepted or another one is selected.' : 'The figures wait until another one is selected or the class plan is fixed.' }}</div>
             <v-btn v-if="acceptable" small text class="mt-1" :disabled="Boolean(saveProblem)" data-mission-action="accept" @click="save({ accept: true })">Keep the deployment with what this save holds</v-btn>
           </v-alert>
         </div>
@@ -61,9 +61,10 @@
           <v-alert v-if="blindText && !halt" type="warning" outlined dense class="mt-3 mb-0" data-mission="blind">{{ blindText }}</v-alert>
           <v-alert v-if="notesText" type="info" outlined dense class="mt-3 mb-0" data-mission="notes">{{ notesText }}</v-alert>
 
-          <div v-if="evaluation.ships.length && (linkedText || saveDate)" class="deployment-page__source body-2 mt-3">
+          <div v-if="evaluation.ships.length && (linkedText || saveDate || subject.type === 'plan')" class="deployment-page__source body-2 mt-3">
             <span v-if="linkedText" data-mission="ship" :data-ship-id="linkedShip"><v-icon small color="primary" class="mr-1">mdi-link-variant</v-icon>{{ linkedText }}</span>
             <span v-if="saveDate" class="text--secondary" data-mission="save-date">Ships as stored in the save at {{ saveDate }}.</span>
+            <span v-if="subject.type === 'plan'" class="text--secondary" data-mission="proposed-class">Proposed class from a saved class plan, not a ship in service.</span>
           </div>
 
           <stat-tiles v-if="evaluation.ships.length" :tiles="tiles" fit compact class="deployment-page__tiles mt-1" />
@@ -77,7 +78,7 @@
             <v-col cols="12" xl="5"><deployment-checklist :key="opening" :evaluation="evaluation" :subject="subject" :subject-name="subjectName" :plan-name="planName" :limits="work.limits" @limits="(limits) => edit({ limits })" /></v-col>
             <v-col cols="12" xl="7"><deployment-timeline :evaluation="evaluation" :subject="subject" :subject-name="subjectName" :plan-name="planName" /></v-col>
             <v-col cols="12"><deployment-ships :evaluation="evaluation" :subject="subject" :plan-name="planName" :linked="linkedShip" /></v-col>
-            <v-col cols="12"><deployment-carriers :basis="basis" :evaluation="evaluation" /></v-col>
+            <v-col cols="12"><deployment-carriers :basis="basis" :evaluation="evaluation" :plan-name="planName" /></v-col>
             <v-col cols="12" xl="7"><deployment-route :evaluation="evaluation" :names="placeNames" :order="routeOrder" :position-state="positionState" :route-link="routeLink" :settings="routeSettings" :support="support" @order="(value) => (order = value)" @retry="retryPosition" /></v-col>
             <v-col cols="12" xl="5"><deployment-gaps /></v-col>
           </template>
@@ -115,7 +116,7 @@ import persistedView, { oneOf } from '../mixins/persisted-view'
 import routePosition, { POSITION_LABELS } from '../mixins/route-position'
 import classLabels from '../mixins/ship-class-label'
 import { gameTime } from '../utilities/aurora'
-import { planLinkState } from '../utilities/class-links'
+import { PLAN_LINK, planLinkState } from '../utilities/class-links'
 import { loadPlanContext } from '../utilities/class-plan'
 import { readClassPlans, registerClassPlans } from '../utilities/class-plans'
 import { linkTo, place, queryDeployment, queryPlace, sameQuery } from '../utilities/deep-links'
@@ -285,7 +286,7 @@ export default {
     moved() {
       const entry = this.ready && this.work ? this.entry : null
 
-      return entry && entry.checked && sameSource(entry.subject, this.work.record.subject) && !sameSubject(entry.subject, this.work.record.subject) ? entry.subject : null
+      return entry && entry.checked && !entry.issues.some(({ type }) => type === 'plan') && sameSource(entry.subject, this.work.record.subject) && !sameSubject(entry.subject, this.work.record.subject) ? entry.subject : null
     },
 
     subjectKey() {
@@ -372,10 +373,10 @@ export default {
     planState() {
       const { ready, work, records, repository, scope, plans } = this
 
-      if (!ready || !work || !work.subject || work.subject.type !== 'plan' || !records || !repository || !scope || !work.alternativeName) return null
-      const { alternative } = this.planned
+      if (!ready || !work || !work.subject || work.subject.type !== 'plan' || !records || !repository || !scope || !work.alternativeName || this.moved) return null
+      const state = planLinkState({ uuid: work.subject.uuid, alternative: work.subject.alternative, name: work.alternativeName }, plans)
 
-      return alternative && alternative.name === work.alternativeName ? null : planLinkState({ uuid: work.subject.uuid, alternative: work.subject.alternative, name: work.alternativeName }, plans)
+      return state.state === PLAN_LINK.HELD ? null : state
     },
 
     // Why no alternative is flown. The notice of a saved deployment says it already.
@@ -404,7 +405,7 @@ export default {
 
     // Whether the work still flies the subject of its record, and the record still has it.
     onRecord() {
-      return Boolean(this.entry) && sameSubject(this.work.subject, this.work.record.subject) && sameSource(this.entry.subject, this.work.record.subject)
+      return Boolean(this.entry) && sameSubject(this.work.subject, this.work.record.subject) && sameSource(this.entry.subject, this.work.record.subject) && (this.work.subject.type !== 'plan' || !this.work.record.alternativeName || this.work.alternativeName === this.work.record.alternativeName)
     },
 
     // The notices of the record that the work as it is now still depends on.
@@ -415,13 +416,13 @@ export default {
       return this.entry.issues.filter(({ type, id }) => (type === 'place' ? [from, to, returnTo, ...stops.map((stop) => stop.place)].includes(id) : this.onRecord))
     },
 
-    // A fleet or place that is another one than the record means. Nothing is worked out for it until that is accepted.
+    // A fleet, place or class plan alternative that is another one than the record means. Nothing is worked out for it until that is accepted or replaced.
     held() {
-      return this.openIssues.filter(({ type, status }) => status === 'changed' && ['fleet', 'place'].includes(type))
+      return this.openIssues.filter(({ type, status }) => status === 'changed' && ['fleet', 'place', 'plan'].includes(type))
     },
 
     acceptable() {
-      return this.openIssues.length > 0 && this.openIssues.every(({ status }) => status === 'changed')
+      return this.openIssues.length > 0 && this.openIssues.every(({ status, reason }) => status === 'changed' && reason !== 'shared' && reason !== 'ahead')
     },
 
     // The notice of the record already says that its subject is gone.
@@ -693,7 +694,7 @@ export default {
     // ---- Saved deployments -------------------------------------------------------------------------------------------
 
     plans() {
-      return { ...readClassPlans(this.repository, this.scope, this.planContext) }
+      return { ...readClassPlans(this.repository, this.scope, this.planContext), revision: this.recordRevision }
     },
 
     repository() {
@@ -732,11 +733,11 @@ export default {
     },
 
     aheadEntry() {
-      return this.deployments.entries.find(({ uuid }) => uuid === this.ahead) || null
+      return this.deployments.entries.find(({ uuid }) => uuid === this.ahead) || (this.entry && this.entry.ahead ? this.entry : null)
     },
 
     dirty() {
-      return textOf(this.work) !== this.work.opened
+      return textOf(this.work) !== this.work.opened || (Boolean(this.entry) && this.work.subject?.type === 'plan' && Boolean(this.work.record.alternativeName) && this.work.alternativeName !== this.work.record.alternativeName)
     },
 
     // Whether opening another mission would lose something typed: a change of a saved deployment, or stops, limits, clocks and stocks that no link gives back.
@@ -764,7 +765,7 @@ export default {
     },
 
     stateText() {
-      return this.saveProblem ? this.saveProblem : this.entry ? (this.dirty ? 'Unsaved changes' : 'Saved') : 'Not saved'
+      return this.saveProblem ? this.saveProblem : this.entry && this.entry.ahead ? 'Saved at a later game time' : this.entry ? (this.dirty ? 'Unsaved changes' : 'Saved') : 'Not saved'
     },
 
     // Where a copied address would lose something.
@@ -854,7 +855,27 @@ export default {
       this.openLinked()
     },
   },
+  mounted() {
+    window.addEventListener('focus', this.refreshRecords)
+    window.addEventListener('storage', this.refreshRecords)
+    document.addEventListener('visibilitychange', this.refreshRecords)
+  },
+  beforeDestroy() {
+    window.removeEventListener('focus', this.refreshRecords)
+    window.removeEventListener('storage', this.refreshRecords)
+    document.removeEventListener('visibilitychange', this.refreshRecords)
+  },
   methods: {
+    refreshRecords() {
+      if (document.visibilityState === 'hidden') return
+      this.recordRevision += 1
+    },
+    alternativeNameOf(subject) {
+      if (!subject || subject.type !== 'plan') return null
+      const entry = this.plans.entries.find((item) => item.uuid === subject.uuid)
+
+      return entry?.payload.alternatives[subject.alternative - 1]?.name ?? null
+    },
     namedPlace(key, kept) {
       if (!key || !isPlaceKey(key)) return null
       const item = this.placeOf(key)
@@ -956,16 +977,16 @@ export default {
       const patch = { from, to, days, mode: days !== null ? 'days' : 'route', returnTo: returnTo || 'none', stops: BLANK.stops, cruise: cruise || 1 }
 
       // Without a subject the link sets the mission of the ships already chosen. It has no stops, so over some it opens as new work, and the saved deployment keeps its own.
-      if (!subject || sameSubject(subject, this.subject)) {
-        const { entry, work } = this
+      const same = Boolean(subject) && !this.planLost && sameSubject(subject, this.subject)
+      const alternativeName = subject && subject.type === 'plan' ? (plan ? plan.name : this.planName || null) : null
 
-        if (work.stops.length) this.request('the mission of the link', { ...work, ...patch, stopsTo: null, ...(entry ? { name: '', record: null } : {}) }, entry ? { ...after, note: [after.note, `The link has no stops, so its mission is open as a new deployment. ${entry.name} is kept as it was saved.`].filter(Boolean).join(' ') } : after)
-        else {
-          this.edit(patch)
-          this.opening += 1
-          this.arrive(after)
-        }
-      } else this.request('the mission of the link', { ...patch, subject }, after)
+      if (!subject || same) {
+        const { entry, work } = this
+        const next = { ...work, ...patch, stopsTo: null, ...(entry ? { name: '', record: null } : {}), ...(subject && subject.type === 'plan' ? { alternativeName } : {}) }
+        const note = entry ? (work.stops.length ? `The link has no stops, so its mission is open as a new deployment. ${entry.name} is kept as it was saved.` : `The link opens as a new deployment. ${entry.name} is kept as it was saved.`) : ''
+
+        this.request('the mission of the link', next, note ? { ...after, note: [after.note, note].filter(Boolean).join(' ') } : after)
+      } else this.request('the mission of the link', { ...patch, subject, ...(subject.type === 'plan' ? { alternativeName } : {}) }, after)
     },
 
     // What a link names that this save does not hold, or an empty text.
@@ -981,8 +1002,10 @@ export default {
       return lost ? `the ${lost[0]} is not a place the race knows in this save` : ''
     },
 
-    missionOf({ uuid, revision, subject, stops, payload: { name, cruise, from, to, days, returnTo, limits, state } }) {
-      return { name, subject, cruise, from, to, days, mode: days === null ? 'route' : 'days', returnTo, stops, limits, state: state || NO_STATE, record: { uuid, revision, subject } }
+    missionOf({ uuid, revision, subject, stops, payload: { name, cruise, from, to, days, returnTo, limits, state, names } }) {
+      const alternativeName = subject.type === 'plan' ? names.alternative : null
+
+      return { name, subject, alternativeName, cruise, from, to, days, mode: days === null ? 'route' : 'days', returnTo, stops, limits, state: state || NO_STATE, record: { uuid, revision, subject, alternativeName } }
     },
 
     request(name, mission, after) {
@@ -1011,7 +1034,7 @@ export default {
     followRecord(subject) {
       const { record, opened } = this.work
 
-      this.edit({ ...(this.onRecord ? { subject } : {}), record: { ...record, subject }, opened: JSON.stringify({ ...JSON.parse(opened), subject }) })
+      this.edit({ ...(this.onRecord ? { subject } : {}), alternativeName: this.work.alternativeName, record: { ...record, subject }, opened: JSON.stringify({ ...JSON.parse(opened), subject }) })
     },
 
     async retryPlaces() {
@@ -1060,7 +1083,7 @@ export default {
 
     // Another subject has another name to be known by.
     edit(patch) {
-      this.draft = Object.freeze({ ...this.work, ...(patch.subject ? { alternativeName: null } : {}), ...patch })
+      this.draft = Object.freeze({ ...this.work, ...('subject' in patch && !('alternativeName' in patch) ? { alternativeName: this.alternativeNameOf(patch.subject) } : {}), ...patch })
     },
 
     pickSaved(uuid) {
@@ -1092,21 +1115,30 @@ export default {
     async save({ asNew = false, overwrite = false, accept = false } = {}) {
       const { work, subject } = this
       const entry = asNew ? null : this.entry
-      const outcome = await this.answer((repository, scope) => saveDeployment(repository, scope, this.recordObjects, { entry, payload: payloadOf(work, subject), accept, overwrite }))
+      const acceptPlan = Boolean(entry && subject.type === 'plan' && !this.onRecord)
+      const outcome = await this.answer((repository, scope) => saveDeployment(repository, scope, this.recordObjects, { entry, payload: payloadOf(work, subject), accept, acceptPlan, overwrite }))
 
       if (!outcome) return
       this.conflict = !outcome.ok && outcome.code === 'revision-conflict'
       this.message = outcome.ok || this.conflict ? '' : outcome.message
       if (outcome.ok) {
         const { uuid, revision } = outcome.record
+        const nextAlt = subject.type === 'plan' ? (accept ? this.planName : work.alternativeName || this.planName) : null
 
-        this.edit({ record: { uuid, revision, subject }, opened: textOf({ ...work, subject }), ...(accept ? { alternativeName: null } : {}) })
+        this.edit({ record: { uuid, revision, subject, alternativeName: nextAlt }, opened: textOf({ ...work, subject }), alternativeName: nextAlt })
       }
     },
 
     reopen() {
       this.recordRevision += 1
-      this.begin(this.missionOf(this.deployments.entries.find(({ uuid }) => uuid === this.work.record.uuid)))
+      this.conflict = false
+      const entry = this.deployments.entries.find(({ uuid }) => uuid === this.work.record.uuid)
+
+      if (entry) this.begin(this.missionOf(entry))
+      else {
+        this.edit({ record: null, opened: '' })
+        this.message = 'The saved deployment is no longer available. Its inputs stay on the page as unsaved work.'
+      }
     },
 
     // The mission stays on the page as unsaved work.
@@ -1119,13 +1151,15 @@ export default {
     },
 
     async move() {
-      const { uuid } = this.aheadEntry
-      const outcome = await this.answer((repository, scope) => moveDeployment(repository, scope, this.aheadEntry))
+      const fromPicker = Boolean(this.ahead)
+      const target = this.aheadEntry
+      const outcome = await this.answer((repository, scope) => moveDeployment(repository, scope, target))
 
       if (!outcome) return
       this.ahead = null
-      if (outcome.ok) this.pickSaved(uuid)
-      else this.message = outcome.message
+      if (!outcome.ok) this.message = outcome.message
+      else if (fromPicker) this.pickSaved(target.uuid)
+      else this.edit({ record: { ...this.work.record, revision: outcome.record.revision } })
     },
   },
   asyncComputed: {

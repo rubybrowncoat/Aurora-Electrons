@@ -87,7 +87,7 @@ const steady = (value) => (typeof value === 'number' ? Number(value.toPrecision(
 const FINGERPRINTS = {
   fleet: NOTE_TARGETS.fleet.fingerprint,
   class: ({ sizeHS, cost, crew, enginePower, fuel }) => JSON.stringify(['class', ...[sizeHS, cost, crew, enginePower, fuel].map(steady)]),
-  plan: ({ name, shared }) => JSON.stringify(['alternative', name, ...(shared ? ['shared'] : [])]),
+  plan: ({ name, shared, ahead }) => JSON.stringify(['alternative', name, ...(ahead ? ['ahead'] : shared ? ['shared'] : [])]),
   // A fleet or colony is the same place while it is the same fleet or colony, wherever the fleet is now. A contact moves too, and only its ID is its own. Any other place is known by its system.
   place: ({ kind, SystemID, object }) => JSON.stringify(['place', object ? NOTE_TARGETS[object.type].fingerprint(object) : kind === 'contact' ? kind : SystemID]),
 }
@@ -109,8 +109,9 @@ const objectOf = (objects, { type, id, fingerprint }) => {
   if (type !== 'plan') return objects[type].get(id) || null
   const [, uuid, position] = PLAN_ID.exec(id)
   const entry = objects.plan.get(uuid)
+  const found = entry ? alternativeNamed(entry.payload.alternatives, Number(position), fingerprint ? nameOfFingerprint(fingerprint) : entry.payload.alternatives[position - 1]?.name) : null
 
-  return entry ? alternativeNamed(entry.payload.alternatives, Number(position), fingerprint ? nameOfFingerprint(fingerprint) : entry.payload.alternatives[position - 1]?.name) : null
+  return found ? (entry.ahead ? { ...found, ahead: true } : found) : null
 }
 
 const registered = new WeakSet()
@@ -150,15 +151,25 @@ export const loadDeploymentObjects = async (database, scope, { planEntries, plac
 
 const WORDS = { fleet: 'a fleet of the race', class: 'a class of the race', place: 'a place the race knows' }
 
+const reasonOfPlan = ({ status, current }) => {
+  if (status === 'missing') return 'missing'
+  const tag = JSON.parse(current)[2]
+
+  return tag === 'ahead' ? 'ahead' : tag === 'shared' ? 'shared' : 'renamed'
+}
+
 const planIssue = ({ subject, alternative }, { status, current }) => {
-  if (status === 'missing') return `The alternative ${alternative} of the class plan ${subject} is no longer saved.`
+  const reason = reasonOfPlan({ status, current })
+
+  if (reason === 'missing') return `The alternative ${alternative} of the class plan ${subject} is no longer saved.`
+  if (reason === 'ahead') return `The class plan ${subject} was saved at a later game time than this save.`
   const now = nameOfFingerprint(current)
 
-  return now === alternative ? `Several alternatives of ${subject} are called ${alternative}, so the one meant cannot be told.` : `${subject} no longer has the alternative ${alternative}. ${now} is in its place.`
+  return reason === 'shared' ? `Several alternatives of ${subject} are called ${alternative}, so the one meant cannot be told.` : `${subject} no longer has the alternative ${alternative}. ${now} is in its place.`
 }
 
 const issueOf = (names, payload) => ({ type, id, status, current }) => {
-  if (type === 'plan') return { type, id, name: names.alternative, status, text: planIssue(names, { status, current }) }
+  if (type === 'plan') return { type, id, name: names.alternative, status, reason: reasonOfPlan({ status, current }), text: planIssue(names, { status, current }) }
   const name = (type === 'place' ? placeNameOf(payload, id) : names.subject) || `${type} ${id}`
   const text = status === 'missing' ? `${name} is not ${WORDS[type]} in this save.` : type === 'class' ? `${name} has changed since the deployment was saved.` : `Another ${type} has the ID of ${name} in this save.`
 
@@ -211,8 +222,8 @@ const write = async (repository, scope, action) => {
 }
 
 // Keeps a payload without its `names`, which are read from `objects`: a new record without `entry`, else an edit over the revision the entry was read at. Answers { ok: true, record } or { ok: false, code, message }; 'revision-conflict' adds the `stored` payload and its `revision`, and nothing is written unless `overwrite` is set.
-// A link of `entry` that the edit still names keeps its fingerprint and name, so one that is missing or changed stays reported after a save. The link of a plan is kept only while the edit flies the alternative the entry was read with (`entry.subject`); another one is linked under its own name. `accept` takes the objects of this save instead. A fleet, class, plan or place that is neither in this save nor carried is refused.
-export const saveDeployment = async (repository, scope, objects, { entry = null, payload, accept = false, overwrite = false }) => {
+// A link of `entry` that the edit still names keeps its fingerprint and name, so one that is missing or changed stays reported after a save. The link of a plan is kept only while the edit flies the alternative the entry was read with (`entry.subject`); another one is linked under its own name. `accept` takes the objects of this save instead, and `acceptPlan` rebinds only the plan link. A fleet, class, plan or place that is neither in this save nor carried is refused, as is a new link to a class plan saved at a later game time.
+export const saveDeployment = async (repository, scope, objects, { entry = null, payload, accept = false, acceptPlan = false, overwrite = false }) => {
   const draft = { ...payload, names: { subject: null, alternative: null, from: null, to: null, returnTo: null, ...(payload.stops ? { stops: payload.stops.map(() => null) } : {}) } }
   const problems = deploymentProblems(draft)
 
@@ -223,7 +234,7 @@ export const saveDeployment = async (repository, scope, objects, { entry = null,
 
   for (const { type, id } of linkIdsOf(draft)) {
     const same = type === 'plan' ? ({ type: linked }) => linked === type && id === idOf(entry.subject) : (link) => link.type === type && link.id === id
-    const kept = accept || !entry ? null : entry.links.find(same)
+    const kept = accept || (type === 'plan' && acceptPlan) || !entry ? null : entry.links.find(same)
     const object = objectOf(objects, { type, id })
 
     if (kept) {
@@ -231,7 +242,7 @@ export const saveDeployment = async (repository, scope, objects, { entry = null,
 
       names.set(id, type === 'place' ? placeNameOf(before, id) : before.names[type === 'plan' ? 'alternative' : 'subject'])
       links.push({ type, id, fingerprint: kept.fingerprint })
-    } else if (object) {
+    } else if (object && !object.ahead) {
       names.set(id, object.name)
       // A shared name is kept as the plain one, so that the record reports it whenever it is read.
       links.push({ type, id, fingerprint: FINGERPRINTS[type](type === 'plan' ? { name: object.name } : object) })

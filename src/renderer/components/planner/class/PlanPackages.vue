@@ -14,6 +14,8 @@
           <v-btn v-if="search.running" ref="stop" outlined class="plan-packages__button" data-plan-action="stop-packages" @click="stopSearch">Stop</v-btn>
           <template v-if="deployment">
             <v-btn v-if="deployment.to" text class="plan-packages__button" :to="deployment.to" data-plan-action="open-deployment"><v-icon small left>mdi-map-marker-distance</v-icon>Plan a deployment</v-btn>
+            <span v-else-if="ahead" class="body-2 text--secondary plan-packages__save" data-plan="deployment-ahead">This plan was saved at a later game time than this save. Use it on this save to open it in the Deployment Planner.<v-btn small text class="ml-2" data-plan-action="move" @click="$emit('move')">Use on this save</v-btn></span>
+            <span v-else-if="changed" class="body-2 text--secondary plan-packages__save" data-plan="deployment-changed">The plan was changed elsewhere since it was opened here. Open it again to use this fit in the Deployment Planner.<v-btn small text class="ml-2" data-plan-action="reopen" @click="$emit('reopen')">Open again</v-btn></span>
             <span v-else class="body-2 text--secondary plan-packages__save" data-plan="deployment-unsaved">Save the plan to use this fit in the Deployment Planner.</span>
           </template>
         </div>
@@ -72,6 +74,8 @@ export default {
     parts: { type: Number, required: true },
     brief: { type: Object, required: true },
     deployment: { type: Object, default: null },
+    changed: { type: Boolean, default: false },
+    ahead: { type: Boolean, default: false },
   },
   data: () => ({ lifeNote: LIFE_NOTE, mostParts: MOST_PARTS, page: 1, pageSize: PAGE_SIZE }),
   computed: {

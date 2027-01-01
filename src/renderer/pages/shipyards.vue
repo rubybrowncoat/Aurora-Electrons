@@ -613,6 +613,7 @@ export default {
       linkedPlan: null,
       // A link that is not applied: { query, view, text }.
       refused: null,
+      recordRevision: 0,
       viewOptions: VIEW_OPTIONS,
       operationOptions: OPERATION_OPTIONS,
       matrixLimit: MATRIX_PAIR_LIMIT,
@@ -1357,8 +1358,7 @@ export default {
       this.linkedYardId = null
       this.linkedCapacity = null
       this.linkedClassIds = []
-      this.linkedPlan = null
-      this.refused = null
+      this.dropVariant()
       this.expanded = []
     },
     view(value) {
@@ -1398,10 +1398,25 @@ export default {
       }
     },
   },
+  mounted() {
+    window.addEventListener('focus', this.refreshRecords)
+    window.addEventListener('storage', this.refreshRecords)
+    document.addEventListener('visibilitychange', this.refreshRecords)
+  },
+  beforeDestroy() {
+    window.removeEventListener('focus', this.refreshRecords)
+    window.removeEventListener('storage', this.refreshRecords)
+    document.removeEventListener('visibilitychange', this.refreshRecords)
+  },
   methods: {
     sortNullLast,
     isAvailable,
     classPlannerLink,
+
+    refreshRecords() {
+      if (document.visibilityState === 'hidden') return
+      this.recordRevision += 1
+    },
 
     keepBatchDraft(draft) {
       const others = Object.entries(this.batchDrafts).filter(([key]) => key !== this.batchDraftKey)
@@ -1771,9 +1786,9 @@ export default {
     // The alternative of a class plan the link names, read against the open save once its campaign and branch are known. Not one of the page's inputs: the yards and the saved classes do not wait for it.
     variantRead: {
       async get() {
-        const { linkedPlan: link, database, GameID, RaceID, scope } = this
+        const { linkedPlan: link, database, GameID, RaceID, scope, recordRevision } = this
 
-        if (!link || !database || !GameID || !RaceID) {
+        if (!link || !database || !GameID || !RaceID || recordRevision < 0) {
           return null
         }
 

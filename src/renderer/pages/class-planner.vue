@@ -10,7 +10,7 @@
             <v-autocomplete :value="pending && pending.kind === 'class' ? pending.id : work.baseId" :items="pickItems" label="Ship class" aria-label="Ship class" placeholder="Blank hull" persistent-placeholder prepend-inner-icon="mdi-ferry" clearable dense outlined hide-details class="class-planner-page__class" data-planner="class" @change="(id) => request({ kind: 'class', id: id || null })" />
             <v-autocomplete :value="picked || (entry && entry.uuid)" :items="planItems" label="Saved plan" aria-label="Saved plan" placeholder="None" no-data-text="No plan saved for the race yet." dense outlined hide-details class="class-planner-page__saved" data-planner="saved" @change="pickPlan" />
             <v-text-field :value="work.name" label="Plan name" aria-label="Plan name" :maxlength="nameLength" dense outlined hide-details class="class-planner-page__name" data-planner="name" @input="(name) => edit({ name: name || '' })" />
-            <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && !dirty)" data-planner-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
+            <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && (!dirty || entry.ahead))" data-planner-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
             <v-btn v-if="entry" outlined :disabled="Boolean(saveProblem)" data-planner-action="save-new" @click="save({ asNew: true })">Save as new</v-btn>
             <v-btn v-if="entry" text data-planner-action="delete" @click="remove"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
             <span class="body-2 text--secondary" role="status" data-planner="state">{{ stateText }}</span>
@@ -31,7 +31,7 @@
           <v-alert v-if="aheadEntry" type="info" outlined dense class="mb-0" data-planner="ahead">
             {{ aheadEntry.name }} was saved at a later game time than this save.
             <v-btn small text class="ml-2" data-planner-action="move" @click="move">Use on this save</v-btn>
-            <v-btn small text @click="ahead = null">Leave it</v-btn>
+            <v-btn v-if="ahead" small text @click="leaveAhead">Leave it</v-btn>
           </v-alert>
           <v-alert v-if="notice" type="info" outlined dense class="mb-0" data-planner="notice">{{ notice }}</v-alert>
           <v-alert v-if="entry && entry.issues.length" type="warning" outlined dense class="mb-0" data-planner="issues">
@@ -40,7 +40,7 @@
           </v-alert>
 
           <plan-alternatives :key="opening" v-guide-anchor="'class-planner.toolbar.alternatives'" :fits="fits" :selected="fit.key" @select="(selected) => edit({ selected })" @copy="copyFit" @remove="removeFit" @rename="renameFit" />
-          <plan-shipyards v-guide-anchor="'class-planner.toolbar.shipyards'" :name="fit.name" :base-id="base && base.id" :base-name="baseLabel" :saved="fit.saved" :kept="keptFit" :changed="changedElsewhere" :deployment="deployment && deployment.to" @reopen="request({ kind: 'plan', uuid: entry.uuid })" />
+          <plan-shipyards v-guide-anchor="'class-planner.toolbar.shipyards'" :name="fit.name" :base-id="base && base.id" :base-name="baseLabel" :saved="fit.saved" :kept="keptFit" :changed="changedElsewhere" :ahead="Boolean(entry && entry.ahead)" :deployment="deployment && deployment.to" @reopen="request({ kind: 'plan', uuid: entry.uuid })" @move="move" />
         </div>
 
         <stat-tiles :tiles="tiles" fit compact class="class-planner-page__tiles mt-1" />
@@ -60,7 +60,7 @@
           <v-col cols="12" xl="6"><plan-maintenance :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
           <v-col cols="12" xl="6"><plan-crew :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
           <v-col cols="12" xl="6"><plan-power :fit="fit" :baseline="other" :context="planContext" @change="changePlan" /></v-col>
-          <v-col cols="12"><plan-packages :fit="fit" :baseline="other" :context="planContext" :years="target.years" :parts="target.parts" :brief="briefDraft" :deployment="deployment" @target="(given) => (target = { ...target, ...given })" @change="changePlan" /></v-col>
+          <v-col cols="12"><plan-packages :fit="fit" :baseline="other" :context="planContext" :years="target.years" :parts="target.parts" :brief="briefDraft" :deployment="deployment" :changed="changedElsewhere" :ahead="Boolean(entry && entry.ahead)" @target="(given) => (target = { ...target, ...given })" @reopen="request({ kind: 'plan', uuid: entry.uuid })" @move="move" @change="changePlan" /></v-col>
           <v-col cols="12"><plan-sweeps :fit="fit" :context="planContext" :brief="briefDraft" @change="changePlan" /></v-col>
           <v-col cols="12"><plan-jump :fit="fit" :baseline="other" :context="planContext" :largest="largest" :tender-stays="tenderStays" :class-items="tenderItems" @tender="setTender" @change="changePlan" /></v-col>
           <v-col cols="12"><plan-bays :fit="fit" :context="planContext" :craft="craft" :items="craftItems" @roster="(roster) => edit({ roster })" @change="changePlan" /></v-col>
@@ -384,7 +384,7 @@ export default {
     },
 
     aheadEntry() {
-      return (this.ahead && this.plans.entries.find(({ uuid }) => uuid === this.ahead.uuid)) || null
+      return (this.ahead && this.plans.entries.find(({ uuid }) => uuid === this.ahead.uuid)) || (this.entry && this.entry.ahead ? this.entry : null)
     },
 
     changedElsewhere() {
@@ -393,7 +393,7 @@ export default {
 
     // The selected alternative as the record has it, { plan, alternative, name }, null for the saved class, for an alternative that was never saved and for a record that is no longer the one the page opened.
     recordedFit() {
-      const position = this.entry && this.fit && !this.changedElsewhere ? (this.work.record.keys || []).indexOf(this.fit.key) + 1 : 0
+      const position = this.entry && this.fit && !this.changedElsewhere && !this.entry.ahead ? (this.work.record.keys || []).indexOf(this.fit.key) + 1 : 0
       const kept = position && this.entry.payload.alternatives[position - 1]
 
       return kept ? { plan: this.entry.uuid, alternative: position, name: kept.name } : null
@@ -419,7 +419,7 @@ export default {
     },
 
     stateText() {
-      return this.saveProblem ? this.saveProblem : this.dirty ? 'Unsaved changes' : this.entry ? 'Saved' : ''
+      return this.saveProblem ? this.saveProblem : this.entry && this.entry.ahead ? 'Saved at a later game time' : this.dirty ? 'Unsaved changes' : this.entry ? 'Saved' : ''
     },
 
     notice() {
@@ -486,7 +486,25 @@ export default {
       this.refused = null
     },
   },
+  mounted() {
+    window.addEventListener('focus', this.refreshRecords)
+    window.addEventListener('storage', this.refreshRecords)
+    document.addEventListener('visibilitychange', this.refreshRecords)
+  },
+  beforeDestroy() {
+    window.removeEventListener('focus', this.refreshRecords)
+    window.removeEventListener('storage', this.refreshRecords)
+    document.removeEventListener('visibilitychange', this.refreshRecords)
+  },
   methods: {
+    refreshRecords() {
+      if (document.visibilityState === 'hidden') return
+      this.recordRevision += 1
+    },
+    leaveAhead() {
+      this.ahead = null
+      this.refused = null
+    },
     applyLink(query) {
       const plan = queryClassPlan(query)
 
@@ -520,9 +538,9 @@ export default {
       const { record, items } = this.work
 
       if (!applies) this.refused = query
-      if (state === PLAN_LINK.LATER) this.ahead = { uuid: entry.uuid, position }
+      if (state === PLAN_LINK.LATER) this.ahead = { uuid: entry.uuid, position: link.alternative, onSaved }
       else if (!applies) this.message = entry ? `${text} Open the plan under Saved plan to see the alternatives it has.` : text
-      else if (!record || record.uuid !== entry.uuid) this.request({ kind: 'plan', uuid: entry.uuid, position, onSaved, note: text })
+      else if (!record || record.uuid !== entry.uuid || this.changedElsewhere) this.request({ kind: 'plan', uuid: entry.uuid, position, onSaved, note: text })
       else {
         const key = onSaved && this.base ? SAVED : position && (record.keys || [])[position - 1]
 
@@ -612,8 +630,9 @@ export default {
         else if (entry.ahead) this.ahead = wanted
         else {
           const items = entry.payload.alternatives.map((plan, index) => ({ key: `a${index + 1}`, plan }))
+          const position = wanted.position >= 1 && wanted.position <= items.length ? wanted.position : 1
 
-          this.begin({ baseId: entry.payload.baseId, name: entry.payload.name, items, roster: entry.payload.roster ? entry.payload.roster.craft.map((row) => (row.type === 'alternative' ? { ...row, id: `a${row.id}` } : row)) : [], selected: wanted.onSaved && this.planContext.classById.has(entry.payload.baseId) ? SAVED : `a${wanted.position || 1}`, record: { uuid: entry.uuid, revision: entry.revision, links: entry.links, keys: items.map(({ key }) => key) } })
+          this.begin({ baseId: entry.payload.baseId, name: entry.payload.name, items, roster: entry.payload.roster ? entry.payload.roster.craft.map((row) => (row.type === 'alternative' ? { ...row, id: `a${row.id}` } : row)) : [], selected: wanted.onSaved && this.planContext.classById.has(entry.payload.baseId) ? SAVED : `a${position}`, record: { uuid: entry.uuid, revision: entry.revision, links: entry.links, keys: items.map(({ key }) => key) } })
           if (wanted.note) this.message = wanted.note
         }
 
@@ -701,11 +720,13 @@ export default {
 
     async move() {
       const wanted = this.ahead
+      const target = this.aheadEntry
 
-      await this.answer((repository, scope) => moveClassPlans(repository, scope, this.aheadEntry), (outcome) => {
+      await this.answer((repository, scope) => moveClassPlans(repository, scope, target), (outcome) => {
         this.ahead = null
-        if (outcome.ok) this.request({ ...wanted, kind: 'plan' })
-        else this.message = outcome.message
+        if (!outcome.ok) this.message = outcome.message
+        else if (wanted) this.request({ ...wanted, kind: 'plan' })
+        else this.edit({ record: { ...this.work.record, revision: outcome.record.revision } })
       })
     },
   },

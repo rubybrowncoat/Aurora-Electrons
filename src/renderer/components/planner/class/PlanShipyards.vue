@@ -4,6 +4,7 @@
     <template v-if="links.length">
       <v-btn v-for="{ key, icon, text, to } in links" :key="key" text class="plan-shipyards__button" :to="to" :data-shipyards-link="key"><v-icon small left>{{ icon }}</v-icon>{{ text }}</v-btn>
     </template>
+    <span v-else-if="ahead" class="body-2" data-plan="shipyards-ahead">This plan was saved at a later game time than this save. Use it on this save to compare its refits, yards and deployment.<v-btn small text class="ml-2" data-plan-action="move" @click="$emit('move')">Use on this save</v-btn></span>
     <span v-else-if="changed" class="body-2" data-plan="shipyards-changed">The plan was changed elsewhere since it was opened here. Open it again to compare its refits, yards and deployment.<v-btn small text class="ml-2" data-plan-action="reopen" @click="$emit('reopen')">Open again</v-btn></span>
     <span v-else class="body-2" data-plan="shipyards-unsaved">Save the plan to compare this alternative's refit, yards and deployment.</span>
   </div>
@@ -33,6 +34,8 @@ export default {
     kept: { type: Object, default: null },
     // Whether the record holds another revision than the one on the page.
     changed: { type: Boolean, required: true },
+    // Whether the record was saved at a later game time than the open save.
+    ahead: { type: Boolean, default: false },
     // The fit in the Deployment Planner, null while it has no link.
     deployment: { type: Object, default: null },
   },
