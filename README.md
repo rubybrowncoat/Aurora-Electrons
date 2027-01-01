@@ -171,7 +171,7 @@ When the save can't tell something, such as how long a tanker needs for the tran
 
 ![Weapon Readiness for a base whose weapons are all without a fire control, above its point defence with 267 of 267 shots lost and a hypothetical assignment that recovers 256](media/readme/29-weapon-readiness.png)
 
-Is the fleet ready to shoot? Pick a fleet, or one of its ships, and **Weapons** goes through every launcher, turret and beam weapon aboard: ready, blocked or unknown. A blocked weapon comes with its reason, such as a missing fire control assignment, an empty magazine or damage, and with the time left on a reload when it is known. What holds back a whole ship stands apart: a hangar stops all fire under a fire control, a fire delay or synchronous fire only attacks, a sensor delay only point defence.
+Rather than opening ships one by one in Aurora's `Naval Organization` window, pick a fleet or one of its ships and **Weapons** goes through every launcher, turret, and beam weapon aboard: ready, blocked, or unknown. Blocked weapons carry a reason (such as a missing fire control, empty magazine, or damage) plus remaining reload time when known. Ship-wide holds stand apart: a hangar stops all fire under a fire control, fire delays or synchronous fire block attacks only, and sensor delays block point defence only.
 
 **Point defence** compares the shots a ship could fire in one pass with the shots you have assigned, and tells you how many are lost because a turret has no fire control. Try another setup with **Assume other assignments** before you go through the ship window: your save stays as it is and the outcome gets a column of its own.
 

@@ -22,8 +22,8 @@ export const WEAPON_READINESS_TOPICS = admitTopics('weapon-readiness', [
     cards: [
       {
         title: 'The three states',
-        body: 'A [[ui:Ready]] weapon can fire at the end of the next increment of 5 seconds. A [[ui:Blocked]] one cannot, and [[ui:Reason]] says why. [[ui:Unknown]] means that the save does not settle it.',
-        detail: 'Equal weapons in one state share a row, which opens to the single weapons with their fire control and target. A weapon that recharges or reloads has the time left when it is known. A folded ship names the most frequent reasons. For launchers the missile chosen counts together with what is aboard, and several launchers can share too few missiles.',
+        body: 'A [[ui:Ready]] weapon can fire at the end of the next 5-second increment. A [[ui:Blocked]] one cannot, and [[ui:Reason]] says why. [[ui:Unknown]] means that the save does not settle it.',
+        detail: 'Equal weapons in one state share a row, which opens to individual weapons with their fire control and target. Recharging or reloading weapons show remaining time when known, and folded ships name the most frequent reasons. For launchers, the selected missile counts against magazines aboard, and several launchers can share too few missiles.',
         anchor: 'weapon-readiness.weapons.list',
       },
       {
@@ -34,7 +34,7 @@ export const WEAPON_READINESS_TOPICS = admitTopics('weapon-readiness', [
       },
       {
         title: 'Holds on a ship',
-        body: 'A hold can stop weapons that are ready. In a hangar, weapons on a fire control do not fire at all. A fire delay and synchronous fire hold back attacks only, and a sensor delay holds back point defence only.',
+        body: 'A hold can stop weapons that are ready. In a hangar, weapons on a fire control do not fire at all. Fire delays and synchronous fire hold back attacks only, while sensor delays hold back point defence only.',
         detail: 'CIWS and decoys wait for none of these delays. Each hold says which weapons it is for, and how long it lasts when that is known.',
         anchor: 'weapon-readiness.weapons.list',
       },
@@ -55,13 +55,13 @@ export const WEAPON_READINESS_TOPICS = admitTopics('weapon-readiness', [
       {
         title: 'Modes and fire controls',
         body: 'Only a fire control in a point defence mode fires at missiles. The shots on the others have a row of their own.',
-        detail: 'The table of fire controls has the mode, the shots per target and the priority of each. CIWS defend their own ship without a fire control and are told apart from these figures.',
+        detail: 'The fire control table lists each control\'s mode, shots per target, and priority. CIWS defend their own ship without a fire control and are reported separately from these figures.',
         anchor: 'weapon-readiness.defence.list',
       },
       {
         title: 'Other assignments',
         body: '[[ui:Assume other assignments]] adds fire controls, moves weapons to another one or sets its mode. The outcome has a column of its own, marked [[ui:Hypothetical]].',
-        detail: 'Weapons that are not moved stay as in the save. The weapons of one design move together, and those that find no free fire control are named. The figures of the save never change, and the assumption is dropped with another fleet, race or save, or when the page closes.',
+        detail: 'Unmoved weapons stay as saved. Weapons of one design move together, and any without a free fire control are named. Saved figures never change, and the assumption is dropped when switching fleets, races, or saves, or closing the page.',
         anchor: 'weapon-readiness.defence.list',
       },
     ],

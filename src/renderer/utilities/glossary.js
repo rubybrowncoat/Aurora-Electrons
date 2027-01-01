@@ -103,12 +103,12 @@ const PAGE_HELP = Object.freeze({
     terms: ['warning-check', 'maintenance-supply', 'fuel-litres', 'mineral-shortage', 'estimated-output'],
   },
   '/weapon-readiness': {
-    overview: '[[ui:Weapon Readiness]] lists the weapons of a fleet or of one ship, whether each can fire and what stops it, and compares the point defence the ship could put up with what its fire controls are assigned. It reads the save and gives no order in the game.',
+    overview: '[[ui:Weapon Readiness]] lists the weapons of a fleet or ship, whether each can fire and what stops it, and compares possible point defence shots with those assigned to fire controls. It reads the save without issuing game orders.',
     usage: [
-      'Pick a [[ui:Fleet]], and a [[ui:Ship]] to see that one alone. The ships of a fleet are folded, with their weapons counted by state.',
-      '[[ui:Weapons]] gives the state of each weapon with the reason, the fire control, the missile and the target. Holds on the whole ship, such as a fire delay, stand apart.',
-      '[[ui:Point defence]] shows the shots possible in one pass against those assigned, and what is lost for want of assignments. [[ui:Assume other assignments]] tries others without changing the figures of the save.',
-      '[[ui:Warnings]] links here from a ship set to open fire, and the [[ui:Deployment Planner]] from the ships of a fleet.',
+      'Pick a [[ui:Fleet]], and a [[ui:Ship]] to inspect it alone. Ships in a fleet start folded with weapons counted by state.',
+      '[[ui:Weapons]] shows each weapon\'s state, reason, fire control, missile, and target. Holds affecting the whole ship, such as fire delays, stand apart.',
+      '[[ui:Point defence]] compares possible shots per pass against assigned shots, highlighting shots lost to missing assignments. [[ui:Assume other assignments]] tests alternatives without changing saved figures.',
+      '[[ui:Warnings]] links here from ships set to open fire, and [[ui:Deployment Planner]] links from fleet ships.',
     ],
     terms: ['weapon-readiness', 'fire-control', 'single-weapon-control', 'sensor-delay', 'synchronous-fire', 'shots-per-pass', 'estimated-output'],
   },
