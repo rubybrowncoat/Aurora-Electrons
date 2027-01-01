@@ -125,7 +125,7 @@ Pulls together what is otherwise split across Aurora's `Economics` `Empire Logis
 
 Aggregates Aurora's logged wealth history over 30–365 days into per-cycle bar charts and tables (**Income and spending per cycle**), annualised category shares (**Income and spending by source**), and a reconstructed balance chart (**Treasury**), with a direct link to open recorded wealth history in **Empire History**. **Treasury against the log** compares recorded branch snapshots against logged cycles to expose unlogged wealth changes, **Civilian shipping-line payouts** estimates contract payouts by units and billion km, and **Treasury runway under shipping scenarios** models how shipping tax, paused contracts, or government transport costs affect how long the treasury lasts.
 
-Makes it clear whether maintenance supplies, shipyard/installation builds, or civilian shipping contracts are behind a wealth deficit. Connects to **Transport Capacity** and **Empire History**.
+Goes beyond the flat income, expenditure, and wealth-history lists on Aurora's `Economics` `Wealth` tab so you can tell whether maintenance supplies, shipyard/installation builds, or civilian shipping contracts are behind a wealth deficit. Connects to **Transport Capacity** and **Empire History**.
 
 ---
 

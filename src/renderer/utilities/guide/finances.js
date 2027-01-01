@@ -6,7 +6,7 @@ export const FINANCE_NOTICES = freezeContent({
   cap: 'Off-log transactions and the treasury cap are excluded.',
   spread: 'Range across offered windows only; not a probability.',
   cost: 'Government ships are not free; leave blank if running cost is unknown.',
-  linesOff: 'Civilian shipping lines are off in this game: the game founds no shipping line and builds or repairs no shipping-line ship, so shipping-line income and payouts come only from lines and ships already in the game, and only those can take up the new contracts of the scenarios.',
+  linesOff: 'Civilian shipping lines are off in this game: no new lines are founded and no shipping-line ships are built or repaired, so income and payouts come only from existing lines and ships, which are also the only ones able to take new scenario contracts.',
 })
 
 export const FINANCE_TOPICS = admitTopics('finances', [
@@ -71,7 +71,7 @@ export const FINANCE_TOPICS = admitTopics('finances', [
       {
         title: 'Worked estimate',
         body: 'Enter a [[ui:Category]], [[ui:Units carried]], and [[ui:One-way loaded distance, billion km]] to preview the gross fare and what the line receives after tax, separate from logged spending totals.',
-        detail: 'Shipping-line tax comes out of the gross fare before payout, and computer-run empires pay lines half of the remainder. The table below lists logged civilian flows separately without assuming which category carries payouts.',
+        detail: 'Shipping-line tax comes out of the gross fare before payout, and computer-run empires pay lines half of the remainder. Logged civilian flows are listed separately without assuming which category carries payouts.',
         anchor: 'finances.payouts.estimate',
       },
     ],
@@ -90,7 +90,7 @@ export const FINANCE_TOPICS = admitTopics('finances', [
       {
         title: 'Compare scenarios',
         body: 'Compare each scenario with the [[ui:No change]] row and with the budget obligations that are not shipping.',
-        detail: 'Calculations assume the current saved shipping-line tax rate held across the window. [[ui:No change]] is the runway shown in the tiles at the top of the page. [[ui:Net now per year]] is the yearly net straight away, and [[ui:Net later per year]] is the yearly net once paused contracts resume or new contracts start. The break-even running cost is the logged contracts less the tax paired with them. A balance below zero is past the point where the treasury runs out. Income from civilian fuel sales is not a shipping tax and is listed apart.',
+        detail: 'Calculations assume the current saved shipping-line tax rate held across the window. [[ui:No change]] matches the runway shown in the summary tiles. [[ui:Net now per year]] is the yearly net straight away, and [[ui:Net later per year]] is the yearly net once paused contracts resume or new contracts start. The break-even running cost is the logged contracts less the tax paired with them. A balance below zero is past the point where the treasury runs out. Income from civilian fuel sales is not a shipping tax and is listed apart.',
         anchor: 'finances.shipping.scenarios',
       },
     ],
