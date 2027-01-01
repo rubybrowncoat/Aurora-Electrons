@@ -72,9 +72,6 @@ const validRecord = (record) => isObject(record) && isText(record.id) && isText(
 
 const validPast = (entry) => validRecord(entry) && isObject(entry.ended) && isFiniteNumber(entry.ended.at) && isText(entry.ended.reason)
 
-// One episode of a snooze: a record is set once and ends once, so what it was set at and ended at tell two episodes of an id apart, as a snooze cancelled and made again at one game time is two.
-const pastKey = (entry) => `${entry.id}@${entry.setAt}@${entry.ended.at}`
-
 // What a stored value holds: `{ ok: true, store, dropped }` (a missing value is the empty store; `dropped` counts the records that were not valid and are left out), or `{ ok: false, reason }` for a value that is no store of this version, which is never written over.
 export const readStore = (value) => {
   if (value === undefined || value === null) {
@@ -89,8 +86,7 @@ export const readStore = (value) => {
   const seen = new Set()
   const unique = records.filter((record) => !seen.has(record.id) && seen.add(record.id))
   const stored = value.past || []
-  const kept = new Set()
-  const past = stored.filter(validPast).filter((entry) => !kept.has(pastKey(entry)) && kept.add(pastKey(entry)))
+  const past = stored.filter(validPast)
   const seeded = Object.fromEntries(Object.entries(value.seeded).filter(([, entry]) => isObject(entry)))
 
   return { ok: true, store: { version: VERSION, seeded, records: unique, past }, dropped: value.records.length - unique.length + stored.length - past.length }
