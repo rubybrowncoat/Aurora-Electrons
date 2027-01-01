@@ -110,7 +110,11 @@ export default {
   }
 
   thead th:first-child {
-    min-width: 260px;
+    min-width: 180px;
+  }
+
+  tbody th[scope='row'] {
+    white-space: normal !important;
   }
 
   thead th:not(:first-child) {

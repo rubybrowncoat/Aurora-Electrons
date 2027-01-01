@@ -41,7 +41,7 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Adding parts',
         body: '[[ui:Add a part]] lists the race\'s researched designs, obsolete ones last. Picking a design that is already fitted adds one more.',
-        detail: 'A [[ui:Manual part]] stands for a design that does not exist yet. It adds its size, cost, crew and minerals to the hull, but no engine power, sensor, weapon or reactor output.',
+        detail: 'A [[ui:Manual part]] stands for a design that does not exist yet. It adds its size, cost, crew and minerals to the hull, but no engine power, sensor, weapon, capacity or reactor output. Any fit check that needs a missing quantity reports what could not be checked instead of clearing the check or hiding the part.',
         anchor: 'class-planner.fittings.add',
       },
       {
@@ -141,12 +141,12 @@ export const CLASS_PLANNER_TOPICS = admitTopics('class-planner', [
       {
         title: 'Finding packages',
         body: 'Set a [[ui:Target life]] and the [[ui:Most parts]] to use, then select [[ui:Compare packages]]. [[ui:Stop]] keeps the packages found so far. Changing the fit, target, or save clears them.',
-        detail: 'Only engineering spaces and maintenance storage change, with researched designs that are not obsolete. All other parts, the armour layers and the deployment stay, and a new jump drive or cloak is resized with the hull. With a small part limit every package is tried. Otherwise each amount of engineering is tried with the least storage that reaches the target.',
+        detail: 'Only engineering spaces and maintenance storage change, with researched designs that are not obsolete, priced at each design\'s actual BP on the settled hull. All other parts, the armour layers and the deployment stay, and a new jump drive or cloak is resized with the hull. Small domains try every package in the part limit. Larger domains run a bounded cost-aware search across both military and commercial options, including small engineering and storage parts.',
         anchor: 'class-planner.packages.search',
       },
       {
         title: 'Recommended package',
-        body: 'The cheapest package found that reaches the target, meets the [[ui:Mission brief]] when it has a requirement, keeps the class military or commercial and adds no warning. When no package does all of that, none is recommended and the reason is given.',
+        body: 'The cheapest package found that reaches the target, meets the [[ui:Mission brief]] when it has a requirement, keeps the class military or commercial and adds no warning. Search limits and whether the result was exhaustive or bounded appear beside the recommendation.',
         detail: 'A requirement that cannot be judged does not count as met. [[ui:Endurance]], for example, needs the [[ui:Cruise power]] of the brief.',
         anchor: 'class-planner.packages.table',
       },

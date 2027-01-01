@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { Database } from 'bun:sqlite'
+import { attackChronology } from '../src/renderer/utilities/attack-chronology'
 import { attackExample, prepareAttackPlan } from '../src/renderer/utilities/attack-plan'
 import { exportAttackReport, MAX_ATTACK_REPORT_BYTES, readAttackReport, validateAttackRequest, verifyAttackReport } from '../src/renderer/utilities/attack-report'
 import { attackParticipant, attackScenario } from '../src/renderer/utilities/attack-scenario'
@@ -25,7 +26,7 @@ const example = (id = 'direct', edit = () => {}, origin = scope) => {
   const data = attackExample(id)
   edit(data)
   const { sides, range, orders, rolls } = data
-  const scenario = attackScenario(origin, attackParticipant(sides.attacker), attackParticipant(sides.target), range)
+  const scenario = attackScenario(origin, attackParticipant(sides.attacker), attackParticipant(sides.target), range, sides.support && attackParticipant(sides.support))
   const { plan, problem } = prepareAttackPlan(scenario, orders)
   assert.ok(plan, problem)
 
@@ -70,6 +71,37 @@ await check('the defended salvo retains its two launches, one kill and surviving
   assert.deepEqual(events.filter((row) => row.type === 'launch-fired').map((row) => row.time), [105, 105])
   assert.equal(events.filter((row) => row.type === 'defence-kill').length, 1)
   assert.deepEqual(ships[1].damage, [{ column: 3, depth: 1 }, { column: 1, depth: 1 }])
+})
+
+await check('two arrivals share a single escort burst and one CIWS without spending either twice', () => {
+  const body = exported(example('support'))
+  const { request, outcome } = reopen(body)
+  assert.equal(outcome.completed, 1)
+  const { replay } = outcome.a
+  const { actors, salvos } = attackChronology(request.a, replay)
+  assert.equal(salvos.size, 2)
+  assert.deepEqual(replay.draws.map((draw) => [draw.time, draw.tag, draw.value]), [[110, 'defence-shot', 5000], [110, 'defence-ciws-shot', 5000]])
+  assert.deepEqual(Array.from(actors.values(), ({ spending: s }) => [s.rounds, s.assigned, s.power, s.ciws, s.kills]), [[2, 0, 0, 0, 0], [0, 0, 0, 1, 1], [0, 1, 3, 0, 1]])
+  assert.deepEqual(replay.ships[1].damage, [])
+  assert.deepEqual(replay.ships[2].recharges.map((r) => r.RechargeRemaining), [3])
+  for (const change of [
+    (file) => { file.request.a.options.support[0].inputs.ship.RaceID = 904 },
+    (file) => { file.request.a.options.support[0].inputs.stock = [{ MissileID: 1, Amount: 1 }] },
+    (file) => { file.request.a.scenario.support.origins.x = 'saved' },
+    (file) => { file.outcome.a.replay.ships.pop() },
+  ]) assert.throws(() => readAttackReport(altered(body, change)), RangeError)
+})
+
+await check('a comparison with an escort on one side accepts different ship counts but never includes an unfinished pair', () => {
+  const a = example('missile').a
+  const b = example('support').a
+  const request = { a, b, count: 3, rolls: null, seed: 7 }
+  const { outcome } = reopen(exported(request))
+  assert.deepEqual([outcome.completed, outcome.a.replay.ships.length, outcome.b.replay.ships.length], [3, 2, 3])
+  const slower = example('support', ({ sides }) => { sides.attacker.mounts[0].values.speed = 500 })
+  const partial = reopen(exported({ ...request, b: slower.a })).outcome
+  assert.deepEqual([partial.completed, partial.reason, partial.a.replay.pending.salvos, partial.b.replay.pending.salvos], [0, 'pending', 0, 1])
+  for (const row of [...partial.a.rows, ...partial.b.rows, ...partial.differences]) assert.deepEqual([row.denominator, row.value, row.low, row.high], [0, null, null, null])
 })
 
 await check('a delayed burn retains its third point of damage and component loss', () => {

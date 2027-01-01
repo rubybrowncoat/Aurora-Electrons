@@ -3,6 +3,8 @@ import { createRun, TERMINATION } from './search-run'
 
 export const SAMPLE_MODEL = 'armour-grid-1'
 export const SAMPLE_STREAM = 'mulberry32-indexed-1'
+export const SALVO_MODEL = 'armour-salvo-1'
+export const SALVO_STREAM = 'mulberry32-salvo-1'
 export const MAX_TRIALS = 100000
 export const MAX_SALVOS = 32
 export const MAX_SALVO_HITS = 1000
@@ -20,12 +22,13 @@ export const armourDraw = (seed, trial, shot, purpose) => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
-const tally = () => ({ n: 0, breach: 0, penetration: 0, bypass: 0, bins: new Map() })
+const tally = () => ({ n: 0, breach: 0, penetration: 0, bypass: 0, electronicBypass: 0, bins: new Map() })
 const record = (totals, hit) => {
   totals.n++
   totals.breach += Number(hit.breached)
   totals.penetration += Number(hit.penetration > 0)
   totals.bypass = hit.bypass
+  totals.electronicBypass = hit.electronicBypass || 0
   totals.bins.set(hit.penetration, (totals.bins.get(hit.penetration) || 0) + 1)
 }
 
@@ -47,7 +50,7 @@ const totalOf = ({ bins }) => {
   return total
 }
 
-const distribution = ({ n, breach, penetration, bypass, bins }, points) => {
+const distribution = ({ n, breach, penetration, bypass, electronicBypass, bins }, points) => {
   if (!n) return null
   const histogram = [...bins].sort(([a], [b]) => a - b)
   const percentiles = {}
@@ -60,7 +63,7 @@ const distribution = ({ n, breach, penetration, bypass, bins }, points) => {
       percentiles[PERCENTILES[index++]] = amount
     }
   }
-  return { breach: estimate(breach, n), penetration: estimate(penetration, n), mean: meanOf(points, n), bypass, histogram, percentiles }
+  return { breach: estimate(breach, n), penetration: estimate(penetration, n), mean: meanOf(points, n), bypass, electronicBypass, histogram, percentiles }
 }
 
 const pairedEstimate = (a, b, discordant, n) => {
@@ -166,9 +169,19 @@ function * salvo({ count, seed, minLayers, maxLayers }, plan, pace) {
 
 export const armourSalvoRun = ({ width, minLayers, maxLayers, shields, recharge, groups, count, seed }, options = {}) => {
   validateSample(count, seed)
-  const input = { width, minLayers, maxLayers, shields, recharge, groups, count, seed }
-  const plan = armourSalvoPlan(input, MAX_SALVOS, MAX_SALVO_HITS)
-  const stream = 'mulberry32-salvo-1'
+  const plan = armourSalvoPlan({ width, minLayers, maxLayers, shields, recharge, groups }, MAX_SALVOS, MAX_SALVO_HITS)
+  const input = structuredClone({
+    width,
+    minLayers,
+    maxLayers,
+    shields,
+    recharge,
+    groups: groups.map(({ family, damage, hits, retardation, delay, weapon }) => ({ family, damage, hits, retardation, delay, ...(weapon ? { weapon } : {}) })),
+    count,
+    seed,
+    model: SALVO_MODEL,
+    stream: SALVO_STREAM,
+  })
 
-  return createRun({ kind: 'armour-salvo', input: structuredClone(input), domain: { total: count, signature: stream }, budget: { ms: 30000 }, now: options.now, search: (pace) => salvo(input, plan, pace) })
+  return createRun({ kind: 'armour-salvo', input, domain: { total: count, signature: SALVO_STREAM }, budget: { ms: 30000 }, now: options.now, search: (pace) => salvo(input, plan, pace) })
 }

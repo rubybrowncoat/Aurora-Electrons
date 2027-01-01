@@ -172,6 +172,7 @@ const definition = (name, label, units, column) => Object.freeze({ name, label, 
 const SENSOR_STRENGTH = definition('sensorStrength', 'sensor strength', '', 'ComponentValue')
 const ENGINE_POWER = definition('enginePower', 'engine power', 'EP', 'ComponentValue')
 const HANGAR_SPACE = definition('hangarHS', 'hangar capacity', 'HS', 'ComponentValue')
+const MAGAZINE_CAPACITY = definition('magazineCapacity', 'magazine capacity', 'MSP', 'ComponentValue')
 // PowerRequirement is the debt after firing. RechargeRate is the draw in one interval, already for the whole turret.
 const RECHARGE_RATE = definition('rechargeRate', 'weapon recharge rate', 'power per 5 s', 'RechargeRate')
 
@@ -183,25 +184,25 @@ export const COMPONENT_TYPES = Object.freeze({
   2: shipPart('crewQuarters', [definition('crewHoused', 'quarters capacity', 't', 'ComponentValue')]),
   [COMPONENT_FUEL_TANK]: shipPart('fuelStorage', [definition('fuelLitres', 'fuel capacity', 'L', 'ComponentValue')]),
   [COMPONENT_CARGO_HOLD]: shipPart('cargoHold', [definition('cargoPoints', 'cargo capacity', 'cargo points', 'ComponentValue')]),
-  5: shipPart('magazine'),
+  5: shipPart('magazine', [MAGAZINE_CAPACITY]),
   6: shipPart('gravitationalSurvey'),
   7: shipPart('geologicalSurvey'),
   8: shipPart('thermalSensor', [SENSOR_STRENGTH]),
   10: shipPart('commandAndControl'),
   [ARMOUR_COMPONENT_TYPE]: shipPart('armour', [definition('armourRating', 'armour rating', '', 'ComponentValue')], 'armour'),
   12: shipPart('shield', [definition('shieldStrength', 'shield strength', '', 'ComponentValue')]),
-  14: shipPart('cargoTransfer'),
+  14: shipPart('cargoTransfer', [definition('cargoShuttleStrength', 'cargo shuttle strength', '', 'ComponentValue')]),
   15: shipPart('laser', [RECHARGE_RATE]),
   [COMPONENT_JUMP_DRIVE]: shipPart('jumpDrive', [definition('jumpCapacityHS', 'jump capacity', 'HS', 'ComponentValue'), definition('jumpSquadronSize', 'jump squadron size', '', 'JumpRating'), definition('jumpRadius', 'jump radius', 'thousand km', 'JumpDistance')]),
-  17: shipPart('colonistTransport'),
+  17: shipPart('colonistTransport', [definition('colonistCapacity', 'colonist capacity', 'colonists', 'ComponentValue')]),
   18: shipPart('reactor', [definition('powerOutput', 'power output', 'power per 5 s', 'ComponentValue'), definition('explosionChance', 'explosion chance', '%', 'ExplosionChance'), definition('maxExplosionSize', 'maximum explosion size', 'damage', 'MaxExplosionSize')]),
   19: shipPart('beamFireControl'),
   20: shipPart('electronicWarfare'),
-  22: shipPart('missileLauncher'),
+  22: shipPart('missileLauncher', [MAGAZINE_CAPACITY]),
   24: shipPart('activeSensor', [SENSOR_STRENGTH, definition('sensorRange', 'sensor range', 'km', 'MaxSensorRange'), definition('sensorResolution', 'sensor resolution', '', 'Resolution')]),
   25: shipPart('missileFireControl'),
   26: shipPart('militaryDamageControl'),
-  27: shipPart('troopTransport'),
+  27: shipPart('troopTransport', [definition('troopCapacity', 'troop capacity', 't', 'ComponentValue')]),
   29: shipPart('jumpPointStabilisation'),
   30: shipPart('particleBeam', [RECHARGE_RATE]),
   [ENGINEERING_COMPONENT_TYPE]: shipPart('engineering', [definition('engineeringHS', 'engineering space', 'HS', 'ComponentValue')]),
@@ -220,13 +221,13 @@ export const COMPONENT_TYPES = Object.freeze({
   [COMPONENT_CLOAK]: shipPart('cloakingDevice', [definition('cloakCapacityHS', 'largest hull covered', 'HS', 'ComponentValue'), definition('cloakRating', 'cloak rating', '', 'CloakRating')]),
   [MAINTENANCE_STORAGE_COMPONENT_TYPE]: shipPart('maintenanceStorage', [definition('maintenanceMSP', 'maintenance storage', 'MSP', 'ComponentValue')]),
   48: shipPart('maintenanceModule'),
-  50: shipPart('passengerTransport'),
+  50: shipPart('passengerTransport', [definition('passengerCapacity', 'passenger capacity', 'colonists', 'ComponentValue')]),
   51: shipPart('ciws'),
   56: Object.freeze({ key: 'missileEngine', sizeFamily: 'msp', damageAllocation: null, quantities: Object.freeze([ENGINE_POWER]) }),
   57: shipPart('recreationalModule'),
   58: shipPart('commercialHangar', [HANGAR_SPACE]),
   59: shipPart('commercialDamageControl'),
-  61: shipPart('fuelTransfer'),
+  61: shipPart('fuelTransfer', [definition('refuellingRate', 'refuelling rate', 'L/h', 'ComponentValue')]),
   63: shipPart('ordnanceTransfer'),
   64: shipPart('ordnanceTransferHub'),
   66: shipPart('elintSensor'),
@@ -440,7 +441,7 @@ export const recomputedComponent = (spec, { rule, source }) => {
     throw new Error(`Rule ${rule} is not registered`)
   }
 
-  return buildComponent({ ...designedSpec(spec), htk: givenNumber(spec.htk, 'htk'), quantities: spec.quantities || {} }, sourceOf(source, COMPONENT_ORIGIN.RECOMPUTED, rule, true))
+  return buildComponent({ ...designedSpec(spec), htk: givenNumber(spec.htk, 'htk'), quantities: spec.quantities || {}, tech: spec.techTypeId === undefined ? null : { id: spec.id, obsolete: false, designedFrom: [], typeId: numberOf(spec.techTypeId) } }, sourceOf(source, COMPONENT_ORIGIN.RECOMPUTED, rule, true))
 }
 
 const importedComponent = (row, source) => {
@@ -460,7 +461,7 @@ const importedComponent = (row, source) => {
     minerals: Object.fromEntries(MINERALS.map((mineral) => [mineral, numberOf(row[mineral])])),
     quantities: Object.fromEntries((type ? type.quantities : []).map((quantity) => [quantity.name, row[quantity.column]])),
     flags: Object.fromEntries(Object.entries(FLAG_COLUMNS).map(([flag, column]) => [flag, booleanOf(row[column])])),
-    tech: { id: row.SDComponentID, obsolete: booleanOf(row.Obsolete), designedFrom: TECH_COLUMNS.map((column) => row[column]).filter((value) => Number.isFinite(value) && value > 0) },
+    tech: { id: row.SDComponentID, obsolete: booleanOf(row.Obsolete), designedFrom: TECH_COLUMNS.map((column) => row[column]).filter((value) => Number.isFinite(value) && value > 0), typeId: numberOf(row.TechTypeID) },
   }, sourceOf(source, COMPONENT_ORIGIN.IMPORTED, null, true))
 }
 
@@ -602,18 +603,19 @@ export const compareSources = (a, b) => {
 }
 
 const COMPONENT_SELECT = [...new Set(['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'PowerRequirement', 'HTK', ...MINERALS, ...Object.values(FLAG_COLUMNS), ...TECH_COLUMNS, ...Object.values(TYPED_QUANTITIES).map((quantity) => quantity.column)])].map((column) => `c.${column}`).join(', ')
+const TECH_TYPE_JOIN = 'left join FCT_TechSystem ts on ts.TechSystemID = c.SDComponentID and ts.GameID = c.GameID'
 
 const componentsSql = (types, scope) => {
   const typeTest = types ? ` and c.ComponentTypeID in (${types.join(', ')})` : ''
   const scopeTest = scope === 'stock' ? 'c.GameID = 0' : '(c.GameID = 0 or c.GameID = :GameID)'
 
-  return `select ${COMPONENT_SELECT}, t.Obsolete from FCT_RaceTech t inner join FCT_ShipDesignComponents c on c.SDComponentID = t.TechID and ${scopeTest} where t.GameID = :GameID and t.RaceID = :RaceID${typeTest} order by c.ComponentTypeID, c.Name, c.SDComponentID`
+  return `select ${COMPONENT_SELECT}, t.Obsolete, ts.TechTypeID from FCT_RaceTech t inner join FCT_ShipDesignComponents c on c.SDComponentID = t.TechID and ${scopeTest} ${TECH_TYPE_JOIN} where t.GameID = :GameID and t.RaceID = :RaceID${typeTest} order by c.ComponentTypeID, c.Name, c.SDComponentID`
 }
 
 const MOUNTED_FROM = 'from FCT_ClassComponent p inner join FCT_ShipClass s on s.ShipClassID = p.ClassID and s.GameID = p.GameID'
 const OWN_CLASSES = 's.GameID = :GameID and s.RaceID = :RaceID'
 const MOUNTED_IDS = `select p.ComponentID ${MOUNTED_FROM} where ${OWN_CLASSES}`
-const MOUNTED_ONLY_SQL = `select ${COMPONENT_SELECT}, null as Obsolete from FCT_ShipDesignComponents c where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS} except select TechID from FCT_RaceTech where GameID = :GameID and RaceID = :RaceID) order by c.SDComponentID`
+const MOUNTED_ONLY_SQL = `select ${COMPONENT_SELECT}, null as Obsolete, ts.TechTypeID from FCT_ShipDesignComponents c ${TECH_TYPE_JOIN} where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS} except select TechID from FCT_RaceTech where GameID = :GameID and RaceID = :RaceID) order by c.SDComponentID`
 
 // Include parts fitted to captured classes even when the race cannot choose them for a new design.
 const loadComponentState = async (database, GameID, RaceID) => {
@@ -633,9 +635,10 @@ const requireSource = (database, { GameID, RaceID }, source) => {
   }
 }
 
-const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ReactorPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll, ${skippedColumn('s')} from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
+const DESIGN_CLASSES_SQL = `select s.ShipClassID, s.ClassName, s.Size, s.Cost, s.Crew, s.Commercial, s.PlannedDeployment, s.CrewQuartersHS, s.CrewDesignEfficiency, r.CrewDesignEfficiency as RaceCrewDesignEfficiency, r.SpecialNPRID, s.RequiredPower, s.ReactorPower, s.ArmourThickness, s.ArmourWidth, s.NoArmour, s.BaseFailureChance, s.MaintSupplies, s.MaxDACRoll, s.FuelTanker, s.MinimumFuel, ${skippedColumn('s')} from FCT_ShipClass s left join FCT_Race r on r.GameID = s.GameID and r.RaceID = s.RaceID where ${OWN_CLASSES} order by s.ClassName, s.ShipClassID`
 const DESIGN_ENTRIES_SQL = `select p.ClassID, p.ComponentID, p.NumComponent, p.ChanceToHit ${MOUNTED_FROM} left join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID and c.GameID in (0, :GameID) where ${OWN_CLASSES} order by p.ClassID, p.ChanceToHit, case when c.ComponentTypeID = ${ARMOUR_COMPONENT_TYPE} then 0 else 1 end, p.ComponentID`
-const DESIGN_COMPONENTS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS})`
+const DESIGN_COMPONENTS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete, ts.TechTypeID from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID ${TECH_TYPE_JOIN} where c.GameID in (0, :GameID) and c.SDComponentID in (${MOUNTED_IDS})`
+const DESIGN_ORDNANCE_SQL = `select t.ShipClassID, t.MissileID, t.Amount, m.Name as MissileName, m.Size as MissileSize, m.ShipDecoy from FCT_ClassOrdnanceTemplate t inner join FCT_ShipClass s on s.ShipClassID = t.ShipClassID and s.GameID = t.GameID left join FCT_MissileType m on m.MissileID = t.MissileID and m.GameID = t.GameID where ${OWN_CLASSES} order by t.ShipClassID, t.MissileID`
 
 // Keep one component record per mounted design and one entry per saved row, including a broken link. ChanceToHit records the observed order, not a weight to reuse after an edit.
 export const loadClassDesigns = async (database, { GameID, RaceID }, { source = null } = {}) => {
@@ -644,9 +647,10 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
 
   requireSource(database, context, source)
 
-  const [resolved, [classes], [links], [parts]] = await Promise.all([source || loadComponentSource(database, context), database.query(DESIGN_CLASSES_SQL, options), database.query(DESIGN_ENTRIES_SQL, options), database.query(DESIGN_COMPONENTS_SQL, options)])
+  const [resolved, [classes], [links], [parts], [ordnanceRows]] = await Promise.all([source || loadComponentSource(database, context), database.query(DESIGN_CLASSES_SQL, options), database.query(DESIGN_ENTRIES_SQL, options), database.query(DESIGN_COMPONENTS_SQL, options), database.query(DESIGN_ORDNANCE_SQL, options)])
   const components = new Map()
   const byClass = new Map()
+  const ordnanceByClass = new Map()
 
   for (const row of parts) {
     components.set(row.SDComponentID, importedComponent(row, resolved))
@@ -661,6 +665,17 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
       entries.push(entry)
     } else {
       byClass.set(row.ClassID, [entry])
+    }
+  }
+
+  for (const row of ordnanceRows) {
+    const item = Object.freeze({ missileId: row.MissileID, name: row.MissileName || `missile ${row.MissileID}`, amount: numberOf(row.Amount), size: numberOf(row.MissileSize), shipDecoy: booleanOf(row.ShipDecoy) })
+    const list = ordnanceByClass.get(row.ShipClassID)
+
+    if (list) {
+      list.push(item)
+    } else {
+      ordnanceByClass.set(row.ShipClassID, [item])
     }
   }
 
@@ -685,8 +700,11 @@ export const loadClassDesigns = async (database, { GameID, RaceID }, { source = 
     baseFailureChance: numberOf(row.BaseFailureChance),
     maintSupplies: numberOf(row.MaintSupplies),
     maxDacRoll: numberOf(row.MaxDACRoll),
+    fuelTanker: booleanOf(row.FuelTanker),
+    minimumFuel: numberOf(row.MinimumFuel),
     skipped: isSkipped(row),
     entries: Object.freeze(byClass.get(row.ShipClassID) || []),
+    ordnance: Object.freeze(ordnanceByClass.get(row.ShipClassID) || []),
   })))
 }
 
@@ -702,7 +720,7 @@ export const loadDesignRace = async (database, { GameID, RaceID }) => {
 // Components by id, researched or not: the ones the game fits by itself.
 export const loadComponentsById = async (database, { GameID, RaceID }, ids, source) => {
   requireSource(database, { GameID, RaceID }, source)
-  const [rows] = await database.query(`select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.SDComponentID in (${ids.map(Number).join(', ')})`, { replacements: { GameID, RaceID } })
+  const [rows] = await database.query(`select ${COMPONENT_SELECT}, t.Obsolete, ts.TechTypeID from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID ${TECH_TYPE_JOIN} where c.GameID in (0, :GameID) and c.SDComponentID in (${ids.map(Number).join(', ')})`, { replacements: { GameID, RaceID } })
 
   return Object.freeze(rows.map((row) => importedComponent(row, source)))
 }
@@ -743,7 +761,7 @@ export const loadFixedParts = async (database, context, { types = FIXED_PART_TYP
   return readComponents(database, context, { types, scope: 'stock', source })
 }
 
-const QUARTERS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID where c.GameID in (0, :GameID) and c.ComponentTypeID = 2 order by c.GameID, c.SDComponentID`
+const QUARTERS_SQL = `select ${COMPONENT_SELECT}, t.Obsolete, ts.TechTypeID from FCT_ShipDesignComponents c left join FCT_RaceTech t on t.TechID = c.SDComponentID and t.GameID = :GameID and t.RaceID = :RaceID ${TECH_TYPE_JOIN} where c.GameID in (0, :GameID) and c.ComponentTypeID = 2 order by c.GameID, c.SDComponentID`
 
 // The crew quarters a class update chooses from, the catalogue of the default package in quarters-packages.js: every stock design and every design of the open game, researched or not. The order, stock rows first and then by id, decides between designs of equal capacity.
 export const loadQuartersDesigns = async (database, context, { source = null } = {}) => {

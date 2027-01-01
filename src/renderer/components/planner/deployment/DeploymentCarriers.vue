@@ -122,6 +122,7 @@ export default {
   props: {
     basis: { type: Object, required: true },
     evaluation: { type: Object, required: true },
+    planName: { type: String, default: '' },
   },
   data: () => ({ SECONDS_PER_DAY, linkTo, loadErrors: {}, planner: pageByRoute['/class-planner'] }),
   computed: {
@@ -136,7 +137,7 @@ export default {
     bays() {
       const { type, id, uuid, alternative } = this.subject
 
-      return linkTo.classPlanner(type === 'plan' ? { plan: uuid, alternative } : { class: id })
+      return linkTo.classPlanner(type === 'plan' ? { plan: uuid, alternative, name: this.planName || null } : { class: id })
     },
     // The facts of another fleet or an earlier read of the save are not shown beside this deployment.
     readiness() {

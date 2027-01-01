@@ -9,11 +9,11 @@
           <div v-guide-anchor="'weapon-readiness.toolbar.subject'" class="weapon-readiness-page__fields">
             <div class="weapon-readiness-page__field">
               <div class="caption text--secondary">Fleet</div>
-              <v-autocomplete :value="subject.fleet" :items="fleetItems" aria-label="Fleet" placeholder="Select a fleet" no-data-text="The race has no fleet with ships." prepend-inner-icon="mdi-rocket-outline" dense outlined hide-details clearable data-readiness-input="fleet" @change="pickFleet" />
+              <v-autocomplete :value="subject.fleet" :items="fleetItems" aria-label="Fleet" placeholder="Select a fleet" :no-data-text="fleetItems.length ? 'No matching fleet.' : noFleet" prepend-inner-icon="mdi-rocket-outline" dense outlined hide-details clearable data-readiness-input="fleet" @change="pickFleet" />
             </div>
             <div class="weapon-readiness-page__field">
               <div class="caption text--secondary">Ship</div>
-              <v-autocomplete :value="subject.ship" :items="shipItems" :disabled="subject.fleet === null" aria-label="Ship" placeholder="All ships" no-data-text="No ships in this fleet." prepend-inner-icon="mdi-ferry" dense outlined hide-details clearable data-readiness-input="ship" @change="pickShip" />
+              <v-autocomplete :value="subject.ship" :items="shipItems" :disabled="subject.fleet === null" aria-label="Ship" placeholder="All ships" :no-data-text="shipItems.length ? 'No matching ship.' : 'No ships in this fleet.'" prepend-inner-icon="mdi-ferry" dense outlined hide-details clearable data-readiness-input="ship" @change="pickShip" />
             </div>
           </div>
           <section-guide topic="weapon-readiness.toolbar" />
@@ -42,7 +42,14 @@
               <campaign-wait v-if="matching && !failedInputsText" />
               <load-state v-else-if="!ready" :failed="failedInputsText" :error="loadErrors[failedInputs[0]]" loading @retry="retryFailedInputs" />
               <div v-else-if="emptyText" class="text--secondary" data-readiness-empty><ui-prose :text="emptyText.defence" /></div>
-              <point-defence-capacity v-else :fleet-id="subject.fleet" :ship-id="subject.ship" />
+              <point-defence-capacity v-else :fleet-id="subject.fleet" :ship-id="subject.ship">
+                <template #replay="{ ship: defender, assumed }">
+                  <div class="mt-2">
+                    <span v-if="attackHidden" class="caption">Show Attack setup in Armour Sandbox to test this ship.</span>
+                    <v-btn v-else small outlined data-test-defence @click="testDefence(defender, assumed)">Test defence<v-icon small right>mdi-shield-outline</v-icon></v-btn>
+                  </div>
+                </template>
+              </point-defence-capacity>
             </div>
           </v-card>
         </v-col>
@@ -69,17 +76,15 @@ import loadState from '../mixins/load-state'
 import persistedView from '../mixins/persisted-view'
 import classLabels from '../mixins/ship-class-label'
 import { linkTo, queryWeaponReadiness } from '../utilities/deep-links'
+import { replayAssignments } from '../utilities/defence-view'
 import { WEAPON_READINESS_TOPICS } from '../utilities/guide/weapon-readiness'
 import { allLoaded, tracked } from '../utilities/load-tracking'
 import { beginRead, isCurrentRead } from '../utilities/planner-links'
+import { loadFleetList } from '../utilities/weapon-readiness'
 
 const NO_SUBJECT = Object.freeze({ fleet: null, ship: null })
 
 const isId = (value) => value === null || (Number.isInteger(value) && value > 0)
-
-// The race's own fleets with the number of their ships, those without one included, as a fleet picked before may have lost them all.
-const FLEETS_SQL = 'select FCT_Fleet.FleetID, FCT_Fleet.FleetName, FCT_Fleet.ShippingLine, count(FCT_Ship.ShipID) as Ships from FCT_Fleet left join FCT_Ship on FCT_Ship.FleetID = FCT_Fleet.FleetID and FCT_Ship.GameID = FCT_Fleet.GameID and FCT_Ship.RaceID = FCT_Fleet.RaceID where FCT_Fleet.GameID = :GameID and FCT_Fleet.RaceID = :RaceID group by FCT_Fleet.FleetID order by FCT_Fleet.FleetName, FCT_Fleet.FleetID'
-const SHIPS_SQL = 'select FCT_Ship.ShipID, FCT_Ship.ShipName, FCT_Ship.ShipClassID, FCT_Ship.FleetID, FCT_ShipClass.ClassName from FCT_Ship left join FCT_ShipClass on FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID and FCT_ShipClass.GameID = FCT_Ship.GameID where FCT_Ship.GameID = :GameID and FCT_Ship.RaceID = :RaceID order by FCT_Ship.ShipName, FCT_Ship.ShipID'
 
 const INPUT_LABELS = { forces: 'the fleets' }
 
@@ -100,6 +105,7 @@ export default {
   data() {
     return {
       guideTopics: WEAPON_READINESS_TOPICS,
+      noFleet: 'The race has no fleet with ships outside the shipping lines.',
       // What a link names, { fleet, ship }, until it is checked against the save.
       linked: null,
       // Why the last link was not applied, null where it was: { kind, text }, `kind` one of malformed, fleet, ship and moved, `text` without its full stop.
@@ -112,6 +118,10 @@ export default {
     // IDs repeat between saves, so the save's file is part of it.
     scope() {
       return [this.savePath, this.GameID, this.RaceID].join(':')
+    },
+
+    attackHidden() {
+      return this.$store.getters['sections/isHidden']('armour-replay.attack')
     },
 
     hosted() {
@@ -132,8 +142,12 @@ export default {
       return this.settling && !this.campaignId
     },
 
+    generation() {
+      return this.$store && this.$store.state && this.$store.state.freshness ? this.$store.state.freshness.generation : null
+    },
+
     held() {
-      return this.forces && isCurrentRead(this, this.forces.stamp) ? this.forces : null
+      return this.forces && isCurrentRead(this, this.forces.stamp) && this.forces.savePath === this.savePath && this.forces.generation === this.generation ? this.forces : null
     },
 
     listed() {
@@ -181,6 +195,7 @@ export default {
 
       if (this.hosted && this.problem) return both(`The fleet or ship set for this section cannot be shown: ${this.problem.text}.`)
       if (this.subject.fleet !== null) return null
+      if (!this.fleetItems.length) return both(this.noFleet)
 
       return this.hosted ? both('No fleet is picked. It is set in [[ui:Weapon Readiness]].') : { weapons: 'Pick a [[ui:Fleet]] to see which of its weapons can fire.', defence: 'Pick a [[ui:Fleet]] to see its point defence.' }
     },
@@ -227,6 +242,10 @@ export default {
     },
   },
   methods: {
+    testDefence(ship, assumed) {
+      return this.$store.dispatch('defenceTrial/open', { fleet: this.subject.fleet, ship: ship?.shipId ?? this.subject.ship, changes: ship ? replayAssignments(ship, assumed) : null })
+    },
+
     pickFleet(fleet) {
       this.problem = null
       this.subject = { fleet: fleet || null, ship: null }
@@ -277,13 +296,13 @@ export default {
   asyncComputed: {
     forces: {
       get: tracked('forces', async function () {
-        const { database, GameID, RaceID } = this
+        const { database, savePath, generation, GameID, RaceID } = this
 
         if (!database || !GameID || !RaceID) return null
         const stamp = beginRead(this, 'forces')
-        const [[fleets], [ships]] = await Promise.all([FLEETS_SQL, SHIPS_SQL].map((sql) => database.query(sql, { replacements: { GameID, RaceID } })))
+        const { fleets, ships, dataVersion } = await loadFleetList(database, { GameID, RaceID })
 
-        return Object.freeze({ stamp, fleets, ships })
+        return Object.freeze({ stamp, savePath, generation, fleets, ships, dataVersion })
       }),
       default: null,
     },
@@ -307,8 +326,12 @@ export default {
 
   .weapon-readiness-page__field {
     flex: 1 1 260px;
-    max-width: 400px;
+    max-width: 28rem;
     min-width: 0;
+
+    input:not(:focus) {
+      text-overflow: ellipsis;
+    }
   }
 }
 </style>

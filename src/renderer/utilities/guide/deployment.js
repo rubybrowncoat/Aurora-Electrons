@@ -43,7 +43,13 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Setting a stop',
         body: '[[ui:Refuel]], [[ui:Resupply]] and [[ui:Overhaul]] are orders. A fleet at a place with the people or the modules for it gets shore leave and maintenance without one. [[ui:Rest the crews]] keeps it there until they are rested, and [[ui:Stop here]] keeps it at the destination before it goes on.',
-        detail: 'The stay is as long as the orders take. Where the rules tell only the least time, or none at all, the page asks for the days, and they are labelled [[ui:Stated stay]]. All orders of a stop run side by side. Shore leave and maintenance come once a construction cycle, so a shorter stay may give nothing.',
+        detail: 'The fleet stays until the orders finish. If only a minimum time is known, or no estimate is possible, enter the days in [[ui:Stated stay]]. Shore leave and upkeep take effect once a construction cycle. Consecutive stays at the same place count towards the same cycle.',
+        anchor: 'deployment.stops.list',
+      },
+      {
+        title: 'Timing the orders',
+        body: 'Choose the sequence in [[ui:Service order]]. Refuelling and resupply run together if the orders are consecutive and the colony supplies both. Transfers involving stationary ships run separately. Their times are minimum estimates.',
+        detail: 'An overhaul uses the MSP left after earlier transfers and upkeep. If a tanker or supply ship serves the fleet first, the start of the overhaul is uncertain. Order the overhaul first to estimate when it will finish.',
         anchor: 'deployment.stops.list',
       },
       {
@@ -138,7 +144,7 @@ export const DEPLOYMENT_TOPICS = admitTopics('deployment', [
       {
         title: 'Clocks at zero',
         body: '[[ui:Clocks at zero]] is the day on which the maintenance clock and the months since shore leave are both gone. It is unknown when anything it depends on is, and the mark names what is missing.',
-        detail: 'The game moves these clocks once a construction cycle, so the day shown uses the shortest cycle length (noted with the table); longer cycles can make it earlier or later. A craft needing longer than the mission has no day, because where the carrier goes afterwards is not planned, and the same holds if the fleet runs dry or would need tanker fuel. A stay counts shore leave only for whole construction cycles of that length that fit inside it. After a longer stop with shore leave, carrier rest is not worked out, leaving dependent craft unknown from there on.',
+        detail: 'The estimate uses the shortest construction cycle. Longer cycles can move the day either way. Only whole cycles at a stop count towards shore leave. The rest a carrier gets there also helps its craft on the next leg. There is no recovery date beyond the mission or past the point where the fleet runs dry or depends on an uncertain transfer.',
         anchor: 'deployment.carriers.table',
       },
       {

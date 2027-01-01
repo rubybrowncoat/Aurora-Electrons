@@ -9,8 +9,8 @@
 ## Contents
 
 - [Feature networks](#feature-networks)
-- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner) · [Class Planner](#class-planner-wip) · [Deployment Planner](#deployment-planner-wip) · [Weapon Readiness](#weapon-readiness-wip) · [Lagrange Points](#lagrange-points)
-- [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner) · [Missile Designer](#missile-designer) · [Armour Sandbox](#armour-sandbox-wip) · [Game Log](#game-log)
+- [Core everyday tools](#core-everyday-tools): [Production Recap](#production-recap) · [Mineral Breakdown & Mineral Outlook](#mineral-breakdown--mineral-outlook) · [Hauling Planner](#hauling-planner) · [Transport Capacity](#transport-capacity) · [Colonization Planner](#colonization-planner) · [Warnings](#warnings) · [Colony Outlook](#colony-outlook) · [Fuel & Maintenance](#fuel--maintenance) · [Finances](#finances) · [Propulsion Planner](#propulsion-planner) · [Class Planner](#class-planner) · [Deployment Planner](#deployment-planner) · [Weapon Readiness](#weapon-readiness) · [Lagrange Points](#lagrange-points)
+- [In-game ergonomics upgrades](#in-game-ergonomics-upgrades): [Galaxy Map](#galaxy-map) · [Shipyard Planner](#shipyard-planner) · [Commanders](#commanders) · [Tech Tree](#tech-tree) · [Survey Progress](#survey-progress) · [Route Finder & Distances](#route-finder--distances) · [Sensor Planner](#sensor-planner) · [Missile Designer](#missile-designer) · [Armour Sandbox](#armour-sandbox) · [Game Log](#game-log)
 - [Campaign tracking and customisation](#campaign-tracking-and-customisation): [Empire History](#empire-history) · [Intelligence](#intelligence) · [Designed Tech](#designed-tech) · [Custom Pages & Section Curation](#custom-pages--section-curation) · [Theme Manager](#theme-manager) · [Project Notebook](#project-notebook)
 - [App-wide tools and safety](#app-wide-tools-and-safety)
 - [Supported Aurora versions and installation](#supported-aurora-versions-and-installation)
@@ -143,37 +143,43 @@ Open **Compare results** to check how much speed a refit buys for the extra BP. 
 
 ---
 
-### Class Planner *(WIP)*
+### Class Planner
 
-![Class Planner with a saved cruiser beside two alternatives, comparing their size, cost, armour, speed and range, above a sweep of seven fuel loads](media/readme/27-class-planner.png)
+![Germany beside a patrol fit and an armoured alternative, with the engineering and storage packages compared for the patrol](media/readme/27-class-planner.png)
 
 Open one of your classes, or start from a blank hull, and change its parts, armour, or deployment time without cloning drafts inside Aurora's `Class Design` window. The planner recalculates the finished ship the way the game does: armour grows with the hull, crew quarters follow the crew and deployment, and speed, range, and maintenance life update from the result. Keep up to three alternatives beside the saved class to see what each change costs you.
 
 If a warship runs out of supplies too soon, set a target life in **Engineering and storage packages** and it recommends the cheapest mix of engineering spaces and storage it finds, alongside other trade-offs. **Weapon power** searches researched reactors to cover beam recharge demand, **Hangar bays** checks which craft fit and which bays hold the whole roster, and **Fuel and sensor sweeps** shows what each fuel load or sensor count does to size, speed, and range. **Jump drives** sizes drives for the finished hull (or a tender), **Signatures** checks cloaked cross-section, **Mission brief** scores each fit against your requirements, and **Military or commercial** lists what keeps a class out of commercial yards.
 
-**Ships of this class** lists the ships you already have, with their maintenance clocks and supplies. Plans are saved on your PC and never change your game, so you still build the class in Aurora yourself. Works with **Propulsion Planner**, **Designed Tech**, **Sensor Planner** and **Shipyard Planner**.
+The package list says how far the search got and whether a cheaper fit could still exist. Check the warnings before applying a mix: a missing figure on a manual part can leave a requirement open. **Ships of this class** shows the maintenance clocks and supplies of ships already in service.
+
+Save a plan on your PC, then take the selected alternative to **Shipyard Planner** for a refit or **Deployment Planner** for a mission. You still build the class in Aurora. The plan never changes your game.
 
 ---
 
-### Deployment Planner *(WIP)*
+### Deployment Planner
 
-![Deployment Planner for a fleet on a round trip with a rest stop at the destination, above the checklist of fuel, supplies and deployment and the timeline of the mission](media/readme/28-deployment-planner.png)
+![Deployment Planner showing a round trip, the service stop, the limiting ships and the mission timeline](media/readme/28-deployment-planner.png)
 
 Instead of doing the arithmetic by hand from Aurora's `Fleet` window, pick a fleet, one of your classes, or a plan from **Class Planner**, give it a destination or a number of days, and the **Checklist** compares the fuel, MSP, and deployment time the mission needs with what the ships have. Each line names the ship that runs out first and the day it does, and **Timeline** shows how the stocks and the maintenance clock develop on the way.
 
-If something runs short, add **Stops**. You can order the fleet to refuel, resupply or overhaul at a colony, a tanker or a supply ship, and crews get shore leave wherever the place offers it. Jump shock and nebulae count as well, always at their longest. **Carriers and craft** goes through what sits in your hangars and tells you which craft recover aboard, by about when, and what keeps the others from it.
+If something runs short, add **Stops**. Choose whether to resupply before or after an overhaul, for instance. An overhaul can use the MSP you just took aboard, and a ship that filled its stores can leave with less. The checklist keeps the fuel aboard separate from a hypothetical start with full tanks. A stop the fleet can't reach won't extend its range.
+
+**Carriers and craft** shows which craft recover aboard and about when. A full hangar can hold fighters whose crews still need rest. Shore leave for the carrier can change how quickly those crews recover on the way home.
 
 When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder & Distances**, and **Class Planner**.
 
 ---
 
-### Weapon Readiness *(WIP)*
+### Weapon Readiness
 
-![Weapon Readiness for a base whose weapons are all without a fire control, above its point defence with 267 of 267 shots lost and a hypothetical assignment that recovers 256](media/readme/29-weapon-readiness.png)
+![Palisade 001 with its saved point defence beside a proposed split between two fire controls and an unassigned weapon](media/readme/29-weapon-readiness.png)
 
 Rather than opening ships one by one in Aurora's `Naval Organization` window, pick a fleet or one of its ships and **Weapons** goes through every launcher, turret, and beam weapon aboard: ready, blocked, or unknown. Blocked weapons carry a reason (such as a missing fire control, empty magazine, or damage) plus remaining reload time when known. Ship-wide holds stand apart: a hangar stops all fire under a fire control, fire delays or synchronous fire block attacks only, and sensor delays block point defence only.
 
-**Point defence** compares the shots a ship could fire in one pass with the shots you have assigned, and tells you how many are lost because a turret has no fire control. Try another setup with **Assume other assignments** before you go through the ship window: your save stays as it is and the outcome gets a column of its own.
+**Point defence** separates the shots assigned to defence from those charged and available now. Under **Assume other assignments**, move a whole group or split identical weapons between controls. All weapons on the same control share its mode. If a single-weapon control is already occupied, the page explains why the move failed and keeps the previous assignment.
+
+Select **Test defence** to open the ship in **Armour Sandbox**. Choose an attacker or try the example salvo. With a proposed change to installed controls, **Compare defences** runs the same attack against both allocations. You can see how many shots went unused, missed or destroyed missiles. Returning to the ship leaves its saved assignments alone.
 
 A weapon that is ready may still have no target or no order to fire, and the list says that too. When the save can't settle a state, it stays unknown. Open the page from the ships in **Deployment Planner**, or from **Warnings** when a ship still has fire controls set to open fire.
 
@@ -293,21 +299,23 @@ Copy a missile's figures or save the comparison as JSON to reopen it later. The 
 
 ---
 
-### Armour Sandbox *(WIP)*
+### Armour Sandbox
 
-![Armour after two landed hits, then a separate comparison of 64 paired attacks against two layers of armour and one](media/readme/30-armour-sandbox.png)
+![Armour after two landed hits, a comparison of five and six layers under 120 hits, and ammunition spent defending against two salvos](media/readme/30-armour-sandbox.png)
 
 How much difference does a second hit in the same spot make? Pick one of your ships or enter the starting armour and shields by hand. Try a warhead from **Missile Designer**, then change the hit to a laser of the same strength. The grid shows exactly which cells each hit takes out. A shot can open a hole without getting a single point through it.
 
 In **Armour and hits** you supply the hits and any rolls. If an intensity roll is missing, you can still see how many points penetrated the armour, but the total reaching the interior stays unknown. This mode stops before damage to individual components.
 
-In **Armour samples**, choose **Weapon salvos** to see how much difference another layer makes. Try 120 plasma carronade hits on 89 columns with five and six layers of armour. Enter the damage per hit once. Each trial uses the same strikes against both thicknesses and the table shows the average internal damage for each. Add another weapon with a gap of zero, or leave time for shields to recharge between salvos.
+In **Armour samples**, choose **Weapon salvos** to see how much difference another layer makes. Try 120 plasma carronade hits on 89 columns with five and six layers of armour. Enter the damage per hit once. Each trial uses the same strikes against both thicknesses. The table shows how much damage penetrated the grid on average, with electronic bypass counted separately. Add another weapon with a gap of zero, or leave time for shields to recharge between salvos. Export the comparison as JSON to reopen the salvos in the same order with the same timing and seed.
 
 **Replay hits** repeats the hits from **Armour and hits** at different columns. Keep one target as A and change the thickness to see how often the same strikes penetrate each grid. Export the comparison as JSON to replay it later. For an observed alien class, enter the missing dimensions yourself. The class record doesn't tell you how many columns its armour has.
 
 In **Attack setup** you can start before the first shot. Pick a firing ship and a target or load a worked example. Try a missile salvo against point defence, inspect the armour after each hit and see which components still work. For an alien contact, the last sighting and observed weapons stay separate from your assumptions. A missing damage chart stops the calculation when a hit reaches the interior.
 
-Keep the attack as A, change the defence, and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. Aurora has no sandbox for replaying hits or comparing paired armour thicknesses before committing a class to the yards; here, a seed repeats the simulation, not a battle from your save.
+Use **Add supporting ship** to put an escort alongside the target. Its position matters. Its fire controls can cover another ship, but its CIWS and decoys protect only the escort. The attack sequence shows who fired and what each ship spent.
+
+Keep the attack as A, change the defence, and run paired trials. Matching events use the same draws in both attacks. Check for missiles still in flight or acid still burning before judging the result. You can export the report and reopen it to repeat the calculation. A seed repeats the simulation, not a battle from your save.
 
 ---
 

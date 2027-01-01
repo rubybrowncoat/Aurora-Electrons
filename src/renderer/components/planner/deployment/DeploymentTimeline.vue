@@ -121,13 +121,18 @@ export default {
     charts() {
       const { charts, days: end } = this.timeline
       const { markers } = this
+      const yTick = (value, _index, ticks) => {
+        const step = ticks.length > 1 ? ticks[1].value - ticks[0].value : 0
+
+        return this.count(value, step > 0 && step < 0.01 ? Math.ceil(-Math.log10(step)) : 2)
+      }
 
       return charts.map((chart) => ({
         ...chart,
         label: `${chart.title} in ${chart.unit} by day of the mission. The table under the charts gives the figures.`,
         data: { datasets: chart.lines.map(({ name, slot, dash, points }) => ({ label: name, data: points, borderColor: this.colors[slot], borderWidth: 2, ...(dash ? { borderDash: dash } : {}) })) },
         options: {
-          scales: { x: { type: 'linear', min: 0, max: end, title: { display: true, text: 'Days since departure' }, ticks: { maxTicksLimit: 8, callback: (value) => this.count(value, 1) } }, y: { min: 0, ...(chart.max ? { suggestedMax: chart.max } : {}), ticks: { maxTicksLimit: 6, callback: (value) => this.count(value, 2) } } },
+          scales: { x: { type: 'linear', min: 0, max: end, title: { display: true, text: 'Days since departure' }, ticks: { maxTicksLimit: 8, callback: (value) => this.count(value, 1) } }, y: { min: 0, ...(chart.max ? { suggestedMax: chart.max } : {}), ticks: { maxTicksLimit: 6, callback: yTick } } },
           plugins: { guides: { backing: chartTheme(activeAppearance()).surface, markers: this.placed(chart, markers, end), levels: chart.level ? [chart.level] : [] }, tooltip: { callbacks: { title: ([point]) => `Day ${this.count(point.parsed.x, 1)}`, label: ({ dataset, parsed }) => `${dataset.label}: ${this.count(parsed.y, chart.digits)}${chart.suffix}` } } },
         },
       }))
@@ -184,6 +189,10 @@ export default {
 }
 
 .deployment-timeline__moments {
+  thead th {
+    white-space: normal !important;
+  }
+
   tbody th {
     font-weight: 400;
   }

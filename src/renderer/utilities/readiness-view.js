@@ -79,7 +79,7 @@ const NO_CONTROL = Object.freeze({ 'not-needed': 'None needed', none: 'None', se
 
 const controlView = ({ state, typeId, reasons, control }) => {
   if (control) return { key: `${control.id}:${control.number}`, designKey: control.id, designId: control.design ? control.id : null, name: control.design ? control.design.Name : 'Design not in the save', number: control.number }
-  const kind = typeId === null ? 'unknown' : typeId === WEAPON_TYPES.ciws || typeId === WEAPON_TYPES.decoyLauncher ? 'not-needed' : reasons.includes('assigned-twice') ? 'several' : state === STATES.blocked && reasons.includes('unassigned') ? 'none' : null
+  const kind = reasons.includes('damaged') ? null : typeId === null ? 'unknown' : typeId === WEAPON_TYPES.ciws || typeId === WEAPON_TYPES.decoyLauncher ? 'not-needed' : reasons.includes('assigned-twice') ? 'several' : state === STATES.blocked && reasons.includes('unassigned') ? 'none' : null
 
   return { key: kind || 'damaged', designKey: kind || 'damaged', designId: null, name: kind ? NO_CONTROL[kind] : '—', number: null }
 }
@@ -147,15 +147,27 @@ const groupsOf = (weapons, missiles, stock) => {
   }).sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || (a.name === null) - (b.name === null) || String(a.name).localeCompare(String(b.name)))
 }
 
-// The holds on a whole ship as { code, kind, seconds }: `kind` is 'all', 'beams' or 'launchers', the weapons it holds, and `seconds` what is left of a delay.
+// The holds on a whole ship as { code, kind, scope, seconds }: `kind` is 'all', 'beams' or 'launchers', `scope` is 'attack', 'defence' or 'both', and `seconds` what is left of a delay.
 const holdsOf = ({ attack, defence }, { FireDelay }, weapons) => {
   const launchers = weapons.some(({ typeId }) => typeId === WEAPON_TYPES.launcher)
   const beams = weapons.some(({ typeId }) => typeId !== null && !Object.values(WEAPON_TYPES).includes(typeId))
-  const held = ['docked', 'fire-delay', 'sync-wait'].map((code) => ({ code, beams: beams && attack.beams.includes(code), launchers: launchers && attack.launchers.includes(code) })).filter((hold) => hold.beams || hold.launchers)
+  const unknownAssigned = weapons.some(({ typeId }) => typeId === null)
+  const held = ['docked', 'fire-delay', 'sync-wait'].map((code) => {
+    const beamsHit = beams && attack.beams.includes(code)
+    const launchersHit = launchers && attack.launchers.includes(code)
+    const unknownHit = unknownAssigned && (attack.beams.includes(code) || attack.launchers.includes(code))
+
+    return { code, beamsHit, launchersHit, unknownHit }
+  }).filter((hold) => hold.beamsHit || hold.launchersHit || hold.unknownHit)
 
   return [
-    ...held.map((hold) => ({ code: hold.code, kind: hold.beams === beams && hold.launchers === launchers ? 'all' : hold.beams ? 'beams' : 'launchers', seconds: hold.code === 'fire-delay' ? FireDelay : null })),
-    ...((beams || launchers) && defence.arrivalHeldSeconds > 0 ? [{ code: defence.end ? 'sensor-delay' : 'sensor-delay-arrival', kind: 'all', seconds: defence.arrivalHeldSeconds }] : []),
+    ...held.map((hold) => ({
+      code: hold.code,
+      kind: (!beams || hold.beamsHit) && (!launchers || hold.launchersHit) && (!unknownAssigned || hold.unknownHit) ? 'all' : hold.beamsHit || (hold.unknownHit && attack.beams.includes(hold.code)) ? 'beams' : 'launchers',
+      scope: hold.code === 'docked' ? 'both' : 'attack',
+      seconds: hold.code === 'fire-delay' ? FireDelay : null,
+    })),
+    ...(defence.arrivalHeldSeconds > 0 && (defence.end ? (beams || launchers || unknownAssigned) : (beams || unknownAssigned)) ? [{ code: defence.end ? 'sensor-delay' : 'sensor-delay-arrival', kind: defence.end || !launchers ? 'all' : 'beams', scope: 'defence', seconds: defence.arrivalHeldSeconds }] : []),
   ]
 }
 
@@ -163,8 +175,8 @@ const HELD = Object.freeze({ all: 'Weapons on a fire control', beams: 'Beam weap
 const HOLD_TEXT = Object.freeze({
   docked: { title: 'In a hangar', text: () => 'Weapons on a fire control do not fire.' },
   'fire-delay': { title: 'Fire delay', text: ({ kind }, left) => `${HELD[kind]} do not attack for ${left}.` },
-  'sync-wait': { title: 'Synchronous fire', text: ({ kind }) => `${HELD[kind]} wait for a ship of the fleet with a fire delay.` },
-  'sensor-delay-arrival': { title: 'Sensor delay', text: (_hold, left) => `${left} left. Weapons on a fire control do not meet missiles that arrive in a subpulse begun before it ends.` },
+  'sync-wait': { title: 'Synchronous fire', text: ({ kind }) => `${HELD[kind]} do not attack while waiting for a ship of the fleet with a fire delay.` },
+  'sensor-delay-arrival': { title: 'Sensor delay', text: ({ kind }, left) => `${left} left. ${HELD[kind]} do not meet missiles that arrive in a subpulse begun before it ends.` },
   'sensor-delay': { title: 'Sensor delay', text: (_hold, left) => `${left} left. Weapons on a fire control do not fire in defence before it ends, nor in a subpulse begun before then.` },
 })
 
@@ -202,15 +214,26 @@ export const wholeName = (name) => name.replace(/ (\S+)$/, '\u00A0$1')
 // A hold in words, as { title, text }. `span` writes a number of seconds.
 export const holdText = (hold, span) => ({ title: HOLD_TEXT[hold.code].title, text: HOLD_TEXT[hold.code].text(hold, hold.seconds === null ? '' : span(hold.seconds)) })
 
-// The weapons of a ship with what the save says of its components without a design: { weapons, unresolved }. One with a stored weapon assignment is a weapon, and each working copy stands among the weapons as unknown. `unresolved` counts the working copies of the others, which may be weapons or not.
+// The weapons of a ship with what the save says of its components without a design: { weapons, unresolved, unresolvedDamaged }. One with a stored weapon assignment is a weapon; working copies stand as unknown and damaged copies as blocked. `unresolved` and `unresolvedDamaged` count the working and destroyed copies of the others, which may be weapons or not.
 const resolved = ({ shipId, weapons, parts }, assignments) => {
   const assigned = new Set(assignments.filter(({ ShipID }) => ShipID === shipId).map(({ WeaponID }) => WeaponID))
   const working = new Map(parts.map((part) => [part.id, part.working]))
+  const mounted = new Map(parts.map((part) => [part.id, part.mounted]))
   const open = weapons.filter(({ number, weaponId }) => number === null && !assigned.has(weaponId))
 
   return {
-    weapons: weapons.filter((weapon) => !open.includes(weapon)).flatMap((weapon) => (weapon.number === null ? Array.from({ length: working.get(weapon.weaponId) }, (_, index) => ({ ...weapon, number: index + 1 })) : [weapon])),
-    unresolved: open.reduce((sum, { weaponId }) => sum + working.get(weaponId), 0),
+    weapons: weapons.filter((weapon) => !open.includes(weapon)).flatMap((weapon) => {
+      if (weapon.number !== null) return [weapon]
+      const workingCount = working.get(weapon.weaponId) || 0
+      const damagedCount = Math.max(0, (mounted.get(weapon.weaponId) || 0) - workingCount)
+
+      return [
+        ...Array.from({ length: workingCount }, (_, index) => ({ ...weapon, number: index + 1 })),
+        ...Array.from({ length: damagedCount }, (_, index) => ({ ...weapon, number: workingCount + index + 1, state: STATES.blocked, reasons: ['damaged', 'component-not-in-save'] })),
+      ]
+    }),
+    unresolved: open.reduce((sum, { weaponId }) => sum + (working.get(weaponId) || 0), 0),
+    unresolvedDamaged: open.reduce((sum, { weaponId }) => sum + Math.max(0, (mounted.get(weaponId) || 0) - (working.get(weaponId) || 0)), 0),
   }
 }
 
@@ -245,21 +268,22 @@ export const listNotice = ({ gone, ships, unarmed }, unarmedText) => {
 // The checklist of a fleet as `loadFleetWeapons` read it: { gone, ships, unarmed }. `gone` is 'fleet' where the race has no such fleet, 'ship' where `shipId` is not one of its ships, else null.
 // `ships` are those with a weapon and those whose weapons are not known, each { shipId, name, classId, className, counts, causes, cautions, unresolved, groups, holds, shortages, stale, known, carrierMissing }. `known` is false where the save holds no component of the ship. `counts` are the weapons in each state, the same as in the groups. `unresolved` counts the components not in the save that may be weapons and are in no group (`resolved`). `causes` are by `causesOf` and `cautions` by `cautionsOf`. `shortages` are missiles with more ready launchers than are aboard: { missileId, name, readyLaunchers, aboard }. `stale` counts assignments of weapons that are damaged or not aboard. `unarmed` names the ships without a weapon.
 export const fleetChecklist = (loaded, { shipId = null } = {}) => {
-  if (!loaded) return { gone: 'fleet', ships: [], unarmed: [] }
+  if (!loaded) return { gone: 'fleet', revision: null, ships: [], unarmed: [] }
   const all = fleetReadiness(loaded)
   const listed = shipId === null ? all : all.filter((ship) => ship.shipId === shipId)
 
-  if (shipId !== null && !listed.length) return { gone: 'ship', ships: [], unarmed: [] }
+  if (shipId !== null && !listed.length) return { gone: 'ship', revision: loaded.revision || null, ships: [], unarmed: [] }
   const missiles = new Map(loaded.missiles.map((missile) => [missile.MissileID, missile]))
   const rowOf = new Map(loaded.ships.map((row) => [row.ShipID, row]))
   const bare = ({ weapons, partsKnown }) => partsKnown && !weapons.length
 
   return {
     gone: null,
+    revision: loaded.revision || null,
     unarmed: listed.filter(bare).map(({ name }) => name),
     ships: listed.filter((ship) => !bare(ship)).map((ship) => {
       const { shipId: id, name, classId, className, holds, stock, stale, parts, carrierMissing } = ship
-      const { weapons, unresolved } = resolved(ship, loaded.assignments)
+      const { weapons, unresolved, unresolvedDamaged } = resolved(ship, loaded.assignments)
       const shortages = stock.filter(({ readyLaunchers, aboard: left }) => readyLaunchers > left).map((row) => ({ ...row, name: missiles.get(row.missileId).Name }))
       const aboard = new Map(loaded.stock.filter(({ ShipID }) => ShipID === id).map(({ MissileID, Amount }) => [MissileID, Amount]))
 
@@ -275,6 +299,7 @@ export const fleetChecklist = (loaded, { shipId = null } = {}) => {
         causes: causesOf(weapons),
         cautions: cautionsOf(weapons, shortages),
         unresolved,
+        unresolvedDamaged,
         groups: groupsOf(weapons, missiles, aboard),
         holds: holdsOf(holds, rowOf.get(id), weapons),
         shortages,

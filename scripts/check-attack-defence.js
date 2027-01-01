@@ -174,6 +174,24 @@ check('control equality holds the mount, tracking time improves the next chance'
   assert.equal(ctx.salvos.length, 0)
 })
 
+check('a late area detection leaves the short gun out of range and the third gun recharging on the same control', () => {
+  const a = defender(1, 1, { MaxWeaponRange: 10000 }, { ComponentValue: 40000 })
+  a.components.push(part({ ...beam, SDComponentID: 16 }, 2))
+  a.assignments.push({ ...a.assignments[0], WeaponID: 16 }, { ...a.assignments[0], WeaponID: 16, WeaponNum: 2 })
+  a.recharges.push({ WeaponID: 16, WeaponNumber: 2, RechargeRemaining: 3 })
+  const threat = inbound(1, 20000)
+  const ctx = battle([a], [threat], [1])
+  threat.contacts[2].updated = null
+  defend(ctx, ctx.salvos, true)
+  assert.deepEqual(events(ctx, 'defence-blocked').map(({ reason }) => reason), ['no-active-contact'])
+  assert.deepEqual([ctx.draws.length, a.recharges.length], [0, 1])
+  threat.contacts[2].updated = 100
+  defend(ctx, ctx.salvos, true)
+  assert.deepEqual(events(ctx, 'defence-unfired').map(({ weapon, reason }) => [weapon, reason]), [[15, 'no-target-in-range']])
+  assert.deepEqual(events(ctx, 'defence-kill').map(({ weapon, slot }) => [weapon, slot]), [[16, 1]])
+  assert.deepEqual(a.recharges.map(({ WeaponNumber, RechargeRemaining }) => [WeaponNumber, RechargeRemaining]), [[2, 3], [1, 3]])
+})
+
 check('a surviving control can keep its original higher number', () => {
   const a = defender()
   a.controls[0].FCNum = 2

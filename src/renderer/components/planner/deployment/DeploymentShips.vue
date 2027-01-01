@@ -7,18 +7,19 @@
           <v-btn value="stocks" small data-ships-view="stocks">Fuel and supplies</v-btn>
           <v-btn value="clocks" small data-ships-view="clocks">Clocks and deployment</v-btn>
         </v-btn-toggle>
-        <v-text-field v-if="rows.length > pageSizes[0]" :value="search" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="deployment-ships__search" @input="(text) => (search = text || '')" />
+        <v-text-field v-if="searchable" :value="search" label="Search" prepend-inner-icon="mdi-magnify" dense outlined hide-details clearable class="deployment-ships__search" @input="(text) => (search = text || '')" />
       </span>
     </div>
     <section-guide topic="deployment.ships" />
     <template v-if="open">
-      <v-data-table v-guide-anchor="'deployment.ships.table'" :headers="headers" :items="rows" item-key="id" :search="search" :custom-filter="matches" :custom-sort="sorted" :sort-by.sync="table.sortBy" :sort-desc.sync="table.sortDesc" :items-per-page.sync="table.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :hide-default-footer="rows.length <= pageSizes[0]" dense class="deployment-ships" :class="{ 'deployment-ships--clocks': view === 'clocks' }" :data-ships="view">
+      <v-data-table :key="linked" v-guide-anchor="'deployment.ships.table'" :headers="headers" :items="rows" item-key="id" :search="searchable ? search : ''" :custom-filter="matches" :custom-sort="sorted" :sort-by.sync="table.sortBy" :sort-desc.sync="table.sortDesc" :items-per-page.sync="table.itemsPerPage" :footer-props="{ itemsPerPageOptions: pageSizes }" :hide-default-footer="!searchable" dense class="deployment-ships" :class="{ 'deployment-ships--clocks': view === 'clocks' }" :data-ships="view">
         <template #item="{ item: { id, name, ship, first, limits, crossingMost, crossingPlanned } }">
           <tr :data-ship="id" :data-role="ship.role" :data-linked="id === linked ? '' : null" :class="{ 'deployment-ships__linked': id === linked }">
             <td>
               <div class="text-no-wrap">{{ name }}<page-link v-if="classLink(ship)" :to="classLink(ship)" :name="planName || shipClassLabel(ship.className, ship.ShipClassID)" class="ml-1" /><page-link v-if="subject.type === 'fleet'" :to="linkTo.weaponReadiness({ fleet: subject.id, ship: id })" :name="name" data-ship-readiness /></div>
               <div v-if="ship.className !== name" class="caption text--secondary text-no-wrap">{{ shipClassLabel(ship.className, ship.ShipClassID) }}</div>
-              <div v-if="id === linked || ship.role !== 'independent' || ship.clock.mode === 'reset'" class="deployment-ships__chips">
+              <div v-if="id === linked || ship.role !== 'independent' || ship.clock.mode === 'reset' || subject.type === 'plan'" class="deployment-ships__chips">
+                <v-chip v-if="subject.type === 'plan'" x-small label outlined data-chip="proposed">Proposed class</v-chip>
                 <v-chip v-if="id === linked" x-small label outlined color="primary">From the link</v-chip>
                 <v-chip v-if="ship.role !== 'independent'" x-small label outlined data-chip="role">{{ ship.roleText }}</v-chip>
                 <v-chip v-if="ship.clock.mode === 'reset'" x-small label outlined data-chip="no-clock">No clock</v-chip>
@@ -124,6 +125,9 @@ export default {
     rows() {
       return Object.freeze(shipRows(this.evaluation))
     },
+    searchable() {
+      return this.rows.length > this.pageSizes[0]
+    },
     // Whether the turning point has a figure of its own. With stops the fuel at each place is in the timeline and the legs, and the table needs the room. Without them, a fleet that runs dry before the turn of a duration never gets there.
     returns() {
       const { mission, reaches } = this.evaluation
@@ -142,10 +146,10 @@ export default {
     headers() {
       const shared = [{ text: 'Ship', value: 'name' }, { text: 'Runs out first', value: 'firstDays' }]
 
-      const { fuelBound, suppliesBound, doubt } = this.evaluation
-      const [fuelMost, storesMost, leftMost] = [fuelBound, suppliesBound, suppliesBound && !doubt].map((bound) => (bound ? ', at most' : ''))
+      const { fuelBound, fuelFullBound, suppliesBound, doubt } = this.evaluation
+      const [fuelMost, fullMost, storesMost, leftMost] = [fuelBound, fuelFullBound, suppliesBound, suppliesBound && !doubt].map((bound) => (bound ? ', at most' : ''))
 
-      if (this.view === 'stocks') return [...shared, end('Burn a day (L)', 'burn'), end('Fuel now (L)', 'fuelNow'), ...(this.returns ? [end(this.evaluation.mission.mode === 'route' ? 'At destination (L)' : 'At the turn (L)', 'fuelThere')] : []), ...(this.takes.refuel ? [end(`Fuel taken${fuelMost} (L)`, 'fuelReceived')] : []), end(`Fuel end${fuelMost} (L)`, 'fuelEnd'), end(`Full tanks${fuelMost} (L)`, 'fullEnd'), end('MSP now', 'suppliesNow'), end('MSP use', 'suppliesUse'), ...(this.takes.resupply ? [end(`MSP taken${storesMost}`, 'suppliesReceived')] : []), end(`MSP end${leftMost}`, 'suppliesEnd')]
+      if (this.view === 'stocks') return [...shared, end('Burn a day (L)', 'burn'), end('Fuel now (L)', 'fuelNow'), ...(this.returns ? [end(this.evaluation.mission.mode === 'route' ? 'At destination (L)' : 'At the turn (L)', 'fuelThere')] : []), ...(this.takes.refuel ? [end(`Fuel taken${fuelMost} (L)`, 'fuelReceived')] : []), end(`Fuel end${fuelMost} (L)`, 'fuelEnd'), end(`Full tanks${fullMost} (L)`, 'fullEnd'), end('MSP now', 'suppliesNow'), end('MSP use', 'suppliesUse'), ...(this.takes.resupply ? [end(`MSP taken${storesMost}`, 'suppliesReceived')] : []), end(`MSP end${leftMost}`, 'suppliesEnd')]
 
       return [...shared, end('Clock (years)', 'clock'), end('Class life (years)', 'life'), end('Failures (% a year)', 'rate'), end('Failure chance per cycle (%)', 'chance'), end('Months away', 'months'), end('Of the plan (%)', 'share'), end('100% on day', 'crossing')]
     },
@@ -175,8 +179,8 @@ export default {
     peaks({ failure: { rateWorst, rateEnd, worstDay } }) {
       return isAvailable(rateWorst) && isAvailable(rateEnd) && worstDay !== null && rateWorst.value > rateEnd.value * (1 + 1e-6)
     },
-    matches(_value, query, { ship }) {
-      return `${ship.name} ${ship.className}`.toLowerCase().includes(query.toLowerCase())
+    matches(_value, query, { id, ship }) {
+      return id === this.linked || `${ship.name} ${ship.className}`.toLowerCase().includes(query.toLowerCase())
     },
   },
 }

@@ -926,6 +926,7 @@ const TABLES = {
   FCT_IndustrialProjects: ['ProjectID', 'GameID', 'RaceID', 'PopulationID', 'SpeciesID', 'ProductionType', 'ProductionID', 'WealthUse', 'Amount', 'PartialCompletion', 'Percentage', 'Queue', 'Description', 'Pause'],
   FCT_ShipDesignComponents: ['SDComponentID', 'GameID', 'Name', 'ComponentTypeID', 'Size', 'Cost', 'Crew', 'PowerRequirement', 'RechargeRate', 'ExplosionChance', 'MaxExplosionSize', 'HTK', 'MilitarySystem', 'ShippingLineSystem', 'NoMaintFailure', 'SingleSystemOnly', 'ShipyardRepairOnly', 'BGTech1', 'BGTech2', 'BGTech3', 'BGTech4', 'BGTech5', 'BGTech6', 'BGTech7', 'ComponentValue', 'StealthRating', 'FuelEfficiency', 'CloakRating', 'JumpRating', 'JumpDistance', 'MaxSensorRange', 'Resolution', 'Duranium', 'Neutronium', 'Corbomite', 'Tritanium', 'Boronide', 'Mercassium', 'Vendarite', 'Sorium', 'Uridium', 'Corundium', 'Gallicite'],
   FCT_RaceTech: ['GameID', 'TechID', 'RaceID', 'Obsolete'],
+  FCT_TechSystem: ['TechSystemID', 'GameID', 'TechTypeID'],
   FCT_Race: ['RaceID', 'GameID'],
   FCT_Species: ['SpeciesID', 'GameID'],
   DIM_WealthUse: ['WealthUseID', 'Description'],

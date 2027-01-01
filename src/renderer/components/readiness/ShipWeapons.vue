@@ -1,7 +1,7 @@
 <template>
   <div class="ship-weapons" :data-ship-weapons="ship.shipId">
     <ul v-if="ship.holds.length" class="ship-weapons__notes" aria-label="Holds on the whole ship">
-      <li v-for="hold in holds" :key="hold.code" :data-hold="hold.code"><v-icon small class="mr-1" aria-hidden="true">mdi-timer-sand</v-icon><span class="font-weight-medium">{{ hold.title }}.</span> {{ hold.text }}</li>
+      <li v-for="hold in holds" :key="hold.code" :data-hold="hold.code" :data-hold-scope="hold.scope"><v-icon small class="mr-1" aria-hidden="true">mdi-timer-sand</v-icon><span class="font-weight-medium">{{ hold.title }}.</span> {{ hold.text }}</li>
     </ul>
     <div v-if="ship.carrierMissing" class="caption text--secondary mb-2" data-carrier-missing>The save names a carrier for this ship but does not hold it. The game takes the ship as not docked, and so does this list.</div>
     <ul v-if="ship.shortages.length" class="ship-weapons__notes">
@@ -25,14 +25,14 @@
               <td><state-mark :state="group.state" /></td>
               <td>
                 <span v-if="group.name === null"><span v-if="group.count > 1" class="text-no-wrap">{{ count(group.count) }} × </span>Component not in the save <span class="text--secondary" :data-numbers="group.members.map((member) => member.number).join(' ')">{{ copiesText(group.members.map((member) => member.number)) }}</span></span>
-                <template v-else><span v-if="group.count > 1" class="text-no-wrap">{{ count(group.count) }} × </span>{{ wholeName(group.name) }} <span class="text--secondary" :data-numbers="group.members.map((member) => member.number).join(' ')">{{ numbersOf(group.members).lead }}</span><span class="text-no-wrap"><span class="text--secondary">{{ numbersOf(group.members).last }}</span><page-link :to="linkTo.designedTech({ design: group.weaponId })" :name="group.name" class="ml-1" data-link="weapon" /><v-btn v-if="group.lines.length > 1" icon x-small :aria-label="`${opened === group.key ? 'Close' : 'Open'} the ${count(group.count)} weapons of this row`" :aria-expanded="String(opened === group.key)" data-group-toggle @click="opened = opened === group.key ? null : group.key"><v-icon small>{{ opened === group.key ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn></span></template>
+                <template v-else><span v-if="group.count > 1" class="text-no-wrap">{{ count(group.count) }} × </span>{{ wholeName(group.name) }} <span class="text--secondary" :data-numbers="group.members.map((member) => member.number).join(' ')">{{ numbersOf(group.members).lead }}</span><span class="text-no-wrap"><span class="text--secondary mr-2">{{ numbersOf(group.members).last }}</span><page-link :to="linkTo.designedTech({ design: group.weaponId })" :name="group.name" data-link="weapon" /><v-btn v-if="group.lines.length > 1" class="ml-1" icon x-small :aria-label="`${opened === group.key ? 'Close' : 'Open'} the ${count(group.count)} weapons of this row`" :aria-expanded="String(opened === group.key)" data-group-toggle @click="opened = opened === group.key ? null : group.key"><v-icon small>{{ opened === group.key ? 'mdi-chevron-down' : 'mdi-chevron-right' }}</v-icon></v-btn></span></template>
               </td>
               <td>
                 <div v-for="reason in group.reasons" :key="reason.code">{{ reason.text }}<template v-if="reason.time">, {{ leftText(reason.time) }}</template></div>
                 <span v-if="!group.reasons.length" class="text--secondary">—</span>
               </td>
               <td>
-                <div v-for="control in group.controls" :key="control.key"><span :class="{ 'text--secondary': control.designId === null }">{{ control.designId === null ? control.name : wholeName(control.name) }}</span><template v-if="control.numbers.length"><span class="text--secondary">{{ `${tie}${splitCopies(control.numbers).lead}` }}</span><span class="text-no-wrap"><span class="text--secondary">{{ splitCopies(control.numbers).last }}</span><page-link v-if="control.designId !== null" :to="linkTo.designedTech({ design: control.designId })" :name="control.name" class="ml-1" data-link="control" /></span></template></div>
+                <div v-for="control in group.controls" :key="control.key"><span :class="{ 'text--secondary': control.designId === null }">{{ control.designId === null ? control.name : wholeName(control.name) }}</span><template v-if="control.numbers.length"><span class="text--secondary">{{ `${tie}${splitCopies(control.numbers).lead}` }}</span><span class="text-no-wrap"><span class="text--secondary" :class="{ 'mr-2': control.designId !== null }">{{ splitCopies(control.numbers).last }}</span><page-link v-if="control.designId !== null" :to="linkTo.designedTech({ design: control.designId })" :name="control.name" data-link="control" /></span></template></div>
               </td>
               <td v-if="missiles">
                 <span v-if="!group.missile" class="text--secondary">—</span>
@@ -57,6 +57,7 @@
       </table>
     </wide-table>
     <div v-if="ship.unresolved" class="caption mt-2" :data-unresolved="ship.unresolved">{{ count(ship.unresolved) }} {{ ship.unresolved === 1 ? 'component not in the save, which may be a weapon' : 'components not in the save, which may be weapons' }}.</div>
+    <div v-if="ship.unresolvedDamaged" class="caption mt-2" :data-unresolved-damaged="ship.unresolvedDamaged">{{ count(ship.unresolvedDamaged) }} destroyed {{ ship.unresolvedDamaged === 1 ? 'component not in the save, which may have been a weapon' : 'components not in the save, which may have been weapons' }}.</div>
     <div v-if="!ship.known" class="caption mt-2" data-ship-partial>The save does not hold the components of this ship, so its weapons are not known.</div>
     <div v-if="ship.stale" class="caption text--secondary mt-2" data-ship-stale>{{ count(ship.stale) }} {{ ship.stale === 1 ? 'assignment names a weapon' : 'assignments name weapons' }} damaged or no longer aboard.</div>
   </div>
@@ -89,7 +90,7 @@ export default {
   },
   computed: {
     holds() {
-      return this.ship.holds.map((hold) => ({ code: hold.code, ...holdText(hold, this.span) }))
+      return this.ship.holds.map((hold) => ({ code: hold.code, scope: hold.scope, ...holdText(hold, this.span) }))
     },
   },
   methods: {

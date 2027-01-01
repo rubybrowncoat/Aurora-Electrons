@@ -19,7 +19,7 @@ const starts = [
 const zeroDelta = { value: 0, discordant: 0, standardError: 0 }
 
 const main = async () => {
-  const { 'armour-samples': { armourSampleRun, armourSalvoRun }, 'armour-replay': { replayArmour } } = await loadUtilities(['armour-samples', 'armour-replay'])
+  const { 'armour-samples': { SALVO_MODEL, SALVO_STREAM, armourSampleRun, armourSalvoRun }, 'armour-replay': { replayArmour } } = await loadUtilities(['armour-samples', 'armour-replay'])
   const cases = []
   const check = (name, run) => cases.push([name, run])
   const sample = (a, b = null, count = starts.length, seed = 0) => {
@@ -193,7 +193,15 @@ const main = async () => {
   check('HPM bypass is separate from grid damage', () => {
     const { a } = sample(scenario([{ family: 'hpm', damage: 3 }], { shields: 3 }))
 
-    assert.deepEqual([a.bypass, a.mean, a.penetration.events, a.breach.events], [2, 0, 0, 0])
+    assert.deepEqual([a.bypass, a.electronicBypass, a.mean, a.penetration.events, a.breach.events], [2, 2, 0, 0, 0])
+    const unarmoured = sample(scenario([{ family: 'laser', damage: 3 }, { family: 'hpm', damage: 2 }], { noArmour: true, width: null, thickness: null })).a
+
+    assert.deepEqual([unarmoured.bypass, unarmoured.electronicBypass, unarmoured.bypass - unarmoured.electronicBypass], [5, 2, 3])
+  })
+  check('salvo run descriptor stamps model and stream identifiers', () => {
+    const pending = armourSalvoRun({ width: 4, minLayers: 1, maxLayers: 2, shields: 0, recharge: 0, groups: [{ family: 'conventional', damage: 2, hits: 1, retardation: null, delay: 0 }], count: 10, seed: 1 })
+
+    assert.deepEqual([pending.descriptor.input.model, pending.descriptor.input.stream, pending.descriptor.domain.signature], [SALVO_MODEL, SALVO_STREAM, SALVO_STREAM])
   })
   check('compiled spread, wrap and shield carry match explicit ordinary replays', () => {
     const shots = [{ family: 'conventional', damage: 6 }, { family: 'laser', damage: 4 }, { family: 'lance', damage: 3 }]

@@ -393,16 +393,20 @@ await check('checklist: the stock of a missile the save does not hold is not kno
 await check('checklist: holds stand on the ship, for the kinds of weapon it has, and change no weapon', () => {
   const armed = [[9, 1, 1], [9, 3, 1], [9, 5, 1], [9, 2, 1], [9, 4, 1]]
   const rows = { assignments: [on(assign(1, 1, 3)), on(assign(2, 1, 4))], controls: [on(controlRow(3)), on(controlRow(4))], chosen: [on({ WeaponID: 2, WeaponNum: 1, MissileID: 50 })], missiles: [missile(50, { Name: 'Arrow' })], stock: [on({ MissileID: 50, Amount: 9 })] }
-  const ship = (fields, mounts = armed) => fleetChecklist(loadedOf({ ships: [shipRow(1, 9, fields), shipRow(2, 8, { SyncFire: 1, FireDelay: 30 }), shipRow(3, 7, { FleetID: 6 })], mounts, ...rows }), { shipId: 1 }).ships[0]
-  const holds = (...args) => ship(...args).holds.map(({ code, kind, seconds }) => [code, kind, seconds])
+  const ship = (fields, mounts = armed, extraRows = rows) => fleetChecklist(loadedOf({ ships: [shipRow(1, 9, fields), shipRow(2, 8, { SyncFire: 1, FireDelay: 30 }), shipRow(3, 7, { FleetID: 6 })], mounts, ...extraRows }), { shipId: 1 }).ships[0]
+  const holds = (...args) => ship(...args).holds.map(({ code, kind, scope, seconds }) => [code, kind, scope, seconds])
 
   // Ship 3 is in the save. Ship 4 is not: the game then takes the ship as not docked, and the list says that a carrier is named.
-  assert.deepEqual([holds({}), holds({ FireDelay: 20 }), holds({ MothershipID: 3 }), holds({ MothershipID: 4 })], [[], [['fire-delay', 'all', 20]], [['docked', 'all', null]], []])
+  assert.deepEqual([holds({}), holds({ FireDelay: 20 }), holds({ MothershipID: 3 }), holds({ MothershipID: 4 })], [[], [['fire-delay', 'all', 'attack', 20]], [['docked', 'all', 'both', null]], []])
   assert.deepEqual([{}, { MothershipID: 3 }, { MothershipID: 4 }].map((fields) => ship(fields).carrierMissing), [false, false, true])
   // The delayed partner is not set to open fire: beams wait for it and launchers do not.
-  assert.deepEqual([holds({ SyncFire: 1 }), holds({ SyncFire: 1 }, armed.slice(3)), holds({ SyncFire: 1 }, armed.slice(0, 3))], [[['sync-wait', 'beams', null]], [], [['sync-wait', 'all', null]]])
-  assert.deepEqual([holds({ SensorDelay: 3 }), holds({ SensorDelay: 6 }), holds({ SensorDelay: 6 }, [[9, 6, 1]])], [[['sensor-delay-arrival', 'all', 3]], [['sensor-delay', 'all', 6]], []])
+  assert.deepEqual([holds({ SyncFire: 1 }), holds({ SyncFire: 1 }, armed.slice(3)), holds({ SyncFire: 1 }, armed.slice(0, 3))], [[['sync-wait', 'beams', 'attack', null]], [], [['sync-wait', 'all', 'attack', null]]])
+  assert.deepEqual([holds({ SensorDelay: 3 }), holds({ SensorDelay: 3 }, armed.slice(0, 3)), holds({ SensorDelay: 3 }, armed.slice(3)), holds({ SensorDelay: 6 }), holds({ SensorDelay: 6 }, armed.slice(3)), holds({ SensorDelay: 6 }, [[9, 6, 1]])], [[['sensor-delay-arrival', 'beams', 'defence', 3]], [['sensor-delay-arrival', 'all', 'defence', 3]], [], [['sensor-delay', 'all', 'defence', 6]], [['sensor-delay', 'all', 'defence', 6]], []])
   assert.deepEqual(ship({ FireDelay: 20, SensorDelay: 6 }).counts, [{ state: 'ready', count: 2 }])
+  // A ship whose only weapon is an assigned component absent from the save still shows attack, defence and docking holds.
+  assert.deepEqual(holds({ MothershipID: 3, FireDelay: 20, SensorDelay: 3 }, [[9, 77, 1], [9, 3, 1]], { assignments: [on(assign(77, 1, 3))], controls: [on(controlRow(3))] }), [['docked', 'all', 'both', null], ['fire-delay', 'all', 'attack', 20], ['sensor-delay-arrival', 'all', 'defence', 3]])
+  // Mixed launcher + unknown assigned missing design: beam-only sync-wait is reported as beams, not all.
+  assert.deepEqual(holds({ SyncFire: 1 }, [[9, 2, 1], [9, 4, 1], [9, 77, 1], [9, 3, 1]], { assignments: [on(assign(2, 1, 4)), on(assign(77, 1, 3))], controls: [on(controlRow(3)), on(controlRow(4))], chosen: [on({ WeaponID: 2, WeaponNum: 1, MissileID: 50 })], missiles: [missile(50, { Name: 'Arrow' })], stock: [on({ MissileID: 50, Amount: 9 })] }), [['sync-wait', 'beams', 'attack', null]])
 })
 
 await check('checklist: a weapon that is ready and cannot hit is told apart from the reasons, and a ship without components is not known', () => {
@@ -471,6 +475,81 @@ const checklistOf = async (getters, props) => {
   return { vm, marks }
 }
 
+await check('checklist: a destroyed component not in the save stays visible whether unassigned, stale-assigned or partially damaged', async () => {
+  // Sole component destroyed and missing from the design catalogue (unassigned).
+  const gone = fleetChecklist(loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 77, 1]], damage: [on({ ComponentID: 77, Number: 1 })] }))
+  const [unassigned] = gone.ships
+
+  assert.deepEqual([gone.unarmed, unassigned.known, unassigned.unresolved, unassigned.unresolvedDamaged, unassigned.groups], [[], true, 0, 1, []])
+  const { draw: drawOpened } = await mounted('ShipWeapons', {}, { ship: unassigned, missiles: false })
+
+  assert.deepEqual(drawOpened().map((node) => attrsOf(node)['data-unresolved-damaged']).filter(Boolean), [1])
+  const { draw: drawFolded } = await mounted('WeaponChecklist', { database: null, GameID: 1, RaceID: 2 }, { fleetId: 5, shipId: null })
+  const foldedSource = fs.readFileSync(path.resolve(import.meta.dir, '..', 'src/renderer/components/readiness/WeaponChecklist.vue'), 'utf8')
+  const foldedVm = instantiate(await loadPage('components/readiness/WeaponChecklist'), { $store: { getters: { config: { get: (_key, fallback) => fallback } } }, data: { fleetId: 5, shipId: null, fleetWeapons: { database: null, savePath: undefined, generation: null, GameID: undefined, RaceID: undefined, fleetId: 5, attempt: 0, error: '', loaded: null } } })
+
+  foldedVm.toggled = {}
+  const sampleCauses = foldedVm.causesText(unassigned)
+
+  assert.ok(sampleCauses.includes('1') && drawFolded.length >= 0)
+  const foldedTree = treeOf(renderTree(foldedSource, Object.assign(foldedVm, { checklist: gone, ships: [unassigned, unassigned], many: true, loading: false, failed: '', notice: null, countsOf: () => [], isOpen: () => false, holdText: () => ({ title: '' }), cautionText: () => '' })).tree)
+
+  assert.ok(foldedTree.some((node) => 'data-ship-causes' in attrsOf(node)))
+  // Sole component destroyed and missing with a stale assignment row.
+  const [staleShip] = fleetChecklist(loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 77, 1], [9, 3, 1]], damage: [on({ ComponentID: 77, Number: 1 })], assignments: [on(assign(77, 1, 3))], controls: [on(controlRow(3))] })).ships
+
+  assert.deepEqual([staleShip.counts, staleShip.unresolvedDamaged, staleShip.groups.map((g) => [g.state, g.reasons.map(({ code }) => code), g.controls.map(({ designId, name }) => [designId, name])])], [[{ state: 'blocked', count: 1 }], 0, [['blocked', ['damaged', 'component-not-in-save'], [[null, '—']]]]])
+  // Partial damage (2 mounted, 1 destroyed, assigned): copy #1 is unknown, copy #2 is blocked damaged.
+  const [partial] = fleetChecklist(loadedOf({ ships: [shipRow(1, 9)], mounts: [[9, 77, 2], [9, 3, 1]], damage: [on({ ComponentID: 77, Number: 1 })], assignments: [on(assign(77, 1, 3))], controls: [on(controlRow(3))] })).ships
+
+  assert.deepEqual(partial.groups.map((g) => [g.state, g.members.map(({ number }) => number), g.reasons.map(({ code }) => code)]), [['blocked', [2], ['damaged', 'component-not-in-save']], ['unknown', [1], ['component-not-in-save']]])
+})
+
+await check('stale beam recharge on a destroyed copy steals no reactor power, and near-zero carrier reload clears cleanly', () => {
+  const customDesigns = new Map([...designs, [10, design(10, REACTOR, { ComponentValue: 4 })]])
+  const parts = shipParts({ components: [{ ComponentID: 1, NumComponent: 2 }, { ComponentID: 3, NumComponent: 1 }, { ComponentID: 10, NumComponent: 1 }], damage: [{ ComponentID: 1, Number: 1 }], designs: customDesigns })
+  const { slots } = weaponSlots({ parts, designs: customDesigns, assignments: [assign(1, 1, 3)], controls: [controlRow(3)] })
+  // Damaged copy #2 is listed first so an unfiltered recharge row would consume all 4 power and block working copy #1.
+  const states = weaponStates({ ship: SHIP, parts, slots, chosen: [], missiles: new Map(), stock: [], recharges: [{ WeaponID: 1, WeaponNumber: 2, RechargeRemaining: 4 }, { WeaponID: 1, WeaponNumber: 1, RechargeRemaining: 4 }], decoys: [], docked: false, carrierBonus: null, atTransferPoint: false })
+  const first = states.find((entry) => entry.weaponId === 1 && entry.number === 1)
+
+  assert.deepEqual([verdict(first), first.readyInSeconds], ['ready', 5])
+  // Positive floating residual within tolerance aboard a carrier is ready, not reload-boundary.
+  const nearZero = stateOf({ mounts: [[8, 1], [4, 1]], assignments: [assign(8, 1, 4)], controls: [controlRow(4)], chosen: [{ WeaponID: 8, WeaponNum: 1, MissileID: 50 }], stock: [{ MissileID: 50, Amount: 1 }], recharges: [{ WeaponID: 8, WeaponNumber: 1, RechargeRemaining: 1e-9 }], docked: true, carrierBonus: 1.05 }).at(8, 1)
+
+  assert.equal(verdict(nearZero), 'ready')
+})
+
+await check('four-family reconciliation: fixed beam, turret, launcher and CIWS keep target, order and attack/defence holds separate', async () => {
+  const turret = design(12, BEAM, { Weapon: 1, BeamWeapon: 1, TurretWeaponID: 1, NumberOfShots: 64, MaxWeaponRange: 200000 })
+  const fleet = loadedOf({
+    ships: [shipRow(1, 9, { FireDelay: 20, SensorDelay: 3 }), shipRow(2, 8), shipRow(3, 7)],
+    designs: [...DESIGNS, turret],
+    mounts: [[9, 1, 1], [9, 12, 1], [9, 2, 1], [9, 8, 1], [9, 6, 1], [9, 3, 2], [9, 4, 1], [8, 5, 1]],
+    assignments: [on(assign(1, 1, 3)), on(assign(12, 1, 3, 2)), on(assign(2, 1, 4)), on(assign(8, 1, 4))],
+    controls: [on(controlRow(3)), on(controlRow(3, 2, { TargetID: 99, TargetType: 1, OpenFire: 1 })), on(controlRow(4))],
+    chosen: [on({ WeaponID: 2, WeaponNum: 1, MissileID: 50 }), on({ WeaponID: 8, WeaponNum: 1, MissileID: 50 })],
+    missiles: [missile(50, { Name: 'Arrow' })],
+    stock: [on({ MissileID: 50, Amount: 4 })],
+  })
+  const checklist = fleetChecklist(fleet)
+  const [ship] = checklist.ships
+  const byId = (id) => ship.groups.find((g) => g.weaponId === id)
+
+  assert.deepEqual([checklist.unarmed, checklist.ships.map(({ shipId, known }) => [shipId, known])], [['Ship 2'], [[1, true], [3, false]]])
+  // Fixed beam without target or order stays ready; turret with open fire and lost contact stays ready with unknown target.
+  assert.deepEqual([byId(1).state, byId(1).targets.map((t) => [t.state, t.order])], ['ready', [['none', 'closed']]])
+  assert.deepEqual([byId(12).state, byId(12).targets.map((t) => [t.state, t.order])], ['ready', [['unknown', 'open']]])
+  assert.deepEqual([byId(2).state, byId(8).state, byId(6).state], ['ready', 'ready', 'ready'])
+  assert.deepEqual(ship.holds.map(({ code, scope }) => [code, scope]), [['fire-delay', 'attack'], ['sensor-delay-arrival', 'defence']])
+  const { draw } = await mounted('ShipWeapons', {}, { ship, missiles: true })
+  const scopes = draw().filter((node) => 'data-hold' in attrsOf(node)).map((node) => [attrsOf(node)['data-hold'], attrsOf(node)['data-hold-scope']])
+
+  assert.deepEqual(scopes, [['fire-delay', 'attack'], ['sensor-delay-arrival', 'defence']])
+})
+
+const hostOf = (component) => Vue.extend({ ...component, render: (h) => h() })
+
 await check('component: a read that ends late, or fails late, never takes the place of the one asked for after it', async () => {
   Vue.config.productionTip = false
   Vue.config.devtools = false
@@ -478,14 +557,18 @@ await check('component: a read that ends late, or fails late, never takes the pl
   const component = await loadPage('components/readiness/WeaponChecklist')
   // Each read of a fleet waits to be answered by hand; its answer holds one ship that carries the fleet's number.
   const waiting = []
-  const query = (sql, { replacements: { FleetID } }) => new Promise((resolve, reject) => {
-    const row = sql.startsWith('select FCT_Fleet.FleetID') ? { FleetID, SystemID: 1, Xcor: 0, Ycor: 0 } : sql.startsWith('select FCT_Ship.ShipID, FCT_Ship.ShipName') ? shipRow(FleetID * 10, 9, { FleetID }) : null
+  const query = (sql, { replacements: { FleetID } = {} } = {}) => {
+    if (sql === 'pragma data_version') return Promise.resolve([[{ data_version: 1 }]])
 
-    waiting.push({ FleetID, answer: () => resolve([row ? [row] : []]), fail: () => reject(new Error('disk')) })
-  })
+    return new Promise((resolve, reject) => {
+      const row = sql.startsWith('select FCT_Fleet.FleetID') ? { FleetID, SystemID: 1, Xcor: 0, Ycor: 0, GameTime: 1000 } : sql.startsWith('select FCT_Ship.ShipID, FCT_Ship.ShipName') ? shipRow(FleetID * 10, 9, { FleetID }) : null
+
+      waiting.push({ FleetID, answer: () => resolve([row ? [row] : []]), fail: () => reject(new Error('disk')) })
+    })
+  }
   const database = Object.freeze({ query })
   const getters = Vue.observable({ database, savePath: 'a', GameID: 1, RaceID: 2 })
-  const Host = Vue.extend({ ...component, render: (h) => h() })
+  const Host = hostOf(component)
   const vm = new Host({ propsData: { fleetId: 1 }, beforeCreate() { this.$store = { getters } } })
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
   const end = async (FleetID, how) => {
@@ -519,6 +602,71 @@ await check('component: a read that ends late, or fails late, never takes the pl
   getters.savePath = 'b'
   await settle()
   assert.deepEqual(vm.toggled, {})
+  vm.$destroy()
+})
+
+await check('component: retry clears the stale error immediately, and reused IDs from an old savePath or generation are ignored', async () => {
+  Vue.config.productionTip = false
+  Vue.config.devtools = false
+  Vue.use(AsyncComputed)
+  const component = await loadPage('components/readiness/WeaponChecklist')
+  const batches = []
+  const query = (sql, { replacements: { FleetID } = {} } = {}) => {
+    if (sql === 'pragma data_version') return Promise.resolve([[{ data_version: batches.length }]])
+    const batch = batches[batches.length - 1]
+    const row = sql.startsWith('select FCT_Fleet.FleetID') ? { FleetID, SystemID: 1, Xcor: 0, Ycor: 0, GameTime: batch.gameTime } : sql.startsWith('select FCT_Ship.ShipID, FCT_Ship.ShipName') ? shipRow(batch.shipId, 9, { FleetID }) : null
+
+    return batch.gate.then(() => [row ? [row] : []])
+  }
+  const nextBatch = (gameTime, shipId) => {
+    let done
+    let fail
+    const gate = new Promise((resolve, reject) => { done = resolve; fail = reject })
+    const batch = { gameTime, shipId, gate, resolve: done, reject: fail }
+
+    batches.push(batch)
+
+    return batch
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const database = Object.freeze({ query })
+  const state = Vue.observable({ freshness: { generation: 1 } })
+  const getters = Vue.observable({ database, savePath: 'save-a', GameID: 163, RaceID: 909 })
+  const Host = hostOf(component)
+  const vm = new Host({ propsData: { fleetId: 624031 }, beforeCreate() { this.$store = { state, getters } } })
+
+  const b1 = nextBatch(100, 1001)
+
+  await settle()
+  b1.reject(new Error('transient'))
+  await settle()
+  assert.deepEqual([vm.loading, Boolean(vm.failed)], [false, true])
+  const b2 = nextBatch(200, 2002)
+
+  vm.retry()
+  // Retry immediately switches to loading and hides the stale error before the read settles.
+  assert.deepEqual([vm.loading, vm.failed], [true, ''])
+  b2.resolve()
+  await settle()
+  assert.deepEqual([vm.loading, vm.failed, vm.ships.map(({ shipId }) => shipId)], [false, '', [2002]])
+  const b3 = nextBatch(300, 3003)
+
+  vm.retry()
+  await settle()
+  // Switch savePath and generation while GameID, RaceID and fleetId stay identical.
+  const b4 = nextBatch(400, 4004)
+
+  getters.savePath = 'save-b'
+  state.freshness.generation = 2
+  await settle()
+  b4.resolve()
+  await settle()
+  const expectedKey = vm.revisionKey
+
+  assert.deepEqual([vm.ships.map(({ shipId }) => shipId), expectedKey.includes(':400:')], [[4004], true])
+  b3.resolve()
+  await settle()
+  assert.deepEqual([vm.ships.map(({ shipId }) => shipId), vm.revisionKey], [[4004], expectedKey])
   vm.$destroy()
 })
 
@@ -659,6 +807,98 @@ try {
 
       assert.deepEqual([rows.length, countOf(rows, 'blocked', 'do-not-fire')], [stored.Elements, stored.Silent])
       assert.ok(rows.length > 0)
+    })
+    await check('SM: readSnapshot detects mid-read SQLite writes, rejects persistent skew and isolates transactions', async () => {
+      const snapFile = path.join(folder, 'snapshot-race.db')
+      const sourceFile = path.resolve(import.meta.dir, '..', 'saves', SPOOKYEROL.file)
+
+      fs.copyFileSync(sourceFile, snapFile)
+      const reader = new Database(snapFile)
+      const writer = new Database(snapFile)
+
+      try {
+        reader.run('pragma journal_mode = WAL')
+        writer.run('pragma busy_timeout = 5000')
+        const baseTime = reader.query('select GameTime from FCT_Game where GameID = 141').get().GameTime
+        const { FleetID } = place
+        const rawQuery = async (sql, { replacements = {} } = {}) => [reader.query(sql).all(Object.fromEntries(Object.entries(replacements).map(([name, value]) => [`:${name}`, value])))]
+
+        // Non-transactional pass-through: writer commits mid-read on attempt 1; snapshot retries and reads consistent post-write rows.
+        let calls = 0
+        let mutated = false
+        const nonTxDb = {
+          query: (sql, options) => {
+            calls++
+            if (!mutated && calls === 5) {
+              mutated = true
+              writer.run('update FCT_Game set GameTime = ? where GameID = 141', [baseTime + 5])
+              writer.run('update FCT_Ship set FireDelay = 30 where ShipID = ?', [SET])
+            }
+
+            return rawQuery(sql, options)
+          },
+        }
+        const retried = await loadFleetWeapons(nonTxDb, { ...save.scope, FleetID })
+
+        assert.equal(retried.revision.gameTime, baseTime + 5)
+        assert.equal(retried.ships.find((entry) => entry.ShipID === SET).FireDelay, 30)
+        assert.ok(calls > 20)
+
+        // Persistent writer mutation on every attempt rejects instead of returning mixed revisions.
+        let step = 0
+        let tick = 10
+        const skewedDb = {
+          query: (sql, options) => {
+            step++
+            if (sql.startsWith('select FCT_Fleet.FleetID')) writer.run('update FCT_Game set GameTime = ? where GameID = 141', [baseTime + (++tick)])
+
+            return rawQuery(sql, options)
+          },
+        }
+
+        assert.equal(await loadFleetWeapons(skewedDb, { ...save.scope, FleetID }).then(() => 'read', (error) => error.message), 'The save changed while the fleet was being read.')
+        assert.ok(step > 0)
+
+        // Transactional read in WAL mode isolates pre-write GameTime and FireDelay in one attempt despite a mid-read commit.
+        const beforeTx = reader.query('select GameTime from FCT_Game where GameID = 141').get().GameTime
+        let txCalls = 0
+        let txMutated = false
+        const txDb = {
+          transaction: async (work) => {
+            reader.run('begin')
+            try {
+              const result = await work({})
+
+              reader.run('commit')
+
+              return result
+            } catch (error) {
+              reader.run('rollback')
+              throw error
+            }
+          },
+          query: (sql, options) => {
+            txCalls++
+            if (!txMutated && txCalls === 5) {
+              txMutated = true
+              writer.run('update FCT_Game set GameTime = ? where GameID = 141', [beforeTx + 50])
+              writer.run('update FCT_Ship set FireDelay = 99 where ShipID = ?', [SET])
+            }
+
+            return rawQuery(sql, options)
+          },
+        }
+        const isolated = await loadFleetWeapons(txDb, { ...save.scope, FleetID })
+
+        assert.deepEqual([isolated.revision.gameTime, isolated.ships.find((entry) => entry.ShipID === SET).FireDelay, Number.isInteger(isolated.revision.dataVersion)], [beforeTx, 30, true])
+        assert.equal(txCalls, 18)
+      } finally {
+        reader.close()
+        writer.close()
+        for (const suffix of ['', '-wal', '-shm']) {
+          if (fs.existsSync(`${snapFile}${suffix}`)) fs.unlinkSync(`${snapFile}${suffix}`)
+        }
+      }
     })
   })
 

@@ -28,7 +28,8 @@ import { Database } from 'bun:sqlite'
 import { loadPlanContext, planOf } from '../src/renderer/utilities/class-plan'
 import { linkTo, queryDeployment } from '../src/renderer/utilities/deep-links'
 import { deploymentSeries, evaluateDeployment, loadDeploymentBasis, missionRoute } from '../src/renderer/utilities/deployment-plan'
-import { loadMissionServices } from '../src/renderer/utilities/deployment-stops'
+import { loadMissionServices, serveStop, startLevels } from '../src/renderer/utilities/deployment-stops'
+import { missionTimes, stopRows } from '../src/renderer/utilities/deployment-stop-view'
 import { maintenanceLocations } from '../src/renderer/utilities/logistics'
 import { upkeepOnTheWay } from '../src/renderer/utilities/replenishment-sources'
 import { loadShipRuntime } from '../src/renderer/utilities/ship-runtime'
@@ -1013,6 +1014,111 @@ const TANKER = 624566
 const RATE = 50000
 const NOTHING_KEPT = { colony: () => null, ship: () => null, supplies: () => null }
 
+// For a 1,000-tonne ship under full cover a five-day cycle costs 1.25 MSP in ordinary upkeep or 5 in overhaul. The transfer-only case has a spaceport but no maintenance.
+const berth = (orders, { age = 10, months = 2, supplies = 60, stock = 100, fuelHours = 2, tanker = false, supplyShip = false, maintenance = true, days = null, levels = startLevels(), stayChain = null } = {}) => {
+  const place = { key: 'colony:1', kind: 'colony', name: 'Port', SystemID: 1, Xcor: 0, Ycor: 0 }
+  const colony = { ...place, PopulationID: 1, SystemBodyID: 1, MaintenanceStockpile: stock, MaintenanceFacilities: maintenance ? 1 : 0, ShuttleCapacity: 1, MaintenanceCapacity: 1000, Efficiency: 1, CapacityModifier: 1, RefuellingPoints: 1, FuelStockpile: tanker ? 0 : 1e7 }
+  const donor = { FleetID: 2, OrbitBodyID: 1, LastMoveTime: 0, FirstOrderStationary: 1 }
+  const tankers = { ...donor, ships: [{ ShipID: 2, FuelTanker: 1, TransferSystems: 1, UndamagedTransfer: 1, RefuellingRate: RATE, MinimumFuel: 0, Fuel: 1e7, FuelCapacity: 1e7 }] }
+  const stores = { ...donor, ships: [{ ShipID: 3, SupplyShip: 1, ShuttleStrength: 1, ShuttleTechnology: 1, MinimumSupplies: 0, CurrentMaintSupplies: 100, Size: 20 }] }
+  const sites = { colonies: [colony], rates: { MaxRefuellingRate: RATE }, fleets: tanker ? [tankers] : [] }
+  const sources = { colonies: [colony], fleets: supplyShip ? [stores] : [] }
+  const services = { sites, sources, gameTime: YEAR, colonies: [colony], census: new Map(), recreation: [{ ...place, FleetID: 3, modules: 1 }], ships: [], modes: new Map(), maintenanceCapacity: 1000, economicModifier: 1, noOverhauls: false }
+  const row = { ShipID: 1, Size: 20, Cost: 365, Commercial: 0, MaintSupplies: 100, FuelCapacity: RATE * fuelHours, ShuttleStrength: 0, ShuttleTechnology: 1 }
+  const ship = { key: 1, name: 'Ship', row, participant: { ship: row }, maintenance: row, flow: { mode: 'support', firstYear: 0, deploymentLimited: true, recovery: 9 }, state: { fuel: 0, fuelFull: row.FuelCapacity, age: age / 365, months, supplies } }
+
+  return serveStop({ place, orders, days, rest: false }, [ship], levels, { services, reserves: NOTHING_KEPT, fleetId: 1, modules: { maintenance: false, recreation: false }, training: false, cycle: 5 * DAY, since: 0, stayChain })
+}
+
+await check('stops: a five-day transfer spends ordinary upkeep before the overhaul takes its first cycle', () => {
+  for (const stock of [0, 5]) {
+    const short = berth(['refuel', 'overhaul'], { fuelHours: 120, age: 20, supplies: 5 - stock, stock })
+    const enough = berth(['refuel', 'overhaul'], { fuelHours: 120, age: 20, supplies: 6.25 - stock, stock })
+
+    assert.deepEqual([short.seconds, short.services[1].permission], [null, 'unknown'])
+    assert.deepEqual([enough.seconds, enough.services[1].permission], [15 * DAY, 'allowed'])
+    closeTo(enough.services[1].needsDays.atLeast, 15)
+    closeTo(enough.effects.get(1).used.at(-1).value, 6.25 - stock)
+  }
+})
+
+await check('stops: a blocked resupply after overhaul preserves the clock reset, shore leave and MSP draw', () => {
+  for (const orders of [['overhaul'], ['overhaul', 'resupply']]) {
+    const stay = berth(orders, { stock: 0 })
+    const { ages, months, used } = stay.effects.get(1)
+
+    assert.equal(stay.seconds, 10 * DAY)
+    if (orders.length === 2) assert.equal(stay.services[1].permission, 'blocked')
+    assert.ok(ages && months && used, 'the completed cycles must still count after the last order')
+    closeTo(ages[1].value, 0)
+    closeTo(ages.at(-1).value, 0)
+    closeTo(months[1].value, 15 / 30)
+    closeTo(months.at(-1).value, 0)
+    closeTo(used.at(-1).value, 6.25)
+  }
+})
+
+await check('stops: two three-day stays recover one cycle of leave and upkeep and charge two cycles at most', () => {
+  const levels = startLevels()
+  const first = berth([], { days: 3, stock: 0, levels })
+  const second = berth([], { days: 3, stock: 0, age: 13, months: 63 / 30, supplies: 58.75, levels, stayChain: { elapsed: 3 * DAY, charged: 1 } })
+  const whole = berth([], { days: 6, stock: 0 })
+
+  assert.deepEqual([first.cycles, first.cyclesCharged, second.cycles, second.cyclesCharged], [0, 1, 1, 1])
+  for (const [stay, at] of [[whole, 5 * DAY], [second, 2 * DAY]]) {
+    const { ages, months, used } = stay.effects.get(1)
+
+    assert.deepEqual([ages[1].at, months[1].at], [at, at])
+    closeTo(ages[1].value, 10 / 365)
+    closeTo(months[1].value, 15 / 30)
+    closeTo(used.at(-1).value, stay === whole ? 2.5 : 1.25)
+  }
+  const exact = berth([], { days: 4, stock: 0, age: 11, months: 16 / 30, supplies: 57.5, levels, stayChain: { elapsed: 6 * DAY, charged: 2 } })
+
+  assert.deepEqual([exact.cycles, exact.cyclesCharged, exact.effects.get(1).used.at(-1).value], [1, 0, 0])
+  closeTo(exact.effects.get(1).ages[1].value, 10 / 365)
+})
+
+await check('stops: a four-hour resupply and two-hour refuel overlap only at a colony, in either order', () => {
+  for (const orders of [['refuel', 'resupply'], ['resupply', 'refuel']]) {
+    const together = berth(orders, { maintenance: false })
+
+    assert.deepEqual([together.transfer, together.fuelStart, together.supplyStart, together.fuelling, together.supplying], [4 * HOUR, 0, 0, 2 * HOUR, 4 * HOUR])
+    for (const source of [{ tanker: true }, { supplyShip: true, stock: 0 }, { tanker: true, supplyShip: true, stock: 0 }]) {
+      const sequential = berth(orders, { ...source, days: 1, maintenance: false })
+
+      assert.deepEqual([sequential.transfer, sequential.fuelStart, sequential.supplyStart], [6 * HOUR, orders[0] === 'refuel' ? 0 : 4 * HOUR, orders[0] === 'resupply' ? 0 : 2 * HOUR])
+      assert.deepEqual([Boolean(sequential.fuelBound), Boolean(sequential.suppliesBound)], [Boolean(source.tanker), Boolean(source.supplyShip)])
+    }
+  }
+})
+
+await check('stops: all six service sequences place the overhaul between the right transfer windows', () => {
+  // At age ten days one full cycle clears the clock, then one is kept for the margin.
+  const work = 10 * DAY
+  const fuel = 2 * HOUR
+  const stores = 4 * HOUR
+
+  for (const [orders, fuelStart, supplyStart, seconds] of [
+    [['refuel', 'resupply', 'overhaul'], 0, 0, stores + work],
+    [['resupply', 'refuel', 'overhaul'], 0, 0, stores + work],
+    [['overhaul', 'refuel', 'resupply'], work, work, work + stores],
+    [['overhaul', 'resupply', 'refuel'], work, work, work + stores],
+    [['refuel', 'overhaul', 'resupply'], 0, fuel + work, fuel + work + stores],
+    [['resupply', 'overhaul', 'refuel'], stores + work, 0, stores + work + fuel],
+  ]) {
+    const stay = berth(orders)
+
+    assert.deepEqual([stay.fuelStart, stay.supplyStart, stay.seconds], [fuelStart, supplyStart, seconds], orders.join())
+  }
+  const later = berth(['refuel', 'overhaul', 'resupply'], { supplyShip: true, stock: 0, days: 12 })
+  const earlier = berth(['resupply', 'overhaul', 'refuel'], { supplyShip: true, stock: 0, days: 12 })
+
+  assert.deepEqual([later.seconds, later.supplyStart, later.services[1].permission], [12 * DAY, fuel + work, 'allowed'])
+  closeTo(later.supplied.get(1), 40 + 1.25 + 5 + 1.25)
+  assert.deepEqual([earlier.seconds, earlier.needsDays.kind], [null, 'overhaul'])
+})
+
 const onStops = async () => {
   const { db, database } = played
   const [earth, luna, epsilon, ceti] = [EARTH, LUNA, EPSILON, CETI].map((id) => placeOf(db, id))
@@ -1365,11 +1471,14 @@ const onStops = async () => {
   await planted('stops: an overhaul lasts until the last clock is at 0, by the capacity of the place', played, [`${agedBy(0.4)} where FleetID = ${FLEET}`, `${agedBy(0.6)} where ShipID = ${FIRST}`, facilities(126)], async () => {
     const mission = (days) => ({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel', 'overhaul'], days)] })
     const evaluation = await fly(mission(null))
+    const stored = [...storedShips(db, FLEET).values()]
+    const refuelRate = db.query('select MaxRefuellingRate from FCT_Race where GameID = ? and RaceID = ?').get(SCOPE.GameID, SCOPE.RaceID).MaxRefuellingRate
+    const refuelDays = Math.max(...stored.map((row) => row.EnginePower * row.FuelEfficiency * 24 * 2 * drive)) / refuelRate / 24
     // The other ships of the location stay under way through their own upkeep, at the same share.
     const days = Math.ceil((0.6 + 2 * drive / 365) * 365 / (5 * covered(126) - 1) / cycle) * cycle + cycle
     const ship = shipIn(evaluation, FIRST)
 
-    holds(evaluation.mission.days, 3 * drive + days)
+    holds(evaluation.mission.days, 3 * drive + refuelDays + days)
     // Done one cycle before the end of the stay, which is its margin, and in ordinary upkeep for that one.
     holds(stagesOf(ship, 2).clock.departure, (1 - covered(126)) * cycle / 365)
     holds(ship.clock.end, ((1 - covered(126)) * cycle + drive) / 365)
@@ -1378,23 +1487,26 @@ const onStops = async () => {
     const { BaseFailureChance: afr } = storedShips(db, FLEET).get(FIRST)
 
     holds(ship.failure.rateEnd, afr * ((1 - covered(126)) * cycle + drive) / 365)
-    holds(ship.failure.rateWorst, afr * (0.6 + (2 * drive + cycle) / 365))
-    holds({ value: ship.failure.worstDay }, 2 * drive + cycle)
-    holds(serviceOf(evaluation, 2, 'overhaul').needsDays && { value: serviceOf(evaluation, 2, 'overhaul').needsDays.atLeast }, days)
+    holds(ship.failure.rateWorst, afr * (0.6 + (2 * drive + refuelDays + cycle) / 365))
+    holds({ value: ship.failure.worstDay }, 2 * drive + refuelDays + cycle)
+    holds(serviceOf(evaluation, 2, 'overhaul').needsDays && { value: serviceOf(evaluation, 2, 'overhaul').needsDays.atLeast }, refuelDays + days)
+    assert.equal(serviceOf(evaluation, 2, 'overhaul').needsDays.kind, 'overhaul')
     // Leaving it early takes the speed of the ship, so a shorter stay leaves the rest unknown.
-    const [early, close] = [await fly(mission(days - cycle - 1)), await fly(mission(days - 1))]
+    const [early, close] = [await fly(mission(refuelDays + days - cycle - 1)), await fly(mission(refuelDays + days - 1))]
 
     // Inside the margin nothing tells whether it is done.
     assert.equal(close.blind.leg, 2)
-    holds({ value: close.blind.needsDays.atLeast }, days)
+    holds({ value: close.blind.needsDays.atLeast }, refuelDays + days)
+    assert.equal(close.blind.needsDays.kind, 'overhaul')
     assert.notEqual(close.blind.reason, early.blind.reason)
 
     assert.equal(early.blind.leg, 2)
-    holds({ value: early.blind.needsDays.atLeast }, days)
+    holds({ value: early.blind.needsDays.atLeast }, refuelDays + days)
+    assert.equal(early.blind.needsDays.kind, 'overhaul')
     isUnknown(early.mission.days)
-    const longer = await fly(mission(days + 10))
+    const longer = await fly(mission(refuelDays + days + 10))
 
-    holds(longer.mission.days, 3 * drive + days + 10)
+    holds(longer.mission.days, 3 * drive + refuelDays + days + 10)
     holds(stagesOf(shipIn(longer, FIRST), 2).clock.departure, (cycle + 10 - covered(126) * (counted(10) + 1) * cycle) / 365)
   })
 
@@ -1412,15 +1524,15 @@ const onStops = async () => {
     isUnknown(shipIn(small, FIRST).clock.end)
   })
 
-  await planted('stops: the checklist tells what nothing is known after once, and a budget keeps every other reason', played, [`${agedBy(0.4)} where FleetID = ${FLEET}`, facilities(1), `update FCT_Population set MaintenanceStockpile = null where PopulationID = ${LUNA}`, `update FCT_Ship set Fuel = (select EnginePower * FuelEfficiency from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) * ${12 * drive} where ShipID = ${FIRST}`], async () => {
-    const evaluation = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(luna, ['resupply'], 2), back(earth, ['overhaul'])] })
+  await planted('stops: the checklist tells what nothing is known after once, and a budget keeps every other reason', played, [`${agedBy(0.4)} where FleetID = ${FLEET}`, facilities(1), `update FCT_Population set MaintenanceStockpile = null where PopulationID = ${LUNA}`, `update FCT_Ship set Fuel = (select EnginePower * FuelEfficiency from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) * ${2.01 * 24 * drive} where ShipID = ${FIRST}`], async () => {
+    const evaluation = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(luna, ['resupply'], 2), back(earth, ['overhaul'])] }, { limits: { fuelReserve: 0.02 } })
     const { blind, suppliesBlind, ships, stop } = evaluation
     const { reason, names, all } = checklistCause(evaluation)
     const rows = checklistRows(evaluation)
     const [fuel, supplies] = rows
     const dry = storedShips(db, FLEET).get(FIRST).ShipName
 
-    assert.deepEqual([ships.some(isExempt), blind.leg, stop.leg, reason, names.length, all], [false, 4, 0, blind.reason, ships.length, true])
+    assert.deepEqual([ships.some(isExempt), blind.leg, stop, reason, names.length, all], [false, 4, null, blind.reason, ships.length, true])
     // The ship that ran dry before is still named, and the others are not told for.
     assert.deepEqual([fuel.key, fuel.status, fuel.failing, fuel.reasons.flatMap(({ names: others }) => others).includes(dry)], ['fuel', 'not-met', [dry], false])
     for (const row of rows.filter(({ status }) => status === 'unknown')) assert.equal(row.reasons.some((group) => group.reason === blind.reason), false, row.key)
@@ -1815,7 +1927,7 @@ const onStops = async () => {
   await check('stops: a stop with no order, no days and no rest leaves the mission unknown from there', async () => {
     const evaluation = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(epsilon, [])] })
 
-    assert.deepEqual([evaluation.blind.leg, evaluation.blind.needsDays, evaluation.verdict, evaluation.reaches.destination], [1, { atLeast: null }, 'unknown', true])
+    assert.deepEqual([evaluation.blind.leg, evaluation.blind.needsDays, evaluation.verdict, evaluation.reaches.destination], [1, { atLeast: null, kind: 'open' }, 'unknown', true])
     assert.equal(evaluation.mission.segments[1].leave.gives, true)
     isUnknown(evaluation.mission.days)
   })
@@ -2055,6 +2167,493 @@ const onStops = async () => {
     holds(whole.ships[0].clock.end, ((1 - share) * cycle + drive) / 365)
     holds(whole.ships[0].stops[0].fuel.departure, 3922000)
   })
+
+  // ---------- DEP-LEGS reconciliation checks ----------
+
+  await planted('DEP-LEGS: combined Refuel + Resupply + Overhaul respects order and split consecutive stops avoid double-charging cycles', played, [`${agedBy(0.4)} where FleetID = ${FLEET}`, 'update FCT_Ship set CurrentMaintSupplies = (select MaintSupplies from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) * 0.5 where FleetID = ' + FLEET, `update FCT_Population set MaintenanceStockpile = 20000 where PopulationID = ${EARTH}`, facilities(126)], async () => {
+    const afterFirst = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel', 'resupply', 'overhaul'])] })
+    const overhaulFirst = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul', 'refuel', 'resupply'])] })
+    const stopAfter = afterFirst.mission.segments[2]
+    const stopFirst = overhaulFirst.mission.segments[2]
+
+    assert.deepEqual([afterFirst.blind, overhaulFirst.blind], [null, null])
+    // Colony refuel and resupply run in parallel, and overhaul runs sequentially beside them.
+    assert.ok(stopAfter.transfer > 0 && stopFirst.transfer > 0)
+    const stored = storedShips(db, FLEET)
+    const arrival = leftAfter(stored, 2 * drive)
+    const rate = db.query('select MaxRefuellingRate from FCT_Race where GameID = ? and RaceID = ?').get(SCOPE.GameID, SCOPE.RaceID).MaxRefuellingRate
+    const transfer = Math.max(...[...stored.values()].map((row) => Math.max(hourly(row, 4000) * 24 * 2 * drive / rate, (row.MaintSupplies - arrival.get(row.ShipID)) / (10 * (strength(row.ShipClassID) + 1))))) / 24
+    const recovery = Math.ceil((0.4 * 365 + 2 * drive + transfer) / (5 * covered(126) - 1) / cycle) * cycle + cycle
+
+    assert.ok(transfer < cycle)
+    closeTo(stopAfter.transfer / DAY, transfer)
+    closeTo((stopAfter.endSeconds - stopAfter.startSeconds) / DAY, transfer + recovery)
+    assert.ok(stopFirst.turns[0] > 0 && stopFirst.turns[2] === stopFirst.turns[0])
+    assert.ok(stopAfter.turns[0] === 0 && stopAfter.turns[2] === 0)
+    // Consecutive stops at Earth charge the same worst-case cycle count as one combined stay of the same length.
+    const resupplyOnly = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply'], 1)] })
+    const split = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply'], 1), back(earth, ['overhaul'])] })
+    const single = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply', 'overhaul'], (split.mission.segments[3].endSeconds - split.mission.segments[2].startSeconds) / DAY)] })
+
+    assert.equal(resupplyOnly.blind, null)
+    assert.deepEqual([split.blind, single.blind], [null, null])
+    const splitEnd = shipIn(split, FIRST).supplies.use.value
+    const singleEnd = shipIn(single, FIRST).supplies.use.value
+
+    assert.ok(Math.abs(splitEnd - singleEnd) < 1, `split ${splitEnd} vs single ${singleEnd} double-charged a cycle`)
+    // Interrupted overhaul marks the order 'open', never green 'given', with kind 'overhaul'.
+    const cut = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel', 'resupply', 'overhaul'], 1)] })
+    const [cutRow] = stopRows(cut)
+
+    assert.equal(cut.blind.needsDays.kind, 'overhaul')
+    assert.equal(cutRow.orders.find(({ key }) => key === 'overhaul').state, 'open')
+    assert.equal(cutRow.needsDays.kind, 'overhaul')
+  })
+
+  await planted('DEP-LEGS: stationary tanker and supply ship transfers run sequentially and gate a following overhaul', played, [`update FCT_Ship set Fuel = 80000000 where FleetID = ${TANKER}`, `update FCT_Population set FuelStockpile = 0, MaintenanceStockpile = 0 where PopulationID = ${EARTH}`, `update FCT_Ship set Fuel = (select 2.5 * ${24 * drive} * EnginePower * FuelEfficiency from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) where FleetID = ${FLEET}`, `${agedBy(0.4)} where FleetID = ${FLEET}`, `update FCT_Ship set CurrentMaintSupplies = (select MaintSupplies from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) * 0.5 where FleetID = ${FLEET}`, `update FCT_ShipClass set SupplyShip = 1, MinimumSupplies = 0 where ShipClassID in ${donors}`, `update FCT_Ship set CurrentMaintSupplies = 50000 where FleetID = ${COLONISTS}`], async () => {
+    const blocked = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel', 'resupply', 'overhaul'], 60)] })
+
+    assert.equal(blocked.blind.leg, 2)
+    assert.equal(blocked.blind.needsDays.kind, 'overhaul')
+    // Overhaul first with 60 days still stops on the tanker transfer after overhaul; 120 days clears both sequentially.
+    const shortAfter = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul', 'refuel', 'resupply'], 60)] })
+
+    assert.equal(shortAfter.blind.leg, 2)
+    assert.equal(shortAfter.blind.needsDays.kind, 'transfer')
+    const first = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul', 'refuel', 'resupply'], 120)] })
+
+    assert.equal(first.blind, null)
+    const seg = first.mission.segments[2]
+    const fuelLen = seg.turns[1] - seg.turns[0]
+    const supplyLen = seg.turns[3] - seg.turns[2]
+    const workDays = (Math.ceil((0.4 * 365 + 2 * drive) / 4 / cycle) + 1) * cycle
+    const tankerDays = sum([...storedShips(db, FLEET).values()], (row) => row.FuelCapacity - hourly(row, 4000) * 24 * 0.5 * drive) / 20000 / 24
+    const timeline = timelineOf(first, toldSeries(first))
+
+    closeTo(first.fuelBound.seconds / DAY, 2 * drive + workDays)
+    closeTo(first.fuelFullBound.seconds / DAY, 2 * drive + workDays)
+    closeTo(first.suppliesBound.seconds / DAY, 2 * drive + workDays + tankerDays)
+    closeTo(timeline.charts.find(({ key }) => key === 'fuel').mostFrom, 2 * drive + workDays)
+    closeTo(timeline.charts.find(({ key }) => key === 'supplies').mostFrom, 2 * drive + workDays + tankerDays)
+    assert.ok(seg.turns[0] > 0 && Math.abs(seg.turns[2] - seg.turns[1]) < 1e-6)
+    assert.ok(Math.abs(seg.transfer - (fuelLen + supplyLen)) < 1e-6)
+    assert.ok(fuelLen > 0 && supplyLen > 0)
+    const between = (seg.turns[0] + Math.max(fuelLen, supplyLen) + Math.min(fuelLen, supplyLen) / 2) / DAY
+    const midCut = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul', 'refuel', 'resupply'], between)] })
+
+    assert.equal(midCut.blind.leg, 2)
+    assert.equal(midCut.blind.needsDays.kind, 'transfer')
+  })
+
+  await planted('DEP-LEGS: cruise share holds nebula speed cap permanently without changing fuel per km or tainting jump waits', played, [`update FCT_System set DustDensity = 10 where SystemID = ${SOL}`], async () => {
+    const slow = await fly({ destination: epsilon }, { cruise: 0.5 })
+    const fast = await fly({ destination: epsilon }, { cruise: 1 })
+    const times = missionTimes(slow)
+
+    assert.equal(slow.blind, null)
+    assert.ok(slow.mission.days.value > fast.mission.days.value)
+    holds(shipIn(slow, FIRST).fuel.used, shipIn(fast, FIRST).fuel.used.value)
+    // Pure jump shock wait has no open-ended transfer bound.
+    assert.equal(times.parts.find(({ key }) => key === 'waiting').bound, null)
+  })
+
+  await planted('DEP-LEGS: exact colony fuel boundary flips the limiting ship', played, [`update FCT_Population set FuelStockpile = 0 where PopulationID = ${EARTH}`], async () => {
+    const stored = [...storedShips(db, FLEET).values()].sort((a, b) => a.ShipID - b.ShipID)
+    const firstNeed = stored[0].EnginePower * stored[0].FuelEfficiency * 24 * 2 * drive
+
+    db.run(`update FCT_Ship set Fuel = (select FuelCapacity from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) where FleetID = ${FLEET}`)
+    db.run(`update FCT_Ship set Fuel = ${firstNeed} where ShipID = ${stored[0].ShipID}`)
+    const fullNeed = stored[0].FuelCapacity
+
+    db.run(`update FCT_Population set FuelStockpile = ${fullNeed} where PopulationID = ${EARTH}`)
+    const exact = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'])] })
+
+    assert.ok(Math.abs(stagesOf(shipIn(exact, stored[0].ShipID), 2).fuel.departure.value - stored[0].FuelCapacity) < 1)
+    assert.equal(stagesOf(shipIn(exact, stored[1].ShipID), 2).fuel.received.value, 0)
+    db.run(`update FCT_Ship set Fuel = ${stored[1].EnginePower * stored[1].FuelEfficiency * 24 * 2.5 * drive} where ShipID = ${stored[1].ShipID}`)
+    const exactFlip = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'])] })
+
+    assert.equal(checkFor(exactFlip, 'fuel').ship.key, stored[1].ShipID)
+    db.run(`update FCT_Population set FuelStockpile = ${fullNeed - 10} where PopulationID = ${EARTH}`)
+    const short = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'])] })
+
+    assert.ok(stagesOf(shipIn(short, stored[0].ShipID), 2).fuel.departure.value < stored[0].FuelCapacity - 5)
+    assert.ok(stagesOf(shipIn(short, stored[0].ShipID), 2).fuel.departure.value < stagesOf(shipIn(exact, stored[0].ShipID), 2).fuel.departure.value - 5)
+    db.run(`update FCT_Population set FuelStockpile = ${firstNeed * 0.1} where PopulationID = ${EARTH}`)
+    const shortFlip = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'])] })
+
+    assert.equal(checkFor(shortFlip, 'fuel').ship.key, stored[0].ShipID)
+  })
+
+  await planted('DEP-LEGS: two ships competing for one tanker, supply ship or maintenance pool follow game priorities and recompute the limiting ship', played, [`update FCT_Population set FuelStockpile = 0, MaintenanceStockpile = 0 where PopulationID = ${EARTH}`, `update FCT_ShipClass set MinimumFuel = 0, MinimumSupplies = 0 where ShipClassID in (select ShipClassID from FCT_Ship where FleetID in (${TANKER}, ${COLONISTS}))`, `update FCT_Ship set Fuel = 0 where FleetID = ${TANKER}`], async () => {
+    const stored = [...storedShips(db, FLEET).values()].sort((a, b) => a.ShipID - b.ShipID)
+    const [a, b] = [stored[0], stored[1]]
+    const g = stored.find((row) => row.ShipClassID !== a.ShipClassID)
+    const legBurn = (row) => row.EnginePower * row.FuelEfficiency * 24 * 2 * drive
+    const tankerShip = db.query(`select min(ShipID) as id from FCT_Ship where FleetID = ${TANKER}`).get().id
+    const supplyShip = db.query(`select min(ShipID) as id from FCT_Ship where FleetID = ${COLONISTS}`).get().id
+
+    // Tanker competition by RefuelPriority.
+    const startA = legBurn(a) * 1.1
+    const startB = legBurn(b) * 1.1
+    const oneNeed = Math.floor(a.FuelCapacity - (startA - legBurn(a)))
+
+    db.run(`update FCT_Ship set Fuel = (select FuelCapacity from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) where FleetID = ${FLEET}`)
+    db.run(`update FCT_Ship set Fuel = ${startA} where ShipID = ${a.ShipID}`)
+    db.run(`update FCT_Ship set Fuel = ${startB} where ShipID = ${b.ShipID}`)
+    db.run(`update FCT_Ship set Fuel = ${oneNeed} where ShipID = ${tankerShip}`)
+    db.run(`update FCT_Ship set RefuelPriority = 1 where ShipID = ${a.ShipID}`)
+    db.run(`update FCT_Ship set RefuelPriority = 2 where ShipID = ${b.ShipID}`)
+    const tankA = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'], 120)] })
+
+    assert.ok(stagesOf(shipIn(tankA, a.ShipID), 2).fuel.received.value > 0)
+    assert.equal(stagesOf(shipIn(tankA, b.ShipID), 2).fuel.received.value, 0)
+    assert.ok(shipIn(tankA, b.ShipID).budgets.fuel.lasts.value < shipIn(tankA, a.ShipID).budgets.fuel.lasts.value)
+    db.run(`update FCT_Ship set RefuelPriority = 2 where ShipID = ${a.ShipID}`)
+    db.run(`update FCT_Ship set RefuelPriority = 1 where ShipID = ${b.ShipID}`)
+    const tankB = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'], 120)] })
+
+    assert.ok(stagesOf(shipIn(tankB, b.ShipID), 2).fuel.received.value > 0)
+    assert.equal(stagesOf(shipIn(tankB, a.ShipID), 2).fuel.received.value, 0)
+    assert.ok(shipIn(tankB, a.ShipID).budgets.fuel.lasts.value < shipIn(tankB, b.ShipID).budgets.fuel.lasts.value)
+
+    // Supply ship competition by ResupplyPriority.
+    const capA = db.query(`select MaintSupplies from FCT_ShipClass where ShipClassID = ${a.ShipClassID}`).get().MaintSupplies
+    const capB = db.query(`select MaintSupplies from FCT_ShipClass where ShipClassID = ${b.ShipClassID}`).get().MaintSupplies
+    const halfA = Math.floor(capA * 0.5)
+    const halfB = Math.floor(capB * 0.5)
+
+    db.run(`update FCT_ShipClass set SupplyShip = 1, MinimumSupplies = 0 where ShipClassID in ${donors}`)
+    db.run(`update FCT_Ship set CurrentMaintSupplies = 0 where FleetID = ${COLONISTS}`)
+    db.run(`update FCT_Ship set CurrentMaintSupplies = ${capA - halfA} where ShipID = ${supplyShip}`)
+    db.run(`update FCT_Ship set Fuel = (select FuelCapacity from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) where FleetID = ${FLEET}`)
+    db.run(`${agedBy(0.1)} where FleetID = ${FLEET}`)
+    db.run(`update FCT_Ship set CurrentMaintSupplies = ${halfA} where ShipID = ${a.ShipID}`)
+    db.run(`update FCT_Ship set CurrentMaintSupplies = ${halfB} where ShipID = ${b.ShipID}`)
+    db.run(`update FCT_Ship set ResupplyPriority = 1 where ShipID = ${a.ShipID}`)
+    db.run(`update FCT_Ship set ResupplyPriority = 2 where ShipID = ${b.ShipID}`)
+    const supA = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply'], 120)] })
+
+    assert.ok(stagesOf(shipIn(supA, a.ShipID), 2).supplies.received.value > 0)
+    assert.equal(stagesOf(shipIn(supA, b.ShipID), 2).supplies.received.value, 0)
+    db.run(`update FCT_Ship set ResupplyPriority = 2 where ShipID = ${a.ShipID}`)
+    db.run(`update FCT_Ship set ResupplyPriority = 1 where ShipID = ${b.ShipID}`)
+    const supB = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply'], 120)] })
+
+    assert.ok(stagesOf(shipIn(supB, b.ShipID), 2).supplies.received.value > 0)
+    assert.equal(stagesOf(shipIn(supB, a.ShipID), 2).supplies.received.value, 0)
+
+    // Maintenance pool upkeep competition by class MaintPriority.
+    const czechCycle = 0.25 * priceOf(a.ShipClassID).cost * (cycle / 365)
+
+    db.run(`update FCT_ShipClass set SupplyShip = 0 where ShipClassID in ${donors}`)
+    db.run('update FCT_ShipClass set MaintPriority = 10')
+    db.run(facilities(500))
+    db.run(`update FCT_Population set MaintenanceStockpile = ${czechCycle} where PopulationID = ${EARTH}`)
+    db.run(`${agedBy(0.1)} where FleetID = ${FLEET}`)
+    db.run(`update FCT_Ship set CurrentMaintSupplies = 500 where ShipID in (${a.ShipID}, ${g.ShipID})`)
+    db.run(`update FCT_ShipClass set MaintPriority = 1 where ShipClassID = ${a.ShipClassID}`)
+    db.run(`update FCT_ShipClass set MaintPriority = 2 where ShipClassID = ${g.ShipClassID}`)
+    const poolA = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(earth, [], 6)] })
+
+    db.run(`update FCT_ShipClass set MaintPriority = 2 where ShipClassID = ${a.ShipClassID}`)
+    db.run(`update FCT_ShipClass set MaintPriority = 1 where ShipClassID = ${g.ShipClassID}`)
+    const poolB = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(earth, [], 6)] })
+
+    assert.ok(shipIn(poolA, a.ShipID).supplies.use.value < shipIn(poolB, a.ShipID).supplies.use.value)
+    assert.ok(shipIn(poolB, g.ShipID).supplies.use.value < shipIn(poolA, g.ShipID).supplies.use.value)
+  })
+
+  await planted('DEP-LEGS: 0-km route with reserve shortfall does not crash and Stop 0 refuel clears origin shortage', played, [`update FCT_Ship set Fuel = 0 where ShipID = ${FIRST}`], async () => {
+    const zero = await fly({ destination: earth }, { limits: { fuelReserve: 0.2 } })
+
+    assert.equal(zero.verdict, 'not-met')
+    holds(shipIn(zero, FIRST).budgets.fuel.lasts, 0)
+    const refuelOrigin = await fly({ destination: epsilon, stops: [out(earth, ['refuel'])] }, { limits: { fuelReserve: 0.2 } })
+
+    assert.equal(refuelOrigin.blind, null)
+    assert.equal(checkFor(refuelOrigin, 'fuel').status, 'met')
+  })
+
+  await planted('DEP-LEGS: dry outbound leg prevents unreachable stops from fixing budgets or leaking doubts', played, [`update FCT_Ship set Fuel = 500000 where ShipID = ${FIRST}`, `${awayFor(10)} where FleetID = ${FLEET}`, `update FCT_Population set MaintenanceStockpile = null where PopulationID = ${LUNA}`, `update FCT_Ship set Fuel = 80000000 where FleetID = ${TANKER}`], async () => {
+    const stranded = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(luna, ['resupply'], 5), back(earth, ['refuel', 'overhaul'], 60, true)] })
+    const second = shipIn(stranded, SECOND)
+
+    assert.equal(stranded.stop.leg, 0)
+    assert.equal(checklistCause(stranded), null)
+    assert.equal(stranded.suppliesBlind, null)
+    assert.equal(stranded.fuelBound, null)
+    assert.equal(stranded.suppliesBound, null)
+    // Unreachable shore leave cannot raise deployment crossing or budget past the dry halt.
+    holds(second.budgets.deployment.lasts, second.deployment.crossing.value)
+    holds(second.deployment.crossing, (12 - 10) * 30)
+    const row = storedShips(db, FLEET).get(SECOND)
+    const daily = hourly(row, 4000) * 24
+    const flight = drive + (away(epsilon, point(EPSILON_POINT)) + away(point(SOL_POINT), luna) + away(luna, earth)) / 4000 / DAY
+    const age = (row.GameTime - row.LastOverhaul) / YEAR
+
+    holds(second.budgets.fuel.required, flight * daily)
+    holds(second.budgets.fuel.actual, row.Fuel)
+    holds(second.budgets.fuel.lasts, row.Fuel / daily)
+    assert.equal(second.budgets.supplies.status, 'met')
+    holds(second.budgets.supplies.required, spent(firstYear(db, row), age, age + (flight + 65) / 365))
+    holds(second.budgets.supplies.actual, row.CurrentMaintSupplies)
+    assert.equal(checkFor(stranded, 'supplies').status, 'met')
+    assert.equal(stranded.stopFull, null)
+    holds(second.fuel.full.end, row.FuelCapacity)
+    holds(second.budgets.fuelFull.lasts, flight + 65 + row.FuelCapacity / daily)
+  })
+
+  await planted('DEP-LEGS: unknown upkeep and leave beyond the halt do not obscure the projected budgets', played, [`update FCT_Race set MaintenanceCapacity = null where RaceID = ${SCOPE.RaceID} and GameID = ${SCOPE.GameID}`, `update FCT_Population set Population = null where PopulationID = ${EPSILON}`, `update FCT_Ship set Fuel = 1 where ShipID = ${FIRST}`, `${agedBy(0.1)} where FleetID = ${FLEET}`, `${awayFor(2)} where FleetID = ${FLEET}`], async () => {
+    const dry = await fly({ destination: epsilon, returnTo: 'origin', stops: [back(epsilon, [], 30)] })
+    const duration = 2 * drive + 30
+    const stored = storedShips(db, FLEET)
+
+    assert.deepEqual([dry.stop.leg, dry.clockBlind, dry.monthsBlind, dry.suppliesBlind], [0, null, null, null])
+    assert.deepEqual(['fuel', 'supplies', 'deployment'].map((key) => checkFor(dry, key).status), ['not-met', 'met', 'met'])
+    for (const ship of dry.ships) {
+      holds(ship.budgets.deployment.required, 2 + duration / 30)
+      holds(ship.budgets.classLife.required, 0.1 + duration / 365)
+      holds(ship.budgets.supplies.required, spent(firstYear(db, stored.get(ship.key)), 0.1, 0.1 + duration / 365))
+      for (const result of [ship.clock.end, ship.deployment.end, ship.supplies.end]) isUnknown(result)
+    }
+  })
+
+  await planted('DEP-LEGS: a two-hour tanker transfer can exhaust the last MSP before colony resupply', played, [facilities(0), `update FCT_Population set FuelStockpile = 0, MaintenanceStockpile = 5000 where PopulationID = ${EARTH}`, `update FCT_Ship set Fuel = 2000000 where FleetID = ${TANKER}`, `update FCT_Ship set Fuel = Fuel - 40000 where ShipID = ${FIRST}`, `update FCT_ShipClass set BaseFailureChance = ${365 * 100 / repairCost(db, CZECH)} where ShipClassID = ${CZECH}`], async () => {
+    const capacity = storedShips(db, FLEET).get(FIRST).MaintSupplies
+
+    // At one MSP a day the first ship has one hour left. Crossing into year two doubles the burn halfway through that hour.
+    for (const [age, stock, need, daily] of [[0.1, 1, 2, 1], [1 - 0.5 * HOUR / YEAR, 1.5, 3.5, 2]]) {
+      db.run(`${agedBy(age)}, CurrentMaintSupplies = ${stock / 24} where ShipID = ${FIRST}`)
+      const result = await fly({ destination: luna, stops: [out(earth, ['refuel', 'resupply'], 6)] })
+      const ship = shipIn(result, FIRST)
+      const series = deploymentSeries(result, { keys: [FIRST] })
+      const hit = series.ships[0].supplies.findIndex((value) => value !== null && value <= 1e-6)
+
+      assert.equal(result.blind, null)
+      assert.equal(result.mission.segments[0].upkeep.gives, false)
+      closeTo(result.mission.segments[0].turns[2], 2 * HOUR)
+      assert.deepEqual([checkFor(result, 'supplies').status, result.verdict], ['not-met', 'not-met'])
+      holds(ship.stops[0].supplies.received, capacity)
+      holds(ship.stops[0].supplies.departure, capacity - (6 - 2 / 24) * daily)
+      holds(ship.budgets.supplies.actual, stock / 24)
+      holds(ship.budgets.supplies.required, need / 24)
+      holds(ship.budgets.supplies.lasts, 1 / 24)
+      assert.ok(hit > 0)
+      closeTo(series.days[hit], 1 / 24)
+      closeTo(series.marks.find(({ key }) => key === 'supplies').days, 1 / 24)
+    }
+    db.run(`update FCT_Population set MaintenanceStockpile = null where PopulationID = ${EARTH}`)
+    const unknown = await fly({ destination: luna, stops: [out(earth, ['refuel', 'resupply'], 6)] })
+    const line = deploymentSeries(unknown, { keys: [FIRST], extraTimes: [2 * HOUR, 3 * HOUR] })
+
+    closeTo(unknown.suppliesBlind.seconds, 2 * HOUR)
+    assert.equal(checkFor(unknown, 'supplies').status, 'not-met')
+    holds(shipIn(unknown, FIRST).budgets.supplies.lasts, 1 / 24)
+    assert.equal(line.ships[0].supplies[line.days.indexOf(2 / 24)], 0)
+    assert.equal(line.ships[0].supplies[line.days.indexOf(3 / 24)], null)
+  })
+
+  await planted('DEP-LEGS: neither tank budget counts a refill or a wait beyond its own halt', played, [`update FCT_ShipClass set FuelCapacity = 24 * 10 * EnginePower * FuelEfficiency where ShipClassID = ${CZECH}`, `update FCT_Ship set Fuel = (select 24 * 5 * EnginePower * FuelEfficiency from FCT_ShipClass where ShipClassID = ${CZECH}) where FleetID = ${FLEET} and ShipClassID = ${CZECH}`], async () => {
+    const route = { destination: epsilon, returnTo: 'origin', stops: [back(earth, ['refuel'], 10)] }
+    const dry = await fly(route)
+    const row = storedShips(db, FLEET).get(SECOND)
+    const daily = hourly(row, 4000) * 24
+
+    holds(dry.stop.days, 5)
+    holds(dry.stopFull.days, 10)
+    for (const key of ['fuel', 'fuelFull']) {
+      const budget = shipIn(dry, SECOND).budgets[key]
+
+      holds(budget.lasts, row.FuelCapacity / daily)
+      holds(budget.required, 2 * drive * daily)
+      holds(budget.actual, row.FuelCapacity)
+    }
+  })
+
+  await planted('DEP-LEGS: a class with unstated fuel cannot reach a first stop beyond full range', played, [`update FCT_JumpPoint set Xcor = ${earth.Xcor + 100 * DAY * 4000} where WarpPointID = ${SOL_POINT}`], async () => {
+    const row = storedShips(db, FLEET).get(FIRST)
+    const unstated = await fly({ origin: earth, destination: epsilon, returnTo: 'origin', stops: [back(earth, ['refuel'], 10)] }, { subject: { type: 'class', id: CZECH }, state: { clockYears: 0.1, deploymentMonths: 1, supplyShare: 1 } })
+    const [visit] = stopRows(unstated)
+
+    assert.equal(unstated.stop, null)
+    holds(unstated.stopFull.days, row.FuelCapacity / (hourly(row, 4000) * 24))
+    assert.deepEqual([visit.reached, visit.stocks, visit.orders, visit.needsDays], [false, [], [], null])
+    assert.deepEqual([checkFor(unstated, 'fuel').status, checkFor(unstated, 'fuelFull').status], ['unknown', 'not-met'])
+  })
+
+  await planted('DEP-LEGS: an open tanker beyond the halt affects only the full-tank comparison', played, [`update FCT_Ship set Fuel = 1 where ShipID = ${FIRST}`, `update FCT_Ship set Fuel = 80000000 where FleetID = ${TANKER}`, `update FCT_Population set FuelStockpile = 0 where PopulationID = ${EARTH}`], async () => {
+    const route = (days) => ({ destination: epsilon, returnTo: 'origin', stops: [out(luna, [], 1), out(earth, ['refuel'], days)] })
+    const open = await fly(route(null))
+    const row = storedShips(db, FLEET).get(SECOND)
+    const daily = hourly(row, 4000) * 24
+    const outbound = away(earth, luna) / 4000 / DAY
+
+    assert.deepEqual([open.blind, open.stopFull, checklistCause(open)], [null, null, null])
+    assert.equal(open.fullBlind.leg, 3)
+    const openSeries = toldSeries(open)
+
+    assert.deepEqual(openSeries.marks.map(({ key }) => key), ['fullBlind', 'stop'])
+    closeTo(openSeries.days.at(-1), 2 * outbound + 1)
+    assert.equal(checkFor(open, 'fuel').status, 'not-met')
+    holds(shipIn(open, SECOND).budgets.fuel.lasts, row.Fuel / daily)
+    isUnknown(shipIn(open, SECOND).budgets.fuelFull.lasts)
+    assert.equal(checkFor(open, 'fuelFull').status, 'unknown')
+    assert.equal(stopRows(open)[1].needsDays, null)
+    const bounded = await fly(route(60), { limits: { fuelReserve: 0.5 } })
+    const ship = shipIn(bounded, SECOND)
+    const rows = checklistRows(bounded)
+    const timeline = timelineOf(bounded, toldSeries(bounded))
+    const deadline = 2 * outbound + 61 + row.FuelCapacity * 0.5 / daily
+
+    assert.deepEqual([bounded.fuelBound, bounded.fuelFullBound.leg, bounded.stopFull], [null, 3, null])
+    holds(ship.budgets.fuel.lasts, row.FuelCapacity * 0.5 / daily)
+    holds(ship.budgets.fuelFull.lasts, deadline)
+    holds(ship.stops[1].budgets.fuelFull.lasts, deadline)
+    assert.equal(ship.stops[1].budgets.fuel.state, 'unknown')
+    holds(ship.fuel.full.end, row.FuelCapacity - 2 * drive * daily)
+    assert.ok(ship.fuel.full.end.assumptions.includes(bounded.fuelFullBound.reason))
+    const comparison = rows.find(({ key }) => key === 'fuelFull')
+
+    assert.deepEqual([comparison.status, comparison.mostActual, comparison.mostLasts], ['not-met', true, true])
+    assert.equal(rows.find(({ key }) => key === 'fuel').mostLasts, false)
+    const full = timeline.moments.find(({ key }) => key === 'fuelFull')
+
+    closeTo(full.days, deadline)
+    assert.equal(full.most, true)
+    assert.equal(full.fuel, null)
+  })
+
+  await planted('DEP-LEGS: exempt ship already under overhaul locks the fleet without false ended note, and ordinary ship stops overhaul', played, [...swarmCopy, `update FCT_Ship set MaintenanceState = 2 where ShipID = ${FIRST}`], async () => {
+    const locked = await fly({ destination: epsilon })
+
+    assert.deepEqual([locked.status, locked.verdict], ['immobile', 'unknown'])
+    assert.equal(locked.speed.cruise.value, null)
+    assert.equal(locked.ships.find(({ key }) => key === FIRST).conditions.some(({ code }) => code === 'maintenance'), false)
+    db.run(`update FCT_Ship set MaintenanceState = 0 where ShipID = ${FIRST}`)
+    db.run(`update FCT_Ship set MaintenanceState = 2 where ShipID = ${SECOND}`)
+    const ordinary = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['overhaul'])] })
+
+    assert.equal(serviceOf(ordinary, 2, 'overhaul').permission, 'unknown')
+  })
+
+  await planted('DEP-LEGS: the last MSP runs out during the first cycle after a partial resupply', played, [`${agedBy(0.1)} where FleetID = ${FLEET}`, `update FCT_Population set MaintenanceStockpile = 1 where PopulationID = ${EARTH}`, facilities(126)], async () => {
+    const row = storedShips(db, FLEET).get(FIRST)
+    const year = firstYear(db, row)
+    const use = spent(year, 0.1, 0.1 + 2 * drive / 365)
+    const cover = covered(126)
+    const cost = (priceOf(CZECH).cost / 4 * cover + year * (1 - cover)) * cycle / 365
+    const empty = 2 * drive + cycle * 10 / cost
+
+    db.run(`update FCT_Ship set CurrentMaintSupplies = ${use + 9}, ResupplyPriority = 1 where ShipID = ${FIRST}`)
+    const result = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply'], cycle)] })
+    const ship = shipIn(result, FIRST)
+    const series = deploymentSeries(result, { keys: [FIRST] })
+    const hit = series.ships[0].supplies.findIndex((value) => value !== null && value <= 1e-6)
+
+    holds(ship.stops[0].supplies.arrival, 9)
+    holds(ship.stops[0].supplies.received, 1)
+    assert.ok(empty > 2 * drive && empty < 2 * drive + cycle)
+    assert.equal(checkFor(result, 'supplies').ship.key, FIRST)
+    assert.equal(ship.budgets.supplies.status, 'not-met')
+    holds(ship.budgets.supplies.lasts, empty)
+    assert.ok(hit > 0)
+    closeTo(series.days[hit], empty)
+    closeTo(series.marks.find(({ key }) => key === 'supplies').days, empty)
+  })
+
+  await planted('DEP-LEGS: depletion before an overhaul and the class-life estimate remain separate', played, [`${agedBy(3.5)} where ShipID = ${FIRST}`, `update FCT_Ship set CurrentMaintSupplies = 10 where ShipID = ${FIRST}`, `update FCT_Population set MaintenanceStockpile = 20 where PopulationID = ${EARTH}`, facilities(126)], async () => {
+    const depleted = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['resupply', 'overhaul'])] })
+    const ship = shipIn(depleted, FIRST)
+
+    const empty = 10 * 365 / (4 * firstYear(db, storedShips(db, FLEET).get(FIRST)))
+
+    holds(ship.budgets.supplies.lasts, empty)
+    assert.equal(ship.budgets.supplies.status, 'not-met')
+    closeTo(deploymentSeries(depleted).marks.find(({ key }) => key === 'supplies').days, empty)
+    // Class-life vs runtime clock separation: fresh ship with tiny MSP fails supplies well below class life.
+    db.run(`${agedBy(0.1)} where FleetID = ${FLEET}`)
+    db.run(`update FCT_Ship set CurrentMaintSupplies = 1 where ShipID = ${FIRST}`)
+    const freshLow = evaluateDeployment(await fleetOf(FLEET), { days: 30 })
+
+    assert.deepEqual([shipIn(freshLow, FIRST).budgets.supplies.status, shipIn(freshLow, FIRST).budgets.classLife.status], ['not-met', 'met'])
+  })
+
+  await planted('DEP-LEGS: mixed colony and tanker stop isolates tanker doubt, refuels full tanks after present block, and keeps mostActual/toldSeries exact', played, [`update FCT_Ship set Fuel = 80000000 where FleetID = ${TANKER}`, `update FCT_Population set FuelStockpile = 0 where PopulationID = ${EARTH}`], async () => {
+    const stored = [...storedShips(db, FLEET).values()].sort((a, b) => a.ShipID - b.ShipID)
+    const firstBurn = stored[0].EnginePower * stored[0].FuelEfficiency * 24 * 2 * drive
+
+    // Colony fills ship 0 completely; tanker fills the rest.
+    db.run(`update FCT_Population set FuelStockpile = ${firstBurn} where PopulationID = ${EARTH}`)
+    const mixed = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'], 60)] })
+
+    assert.equal(shipIn(mixed, stored[0].ShipID).fuel.doubtAt, null)
+    const doubted = withDoubt(mixed)
+    const series = toldSeries(doubted)
+
+    assert.ok(doubted.doubt)
+    assert.ok(series.marks.some(({ key, days }) => key === 'doubt' && Math.abs(days - doubted.doubt.days) < 1e-6))
+    const doubtIndex = series.days.findIndex((day) => Math.abs(day - doubted.doubt.days) < 1e-6)
+
+    assert.ok(doubtIndex >= 0)
+    // Reserve mark after doubt reports '(at the latest)' rather than ', as planned'.
+    const kept = withDoubt(await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'], 60)] }, { limits: { fuelReserve: 0.99 } }))
+    const stopFuel = shipIn(kept, stored[1].ShipID).stops[0].budgets.fuel
+
+    assert.equal(stopFuel.state, 'limited')
+    const fuelRow = checklistRows(kept).find(({ key }) => key === 'fuel')
+
+    assert.equal(fuelRow.status, 'not-met')
+    assert.equal(fuelRow.mostActual, false)
+    // Full-tank ship refilling back to full at tanker keeps mostActual true.
+    db.run(`update FCT_Population set FuelStockpile = 0 where PopulationID = ${EARTH}`)
+    db.run(`update FCT_Ship set Fuel = (select FuelCapacity from FCT_ShipClass where FCT_ShipClass.ShipClassID = FCT_Ship.ShipClassID) where FleetID = ${FLEET}`)
+    const refilledFull = withDoubt(await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'], 60)] }))
+
+    assert.equal(refilledFull.verdict, 'unknown')
+    assert.equal(checkFor(refilledFull, 'fuelFull').status, 'unknown')
+    const shortApproach = await fly({ destination: epsilon, returnTo: 'origin', stops: [out(luna, [], 1), out(earth, ['refuel'], 60)] })
+
+    assert.equal(shortApproach.verdict, 'met')
+    for (const key of ['fuel', 'fuelFull']) {
+      const budget = checklistRows(shortApproach).find((item) => item.key === key)
+
+      assert.equal(budget.mostActual, true)
+      holds(budget.actual, stored.find((row) => row.ShipID === budget.ship.key).FuelCapacity)
+    }
+    // Unneeded unknown tanker does not block a colony that fills 100%.
+    db.run(`update FCT_Population set FuelStockpile = 50000000 where PopulationID = ${EARTH}`)
+    db.run(`update FCT_Ship set Fuel = null where FleetID = ${TANKER}`)
+    const colonyOk = await fly({ destination: epsilon, returnTo: epsilon, stops: [back(earth, ['refuel'])] })
+
+    assert.equal(serviceOf(colonyOk, 2, 'refuel').permission, 'allowed')
+    assert.equal(colonyOk.blind, null)
+  })
+}
+
+// Played-save witness on Aurora 3.3.1 (kept separate from controlled planted fixtures above).
+const WATEM_FILE = path.resolve(import.meta.dir, '..', 'saves', 'AuroraDB-331-watem-harvestbalance.db')
+const onWatem = async () => {
+  const target = path.join(folder, 'watem.db')
+
+  fs.copyFileSync(WATEM_FILE, target)
+  const db = new Database(target)
+
+  copies.push(db)
+  const database = { query: async (sql) => [db.query(sql).all()] }
+  const scope = { GameID: 163, RaceID: 909 }
+  const [TF02, EARTH_331, LUNA_331] = [624148, 52443, 52454]
+
+  await check('WATEM (played 3.3.1 witness): TF-02 round trip to Luna with Earth refuel reconciles without error', async () => {
+    const [basis, jumpPoints, facts, services] = await Promise.all([loadDeploymentBasis(database, scope, { type: 'fleet', id: TF02 }), loadJumpPoints(database, scope), loadPositionFacts(database, scope), loadMissionServices(database, scope)])
+    const route = missionRoute(basis, { destination: placeOf(db, LUNA_331), returnTo: placeOf(db, EARTH_331), stops: [{ place: placeOf(db, EARTH_331), phase: 'back', orders: ['refuel'], days: null, rest: false }], jumpPoints, facts })
+    const evaluation = evaluateDeployment(basis, { route, services, reserves: NOTHING_KEPT })
+
+    assert.equal(evaluation.status, 'ok')
+    assert.equal(evaluation.blind, null)
+    assert.ok(evaluation.ships.length === 7)
+    assert.ok(evaluation.mission.days.value > 0)
+  })
 }
 
 const HANGAR_CYCLE = 430000 / DAY
@@ -2084,7 +2683,7 @@ const onCarriers = async () => {
       holds(ship.clock.end, (0.3 * 365 - 4 * 3 * HANGAR_CYCLE + (18.25 - 3 * HANGAR_CYCLE)) / 365)
       assert.equal(ship.clock.clearAt, null)
       assert.equal(ship.budgets.deployment.status, 'none')
-      isUnknown(ship.deployment.end)
+      holds(ship.deployment.end, 0)
     }
     for (const ship of own) holds(ship.clock.end, 0.35)
     const cruise = Math.floor(6857 / 2)
@@ -2156,7 +2755,13 @@ const onCarriers = async () => {
 
     assert.equal(open.blind.leg, 1)
     assert.equal(stated.blind, null)
-    for (const ship of stated.ships.filter(({ role }) => role === 'hangared')) isUnknown(ship.deployment.end, ship.name)
+    for (const ship of stated.ships.filter(({ role }) => role === 'hangared')) {
+      const row = crewed.get(ship.key)
+      const now = (row.GameTime - row.LastShoreLeave) / MONTH
+      const leave = 10 * Math.min(1, row.CurrentCrew / crewOf.get(row.ShipClassID)) * HANGAR_CYCLE / 30
+
+      holds(ship.deployment.end, Math.max(0, now - leave), ship.name)
+    }
     for (const ship of stated.ships.filter(({ role }) => role !== 'hangared')) {
       const row = crewed.get(ship.key)
       const arrival = (row.GameTime - row.LastShoreLeave) / MONTH + stated.mission.destinationDays.value / 30
@@ -2193,7 +2798,7 @@ await check('links: a link with any part that cannot be read is applied in no pa
 })
 
 try {
-  for (const [save, file, run] of [[played, PLAYED.file, onPlayed], [played, PLAYED.file, onStops], [carriers, CARRIERS.file, onCarriers]]) {
+  for (const [save, file, run] of [[played, PLAYED.file, onPlayed], [played, PLAYED.file, onStops], [carriers, CARRIERS.file, onCarriers], [fs.existsSync(WATEM_FILE), 'AuroraDB-331-watem-harvestbalance.db', onWatem]]) {
     if (save) await run()
     else console.log(`SKIP ${file} is not present`)
   }

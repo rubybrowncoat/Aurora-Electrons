@@ -1676,7 +1676,7 @@ const MUTATIONS = [
   { name: 'a link to Yards clearing the picks of the visit', file: P, find: 'if (classView) {\n        this.linkedClassIds', replace: 'if (true) {\n        this.linkedClassIds', fails: ['page-persist'] },
   { name: 'a pick the race no longer has kept', file: P, find: 'if (id && !isVariantId(id) && !this.classById[id] && !this.linkedClassIds.includes(id)) {', replace: 'if (false) {', fails: ['page-persist'] },
   { name: 'a class the link names dropped with the stale picks', file: P, find: ' && !this.linkedClassIds.includes(id)', replace: '', fails: ['page-persist'] },
-  { name: 'the picks cleared when the race changes', file: P, find: '      this.refused = null\n      this.expanded = []', replace: '      this.refused = null\n      this.fromId = null\n      this.toId = null\n      this.expanded = []', fails: ['page-persist'] },
+  { name: 'the picks cleared when the race changes', file: P, find: '      this.dropVariant()\n      this.expanded = []', replace: '      this.dropVariant()\n      this.fromId = null\n      this.toId = null\n      this.expanded = []', fails: ['page-persist'] },
   { name: 'a light yard listing a class asking a retool', file: R, find: 'tooling = { kind: \'listed\', tooled: null', replace: 'tooling = { kind: \'unassigned\', tooled: null', fails: ['light', 'page-rows'] },
   { name: 'a light yard not told from the others', file: R, find: 'const light = yard.type === SHIPYARD_TYPE.LIGHT', replace: 'const light = false', fails: ['light'] },
   { name: 'another race\'s class listed by a light yard', file: R, find: 'flagged(hard, gaps, target.otherRace,', replace: 'void (hard, gaps, target.otherRace,', fails: ['light'] },
@@ -1725,7 +1725,8 @@ const contextOf = async (sources) => {
   const loaded = await loadUtilities(NAMES, { stubs: STUBS, sources: planted })
   const pageSources = { 'pages/shipyards': sources.P, ...pagePlanted }
   const pageOptions = await loadPage('pages/shipyards', { stubs: STUBS, modules: { 'mixins/production-modifiers': MIXIN_STUB }, sources: pageSources })
-  const persistedOptions = await loadPage('pages/shipyards', { stubs: STUBS, modules: { 'mixins/production-modifiers': MIXIN_STUB, 'mixins/persisted-view': PERSISTED_VIEW_SOURCE }, sources: pageSources })
+  // Vue calls beforeDestroy even without a DOM mount. Keep the listener targets local to this page instance's module.
+  const persistedOptions = await loadPage('pages/shipyards', { stubs: STUBS, modules: { 'mixins/production-modifiers': MIXIN_STUB, 'mixins/persisted-view': PERSISTED_VIEW_SOURCE }, sources: pageSources, mutate: (script) => `const window = new EventTarget()\nconst document = new EventTarget()\n${script}` })
 
   return { m: { g: loaded['shipyard-growth'], refits: loaded.refits, production: loaded.production, provenance: loaded.provenance, deepLinks: loaded['deep-links'], minerals: loaded['colony-minerals'] }, pageOptions, persistedOptions, pageText: sources.P, sourceText: sources }
 }

@@ -42,14 +42,19 @@
             <td v-if="result.b" class="text-right">{{ count(result.b.percentiles[rank]) }}</td>
             <td v-if="result.b" data-sample-delta class="text-right">{{ signed(result.delta.percentiles[rank]) }}</td>
           </tr>
-          <tr data-sample-metric="bypass">
-            <th scope="row" class="text-left">Mean bypass (points)</th>
-            <td v-for="side in sides" :key="side" class="text-right">{{ count(result[side].bypass) }}</td>
-            <td v-if="result.b" data-sample-delta class="text-right">{{ signed(result.b.bypass - result.a.bypass) }}</td>
+          <tr v-if="hasUnarmouredBypass" data-sample-metric="unarmoured-bypass">
+            <th scope="row" class="text-left">Unarmoured bypass (points)</th>
+            <td v-for="side in sides" :key="side" class="text-right">{{ count(unarmouredBypassOf(side)) }}</td>
+            <td v-if="result.b" data-sample-delta class="text-right">{{ signed(unarmouredBypassOf('b') - unarmouredBypassOf('a')) }}</td>
+          </tr>
+          <tr data-sample-metric="electronic-bypass">
+            <th scope="row" class="text-left">Electronic bypass (points)</th>
+            <td v-for="side in sides" :key="side" class="text-right">{{ count(electronicBypassOf(side)) }}</td>
+            <td v-if="result.b" data-sample-delta class="text-right">{{ signed(electronicBypassOf('b') - electronicBypassOf('a')) }}</td>
           </tr>
         </tbody>
       </v-simple-table>
-      <div class="caption text--secondary mt-1">Counts in brackets are trials with the event. Percentiles use the nearest rank.<span v-if="result.b"> Differences and paired standard errors (SE) for probabilities are in percentage points (pp).</span></div>
+      <div class="caption text--secondary mt-1">Counts in brackets are trials with the event. Percentiles use the nearest rank.<span v-if="result.b"> Differences and paired standard errors (SE) for probabilities are in percentage points (pp).</span> This calculation stops at the hull and does not allocate component losses, extra intensity damage, repairs or ship survival. A breach opens a hole and is not itself internal damage.</div>
       <details class="mt-2" data-sample-histogram @toggle="expanded = $event.target.open">
         <summary class="text-subtitle-2 py-1">Grid penetration histogram · {{ result.b ? 'Pairs' : 'Trials' }}: {{ count(result.completed) }}</summary>
         <v-simple-table v-if="expanded" dense>
@@ -100,6 +105,9 @@ export default {
       return `Incomplete (${reason})`
     },
     sides() { return this.result.b ? ['a', 'b'] : ['a'] },
+    hasUnarmouredBypass() {
+      return this.unarmouredBypassOf('a') > 0 || (this.result.b && this.unarmouredBypassOf('b') > 0)
+    },
     bins() {
       const left = this.result.a.histogram
       if (!this.result.b) return left
@@ -122,6 +130,8 @@ export default {
     outcome() { this.page = 1 },
   },
   methods: {
+    electronicBypassOf(side) { return this.result[side].electronicBypass ?? this.result[side].bypass },
+    unarmouredBypassOf(side) { return this.result[side].bypass - this.electronicBypassOf(side) },
     interval({ low, high }) {
       return rangeText(low, high, { format: (value) => rangeFigure(this.count(100 * value, 4), { unit: '%' }) })
     },

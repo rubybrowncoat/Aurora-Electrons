@@ -79,7 +79,7 @@ export default {
 
 .plan-alternatives__choices {
   display: flex;
-  flex: 1 1 600px;
+  flex: 1 1 640px;
   min-width: 0;
   flex-wrap: wrap;
   gap: 8px;
@@ -131,10 +131,6 @@ export default {
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
-
-  .v-btn {
-    height: 40px !important;
-  }
 }
 
 .plan-alternatives__rename {

@@ -16,9 +16,9 @@
           <plan-number :key="`months-${fit.key}`" :value="plan.months" name="Planned deployment in months" label="Deployment" suffix="months" above :max="maxMonths" data-plan-field="months" @change="(months) => change({ months })" />
           <v-select :value="jumpChoice" :items="jumpItems" label="Jump drive" aria-label="Jump drive" dense outlined hide-details data-plan-field="jump" @change="setJump" />
           <v-select :value="plan.cloak.mode" :items="cloakItems" label="Cloak" aria-label="Cloak" dense outlined hide-details data-plan-field="cloak" @change="(mode) => change({ cloak: { mode } })" />
-          <v-checkbox :input-value="plan.noArmour" label="No armour" dense hide-details class="mt-0 pt-1" data-plan-field="noArmour" @change="(value) => change({ noArmour: Boolean(value) })" />
         </div>
         <div v-guide-anchor="'class-planner.fittings.add'" class="plan-fittings__bar mt-4">
+          <v-checkbox v-if="editable" :input-value="plan.noArmour" label="No armour" dense hide-details class="mt-0 pt-0 flex-grow-0" data-plan-field="noArmour" @change="(value) => change({ noArmour: Boolean(value) })" />
           <v-text-field :value="filter" label="Filter parts" aria-label="Filter parts by name or type" prepend-inner-icon="mdi-magnify" clearable dense outlined hide-details class="plan-fittings__filter" data-plan-field="filter" @input="(value) => $emit('filter', value || '')" />
           <template v-if="editable">
             <v-autocomplete ref="add" :items="choices" item-text="text" item-value="id" label="Add a part" aria-label="Add a part of the race's designs" prepend-inner-icon="mdi-plus" dense outlined hide-details class="plan-fittings__add" data-plan-field="add" @change="add" />
@@ -45,7 +45,7 @@
         <tbody>
           <tr v-for="row in shown" :key="row.key" :class="{ 'plan-fittings__out': row.count === 0 || row.left }" :data-part="row.key">
             <td class="plan-fittings__name">{{ row.name }}<template v-if="editable && row.role === 'manual'"><v-btn icon x-small :aria-label="`Edit ${row.name}`" @click="edit(row.manual, $event)"><v-icon x-small>mdi-pencil</v-icon></v-btn><v-btn icon x-small :aria-label="`Remove ${row.name}`" data-plan-action="remove-manual" @click="removeManual(row)"><v-icon x-small>mdi-delete-outline</v-icon></v-btn></template><v-chip v-if="row.obsolete" x-small outlined class="ml-2">Obsolete</v-chip><div v-if="row.note" class="caption" :class="row.left ? 'warning--text' : 'text--secondary'">{{ row.note }}</div><div v-if="row.mark" class="caption warning--text" data-plan="changed">{{ row.mark }}</div></td>
-            <td class="text-no-wrap text--secondary">{{ row.type }}</td>
+            <td class="plan-fittings__type text--secondary">{{ row.type }}</td>
             <td :class="{ 'text-right': !editable }">
               <span v-if="editable && row.editable" class="plan-fittings__count">
                 <v-btn icon small :aria-disabled="String(row.count === leastOf(row))" :class="{ 'plan-fittings__none': row.count === leastOf(row) }" :aria-label="`One less ${row.name}`" data-count="less" @click="setCount(row, Math.max(leastOf(row), row.count - 1))"><v-icon small>mdi-minus</v-icon></v-btn>
@@ -224,15 +224,15 @@ export default {
     }
 
     > :nth-child(3) {
-      width: 130px;
+      width: max(130px, 7.5rem);
     }
 
     > :nth-child(4) {
-      width: 176px;
+      width: 11rem;
     }
 
     > :nth-child(5) {
-      width: 128px;
+      width: max(128px, 7.25rem);
     }
   }
 
@@ -270,11 +270,20 @@ export default {
     font-variant-numeric: tabular-nums;
   }
 
-  .plan-fittings__name {
-    min-width: 220px;
+  .plan-fittings__name,
+  .plan-fittings__type {
+    white-space: normal;
     overflow-wrap: anywhere;
     padding-top: 4px !important;
     padding-bottom: 4px !important;
+  }
+
+  .plan-fittings__name {
+    min-width: 180px;
+  }
+
+  .plan-fittings__type {
+    min-width: 7rem;
   }
 
   .plan-fittings__count {

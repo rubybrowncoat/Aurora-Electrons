@@ -96,10 +96,12 @@ const orderNote = ({ key, permission, reason, short = [], left, bound }, certain
 
   if (!certain) return { key, state: 'open', text: `${label}: allowed. Whether it is done is unknown.` }
 
-  if (bound === 'at-least') return { key, state: 'open', text: `${label}: allowed, and not known to be finished${short.length ? `. It is not enough for ${nameList(short)}` : ''}.${kept}` }
-  if (short.length) return { key, state: 'short', text: `${label}: not enough for ${nameList(short)}.${kept}` }
+  if (bound === 'at-least') return { key, state: 'open', text: `${label}: the transfer may not finish${short.length ? `. Even a full transfer leaves ${nameList(short)} short` : ''}.${kept}` }
+  if (short.length) return { key, state: 'short', text: `${label}: the transfer leaves ${nameList(short)} short.${kept}` }
 
-  return { key, state: 'given', text: `${label}: ${key === 'overhaul' ? 'done for every ship that takes one.' : 'every ship leaves full.'}${kept}` }
+  const result = key === 'overhaul' ? 'done for every ship that takes one' : key === 'resupply' ? 'all MSP stores are full at transfer' : 'all fuel tanks are full at transfer'
+
+  return { key, state: 'given', text: `${label}: ${result}.${kept}` }
 }
 
 const GIFTS = Object.freeze([{ key: 'leave', label: 'Shore leave' }, { key: 'upkeep', label: 'Maintenance' }])
@@ -136,7 +138,8 @@ const boundOfPart = (part, services) => (services.some(({ bound, permission }) =
 // - `cycles` says by which construction cycles the stay was worked out, empty where none counts.
 // - `needsDays` is { atLeast } when only the days of the stay are missing.
 export const stopRows = (evaluation) => {
-  const { mission, blind, stop } = evaluation
+  const { mission, blind } = evaluation
+  const stop = haltOf(evaluation)
   const segments = (mission && mission.mode === 'route' && mission.segments) || []
   const visits = segments.filter(({ kind }) => kind === 'stop')
   const lost = blind && visits.find(({ leg }) => leg >= blind.leg)
@@ -148,7 +151,7 @@ export const stopRows = (evaluation) => {
     const certain = !doubt || !(startSeconds > doubt.seconds)
     // An overhaul without stated days lasts until it is done.
     const waits = services.filter(({ key }) => key !== 'overhaul').map((service) => service.needsDays).filter(Boolean)
-    const days = (blind && blind.leg === leg && blind.needsDays) || (waits.length ? { atLeast: Math.max(0, ...waits.map(({ atLeast }) => atLeast || 0)) || null } : null)
+    const days = reached === false ? null : (blind && blind.leg === leg && blind.needsDays) || (waits.length ? { atLeast: Math.max(0, ...waits.map(({ atLeast }) => atLeast || 0)) || null } : null)
 
     return {
       leg,
@@ -161,7 +164,7 @@ export const stopRows = (evaluation) => {
       seconds: startSeconds === null || endSeconds === null ? null : endSeconds - startSeconds,
       parts: endSeconds === null ? [] : [['transfer', transfer], ['waiting', waiting], ['recovery', recovery]].filter(([, seconds]) => seconds > 0).map(([key, seconds]) => ({ key, days: seconds / 86400, bound: boundOfPart(key, services) })),
       stocks: reached === false || startSeconds === null ? [] : stockRows(evaluation, index, segment),
-      orders: reached === false ? [] : services.filter(({ key }) => ORDER_TEXT[key]).filter(({ reason }) => !lost || leg < lost.leg || reason !== blind.reason).map((service) => orderNote(service, certain)),
+      orders: reached === false ? [] : services.filter(({ key }) => ORDER_TEXT[key]).filter(({ reason }) => !lost || leg < lost.leg || reason !== blind.reason).map((service) => orderNote(service, certain && !(lost && leg === lost.leg))),
       gifts: reached === false || (lost && leg > lost.leg) ? [] : placeGifts(segment, certain),
       limits: reached === false || endSeconds === null ? [] : ['fuel', 'supplies', 'deployment'].map((key) => ({ key, ...limiting[key] })).filter(({ state }) => state !== 'unlimited').map((limit) => ({ ...limit, most: isAvailable(limit.lasts) && isMost(evaluation, limit.key, limit.lasts.value) })),
       needsDays: days,
@@ -186,7 +189,12 @@ export const missionTimes = (evaluation) => {
 
   if (plain && !mission.segments.some(({ kind }) => kind === 'stop')) return null
 
-  const services = mission.segments.flatMap((segment) => segment.services || [])
+  const hasOpenTransfer = (segment) => (segment.services || []).some(({ bound, permission }) => permission === 'allowed' && bound === 'at-least')
+  const partBound = (key) => {
+    if (!['transfer', 'waiting', 'recovery'].includes(key) || !isAvailable(time[key]) || !(time[key].value > 0)) return null
 
-  return { planned: Boolean(evaluation.doubt) || haltOf(evaluation) !== null, parts: PARTS.map(([key, label]) => ({ key, label, result: time[key], bound: ['transfer', 'waiting', 'recovery'].includes(key) && isAvailable(time[key]) && time[key].value > 0 ? boundOfPart(key, services) : null })), spare: isAvailable(total) && isAvailable(shortest) && total.value - shortest.value > SAME * total.value ? total.value - shortest.value : 0 }
+    return mission.segments.some((segment) => segment.kind === 'stop' && segment[key] > 0 && hasOpenTransfer(segment)) ? (key === 'transfer' ? 'least' : 'most') : null
+  }
+
+  return { planned: Boolean(evaluation.doubt) || haltOf(evaluation) !== null, parts: PARTS.map(([key, label]) => ({ key, label, result: time[key], bound: partBound(key) })), spare: isAvailable(total) && isAvailable(shortest) && total.value - shortest.value > SAME * total.value ? total.value - shortest.value : 0 }
 }

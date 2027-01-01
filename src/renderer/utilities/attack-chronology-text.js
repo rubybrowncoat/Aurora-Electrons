@@ -141,7 +141,7 @@ const rolled = (r, n) => {
   return [`Roll ${n(r.index + 1)}: ${value}`, join(gate, tests[r.tag], test && `${test[0]} ${n(test[1])}`, r.column != null && column(r.column), r.attempt != null && `${chart(r)} chart, attempt ${n(r.attempt)}`, r.htk != null && `${n(r.points)} points against ${n(r.htk)} HTK`, r.min != null && `Minimum ${n(r.min)} km, maximum ${n(r.max)} km`, r.tonnes != null && `Ship ${n(r.tonnes)} t, decoys ${n(r.decoys)} t`, r.cost != null && `Cost ${n(r.cost)} MSP, aboard ${n(r.msp)}`)]
 }
 
-const outcome = (r, n, book) => {
+const outcome = (r, n, book, hit) => {
   const change = (a, b) => `${n(a)} → ${n(b)}`
   const position = () => `(${n(r.x)}, ${n(r.y)}) km`
   const speed = () => `Speed ${n(r.speed)} km/s`
@@ -209,7 +209,10 @@ const outcome = (r, n, book) => {
     case 'hull-visit': return [column(r.column), join(`${n(r.points)} in, depth ${change(r.before, r.after)}, ${n(r.absorbed)} absorbed, ${n(r.penetration)} through`, r.unresolved && `Unresolved ${n(r.unresolved)}`)]
     case 'hull-acid-start': return ['Acid burn started', `${column(r.column)}, ${n(r.remaining)} left, interval ${n(r.interval)} s`]
     case 'hull-acid-tick': return ['Acid burn', join(column(r.column), r.inward ? 'One point inward' : `Depth ${change(r.before, r.after)}`, `${n(r.remaining)} left, interval ${n(r.interval)} s`)]
-    case 'hull-inward': return [`${chart(r)} chart`, `${n(r.inward)} inward: ${n(r.penetration)} through armour, ${n(r.bypass)} bypass, ${n(r.intensityBonus)} bonus`]
+    case 'hull-inward':
+      if (hit?.event?.throughBreach != null) return [`${chart(r)} chart`, `${n(r.inward)} inward: ${n(hit.event.throughBreach)} through a breach, ${n(hit.event.alreadyInside)} already inside, ${n(r.intensityBonus)} bonus`]
+
+      return [`${chart(r)} chart`, `${n(r.inward)} inward: ${n(r.penetration)} through armour, ${n(r.bypass)} bypass, ${n(r.intensityBonus)} bonus`]
     case 'hull-hit': return [r.destroyed ? 'Ship destroyed' : r.outcome === 'shield' ? 'Stopped by shields' : r.inward ? 'Internal damage resolved' : 'No inward damage', `Damage ${n(r.damage)}, inward ${n(r.inward)}, grade gain ${n(r.grade)}`]
     case 'internal-rejected': return ['No working copy selected', `${chart(r)} chart, attempt ${n(r.attempt)}, working ${n(r.working)}`]
     case 'internal-exhausted': return ['20 unsuccessful picks', r.electronic ? 'Electronic damage ends' : 'Ship destroyed']
@@ -263,7 +266,7 @@ export const attackRows = (book, start, size, n) => {
     const r = book.sequence[i]
     while (book.hits[index]?.last < i) index++
     const hit = book.hits[index]?.first <= i ? book.hits[index] : null
-    const [action, detail] = r.tag ? rolled(r, n) : outcome(r, n, book)
+    const [action, detail] = r.tag ? rolled(r, n) : outcome(r, n, book, hit)
     const automatic = (r.type === 'impact-strength' || r.type === 'recovery-armour-roll' || r.type === 'recovery-component-roll') && book.sequence[i - 1]?.tag !== r.type
     const result = join(paths[r.path], r.rangeKm != null && `${n(r.rangeKm)} km`, automatic && 'Automatic', detail, r.tag === 'internal-chart' && chartSelection(book, r, book.sequence[i + 1], n), r.linkedShipId && r.linkedShipId !== r.targetId && r.type !== 'flight-target' && `Linked ship: ${actor(book, r.linkedShipId)}`)
     rows.push({ i, elapsed: r.time - book.start, actor: participants(book, r, hit), action, result, type: r.type, tag: r.tag, hit: hit?.last === i ? index + 1 : null })

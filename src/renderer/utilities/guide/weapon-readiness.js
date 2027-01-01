@@ -54,14 +54,19 @@ export const WEAPON_READINESS_TOPICS = admitTopics('weapon-readiness', [
       },
       {
         title: 'Modes and fire controls',
-        body: 'Only a fire control in a point defence mode fires at missiles. The shots on the others have a row of their own.',
+        body: '[[ui:Point defence at current charge]] counts only weapons in a defensive mode that are already charged. [[ui:Available now]] also accounts for ship-wide holds. Neither includes recharge during the next increment.',
         detail: 'The fire control table lists each control\'s mode, shots per target, and priority. CIWS defend their own ship without a fire control and are reported separately from these figures.',
         anchor: 'weapon-readiness.defence.list',
       },
       {
         title: 'Other assignments',
-        body: '[[ui:Assume other assignments]] adds fire controls, moves weapons to another one or sets its mode. The outcome has a column of its own, marked [[ui:Hypothetical]].',
-        detail: 'Unmoved weapons stay as saved. Weapons of one design move together, and any without a free fire control are named. Saved figures never change, and the assumption is dropped when switching fleets, races, or saves, or closing the page.',
+        body: 'Open [[ui:Assume other assignments]] to compare the save with the [[ui:Hypothetical]] column. Use [[ui:All copies]] for a whole design or pick a control for one weapon. Select [[ui:Unassigned]] to remove its control.',
+        detail: 'A group edit replaces individual choices where possible. It uses the first normal control or one free single-weapon control per weapon. A refused move leaves the previous assignment in place. All weapons on the same control share its mode. [[ui:Clear the assumption]] resets the ship. Closing the page, changing fleets or races, or reloading the save also clears the changes.',
+        anchor: 'weapon-readiness.defence.list',
+      },
+      {
+        title: 'Testing an allocation',
+        body: 'Select [[ui:Test defence]] to take the ship into [[ui:Armour Sandbox]]. Only assignments on installed fire controls can be compared. Added controls have no known range or tracking speed.',
         anchor: 'weapon-readiness.defence.list',
       },
     ],

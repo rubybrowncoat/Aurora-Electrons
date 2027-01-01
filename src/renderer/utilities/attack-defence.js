@@ -236,7 +236,9 @@ const allocate = (ctx, threats, { a, control, design }, mounts, ground = null) =
     if (depleted === active || depleted === available) break
   }
   for (const mount of mounts) {
-    if (mount.left) ctx.emit('defence-unfired', { ...mount.details, count: mount.left, available: mount.design.NumberOfShots, reason: candidates.length ? 'allocation' : 'no-target-in-range' })
+    if (!mount.left) continue
+    const inReach = candidates.some(({ group }) => group.actual <= mount.reach && (!ground || mode !== 3 || group.actual <= POINT_BLANK))
+    ctx.emit('defence-unfired', { ...mount.details, count: mount.left, available: mount.design.NumberOfShots, reason: inReach ? 'allocation' : 'no-target-in-range' })
   }
 }
 

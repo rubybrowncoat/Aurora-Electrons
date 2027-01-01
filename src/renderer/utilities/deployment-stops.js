@@ -5,14 +5,14 @@
 // - An order is 'allowed', 'blocked' (the place does not carry it out, or no ship takes it) or 'unknown'. After an unknown one nothing is known of the mission, because neither the length of the stay nor the state of the ships is. Supplies are the exception: when they cannot be told, only they are unknown afterwards, and the stay is as long as the transfer can take at most.
 // - Shore leave and upkeep need no order. Where nothing tells whether the place gives them, only the clocks they move are unknown afterwards.
 // - They move the clocks once a construction cycle. The cycles in a stay are counted at the shortest length of the game, as if one had just ended when the fleet arrived. The supplies that upkeep draws are counted with one more where the stay is no whole number of them. Real cycles are a little longer and nothing bounds by how much, so what rests on these counts is an estimate. An overhaul gets a cycle of margin for it.
-// - All orders of a stop run side by side, so the stay is as long as the longest of them, and never shorter than the days the player gives it.
+// - Adjacent colony transfers run together. Other orders run in sequence, with ordinary upkeep until an overhaul starts.
 // - Tankers and supply ships give only the least time a transfer takes. A stay behind them is known once the player states one that is at least as long, and what they gave is then the most it can be.
 // - A place is taken as the save has it now: its stocks, its capacity and the ships that are there. What this fleet draws is taken off once, for the stops after it too.
 // - A fleet with maintenance or recreational modules is such a place itself, wherever it is.
 
 import { SHORE_LEAVE_POPULATION, loadRecreation, poolAt } from './base-checklist'
 import { populationGivesLeave } from './crew-recovery'
-import { cycleCourse, cycleEnds, leftAt } from './cycle-clock'
+import { cycleCourse, cycleEnds, leftAt, sinceAt } from './cycle-clock'
 import { classLifeSpend, clockStep } from './design-rules'
 import { SERVICE_REASONS, entryOf, fleetsAt, levelsOf, loadFuelSites, serviceAt } from './fuel-ledger'
 import { NO_OVERHAULS, loadGameOption } from './game-options'
@@ -37,8 +37,8 @@ const known = (value) => Number.isFinite(value)
 const allowed = (key, more = {}) => ({ key, permission: 'allowed', reason: null, ...more })
 const blocked = (key, reason, more = {}) => ({ key, permission: 'blocked', reason, ...more })
 const unknown = (key, reason, more = {}) => ({ key, permission: 'unknown', reason, ...more })
-// A stay stated in days would settle it, one of at least `atLeast` days where a least is known.
-const needsDays = (seconds = null) => ({ atLeast: seconds === null ? null : seconds / SECONDS_PER_DAY })
+// A stay stated in days would settle it, one of at least `atLeast` days where a least is known. `kind` names why: 'open', 'transfer', 'overhaul' or 'rest'.
+const needsDays = (seconds = null, kind = 'transfer') => ({ atLeast: seconds === null ? null : seconds / SECONDS_PER_DAY, kind })
 const figure = (seconds) => Number((seconds / SECONDS_PER_DAY).toFixed(1))
 
 // What the stops of a mission need of the save: { gameTime, sites, sources, colonies, ships, modes, maintenanceCapacity, economicModifier, noOverhauls, census, recreation }.
@@ -188,38 +188,53 @@ const PLACE_ID = { colony: 'PopulationID', fleet: 'FleetID' }
 
 const pointOf = ({ key, kind, name, SystemID, Xcor, Ycor }) => ({ name, PopulationID: null, FleetID: null, SystemID, Xcor: kind === 'system' ? 0 : Xcor, Ycor: kind === 'system' ? 0 : Ycor, ...(PLACE_ID[kind] ? { [PLACE_ID[kind]]: Number(key.split(':')[1]) } : {}) })
 
-// Fills every tank. `tank` names which fuel of the ships' state is meant, `fuel` or `fuelFull`, and the sources keep what each of the two takes apart.
+// Fills every tank. `tank` names which fuel of the ships' state is meant, `fuel` or `fuelFull`, and the sources keep what each of the two takes apart. Unneeded unknown tankers are ignored when a colony already fills every ship, and `doubted` counts only tanker litres.
 const fill = (point, ships, tank, levels, { services, reserves, fleetId }) => {
   const entries = ships.map(({ participant }) => entryOf(participant))
   const fuel = new Map(ships.map(({ key, state }) => [key, state[tank]]))
   const wants = new Map(entries.filter((entry) => entry.tank && known(fuel.get(entry.id))).map((entry) => [entry.id, Math.max(0, entry.capacity - fuel.get(entry.id))]))
   const service = serviceAt(point, { ships: entries, fuel, sites: services.sites, reserves, gameTime: services.gameTime, levels, ownFleetId: fleetId }, wants)
-  const doubt = service.services.find(({ permission }) => permission === 'unknown')
+  const colony = service.services.find(({ kind }) => kind !== 'tankers')
+  const colonyFilled = Boolean(colony && colony.permission === 'allowed' && [...wants].every(([id, want]) => (colony.perShip.get(id) || 0) >= want - TOLERANCE))
+  const active = colonyFilled ? service.services.filter(({ kind }) => kind !== 'tankers') : service.services
+  const doubt = active.find(({ permission }) => permission === 'unknown')
+  const activeAfter = new Map()
 
-  if (!doubt) levels.apply(service.after)
+  active.forEach((item) => item.after && item.after.forEach((level, key) => activeAfter.set(key, level)))
+  if (!doubt) levels.apply(activeAfter)
+  const doubted = new Map()
 
-  return { service, doubt, short: entries.filter((entry) => wants.get(entry.id) - (service.received.get(entry.id) || 0) > TOLERANCE * Math.max(1, entry.capacity)).map(({ name }) => name) }
+  active.filter((item) => item.permission === 'allowed' && item.kind === 'tankers' && item.hours > 0).forEach((item) => item.perShip.forEach((litres, id) => doubted.set(id, (doubted.get(id) || 0) + litres)))
+  const colonySeconds = active.filter((item) => item.permission === 'allowed' && item.kind !== 'tankers').reduce((total, item) => total + (item.hours || 0), 0) * SECONDS_PER_HOUR
+  const tankerSeconds = active.filter((item) => item.permission === 'allowed' && item.kind === 'tankers').reduce((total, item) => total + (item.hours || 0), 0) * SECONDS_PER_HOUR
+
+  return { service, active, doubt, doubted, colonySeconds, tankerSeconds, short: entries.filter((entry) => wants.get(entry.id) - (service.received.get(entry.id) || 0) > TOLERANCE * Math.max(1, entry.capacity)).map(({ name }) => name) }
 }
 
 const refuel = (point, ships, levels, options) => {
-  const { service, doubt, short } = fill(point, ships, 'fuel', levels.present, options)
+  const present = fill(point, ships, 'fuel', levels.present, options)
+  const { service, active, doubt, short } = present
   const unread = (reason) => unknown('refuel', reason, { left: { value: null, reserve: null, reason } })
 
   if (doubt) return unread(SERVICE_REASONS[doubt.reason])
-  const reserves = service.services.map(({ reserve }) => reserve).filter(known)
-  const left = { value: service.services.reduce((total, { residual }) => total + (residual ?? 0), 0), reserve: reserves.length ? reserves.reduce((total, litres) => total + litres, 0) : null, reason: null }
-
-  if (service.permission === 'blocked') return blocked('refuel', SERVICE_REASONS[service.services[0].reason], { short, left })
+  const reserves = active.map(({ reserve }) => reserve).filter(known)
+  const left = { value: active.reduce((total, { residual }) => total + (residual ?? 0), 0), reserve: reserves.length ? reserves.reduce((total, litres) => total + litres, 0) : null, reason: null }
   const full = fill(point, ships, 'fuelFull', levels.full, options)
+  const fullOk = !full.doubt && full.service.permission === 'allowed'
+  const receivedFull = fullOk ? full.service.received : new Map()
+  const doubtedFull = fullOk ? full.doubted : new Map()
+  const boundFull = fullOk && full.tankerSeconds > 0 ? 'at-least' : 'exact'
+  const tankerHoursFull = fullOk ? full.tankerSeconds / SECONDS_PER_HOUR : 0
 
+  if (service.permission === 'blocked') return blocked('refuel', SERVICE_REASONS[active[0].reason], { short, left, receivedFull, doubtedFull, boundFull, tankerHoursFull })
   if (full.doubt) return unread(SERVICE_REASONS[full.doubt.reason])
   const received = [...service.received.values()].reduce((total, litres) => total + litres, 0)
 
-  return allowed('refuel', { received: service.received, receivedFull: full.service.received, litres: received, short, seconds: received > 0 ? service.hours * SECONDS_PER_HOUR : 0, bound: service.bound, left, assumptions: service.services.flatMap(({ assumptions }) => assumptions) })
+  return allowed('refuel', { received: service.received, receivedFull, doubted: present.doubted, doubtedFull, colonySeconds: received > 0 ? present.colonySeconds : 0, tankerSeconds: received > 0 ? present.tankerSeconds : 0, tankerHoursFull, litres: received, short, seconds: received > 0 ? present.colonySeconds + present.tankerSeconds : 0, bound: received > 0 && present.tankerSeconds > 0 ? 'at-least' : 'exact', boundFull, left, assumptions: active.flatMap(({ assumptions }) => assumptions) })
 }
 
-// The supplies the fleet takes aboard, from the colony and then from the stationary supply ships there. `lost` is why nothing is told of the supplies afterwards: a stock, a reserve or a store that is not known. `leftNow` gives what the place has left whenever it is asked, because upkeep draws on the same stock. `seconds` is then the longest the transfer can take, with `open` where nothing bounds it.
-const resupply = (point, ships, { supplies: levels }, { services: { sources, gameTime }, reserves, fleetId }) => {
+// The supplies the fleet takes aboard, from the colony and then from the stationary supply ships there. `lost` is why nothing is told of the supplies afterwards: a stock, a reserve or a store that is not known. `leftNow` gives what the place has left whenever it is asked, because upkeep draws on the same stock. `seconds` is then the longest the transfer can take, with `open` where nothing bounds it. `doubted` holds only MSP drawn from supply ships.
+const resupply = (point, ships, { supplies: levels }, { services: { sources, gameTime }, reserves, fleetId }, draws) => {
   const unread = ships.find(({ row, state }) => state.supplies === null || !known(row.MaintSupplies))
   const colony = point.PopulationID === null ? null : sources.colonies.find(({ PopulationID }) => PopulationID === point.PopulationID) || null
   const fleets = fleetsAt(point, colony, sources, fleetId).filter((fleet) => fleet.ships.length)
@@ -236,11 +251,12 @@ const resupply = (point, ships, { supplies: levels }, { services: { sources, gam
 
   if (!colony && !fleets.length) return blocked('resupply', 'No colony and no supply ship is here', { leftNow })
   const received = new Map()
+  const doubted = new Map()
   const wanting = () => recipients.map((recipient) => ({ ...recipient, want: recipient.want - (received.get(recipient.id) || 0) }))
   const parts = []
-  const draws = []
   let doubt = unread ? `the supplies or the store of ${unread.name} are not known` : null
-  let seconds = 0
+  let colonySeconds = 0
+  let shipSeconds = 0
 
   if (colony) {
     const stock = levels.left(colonyStock(colony.PopulationID), colony.MaintenanceStockpile)
@@ -251,11 +267,11 @@ const resupply = (point, ships, { supplies: levels }, { services: { sources, gam
     if (unknownStock) doubt = doubt || unknownStock
     if (unknownStock || (doubt && part.permission === 'allowed')) {
       // What each ship lacks at its own rate bounds the transfer, whatever the colony holds.
-      seconds += Math.max(0, ...recipients.filter(({ id }) => part.rates.get(id) > 0).map(({ id, want }) => want / part.rates.get(id))) * SECONDS_PER_HOUR
+      colonySeconds += Math.max(0, ...recipients.filter(({ id }) => part.rates.get(id) > 0).map(({ id, want }) => want / part.rates.get(id))) * SECONDS_PER_HOUR
       draws.push([colonyStock(colony.PopulationID), null])
     } else if (part.permission === 'allowed') {
       part.perShip.forEach((given, id) => received.set(id, given))
-      seconds += part.hours * SECONDS_PER_HOUR
+      colonySeconds += part.hours * SECONDS_PER_HOUR
       draws.push([colonyStock(colony.PopulationID), part.received])
     }
   }
@@ -278,8 +294,11 @@ const resupply = (point, ships, { supplies: levels }, { services: { sources, gam
       continue
     }
 
-    part.perShip.forEach((given, id) => received.set(id, (received.get(id) || 0) + given))
-    seconds += part.hours * SECONDS_PER_HOUR
+    part.perShip.forEach((given, id) => {
+      received.set(id, (received.get(id) || 0) + given)
+      if (part.hours > 0) doubted.set(id, (doubted.get(id) || 0) + given)
+    })
+    shipSeconds += part.hours * SECONDS_PER_HOUR
     bound = part.hours > 0 ? 'at-least' : bound
     // Which of several supply ships gives is not told, so the draw is taken off the first that has it.
     stocks.filter(({ SupplyShip, ShuttleStrength }) => SupplyShip === 1 && ShuttleStrength > 0).reduce((left, ship) => {
@@ -291,21 +310,16 @@ const resupply = (point, ships, { supplies: levels }, { services: { sources, gam
     }, part.received)
   }
 
+  const seconds = colonySeconds + shipSeconds
+
   // Only supply ships are here and no ship is known to lack anything.
-  if (!parts.length) return doubt ? unknown('resupply', doubt, { lost: doubt, seconds: 0, open: true, leftNow }) : allowed('resupply', { received, supplies: 0, short: [], seconds: 0, bound, leftNow })
+  if (!parts.length) return doubt ? unknown('resupply', doubt, { lost: doubt, seconds: 0, open: true, leftNow }) : allowed('resupply', { received, doubted, supplies: 0, short: [], seconds: 0, colonySeconds: 0, shipSeconds: 0, bound, leftNow })
   const gives = parts.some(({ permission }) => permission === 'allowed')
 
-  if (doubt && (gives || open || parts.some(({ permission }) => permission === 'unknown') || draws.length)) {
-    draws.forEach(([key, amount]) => levels.take(key, amount))
-
-    return unknown('resupply', doubt, { lost: doubt, seconds, open, leftNow })
-  }
-
+  if (doubt && (gives || open || parts.some(({ permission }) => permission === 'unknown') || draws.length)) return unknown('resupply', doubt, { lost: doubt, seconds, colonySeconds, shipSeconds, open, leftNow })
   if (!gives) return blocked('resupply', SOURCE_REASONS[parts[0].reason], { leftNow })
 
-  draws.forEach(([key, amount]) => levels.take(key, amount))
-
-  return allowed('resupply', { received, supplies: [...received.values()].reduce((total, given) => total + given, 0), short: wanting().filter(({ want }) => want > TOLERANCE).map(({ name }) => name), seconds, bound, leftNow })
+  return allowed('resupply', { received, doubted, supplies: [...received.values()].reduce((total, given) => total + given, 0), short: wanting().filter(({ want }) => want > TOLERANCE).map(({ name }) => name), seconds, colonySeconds, shipSeconds, bound, leftNow })
 }
 
 // ---- What comes with a place -------------------------------------------------------------------------------------------
@@ -364,7 +378,14 @@ const upkeepAt = (point, ships, { supplies: levels }, { services, modules, train
   const own = new Map(ships.map((ship) => [ship.key, ship]))
   const others = point === null ? [] : services.ships.filter(({ ShipID }) => !own.has(ShipID)).map((ship) => ({ ...ship, CurrentMaintSupplies: levels.left(shipStock(ship.ShipID), ship.CurrentMaintSupplies) ?? 0 }))
   // An age that is not known is not told afterwards either, and only the order in which the ships are served rests on this one. Between two cycles the age has the time since the last one in it, which the step to the next counts whole.
-  const rows = ships.map((ship) => ({ ...rowAt(ship, at, overhauled.has(ship.key), services), LastOverhaul: services.gameTime - Math.max(0, (ship.state.age ?? 0) * SECONDS_PER_YEAR - schedule.since) }))
+  // At a split stay the last possible cycle may already have cost MSP. Its clock changes only at the next cycle end.
+  const prepaid = point && !overhauled.size && levels.prepaid
+  const rows = ships.map((ship) => {
+    const paid = prepaid && prepaid.get(ship.key)
+    const age = paid ? paid.ageEnd * SECONDS_PER_YEAR : Math.max(0, (ship.state.age ?? 0) * SECONDS_PER_YEAR - schedule.since)
+
+    return { ...rowAt(ship, at, overhauled.has(ship.key), services), LastOverhaul: services.gameTime - age }
+  })
   // A supply ship with an unread stock counts as empty in a run, and what the ships then pay themselves is not known.
   const openStock = point !== null && services.ships.some((ship) => ship.SupplyShip === 1 && !shipFigures(ship).skipped && !own.has(ship.ShipID) && ship.SystemID === at.SystemID && withinUnits(at, ship) && levels.left(shipStock(ship.ShipID), ship.CurrentMaintSupplies) === null)
   const colonies = services.colonies.map((colony) => ({ ...colony, MaintenanceStockpile: levels.left(colonyStock(colony.PopulationID), colony.MaintenanceStockpile) }))
@@ -402,11 +423,15 @@ const upkeepAt = (point, ships, { supplies: levels }, { services, modules, train
       return steps.includes(null) ? null : Math.max(0, cycle - schedule.since) + (Math.max(...steps) - 1) * cycle
     },
     // What a stay of `seconds` does to each ship of the fleet that is served or gives supplies: { ages (points at every cycle, in years), used (the supplies it has lost, in MSP), support, lost }.
-    run: (seconds) => {
+    run: (seconds, { maxCycles = null } = {}) => {
       const ends = cycleEnds(schedule, seconds)
-      // A fleet that is its own location is there for every cycle, so its count follows from the last one of the save. At any other place the time of the last one before the stay is not known, and one more can end.
-      const most = modules.maintenance ? ends.length : Math.ceil(seconds / cycle - TOLERANCE)
-      const [low, high] = [simulate(ends.length), most === ends.length ? null : simulate(most)]
+      const carried = prepaid && ends.length > 0
+      const steps = ends.length - (carried ? 1 : 0)
+      const most = maxCycles ?? steps
+      const low = simulate(steps)
+      const high = most > steps ? simulate(most) : null
+
+      if (point && (carried || most > 0)) levels.prepaid = high ? new Map(high.ships.map(({ ShipID, ageEnd, lastSupport }) => [ShipID, { ageEnd, lastSupport }])) : null
 
       for (const { kind, id, used } of (high || low).providers) if (kind === 'colony' || (kind === 'supply' && !own.has(id))) levels.take(kind === 'colony' ? colonyStock(id) : shipStock(id), used)
       const costOf = ({ ships: entries, trace }, { key, state, flow }) => {
@@ -419,7 +444,7 @@ const upkeepAt = (point, ships, { supplies: levels }, { services, modules, train
         let failures = 0
         // The part of the need the place leaves open is open to failures, which follow the same yearly series as under way.
         const spent = drawn.map((amount, index) => {
-          const from = index ? entry.ages[index - 1] : state.age === null ? null : Math.max(0, state.age - schedule.since / SECONDS_PER_YEAR)
+          const from = index ? entry.ages[index - 1] : state.age === null ? null : entry.ageStart
           const cost = uncovered ? failuresOf({ untested: null, firstYear: flow.firstYear }, from, from + uncovered * step) : 0
 
           failures = failures === null || cost === null ? null : failures + cost
@@ -439,13 +464,16 @@ const upkeepAt = (point, ships, { supplies: levels }, { services, modules, train
         const blind = !full && (state.supplies === null || ship.storeOpen || openStock) ? (openStock ? 'the supplies of a supply ship there are not known' : `whether ${ship.name} has the supplies for its own upkeep is not known`) : null
         const unpaid = openStock && (least.paid || (more && more.paid)) ? 'the supplies of a supply ship there are not known' : null
         const served = least.ages !== null
-        const ages = !served || state.age === null ? null : [{ at: 0, value: state.age }, ...ends.map((end, index) => ({ at: end, value: least.ages[index] }))]
+        const paid = carried && prepaid.get(key)
+        const ages = !served || state.age === null ? null : [{ at: 0, value: state.age }, ...ends.map((end, index) => ({ at: end, value: paid && !index ? paid.ageEnd : least.ages[index - (carried ? 1 : 0)] }))]
         const last = ages && ages[ages.length - 1]
         // After the last cycle here the next one finds the fleet gone, and counts the time as spent under way.
         const open = modules.maintenance || !served ? 0 : last ? failuresOf(flow, last.value, last.value + (seconds - last.at) / SECONDS_PER_YEAR) : flow.untested ? 0 : null
         const total = lastly(least.spent) === null || open === null ? null : Math.max(lastly(least.spent) + open, more ? lastly(more.spent) ?? Infinity : 0)
 
-        return [key, { ages, used: total === null || total === Infinity ? null : [{ at: 0, value: 0 }, ...ends.map((end, index) => ({ at: end, value: Math.min(least.spent[index], total) })), { at: seconds, value: total }], support: served && ends.length ? least.support : null, lost: { ...NO_LOSS, clock: blind, supplies: blind || unpaid } }]
+        const support = paid && !steps ? paid.lastSupport : least.support
+
+        return [key, { ages, used: total === null || total === Infinity ? null : [{ at: 0, value: 0 }, ...ends.map((end, index) => ({ at: end, value: carried && !index ? 0 : Math.min(least.spent[index - (carried ? 1 : 0)], total) })), { at: seconds, value: total }], support: served && ends.length ? support : null, lost: { ...NO_LOSS, clock: blind, supplies: blind || unpaid } }]
       }))
     },
   }
@@ -459,8 +487,8 @@ const limitedOf = (ships) => ships.filter(({ flow }) => flow.deploymentLimited)
 const restCourse = ({ flow, state }, schedule, horizon) => (state.months === null || flow.recovery === null ? null : cycleCourse(Math.max(0, state.months * SECONDS_PER_MONTH - schedule.since), schedule, horizon, () => ({ rate: flow.recovery })))
 
 // What leave and upkeep do to each ship over `seconds`: a Map by key of { ages, used, months, support, lost }, each a list of points { at, value } or null for what runs on by itself. `lost` says why a clock or the supplies are not known afterwards.
-const effectsOf = (ships, seconds, leave, upkeep, schedules) => {
-  const kept = seconds > 0 && upkeep.gives ? upkeep.run(seconds) : new Map()
+const effectsOf = (ships, seconds, leave, upkeep, schedules, cycleOptions = {}) => {
+  const kept = seconds > 0 && upkeep.gives ? upkeep.run(seconds, cycleOptions) : new Map()
 
   return new Map(ships.map((ship) => {
     const { key, flow, state } = ship
@@ -487,7 +515,7 @@ const effectsOf = (ships, seconds, leave, upkeep, schedules) => {
 }
 
 // The cycles at a place: those of the game where a module of the fleet gives the service all the way, else as if one had just ended when the fleet came.
-const schedulesOf = (modules, { cycle, since }) => ({ leave: { cycle, since: modules.recreation ? since : 0 }, upkeep: { cycle, since: modules.maintenance ? since : 0 } })
+const schedulesOf = (modules, { cycle, since }, local = 0) => ({ leave: { cycle, since: modules.recreation ? since : local }, upkeep: { cycle, since: modules.maintenance ? since : local } })
 
 // What the modules of a fleet do for its ships over a flight of `seconds`, as `effectsOf`, with `rests` and `maintained` for the ships they serve. `options` are those of `serveStop`.
 export const coverFlight = (ships, seconds, levels, options) => {
@@ -524,18 +552,21 @@ const restOf = (ships, leave, schedule) => {
 // The order to overhaul, with the `upkeep` it runs on and the `seconds` it needs: those at the shortest cycles and one cycle of margin, because real ones are longer. `earliest` is without the margin.
 const overhaulAt = (point, ships, levels, options, schedule) => {
   const { noOverhauls } = options.services
-  const takers = ships.filter(({ key, row, flow, maintenance }) => STEPPED_MODES.includes(flow.mode) && !flow.clockStop && !(row.MothershipID > 0) && shipFigures(recordOf(options.services, key) || { MothershipID: 0, ...maintenance }).maintained === true)
+  const maintained = ({ key, row, maintenance }) => !(row.MothershipID > 0) && shipFigures(recordOf(options.services, key) || { MothershipID: 0, ...maintenance }).maintained === true
+  const takers = ships.filter((ship) => STEPPED_MODES.includes(ship.flow.mode) && !ship.flow.clockStop && maintained(ship))
+  const stopped = ships.filter((ship) => STEPPED_MODES.includes(ship.flow.mode) && Boolean(ship.flow.clockStop) && maintained(ship))
 
   // The order puts every ship under overhaul that is neither carried nor commercial, and for a ship that maintenance leaves out nothing ends it.
   const stuck = ships.filter(({ key, row, flow, maintenance }) => flow.mode === 'skipped' && !(row.MothershipID > 0) && !shipFigures(recordOf(options.services, key) || maintenance).commercial)
 
-  if (!takers.length && !stuck.length) return { order: blocked('overhaul', noOverhauls === true ? 'The game has overhauls switched off, so no ship ages' : 'No ship of the fleet takes an overhaul') }
+  if (!takers.length && !stuck.length && !stopped.length) return { order: blocked('overhaul', noOverhauls === true ? 'The game has overhauls switched off, so no ship ages' : 'No ship of the fleet takes an overhaul') }
   // A Training command ends the upkeep, not the order, so only the place can keep such a ship out of the overhaul.
   const upkeep = upkeepAt(point, ships, levels, { ...options, training: stuck.length ? null : options.training, schedule }, new Set(takers.map(({ key }) => key)))
-  const figures = { capacity: upkeep.capacity, tons: upkeep.tons, coverage: upkeep.coverage, ships: takers.length + stuck.length }
+  const figures = { capacity: upkeep.capacity, tons: upkeep.tons, coverage: upkeep.coverage, ships: takers.length + stuck.length + stopped.length }
 
   if (upkeep.gives === false) return { order: blocked('overhaul', upkeep.reason, figures) }
   if (stuck.length) return { order: unknown('overhaul', `the overhaul of ${stuck[0].name}${stuck.length > 1 ? ` and ${stuck.length - 1} more` : ''} never ends, because ${stuck.length > 1 ? 'they are' : 'it is'} exempt from maintenance: the class was copied from a Swarm class. A fleet with a ship under overhaul has almost no speed`, figures) }
+  if (stopped.length) return { order: unknown('overhaul', `how long the overhaul of ${stopped[0].name} takes is not known: ${stopped[0].flow.clockStop}`, figures) }
   const unread = takers.find(({ state }) => state.age === null)
   const reason = upkeep.gives === null ? upkeep.reason : unread ? `how long the overhaul of ${unread.name} takes is not known, because its maintenance clock is not` : null
 
@@ -546,55 +577,224 @@ const overhaulAt = (point, ships, levels, options, schedule) => {
 }
 
 // What the parts of a stop hand to each other and no page needs.
-const INNER = ['received', 'receivedFull', 'assumptions', 'lost', 'open', 'leftNow', 'earliest']
+const INNER = ['received', 'receivedFull', 'doubted', 'doubtedFull', 'colonySeconds', 'tankerSeconds', 'tankerHoursFull', 'boundFull', 'shipSeconds', 'assumptions', 'lost', 'open', 'leftNow', 'earliest']
 
-// One stop of the mission. `ships` are { key, name, row, participant, maintenance, flow, state }, with the `state` they arrive in ({ fuel, fuelFull, supplies, age, months }), `levels` what the sources have left (`startLevels`), which a refill lowers, and `options` { services, reserves, fleetId, modules, training, cycle, since }, the last being the seconds since a construction cycle ended.
-// The result: { services (one an order), leave, upkeep, reason (why nothing is known after the stop, or null) and needsDays, seconds, transfer, waiting, recovery, fuelling, supplying, received, receivedFull, supplied, lost (why the supplies are not known), fuelBound and suppliesBound (why a transfer stands for the most), effects, cycles }. The three parts of the stay add up to `seconds`: the transfer of fuel and supplies, then recovery when the place serves a ship of the fleet, else waiting.
+const hasPositive = (map) => Boolean(map && [...map.values()].some((amount) => amount > TOLERANCE))
+
+const nextSchedule = (schedule, duration) => ({ cycle: schedule.cycle, since: sinceAt(schedule, duration) })
+
+const advanceShips = (ships, effects, duration) => ships.map((ship) => {
+  const eff = effects.get(ship.key)
+  const lastPoint = (points, length, start) => {
+    if (points && points.length) {
+      const latest = points[points.length - 1]
+
+      return Math.max(0, latest.value + (duration - latest.at) / length)
+    }
+
+    return start === null ? null : start + duration / length
+  }
+  const age = eff.lost.clock || ship.flow.clockStop ? null : ship.flow.mode === 'reset' ? 0 : lastPoint(eff.ages, SECONDS_PER_YEAR, ship.state.age)
+  const months = eff.lost.months || ship.flow.deploymentStop ? null : lastPoint(eff.months, SECONDS_PER_MONTH, ship.state.months)
+  const spent = eff.used ? eff.used[eff.used.length - 1].value : age === null ? null : failuresOf(ship.flow, ship.state.age, age)
+  const supplies = eff.lost.supplies || ship.state.supplies === null || spent === null ? null : Math.max(0, ship.state.supplies - spent)
+
+  return { ...ship, state: { ...ship.state, age, months, supplies } }
+})
+
+const mergeSeries = (first, second, offset, addBase = false) => {
+  if (!first || !second) return null
+  const base = addBase ? first[first.length - 1].value : 0
+
+  return [...first, ...second.slice(1).map(({ at, value }) => ({ at: offset + at, value: addBase ? base + value : value }))]
+}
+
+const mergeEffects = (ships, first, second, offset) => new Map(ships.map(({ key }) => {
+  const e1 = first.get(key)
+  const e2 = second.get(key)
+
+  return [key, {
+    ages: mergeSeries(e1.ages, e2.ages, offset),
+    used: mergeSeries(e1.used, e2.used, offset, true),
+    months: mergeSeries(e1.months, e2.months, offset),
+    support: e2.support ?? e1.support,
+    lost: { clock: e1.lost.clock || e2.lost.clock, months: e1.lost.months || e2.lost.months, supplies: e1.lost.supplies || e2.lost.supplies },
+  }]
+}))
+
+// One stop of the mission. `ships` are { key, name, row, participant, maintenance, flow, state }, with the `state` they arrive in ({ fuel, fuelFull, supplies, age, months }), `levels` what the sources have left (`startLevels`), which a refill lowers, and `options` { services, reserves, fleetId, modules, training, cycle, since, stayChain }, the last carrying elapsed seconds and charged worst-case cycles across consecutive stops at the same place.
+// The result: { services (one an order), leave, upkeep, reason (why nothing is known after the stop, or null) and needsDays, seconds, transfer, waiting, recovery, fuelling, supplying, fuelStart, supplyStart, received, receivedFull, doubtedFuel, doubtedFuelFull, supplied, doubtedSupplies, lost (why the supplies are not known), fuelBound, fuelFullBound, suppliesBound, effects, cycles, cyclesCharged }. Colony refuel and resupply run in parallel; stationary tankers, supply ships and overhauls run sequentially in the order listed.
 export const serveStop = ({ place, orders, days, rest }, ships, levels, options) => {
   const point = pointOf(place)
-  const { cycle, modules } = options
-  const schedules = schedulesOf(modules, options)
-  const fuel = orders.includes('refuel') ? refuel(point, ships, levels, options) : null
-  // Supplies come first, because the upkeep of the same stop can draw on those aboard and on what the place has left.
-  const stores = orders.includes('resupply') ? resupply(point, ships, levels, options) : null
-  // Supplies that cannot be told leave at least those the ship came with to pay for its upkeep.
-  const stocked = stores ? ships.map((ship) => ({ ...ship, storeOpen: Boolean(stores.lost), state: { ...ship.state, supplies: ship.state.supplies === null ? null : ship.state.supplies + (stores.received ? stores.received.get(ship.key) || 0 : 0) } })) : ships
-  const work = orders.includes('overhaul') ? overhaulAt(point, stocked, levels, options, schedules.upkeep) : null
-  const upkeep = (work && work.upkeep) || upkeepAt(point, stocked, levels, { ...options, schedule: schedules.upkeep })
+  const { cycle, modules, stayChain = null } = options
+  const baseElapsed = stayChain ? stayChain.elapsed : 0
+  const baseCharged = stayChain ? stayChain.charged : 0
+  const local = nextSchedule({ cycle, since: 0 }, baseElapsed)
+  const schedules = schedulesOf(modules, options, local.since)
   const leave = leaveAt(point, options.services, options)
   const resting = rest ? restOf(ships, leave, schedules.leave) : { seconds: 0 }
   const declared = days === null ? 0 : days * SECONDS_PER_DAY
-  const transfers = [{ service: fuel, givers: 'tankers' }, { service: stores, givers: 'supply ships' }].map(({ service, givers }) => ({ service, givers, seconds: (service && service.seconds) || 0, least: Boolean(service) && service.bound === 'at-least' && service.seconds > 0 }))
-  const [fuelling, supplying] = transfers.map(({ seconds }) => seconds)
-  const transfer = Math.max(fuelling, supplying)
-  const overhaul = work && work.order.permission === 'allowed' ? work.order : null
-  const settle = new Map(transfers.filter(({ least }) => least).map(({ service, seconds }) => [service.key, needsDays(seconds)]))
+  const stockShips = (baseShips, stores) => baseShips.map((ship) => ({ ...ship, storeOpen: Boolean(stores.lost), state: { ...ship.state, supplies: ship.state.supplies === null ? null : ship.state.supplies + (stores.received?.get(ship.key) || 0) } }))
+  const makeBound = (least, givers, hours, doubted) => (least && hasPositive(doubted) ? `${place.name}: the ${givers} take at least ${Number(hours.toFixed(1))} hours, and nothing tells that they are done within the stay. The figures count what they give in full` : null)
+  let fuel = null
+  let stores = null
+  let work = null
+  let upkeep = null
+  let seconds = 0
+  let transfer = 0
+  let fuelStart = 0
+  let supplyStart = 0
+  let effects = null
+  let cyclesCharged = 0
+  let current = ships
+  const settle = new Map()
+  const details = () => {
+    const orderOf = { refuel: fuel, resupply: stores, overhaul: work && work.order }
+    const services = orders.map((key) => {
+      const order = orderOf[key]
 
-  if (stores && stores.open) settle.set('resupply', needsDays())
-  if (overhaul) settle.set('overhaul', needsDays(overhaul.seconds))
-  const orderOf = { refuel: fuel, resupply: stores, overhaul: work && work.order }
-  const listed = (stay) => orders.map((key) => ({ ...Object.fromEntries(Object.entries(orderOf[key]).filter(([name]) => !INNER.includes(name))), ...(key === 'resupply' ? { left: stay && !orderOf[key].lost ? orderOf[key].leftNow() : { ...orderOf[key].leftNow(), ...(orderOf[key].lost ? { value: null, reason: orderOf[key].lost } : {}) } } : {}), needsDays: settle.get(key) || null }))
-  const { gives, reason: without, capacity, tons, coverage, ships: count } = upkeep
-  const given = { leave, upkeep: { gives, reason: without, capacity, tons, coverage, ships: count } }
-  const end = (reason, need = null) => ({ services: listed(false), ...given, reason: `${place.name}: ${reason}`, needsDays: need, seconds: null })
-  if (!orders.length && days === null && !rest) return end('how long the fleet stays is not stated', needsDays())
-  const doubt = [fuel, work && work.order].find((order) => order && order.permission === 'unknown')
+      if (!order) return unknown(key, 'an earlier order may not finish', { left: { value: null, reserve: null, reason: 'an earlier order may not finish' } })
+      const listed = Object.fromEntries(Object.entries(order).filter(([name]) => !INNER.includes(name)))
 
-  if (doubt) return end(doubt.reason)
-  if (stores && stores.open && days === null) return end(`${stores.lost}, so nothing tells how long the supply ships take. State the days of the stop`, needsDays())
-  const slow = transfers.find(({ least, seconds }) => least && declared < seconds * (1 - TOLERANCE))
+      if (key === 'resupply') listed.left = order.lost ? { ...order.leftNow(), value: null, reason: order.lost } : order.leftNow()
 
-  if (slow) return end(`the ${slow.givers} take ${Number((slow.seconds / SECONDS_PER_HOUR).toFixed(1))} hours or more, and nothing tells how much more. State a stop of at least that length`, needsDays(slow.seconds))
-  if (overhaul && days !== null && declared < overhaul.seconds * (1 - TOLERANCE)) return end(`${declared < overhaul.earliest * (1 - TOLERANCE) ? `the overhaul takes ${figure(overhaul.seconds)} days` : `the overhaul may not be done by then, because it ends with a construction cycle and those can be longer than the shortest. It is given ${figure(overhaul.seconds)} days`}, and a ship that leaves it early has almost no speed for a month`, needsDays(overhaul.seconds))
-  if (resting.reason && days === null) return end(`${resting.reason}. State the days of the stop`, needsDays())
-  const seconds = Math.max(declared, transfer, resting.seconds, overhaul ? overhaul.seconds : 0)
-  const effects = effectsOf(stocked, seconds, leave, upkeep, schedules)
-  const broken = overhaul && work.takers.find(({ key }) => effects.get(key).lost.clock)
+      return { ...listed, needsDays: settle.get(key) || null }
+    })
+    const { gives, reason, capacity, tons, coverage, ships: count } = upkeep || { gives: null, reason: null, capacity: null, tons: null, coverage: null, ships: 0 }
 
-  if (broken) return end(effects.get(broken.key).lost.clock)
-  const remainder = seconds - transfer
-  const recovers = [...effects.values()].some(({ months, support }) => (months !== null && months.length > 1) || support !== null)
-  const boundOf = ({ least, givers, seconds: hours }) => (least ? `${place.name}: the ${givers} take at least ${Number((hours / SECONDS_PER_HOUR).toFixed(1))} hours, and nothing tells that they are done within the stay. The figures count what they give in full` : null)
+    return { services, leave, upkeep: { gives, reason, capacity, tons, coverage, ships: count } }
+  }
+  const finishStop = () => {
+    const remainder = Math.max(0, seconds - transfer)
+    const recovers = [...effects.values()].some(({ months, support }) => (months !== null && months.length > 1) || support !== null)
+    const transfers = [{ service: fuel, givers: 'tankers' }, { service: stores, givers: 'supply ships' }]
+    const leastFuel = Boolean(fuel) && fuel.bound === 'at-least' && fuel.seconds > 0
+    const leastStores = Boolean(stores) && stores.bound === 'at-least' && stores.seconds > 0
 
-  return { services: listed(true), ...given, reason: null, needsDays: null, seconds, transfer, fuelling, supplying, supplied: stores && stores.received ? stores.received : new Map(), lost: stores ? stores.lost || null : null, waiting: recovers ? 0 : remainder, recovery: recovers ? remainder : 0, received: fuel && fuel.received ? fuel.received : new Map(), receivedFull: fuel && fuel.receivedFull ? fuel.receivedFull : new Map(), fuelBound: boundOf(transfers[0]), suppliesBound: boundOf(transfers[1]), effects, cycles: cycleEnds({ cycle, since: 0 }, seconds).length, assumptions: (fuel && fuel.assumptions) || [] }
+    return {
+      ...details(),
+      reason: null,
+      needsDays: null,
+      seconds,
+      transfer,
+      fuelling: fuel?.seconds || 0,
+      supplying: stores?.seconds || 0,
+      fuelStart,
+      supplyStart,
+      supplied: stores && stores.received ? stores.received : new Map(),
+      doubtedSupplies: stores && stores.doubted ? stores.doubted : new Map(),
+      lost: stores?.lost || null,
+      waiting: recovers ? 0 : remainder,
+      recovery: recovers ? remainder : 0,
+      received: fuel && fuel.received ? fuel.received : new Map(),
+      receivedFull: fuel && fuel.receivedFull ? fuel.receivedFull : new Map(),
+      doubtedFuel: fuel && fuel.doubted ? fuel.doubted : new Map(),
+      doubtedFuelFull: fuel && fuel.doubtedFull ? fuel.doubtedFull : new Map(),
+      fuelBound: makeBound(leastFuel, transfers[0].givers, fuel ? fuel.seconds / SECONDS_PER_HOUR : 0, fuel && fuel.doubted),
+      fuelFullBound: makeBound(Boolean(fuel) && fuel.boundFull === 'at-least' && fuel.tankerHoursFull > 0, transfers[0].givers, fuel ? fuel.tankerHoursFull : 0, fuel && fuel.doubtedFull),
+      suppliesBound: makeBound(leastStores, transfers[1].givers, stores ? stores.seconds / SECONDS_PER_HOUR : 0, stores && stores.doubted),
+      effects,
+      cycles: cycleEnds(local, seconds).length,
+      cyclesCharged,
+      assumptions: (fuel && fuel.assumptions) || [],
+    }
+  }
+  const failStop = (reason, need = null) => ({ ...details(), reason: `${place.name}: ${reason}`, needsDays: need, seconds: null })
+
+  if (!orders.length && days === null && !rest) return failStop('how long the fleet stays is not stated', needsDays(null, 'open'))
+  if (!stayChain) levels.supplies.prepaid = null
+
+  // Run each phase on the ships and stock left by the preceding one. Waiting and shore leave can extend the last phase.
+  const least = []
+  const draws = []
+  let schedule = schedules.upkeep
+
+  for (let index = 0; index < Math.max(1, orders.length); index++) {
+    const key = orders[index]
+    const next = orders[index + 1]
+    let duration = 0
+    let overhaul = null
+
+    if (key === 'overhaul') {
+      // Allow whole cycles from the start of local work, plus its margin. A travelling module follows the game's clock throughout.
+      const start = modules.maintenance ? schedule : { cycle, since: 0 }
+
+      work = overhaulAt(point, current, levels, options, start)
+      upkeep = work.upkeep || upkeepAt(point, current, levels, { ...options, schedule })
+      if (work.order.permission === 'unknown') return failStop(work.order.reason)
+      if (work.order.permission === 'allowed') {
+        schedule = start
+        overhaul = work.order
+        duration = overhaul.seconds
+        const finish = seconds + duration
+        const need = needsDays(finish, 'overhaul')
+
+        settle.set(key, need)
+        if (least.length || stores?.open) return failStop('the preceding transfer has no known end, so the overhaul has no known start', stores?.open ? needsDays(null, 'overhaul') : need)
+        if (days !== null && declared < finish * (1 - TOLERANCE)) return failStop(`${declared < (seconds + overhaul.earliest) * (1 - TOLERANCE) ? `the overhaul takes ${figure(duration)} days` : `the overhaul may not be done by then, because it ends with a construction cycle and those can be longer than the shortest. It is given ${figure(duration)} days`}, and a ship that leaves it early has almost no speed for a month`, need)
+        levels.supplies.prepaid = null
+      }
+    } else {
+      // Fuel has its own pool. Preview the MSP draw only for a possible parallel colony transfer, and commit it when resupply starts.
+      if (!fuel && (key === 'refuel' || next === 'refuel')) fuel = refuel(point, current, levels, options)
+      let filling = key === 'refuel'
+      let supplying = key === 'resupply'
+
+      if (supplying || (filling && next === 'resupply' && fuel.bound === 'exact')) {
+        draws.length = 0
+        const delivery = resupply(point, current, levels, options, draws)
+
+        if (fuel?.bound === 'exact' && delivery.bound === 'exact' && (next === 'refuel' || next === 'resupply')) {
+          filling = true
+          supplying = true
+          index++
+        }
+        if (supplying) {
+          stores = delivery
+          supplyStart = seconds
+          draws.forEach(([source, amount]) => levels.supplies.take(source, amount))
+          current = stockShips(current, stores)
+          duration = stores.seconds || 0
+          if (stores.bound === 'at-least') least.push('resupply')
+          if (stores.open) settle.set('resupply', needsDays(null, 'transfer'))
+        }
+      }
+      upkeep = upkeepAt(point, current, levels, { ...options, schedule })
+      if (filling) {
+        fuelStart = seconds
+        if (fuel.permission === 'unknown') return failStop(fuel.reason)
+        duration = Math.max(duration, fuel.seconds || 0)
+        if (fuel.bound === 'at-least') least.push('refuel')
+      }
+      transfer += duration
+      for (const order of least) settle.set(order, needsDays(seconds + duration, 'transfer'))
+      if (stores?.open && days === null) return failStop(`${stores.lost}, so nothing tells how long the supply ships take. State the days of the stop`, needsDays(null, 'transfer'))
+    }
+
+    const last = index >= orders.length - 1
+
+    if (last) {
+      if (least.length && declared < (seconds + duration) * (1 - TOLERANCE)) return failStop('the transfer time is a minimum estimate. State a stay long enough for all the orders', needsDays(seconds + duration, 'transfer'))
+      if (resting.reason && days === null) return failStop(`${resting.reason}. State the days of the stop`, needsDays(null, 'rest'))
+      duration = Math.max(duration, declared - seconds, resting.seconds - seconds)
+    }
+    // A blocked or empty final order must not replace the preceding phase's clock history.
+    if (!duration && (!last || effects)) continue
+    const ends = cycleEnds(schedule, duration).length
+    const unpaid = ends - (levels.supplies.prepaid && ends ? 1 : 0)
+    const maxCycles = modules.maintenance ? ends : Math.max(unpaid, Math.ceil((baseElapsed + seconds + duration) / cycle - TOLERANCE) - baseCharged - cyclesCharged)
+    const phase = effectsOf(current, duration, leave, upkeep, { upkeep: schedule, leave: nextSchedule(schedules.leave, seconds) }, { maxCycles })
+    const broken = overhaul && work.takers.find(({ key }) => phase.get(key).lost.clock)
+
+    if (broken) return failStop(phase.get(broken.key).lost.clock)
+    effects = effects ? mergeEffects(ships, effects, phase, seconds) : phase
+    seconds += duration
+    cyclesCharged += maxCycles
+    if (!last) {
+      current = advanceShips(current, phase, duration)
+      schedule = nextSchedule(schedule, duration)
+    }
+  }
+
+  return finishStop()
 }

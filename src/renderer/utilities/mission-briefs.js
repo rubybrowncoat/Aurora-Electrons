@@ -628,7 +628,7 @@ export const describeCounts = (counts, total) => {
     return total === 1 ? 'The brief requires nothing, and there is only one alternative.' : `The brief requires nothing, so all ${total} alternatives are ordered by its preferences alone.`
   }
 
-  return `${counts.meets} of ${total} meet every requirement, ${counts.open} stay open (none fails, at least one requirement is unknown), ${counts.fails} fail.`
+  return `${counts.meets} of ${total} ${counts.meets === 1 ? 'meets' : 'meet'} every requirement, ${counts.open} ${counts.open === 1 ? 'stays' : 'stay'} open (none fails, at least one requirement is unknown), ${counts.fails} ${counts.fails === 1 ? 'fails' : 'fail'}.`
 }
 
 // ---- The saved class's own figures ---------------------------------------------------------------------------------

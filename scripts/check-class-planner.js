@@ -259,11 +259,11 @@ const main = async () => {
       step('engineering and storage packages')
       const packages = page.locator('[data-section="class-planner.packages"]')
       const status = packages.locator('[data-plan="packages-status"]')
-      // The size in tons and the cost of each row, with its key and whether it is recommended.
+      // The size in tons, cost, crew, supplies, and life of each row, with its key and whether it is recommended.
       const rows = () => packages.locator('[data-package]').evaluateAll((list) => list.map((row) => {
         const read = (key) => Number(row.querySelector(`[data-figure="${key}"] .plan-figure > span`).innerText.replace(/[^\d.]/g, ''))
 
-        return { key: row.dataset.package, recommended: row.dataset.recommended === 'true', tons: read('tons'), cost: read('costBP') }
+        return { key: row.dataset.package, recommended: row.dataset.recommended === 'true', tons: read('tons'), cost: read('costBP'), crew: read('crew'), msp: read('msp'), life: read('maintenanceLife') }
       }))
 
       await page.locator('[data-brief="size-unit"] .v-btn', { hasText: 'HS' }).click()
@@ -276,9 +276,12 @@ const main = async () => {
       const compared = await rows()
       const [advised] = compared.filter(({ recommended }) => recommended)
 
-      await check('packages: one is recommended within the size limit of the brief, and no cheaper one within it is listed', () => {
+      await check('packages: one is recommended within the size limit of the brief, and no cheaper one within it is listed', async () => {
         const within = compared.filter(({ key, tons }) => key !== 'now' && tons <= PACKAGE_LIMIT_HS * 50)
 
+        assert.strictEqual(await status.getAttribute('data-proved'), 'false')
+        assert.strictEqual(await status.getAttribute('data-exhaustive'), 'false')
+        assert.match(await status.innerText(), /\b40\b/)
         assert.deepStrictEqual(compared.slice(0, 2), [advised, compared.find(({ key }) => key === 'now')])
         assert.strictEqual(compared.filter(({ recommended }) => recommended).length, 1)
         assert.ok(within.length > 1 && within.length < compared.length - 1, `${within.length} of ${compared.length} within the limit`)
@@ -287,12 +290,17 @@ const main = async () => {
       })
       await packages.locator('[data-recommended="true"] [data-plan-action="use-package"]').click()
       await status.waitFor({ state: 'detached', timeout: LIMIT })
-      await check('packages: the one used is the engineering and storage of the fit, and its size is in the tiles', async () => {
+      await check('packages: the one used is the engineering and storage of the fit, and its advertised figures are reproduced', async () => {
         const services = new Set(saved.query('select SDComponentID as id from FCT_ShipDesignComponents where ComponentTypeID in (31, 47)').all().map(({ id }) => id))
         const parts = await view(page, '(page) => page.fit.plan.parts.map(({ id, count }) => ({ id, count }))')
+        const applied = await view(page, '(page) => { const f = page.fit.evaluation.figures; return { costBP: f.costBP.value, crew: f.crew.value, msp: f.msp.value, life: f.maintenanceLife.value } }')
 
         assert.strictEqual(parts.filter(({ id }) => services.has(id)).map(({ id, count }) => `${id}x${count}`).sort().join(), advised.key)
         assert.strictEqual((await tiles(page)).size, advised.tons)
+        assert.ok(Math.abs(applied.costBP - advised.cost) <= 0.01, `costBP ${applied.costBP} != ${advised.cost}`)
+        assert.strictEqual(applied.crew, advised.crew)
+        assert.strictEqual(applied.msp, advised.msp)
+        assert.ok(Math.abs(applied.life - advised.life) <= 0.01, `life ${applied.life} != ${advised.life}`)
       })
       await view(page, "(page) => page.setBriefField('maxSizeHS', null)")
       await pickPlan('Thick hide')
@@ -327,6 +335,32 @@ const main = async () => {
       await page.locator('.class-planner-page__class').hover()
       await page.locator('.class-planner-page__class .v-input__icon--clear button').click({ timeout: LIMIT })
       await check('blank: a cleared class leaves a blank hull', () => page.waitForFunction(() => document.querySelectorAll('[data-fit-choice]').length === 1, null, { timeout: LIMIT }))
+
+      step('uncheckable manual part and excess ordnance warning')
+      const manualDialog = page.locator('.v-dialog--active')
+
+      await page.locator('[data-plan-action="manual"]').click()
+      for (const [label, value] of [['Component name', 'Draft hold'], ['Size each', '10'], ['Cost in BP', '20'], ['Crew', '2']]) await manualDialog.getByLabel(label, { exact: true }).fill(value)
+      await manualDialog.getByLabel('Component type').click()
+      await page.keyboard.type('Cargo hold')
+      await page.locator('.menuable__content__active .v-list-item', { hasText: 'Cargo hold' }).first().click({ timeout: LIMIT })
+      await manualDialog.locator('.v-card__actions .v-btn').last().click()
+      await check('unchecked: a manual cargo hold shows an uncheckable notice without a warning and keeps the part', async () => {
+        await page.locator('[data-planner="unchecked"] [data-unchecked="cargoShuttles"]').waitFor({ timeout: LIMIT })
+        assert.strictEqual(await page.locator('[data-planner="warnings"] [data-warning="cargoShuttles"]').count(), 0)
+        assert.strictEqual(await page.locator('[data-part^="manual:"]').count(), 1)
+      })
+      await pickClass('Pakistan')
+      await pending().waitFor({ timeout: LIMIT })
+      await act('discard').click()
+      const pakMag = saved.query('select p.ComponentID as id from FCT_ClassComponent p inner join FCT_ShipDesignComponents c on c.SDComponentID = p.ComponentID where p.ClassID = 76210 and c.ComponentTypeID = 5 limit 1').get()
+
+      assert.ok(pakMag, 'expected Pakistan magazine')
+      await page.locator(`[data-part="part:${pakMag.id}"] [data-count="less"]`).click({ timeout: LIMIT })
+      await check('warning: removing the magazine from Pakistan shows an excess ordnance warning', async () => {
+        await page.locator('[data-planner="warnings"] [data-warning="excessOrdnance"]').waitFor({ timeout: LIMIT })
+        assert.match(await page.locator('[data-warning="excessOrdnance"]').innerText(), /31 MSP/)
+      })
 
       step('another race')
       await pickRace(page, OTHER_RACE, true)

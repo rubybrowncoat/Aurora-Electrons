@@ -5,6 +5,7 @@
 import { doubtOf } from './carrier-readiness'
 import { BUDGETS, checkOf, deploymentSeries, limitOf, limitingAfter } from './deployment-plan'
 import { EXEMPT } from './maintenance-pools'
+import { countText } from './math'
 import { isAvailable, sumResults, unavailable, valueOrNull } from './provenance'
 
 const NAMES_SHOWN = 3
@@ -62,7 +63,7 @@ const DAY = 86400
 const TOLERANCE = 1e-9
 
 // The bound a budget's figures rest on after a transfer that may not be done, or null.
-const boundOf = ({ fuelBound, suppliesBound }, key) => (key === 'supplies' ? suppliesBound : key === 'fuel' || key === 'fuelFull' ? fuelBound : null)
+const boundOf = ({ fuelBound, fuelFullBound, suppliesBound }, key) => (key === 'supplies' ? suppliesBound : key === 'fuelFull' ? fuelFullBound : key === 'fuel' ? fuelBound : null)
 
 // Whether the day `days` of the mission is only planned, because nothing tells that the fleet gets past the doubt before it.
 export const isPlanned = ({ doubt }, days) => Boolean(doubt) && days !== null && days > doubt.days * (1 + TOLERANCE)
@@ -102,18 +103,14 @@ export const withDoubt = (evaluation) => {
   const mayRest = (seconds) => visits.some((visit) => mayGive(visit, 'refuel') && (visit.startSeconds === null || visit.startSeconds < seconds) && !(visit.leave && visit.leave.gives === false))
   // The day of a deployment limit is told too while the plan reaches it and nothing can move it back.
   const inPlan = (lasts) => isAvailable(lasts) && (inTime(lasts) || (end !== null && lasts.value * DAY <= end && !mayRest(lasts.value * DAY)))
-  // Full tanks are a mission of their own, which is in doubt only where a ship would need the tanker for that one too.
-  const doubtsFull = evaluation.ships.some(({ budgets }) => budgets.fuelFull.status === 'unknown' && budgets.fuelFull.reason === reason)
-  const told = (key) => key !== 'fuelFull' || doubtsFull
-  const isFuel = (key) => key === 'fuel' || key === 'fuelFull'
-  const standsAnyway = (key, lasts) => isFuel(key) || (key === 'deployment' && inPlan(lasts))
+  const standsAnyway = (key, lasts) => key === 'fuel' || (key === 'deployment' && inPlan(lasts))
   const budgetOf = (key, budget, now) => {
     const { state, status, required, actual, lasts } = budget
     const known = inTime(lasts)
 
-    if (!told(key) || state === 'unlimited' || (state === 'unknown' && status === 'unknown') || (status === 'not-met' && (known || standsAnyway(key, lasts)))) return budget
+    if (key === 'fuelFull' || state === 'unlimited' || (state === 'unknown' && status === 'unknown') || (status === 'not-met' && (known || standsAnyway(key, lasts)))) return budget
 
-    return { state: known ? 'limited' : 'unknown', status: 'unknown', reason, required: isFuel(key) ? required : lost(required), actual: key === 'supplies' ? now : actual, lasts: known ? lasts : lost(lasts) }
+    return { state: known ? 'limited' : 'unknown', status: 'unknown', reason, required: key === 'fuel' ? required : lost(required), actual: key === 'supplies' ? now : actual, actualBound: key === 'fuel' && budget.actualBound, lasts: known ? lasts : lost(lasts) }
   }
   // What is taken in all is unknown where a stop the fleet may never get to could give more of it.
   const takenIn = (order) => (visits.some((visit) => mayGive(visit, order)) ? ['received'] : [])
@@ -128,7 +125,7 @@ export const withDoubt = (evaluation) => {
       supplies: lostIn(stop.supplies, [...keys, ...(mayGive(visits[index], 'resupply') ? ['received'] : [])]),
       clock: lostIn(stop.clock, keys),
       deployment: lostIn(stop.deployment, keys),
-      budgets: Object.fromEntries(Object.entries(stop.budgets).map(([key, budget]) => [key, told(key) && budget.state === 'limited' && !(key === 'deployment' ? inPlan : inTime)(budget.lasts) ? { state: 'unknown', reason, lasts: null } : budget])),
+      budgets: Object.fromEntries(Object.entries(stop.budgets).map(([key, budget]) => [key, key !== 'fuelFull' && budget.state === 'limited' && !(key === 'deployment' ? inPlan : key === 'fuel' ? (lasts) => isAvailable(lasts) && (inTime(lasts) || (end !== null && lasts.value * DAY <= end)) : inTime)(budget.lasts) ? { state: 'unknown', reason, lasts: null } : budget])),
     }
   }
   const taken = takenIn('refuel')
@@ -165,23 +162,17 @@ export const withDoubt = (evaluation) => {
 
 const UNTOLD = Object.freeze(['supplies', 'clock', 'months', 'share'])
 
-// The lines of the timeline, with the moment the doubt begins as a point and a mark of its own. Those of the supplies, the clocks and the months end there.
+// The lines of the timeline, with the moment the doubt begins as an exact evaluated point and a mark of its own. Those of the supplies, the clocks and the months end there.
 export const toldSeries = (evaluation) => {
-  const series = deploymentSeries(evaluation, { keys: timelineKeys(evaluation) })
   const { doubt } = evaluation
+  const series = deploymentSeries(evaluation, { keys: timelineKeys(evaluation), extraTimes: doubt ? [doubt.seconds] : [] })
 
   if (!series || !doubt) return series
   const { days } = series
-  const after = days.findIndex((day) => day > doubt.days)
-  const part = (doubt.days - days[after - 1]) / (days[after] - days[after - 1])
-  const withPoint = (values, ends) => {
-    const [from, to] = [values[after - 1], values[after]]
+  const endMask = (values, ends) => (ends ? values.map((value, index) => (days[index] > doubt.days * (1 + TOLERANCE) ? null : value)) : values)
+  const linesOf = (lines) => Object.fromEntries(Object.entries(lines).map(([key, values]) => [key, Array.isArray(values) ? endMask(values, UNTOLD.includes(key)) : values]))
 
-    return [...values.slice(0, after), from === null || to === null ? null : from + (to - from) * part, ...values.slice(after).map((value) => (ends ? null : value))]
-  }
-  const linesOf = (lines) => Object.fromEntries(Object.entries(lines).map(([key, values]) => [key, Array.isArray(values) ? withPoint(values, UNTOLD.includes(key)) : values]))
-
-  return { days: withPoint(days, false), marks: [...series.marks, { key: 'doubt', days: doubt.days }], fleet: linesOf(series.fleet), ships: series.ships.map(linesOf) }
+  return { days, marks: [...series.marks, { key: 'doubt', days: doubt.days }], fleet: linesOf(series.fleet), ships: series.ships.map(linesOf) }
 }
 
 // The reasons a figure is unknown for, as one text.
@@ -190,10 +181,10 @@ const whyUnknown = ({ inputs: { missing } }) => missing.join('; ')
 // ---- Checklist ---------------------------------------------------------------------------------------------------------
 
 const ORDER = ['fuel', 'supplies', 'deployment', 'fuelFull']
-const stockNow = (key, { fuel, supplies }) => ({ fuel: fuel.now, fuelFull: fuel.capacity, supplies: supplies.now }[key] || null)
 
 // What nothing can be told after, a stop or a doubt, in the budgets that are unknown for it: { reason, names, all }, or null. The checklist tells it once for all of them.
-export const checklistCause = ({ checklist, ships, blind, doubt }) => {
+export const checklistCause = (evaluation) => {
+  const { checklist, ships, blind, doubt } = evaluation
   const cause = blind || doubt
   const without = cause ? checklist.filter(({ status }) => status === 'unknown').flatMap(({ unknown }) => unknown.filter(({ reason }) => reason === cause.reason).map(({ name }) => name)) : []
   const names = ships.map(({ name }) => name).filter((name) => without.includes(name))
@@ -222,8 +213,8 @@ export const checklistRows = (evaluation) => {
     shipClass: item.ship ? classOf.get(item.ship.key) : null,
     lasts: limiting[item.key].lasts,
     mostLasts: isAvailable(limiting[item.key].lasts) && isMost(evaluation, item.key, limiting[item.key].lasts.value),
-    // What a ship has after a stop is more than it has now, and only the most it can be behind a tanker or a supply ship.
-    mostActual: Boolean(boundOf(evaluation, item.key)) && item.ship !== null && isAvailable(item.actual) && item.actual.value !== valueOrNull(stockNow(item.key, ships.find(({ key }) => key === item.ship.key))),
+    // What a ship has on its tightest stretch is only the most it can be when that stretch depends on a tanker or a supply ship.
+    mostActual: Boolean(item.ship && isAvailable(item.actual) && ships.find(({ key }) => key === item.ship.key)?.budgets[item.key]?.actualBound),
     // When a budget runs out can be unknown though the mission itself is met.
     reasons: isPending(evaluation) ? [] : item.status !== 'none' && item.status !== 'unknown' ? byReason(ships.map(({ name, budgets }) => ({ name, reason: budgets[item.key].state === 'unknown' ? budgets[item.key].reason : '' }))) : item.status === 'none' ? byReason(ships.map(({ name, budgets }) => ({ name, reason: budgets[item.key].reason }))) : byReason(item.unknown.filter(({ reason }) => !cause || reason !== cause.reason)),
   }))
@@ -388,10 +379,10 @@ export const deploymentTiles = (evaluation, format) => {
   const open = checklist.filter(({ status, hypothetical }) => status === 'unknown' && !hypothetical).map(({ key }) => BUDGET_WORDS[key].short.toLowerCase())
 
   return [
-    figure('duration', mission.days, format.duration, !isAvailable(mission.days) && lost ? lost : halt ? `${halt.full ? 'Full tanks last' : 'Out of fuel after'} ${isMost(evaluation, 'fuel', halt.days.value) ? 'at most ' : ''}${format.duration(halt.days.value)}` : isAvailable(speed.cruise) ? joined(`${format.count(speed.cruise.value)} km/s${held}`, extra) : 'No speed to sail at', halt || doubt ? 'Planned duration' : TILES.duration),
+    figure('duration', mission.days, format.duration, !isAvailable(mission.days) && lost ? lost : halt ? `${halt.full ? 'Full tanks last' : 'Out of fuel after'} ${isMost(evaluation, halt.full ? 'fuelFull' : 'fuel', halt.days.value) ? 'at most ' : ''}${format.duration(halt.days.value)}` : isAvailable(speed.cruise) ? joined(`${format.count(speed.cruise.value)} km/s${held}`, extra) : 'No speed to sail at', halt || doubt ? 'Planned duration' : TILES.duration),
     figure('fuel', fleet.fuel.end, (value) => format.stock(value, 'L'), reasoned('fuel', lasting('fuel', 'runs out', 'run out')), `${TILES.fuel}${fuelBound ? ', at most' : ''}`),
     figure('supplies', fleet.supplies.end, (value) => format.stock(value, 'MSP'), reasoned('supplies', lasting('supplies', 'runs out', 'run out')), `${TILES.supplies}${suppliesBound && !doubt ? ', at most' : ''}`),
-    figure('clock', (clock.ship || clock.among[0]).clock.end, (value) => `${format.count(value, 2)} years`, stays ? 'The game keeps these clocks at now' : untimed || (halt && !clock.ship && mission.mode === 'route' ? 'The fleet does not get there' : joined(clock.ship && clockName(clock.ship), clock.ship && cycleNote && 'by construction cycles', unknownWords(clock.unknown)))),
+    figure('clock', (clock.ship || clock.among[0]).clock.end, (value) => (value > 0 && value < 0.01 ? '< 0.01 years' : `${format.count(value, 2)} years`), stays ? 'The game keeps these clocks at now' : untimed || (halt && !clock.ship && mission.mode === 'route' ? 'The fleet does not get there' : joined(clock.ship && clockName(clock.ship), clock.ship && cycleNote && 'by construction cycles', unknownWords(clock.unknown)))),
     deployment.state === 'unlimited' ? { hook: 'deployment', label: TILES.deployment, value: 'Not limited', note: 'No ship has a deployment to use up' } : figure('deployment', away ? away.deployment.shareEnd : ships[0].deployment.shareEnd, (value) => `${format.count(value * 100, 1)}%`, reasoned('deployment', lasting('deployment', 'reaches the limit', 'reach the limit'))),
     { hook: 'verdict', label: TILES.verdict, value: text, icon, iconColor: color, note: short.length ? short.join('; ') : open.length ? `${sentence(nameList(open))} cannot be told` : 'Fuel, supplies and deployment' },
   ]
@@ -415,7 +406,9 @@ export const timelineKeys = (evaluation) => [...new Set([...BUDGETS.map(({ key }
 const ENDS = Object.freeze({ fuel: 'runs out of fuel', fuelFull: 'would run out of fuel from full tanks', supplies: 'runs out of supplies', deployment: 'reaches its deployment limit', classLife: 'passes the life of its class' })
 const RESERVED = Object.freeze({ fuel: 'reaches its fuel reserve', fuelFull: 'would reach its fuel reserve from full tanks', supplies: 'reaches its supply reserve' })
 
-const momentText = ({ key, leg }, { mission, limiting, limits, stop, blind, doubt }) => {
+const arrivalName = (to) => (to.kind === 'fleet' ? `the position of ${to.name}` : to.name)
+
+const momentText = ({ key, leg }, { mission, limiting, limits, stop, blind, fullBlind, doubt }) => {
   const { segments } = mission
   const out = segments[mission.destinationLeg]
   const back = mission.returns ? segments[segments.length - 1] : null
@@ -423,9 +416,10 @@ const momentText = ({ key, leg }, { mission, limiting, limits, stop, blind, doub
   if (key === 'visit') return `Stops at ${segments[leg].place.name}`
   if (key === 'leave') return `Leaves ${segments[leg].place.name}`
   if (key === 'blind') return `Nothing is known after this (${blind.place})`
+  if (key === 'fullBlind') return `Fuel from full tanks is unknown after ${fullBlind.place}`
   if (key === 'doubt') return `${doubt.ship.name} needs fuel that only a tanker may have given`
-  if (key === 'destination') return out.to ? `Arrives at ${out.to.name}` : back ? 'Turns back' : 'End of the mission'
-  if (key === 'home') return back.to ? `Arrives at ${back.to.name}` : 'Back at the start'
+  if (key === 'destination') return out.to ? `Arrives at ${arrivalName(out.to)}` : back ? 'Turns back' : 'End of the mission'
+  if (key === 'home') return !back.to || (back.to.kind === 'fleet' && back.to.key === segments[0].from.key) ? 'Back at the start' : `Arrives at ${arrivalName(back.to)}`
   if (key === 'stop') return `${stop.ship.name} runs out of fuel, and the fleet gets no further`
   const reserve = key === 'supplies' ? limits.supplyReserve : key === 'deployment' || key === 'classLife' ? 0 : limits.fuelReserve
 
@@ -466,15 +460,38 @@ export const timelineOf = (evaluation, series) => {
   const stranded = evaluation.stop && evaluation.mission.mode === 'duration' && evaluation.mission.returns
   // A stay that takes no time is one moment, and one at the destination begins with the arrival there.
   const leaves = series.marks.filter(({ key }) => key === 'visit').map(({ leg }) => ({ key: 'leave', leg, days: evaluation.mission.segments[leg].endSeconds === null ? null : evaluation.mission.segments[leg].endSeconds / 86400 })).filter(({ leg, days }) => days !== null && days > evaluation.mission.segments[leg].startSeconds / 86400 && !(evaluation.stop && days > evaluation.stop.days.value))
-  const moments = [{ key: 'start', days: 0, text: 'Departure' }, ...[...series.marks.filter(({ key, leg }) => !(key === 'visit' && leg === evaluation.mission.destinationLeg + 1 && evaluation.mission.segments[leg].place.name === evaluation.mission.segments[leg - 1].to.name)), ...leaves].map((mark) => ({ ...mark, text: `${momentText(mark, evaluation)}${(mark.key === 'stop' && isMost(evaluation, 'fuel', mark.days)) || (mark.key === 'deployment' && isMost(evaluation, 'deployment', mark.days)) ? ' (at the latest)' : evaluation.doubt && mark.days > evaluation.doubt.days ? ', as planned' : ''}` })), ...(stranded ? [{ key: 'end', days: evaluation.mission.days.value, text: 'End of the duration' }] : [])].map((moment) => ({ ...moment, id: moment.leg === undefined ? moment.key : `${moment.key}-${moment.leg}` })).sort((a, b) => a.days - b.days || (a.key === 'blind') - (b.key === 'blind') || (a.leg ?? 0) - (b.leg ?? 0)).map((moment) => {
+  const marked = (mark) => {
+    const most = isMost(evaluation, mark.key === 'stop' ? 'fuel' : mark.key, mark.days)
+    const planned = mark.key !== 'fuelFull' && isPlanned(evaluation, mark.days)
+
+    return { ...mark, most, text: `${momentText(mark, evaluation)}${most ? ' (at the latest)' : planned ? ', as planned' : ''}` }
+  }
+  const moments = [{ key: 'start', days: 0, text: 'Departure' }, ...[...series.marks.filter(({ key, leg }) => !(key === 'visit' && leg === evaluation.mission.destinationLeg + 1 && evaluation.mission.segments[leg].place.name === evaluation.mission.segments[leg - 1].to.name)), ...leaves].map(marked), ...(stranded ? [{ key: 'end', days: evaluation.mission.days.value, text: 'End of the duration' }] : [])].map((moment) => ({ ...moment, id: moment.leg === undefined ? moment.key : `${moment.key}-${moment.leg}` })).sort((a, b) => a.days - b.days || (a.key === 'blind') - (b.key === 'blind') || (a.leg ?? 0) - (b.leg ?? 0)).map((moment) => {
     const index = at(moment.days)
 
     return { ...moment, mostFuel: isMost(evaluation, 'fuel', moment.days), mostSupplies: isMost(evaluation, 'supplies', moment.days), fuel: series.fleet.fuel[index], supplies: series.fleet.supplies[index], clock: first && first.clock[index], share: deployment && deployment.share[index] !== null ? deployment.share[index] * 100 : null }
   })
 
-  const mostFrom = (key) => (series.days[series.days.length - 1] * DAY > (boundOf(evaluation, key)?.seconds ?? Infinity) ? boundOf(evaluation, key).seconds / DAY : null)
+  const mostFrom = (key) => {
+    const bound = boundOf(evaluation, key)
 
-  return { charts: charts.map((chart) => ({ ...chart, mostFrom: mostFrom(chart.key) })), moments, marks: series.marks, days: series.days[series.days.length - 1], clockShip: first && clockName(first.ship), clockHolder: first && first.ship, deploymentShip: deployment && deployment.name, free: limiting.deployment.state === 'unlimited' }
+    return bound && series.days.at(-1) * DAY > bound.seconds ? bound.seconds / DAY : null
+  }
+  const fullFrom = mostFrom('fuelFull')
+  const bounded = (chart) => {
+    const start = mostFrom(chart.key)
+
+    if (chart.key !== 'fuel' || start === fullFrom) return { ...chart, mostFrom: start }
+    const lines = chart.lines.map((line) => {
+      const day = line.key === 'full' ? fullFrom : start
+
+      return day === null ? line : { ...line, name: `${line.name}, at most from day ${countText(day, 1)}` }
+    })
+
+    return { ...chart, lines, mostFrom: null }
+  }
+
+  return { charts: charts.map(bounded), moments, marks: series.marks, days: series.days[series.days.length - 1], clockShip: first && clockName(first.ship), clockHolder: first && first.ship, deploymentShip: deployment && deployment.name, free: limiting.deployment.state === 'unlimited' }
 }
 
 // ---- Route -------------------------------------------------------------------------------------------------------------
@@ -496,7 +513,7 @@ export const legRows = (evaluation, names) => (evaluation.mission.segments || []
   const { from, to, steps, phase, km, kmLow = km, savedKm = null, jumps, arrival } = segment
   const pointName = (point, end) => {
     if (point.WarpPointID) return names.beyond(point) ? `Jump point to ${names.beyond(point)}` : 'Jump point'
-    if (end === 'to') return to.name
+    if (end === 'to') return arrivalName(to)
 
     return from.kind === 'system' && !(point.Xcor === 0 && point.Ycor === 0) ? 'Where the last leg arrived' : from.name
   }
@@ -505,7 +522,7 @@ export const legRows = (evaluation, names) => (evaluation.mission.segments || []
     key: `${phase}-${index}`,
     stop: null,
     phase,
-    title: `${phase === 'out' ? 'Out' : 'Back'}: ${from.name} to ${to.name}`,
+    title: `${phase === 'out' ? 'Out' : 'Back'}: ${from.name} to ${arrivalName(to)}`,
     km,
     kmLow,
     savedKm,

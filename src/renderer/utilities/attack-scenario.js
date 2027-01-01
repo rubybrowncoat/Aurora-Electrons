@@ -47,6 +47,14 @@ export const mountFields = (kind, payload) => MOUNT_FIELDS.filter((field) => {
   return !field.missile || isLauncher(kind)
 })
 
+// Older reports include unused fields. Keep their input shape, but ask only for figures the mount consumes.
+export const editableFields = ({ kind, payload }) => mountFields(kind, payload).filter(({ key }) => {
+  if (kind === 'ciws') return ['count', 'shots', 'tracking'].includes(key)
+  if (isLauncher(kind)) return key !== 'shots' && key !== 'tracking' && !(kind === 'decoy' && key === 'controlRangeKm')
+
+  return true
+})
+
 const parseNumber = (raw, { signed, whole, positive, min = -Infinity, max = Infinity } = {}) => {
   const text = String(raw ?? '').trim()
   if (!text) return null
@@ -185,7 +193,7 @@ const magnitude = (x, y) => x === null || y === null ? null : Math.hypot(x, y)
 const valid = (side) => side && !side.errors.length && side.mounts.every((mount) => mount.kind && !mount.errors.length)
 const populated = (side) => side.basis || side.mounts.length || side.armour || Object.values(side.values).some((value) => value !== null)
 
-export const attackScenario = (scope, attacker, target, range) => {
+export const attackScenario = (scope, attacker, target, range, support) => {
   const distance = parseNumber(range)
   const invalidRange = Number.isNaN(distance)
   const a = attacker?.values || {}
@@ -199,15 +207,15 @@ export const attackScenario = (scope, attacker, target, range) => {
   const relativeSpeed = magnitude(dvx, dvy)
   const rangeOrigin = invalidRange || rangeKm === null ? 'unknown' : distance !== null || [attacker, target].some((side) => side.origins.x === 'assumed' || side.origins.y === 'assumed') ? 'assumed' : 'positions'
   const geometry = { dx, dy, dvx, dvy, relativeSpeed, rangeKm, rangeOrigin, differentSystems }
-  const canExport = Boolean(!invalidRange && valid(attacker) && valid(target) && populated(attacker) && populated(target))
+  const canExport = Boolean(!invalidRange && valid(attacker) && valid(target) && populated(attacker) && populated(target) && (support === undefined || (valid(support) && populated(support))))
 
-  return { canExport, invalidRange, geometry, scope, attacker, target }
+  return { canExport, invalidRange, geometry, scope, attacker, target, ...(support !== undefined && { support }) }
 }
 
 export const attackInputFile = (scenario) => {
   if (!scenario.canExport) return null
-  const { scope, attacker, target, geometry } = scenario
+  const { scope, attacker, target, geometry, support } = scenario
   const { GameID, RaceID, GameTime, campaignId, branchId, spy, generation } = scope
 
-  return JSON.stringify({ format: 'aurora-electrons-attack-input', version: 1, scope: { GameID, RaceID, GameTime, campaignId, branchId, spy, generation }, attacker, target, geometry }, null, 2)
+  return JSON.stringify({ format: 'aurora-electrons-attack-input', version: support ? 2 : 1, scope: { GameID, RaceID, GameTime, campaignId, branchId, spy, generation }, attacker, target, geometry, support }, null, 2)
 }

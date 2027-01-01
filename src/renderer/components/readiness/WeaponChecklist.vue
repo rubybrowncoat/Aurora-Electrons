@@ -1,8 +1,8 @@
 <template>
-  <div class="weapon-checklist" data-weapon-checklist :aria-busy="String(loading)">
+  <div class="weapon-checklist" data-weapon-checklist :data-revision="revisionKey" :aria-busy="String(loading)">
     <load-state :failed="failed ? 'the weapons of the fleet' : ''" :error="failed" :loading="loading" @retry="retry" />
     <template v-if="checklist">
-      <div v-if="!checklist.gone" class="caption text--secondary mb-2" data-scope>Weapons aboard the fleet's ships, without surface-to-orbit weapons of ground units.<template v-if="ships.length"> Each state is for the end of the next increment of 5 seconds.</template></div>
+      <div v-if="!checklist.gone" class="caption text--secondary mb-2" data-scope data-increment="5">Weapons aboard the fleet's ships, without surface-to-orbit weapons of ground units.<template v-if="ships.length"> Each state is for the end of the next increment of 5 seconds.</template></div>
       <div v-if="notice" class="text--secondary" :data-notice="notice.key">{{ notice.text }}</div>
       <template v-else>
         <div v-for="ship in ships" :key="ship.shipId" class="weapon-checklist__ship" :data-ship="ship.shipId">
@@ -10,9 +10,9 @@
             <span v-for="entry in countsOf(ship)" :key="entry.state" class="weapon-checklist__count" :class="{ 'weapon-checklist__count--listed': many }"><state-mark v-if="entry.count" :state="entry.state" :count="count(entry.count)" /></span>
             <template v-if="many && !isOpen(ship)">
               <span v-if="!ship.known" class="text--secondary" data-ship-unknown>Weapons not known</span>
-              <span v-if="ship.causes.length || ship.unresolved" class="text--secondary" data-ship-causes>{{ causesText(ship) }}</span>
+              <span v-if="ship.causes.length || ship.unresolved || ship.unresolvedDamaged" class="text--secondary" data-ship-causes>{{ causesText(ship) }}</span>
               <span v-for="caution in ship.cautions" :key="caution.code" :data-ship-caution="caution.code" :data-count="caution.count"><v-icon small color="warning" class="mr-1" aria-hidden="true">mdi-alert-outline</v-icon>{{ cautionText(caution) }}</span>
-              <span v-for="hold in ship.holds" :key="hold.code" class="text-no-wrap" :data-ship-hold="hold.code"><v-icon small class="mr-1" aria-hidden="true">mdi-timer-sand</v-icon>{{ holdText(hold, span).title }}</span>
+              <span v-for="hold in ship.holds" :key="hold.code" class="text-no-wrap" :data-ship-hold="hold.code" :data-hold-scope="hold.scope"><v-icon small class="mr-1" aria-hidden="true">mdi-timer-sand</v-icon>{{ holdText(hold, span).title }}</span>
             </template>
           </ship-head>
           <ship-weapons v-if="isOpen(ship)" :ship="ship" :missiles="missiles" class="mt-2" :class="{ 'weapon-checklist__inset': many }" />
@@ -75,10 +75,10 @@ export default {
     },
 
     // Why weapons are not ready, the most frequent reasons first.
-    causesText({ causes, unresolved }) {
+    causesText({ causes, unresolved, unresolvedDamaged }) {
       const rest = causes.slice(SHOWN_CAUSES).reduce((sum, { count }) => sum + count, 0)
 
-      return [...causes.slice(0, SHOWN_CAUSES).map(({ text, count }) => `${this.count(count)} ${text}`), rest ? `${this.count(rest)} for other reasons` : '', unresolved ? `${this.count(unresolved)} ${unresolved === 1 ? 'component' : 'components'} not in the save` : ''].filter(Boolean).join(', ')
+      return [...causes.slice(0, SHOWN_CAUSES).map(({ text, count }) => `${this.count(count)} ${text}`), rest ? `${this.count(rest)} for other reasons` : '', unresolved ? `${this.count(unresolved)} ${unresolved === 1 ? 'component' : 'components'} not in the save` : '', unresolvedDamaged ? `${this.count(unresolvedDamaged)} destroyed ${unresolvedDamaged === 1 ? 'component' : 'components'} not in the save` : ''].filter(Boolean).join(', ')
     },
   },
 }

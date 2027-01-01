@@ -1,9 +1,21 @@
 <template>
   <div class="panel-body attack-setup" data-attack-setup>
+    <div v-if="defender || transferError" class="attack-toolbar pt-2 mb-4" data-readiness-defender>
+      <span v-if="transferError" role="alert" class="body-2">{{ transferError }}</span>
+      <template v-else>
+        <div class="body-2" role="status">
+          <strong>{{ target?.basis?.name || (sides.target.error ? 'Defender unavailable' : 'Loading defender') }}</strong> · From Weapon Readiness
+          <div v-if="target?.basis" class="caption">Choose a firing ship or try two missiles with two warheads each at {{ count(10000) }} km. The example replaces the attacker and assumes a 3 million km missile fire control and external sensor. The defender gets a {{ count(200000) }} km external sensor. Jamming can still prevent a launch or break guidance.</div>
+        </div>
+        <v-btn v-if="target?.basis" small outlined data-defence-salvo @click="useSalvo">Use example salvo</v-btn>
+      </template>
+      <v-spacer />
+      <v-btn v-if="defender" text small :to="backToShip" data-defence-return>Weapon Readiness<v-icon right small>mdi-arrow-right</v-icon></v-btn>
+    </div>
     <div v-guide-anchor="'armour-replay.attack.examples'" class="attack-toolbar attack-examples mb-4">
       <v-select v-model="exampleId" :items="examples" dense outlined hide-details label="Worked example" data-attack-example />
       <v-btn small outlined data-attack-example-load @click="loadExample">Load example</v-btn>
-      <span class="caption text--secondary">Replaces both ships with editable assumptions.</span>
+      <span class="caption text--secondary">Replaces all ships and orders.</span>
       <v-spacer />
       <v-btn small text data-attack-go @click="$refs.run.focusControls()">Replay controls<v-icon small right>mdi-arrow-down</v-icon></v-btn>
     </div>
@@ -15,6 +27,8 @@
         <div v-if="assumedMotion" class="caption">The replay uses zero for missing velocity components.</div>
       </div>
       <v-spacer />
+      <v-btn v-if="!sides.support" ref="addSupport" small outlined data-attack-support @click="addSupport">Add supporting ship</v-btn>
+      <v-btn v-else small text @click="focusSupport">Supporting ship<v-icon small right>mdi-arrow-down</v-icon></v-btn>
       <v-btn small outlined :disabled="!scenario.canExport" data-attack-export @click="download">Export inputs</v-btn>
     </div>
     <div v-if="scenario.invalidRange" role="alert" class="error--text body-2">Enter a non-negative range or clear the field to use the positions.</div>
@@ -24,16 +38,18 @@
     <p class="caption text--secondary mt-2 mb-0"><span v-if="example">Worked example · {{ example.name }}. </span>Blank values are unknown. This setup is separate from hits entered by hand.</p>
     <div v-guide-anchor="'armour-replay.attack.sides'" class="attack-pair">
       <section v-for="(draft, side) in sides" :key="`${side}:${scope.scopeGeneration}`" :data-attack-side="side" :aria-label="names[side]" class="attack-side">
-        <div class="d-flex align-center mb-3">
-          <h3 class="subtitle-1 font-weight-medium">{{ names[side] }}</h3>
+        <div class="d-flex flex-wrap align-center mb-3">
+          <h3 class="subtitle-1 font-weight-medium" :tabindex="side === 'support' ? -1 : null">{{ names[side] }}</h3>
           <v-spacer />
           <v-btn v-if="draft.mounts.length || Object.keys(draft.edits).length" small text @click="clearEdits(side)">Clear assumptions</v-btn>
+          <v-btn v-if="side === 'support'" small text data-attack-remove-support @click="removeSupport">Remove support</v-btn>
         </div>
         <div class="attack-source">
-          <v-select :value="draft.source" :items="sources" label="Source" dense outlined hide-details data-attack-source @change="select(side, $event)" />
+          <v-select :value="draft.source" :items="side === 'support' ? supportSources : sources" label="Source" dense outlined hide-details data-attack-source @change="select(side, $event)" />
           <v-autocomplete v-if="draft.source !== 'manual'" :key="draft.source" :value="draft.id" :items="draft.choices" item-value="id" :item-text="itemLabel" :label="pickLabel(draft.source)" :loading="draft.loading" :disabled="draft.loading && !draft.choices.length" dense outlined hide-details clearable data-attack-pick @change="select(side, draft.source, $event)" />
           <span v-else class="caption text--secondary">All entries are assumptions.</span>
         </div>
+        <div v-if="side === 'support'" class="caption mt-2">Defends the target from its own position. CIWS and ship decoys protect only the ship carrying them.</div>
         <div v-if="draft.error" role="alert" class="body-2">{{ draft.error }} <v-btn small text @click="select(side, draft.source, draft.id)">Retry</v-btn></div>
         <div v-else-if="draft.loading" role="status" class="body-2">Reading the selected source.</div>
         <div v-else-if="!scenario[side]" class="caption">{{ draft.choices.length ? 'Select an entry to load its details.' : 'No entries for the selected race.' }}</div>
@@ -55,20 +71,21 @@
             <div v-if="!draft.basis.fit" class="caption text--secondary">Observations do not establish the full loadout, armour grid, current shields or internal damage.</div>
             <attack-equipment v-else :fit="draft.basis.fit" />
           </div>
+          <div v-if="side === 'target' && defender" class="caption mt-2">The defender keeps its saved hull, damage and equipment. Select the ship again here to edit the fit outside the comparison.</div>
           <div class="attack-fields attack-hull">
             <div v-for="field in shipFields.filter(item => !item.armour || scenario[side].armour !== 'none')" :key="field.key" :class="{ 'attack-losses': field.key === 'damage' }">
               <template v-if="field.key === 'armour'">
-                <v-select :value="scenario[side].armour" :items="armourChoices" label="Armour" placeholder="Unknown" persistent-placeholder dense outlined hide-details clearable data-attack-armour @change="setArmour(draft, $event)" />
+                <v-select :value="scenario[side].armour" :items="armourChoices" :readonly="side === 'target' && Boolean(defender)" label="Armour" placeholder="Unknown" persistent-placeholder dense outlined hide-details :clearable="side !== 'target' || !defender" data-attack-armour @change="setArmour(draft, $event)" />
                 <div v-if="draft.source !== 'manual' && scenario[side].armour" class="caption text--secondary">{{ origins[scenario[side].armourOrigin] }}</div>
               </template>
               <template v-else>
-                <v-text-field :value="shown(draft, scenario[side], field.key)" :label="field.label" :inputmode="field.key === 'damage' ? 'text' : 'decimal'" :error="scenario[side].errors.includes(field.key)" :data-attack-field="field.key" dense outlined hide-details @input="$set(draft.edits, field.key, $event)" />
+                <v-text-field :value="shown(draft, scenario[side], field.key)" :label="field.label" :readonly="side === 'target' && Boolean(defender)" :inputmode="field.key === 'damage' ? 'text' : 'decimal'" :error="scenario[side].errors.includes(field.key)" :data-attack-field="field.key" dense outlined hide-details @input="$set(draft.edits, field.key, $event)" />
                 <div v-if="draft.source !== 'manual' && (scenario[side].values[field.key] !== null || scenario[side].original[field.key] !== null)" class="caption text--secondary">{{ origin(draft, scenario[side], field.key) }}</div>
               </template>
             </div>
           </div>
           <div v-if="scenario[side].errors.includes('damage')" class="body-2 error--text" role="alert">Give each damaged column once, with a depth inside the grid. Enter 0 for intact armour.</div>
-          <details class="attack-motion">
+          <details class="attack-motion" :open="side === 'support'">
             <summary>Position and velocity</summary>
             <div v-if="draft.basis?.fit?.fleet" class="caption">{{ draft.basis.fit.fleet.FleetName }} · System {{ scenario[side].systemId }} · Fleet speed {{ figure(draft.basis.fit.fleet.Speed, 'km/s') }}</div>
             <div class="attack-fields">
@@ -84,18 +101,18 @@
               <v-autocomplete :value="mount.kind" :items="weaponTypes" label="Weapon" dense outlined hide-details class="attack-wide" data-attack-mount @change="setMount(side, index, $event)" />
               <v-select v-if="launcher(mount.kind)" :value="mount.payload" :items="payloadTypes" label="Payload" dense outlined hide-details clearable class="attack-wide" data-attack-payload @change="setPayload(side, index, $event)" />
               <template v-if="mount.kind">
-                <v-text-field v-for="field in mountFields(mount.kind, mount.payload)" :key="field.key" :value="mount.values[field.key]" :label="field.label" :error="scenario[side].mounts[index].errors.includes(field.key)" :data-mount-field="field.key" dense outlined hide-details inputmode="decimal" @input="$set(mount.values, field.key, $event)" />
+                <v-text-field v-for="field in editableFields(mount)" :key="field.key" :value="mount.values[field.key]" :label="field.label" :error="scenario[side].mounts[index].errors.includes(field.key)" :data-mount-field="field.key" dense outlined hide-details inputmode="decimal" @input="$set(mount.values, field.key, $event)" />
               </template>
             </div>
             <div v-if="mount.kind" class="caption text--secondary">{{ mountRole(mount) }}</div>
           </div>
-          <v-btn small outlined data-attack-add @click="addMount(draft)"><v-icon small left>mdi-plus</v-icon>Add assumed mount</v-btn>
+          <v-btn v-if="side !== 'target' || !defender" small outlined data-attack-add @click="addMount(draft)"><v-icon small left>mdi-plus</v-icon>Add assumed mount</v-btn>
           <p v-if="scenario[side].errors.length || scenario[side].mounts.some(mount => mount.errors.length)" class="body-2 error--text mt-2 mb-0" role="alert">Correct the marked values before exporting. Counts must be whole numbers.</p>
           <p v-else class="caption mt-2 mb-0" data-attack-gaps>{{ gaps(scenario[side]) }}</p>
         </template>
       </section>
     </div>
-    <attack-run ref="run" :key="scope.scopeGeneration" :scenario="scenario" :example="example" :orders="orders" @orders="orders = $event" @edit="editSetup" />
+    <attack-run ref="run" :key="scope.scopeGeneration" :scenario="scenario" :example="example" :orders="orders" :defender="defender" @orders="orders = $event" @edit="editSetup" />
   </div>
 </template>
 
@@ -104,8 +121,10 @@ import countFormat from '../../mixins/count-format'
 import { ATTACK_MOUNTS } from '../../utilities/attack-mounts'
 import { ATTACK_PAYLOADS } from '../../utilities/attack-payloads'
 import { ATTACK_EXAMPLES, attackExample, newAttackOrders, resetAttackMount } from '../../utilities/attack-plan'
-import { attackInputFile, attackParticipant, attackScenario, isLauncher, MOTION_FIELDS, mountFields, SHIP_FIELDS } from '../../utilities/attack-scenario'
+import { attackInputFile, attackParticipant, attackScenario, editableFields, isLauncher, MOTION_FIELDS, SHIP_FIELDS } from '../../utilities/attack-scenario'
 import { ATTACK_SOURCES, newAttackSide, readAttackSide } from '../../utilities/attack-sources'
+import { linkTo } from '../../utilities/deep-links'
+import { sameDefenceScope } from '../../utilities/defence-replay'
 import { gameTime } from '../../utilities/aurora'
 import { downloadText } from '../../utilities/download'
 import { separatedNumber } from '../../utilities/math'
@@ -123,6 +142,8 @@ export default {
   data() {
     return {
       sides: newSides(),
+      defender: null,
+      transferError: '',
       range: '',
       examples: ATTACK_EXAMPLES,
       exampleId: 'direct',
@@ -130,20 +151,25 @@ export default {
       orders: newAttackOrders(),
       scope: null,
       nextKey: 0,
-      names: { attacker: 'Firing ship', target: 'Target ship' },
+      names: { attacker: 'Firing ship', target: 'Target ship', support: 'Supporting ship' },
+      supportSources: ATTACK_SOURCES.filter(({ value }) => ['manual', 'ship', 'own'].includes(value)),
       origins: { saved: 'Saved', observed: 'Observed', assumed: 'Assumed', unknown: 'Unknown' },
       sources: ATTACK_SOURCES,
       weaponTypes: ATTACK_MOUNTS,
       payloadTypes: ATTACK_PAYLOADS,
       shipFields: [...SHIP_FIELDS.slice(0, 3), { key: 'armour' }, ...SHIP_FIELDS.slice(3)],
-      motionFields: MOTION_FIELDS,
+      motionFields: MOTION_FIELDS.filter(({ key }) => key !== 'contactSeconds'),
       armourChoices: [{ text: 'Armoured', value: 'grid' }, { text: 'No armour', value: 'none' }],
     }
   },
   computed: {
+    backToShip() {
+      return linkTo.weaponReadiness(this.defender)
+    },
     attacker() { return attackParticipant(this.sides.attacker) },
     target() { return attackParticipant(this.sides.target) },
-    scenario() { return attackScenario(this.scope, this.attacker, this.target, this.range) },
+    support() { return this.sides.support && attackParticipant(this.sides.support) },
+    scenario() { return attackScenario(this.scope, this.attacker, this.target, this.range, this.support) },
     overridesPositions() {
       const { dx, dy, rangeOrigin, rangeKm } = this.scenario.geometry
 
@@ -165,20 +191,73 @@ export default {
       this.scope = Object.freeze({ ...scope, scopeGeneration: (this.scope?.scopeGeneration || 0) + 1 })
       this.sides = newSides()
       this.range = ''
+      this.defender = null
+      this.transferError = ''
       this.resetOrders()
     }, { immediate: true, sync: true })
+    if (this.$route?.path === '/armour-replay' && this.$route.query.defender) this.takeDefender()
   },
   beforeDestroy() { this.stopWatching() },
   methods: {
-    mountFields,
+    editableFields,
     launcher: isLauncher,
+    async takeDefender() {
+      const offer = this.$store.state.defenceTrial.pending
+      if (!offer || String(offer.ship) !== this.$route.query.defender || !sameDefenceScope(offer, this.scope)) {
+        this.transferError = 'This defence comparison has expired. Select the ship again in Weapon Readiness.'
+        return
+      }
+      this.$store.commit('defenceTrial/clear')
+      this.defender = offer
+      const draft = newAttackSide('ship')
+      this.sides.target = draft
+      await readAttackSide(this.scope, draft)
+      if (this.sides.target !== draft || draft.error) return
+      draft.id = offer.ship
+      await readAttackSide(this.scope, draft)
+      if (this.sides.target !== draft || draft.error) return
+      const { fit } = draft.basis
+      if (fit.ship.FleetID !== offer.fleet || fit.rules?.GameTime !== offer.GameTime) {
+        this.sides.target = newAttackSide()
+        this.transferError = 'The ship or the save has changed. Check the fleet in Weapon Readiness.'
+      }
+    },
+    useSalvo() {
+      const { sides, orders, range } = attackExample('missile')
+      delete sides.attacker.edits.x
+      delete sides.attacker.edits.y
+      sides.attacker.mounts[0].values.controlRangeKm = 3000000
+      orders.attacker.sensor = 3000000
+      this.sides.attacker = sides.attacker
+      this.nextKey = Math.max(this.nextKey, sides.attacker.mounts[0].key)
+      this.orders = { ...this.orders, attacker: orders.attacker, steps: orders.steps, seconds: orders.seconds, target: { ...this.orders.target, sensor: orders.target.sensor } }
+      this.range = range
+      this.$nextTick(() => this.$refs.run.focusControls())
+    },
+    focusSupport() {
+      const heading = this.$el.querySelector('[data-attack-side="support"] h3')
+      heading.focus()
+      heading.scrollIntoView({ block: 'center' })
+    },
+    addSupport() {
+      this.select('support', 'ship')
+      this.$nextTick(this.focusSupport)
+    },
+    removeSupport() {
+      this.$delete(this.sides, 'support')
+      this.$delete(this.orders, 'support')
+      this.example = null
+      this.$nextTick(() => this.$refs.addSupport.$el.focus())
+    },
     resetOrders(side) {
-      const blank = newAttackOrders()
+      const blank = newAttackOrders(side === 'support')
       this.orders = side ? { ...this.orders, [side]: blank[side] } : blank
       this.example = null
     },
     loadExample() {
       const { sides, range, orders, rolls, seed } = attackExample(this.exampleId)
+      this.defender = null
+      this.transferError = ''
       this.example = { name: this.examples.find((item) => item.value === this.exampleId).text, rolls, seed }
       this.orders = orders
       this.range = range
@@ -191,13 +270,17 @@ export default {
     },
     select(side, source, id = null) {
       const draft = newAttackSide(source)
+      if (side === 'target') {
+        this.defender = null
+        this.transferError = ''
+      }
 
       if (id !== null) {
         draft.choices = this.sides[side].choices
         draft.id = id
       }
-      this.sides[side] = draft
-      this.range = ''
+      this.$set(this.sides, side, draft)
+      if (side !== 'support') this.range = ''
       this.resetOrders(side)
       return readAttackSide(this.scope, draft)
     },
@@ -286,8 +369,9 @@ export default {
     align-items: center;
     gap: 12px 20px;
   }
-  .attack-toolbar .v-input { flex: 0 1 200px; }
-  .attack-examples .v-input { flex-basis: 252px; }
+  .attack-toolbar .v-input { flex: 0 1 calc(216px * var(--ae-font-scale)); }
+  .attack-examples .v-input { flex-basis: 340px; }
+  .attack-side h3:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
   .attack-examples { gap: 12px; }
   .attack-source .v-input { flex: 1 1 180px; }
   .attack-source .v-autocomplete { flex: 2 1 220px; }
@@ -300,7 +384,7 @@ export default {
   }
   .attack-side { min-width: 0; border-top: 1px solid var(--ae-border); padding-top: 12px; overflow-wrap: anywhere; }
   .attack-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; margin: 16px 0 8px; }
-  .attack-hull { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .attack-hull { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(158px * var(--ae-font-scale))), 1fr)); }
   .attack-losses { grid-column: span 2; }
   @media (max-width: 720px) {
     .attack-hull { grid-template-columns: repeat(2, minmax(0, 1fr)); }

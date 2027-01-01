@@ -62,7 +62,7 @@ export const pdCapacity = (parts) => {
   const controls = { normal: 0, single: 0 }
 
   beamControls(parts).forEach((part) => { controls[isSingle(part) ? 'single' : 'normal'] += part.working })
-  const ciwsShots = sum(parts.filter(({ design }) => design && design.ComponentTypeID === WEAPON_TYPES.ciws).map(({ design, working }) => working * design.ComponentValue))
+  const ciwsShots = sum(parts.filter(({ design }) => design && design.ComponentTypeID === WEAPON_TYPES.ciws).map(({ design, working }) => working * Math.floor(design.ComponentValue)))
   const answer = (limit, value, assignable = value) => ({ shots: value, limit, weapons: shots.length, assignable, controls, ciwsShots })
 
   if (!parts.length || parts.some(({ design, working }) => !design && working > 0)) return answer('unresolved-parts', null)
@@ -75,7 +75,7 @@ export const pdCapacity = (parts) => {
 
 // What a set of slots gives in one pass: { shots: { assigned, arrival, area, noMode }, slots: { assigned, unassigned, unknown, incompatible }, controls }.
 // `slots` are those of `weaponSlots`, of which the beam weapons count, each in one group. `rows` are the stored settings of the ship's controls. `controls` lists every working beam control: { key, id, number, name, single, mode, cap, priority, weapons, shots }, the settings null where the save has none.
-export const pdConfiguration = ({ parts, slots, rows }) => {
+export const pdConfiguration = ({ parts, slots, rows, recharging }) => {
   const shotsOf = new Map(beamWeapons(parts).map(({ id, design }) => [id, design.NumberOfShots]))
   const settings = new Map(rows.map((row) => [keyOf(row.FCTypeID, row.FCNum), row]))
   const controls = new Map(beamControls(parts).flatMap((part) => range(part.working).map((number) => {
@@ -87,7 +87,9 @@ export const pdConfiguration = ({ parts, slots, rows }) => {
   const shots = { assigned: 0, arrival: 0, area: 0, noMode: 0 }
   const counted = { assigned: 0, unassigned: 0, unknown: 0, incompatible: 0 }
 
-  slots.filter(({ weaponId }) => shotsOf.has(weaponId)).forEach(({ weaponId, slot, control }) => {
+  const charged = { arrival: 0, area: 0 }
+
+  slots.filter(({ weaponId }) => shotsOf.has(weaponId)).forEach(({ weaponId, number, slot, control }) => {
     counted[slot]++
     if (slot !== 'assigned') return
     const served = controls.get(keyOf(control.id, control.number))
@@ -97,9 +99,10 @@ export const pdConfiguration = ({ parts, slots, rows }) => {
     served.shots += value
     shots.assigned += value
     shots[PASSES[served.mode] || 'noMode'] += value
+    if (PASSES[served.mode] && recharging && !recharging.has(keyOf(weaponId, number))) charged[PASSES[served.mode]] += value
   })
 
-  return { shots, slots: counted, controls: [...controls.values()] }
+  return { shots, slots: counted, controls: [...controls.values()], charged: recharging ? charged : null }
 }
 
 // The shots lost for want of assignments: null while a slot or a part is not known. The number of weapons without a control does not tell them.
@@ -113,67 +116,112 @@ const addedPart = (id, count) => ({ id, mounted: count, working: count, design: 
 // The working parts of a ship with the fire controls of `added` ({ normal, single }, how many of each) beside them.
 export const withAdded = (parts, { normal = 0, single = 0 } = {}) => [...parts, ...(normal ? [addedPart(ADDED_CONTROLS.normal, normal)] : []), ...(single ? [addedPart(ADDED_CONTROLS.single, single)] : [])]
 
-// The assumed set of a ship: { capacity, configuration, accepted, refused }, the first two as `pdCapacity` and `pdConfiguration` give them.
-// `parts` are the working parts with what is added. `kept` are the stored slots left as they are, known or not. `assignments` ({ weaponId, number, controlId, controlNumber }) are tested by the rules the game assigns by, and one that breaks them is in `refused` with the reason: 'no-such-slot', 'slot-assigned-twice', 'no-such-control' or 'single-weapon-control', tested in this order. `rows` are the stored settings, and `modes` ({ controlId, controlNumber, mode }) take the place of the mode of a control that took one of the assignments, for all its weapons: a refused one changes nothing. `accepted` are the assignments that stand. A control without a stored or an assumed mode is in none.
-export const hypotheticalPd = ({ parts, rows = [], kept = [], assignments = [], modes = [] }) => {
+// Reserve unchanged single-weapon controls first. A batch can exchange occupied controls, but a failed move keeps its original claim, which can invalidate another move in the same batch.
+export const allocatePd = ({ parts, kept = [], previous = [], assignments = [] }) => {
   const working = new Map([...beamWeapons(parts), ...beamControls(parts)].map((part) => [part.id, part]))
   const held = new Map(kept.map((slot) => [keyOf(slot.weaponId, slot.number), slot]))
-  const used = new Set(kept.filter(({ slot }) => slot === 'assigned').map(({ control }) => keyOf(control.id, control.number)))
+  const owners = new Map()
+  const before = new Map(previous.map((slot) => [keyOf(slot.weaponId, slot.number), slot]))
+
+  kept.forEach(({ control, slot }) => {
+    if (control && slot !== 'incompatible') owners.set(keyOf(control.id, control.number), null)
+  })
   const aboard = (id, number, test) => {
     const part = working.get(id)
 
-    return part && test(part) && number >= 1 && number <= part.working ? part : null
+    return part && test(part) && Number.isInteger(number) && number >= 1 && number <= part.working ? part : null
   }
   const refused = []
   const accepted = []
 
   assignments.forEach((assignment) => {
-    const { weaponId, number, controlId, controlNumber } = assignment
+    const { weaponId, number, controlId, controlNumber, saved } = assignment
     const control = aboard(controlId, controlNumber, isControl)
     const slotKey = keyOf(weaponId, number)
     const controlKey = keyOf(controlId, controlNumber)
-    const reason = !aboard(weaponId, number, isBeam) ? 'no-such-slot' : held.has(slotKey) ? 'slot-assigned-twice' : !control ? 'no-such-control' : isSingle(control) && used.has(controlKey) ? 'single-weapon-control' : null
+    const clear = controlId === null && controlNumber === null
+    // Restoring an unreadable slot preserves it verbatim. Missing settings do not free a known single-weapon control.
+    const unavailable = !clear && !control && !saved
+    const occupied = control && isSingle(control) && owners.has(controlKey)
+    const reason = !aboard(weaponId, number, isBeam) ? 'no-such-slot' : held.has(slotKey) ? 'slot-assigned-twice' : unavailable ? 'no-such-control' : occupied ? 'single-weapon-control' : null
 
     if (reason) {
       refused.push({ weaponId, number, reason })
       return
     }
-    held.set(slotKey, { weaponId, number, slot: 'assigned', control: { id: controlId, number: controlNumber } })
-    used.add(controlKey)
+    held.set(slotKey, saved || { weaponId, number, slot: clear ? 'unassigned' : 'assigned', control: clear ? null : { id: controlId, number: controlNumber } })
+    if (control) owners.set(controlKey, slotKey)
     accepted.push(assignment)
   })
 
-  const taken = new Set(accepted.map(({ controlId, controlNumber }) => keyOf(controlId, controlNumber)))
+  for (const { weaponId, number } of refused) {
+    const key = keyOf(weaponId, number)
+
+    if (!before.has(key) || held.has(key)) continue
+    const original = before.get(key)
+
+    held.set(key, original)
+    if (!original.control || original.slot === 'incompatible') continue
+    const { id, number: copy } = original.control
+    const displaced = owners.get(keyOf(id, copy))
+
+    if (!displaced || !working.has(id) || !isSingle(working.get(id))) continue
+    const move = held.get(displaced)
+
+    if (!move || before.get(displaced) === move) continue
+    held.delete(displaced)
+    refused.push({ weaponId: move.weaponId, number: move.number, reason: 'single-weapon-control' })
+  }
   const slots = beamWeapons(parts).flatMap(({ id, working: count }) => range(count).map((number) => held.get(keyOf(id, number)) || { weaponId: id, number, slot: 'unassigned', control: null }))
-  const settings = new Map(beamControls(parts).flatMap(({ id, working: count }) => range(count).map((number) => [keyOf(id, number), { FCTypeID: id, FCNum: number, PointDefenceMode: MODES.none, PDFireConcentration: null, PointDefencePriority: null }])))
+
+  return { slots, accepted: accepted.filter(({ weaponId, number }) => held.get(keyOf(weaponId, number)) !== before.get(keyOf(weaponId, number))), refused }
+}
+
+// A mode belongs to one control, including any weapons already on it. Mode requests accompanying a refused move cannot change the destination.
+export const hypotheticalPd = ({ parts, rows = [], kept, previous, assignments, modes = [], recharging }) => {
+  const { slots, accepted, refused } = allocatePd({ parts, kept, previous, assignments })
+  const taken = new Set(accepted.filter(({ controlId }) => controlId !== null).map(({ controlId, controlNumber }) => keyOf(controlId, controlNumber)))
+  const settings = new Map()
 
   rows.forEach((row) => settings.set(keyOf(row.FCTypeID, row.FCNum), row))
   modes.forEach(({ controlId, controlNumber, mode }) => {
     const key = keyOf(controlId, controlNumber)
 
-    if (taken.has(key)) settings.set(key, { ...settings.get(key), PointDefenceMode: mode })
+    if (taken.has(key)) settings.set(key, { FCTypeID: controlId, FCNum: controlNumber, PDFireConcentration: null, PointDefencePriority: null, ...settings.get(key), PointDefenceMode: mode })
   })
 
-  return { capacity: pdCapacity(parts), configuration: pdConfiguration({ parts, slots, rows: [...settings.values()] }), accepted, refused }
+  return { capacity: pdCapacity(parts), configuration: pdConfiguration({ parts, slots, rows: [...settings.values()], recharging }), slots, accepted, refused }
 }
 
 // The assignments that put all working weapons of a design on the controls of one design: `choices` is { weaponId: controlId }, and the slots of the other weapons are kept as they are stored. Every weapon goes on the first copy of a normal control and each on a free copy of its own of a single-weapon one; those with no copy left are given to the last and so refused.
 export const assumedAssignments = ({ parts, slots, choices }) => {
   const kept = slots.filter(({ weaponId }) => !choices[weaponId])
-  const used = new Set(kept.filter(({ slot }) => slot === 'assigned').map(({ control }) => keyOf(control.id, control.number)))
+  const used = new Set(kept.filter(({ control, slot }) => control && slot !== 'incompatible').map(({ control }) => keyOf(control.id, control.number)))
   const controls = new Map(beamControls(parts).map((part) => [part.id, part]))
+  const own = new Map()
+
+  slots.forEach(({ weaponId, number, control }) => {
+    const part = control && controls.get(control.id)
+
+    if (part && choices[weaponId] === control.id && isSingle(part) && control.number <= part.working) {
+      used.add(keyOf(control.id, control.number))
+      own.set(keyOf(weaponId, number), control.number)
+    }
+  })
   const assignments = beamWeapons(parts).filter(({ id }) => choices[id]).flatMap(({ id, working }) => {
     const controlId = choices[id]
     const control = controls.get(controlId)
 
     return range(working).map((number) => {
-      const free = control && isSingle(control) ? range(control.working).find((copy) => !used.has(keyOf(controlId, copy))) || control.working : 1
+      const free = control && isSingle(control) ? own.get(keyOf(id, number)) || range(control.working).find((copy) => !used.has(keyOf(controlId, copy))) || control.working : 1
 
       used.add(keyOf(controlId, free))
 
       return { weaponId: id, number, controlId, controlNumber: free }
     })
   })
+
+  assignments.sort((a, b) => Number(own.has(keyOf(b.weaponId, b.number))) - Number(own.has(keyOf(a.weaponId, a.number))))
 
   return { kept, assignments }
 }
