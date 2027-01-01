@@ -159,11 +159,11 @@ If a warship runs out of supplies too soon, set a target life in **Engineering a
 
 ![Deployment Planner for a fleet on a round trip with a rest stop at the destination, above the checklist of fuel, supplies and deployment and the timeline of the mission](media/readme/28-deployment-planner.png)
 
-Will the fleet make it there and back? Pick a fleet, one of your classes or a plan from **Class Planner**, give it a destination or a number of days, and the **Checklist** compares the fuel, MSP and deployment time the mission needs with what the ships have. Each line names the ship that runs out first and the day it does, and **Timeline** shows how the stocks and the maintenance clock develop on the way.
+Instead of doing the arithmetic by hand from Aurora's `Fleet` window, pick a fleet, one of your classes, or a plan from **Class Planner**, give it a destination or a number of days, and the **Checklist** compares the fuel, MSP, and deployment time the mission needs with what the ships have. Each line names the ship that runs out first and the day it does, and **Timeline** shows how the stocks and the maintenance clock develop on the way.
 
 If something runs short, add **Stops**. You can order the fleet to refuel, resupply or overhaul at a colony, a tanker or a supply ship, and crews get shore leave wherever the place offers it. Jump shock and nebulae count as well, always at their longest. **Carriers and craft** goes through what sits in your hangars and tells you which craft recover aboard, by about when, and what keeps the others from it.
 
-When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder** and **Class Planner**.
+When the save can't tell something, such as how long a tanker needs for the transfer, the planner says so and leaves the result open instead of calling the mission safe. You can keep a mission as a saved deployment and open it again after the next save. Works with **Warnings**, **Fuel & Maintenance**, **Route Finder & Distances**, and **Class Planner**.
 
 ---
 

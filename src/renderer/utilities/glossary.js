@@ -396,14 +396,14 @@ const PAGE_HELP = Object.freeze({
     terms: ['refit', 'retool', 'slipway', 'build-points', 'hull-space', 'estimated-output'],
   },
   '/deployment': {
-    overview: '[[ui:Deployment Planner]] takes a fleet, a ship class or an alternative of a class plan on a mission and shows what fuel, supplies, maintenance clocks and shore leave it uses. Deployments are kept locally for the race on each branch, and no order is given in the game.',
+    overview: '[[ui:Deployment Planner]] takes a fleet, a ship class, or an alternative from a class plan on a mission and shows what fuel, supplies, maintenance clocks, and shore leave it uses. Deployments are stored locally per race and branch without issuing game orders.',
     usage: [
       'Pick what to [[ui:Deploy]], then a [[ui:Destination]] or a [[ui:Duration]], the [[ui:Return]] and the [[ui:Cruise speed]]. For a class, state its clocks and stocks in [[ui:Clocks and stocks at the start]].',
       '[[ui:Add a stop]] puts a place between the start and the destination, or after it. [[ui:Stops]] sets what is ordered there and shows what the place gives.',
       '[[ui:Checklist]] compares what the mission needs with what the ships have, under the limits set there, and names the ship that runs out first. [[ui:Timeline]] shows when.',
       '[[ui:Ships]] lists every ship now and at the end. [[ui:Route legs]] shows the way with the age of the positions behind it, and links to [[ui:Route Finder & Distances]].',
       '[[ui:Carriers and craft]] sets the clocks and crew of each carrier beside those of its craft and gives the day a craft has recovered aboard.',
-      '[[ui:What is not counted]] says what a real trip adds. No figure of the page is a chance of coming home.',
+      '[[ui:What is not counted]] lists what a real trip adds. No figure here estimates survival odds.',
     ],
     terms: ['fuel-litres', 'range-endurance', 'speed', 'maintenance-supply', 'maintenance-life', 'deployment-time', 'estimated-output'],
   },
