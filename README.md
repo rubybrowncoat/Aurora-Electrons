@@ -341,7 +341,7 @@ Aurora stores only the current state (and 365 days of wealth entries), so this f
 
 Collects everything your race has observed about encountered alien races: **Known races** (stance, communication, prisoners, diplomatic points), **The chosen race** (race colour and silenced hostile-contact interrupts), **Observed** details (ship classes grouped into Military, Commercial, Light Naval, and Unknown with mismatch notes; colonies; sensors; ground units; systems and species), **Communication attempt** (prisoners processed, contact rating breakdown, and roll bands), and three charts (**Diplomatic points**, **Ships tracked**, and **Intelligence and translation**). Unobserved values stay marked *Not learnt* rather than showing as zero.
 
-Keeps alien intel organized without spoiling hidden game state, and helps you track observed enemy classes against **Sensor Planner**, **Missile Designer**, and **Galaxy Map**.
+Consolidates what Aurora splits across its `Diplomacy and Intelligence` tabs into one organised view without spoiling hidden game state, and helps you track observed enemy classes against **Sensor Planner**, **Missile Designer**, and **Galaxy Map**.
 
 ---
 

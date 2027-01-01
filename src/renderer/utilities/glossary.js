@@ -234,7 +234,7 @@ const PAGE_HELP = Object.freeze({
   '/intelligence': {
     overview: '[[ui:Intelligence]] collects observed data on every encountered alien race: stance, communication, diplomacy, ship classes, colonies, sensors, ground units, systems and species. The diplomacy and intelligence charts are drawn from the snapshots recorded on the branch, and every figure is what was observed, not the alien race\'s full state.',
     usage: [
-      '[[ui:Known races]] lists every alien race met with its [[ui:Stance]], [[ui:Communication]] (plus [[ui:Prisoners processed]]) and [[ui:Diplomatic points]]; click a row to select it.',
+      '[[ui:Known races]] lists every alien race met with its [[ui:Stance]], [[ui:Communication]] (plus [[ui:Prisoners processed]]), and [[ui:Diplomatic points]]; select a row to inspect it.',
       '[[ui:Race colour]] is the colour picked for the race in the Diplomacy window and shows as not set when none is; [[ui:Hostile contact interrupts]] counts the systems where the hostile contact event interrupt is silenced, which [[ui:Systems and species]] lists system by system. The setting only silences that interrupt, the event is still logged, and a system with no stored setting is not silenced.',
       'Diplomacy and intelligence charts track points over recorded snapshots, while [[ui:Ships tracked]] is rebuilt from ship detection and loss timestamps in the save.',
       '[[ui:Observed]] switches between [[ui:Classes]] (grouped into [[ui:Ship Classes - Military]], [[ui:Ship Classes - Commercial]], [[ui:Ship Classes - Light Naval]] and [[ui:Ship Classes - Unknown]] branches with saved-type mismatch notes), [[ui:Colonies]], [[ui:Sensors]], [[ui:Ground units]] and [[ui:Systems and species]].',
