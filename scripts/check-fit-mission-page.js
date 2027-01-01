@@ -18,6 +18,7 @@ const { errorsTold } = require('./lib/page-errors')
 
 const LIMIT = 30000
 const CLASS = 76207
+const OTHER_CLASS = 76214
 const OTHER_RACE = 910
 const OPEN = { game: PLAYED.gameName, race: 'United Earth Federation', GameID: PLAYED.gameId, RaceID: PLAYED.raceId }
 
@@ -114,7 +115,14 @@ const main = async () => {
 
         assert.ok(decodeURIComponent(baysHref || '').includes('name=Longer'), baysHref)
       })
-      await view(page, '(found) => { found.edit({ name: "Longer patrol", mode: "days", days: 30, returnTo: "origin", cruise: 0.5, state: { clockYears: 0, deploymentMonths: 0, fuelShare: 0.5, supplyShare: 1 } }) }')
+      await check('a duration committed on blur does not swallow the first click to fill the tanks and stores', async () => {
+        await press(page, '[data-mode="days"]')
+        await page.locator('[data-mission="days"] input').fill('30')
+        await press(page, '[data-mission-action="fresh"]')
+        await holds(page, '(found) => found.work.days === 30')
+        assert.deepStrictEqual(await view(page, '(found) => found.work.state'), { clockYears: 0, deploymentMonths: 0, fuelShare: 1, supplyShare: 1 })
+      })
+      await view(page, '(found) => { found.edit({ name: "Longer patrol", returnTo: "origin", cruise: 0.5, state: { ...found.work.state, fuelShare: 0.5 } }) }')
       await press(page, '[data-mission-action="save"]')
       await page.locator('[data-mission-action="save-new"]').waitFor({ timeout: LIMIT })
       const depUuid = await view(page, '(found) => found.work.record.uuid')
@@ -147,6 +155,11 @@ const main = async () => {
         assert.strictEqual(await page.locator('tr[data-ship], [data-tile]').count(), 0)
         assert.strictEqual(await page.locator('[data-issue="plan"]').count(), 1)
       })
+      await check('a held deployment cannot be cloned onto the replacement in its slot', async () => {
+        assert.strictEqual(await page.locator('[data-mission-action="save-new"]').isDisabled(), true)
+        await view(page, '(found) => found.save({ asNew: true })')
+        assert.deepStrictEqual(await view(page, '(found) => found.deployments.entries.map(({ uuid, payload }) => [uuid, payload.names.alternative])'), [[depUuid, 'Longer']])
+      })
       await view(page, '(found) => found.edit({ days: 50 })')
       await holds(page, '(found) => found.dirty')
       await press(page, '[data-mission-action="save"]')
@@ -160,6 +173,7 @@ const main = async () => {
       await holds(page, '(found) => found.evaluation && found.dirty')
       await check('explicit re-pick at same slot enables Save and rebinds cleanly', async () => {
         assert.strictEqual(await page.locator('[data-mission-action="save"]').isEnabled(), true)
+        assert.strictEqual(await page.locator('[data-mission-action="save-new"]').isEnabled(), true)
       })
       await press(page, '[data-mission-action="save"]')
       await holds(page, '(found) => !found.dirty && found.entry.issues.length === 0')
@@ -195,6 +209,26 @@ const main = async () => {
         assert.ok((await textOf(page, '[data-mission="message"]')).length > 0)
       })
 
+      await rewritePlan(page, '([first, second]) => [second]')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await holds(page, '(found) => found.recordsReady && found.planLost')
+      await check('detached work cannot be saved under a replacement and keeps its mission', async () => {
+        assert.strictEqual(await page.locator('[data-mission-action="save"]').isDisabled(), true)
+        await view(page, '(found) => found.save()')
+        assert.deepStrictEqual(await view(page, '(found) => [found.deployments.entries.length, found.work.alternativeName, found.work.days]'), [0, 'Longer Mk II', 50])
+      })
+      await rewritePlan(page, '([only]) => [{ ...only, name: "Longer Mk II" }, only]')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await holds(page, '(found) => found.evaluation && found.recordsReady && !found.planLost')
+      await press(page, '[data-mission-action="save"]')
+      await holds(page, '(found) => found.entry && !found.dirty')
+      await press(page, '[data-mission-action="save-new"]')
+      await holds(page, '(found) => found.deployments.entries.length === 2')
+      await view(page, '(found) => found.reopen()')
+      await check('a resolved copy reopens on the named alternative with its original duration', async () => {
+        assert.deepStrictEqual(await view(page, '(found) => [found.entry.payload.names.alternative, found.work.subject.alternative, found.work.days]'), ['Longer Mk II', 1, 50])
+      })
+
       step('Class Planner second-window Open again and changedElsewhere openPlanLink')
       await goTo(page, `/class-planner?plan=${longerFigures.uuid}&alternative=1&name=Longer%20Mk%20II`)
       await holds(page, '(found) => found.ready && found.entry && !found.changedElsewhere')
@@ -220,6 +254,31 @@ const main = async () => {
       })
       await press(page, '[data-planner-action="move"]')
       await page.locator('[data-shipyards-link="deployment"]').waitFor({ timeout: LIMIT })
+      await page.evaluate(({ startYear, time }) => window.$app.$store.commit('setGameTime', { StartYear: startYear, GameTime: time }), { startYear: StartYear, time: originalGameTime })
+
+      step('named bookmarks resolve again after adopting the plan on an earlier save')
+      const adopt = async (earlier, alternative) => {
+        await goTo(page, `/class-planner?class=${OTHER_CLASS}`)
+        await holds(page, '(found, id) => found.ready && !found.entry && found.work.baseId === id', OTHER_CLASS)
+        await page.evaluate(({ StartYear, GameTime }) => window.$app.$store.commit('setGameTime', { StartYear, GameTime }), { StartYear, GameTime: originalGameTime - earlier })
+        await goTo(page, `/class-planner?plan=${longerFigures.uuid}&alternative=${alternative}&name=Longer%20Mk%20II`)
+        await holds(page, '(found) => found.ahead && found.aheadEntry')
+        await press(page, '[data-planner-action="move"]')
+        await holds(page, '(found) => !found.ahead && !found.aheadEntry')
+      }
+
+      await adopt(2000, 1)
+      await check('the named alternative moved to slot 2 is selected after a rewind', async () => {
+        assert.deepStrictEqual(await view(page, '(found) => [found.fit.name, found.keptFit.alternative]'), ['Longer Mk II', 2])
+      })
+      await rewritePlan(page, '([first]) => [first]')
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await adopt(3000, 2)
+      await check('the missing name after a rewind leaves the previously open class untouched', async () => {
+        assert.deepStrictEqual(await view(page, '(found) => [found.work.baseId, found.work.record, found.refused?.name]'), [OTHER_CLASS, null, 'Longer Mk II'])
+        assert.strictEqual(await page.locator('[data-shipyards-link]').count(), 0)
+      })
+      await rewritePlan(page, '([first]) => [first, { ...first, name: "Longer Mk II" }]')
       await page.evaluate(({ startYear, time }) => window.$app.$store.commit('setGameTime', { StartYear: startYear, GameTime: time }), { startYear: StartYear, time: originalGameTime })
 
       step('race change clears variant link in Shipyards')

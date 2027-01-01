@@ -1011,20 +1011,13 @@ const counted = (count, format) => `${format(count)} ${count === 1 ? 'package' :
 const partsOf = (count, format) => `${format(count)} ${count === 1 ? 'part' : 'parts'}`
 const joined = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
 const goalOf = ({ targetYears }, format) => `${format(targetYears)} ${targetYears === 1 ? 'year' : 'years'}`
-const limitsSummary = ({ incomplete, termination, descriptor, result, counts }, format) => {
+const limitsSummary = ({ descriptor, counts }, format) => {
   const { maxParts } = descriptor.input
-  const partsLimit = `up to ${format(maxParts)} ${maxParts === 1 ? 'part' : 'parts'}`
+  const partsLimit = `up to ${partsOf(maxParts, format)}`
   const timeCap = descriptor.budget.ms != null ? `, ${format(descriptor.budget.ms / 1000)} s limit` : ''
   const candCap = descriptor.budget.candidates != null ? `, ${format(descriptor.budget.candidates)} candidate limit` : ''
   const triedOf = counts.total != null ? `${format(counts.evaluated)} of ${format(counts.total)} tried` : `${format(counts.evaluated)} evaluated`
 
-  if (incomplete) {
-    const why = termination === TERMINATION.TIME_BUDGET ? `${format(descriptor.budget.ms / 1000)} s time limit` : termination === TERMINATION.CANDIDATE_BUDGET ? `${format(descriptor.budget.candidates)} candidate limit` : 'stopped'
-
-    return `Incomplete (${why}): ${partsLimit}, ${triedOf}`
-  }
-  if (result?.proved) return `Exhaustive: ${partsLimit}, ${triedOf}`
-  if (result?.exhaustive) return `Not proved (${format(result.unknown.count)} unknown): ${partsLimit}, ${triedOf}`
   return `Bounded search (not proved optimal): ${partsLimit}, ${triedOf}${timeCap}${candCap}`
 }
 
@@ -1141,12 +1134,12 @@ export const recommendationLine = ({ recommended, failing, unjudged, warnings, s
   const { incomplete, descriptor, result } = outcome
   const total = result.found.length
   const so = incomplete ? ' so far' : ''
-  const scope = limitsSummary(outcome, format)
+  const qualifier = incomplete ? ' (incomplete search)' : result.proved ? '' : ' (not proved optimal)'
 
   if (recommended) {
     const { status } = evaluation.classification
 
-    return `Recommended${so}: the cheapest package found${so} that ${joined([status === 'commercial' ? 'has no failures' : `reaches ${goalOf(descriptor.input, format)}`, ...(verdicts ? ['meets the mission brief'] : []), `keeps the class ${status}`, 'adds no warning'])}. ${scope}.`
+    return `Recommended${qualifier}: the cheapest package found${so} that ${joined([status === 'commercial' ? 'has no failures' : `reaches ${goalOf(descriptor.input, format)}`, ...(verdicts ? ['meets the mission brief'] : []), `keeps the class ${status}`, 'adds no warning'])}.`
   }
 
   const labels = joined(unjudged.map(({ label }) => label))
@@ -1160,7 +1153,7 @@ export const recommendationLine = ({ recommended, failing, unjudged, warnings, s
   const always = CONDITIONS.filter((name) => failing[name] === total)
   const why = always.length ? joined(always.map((name) => said[name])) : `of all ${counted(total, format)} found${so}, ${joined(CONDITIONS.filter((name) => failing[name]).map((name) => `${format(failing[name])} ${partly[name]}`))}`
 
-  return [`No package is recommended${so}: ${why}. ${scope}.`, ...steps.map((step) => STEP_WORDS[step.key](step))].join(' ')
+  return [`No package is recommended${so}: ${why}.`, ...steps.map((step) => STEP_WORDS[step.key](step))].join(' ')
 }
 
 const TIER_WORDS = Object.freeze({

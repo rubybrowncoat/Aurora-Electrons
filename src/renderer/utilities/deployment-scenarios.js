@@ -223,7 +223,7 @@ const write = async (repository, scope, action) => {
 
 // Keeps a payload without its `names`, which are read from `objects`: a new record without `entry`, else an edit over the revision the entry was read at. Answers { ok: true, record } or { ok: false, code, message }; 'revision-conflict' adds the `stored` payload and its `revision`, and nothing is written unless `overwrite` is set.
 // A link of `entry` that the edit still names keeps its fingerprint and name, so one that is missing or changed stays reported after a save. The link of a plan is kept only while the edit flies the alternative the entry was read with (`entry.subject`); another one is linked under its own name. `accept` takes the objects of this save instead, and `acceptPlan` rebinds only the plan link. A fleet, class, plan or place that is neither in this save nor carried is refused, as is a new link to a class plan saved at a later game time.
-export const saveDeployment = async (repository, scope, objects, { entry = null, payload, accept = false, acceptPlan = false, overwrite = false }) => {
+export const saveDeployment = async (repository, scope, objects, { entry = null, payload, alternativeName = null, accept = false, acceptPlan = false, overwrite = false }) => {
   const draft = { ...payload, names: { subject: null, alternative: null, from: null, to: null, returnTo: null, ...(payload.stops ? { stops: payload.stops.map(() => null) } : {}) } }
   const problems = deploymentProblems(draft)
 
@@ -243,6 +243,7 @@ export const saveDeployment = async (repository, scope, objects, { entry = null,
       names.set(id, type === 'place' ? placeNameOf(before, id) : before.names[type === 'plan' ? 'alternative' : 'subject'])
       links.push({ type, id, fingerprint: kept.fingerprint })
     } else if (object && !object.ahead) {
+      if (type === 'plan' && alternativeName !== null && (object.name !== alternativeName || object.shared)) return refused('unresolved-plan', 'The class alternative has changed or its name is shared. Select an alternative with a unique name before saving.')
       names.set(id, object.name)
       // A shared name is kept as the plain one, so that the record reports it whenever it is read.
       links.push({ type, id, fingerprint: FINGERPRINTS[type](type === 'plan' ? { name: object.name } : object) })

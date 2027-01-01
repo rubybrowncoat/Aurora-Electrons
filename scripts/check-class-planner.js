@@ -275,14 +275,13 @@ const main = async () => {
       await page.waitForFunction(() => { const [list] = window.$app.$route.matched[0].instances.default.$el.querySelectorAll('[data-plan="packages-table"] .v-data-footer__pagination'); const [, end, total] = list.innerText.match(/(\d+)\D+(\d+)$/) || []; return end && end === total }, null, { timeout: LIMIT })
       const compared = await rows()
       const [advised] = compared.filter(({ recommended }) => recommended)
-      const recHeading = await packages.locator('[data-plan="recommendation"]').innerText()
 
       await check('packages: one is recommended within the size limit of the brief, and no cheaper one within it is listed', async () => {
         const within = compared.filter(({ key, tons }) => key !== 'now' && tons <= PACKAGE_LIMIT_HS * 50)
 
         assert.strictEqual(await status.getAttribute('data-proved'), 'false')
         assert.strictEqual(await status.getAttribute('data-exhaustive'), 'false')
-        assert.match(recHeading, /\b40\b/)
+        assert.match(await status.innerText(), /\b40\b/)
         assert.deepStrictEqual(compared.slice(0, 2), [advised, compared.find(({ key }) => key === 'now')])
         assert.strictEqual(compared.filter(({ recommended }) => recommended).length, 1)
         assert.ok(within.length > 1 && within.length < compared.length - 1, `${within.length} of ${compared.length} within the limit`)

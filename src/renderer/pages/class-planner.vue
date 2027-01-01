@@ -10,10 +10,12 @@
             <v-autocomplete :value="pending && pending.kind === 'class' ? pending.id : work.baseId" :items="pickItems" label="Ship class" aria-label="Ship class" placeholder="Blank hull" persistent-placeholder prepend-inner-icon="mdi-ferry" clearable dense outlined hide-details class="class-planner-page__class" data-planner="class" @change="(id) => request({ kind: 'class', id: id || null })" />
             <v-autocomplete :value="picked || (entry && entry.uuid)" :items="planItems" label="Saved plan" aria-label="Saved plan" placeholder="None" no-data-text="No plan saved for the race yet." dense outlined hide-details class="class-planner-page__saved" data-planner="saved" @change="pickPlan" />
             <v-text-field :value="work.name" label="Plan name" aria-label="Plan name" :maxlength="nameLength" dense outlined hide-details class="class-planner-page__name" data-planner="name" @input="(name) => edit({ name: name || '' })" />
-            <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && (!dirty || entry.ahead))" data-planner-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
-            <v-btn v-if="entry" outlined :disabled="Boolean(saveProblem)" data-planner-action="save-new" @click="save({ asNew: true })">Save as new</v-btn>
-            <v-btn v-if="entry" text data-planner-action="delete" @click="remove"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
-            <span class="body-2 text--secondary" role="status" data-planner="state">{{ stateText }}</span>
+            <div class="class-planner-page__actions">
+              <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && (!dirty || entry.ahead))" data-planner-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
+              <v-btn v-if="entry" outlined :disabled="Boolean(saveProblem)" data-planner-action="save-new" @click="save({ asNew: true })">Save as new</v-btn>
+              <v-btn v-if="entry" text data-planner-action="delete" @click="remove"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
+              <span class="body-2 text--secondary" role="status" data-planner="state">{{ stateText }}</span>
+            </div>
           </div>
 
           <section-guide topic="class-planner.toolbar" />
@@ -533,15 +535,17 @@ export default {
     },
 
     // The alternative of a saved plan a link names, or the reason it is not opened. The plan the page already works on is not opened again, which would lose its unsaved changes.
-    openPlanLink(link, onSaved, query) {
+    openPlanLink(link, onSaved, query, discard = false) {
       const { state, applies, text, position, entry } = planLinkState(link, this.plans)
       const { record, items } = this.work
 
-      if (!applies) this.refused = query
-      if (state === PLAN_LINK.LATER) this.ahead = { uuid: entry.uuid, position: link.alternative, onSaved }
+      this.refused = applies ? null : query
+      if (state === PLAN_LINK.LATER) this.ahead = { uuid: entry.uuid, link, onSaved, query }
       else if (!applies) this.message = entry ? `${text} Open the plan under Saved plan to see the alternatives it has.` : text
-      else if (!record || record.uuid !== entry.uuid || this.changedElsewhere) this.request({ kind: 'plan', uuid: entry.uuid, position, onSaved, note: text })
-      else {
+      else if (!record || record.uuid !== entry.uuid || this.changedElsewhere) {
+        if (this.dirty && !discard) this.pending = { kind: 'plan', uuid: entry.uuid, link, onSaved, query }
+        else this.enter({ kind: 'plan', uuid: entry.uuid, position, onSaved, note: text })
+      } else {
         const key = onSaved && this.base ? SAVED : position && (record.keys || [])[position - 1]
 
         if (key === SAVED || items.some((item) => item.key === key)) this.edit({ selected: key })
@@ -618,7 +622,11 @@ export default {
     },
 
     discard() {
-      this.enter(this.pending)
+      const wanted = this.pending
+
+      this.pending = null
+      if (wanted.link) this.openPlanLink(wanted.link, wanted.onSaved, wanted.query, true)
+      else this.enter(wanted)
     },
 
     enter(wanted) {
@@ -630,7 +638,7 @@ export default {
         else if (entry.ahead) this.ahead = wanted
         else {
           const items = entry.payload.alternatives.map((plan, index) => ({ key: `a${index + 1}`, plan }))
-          const position = wanted.position >= 1 && wanted.position <= items.length ? wanted.position : 1
+          const position = wanted.position || 1
 
           this.begin({ baseId: entry.payload.baseId, name: entry.payload.name, items, roster: entry.payload.roster ? entry.payload.roster.craft.map((row) => (row.type === 'alternative' ? { ...row, id: `a${row.id}` } : row)) : [], selected: wanted.onSaved && this.planContext.classById.has(entry.payload.baseId) ? SAVED : `a${position}`, record: { uuid: entry.uuid, revision: entry.revision, links: entry.links, keys: items.map(({ key }) => key) } })
           if (wanted.note) this.message = wanted.note
@@ -725,7 +733,8 @@ export default {
       await this.answer((repository, scope) => moveClassPlans(repository, scope, target), (outcome) => {
         this.ahead = null
         if (!outcome.ok) this.message = outcome.message
-        else if (wanted) this.request({ ...wanted, kind: 'plan' })
+        else if (wanted && wanted.link) this.openPlanLink(wanted.link, wanted.onSaved, wanted.query)
+        else if (wanted) this.request(wanted)
         else this.edit({ record: { ...this.work.record, revision: outcome.record.revision } })
       })
     },
@@ -781,29 +790,71 @@ export default {
     flex: 1 1 100%;
   }
 
-  .class-planner-page__bar {
+  --plan-control-height: max(40px, 2.5rem);
+
+  .class-planner-page__bar,
+  .class-planner-page__actions,
+  .plan-alternatives__tools,
+  [data-brief='panel'],
+  .plan-fittings__fields,
+  .plan-fittings__bar {
+    .v-text-field--outlined.v-input--dense .v-input__slot {
+      min-height: var(--plan-control-height);
+
+      .v-input__prepend-inner,
+      .v-input__append-inner {
+        margin-top: calc((var(--plan-control-height) - 24px) / 2);
+      }
+    }
+
+    > .v-btn {
+      height: var(--plan-control-height) !important;
+    }
+  }
+
+  [data-brief-detail] table {
+    table-layout: fixed;
+
+    th:first-child {
+      width: 18%;
+    }
+
+    th:nth-child(2),
+    th:nth-child(5) {
+      width: 10%;
+    }
+
+    th:nth-child(3),
+    th:nth-child(4) {
+      width: 16%;
+    }
+
+    td {
+      white-space: normal !important;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .class-planner-page__bar,
+  .class-planner-page__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 12px;
-
-    > .v-btn {
-      height: 40px !important;
-    }
   }
 
   .class-planner-page__class {
-    flex: 1 1 240px;
+    flex: 1 1 220px;
     max-width: 380px;
   }
 
   .class-planner-page__saved {
-    flex: 1 1 200px;
+    flex: 2 1 16.75rem;
     max-width: 320px;
   }
 
   .class-planner-page__name {
-    flex: 1 1 160px;
+    flex: 1 1 10rem;
     max-width: 280px;
   }
 

@@ -14,7 +14,7 @@
             <v-autocomplete :value="picked || (entry && entry.uuid)" :items="savedItems" label="Saved deployment" aria-label="Saved deployment" placeholder="None" persistent-placeholder no-data-text="No deployment saved for the race yet." dense outlined hide-details class="deployment-page__saved" data-mission="saved" @change="pickSaved" />
             <v-text-field :value="work.name" label="Deployment name" aria-label="Deployment name" :maxlength="nameLength" dense outlined hide-details class="deployment-page__name" data-mission="name" @input="(name) => edit({ name: name || '' })" />
             <v-btn color="primary" depressed :disabled="Boolean(saveProblem) || (Boolean(entry) && (!dirty || entry.ahead))" data-mission-action="save" @click="save()"><v-icon small left>mdi-content-save-outline</v-icon>Save</v-btn>
-            <v-btn v-if="entry" outlined :disabled="Boolean(saveProblem)" data-mission-action="save-new" @click="save({ asNew: true })">Save as new</v-btn>
+            <v-btn v-if="entry" outlined :disabled="Boolean(saveProblem) || unresolvedPlan" data-mission-action="save-new" @click="save({ asNew: true })">Save as new</v-btn>
             <v-btn v-if="entry" text data-mission-action="delete" @click="remove"><v-icon small left>mdi-delete-outline</v-icon>Delete</v-btn>
             <span class="body-2 text--secondary" role="status" data-mission="state">{{ stateText }}</span>
             <span v-if="linkNote" class="body-2 text--secondary" data-mission="link-note">{{ linkNote }}</span>
@@ -43,6 +43,7 @@
           <v-alert v-if="entry && entry.issues.length" type="warning" outlined dense class="mb-0" data-mission="issues">
             <div v-for="issue in entry.issues" :key="`${issue.type}-${issue.id}`" :data-issue="issue.type" :data-issue-status="issue.status">{{ issueText(issue) }}</div>
             <div v-if="held.length || planLost" data-mission="held">{{ acceptable ? 'The figures wait until this is accepted or another one is selected.' : 'The figures wait until another one is selected or the class plan is fixed.' }}</div>
+            <div v-if="unresolvedPlan && onRecord">Resolve the class plan link before saving a copy.</div>
             <v-btn v-if="acceptable" small text class="mt-1" :disabled="Boolean(saveProblem)" data-mission-action="accept" @click="save({ accept: true })">Keep the deployment with what this save holds</v-btn>
           </v-alert>
         </div>
@@ -51,7 +52,9 @@
         <load-state v-if="stops.length && loadErrors.stopServices" :failed="inputLabels.stopServices" :error="loadErrors.stopServices" class="mt-3" data-mission="stops-unread" @retry="$asyncComputed.stopServices.update()" />
         <load-state v-if="stops.length && reserveRead && reserveRead.failed" failed="the reserves kept at the colonies" :error="reserveRead.error" class="mt-3" data-mission="reserves-unread" @retry="reserveRead.retry()" />
         <load-state v-if="loadErrors.basisRead" :failed="inputLabels.basisRead" :error="loadErrors.basisRead" class="mt-3" data-mission="ships-unread" @retry="$asyncComputed.basisRead.update()" />
-        <div v-else-if="!subject" class="body-1 text--secondary mt-4" data-mission="no-subject"><ui-prose :text="subjectItems.fleet.length ? 'Select a fleet, a ship class or an alternative of a saved class plan.' : 'The race has no fleet with ships. Pick a ship under [[ui:Class]] or [[ui:Class plan]] instead.'" /></div>
+        <div v-else-if="!subject" class="body-1 text--secondary mt-4" data-mission="no-subject"><ui-prose :text="subjectPrompt" /></div>
+        <!-- A field commits on blur. Keep the start controls above the notices and totals that change between pressing and releasing the button. -->
+        <deployment-start v-if="isOwn && !(evaluation && !evaluation.ships.length)" :key="opening" :state="work.state" @change="(state) => edit({ state })" />
         <stat-tiles v-if="reading" :tiles="readingTiles" fit compact class="deployment-page__tiles mt-1" data-mission="reading" />
 
         <template v-if="evaluation">
@@ -70,9 +73,7 @@
           <stat-tiles v-if="evaluation.ships.length" :tiles="tiles" fit compact class="deployment-page__tiles mt-1" />
         </template>
 
-        <!-- What is stated about a class stays while its ship is read again. -->
         <v-row v-if="subject && !(evaluation && !evaluation.ships.length)" class="deployment-page__sections my-0" :class="{ 'deployment-page__sections--reading': reading }">
-          <v-col v-if="isOwn" cols="12"><deployment-start :key="opening" :state="work.state" @change="(state) => edit({ state })" /></v-col>
           <v-col v-if="stops.length" cols="12"><deployment-stops :key="opening" :stops="stops" :places="missionPlaces.stops" :destination="missionPlaces.to" :groups="placeGroups" :max="maxStops" :evaluation="evaluation" @change="(list) => edit({ stops: list })" @need="needPlaces" @keep="keepPlace" /></v-col>
           <template v-if="evaluation">
             <v-col cols="12" xl="5"><deployment-checklist :key="opening" :evaluation="evaluation" :subject="subject" :subject-name="subjectName" :plan-name="planName" :limits="work.limits" @limits="(limits) => edit({ limits })" /></v-col>
@@ -280,6 +281,16 @@ export default {
 
     subject() {
       return this.work.subject
+    },
+
+    subjectPrompt() {
+      const { fleet, class: classes, plan } = this.subjectItems
+      if (fleet.length) return 'Select a fleet, a ship class or an alternative of a saved class plan.'
+      if (classes.length && plan.length) return 'The race has no fleet with ships. Select a class under [[ui:Class]] or an alternative under [[ui:Class plan]].'
+      if (classes.length) return 'The race has no fleet with ships. Select a ship class under [[ui:Class]].'
+      if (plan.length) return 'Select a saved alternative under [[ui:Class plan]].'
+
+      return 'The race has no ships, classes or saved class plans. Save a design in Class Planner to try a deployment.'
     },
 
     // The place the alternative of the open saved deployment has now, while the work still names it by the one it had, else null. A record that another window saved for something else is a conflict and is not followed.
@@ -749,6 +760,10 @@ export default {
       return this.entry ? this.dirty || (hidden && JSON.stringify(stops) !== JSON.stringify(this.entry.stops)) : name.trim() !== '' || stops.length > 0 || JSON.stringify([limits, state]) !== JSON.stringify([BLANK.limits, BLANK.state])
     },
 
+    unresolvedPlan() {
+      return Boolean(this.planLost) || this.openIssues.some(({ type }) => type === 'plan')
+    },
+
     // Why the deployment cannot be kept now, empty when it can.
     saveProblem() {
       if (this.loadErrors.objectsRead) return 'Cannot be saved: what the saved deployments name is not read.'
@@ -757,6 +772,7 @@ export default {
       if (!this.scope) return 'Cannot be saved: the campaign is not known.'
       if (this.deployments.error) return 'Cannot be saved: the saved deployments cannot be read.'
       if (!this.subject) return 'Select what to deploy to save.'
+      if (this.unresolvedPlan && !this.onRecord) return 'Select an available class alternative before saving.'
       const open = this.stops.findIndex(isOpenStay)
 
       if (open >= 0) return `State the days of stop ${open + 1} to save.`
@@ -1117,16 +1133,16 @@ export default {
       const entry = asNew ? null : this.entry
       const savedSubject = entry && subject.type === 'plan' && this.onRecord && !accept ? entry.subject : subject
       const acceptPlan = Boolean(entry && savedSubject.type === 'plan' && !this.onRecord)
-      const outcome = await this.answer((repository, scope) => saveDeployment(repository, scope, this.recordObjects, { entry, payload: payloadOf(work, savedSubject), accept, acceptPlan, overwrite }))
+      const alternativeName = savedSubject.type === 'plan' ? (accept ? this.planName : work.alternativeName || this.planName) : null
+      const outcome = await this.answer((repository, scope) => saveDeployment(repository, scope, this.recordObjects, { entry, payload: payloadOf(work, savedSubject), alternativeName, accept, acceptPlan, overwrite }))
 
       if (!outcome) return
       this.conflict = !outcome.ok && outcome.code === 'revision-conflict'
       this.message = outcome.ok || this.conflict ? '' : outcome.message
       if (outcome.ok) {
         const { uuid, revision } = outcome.record
-        const nextAlt = savedSubject.type === 'plan' ? (accept ? this.planName : work.alternativeName || this.planName) : null
 
-        this.edit({ subject: savedSubject, record: { uuid, revision, subject: savedSubject, alternativeName: nextAlt }, opened: textOf({ ...work, subject: savedSubject }), alternativeName: nextAlt })
+        this.edit({ subject: savedSubject, record: { uuid, revision, subject: savedSubject, alternativeName }, opened: textOf({ ...work, subject: savedSubject }), alternativeName })
       }
     },
 
